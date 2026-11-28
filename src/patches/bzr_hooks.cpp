@@ -527,6 +527,7 @@ namespace BZROpenShim
         g_TurretAimPitchMultiplierEnhanced = 0.95f;
         g_RetargetPeriodStateByProcess.clear();
         g_ScrapPathFailuresByObject.clear();
+        g_ScrapProbeCache.clear();
         g_ScrapRetargetStateByTask.clear();
         g_AiUnitTuningOverridesByObject.clear();
         g_CombatKiteStateByObject.clear();

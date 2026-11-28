@@ -89,17 +89,68 @@ namespace BZROpenShim::SpPlayerPaint
         return at != std::string_view::npos && current.substr(at + kCloneTag.size()) == variant.key;
     }
 
+    namespace Detail
+    {
+        inline bool EatPrefix(std::string_view& s, std::string_view prefix)
+        {
+            if (s.size() <= prefix.size() || s.substr(0, prefix.size()) != prefix)
+                return false;
+            s.remove_prefix(prefix.size());
+            return true;
+        }
+
+        inline bool EatSuffix(std::string_view& s, std::string_view suffix)
+        {
+            if (s.size() <= suffix.size() || s.substr(s.size() - suffix.size()) != suffix)
+                return false;
+            s.remove_suffix(suffix.size());
+            return true;
+        }
+
+        // CR's team profile segment, "_team<digits>_<word>" (team2_nsdf).
+        inline bool EatTeamProfile(std::string_view& s)
+        {
+            const size_t at = s.rfind("_team");
+            if (at == std::string_view::npos || at == 0)
+                return false;
+            size_t i = at + 5;
+            const size_t digits = i;
+            while (i < s.size() && s[i] >= '0' && s[i] <= '9')
+                ++i;
+            if (i == digits || i >= s.size() || s[i] != '_' || i + 1 >= s.size())
+                return false;
+            for (size_t j = i + 1; j < s.size(); ++j)
+            {
+                const char c = s[j];
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+                    return false;
+            }
+            s = s.substr(0, at);
+            return true;
+        }
+    }
+
     // Stock material name behind a sub-entity's current material: drops the
     // GPU-skinning clone path ("OpenShim/GpuSkin/<gen>/<tag>/<source>"), any
-    // paint suffix, and Campaign Reimagined's "_tm" team twin suffix.
+    // paint suffix, Campaign Reimagined's "_tm" team twin suffix, and CR's
+    // runtime craft skin ("campaignReimagined_rt_<material>_<profile>_<occupied|
+    // empty>", Scripts/RuntimeEnhancements.lua), which CR puts on a craft when
+    // its pilot state changes, e.g. on boarding.
     inline std::string_view SourceKey(std::string_view current)
     {
         const size_t slash = current.rfind('/');
         if (slash != std::string_view::npos)
             current = current.substr(slash + 1);
         current = StripPaintSuffix(current);
-        if (current.size() > 3 && current.substr(current.size() - 3) == "_tm")
-            current = current.substr(0, current.size() - 3);
+        Detail::EatSuffix(current, "_tm");
+        if (Detail::EatPrefix(current, "campaignReimagined_rt_"))
+        {
+            Detail::EatPrefix(current, "rt_");
+            if (Detail::EatSuffix(current, "_occupied") || Detail::EatSuffix(current, "_empty"))
+                Detail::EatSuffix(current, "_neutral") || Detail::EatTeamProfile(current);
+        }
+        // CR may have skinned the "_tm" twin itself.
+        Detail::EatSuffix(current, "_tm");
         return current;
     }
 

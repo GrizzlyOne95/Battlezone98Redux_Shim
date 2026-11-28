@@ -43,6 +43,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include "rts_placement.h"
+#include <iterator>
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -140,6 +141,7 @@ namespace BZROpenShim
         bool g_RetargetPeriodHooksInstalled = false;
         std::unordered_map<uintptr_t, RetargetPeriodState> g_RetargetPeriodStateByProcess = {};
         std::unordered_map<uintptr_t, ScrapPathFailureState> g_ScrapPathFailuresByObject = {};
+        std::unordered_map<uint64_t, ScrapProbeCachePolicy::Entry> g_ScrapProbeCache = {};
         std::unordered_map<uintptr_t, ScrapRetargetState> g_ScrapRetargetStateByTask = {};
         std::unordered_map<uintptr_t, AiUnitTuningOverride> g_AiUnitTuningOverridesByObject = {};
         std::unordered_map<uintptr_t, CombatKiteState> g_CombatKiteStateByObject = {};
@@ -1594,14 +1596,78 @@ namespace BZROpenShim
                 return straightSquared;
             }
 
-            void* path = nullptr;
+            // One path plan per candidate per rescore was 24-100 ms on
+            // scrap-heavy maps; reuse a recent result and cap fresh plans
+            // per sim step (include/scrap_probe_cache_policy.h).
+            const uint64_t probeKey =
+                (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(craft)) << 32) |
+                static_cast<uint64_t>(candidateKey);
             float pathLength = 0.0f;
             bool badPath = true;
-            const bool pathProbeSucceeded = TryProbeScrapPath(
-                craft, candidatePosition.x, candidatePosition.z,
-                path, badPath, pathLength);
+            bool pathProbeSucceeded = true;
+            bool freshProbe = false;
+            const char* estimateTrace = nullptr;
+            auto cached = g_ScrapProbeCache.find(probeKey);
+            if (cached != g_ScrapProbeCache.end() &&
+                ScrapProbeCachePolicy::Reusable(
+                    cached->second, now,
+                    scavengerPosition.x, scavengerPosition.z,
+                    candidatePosition.x, candidatePosition.z))
+            {
+                pathLength = ScrapProbeCachePolicy::EstimatedLength(cached->second, straightDistance);
+                badPath = cached->second.badPath;
+            }
+            else
+            {
+                static ScrapProbeCachePolicy::Budget s_probeBudget;
+                if (!s_probeBudget.TryTake(now))
+                {
+                    // Over budget: score by the last result for this pair, or
+                    // by a padded straight distance; probe on a later pass.
+                    badPath = false;
+                    if (cached != g_ScrapProbeCache.end() &&
+                        ScrapProbeCachePolicy::StaleUsable(
+                            cached->second, now, candidatePosition.x, candidatePosition.z))
+                    {
+                        pathLength = ScrapProbeCachePolicy::EstimatedLength(cached->second, straightDistance);
+                        badPath = cached->second.badPath;
+                        estimateTrace = "path-stale";
+                    }
+                    else
+                    {
+                        pathLength = ScrapProbeCachePolicy::UnprobedLength(straightDistance);
+                        estimateTrace = "path-unprobed";
+                    }
+                }
+                else
+                {
+                    freshProbe = true;
+                    void* path = nullptr;
+                    pathProbeSucceeded = TryProbeScrapPath(
+                        craft, candidatePosition.x, candidatePosition.z,
+                        path, badPath, pathLength);
+                    TryDeleteScrapProbePath(path);
 
-            TryDeleteScrapProbePath(path);
+                    if (pathProbeSucceeded && std::isfinite(now))
+                    {
+                        if (g_ScrapProbeCache.size() >= ScrapProbeCachePolicy::kSweepSize)
+                        {
+                            for (auto it = g_ScrapProbeCache.begin(); it != g_ScrapProbeCache.end();)
+                                it = ScrapProbeCachePolicy::Evictable(it->second, now)
+                                    ? g_ScrapProbeCache.erase(it) : std::next(it);
+                        }
+                        ScrapProbeCachePolicy::Entry& entry = g_ScrapProbeCache[probeKey];
+                        entry.time = now;
+                        entry.craftX = scavengerPosition.x;
+                        entry.craftZ = scavengerPosition.z;
+                        entry.scrapX = candidatePosition.x;
+                        entry.scrapZ = candidatePosition.z;
+                        entry.straightAtProbe = straightDistance;
+                        entry.pathLength = pathLength;
+                        entry.badPath = badPath;
+                    }
+                }
+            }
 
             if (!pathProbeSucceeded)
             {
@@ -1617,7 +1683,7 @@ namespace BZROpenShim
                      std::isfinite(tuning.scrapHardToGetCooldownAI))
                         ? (std::max)(tuning.scrapHardToGetCooldownAI, 0.0f)
                         : 10.0f;
-                if (cooldown > 0.0f && std::isfinite(now))
+                if (freshProbe && cooldown > 0.0f && std::isfinite(now))
                 {
                     g_ScrapPathFailuresByObject[candidateKey] =
                         { now + cooldown, candidatePosition.x, candidatePosition.z };
@@ -1664,7 +1730,8 @@ namespace BZROpenShim
             const float safeScore = std::isfinite(score)
                 ? (std::min)((std::max)(score, 0.0f), kScrapRejectedScore)
                 : kScrapRejectedScore;
-            TraceScrapPathScore(incumbentBonusApplied ? "path-incumbent" : "path",
+            TraceScrapPathScore(estimateTrace ? estimateTrace
+                                : (incumbentBonusApplied ? "path-incumbent" : "path"),
                                 craft, candidateObject,
                                 straightDistance, pathLength, safeScore);
             return safeScore;

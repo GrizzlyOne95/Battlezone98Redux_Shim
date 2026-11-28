@@ -146,6 +146,7 @@ namespace BZROpenShim
         if (!enabled)
         {
             g_ScrapPathFailuresByObject.clear();
+            g_ScrapProbeCache.clear();
             g_ScrapRetargetStateByTask.clear();
         }
         Log(L"[MISSIONHOOK] AI ODF gameplay tuning %hs\n", enabled ? "enabled" : "disabled");
@@ -307,6 +308,7 @@ namespace BZROpenShim
         g_AiUnitTuningOverridesByObject.clear();
         g_CombatKiteStateByObject.clear();
         g_ScrapPathFailuresByObject.clear();
+        g_ScrapProbeCache.clear();
         g_ScrapRetargetStateByTask.clear();
         g_AiUnitTuningTraceBudget = 64;
         g_CombatKiteTraceBudget = 256;
