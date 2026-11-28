@@ -16,6 +16,7 @@
 
 #include "bzr_hooks.h"
 #include "rts_markers.h"
+#include "scrap_probe_cache_policy.h"
 #include "rts_build_queue_policy.h"
 #include "rts_order_queue_policy.h"
 #include "quicksave_key_policy.h"
@@ -1411,6 +1412,8 @@ namespace BZROpenShim
         extern bool g_RetargetPeriodHooksInstalled;
         extern std::unordered_map<uintptr_t, RetargetPeriodState> g_RetargetPeriodStateByProcess;
         extern std::unordered_map<uintptr_t, ScrapPathFailureState> g_ScrapPathFailuresByObject;
+        // Recent path-probe results per (scavenger, scrap) pair; see scrap_probe_cache_policy.h.
+        extern std::unordered_map<uint64_t, ScrapProbeCachePolicy::Entry> g_ScrapProbeCache;
         extern bool g_ScrapPathScoreHookInstalled;
         extern volatile long g_ScrapPathTraceBudget;
         extern bool g_ScrapRetargetHookInstalled;
