@@ -125,6 +125,13 @@ namespace BZROpenShim::HudPalette
             __try
             {
                 const auto* bytes = static_cast<const uint8_t*>(object);
+                // Powerups keep the stock contact colour. GOG AssignColor
+                // (0x004DB800) treats *(obj+0xF4)+0x84 == 3 as CLASS_ID_POWERUP.
+                constexpr size_t kObj76ClassId = 0x84;
+                constexpr int kClassIdPowerUp = 3;
+                const auto* obj76 = *reinterpret_cast<const uint8_t* const*>(bytes + ObjectLayout::kGameObjectObj76);
+                if (obj76 && *reinterpret_cast<const int*>(obj76 + kObj76ClassId) == kClassIdPowerUp)
+                    return stock;
                 const int team = *reinterpret_cast<const int*>(bytes + ObjectLayout::kGameObjectActualTeam);
                 const int perceived = *reinterpret_cast<const int*>(bytes + ObjectLayout::kGameObjectPerceivedTeam);
                 // Retain native colors when identity is disguised/ambiguous.
