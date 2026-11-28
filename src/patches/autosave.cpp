@@ -9,6 +9,7 @@
 // reverse-engineering/testing. OpenShim does not link or require EXU/Lua.
 
 #include "autosave.h"
+#include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "engine_globals.h"
@@ -708,6 +709,7 @@ namespace BZROpenShim
                     std::filesystem::rename(savePath, previousPath, setAsideError);
                     const bool setAside = !setAsideError;
 
+                    Hooks::TakeQuietedLuaSaveLogLines();
                     DWORD exceptionCode = 0;
                     const bool saved = InvokeNativeNormalSaveGame(
                         g_nativeSaveGame,
@@ -791,7 +793,8 @@ namespace BZROpenShim
                         AutoSaveNotice::Show(noticeText);
                         success = true;
                         g_saveFaultCount = 0;
-                        LogShimA(LogLevel::Info, "autosave", "Saved %s", filename.c_str());
+                        LogShimA(LogLevel::Info, "autosave", "Saved %s (%ld Lua save log lines skipped)",
+                                 filename.c_str(), Hooks::TakeQuietedLuaSaveLogLines());
                     }
                 }
             }
@@ -921,6 +924,11 @@ namespace BZROpenShim
             g_hookInstalled = false;
             g_previousWorldUpdateRenderQueue = nullptr;
         }
+    }
+
+    bool IsOpenShimSaveInProgress()
+    {
+        return g_saveInProgress != 0;
     }
 
     bool InitializeAutoSave()
