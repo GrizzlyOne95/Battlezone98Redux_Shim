@@ -110,7 +110,7 @@ namespace BZROpenShim
         constexpr double kHitchRatio = 2.0;
         constexpr double kHitchMinExcessMs = 4.0;
         constexpr uint64_t kMinReferenceFrames = 30;
-        constexpr uint32_t kHitchLinesPerWindow = 8;
+        constexpr uint32_t kHitchLinesPerWindow = 32;
         constexpr size_t kWorstFramesKept = 5;
 
         // 0.1 ms buckets to 200 ms; the last bucket is overflow.
@@ -353,7 +353,8 @@ namespace BZROpenShim
             std::string label;
             if (!ReadEnvironmentValue(kEnvironmentLabel, label) || label.empty())
             {
-                label = "run";
+                // Same default as native_cpu_sampler.cpp so the two files pair.
+                label = IsHitchLogRequested() ? "hitchlog" : "run";
             }
             for (char& character : label)
             {
@@ -1021,7 +1022,7 @@ namespace BZROpenShim
         {
             return BoolToken::IsTruthy(value);
         }
-        if (ReadIniBool(kIniDiagnosticsSection, kIniPerfTelemetryKey))
+        if (ReadIniBool(kIniDiagnosticsSection, kIniPerfTelemetryKey) || IsHitchLogRequested())
         {
             return true;
         }

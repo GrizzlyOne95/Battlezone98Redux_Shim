@@ -97,7 +97,7 @@ static const char* const kShimCategorySystem[] = {
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
-    "Terrain Tessellation", "Crash Dumps", "Bug Report Zip" };
+    "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 
 struct ShimSettingsCategory
 {

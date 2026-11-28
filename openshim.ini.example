@@ -2017,6 +2017,19 @@ FpTrapLog = 0
 ; Accepted: boolean. Default: OFF. Env override: OPENSHIM_PERF_TELEMETRY (wins when set).
 PerfTelemetry = 0
 
+; Hitch logging, for bug reports about stutter: turns on PerfTelemetry (above) and
+; the native CPU sampler at 250 Hz for the whole session. Files, in the logs
+; folder, paired by the label "hitchlog" and the process id:
+; openshim_frames_hitchlog_<pid>.bin and openshim_cpu_samples_hitchlog_<pid>.bin
+; (capped at 256 MiB for the samples, about 2 hours). Every hitch also gets a
+; [Hitch] line in openshim.log with the seconds into the mission. Afterwards run
+; reverse_engineering\Analyze-HitchLog.ps1 to get the report. Lowers the frame
+; rate slightly; turn it off when done. Files stay on this PC.
+; Accepted: boolean. Default: OFF. Env overrides, each for its own part:
+; OPENSHIM_PERF_TELEMETRY, OPENSHIM_PROFILE_NATIVE_CPU (=0 for no sampler),
+; OPENSHIM_PROFILE_NATIVE_CPU_HZ. Restart required.
+HitchLog = 0
+
 ; Explain a "Not Ready" multiplayer entry on the main menu. The stock shell has
 ; no way to say why: its readiness getter returns only ready/not-ready, so the
 ; "no inet" and "no auth" tooltips it carries are unreachable and every cause --

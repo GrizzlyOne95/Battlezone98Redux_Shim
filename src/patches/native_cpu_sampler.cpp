@@ -51,6 +51,7 @@
 #include "native_cpu_sampler.h"
 #include "bool_token.h"
 #include "diagnostic_output_cap.h"
+#include "diagnostic_switch.h"
 #include "iat_patch.h"
 #include "shim_log.h"
 
@@ -89,6 +90,8 @@ namespace BZROpenShim
         constexpr char kEnvironmentMaxMiB[] = "OPENSHIM_PROFILE_NATIVE_CPU_MAX_MB";
 
         constexpr uint32_t kDefaultHz = 1000;
+        // Whole-session rate when [Diagnostics] HitchLog starts the sampler.
+        constexpr uint32_t kHitchLogHz = 250;
         constexpr uint32_t kMinHz = 50;
         constexpr uint32_t kMaxHz = 4000;
         // A truncated walk loses the root, not the leaf, so a depth that is too
@@ -805,7 +808,8 @@ namespace BZROpenShim
             std::string label;
             if (!ReadEnvironmentValue(kEnvironmentLabel, label) || label.empty())
             {
-                label = "run";
+                // Same default as perf_telemetry.cpp so the two files pair.
+                label = IsHitchLogRequested() ? "hitchlog" : "run";
             }
             for (char& character : label)
             {
@@ -1181,14 +1185,25 @@ namespace BZROpenShim
         }
     }
 
+    bool IsHitchLogRequested()
+    {
+        char value[32] = {};
+        const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+        GetPrivateProfileStringA("Diagnostics", "HitchLog", "0", value,
+                                 static_cast<DWORD>(sizeof(value)), iniPath.c_str());
+        bool enabled = false;
+        return BZROpenShim::BoolToken::TryParse(value, enabled) && enabled;
+    }
+
     bool IsNativeCpuSamplerRequested()
     {
+        // The environment wins in both directions, "0" included.
         std::string value;
-        if (!ReadEnvironmentValue(kEnvironmentSwitch, value))
+        if (ReadEnvironmentValue(kEnvironmentSwitch, value))
         {
-            return false;
+            return BZROpenShim::BoolToken::IsTruthy(value);
         }
-        return BZROpenShim::BoolToken::IsTruthy(value);
+        return IsHitchLogRequested();
     }
 
     void InitializeNativeCpuSampler()
@@ -1202,8 +1217,11 @@ namespace BZROpenShim
             return;
         }
 
+        std::string switchText;
+        const bool startedByHitchLog = !ReadEnvironmentValue(kEnvironmentSwitch, switchText);
         g_RequestedHz = std::clamp(
-            ReadEnvironmentUnsigned(kEnvironmentHz, kDefaultHz), kMinHz, kMaxHz);
+            ReadEnvironmentUnsigned(kEnvironmentHz, startedByHitchLog ? kHitchLogHz : kDefaultHz),
+            kMinHz, kMaxHz);
         g_RequestedDepth = std::clamp(
             ReadEnvironmentUnsigned(kEnvironmentDepth, kDefaultDepth), 1u, kMaxDepth);
         g_DelaySeconds = ReadEnvironmentUnsigned(kEnvironmentDelay, 0);
@@ -1237,6 +1255,15 @@ namespace BZROpenShim
             return;
         }
         InstallExitHook();
+        if (startedByHitchLog)
+        {
+            LogShimA(LogLevel::Warn, kComponent,
+                     "Hitch logging ON ([Diagnostics] HitchLog): CPU sampler at %u Hz for the whole "
+                     "session, frame times in openshim_frames_*.bin; both under the logs folder, "
+                     "capped at %llu MiB. Turn it off in Options -> Experimental -> Hitch Logging when done.",
+                     g_RequestedHz,
+                     static_cast<unsigned long long>(g_MaxOutputBytes / (1024ull * 1024ull)));
+        }
     }
 
     void ShutdownNativeCpuSampler()

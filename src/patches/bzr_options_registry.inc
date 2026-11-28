@@ -1179,6 +1179,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Write a small minidump to the logs folder when the game crashes, keeping the newest 3. "
       "Dumps stay on this PC and are never uploaded; send one with a bug report only if you "
       "choose to. Restart required." },
+    { "Hitch Logging", "Diagnostics", "HitchLog", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Records every frame time and samples the game's CPU call stacks so hitches can be traced to "
+      "their cause. Writes openshim_frames_* and openshim_cpu_samples_* to the logs folder (up to "
+      "about 256 MB, roughly 2 hours). Lowers frame rate slightly; turn off when done. Stays on "
+      "this PC. Restart required." },
 };
 
 // Reset to Stock writes these values, by canonical key, and nothing else.
@@ -1269,5 +1276,5 @@ static const char* const kShimSettingsStockKeepKeys[] =
     "ReticleColor", "ReticleSize", "ReticleThickness", "ReticleOutline", "ReticleOpacity",
     "HitMarkerDuration", "HitMarkerColor", "HitMarkerSize", "HitMarkerOpacity", "StockReticleShader",
     "IntervalSeconds", "BackupExisting", "PilotFlashlightColor", "PilotFlashlightBeam",
-    "CrashMinidumps",
+    "CrashMinidumps", "HitchLog",
 };
