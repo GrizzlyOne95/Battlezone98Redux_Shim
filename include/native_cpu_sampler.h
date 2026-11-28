@@ -13,6 +13,12 @@ namespace BZROpenShim
     // every other diagnostic are unaffected when it is off.
     bool IsNativeCpuSamplerRequested();
 
+    // True when [Diagnostics] HitchLog = 1 (Options -> Experimental ->
+    // Hitch Logging). It turns on frame telemetry and the sampler together, at
+    // kHitchLogHz, with the file label "hitchlog"; each OPENSHIM_* variable
+    // still wins for its own subsystem.
+    bool IsHitchLogRequested();
+
     // Starts the sampler thread. The sampler never writes to game memory and
     // installs no detours: it periodically suspends the other threads of this
     // process, reads EIP plus a bounded EBP chain, resumes them, and appends

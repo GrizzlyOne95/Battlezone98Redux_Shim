@@ -126,6 +126,11 @@ try {
         OPENSHIM_PERF_TELEMETRY = '1'
         OPENSHIM_PROFILE_NATIVE_CPU_LABEL = $label
         OPENSHIM_NEVER_ACTIVATE = '1'
+        # Leftover user-scope sampler settings must not leak into a run.
+        OPENSHIM_PROFILE_NATIVE_CPU_HZ = $null
+        OPENSHIM_PROFILE_NATIVE_CPU_DEPTH = $null
+        OPENSHIM_PROFILE_NATIVE_CPU_DELAY = $null
+        OPENSHIM_PROFILE_NATIVE_CPU_DURATION = $null
         OPENSHIM_NEVER_CAPTURE_MOUSE = '1'
         BZR_ALLOW_FOREGROUND_LAUNCH = $null
         BZR_ALLOW_LAUNCH_WHILE_BUSY = $null

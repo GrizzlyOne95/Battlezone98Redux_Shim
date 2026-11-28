@@ -361,11 +361,12 @@ static unsigned __stdcall PatchThreadProc(void*)
     // The sampling CPU profiler starts last so its first thread enumeration
     // sees the shim's own workers already running: they are threads of this
     // process and their cost has to be visible in the capture rather than
-    // hidden from it. It is dormant unless OPENSHIM_PROFILE_NATIVE_CPU asks
-    // for it.
+    // hidden from it. It is dormant unless OPENSHIM_PROFILE_NATIVE_CPU or
+    // [Diagnostics] HitchLog asks for it.
     // Frame-hitch and address-space telemetry. Starts before the sampler so
     // a sampled run always has frame boundaries recorded beside it. Dormant
-    // unless OPENSHIM_PERF_TELEMETRY or OPENSHIM_PROFILE_NATIVE_CPU asks.
+    // unless OPENSHIM_PERF_TELEMETRY, OPENSHIM_PROFILE_NATIVE_CPU or
+    // [Diagnostics] PerfTelemetry / HitchLog asks.
     PATCH_STAGE(BZROpenShim::InitializePerfTelemetry());
     // Opt-in soak telemetry ([Diagnostics] SoakTelemetry): GPU-stall
     // watchdog, heartbeat and lighting-change lines. Dormant unless asked.
