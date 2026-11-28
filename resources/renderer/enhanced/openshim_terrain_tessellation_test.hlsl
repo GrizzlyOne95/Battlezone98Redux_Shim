@@ -7,8 +7,16 @@
 #define OPENSHIM_RELIEF_AMPLITUDE 0
 #endif
 #ifndef OPENSHIM_TESS_TARGET_PIXELS
-#define OPENSHIM_TESS_TARGET_PIXELS 12
+#define OPENSHIM_TESS_TARGET_PIXELS 24
 #endif
+// Most segments one native 5 m edge can get. Adaptive fractional-odd stops
+// at the odd count below the even cap (see TerrainAdaptiveEdge).
+#if defined(OPENSHIM_TESS_ADAPTIVE)
+#define OPENSHIM_TESS_MAX_SEGMENTS max(1.0, (float)OPENSHIM_TESS_FACTOR - 1.0)
+#else
+#define OPENSHIM_TESS_MAX_SEGMENTS ((float)OPENSHIM_TESS_FACTOR)
+#endif
+#define OPENSHIM_TESS_FINEST_SPACING (5.0 / OPENSHIM_TESS_MAX_SEGMENTS)
 // Paint relief scales the adaptive request: layers that displace less than
 // RELIEF_FULL metres get proportionally fewer segments, down to RELIEF_FLAT.
 #ifndef OPENSHIM_TESS_RELIEF_FLAT
@@ -33,15 +41,18 @@ float4 tessViewport;
 // relief is the larger of the two endpoints' own paint relief scales.
 float TerrainAdaptiveEdge(float4 a, float4 b, float2 viewport, float relief)
 {
+    // Adaptive caps are even (4/8); fractional-odd must stop at the prior
+    // odd segment count so it never exceeds the configured cap.
+    float maxFactor = OPENSHIM_TESS_MAX_SEGMENTS;
     if (!all(isfinite(a)) || !all(isfinite(b)) || !all(isfinite(viewport)) ||
         any(viewport <= 0.0) || any(viewport > 16384.0) || min(a.w,b.w) <= 0.0001)
-        return OPENSHIM_TESS_FACTOR;
+        return maxFactor;
     float2 pixels = (a.xy / a.w - b.xy / b.w) * viewport * 0.5;
     float extent = length(pixels);
-    if (!isfinite(extent)) return OPENSHIM_TESS_FACTOR;
-    // Fractional-even retains at least two segments and moves new samples
-    // continuously between 2 and the configured cap. Never cull invalid edges.
-    return clamp(extent / OPENSHIM_TESS_TARGET_PIXELS * relief, 2.0, OPENSHIM_TESS_FACTOR);
+    if (!isfinite(extent)) return maxFactor;
+    // Fractional-odd allows distant edges to use one segment and transitions
+    // continuously up to the largest odd count under the configured cap.
+    return clamp(extent / OPENSHIM_TESS_TARGET_PIXELS * relief, 1.0, maxFactor);
 }
 #endif
 
@@ -173,11 +184,9 @@ Texture2DArray<float4> terrainPaintControlArray : register(t126);
 // A bilinear tap and its exact derivative per unit of uv (piecewise constant
 // per texel, like the filter), so the relief's slope needs no extra taps.
 struct TerrainPaintTap { float4 v; float4 du; float4 dv; };
-TerrainPaintTap TerrainPaintBilinearGrad(Texture2DArray<float4> tex, float2 uv, uint slice, uint mip, bool wrap)
+TerrainPaintTap TerrainPaintBilinearGradSized(Texture2DArray<float4> tex, float2 uv, uint slice, uint mip, bool wrap, uint2 dimensions)
 {
-    uint width, height, elements, levels;
-    tex.GetDimensions(mip, width, height, elements, levels);
-    int2 size = int2(width, height);
+    int2 size = int2(dimensions);
     float2 pixel = (wrap ? frac(uv) : uv) * float2(size) - 0.5;
     // A clamped axis is flat past the edge texels.
     float2 inside = wrap ? 1.0 : step(0.0, pixel) * step(pixel, float2(size - 1));
@@ -197,29 +206,33 @@ TerrainPaintTap TerrainPaintBilinearGrad(Texture2DArray<float4> tex, float2 uv, 
     return t;
 }
 
+TerrainPaintTap TerrainPaintBilinearGrad(Texture2DArray<float4> tex, float2 uv, uint slice, uint mip, bool wrap)
+{
+    uint width, height, elements, levels;
+    tex.GetDimensions(mip, width, height, elements, levels);
+    return TerrainPaintBilinearGradSized(tex, uv, slice, mip, wrap, uint2(width, height));
+}
+
 float4 TerrainPaintBilinear(Texture2DArray<float4> tex, float2 uv, uint slice, uint mip, bool wrap)
 {
     return TerrainPaintBilinearGrad(tex, uv, slice, mip, wrap).v;
 }
 
-uint TerrainPaintMip(float repeat)
+uint TerrainPaintMip(float repeat, uint width, uint levels)
 {
-    uint width, height, elements, levels;
-    terrainPaintArray.GetDimensions(0, width, height, elements, levels);
     // Sample at roughly the finest tessellated vertex spacing (5 m native
-    // grid / factor); finer texels would only alias between vertices.
-    float spacing = 5.0 / OPENSHIM_TESS_FACTOR;
+    // grid / segments); finer texels would only alias between vertices.
+    float spacing = OPENSHIM_TESS_FINEST_SPACING;
     return uint(clamp(ceil(log2(max(spacing * width / repeat, 1.0))), 0.0, float(levels - 1)));
 }
 
 // Layer height and its slope per world metre.
-float3 TerrainPaintLayerHeightGrad(float2 worldXZ, float repeat, uint slice, bool detile)
+float3 TerrainPaintLayerHeightGrad(float2 worldXZ, float repeat, uint slice, bool detile, uint mip, uint2 dimensions)
 {
     float2 uv = worldXZ / repeat;
-    uint mip = TerrainPaintMip(repeat);
     if (!detile)
     {
-        TerrainPaintTap t = TerrainPaintBilinearGrad(terrainPaintArray, uv, slice, mip, true);
+        TerrainPaintTap t = TerrainPaintBilinearGradSized(terrainPaintArray, uv, slice, mip, true, dimensions);
         return float3(t.v.a, float2(t.du.a, t.dv.a) / repeat);
     }
     // Same offsets as the pixel shader's top projection; outside the band
@@ -228,12 +241,12 @@ float3 TerrainPaintLayerHeightGrad(float2 worldXZ, float repeat, uint slice, boo
     float3 a = 0, b = 0;
     [branch] if (d.t < 1)
     {
-        TerrainPaintTap t = TerrainPaintBilinearGrad(terrainPaintArray, uv + d.a, slice, mip, true);
+        TerrainPaintTap t = TerrainPaintBilinearGradSized(terrainPaintArray, uv + d.a, slice, mip, true, dimensions);
         a = float3(t.v.a, t.du.a, t.dv.a);
     }
     [branch] if (d.t > 0)
     {
-        TerrainPaintTap t = TerrainPaintBilinearGrad(terrainPaintArray, uv + d.b, slice, mip, true);
+        TerrainPaintTap t = TerrainPaintBilinearGradSized(terrainPaintArray, uv + d.b, slice, mip, true, dimensions);
         b = float3(t.v.a, t.du.a, t.dv.a);
     }
     float3 h = lerp(a, b, d.t);
@@ -243,7 +256,11 @@ float3 TerrainPaintLayerHeightGrad(float2 worldXZ, float repeat, uint slice, boo
 
 float TerrainPaintLayerHeight(float2 worldXZ, float repeat, uint slice, bool detile)
 {
-    return TerrainPaintLayerHeightGrad(worldXZ, repeat, slice, detile).x;
+    uint width, height, elements, levels;
+    terrainPaintArray.GetDimensions(0, width, height, elements, levels);
+    uint mip = TerrainPaintMip(repeat, width, levels);
+    uint2 dimensions = max(uint2(width, height) >> mip, 1);
+    return TerrainPaintLayerHeightGrad(worldXZ, repeat, slice, detile, mip, dimensions).x;
 }
 
 // Height and its world XZ slope from one evaluation: every step (bilinear
@@ -253,13 +270,19 @@ float TerrainPaintLayerHeight(float2 worldXZ, float repeat, uint slice, bool det
 float3 TerrainPaintRelief(float2 worldXZ)
 {
     if (!all(isfinite(worldXZ))) return 0.0;
+    uint paintWidth, paintHeight, paintElements, paintLevels;
+    terrainPaintArray.GetDimensions(0, paintWidth, paintHeight, paintElements, paintLevels);
+    uint controlWidth, controlHeight, controlElements, controlLevels;
+    TERRAIN_PAINT_CONTROL_ARRAY.GetDimensions(0, controlWidth, controlHeight, controlElements, controlLevels);
+    uint2 controlDimensions = uint2(controlWidth, controlHeight);
     float2 span = OPENSHIM_PAINT_BOUNDS.zw - OPENSHIM_PAINT_BOUNDS.xy;
     float2 paintUV = (worldXZ - OPENSHIM_PAINT_BOUNDS.xy) / span;
     float3 control[OPENSHIM_PAINT_LAYERS];
     float3 total = 0;
     [unroll] for (int b = 0; b < OPENSHIM_PAINT_LAYERS / 4; ++b)
     {
-        TerrainPaintTap t = TerrainPaintBilinearGrad(TERRAIN_PAINT_CONTROL_ARRAY, paintUV, TERRAIN_PAINT_CONTROL_SLICE(b), 0, false);
+        TerrainPaintTap t = TerrainPaintBilinearGradSized(TERRAIN_PAINT_CONTROL_ARRAY, paintUV,
+            TERRAIN_PAINT_CONTROL_SLICE(b), 0, false, controlDimensions);
         [unroll] for (int c = 0; c < 4; ++c)
         {
             control[b * 4 + c] = t.v[c] > 0 ? float3(t.v[c], t.du[c] / span.x, t.dv[c] / span.y) : 0.0;
@@ -280,7 +303,12 @@ float3 TerrainPaintRelief(float2 worldXZ)
     {
         heights[i] = float3(0.5, 0, 0);
         [branch] if (OpenShimPaintPresent(weights, i))
-            heights[i] = TerrainPaintLayerHeightGrad(worldXZ, openShimPaintRepeats[i], uint(OpenShimPaintSlice(i, 5)), openShimPaintDetile[i] > 0);
+        {
+            uint mip = TerrainPaintMip(openShimPaintRepeats[i], paintWidth, paintLevels);
+            uint2 dimensions = max(uint2(paintWidth, paintHeight) >> mip, 1);
+            heights[i] = TerrainPaintLayerHeightGrad(worldXZ, openShimPaintRepeats[i],
+                uint(OpenShimPaintSlice(i, 5)), openShimPaintDetile[i] > 0, mip, dimensions);
+        }
     }
     // OpenShimPaintSelect, differentiated: it is piecewise linear.
     float3 lifted[OPENSHIM_PAINT_LAYERS];
@@ -313,14 +341,14 @@ float3 TerrainPaintRelief(float2 worldXZ)
     // without crater layers, and so no crater slope either, skips it.
     [branch] if (any(craterMix != 0))
     {
-        OpenShimCrater crater = OpenShimCraterField(worldXZ, OPENSHIM_PAINT_CRATERS, 5.0 / OPENSHIM_TESS_FACTOR);
+        OpenShimCrater crater = OpenShimCraterField(worldXZ, OPENSHIM_PAINT_CRATERS, OPENSHIM_TESS_FINEST_SPACING);
         value += float3(crater.h * craterMix.x, crater.slope * craterMix.x + crater.h * craterMix.yz);
     }
 #endif
 #if defined(OPENSHIM_PAINT_DETAIL)
     [branch] if (any(detailMix != 0))
     {
-        OpenShimCrater detail = OpenShimDetailField(worldXZ, OPENSHIM_PAINT_DETAIL, 5.0 / OPENSHIM_TESS_FACTOR);
+        OpenShimCrater detail = OpenShimDetailField(worldXZ, OPENSHIM_PAINT_DETAIL, OPENSHIM_TESS_FINEST_SPACING);
         value += float3(detail.h * detailMix.x, detail.slope * detailMix.x + detail.h * detailMix.yz);
     }
 #endif
@@ -342,6 +370,54 @@ float TerrainPaintReliefScale(float2 worldXZ)
         banks[b] = TerrainPaintBilinear(TERRAIN_PAINT_CONTROL_ARRAY, paintUV, TERRAIN_PAINT_CONTROL_SLICE(b), 0, false);
     float span = OpenShimPaintDot(OpenShimPaintNormalize(banks), openShimPaintReliefMeters) * OPENSHIM_PAINT_HEIGHT_SCALE;
     return isfinite(span) ? lerp(OPENSHIM_TESS_RELIEF_FLAT, 1.0, saturate(span / OPENSHIM_TESS_RELIEF_FULL)) : 1.0;
+}
+#endif
+
+#if (defined(OPENSHIM_PAINT_BAKE) || defined(OPENSHIM_PAINT_BAKED)) && !defined(OPENSHIM_RELIEF_BAKE_SPACING)
+#error The relief bake needs its texel spacing
+#endif
+#if defined(OPENSHIM_PAINT_BAKE)
+// Both functions above are static in world XZ, so one dispatch per paint
+// change stores them on the finest vertex lattice: texel (i,j) sits at
+// bounds.xy + (i,j) * spacing, where native vertices (bounds.xy + k * 5 m)
+// and integer-partitioned tessellated vertices land. Relief in xyz, the
+// hull's relief scale in w.
+RWTexture2D<float4> terrainReliefBakeOut : register(u0);
+[numthreads(8,8,1)]
+void TerrainReliefBake(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height;
+    terrainReliefBakeOut.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    float2 xz = OPENSHIM_PAINT_BOUNDS.xy + float2(id.xy) * OPENSHIM_RELIEF_BAKE_SPACING;
+#if defined(OPENSHIM_TESS_ADAPTIVE)
+    float scale = TerrainPaintReliefScale(xz);
+#else
+    float scale = 1.0;
+#endif
+    terrainReliefBakeOut[id.xy] = float4(TerrainPaintRelief(xz), scale);
+}
+#endif
+
+#if defined(OPENSHIM_PAINT_BAKED)
+Texture2D<float4> terrainReliefBaked : register(t125);
+// Manual bilinear of the bake on its vertex lattice, clamped at its edge.
+// No sampler: the DS and HS have none of their own.
+float4 TerrainReliefBakedSample(float2 worldXZ)
+{
+    uint width, height;
+    terrainReliefBaked.GetDimensions(width, height);
+    if (!all(isfinite(worldXZ)) || width < 1 || height < 1) return float4(0, 0, 0, 1);
+    float2 pixel = clamp((worldXZ - OPENSHIM_PAINT_BOUNDS.xy) / OPENSHIM_RELIEF_BAKE_SPACING,
+        0.0, float2(width, height) - 1.0);
+    int2 lo = int2(floor(pixel));
+    int2 hi = min(lo + 1, int2(width - 1, height - 1));
+    float2 f = pixel - float2(lo);
+    float4 a = terrainReliefBaked.Load(int3(lo, 0));
+    float4 b = terrainReliefBaked.Load(int3(hi.x, lo.y, 0));
+    float4 c = terrainReliefBaked.Load(int3(lo.x, hi.y, 0));
+    float4 d = terrainReliefBaked.Load(int3(hi, 0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 #endif
 #endif
@@ -414,7 +490,9 @@ TerrainTessFactors TerrainPatchConstants(InputPatch<TerrainTessVertex, 3> p)
     TerrainTessFactors f;
 #if defined(OPENSHIM_TESS_ADAPTIVE)
     float relief[3] = { 1.0, 1.0, 1.0 };
-#if defined(OPENSHIM_PAINT_HEIGHT)
+#if defined(OPENSHIM_PAINT_BAKED)
+    [unroll] for (int i = 0; i < 3; ++i) relief[i] = TerrainReliefBakedSample(p[i].hdUV).w;
+#elif defined(OPENSHIM_PAINT_HEIGHT)
     [unroll] for (int i = 0; i < 3; ++i) relief[i] = TerrainPaintReliefScale(p[i].hdUV);
 #endif
     f.edge[0] = TerrainAdaptiveEdge(p[1].position,p[2].position,tessViewport.xy,max(relief[1],relief[2]));
@@ -434,7 +512,7 @@ TerrainTessFactors TerrainPatchConstants(InputPatch<TerrainTessVertex, 3> p)
 
 [domain("tri")]
 #if defined(OPENSHIM_TESS_ADAPTIVE)
-[partitioning("fractional_even")]
+[partitioning("fractional_odd")]
 #else
 [partitioning("integer")]
 #endif
@@ -486,7 +564,11 @@ TerrainTessVertex TerrainDomain(TerrainTessFactors f, float3 b : SV_DomainLocati
 #if defined(OPENSHIM_PAINT_HEIGHT)
     // hdUV is world XZ and object XZ differs only by translation, so the
     // world-space gradient is already the object-space one.
+#if defined(OPENSHIM_PAINT_BAKED)
+    float3 relief = TerrainReliefBakedSample(o.hdUV).xyz;
+#else
     float3 relief = TerrainPaintRelief(o.hdUV);
+#endif
 #elif defined(OPENSHIM_HEIGHT_TEST)
     float3 relief = TerrainHeightRelief(o.uv,
         TerrainReliefObjectXZ(p[0].viewPosition, reliefInverseWorldView),

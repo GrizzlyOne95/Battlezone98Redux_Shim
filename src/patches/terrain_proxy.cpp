@@ -26,6 +26,7 @@
 #include <Windows.h>
 #include <bcrypt.h>
 #include <d3d11.h>
+#include <d3dcompiler.h>
 #include <wrl/client.h>
 #include "terrain_height_texture.h"
 #include "terrain_height_domain_binding.h"
@@ -258,12 +259,13 @@ namespace BZROpenShim
             bool proxyVisible = true;
             bool tessellationTest = false;
             bool tessellationAdaptive = false;
+            bool tessellationReliefBake = false;
             std::string surfaceManifest;
             std::string geometryExport;
             bool geometryLive=false;
             bool geometryEntities=false;
             bool geometryBuildings=false;
-            float tessellationTargetPixels = 12.0f;
+            float tessellationTargetPixels = 24.0f;
             bool tessellationWireframe = false;
             int tessellationFactor = 2;
             bool microReliefTest = false;
@@ -1019,7 +1021,8 @@ namespace BZROpenShim
                 config.semanticFrameCaptureMinCoverage = 0.005f;
             config.tessellationTest = IsEnvEnabled("OPENSHIM_TERRAIN_TESSELLATION_TEST");
             config.tessellationAdaptive = IsEnvEnabled("OPENSHIM_TERRAIN_TESSELLATION_ADAPTIVE");
-            float targetPixels = 12.0f;
+            config.tessellationReliefBake = IsEnvEnabled("OPENSHIM_TERRAIN_TESSELLATION_RELIEF_BAKE");
+            float targetPixels = 24.0f;
             if (ReadEnvFloat("OPENSHIM_TERRAIN_TESSELLATION_TARGET_PIXELS", targetPixels) &&
                 std::isfinite(targetPixels) && targetPixels >= 4.0f && targetPixels <= 64.0f)
                 config.tessellationTargetPixels = targetPixels;
@@ -2994,7 +2997,6 @@ namespace BZROpenShim
             using FnRgmGroupExists = bool(__thiscall*)(void*, const std::string&);
             using FnRgmCreate = void(__thiscall*)(void*, const std::string&, bool);
             using FnRgmAddLocation = void(__thiscall*)(void*, const std::string&, const std::string&, const std::string&, bool, bool);
-            using FnRgmInit = void(__thiscall*)(void*, const std::string&);
             static std::set<std::string> attempted;
             if (g_hdManifest.path.empty()) return;
             const std::string dir = g_hdManifest.path.parent_path().string();
@@ -3013,10 +3015,8 @@ namespace BZROpenShim
                     "?createResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
                 const auto addLocation = Resolve<FnRgmAddLocation>(ogre,
                     "?addResourceLocation@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@00_N1@Z");
-                const auto init = Resolve<FnRgmInit>(ogre,
-                    "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
                 void* manager = getRgm ? getRgm() : nullptr;
-                if (!manager || !groupExists || !create || !addLocation || !init)
+                if (!manager || !groupExists || !create || !addLocation)
                 {
                     LogShimA(LogLevel::Warn, "terrain-hd",
                         "[TERRAIN-HD] Ogre resource manager unavailable; cannot mount pack folder=\"%s\"",
@@ -3033,8 +3033,12 @@ namespace BZROpenShim
                 const std::string group = "OpenShimTerrainHd";
                 if (!groupExists(manager, group))
                     create(manager, group, false);
+                // addResourceLocation indexes the folder's files, which is all a
+                // texture load by name needs. Initialising the group would also
+                // parse every script there: the pack folder is usually the CR mod
+                // folder, so stock missions paid ~1.4 s parsing 428 CR scripts
+                // and loaded CR's materials beside stock ones.
                 addLocation(manager, dir, "FileSystem", group, false, false);
-                init(manager, group);
                 LogShimA(LogLevel::Info, "terrain-hd",
                     "[TERRAIN-HD] mounted pack folder group=%s path=\"%s\"",
                     group.c_str(), dir.c_str());
@@ -6451,6 +6455,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
     {
         if (!g_heightActive.load(std::memory_order_relaxed)) return;
         std::lock_guard<std::mutex> lock(g_heightMutex);
+        DispatchTerrainReliefBake(context, shader);
         g_heightBinding.Select(context, shader);
     }
 
