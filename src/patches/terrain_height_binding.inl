@@ -1,5 +1,5 @@
 // Owned domain-only texture binding. The existing exact renderer/terrain gates
-// qualify shader creation; the public D3D11 shader setter is the lifetime seam.
+// qualify shader creation; Ogre's program bind/unbind (thunk hooks) is the lifetime seam.
 using Microsoft::WRL::ComPtr;
 std::mutex g_heightMutex;
 std::atomic<bool> g_heightHookReady{false};

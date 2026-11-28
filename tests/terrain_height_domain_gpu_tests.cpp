@@ -164,6 +164,17 @@ void Capture(triangle TerrainTessVertex input[3],inout TriangleStream<TerrainTes
             check(restored.Get()==foreign.Get(),"mission cleanup failed to restore prior resource");
         }
         {
+            // Ogre's ClearState on a render-target switch empties the slot with
+            // no unbind; the next owned bind must put the height back.
+            BZROpenShim::TerrainHeight::DomainBinding binding;
+            binding.view=sentinel; binding.domains.emplace_back(domain.Get());
+            context->DSSetShader(domain.Get(),nullptr,0); binding.Select(context.Get(),domain.Get());
+            ID3D11ShaderResourceView* cleared=nullptr; context->DSSetShaderResources(127,1,&cleared); // ClearState's effect on our slot
+            context->DSSetShader(domain.Get(),nullptr,0); binding.Select(context.Get(),domain.Get());
+            check(binding.Bound(context.Get())&&binding.binds==2,"owned bind after ClearState left the height unbound");
+            binding.Reset();
+        }
+        {
             // A split paint control array rides slot 126 beside the height
             // array and restores in step with it.
             BZROpenShim::TerrainHeight::DomainBinding binding;

@@ -62,7 +62,18 @@ namespace BZROpenShim::TerrainHeight
             if (!next || next->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) return;
             const bool owned = Owns(shader);
             if (context && (!owned || context.Get() != next)) RestoreSlot();
-            if (!owned || context) return;
+            if (owned && context)
+            {
+                // Ogre's ClearState (every render-target switch) empties our
+                // slots without an unbind; rebind when the slot lost the view.
+                Ptr<ID3D11ShaderResourceView> current;
+                next->DSGetShaderResources(kSlot, 1, &current);
+                if (current.Get() == view.Get()) return;
+                context.Reset(); previous.Reset(); previousHull.Reset();
+                previousControl.Reset(); previousControlHull.Reset();
+                previousBaked.Reset(); previousBakedHull.Reset();
+            }
+            if (!owned) return;
             next->DSGetShaderResources(kSlot, 1, &previous);
             next->HSGetShaderResources(kSlot, 1, &previousHull);
             context = next;

@@ -153,9 +153,6 @@ namespace BZROpenShim
 
         using FnContextPSSetShaderResources = void(STDMETHODCALLTYPE*)(
             ID3D11DeviceContext*, UINT, UINT, ID3D11ShaderResourceView* const*);
-        using FnContextDSSetShader = void(STDMETHODCALLTYPE*)(
-            ID3D11DeviceContext*, ID3D11DomainShader*, ID3D11ClassInstance* const*, UINT);
-        FnContextDSSetShader g_RealDSSetShader = nullptr;
 
         using FnContextOMSetRenderTargets = void(STDMETHODCALLTYPE*)(
             ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*);
@@ -1554,12 +1551,129 @@ namespace BZROpenShim
             }
         }
 
-        void STDMETHODCALLTYPE HookDSSetShader(ID3D11DeviceContext* self,
-            ID3D11DomainShader* shader, ID3D11ClassInstance* const* classes, UINT count)
+        // Owned terrain height binding seam: Ogre's own D3D11RenderSystem
+        // program binds. Not the context's DSSetShader slot: d3d11.dll
+        // rewrites the immediate context's in-object dispatch table after the
+        // first frames, which silently dropped that vtable hook (no binds in a
+        // whole mission). Ogre's vtable points at incremental-link jump thunks,
+        // so swapping the thunk catches every call and nothing rewrites it.
+        using FnOgreBindGpuProgram = void(__thiscall*)(void* renderSystem, void* program);
+        using FnOgreUnbindGpuProgram = void(__thiscall*)(void* renderSystem, int type);
+        using FnOgreRsGetDevice = void*(__thiscall*)(void* renderSystem);
+        using FnOgreDeviceGetContext = ID3D11DeviceContext*(__thiscall*)(void* device);
+        using FnOgreGetDomainShader = ID3D11DomainShader*(__thiscall*)(void* program);
+        FnOgreBindGpuProgram g_RealOgreBindGpuProgram = nullptr;
+        FnOgreUnbindGpuProgram g_RealOgreUnbindGpuProgram = nullptr;
+        bool g_OgreBindHooksInstalled = false;
+        FnOgreRsGetDevice g_OgreRsGetDevice = nullptr;
+        FnOgreDeviceGetContext g_OgreDeviceGetContext = nullptr;
+        FnOgreGetDomainShader g_OgreGetDomainShader = nullptr;
+        std::mutex g_OgreBindHookMutex;
+        constexpr int kOgreDomainProgramType = 3; // Ogre 1.10 GPT_DOMAIN_PROGRAM
+
+        ID3D11DeviceContext* OgreImmediateContext(void* renderSystem)
         {
-            g_RealDSSetShader(self, shader, classes, count);
-            try { TerrainHeightDomainChanged(self, shader); }
-            catch (...) { NoteObservationThrew("DSSetShader height binding"); }
+            void* device = renderSystem ? g_OgreRsGetDevice(renderSystem) : nullptr;
+            return device ? g_OgreDeviceGetContext(device) : nullptr;
+        }
+
+        void __fastcall HookOgreBindGpuProgram(void* self, void*, void* program)
+        {
+            g_RealOgreBindGpuProgram(self, program);
+            try
+            {
+                // D3D11RenderSystem binds only D3D11HLSLProgram; the domain
+                // shader is null for every other program type.
+                ID3D11DomainShader* shader = program ? g_OgreGetDomainShader(program) : nullptr;
+                if (shader) TerrainHeightDomainChanged(OgreImmediateContext(self), shader);
+            }
+            catch (...) { NoteObservationThrew("Ogre bindGpuProgram height binding"); }
+        }
+
+        void __fastcall HookOgreUnbindGpuProgram(void* self, void*, int type)
+        {
+            g_RealOgreUnbindGpuProgram(self, type);
+            if (type != kOgreDomainProgramType) return;
+            try { TerrainHeightDomainChanged(OgreImmediateContext(self), nullptr); }
+            catch (...) { NoteObservationThrew("Ogre unbindGpuProgram height binding"); }
+        }
+
+        struct OgreThunk { const char* exportName; const uint8_t* prologue; void* hook; void** real; uint8_t* thunk; uint8_t bytes[5]; };
+
+        // One locked 8-byte exchange, as in the D3D11 buffer restore: no
+        // thread needs suspending, and a mismatch leaves the thunk alone.
+        bool SwapOgreThunk(uint8_t* address, const uint8_t* from, const uint8_t* to)
+        {
+            if ((reinterpret_cast<uintptr_t>(address) & 63u) > 56u) return false;
+            DWORD oldProtect = 0;
+            if (!VirtualProtect(address, 8, PAGE_EXECUTE_READWRITE, &oldProtect)) return false;
+            LONG64 current = 0;
+            std::memcpy(&current, address, sizeof(current));
+            bool swapped = false;
+            if (std::memcmp(&current, from, 5) == 0)
+            {
+                LONG64 replacement = current;
+                std::memcpy(&replacement, to, 5);
+                swapped = InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(address), replacement, current) == current;
+            }
+            DWORD ignored = 0;
+            VirtualProtect(address, 8, oldProtect, &ignored);
+            FlushInstructionCache(GetCurrentProcess(), address, 8);
+            return swapped;
+        }
+
+        bool InstallOgreProgramBindHooks()
+        {
+            std::lock_guard<std::mutex> lock(g_OgreBindHookMutex);
+            if (g_OgreBindHooksInstalled) return true;
+            const HMODULE renderer = GetModuleHandleW(L"RenderSystem_Direct3D11.dll");
+            if (!renderer) return false;
+            g_OgreRsGetDevice = reinterpret_cast<FnOgreRsGetDevice>(GetProcAddress(renderer, "?_getDevice@D3D11RenderSystem@Ogre@@QAEAAVD3D11Device@2@XZ"));
+            g_OgreDeviceGetContext = reinterpret_cast<FnOgreDeviceGetContext>(GetProcAddress(renderer, "?GetImmediateContext@D3D11Device@Ogre@@QAEPAUID3D11DeviceContext@@XZ"));
+            g_OgreGetDomainShader = reinterpret_cast<FnOgreGetDomainShader>(GetProcAddress(renderer, "?getDomainShader@D3D11HLSLProgram@Ogre@@QBEPAUID3D11DomainShader@@XZ"));
+            // Retail GOG/Steam RenderSystem_Direct3D11.dll (SHA-256 78A1D8E1...0AAE0):
+            // bind: push ebp; mov ebp,esp; push -1. unbind: push ebp; mov ebp,esp; push esi; push edi.
+            static const uint8_t kBindPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
+            static const uint8_t kUnbindPrologue[5] = {0x55, 0x8B, 0xEC, 0x56, 0x57};
+            void* realBind = nullptr;
+            void* realUnbind = nullptr;
+            OgreThunk sites[] = {
+                {"?bindGpuProgram@D3D11RenderSystem@Ogre@@UAEXPAVGpuProgram@2@@Z", kBindPrologue,
+                 reinterpret_cast<void*>(&HookOgreBindGpuProgram), &realBind, nullptr, {}},
+                {"?unbindGpuProgram@D3D11RenderSystem@Ogre@@UAEXW4GpuProgramType@2@@Z", kUnbindPrologue,
+                 reinterpret_cast<void*>(&HookOgreUnbindGpuProgram), &realUnbind, nullptr, {}},
+            };
+            if (!g_OgreRsGetDevice || !g_OgreDeviceGetContext || !g_OgreGetDomainShader) return false;
+            for (OgreThunk& site : sites)
+            {
+                site.thunk = reinterpret_cast<uint8_t*>(GetProcAddress(renderer, site.exportName));
+                if (!site.thunk || site.thunk[0] != 0xE9) return false;
+                std::memcpy(site.bytes, site.thunk, 5);
+                int32_t rel = 0; std::memcpy(&rel, site.thunk + 1, sizeof(rel));
+                auto* body = site.thunk + 5 + rel;
+                if (std::memcmp(body, site.prologue, 5) != 0) return false;
+                *site.real = body;
+            }
+            g_RealOgreBindGpuProgram = reinterpret_cast<FnOgreBindGpuProgram>(realBind);
+            g_RealOgreUnbindGpuProgram = reinterpret_cast<FnOgreUnbindGpuProgram>(realUnbind);
+            size_t written = 0;
+            uint8_t jumps[2][5]{};
+            for (; written < 2; ++written)
+            {
+                OgreThunk& site = sites[written];
+                const int32_t rel = static_cast<int32_t>(reinterpret_cast<intptr_t>(site.hook) - reinterpret_cast<intptr_t>(site.thunk + 5));
+                jumps[written][0] = 0xE9; std::memcpy(jumps[written] + 1, &rel, sizeof(rel));
+                if (!SwapOgreThunk(site.thunk, site.bytes, jumps[written])) break;
+            }
+            if (written != 2)
+            {
+                for (size_t i = 0; i < written; ++i) SwapOgreThunk(sites[i].thunk, jumps[i], sites[i].bytes);
+                // The real pointers stay set: a render thread may already be
+                // inside a hook, and a failed rollback still jumps there.
+                return false;
+            }
+            g_OgreBindHooksInstalled = true;
+            return true;
         }
 
         void STDMETHODCALLTYPE HookOMSetRenderTargets(
@@ -1773,13 +1887,6 @@ namespace BZROpenShim
                 LogCurrentViewports(context, "device-capture");
             }
 
-            if (g_TerrainProbeEnabled.load(std::memory_order_acquire) ||
-                g_HeightBindingRequested.load(std::memory_order_acquire))
-            {
-                const bool domainHook = PatchComVtableEntry(context, TerrainHeight::kDomainShaderSetterSlot, &HookDSSetShader,
-                    g_RealDSSetShader, "ID3D11DeviceContext::DSSetShader (owned terrain height)");
-                if (domainHook) { TerrainHeightDomainHookInstalled(); ++attached; }
-            }
             if (g_TerrainProbeEnabled.load(std::memory_order_acquire))
             {
                 attached += PatchComVtableEntry(
@@ -2310,15 +2417,11 @@ namespace BZROpenShim
     {
         if (!device || !g_HeightBindingRequested.load(std::memory_order_acquire))
             return;
-        ID3D11DeviceContext* context = nullptr;
-        device->GetImmediateContext(&context);
-        if (!context)
-            return;
-        // AlreadyHooked counts as success, so a context the observers did reach is a no-op.
-        if (PatchComVtableEntry(context, TerrainHeight::kDomainShaderSetterSlot, &HookDSSetShader,
-                g_RealDSSetShader, "ID3D11DeviceContext::DSSetShader (owned terrain height, late)"))
+        const bool installed = InstallOgreProgramBindHooks();
+        LogShimA(installed ? LogLevel::Info : LogLevel::Warn, "terrain-height",
+            "[TERRAIN-HEIGHT] Ogre program bind hooks %s", installed ? "installed" : "unavailable (renderer build not recognised); height binding off");
+        if (installed)
             TerrainHeightDomainHookInstalled();
-        context->Release();
     }
 
     void ShutdownDx11ColorSpaceDiagnostic()
