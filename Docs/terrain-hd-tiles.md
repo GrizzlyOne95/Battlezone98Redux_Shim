@@ -115,8 +115,12 @@ UVs and updates normals/tangents, clip/depth and shadow receiver coordinates.
 It replaces noise and does not also generate matching normal-map slopes.
 Collision, shadow casting and DXR terrain geometry remain separate.
 
-The public D3D11 `DSSetShader` hook (ordinal pinned against the Windows SDK)
-binds t127 only for exact owned domain shader COM objects. Leaving them restores
+Hooks on Ogre's `D3D11RenderSystem::bindGpuProgram`/`unbindGpuProgram` (their
+export jump thunks, checked against the retail renderer's prologues) bind t127
+only for exact owned domain shader COM objects. A context `DSSetShader` vtable
+hook is not used: d3d11.dll rewrites the immediate context's dispatch table
+after the first frames and the hook silently stopped firing. A bind that finds
+the slot emptied by Ogre's `ClearState` (render-target switch) rebinds it. Leaving them restores
 the previous slot; a foreign replacement is preserved. Mission/profile cleanup
 restores any remaining scope and releases owned resources. PS bindings are
 untouched. No requested height means no height allocation or substitution.
