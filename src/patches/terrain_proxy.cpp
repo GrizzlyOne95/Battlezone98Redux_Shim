@@ -2997,7 +2997,6 @@ namespace BZROpenShim
             using FnRgmGroupExists = bool(__thiscall*)(void*, const std::string&);
             using FnRgmCreate = void(__thiscall*)(void*, const std::string&, bool);
             using FnRgmAddLocation = void(__thiscall*)(void*, const std::string&, const std::string&, const std::string&, bool, bool);
-            using FnRgmInit = void(__thiscall*)(void*, const std::string&);
             static std::set<std::string> attempted;
             if (g_hdManifest.path.empty()) return;
             const std::string dir = g_hdManifest.path.parent_path().string();
@@ -3016,10 +3015,8 @@ namespace BZROpenShim
                     "?createResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
                 const auto addLocation = Resolve<FnRgmAddLocation>(ogre,
                     "?addResourceLocation@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@00_N1@Z");
-                const auto init = Resolve<FnRgmInit>(ogre,
-                    "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
                 void* manager = getRgm ? getRgm() : nullptr;
-                if (!manager || !groupExists || !create || !addLocation || !init)
+                if (!manager || !groupExists || !create || !addLocation)
                 {
                     LogShimA(LogLevel::Warn, "terrain-hd",
                         "[TERRAIN-HD] Ogre resource manager unavailable; cannot mount pack folder=\"%s\"",
@@ -3036,8 +3033,12 @@ namespace BZROpenShim
                 const std::string group = "OpenShimTerrainHd";
                 if (!groupExists(manager, group))
                     create(manager, group, false);
+                // addResourceLocation indexes the folder's files, which is all a
+                // texture load by name needs. Initialising the group would also
+                // parse every script there: the pack folder is usually the CR mod
+                // folder, so stock missions paid ~1.4 s parsing 428 CR scripts
+                // and loaded CR's materials beside stock ones.
                 addLocation(manager, dir, "FileSystem", group, false, false);
-                init(manager, group);
                 LogShimA(LogLevel::Info, "terrain-hd",
                     "[TERRAIN-HD] mounted pack folder group=%s path=\"%s\"",
                     group.c_str(), dir.c_str());
