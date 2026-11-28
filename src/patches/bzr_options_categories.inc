@@ -86,7 +86,7 @@ static const char* const kShimCategoryFixes[] = {
     "Tug Cargo Deploy", "Recycle Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
     "Precise Timestep", "Music Track Start", "Map List Fixes" };
 static const char* const kShimCategoryPerformance[] = {
-    "Thread Scheduling", "Craft Culling", "Effect Batching", "Effect Sort" };
+    "Thread Scheduling", "Craft Culling", "Effect Batching", "Effect Sort", "FPS Overlay" };
 static const char* const kShimCategoryNetwork[] = {
     "Net Route", "UDP Port", "Net Improvements", "Net Tuning", "Remote Smoothing", "Ping-Aware Retry", "Stock Factions",
     "Map Filters+", "Lobby Ban Button", "Lobby Readouts", "Lobby Briefing", "Persistent Mutes",
@@ -163,7 +163,7 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
         kShimCategoryExperimental),
     // Subpage reached from Video.
     BZR_SHIM_CATEGORY("Performance", "PERFORMANCE",
-        "CPU and scheduling tunables for busy scenes. Rendering and timing only; the picture is unchanged.",
+        "CPU and scheduling tunables for busy scenes, and an FPS readout. Rendering and timing only; the picture is unchanged apart from that readout.",
         kShimCategoryPerformance),
     // Subpage reached from Gameplay.
     BZR_SHIM_CATEGORY("AI Behavior", "AI BEHAVIOR",
