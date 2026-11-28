@@ -44,4 +44,7 @@ namespace BZROpenShim
     // True when a single-player mission is live and no pause/shell UI owns
     // the screen: the save gate without its fault latch. Main thread only.
     bool IsMissionLiveForLoad(const char*& reason);
+
+    // True while an OpenShim autosave or QuickSave is inside SaveGame.
+    bool IsOpenShimSaveInProgress();
 }

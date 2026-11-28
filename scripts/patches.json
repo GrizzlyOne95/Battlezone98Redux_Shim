@@ -5880,6 +5880,18 @@
       "identity": "LinkCopy (0x0043BDC0): push 0x00874180 (\"LinkCopy with NULL go\n\"); call BzrNetLogger. The stock log throttle rate-limits it"
     },
     {
+      "name": "LuaSaveTableWriter",
+      "address": "0x0050A270",
+      "expected": "55 8B EC 83 EC 38 83 7D 10 00 7D 16 8B 45 0C 50",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) recursive Lua save-table serializer, __cdecl(file, lua_State*, index, depth) (body to 0x0050A79A): writes each key and value and also prints every token through BzrNetLogger 0x007D6A70 (\"]=\", braces, \"func%p\", \"thread%p\", matrices): 13 calls at +0x80 +0xD3 +0x113 +0x15C +0x1A4 +0x249 +0x27E +0x2A1 +0x2E8 +0x30B +0x3ED +0x4E8 +0x51F. Callers: itself (0x0050A504, 0x0050A527) and LuaSaveWriter. The stock log throttle quiets those calls during an OpenShim save"
+    },
+    {
+      "name": "LuaSaveWriter",
+      "address": "0x0050A7C0",
+      "expected": "55 8B EC 83 EC 18 89 4D FC 0F B6 05 B7 73 91 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) mission Lua Save writer, __thiscall(mission, file) (body to 0x0050A968): calls the script Save() and writes each returned value with LuaSaveTableWriter, printing \"-- Save %d\" and a separator through BzrNetLogger at +0x119 and +0x15C. Callers 0x004F689E (SaveGame path), 0x004F79EB, 0x004F7B54. The stock log throttle quiets those two calls during an OpenShim save"
+    },
+    {
       "name": "GasCopyPoolInit",
       "address": "0x0043BD20",
       "expected": "55 8B EC 83 EC 08 C7 45 FC E8 C2 60 02 C7 45 F8 00 00 00 00 EB 09 8B 45 F8 83 C0 01 89 45 F8 83 7D F8 64 73 34 8B 4D FC C7 01 FF FF FF FF 8B 55 F8 83 EA 01 8B 45 FC 89 50 04 8B 4D FC C7 41 08 00 00 00 00 8B 55 FC C7 42 0C 00 00 00 00 8B 45 FC 83 C0 10 89 45 FC EB BD 8B 4D F8 83 E9 01 89 0D E4 C2 60 02 8B 55 F8 89 15 54 C2 60 02 A1 54 C2 60 02 A3 28 C9 60 02 8B E5 5D C3",

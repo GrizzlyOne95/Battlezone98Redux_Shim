@@ -1002,6 +1002,9 @@ namespace BZROpenShim
         void InstallBzrNetRouteObserverIfPossible();
         void InstallCommunityKeyAuthHookIfPossible();
         void InstallStockLogThrottleIfPossible();
+        // Lua save-dump lines the stock log throttle skipped since the last
+        // call (OpenShim autosave/QuickSave only).
+        long TakeQuietedLuaSaveLogLines();
         void InstallAttackTaskLazyNearestIfRequested();
         void InstallMapFilterExtrasIfEnabled();
         // Hands a character to the Create Game map search box while it is

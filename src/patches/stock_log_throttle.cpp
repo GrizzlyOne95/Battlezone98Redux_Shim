@@ -1,4 +1,5 @@
 #include "BZROpenShim.h"
+#include "autosave.h"
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "openshim_env_config.h"
@@ -16,6 +17,12 @@
 // gas_copy_pool.cpp enlarges the pool, and this rate-limits the two LinkCopy
 // log calls for whatever still runs it dry: the first line is logged as
 // before, later ones as one count every 10 s.
+//
+// SaveGame also prints the mission's whole Lua Save() state, one token per
+// BzrNetLogger call (LuaSaveTableWriter and LuaSaveWriter): about 2,500 lines
+// and 170 ms of a 250 ms Mars 2 autosave, each going through
+// OutputDebugStringA, the console and BZLogger. During an OpenShim autosave or
+// QuickSave those calls are skipped; menu and mission saves still log.
 // OPENSHIM_STOCK_LOG_UNTHROTTLED=1 leaves the stock behaviour alone.
 namespace BZROpenShim::Hooks
 {
@@ -28,6 +35,18 @@ namespace BZROpenShim::Hooks
         uint32_t g_LoggerAddr = 0;
         uint32_t g_OutOfCopiesCallAddr = 0;
         uint32_t g_NullGoCallAddr = 0;
+        uint32_t g_LuaSaveTableWriterAddr = 0;
+        uint32_t g_LuaSaveWriterAddr = 0;
+
+        // BzrNetLogger calls inside the two Lua save writers, as offsets from
+        // each function's start (see their patches.json rows).
+        constexpr uint16_t kLuaSaveTableWriterLogCalls[] = {
+            0x080, 0x0D3, 0x113, 0x15C, 0x1A4, 0x249, 0x27E,
+            0x2A1, 0x2E8, 0x30B, 0x3ED, 0x4E8, 0x51F,
+        };
+        constexpr uint16_t kLuaSaveWriterLogCalls[] = { 0x119, 0x15C };
+
+        volatile LONG g_QuietedLuaSaveLines = 0;
 
         bool g_Installed = false;
 
@@ -67,6 +86,64 @@ namespace BZROpenShim::Hooks
         {
             ReportRateLimited(g_NullGoLine, fmt);
         }
+
+        bool __cdecl QuietLuaSaveLine()
+        {
+            if (!IsOpenShimSaveInProgress())
+                return false;
+            InterlockedIncrement(&g_QuietedLuaSaveLines);
+            return true;
+        }
+
+        // The logger is cdecl varargs (caller cleans), so the thunk either
+        // returns at once or jumps to it with the caller's frame untouched.
+        __declspec(naked) void LuaSaveLogThunk()
+        {
+            __asm
+            {
+                call QuietLuaSaveLine
+                test al, al
+                jnz quiet
+                jmp dword ptr [g_LoggerAddr]
+            quiet:
+                ret
+            }
+        }
+
+        struct LogCallSites
+        {
+            uint32_t function;
+            const uint16_t* offsets;
+            size_t count;
+        };
+
+        // All or nothing: a site that does not call the logger restores the
+        // ones already redirected.
+        bool RedirectLuaSaveLogCalls()
+        {
+            const LogCallSites groups[] = {
+                { g_LuaSaveTableWriterAddr, kLuaSaveTableWriterLogCalls, _countof(kLuaSaveTableWriterLogCalls) },
+                { g_LuaSaveWriterAddr, kLuaSaveWriterLogCalls, _countof(kLuaSaveWriterLogCalls) },
+            };
+            uintptr_t done[_countof(kLuaSaveTableWriterLogCalls) + _countof(kLuaSaveWriterLogCalls)] = {};
+            size_t doneCount = 0;
+            const uintptr_t thunk = reinterpret_cast<uintptr_t>(&LuaSaveLogThunk);
+            for (const LogCallSites& group : groups)
+            {
+                for (size_t i = 0; i < group.count; ++i)
+                {
+                    const uintptr_t site = group.function + group.offsets[i];
+                    if (!RedirectCallTarget(site, g_LoggerAddr, thunk))
+                    {
+                        while (doneCount > 0)
+                            RedirectCallTarget(done[--doneCount], thunk, g_LoggerAddr);
+                        return false;
+                    }
+                    done[doneCount++] = site;
+                }
+            }
+            return true;
+        }
     }
 
     void InstallStockLogThrottleIfPossible()
@@ -84,6 +161,8 @@ namespace BZROpenShim::Hooks
                 { "BzrNetLogger", &g_LoggerAddr },
                 { "LinkCopyOutOfCopiesLogCall", &g_OutOfCopiesCallAddr },
                 { "LinkCopyNullGoLogCall", &g_NullGoCallAddr },
+                { "LuaSaveTableWriter", &g_LuaSaveTableWriterAddr },
+                { "LuaSaveWriter", &g_LuaSaveWriterAddr },
             };
             return HookEngine::BindEngineRows("Stock log throttle", rows);
         }();
@@ -97,7 +176,14 @@ namespace BZROpenShim::Hooks
         const bool nullGo = RedirectCallTarget(
             g_NullGoCallAddr, g_LoggerAddr,
             reinterpret_cast<uintptr_t>(&LinkCopyNullGoLogHook));
-        Log(L"[STOCKLOG] Stock log throttle: linkcopy=%hs/%hs\n",
-            outOfCopies ? "ok" : "mismatch", nullGo ? "ok" : "mismatch");
+        const bool luaSave = RedirectLuaSaveLogCalls();
+        Log(L"[STOCKLOG] Stock log throttle: linkcopy=%hs/%hs luasave=%hs\n",
+            outOfCopies ? "ok" : "mismatch", nullGo ? "ok" : "mismatch",
+            luaSave ? "ok" : "mismatch");
+    }
+
+    long TakeQuietedLuaSaveLogLines()
+    {
+        return InterlockedExchange(&g_QuietedLuaSaveLines, 0);
     }
 }
