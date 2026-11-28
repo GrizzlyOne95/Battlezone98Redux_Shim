@@ -242,6 +242,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Shows a short line such as -Tank or -Scout above your weapons when your hit is the one that "
       "destroys a non-allied unit or building. Visual only; all content and multiplayer. Applies live." },
+    { "FPS Overlay", "Display", "FpsOverlay", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::RestartRequired,
+      "Shows a small line in the top-right corner of the in-game HUD with the current and average "
+      "frame rate, the 1% low, the worst frame and hitches per minute over the last 10 seconds. "
+      "Display only; also online. Restart required." },
     { "Reticle Style", "Display", "ReticleStyle", nullptr, 0,
       kShimReticleStyles, kShimReticleStyleLabels, 4, 0, ShimSettingApplyGroup::HudFeedback,
       "Stock artwork, cross, dot, or cross plus dot at the stock aim point. Applies live. GOG 2.2.301." },
@@ -1192,7 +1197,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RadarHudFade", "0" }, { "HullHudFade", "0" }, { "AmmoHudFade", "0" },
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
-    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" },
+    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "FpsOverlay", "0" },
     { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },

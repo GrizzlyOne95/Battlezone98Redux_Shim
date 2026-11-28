@@ -492,6 +492,7 @@
     <ClInclude Include="include\rts_range_rings_policy.h" />
     <ClInclude Include="include\career_kill_class.h" />
     <ClInclude Include="include\kill_ticker.h" />
+    <ClInclude Include="include\fps_overlay_policy.h" />
     <ClInclude Include="include\kill_ticker_policy.h" />
     <ClInclude Include="include\bzr_hooks.h" />
     <ClInclude Include="include\unit_damage.h" />

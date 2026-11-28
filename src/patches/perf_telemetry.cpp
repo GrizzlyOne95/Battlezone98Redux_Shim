@@ -29,6 +29,13 @@
 // successive calls is the whole loop (simulation, Lua, rendering, present), so
 // it is the frame time the player sees, not only Ogre's share of it.
 //
+// Two consumers share that boundary. Recording (OPENSHIM_PERF_TELEMETRY, or
+// [Diagnostics] PerfTelemetry = 1 when the variable is unset) writes the
+// frame file, the address-space reports and the log summaries. The FPS
+// overlay ([Display] FpsOverlay = 1) only feeds a fixed rolling window
+// (fps_overlay_policy.h) and draws one text line; with recording off it
+// writes no file and starts no thread.
+//
 // Cost on the main thread is two QPC reads, a histogram increment and a
 // 24-byte append per frame, plus one summary every five seconds. The
 // address-space walk (a VirtualQuery per region, a few milliseconds) runs on
@@ -38,7 +45,10 @@
 #include "bool_token.h"
 #include "bzr_hooks_internal.h"
 #include "diagnostic_output_cap.h"
+#include "diagnostic_switch.h"
+#include "fps_overlay_policy.h"
 #include "game_log_path.h"
+#include "hud_gauge_overlay.h"
 #include "iat_patch.h"
 #include "native_cpu_sampler.h"
 #include "precise_timestep.h"
@@ -66,6 +76,15 @@ namespace BZROpenShim
     {
         constexpr char kComponent[] = "perf-telemetry";
         constexpr char kEnvironmentSwitch[] = "OPENSHIM_PERF_TELEMETRY";
+        constexpr char kIniDiagnosticsSection[] = "Diagnostics";
+        constexpr char kIniPerfTelemetryKey[] = "PerfTelemetry";
+        constexpr char kIniDisplaySection[] = "Display";
+        constexpr char kIniFpsOverlayKey[] = "FpsOverlay";
+        constexpr double kOverlayRefreshMs = 500.0;
+        constexpr double kOverlayStallResetMs = 1000.0;
+        // ARGB: the autosave notice's translucent black backing, light text.
+        constexpr uint32_t kOverlayPanelColor = 0x8C000000u;
+        constexpr uint32_t kOverlayTextColor = 0xFFE6E6E6u;
         // Seconds between periodic address-space reports; 0 = only at startup,
         // mission transitions and shutdown. Default kDefaultVaIntervalSeconds.
         constexpr char kEnvironmentVaSeconds[] = "OPENSHIM_PERF_TELEMETRY_VA_SECONDS";
@@ -203,6 +222,17 @@ namespace BZROpenShim
         using FnRenderOneFrame = bool(__thiscall*)(void*);
 
         std::atomic<bool> g_Active{ false };
+        // Recording = frame file, VA reports, log summaries. Overlay = the
+        // on-screen line. Either alone keeps the frame hook active.
+        bool g_Recording = false;
+        bool g_OverlayOn = false;
+        FpsOverlay::RollingFrames g_Overlay;          // frame thread only
+        uint64_t g_OverlayLastRefreshQpc = 0;         // frame thread only
+        uint64_t g_OverlayLastFrameQpc = 0;           // frame thread only (overlay-only path)
+        bool g_OverlayPainterTried = false;           // frame thread only
+        SRWLOCK g_OverlayTextLock = SRWLOCK_INIT;
+        char g_OverlayText[96] = {};                  // g_OverlayTextLock
+        uint32_t g_MissionHitchBuckets[FpsOverlay::kHitchBuckets] = {};
         void* g_RealRenderOneFrame = nullptr;
         void** g_RenderOneFrameSlot = nullptr;
         uint64_t g_MaxFrameBytes = 0;
@@ -281,6 +311,17 @@ namespace BZROpenShim
         double QpcToMs(uint64_t ticks) noexcept
         {
             return static_cast<double>(ticks) * 1000.0 / static_cast<double>(QpcFrequency());
+        }
+
+        // [section] key as a boolean word or number ("1", "on", "true"...).
+        bool ReadIniBool(const char* section, const char* key)
+        {
+            char value[32] = {};
+            const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+            GetPrivateProfileStringA(section, key, "0", value, static_cast<DWORD>(sizeof(value)),
+                                     iniPath.c_str());
+            bool enabled = false;
+            return BoolToken::TryParse(value, enabled) && enabled;
         }
 
         bool ReadEnvironmentValue(const char* name, std::string& out)
@@ -605,11 +646,103 @@ namespace BZROpenShim
         }
 
         // ---------------------------------------------------------------
+        // FPS overlay
+        // ---------------------------------------------------------------
+        bool MeasureOverlayText(const HudGaugeOverlay::Frame& frame, const char* text,
+                                float& textW, float& textH) noexcept
+        {
+            __try
+            {
+                frame.measure(frame.style, text, &textW, &textH);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Gauge-draw overlay painter, frame thread, inside the HUD pass.
+        bool PaintFpsOverlay(const HudGaugeOverlay::Frame& frame) noexcept
+        {
+            char text[sizeof(g_OverlayText)] = {};
+            AcquireSRWLockShared(&g_OverlayTextLock);
+            std::memcpy(text, g_OverlayText, sizeof(text));
+            ReleaseSRWLockShared(&g_OverlayTextLock);
+            text[sizeof(text) - 1] = '\0';
+            if (text[0] == '\0')
+            {
+                return true;
+            }
+            float textW = 0.0f, textH = 0.0f;
+            if (!MeasureOverlayText(frame, text, textW, textH))
+            {
+                return false;
+            }
+            FpsOverlay::PanelRect rect;
+            if (!FpsOverlay::ComputePanel(frame.viewW, frame.viewH, textW, textH, rect))
+            {
+                return true;
+            }
+            return HudGaugeOverlay::DrawPanelText(frame, rect.x1, rect.y1, rect.x2, rect.y2,
+                                                  kOverlayPanelColor, rect.textLeft, rect.textTop,
+                                                  text, kOverlayTextColor, 0);
+        }
+
+        void RefreshOverlayText()
+        {
+            if (!g_OverlayPainterTried)
+            {
+                g_OverlayPainterTried = true;
+                if (HudGaugeOverlay::Ensure())
+                {
+                    HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::FpsOverlay, &PaintFpsOverlay);
+                }
+                else
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "FPS overlay unavailable: HUD overlay did not install");
+                }
+            }
+            const FpsOverlay::Stats stats = g_Overlay.Compute();
+            char text[sizeof(g_OverlayText)] = {};
+            FpsOverlay::FormatLine(text, sizeof(text), stats);
+            AcquireSRWLockExclusive(&g_OverlayTextLock);
+            std::memcpy(g_OverlayText, text, sizeof(g_OverlayText));
+            ReleaseSRWLockExclusive(&g_OverlayTextLock);
+        }
+
+        // One closed frame interval. Frame thread; a push into a fixed ring
+        // plus, twice a second, a sort of a copy.
+        void OverlayNoteInterval(double intervalMs, uint64_t nowQpc)
+        {
+            // A load screen or long stall: the old window describes another
+            // scene. Start over and do not count the gap itself.
+            if (intervalMs > kOverlayStallResetMs)
+            {
+                g_Overlay.Reset();
+                return;
+            }
+            g_Overlay.Push(intervalMs);
+            if (g_OverlayLastRefreshQpc == 0)
+            {
+                g_OverlayLastRefreshQpc = nowQpc;
+                return;
+            }
+            if (QpcToMs(nowQpc - g_OverlayLastRefreshQpc) < kOverlayRefreshMs)
+            {
+                return;
+            }
+            g_OverlayLastRefreshQpc = nowQpc;
+            RefreshOverlayText();
+        }
+
+        // ---------------------------------------------------------------
         // Frame bookkeeping (frame thread only)
         // ---------------------------------------------------------------
         void ResetMissionStats(uint64_t nowQpc)
         {
             g_Mission.Reset();
+            std::memset(g_MissionHitchBuckets, 0, sizeof(g_MissionHitchBuckets));
             g_MissionStartQpc = nowQpc;
             g_MissionHitches = 0;
             for (WorstFrame& worst : g_Worst)
@@ -663,22 +796,33 @@ namespace BZROpenShim
                 }
                 used += static_cast<size_t>(wrote);
             }
+            // worst= lists "<frame ms>@<seconds into the mission>"; hitchBuckets
+            // counts the hitches (rule in "ACTIVE") by frame time. low1pctFps is
+            // 1000 / p99Ms, so it carries the histogram's 0.1 ms resolution.
             LogShimA(LogLevel::Info, kComponent,
                      "[Frames][Mission] ordinal=%u mission=%s seconds=%.1f frames=%llu fps=%.1f "
-                     "meanMs=%.2f p50Ms=%.1f p90Ms=%.1f p99Ms=%.1f p999Ms=%.1f maxMs=%.1f "
-                     "hitches=%u hitchesPerMin=%.2f worst=%s",
+                     "low1pctFps=%.1f meanMs=%.2f p50Ms=%.1f p90Ms=%.1f p99Ms=%.1f p999Ms=%.1f maxMs=%.1f "
+                     "hitches=%u hitchesPerMin=%.2f hitchBuckets=<50:%u,<100:%u,<250:%u,>=250:%u worst=%s",
                      g_MissionOrdinal, mission, seconds,
                      static_cast<unsigned long long>(g_Mission.frames),
                      seconds > 0.0 ? static_cast<double>(g_Mission.frames) / seconds : 0.0,
+                     FpsOverlay::FpsFromMs(g_Mission.Percentile(0.99)),
                      g_Mission.MeanMs(), g_Mission.Percentile(0.50), g_Mission.Percentile(0.90),
                      g_Mission.Percentile(0.99), g_Mission.Percentile(0.999), g_Mission.maxMs,
                      g_MissionHitches, seconds > 0.0 ? g_MissionHitches * 60.0 / seconds : 0.0,
+                     g_MissionHitchBuckets[0], g_MissionHitchBuckets[1],
+                     g_MissionHitchBuckets[2], g_MissionHitchBuckets[3],
                      worst[0] ? worst : "-");
         }
 
         void ApplyPendingTransition(uint64_t nowQpc)
         {
             const int transition = g_PendingTransition.exchange(0, std::memory_order_acq_rel);
+            if (transition != 0 && g_OverlayOn)
+            {
+                // Mission enter/leave: the window straddles a load.
+                g_Overlay.Reset();
+            }
             if (transition > 0 && !g_InMission)
             {
                 g_InMission = true;
@@ -765,6 +909,17 @@ namespace BZROpenShim
                 }
             }
 
+            if (!g_Recording)
+            {
+                // Overlay only: no frame file, no mission or window state.
+                if (g_OverlayLastFrameQpc != 0)
+                {
+                    OverlayNoteInterval(QpcToMs(nowQpc - g_OverlayLastFrameQpc), nowQpc);
+                }
+                g_OverlayLastFrameQpc = nowQpc;
+                return;
+            }
+
             const int runState = ReadRunState();
             if (g_HavePending)
             {
@@ -781,6 +936,7 @@ namespace BZROpenShim
                     if (g_InMission)
                     {
                         ++g_MissionHitches;
+                        ++g_MissionHitchBuckets[FpsOverlay::HitchBucket(intervalMs)];
                     }
                     if (g_WindowHitchLines < kHitchLinesPerWindow)
                     {
@@ -796,6 +952,10 @@ namespace BZROpenShim
                     }
                 }
                 g_Window.Add(intervalMs);
+                if (g_OverlayOn)
+                {
+                    OverlayNoteInterval(intervalMs, nowQpc);
+                }
                 AddReferenceInterval(intervalMs);
                 if (g_InMission)
                 {
@@ -854,18 +1014,55 @@ namespace BZROpenShim
 
     bool IsPerfTelemetryRequested()
     {
+        // The environment wins in both directions: a set variable decides,
+        // even "0" over an ini of 1 or a running CPU sampler.
         std::string value;
         if (ReadEnvironmentValue(kEnvironmentSwitch, value))
         {
             return BoolToken::IsTruthy(value);
         }
+        if (ReadIniBool(kIniDiagnosticsSection, kIniPerfTelemetryKey))
+        {
+            return true;
+        }
         return IsNativeCpuSamplerRequested();
+    }
+
+    bool IsFpsOverlayRequested()
+    {
+        return ReadIniBool(kIniDisplaySection, kIniFpsOverlayKey);
     }
 
     void InitializePerfTelemetry()
     {
-        if (g_Active.load(std::memory_order_acquire) || !IsPerfTelemetryRequested())
+        if (g_Active.load(std::memory_order_acquire))
         {
+            return;
+        }
+        g_Recording = IsPerfTelemetryRequested();
+        g_OverlayOn = IsFpsOverlayRequested();
+        if (!g_Recording && !g_OverlayOn)
+        {
+            return;
+        }
+        if (!g_Recording)
+        {
+            const IatPatch::Result overlayResult = IatPatch::PatchImport(
+                GetModuleHandleW(nullptr), "OgreMain.dll", kRenderOneFrameExport,
+                reinterpret_cast<void*>(&RenderOneFrameHook), &g_RealRenderOneFrame,
+                &g_RenderOneFrameSlot);
+            if (overlayResult != IatPatch::Result::Patched || !g_RealRenderOneFrame)
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "FPS overlay unavailable: import %s not redirected (result=%d)",
+                         kRenderOneFrameExport, static_cast<int>(overlayResult));
+                return;
+            }
+            g_Active.store(true, std::memory_order_release);
+            LogShimA(LogLevel::Info, kComponent,
+                     "FPS overlay on ([Display] FpsOverlay); no frame file is written. "
+                     "Hitch = frame > %.1fx the 10 s median and > %.0f ms.",
+                     FpsOverlay::kHitchRatio, FpsOverlay::kHitchMinMs);
             return;
         }
         g_Label = SanitizedLabel();
@@ -908,6 +1105,12 @@ namespace BZROpenShim
                      "Executable import %s from OgreMain.dll not redirected (result=%d); "
                      "frame-hitch telemetry unavailable, address-space reports continue",
                      kRenderOneFrameExport, static_cast<int>(result));
+            if (g_OverlayOn)
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "FPS overlay unavailable: import %s not redirected (result=%d)",
+                         kRenderOneFrameExport, static_cast<int>(result));
+            }
         }
         g_Active.store(true, std::memory_order_release);
         LogShimA(LogLevel::Warn, kComponent,
@@ -920,7 +1123,7 @@ namespace BZROpenShim
 
     void PerfTelemetryMissionRunStateChanged(int previous, int current)
     {
-        if (!g_Active.load(std::memory_order_acquire))
+        if (!g_Active.load(std::memory_order_acquire) || !g_Recording)
         {
             return;
         }

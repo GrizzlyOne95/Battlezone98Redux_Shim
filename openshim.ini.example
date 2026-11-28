@@ -1684,6 +1684,12 @@ DamageIndicatorDuration = 600
 ; hit is the one that destroys a non-allied unit or building. Visual only;
 ; runs in all content and in network games. Applies live.
 KillTicker = 0
+; FPS overlay: a small top-right HUD line, refreshed twice a second, e.g.
+; "FPS 56  avg 54  1% low 31  worst 44 ms  hitches 12/min". avg, 1% low (fps of
+; the 99th-percentile frame), worst and hitches/min cover the last 10 seconds.
+; A hitch is a frame over 2x the window median and over 33 ms. Display only;
+; also online. Reads the frame clock of PerfTelemetry but writes no file. Restart required.
+FpsOverlay = 0
 ; Default follows the selected ScrapPilotHud layout: stock palette or the
 ; original legacy scrap-blue/pilot-green split. Layout/backplates are unchanged.
 ; Choices: Default, White, Blue, Green, Cyan, Amber, Magenta, Red, Yellow.
@@ -2001,6 +2007,15 @@ SoakGpuStallMs = 1000
 ; Accepted: boolean. Default: OFF.
 ; Env override: OPENSHIM_FP_TRAP_LOG or BZR_FP_TRAP_LOG (wins when set)
 FpTrapLog = 0
+
+; Frame-time recording: logs\openshim_frames_<label>_<pid>.bin (one record per
+; frame), logs\openshim_va_*.csv (address space) and, in openshim.log, a
+; [Frames] line every 5 s plus a [Frames][Mission] summary at each mission end
+; (fps, 1% low, p99, max, hitch counts by size, the 5 worst hitches and when they
+; happened). Join the .bin with a CPU capture using reverse_engineering\analyze_frame_hitches.py,
+; or run reverse_engineering\Run-HitchProfile.ps1. Costs a few KB/s of disk.
+; Accepted: boolean. Default: OFF. Env override: OPENSHIM_PERF_TELEMETRY (wins when set).
+PerfTelemetry = 0
 
 ; Explain a "Not Ready" multiplayer entry on the main menu. The stock shell has
 ; no way to say why: its readiness getter returns only ready/not-ready, so the
