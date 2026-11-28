@@ -51,6 +51,16 @@ namespace
         Check(SourceKey("avapc00") == "avapc00", "stock name");
         Check(SourceKey("OpenShim/GpuSkin/3/w4/avapc00@ospaint_t2") == "avapc00", "skin path and suffix dropped");
         Check(SourceKey("avapc00_tm") == "avapc00", "CR team twin suffix dropped");
+        Check(SourceKey("campaignReimagined_rt_avtank00_neutral_occupied") == "avtank00", "CR runtime skin, neutral occupied");
+        Check(SourceKey("campaignReimagined_rt_avtank00_team2_nsdf_empty") == "avtank00", "CR runtime skin, team profile empty");
+        Check(SourceKey("campaignReimagined_rt_avscav_00_neutral_occupied@ospaint_t3") == "avscav_00", "CR runtime skin with paint suffix");
+        Check(SourceKey("OpenShim/GpuSkin/2/w1/campaignReimagined_rt_bvwalk_00_team3_nsdf_occupied") == "bvwalk_00", "CR runtime skin under GPU skinning");
+        Check(SourceKey("campaignReimagined_rt_avtank00") == "avtank00", "CR runtime prefix without occupancy");
+        Check(SourceKey("campaignReimagined_rt_avtank00_tm_team2_nsdf_occupied") == "avtank00", "CR runtime skin of the _tm twin");
+        Check(SourceKey("campaignReimagined_rt_avtank00_team2_a0b1c2_occupied") == "avtank00", "CR runtime skin, hex colour profile");
+        Check(SourceKey("campaignReimagined_rt_rt_avtank00_neutral_empty") == "avtank00", "CR runtime skin of an engine rt_ alias");
+        Check(SourceKey("OpenShim/GpuSkin/2/w1/caster/campaignReimagined_rt_avtank00_neutral_occupied") == "avtank00", "CR runtime skin under a GPU skin caster path");
+        Check(FindMask(SourceKey("campaignReimagined_rt_avtank00_neutral_occupied")) != nullptr, "CR runtime skin finds the stock mask");
         Check(StripPaintSuffix("OpenShim/GpuSkin/3/w4/avapc00@ospaint_t2") == "OpenShim/GpuSkin/3/w4/avapc00",
               "restore target keeps the skin path");
     }
