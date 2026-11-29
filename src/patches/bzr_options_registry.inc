@@ -427,6 +427,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Generates HD terrain paint at load for maps with no pre-built entry. Needs HD Terrain Tiles "
       "and a pack with live recipes. DX11 Enhanced only. Visual only. Single player only. Restart required." },
+    { "Ice Depth", "Terrain", "TerrainIceParallax", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Parallax depth on HD terrain ice layers only, with the ground seen through clear ice. Needs HD Terrain "
+      "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only. Single player only. Restart required." },
     { "Hull Scorch", "LocalDamage", "HullScorch", kShimSettingsHullScorchAltKeys, 1,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -1240,7 +1245,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitEmptyColor", "Default" },
     { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "DxgiFlipModel", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
-    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "HullScorch", "0" },
+    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },

@@ -148,6 +148,23 @@ int main(int argc, char** argv)
             bool rejected = false; try { broken.Validate(); } catch (...) { rejected = true; }
             check(rejected, "invalid liquid config accepted");
         }
+        // Ice layers: parallax marches only the ice share of each layer, and
+        // the ice helpers compile in only for packs that name ice.
+        TerrainPaint::Config ice = material;
+        ice.iceLayers = {0, 0, 1, 0};
+        ice.parallax = {1, 30, 12, 0};
+        ice.Validate();
+        check(ice.Ice() && !material.Ice(), "ice pack flag wrong");
+        for (int bad = 0; bad < 4; ++bad)
+        {
+            TerrainPaint::Config broken = bad == 3 ? config : ice;
+            if (bad == 0) broken.iceLayers[2] = 1.5f;
+            if (bad == 1) broken.iceLayers[0] = -0.1f;
+            if (bad == 2) broken.iceLayers[6] = 1;
+            if (bad == 3) broken.iceLayers = {0, 0, 1, 0};
+            bool rejected = false; try { broken.Validate(); } catch (...) { rejected = true; }
+            check(rejected, "invalid ice config accepted");
+        }
         const std::string pixelSource =
             "float4 d = diffuseMap.Sample(diffuseSam, float3(openShimHdUV, openShimTileSlice));\n"
             "float3x3 tbn = cotangent_frame(geometryNormal, vViewPosition.xyz, vTexCoord);\n"
@@ -155,6 +172,18 @@ int main(int argc, char** argv)
             "float4 normalSample = normalMap.Sample(normalSam, vTexCoord);\n"
             "float3 specularTex = specularMap.Sample(specularSam, vTexCoord).xyz;\n"
             "float2 detail = vTexCoord * 8.0;\n";
+        {
+            std::string iced = pixelSource, rocky = pixelSource;
+            check(TerrainPaint::Specialize(iced, true, ice) && TerrainPaint::Specialize(rocky, true, material),
+                "ice PS specialization failed");
+            check(iced.find("#define OPENSHIM_PAINT_ICE 1") != std::string::npos &&
+                iced.find("openShimPaintParallaxMeters[4] = {0.000000000e+00,0.000000000e+00,2.000000000e+00,0.000000000e+00}") != std::string::npos &&
+                iced.find("openShimPaintIce[4] = {0.000000000e+00,0.000000000e+00,1.000000000e+00,0.000000000e+00}") != std::string::npos,
+                "ice pack did not make parallax ice-only");
+            check(rocky.find("#define OPENSHIM_PAINT_ICE 0") != std::string::npos &&
+                rocky.find("openShimPaintParallaxMeters[4] = {5.000000000e-01,0.000000000e+00,2.000000000e+00,0.000000000e+00}") != std::string::npos,
+                "pack without ice lost its full-height parallax");
+        }
         std::string plain = pixelSource, full = pixelSource;
         check(TerrainPaint::Specialize(plain, true, config) && TerrainPaint::Specialize(full, true, material), "paint PS specialization failed");
         check(plain.find("normalMap.Sample(normalSam, vTexCoord)") != std::string::npos &&

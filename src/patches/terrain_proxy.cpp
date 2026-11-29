@@ -71,6 +71,7 @@ namespace BZROpenShim
     namespace Hooks
     {
         bool GetBzrRunStateAddresses(uintptr_t& setRunning, uintptr_t& runState, uintptr_t& nameTable);
+        bool IsSinglePlayerSession();
     }
 
     namespace
@@ -1304,6 +1305,7 @@ namespace BZROpenShim
                             std::copy(parallax.begin(), parallax.end(), binding.paint.parallax.begin());
                         }
                         if (paint.contains("liquid")) layers("liquid", binding.paint.liquid);
+                        if (paint.contains("iceLayers")) layers("iceLayers", binding.paint.iceLayers);
                         if (paint.contains("liquidFlow"))
                             binding.paint.liquidFlow = paint.at("liquidFlow").get<std::array<float, 4>>();
                         if (paint.contains("maps"))

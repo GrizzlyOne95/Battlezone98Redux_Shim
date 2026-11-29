@@ -286,6 +286,21 @@ Three recipe-level settings vary the ground past what one tile can show:
   serves the diffuse, normal and specular reads. It runs only in the lit
   triplanar pass, which has the view position. Needs the full material form.
   Written as `paint.parallax`, three numbers.
+- `iceLayers` (eight numbers, 0..1 each) names how much of each layer is ice.
+  Any nonzero entry makes parallax ice-only: each layer marches `heightMeters`
+  times its ice share, so rock and dust stay crisp (no doubled pebbles), and
+  pixels with no ice skip the march. In the enhanced HD shader the same shares
+  mask the ice reaction and sample the ice layers once more along the ray
+  refracted into the ice (n = 1.31, depth = the reaction's ice depth), so the
+  floor under the surface slides against it. Needs the full material form.
+  A pack with ice layers is gated by the `TerrainIceParallax` setting (Visual Effects,
+  "Ice Depth", off by default) and is always off in multiplayer; when gated off
+  it loses all parallax, not just the ice part. Packs without `iceLayers` keep
+  the old behaviour. The log says `[TERRAIN-PAINT] ice parallax on|off reason=`.
+  Written as `paint.iceLayers`.
+  Europa A/B (setting off left, on right; CR misn12, `iceLayers` 1,0,0,1,0,0.5,0,0):
+  ![ice](images/terrain_ice_parallax/europa_ice_off_vs_on.jpg)
+  ![rock](images/terrain_ice_parallax/europa_rock_off_vs_on.jpg)
 
 The baked per-layer `craters` above repeat with the tile; the procedural field
 replaces them where detile is wanted (the Moon dust layers).
