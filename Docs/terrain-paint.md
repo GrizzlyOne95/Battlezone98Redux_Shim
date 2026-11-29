@@ -297,7 +297,7 @@ Three recipe-level settings vary the ground past what one tile can show:
   "Ice Depth", off by default) and is always off in multiplayer; when gated off
   it loses all parallax, not just the ice part. Packs without `iceLayers` keep
   the old behaviour. The log says `[TERRAIN-PAINT] ice parallax on|off reason=`.
-  Written as `paint.iceLayers`.
+  Written as `paint.iceLayers`; in a live recipe each layer sets it with `ice` (0..1).
   Europa A/B (setting off left, on right; CR misn12, `iceLayers` 1,0,0,1,0,0.5,0,0):
   ![ice](images/terrain_ice_parallax/europa_ice_off_vs_on.jpg)
   ![rock](images/terrain_ice_parallax/europa_rock_off_vs_on.jpg)

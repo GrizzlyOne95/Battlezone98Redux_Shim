@@ -389,6 +389,11 @@ class AutoPaintTests(unittest.TestCase):
         self.assertEqual((paint["craters"], paint["craterLayers"]), ([6, 0.2, 0.5, 3], [1, 0, 0, 0]))
         self.assertEqual((paint["detail"], paint["detailLayers"]), ([60, 1.5, 4, 1], [0.5, 0, 0, 0]))
         self.assertEqual(paint["parallax"], [1, 30, 12])
+        self.assertNotIn("iceLayers", paint)
+        iced = dict(varied, layers=[dict(varied["layers"][0], ice=0.5)] + self.recipe["layers"][1:])
+        auto.validate_recipe(iced)
+        self.assertEqual(auto.build_pack(maps, iced, self.root, self.root / "out7", size, "test_auto", False)
+                         ["materials"]["TERRAIN"]["paint"]["iceLayers"], [0.5, 0, 0, 0])
         hued = auto.build_pack(maps, dict(varied, macro=dict(varied["macro"], hue=0.35)), self.root, self.root / "out6", size, "test_auto", False)
         self.assertEqual(hued["materials"]["TERRAIN"]["paint"]["macro"], [260, 0.12, 0.15, 0.35])
         self.assertEqual(auto.build_pack(maps, dict(varied, layers=[dict(varied["layers"][0], proceduralCraters=0.5)] + self.recipe["layers"][1:]),
@@ -399,6 +404,7 @@ class AutoPaintTests(unittest.TestCase):
                              (dict(varied, craters=dict(varied["craters"], octaves=4)), "craters"),
                              (dict(varied, detail=dict(varied["detail"], heightMeters=6)), "detail"),
                              (dict(varied, parallax={"scale": 3}), "parallax"),
+                             (dict(varied, layers=[dict(varied["layers"][0], ice=2)] + self.recipe["layers"][1:]), "ice"),
                              (dict(varied, diffuseOnly=True), "detail"),
                              (dict({k: v for k, v in varied.items() if k != "detail"}), "proceduralDetail"),
                              (dict(detiled, layers=varied["layers"]), "proceduralCraters")):
