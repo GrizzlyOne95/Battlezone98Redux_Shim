@@ -29,8 +29,8 @@ namespace BZROpenShim
         constexpr char kComponent[] = "planet-env";
         constexpr std::uintmax_t kMaxEnvFileBytes = 4u * 1024u * 1024u;
 
-        std::mutex g_codeMutex;
-        std::string g_worldCode;
+        std::mutex& g_codeMutex = *new std::mutex(); // leaked: atlas opens can run after static destruction at exit
+        std::string& g_worldCode = *new std::string();
 
         // A recorded world or a mission start bumps the request; the render
         // tick applies it once the neutral cubemaps exist. A session that

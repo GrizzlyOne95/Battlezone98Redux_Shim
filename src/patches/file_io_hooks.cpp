@@ -53,11 +53,16 @@ namespace BZROpenShim
             std::wstring path;
         };
 
-        static std::mutex g_TrnWriteMutex;
-        static std::unordered_map<uintptr_t, TrnWriteRecord> g_TrnWriteHandles;
-        static std::mutex g_BznSourceMutex;
-        static BznSourceRegistry g_BznSources;
-        static BznSourceRegistry g_LoadedMapSources;
+        // Leaked on purpose: CloseHandle stays hooked after static
+        // destructors run, and the CRT closes handles during exit. A
+        // destroyed map there was the "runtime error" testers saw at quit.
+        static std::mutex& g_TrnWriteMutex = *new std::mutex();
+        static std::unordered_map<uintptr_t, TrnWriteRecord>& g_TrnWriteHandles =
+            *new std::unordered_map<uintptr_t, TrnWriteRecord>();
+        // Leaked for the same reason: hooked file opens can run during exit.
+        static std::mutex& g_BznSourceMutex = *new std::mutex();
+        static BznSourceRegistry& g_BznSources = *new BznSourceRegistry();
+        static BznSourceRegistry& g_LoadedMapSources = *new BznSourceRegistry();
         using EditorSaveDialog = bool(__thiscall*)(void*, char*, bool);
         static EditorSaveDialog g_OriginalEditorSaveDialog = nullptr;
         static thread_local bool g_InTrnNormalization = false;
@@ -155,7 +160,7 @@ namespace BZROpenShim
 
         static std::filesystem::path GetRepairedAtlasDirectory()
         {
-            static const std::filesystem::path dir = []
+            static const std::filesystem::path& dir = *new std::filesystem::path([]
             {
                 std::vector<wchar_t> modulePath(32768, L'\0');
                 const DWORD written = GetModuleFileNameW(
@@ -165,7 +170,7 @@ namespace BZROpenShim
                 return std::filesystem::path(
                            std::wstring(modulePath.data(), modulePath.data() + written))
                            .parent_path() / L"openshim" / L"_generated" / L"atlas";
-            }();
+            }());
             return dir;
         }
 
@@ -183,8 +188,10 @@ namespace BZROpenShim
 
         static std::wstring RepairedAtlasPathFor(const std::wstring& requested)
         {
-            static std::mutex mutex;
-            static std::unordered_map<std::wstring, std::wstring> cache;
+            // Leaked: file opens can still arrive during process exit.
+            static std::mutex& mutex = *new std::mutex();
+            static std::unordered_map<std::wstring, std::wstring>& cache =
+                *new std::unordered_map<std::wstring, std::wstring>();
 
             const std::wstring key = ToLowerWide(requested);
             {
@@ -449,7 +456,7 @@ namespace BZROpenShim
 
         static std::filesystem::path GetRootAddonPath()
         {
-            static const std::filesystem::path rootAddon = []
+            static const std::filesystem::path& rootAddon = *new std::filesystem::path([]
             {
                 std::vector<wchar_t> modulePath(32768, L'\0');
                 const DWORD written = GetModuleFileNameW(
@@ -458,7 +465,7 @@ namespace BZROpenShim
                     return std::filesystem::path{};
                 return std::filesystem::path(
                     std::wstring(modulePath.data(), modulePath.data() + written)).parent_path() / L"addon";
-            }();
+            }());
             return rootAddon;
         }
 

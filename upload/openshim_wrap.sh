@@ -56,7 +56,12 @@ CONF_FILE="$CONF_DIR/upload.conf"
 # check.  It was previously inlined in the meta.txt heredoc only, which is why
 # a tester running V4.91-harvest against a V4.92-arms repo went unnoticed until
 # somebody read a bundle's meta.txt after the fact (2026-08-12).
-WRAPPER_VERSION="OpenShim-upload-20261121-sessionlogs"
+WRAPPER_VERSION="OpenShim-upload-20261128-prelaunchlogs"
+# Overwritten by every launch, so the previous session's copy is kept as
+# <name>.prelaunch.<ext> in the bundle. Keep in step with $PrelaunchLogFiles
+# in openshim_wrap.ps1.
+PRELAUNCH_LOG_FILES=(BZOgreLogfile.log openshim_crash.log crc32host.log crc32mission.log)
+PRELAUNCH_DIR=""
 
 # Discord's webhook attachment cap is ~10 MB for an unboosted server. Stay
 # under it with room for the multipart envelope.
@@ -890,6 +895,9 @@ collect_and_upload() {
     if [[ -f "$shim_snapshot" ]]; then
         cp -f "$shim_snapshot" "$bundle/openshim.prelaunch.log"
     fi
+    if [[ -n "$PRELAUNCH_DIR" && -d "$PRELAUNCH_DIR" ]]; then
+        cp -f "$PRELAUNCH_DIR"/* "$bundle/" 2>/dev/null || true
+    fi
 
     local f src
     for f in BZLogger.txt dsound_proxy.log winmm_proxy.log multi.ini \
@@ -1089,7 +1097,18 @@ if [[ -n "$game_dir" ]]; then
         cp -f "$_shim_prev" "$shim_snapshot" 2>/dev/null || shim_snapshot=""
         [[ -n "$shim_snapshot" ]] && log "snapshotted the previous session's openshim.log"
     fi
-    unset _bz_prev _shim_prev
+    # These are rewritten every launch too, and the session that went wrong
+    # is usually the previous one (a red screen gets quit and relaunched).
+    for _f in "${PRELAUNCH_LOG_FILES[@]}"; do
+        _prev="$(harvested_path "$game_dir" "$_f" || true)"
+        [[ -n "$_prev" ]] || continue
+        PRELAUNCH_DIR="$WORK/prelaunch.$$"
+        mkdir -p "$PRELAUNCH_DIR" || continue
+        if cp -f "$_prev" "$PRELAUNCH_DIR/${_f%.*}.prelaunch.${_f##*.}" 2>/dev/null; then
+            log "snapshotted the previous session's $_f (written $(date -r "$_prev" +%Y-%m-%dT%H:%M:%S 2>/dev/null))"
+        fi
+    done
+    unset _bz_prev _shim_prev _f _prev
 fi
 
 # Anything parked from a previous run goes now, while there is a network and
@@ -1107,5 +1126,6 @@ if [[ -n "$game_dir" ]]; then
 fi
 [[ -n "$snapshot" ]] && rm -f "$snapshot"
 [[ -n "$shim_snapshot" ]] && rm -f "$shim_snapshot"
+[[ -n "$PRELAUNCH_DIR" ]] && rm -rf "$PRELAUNCH_DIR"
 
 exit "$rc"
