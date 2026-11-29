@@ -500,6 +500,8 @@ namespace
         env.values.clear();
         ini.Set("Terrain", "TerrainIceParallax", "0");
         Check(Lookup(name, &ini, env) == "0", "saved Off disables ice parallax");
+        ini.Set("Terrain", "TerrainIceParallax", "invalid");
+        Check(Lookup(name, &ini, env) == "<unset>", "invalid ice value is not mapped (reader defaults on)");
     }
 
     void TestEmptyNamesPassThrough()
