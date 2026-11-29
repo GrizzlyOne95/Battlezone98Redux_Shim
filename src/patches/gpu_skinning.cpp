@@ -134,6 +134,7 @@ namespace BZROpenShim
         using FnCopyMatching = void(__thiscall*)(void*, const void*);
         using FnGetAutoEntry = AutoConstantEntry* (__thiscall*)(void*, uint32_t);
         using FnSetNamedAuto = void(__thiscall*)(void*, const std::string&, int, uint32_t);
+        using FnWriteRawFloats = void(__thiscall*)(void*, uint32_t, const float*, uint32_t);
         using FnFindNamedConstant = const void* (__thiscall*)(void*, const std::string&, bool);
         using FnFindElement = const void* (__thiscall*)(void*, int, uint16_t);
         using FnElementType = int(__thiscall*)(const void*);
@@ -182,6 +183,7 @@ namespace BZROpenShim
             FnGetAutoEntry getAutoConstantEntry = nullptr;
             FnCopyMatching copyMatchingNamedConstants = nullptr;
             FnSetNamedAuto setNamedAutoConstant = nullptr;
+            FnWriteRawFloats writeRawConstants = nullptr;
             FnFindNamedConstant findNamedConstant = nullptr;
             FnBool entityInitialised = nullptr;
             FnBool entityHasSkeleton = nullptr;
@@ -546,6 +548,8 @@ namespace BZROpenShim
                 "?copyMatchingNamedConstantsFrom@GpuProgramParameters@Ogre@@QAEXABV12@@Z");
             o.setNamedAutoConstant = ResolveOgreProc<FnSetNamedAuto>(
                 "?setNamedAutoConstant@GpuProgramParameters@Ogre@@QAEXABV" OS_STR "W4AutoConstantType@12@I@Z");
+            o.writeRawConstants = ResolveOgreProc<FnWriteRawFloats>(
+                "?_writeRawConstants@GpuProgramParameters@Ogre@@QAEXIPBMI@Z");
             o.findNamedConstant = ResolveOgreProc<FnFindNamedConstant>(
                 "?_findNamedConstantDefinition@GpuProgramParameters@Ogre@@QBEPBUGpuConstantDefinition@2@ABV" OS_STR "_N@Z");
             o.entityInitialised = ResolveOgreProc<FnBool>("?isInitialised@Entity@Ogre@@QBE_NXZ");
@@ -581,7 +585,7 @@ namespace BZROpenShim
                 o.setProgramSource, o.programSkeletal, o.setProgramSkeletal,
                 o.programCompileError, o.getParameter, o.setParameter, o.createProgram,
                 o.getAutoConstantCount, o.getAutoConstantEntry, o.copyMatchingNamedConstants,
-                o.setNamedAutoConstant, o.findNamedConstant, o.entityInitialised, o.entityHasSkeleton,
+                o.setNamedAutoConstant, o.writeRawConstants, o.findNamedConstant, o.entityInitialised, o.entityHasSkeleton,
                 o.entityHasVertexAnimation, o.entityHardwareAnimation, o.entityBoneMatrices,
                 o.entitySoftwareRequests, o.entityMesh, o.entitySubEntityCount, o.entitySubEntity,
                 o.subEntityMaterial, o.subEntitySetMaterial, o.meshVertexDataByTrackHandle,
@@ -609,7 +613,32 @@ namespace BZROpenShim
         // Auto constants. Under hardware skinning Ogre's "world" matrix is
         // bone 0, and the skinned position is already in world space, so every
         // world-relative binding becomes its world-space (identity world)
-        // equivalent. Bindings that need the real world matrix are refused.
+        // equivalent; the world matrix itself (and its inverse and transposes)
+        // becomes a constant identity. Object-space light distances, which
+        // need the real object centre, are refused.
+
+        // world, inverse world and their transposes are all identity when the
+        // world matrix is. Such an entry becomes ACT_CUSTOM with a custom
+        // index no renderable sets: Renderable::_updateCustomGpuParameter
+        // then writes nothing, so the identity written once below stays.
+        constexpr int kRemapToIdentity = -2;
+        constexpr int kActCustom = 88;
+        constexpr uint32_t kUnsetCustomIndex = 0x7FFF05E1u;
+
+        bool WriteIdentity(void* params, const AutoConstantEntry& entry)
+        {
+            static const float kIdentity4x4[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            static const float kIdentity3x3[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+            // float4x4 (16) and float3x4 (12, a prefix of the 4x4 rows) are
+            // the HLSL shapes; float3x3 (9) is its own layout.
+            if (entry.elementCount == 16 || entry.elementCount == 12)
+                g_ogre.writeRawConstants(params, entry.physicalIndex, kIdentity4x4, entry.elementCount);
+            else if (entry.elementCount == 9)
+                g_ogre.writeRawConstants(params, entry.physicalIndex, kIdentity3x3, 9);
+            else
+                return false;
+            return true;
+        }
 
         int RemapAutoConstant(int type)
         {
@@ -634,6 +663,7 @@ namespace BZROpenShim
             case 79: return 78;  // camera_position_object_space -> camera_position
             case 131: return 130; // lod_camera_position_object_space -> lod_camera_position
             case 0: case 1: case 2: case 3:  // world matrix family
+                return kRemapToIdentity;
             case 4: case 5: case 6: case 7:  // world matrix arrays (already skinned)
             case 50: case 65:                // light distance in object space
                 return -1;
@@ -656,6 +686,18 @@ namespace BZROpenShim
                 if (!entry)
                     continue;
                 const int mapped = RemapAutoConstant(entry->paramType);
+                if (mapped == kRemapToIdentity)
+                {
+                    if (!WriteIdentity(params, *entry))
+                    {
+                        error = { Reject::WorldAutoConstant,
+                            "auto=" + std::to_string(entry->paramType) + " size=" + std::to_string(entry->elementCount) };
+                        return false;
+                    }
+                    entry->paramType = kActCustom;
+                    entry->data = kUnsetCustomIndex;
+                    continue;
+                }
                 if (mapped < 0)
                 {
                     error = { Reject::WorldAutoConstant, "auto=" + std::to_string(entry->paramType) };
@@ -1213,6 +1255,13 @@ namespace BZROpenShim
         // exact copy of the clone's.
         bool ConvertTwinPass(void* pass, GpuSkinningTwinLights& lights, std::string& detail)
         {
+            // Pass::getVertexProgram dereferences a null program usage in
+            // release builds, so a fixed-function pass is refused first.
+            if (!g_ogre.hasVertexProgram(pass))
+            {
+                detail = "no vertex program";
+                return false;
+            }
             if (g_twinApi.iteratePerLight(pass) || g_twinApi.isTransparent(pass))
             {
                 detail = "per-light or transparent pass";
