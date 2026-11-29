@@ -518,7 +518,12 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Destruction Chunks, on at the user's request on 2026-11-16: one Options
     # row writes both keys. Visual only.
     "General/ChunkMeshes",
-    "General/FractureOnePiece"
+    "General/FractureOnePiece",
+
+    # Ice Depth, on by default since PR #1024 (2026-11-29). Visual only, gated
+    # off in multiplayer; it shows only with HD Terrain Tiles (off by default)
+    # and a pack with iceLayers. Reset to Stock still writes 0.
+    "Terrain/TerrainIceParallax"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(
