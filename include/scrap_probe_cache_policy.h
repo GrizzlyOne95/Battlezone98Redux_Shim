@@ -6,9 +6,13 @@
 // scavenger re-scores all scrap each retarget period (2 s). On scrap-heavy
 // maps (CR misn05cr) that was 24-100 ms of path planning in one frame, every
 // 2 s. These rules reuse a recent probe result per (scavenger, scrap) pair
-// and cap fresh probes per sim step; a candidate over the cap scores by its
+// and cap fresh probes per sim step by count (kProbesPerStep) and by probe
+// time (kProbeMsPerStep; the first probe of a step is always allowed, a
+// single stock search was measured at 25 ms). A candidate farther than
+// kMaxProbeDistance is never probed. A candidate over a cap scores by its
 // last (stale) result, else by its straight distance times
-// kUnprobedDetourFactor, and is probed on a later pass. No Windows or engine calls; tests/scrap_probe_cache_policy_tests.cpp.
+// kUnprobedDetourFactor, and is probed on a later pass. No Windows or engine
+// calls (the caller times probes); tests/scrap_probe_cache_policy_tests.cpp.
 
 #include <cmath>
 #include <cstddef>
@@ -19,6 +23,10 @@ namespace BZROpenShim
     {
         // Fresh path plans allowed per sim step across all scavengers.
         constexpr int kProbesPerStep = 6;
+        // Fresh probes stop for the rest of a step once their time reaches this.
+        constexpr float kProbeMsPerStep = 2.0f;
+        // Farther straight-line candidates are never probed.
+        constexpr float kMaxProbeDistance = 300.0f;
         // A cached result is reused while it is this young...
         constexpr float kMaxAgeSeconds = 30.0f;
         // ...and the scavenger has moved less than this from where it probed.
@@ -83,6 +91,11 @@ namespace BZROpenShim
                    std::fabs(e.scrapZ - scrapZ) < kMaxScrapMove;
         }
 
+        inline bool WithinProbeDistance(float straight)
+        {
+            return std::isfinite(straight) && straight <= kMaxProbeDistance;
+        }
+
         inline float UnprobedLength(float straight)
         {
             return straight * kUnprobedDetourFactor;
@@ -94,6 +107,7 @@ namespace BZROpenShim
         {
             float stepTime = -1.0f;
             int used = 0;
+            float spentMs = 0.0f;
 
             bool TryTake(float now)
             {
@@ -101,11 +115,19 @@ namespace BZROpenShim
                 {
                     stepTime = now;
                     used = 0;
+                    spentMs = 0.0f;
                 }
-                if (used >= kProbesPerStep)
+                if (used >= kProbesPerStep || spentMs >= kProbeMsPerStep)
                     return false;
                 ++used;
                 return true;
+            }
+
+            // Report the measured time of a probe taken this step.
+            void Spend(float ms)
+            {
+                if (std::isfinite(ms) && ms > 0.0f)
+                    spentMs += ms;
             }
         };
 

@@ -74,6 +74,33 @@ namespace
         Check(!b.TryTake(1.1f), "new step also capped");
     }
 
+    void TestTimeBudget()
+    {
+        Budget b;
+        Check(b.TryTake(1.0f), "first probe allowed");
+        b.Spend(2.5f);
+        Check(!b.TryTake(1.0f), "second refused after 2.5 ms");
+        Check(b.TryTake(1.1f), "new step resets time");
+
+        Budget c;
+        for (int i = 0; i < kProbesPerStep; ++i)
+        {
+            Check(c.TryTake(2.0f), "cheap probe allowed");
+            c.Spend(0.1f);
+        }
+        Check(!c.TryTake(2.0f), "count cap still applies");
+    }
+
+    void TestDistance()
+    {
+        const float inf = std::numeric_limits<float>::infinity();
+        Check(WithinProbeDistance(0.0f), "zero within");
+        Check(WithinProbeDistance(kMaxProbeDistance), "cap itself within");
+        Check(!WithinProbeDistance(kMaxProbeDistance + 0.1f), "over cap");
+        Check(!WithinProbeDistance(inf), "inf");
+        Check(!WithinProbeDistance(std::numeric_limits<float>::quiet_NaN()), "nan");
+    }
+
     void TestEvict()
     {
         const Entry e = At(10.0f, 0, 0, 0, 0);
@@ -89,6 +116,8 @@ int main()
     TestEstimate();
     TestStale();
     TestBudget();
+    TestTimeBudget();
+    TestDistance();
     TestEvict();
     return OpenShimTest::ExitCode();
 }

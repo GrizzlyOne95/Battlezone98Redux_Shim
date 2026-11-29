@@ -1620,9 +1620,10 @@ namespace BZROpenShim
             else
             {
                 static ScrapProbeCachePolicy::Budget s_probeBudget;
-                if (!s_probeBudget.TryTake(now))
+                if (!ScrapProbeCachePolicy::WithinProbeDistance(straightDistance) ||
+                    !s_probeBudget.TryTake(now))
                 {
-                    // Over budget: score by the last result for this pair, or
+                    // Too far or over budget: score by the last result for this pair, or
                     // by a padded straight distance; probe on a later pass.
                     badPath = false;
                     if (cached != g_ScrapProbeCache.end() &&
@@ -1643,9 +1644,29 @@ namespace BZROpenShim
                 {
                     freshProbe = true;
                     void* path = nullptr;
+                    LARGE_INTEGER probeStart = {};
+                    LARGE_INTEGER probeEnd = {};
+                    LARGE_INTEGER probeFreq = {};
+                    QueryPerformanceFrequency(&probeFreq);
+                    QueryPerformanceCounter(&probeStart);
                     pathProbeSucceeded = TryProbeScrapPath(
                         craft, candidatePosition.x, candidatePosition.z,
                         path, badPath, pathLength);
+                    QueryPerformanceCounter(&probeEnd);
+                    if (probeFreq.QuadPart > 0)
+                    {
+                        const float probeMs = static_cast<float>(
+                            (probeEnd.QuadPart - probeStart.QuadPart) * 1000.0 /
+                            static_cast<double>(probeFreq.QuadPart));
+                        s_probeBudget.Spend(probeMs);
+                        if (probeMs >= 8.0f && ShouldTraceScrapPathing() &&
+                            InterlockedDecrement(&g_ScrapPathTraceBudget) >= 0)
+                        {
+                            Log(L"[SCAVPATH] slow-probe ms=%.2f straight=%.2f\n",
+                                static_cast<double>(probeMs),
+                                static_cast<double>(straightDistance));
+                        }
+                    }
                     TryDeleteScrapProbePath(path);
 
                     if (pathProbeSucceeded && std::isfinite(now))
