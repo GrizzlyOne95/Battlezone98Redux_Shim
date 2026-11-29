@@ -57,6 +57,39 @@ int main()
         return std::isfinite(v)&&v>=0&&v<=1;}), "fractional transport stays finite and bounded");
     f.Reset();
     Check(f.Sample({0.5,0.5})==0, "session reset clears all history");
+    {
+        Field idle; idle.Configure(c);
+        const auto r0=idle.Revision();
+        Check(idle.Advance(0.1,{}) && idle.Advance(0.1,{3,1}), "idle advance accepted");
+        Check(!idle.Active() && idle.Revision()==r0, "idle field does no work and keeps its revision");
+        idle.Stamp({0.5,0.5},{0.5,0.5},2,1);
+        Check(idle.Active() && idle.Revision()!=r0, "stamp activates and bumps revision");
+        const auto r1=idle.Revision();
+        idle.Stamp({0.5,0.5},{0.5,0.5},2,1);
+        Check(idle.Revision()==r1, "repeat stamp that changes nothing keeps revision");
+        const float before=idle.Sample({0.5,0.5});
+        idle.Advance(1,{});
+        Check(Near(idle.Sample({0.5,0.5}),before*std::exp(-0.25)), "zero-wind decay is in-place exponential");
+        for(int i=0;i<200 && idle.Active();++i) idle.Advance(1,{});
+        Check(!idle.Active(), "decayed field flushes to idle");
+        Check(std::all_of(idle.Clearance().begin(),idle.Clearance().end(),[](float v){return v==0;}),
+            "flushed field is exactly zero");
+        const auto r2=idle.Revision();
+        idle.Advance(1,{});
+        Check(idle.Revision()==r2, "flushed field stops bumping revision");
+        idle.Stamp({0.5,0.5},{0.5,0.5},2,Field::kFlushClearance*0.5);
+        Check(!idle.Active(), "sub-flush stamp leaves field idle");
+        const auto r3=idle.Revision();
+        idle.Reset();
+        Check(idle.Revision()!=r3, "reset bumps revision");
+        const auto r4=idle.Revision();
+        idle.Configure(c);
+        Check(idle.Revision()!=r4 && !idle.Active(), "configure bumps revision and idles");
+        // Wind carries the whole wake off the region: the field must go idle.
+        idle.Stamp({0.5,0.5},{0.5,0.5},2,1);
+        idle.Advance(1,{1e4,0});
+        Check(!idle.Active(), "wake blown off the region leaves field idle");
+    }
     if (!OpenShimTest::FailureCount()) std::puts("fog wake tests passed");
     return OpenShimTest::ExitCode();
 }

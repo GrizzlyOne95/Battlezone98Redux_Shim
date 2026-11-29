@@ -29,6 +29,8 @@ namespace BZROpenShim::FogWake
         cells_.swap(cells);
         scratch_.swap(scratch);
         config_ = c;
+        active_ = false;
+        ++revision_;
         return true;
     }
 
@@ -36,6 +38,8 @@ namespace BZROpenShim::FogWake
     {
         std::fill(cells_.begin(), cells_.end(), 0.0f);
         std::fill(scratch_.begin(), scratch_.end(), 0.0f);
+        active_ = false;
+        ++revision_;
     }
 
     float Field::Sample(Point p) const noexcept
@@ -77,6 +81,7 @@ namespace BZROpenShim::FogWake
         const auto z0 = bound(std::min(a.z,b.z)-radius, config_.origin.z, config_.height);
         const auto x1 = bound(std::max(a.x,b.x)+radius+config_.cellSize, config_.origin.x, config_.width);
         const auto z1 = bound(std::max(a.z,b.z)+radius+config_.cellSize, config_.origin.z, config_.height);
+        bool changed = false;
         for (std::size_t z=z0; z<z1; ++z)
             for (std::size_t x=x0; x<x1; ++x)
             {
@@ -89,8 +94,18 @@ namespace BZROpenShim::FogWake
                 const float cleared = static_cast<float>(strength*u*u*(3-2*u));
                 auto& cell = cells_[z*config_.width+x];
                 // Repeated observations must not amplify clearance with FPS.
-                cell = std::max(cell, cleared);
+                // Sub-flush values would be zeroed on the next Advance anyway.
+                if (cleared > cell && cleared >= kFlushClearance)
+                {
+                    cell = cleared;
+                    changed = true;
+                }
             }
+        if (changed)
+        {
+            active_ = true;
+            ++revision_;
+        }
         return true;
     }
 
@@ -98,17 +113,37 @@ namespace BZROpenShim::FogWake
     {
         if (cells_.empty() || !std::isfinite(seconds) || seconds < 0
             || !ValidPoint(wind)) return false;
-        if (seconds == 0) return true;
-        const double decay = std::exp(-seconds/config_.recoverySeconds);
-        if (decay < 1e-8) { Reset(); return true; }
         const double shiftX = wind.x*seconds, shiftZ = wind.z*seconds;
         if (!std::isfinite(shiftX) || !std::isfinite(shiftZ)) return false;
-        for (std::size_t z=0; z<config_.height; ++z)
-            for (std::size_t x=0; x<config_.width; ++x)
-                scratch_[z*config_.width+x] = static_cast<float>(decay * Sample({
-                    config_.origin.x+(x+0.5)*config_.cellSize-shiftX,
-                    config_.origin.z+(z+0.5)*config_.cellSize-shiftZ}));
-        cells_.swap(scratch_);
+        // Undisturbed fog stays undisturbed whatever the wind does.
+        if (seconds == 0 || !active_) return true;
+        const double decay = std::exp(-seconds/config_.recoverySeconds);
+        if (decay < 1e-8) { Reset(); return true; }
+        bool any = false;
+        const auto flush = [&any](float v) noexcept {
+            if (v < kFlushClearance) return 0.0f;
+            any = true;
+            return v;
+        };
+        if (shiftX == 0 && shiftZ == 0)
+        {
+            // No transport: every cell samples its own centre, so decay in
+            // place rather than paying a bilinear lookup per cell.
+            const float d = static_cast<float>(decay);
+            for (float& cell : cells_)
+                cell = flush(cell * d);
+        }
+        else
+        {
+            for (std::size_t z=0; z<config_.height; ++z)
+                for (std::size_t x=0; x<config_.width; ++x)
+                    scratch_[z*config_.width+x] = flush(static_cast<float>(decay * Sample({
+                        config_.origin.x+(x+0.5)*config_.cellSize-shiftX,
+                        config_.origin.z+(z+0.5)*config_.cellSize-shiftZ})));
+            cells_.swap(scratch_);
+        }
+        active_ = any;
+        ++revision_;
         return true;
     }
 }

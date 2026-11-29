@@ -368,6 +368,7 @@ namespace BZROpenShim
         out.originX = settings.origin.x;
         out.originZ = settings.origin.z;
         out.cellSize = settings.cellSize;
+        out.revision = g_Runtime.GetField().Revision();
         out.steps = g_Runtime.GetStats().steps;
         out.bankGeneration = g_BankGeneration;
         return true;
