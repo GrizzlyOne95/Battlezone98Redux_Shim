@@ -5608,18 +5608,19 @@ namespace BZROpenShim
         // told apart from "walker never ran". GOG only; addresses are GOG layout.
         void InstallChunkFragmentWalkHooksIfRequested()
         {
-            // SkinnedGibs needs FullFragmentObject only. Without a chunk trace
-            // PartialFragmentObject stays unhooked and the full hook is a pure
-            // pass-through for everything that is not a person.
+            // SkinnedGibs/Fracture hook both walkers. PartialFragmentObject records
+            // that stock chunks were already thrown for an object, so its later
+            // FullFragment cut is skipped (no duplicate pieces); FullFragmentObject
+            // is a pass-through for everything the cutter does not take.
             const bool trace = g_TraceChunkRender || g_TraceChunkEffectRuntime;
             const bool gibs = IsSkinnedGibsEnabled() || IsFractureEnabled();
             if ((!trace && !gibs) || g_ChunkEffectFragmentHooksInstalled)
                 return;
-            if (trace && g_ChunkEffectPartialFragmentAddr == 0)
+            if (g_ChunkEffectPartialFragmentAddr == 0)
                 g_ChunkEffectPartialFragmentAddr = HookEngine::EngineAddress("ChunkEffectPartialFragment");
             if (g_ChunkEffectFullFragmentAddr == 0)
                 g_ChunkEffectFullFragmentAddr = HookEngine::EngineAddress("ChunkEffectFullFragment");
-            if (g_ChunkEffectFullFragmentAddr == 0 || (trace && g_ChunkEffectPartialFragmentAddr == 0))
+            if (g_ChunkEffectFullFragmentAddr == 0 || g_ChunkEffectPartialFragmentAddr == 0)
                 return;  // rows do not bind on this build (EngineAddress logs once per name)
 
             static const uint8_t kExpectedPartialFragmentBytes[kChunkEffectFragmentDetourLen] =
@@ -5631,7 +5632,7 @@ namespace BZROpenShim
                 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28
             };
 
-            if (trace && !g_ChunkEffectPartialFragmentDetour.trampoline)
+            if (!g_ChunkEffectPartialFragmentDetour.trampoline)
             {
                 InstallInlineDetour32(
                     g_ChunkEffectPartialFragmentDetour,
@@ -5664,11 +5665,12 @@ namespace BZROpenShim
             }
 
             g_ChunkEffectFragmentHooksInstalled =
-                (!trace || (g_ChunkEffectPartialFragmentDetour.trampoline &&
-                            g_BzrFn_ChunkEffectPartialFragment)) &&
+                g_ChunkEffectPartialFragmentDetour.trampoline &&
+                g_BzrFn_ChunkEffectPartialFragment &&
                 g_ChunkEffectFullFragmentDetour.trampoline &&
                 g_BzrFn_ChunkEffectFullFragment;
-            if (!g_ChunkEffectFullFragmentDetour.trampoline && gibs)
+            if ((!g_ChunkEffectFullFragmentDetour.trampoline ||
+                 !g_ChunkEffectPartialFragmentDetour.trampoline) && gibs)
             {
                 // InstallInlineDetour32 refused the expected prologue bytes:
                 // fail closed, once, and stop retrying every tick.
@@ -5678,8 +5680,9 @@ namespace BZROpenShim
                     s_gibInstallFailureLogged = true;
                     LogChunkDiagnostic(
                         "skinnedgibs",
-                        L"[SKINNEDGIBS] FullFragmentObject detour unavailable at 0x%08X; skinned gibs disabled\n",
-                        g_ChunkEffectFullFragmentAddr);
+                        L"[SKINNEDGIBS] fragment detour unavailable partial=%u full=%u; not retrying\n",
+                        g_ChunkEffectPartialFragmentDetour.trampoline ? 1u : 0u,
+                        g_ChunkEffectFullFragmentDetour.trampoline ? 1u : 0u);
                 }
                 if (!trace)
                 {
@@ -5693,7 +5696,7 @@ namespace BZROpenShim
                 LogChunkDiagnostic(
                     "chunkspawn",
                     L"[CHUNKSPAWN] Installed fragment walk hooks partial=0x%08X full=0x%08X skinnedGibs=%u\n",
-                    trace ? g_ChunkEffectPartialFragmentAddr : 0u,
+                    g_ChunkEffectPartialFragmentAddr,
                     g_ChunkEffectFullFragmentAddr,
                     gibs ? 1u : 0u);
                 g_ChunkEffectFragmentHooksLogged = true;

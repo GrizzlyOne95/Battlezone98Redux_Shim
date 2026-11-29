@@ -1954,6 +1954,9 @@ namespace BZROpenShim
         // Begin captures pose and returns true when this is a person it will
         // gib; End then spawns, hides the body and marks that call's legacy
         // chunks so the proxy renderer skips them.
+        // Records that PartialFragmentObject threw stock chunks for obj76's
+        // game object, so its FullFragment cut is skipped.
+        void SkinnedGibsNotePartialFragment(void* obj76);
         bool SkinnedGibsBeginFullFragment(void* chunkEffect, void* obj76, const float* velocity);
         void SkinnedGibsEndFullFragment(void* chunkEffect);
         void TickSkinnedGibs(void* chunkEffect, float dt);

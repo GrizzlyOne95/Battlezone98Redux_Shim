@@ -5517,7 +5517,7 @@
       "name": "ChunkEffectPartialFragment",
       "address": "0x00492460",
       "expected": "55 8B EC 83 EC 30 A1 00 70 8E 00 33 C5 89 45 FC",
-      "identity": "ChunkEffect::PartialFragmentObject entry (walker for the dying OBJ76 tree); trace-only detour"
+      "identity": "ChunkEffect::PartialFragmentObject entry (walker for the dying OBJ76 tree); detour for chunk trace, SkinnedGibs and fracture (notes partial fragments so the full cut skips them)"
     },
     {
       "name": "ChunkEffectFullFragment",
