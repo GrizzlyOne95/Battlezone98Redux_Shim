@@ -151,7 +151,12 @@ Walkers (cvwalk, avslf)
 therefore fracture. A model with a turret part (avtank, gun towers, howitzers,
 svrecy) keeps stock GEO chunks only; the prewarm pass and
 `SkinnedGibsBeginFullFragment` walk the object's part tree for that check, and
-the death path logs `[FRACTURE] skip mesh=... reason=turret part` once per model. `NativeChunks::ExtractFracture` bisects the mesh recursively
+the death path logs `[FRACTURE] skip mesh=... reason=turret part` once per model.
+A craft that already threw stock GEO chunks through `PartialFragmentObject`
+(svfigh's wings, then its body) also keeps stock chunks at death: cutting the
+whole mesh then would throw the shed parts a second time. That path logs
+`[FRACTURE] skip mesh=... reason=partial fragment (stock chunks kept)`.
+`NativeChunks::ExtractFracture` bisects the mesh recursively
 (4 pieces up to a 4 m bound radius, rising to 8 at 12 m; planes through 35-65 %
 of the longest axis, tilted up to 30 degrees, all randomness hashed from the
 mesh bytes), splits straddling triangles with every vertex element
@@ -166,22 +171,6 @@ run in the SkinnedGibs pool (same slots, tick and render path) with a metal
 ground response; each producer is gated by its own key. An open shell (abbarr,
 which has no floor) cuts into chains rather than loops; the chains are joined
 across the gap and capped, so its pieces are not hollow. Flat sheets stay open.
-
-The first fracture of each model type used to cost a 112-188 ms frame:
-the mesh and gib-cache read, then the first `createEntity` of each piece,
-whose material load probes every archive for its textures
-(`reverse_engineering/notes/combat_hitch_and_sim_breakdown_20261021.md`). Each
-mission now prewarms that at its first sim tick, and again 2 s and 8 s later
-for script-spawned craft. It walks the live GameObjects (persons excluded),
-runs `PrepareFracturePayloads` in cache-only mode (it never runs the cutter:
-a model with no fracture cache yet still pays that once, on its first death,
-as before), and creates and at once destroys a
-detached entity per piece. The entity has no scene node and is never
-rendered. The mesh and materials stay loaded in Ogre's managers. A pass
-starts no new model after 250 ms and leaves the rest to the next pass.
-It logs `[SKINNEDGIBS] fracture prewarm pass=... ms=...`. Models first seen
-after the 8 s pass still pay on their first death.
-`OPENSHIM_DISABLE_FRACTURE_PREWARM=1` turns the prewarm off.
 
 The first fracture of each model type used to cost a 112-188 ms frame:
 the mesh and gib-cache read, then the first `createEntity` of each piece,
