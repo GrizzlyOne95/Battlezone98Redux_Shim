@@ -1482,9 +1482,9 @@ TerrainPaintLive = 0
 ; Ice Depth (Options > OpenShim > Visual Effects). Parallax on the HD paint layers a pack
 ; marks with iceLayers, plus the refracted ground seen through clear ice; rock never
 ; marches. A pack with iceLayers draws no paint parallax while this is off or in
-; multiplayer. DX11 Enhanced only; visual only. Accepted: integer flag 0/1. Default: 0.
+; multiplayer. DX11 Enhanced only; visual only. Accepted: integer flag 0/1. Default: 1.
 ; Restart required. Env: OPENSHIM_TERRAIN_ICE_PARALLAX, when set, wins over this key.
-TerrainIceParallax = 0
+TerrainIceParallax = 1
 
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the

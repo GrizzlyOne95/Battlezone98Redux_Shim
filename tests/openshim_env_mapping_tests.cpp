@@ -492,7 +492,7 @@ namespace
         FakeEnv env;
         constexpr const char* name = "OPENSHIM_TERRAIN_ICE_PARALLAX";
         Check(IsCaptureOverrideName(name), "ice parallax env is a capture override");
-        Check(Lookup(name, &ini, env) == "<unset>", "absent ice parallax key is not mapped (off)");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent ice parallax key is not mapped (reader defaults on)");
         ini.Set("Terrain", "TerrainIceParallax", "1");
         Check(Lookup(name, &ini, env) == "1", "saved On enables ice parallax");
         env.values[name] = "0";
@@ -500,6 +500,8 @@ namespace
         env.values.clear();
         ini.Set("Terrain", "TerrainIceParallax", "0");
         Check(Lookup(name, &ini, env) == "0", "saved Off disables ice parallax");
+        ini.Set("Terrain", "TerrainIceParallax", "invalid");
+        Check(Lookup(name, &ini, env) == "<unset>", "invalid ice value is not mapped (reader defaults on)");
     }
 
     void TestEmptyNamesPassThrough()
