@@ -186,6 +186,34 @@ ground response; each producer is gated by its own key. An open shell (abbarr,
 which has no floor) cuts into chains rather than loops; the chains are joined
 across the gap and capped, so its pieces are not hollow. Flat sheets stay open.
 
+`[General] FracturePerPart` (default off, env `OPENSHIM_FRACTURE_PER_PART`,
+always off in multiplayer) also replaces the stock chunks of a partial
+fragment. Right after `CreateChunk` throws a part's stock chunk, the part is
+cut on its own: `FractureOptions::includeBones` holds its geo name, which
+keeps only the triangles of that bone and its descendants. The parts this walk
+threw earlier go in `excludeBones`, and so do the parts earlier partial
+walks of the same craft threw. The walk visits children before parents
+(1.5 `004bef90_ChunkEffect_PartialFragmentObject.c` recurses into the child
+at lines 31-32 before `CreateChunk` at line 40), so a parent's cut leaves out
+the children already thrown. Only that one chunk
+entry is withheld from drawing, and the hull is never hidden. A craft with a
+turret part, a person, a part whose name (or an earlier part's name) matches
+no bone, or a walk with an unnamed earlier chunk keeps its stock chunk. So
+does a part under the size and face minimums, which is cached as a negative.
+The include set joins the in-memory key (`base|<exclude key>|in=<include key>`)
+and the cache hash behind its own separator. An empty set leaves both
+unchanged, so whole-model caches are not touched. The shed name is still
+recorded for the later FullFragment cut either way. A cut costs 20-105 ms
+the first time (900-6000-triangle parts of `svfigh`) and is written to the
+disk cache. The mission prewarm below therefore also cuts every part of each
+live model in turn, so a kill's first throw of a part finds the cut ready.
+A part whose excludes all lie outside its own subtree drops them, so it lands on
+the same key as the prewarm's cut (a leaf part always does). A craft spends
+at most `max(MaxGibs/4, 8)` per-part pieces within 1.5 s; a part past that
+keeps its stock chunk (`skipped=cap`). One line per mesh and part, repeated only when the outcome
+changes: `[FRACTURE] per-part geo=<geo> mesh=<mesh> pieces=<n>` or
+`skipped=<mp|off|person|turret|nocapture|unknownshed|unmatched|small|nosuppress|spawn|cap>`.
+
 The first fracture of each model type used to cost a 112-188 ms frame:
 the mesh and gib-cache read, then the first `createEntity` of each piece,
 whose material load probes every archive for its textures
@@ -196,9 +224,12 @@ runs `PrepareFracturePayloads` in cache-only mode (it never runs the cutter:
 a model with no fracture cache yet still pays that once, on its first death,
 as before), and creates and at once destroys a
 detached entity per piece. The entity has no scene node and is never
-rendered. The mesh and materials stay loaded in Ogre's managers. A pass
-starts no new model after 250 ms and leaves the rest to the next pass.
-It logs `[SKINNEDGIBS] fracture prewarm pass=... ms=...`. Models first seen
+rendered. The mesh and materials stay loaded in Ogre's managers. With
+`FracturePerPart` on, it then cuts each part (this does run the cutter, from
+the disk cache when it can). A pass starts no new model or part after its
+budget (1000 ms for the first pass, which runs while the mission is still
+loading, then 250 ms) and leaves the rest to the next pass.
+It logs `[SKINNEDGIBS] fracture prewarm pass=... parts=... ms=...`. Models first seen
 after the 8 s pass still pay on their first death.
 `OPENSHIM_DISABLE_FRACTURE_PREWARM=1` turns the prewarm off.
 

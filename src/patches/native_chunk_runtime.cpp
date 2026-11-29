@@ -772,19 +772,27 @@ bool prepareGibsSafe(const std::string &meshName, const std::string &group,
 // sessions only read and hash the resources.
 std::map<std::string, GibModelEntry> fractureModels;
 // A model cut with shed parts left out is its own entry: base name, then the
-// exclude key. No excludes keeps the plain base name.
-std::string fractureModelKey(const std::string &meshName, const std::string &excludeKey)
+// exclude key. No excludes keeps the plain base name. A one-part cut
+// (FracturePerPart) appends "|in=" and its include key; none keeps the key
+// exactly as before.
+std::string fractureModelKey(const std::string &meshName, const std::string &excludeKey,
+                             const std::string &includeKey = {})
 {
     const std::string name = base(meshName);
-    return name.empty() || excludeKey.empty() ? name : name + '|' + excludeKey;
+    if (name.empty())
+        return name;
+    if (!includeKey.empty())
+        return name + '|' + excludeKey + "|in=" + includeKey;
+    return excludeKey.empty() ? name : name + '|' + excludeKey;
 }
 bool prepareFracture(const std::string &meshName, const std::string &group,
                      BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                     const std::vector<std::string> &excludeBones)
+                     const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
 {
     using namespace BZROpenShim::Hooks;
     const std::string excludeKey = NativeChunks::FractureExcludeKey(excludeBones);
-    const std::string key = fractureModelKey(meshName, excludeKey);
+    const std::string includeKey = NativeChunks::FractureExcludeKey(includeBones);
+    const std::string key = fractureModelKey(meshName, excludeKey, includeKey);
     if (key.empty())
         return false;
     const auto found = fractureModels.find(key);
@@ -843,6 +851,17 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
             hash *= 1099511628211ull;
         }
     }
+    // The include set after its own separator, the same way.
+    if (!includeKey.empty())
+    {
+        hash ^= 0xFEu;
+        hash *= 1099511628211ull;
+        for (const char c : includeKey)
+        {
+            hash ^= static_cast<uint8_t>(c);
+            hash *= 1099511628211ull;
+        }
+    }
     std::ostringstream hex;
     hex << std::hex << hash;
     const std::string folder = std::string(OPENSHIM_CHUNK_CACHE_FRACTURE_DIR) + hex.str();
@@ -878,6 +897,7 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
         std::string error;
         NativeChunks::FractureOptions options;
         options.excludeBones = excludeBones;
+        options.includeBones = includeBones;
         if (!NativeChunks::ExtractFracture(bytes, skeleton, options, pieces, error, &stats))
         {
             // Deterministic in the bytes: remember it on disk too. An
@@ -943,11 +963,11 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
 }
 bool prepareFractureCppSafe(const std::string &meshName, const std::string &group,
                             BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                            const std::vector<std::string> &excludeBones)
+                            const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
 {
     try
     {
-        return prepareFracture(meshName, group, out, cachedOnly, excludeBones);
+        return prepareFracture(meshName, group, out, cachedOnly, excludeBones, includeBones);
     }
     catch (...)
     {
@@ -957,11 +977,13 @@ bool prepareFractureCppSafe(const std::string &meshName, const std::string &grou
 // An SEH fault skips C++ destructors (/EHsc), so ForgetWithoutVerdict never
 // runs: forget the prewarm's entry here, or one bad read would mark the model
 // as non-fracturing for the whole mission.
-void forgetFractureModel(const std::string &meshName)
+void forgetFractureModel(const std::string &meshName, const std::vector<std::string> &excludeBones,
+                         const std::vector<std::string> &includeBones)
 {
     try
     {
-        fractureModels.erase(base(meshName));
+        fractureModels.erase(fractureModelKey(meshName, NativeChunks::FractureExcludeKey(excludeBones),
+                                              NativeChunks::FractureExcludeKey(includeBones)));
     }
     catch (...)
     {
@@ -969,16 +991,16 @@ void forgetFractureModel(const std::string &meshName)
 }
 bool prepareFractureSafe(const std::string &meshName, const std::string &group,
                          BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                         const std::vector<std::string> &excludeBones)
+                         const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
 {
     __try
     {
-        return prepareFractureCppSafe(meshName, group, out, cachedOnly, excludeBones);
+        return prepareFractureCppSafe(meshName, group, out, cachedOnly, excludeBones, includeBones);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
         if (cachedOnly)
-            forgetFractureModel(meshName);
+            forgetFractureModel(meshName, excludeBones, includeBones);
         return false;
     }
 }
@@ -1035,13 +1057,14 @@ bool PrepareSkinnedGibPayloads(const std::string &meshName, const std::string &g
     return prepareGibsSafe(meshName, group, out);
 }
 bool PrepareFracturePayloads(const std::string &meshName, const std::string &group, SkinnedGibModelInfo &out,
-                             bool cachedOnly, const std::vector<std::string> &excludeBones)
+                             bool cachedOnly, const std::vector<std::string> &excludeBones,
+                             const std::vector<std::string> &includeBones)
 {
     out = {};
     if (meshName.empty())
         return false;
     std::lock_guard<std::mutex> lock(gibModelsMutex);
-    return prepareFractureSafe(meshName, group, out, cachedOnly, excludeBones);
+    return prepareFractureSafe(meshName, group, out, cachedOnly, excludeBones, includeBones);
 }
 void ResetSkinnedGibPayloads()
 {

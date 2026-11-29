@@ -283,17 +283,36 @@ static void CheckTweakedRows()
     Check(Registry::ShimSettingIndexFromText(*raw, "true") == 0, "on/off true reads On");
     Check(Registry::ShimSettingIndexFromText(*raw, "off") == 1, "on/off off reads Off");
 
-    // Destruction Chunks: one row, primary FractureOnePiece, paired ChunkMeshes, default On.
+    // Destruction Chunks: one row drives FractureOnePiece, ChunkMeshes and
+    // FracturePerPart. Off / Stock / Whole Hull / Per Part, default Whole Hull.
     const auto* chunks = FindRow("Destruction Chunks");
     OpenShimTest::Require(chunks != nullptr, "Destruction Chunks row exists");
     Check(std::strcmp(chunks->key, "FractureOnePiece") == 0, "Destruction Chunks primary key");
-    Check(chunks->pairedKey && std::strcmp(chunks->pairedKey, "ChunkMeshes") == 0,
-          "Destruction Chunks pairs ChunkMeshes");
-    Check(chunks->defaultIndex == 0 && std::strcmp(chunks->values[0], "1") == 0,
-          "Destruction Chunks defaults On");
+    Check(chunks->valueCount == 4 && chunks->defaultIndex == 2, "Destruction Chunks has 4 modes, default Whole Hull");
+    Check(chunks->pairedKeyCount == 2 &&
+              std::strcmp(chunks->pairedKeys[0].key, "ChunkMeshes") == 0 &&
+              std::strcmp(chunks->pairedKeys[1].key, "FracturePerPart") == 0,
+          "Destruction Chunks drives ChunkMeshes and FracturePerPart");
+    // Every mode is a distinct key combination, so the read path can tell them apart.
+    for (size_t a = 0; a < chunks->valueCount; ++a)
+        for (size_t b = a + 1; b < chunks->valueCount; ++b)
+        {
+            bool same = std::strcmp(chunks->values[a], chunks->values[b]) == 0;
+            for (size_t k = 0; same && k < chunks->pairedKeyCount; ++k)
+                same = std::strcmp(chunks->pairedKeys[k].values[a], chunks->pairedKeys[k].values[b]) == 0;
+            Check(!same, "Destruction Chunks modes are distinct");
+        }
+    // The default mode must equal every key's absent value (a fresh ini).
+    Check(std::strcmp(chunks->values[chunks->defaultIndex], "1") == 0, "default mode leaves FractureOnePiece on");
+    // A null absentValue matches any mode; ChunkMeshes is off when missing, so it must be null.
+    Check(chunks->pairedKeys[0].absentValue == nullptr, "missing ChunkMeshes does not pick a mode");
+    for (size_t k = 0; k < chunks->pairedKeyCount; ++k)
+        Check(!chunks->pairedKeys[k].absentValue ||
+                  std::strcmp(chunks->pairedKeys[k].values[chunks->defaultIndex], chunks->pairedKeys[k].absentValue) == 0,
+              "default mode matches the paired key's absent value");
     for (const auto& setting : Registry::g_ShimSettingsRegistry)
-        if (setting.pairedKey)
-            Check(std::strcmp(setting.pairedKey, setting.key) != 0, "paired key differs from primary");
+        for (size_t k = 0; k < setting.pairedKeyCount; ++k)
+            Check(std::strcmp(setting.pairedKeys[k].key, setting.key) != 0, "paired key differs from primary");
 }
 
 int main()

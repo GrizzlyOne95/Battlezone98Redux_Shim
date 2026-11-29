@@ -2737,8 +2737,7 @@ namespace BZROpenShim
                                                  const char* const* altKeys,
                                                  size_t altKeyCount,
                                                  const char* value,
-                                                 std::string& outError,
-                                                 const char* pairedKey = nullptr)
+                                                 std::string& outError)
         {
             outError.clear();
             const auto path = GetUserConfigPath();
@@ -2758,8 +2757,7 @@ namespace BZROpenShim
                 outError = "openshim.ini could not be read";
                 return false;
             }
-            UpdateIniDocumentPairedValueLossless(document.lines, section, key,
-                                                 altKeys, altKeyCount, pairedKey, value);
+            UpdateIniDocumentValueLossless(document.lines, section, key, altKeys, altKeyCount, value);
 
             if (!WriteInputBindingDocumentAtomic(path, document, outError))
                 return false;
@@ -2832,21 +2830,72 @@ namespace BZROpenShim
                 value = BZROpenShim::Hooks::ReadFactionVfxEnabled() ? "1" : "0";
                 found = true;
             }
-            const size_t index = found ? ShimSettingIndexFromText(setting, value) : setting.defaultIndex;
-            if (!setting.pairedKey)
-                return index;
+            if (setting.pairedKeyCount == 0)
+                return found ? ShimSettingIndexFromText(setting, value) : setting.defaultIndex;
 
-            // A paired row reads On only when both keys agree; a missing or
-            // different paired key shows the "0" (Off) entry, so one click
-            // writes both keys into the shown state.
-            std::string paired;
-            if (TryGetUserConfigString(setting.section, setting.pairedKey, paired) &&
-                ShimSettingIndexFromText(setting, paired) == index)
-                return index;
+            // A multi-key row (Destruction Chunks) reads each bool key as
+            // "1"/"0", absent keys taking their feature default (or matching
+            // any entry when absentValue is null), and shows the first entry
+            // whose every key matches. A combination no entry describes shows
+            // entry 0, so one click writes a known state.
+            const auto boolText = [](bool present, const std::string& text, const char* absent) -> std::string {
+                bool token = false;
+                if (present && BZROpenShim::BoolToken::TryParse(text, token))
+                    return token ? "1" : "0";
+                return absent;
+            };
+            const std::string primary = boolText(found, value, "1");
+            std::vector<std::string> pairedValues;
+            for (size_t k = 0; k < setting.pairedKeyCount; ++k)
+            {
+                std::string text;
+                const bool present = TryGetUserConfigString(setting.section, setting.pairedKeys[k].key, text);
+                const char* absent = setting.pairedKeys[k].absentValue;
+                pairedValues.push_back(!present && !absent ? std::string() : boolText(present, text, absent ? absent : "0"));
+            }
             for (size_t i = 0; i < setting.valueCount; ++i)
-                if (std::strcmp(setting.values[i], "0") == 0)
+            {
+                bool match = primary == setting.values[i];
+                for (size_t k = 0; match && k < setting.pairedKeyCount; ++k)
+                    match = pairedValues[k].empty() || pairedValues[k] == setting.pairedKeys[k].values[i];
+                if (match)
                     return i;
-            return index;
+            }
+            return 0;
+        }
+
+        // Writes every key a row drives for the given entry in one atomic save.
+        static bool WriteShimSettingIndexLossless(const ShimSettingDescriptor& setting, size_t index,
+                                                  std::string& outError)
+        {
+            if (setting.pairedKeyCount == 0)
+                return WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
+                                                    setting.altKeyCount, setting.values[index], outError);
+            outError.clear();
+            const auto path = GetUserConfigPath();
+            if (path.empty())
+            {
+                outError = "config directory unavailable";
+                return false;
+            }
+            InputBindingDocument document;
+            document.loaded = true;
+            document.lines = ReadTextFileLines(path);
+            if (TextFileReadLooksFailed(path, document.lines))
+            {
+                outError = "openshim.ini could not be read";
+                return false;
+            }
+            UpdateIniDocumentValueLossless(document.lines, setting.section, setting.key, setting.altKeys,
+                                           setting.altKeyCount, setting.values[index]);
+            for (size_t k = 0; k < setting.pairedKeyCount; ++k)
+                UpdateIniDocumentValueLossless(document.lines, setting.section, setting.pairedKeys[k].key,
+                                               nullptr, 0, setting.pairedKeys[k].values[index]);
+            if (!WriteInputBindingDocumentAtomic(path, document, outError))
+                return false;
+            Log(L"[SETTINGSUI] Wrote %hs [%hs] %hs = %hs (+%zu paired keys)\n", kUserConfigFileName,
+                setting.section, setting.key, setting.values[index], setting.pairedKeyCount);
+            return true;
         }
 
 
@@ -3783,9 +3832,19 @@ namespace BZROpenShim
                 }
                 if (!setting)
                     continue;
-                UpdateIniDocumentPairedValueLossless(document.lines, setting->section, setting->key,
-                                                     setting->altKeys, setting->altKeyCount,
-                                                     setting->pairedKey, stock.value);
+                UpdateIniDocumentValueLossless(document.lines, setting->section, setting->key,
+                                               setting->altKeys, setting->altKeyCount, stock.value);
+                if (setting->pairedKeyCount > 0)
+                {
+                    // Stock FractureOnePiece "0" lands on Off (vanilla Redux has none of these).
+                    size_t stockIndex = ShimSettingIndexFromText(*setting, stock.value);
+                    if (stockIndex >= setting->valueCount)
+                        stockIndex = setting->defaultIndex;
+                    for (size_t k = 0; k < setting->pairedKeyCount; ++k)
+                        UpdateIniDocumentValueLossless(document.lines, setting->section,
+                                                       setting->pairedKeys[k].key, nullptr, 0,
+                                                       setting->pairedKeys[k].values[stockIndex]);
+                }
                 ++written;
                 restartNeeded |= setting->applyGroup == ShimSettingApplyGroup::RestartRequired;
                 if (std::find(groups.begin(), groups.end(), setting->applyGroup) == groups.end())
@@ -3839,9 +3898,7 @@ namespace BZROpenShim
 
             const size_t nextIndex = (GetShimSettingCurrentIndex(setting) + 1) % setting.valueCount;
             std::string error;
-            if (!WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
-                                              setting.altKeyCount, setting.values[nextIndex], error,
-                                              setting.pairedKey))
+            if (!WriteShimSettingIndexLossless(setting, nextIndex, error))
             {
                 status = ShimFormat("openshim_ui:save_failed", "Save failed: %s", error);
                 Log(L"[SETTINGSUI] Save failed for %hs: %hs\n", setting.key, error.c_str());

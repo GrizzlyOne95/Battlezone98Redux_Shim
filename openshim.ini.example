@@ -95,8 +95,13 @@ SettingsUi = 1
 
 ; Restored legacy death-chunk rendering / chunkMeshes support.
 ; Accepted: boolean. Default: OFF (a missing key means off).
-; Exposed on the OpenShim Settings page as "Destruction Chunks", which writes
-; this key and FractureOnePiece together (the row reads FractureOnePiece).
+; Exposed on the OpenShim Settings page as "Destruction Chunks"
+; (Off / Stock / Whole Hull / Per Part), which writes this key,
+; FractureOnePiece and FracturePerPart together:
+;   Off        = ChunkMeshes 0, FractureOnePiece 0, FracturePerPart 0
+;   Stock      = ChunkMeshes 1, FractureOnePiece 0, FracturePerPart 0
+;   Whole Hull = ChunkMeshes 1, FractureOnePiece 1, FracturePerPart 0
+;   Per Part   = ChunkMeshes 1, FractureOnePiece 1, FracturePerPart 1
 ; Generates bone-group pieces automatically from the source Ogre mesh and
 ; skeleton. Cached under openshim/cache/chunks; no external payload pack is
 ; required. Unsupported source assets can still use existing payload packs.
@@ -153,8 +158,18 @@ SkinnedGibsDrawDistance = 150
 ; GOG build only. Per-spawn log lines under TraceSkinnedGibs.
 ; Accepted: 0 = OFF, non-zero = ON. Default: 1.
 ; Legacy env alias: OPENSHIM_DISABLE_FRACTURE
-; Exposed on the OpenShim Settings page as "Destruction Chunks" (shared with ChunkMeshes).
+; Exposed on the OpenShim Settings page as "Destruction Chunks" (see ChunkMeshes).
 FractureOnePiece = 1
+
+; Per-part fracture: when a craft sheds a part before it dies (a wing, a
+; pod: the engine's partial fragment), that part is cut on its own into
+; capped pieces instead of flying off as one stock chunk. The hull stays
+; whole; parts thrown earlier are left out of each cut. A part too small to
+; cut, or a model with a turret part, keeps its stock chunk. Needs
+; FractureOnePiece on. Visual only, and always off in multiplayer.
+; Accepted: 0 = OFF, non-zero = ON. Default: 0.
+; Env: OPENSHIM_FRACTURE_PER_PART
+FracturePerPart = 0
 
 ; Shell casings: when a cannon-like weapon fires, a small brass casing is
 ; ejected from the weapon's breech, tumbles, bounces off the terrain, the

@@ -137,6 +137,10 @@ namespace BZROpenShim
                 bool initialized = false;
                 bool enabled = true;
                 bool fractureEnabled = true;
+                // [General] FracturePerPart (default OFF, forced off in MP):
+                // a stock partial-fragment chunk is replaced by that part cut
+                // on its own.
+                bool perPart = false;
                 bool trace = false;
                 bool profile = false;
                 // Lowered from 160 for the main-thread cost of big co-op
@@ -181,6 +185,7 @@ namespace BZROpenShim
                 g_Config.enabled = !EnvFlagEnabled("OPENSHIM_DISABLE_SKINNED_GIBS");
                 // [General] FractureOnePiece (default ON), inverted the same way.
                 g_Config.fractureEnabled = !EnvFlagEnabled("OPENSHIM_DISABLE_FRACTURE");
+                g_Config.perPart = EnvFlagEnabled("OPENSHIM_FRACTURE_PER_PART");
                 g_Config.trace = EnvFlagEnabled("OPENSHIM_TRACE_SKINNED_GIBS");
                 g_Config.profile = EnvFlagEnabled("OPENSHIM_PROFILE_SKINNED_GIBS");
                 double value = 0.0;
@@ -194,9 +199,10 @@ namespace BZROpenShim
                     g_Config.drawDistance = PoolDrawDistance::ClampDrawDistanceMetres(value);
                 LogChunkDiagnostic(
                     "skinnedgibs",
-                    L"[SKINNEDGIBS] config enabled=%u fracture=%u max=%zu linger=%.2f force=%.2f drawDistance=%d trace=%u profile=%u\n",
+                    L"[SKINNEDGIBS] config enabled=%u fracture=%u perPart=%u max=%zu linger=%.2f force=%.2f drawDistance=%d trace=%u profile=%u\n",
                     g_Config.enabled ? 1u : 0u,
                     g_Config.fractureEnabled ? 1u : 0u,
+                    g_Config.perPart ? 1u : 0u,
                     g_Config.maxGibs,
                     static_cast<double>(g_Config.linger),
                     static_cast<double>(g_Config.force),
@@ -403,6 +409,36 @@ namespace BZROpenShim
                 SkinnedGibModelInfo model;
             };
             DeathCapture g_Capture;
+            // FracturePerPart's own capture: a part cut inside a partial walk
+            // never touches the full-fragment capture.
+            DeathCapture g_PartCapture;
+
+            // FracturePerPart: pieces one craft may throw across one death
+            // walk (and any part shed within the window after it). Parts past
+            // the budget keep their stock chunk, so a many-part craft cannot
+            // flood the pool or stack up first-time cuts in one frame.
+            struct PerPartKillBudget
+            {
+                const void* gameObject = nullptr;
+                DWORD lastTick = 0;
+                size_t pieces = 0;
+            };
+            PerPartKillBudget g_PerPartBudget;
+            constexpr DWORD kPerPartBudgetWindowMs = 1500;
+
+            size_t PerPartKillCap()
+            {
+                return std::max<size_t>(g_Config.maxGibs / 4, 8);
+            }
+
+            size_t& PerPartPiecesSpent(const void* gameObject)
+            {
+                const DWORD now = GetTickCount();
+                if (g_PerPartBudget.gameObject != gameObject || now - g_PerPartBudget.lastTick > kPerPartBudgetWindowMs)
+                    g_PerPartBudget = {gameObject, now, 0};
+                g_PerPartBudget.lastTick = now;
+                return g_PerPartBudget.pieces;
+            }
 
             struct OgreDeathApi
             {
@@ -662,6 +698,26 @@ namespace BZROpenShim
                         ++it;
                 }
                 return matched;
+            }
+
+            // Non-consuming look at the record for this object: the geo names
+            // earlier walks of the same tree already threw. False when a
+            // walk threw chunks it could not name.
+            bool PeekPartialFragmented(void* gameObject, void* obj76, std::vector<std::string>& shedGeoms)
+            {
+                shedGeoms.clear();
+                ExpirePartialFragmented(GetTickCount());
+                for (const auto& entry : g_PartialFragmented)
+                {
+                    if (entry.gameObject != gameObject || entry.obj76 != obj76)
+                        continue;
+                    if (entry.shedUnknown)
+                        return false;
+                    for (const auto& name : entry.shedGeoms)
+                        if (std::find(shedGeoms.begin(), shedGeoms.end(), name) == shedGeoms.end())
+                            shedGeoms.push_back(name);
+                }
+                return true;
             }
 
             // ---- Gib pool -------------------------------------------------------
@@ -1405,9 +1461,8 @@ namespace BZROpenShim
                 return true;
             }
 
-            size_t SpawnFromCapture()
+            size_t SpawnFromCapture(const DeathCapture& capture)
             {
-                const DeathCapture& capture = g_Capture;
                 void* const sceneManager = GetOgreSceneManagerRuntime();
                 if (!sceneManager)
                     return 0;
@@ -1714,13 +1769,19 @@ namespace BZROpenShim
                 DWORD firstTick = 0;
                 size_t nextPass = 0;
                 std::vector<std::string> seen;
+                // Per Part: models whose part cuts are not all warmed yet, and
+                // the next part index to warm.
+                std::vector<std::pair<std::string, size_t>> partsNext;
             };
             FracturePrewarmState g_Prewarm;
             // Measured from the mission's first sim tick. Later passes catch
             // craft a mission script spawns in its first seconds.
             constexpr DWORD kPrewarmPassDelayMs[] = {0, 2000, 8000};
-            // Per pass. Models left over are retried by the next pass.
+            // Per pass. Models left over are retried by the next pass. The
+            // first pass runs while the mission is still settling in, so it
+            // gets the larger share (Per Part's cold cuts are 20-105 ms each).
             constexpr double kPrewarmPassBudgetMs = 250.0;
+            constexpr double kPrewarmFirstPassBudgetMs = 1000.0;
 
             // A model with a turret part (GEO class 65: avtank, gun towers,
             // howitzers) keeps its stock GEO chunks; every other craft or
@@ -1756,6 +1817,106 @@ namespace BZROpenShim
                     isRoot = false;
                 }
                 return false;
+            }
+
+            // One part of an object's GEO tree: its name and its parent's index
+            // in the same list (-1 for the root).
+            struct PartNode
+            {
+                std::string name;
+                int parent = -1;
+            };
+
+            // The object's own part tree (root and descendants), bounded, in
+            // walk order. Nodes with no readable name are kept so parent
+            // indices stay right.
+            std::vector<PartNode> CollectPartTree(void* obj76)
+            {
+                constexpr size_t kMaxNodes = 64;
+                struct Pending
+                {
+                    const uint8_t* node;
+                    int parent;
+                    bool root;
+                };
+                Pending stack[kMaxNodes] = {};
+                size_t depth = 0;
+                std::vector<PartNode> tree;
+                stack[depth++] = {static_cast<const uint8_t*>(obj76), -1, true};
+                while (depth > 0 && tree.size() < kMaxNodes)
+                {
+                    const Pending entry = stack[--depth];
+                    uint32_t classId = 0, flags = 0;
+                    void* geomRef = nullptr;
+                    void* owner = nullptr;
+                    char name[64] = {};
+                    if (!TryReadChunkObjectSummary(entry.node, classId, flags, geomRef, name, sizeof(name), owner))
+                        continue;
+                    const int self = static_cast<int>(tree.size());
+                    tree.push_back({name, entry.parent});
+                    const uint8_t *parent = nullptr, *sibling = nullptr, *child = nullptr;
+                    if (!TryReadChunkObjectLinks(entry.node, parent, sibling, child))
+                        continue;
+                    if (!entry.root && sibling && sibling != entry.node && depth < kMaxNodes)
+                        stack[depth++] = {sibling, entry.parent, false};
+                    if (child && child != entry.node && depth < kMaxNodes)
+                        stack[depth++] = {child, self, false};
+                }
+                return tree;
+            }
+
+            // Part trees seen intact at mission start, per model. The death
+            // path prefers these: by then thrown parts may have left the live
+            // tree.
+            std::vector<std::pair<std::string, std::vector<PartNode>>> g_PartTrees;
+
+            const std::vector<PartNode>* FindPartTree(const std::string& mesh)
+            {
+                for (const auto& entry : g_PartTrees)
+                {
+                    if (entry.first == mesh)
+                        return &entry.second;
+                }
+                return nullptr;
+            }
+
+            int FindPart(const std::vector<PartNode>& tree, const char* name)
+            {
+                for (size_t index = 0; index < tree.size(); ++index)
+                {
+                    if (_stricmp(tree[index].name.c_str(), name) == 0)
+                        return static_cast<int>(index);
+                }
+                return -1;
+            }
+
+            bool IsPartDescendant(const std::vector<PartNode>& tree, int node, int ancestor)
+            {
+                for (size_t guard = 0; node >= 0 && guard < tree.size(); ++guard)
+                {
+                    node = tree[static_cast<size_t>(node)].parent;
+                    if (node == ancestor)
+                        return true;
+                }
+                return false;
+            }
+
+            // A part's cut only reaches its own subtree, so only excluded parts
+            // inside that subtree change it. Dropping the rest keeps leaf parts
+            // on the empty exclude key the mission-start prewarm fills. A name
+            // the tree does not hold is kept (fails toward the old key).
+            void KeepSubtreeExcludes(const std::vector<PartNode>& tree, const char* geomName,
+                                     std::vector<std::string>& excludes)
+            {
+                const int part = FindPart(tree, geomName);
+                if (part < 0)
+                    return;
+                excludes.erase(std::remove_if(excludes.begin(), excludes.end(),
+                                              [&](const std::string& name) {
+                                                  const int node = FindPart(tree, name.c_str());
+                                                  return node >= 0 && !IsPartDescendant(tree, node, part);
+                                              }),
+                               excludes.end());
             }
 
             // Logs a turret skip once per model.
@@ -1804,7 +1965,8 @@ namespace BZROpenShim
                     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began)
                         .count();
                 };
-                size_t models = 0, pieces = 0, failed = 0, deferred = 0;
+                const double budgetMs = pass == 0 ? kPrewarmFirstPassBudgetMs : kPrewarmPassBudgetMs;
+                size_t models = 0, parts = 0, pieces = 0, failed = 0, deferred = 0;
                 char className[64] = {};
                 char meshName[256] = {};
                 char group[128] = {};
@@ -1826,36 +1988,80 @@ namespace BZROpenShim
                     const std::string mesh = meshName;
                     if (std::find(g_Prewarm.seen.begin(), g_Prewarm.seen.end(), mesh) != g_Prewarm.seen.end())
                         continue;
-                    if (elapsedMs() >= kPrewarmPassBudgetMs)
+                    if (elapsedMs() >= budgetMs)
                     {
                         ++deferred;
                         continue;
                     }
-                    g_Prewarm.seen.push_back(mesh);
-                    // Cache only: a model with no fracture cache yet would run
-                    // the cutter here, a cost the first death still pays (once
-                    // per install, not per mission). A cached negative needs
-                    // nothing: the real death path does nothing either.
                     void* obj76 = nullptr;
                     if (!TryGetGameObjectObj76(gameObject, obj76) || !obj76 || HasTurretPart(obj76))
-                        continue;
-                    SkinnedGibModelInfo model;
-                    if (!PrepareFracturePayloads(mesh, group, model, true) || model.pieces.empty())
-                        continue;
-                    ++models;
-                    for (const SkinnedGibPieceInfo& piece : model.pieces)
                     {
-                        if (PrewarmShimOwnedMesh(piece.resource.c_str()))
-                            ++pieces;
-                        else
-                            ++failed;
+                        g_Prewarm.seen.push_back(mesh);
+                        continue;
                     }
+                    const auto warmPieces = [&](const SkinnedGibModelInfo& model) {
+                        for (const SkinnedGibPieceInfo& piece : model.pieces)
+                        {
+                            if (PrewarmShimOwnedMesh(piece.resource.c_str()))
+                                ++pieces;
+                            else
+                                ++failed;
+                        }
+                    };
+                    size_t progress = 0;
+                    while (progress < g_Prewarm.partsNext.size() && g_Prewarm.partsNext[progress].first != mesh)
+                        ++progress;
+                    if (progress == g_Prewarm.partsNext.size())
+                    {
+                        // Cache only: a model with no fracture cache yet would
+                        // run the cutter here, a cost the first death still
+                        // pays (once per install, not per mission). A cached
+                        // negative needs nothing: the death path does nothing
+                        // either.
+                        SkinnedGibModelInfo model;
+                        if (PrepareFracturePayloads(mesh, group, model, true) && !model.pieces.empty())
+                        {
+                            ++models;
+                            warmPieces(model);
+                        }
+                        if (!g_Config.perPart)
+                        {
+                            g_Prewarm.seen.push_back(mesh);
+                            continue;
+                        }
+                        if (!FindPartTree(mesh))
+                            g_PartTrees.emplace_back(mesh, CollectPartTree(obj76));
+                        g_Prewarm.partsNext.emplace_back(mesh, 1); // index 0 is the hull root
+                    }
+                    // Per Part cuts each part for real (memory, then disk, then
+                    // the cutter), so a kill's first throw of that part finds
+                    // it ready. Excludes are left empty: a thrown leaf part
+                    // drops the excludes outside its subtree and lands on this
+                    // same key.
+                    const std::vector<PartNode>& tree = *FindPartTree(mesh);
+                    size_t& next = g_Prewarm.partsNext[progress].second;
+                    while (next < tree.size() && elapsedMs() < budgetMs)
+                    {
+                        const std::string& part = tree[next++].name;
+                        if (part.empty())
+                            continue;
+                        SkinnedGibModelInfo cut;
+                        if (PrepareFracturePayloads(mesh, group, cut, false, {}, {part}) && !cut.pieces.empty())
+                        {
+                            ++parts;
+                            warmPieces(cut);
+                        }
+                    }
+                    if (next >= tree.size())
+                        g_Prewarm.seen.push_back(mesh);
+                    else
+                        ++deferred;
                 }
                 LogChunkDiagnostic(
                     "skinnedgibs",
-                    L"[SKINNEDGIBS] fracture prewarm pass=%zu objects=%zu models=%zu pieces=%zu failed=%zu "
-                    L"deferredObjects=%zu ms=%.1f\n",
-                    pass, count, models, pieces, failed, deferred, elapsedMs());
+                    L"[SKINNEDGIBS] fracture prewarm pass=%zu objects=%zu models=%zu parts=%zu pieces=%zu "
+                    L"failed=%zu deferredObjects=%zu ms=%.1f\n",
+                    pass, count, models, parts, pieces, failed, deferred, elapsedMs());
             }
 
             void TickFracturePrewarm()
@@ -1882,6 +2088,102 @@ namespace BZROpenShim
                     g_Prewarm.nextPass = std::size(kPrewarmPassDelayMs);
                 }
             }
+
+            // Scene node pose, then the skeleton's bones, into capture. With
+            // needSkeleton (a person) no bones fails; a fracture model may
+            // have none.
+            bool CaptureNodeAndBones(const OgreDeathApi& api, void* bridge, void* entity, DeathCapture& capture,
+                                     bool needSkeleton)
+            {
+                void* node = ParentSceneNodeSafe(api, entity);
+                if (!LooksLikeOgreObject(node))
+                {
+                    node = nullptr;
+                    ReadPointerSafe(bridge, kRenderBridgeWorldNodeOffset, node);
+                }
+                if (!LooksLikeOgreObject(node) || !CaptureNodeSafe(api, node, capture))
+                    return false;
+
+                void* skeleton = nullptr;
+                uint16_t boneCount = 0;
+                const bool hasSkeleton = CaptureSkeletonSafe(api, entity, skeleton, boneCount);
+                if (!hasSkeleton && needSkeleton)
+                    return false;
+                if (hasSkeleton)
+                {
+                    capture.boneCount = std::min<uint16_t>(boneCount, kMaxCapturedBones);
+                    uint16_t valid = 0;
+                    for (uint16_t index = 0; index < capture.boneCount; ++index)
+                        if (CaptureBoneSafe(api, skeleton, index, capture.bones[index]))
+                            ++valid;
+                    if (!valid && needSkeleton)
+                        return false;
+                }
+                return true;
+            }
+
+            // ---- FracturePerPart ------------------------------------------
+            // Read live: the same process hosts SP and MP missions. An
+            // unresolved flag reads as MP, so the feature stays off.
+            bool ReadNetGameFlagSafe(uintptr_t flag)
+            {
+                __try
+                {
+                    return *reinterpret_cast<volatile const uint8_t*>(flag) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return true;
+                }
+            }
+
+            bool IsNetGameSession()
+            {
+                static const uintptr_t flag = HookEngine::EngineAddress("IsNetGameFlag");
+                return !flag || ReadNetGameFlagSafe(flag);
+            }
+
+            // A captured bone with this name, matched like the cutter does:
+            // exact, else case-insensitive.
+            bool CapturedBoneNamed(const DeathCapture& capture, const char* name)
+            {
+                for (uint16_t index = 0; index < capture.boneCount; ++index)
+                    if (capture.bones[index].valid && std::strcmp(capture.bones[index].name, name) == 0)
+                        return true;
+                for (uint16_t index = 0; index < capture.boneCount; ++index)
+                    if (capture.bones[index].valid && _stricmp(capture.bones[index].name, name) == 0)
+                        return true;
+                return false;
+            }
+
+            // One line per mesh and part, then again only when its outcome
+            // changes. Bounded.
+            void LogPerPartOutcome(const char* meshName, const char* geomName, const char* outcome)
+            {
+                struct Logged
+                {
+                    std::string key;
+                    std::string outcome;
+                };
+                static std::vector<Logged> logged;
+                const std::string key = std::string(meshName) + '|' + geomName;
+                for (Logged& entry : logged)
+                {
+                    if (entry.key != key)
+                        continue;
+                    if (entry.outcome == outcome)
+                        return;
+                    entry.outcome = outcome;
+                    LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] per-part geo=%hs mesh=%hs %hs\n", geomName,
+                                       meshName, outcome);
+                    return;
+                }
+                if (logged.size() >= 256)
+                    return;
+                logged.push_back({key, outcome});
+                LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] per-part geo=%hs mesh=%hs %hs\n", geomName, meshName,
+                                   outcome);
+            }
         } // namespace
 
         void NotifyFracturePrewarmMissionRunState(bool running)
@@ -1890,6 +2192,8 @@ namespace BZROpenShim
             g_Prewarm.firstTick = 0;
             g_Prewarm.nextPass = 0;
             g_Prewarm.seen.clear();
+            g_Prewarm.partsNext.clear();
+            g_PartTrees.clear(); // a mission load can swap a mesh's part tree
         }
 
         // destroyAllEntities. On an in-mission load the run state is already
@@ -2017,31 +2321,9 @@ namespace BZROpenShim
             if (!person && partialFragmented)
                 LogPartialCutOnce(capture.meshName, shedGeoms);
 
-            void* node = ParentSceneNodeSafe(api, entity);
-            if (!LooksLikeOgreObject(node))
-            {
-                node = nullptr;
-                ReadPointerSafe(bridge, kRenderBridgeWorldNodeOffset, node);
-            }
-            if (!LooksLikeOgreObject(node) || !CaptureNodeSafe(api, node, capture))
-                return false;
-
-            void* skeleton = nullptr;
-            uint16_t boneCount = 0;
-            const bool hasSkeleton = CaptureSkeletonSafe(api, entity, skeleton, boneCount);
             // A person needs its skeleton; a fracture model may have none.
-            if (!hasSkeleton && person)
+            if (!CaptureNodeAndBones(api, bridge, entity, capture, person))
                 return false;
-            if (hasSkeleton)
-            {
-                capture.boneCount = std::min<uint16_t>(boneCount, kMaxCapturedBones);
-                uint16_t valid = 0;
-                for (uint16_t index = 0; index < capture.boneCount; ++index)
-                    if (CaptureBoneSafe(api, skeleton, index, capture.bones[index]))
-                        ++valid;
-                if (!valid && person)
-                    return false;
-            }
             ReadVelocitySafe(velocity, capture.velocity);
 
             // The split is cached per model; the first death of a new model
@@ -2069,7 +2351,7 @@ namespace BZROpenShim
             }
             capture.active = false;
 
-            const size_t spawned = SpawnFromCapture();
+            const size_t spawned = SpawnFromCapture(capture);
             if (!spawned)
                 return;
 
@@ -2102,6 +2384,150 @@ namespace BZROpenShim
                 LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS]   body hidden, %zu legacy chunk(s) left undrawn\n",
                                    suppressed);
             }
+        }
+
+        bool SkinnedGibsReplacePartialChunk(void* chunkEffect, void* obj76, const char* geomName,
+                                            uint32_t createdIndex, const float* velocity,
+                                            const char* const* shedGeoms, size_t shedCount, bool shedIncomplete)
+        {
+            InitializeConfig();
+            if (!g_Config.perPart || !chunkEffect || !obj76 || !geomName || !geomName[0])
+                return false;
+            if (IsNetGameSession())
+            {
+                LogPerPartOutcome("?", geomName, "skipped=mp");
+                return false;
+            }
+            if (!g_Config.fractureEnabled)
+            {
+                LogPerPartOutcome("?", geomName, "skipped=off");
+                return false;
+            }
+            void* gameObject = nullptr;
+            void* liveObj76 = nullptr;
+            if (!TryGetGameObjectFromObj76(obj76, gameObject) || !gameObject ||
+                !TryGetGameObjectObj76(gameObject, liveObj76) || liveObj76 != obj76)
+            {
+                LogPerPartOutcome("?", geomName, "skipped=nocapture");
+                return false;
+            }
+            char className[64] = {};
+            if (std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0)
+            {
+                LogPerPartOutcome("?", geomName, "skipped=person");
+                return false;
+            }
+
+            const OgreDeathApi& api = GetDeathApi();
+            void* bridge = nullptr;
+            void* entity = nullptr;
+            DeathCapture& capture = g_PartCapture;
+            capture.active = false;
+            capture.entity = nullptr;
+            capture.chunkEffect = chunkEffect;
+            capture.fracture = true;
+            capture.boneCount = 0;
+            capture.model = {};
+            capture.chunkCountBefore = createdIndex;
+            capture.velocity = {};
+            if (!api.usable || !ReadPointerSafe(gameObject, kGameObjectRenderBridgeOffset, bridge) ||
+                !ReadPointerSafe(bridge, kRenderBridgeWorldEntityOffset, entity) || !LooksLikeOgreObject(entity) ||
+                !TryCaptureEntityMeshIdentity(entity, capture.meshName, sizeof(capture.meshName), capture.group,
+                                              sizeof(capture.group)))
+            {
+                LogPerPartOutcome("?", geomName, "skipped=nocapture");
+                return false;
+            }
+            capture.entity = entity;
+            if (HasTurretPart(obj76))
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=turret");
+                return false;
+            }
+            if (!CaptureNodeAndBones(api, bridge, entity, capture, false))
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=nocapture");
+                return false;
+            }
+            // Parts thrown earlier in this walk stay out of the cut; one that
+            // could not be named, or a name with no bone, fails closed.
+            // Earlier walks (an earlier partial kill of the same craft) count
+            // too, since their parts are already gone from the hull.
+            std::vector<std::string> excludes;
+            if (!PeekPartialFragmented(gameObject, obj76, excludes))
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=unknownshed");
+                return false;
+            }
+            bool matched = !shedIncomplete && CapturedBoneNamed(capture, geomName);
+            for (size_t index = 0; matched && index < excludes.size(); ++index)
+                matched = CapturedBoneNamed(capture, excludes[index].c_str());
+            for (size_t index = 0; matched && shedGeoms && index < shedCount; ++index)
+            {
+                if (!shedGeoms[index] || !shedGeoms[index][0])
+                    continue;
+                matched = CapturedBoneNamed(capture, shedGeoms[index]);
+                if (std::find(excludes.begin(), excludes.end(), shedGeoms[index]) == excludes.end())
+                    excludes.emplace_back(shedGeoms[index]);
+            }
+            if (!matched)
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=unmatched");
+                return false;
+            }
+            if (const std::vector<PartNode>* tree = FindPartTree(capture.meshName))
+                KeepSubtreeExcludes(*tree, geomName, excludes);
+            else
+                KeepSubtreeExcludes(CollectPartTree(obj76), geomName, excludes);
+            ReadVelocitySafe(velocity, capture.velocity);
+
+            size_t& spent = PerPartPiecesSpent(gameObject);
+            const size_t cap = PerPartKillCap();
+            if (spent >= cap)
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=cap");
+                return false;
+            }
+
+            // Cached per model and part; a part too small to cut is a cached
+            // negative and its stock chunk is left alone.
+            if (!PrepareFracturePayloads(capture.meshName, capture.group, capture.model, false, excludes,
+                                         {std::string(geomName)}) ||
+                capture.model.pieces.empty())
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=small");
+                return false;
+            }
+            if (spent + capture.model.pieces.size() > cap)
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=cap");
+                return false;
+            }
+            // Only this part's stock chunk is withheld from drawing; the hull
+            // keeps rendering. Check it can be withheld before spawning, or
+            // both the pieces and the stock chunk would draw.
+            const auto* bytes = reinterpret_cast<const uint8_t*>(chunkEffect);
+            ChunkEffectActiveEntry entry = {};
+            if (!TryReadChunkEffectEntry(bytes, createdIndex, entry) || !entry.objectBytes ||
+                g_Suppressed.size() >= kMaxSuppressedChunks)
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=nosuppress");
+                return false;
+            }
+            const size_t spawned = SpawnFromCapture(capture);
+            if (!spawned)
+            {
+                LogPerPartOutcome(capture.meshName, geomName, "skipped=spawn");
+                return false;
+            }
+            const void* geom = nullptr;
+            TryReadChunkGeomIdentity(entry.objectBytes, geom, nullptr, 0);
+            g_Suppressed.push_back({entry.objectBytes, geom});
+            spent += spawned;
+            char outcome[32] = {};
+            _snprintf_s(outcome, _TRUNCATE, "pieces=%zu", spawned);
+            LogPerPartOutcome(capture.meshName, geomName, outcome);
+            return true;
         }
 
         namespace

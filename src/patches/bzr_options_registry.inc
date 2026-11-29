@@ -4,6 +4,17 @@
 // resources/localization/openshim_localization.csv; keep them in sync with
 // scripts/sync_options_localization.py.
 
+// A further key in the same section that one row drives: values[i] is
+// written when the row is on its index i, and absentValue is what the
+// feature reads when the key is missing (null: a missing key matches any
+// index, for a key the row's default mode does not depend on).
+struct ShimPairedKey
+{
+    const char* key;
+    const char* const* values;
+    const char* absentValue;
+};
+
 struct ShimSettingDescriptor
 {
     const char* label;         // row label in the UI
@@ -17,7 +28,8 @@ struct ShimSettingDescriptor
     size_t defaultIndex;       // shown when the key is absent/invalid
     ShimSettingApplyGroup applyGroup;
     const char* description;   // one sentence shown in the status label on hover
-    const char* pairedKey = nullptr; // optional second key in the same section, written with the same value
+    const ShimPairedKey* pairedKeys = nullptr; // optional further keys this row writes
+    size_t pairedKeyCount = 0;
 };
 
 static const char* const kShimSettingsOnOffValues[] = { "1", "0" };
@@ -36,6 +48,19 @@ static const char* const kShimSettingsTurboValues[] = { "0", "1", "2", "3" };
 static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Enemy teams only", "My team only" };
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
+// Destruction Chunks: one row over three keys. Each index is a combination
+// of FractureOnePiece (the primary), ChunkMeshes and FracturePerPart.
+static const char* const kShimChunkModeValues[] = { "0", "0", "1", "1" };
+static const char* const kShimChunkModeLabels[] = { "Off", "Stock", "Whole Hull", "Per Part" };
+static const char* const kShimChunkModeChunkMeshesValues[] = { "0", "1", "1", "1" };
+static const char* const kShimChunkModePerPartValues[] = { "0", "0", "0", "1" };
+static const ShimPairedKey kShimChunkModePairedKeys[] = {
+    // Missing ChunkMeshes is off at runtime, but fracture runs without it, so a
+    // fresh ini (FractureOnePiece on) still reads as Whole Hull. Picking a mode
+    // writes ChunkMeshes explicitly; the shipped inis already set it to 1.
+    { "ChunkMeshes", kShimChunkModeChunkMeshesValues, nullptr },
+    { "FracturePerPart", kShimChunkModePerPartValues, "0" },
+};
 static const char* const kShimSettingsAutoSaveIntervalValues[] = { "60", "120", "180", "300", "600" };
 static const char* const kShimSettingsAutoSaveIntervalLabels[] = { "1 min", "2 min", "3 min", "5 min", "10 min" };
 static const char* const kShimSettingsUnderAttackValues[] = { "Normal", "Minimal", "None" };
@@ -573,16 +598,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "When a pilot or soldier is fully fragmented, replace the body chunks with limb gibs cut from "
       "the posed model (visual only). Restart required." },
-    // One row for two keys. FractureOnePiece is the primary (absent = on, inverted env mapping
-    // OPENSHIM_DISABLE_FRACTURE, so defaultIndex 0 selects "1" On); ChunkMeshes is written in
-    // step through pairedKey (its own absent default is off, so shipped inis set both). The row
-    // shows On only when both keys are on.
+    // One row for three keys (see kShimChunkModePairedKeys). Absent keys read as
+    // FractureOnePiece = 1, FracturePerPart = 0 and ChunkMeshes = any, which is
+    // Whole Hull, so defaultIndex is 2. A mix no index matches shows Off.
     { "Destruction Chunks", "General", "FractureOnePiece", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimChunkModeValues, kShimChunkModeLabels, 4, 2,
       ShimSettingApplyGroup::RestartRequired,
-      "Destroyed craft and buildings break into debris pieces: mesh and skeleton chunks, and "
-      "single-piece models cut into capped chunks. Visual only. Restart required.",
-      "ChunkMeshes" },
+      "How destroyed craft and buildings break up (visual only). Stock throws the original model "
+      "pieces with no cutting. Whole Hull also cuts single-piece models into capped chunks. Per "
+      "Part also cuts parts shed before death and is always off in multiplayer. Restart required.",
+      kShimChunkModePairedKeys, 2 },
     // Absent key = on, so defaultIndex 0 selects "1" (On).
     { "GPU Skinning", "Experimental", "GpuSkinning", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
