@@ -1,8 +1,10 @@
 # Lobby briefing overlay
 
 The multiplayer lobby (host and client) gets a **Briefing** button. It opens a
-panel over the lobby that shows the selected map's briefing text with its
-picture beside it, one page at a time. Close or Esc returns to the lobby as it
+full-screen panel over the lobby laid out like the single-player briefing
+screen: the same `msnbrfus_center.png` backdrop, the picture top left with the
+optional sidebar text under it, the title and briefing text in the right-hand
+column, and a top-corner Back button. Back or Esc returns to the lobby as it
 was. No Lua runs, nothing is sent over the network, and each player pages on
 their own.
 
@@ -41,9 +43,11 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
   skin). It was first
   put at 1060,580, right of Team / Any Nation, but that control's value text
   ("Any Nation: On") is wider than its box and overdrew the button.
-- Prev / Next buttons, Left/Right, PgUp/PgDn (the `StepForKey` keys): page.
+- Page arrows (up/down, right of the picture as on the SP briefing pages),
+  Left/Right, PgUp/PgDn (the `StepForKey` keys): page. "Page N/M" shows under
+  the picture when there is more than one page.
 - Up / Down: scroll the text within a page; the block's own arrows work too.
-- Close button or Esc: close. While the panel is open every key and typed
+- Back button (top-left corner, stock top-corner skin) or Esc: close. While the panel is open every key and typed
   character stops at the panel (chat, map list and Enter do nothing).
 
 ## How it hooks in
@@ -66,6 +70,18 @@ The vtable audit (`scripts/audit_vtable_hooks.py`) lists the three slot wraps.
 
 Addresses are GOG 2.2.301. Line references are to the Ghidra decompile of the
 named function.
+
+- The panel copies the SP briefing screen, `cUI_Mission` ctor FUN_0078F030
+  (read from its disassembly; design space 1440x1080, rects x, y, w, h):
+  Middle_Overlay 0,0,1440,1080 flags 0x60 `msnbrfus_center.png` (Russian
+  `msnbrfru_center.png`); Back 0,0,342,77 flags 0x20, `topcorner` /
+  `topcrnhv` / `topcrnck`, caption inset 28; "Title" 904,85,416,100; the
+  "Mission" scrolling block 904,119,416,837; "Planet" label 117,675,634,225;
+  the movie view 100,95,700,515. The SP page arrows (`briefing_pages.cpp`)
+  sit at x 805, y 540 / 575, 30x35, `uparr` / `dnarr` + off/clk/on.png. In the
+  overlay every rect is shifted by kPadX (1200), and Back has a null layout
+  parent so it anchors to the window corner, as the stock one and the
+  Database screen's Back do.
 
 - The lobby is `cUI_Multiplayer_Create`, ctor FUN_00796880 (object 0x1D8,
   vtable 0x0089EBE0). Middle_Overlay at +0x150, net lobby +0x1BC, map
@@ -117,9 +133,14 @@ named function.
 
 ## Known limits
 
-- Pictures stretch to their 450x338 box; there is no aspect fit.
+- Pictures stretch to the 700x515 SP movie box; there is no aspect fit.
+  Briefing videos (`<m>_N.ogv`), the planet spin and the Russian backdrop
+  (`msnbrfru_center.png`) of the SP screen are not shown.
+- Sidebar text is `<m>_Np.des` (page 1: `<m>_1p.des`); a page without one
+  keeps page 1's, as the SP pages do. It sits in a scrolling block in the
+  SP "Planet" label's rect.
 - A stock alert raised while the panel is open is drawn but cannot be clicked
-  until the panel closes (Close or Esc still work). The panel does not yet
+  until the panel closes (Back or Esc still work). The panel does not yet
   close itself for an alert. The shell manager bytes +0x24/+0x28 are not an
   "alert pending" signal: FUN_007C9170 sets them (+0x24 = 1, +0x28 = arg) and
   its callers include the GameAlert OK callback FUN_00787CC0, so they are set
@@ -151,13 +172,14 @@ Host and client each on an OpenShim build. Use a map with `<m>.des`,
 2. Host: pick the map without a `.des`: button greyed, reads "No Briefing",
    clicks do nothing. Pick the map with one: button live again (log line each
    change).
-3. Host: open. Panel covers the lobby, text left, picture right, title and
-   "Page 1/2". Clicks on lobby widgets behind it (map list, settings, chat,
+3. Host: open. Panel covers the lobby and matches the SP briefing screen:
+   backdrop, picture top left, title and text right, "Page 1/2" under the
+   picture, Back top left. Clicks on lobby widgets behind it (map list, settings, chat,
    Back, Launch corner) do nothing, also on a wide window.
-4. Host: Next / Right / PgDn to page 2, Prev back; Up/Down and the arrows
+4. Host: down arrow / Right / PgDn to page 2, up arrow back; Up/Down and the arrows
    scroll long text.
 5. Host: Esc closes the panel and leaves the lobby (no Back to the previous
-   screen). Close button does the same. Lobby state (map, settings, chat
+   screen). The Back button does the same. Lobby state (map, settings, chat
    text) unchanged.
 6. Client: joins, sees the host's map, button state follows it; open, page,
    close as above.

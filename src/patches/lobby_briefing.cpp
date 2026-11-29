@@ -30,7 +30,6 @@
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shell_screens.h"
-#include "ui_decor.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -82,7 +81,8 @@ namespace BZROpenShim
             // Render queue 0x3C + z: stock Middle_Overlay children sit at 1..6,
             // please_wait at 0xE and overlay messages at 0x10 stay on top.
             constexpr uint8_t kOverlayZ = 8;
-            constexpr uint8_t kContentZ = 1;
+            constexpr uint8_t kBackgroundZ = 1;
+            constexpr uint8_t kContentZ = 2;
 
             // 1440x1080 design space, as the stock lobby ctor uses. The overlay
             // reaches kPadX past both sides of the design area so it also
@@ -90,14 +90,25 @@ namespace BZROpenShim
             // its children are placed relative to it, hence the + kPadX.
             constexpr float kPadX = 1200.0f;
             const Shell::Rect kOverlayRect{ -kPadX, 0.0f, 1440.0f + 2.0f * kPadX, 1080.0f };
-            const Shell::Rect kFrameRect{ kPadX + 80.0f, 100.0f, 1280.0f, 880.0f };
-            const Shell::Rect kTitleRect{ kPadX + 100.0f, 112.0f, 1240.0f, 44.0f };
-            const Shell::Rect kTextRect{ kPadX + 110.0f, 170.0f, 700.0f, 720.0f };
-            const Shell::Rect kImageRect{ kPadX + 880.0f, 170.0f, 450.0f, 338.0f };
-            const Shell::Rect kPrevRect{ kPadX + 110.0f, 910.0f, 180.0f, 50.0f };
-            const Shell::Rect kPageRect{ kPadX + 300.0f, 915.0f, 300.0f, 40.0f };
-            const Shell::Rect kNextRect{ kPadX + 610.0f, 910.0f, 180.0f, 50.0f };
-            const Shell::Rect kCloseRect{ kPadX + 1150.0f, 910.0f, 180.0f, 50.0f };
+            // The rest copies the single-player briefing screen (cUI_Mission
+            // ctor FUN_0078F030; Docs/LOBBY_BRIEFING.md "RE facts").
+            const Shell::Rect kBackgroundRect{ kPadX, 0.0f, 1440.0f, 1080.0f };       // Middle_Overlay
+            const Shell::Rect kTitleRect{ kPadX + 904.0f, 85.0f, 416.0f, 100.0f };    // "Title"
+            const Shell::Rect kTextRect{ kPadX + 904.0f, 119.0f, 416.0f, 837.0f };    // "Mission"
+            const Shell::Rect kSidebarRect{ kPadX + 117.0f, 675.0f, 634.0f, 225.0f }; // "Planet"
+            const Shell::Rect kImageRect{ kPadX + 100.0f, 95.0f, 700.0f, 515.0f };    // "movie"
+            // Page arrows where the SP briefing pages put them (briefing_pages.cpp):
+            // right of the picture, near its bottom; the page count under it.
+            const Shell::Rect kPrevRect{ kPadX + 805.0f, 540.0f, 30.0f, 35.0f };
+            const Shell::Rect kNextRect{ kPadX + 805.0f, 575.0f, 30.0f, 35.0f };
+            const Shell::Rect kPageRect{ kPadX + 100.0f, 618.0f, 700.0f, 36.0f };
+            // Top-corner Back, as the stock one (0,0,342,77, caption inset 28).
+            // A null layout parent anchors it to the window's top-left corner.
+            const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
+            constexpr float kBackTextOffset = 28.0f;
+            constexpr char kBackgroundTexture[] = "msnbrfus_center.png";
+            const Shell::ButtonSkin kUpArrowSkin{ "uparroff.png", "uparrclk.png", "uparron.png" };
+            const Shell::ButtonSkin kDownArrowSkin{ "dnarroff.png", "dnarrclk.png", "dnarron.png" };
             // Left-column slot below Sync Join: ctor FUN_00796880 builds the
             // stock TeamButton here (:221) and hides it at once (:228). Searching
             // the decompile found no other lobby code that touches that widget,
@@ -112,8 +123,6 @@ namespace BZROpenShim
             // _over / _on for each label), so it matches Sync Join and its
             // neighbours instead of the brighter mode-button art the overlay uses.
             const Shell::ButtonSkin kLobbySkin{ "sync_join_off.png", "sync_join_over.png", "sync_join_on.png" };
-            const Shell::ButtonSkin kSkin{ "MultiplayerModeButton_off.png", "MultiplayerModeButton_over.png",
-                                           "MultiplayerModeButton_on.png" };
 
             using FnScrollingTextBlockCtor = void*(__thiscall*)(void* self, char flag, const char* name,
                                                                float x, float y, float w, float h,
@@ -152,14 +161,15 @@ namespace BZROpenShim
                 uint8_t* screen = nullptr;
                 void* overlay = nullptr;
                 void* button = nullptr;
+                void* background = nullptr;
                 void* text = nullptr;
+                void* sidebar = nullptr;
                 void* image = nullptr;
                 void* title = nullptr;
                 void* pageLabel = nullptr;
                 void* prev = nullptr;
                 void* next = nullptr;
-                void* close = nullptr;
-                std::vector<void*> decor;
+                void* back = nullptr;
                 bool open = false;
                 bool swallowEscRelease = false;
                 bool hiddenOnce = false;
@@ -172,6 +182,7 @@ namespace BZROpenShim
                 std::string shownStem;
                 std::vector<std::string> pages;
                 std::vector<std::string> images;
+                std::vector<std::string> sidebars; // empty: show page 1's
                 int page = 1;
                 std::string loadedImage;
             };
@@ -314,11 +325,11 @@ namespace BZROpenShim
 
             // ---- overlay state ----
 
-            void SetText(const std::string& text)
+            void SetBlockText(void* block, const std::string& text)
             {
-                if (g_State.text)
+                if (block)
                     reinterpret_cast<FnSetText>(static_cast<uintptr_t>(g_SetTextAddr))(
-                        g_State.text, text.c_str(), kTextColour);
+                        block, text.c_str(), kTextColour);
             }
 
             void SetLabel(void* label, const char* text)
@@ -330,19 +341,26 @@ namespace BZROpenShim
             void HideOverlay()
             {
                 State& s = g_State;
-                SetText("");
+                SetBlockText(s.text, "");
+                SetBlockText(s.sidebar, "");
                 SetLabel(s.title, "");
                 SetLabel(s.pageLabel, "");
                 VirtualSetActive(s.prev, false);
                 VirtualSetActive(s.next, false);
-                VirtualSetActive(s.close, false);
+                VirtualSetActive(s.back, false);
                 ViewSetActive(s.image, false);
                 ViewSetActive(s.title, false);
                 ViewSetActive(s.pageLabel, false);
                 ViewSetActive(s.text, false);
-                for (void* piece : s.decor)
-                    ViewSetActive(piece, false);
+                ViewSetActive(s.sidebar, false);
+                ViewSetActive(s.background, false);
                 ViewSetActive(s.overlay, false);
+            }
+
+            void ShowSidebar(const std::string& text)
+            {
+                SetBlockText(g_State.sidebar, text);
+                ViewSetActive(g_State.sidebar, !text.empty());
             }
 
             void ShowPage(int requested)
@@ -351,7 +369,10 @@ namespace BZROpenShim
                 const int count = static_cast<int>(s.pages.size());
                 const int page = Pages::ClampPage(requested, count);
                 s.page = page;
-                SetText(s.pages[static_cast<size_t>(page - 1)]);
+                SetBlockText(s.text, s.pages[static_cast<size_t>(page - 1)]);
+                // A page without its own sidebar keeps page 1's, as the SP pages do.
+                const std::string& sidebar = s.sidebars[static_cast<size_t>(page - 1)];
+                ShowSidebar(sidebar.empty() ? s.sidebars[0] : sidebar);
                 const std::string& image = s.images[static_cast<size_t>(page - 1)];
                 if (!image.empty() && s.image && g_BzrFn_SetTextureOff)
                 {
@@ -379,6 +400,7 @@ namespace BZROpenShim
                 const int count = Policy::CountPages(stem, ResourceExists);
                 s.pages.clear();
                 s.images.clear();
+                s.sidebars.clear();
                 if (count < 1)
                     return false;
                 for (int page = 1; page <= count; ++page)
@@ -386,6 +408,8 @@ namespace BZROpenShim
                     s.pages.push_back(LoadDes(Policy::PageTextFileName(stem, page)));
                     const std::string image = Policy::PageImageFileName(stem, page);
                     s.images.push_back(ImageExists(image) ? image : std::string());
+                    const std::string sidebar = Policy::PageSidebarFileName(stem, page);
+                    s.sidebars.push_back(ResourceExists(sidebar) ? LoadDes(sidebar) : std::string());
                 }
                 s.shownStem = stem;
                 return true;
@@ -414,13 +438,12 @@ namespace BZROpenShim
                 s.open = true;
                 s.swallowEscRelease = false;
                 ViewSetActive(s.overlay, true);
-                for (void* piece : s.decor)
-                    ViewSetActive(piece, true);
+                ViewSetActive(s.background, true);
                 ViewSetActive(s.text, true);
                 ViewSetActive(s.title, true);
                 ViewSetActive(s.pageLabel, true);
                 SetLabel(s.title, s.stem.c_str());
-                VirtualSetActive(s.close, true);
+                VirtualSetActive(s.back, true);
                 ShowPage(1);
                 Log(L"[LOBBYBRIEF] opened %hs (%d pages)\n", s.stem.c_str(), static_cast<int>(s.pages.size()));
             }
@@ -431,43 +454,45 @@ namespace BZROpenShim
                     ShowPage(g_State.page + step);
             }
 
-            void ScrollUp()
+            void ScrollUp(void* block)
             {
-                State& s = g_State;
-                if (!s.open || !s.text || !ScreenIsLive())
+                if (!g_State.open || !block || !ScreenIsLive())
                     return;
                 __try
                 {
                     // The stock scroll does not clamp; the up arrow only shows above 0.
-                    if (*reinterpret_cast<int*>(static_cast<uint8_t*>(s.text) + kScrollPosition) > 0)
-                        reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollUpAddr))(s.text);
+                    if (*reinterpret_cast<int*>(static_cast<uint8_t*>(block) + kScrollPosition) > 0)
+                        reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollUpAddr))(block);
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                 }
             }
 
-            void ScrollDown()
+            void ScrollDown(void* block)
             {
-                State& s = g_State;
-                if (!s.open || !s.text || !ScreenIsLive())
+                if (!g_State.open || !block || !ScreenIsLive())
                     return;
                 void* arrow = nullptr;
                 // The down arrow is shown only while there is more text below.
-                if (ReadPointerSeh(s.text, kScrollDownArrow, arrow) && ViewInputActive(arrow))
-                    reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollDownAddr))(s.text);
+                if (ReadPointerSeh(block, kScrollDownArrow, arrow) && ViewInputActive(arrow))
+                    reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollDownAddr))(block);
             }
 
             void __cdecl OnBriefingClicked() { OpenOverlay(); }
-            void __cdecl OnCloseClicked()
+            void __cdecl OnBackClicked()
             {
                 if (ScreenIsLive())
-                    CloseOverlay(L"Close button");
+                    CloseOverlay(L"Back button");
             }
             void __cdecl OnPrevClicked() { StepPage(-1); }
             void __cdecl OnNextClicked() { StepPage(1); }
-            void __cdecl OnScrollUpClicked() { ScrollUp(); }
-            void __cdecl OnScrollDownClicked() { ScrollDown(); }
+            void __cdecl OnScrollUpClicked() { ScrollUp(g_State.text); }
+            void __cdecl OnScrollDownClicked() { ScrollDown(g_State.text); }
+            void __cdecl OnSidebarUpClicked() { ScrollUp(g_State.sidebar); }
+            void __cdecl OnSidebarDownClicked() { ScrollDown(g_State.sidebar); }
+            // Stock arrows attach a hover handler (briefing_pages.cpp MakeArrow).
+            void __cdecl ArrowHoverNoop(void*) {}
 
             void SetButtonEnabled(bool enabled)
             {
@@ -613,10 +638,10 @@ namespace BZROpenShim
                     StepPage(1);
                     break;
                 case Policy::KeyAction::ScrollUp:
-                    ScrollUp();
+                    ScrollUp(g_State.text);
                     break;
                 case Policy::KeyAction::ScrollDown:
-                    ScrollDown();
+                    ScrollDown(g_State.text);
                     break;
                 default:
                     break;
@@ -644,43 +669,15 @@ namespace BZROpenShim
 
             // ---- build (stock screen observer, inside the factory call) ----
 
-            void* AddDecor(void* overlay, const char* name, const Shell::Rect& r, const char* texture)
-            {
-                void* piece = Shell::AddPanel(overlay, overlay, name, r, texture, Shell::kControlFlags);
-                if (piece)
-                    g_State.decor.push_back(piece);
-                return piece;
-            }
-
-            void BuildFrame(void* overlay)
-            {
-                if (!Shell::IsTextureDeployed("uiplate.png"))
-                    return;
-                AddDecor(overlay, "OpenShimLobbyBrief_Plate", kFrameRect, "uiplate.png");
-                if (!Shell::IsTextureDeployed("uiline.png"))
-                    return;
-                UiDecorPanelDesc desc;
-                desc.rect = { kFrameRect.x, kFrameRect.y, kFrameRect.w, kFrameRect.h };
-                UiDecorPiece pieces[kUiDecorMaxPanelPieces] = {};
-                const size_t count = BuildUiDecorPanel(desc, pieces, kUiDecorMaxPanelPieces);
-                char name[48] = {};
-                for (size_t i = 0; i < count; ++i)
-                {
-                    std::snprintf(name, sizeof(name), "OpenShimLobbyBrief_Border%u", static_cast<unsigned>(i));
-                    AddDecor(overlay, name, { pieces[i].rect.x, pieces[i].rect.y, pieces[i].rect.width,
-                                              pieces[i].rect.height }, pieces[i].texture);
-                }
-            }
-
-            void* MakeTextBlock(void* overlay)
+            void* MakeTextBlock(void* overlay, const char* name, const Shell::Rect& r, void(__cdecl* onUp)(),
+                                void(__cdecl* onDown)())
             {
                 void* memory = g_GameNew(kScrollingTextBlockSize);
                 if (!memory)
                     return nullptr;
                 std::memset(memory, 0, kScrollingTextBlockSize);
                 void* block = reinterpret_cast<FnScrollingTextBlockCtor>(static_cast<uintptr_t>(g_TextCtorAddr))(
-                    memory, 0, "OpenShimLobbyBrief_Text", kTextRect.x, kTextRect.y, kTextRect.w, kTextRect.h,
-                    &OnScrollUpClicked, &OnScrollDownClicked, Shell::kControlFlags, overlay);
+                    memory, 0, name, r.x, r.y, r.w, r.h, onUp, onDown, Shell::kControlFlags, overlay);
                 if (block)
                 {
                     // The block starts at text scale 0.75; the reflow and the stride probe
@@ -754,21 +751,25 @@ namespace BZROpenShim
                     return;
                 }
                 g_State.overlay = overlay;
-                BuildFrame(overlay);
-                g_State.title = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Title", kTitleRect, "",
-                                                Shell::kTitleLabelFlags);
-                g_State.text = MakeTextBlock(overlay);
+                g_State.background = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Background",
+                                                     kBackgroundRect, kBackgroundTexture, Shell::kPanelFlags);
                 g_State.image = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Image", kImageRect, nullptr,
                                                 Shell::kControlFlags);
+                g_State.title = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Title", kTitleRect, "");
+                g_State.text = MakeTextBlock(overlay, "OpenShimLobbyBrief_Text", kTextRect, &OnScrollUpClicked,
+                                             &OnScrollDownClicked);
+                g_State.sidebar = MakeTextBlock(overlay, "OpenShimLobbyBrief_Sidebar", kSidebarRect,
+                                                &OnSidebarUpClicked, &OnSidebarDownClicked);
                 g_State.pageLabel = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Page", kPageRect, "");
-                g_State.prev = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Prev", kPrevRect,
-                    ShimText("openshim_ui:lobbybrief_prev", "Prev"), kSkin, 1.0f, 0.0f, &OnPrevClicked);
-                g_State.next = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Next", kNextRect,
-                    ShimText("openshim_ui:lobbybrief_next", "Next"), kSkin, 1.0f, 0.0f, &OnNextClicked);
-                g_State.close = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Close", kCloseRect,
-                    ShimText("openshim_ui:lobbybrief_close", "Close"), kSkin, 1.0f, 0.0f, &OnCloseClicked);
+                g_State.prev = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Prev", kPrevRect, "",
+                                                kUpArrowSkin, 1.0f, 0.0f, &OnPrevClicked, &ArrowHoverNoop);
+                g_State.next = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Next", kNextRect, "",
+                                                kDownArrowSkin, 1.0f, 0.0f, &OnNextClicked, &ArrowHoverNoop);
+                g_State.back = Shell::AddButton(overlay, nullptr, "OpenShimLobbyBrief_Back", kBackRect,
+                    ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f, kBackTextOffset,
+                    &OnBackClicked);
 
-                if (!g_State.text || !g_State.close)
+                if (!g_State.text || !g_State.back)
                 {
                     // What was built belongs to the screen; keep it hidden and inert.
                     HideOverlay();
@@ -780,12 +781,12 @@ namespace BZROpenShim
                     return;
                 }
 
-                const void* content[] = { g_State.title, g_State.text, g_State.image, g_State.pageLabel,
-                                          g_State.prev, g_State.next, g_State.close };
-                for (void* piece : g_State.decor)
-                    SetZ(piece, kContentZ);
+                const void* content[] = { g_State.background, g_State.title, g_State.text, g_State.sidebar,
+                                          g_State.image, g_State.pageLabel, g_State.prev, g_State.next,
+                                          g_State.back };
                 for (const void* widget : content)
                     SetZ(const_cast<void*>(widget), kContentZ);
+                SetZ(g_State.background, kBackgroundZ); // the backdrop under the rest
                 SetZ(overlay, kOverlayZ); // re-applies every child's z on top
 
                 HideOverlay();

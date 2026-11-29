@@ -39,6 +39,7 @@ int main()
 
     Check(PageTextFileName("m", 1) == "m.des" && PageTextFileName("m", 4) == "m_4.des", "page text names");
     Check(PageImageFileName("m", 1) == "m_1.png" && PageImageFileName("m", 9) == "m_9.png", "page image names");
+    Check(PageSidebarFileName("m", 1) == "m_1p.des" && PageSidebarFileName("m", 3) == "m_3p.des", "page sidebar names");
 
     Check(ClipPageText("short") == "short", "short text untouched");
     Check(ClipPageText(std::string(kMaxPageTextChars + 10, 'x')).size() == kMaxPageTextChars, "long text clipped");

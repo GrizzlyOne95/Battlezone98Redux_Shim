@@ -72,6 +72,12 @@ namespace BZROpenShim::LobbyBriefingPolicy
         return Pages::PageFileName(stem, page, ".png");
     }
 
+    // Sidebar text under the picture, as the SP briefing pages' <m>_Np.des.
+    inline std::string PageSidebarFileName(const std::string& stem, int page)
+    {
+        return Pages::PageFileName(stem, page, "p.des");
+    }
+
     inline std::string ClipPageText(const std::string& text)
     {
         return text.size() <= kMaxPageTextChars ? text : text.substr(0, kMaxPageTextChars);
