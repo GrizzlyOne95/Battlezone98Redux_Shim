@@ -612,6 +612,49 @@ namespace BZROpenShim
                 const void* geom;
             };
             std::vector<SuppressedChunk> g_Suppressed;
+            // Game objects whose death already threw stock partial chunks
+            // (PartialFragmentObject: wings, body). Their FullFragment cut
+            // would re-throw parts those chunks already carry, so it is
+            // skipped. Bounded; the oldest entry goes first.
+            // Keyed by object and tree and expired after a few seconds, so a
+            // craft removed without a FullFragment cannot hand its record to a
+            // new craft that reuses the same addresses.
+            constexpr size_t kMaxPartialFragmented = 64;
+            constexpr DWORD kPartialFragmentedTtlMs = 15000;
+            struct PartialFragmentedEntry
+            {
+                void* gameObject;
+                void* obj76;
+                DWORD tick;
+            };
+            std::vector<PartialFragmentedEntry> g_PartialFragmented;
+
+            void ExpirePartialFragmented(DWORD now)
+            {
+                g_PartialFragmented.erase(
+                    std::remove_if(g_PartialFragmented.begin(), g_PartialFragmented.end(),
+                        [now](const PartialFragmentedEntry& e) { return now - e.tick > kPartialFragmentedTtlMs; }),
+                    g_PartialFragmented.end());
+            }
+
+            // Consumes every record for this object; true only for a fresh
+            // record of the same tree.
+            bool TakePartialFragmented(void* gameObject, void* obj76)
+            {
+                ExpirePartialFragmented(GetTickCount());
+                bool matched = false;
+                for (auto it = g_PartialFragmented.begin(); it != g_PartialFragmented.end();)
+                {
+                    if (it->gameObject == gameObject)
+                    {
+                        matched = matched || it->obj76 == obj76;
+                        it = g_PartialFragmented.erase(it);
+                    }
+                    else
+                        ++it;
+                }
+                return matched;
+            }
 
             // ---- Gib pool -------------------------------------------------------
             struct GibSlot
@@ -810,6 +853,7 @@ namespace BZROpenShim
                 g_Slots.clear();
                 g_ActiveCount = 0;
                 g_Suppressed.clear();
+                g_PartialFragmented.clear();
                 g_Capture.active = false;
                 if (forgotten)
                 {
@@ -1716,6 +1760,17 @@ namespace BZROpenShim
                 LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=turret part\n", meshName);
             }
 
+            // Logs a partial-fragment skip once per model.
+            void LogPartialSkipOnce(const char* meshName)
+            {
+                static std::vector<std::string> logged;
+                if (std::find(logged.begin(), logged.end(), meshName) != logged.end() || logged.size() >= 256)
+                    return;
+                logged.emplace_back(meshName);
+                LogChunkDiagnostic("skinnedgibs",
+                                   L"[FRACTURE] skip mesh=%hs reason=partial fragment (stock chunks kept)\n", meshName);
+            }
+
             void RunFracturePrewarmPass(size_t pass)
             {
                 static void* s_objects[kGameObjectArenaSlotCapacity];
@@ -1843,6 +1898,30 @@ namespace BZROpenShim
             return false;
         }
 
+        void SkinnedGibsNotePartialFragment(void* obj76)
+        {
+            if (!obj76 || (!IsSkinnedGibsEnabled() && !IsFractureEnabled()))
+                return;
+            void* gameObject = nullptr;
+            if (!TryGetGameObjectFromObj76(obj76, gameObject) || !gameObject)
+                return;
+            const DWORD now = GetTickCount();
+            ExpirePartialFragmented(now);
+            for (PartialFragmentedEntry& e : g_PartialFragmented)
+            {
+                if (e.gameObject == gameObject && e.obj76 == obj76)
+                {
+                    e.tick = now;  // a later partial walk of the same craft
+                    return;
+                }
+            }
+            if (g_PartialFragmented.size() >= kMaxPartialFragmented)
+                g_PartialFragmented.erase(g_PartialFragmented.begin());
+            g_PartialFragmented.push_back({gameObject, obj76, now});
+            if (g_TraceChunkRender || g_TraceChunkEffectRuntime)
+                LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] partial fragment noted obj=%p go=%p\n", obj76, gameObject);
+        }
+
         bool SkinnedGibsBeginFullFragment(void* chunkEffect, void* obj76, const float* velocity)
         {
             g_Capture.active = false;
@@ -1858,6 +1937,8 @@ namespace BZROpenShim
             void* gameObject = nullptr;
             if (!TryGetGameObjectFromObj76(obj76, gameObject) || !gameObject)
                 return false;
+            // Taken first so the record never outlives this death.
+            const bool partialFragmented = TakePartialFragmented(gameObject, obj76);
             char className[64] = {};
             const bool person = std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0;
             if (person ? !gibsOn : !fractureOn)
@@ -1889,6 +1970,11 @@ namespace BZROpenShim
             if (!person && HasTurretPart(obj76))
             {
                 LogTurretSkipOnce(capture.meshName);
+                return false;
+            }
+            if (!person && partialFragmented)
+            {
+                LogPartialSkipOnce(capture.meshName);
                 return false;
             }
 
@@ -2422,6 +2508,7 @@ namespace BZROpenShim
             }
             g_ActiveCount = 0;
             g_Suppressed.clear();
+            g_PartialFragmented.clear();
             g_Capture.active = false;
             g_FailedMeshes.clear();
             // Dust too; the set stays for reuse, like the hidden gibs.

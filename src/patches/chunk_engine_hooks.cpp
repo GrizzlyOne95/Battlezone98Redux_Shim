@@ -893,27 +893,40 @@ namespace BZROpenShim
         // The original recurses into its own patched entry for child levels;
         // only dump the tree for the outermost call.
         const bool outermost = (g_ChunkFragmentHookDepth == 0);
+        // Gibs/fracture-only installs need just the chunk count; the walk
+        // dump and source-mesh context are trace work, as in the Full hook.
+        const bool trace = g_TraceChunkRender || g_TraceChunkEffectRuntime;
         uint32_t countBefore = 0;
         if (outermost)
         {
-            LogChunkFragmentWalkTree(L"PartialFragmentObject", thisPtr, objectPtr, preserveFlag);
             TryReadChunkEffectCount(reinterpret_cast<const uint8_t*>(thisPtr), countBefore);
-            BeginActiveFragmentSourceContext(objectPtr);
-            g_ActivePartialFragment = true;
+            if (trace)
+            {
+                LogChunkFragmentWalkTree(L"PartialFragmentObject", thisPtr, objectPtr, preserveFlag);
+                BeginActiveFragmentSourceContext(objectPtr);
+                g_ActivePartialFragment = true;
+            }
         }
         ++g_ChunkFragmentHookDepth;
         g_BzrFn_ChunkEffectPartialFragment(thisPtr, objectPtr, velocity, preserveFlag);
         --g_ChunkFragmentHookDepth;
         if (outermost)
         {
-            g_ActivePartialFragment = false;
-            g_ActiveFragmentSourceMeshName[0] = '\0';
-            g_ActiveFragmentSourceOgreEntity = nullptr;
-            g_ActiveFragmentSourceOgreEntityVia = "none";
-            g_ActiveFragmentSourceOdfName[0] = '\0';
+            if (trace)
+            {
+                g_ActivePartialFragment = false;
+                g_ActiveFragmentSourceMeshName[0] = '\0';
+                g_ActiveFragmentSourceOgreEntity = nullptr;
+                g_ActiveFragmentSourceOgreEntityVia = "none";
+                g_ActiveFragmentSourceOdfName[0] = '\0';
+            }
             uint32_t countAfter = countBefore;
             TryReadChunkEffectCount(reinterpret_cast<const uint8_t*>(thisPtr), countAfter);
-            if (AcquireChunkFragmentWalkLogSlot())
+            // Stock chunks were thrown: the later FullFragment cut of this
+            // object would duplicate the parts they carry.
+            if (countAfter > countBefore)
+                SkinnedGibsNotePartialFragment(objectPtr);
+            if (trace && AcquireChunkFragmentWalkLogSlot())
             {
                 LogChunkDiagnostic(
                     "chunkspawn",

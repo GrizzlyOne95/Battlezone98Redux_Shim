@@ -49,7 +49,12 @@ $Work     = Join-Path $DataDir "work"
 # predicted: on 2026-08-15 both testers uploaded bundles stamped
 # V4.91-harvest while this repo shipped V4.92-arms, and the drift was only
 # visible after reading a bundle's meta.txt.
-$WrapperVersion = "OpenShim-upload-20261121-sessionlogs"
+$WrapperVersion = "OpenShim-upload-20261128-prelaunchlogs"
+# Overwritten by every launch, so the previous session's copy is kept as
+# <name>.prelaunch.<ext> in the bundle. Keep in step with PRELAUNCH_LOG_FILES
+# in openshim_wrap.sh.
+$PrelaunchLogFiles = @("BZOgreLogfile.log", "openshim_crash.log", "crc32host.log", "crc32mission.log")
+$PrelaunchDir = ""
 
 # Discord's webhook attachment cap is ~10 MB unboosted. Leave room for the
 # multipart envelope.
@@ -482,6 +487,11 @@ function New-BundleAndUpload {
     if ($ShimSnapshot -and (Test-Path $ShimSnapshot)) {
         Copy-Item -Force $ShimSnapshot (Join-Path $bundle "openshim.prelaunch.log")
     }
+    if ($script:PrelaunchDir -and (Test-Path -LiteralPath $script:PrelaunchDir)) {
+        Get-ChildItem -LiteralPath $script:PrelaunchDir -File | ForEach-Object {
+            Copy-Item -Force -LiteralPath $_.FullName (Join-Path $bundle $_.Name)
+        }
+    }
 
     foreach ($f in @("BZLogger.txt", "winmm_proxy.log", "dsound_proxy.log",
                      "multi.ini", "openshim.log", "openshim_crash.log")) {
@@ -705,6 +715,20 @@ try {
             Copy-Item -Force -LiteralPath $shimPrev $shimSnapshot
             Write-WrapLog "snapshotted the previous session's openshim.log"
         }
+        # These are rewritten every launch too, and the session that went
+        # wrong is usually the previous one (a red screen gets quit and
+        # relaunched). Keep its copies. Keep in step with PRELAUNCH_LOG_FILES
+        # in openshim_wrap.sh.
+        $script:PrelaunchDir = Join-Path $Work "prelaunch.$PID"
+        foreach ($f in $PrelaunchLogFiles) {
+            $prev = Resolve-HarvestedPath -GameDir $gameDir -Name $f
+            if (-not $prev) { continue }
+            New-Item -ItemType Directory -Force -Path $script:PrelaunchDir | Out-Null
+            $dest = [IO.Path]::GetFileNameWithoutExtension($f) + ".prelaunch" + [IO.Path]::GetExtension($f)
+            Copy-Item -Force -LiteralPath $prev (Join-Path $script:PrelaunchDir $dest)
+            $age = (Get-Item -LiteralPath $prev).LastWriteTime.ToString("yyyy-MM-ddTHH:mm:ss")
+            Write-WrapLog "snapshotted the previous session's $f (written $age)"
+        }
     }
 
     # Anything parked from a previous run goes now, before the game saturates
@@ -779,5 +803,8 @@ if ($gameDir) {
 }
 if ($snapshot -and (Test-Path $snapshot)) { Remove-Item -Force $snapshot }
 if ($shimSnapshot -and (Test-Path $shimSnapshot)) { Remove-Item -Force $shimSnapshot }
+if ($script:PrelaunchDir -and (Test-Path -LiteralPath $script:PrelaunchDir)) {
+    Remove-Item -Recurse -Force -LiteralPath $script:PrelaunchDir -ErrorAction SilentlyContinue
+}
 
 exit $rc
