@@ -127,6 +127,11 @@ struct FractureOptions
     float capUvScale = 0.25f;
     uint32_t minFaces = 16;       // sources with fewer triangles are not cut
     std::string interiorMaterial = "openshim_fracture_interior";
+    // Skeleton bones (geom names) whose triangles are dropped before the cut,
+    // with all their descendants: parts the stock partial fragment already
+    // threw. Exact name first, else case-insensitive. A triangle goes with its
+    // dominant-weight bone; unknown names are ignored.
+    std::vector<std::string> excludeBones;
 };
 struct FractureStats
 {
@@ -138,6 +143,9 @@ struct FractureStats
     std::vector<uint32_t> rawComponents; // welded components of every piece, before the contact union
     bool transient = false; // failed for a reason other than the mesh itself (out of memory)
 };
+// Cache identity of an exclude list: lower-cased, sorted, deduped names
+// joined by newlines; empty for an empty list (or one of empty names only).
+std::string FractureExcludeKey(const std::vector<std::string> &names);
 bool ExtractFracture(const std::vector<uint8_t> &mesh, const std::vector<uint8_t> &skeleton,
                      const FractureOptions &options, std::vector<GibPiece> &pieces, std::string &error,
                      FractureStats *stats = nullptr);

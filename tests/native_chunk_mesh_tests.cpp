@@ -1231,6 +1231,66 @@ void fractureTests()
                 ("an even split between bones still fractures as one hull: " + error).c_str());
     }
 
+    // Shed parts: a hull on the root bone and a 2 m cube on its child "piece"
+    // (the geo a stock partial fragment already threw). Excluding a bone drops
+    // its triangles and every descendant's before the cut.
+    {
+        FractureSource hull = fractureBox(3.f, 2.f, 2.f, 3);
+        std::vector<uint16_t> boneOf(hull.positions.size(), 0);
+        const FractureSource cube = fractureBox(1.f, 1.f, 1.f, 3);
+        const auto offset = static_cast<uint16_t>(hull.positions.size());
+        for (auto p : cube.positions)
+        {
+            p[0] += 10.f;
+            hull.positions.push_back(p);
+            boneOf.push_back(1);
+        }
+        for (uint16_t i : cube.indices)
+            hull.indices.push_back(static_cast<uint16_t>(offset + i));
+        const auto mesh = fractureMeshBytes(hull, boneOf, true);
+        const auto skeleton = fixtureSkeleton();
+        const auto totalVolume = [&](const std::vector<GibPiece> &list) {
+            double total = 0;
+            for (const auto &gib : list)
+                total += signedVolume(readFracturePiece(gib.piece.mesh, options.interiorMaterial));
+            return total;
+        };
+        std::vector<GibPiece> baseline, same;
+        Require(ExtractFracture(mesh, skeleton, options, baseline, error) &&
+                    std::abs(totalVolume(baseline) - 104.0) < 0.5,
+                ("without excludes the hull and the shed cube are cut: " + error).c_str());
+        FractureOptions blank = options;
+        blank.excludeBones = {""};
+        Require(ExtractFracture(mesh, skeleton, blank, same, error) && same.size() == baseline.size(),
+                "an empty exclude list cuts as before");
+        for (size_t i = 0; i < same.size(); ++i)
+            Require(same[i].piece.mesh == baseline[i].piece.mesh, "an empty exclude list gives identical pieces");
+
+        FractureOptions shed = options;
+        shed.excludeBones = {"piece"};
+        std::vector<GibPiece> cut, folded;
+        Require(ExtractFracture(mesh, skeleton, shed, cut, error) && cut.size() >= 2 &&
+                    std::abs(totalVolume(cut) - 96.0) < 0.5,
+                ("excluding the shed bone leaves only the hull: " + error).c_str());
+        shed.excludeBones = {"PIECE"};
+        Require(ExtractFracture(mesh, skeleton, shed, folded, error) && folded.size() == cut.size(),
+                ("exclude names fall back to a case-insensitive match: " + error).c_str());
+        for (size_t i = 0; i < folded.size(); ++i)
+            Require(folded[i].piece.mesh == cut[i].piece.mesh, "a case-folded exclude gives the same pieces");
+
+        shed.excludeBones = {"root"};
+        Require(!ExtractFracture(mesh, skeleton, shed, pieces, error) && pieces.empty(),
+                "excluding the root drops its descendants too, leaving nothing to cut");
+        shed.excludeBones = {"nosuchbone"};
+        Require(!ExtractFracture(mesh, skeleton, shed, pieces, error) && pieces.empty(),
+                "an exclude list with no bone in the skeleton fails closed (no double throw)");
+
+        Require(FractureExcludeKey({}).empty() && FractureExcludeKey({"", ""}).empty(),
+                "no exclude names give an empty cache key");
+        Require(FractureExcludeKey({"Wing_R", "body", "wing_r", ""}) == "body\nwing_r",
+                "the exclude cache key is lower-cased, sorted and deduped");
+    }
+
     // Guards: tiny models, sparse models and junk fail closed.
     Require(!ExtractFracture(fractureMeshBytes(fractureBox(0.4f, 0.4f, 0.4f, 3)), {}, options, pieces, error) && pieces.empty(),
             "a model under 1 m is left alone");

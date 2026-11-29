@@ -4397,7 +4397,70 @@ uint64_t fnv1a64(const Bytes &b)
     }
     return h;
 }
+std::string lowerAscii(std::string text)
+{
+    for (char &c : text)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
+// Dense by bone handle: 1 for each named bone (exact name, else
+// case-insensitive) and every bone below it. Empty when nothing matched, so
+// the caller keeps the unfiltered path. derive() already rejected cycles and
+// missing parents.
+std::vector<uint8_t> excludedBoneMask(const std::map<uint16_t, Bone> &bs, const std::vector<std::string> &names)
+{
+    if (bs.empty() || names.empty())
+        return {};
+    std::vector<uint8_t> named(static_cast<size_t>(bs.rbegin()->first) + 1, 0);
+    bool any = false;
+    for (const std::string &name : names)
+    {
+        if (name.empty())
+            continue;
+        bool exact = false;
+        for (const auto &[id, b] : bs)
+            if (b.name == name)
+                named[id] = 1, exact = true;
+        if (!exact)
+        {
+            const std::string lowered = lowerAscii(name);
+            for (const auto &[id, b] : bs)
+                if (lowerAscii(b.name) == lowered)
+                    named[id] = 1, exact = true;
+        }
+        any = any || exact;
+    }
+    if (!any)
+        return {};
+    std::vector<uint8_t> mask(named.size(), 0);
+    for (const auto &[id, b] : bs)
+        for (int p = id; p >= 0; p = bs.at(static_cast<uint16_t>(p)).parent)
+            if (named[static_cast<size_t>(p)])
+            {
+                mask[id] = 1;
+                break;
+            }
+    return mask;
+}
 } // namespace
+std::string FractureExcludeKey(const std::vector<std::string> &names)
+{
+    std::vector<std::string> lowered;
+    for (const std::string &name : names)
+        if (!name.empty())
+            lowered.push_back(lowerAscii(name));
+    std::sort(lowered.begin(), lowered.end());
+    lowered.erase(std::unique(lowered.begin(), lowered.end()), lowered.end());
+    std::string key;
+    for (const std::string &name : lowered)
+    {
+        if (!key.empty())
+            key += '\n';
+        key += name;
+    }
+    return key;
+}
 bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOptions &options,
                      std::vector<GibPiece> &fragments, std::string &error, FractureStats *statsOut)
 {
@@ -4419,9 +4482,10 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
         Frame frame;
         uint16_t boneId = 0;
         std::string boneName;
+        std::map<uint16_t, Bone> bs;
         if (!skeleton.empty())
         {
-            auto bs = bones(skeleton);
+            bs = bones(skeleton);
             for (auto &[id, b] : bs)
                 derive(id, bs);
             // The whole hull is cut as one piece in bind pose, in the frame of the
@@ -4472,8 +4536,13 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
                 throw std::runtime_error("driving bone missing from skeleton");
         }
 
+        // Parts the stock partial fragment already threw stay out of the cut.
+        const std::vector<uint8_t> excluded = excludedBoneMask(bs, options.excludeBones);
+        // None of them found: a full cut would throw those parts a second time.
+        if (excluded.empty() && !FractureExcludeKey(options.excludeBones).empty())
+            throw std::runtime_error("no excluded bone in skeleton");
         FracPiece whole;
-        size_t sourceFaces = 0;
+        size_t sourceFaces = 0, excludedFaces = 0;
         for (const Sub &sub : m.subs)
         {
             if (sub.operation != 4)
@@ -4485,10 +4554,30 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
             FracSub fs;
             fs.material = sub.material;
             fs.g = sub.shared ? m.geometry : sub.geometry;
-            fs.indices = sub.indices;
+            if (excluded.empty())
+                fs.indices = sub.indices;
+            else
+            {
+                const std::vector<int> owners = triangleOwners(sub, m, bs, false);
+                fs.indices.reserve(sub.indices.size());
+                for (size_t t = 0; t < owners.size(); ++t)
+                {
+                    const int owner = owners[t];
+                    if (owner >= 0 && static_cast<size_t>(owner) < excluded.size() && excluded[static_cast<size_t>(owner)])
+                    {
+                        ++excludedFaces;
+                        continue;
+                    }
+                    fs.indices.insert(fs.indices.end(), sub.indices.begin() + 3 * t, sub.indices.begin() + 3 * t + 3);
+                }
+                if (fs.indices.empty())
+                    continue;
+            }
             sourceFaces += fs.indices.size() / 3;
             whole.subs.push_back(std::move(fs));
         }
+        if (!sourceFaces && excludedFaces)
+            throw std::runtime_error("every face excluded");
         if (sourceFaces < options.minFaces)
             throw std::runtime_error("too few faces to fracture");
         compactPiece(whole);

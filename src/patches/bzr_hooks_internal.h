@@ -1956,7 +1956,8 @@ namespace BZROpenShim
         // chunks so the proxy renderer skips them.
         // Records that PartialFragmentObject threw stock chunks for obj76's
         // game object, so its FullFragment cut is skipped.
-        void SkinnedGibsNotePartialFragment(void* obj76);
+        // shedGeoms: geom names of the chunks the partial fragment created.
+        void SkinnedGibsNotePartialFragment(void* obj76, const char* const* shedGeoms, size_t shedCount);
         bool SkinnedGibsBeginFullFragment(void* chunkEffect, void* obj76, const float* velocity);
         void SkinnedGibsEndFullFragment(void* chunkEffect);
         void TickSkinnedGibs(void* chunkEffect, float dt);
@@ -2101,8 +2102,9 @@ namespace BZROpenShim
         // fracture/v1/<hash>/; a model too small or too sparse to cut
         // is cached as a negative result and returns false. cachedOnly never
         // runs the cutter: a cache miss returns false and is not remembered.
+        // excludeBones (geom/bone names) are left out of the cut, cached apart.
         bool PrepareFracturePayloads(const std::string& meshName, const std::string& group, SkinnedGibModelInfo& out,
-                                     bool cachedOnly = false);
+                                     bool cachedOnly = false, const std::vector<std::string>& excludeBones = {});
         void ResetSkinnedGibPayloads();
         bool TryResolveGeneratedStockChunkFallback(const char* seed, char* out, size_t capacity);
         bool TryResolveNativeChunkPayload(const char* mesh, const char* geom,

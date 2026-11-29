@@ -153,9 +153,18 @@ svrecy) keeps stock GEO chunks only; the prewarm pass and
 `SkinnedGibsBeginFullFragment` walk the object's part tree for that check, and
 the death path logs `[FRACTURE] skip mesh=... reason=turret part` once per model.
 A craft that already threw stock GEO chunks through `PartialFragmentObject`
-(svfigh's wings, then its body) also keeps stock chunks at death: cutting the
-whole mesh then would throw the shed parts a second time. That path logs
-`[FRACTURE] skip mesh=... reason=partial fragment (stock chunks kept)`.
+(svfigh's wings, then its body) is cut at death with those geos left out:
+the partial-fragment hook records each shed chunk's geo name, and
+`FractureOptions::excludeBones` drops every triangle whose dominant bone is
+one of them (exact name, else case-insensitive) or a descendant of one. That
+path logs `[FRACTURE] cut mesh=... excluding N shed geos: a,b` once per model
+and geo set. The names come from the CreateChunk hook, which is only installed
+with `[General] ChunkMeshes=1` or a chunk trace; without the names the craft
+keeps stock chunks and logs
+`[FRACTURE] skip mesh=... reason=partial fragment, shed geos unknown (stock chunks kept)`.
+An exclude list that matches no bone, or that leaves no face, gives no pieces
+(stock chunks). The sorted, lower-cased exclude set joins the in-memory key and
+the cache hash; an empty set leaves both unchanged.
 `NativeChunks::ExtractFracture` bisects the mesh recursively
 (4 pieces up to a 4 m bound radius, rising to 8 at 12 m; planes through 35-65 %
 of the longest axis, tilted up to 30 degrees, all randomness hashed from the

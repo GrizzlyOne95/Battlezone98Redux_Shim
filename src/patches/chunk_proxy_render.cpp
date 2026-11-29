@@ -5479,7 +5479,10 @@ namespace BZROpenShim
 
         void InstallChunkEffectCreateHooksIfRequested()
         {
-            if ((!g_TraceChunkRender && !g_TraceChunkEffectRuntime) || g_ChunkEffectCreateHooksInstalled)
+            // Gibs/fracture need the create detour too: it records which geos a
+            // partial fragment shed, so the later cut can leave them out.
+            const bool gibs = IsSkinnedGibsEnabled() || IsFractureEnabled();
+            if ((!g_TraceChunkRender && !g_TraceChunkEffectRuntime && !gibs) || g_ChunkEffectCreateHooksInstalled)
                 return;
             // The detours below copy their prologues unchecked, so the rows'
             // guards are what make them safe on another build.

@@ -614,8 +614,8 @@ namespace BZROpenShim
             std::vector<SuppressedChunk> g_Suppressed;
             // Game objects whose death already threw stock partial chunks
             // (PartialFragmentObject: wings, body). Their FullFragment cut
-            // would re-throw parts those chunks already carry, so it is
-            // skipped. Bounded; the oldest entry goes first.
+            // leaves out the geos those chunks carry, or is skipped when
+            // their names are unknown. Bounded; the oldest entry goes first.
             // Keyed by object and tree and expired after a few seconds, so a
             // craft removed without a FullFragment cannot hand its record to a
             // new craft that reuses the same addresses.
@@ -626,6 +626,7 @@ namespace BZROpenShim
                 void* gameObject;
                 void* obj76;
                 DWORD tick;
+                std::vector<std::string> shedGeoms; // geo names of the stock chunks thrown
             };
             std::vector<PartialFragmentedEntry> g_PartialFragmented;
 
@@ -638,16 +639,21 @@ namespace BZROpenShim
             }
 
             // Consumes every record for this object; true only for a fresh
-            // record of the same tree.
-            bool TakePartialFragmented(void* gameObject, void* obj76)
+            // record of the same tree, whose shed geo names land in shedGeoms.
+            bool TakePartialFragmented(void* gameObject, void* obj76, std::vector<std::string>& shedGeoms)
             {
+                shedGeoms.clear();
                 ExpirePartialFragmented(GetTickCount());
                 bool matched = false;
                 for (auto it = g_PartialFragmented.begin(); it != g_PartialFragmented.end();)
                 {
                     if (it->gameObject == gameObject)
                     {
-                        matched = matched || it->obj76 == obj76;
+                        if (it->obj76 == obj76)
+                        {
+                            matched = true;
+                            shedGeoms = std::move(it->shedGeoms);
+                        }
                         it = g_PartialFragmented.erase(it);
                     }
                     else
@@ -1768,7 +1774,23 @@ namespace BZROpenShim
                     return;
                 logged.emplace_back(meshName);
                 LogChunkDiagnostic("skinnedgibs",
-                                   L"[FRACTURE] skip mesh=%hs reason=partial fragment (stock chunks kept)\n", meshName);
+                                   L"[FRACTURE] skip mesh=%hs reason=partial fragment, shed geos unknown (stock chunks kept)\n",
+                                   meshName);
+            }
+
+            // Logs a cut that leaves shed geos out, once per model and geo set.
+            void LogPartialCutOnce(const char* meshName, const std::vector<std::string>& shedGeoms)
+            {
+                static std::vector<std::string> logged;
+                std::string names;
+                for (const std::string& geom : shedGeoms)
+                    names += (names.empty() ? "" : ",") + geom;
+                const std::string key = std::string(meshName) + '|' + names;
+                if (std::find(logged.begin(), logged.end(), key) != logged.end() || logged.size() >= 256)
+                    return;
+                logged.push_back(key);
+                LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] cut mesh=%hs excluding %zu shed geos: %hs\n", meshName,
+                                   shedGeoms.size(), names.c_str());
             }
 
             void RunFracturePrewarmPass(size_t pass)
@@ -1898,7 +1920,7 @@ namespace BZROpenShim
             return false;
         }
 
-        void SkinnedGibsNotePartialFragment(void* obj76)
+        void SkinnedGibsNotePartialFragment(void* obj76, const char* const* shedGeoms, size_t shedCount)
         {
             if (!obj76 || (!IsSkinnedGibsEnabled() && !IsFractureEnabled()))
                 return;
@@ -1907,17 +1929,25 @@ namespace BZROpenShim
                 return;
             const DWORD now = GetTickCount();
             ExpirePartialFragmented(now);
+            const auto addShed = [&](std::vector<std::string>& into) {
+                for (size_t index = 0; shedGeoms && index < shedCount; ++index)
+                    if (shedGeoms[index] && shedGeoms[index][0] &&
+                        std::find(into.begin(), into.end(), shedGeoms[index]) == into.end())
+                        into.emplace_back(shedGeoms[index]);
+            };
             for (PartialFragmentedEntry& e : g_PartialFragmented)
             {
                 if (e.gameObject == gameObject && e.obj76 == obj76)
                 {
                     e.tick = now;  // a later partial walk of the same craft
+                    addShed(e.shedGeoms);
                     return;
                 }
             }
             if (g_PartialFragmented.size() >= kMaxPartialFragmented)
                 g_PartialFragmented.erase(g_PartialFragmented.begin());
-            g_PartialFragmented.push_back({gameObject, obj76, now});
+            g_PartialFragmented.push_back({gameObject, obj76, now, {}});
+            addShed(g_PartialFragmented.back().shedGeoms);
             if (g_TraceChunkRender || g_TraceChunkEffectRuntime)
                 LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] partial fragment noted obj=%p go=%p\n", obj76, gameObject);
         }
@@ -1938,7 +1968,8 @@ namespace BZROpenShim
             if (!TryGetGameObjectFromObj76(obj76, gameObject) || !gameObject)
                 return false;
             // Taken first so the record never outlives this death.
-            const bool partialFragmented = TakePartialFragmented(gameObject, obj76);
+            std::vector<std::string> shedGeoms;
+            const bool partialFragmented = TakePartialFragmented(gameObject, obj76, shedGeoms);
             char className[64] = {};
             const bool person = std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0;
             if (person ? !gibsOn : !fractureOn)
@@ -1972,11 +2003,14 @@ namespace BZROpenShim
                 LogTurretSkipOnce(capture.meshName);
                 return false;
             }
-            if (!person && partialFragmented)
+            // Without the shed names a cut would throw those parts twice.
+            if (!person && partialFragmented && shedGeoms.empty())
             {
                 LogPartialSkipOnce(capture.meshName);
                 return false;
             }
+            if (!person && partialFragmented)
+                LogPartialCutOnce(capture.meshName, shedGeoms);
 
             void* node = ParentSceneNodeSafe(api, entity);
             if (!LooksLikeOgreObject(node))
@@ -2009,7 +2043,8 @@ namespace BZROpenShim
             // pays for it here, once. A fracture model too small to cut
             // is a cached negative: nothing more happens on its deaths.
             const bool prepared = person ? PrepareSkinnedGibPayloads(capture.meshName, capture.group, capture.model)
-                                         : PrepareFracturePayloads(capture.meshName, capture.group, capture.model);
+                                         : PrepareFracturePayloads(capture.meshName, capture.group, capture.model,
+                                                                   false, shedGeoms);
             if (!prepared || capture.model.pieces.empty())
                 return false;
 

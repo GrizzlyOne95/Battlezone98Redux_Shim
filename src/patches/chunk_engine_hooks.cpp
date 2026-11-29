@@ -102,6 +102,26 @@ namespace BZROpenShim
         // would be wasted work on an already-invisible entity.
         static bool g_ActivePartialFragment = false;
 
+        // Not trace-gated, unlike g_ActivePartialFragment (which bone collapse
+        // keys on): the object whose outermost PartialFragmentObject is on the
+        // stack, and the geo names of the chunks it created, so the later
+        // fracture cut can leave those parts out.
+        static void* g_PartialFragmentShedObject = nullptr;
+        constexpr size_t kMaxPartialFragmentShedGeoms = 32;
+        static char g_PartialFragmentShedGeoms[kMaxPartialFragmentShedGeoms][64] = {};
+        static size_t g_PartialFragmentShedCount = 0;
+
+        static void RecordPartialFragmentShedGeom(const char* geomName)
+        {
+            if (!geomName || !geomName[0] || g_PartialFragmentShedCount >= kMaxPartialFragmentShedGeoms)
+                return;
+            for (size_t index = 0; index < g_PartialFragmentShedCount; ++index)
+                if (std::strncmp(g_PartialFragmentShedGeoms[index], geomName, 63) == 0)
+                    return;
+            strncpy_s(g_PartialFragmentShedGeoms[g_PartialFragmentShedCount], geomName, _TRUNCATE);
+            ++g_PartialFragmentShedCount;
+        }
+
         static int g_ChunkFragmentHookDepth = 0;
 
 
@@ -603,6 +623,8 @@ namespace BZROpenShim
 
         uint32_t countAfter = countBefore;
         TryReadChunkEffectCount(thisBytes, countAfter);
+        if (g_PartialFragmentShedObject && countAfter > countBefore)
+            RecordPartialFragmentShedGeom(sourceTreeProbe.source.geomName);
 
         ChunkEffectActiveEntry createdEntry = {};
         const ChunkEffectActiveEntry* createdEntryPtr = nullptr;
@@ -906,12 +928,15 @@ namespace BZROpenShim
                 BeginActiveFragmentSourceContext(objectPtr);
                 g_ActivePartialFragment = true;
             }
+            g_PartialFragmentShedObject = objectPtr;
+            g_PartialFragmentShedCount = 0;
         }
         ++g_ChunkFragmentHookDepth;
         g_BzrFn_ChunkEffectPartialFragment(thisPtr, objectPtr, velocity, preserveFlag);
         --g_ChunkFragmentHookDepth;
         if (outermost)
         {
+            g_PartialFragmentShedObject = nullptr;
             if (trace)
             {
                 g_ActivePartialFragment = false;
@@ -923,9 +948,15 @@ namespace BZROpenShim
             uint32_t countAfter = countBefore;
             TryReadChunkEffectCount(reinterpret_cast<const uint8_t*>(thisPtr), countAfter);
             // Stock chunks were thrown: the later FullFragment cut of this
-            // object would duplicate the parts they carry.
+            // object leaves the parts they carry out (or is skipped when the
+            // CreateChunk hook was not there to name them).
             if (countAfter > countBefore)
-                SkinnedGibsNotePartialFragment(objectPtr);
+            {
+                const char* shed[kMaxPartialFragmentShedGeoms] = {};
+                for (size_t index = 0; index < g_PartialFragmentShedCount; ++index)
+                    shed[index] = g_PartialFragmentShedGeoms[index];
+                SkinnedGibsNotePartialFragment(objectPtr, shed, g_PartialFragmentShedCount);
+            }
             if (trace && AcquireChunkFragmentWalkLogSlot())
             {
                 LogChunkDiagnostic(
