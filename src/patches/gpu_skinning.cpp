@@ -1098,6 +1098,10 @@ namespace BZROpenShim
                     continue;
                 if (palette && entry->paramType == kActWorldMatrixArray3x4 && entry->physicalIndex == *palette)
                     continue;
+                // PrepareParameters' identity world: a constant Ogre never
+                // writes, so it is the same for every instance.
+                if (entry->paramType == kActCustom && entry->data == kUnsetCustomIndex)
+                    continue;
                 detail = "auto=" + std::to_string(entry->paramType);
                 return false;
             }
@@ -1386,6 +1390,25 @@ namespace BZROpenShim
                 const uint16_t passes = g_ogre.getNumPasses(cloneTechnique);
                 if (g_ogre.getNumPasses(twinTechnique) != passes)
                     continue;
+                // A technique-level caster stays plain skinned: an
+                // instanced batch would cast every shadow from the
+                // first member's bones. Leave those passes uninstanced.
+                SharedPtr caster;
+                g_ogre.getShadowCasterMaterial(cloneTechnique, &caster);
+                const bool hasCaster = caster.rep != nullptr;
+                Release(caster);
+                if (hasCaster)
+                {
+                    g_twinStats.refusedPasses += passes;
+                    if (g_loggedRejects.size() <= 256 &&
+                        g_loggedRejects.insert("twin-pass:technique-shadow-caster-material").second)
+                    {
+                        LogShimA(LogLevel::Info, kComponent,
+                            "[GPUINST] pass not instanced: %s technique=%u technique-shadow-caster-material",
+                            record.cloneName.c_str(), t);
+                    }
+                    continue;
+                }
                 for (uint16_t p = 0; p < passes; ++p)
                 {
                     void* clonePass = g_ogre.getPass(cloneTechnique, p);
