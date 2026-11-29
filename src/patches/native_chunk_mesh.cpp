@@ -3857,6 +3857,536 @@ bool buildOpenLoopCap(const std::vector<V> &tri, Bytes &submesh, uint32_t &capTr
     capTriangles = static_cast<uint32_t>(sub.indices.size() / 3);
     return true;
 }
+// Splits every piece into its disconnected islands: triangles joined by shared
+// (welded) vertices form components, and components that touch (crossing
+// triangles, or a vertex within margin of the other) are kept together, so a
+// barrel sunk into a hull stays whole while a part separated by a gap splits
+// off. Groups smaller than minSideFaces, and any beyond maxPieces in total,
+// merge into the nearest group of the same source piece.
+struct IslandGroup
+{
+    size_t tris = 0;
+    V lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    int parent = -1; // -1: live
+};
+int islandFind(std::vector<int> &p, int x)
+{
+    while (p[static_cast<size_t>(x)] != x)
+    {
+        p[static_cast<size_t>(x)] = p[static_cast<size_t>(p[static_cast<size_t>(x)])];
+        x = p[static_cast<size_t>(x)];
+    }
+    return x;
+}
+struct IslandTri
+{
+    V p[3];
+    V lo, hi;
+    int island;
+    int w[3]; // welded vertex ids
+};
+// Segment a-b against the triangle (Moller-Trumbore, closed interval).
+bool segmentHitsTriangle(const V &a, const V &b, const V *t)
+{
+    const V dir = sub3(b, a);
+    const V e1 = sub3(t[1], t[0]), e2 = sub3(t[2], t[0]);
+    const V pv = cross3(dir, e2);
+    const float det = dot3(e1, pv);
+    if (std::abs(det) < 1e-20f)
+        return false;
+    const float inv = 1.0f / det;
+    const V tv = sub3(a, t[0]);
+    const float u = dot3(tv, pv) * inv;
+    if (u < -1e-6f || u > 1.0f + 1e-6f)
+        return false;
+    const V qv = cross3(tv, e1);
+    const float v = dot3(dir, qv) * inv;
+    if (v < -1e-6f || u + v > 1.0f + 1e-6f)
+        return false;
+    const float s = dot3(e2, qv) * inv;
+    return s >= -1e-6f && s <= 1.0f + 1e-6f;
+}
+// Squared distance from p to the triangle (closest point, Ericson). Zero-area
+// triangles fall back to the nearest edge point instead of dividing by ~0.
+float safeDiv(float n, float d)
+{
+    return std::abs(d) > 1e-30f ? n / d : 0.0f;
+}
+V closestOnSegment(const V &p, const V &a, const V &b)
+{
+    const V ab = sub3(b, a);
+    return add(a, scale3(ab, std::min(1.0f, std::max(0.0f, safeDiv(dot3(sub3(p, a), ab), dot3(ab, ab))))));
+}
+float pointTriangleDistSq(const V &p, const V *t)
+{
+    const V ab = sub3(t[1], t[0]), ac = sub3(t[2], t[0]), ap = sub3(p, t[0]);
+    const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+    V c;
+    if (d1 <= 0 && d2 <= 0)
+        c = t[0];
+    else
+    {
+        const V bp = sub3(p, t[1]);
+        const float d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+        const V cp = sub3(p, t[2]);
+        const float d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+        const float vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+        if (d3 >= 0 && d4 <= d3)
+            c = t[1];
+        else if (vc <= 0 && d1 >= 0 && d3 <= 0)
+            c = add(t[0], scale3(ab, safeDiv(d1, d1 - d3)));
+        else if (d6 >= 0 && d5 <= d6)
+            c = t[2];
+        else if (vb <= 0 && d2 >= 0 && d6 <= 0)
+            c = add(t[0], scale3(ac, safeDiv(d2, d2 - d6)));
+        else if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0)
+            c = add(t[1], scale3(sub3(t[2], t[1]), safeDiv(d4 - d3, (d4 - d3) + (d5 - d6))));
+        else
+        {
+            const float sum = va + vb + vc;
+            if (std::abs(sum) > 1e-30f)
+            {
+                const float denom = 1.0f / sum;
+                c = add(t[0], add(scale3(ab, vb * denom), scale3(ac, vc * denom)));
+            }
+            else
+            {
+                // Zero area: the nearest of the three edges.
+                float best = 1e30f;
+                c = t[0];
+                for (int i = 0; i < 3; ++i)
+                {
+                    const V q = closestOnSegment(p, t[i], t[(i + 1) % 3]);
+                    const V dq = sub3(p, q);
+                    const float dd = dot3(dq, dq);
+                    if (dd < best)
+                    {
+                        best = dd;
+                        c = q;
+                    }
+                }
+            }
+        }
+    }
+    const V d = sub3(p, c);
+    return dot3(d, d);
+}
+// Two triangles touch when they cross or a vertex of one lies within margin of the other.
+bool trianglesTouch(const IslandTri &a, const IslandTri &b, float marginSq)
+{
+    for (int i = 0; i < 3; ++i)
+        if (pointTriangleDistSq(a.p[i], b.p) <= marginSq || pointTriangleDistSq(b.p[i], a.p) <= marginSq)
+            return true;
+    for (int i = 0; i < 3; ++i)
+        if (segmentHitsTriangle(a.p[i], a.p[(i + 1) % 3], b.p) || segmentHitsTriangle(b.p[i], b.p[(i + 1) % 3], a.p))
+            return true;
+    return false;
+}
+void splitIslandPieces(std::vector<FracPiece> &pieces, float radius, size_t minSideFaces, size_t maxPieces,
+                       FractureStats &stats)
+{
+    const float cell = 1e-4f * std::max(radius, 1e-3f);
+    const float margin = 0.005f * radius;
+    struct Split
+    {
+        std::vector<std::vector<int>> triIsland; // per sub, per triangle: group index
+        std::vector<IslandGroup> groups;
+        std::vector<int> live;
+    };
+    std::vector<Split> splits(pieces.size());
+    size_t total = 0;
+    for (size_t k = 0; k < pieces.size(); ++k)
+    {
+        const FracPiece &piece = pieces[k];
+        Split &sp = splits[k];
+        // 1. weld by position, union triangle vertices.
+        std::map<std::array<long long, 3>, int> weld;
+        std::vector<int> dsu;
+        std::vector<std::vector<int>> vertexId(piece.subs.size());
+        for (size_t si = 0; si < piece.subs.size(); ++si)
+        {
+            const FracSub &sub = piece.subs[si];
+            const PositionReader position(sub.g);
+            vertexId[si].assign(sub.g.count, -1);
+            for (const uint32_t index : sub.indices)
+            {
+                if (vertexId[si][index] >= 0)
+                    continue;
+                const V pt = position(index);
+                const std::array<long long, 3> key{std::llround(static_cast<double>(pt[0]) / cell),
+                                                   std::llround(static_cast<double>(pt[1]) / cell),
+                                                   std::llround(static_cast<double>(pt[2]) / cell)};
+                const auto it = weld.emplace(key, static_cast<int>(dsu.size()));
+                if (it.second)
+                    dsu.push_back(static_cast<int>(dsu.size()));
+                vertexId[si][index] = it.first->second;
+            }
+        }
+        for (size_t si = 0; si < piece.subs.size(); ++si)
+        {
+            const auto &idx = piece.subs[si].indices;
+            for (size_t t = 0; t + 2 < idx.size(); t += 3)
+            {
+                const int a = islandFind(dsu, vertexId[si][idx[t]]);
+                const int b = islandFind(dsu, vertexId[si][idx[t + 1]]);
+                dsu[static_cast<size_t>(b)] = a;
+                const int c = islandFind(dsu, vertexId[si][idx[t + 2]]);
+                dsu[static_cast<size_t>(c)] = a;
+            }
+        }
+        std::map<int, int> islandOf; // vertex root -> island index (first-use order)
+        std::vector<IslandGroup> islands;
+        sp.triIsland.resize(piece.subs.size());
+        for (size_t si = 0; si < piece.subs.size(); ++si)
+        {
+            const FracSub &sub = piece.subs[si];
+            const PositionReader position(sub.g);
+            const auto &idx = sub.indices;
+            sp.triIsland[si].resize(idx.size() / 3);
+            for (size_t t = 0; t + 2 < idx.size(); t += 3)
+            {
+                const int root = islandFind(dsu, vertexId[si][idx[t]]);
+                const auto it = islandOf.emplace(root, static_cast<int>(islands.size()));
+                if (it.second)
+                    islands.emplace_back();
+                IslandGroup &g = islands[static_cast<size_t>(it.first->second)];
+                sp.triIsland[si][t / 3] = it.first->second;
+                ++g.tris;
+                for (size_t v = 0; v < 3; ++v)
+                {
+                    const V pt = position(idx[t + v]);
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        g.lo[i] = std::min(g.lo[i], pt[i]);
+                        g.hi[i] = std::max(g.hi[i], pt[i]);
+                    }
+                }
+            }
+        }
+        // 2. join welded components that touch: triangles that cross, or a vertex
+        // within margin of the other component's triangle. A uniform grid of
+        // triangle bounds is the broad phase.
+        const int n = static_cast<int>(islands.size());
+        stats.rawComponents.push_back(static_cast<uint32_t>(n));
+        std::vector<int> group(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i)
+            group[static_cast<size_t>(i)] = i;
+        if (n > 1)
+        {
+            std::vector<IslandTri> tris;
+            for (size_t si = 0; si < piece.subs.size(); ++si)
+            {
+                const FracSub &sub = piece.subs[si];
+                const PositionReader position(sub.g);
+                for (size_t t = 0; t < sp.triIsland[si].size(); ++t)
+                {
+                    IslandTri tri;
+                    tri.island = sp.triIsland[si][t];
+                    tri.lo = {1e30f, 1e30f, 1e30f};
+                    tri.hi = {-1e30f, -1e30f, -1e30f};
+                    for (size_t v = 0; v < 3; ++v)
+                    {
+                        tri.p[v] = position(sub.indices[t * 3 + v]);
+                        tri.w[v] = vertexId[si][sub.indices[t * 3 + v]];
+                        for (int i = 0; i < 3; ++i)
+                        {
+                            tri.lo[i] = std::min(tri.lo[i], tri.p[v][i] - margin);
+                            tri.hi[i] = std::max(tri.hi[i], tri.p[v][i] + margin);
+                        }
+                    }
+                    tris.push_back(tri);
+                }
+            }
+            const float marginSq = margin * margin;
+            const auto overlap = [](const IslandTri &a, const IslandTri &b) {
+                for (int i = 0; i < 3; ++i)
+                    if (a.lo[i] > b.hi[i] || b.lo[i] > a.hi[i])
+                        return false;
+                return true;
+            };
+            const auto tryJoin = [&](int i, int j) {
+                const IslandTri &a = tris[static_cast<size_t>(i)], &b = tris[static_cast<size_t>(j)];
+                const int ra = islandFind(group, a.island), rb = islandFind(group, b.island);
+                if (ra == rb || !overlap(a, b) || !trianglesTouch(a, b, marginSq))
+                    return;
+                group[static_cast<size_t>(std::max(ra, rb))] = std::min(ra, rb);
+            };
+            const float gridCell = std::max(0.03f * radius, 1e-3f);
+            struct GridEntry
+            {
+                std::array<long long, 3> cell;
+                int tri;
+            };
+            std::vector<GridEntry> grid;
+            std::vector<int> big; // triangles spanning too many cells are tested against everything
+            for (size_t ti = 0; ti < tris.size(); ++ti)
+            {
+                std::array<long long, 3> c0, c1;
+                long long cells = 1;
+                for (int i = 0; i < 3; ++i)
+                {
+                    c0[static_cast<size_t>(i)] = static_cast<long long>(std::floor(tris[ti].lo[i] / gridCell));
+                    c1[static_cast<size_t>(i)] = static_cast<long long>(std::floor(tris[ti].hi[i] / gridCell));
+                    cells *= c1[static_cast<size_t>(i)] - c0[static_cast<size_t>(i)] + 1;
+                }
+                if (cells > 512)
+                {
+                    big.push_back(static_cast<int>(ti));
+                    continue;
+                }
+                for (long long x = c0[0]; x <= c1[0]; ++x)
+                    for (long long y = c0[1]; y <= c1[1]; ++y)
+                        for (long long z = c0[2]; z <= c1[2]; ++z)
+                            grid.push_back({{x, y, z}, static_cast<int>(ti)});
+            }
+            std::sort(grid.begin(), grid.end(), [](const GridEntry &a, const GridEntry &b) {
+                return a.cell != b.cell ? a.cell < b.cell : a.tri < b.tri;
+            });
+            for (size_t run = 0; run < grid.size();)
+            {
+                size_t end = run + 1;
+                while (end < grid.size() && grid[end].cell == grid[run].cell)
+                    ++end;
+                for (size_t a = run; a < end; ++a)
+                    for (size_t b = a + 1; b < end; ++b)
+                    {
+                        const IslandTri &ta = tris[static_cast<size_t>(grid[a].tri)], &tb = tris[static_cast<size_t>(grid[b].tri)];
+                        if (ta.island == tb.island)
+                            continue;
+                        // Test the pair only in the cell holding the min corner of their bounds overlap.
+                        bool owner = true;
+                        for (size_t c = 0; c < 3 && owner; ++c)
+                            owner = static_cast<long long>(std::floor(std::max(ta.lo[c], tb.lo[c]) / gridCell)) ==
+                                    grid[run].cell[c];
+                        if (owner)
+                            tryJoin(grid[a].tri, grid[b].tri);
+                    }
+                run = end;
+            }
+            for (const int bi : big)
+                for (size_t tj = 0; tj < tris.size(); ++tj)
+                    if (tris[static_cast<size_t>(bi)].island != tris[tj].island)
+                        tryJoin(bi, static_cast<int>(tj));
+            // A group wholly inside another (no surface contact) is part of it: cast a
+            // +X ray from a point of A through B; an odd crossing count means inside.
+            // Per group: triangle list, bounds, probe triangle, and whether it is closed.
+            struct GroupInfo
+            {
+                std::vector<int> tris;
+                V lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+                bool closed = true;
+                int probe = 0; // lowest triangle index
+            };
+            std::vector<GroupInfo> info(static_cast<size_t>(n));
+            for (size_t ti = 0; ti < tris.size(); ++ti)
+            {
+                GroupInfo &gi = info[static_cast<size_t>(tris[ti].island)];
+                if (gi.tris.empty())
+                    gi.probe = static_cast<int>(ti);
+                gi.tris.push_back(static_cast<int>(ti));
+                for (const V &pt : tris[ti].p)
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        gi.lo[c] = std::min(gi.lo[c], pt[c]);
+                        gi.hi[c] = std::max(gi.hi[c], pt[c]);
+                    }
+            }
+            for (GroupInfo &gi : info)
+            {
+                // Parity is only meaningful for a closed surface: every welded edge shared by two triangles.
+                std::vector<uint64_t> edges;
+                for (const int ti : gi.tris)
+                    for (int e = 0; e < 3; ++e)
+                    {
+                        const uint64_t w0 = static_cast<uint32_t>(tris[static_cast<size_t>(ti)].w[e]);
+                        const uint64_t w1 = static_cast<uint32_t>(tris[static_cast<size_t>(ti)].w[(e + 1) % 3]);
+                        edges.push_back((std::min(w0, w1) << 32) | std::max(w0, w1));
+                    }
+                std::sort(edges.begin(), edges.end());
+                for (size_t r = 0; r < edges.size() && gi.closed;)
+                {
+                    size_t e = r + 1;
+                    while (e < edges.size() && edges[e] == edges[r])
+                        ++e;
+                    gi.closed = e - r == 2;
+                    r = e;
+                }
+            }
+            const V rayDir{1.0f, 1.7e-3f, 2.9e-3f};
+            const float boxEps = 1e-4f * std::max(radius, 1e-3f);
+            // Test raw islands against raw closed islands: a folded union of nested shells would count an
+            // even number of crossings and read as "outside". Union on every hit (no early break) so the
+            // result is the transitive closure of containment, independent of island order.
+            for (int a = 0; a < n; ++a)
+            {
+                const IslandTri &ft = tris[static_cast<size_t>(info[static_cast<size_t>(a)].probe)];
+                const V origin = scale3(add(ft.p[0], add(ft.p[1], ft.p[2])), 1.0f / 3.0f);
+                for (int b = 0; b < n; ++b)
+                {
+                    if (b == a || islandFind(group, a) == islandFind(group, b))
+                        continue;
+                    const GroupInfo &gb = info[static_cast<size_t>(b)];
+                    if (!gb.closed)
+                        continue;
+                    bool inBox = true;
+                    for (int c = 0; c < 3 && inBox; ++c)
+                        inBox = origin[c] >= gb.lo[c] - boxEps && origin[c] <= gb.hi[c] + boxEps;
+                    if (!inBox)
+                        continue;
+                    int crossings = 0;
+                    for (const int ti : gb.tris)
+                    {
+                        const IslandTri &tri = tris[static_cast<size_t>(ti)];
+                        const V e1 = sub3(tri.p[1], tri.p[0]), e2 = sub3(tri.p[2], tri.p[0]);
+                        const V pv = cross3(rayDir, e2);
+                        const float det = dot3(e1, pv);
+                        if (std::abs(det) < 1e-20f)
+                            continue;
+                        const V tv = sub3(origin, tri.p[0]);
+                        const float u = dot3(tv, pv) / det;
+                        if (u < 0 || u > 1)
+                            continue;
+                        const V qv = cross3(tv, e1);
+                        const float v = dot3(rayDir, qv) / det;
+                        if (v < 0 || u + v > 1)
+                            continue;
+                        if (dot3(e2, qv) / det > 0)
+                            ++crossings;
+                    }
+                    if (crossings & 1)
+                    {
+                        const int ra = islandFind(group, a), rb = islandFind(group, b);
+                        group[static_cast<size_t>(std::max(ra, rb))] = std::min(ra, rb);
+                    }
+                }
+            }
+        }
+        sp.groups.resize(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i)
+        {
+            const int r = islandFind(group, i);
+            IslandGroup &g = sp.groups[static_cast<size_t>(r)];
+            const IslandGroup &src = islands[static_cast<size_t>(i)];
+            g.tris += src.tris;
+            for (int c = 0; c < 3; ++c)
+            {
+                g.lo[c] = std::min(g.lo[c], src.lo[c]);
+                g.hi[c] = std::max(g.hi[c], src.hi[c]);
+            }
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            const int r = islandFind(group, i);
+            if (r != i)
+                sp.groups[static_cast<size_t>(i)].parent = r;
+            else
+                sp.live.push_back(i);
+        }
+        for (auto &row : sp.triIsland)
+            for (int &v : row)
+                v = islandFind(group, v);
+        total += sp.live.size();
+    }
+    // 3. merge tiny groups, then enforce the piece cap, always into the nearest
+    // group of the same source piece.
+    const auto mergeSmallest = [&](bool onlyTiny) {
+        int bk = -1;
+        size_t bi = 0;
+        size_t bestTris = static_cast<size_t>(-1);
+        for (size_t k = 0; k < splits.size(); ++k)
+        {
+            if (splits[k].live.size() < 2)
+                continue;
+            for (size_t li = 0; li < splits[k].live.size(); ++li)
+            {
+                const size_t t = splits[k].groups[static_cast<size_t>(splits[k].live[li])].tris;
+                if (t < bestTris && (!onlyTiny || t < minSideFaces))
+                {
+                    bestTris = t;
+                    bk = static_cast<int>(k);
+                    bi = li;
+                }
+            }
+        }
+        if (bk < 0)
+            return false;
+        Split &sp = splits[static_cast<size_t>(bk)];
+        IslandGroup &from = sp.groups[static_cast<size_t>(sp.live[bi])];
+        float bestDist = 1e30f;
+        size_t bj = bi == 0 ? 1 : 0;
+        for (size_t lj = 0; lj < sp.live.size(); ++lj)
+        {
+            if (lj == bi)
+                continue;
+            const IslandGroup &o = sp.groups[static_cast<size_t>(sp.live[lj])];
+            // Gap between the bounding boxes (0 when they overlap); ties go to the lowest group index.
+            float d = 0;
+            for (int c = 0; c < 3; ++c)
+            {
+                const float dc = std::max(0.0f, std::max(from.lo[c] - o.hi[c], o.lo[c] - from.hi[c]));
+                d += dc * dc;
+            }
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bj = lj;
+            }
+        }
+        IslandGroup &into = sp.groups[static_cast<size_t>(sp.live[bj])];
+        into.tris += from.tris;
+        for (int c = 0; c < 3; ++c)
+        {
+            into.lo[c] = std::min(into.lo[c], from.lo[c]);
+            into.hi[c] = std::max(into.hi[c], from.hi[c]);
+        }
+        from.parent = sp.live[bj];
+        sp.live.erase(sp.live.begin() + static_cast<std::ptrdiff_t>(bi));
+        --total;
+        return true;
+    };
+    while (mergeSmallest(true))
+    {
+    }
+    while (total > maxPieces && mergeSmallest(false))
+    {
+    }
+    // 4. build the pieces.
+    std::vector<FracPiece> out;
+    for (size_t k = 0; k < pieces.size(); ++k)
+    {
+        Split &sp = splits[k];
+        if (sp.live.size() < 2)
+        {
+            out.push_back(std::move(pieces[k]));
+            continue;
+        }
+        for (const int gi : sp.live)
+        {
+            FracPiece np;
+            for (size_t si = 0; si < pieces[k].subs.size(); ++si)
+            {
+                const FracSub &src = pieces[k].subs[si];
+                FracSub ns;
+                ns.material = src.material;
+                ns.g = src.g;
+                for (size_t t = 0; t < sp.triIsland[si].size(); ++t)
+                {
+                    int r = sp.triIsland[si][t];
+                    while (sp.groups[static_cast<size_t>(r)].parent >= 0)
+                        r = sp.groups[static_cast<size_t>(r)].parent;
+                    if (r == gi)
+                        ns.indices.insert(ns.indices.end(), src.indices.begin() + static_cast<std::ptrdiff_t>(t * 3),
+                                          src.indices.begin() + static_cast<std::ptrdiff_t>(t * 3 + 3));
+                }
+                np.subs.push_back(std::move(ns));
+            }
+            compactPiece(np);
+            out.push_back(std::move(np));
+        }
+        stats.islandSplits += static_cast<uint32_t>(sp.live.size() - 1);
+    }
+    pieces = std::move(out);
+}
 uint64_t fnv1a64(const Bytes &b)
 {
     uint64_t h = 0xcbf29ce484222325ULL;
@@ -4043,6 +4573,9 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
         }
         if (pieces.size() < 2)
             throw std::runtime_error("could not cut the model");
+
+        // Split disconnected islands so no piece carries geometry attached to nothing.
+        splitIslandPieces(pieces, radius, minSideFaces, target + target / 2, stats);
 
         // Serialize like ExtractGibs: bone frame, centred on the piece bounds.
         std::vector<GibPiece> result;

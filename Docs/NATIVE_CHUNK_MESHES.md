@@ -164,7 +164,11 @@ interpolated, and closes each cut at once with an ear-clipped cap in an extra
 `openshim_fracture_interior` submesh (dark scorched metal). Later cuts slice
 earlier caps like any other face. Pieces are written in that bone's
 bind frame (mesh space with no skeleton), centred, with `center` set, exactly
-like the gib pieces, and cached under `openshim/cache/chunks/fracture/v1/<hash>/` (the hash includes the algorithm version, now 3).
+like the gib pieces, and cached under `openshim/cache/chunks/fracture/v1/<hash>/` (the hash includes the algorithm version, now 5).
+After the cuts, each piece is split into its disconnected islands. Parts stay together when they touch
+(triangles cross, or the gap is under 0.005x the radius) or when one sits wholly inside a closed shell.
+Separated islands split into their own pieces; small ones merge into the nearest group by bounding-box gap,
+and the total is capped at target + target/2.
 A model under 1 m or with too few faces is cached
 as a negative (`fracture.none`) and costs nothing on later deaths. The pieces
 run in the SkinnedGibs pool (same slots, tick and render path) with a metal

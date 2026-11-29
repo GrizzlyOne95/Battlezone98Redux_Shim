@@ -815,7 +815,7 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     }
     // Bump kFractureAlgorithmVersion whenever the cutter, caps or FractureOptions
     // defaults change: it is hashed in, so old positive and negative caches miss.
-    constexpr uint8_t kFractureAlgorithmVersion = 4; // 3: any skinned hull is one piece (turret models are gated by the caller); 4: cap UVs at one tile per 4 m
+    constexpr uint8_t kFractureAlgorithmVersion = 5; // 3: any skinned hull is one piece (turret models are gated by the caller); 4: cap UVs at one tile per 4 m; 5: split disconnected islands
     uint64_t hash = (14695981039346656037ull ^ kFractureAlgorithmVersion) * 1099511628211ull;
     for (const auto *source : {&bytes, &skeleton})
         for (uint8_t c : *source)
@@ -836,7 +836,7 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
         return false; // known not to fracture
     }
     std::vector<NativeChunks::CachedGib> cached;
-    int capLoops = -1, openLoops = -1;
+    int capLoops = -1, openLoops = -1, islandSplits = -1;
     bool reused = NativeChunks::ReadGibCache(directory, cached);
     if (reused)
     {
@@ -844,6 +844,8 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
         int cuts = 0, fans = 0;
         if (!(stats >> cuts >> capLoops >> fans >> openLoops))
             capLoops = openLoops = -1;
+        else if (!(stats >> islandSplits))
+            islandSplits = -1; // cut before island splits were recorded
     }
     else if (cachedOnly)
     {
@@ -880,9 +882,10 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
             return false;
         }
         std::ofstream statsFile(directory / "fracture.txt", std::ios::binary | std::ios::trunc);
-        statsFile << stats.cuts << ' ' << stats.capLoops << ' ' << stats.fanLoops << ' ' << stats.openLoops << '\n';
+        statsFile << stats.cuts << ' ' << stats.capLoops << ' ' << stats.fanLoops << ' ' << stats.openLoops << ' ' << stats.islandSplits << '\n';
         capLoops = static_cast<int>(stats.capLoops);
         openLoops = static_cast<int>(stats.openLoops);
+        islandSplits = static_cast<int>(stats.islandSplits);
     }
     SkinnedGibModelInfo info;
     info.source = directory.string();
@@ -909,10 +912,10 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
         out = entry.info;
     }
     LogChunkDiagnostic("skinnedgibs",
-                       L"[FRACTURE] %hs mesh=%hs group=%hs pieces=%zu triangles=%u capLoops=%d openLoops=%d cache=%hs "
+                       L"[FRACTURE] %hs mesh=%hs group=%hs pieces=%zu triangles=%u capLoops=%d openLoops=%d islandSplits=%d cache=%hs "
                        L"prepareMs=%.3f\n",
                        reused ? "reused" : "generated", meshName.c_str(), group.c_str(), entry.info.pieces.size(),
-                       triangles, capLoops, openLoops, entry.info.source.c_str(),
+                       triangles, capLoops, openLoops, islandSplits, entry.info.source.c_str(),
                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     return entry.ready;
 }

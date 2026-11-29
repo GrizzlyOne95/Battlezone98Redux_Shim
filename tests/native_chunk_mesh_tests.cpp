@@ -1290,6 +1290,146 @@ void fractureTests()
         }
         Require(shellStats.capLoops >= 6, "the open chains of every cut are joined and capped");
     }
+
+    // Disconnected parts: a cut that leaves bits of two separate bodies in one
+    // piece splits them apart; bodies that interpenetrate without sharing
+    // vertices stay together.
+    {
+        const auto place = [](FractureSource out, const FractureSource &other, float dx, float dy, float dz) {
+            const uint16_t base = static_cast<uint16_t>(out.positions.size());
+            for (auto p : other.positions)
+                out.positions.push_back({p[0] + dx, p[1] + dy, p[2] + dz});
+            for (const uint16_t i : other.indices)
+                out.indices.push_back(static_cast<uint16_t>(base + i));
+            return out;
+        };
+        // A 6 x 2 x 2 m bar with a 2 m cube floating 1.5 m above its middle.
+        const auto apart = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(1.f, 1.f, 1.f, 3), 0.f, 3.5f, 0.f);
+        FractureStats gapStats;
+        Require(ExtractFracture(fractureMeshBytes(apart), {}, options, pieces, error, &gapStats),
+                ("fracture separated bodies: " + error).c_str());
+        Require(gapStats.islandSplits > 0 && pieces.size() > 4, "a piece holding two separate bodies is split into islands");
+        double total = 0;
+        for (const auto &gib : pieces)
+        {
+            const auto tris = readFracturePiece(gib.piece.mesh, options.interiorMaterial);
+            Require(closedManifold(tris), "every island piece is closed");
+            total += signedVolume(tris);
+        }
+        Require(std::abs(total - 32.0) < 0.5, "island pieces add up to both bodies");
+
+        // A cube floating 0.3 m above the bar, inside its footprint: the piece bounds overlap, the bodies do not touch.
+        const auto hover = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.5f, 0.5f, 0.5f, 3), 0.f, 1.8f, 0.f);
+        FractureStats hoverStats;
+        Require(ExtractFracture(fractureMeshBytes(hover), {}, options, pieces, error, &hoverStats) &&
+                    hoverStats.islandSplits > 0,
+                "a part floating inside the piece bounds splits off");
+        // A cube resting on the bar face (coplanar contact) stays attached.
+        const auto resting = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.5f, 0.5f, 0.5f, 3), 0.f, 1.5f, 0.f);
+        FractureStats restStats;
+        Require(ExtractFracture(fractureMeshBytes(resting), {}, options, pieces, error, &restStats) &&
+                    restStats.islandSplits == 0 && pieces.size() == 4,
+                "a part resting on a face stays in one piece");
+
+        // The same cube sunk into the bar, poking through its top face.
+        const auto buried = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.5f, 0.5f, 0.5f, 3), 0.f, 1.f, 0.f);
+        FractureStats buriedStats;
+        Require(ExtractFracture(fractureMeshBytes(buried), {}, options, pieces, error, &buriedStats) &&
+                    buriedStats.islandSplits == 0 && pieces.size() == 4,
+                "interpenetrating unwelded bodies stay in one piece");
+
+        // Ray pass only: one cut away from a cube wholly inside the bar, so no cap touches it.
+        FractureOptions oneCut = options;
+        oneCut.minPieces = oneCut.maxPieces = 2;
+        const auto deep = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.4f, 0.4f, 0.4f, 3), 2.f, 0.f, 0.f);
+        FractureStats deepStats;
+        Require(ExtractFracture(fractureMeshBytes(deep), {}, oneCut, pieces, error, &deepStats) &&
+                    deepStats.islandSplits == 0 && pieces.size() == 2,
+                "a part inside a closed body stays with it without any contact");
+
+        // Nested shells: a cube inside a cube inside the bar stays with the bar whichever shell is listed first.
+        const auto shell = fractureBox(0.4f, 0.4f, 0.4f, 3), core = fractureBox(0.15f, 0.15f, 0.15f, 3);
+        const auto nestedA = place(place(fractureBox(3.f, 1.f, 1.f, 3), shell, 2.f, 0.f, 0.f), core, 2.f, 0.f, 0.f);
+        const auto nestedB = place(place(fractureBox(3.f, 1.f, 1.f, 3), core, 2.f, 0.f, 0.f), shell, 2.f, 0.f, 0.f);
+        for (const auto *nested : {&nestedA, &nestedB})
+        {
+            FractureStats nestedStats;
+            Require(ExtractFracture(fractureMeshBytes(*nested), {}, oneCut, pieces, error, &nestedStats) &&
+                        nestedStats.islandSplits == 0 && pieces.size() == 2,
+                    "nested closed shells stay with the body that holds them");
+        }
+
+        // A cube wholly inside the bar touches no surface and still stays with it.
+        const auto inside = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.5f, 0.5f, 0.5f, 3), 0.f, 0.f, 0.f);
+        FractureStats insideStats;
+        Require(ExtractFracture(fractureMeshBytes(inside), {}, options, pieces, error, &insideStats) &&
+                    insideStats.islandSplits == 0 && pieces.size() == 4,
+                "a part wholly inside another stays in one piece");
+
+        const auto maxRaw = [](const FractureStats &st) {
+            uint32_t m = 0;
+            for (const uint32_t c : st.rawComponents)
+                m = std::max(m, c);
+            return m;
+        };
+        const auto bar = fractureBox(3.f, 1.f, 1.f, 3);
+        FractureSource speck; // one floating triangle, 0.5 m above the bar
+        speck.positions = {{0.f, 1.5f, 0.f}, {0.1f, 1.5f, 0.f}, {0.f, 1.5f, 0.1f}};
+        speck.indices = {0, 1, 2};
+
+        // A tiny floating bit merges into a neighbour instead of becoming a piece.
+        const auto withSpeck = place(bar, speck, 0.f, 0.f, 0.f);
+        FractureStats speckStats;
+        Require(ExtractFracture(fractureMeshBytes(withSpeck), {}, options, pieces, error, &speckStats) &&
+                    maxRaw(speckStats) >= 2 && speckStats.islandSplits == 0 && pieces.size() == 4,
+                "a tiny floating island merges instead of becoming its own piece");
+
+        // Only one live group remains after the merge: the original piece is kept.
+        FractureOptions twoPieces = options;
+        twoPieces.minPieces = twoPieces.maxPieces = 2;
+        FractureStats keepStats;
+        Require(ExtractFracture(fractureMeshBytes(withSpeck), {}, twoPieces, pieces, error, &keepStats) &&
+                    maxRaw(keepStats) >= 2 && keepStats.islandSplits == 0 && pieces.size() == 2,
+                "a piece left with one group keeps its original form");
+
+        // Many separated islands: the total stays within target + target / 2.
+        FractureSource crowd = bar;
+        for (int ix = 0; ix < 9; ++ix)
+            for (int iz = 0; iz < 3; ++iz)
+                crowd = place(crowd, fractureBox(0.2f, 0.2f, 0.2f, 2), -2.4f + 0.6f * static_cast<float>(ix), 2.f,
+                              -0.6f + 0.6f * static_cast<float>(iz));
+        const auto crowdMesh = fractureMeshBytes(crowd);
+        FractureOptions fourPieces = options;
+        fourPieces.minPieces = fourPieces.maxPieces = 4;
+        FractureStats crowdStats;
+        Require(ExtractFracture(crowdMesh, {}, fourPieces, pieces, error, &crowdStats), ("fracture crowd: " + error).c_str());
+        Require(maxRaw(crowdStats) >= 10, "the crowd fixture really has many separated islands");
+        Require(pieces.size() <= 6, "island pieces are capped at target + target / 2");
+
+        // Deterministic: the same extraction twice is byte-identical.
+        const auto firstRun = pieces;
+        Require(ExtractFracture(crowdMesh, {}, fourPieces, pieces, error) && pieces.size() == firstRun.size(),
+                "repeat extraction succeeds with the same piece count");
+        for (size_t i = 0; i < pieces.size(); ++i)
+            Require(pieces[i].piece.name == firstRun[i].piece.name && pieces[i].piece.mesh == firstRun[i].piece.mesh &&
+                        pieces[i].piece.triangles == firstRun[i].piece.triangles,
+                    "island split output is deterministic");
+
+        // Zero-area triangles (collinear, and fully coincident) must not crash or produce non-finite output.
+        FractureSource flat;
+        flat.positions = {{-1.f, 2.f, 0.f}, {0.f, 2.f, 0.f}, {1.f, 2.f, 0.f},
+                          {0.5f, 2.2f, 0.f}, {0.5f, 2.2f, 0.f}, {0.5f, 2.2f, 0.f}};
+        flat.indices = {0, 1, 2, 3, 4, 5};
+        const auto withFlat = place(bar, flat, 0.f, 0.f, 0.f);
+        FractureStats flatStats;
+        Require(ExtractFracture(fractureMeshBytes(withFlat), {}, options, pieces, error, &flatStats),
+                ("fracture zero-area triangles: " + error).c_str());
+        for (const auto &gib : pieces)
+        {
+            const auto tris = readFracturePiece(gib.piece.mesh, options.interiorMaterial);
+            Require(!tris.all.empty() && !tris.nonFinite, "zero-area triangles leave finite output");
+        }
+    }
 }
 // Offline check against a real model: prints the fracture, like --gibs.
 int printFracture(const char *meshPath, const char *skeletonPath)
@@ -1311,8 +1451,12 @@ int printFracture(const char *meshPath, const char *skeletonPath)
                     static_cast<unsigned>(p.capTriangles), static_cast<double>(p.radius),
                     static_cast<double>(p.piece.center[0]), static_cast<double>(p.piece.center[1]),
                     static_cast<double>(p.piece.center[2]));
-    std::printf("%zu pieces, %u cuts, cap loops %u (fan %u), open %u\n", pieces.size(), stats.cuts, stats.capLoops,
-                stats.fanLoops, stats.openLoops);
+    std::printf("%zu pieces, %u cuts, cap loops %u (fan %u), open %u, island splits %u\n", pieces.size(), stats.cuts,
+                stats.capLoops, stats.fanLoops, stats.openLoops, stats.islandSplits);
+    std::printf("welded components per bisected piece:");
+    for (const uint32_t c : stats.rawComponents)
+        std::printf(" %u", c);
+    std::printf("\n");
     return 0;
 }
 int main(int argc, char **argv)
