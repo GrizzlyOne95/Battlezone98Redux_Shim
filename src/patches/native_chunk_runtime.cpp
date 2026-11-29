@@ -771,11 +771,20 @@ bool prepareGibsSafe(const std::string &meshName, const std::string &group,
 // a model that is too small or too sparse, so later deaths and later
 // sessions only read and hash the resources.
 std::map<std::string, GibModelEntry> fractureModels;
+// A model cut with shed parts left out is its own entry: base name, then the
+// exclude key. No excludes keeps the plain base name.
+std::string fractureModelKey(const std::string &meshName, const std::string &excludeKey)
+{
+    const std::string name = base(meshName);
+    return name.empty() || excludeKey.empty() ? name : name + '|' + excludeKey;
+}
 bool prepareFracture(const std::string &meshName, const std::string &group,
-                     BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly)
+                     BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
+                     const std::vector<std::string> &excludeBones)
 {
     using namespace BZROpenShim::Hooks;
-    const std::string key = base(meshName);
+    const std::string excludeKey = NativeChunks::FractureExcludeKey(excludeBones);
+    const std::string key = fractureModelKey(meshName, excludeKey);
     if (key.empty())
         return false;
     const auto found = fractureModels.find(key);
@@ -823,6 +832,17 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
             hash ^= c;
             hash *= 1099511628211ull;
         }
+    // The exclude set after a separator; none leaves the hash as it always was.
+    if (!excludeKey.empty())
+    {
+        hash ^= 0xFFu;
+        hash *= 1099511628211ull;
+        for (const char c : excludeKey)
+        {
+            hash ^= static_cast<uint8_t>(c);
+            hash *= 1099511628211ull;
+        }
+    }
     std::ostringstream hex;
     hex << std::hex << hash;
     const std::string folder = std::string(OPENSHIM_CHUNK_CACHE_FRACTURE_DIR) + hex.str();
@@ -856,7 +876,9 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
         std::vector<NativeChunks::GibPiece> pieces;
         NativeChunks::FractureStats stats;
         std::string error;
-        if (!NativeChunks::ExtractFracture(bytes, skeleton, NativeChunks::FractureOptions{}, pieces, error, &stats))
+        NativeChunks::FractureOptions options;
+        options.excludeBones = excludeBones;
+        if (!NativeChunks::ExtractFracture(bytes, skeleton, options, pieces, error, &stats))
         {
             // Deterministic in the bytes: remember it on disk too. An
             // out-of-memory failure is not, so it is only skipped this time.
@@ -920,11 +942,12 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     return entry.ready;
 }
 bool prepareFractureCppSafe(const std::string &meshName, const std::string &group,
-                            BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly)
+                            BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
+                            const std::vector<std::string> &excludeBones)
 {
     try
     {
-        return prepareFracture(meshName, group, out, cachedOnly);
+        return prepareFracture(meshName, group, out, cachedOnly, excludeBones);
     }
     catch (...)
     {
@@ -945,11 +968,12 @@ void forgetFractureModel(const std::string &meshName)
     }
 }
 bool prepareFractureSafe(const std::string &meshName, const std::string &group,
-                         BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly)
+                         BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
+                         const std::vector<std::string> &excludeBones)
 {
     __try
     {
-        return prepareFractureCppSafe(meshName, group, out, cachedOnly);
+        return prepareFractureCppSafe(meshName, group, out, cachedOnly, excludeBones);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -1011,13 +1035,13 @@ bool PrepareSkinnedGibPayloads(const std::string &meshName, const std::string &g
     return prepareGibsSafe(meshName, group, out);
 }
 bool PrepareFracturePayloads(const std::string &meshName, const std::string &group, SkinnedGibModelInfo &out,
-                             bool cachedOnly)
+                             bool cachedOnly, const std::vector<std::string> &excludeBones)
 {
     out = {};
     if (meshName.empty())
         return false;
     std::lock_guard<std::mutex> lock(gibModelsMutex);
-    return prepareFractureSafe(meshName, group, out, cachedOnly);
+    return prepareFractureSafe(meshName, group, out, cachedOnly, excludeBones);
 }
 void ResetSkinnedGibPayloads()
 {
