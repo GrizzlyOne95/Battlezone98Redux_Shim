@@ -134,6 +134,8 @@ struct FractureStats
     uint32_t capLoops = 0;  // closed loops capped (ear-clipped or fan)
     uint32_t fanLoops = 0;  // of those, the fan fallback
     uint32_t openLoops = 0; // cut loops left uncapped (inward-facing or zero area)
+    uint32_t islandSplits = 0; // extra pieces made by splitting disconnected islands
+    std::vector<uint32_t> rawComponents; // welded components of every piece, before the contact union
     bool transient = false; // failed for a reason other than the mesh itself (out of memory)
 };
 bool ExtractFracture(const std::vector<uint8_t> &mesh, const std::vector<uint8_t> &skeleton,

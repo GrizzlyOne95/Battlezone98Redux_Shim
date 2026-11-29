@@ -815,7 +815,7 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     }
     // Bump kFractureAlgorithmVersion whenever the cutter, caps or FractureOptions
     // defaults change: it is hashed in, so old positive and negative caches miss.
-    constexpr uint8_t kFractureAlgorithmVersion = 4; // 3: any skinned hull is one piece (turret models are gated by the caller); 4: cap UVs at one tile per 4 m
+    constexpr uint8_t kFractureAlgorithmVersion = 5; // 3: any skinned hull is one piece (turret models are gated by the caller); 4: cap UVs at one tile per 4 m; 5: split disconnected islands
     uint64_t hash = (14695981039346656037ull ^ kFractureAlgorithmVersion) * 1099511628211ull;
     for (const auto *source : {&bytes, &skeleton})
         for (uint8_t c : *source)
