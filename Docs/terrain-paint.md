@@ -294,7 +294,7 @@ Three recipe-level settings vary the ground past what one tile can show:
   refracted into the ice (n = 1.31, depth = the reaction's ice depth), so the
   floor under the surface slides against it. Needs the full material form.
   A pack with ice layers is gated by the `TerrainIceParallax` setting (Visual Effects,
-  "Ice Depth", off by default) and is always off in multiplayer; when gated off
+  "Ice Depth", on by default) and is always off in multiplayer; when gated off
   it loses all parallax, not just the ice part. Packs without `iceLayers` keep
   the old behaviour. The log says `[TERRAIN-PAINT] ice parallax on|off reason=`.
   Written as `paint.iceLayers`; in a live recipe each layer sets it with `ice` (0..1).

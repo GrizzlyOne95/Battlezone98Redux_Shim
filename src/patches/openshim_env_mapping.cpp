@@ -578,6 +578,8 @@ namespace
         }
         if (Equals(name, "OPENSHIM_TERRAIN_PAINT_LIVE"))
             return TryReadMappedBool(ini, "Terrain", "TerrainPaintLive", false, out);
+        // Positive key, default ON: the reader in terrain_native_hd.inl treats
+        // an unset variable (absent key) as on; only a saved 0 turns it off.
         if (Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX"))
             return TryReadMappedBool(ini, "Terrain", "TerrainIceParallax", false, out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_LIFECYCLE_LOG"))

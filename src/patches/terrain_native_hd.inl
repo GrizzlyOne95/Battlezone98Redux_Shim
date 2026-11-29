@@ -403,14 +403,16 @@ bool LivePaintRequested()
     return length == 1 && value[0] == '1';
 }
 
-// Ice-only paint parallax (pack iceLayers): a new look, so it ships off and
-// stays off in multiplayer. Off, the pack loses its ice layers and all of its
-// parallax, so no layer marches. See Docs/terrain-paint.md (iceLayers).
+// Ice-only paint parallax (pack iceLayers): on by default (absent key and no
+// env = on; only an explicit 0 turns it off) and always off in multiplayer.
+// Off, the pack loses its ice layers and all of its parallax, so no layer
+// marches. See Docs/terrain-paint.md (iceLayers).
 bool IceParallaxRequested()
 {
     char value[8] = {};
     const DWORD length = GetEnvironmentVariableA("OPENSHIM_TERRAIN_ICE_PARALLAX", value, sizeof(value));
-    return length == 1 && value[0] == '1';
+    if (length == 0) return true; // no saved choice: default on
+    return !(length == 1 && value[0] == '0');
 }
 
 // The engine's net-game byte: set for a multiplayer mission before its terrain
@@ -444,7 +446,7 @@ void GateIceParallax(TerrainPaint::Config& paint)
     {
         s_logged = on ? 1 : 0;
         LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] ice parallax %s reason=%s", on ? "on" : "off",
-            on ? "TerrainIceParallax=1" : (!requested ? "TerrainIceParallax=0" : "multiplayer"));
+            on ? "TerrainIceParallax on" : (!requested ? "TerrainIceParallax=0" : "multiplayer"));
     }
 }
 
