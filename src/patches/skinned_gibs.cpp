@@ -1870,6 +1870,24 @@ namespace BZROpenShim
             // tree.
             std::vector<std::pair<std::string, std::vector<PartNode>>> g_PartTrees;
 
+            bool IsNetGameSession();
+
+            // Keeps the largest tree seen per model: the first object seen may
+            // already have lost parts.
+            void RememberPartTree(const std::string& mesh, std::vector<PartNode> tree)
+            {
+                for (auto& entry : g_PartTrees)
+                {
+                    if (entry.first == mesh)
+                    {
+                        if (tree.size() > entry.second.size())
+                            entry.second = std::move(tree);
+                        return;
+                    }
+                }
+                g_PartTrees.emplace_back(mesh, std::move(tree));
+            }
+
             const std::vector<PartNode>* FindPartTree(const std::string& mesh)
             {
                 for (const auto& entry : g_PartTrees)
@@ -1966,7 +1984,7 @@ namespace BZROpenShim
                         .count();
                 };
                 const double budgetMs = pass == 0 ? kPrewarmFirstPassBudgetMs : kPrewarmPassBudgetMs;
-                size_t models = 0, parts = 0, pieces = 0, failed = 0, deferred = 0;
+                size_t models = 0, parts = 0, pieces = 0, failed = 0, cutFailed = 0, deferred = 0;
                 char className[64] = {};
                 char meshName[256] = {};
                 char group[128] = {};
@@ -2024,13 +2042,12 @@ namespace BZROpenShim
                             ++models;
                             warmPieces(model);
                         }
-                        if (!g_Config.perPart)
+                        if (!g_Config.perPart || IsNetGameSession())
                         {
                             g_Prewarm.seen.push_back(mesh);
                             continue;
                         }
-                        if (!FindPartTree(mesh))
-                            g_PartTrees.emplace_back(mesh, CollectPartTree(obj76));
+                        RememberPartTree(mesh, CollectPartTree(obj76));
                         g_Prewarm.partsNext.emplace_back(mesh, 1); // index 0 is the hull root
                     }
                     // Per Part cuts each part for real (memory, then disk, then
@@ -2046,7 +2063,9 @@ namespace BZROpenShim
                         if (part.empty())
                             continue;
                         SkinnedGibModelInfo cut;
-                        if (PrepareFracturePayloads(mesh, group, cut, false, {}, {part}) && !cut.pieces.empty())
+                        if (!PrepareFracturePayloads(mesh, group, cut, false, {}, {part}))
+                            ++cutFailed;
+                        else if (!cut.pieces.empty())
                         {
                             ++parts;
                             warmPieces(cut);
@@ -2060,8 +2079,8 @@ namespace BZROpenShim
                 LogChunkDiagnostic(
                     "skinnedgibs",
                     L"[SKINNEDGIBS] fracture prewarm pass=%zu objects=%zu models=%zu parts=%zu pieces=%zu "
-                    L"failed=%zu deferredObjects=%zu ms=%.1f\n",
-                    pass, count, models, parts, pieces, failed, deferred, elapsedMs());
+                    L"failed=%zu cutFailed=%zu deferredObjects=%zu ms=%.1f\n",
+                    pass, count, models, parts, pieces, failed, cutFailed, deferred, elapsedMs());
             }
 
             void TickFracturePrewarm()
@@ -2490,10 +2509,32 @@ namespace BZROpenShim
             }
 
             // Cached per model and part; a part too small to cut is a cached
-            // negative and its stock chunk is left alone.
-            if (!PrepareFracturePayloads(capture.meshName, capture.group, capture.model, false, excludes,
-                                         {std::string(geomName)}) ||
-                capture.model.pieces.empty())
+            // negative and its stock chunk is left alone. A cache miss cuts
+            // synchronously, so at most one cold cut runs per 30 ms: a burst of
+            // cold parts in one frame keeps its stock chunks instead of
+            // stacking cuts into a hitch.
+            const std::vector<std::string> includes = {std::string(geomName)};
+            bool prepared = PrepareFracturePayloads(capture.meshName, capture.group, capture.model, true,
+                                                    excludes, includes);
+            if (!prepared)
+            {
+                static std::chrono::steady_clock::time_point lastColdCut{};
+                const auto now = std::chrono::steady_clock::now();
+                if (lastColdCut != std::chrono::steady_clock::time_point{} &&
+                    now - lastColdCut < std::chrono::milliseconds(30))
+                {
+                    LogPerPartOutcome(capture.meshName, geomName, "skipped=cold");
+                    return false;
+                }
+                prepared = PrepareFracturePayloads(capture.meshName, capture.group, capture.model, false,
+                                                   excludes, includes);
+                // A cached negative also misses the cachedOnly probe; only a
+                // call that actually cut (took real time) starts the window.
+                const auto done = std::chrono::steady_clock::now();
+                if (done - now >= std::chrono::milliseconds(1))
+                    lastColdCut = done;
+            }
+            if (!prepared || capture.model.pieces.empty())
             {
                 LogPerPartOutcome(capture.meshName, geomName, "skipped=small");
                 return false;
