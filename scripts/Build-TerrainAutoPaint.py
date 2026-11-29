@@ -645,6 +645,11 @@ def validate_recipe(recipe):
             raise ValueError("detail needs the full material form, not diffuseOnly")
     elif any(detail_layers):
         raise ValueError("proceduralDetail needs the recipe's detail settings")
+    ice_layers = [layer.get("ice", 0) for layer in recipe["layers"]]
+    if any(type(v) not in (int, float) or not 0 <= v <= 1 for v in ice_layers):
+        raise ValueError("layer ice must be 0..1")
+    if any(ice_layers) and recipe.get("diffuseOnly", False):
+        raise ValueError("layer ice needs the full material form, not diffuseOnly")
     if "parallax" in recipe:
         parallax = recipe["parallax"]
         if not (0 < parallax.get("scale", 0) <= 2 and 2 <= parallax.get("fadeMeters", 40) <= 300
@@ -1112,6 +1117,8 @@ def build_pack(maps, recipe, source_root, output, size, prefix, force):
         if "parallax" in recipe:
             parallax = recipe["parallax"]
             paint["parallax"] = [parallax["scale"], parallax.get("fadeMeters", 40), parallax.get("steps", 12)]
+        if any(layer.get("ice", 0) for layer in recipe["layers"]):
+            paint["iceLayers"] = [float(layer.get("ice", 0)) for layer in recipe["layers"]]
     manifest = {"schema": "bzr-openshim-terrain-hd-v1", "materials": {capture_material: {
         "sliceCount": 9 * (n // 4) if material else 5, "diffuseResource": recipe["diffuseResource"], "fallback": resources[0],
         "tiles": tiles, "paint": paint}}}

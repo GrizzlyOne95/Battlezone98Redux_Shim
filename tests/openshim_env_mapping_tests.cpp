@@ -486,6 +486,22 @@ namespace
         Check(Lookup(name, &ini, env) == "<unset>", "invalid live paint value does not opt in");
     }
 
+    void TestTerrainIceParallaxPrecedence()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        constexpr const char* name = "OPENSHIM_TERRAIN_ICE_PARALLAX";
+        Check(IsCaptureOverrideName(name), "ice parallax env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent ice parallax key is not mapped (off)");
+        ini.Set("Terrain", "TerrainIceParallax", "1");
+        Check(Lookup(name, &ini, env) == "1", "saved On enables ice parallax");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env 0 overrides saved On");
+        env.values.clear();
+        ini.Set("Terrain", "TerrainIceParallax", "0");
+        Check(Lookup(name, &ini, env) == "0", "saved Off disables ice parallax");
+    }
+
     void TestEmptyNamesPassThrough()
     {
         FakeIni ini;
@@ -540,6 +556,7 @@ int main()
     TestCaptureNamesLetTheEnvironmentWin();
     TestTerrainReliefUiAndHarnessPrecedence();
     TestTerrainPaintLivePrecedence();
+    TestTerrainIceParallaxPrecedence();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 

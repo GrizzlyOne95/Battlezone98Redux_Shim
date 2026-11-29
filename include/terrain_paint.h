@@ -59,6 +59,12 @@ namespace BZROpenShim::TerrainPaint
         // It carries only the relief finer than the displaced vertices.
         // Scale 0 is off.
         std::array<float, 4> parallax = {};
+        // Per layer 0..1: how much of a layer is ice. Any nonzero value makes
+        // parallax ice-only (each layer marches heightMeters times its ice
+        // share, so rock stays put) and gives the enhanced ice reaction its
+        // mask and the refracted ground under the surface. All 0 is off.
+        std::array<float, 8> iceLayers = {};
+        bool Ice() const { return iceLayers != std::array<float, 8>{}; }
         // Animated liquid layers (lava, sulphur): per layer 0 solid, else glow
         // strength 0..4. liquidFlow: churn metres 0..8, loop period seconds
         // (4000 / period a whole number, so the time wrap is seamless), bubble
@@ -102,7 +108,7 @@ namespace BZROpenShim::TerrainPaint
                 const bool used = i < Layers();
                 if (used ? !std::isfinite(repeatMeters[i]) || repeatMeters[i] < 1 || repeatMeters[i] > 4096 : repeatMeters[i] != 0)
                     throw std::runtime_error("paint material repeats must be 1..4096 metres");
-                if (!used && (heightMeters[i] != 0 || detile[i] != 0 || nearOnly[i] != 0 || craterLayers[i] != 0 || detailLayers[i] != 0 || liquid[i] != 0))
+                if (!used && (heightMeters[i] != 0 || detile[i] != 0 || nearOnly[i] != 0 || craterLayers[i] != 0 || detailLayers[i] != 0 || liquid[i] != 0 || iceLayers[i] != 0))
                     throw std::runtime_error("paint per-layer values must match the layer count");
             }
             if (!std::isfinite(heightBlend) || heightBlend < 0 || heightBlend > 4)
@@ -168,6 +174,10 @@ namespace BZROpenShim::TerrainPaint
             }
             else if (parallax != std::array<float, 4>{})
                 throw std::runtime_error("paint parallax is off; leave every parallax value 0");
+            for (float v : iceLayers) if (!(v >= 0 && v <= 1))
+                throw std::runtime_error("paint iceLayers must be 0..1 per layer");
+            if (Ice() && !Material())
+                throw std::runtime_error("paint iceLayers need the material form");
             for (float v : liquid) if (!(v >= 0 && v <= 4))
                 throw std::runtime_error("paint liquid must be 0..4 per layer");
             for (float v : liquidFlow) if (!std::isfinite(v))
@@ -394,6 +404,11 @@ OpenShimCrater OpenShimDetailField(float2 p, float4 params, float foot)
         list("openShimPaintCraterLayers", config.craterLayers);
         list("openShimPaintDetailLayers", config.detailLayers);
         list("openShimPaintLiquid", config.liquid);
+        list("openShimPaintIce", config.iceLayers);
+        // The height parallax marches: ice-only when the pack names ice layers.
+        std::array<float, 8> parallaxMeters = config.heightMeters;
+        if (config.Ice()) for (unsigned i = 0; i < 8; ++i) parallaxMeters[i] *= config.iceLayers[i];
+        list("openShimPaintParallaxMeters", parallaxMeters);
         out << "static const float openShimPaintHeightBlend = " << config.heightBlend << ";\n";
         return out.str() + R"HLSL(
 struct OpenShimPaintMix { float w[OPENSHIM_PAINT_LAYERS]; };
@@ -662,7 +677,7 @@ float OpenShimPaintFineHeight(Texture2DArray tex, SamplerState sam, OpenShimPain
 {
     float sum = 0;
     [unroll] for (int i = 0; i < OPENSHIM_PAINT_LAYERS; ++i)
-        [branch] if (OpenShimPaintPresent(m, i) && openShimPaintHeightMeters[i] > 0)
+        [branch] if (OpenShimPaintPresent(m, i) && openShimPaintParallaxMeters[i] > 0)
         {
             float s = 1.0 / openShimPaintRepeats[i];
             float2 uv = OPENSHIM_PAINT_UV_Y(float3(xz.x, 0, xz.y), g) * s, coarse = float2(1.25 * s, 0);
@@ -670,7 +685,7 @@ float OpenShimPaintFineHeight(Texture2DArray tex, SamplerState sam, OpenShimPain
             float fine = OpenShimPaintProjected(tex, sam, uv, OPENSHIM_PAINT_UV_Y(g.dpdx, g) * s,
                 OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile).a;
             float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile).a;
-            sum += m.w[i] * (fine - base) * openShimPaintHeightMeters[i];
+            sum += m.w[i] * (fine - base) * openShimPaintParallaxMeters[i];
         }
     return sum * openShimPaintParallax.x;
 }
@@ -681,7 +696,11 @@ OpenShimPaintGeo OpenShimPaintParallaxAt(Texture2DArray tex, SamplerState sam, O
     float3 d = normalize(view);
     [branch] if (!(fade > 0.001 && d.y < -0.01)) return g;
     OpenShimPaintMix m = OpenShimPaintControl(tex, sam, g.pos.xz);
-    float top = 0.5 * fade * openShimPaintParallax.x * OpenShimPaintDot(m, openShimPaintHeightMeters);
+    float top = 0.5 * fade * openShimPaintParallax.x * OpenShimPaintDot(m, openShimPaintParallaxMeters);
+#if OPENSHIM_PAINT_ICE
+    // Nothing here marches (rock under an ice-only pack): skip the taps.
+    [branch] if (top < 1e-4) return g;
+#endif
     // Ray XZ per metre of descent, held off grazing angles; at relief y
     // above the surface the ray is over pos.xz - run * y.
     float2 run = d.xz / max(-d.y, 0.3);
@@ -743,6 +762,34 @@ float4 OpenShimPaintLayers(Texture2DArray tex, SamplerState sam, OpenShimPaintGe
                 OpenShimPaintSlice(i, part), openShimPaintDetile[i] > 0) * m.w[i];
     return sum;
 }
+#if OPENSHIM_PAINT_ICE
+// Ice share of the blend at this pixel (the pack's iceLayers, 0..1).
+float OpenShimPaintIceShare(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g)
+{
+    return saturate(OpenShimPaintDot(OpenShimPaintWeights(tex, sam, g), openShimPaintIce));
+}
+// The ice layers' diffuse seen down the refracted ray: the same layers at
+// shiftXZ world metres from the pixel, weighted by their ice share. Raw
+// texels, colour space as stored.
+float3 OpenShimPaintIceDeep(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g, float2 shiftXZ)
+{
+    OpenShimPaintMix m = OpenShimPaintWeights(tex, sam, g);
+    g.pos.xz += shiftXZ;
+    float3 sum = 0;
+    float total = 0;
+    [loop] for (int i = 0; i < OPENSHIM_PAINT_LAYERS; ++i)
+    {
+        float w = m.w[i] * openShimPaintIce[i];
+        [branch] if (w > 0)
+        {
+            sum += OpenShimPaintTap(tex, sam, OpenShimPaintLayerGeo(g, i), openShimPaintRepeats[i],
+                OpenShimPaintSlice(i, 0), openShimPaintDetile[i] > 0).rgb * w;
+            total += w;
+        }
+    }
+    return total > 0 ? sum / total : 0;
+}
+#endif
 static bool openShimPaintDiffuseReady = false;
 static OpenShimPaintGeo openShimPaintDiffuseGeo;
 static float4 openShimPaintDiffuseCache;
@@ -997,6 +1044,7 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             const bool parallax = config.parallax[0] > 0 && source.find("in float3 vViewPosition") != std::string::npos &&
                 source.find("in float vDepth") != std::string::npos;
             constants << "#define OPENSHIM_PAINT_PARALLAX " << (parallax ? 1 : 0) << "\n";
+            constants << "#define OPENSHIM_PAINT_ICE " << (config.Ice() ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_ONE_GEO " << (OneGeometry(source) ? 1 : 0) << "\n";
             // Glow rides the enhanced emissive sum just before final lighting,
             // or, in stock BZR programs, the colour just before fog. A pass

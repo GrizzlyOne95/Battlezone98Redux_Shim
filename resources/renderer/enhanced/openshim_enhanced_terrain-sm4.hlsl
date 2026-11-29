@@ -1599,6 +1599,8 @@ void terrain_fragment(
     float terrainHollow = 0.0;
     float terrainRidge = 0.0;
     float2 iceOffset = float2(0.0, 0.0);
+    // Paint ice (iceLayers): world-metre shift of the refracted under-ice sample.
+    float2 iceDeepXZ = float2(0.0, 0.0);
     float4 iceLayers = float4(1.0, 1.0, 1.0, 0.0);
     float iceLineae = 0.0;
 #endif
@@ -1763,7 +1765,12 @@ void terrain_fragment(
         // world XZ, so the stock-UV probe and resample do not exist there:
         // the albedo stage takes the mask from the final HD colour, and the
         // gloss lift (needed before lighting) is skipped.
+#if defined(OPENSHIM_PAINT_ICE) && OPENSHIM_PAINT_ICE
+        // The paint pack names its ice layers: only those take the reaction.
+        iceMask = OpenShimPaintIceShare(diffuseMap, diffuseSam, OPENSHIM_PAINT_GEO) * (1.0 - iceSnowCover);
+#else
         iceMask = 1.0 - iceSnowCover;
+#endif
 #else
         iceOffset = ose_ice_parallax_uv(iceGeometric, viewPos, vTexCoord, surfaceSnow.w);
         float3 iceProbe = diffuseMap.SampleGrad(diffuseSam, vTexCoord, ddx(vTexCoord), ddy(vTexCoord)).xyz;
@@ -1779,6 +1786,13 @@ void terrain_fragment(
             float3 iceN = safe_normalize(mul(inverseViewMatrix, float4(iceGeometric, 0.0)).xyz);
             iceLayers = ose_ice_depth_layers(iceWorld, iceV, iceN, surfaceSnow.w, footprint);
             iceLineae = ose_ice_lineae(iceWorld.xz, iceN, footprint);
+#if defined(OPENSHIM_PAINT_ICE) && OPENSHIM_PAINT_ICE
+            // Refract into the ice (n = 1.31) and sample the ice layers one
+            // depth down along that ray: the floor slides against the surface.
+            float3 iceR = refract(-iceV, iceN, 1.0 / 1.31);
+            float iceCos = max(dot(-iceR, iceN), 0.35);
+            iceDeepXZ = iceR.xz * (surfaceSnow.w / iceCos);
+#endif
         }
     }
 #endif
@@ -2104,7 +2118,13 @@ void terrain_fragment(
         // the detail multiply below scratches over them.
         float2 iceDx = ddx(vTexCoord);
         float2 iceDy = ddy(vTexCoord);
-#if defined(OPENSHIM_TERRAIN_HD)
+#if defined(OPENSHIM_TERRAIN_HD) && defined(OPENSHIM_PAINT_ICE) && OPENSHIM_PAINT_ICE
+        // The mask already came from the pack's ice layers.
+        float3 iceNear = OpenShimPaintIceDeep(diffuseMap, diffuseSam, OPENSHIM_PAINT_GEO, iceDeepXZ);
+#if OSE_LINEAR_LIGHT_ACTIVE
+        iceNear = srgb_to_linear(iceNear);
+#endif
+#elif defined(OPENSHIM_TERRAIN_HD)
         float3 iceNear = diffuseTex.xyz;
 #if OSE_LINEAR_LIGHT_ACTIVE
         iceMask *= ose_ice_mask(sqrt(iceNear));
