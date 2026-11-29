@@ -630,7 +630,21 @@ namespace BZROpenShim
         uint32_t countAfter = countBefore;
         TryReadChunkEffectCount(thisBytes, countAfter);
         if (g_PartialFragmentShedObject && countAfter > countBefore)
-            RecordPartialFragmentShedGeom(sourceTreeProbe.source.geomName);
+        {
+            // FracturePerPart (off by default): cut this part alone, leaving
+            // out the parts this walk threw before it. Recorded either way.
+            const char* const shedGeom = sourceTreeProbe.source.geomName;
+            if (shedGeom[0])
+            {
+                const char* shedNames[kMaxPartialFragmentShedGeoms] = {};
+                for (size_t index = 0; index < g_PartialFragmentShedCount; ++index)
+                    shedNames[index] = g_PartialFragmentShedGeoms[index];
+                SkinnedGibsReplacePartialChunk(thisPtr, g_PartialFragmentShedObject, shedGeom, countBefore, velocity,
+                                               shedNames, g_PartialFragmentShedCount,
+                                               g_PartialFragmentShedIncomplete);
+            }
+            RecordPartialFragmentShedGeom(shedGeom);
+        }
 
         ChunkEffectActiveEntry createdEntry = {};
         const ChunkEffectActiveEntry* createdEntryPtr = nullptr;

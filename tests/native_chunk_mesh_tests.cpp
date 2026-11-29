@@ -1288,6 +1288,49 @@ void fractureTests()
         Require(!ExtractFracture(mesh, skeleton, shed, pieces, error) && pieces.empty(),
                 "an exclude list with any unmatched name fails closed (no double throw)");
 
+        // One part on its own (FracturePerPart): an include list keeps only
+        // that bone's triangles and its descendants'; excludes still apply.
+        FractureOptions part = options;
+        part.includeBones = {"piece"};
+        std::vector<GibPiece> partCut, partFolded, whole, hullOnly;
+        Require(ExtractFracture(mesh, skeleton, part, partCut, error) && partCut.size() >= 2 &&
+                    std::abs(totalVolume(partCut) - 8.0) < 0.5,
+                ("including the shed bone cuts only its cube: " + error).c_str());
+        part.includeBones = {"Piece"};
+        Require(ExtractFracture(mesh, skeleton, part, partFolded, error) && partFolded.size() == partCut.size(),
+                ("include names fall back to a case-insensitive match: " + error).c_str());
+        for (size_t i = 0; i < partFolded.size(); ++i)
+            Require(partFolded[i].piece.mesh == partCut[i].piece.mesh, "a case-folded include gives the same pieces");
+        part.includeBones = {"root"};
+        Require(ExtractFracture(mesh, skeleton, part, whole, error) && whole.size() == baseline.size(),
+                ("including the root keeps its descendants: " + error).c_str());
+        for (size_t i = 0; i < whole.size(); ++i)
+            Require(whole[i].piece.mesh == baseline[i].piece.mesh, "including the root cuts the whole model as before");
+        part.excludeBones = {"piece"};
+        Require(ExtractFracture(mesh, skeleton, part, hullOnly, error) && hullOnly.size() == cut.size(),
+                ("include and exclude together leave the included subtree minus the excluded one: " + error).c_str());
+        for (size_t i = 0; i < hullOnly.size(); ++i)
+            Require(hullOnly[i].piece.mesh == cut[i].piece.mesh, "include root, exclude piece matches the exclude-only cut");
+        part.includeBones = {"piece"};
+        Require(!ExtractFracture(mesh, skeleton, part, pieces, error) && pieces.empty(),
+                "including and excluding the same part leaves nothing to cut");
+        part.excludeBones.clear();
+        part.includeBones = {"nosuchbone"};
+        Require(!ExtractFracture(mesh, skeleton, part, pieces, error) && pieces.empty(),
+                "an include list with no bone in the skeleton fails closed");
+        part.includeBones = {"piece", "nosuchbone"};
+        Require(!ExtractFracture(mesh, skeleton, part, pieces, error) && pieces.empty(),
+                "an include list with any unmatched name fails closed");
+        Require(!ExtractFracture(fractureMeshBytes(box), {}, part, pieces, error) && pieces.empty(),
+                "an include list on a skeleton-less model fails closed");
+        part.includeBones = {""};
+        std::vector<GibPiece> blankInclude;
+        Require(ExtractFracture(mesh, skeleton, part, blankInclude, error) && blankInclude.size() == baseline.size(),
+                "an empty include list cuts as before");
+        for (size_t i = 0; i < blankInclude.size(); ++i)
+            Require(blankInclude[i].piece.mesh == baseline[i].piece.mesh, "an empty include list gives identical pieces");
+        Require(FractureExcludeKey(part.includeBones).empty(), "an empty include list gives an empty cache key");
+
         Require(FractureExcludeKey({}).empty() && FractureExcludeKey({"", ""}).empty(),
                 "no exclude names give an empty cache key");
         Require(FractureExcludeKey({"Wing_R", "body", "wing_r", ""}) == "body\nwing_r",

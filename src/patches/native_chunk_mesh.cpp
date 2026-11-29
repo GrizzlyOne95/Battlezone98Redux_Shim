@@ -4544,6 +4544,11 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
         // One of them not found: a cut could throw that part a second time.
         if (excluded.empty() && !FractureExcludeKey(options.excludeBones).empty())
             throw std::runtime_error("no excluded bone in skeleton");
+        // One part on its own: only its triangles (and its descendants') are cut.
+        const std::vector<uint8_t> included = excludedBoneMask(bs, options.includeBones);
+        const bool includeOnly = !FractureExcludeKey(options.includeBones).empty();
+        if (includeOnly && included.empty())
+            throw std::runtime_error("no included bone in skeleton");
         FracPiece whole;
         size_t sourceFaces = 0, excludedFaces = 0;
         for (const Sub &sub : m.subs)
@@ -4557,7 +4562,7 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
             FracSub fs;
             fs.material = sub.material;
             fs.g = sub.shared ? m.geometry : sub.geometry;
-            if (excluded.empty())
+            if (excluded.empty() && !includeOnly)
                 fs.indices = sub.indices;
             else
             {
@@ -4566,7 +4571,10 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
                 for (size_t t = 0; t < owners.size(); ++t)
                 {
                     const int owner = owners[t];
-                    if (owner >= 0 && static_cast<size_t>(owner) < excluded.size() && excluded[static_cast<size_t>(owner)])
+                    const auto inMask = [owner](const std::vector<uint8_t> &mask) {
+                        return owner >= 0 && static_cast<size_t>(owner) < mask.size() && mask[static_cast<size_t>(owner)];
+                    };
+                    if (inMask(excluded) || (includeOnly && !inMask(included)))
                     {
                         ++excludedFaces;
                         continue;

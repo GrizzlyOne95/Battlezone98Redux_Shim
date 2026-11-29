@@ -217,6 +217,10 @@ namespace
         // (shares the gib pool; the trace flag above also covers its log lines).
         if (Equals(name, "OPENSHIM_DISABLE_FRACTURE"))
             return TryReadMappedBool(ini, "General", "FractureOnePiece", true, out);
+        // FracturePerPart: a stock partial-fragment chunk cut on its own (off by
+        // default; the feature itself stays off in multiplayer).
+        if (Equals(name, "OPENSHIM_FRACTURE_PER_PART"))
+            return TryReadMappedBool(ini, "General", "FracturePerPart", false, out);
         // ShellCasings: cosmetic casings from cannon-like weapons. The class
         // list and numeric keys are read raw and parsed by the feature.
         if (Equals(name, "OPENSHIM_DISABLE_SHELL_CASINGS") || Equals(name, "BZR_DISABLE_SHELL_CASINGS"))

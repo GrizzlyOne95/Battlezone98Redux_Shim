@@ -171,6 +171,11 @@ namespace
         Check(Mapped(ini, "OPENSHIM_DISABLE_FRACTURE") == "1", "FractureOnePiece = 0 reads as DISABLE=1");
         ini.Set("General", "FractureOnePiece", "on");
         Check(Mapped(ini, "OPENSHIM_DISABLE_FRACTURE") == "0", "FractureOnePiece = on reads as DISABLE=0");
+        Check(Mapped(ini, "OPENSHIM_FRACTURE_PER_PART") == "<none>", "unset FracturePerPart keeps the code default (off)");
+        ini.Set("General", "FracturePerPart", "1");
+        Check(Mapped(ini, "OPENSHIM_FRACTURE_PER_PART") == "1", "FracturePerPart = 1 reads as 1 (not inverted)");
+        ini.Set("General", "FracturePerPart", "off");
+        Check(Mapped(ini, "OPENSHIM_FRACTURE_PER_PART") == "0", "FracturePerPart = off reads as 0");
         ini.Set("General", "SkinnedGibsMax", "96");
         Check(Mapped(ini, "OPENSHIM_SKINNED_GIBS_MAX") == "96", "numeric gib tuning passes through raw");
         Check(Mapped(ini, "OPENSHIM_SKINNED_GIBS_DRAW_DISTANCE") == "<none>", "unset gib draw distance keeps the code default");

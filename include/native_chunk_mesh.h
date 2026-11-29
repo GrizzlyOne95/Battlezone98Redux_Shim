@@ -132,6 +132,11 @@ struct FractureOptions
     // threw. Exact name first, else case-insensitive. A triangle goes with its
     // dominant-weight bone. Any name that matches no bone gives no pieces (fail closed).
     std::vector<std::string> excludeBones;
+    // When non-empty, only triangles whose dominant-weight bone is one of
+    // these (or a descendant) are cut: one part on its own (FracturePerPart).
+    // Same name matching as excludeBones, which still applies on top. A name
+    // that matches no bone fails closed (no pieces).
+    std::vector<std::string> includeBones;
 };
 struct FractureStats
 {
@@ -143,8 +148,8 @@ struct FractureStats
     std::vector<uint32_t> rawComponents; // welded components of every piece, before the contact union
     bool transient = false; // failed for a reason other than the mesh itself (out of memory)
 };
-// Cache identity of an exclude list: lower-cased, sorted, deduped names
-// joined by newlines; empty for an empty list (or one of empty names only).
+// Cache identity of an exclude (or include) list: lower-cased, sorted, deduped
+// names joined by newlines; empty for an empty list (or one of empty names only).
 std::string FractureExcludeKey(const std::vector<std::string> &names);
 bool ExtractFracture(const std::vector<uint8_t> &mesh, const std::vector<uint8_t> &skeleton,
                      const FractureOptions &options, std::vector<GibPiece> &pieces, std::string &error,
