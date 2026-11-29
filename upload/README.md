@@ -80,6 +80,9 @@ On every wrapped exit it zips (Windows) or xz-compresses (Linux) and POSTs:
 - session-fresh `BZOgreLogfile.log` (renderer), `crc32host.log` / `crc32mission.log`
   (the game's file-check logs), and the opt-in netcode traces `bzrnet_trace.jsonl`,
   `bzrnet_session.json` and `bz_relay_control.jsonl` when they were turned on
+- pre-launch snapshots of `BZOgreLogfile.log`, `openshim_crash.log`, `crc32host.log`
+  and `crc32mission.log` (the previous session's copies, as `<name>.prelaunch.<ext>`),
+  since a broken session is often quit and relaunched before anyone reports it
 - the last 2,000 lines of `bzloader.log` (the plugin host's append-only log; the
   only record when `plugins\openshim.dll` fails to load), when this session wrote to it
 - `openshim_wrap.log.tail.txt` (the last 200 wrapper diagnostics)
