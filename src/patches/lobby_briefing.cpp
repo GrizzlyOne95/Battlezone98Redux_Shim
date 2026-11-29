@@ -27,13 +27,17 @@
 #include "des_reader.h"
 #include "hook_engine.h"
 #include "lobby_briefing_policy.h"
+#include "openshim_assets.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
+#include "planet_video.h"
 #include "shell_screens.h"
-#include "ui_decor.h"
-#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using BZROpenShim::L10n::ShimText;
@@ -82,7 +86,8 @@ namespace BZROpenShim
             // Render queue 0x3C + z: stock Middle_Overlay children sit at 1..6,
             // please_wait at 0xE and overlay messages at 0x10 stay on top.
             constexpr uint8_t kOverlayZ = 8;
-            constexpr uint8_t kContentZ = 1;
+            constexpr uint8_t kBackgroundZ = 1;
+            constexpr uint8_t kContentZ = 2;
 
             // 1440x1080 design space, as the stock lobby ctor uses. The overlay
             // reaches kPadX past both sides of the design area so it also
@@ -90,14 +95,30 @@ namespace BZROpenShim
             // its children are placed relative to it, hence the + kPadX.
             constexpr float kPadX = 1200.0f;
             const Shell::Rect kOverlayRect{ -kPadX, 0.0f, 1440.0f + 2.0f * kPadX, 1080.0f };
-            const Shell::Rect kFrameRect{ kPadX + 80.0f, 100.0f, 1280.0f, 880.0f };
-            const Shell::Rect kTitleRect{ kPadX + 100.0f, 112.0f, 1240.0f, 44.0f };
-            const Shell::Rect kTextRect{ kPadX + 110.0f, 170.0f, 700.0f, 720.0f };
-            const Shell::Rect kImageRect{ kPadX + 880.0f, 170.0f, 450.0f, 338.0f };
-            const Shell::Rect kPrevRect{ kPadX + 110.0f, 910.0f, 180.0f, 50.0f };
-            const Shell::Rect kPageRect{ kPadX + 300.0f, 915.0f, 300.0f, 40.0f };
-            const Shell::Rect kNextRect{ kPadX + 610.0f, 910.0f, 180.0f, 50.0f };
-            const Shell::Rect kCloseRect{ kPadX + 1150.0f, 910.0f, 180.0f, 50.0f };
+            // The rest copies the single-player briefing screen (cUI_Mission
+            // ctor FUN_0078F030; Docs/LOBBY_BRIEFING.md "RE facts").
+            const Shell::Rect kBackgroundRect{ kPadX, 0.0f, 1440.0f, 1080.0f };       // Middle_Overlay
+            const Shell::Rect kTitleRect{ kPadX + 904.0f, 85.0f, 416.0f, 100.0f };    // "Title"
+            const Shell::Rect kTextRect{ kPadX + 904.0f, 119.0f, 416.0f, 837.0f };    // "Mission"
+            const Shell::Rect kSidebarRect{ kPadX + 117.0f, 675.0f, 634.0f, 225.0f }; // "Planet"
+            const Shell::Rect kImageRect{ kPadX + 100.0f, 95.0f, 700.0f, 515.0f };    // "movie"
+            // Page arrows where the SP briefing pages put them (briefing_pages.cpp):
+            // right of the picture, near its bottom; the page count under it.
+            const Shell::Rect kPrevRect{ kPadX + 805.0f, 540.0f, 30.0f, 35.0f };
+            const Shell::Rect kNextRect{ kPadX + 805.0f, 575.0f, 30.0f, 35.0f };
+            const Shell::Rect kPageRect{ kPadX + 100.0f, 618.0f, 700.0f, 36.0f };
+            // Top-corner Back, as the stock one (0,0,342,77, caption inset 28).
+            // A null layout parent (as the stock one) does not reach the window
+            // corner from inside this offset overlay (live 2026-11-29: drawn
+            // off-screen), so BackRect() lays it out against the overlay at the
+            // corner of the client's visible design width.
+            const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
+            constexpr float kBackTextOffset = 28.0f;
+            constexpr char kBackgroundTexture[] = "msnbrfus_center.png";
+            // Campaign INIs are a few KiB; anything far larger is not one.
+            constexpr uintmax_t kMaxCampaignIniBytes = 256 * 1024;
+            const Shell::ButtonSkin kUpArrowSkin{ "uparroff.png", "uparrclk.png", "uparron.png" };
+            const Shell::ButtonSkin kDownArrowSkin{ "dnarroff.png", "dnarrclk.png", "dnarron.png" };
             // Left-column slot below Sync Join: ctor FUN_00796880 builds the
             // stock TeamButton here (:221) and hides it at once (:228). Searching
             // the decompile found no other lobby code that touches that widget,
@@ -112,8 +133,6 @@ namespace BZROpenShim
             // _over / _on for each label), so it matches Sync Join and its
             // neighbours instead of the brighter mode-button art the overlay uses.
             const Shell::ButtonSkin kLobbySkin{ "sync_join_off.png", "sync_join_over.png", "sync_join_on.png" };
-            const Shell::ButtonSkin kSkin{ "MultiplayerModeButton_off.png", "MultiplayerModeButton_over.png",
-                                           "MultiplayerModeButton_on.png" };
 
             using FnScrollingTextBlockCtor = void*(__thiscall*)(void* self, char flag, const char* name,
                                                                float x, float y, float w, float h,
@@ -131,11 +150,18 @@ namespace BZROpenShim
             using FnKeyPressed = uint8_t(__thiscall*)(void* self, uint32_t key, uint32_t mods, uint32_t repeat);
             using FnKeyReleased = uint8_t(__thiscall*)(void* self, uint32_t key, uint32_t mods);
             using FnChar = uint8_t(__thiscall*)(void* self, uint32_t ch);
+            // The text colour and movie rows briefing_pages.cpp binds.
+            using FnSetColour = void(__thiscall*)(void* block, uint32_t rgb);
+            using FnLoadMovie = void(__thiscall*)(void* view, const char* ogv, const char* audio);
+            using FnPlayMovie = void(__thiscall*)(void* view, bool loop);
 
             uint32_t g_CreateVtable = 0, g_ScreenSlot = 0, g_UiViewVtable = 0;
             uint32_t g_KeyPressedAddr = 0, g_CharAddr = 0, g_KeyReleasedAddr = 0;
             uint32_t g_TextCtorAddr = 0, g_SetTextAddr = 0, g_SetTextScaleAddr = 0, g_ScrollUpAddr = 0, g_ScrollDownAddr = 0;
             uint32_t g_SetZAddr = 0, g_SetEnabledAddr = 0, g_RecordAddr = 0, g_SelectedEntryAddr = 0;
+            // Optional: without them the overlay shows no planet video or tint.
+            uint32_t g_SetColourAddr = 0, g_LoadMovieAddr = 0, g_PlayMovieAddr = 0;
+            bool g_PlanetBound = false;
             FnGameNew g_GameNew = nullptr;
 
             FnDeletingDtor g_ViewDtor = nullptr;
@@ -152,17 +178,21 @@ namespace BZROpenShim
                 uint8_t* screen = nullptr;
                 void* overlay = nullptr;
                 void* button = nullptr;
+                void* background = nullptr;
                 void* text = nullptr;
+                void* sidebar = nullptr;
                 void* image = nullptr;
+                void* movie = nullptr;
                 void* title = nullptr;
                 void* pageLabel = nullptr;
                 void* prev = nullptr;
                 void* next = nullptr;
-                void* close = nullptr;
-                std::vector<void*> decor;
+                void* back = nullptr;
                 bool open = false;
                 bool swallowEscRelease = false;
                 bool hiddenOnce = false;
+                bool closePending = false;
+                const wchar_t* lastRefusal = nullptr;
                 // Selected map, and whether it has a briefing.
                 bool mapKnown = false;
                 std::string mapFile;
@@ -172,8 +202,20 @@ namespace BZROpenShim
                 std::string shownStem;
                 std::vector<std::string> pages;
                 std::vector<std::string> images;
+                std::vector<std::string> sidebars; // empty: show page 1's
                 int page = 1;
                 std::string loadedImage;
+                // The SP campaign mission that shares this map's .bzn, looked
+                // up once per stem (LookUpCampaignEntry).
+                std::string entryStem;
+                bool hasEntry = false;
+                Policy::CampaignEntry entry;
+                std::string planetStill;   // planetDisplay when it is an image
+                bool movieShown = false;   // a planet video is loaded for this open
+                uint32_t textRgb = 0, sidebarRgb = 0; // each block's stock RGB, read after its first SetText
+                bool textRgbValid = false, sidebarRgbValid = false;
+                std::string loadedBackground;
+                std::string loadedMovie;
             };
             State g_State;
 
@@ -274,6 +316,23 @@ namespace BZROpenShim
                     g_BzrFn_UiSetActive(widget, shown ? 1 : 0);
             }
 
+            // Shown but click-through: the backdrop covers the whole design
+            // area and the shell hit-tests in child order, so an input-active
+            // backdrop took the Back button's clicks (live 2026-11-29, 4:3).
+            void ShowDecor(void* widget, bool shown)
+            {
+                ViewSetActive(widget, shown);
+                if (!widget || !shown)
+                    return;
+                __try
+                {
+                    static_cast<uint8_t*>(widget)[kUiViewInputActiveOffset] = 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
             bool ViewInputActive(void* widget)
             {
                 if (!widget)
@@ -314,11 +373,41 @@ namespace BZROpenShim
 
             // ---- overlay state ----
 
-            void SetText(const std::string& text)
+            // cUI_TextBlock RGB at +0x100 (briefing_pages.cpp kTextBlockRgbOffset).
+            constexpr size_t kTextBlockRgbOffset = 0x100;
+
+            bool ReadBlockRgb(void* block, uint32_t& rgb)
             {
-                if (g_State.text)
-                    reinterpret_cast<FnSetText>(static_cast<uintptr_t>(g_SetTextAddr))(
-                        g_State.text, text.c_str(), kTextColour);
+                if (!block || !HookEngine::ReadMemory(reinterpret_cast<uintptr_t>(block) + kTextBlockRgbOffset, &rgb,
+                                                      sizeof(rgb)))
+                    return false;
+                rgb &= 0x00FFFFFFu;
+                return true;
+            }
+
+            void SetBlockText(void* block, const std::string& text)
+            {
+                if (!block)
+                    return;
+                reinterpret_cast<FnSetText>(static_cast<uintptr_t>(g_SetTextAddr))(block, text.c_str(), kTextColour);
+                // The SP screen tints its text with the campaign's descColor
+                // after setting it. A map without descColor re-applies the stock
+                // RGB (as briefing_pages does), so a tint never carries over.
+                // Read before the block's first SetText (the build-time clear)
+                // the RGB is a dark default; read after it, it is the stock
+                // colour (both seen live). So capture it here, before any tint.
+                State& s = g_State;
+                if (!g_PlanetBound)
+                    return;
+                uint32_t& rgb = block == s.text ? s.textRgb : s.sidebarRgb;
+                bool& rgbValid = block == s.text ? s.textRgbValid : s.sidebarRgbValid;
+                if (!rgbValid)
+                    rgbValid = ReadBlockRgb(block, rgb);
+                const auto setColour = reinterpret_cast<FnSetColour>(static_cast<uintptr_t>(g_SetColourAddr));
+                if (s.hasEntry && s.entry.hasDescColor)
+                    setColour(block, s.entry.descColor);
+                else if (rgbValid)
+                    setColour(block, rgb);
             }
 
             void SetLabel(void* label, const char* text)
@@ -330,19 +419,27 @@ namespace BZROpenShim
             void HideOverlay()
             {
                 State& s = g_State;
-                SetText("");
+                SetBlockText(s.text, "");
+                SetBlockText(s.sidebar, "");
                 SetLabel(s.title, "");
                 SetLabel(s.pageLabel, "");
                 VirtualSetActive(s.prev, false);
                 VirtualSetActive(s.next, false);
-                VirtualSetActive(s.close, false);
+                VirtualSetActive(s.back, false);
                 ViewSetActive(s.image, false);
+                ViewSetActive(s.movie, false);
                 ViewSetActive(s.title, false);
                 ViewSetActive(s.pageLabel, false);
                 ViewSetActive(s.text, false);
-                for (void* piece : s.decor)
-                    ViewSetActive(piece, false);
+                ViewSetActive(s.sidebar, false);
+                ViewSetActive(s.background, false);
                 ViewSetActive(s.overlay, false);
+            }
+
+            void ShowSidebar(const std::string& text)
+            {
+                SetBlockText(g_State.sidebar, text);
+                ViewSetActive(g_State.sidebar, !text.empty());
             }
 
             void ShowPage(int requested)
@@ -351,8 +448,15 @@ namespace BZROpenShim
                 const int count = static_cast<int>(s.pages.size());
                 const int page = Pages::ClampPage(requested, count);
                 s.page = page;
-                SetText(s.pages[static_cast<size_t>(page - 1)]);
-                const std::string& image = s.images[static_cast<size_t>(page - 1)];
+                SetBlockText(s.text, s.pages[static_cast<size_t>(page - 1)]);
+                // A page without its own sidebar keeps page 1's, as the SP pages do.
+                const std::string& sidebar = s.sidebars[static_cast<size_t>(page - 1)];
+                ShowSidebar(sidebar.empty() ? s.sidebars[0] : sidebar);
+                // A page's own picture replaces the planet, as on the SP pages;
+                // a page without one shows the planet video (or still).
+                const std::string& pageImage = s.images[static_cast<size_t>(page - 1)];
+                const bool planetVideo = pageImage.empty() && s.movieShown;
+                const std::string& image = pageImage.empty() && !planetVideo ? s.planetStill : pageImage;
                 if (!image.empty() && s.image && g_BzrFn_SetTextureOff)
                 {
                     if (s.loadedImage != image)
@@ -360,12 +464,16 @@ namespace BZROpenShim
                         g_BzrFn_SetTextureOff(s.image, image.c_str());
                         s.loadedImage = image;
                     }
-                    ViewSetActive(s.image, true);
+                    ShowDecor(s.image, true);
                 }
                 else
                 {
                     ViewSetActive(s.image, false);
                 }
+                if (planetVideo)
+                    ShowDecor(s.movie, true);
+                else
+                    ViewSetActive(s.movie, false);
                 VirtualSetActive(s.prev, page > 1);
                 VirtualSetActive(s.next, page < count);
                 const std::string pageText = ShimFormat("openshim_ui:lobbybrief_page", "Page %s",
@@ -379,6 +487,7 @@ namespace BZROpenShim
                 const int count = Policy::CountPages(stem, ResourceExists);
                 s.pages.clear();
                 s.images.clear();
+                s.sidebars.clear();
                 if (count < 1)
                     return false;
                 for (int page = 1; page <= count; ++page)
@@ -386,9 +495,153 @@ namespace BZROpenShim
                     s.pages.push_back(LoadDes(Policy::PageTextFileName(stem, page)));
                     const std::string image = Policy::PageImageFileName(stem, page);
                     s.images.push_back(ImageExists(image) ? image : std::string());
+                    const std::string sidebar = Policy::PageSidebarFileName(stem, page);
+                    s.sidebars.push_back(ResourceExists(sidebar) ? LoadDes(sidebar) : std::string());
                 }
+                // Page 1's sidebar is the planet description, as on the SP screen,
+                // unless the map ships its own <stem>_1p.des.
+                if (s.sidebars[0].empty() && s.hasEntry && Policy::IsCustomPlanet(s.entry) &&
+                    !s.entry.planetDesc.empty() && ResourceExists(s.entry.planetDesc))
+                    s.sidebars[0] = LoadDes(s.entry.planetDesc);
                 s.shownStem = stem;
                 return true;
+            }
+
+            // ---- the SP campaign entry for this map ----
+
+            // Where a map pack's own files can sit: the game's addon folder,
+            // then every content root (as vehicle_list_mod_fix.cpp searches).
+            std::filesystem::path FolderHoldingBzn(const std::string& stem)
+            {
+                const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
+                std::vector<std::filesystem::path> roots{ gameDir / "addon" };
+                for (auto& root : Assets::GetContentRootCandidates(gameDir))
+                    roots.push_back(std::move(root));
+                std::error_code ec;
+                for (const auto& root : roots)
+                    if (!root.empty() && std::filesystem::is_regular_file(root / (stem + ".bzn"), ec))
+                        return root;
+                return {};
+            }
+
+            bool ReadSmallFile(const std::filesystem::path& file, std::string& out)
+            {
+                std::error_code ec;
+                const uintmax_t size = std::filesystem::file_size(file, ec);
+                if (ec || size == 0 || size > kMaxCampaignIniBytes)
+                    return false;
+                std::ifstream in(file, std::ios::binary);
+                if (!in)
+                    return false;
+                out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                return !out.empty();
+            }
+
+            // A multiplayer map has no planet record, so the planet keys come
+            // from the campaign INI beside the map whose [MISSIONn] names
+            // <stem>.bzn (Docs/LOBBY_BRIEFING.md "Campaign look").
+            void LookUpCampaignEntry(const std::string& stem)
+            {
+                State& s = g_State;
+                if (s.entryStem == stem)
+                    return;
+                s.entryStem = stem;
+                s.hasEntry = false;
+                s.entry = Policy::CampaignEntry();
+                std::filesystem::path found;
+                std::filesystem::path folder;
+                try
+                {
+                    folder = FolderHoldingBzn(stem);
+                    std::error_code ec;
+                    if (!folder.empty())
+                        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                        {
+                            const auto& path = it->path();
+                            std::string ini;
+                            if (_wcsicmp(path.extension().c_str(), L".ini") != 0 || !ReadSmallFile(path, ini))
+                                continue;
+                            if (Policy::FindCampaignEntry(ini, stem, s.entry))
+                            {
+                                s.hasEntry = true;
+                                found = path;
+                                break;
+                            }
+                        }
+                }
+                catch (...)
+                {
+                    s.hasEntry = false;
+                    s.entry = Policy::CampaignEntry();
+                }
+                if (s.hasEntry)
+                    Log(L"[LOBBYBRIEF] %hs: SP entry '%hs' in %ls (planet '%hs', display '%hs', desc '%hs', colour %ls)\n",
+                        stem.c_str(), s.entry.missionName.c_str(), found.filename().c_str(), s.entry.planet.c_str(),
+                        s.entry.planetDisplay.c_str(), s.entry.planetDesc.c_str(),
+                        s.entry.hasDescColor ? L"set" : L"stock");
+                else if (folder.empty())
+                    Log(L"[LOBBYBRIEF] %hs: no map folder holds %hs.bzn; stock briefing look\n", stem.c_str(), stem.c_str());
+                else
+                    Log(L"[LOBBYBRIEF] %hs: no campaign INI in %ls names %hs.bzn; stock briefing look\n", stem.c_str(),
+                        folder.c_str(), stem.c_str());
+            }
+
+            // Title, backdrop and planet media for the current entry.
+            void ApplyCampaignLook(const std::string& stem)
+            {
+                State& s = g_State;
+                LookUpCampaignEntry(stem);
+                const Policy::CampaignEntry& e = s.entry;
+                const bool custom = s.hasEntry && Policy::IsCustomPlanet(e);
+
+                SetLabel(s.title, s.hasEntry && !e.missionName.empty() ? e.missionName.c_str() : stem.c_str());
+
+                const std::string background =
+                    s.hasEntry && !e.missionBG.empty() && ImageExists(e.missionBG) ? e.missionBG : kBackgroundTexture;
+                if (s.background && s.loadedBackground != background)
+                {
+                    g_BzrFn_SetTextureOff(s.background, background.c_str());
+                    s.loadedBackground = background;
+                }
+
+                s.planetStill.clear();
+                s.movieShown = false;
+                if (!custom || e.planetDisplay.empty())
+                    return;
+                if (!Policy::EndsWithNoCase(e.planetDisplay, ".ogv"))
+                {
+                    if (ImageExists(e.planetDisplay))
+                        s.planetStill = e.planetDisplay;
+                    return;
+                }
+                if (!s.movie || !g_PlanetBound)
+                {
+                    Log(L"[LOBBYBRIEF] %hs: planet video unavailable (movie bindings missing)\n", stem.c_str());
+                    return;
+                }
+                if (!ResourceExists(e.planetDisplay))
+                {
+                    Log(L"[LOBBYBRIEF] %hs: planet video %hs not found\n", stem.c_str(), e.planetDisplay.c_str());
+                    return;
+                }
+                // Reloading the clip a view already holds frees textures the
+                // renderer still draws (live crash, eip 0xCCCCCC00), so load a
+                // name once and only restart playback on reopen. A new name
+                // stops the old clip first.
+                if (_stricmp(s.loadedMovie.c_str(), e.planetDisplay.c_str()) != 0)
+                {
+                    if (!s.loadedMovie.empty())
+                        reinterpret_cast<FnPlayMovie>(static_cast<uintptr_t>(g_PlayMovieAddr))(s.movie, false);
+                    reinterpret_cast<FnLoadMovie>(static_cast<uintptr_t>(g_LoadMovieAddr))(
+                        s.movie, e.planetDisplay.c_str(), nullptr);
+                    s.loadedMovie = e.planetDisplay;
+                }
+                const bool loop = PlayPlanetVideoLoopInView(s.movie);
+                if (!loop)
+                    reinterpret_cast<FnPlayMovie>(static_cast<uintptr_t>(g_PlayMovieAddr))(s.movie, true);
+                s.movieShown = true;
+                Log(L"[LOBBYBRIEF] %hs: planet video %hs (%ls)\n", stem.c_str(), e.planetDisplay.c_str(),
+                    loop ? L".pvi loop" : L"stock playback");
             }
 
             void CloseOverlay(const wchar_t* why)
@@ -397,6 +650,7 @@ namespace BZROpenShim
                 if (!s.open)
                     return;
                 s.open = false;
+                s.closePending = false;
                 HideOverlay();
                 Log(L"[LOBBYBRIEF] closed (%ls)\n", why);
             }
@@ -404,8 +658,17 @@ namespace BZROpenShim
             void OpenOverlay()
             {
                 State& s = g_State;
-                if (!g_Active || !ScreenIsLive() || s.open || !s.overlay || !s.hasBriefing)
+                const wchar_t* refusal = !g_Active ? L"inactive" : !ScreenIsLive() ? L"lobby not live"
+                    : s.open ? L"already open" : !s.overlay ? L"no overlay" : !s.hasBriefing ? L"no briefing" : nullptr;
+                if (refusal)
+                {
+                    if (refusal != s.lastRefusal)
+                        Log(L"[LOBBYBRIEF] Briefing click ignored (%ls)\n", refusal);
+                    s.lastRefusal = refusal;
                     return;
+                }
+                s.lastRefusal = nullptr;
+                LookUpCampaignEntry(s.stem);
                 if (!LoadPages(s.stem))
                 {
                     Log(L"[LOBBYBRIEF] %hs: no pages to show\n", s.stem.c_str());
@@ -413,14 +676,14 @@ namespace BZROpenShim
                 }
                 s.open = true;
                 s.swallowEscRelease = false;
+                s.closePending = false;
                 ViewSetActive(s.overlay, true);
-                for (void* piece : s.decor)
-                    ViewSetActive(piece, true);
+                ShowDecor(s.background, true);
                 ViewSetActive(s.text, true);
-                ViewSetActive(s.title, true);
-                ViewSetActive(s.pageLabel, true);
-                SetLabel(s.title, s.stem.c_str());
-                VirtualSetActive(s.close, true);
+                ShowDecor(s.title, true);
+                ShowDecor(s.pageLabel, true);
+                ApplyCampaignLook(s.stem);
+                VirtualSetActive(s.back, true);
                 ShowPage(1);
                 Log(L"[LOBBYBRIEF] opened %hs (%d pages)\n", s.stem.c_str(), static_cast<int>(s.pages.size()));
             }
@@ -431,43 +694,47 @@ namespace BZROpenShim
                     ShowPage(g_State.page + step);
             }
 
-            void ScrollUp()
+            void ScrollUp(void* block)
             {
-                State& s = g_State;
-                if (!s.open || !s.text || !ScreenIsLive())
+                if (!g_State.open || !block || !ScreenIsLive())
                     return;
                 __try
                 {
                     // The stock scroll does not clamp; the up arrow only shows above 0.
-                    if (*reinterpret_cast<int*>(static_cast<uint8_t*>(s.text) + kScrollPosition) > 0)
-                        reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollUpAddr))(s.text);
+                    if (*reinterpret_cast<int*>(static_cast<uint8_t*>(block) + kScrollPosition) > 0)
+                        reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollUpAddr))(block);
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                 }
             }
 
-            void ScrollDown()
+            void ScrollDown(void* block)
             {
-                State& s = g_State;
-                if (!s.open || !s.text || !ScreenIsLive())
+                if (!g_State.open || !block || !ScreenIsLive())
                     return;
                 void* arrow = nullptr;
                 // The down arrow is shown only while there is more text below.
-                if (ReadPointerSeh(s.text, kScrollDownArrow, arrow) && ViewInputActive(arrow))
-                    reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollDownAddr))(s.text);
+                if (ReadPointerSeh(block, kScrollDownArrow, arrow) && ViewInputActive(arrow))
+                    reinterpret_cast<FnScroll>(static_cast<uintptr_t>(g_ScrollDownAddr))(block);
             }
 
             void __cdecl OnBriefingClicked() { OpenOverlay(); }
-            void __cdecl OnCloseClicked()
+            void __cdecl OnBackClicked()
             {
-                if (ScreenIsLive())
-                    CloseOverlay(L"Close button");
+                // Closed on the next tick: hiding the pressed button inside its
+                // own click handler can leave the shell's press state on it.
+                if (ScreenIsLive() && g_State.open)
+                    g_State.closePending = true;
             }
             void __cdecl OnPrevClicked() { StepPage(-1); }
             void __cdecl OnNextClicked() { StepPage(1); }
-            void __cdecl OnScrollUpClicked() { ScrollUp(); }
-            void __cdecl OnScrollDownClicked() { ScrollDown(); }
+            void __cdecl OnScrollUpClicked() { ScrollUp(g_State.text); }
+            void __cdecl OnScrollDownClicked() { ScrollDown(g_State.text); }
+            void __cdecl OnSidebarUpClicked() { ScrollUp(g_State.sidebar); }
+            void __cdecl OnSidebarDownClicked() { ScrollDown(g_State.sidebar); }
+            // Stock arrows attach a hover handler (briefing_pages.cpp MakeArrow).
+            void __cdecl ArrowHoverNoop(void*) {}
 
             void SetButtonEnabled(bool enabled)
             {
@@ -488,6 +755,12 @@ namespace BZROpenShim
                 State& s = g_State;
                 if (!g_Active || !ScreenIsLive())
                     return;
+
+                if (s.closePending)
+                {
+                    s.closePending = false;
+                    CloseOverlay(L"Back button");
+                }
 
                 // The overlay was hidden at build; if anything shows it again
                 // while closed, hide it once more so it cannot swallow clicks.
@@ -515,13 +788,15 @@ namespace BZROpenShim
 
                 if (s.open && (s.stem != s.shownStem || !s.hasBriefing))
                 {
+                    if (s.hasBriefing)
+                        LookUpCampaignEntry(s.stem);
                     if (!s.hasBriefing || !LoadPages(s.stem))
                     {
                         CloseOverlay(L"map changed to one without a briefing");
                     }
                     else
                     {
-                        SetLabel(s.title, s.stem.c_str());
+                        ApplyCampaignLook(s.stem);
                         s.loadedImage.clear();
                         ShowPage(1);
                         Log(L"[LOBBYBRIEF] map changed while open; showing %hs\n", s.stem.c_str());
@@ -613,10 +888,10 @@ namespace BZROpenShim
                     StepPage(1);
                     break;
                 case Policy::KeyAction::ScrollUp:
-                    ScrollUp();
+                    ScrollUp(g_State.text);
                     break;
                 case Policy::KeyAction::ScrollDown:
-                    ScrollDown();
+                    ScrollDown(g_State.text);
                     break;
                 default:
                     break;
@@ -644,43 +919,15 @@ namespace BZROpenShim
 
             // ---- build (stock screen observer, inside the factory call) ----
 
-            void* AddDecor(void* overlay, const char* name, const Shell::Rect& r, const char* texture)
-            {
-                void* piece = Shell::AddPanel(overlay, overlay, name, r, texture, Shell::kControlFlags);
-                if (piece)
-                    g_State.decor.push_back(piece);
-                return piece;
-            }
-
-            void BuildFrame(void* overlay)
-            {
-                if (!Shell::IsTextureDeployed("uiplate.png"))
-                    return;
-                AddDecor(overlay, "OpenShimLobbyBrief_Plate", kFrameRect, "uiplate.png");
-                if (!Shell::IsTextureDeployed("uiline.png"))
-                    return;
-                UiDecorPanelDesc desc;
-                desc.rect = { kFrameRect.x, kFrameRect.y, kFrameRect.w, kFrameRect.h };
-                UiDecorPiece pieces[kUiDecorMaxPanelPieces] = {};
-                const size_t count = BuildUiDecorPanel(desc, pieces, kUiDecorMaxPanelPieces);
-                char name[48] = {};
-                for (size_t i = 0; i < count; ++i)
-                {
-                    std::snprintf(name, sizeof(name), "OpenShimLobbyBrief_Border%u", static_cast<unsigned>(i));
-                    AddDecor(overlay, name, { pieces[i].rect.x, pieces[i].rect.y, pieces[i].rect.width,
-                                              pieces[i].rect.height }, pieces[i].texture);
-                }
-            }
-
-            void* MakeTextBlock(void* overlay)
+            void* MakeTextBlock(void* overlay, const char* name, const Shell::Rect& r, void(__cdecl* onUp)(),
+                                void(__cdecl* onDown)())
             {
                 void* memory = g_GameNew(kScrollingTextBlockSize);
                 if (!memory)
                     return nullptr;
                 std::memset(memory, 0, kScrollingTextBlockSize);
                 void* block = reinterpret_cast<FnScrollingTextBlockCtor>(static_cast<uintptr_t>(g_TextCtorAddr))(
-                    memory, 0, "OpenShimLobbyBrief_Text", kTextRect.x, kTextRect.y, kTextRect.w, kTextRect.h,
-                    &OnScrollUpClicked, &OnScrollDownClicked, Shell::kControlFlags, overlay);
+                    memory, 0, name, r.x, r.y, r.w, r.h, onUp, onDown, Shell::kControlFlags, overlay);
                 if (block)
                 {
                     // The block starts at text scale 0.75; the reflow and the stride probe
@@ -725,6 +972,40 @@ namespace BZROpenShim
                 return overlay;
             }
 
+            // The planet spin view, as the SP screen's "movie": a plain
+            // cUI_View at the movie rect (briefing_pages.cpp MakeView).
+            void* MakeMovieView(void* overlay)
+            {
+                if (!g_PlanetBound)
+                    return nullptr;
+                void* memory = g_GameNew(kUiViewSize);
+                if (!memory)
+                    return nullptr;
+                std::memset(memory, 0, kUiViewSize);
+                void* view = g_BzrFn_OverlayCtor(memory, "OpenShimLobbyBrief_Movie", kImageRect.x, kImageRect.y,
+                                                 kImageRect.w, kImageRect.h, Shell::kControlFlags, overlay, 0);
+                if (view)
+                    g_BzrFn_AddChild(overlay, view, 0);
+                return view;
+            }
+
+            // The shell scales by client height and centres the 1440 design
+            // width, so a wider window shows (w*1080/h - 1440)/2 more design
+            // units on each side.
+            Shell::Rect BackRect()
+            {
+                Shell::Rect r = kBackRect;
+                float width = 0.0f, height = 0.0f;
+                if (Shell::ClientSize(width, height) && height > 0.0f)
+                {
+                    const float margin = (width * 1080.0f / height - 1440.0f) * 0.5f;
+                    if (margin > 0.0f && margin < kPadX)
+                        r.x -= margin;
+                }
+                r.x += kPadX;
+                return r;
+            }
+
             void BuildOnScreen(uint8_t* screen)
             {
                 void* middle = nullptr;
@@ -754,21 +1035,26 @@ namespace BZROpenShim
                     return;
                 }
                 g_State.overlay = overlay;
-                BuildFrame(overlay);
-                g_State.title = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Title", kTitleRect, "",
-                                                Shell::kTitleLabelFlags);
-                g_State.text = MakeTextBlock(overlay);
+                g_State.background = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Background",
+                                                     kBackgroundRect, kBackgroundTexture, Shell::kControlFlags);
                 g_State.image = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Image", kImageRect, nullptr,
                                                 Shell::kControlFlags);
+                g_State.movie = MakeMovieView(overlay);
+                g_State.title = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Title", kTitleRect, "");
+                g_State.text = MakeTextBlock(overlay, "OpenShimLobbyBrief_Text", kTextRect, &OnScrollUpClicked,
+                                             &OnScrollDownClicked);
+                g_State.sidebar = MakeTextBlock(overlay, "OpenShimLobbyBrief_Sidebar", kSidebarRect,
+                                                &OnSidebarUpClicked, &OnSidebarDownClicked);
                 g_State.pageLabel = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Page", kPageRect, "");
-                g_State.prev = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Prev", kPrevRect,
-                    ShimText("openshim_ui:lobbybrief_prev", "Prev"), kSkin, 1.0f, 0.0f, &OnPrevClicked);
-                g_State.next = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Next", kNextRect,
-                    ShimText("openshim_ui:lobbybrief_next", "Next"), kSkin, 1.0f, 0.0f, &OnNextClicked);
-                g_State.close = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Close", kCloseRect,
-                    ShimText("openshim_ui:lobbybrief_close", "Close"), kSkin, 1.0f, 0.0f, &OnCloseClicked);
+                g_State.prev = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Prev", kPrevRect, "",
+                                                kUpArrowSkin, 1.0f, 0.0f, &OnPrevClicked, &ArrowHoverNoop);
+                g_State.next = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Next", kNextRect, "",
+                                                kDownArrowSkin, 1.0f, 0.0f, &OnNextClicked, &ArrowHoverNoop);
+                g_State.back = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Back", BackRect(),
+                    ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f, kBackTextOffset,
+                    &OnBackClicked);
 
-                if (!g_State.text || !g_State.close)
+                if (!g_State.text || !g_State.back)
                 {
                     // What was built belongs to the screen; keep it hidden and inert.
                     HideOverlay();
@@ -780,12 +1066,12 @@ namespace BZROpenShim
                     return;
                 }
 
-                const void* content[] = { g_State.title, g_State.text, g_State.image, g_State.pageLabel,
-                                          g_State.prev, g_State.next, g_State.close };
-                for (void* piece : g_State.decor)
-                    SetZ(piece, kContentZ);
+                const void* content[] = { g_State.background, g_State.title, g_State.text, g_State.sidebar,
+                                          g_State.image, g_State.movie, g_State.pageLabel, g_State.prev, g_State.next,
+                                          g_State.back };
                 for (const void* widget : content)
                     SetZ(const_cast<void*>(widget), kContentZ);
+                SetZ(g_State.background, kBackgroundZ); // the backdrop under the rest
                 SetZ(overlay, kOverlayZ); // re-applies every child's z on top
 
                 HideOverlay();
@@ -873,6 +1159,14 @@ namespace BZROpenShim
                 Log(L"[LOBBYBRIEF] vtable RTTI mismatch; lobby briefing off\n");
                 return;
             }
+            const HookEngine::EngineRow planetRows[] = {
+                { "UiTextBlockSetColour", &g_SetColourAddr },
+                { "UiViewLoadMovie", &g_LoadMovieAddr },
+                { "UiViewPlayMovie", &g_PlayMovieAddr },
+            };
+            g_PlanetBound = HookEngine::BindEngineRows("Lobby briefing planet", planetRows);
+            if (!g_PlanetBound)
+                Log(L"[LOBBYBRIEF] planet video/colour rows unresolved; no planet video or text tint\n");
             HMODULE crt = GetModuleHandleW(L"MSVCR120.dll");
             g_GameNew = crt ? reinterpret_cast<FnGameNew>(GetProcAddress(crt, "??2@YAPAXI@Z")) : nullptr;
             // The page reader binds DescriptionFileLoad, Music::ResourceSize

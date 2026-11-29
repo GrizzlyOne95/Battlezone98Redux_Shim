@@ -95,12 +95,13 @@ namespace BZROpenShim
             return HookEngine::ReadMemory(reinterpret_cast<uintptr_t>(data), text.data(), size);
         }
 
-        bool TryPlay(void* view, void* constructorOwner)
+        // Applies the clip's .pvi loop to a view whose movie is loaded. The
+        // intro sound needs the cUI_Mission object, so it plays only with one.
+        bool PlayConfiguredLoop(void* view, uintptr_t mission)
         {
-            uintptr_t mission = 0, wrapper = 0;
+            uintptr_t wrapper = 0;
             const auto address = reinterpret_cast<uintptr_t>(view);
-            if (!view || !HookEngine::ReadMemory(g_MissionSlot, &mission, sizeof(mission)) || !mission ||
-                mission != reinterpret_cast<uintptr_t>(constructorOwner) ||
+            if (!view || !g_PlayLoop || !g_GetSize || !g_UseItem || !g_UnlockItem ||
                 !HookEngine::ReadMemory(address + kVideoClipOffset, &wrapper, sizeof(wrapper)) || !wrapper) return false;
             VideoApi api;
             if (!api.Bind()) return false;
@@ -128,7 +129,8 @@ namespace BZROpenShim
             // Redux and its plugin own playback, the clip, and the sound handle.
             // No frame polling, retained engine pointers, or cleanup hooks.
             g_PlayLoop(view, loopFrame, config.startAtLoop);
-            if (!config.startAtLoop && !config.introSound.empty())
+            const bool sound = mission && g_IntroSound && !config.startAtLoop && !config.introSound.empty();
+            if (sound)
             {
                 // Once the loop is committed, an optional audio failure must
                 // not reset it by falling through to whole-file playback.
@@ -138,7 +140,32 @@ namespace BZROpenShim
             LogShimA(LogLevel::Info, "planet-video", "%s: fps=%.3f loop=%d (%.3fs) start=%s sound=%s",
                 name.c_str(), static_cast<double>(fps), loopFrame, config.loopStartSeconds,
                 config.startAtLoop ? "loop" : "intro",
-                !config.startAtLoop && !config.introSound.empty() ? config.introSound.c_str() : "none");
+                sound ? config.introSound.c_str() : "none");
+            return true;
+        }
+
+        bool TryPlay(void* view, void* constructorOwner)
+        {
+            uintptr_t mission = 0;
+            if (!view || !HookEngine::ReadMemory(g_MissionSlot, &mission, sizeof(mission)) || !mission ||
+                mission != reinterpret_cast<uintptr_t>(constructorOwner)) return false;
+            return PlayConfiguredLoop(view, mission);
+        }
+
+        // The loop bindings for views outside cUI_Mission; the mission-only
+        // pieces (MissionSlot, intro sound) are not needed there.
+        bool ResolveLoopBindings()
+        {
+            if (g_PlayLoop && g_GetSize && g_UseItem && g_UnlockItem) return true;
+            const auto playLoop = HookEngine::ResolveNamedAddress("PlanetVideo::ViewPlayLoop");
+            const auto size = HookEngine::ResolveNamedAddress("PlanetVideo::GetItemSize");
+            const auto use = HookEngine::ResolveNamedAddress("PlanetVideo::UseItem");
+            const auto unlock = HookEngine::ResolveNamedAddress("PlanetVideo::UnlockItem");
+            if (!playLoop || !size || !use || !unlock) return false;
+            g_PlayLoop = reinterpret_cast<PlayLoop>(playLoop);
+            g_GetSize = reinterpret_cast<GetSize>(size);
+            g_UseItem = reinterpret_cast<UseItem>(use);
+            g_UnlockItem = reinterpret_cast<UnlockItem>(unlock);
             return true;
         }
 
@@ -187,5 +214,12 @@ namespace BZROpenShim
         g_UseItem = reinterpret_cast<UseItem>(use);
         g_UnlockItem = reinterpret_cast<UnlockItem>(unlock);
         return reinterpret_cast<void*>(CustomPlanetPlayEntry);
+    }
+
+    bool PlayPlanetVideoLoopInView(void* view)
+    {
+        try { return ResolveLoopBindings() && PlayConfiguredLoop(view, 0); }
+        catch (...) { LogShimA(LogLevel::Warn, "planet-video", "configuration failed; keeping stock playback"); }
+        return false;
     }
 }

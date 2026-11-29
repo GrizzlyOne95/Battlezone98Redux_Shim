@@ -1,10 +1,14 @@
 # Lobby briefing overlay
 
 The multiplayer lobby (host and client) gets a **Briefing** button. It opens a
-panel over the lobby that shows the selected map's briefing text with its
-picture beside it, one page at a time. Close or Esc returns to the lobby as it
+full-screen panel over the lobby laid out like the single-player briefing
+screen: the same `msnbrfus_center.png` backdrop, the picture top left with the
+optional sidebar text under it, the title and briefing text in the right-hand
+column, and a top-corner Back button. Back or Esc returns to the lobby as it
 was. No Lua runs, nothing is sent over the network, and each player pages on
-their own.
+their own. A map that a campaign INI also plays as a single-player mission
+(Campaign Reimagined's MP ports) gets that mission's look: its title, backdrop,
+planet video and planet text (see "Campaign look").
 
 Approved design: item 15 in `Docs/APPROVED_DESIGNS.md` (option A, an overlay
 inside the lobby screen rather than a shell screen of its own).
@@ -34,6 +38,31 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
   characters or fewer; longer names stay single-page.
 - Text per page is clipped to 0x2700 characters (the text block's buffer).
 
+## Campaign look
+
+MP maps have no planet record, so the SP briefing's planet, title and colours
+come from the campaign INI that plays the same `.bzn`. On open (and on each
+map change) the folder holding `<m>.bzn` is found under `addon\` and the
+content roots (`Assets::GetContentRootCandidates`, which covers `mods\` and
+the Workshop folders); the first root that holds it wins. Every `*.ini` up to
+256 KiB in that folder is read, and the first `[MISSIONn]` whose `missionBZN`
+names `<m>.bzn` (case-insensitive, quotes and `;` comments allowed) is used.
+The result is cached per map.
+
+| Key | Effect in the panel | SP default without it |
+|---|---|---|
+| `missionName` | title | map stem |
+| `missionBG` | backdrop | `msnbrfus_center.png` |
+| `planet = custom` + `planetDisplay` `.ogv` | planet video in the picture box, looped by its `.pvi` sidecar (`PlayPlanetVideoLoopInView`), else stock whole-file looping | none |
+| `planet = custom` + `planetDisplay` image | planet still in the picture box | none |
+| `planet = custom` + `planetDesc` | page-1 sidebar text when the map has no `<m>_1p.des` | none |
+| `descColor = r, g, b` | sidebar and briefing text tint (`UiTextBlockSetColour`) | stock colour |
+
+A page's own `<m>_N.png` still wins over the planet video or still. The video,
+tint and video loop need the `UiTextBlockSetColour`, `UiViewLoadMovie` and
+`UiViewPlayMovie` rows; if any is unresolved the log says so once and the
+panel keeps the plain look (title and backdrop still apply).
+
 ## Controls
 
 - Briefing button: in the lobby settings grid, the free left-column slot
@@ -41,9 +70,11 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
   skin). It was first
   put at 1060,580, right of Team / Any Nation, but that control's value text
   ("Any Nation: On") is wider than its box and overdrew the button.
-- Prev / Next buttons, Left/Right, PgUp/PgDn (the `StepForKey` keys): page.
-- Up / Down: scroll the text within a page; the block's own arrows work too.
-- Close button or Esc: close. While the panel is open every key and typed
+- Page arrows (up/down, right of the picture as on the SP briefing pages),
+  Left/Right, PgUp/PgDn (the `StepForKey` keys): page. "Page N/M" shows under
+  the picture when there is more than one page.
+- Up / Down: scroll the main text within a page; its own arrows work too. The sidebar scrolls by its arrows only.
+- Back button (top-left corner, stock top-corner skin) or Esc: close. While the panel is open every key and typed
   character stops at the panel (chat, map list and Enter do nothing).
 
 ## How it hooks in
@@ -66,6 +97,26 @@ The vtable audit (`scripts/audit_vtable_hooks.py`) lists the three slot wraps.
 
 Addresses are GOG 2.2.301. Line references are to the Ghidra decompile of the
 named function.
+
+- The panel copies the SP briefing screen, `cUI_Mission` ctor FUN_0078F030
+  (read from its disassembly; design space 1440x1080, rects x, y, w, h):
+  Middle_Overlay 0,0,1440,1080 flags 0x60 `msnbrfus_center.png` (Russian
+  `msnbrfru_center.png`); Back 0,0,342,77 flags 0x20, `topcorner` /
+  `topcrnhv` / `topcrnck`, caption inset 28; "Title" 904,85,416,100; the
+  "Mission" scrolling block 904,119,416,837; "Planet" label 117,675,634,225;
+  the movie view 100,95,700,515. The SP page arrows (`briefing_pages.cpp`)
+  sit at x 805, y 540 / 575, 30x35, `uparr` / `dnarr` + off/clk/on.png. In the
+  overlay every rect is shifted by kPadX (1200). Two stock settings misplace
+  widgets inside this offset overlay (live 2026-11-29): the backdrop with
+  flags 0x60 shifts left by the centring margin a second time, and a Back
+  with a null layout parent draws off-screen. So the backdrop uses 0x20, and
+  Back is laid out against the overlay at x = -(w*1080/h - 1440)/2, the
+  window's left edge, worked out when the lobby is built.
+  The shell hit-tests children in order, so the full-screen backdrop, if
+  input-active, takes Back's clicks wherever the two overlap (4:3). The
+  backdrop, picture, title and page label are therefore shown with the
+  view's input byte (+0xE9) cleared, as the options-page preview quads
+  are. Back closes the overlay on the next tick, not inside its own click.
 
 - The lobby is `cUI_Multiplayer_Create`, ctor FUN_00796880 (object 0x1D8,
   vtable 0x0089EBE0). Middle_Overlay at +0x150, net lobby +0x1BC, map
@@ -117,9 +168,22 @@ named function.
 
 ## Known limits
 
-- Pictures stretch to their 450x338 box; there is no aspect fit.
+- Pictures stretch to the 700x515 SP movie box; there is no aspect fit.
+  Briefing videos (`<m>_N.ogv`) and the Russian backdrop
+  (`msnbrfru_center.png`) of the SP screen are not shown.
+- Campaign look: stock planet names (`planet = titan` etc., not `custom`) are
+  not mapped to a video; the `.pvi` intro sound does not play (it needs the
+  cUI_Mission object); the title is not tinted; when several mods ship the
+  same `.bzn`, the first content root wins. The video keeps playing, hidden,
+  while a page with its own picture is shown. UNVERIFIED live: that the lobby
+  can load the `.ogv` and `.des`, that the movie view draws under the
+  click-through flag, and that a map without `descColor` keeps the stock text
+  colour after a tinted one (the stock RGB, read after the first text is set, is re-applied).
+- Sidebar text is `<m>_Np.des` (page 1: `<m>_1p.des`); a page without one
+  keeps page 1's, as the SP pages do. It sits in a scrolling block in the
+  SP "Planet" label's rect.
 - A stock alert raised while the panel is open is drawn but cannot be clicked
-  until the panel closes (Close or Esc still work). The panel does not yet
+  until the panel closes (Back or Esc still work). The panel does not yet
   close itself for an alert. The shell manager bytes +0x24/+0x28 are not an
   "alert pending" signal: FUN_007C9170 sets them (+0x24 = 1, +0x28 = arg) and
   its callers include the GameAlert OK callback FUN_00787CC0, so they are set
@@ -139,7 +203,11 @@ named function.
 `openshim.log` lines start with `[LOBBYBRIEF]`: install or the reason it is
 off, build, each map change (`briefing available` / `no .des, button
 greyed`), open, close (with the reason), and a one-time line if the tick
-faults or the closed overlay was found shown.
+faults or the closed overlay was found shown. Campaign look: `SP entry '...'
+in <ini>` (with planet, display, desc and colour), or `no map folder holds`
+/ `no campaign INI in ... names`; then `planet video <name> (.pvi loop)` /
+`(stock playback)` / `unavailable` / `not found`. A one-time `planet
+video/colour rows unresolved` line at install means no video or tint.
 
 ## Live checklist
 
@@ -151,13 +219,14 @@ Host and client each on an OpenShim build. Use a map with `<m>.des`,
 2. Host: pick the map without a `.des`: button greyed, reads "No Briefing",
    clicks do nothing. Pick the map with one: button live again (log line each
    change).
-3. Host: open. Panel covers the lobby, text left, picture right, title and
-   "Page 1/2". Clicks on lobby widgets behind it (map list, settings, chat,
+3. Host: open. Panel covers the lobby and matches the SP briefing screen:
+   backdrop, picture top left, title and text right, "Page 1/2" under the
+   picture, Back top left. Clicks on lobby widgets behind it (map list, settings, chat,
    Back, Launch corner) do nothing, also on a wide window.
-4. Host: Next / Right / PgDn to page 2, Prev back; Up/Down and the arrows
+4. Host: down arrow / Right / PgDn to page 2, up arrow back; Up/Down and the arrows
    scroll long text.
 5. Host: Esc closes the panel and leaves the lobby (no Back to the previous
-   screen). Close button does the same. Lobby state (map, settings, chat
+   screen). The Back button does the same. Lobby state (map, settings, chat
    text) unchanged.
 6. Client: joins, sees the host's map, button state follows it; open, page,
    close as above.
@@ -171,3 +240,9 @@ Host and client each on an OpenShim build. Use a map with `<m>.des`,
 10. `OPENSHIM_DISABLE_LOBBY_BRIEFING=1` at launch: no button, log says disabled. `[Features] LobbyBriefing = 0`: no button, no log line.
 11. Options row off, then Reset to Stock: the feature is gone (no button in
     the next lobby; the row reads Off).
+12. CR `misn2bcr`: title "Red Arrival", the crmoon video loops in the picture
+    box, `crmoon.des` in the sidebar, stock backdrop; log `SP entry` and
+    `planet video crmoon.ogv`.
+13. CR `bd03cr`: title "Spilt Milk", crganym video, text tinted 153,141,179,
+    `msnbrfbd_center.png` backdrop. Then switch to `misn2bcr`: stock colour
+    and backdrop come back.
