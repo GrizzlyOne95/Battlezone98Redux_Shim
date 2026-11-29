@@ -30,7 +30,6 @@
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shell_screens.h"
-#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -103,7 +102,10 @@ namespace BZROpenShim
             const Shell::Rect kNextRect{ kPadX + 805.0f, 575.0f, 30.0f, 35.0f };
             const Shell::Rect kPageRect{ kPadX + 100.0f, 618.0f, 700.0f, 36.0f };
             // Top-corner Back, as the stock one (0,0,342,77, caption inset 28).
-            // A null layout parent anchors it to the window's top-left corner.
+            // A null layout parent (as the stock one) does not reach the window
+            // corner from inside this offset overlay (live 2026-11-29: drawn
+            // off-screen), so BackRect() lays it out against the overlay at the
+            // corner of the client's visible design width.
             const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
             constexpr float kBackTextOffset = 28.0f;
             constexpr char kBackgroundTexture[] = "msnbrfus_center.png";
@@ -173,6 +175,8 @@ namespace BZROpenShim
                 bool open = false;
                 bool swallowEscRelease = false;
                 bool hiddenOnce = false;
+                bool closePending = false;
+                const wchar_t* lastRefusal = nullptr;
                 // Selected map, and whether it has a briefing.
                 bool mapKnown = false;
                 std::string mapFile;
@@ -285,6 +289,23 @@ namespace BZROpenShim
                     g_BzrFn_UiSetActive(widget, shown ? 1 : 0);
             }
 
+            // Shown but click-through: the backdrop covers the whole design
+            // area and the shell hit-tests in child order, so an input-active
+            // backdrop took the Back button's clicks (live 2026-11-29, 4:3).
+            void ShowDecor(void* widget, bool shown)
+            {
+                ViewSetActive(widget, shown);
+                if (!widget || !shown)
+                    return;
+                __try
+                {
+                    static_cast<uint8_t*>(widget)[kUiViewInputActiveOffset] = 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
             bool ViewInputActive(void* widget)
             {
                 if (!widget)
@@ -381,7 +402,7 @@ namespace BZROpenShim
                         g_BzrFn_SetTextureOff(s.image, image.c_str());
                         s.loadedImage = image;
                     }
-                    ViewSetActive(s.image, true);
+                    ShowDecor(s.image, true);
                 }
                 else
                 {
@@ -421,6 +442,7 @@ namespace BZROpenShim
                 if (!s.open)
                     return;
                 s.open = false;
+                s.closePending = false;
                 HideOverlay();
                 Log(L"[LOBBYBRIEF] closed (%ls)\n", why);
             }
@@ -428,8 +450,16 @@ namespace BZROpenShim
             void OpenOverlay()
             {
                 State& s = g_State;
-                if (!g_Active || !ScreenIsLive() || s.open || !s.overlay || !s.hasBriefing)
+                const wchar_t* refusal = !g_Active ? L"inactive" : !ScreenIsLive() ? L"lobby not live"
+                    : s.open ? L"already open" : !s.overlay ? L"no overlay" : !s.hasBriefing ? L"no briefing" : nullptr;
+                if (refusal)
+                {
+                    if (refusal != s.lastRefusal)
+                        Log(L"[LOBBYBRIEF] Briefing click ignored (%ls)\n", refusal);
+                    s.lastRefusal = refusal;
                     return;
+                }
+                s.lastRefusal = nullptr;
                 if (!LoadPages(s.stem))
                 {
                     Log(L"[LOBBYBRIEF] %hs: no pages to show\n", s.stem.c_str());
@@ -437,11 +467,12 @@ namespace BZROpenShim
                 }
                 s.open = true;
                 s.swallowEscRelease = false;
+                s.closePending = false;
                 ViewSetActive(s.overlay, true);
-                ViewSetActive(s.background, true);
+                ShowDecor(s.background, true);
                 ViewSetActive(s.text, true);
-                ViewSetActive(s.title, true);
-                ViewSetActive(s.pageLabel, true);
+                ShowDecor(s.title, true);
+                ShowDecor(s.pageLabel, true);
                 SetLabel(s.title, s.stem.c_str());
                 VirtualSetActive(s.back, true);
                 ShowPage(1);
@@ -482,8 +513,10 @@ namespace BZROpenShim
             void __cdecl OnBriefingClicked() { OpenOverlay(); }
             void __cdecl OnBackClicked()
             {
-                if (ScreenIsLive())
-                    CloseOverlay(L"Back button");
+                // Closed on the next tick: hiding the pressed button inside its
+                // own click handler can leave the shell's press state on it.
+                if (ScreenIsLive() && g_State.open)
+                    g_State.closePending = true;
             }
             void __cdecl OnPrevClicked() { StepPage(-1); }
             void __cdecl OnNextClicked() { StepPage(1); }
@@ -513,6 +546,12 @@ namespace BZROpenShim
                 State& s = g_State;
                 if (!g_Active || !ScreenIsLive())
                     return;
+
+                if (s.closePending)
+                {
+                    s.closePending = false;
+                    CloseOverlay(L"Back button");
+                }
 
                 // The overlay was hidden at build; if anything shows it again
                 // while closed, hide it once more so it cannot swallow clicks.
@@ -722,6 +761,23 @@ namespace BZROpenShim
                 return overlay;
             }
 
+            // The shell scales by client height and centres the 1440 design
+            // width, so a wider window shows (w*1080/h - 1440)/2 more design
+            // units on each side.
+            Shell::Rect BackRect()
+            {
+                Shell::Rect r = kBackRect;
+                float width = 0.0f, height = 0.0f;
+                if (Shell::ClientSize(width, height) && height > 0.0f)
+                {
+                    const float margin = (width * 1080.0f / height - 1440.0f) * 0.5f;
+                    if (margin > 0.0f && margin < kPadX)
+                        r.x -= margin;
+                }
+                r.x += kPadX;
+                return r;
+            }
+
             void BuildOnScreen(uint8_t* screen)
             {
                 void* middle = nullptr;
@@ -752,7 +808,7 @@ namespace BZROpenShim
                 }
                 g_State.overlay = overlay;
                 g_State.background = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Background",
-                                                     kBackgroundRect, kBackgroundTexture, Shell::kPanelFlags);
+                                                     kBackgroundRect, kBackgroundTexture, Shell::kControlFlags);
                 g_State.image = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Image", kImageRect, nullptr,
                                                 Shell::kControlFlags);
                 g_State.title = Shell::AddLabel(overlay, overlay, "OpenShimLobbyBrief_Title", kTitleRect, "");
@@ -765,7 +821,7 @@ namespace BZROpenShim
                                                 kUpArrowSkin, 1.0f, 0.0f, &OnPrevClicked, &ArrowHoverNoop);
                 g_State.next = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Next", kNextRect, "",
                                                 kDownArrowSkin, 1.0f, 0.0f, &OnNextClicked, &ArrowHoverNoop);
-                g_State.back = Shell::AddButton(overlay, nullptr, "OpenShimLobbyBrief_Back", kBackRect,
+                g_State.back = Shell::AddButton(overlay, overlay, "OpenShimLobbyBrief_Back", BackRect(),
                     ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f, kBackTextOffset,
                     &OnBackClicked);
 

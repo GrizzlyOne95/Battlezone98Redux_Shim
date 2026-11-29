@@ -46,7 +46,7 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
 - Page arrows (up/down, right of the picture as on the SP briefing pages),
   Left/Right, PgUp/PgDn (the `StepForKey` keys): page. "Page N/M" shows under
   the picture when there is more than one page.
-- Up / Down: scroll the text within a page; the block's own arrows work too.
+- Up / Down: scroll the main text within a page; its own arrows work too. The sidebar scrolls by its arrows only.
 - Back button (top-left corner, stock top-corner skin) or Esc: close. While the panel is open every key and typed
   character stops at the panel (chat, map list and Enter do nothing).
 
@@ -79,9 +79,17 @@ named function.
   "Mission" scrolling block 904,119,416,837; "Planet" label 117,675,634,225;
   the movie view 100,95,700,515. The SP page arrows (`briefing_pages.cpp`)
   sit at x 805, y 540 / 575, 30x35, `uparr` / `dnarr` + off/clk/on.png. In the
-  overlay every rect is shifted by kPadX (1200), and Back has a null layout
-  parent so it anchors to the window corner, as the stock one and the
-  Database screen's Back do.
+  overlay every rect is shifted by kPadX (1200). Two stock settings misplace
+  widgets inside this offset overlay (live 2026-11-29): the backdrop with
+  flags 0x60 shifts left by the centring margin a second time, and a Back
+  with a null layout parent draws off-screen. So the backdrop uses 0x20, and
+  Back is laid out against the overlay at x = -(w*1080/h - 1440)/2, the
+  window's left edge, worked out when the lobby is built.
+  The shell hit-tests children in order, so the full-screen backdrop, if
+  input-active, takes Back's clicks wherever the two overlap (4:3). The
+  backdrop, picture, title and page label are therefore shown with the
+  view's input byte (+0xE9) cleared, as the options-page preview quads
+  are. Back closes the overlay on the next tick, not inside its own click.
 
 - The lobby is `cUI_Multiplayer_Create`, ctor FUN_00796880 (object 0x1D8,
   vtable 0x0089EBE0). Middle_Overlay at +0x150, net lobby +0x1BC, map
