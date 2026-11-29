@@ -1347,6 +1347,18 @@ void fractureTests()
                     deepStats.islandSplits == 0 && pieces.size() == 2,
                 "a part inside a closed body stays with it without any contact");
 
+        // Nested shells: a cube inside a cube inside the bar stays with the bar whichever shell is listed first.
+        const auto shell = fractureBox(0.4f, 0.4f, 0.4f, 3), core = fractureBox(0.15f, 0.15f, 0.15f, 3);
+        const auto nestedA = place(place(fractureBox(3.f, 1.f, 1.f, 3), shell, 2.f, 0.f, 0.f), core, 2.f, 0.f, 0.f);
+        const auto nestedB = place(place(fractureBox(3.f, 1.f, 1.f, 3), core, 2.f, 0.f, 0.f), shell, 2.f, 0.f, 0.f);
+        for (const auto *nested : {&nestedA, &nestedB})
+        {
+            FractureStats nestedStats;
+            Require(ExtractFracture(fractureMeshBytes(*nested), {}, oneCut, pieces, error, &nestedStats) &&
+                        nestedStats.islandSplits == 0 && pieces.size() == 2,
+                    "nested closed shells stay with the body that holds them");
+        }
+
         // A cube wholly inside the bar touches no surface and still stays with it.
         const auto inside = place(fractureBox(3.f, 1.f, 1.f, 3), fractureBox(0.5f, 0.5f, 0.5f, 3), 0.f, 0.f, 0.f);
         FractureStats insideStats;

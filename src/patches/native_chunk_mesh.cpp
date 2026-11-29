@@ -4212,35 +4212,18 @@ void splitIslandPieces(std::vector<FracPiece> &pieces, float radius, size_t minS
                     r = e;
                 }
             }
-            const auto foldInfo = [&](int from, int into) {
-                GroupInfo &f = info[static_cast<size_t>(from)], &t = info[static_cast<size_t>(into)];
-                t.tris.insert(t.tris.end(), f.tris.begin(), f.tris.end());
-                for (int c = 0; c < 3; ++c)
-                {
-                    t.lo[c] = std::min(t.lo[c], f.lo[c]);
-                    t.hi[c] = std::max(t.hi[c], f.hi[c]);
-                }
-                t.closed = t.closed && f.closed;
-                t.probe = std::min(t.probe, f.probe);
-                f.tris.clear();
-            };
-            for (int i = 0; i < n; ++i)
-            {
-                const int r = islandFind(group, i);
-                if (r != i)
-                    foldInfo(i, r);
-            }
             const V rayDir{1.0f, 1.7e-3f, 2.9e-3f};
             const float boxEps = 1e-4f * std::max(radius, 1e-3f);
+            // Test raw islands against raw closed islands: a folded union of nested shells would count an
+            // even number of crossings and read as "outside". Union on every hit (no early break) so the
+            // result is the transitive closure of containment, independent of island order.
             for (int a = 0; a < n; ++a)
             {
-                if (islandFind(group, a) != a)
-                    continue;
                 const IslandTri &ft = tris[static_cast<size_t>(info[static_cast<size_t>(a)].probe)];
                 const V origin = scale3(add(ft.p[0], add(ft.p[1], ft.p[2])), 1.0f / 3.0f);
                 for (int b = 0; b < n; ++b)
                 {
-                    if (b == a || islandFind(group, b) != b)
+                    if (b == a || islandFind(group, a) == islandFind(group, b))
                         continue;
                     const GroupInfo &gb = info[static_cast<size_t>(b)];
                     if (!gb.closed)
@@ -4272,10 +4255,8 @@ void splitIslandPieces(std::vector<FracPiece> &pieces, float radius, size_t minS
                     }
                     if (crossings & 1)
                     {
-                        const int lo = std::min(a, b), hi = std::max(a, b);
-                        group[static_cast<size_t>(hi)] = lo;
-                        foldInfo(hi, lo);
-                        break;
+                        const int ra = islandFind(group, a), rb = islandFind(group, b);
+                        group[static_cast<size_t>(std::max(ra, rb))] = std::min(ra, rb);
                     }
                 }
             }
