@@ -158,11 +158,12 @@ the partial-fragment hook records each shed chunk's geo name, and
 `FractureOptions::excludeBones` drops every triangle whose dominant bone is
 one of them (exact name, else case-insensitive) or a descendant of one. That
 path logs `[FRACTURE] cut mesh=... excluding N shed geos: a,b` once per model
-and geo set. The names come from the CreateChunk hook, which is only installed
-with `[General] ChunkMeshes=1` or a chunk trace; without the names the craft
-keeps stock chunks and logs
+and geo set. The names come from the CreateChunk hook, which is installed with
+`[General] ChunkMeshes=1`, gibs, fracture or a chunk trace; when a thrown chunk
+has no recordable geo name (or more than 32 are thrown) the craft keeps stock
+chunks and logs
 `[FRACTURE] skip mesh=... reason=partial fragment, shed geos unknown (stock chunks kept)`.
-An exclude list that matches no bone, or that leaves no face, gives no pieces
+An exclude list with any name that matches no bone, or that leaves no face, gives no pieces
 (stock chunks). The sorted, lower-cased exclude set joins the in-memory key and
 the cache hash; an empty set leaves both unchanged.
 `NativeChunks::ExtractFracture` bisects the mesh recursively

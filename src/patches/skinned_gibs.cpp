@@ -627,6 +627,7 @@ namespace BZROpenShim
                 void* obj76;
                 DWORD tick;
                 std::vector<std::string> shedGeoms; // geo names of the stock chunks thrown
+                bool shedUnknown;                   // some walk threw chunks it could not name
             };
             std::vector<PartialFragmentedEntry> g_PartialFragmented;
 
@@ -652,7 +653,8 @@ namespace BZROpenShim
                         if (it->obj76 == obj76)
                         {
                             matched = true;
-                            shedGeoms = std::move(it->shedGeoms);
+                            if (!it->shedUnknown)
+                                shedGeoms = std::move(it->shedGeoms);
                         }
                         it = g_PartialFragmented.erase(it);
                     }
@@ -1920,6 +1922,8 @@ namespace BZROpenShim
             return false;
         }
 
+        // Called only when stock chunks were thrown; shedCount 0 means their
+        // geo names are unknown, which stays sticky for this craft.
         void SkinnedGibsNotePartialFragment(void* obj76, const char* const* shedGeoms, size_t shedCount)
         {
             if (!obj76 || (!IsSkinnedGibsEnabled() && !IsFractureEnabled()))
@@ -1940,13 +1944,14 @@ namespace BZROpenShim
                 if (e.gameObject == gameObject && e.obj76 == obj76)
                 {
                     e.tick = now;  // a later partial walk of the same craft
+                    e.shedUnknown = e.shedUnknown || shedCount == 0;
                     addShed(e.shedGeoms);
                     return;
                 }
             }
             if (g_PartialFragmented.size() >= kMaxPartialFragmented)
                 g_PartialFragmented.erase(g_PartialFragmented.begin());
-            g_PartialFragmented.push_back({gameObject, obj76, now, {}});
+            g_PartialFragmented.push_back({gameObject, obj76, now, {}, shedCount == 0});
             addShed(g_PartialFragmented.back().shedGeoms);
             if (g_TraceChunkRender || g_TraceChunkEffectRuntime)
                 LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] partial fragment noted obj=%p go=%p\n", obj76, gameObject);

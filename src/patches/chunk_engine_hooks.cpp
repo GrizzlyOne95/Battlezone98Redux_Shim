@@ -110,11 +110,17 @@ namespace BZROpenShim
         constexpr size_t kMaxPartialFragmentShedGeoms = 32;
         static char g_PartialFragmentShedGeoms[kMaxPartialFragmentShedGeoms][64] = {};
         static size_t g_PartialFragmentShedCount = 0;
+        // A chunk was thrown whose geo could not be recorded (no name, or the
+        // list is full): the names are incomplete, so the cut must not trust them.
+        static bool g_PartialFragmentShedIncomplete = false;
 
         static void RecordPartialFragmentShedGeom(const char* geomName)
         {
             if (!geomName || !geomName[0] || g_PartialFragmentShedCount >= kMaxPartialFragmentShedGeoms)
+            {
+                g_PartialFragmentShedIncomplete = true;
                 return;
+            }
             for (size_t index = 0; index < g_PartialFragmentShedCount; ++index)
                 if (std::strncmp(g_PartialFragmentShedGeoms[index], geomName, 63) == 0)
                     return;
@@ -930,6 +936,7 @@ namespace BZROpenShim
             }
             g_PartialFragmentShedObject = objectPtr;
             g_PartialFragmentShedCount = 0;
+            g_PartialFragmentShedIncomplete = false;
         }
         ++g_ChunkFragmentHookDepth;
         g_BzrFn_ChunkEffectPartialFragment(thisPtr, objectPtr, velocity, preserveFlag);
@@ -955,7 +962,10 @@ namespace BZROpenShim
                 const char* shed[kMaxPartialFragmentShedGeoms] = {};
                 for (size_t index = 0; index < g_PartialFragmentShedCount; ++index)
                     shed[index] = g_PartialFragmentShedGeoms[index];
-                SkinnedGibsNotePartialFragment(objectPtr, shed, g_PartialFragmentShedCount);
+                // No names (incomplete record) tells the gibs side the shed
+                // parts are unknown, so the cut is skipped for stock chunks.
+                SkinnedGibsNotePartialFragment(objectPtr, shed,
+                                               g_PartialFragmentShedIncomplete ? 0 : g_PartialFragmentShedCount);
             }
             if (trace && AcquireChunkFragmentWalkLogSlot())
             {

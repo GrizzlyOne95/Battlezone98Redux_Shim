@@ -4405,8 +4405,9 @@ std::string lowerAscii(std::string text)
     return text;
 }
 // Dense by bone handle: 1 for each named bone (exact name, else
-// case-insensitive) and every bone below it. Empty when nothing matched, so
-// the caller keeps the unfiltered path. derive() already rejected cycles and
+// case-insensitive) and every bone below it. Empty when any non-empty name
+// matched no bone, so the caller fails closed rather than cut a part that was
+// already thrown. derive() already rejected cycles and
 // missing parents.
 std::vector<uint8_t> excludedBoneMask(const std::map<uint16_t, Bone> &bs, const std::vector<std::string> &names)
 {
@@ -4429,7 +4430,9 @@ std::vector<uint8_t> excludedBoneMask(const std::map<uint16_t, Bone> &bs, const 
                 if (lowerAscii(b.name) == lowered)
                     named[id] = 1, exact = true;
         }
-        any = any || exact;
+        if (!exact)
+            return {};
+        any = true;
     }
     if (!any)
         return {};
@@ -4538,7 +4541,7 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
 
         // Parts the stock partial fragment already threw stay out of the cut.
         const std::vector<uint8_t> excluded = excludedBoneMask(bs, options.excludeBones);
-        // None of them found: a full cut would throw those parts a second time.
+        // One of them not found: a cut could throw that part a second time.
         if (excluded.empty() && !FractureExcludeKey(options.excludeBones).empty())
             throw std::runtime_error("no excluded bone in skeleton");
         FracPiece whole;

@@ -1284,6 +1284,9 @@ void fractureTests()
         shed.excludeBones = {"nosuchbone"};
         Require(!ExtractFracture(mesh, skeleton, shed, pieces, error) && pieces.empty(),
                 "an exclude list with no bone in the skeleton fails closed (no double throw)");
+        shed.excludeBones = {"piece", "nosuchbone"};
+        Require(!ExtractFracture(mesh, skeleton, shed, pieces, error) && pieces.empty(),
+                "an exclude list with any unmatched name fails closed (no double throw)");
 
         Require(FractureExcludeKey({}).empty() && FractureExcludeKey({"", ""}).empty(),
                 "no exclude names give an empty cache key");
