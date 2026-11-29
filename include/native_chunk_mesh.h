@@ -130,7 +130,7 @@ struct FractureOptions
     // Skeleton bones (geom names) whose triangles are dropped before the cut,
     // with all their descendants: parts the stock partial fragment already
     // threw. Exact name first, else case-insensitive. A triangle goes with its
-    // dominant-weight bone; unknown names are ignored.
+    // dominant-weight bone. Any name that matches no bone gives no pieces (fail closed).
     std::vector<std::string> excludeBones;
 };
 struct FractureStats
