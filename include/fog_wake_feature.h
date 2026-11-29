@@ -44,6 +44,7 @@ namespace BZROpenShim
         double originX = 0;
         double originZ = 0;
         double cellSize = 0;
+        unsigned long long revision = 0; // Changes whenever clearance may have.
         unsigned long long steps = 0;
         unsigned bankGeneration = 0;
     };

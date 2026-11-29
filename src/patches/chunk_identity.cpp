@@ -75,7 +75,17 @@ namespace BZROpenShim
 
         static std::unordered_map<uintptr_t, ChunkObjectIdentityCacheEntry> g_ChunkObjectIdentityCache = {};
 
+        static std::unordered_map<uintptr_t, ChunkObjectIdentityCacheEntry> g_ChunkObjectIdentityCacheBuilding = {};
+        static bool g_ChunkObjectIdentityPassActive = false;
+        static size_t g_ChunkObjectIdentityPassCursor = 0;
+        static size_t g_ChunkObjectIdentityPassObjects = 0;
+
         static DWORD g_ChunkObjectIdentityLastRefreshTick = 0;
+
+        // Per-frame budget for the sliced identity rebuild (see
+        // RefreshChunkObjectIdentityCacheIfNeeded).
+        static constexpr size_t kChunkObjectIdentitySlotsPerFrame = 512;
+        static constexpr size_t kChunkObjectIdentityObjectsPerFrame = 24;
 
         static constexpr uintptr_t kChunkObjGeomRefOffset = 0x64;
 
@@ -1162,7 +1172,7 @@ namespace BZROpenShim
                     strncpy_s(entry.vdfCandidates, sizeof(entry.vdfCandidates), source.vdfCandidates, _TRUNCATE);
             }
 
-            g_ChunkObjectIdentityCache[reinterpret_cast<uintptr_t>(objectBytes)] = entry;
+            g_ChunkObjectIdentityCacheBuilding[reinterpret_cast<uintptr_t>(objectBytes)] = entry;
         }
 
         static void CacheChunkObjectIdentityTreeForGameObject(void* gameObject)
@@ -1218,36 +1228,73 @@ namespace BZROpenShim
                 !g_EnableChunkProxyDebug &&
                 !g_EnableChunkMeshProxy)
             {
+                // Drop a half-built pass so a later re-enable starts clean
+                // instead of resuming over objects that may since have died.
+                if (g_ChunkObjectIdentityPassActive)
+                {
+                    g_ChunkObjectIdentityPassActive = false;
+                    g_ChunkObjectIdentityCacheBuilding.clear();
+                }
                 return;
             }
 
-            const DWORD now = GetTickCount();
-            if (g_ChunkObjectIdentityLastRefreshTick != 0 &&
-                static_cast<DWORD>(now - g_ChunkObjectIdentityLastRefreshTick) < kChunkObjectIdentityRefreshMs)
+            if (!g_ChunkObjectIdentityPassActive)
             {
-                return;
+                const DWORD now = GetTickCount();
+                if (g_ChunkObjectIdentityLastRefreshTick != 0 &&
+                    static_cast<DWORD>(now - g_ChunkObjectIdentityLastRefreshTick) < kChunkObjectIdentityRefreshMs)
+                {
+                    return;
+                }
+                g_ChunkObjectIdentityLastRefreshTick = now;
+                g_ChunkObjectIdentityPassActive = true;
+                g_ChunkObjectIdentityPassCursor = 0;
+                g_ChunkObjectIdentityPassObjects = 0;
+                g_ChunkObjectIdentityCacheBuilding.clear();
             }
-            g_ChunkObjectIdentityLastRefreshTick = now;
 
             // NOTE: until 2026-07-18 this walked the stale advisory-PDB
             // object-list global, whose sanity checks always failed — so the
             // identity cache had silently stayed empty since it was written.
             // The arena walk makes it populate for the first time.
-            static void* s_identityObjects[kGameObjectArenaSlotCapacity];
-            const size_t totalObjects =
-                CollectLiveGameObjectsFromArena(s_identityObjects, kGameObjectArenaSlotCapacity);
-            if (totalObjects == 0)
+            //
+            // The rebuild is spread over frames: one pass used to walk every
+            // live object in a single frame once a second, and its per-node
+            // VirtualQuery checks made that frame a visible hitch. Each frame
+            // now scans a bounded run of arena slots into a building map, and
+            // lookups keep using the last finished map until the pass
+            // completes and swaps in. The liveness check runs at visit time,
+            // so a slot freed mid-pass is simply skipped.
+            auto* arena = reinterpret_cast<uint8_t*>(EngineGlobals::GameObjectArena());
+            if (!arena)
                 return;
 
-            const size_t objectLimit =
-                (totalObjects < kChunkObjectIdentityMaxObjectsPerRefresh)
-                    ? totalObjects
-                    : kChunkObjectIdentityMaxObjectsPerRefresh;
+            size_t processed = 0;
+            size_t scanned = 0;
+            while (g_ChunkObjectIdentityPassCursor < kHeadlightObjectSlotCount &&
+                   scanned < kChunkObjectIdentitySlotsPerFrame &&
+                   processed < kChunkObjectIdentityObjectsPerFrame &&
+                   g_ChunkObjectIdentityPassObjects < kChunkObjectIdentityMaxObjectsPerRefresh)
+            {
+                void* object = arena + g_ChunkObjectIdentityPassCursor * kHeadlightObjectSlotSize;
+                ++g_ChunkObjectIdentityPassCursor;
+                ++scanned;
+                if (!IsLiveHeadlightObjectSlot(object))
+                    continue;
+                CacheChunkObjectIdentityTreeForGameObject(object);
+                ++processed;
+                ++g_ChunkObjectIdentityPassObjects;
+            }
 
-            g_ChunkObjectIdentityCache.clear();
-            g_ChunkObjectIdentityCache.reserve(objectLimit * 8);
-            for (size_t index = 0; index < objectLimit; ++index)
-                CacheChunkObjectIdentityTreeForGameObject(s_identityObjects[index]);
+            if (g_ChunkObjectIdentityPassCursor < kHeadlightObjectSlotCount &&
+                g_ChunkObjectIdentityPassObjects < kChunkObjectIdentityMaxObjectsPerRefresh)
+            {
+                return;
+            }
+
+            g_ChunkObjectIdentityCache.swap(g_ChunkObjectIdentityCacheBuilding);
+            g_ChunkObjectIdentityCacheBuilding.clear();
+            g_ChunkObjectIdentityPassActive = false;
         }
     }
 

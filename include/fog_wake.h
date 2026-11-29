@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace BZROpenShim::FogWake
@@ -32,15 +33,27 @@ namespace BZROpenShim::FogWake
         bool Stamp(Point previous, Point current, double radius, double strength);
         // Semi-Lagrangian wind transport + exponential refill. Outside the
         // region is undisturbed fog. Invalid inputs leave the field unchanged.
+        // Clearance below kFlushClearance snaps to zero so a quiet field goes
+        // idle; an idle field costs nothing to advance. Zero wind decays in
+        // place instead of resampling.
         bool Advance(double seconds, Point wind);
         float Sample(Point world) const noexcept;
         const Config& Settings() const noexcept { return config_; }
         // Row-major z * width + x, sampled at cell centres. For future upload.
         const std::vector<float>& Clearance() const noexcept { return cells_; }
+        // True while any cell holds clearance.
+        bool Active() const noexcept { return active_; }
+        // Changes whenever Clearance() may have changed; consumers re-upload
+        // only when it moves.
+        std::uint64_t Revision() const noexcept { return revision_; }
+
+        static constexpr float kFlushClearance = 1e-4f;
 
     private:
         Config config_;
         std::vector<float> cells_;
         std::vector<float> scratch_;
+        bool active_ = false;
+        std::uint64_t revision_ = 0;
     };
 }

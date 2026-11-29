@@ -86,7 +86,7 @@ namespace BZROpenShim
             unsigned bankWidth = 0;
             unsigned bankHeight = 0;
             unsigned bakedGeneration = 0;
-            unsigned long long uploadedSteps = ~0ull;
+            unsigned long long uploadedRevision = ~0ull;
             bool bound = false;
         };
 
@@ -492,7 +492,7 @@ namespace BZROpenShim
             }
             g_Gpu.context->UpdateSubresource(g_Gpu.bankTex, 0, nullptr, g_Staging.data(),
                                              view.width * sizeof(uint32_t), 0);
-            g_Gpu.uploadedSteps = view.steps;
+            g_Gpu.uploadedRevision = view.revision;
         }
 
         bool ReadRenderOrigin(float (&out)[3])
@@ -681,9 +681,9 @@ namespace BZROpenShim
                 return;
             }
             g_Gpu.bakedGeneration = view.bankGeneration;
-            g_Gpu.uploadedSteps = ~0ull;
+            g_Gpu.uploadedRevision = ~0ull;
         }
-        if (g_Gpu.uploadedSteps != view.steps)
+        if (g_Gpu.uploadedRevision != view.revision)
             UploadClearance(view);
 
         float camSim[3] = {};
