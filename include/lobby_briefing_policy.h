@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace BZROpenShim::LobbyBriefingPolicy
 {
@@ -99,5 +100,162 @@ namespace BZROpenShim::LobbyBriefingPolicy
         if (step > 0)
             return KeyAction::Next;
         return KeyAction::None;
+    }
+
+    // ---- the single-player campaign entry a lobby map shares ----
+    //
+    // A pack can ship one .bzn as both a campaign mission and a multiplayer
+    // map (Campaign Reimagined: crcampgn.ini MISSION1 and misn2bcr.ini both
+    // name misn2bcr.bzn). The multiplayer INI has no planet keys, so the
+    // overlay takes them from the campaign [MISSIONn] whose missionBZN names
+    // the map, as the SP briefing screen reads them (scanner FUN_0076C310:
+    // missionName, missionBG, planet, planetDisplay/planetDesc for custom,
+    // descColor as "r, g, b").
+    struct CampaignEntry
+    {
+        std::string missionName;
+        std::string missionBG;
+        std::string planet;        // as written; only "custom" is shown
+        std::string planetDisplay; // .ogv (spin) or .png (still)
+        std::string planetDesc;    // planet description .des
+        uint32_t descColor = 0;    // r<<16 | g<<8 | b (no alpha, as briefing_pages)
+        bool hasDescColor = false;
+    };
+
+    inline std::string_view TrimIni(std::string_view s)
+    {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\xEF' ||
+                              s.front() == '\xBB' || s.front() == '\xBF'))
+            s.remove_prefix(1);
+        while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r'))
+            s.remove_suffix(1);
+        return s;
+    }
+
+    inline bool EqualNoCase(std::string_view a, std::string_view b)
+    {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            char x = a[i], y = b[i];
+            if (x >= 'A' && x <= 'Z') x = static_cast<char>(x - 'A' + 'a');
+            if (y >= 'A' && y <= 'Z') y = static_cast<char>(y - 'A' + 'a');
+            if (x != y)
+                return false;
+        }
+        return true;
+    }
+
+    // "r, g, b" or "r g b", each 0..255.
+    inline bool ParseDescColor(std::string_view value, uint32_t& out)
+    {
+        int parts[3] = {};
+        int count = 0;
+        size_t i = 0;
+        while (i < value.size() && count < 3)
+        {
+            while (i < value.size() && (value[i] == ' ' || value[i] == ',' || value[i] == '\t'))
+                ++i;
+            if (i >= value.size() || value[i] < '0' || value[i] > '9')
+                break;
+            int n = 0;
+            while (i < value.size() && value[i] >= '0' && value[i] <= '9' && n <= 255)
+                n = n * 10 + (value[i++] - '0');
+            if (n > 255)
+                return false;
+            parts[count++] = n;
+        }
+        if (count != 3)
+            return false;
+        out = (static_cast<uint32_t>(parts[0]) << 16) | (static_cast<uint32_t>(parts[1]) << 8) |
+              static_cast<uint32_t>(parts[2]);
+        return true;
+    }
+
+    // Finds the [MISSIONn] section of one campaign INI whose missionBZN is
+    // <stem>.bzn (case-insensitive). Comments start with ';'; values may be quoted.
+    inline bool FindCampaignEntry(std::string_view ini, const std::string& stem, CampaignEntry& out)
+    {
+        if (stem.empty())
+            return false;
+        const std::string bzn = stem + ".bzn";
+        CampaignEntry current;
+        bool inMission = false, matched = false;
+        auto finish = [&]() {
+            if (inMission && matched)
+            {
+                out = current;
+                return true;
+            }
+            return false;
+        };
+        size_t pos = 0;
+        while (pos <= ini.size())
+        {
+            size_t end = ini.find('\n', pos);
+            if (end == std::string_view::npos)
+                end = ini.size();
+            std::string_view line = TrimIni(ini.substr(pos, end - pos));
+            pos = end + 1;
+            if (line.empty() || line.front() == ';')
+                continue;
+            if (line.front() == '[')
+            {
+                if (finish())
+                    return true;
+                const size_t close = line.find(']');
+                const std::string_view name = close == std::string_view::npos ? line.substr(1) : line.substr(1, close - 1);
+                inMission = name.size() > 7 && EqualNoCase(name.substr(0, 7), "MISSION");
+                matched = false;
+                current = CampaignEntry();
+                continue;
+            }
+            if (!inMission)
+                continue;
+            const size_t eq = line.find('=');
+            if (eq == std::string_view::npos)
+                continue;
+            const std::string_view key = TrimIni(line.substr(0, eq));
+            std::string_view value = TrimIni(line.substr(eq + 1));
+            if (!value.empty() && value.front() == '"')
+            {
+                const size_t q = value.find('"', 1);
+                value = q == std::string_view::npos ? value.substr(1) : value.substr(1, q - 1);
+            }
+            else
+            {
+                const size_t semi = value.find(';');
+                if (semi != std::string_view::npos)
+                    value = TrimIni(value.substr(0, semi));
+            }
+            if (EqualNoCase(key, "missionBZN"))
+                matched = EqualNoCase(value, bzn);
+            else if (EqualNoCase(key, "missionName"))
+                current.missionName = std::string(value);
+            else if (EqualNoCase(key, "missionBG"))
+                current.missionBG = std::string(value);
+            else if (EqualNoCase(key, "planet"))
+                current.planet = std::string(value);
+            else if (EqualNoCase(key, "planetDisplay"))
+                current.planetDisplay = std::string(value);
+            else if (EqualNoCase(key, "planetDesc"))
+                current.planetDesc = std::string(value);
+            else if (EqualNoCase(key, "descColor"))
+                current.hasDescColor = ParseDescColor(value, current.descColor);
+            if (pos > ini.size())
+                break;
+        }
+        return finish();
+    }
+
+    inline bool IsCustomPlanet(const CampaignEntry& e)
+    {
+        return EqualNoCase(e.planet, "custom");
+    }
+
+    inline bool EndsWithNoCase(const std::string& s, std::string_view suffix)
+    {
+        return s.size() >= suffix.size() && EqualNoCase(std::string_view(s).substr(s.size() - suffix.size()), suffix);
     }
 }

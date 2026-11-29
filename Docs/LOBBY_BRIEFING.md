@@ -6,7 +6,9 @@ screen: the same `msnbrfus_center.png` backdrop, the picture top left with the
 optional sidebar text under it, the title and briefing text in the right-hand
 column, and a top-corner Back button. Back or Esc returns to the lobby as it
 was. No Lua runs, nothing is sent over the network, and each player pages on
-their own.
+their own. A map that a campaign INI also plays as a single-player mission
+(Campaign Reimagined's MP ports) gets that mission's look: its title, backdrop,
+planet video and planet text (see "Campaign look").
 
 Approved design: item 15 in `Docs/APPROVED_DESIGNS.md` (option A, an overlay
 inside the lobby screen rather than a shell screen of its own).
@@ -35,6 +37,31 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
 - Every file name must fit in 15 characters, so pages 2+ need `<m>` of 8
   characters or fewer; longer names stay single-page.
 - Text per page is clipped to 0x2700 characters (the text block's buffer).
+
+## Campaign look
+
+MP maps have no planet record, so the SP briefing's planet, title and colours
+come from the campaign INI that plays the same `.bzn`. On open (and on each
+map change) the folder holding `<m>.bzn` is found under `addon\` and the
+content roots (`Assets::GetContentRootCandidates`, which covers `mods\` and
+the Workshop folders); the first root that holds it wins. Every `*.ini` up to
+256 KiB in that folder is read, and the first `[MISSIONn]` whose `missionBZN`
+names `<m>.bzn` (case-insensitive, quotes and `;` comments allowed) is used.
+The result is cached per map.
+
+| Key | Effect in the panel | SP default without it |
+|---|---|---|
+| `missionName` | title | map stem |
+| `missionBG` | backdrop | `msnbrfus_center.png` |
+| `planet = custom` + `planetDisplay` `.ogv` | planet video in the picture box, looped by its `.pvi` sidecar (`PlayPlanetVideoLoopInView`), else stock whole-file looping | none |
+| `planet = custom` + `planetDisplay` image | planet still in the picture box | none |
+| `planet = custom` + `planetDesc` | page-1 sidebar text when the map has no `<m>_1p.des` | none |
+| `descColor = r, g, b` | sidebar and briefing text tint (`UiTextBlockSetColour`) | stock colour |
+
+A page's own `<m>_N.png` still wins over the planet video or still. The video,
+tint and video loop need the `UiTextBlockSetColour`, `UiViewLoadMovie` and
+`UiViewPlayMovie` rows; if any is unresolved the log says so once and the
+panel keeps the plain look (title and backdrop still apply).
 
 ## Controls
 
@@ -142,8 +169,16 @@ named function.
 ## Known limits
 
 - Pictures stretch to the 700x515 SP movie box; there is no aspect fit.
-  Briefing videos (`<m>_N.ogv`), the planet spin and the Russian backdrop
+  Briefing videos (`<m>_N.ogv`) and the Russian backdrop
   (`msnbrfru_center.png`) of the SP screen are not shown.
+- Campaign look: stock planet names (`planet = titan` etc., not `custom`) are
+  not mapped to a video; the `.pvi` intro sound does not play (it needs the
+  cUI_Mission object); the title is not tinted; when several mods ship the
+  same `.bzn`, the first content root wins. The video keeps playing, hidden,
+  while a page with its own picture is shown. UNVERIFIED live: that the lobby
+  can load the `.ogv` and `.des`, that the movie view draws under the
+  click-through flag, and that a map without `descColor` keeps the stock text
+  colour after a tinted one (the stock RGB, read after the first text is set, is re-applied).
 - Sidebar text is `<m>_Np.des` (page 1: `<m>_1p.des`); a page without one
   keeps page 1's, as the SP pages do. It sits in a scrolling block in the
   SP "Planet" label's rect.
@@ -168,7 +203,11 @@ named function.
 `openshim.log` lines start with `[LOBBYBRIEF]`: install or the reason it is
 off, build, each map change (`briefing available` / `no .des, button
 greyed`), open, close (with the reason), and a one-time line if the tick
-faults or the closed overlay was found shown.
+faults or the closed overlay was found shown. Campaign look: `SP entry '...'
+in <ini>` (with planet, display, desc and colour), or `no map folder holds`
+/ `no campaign INI in ... names`; then `planet video <name> (.pvi loop)` /
+`(stock playback)` / `unavailable` / `not found`. A one-time `planet
+video/colour rows unresolved` line at install means no video or tint.
 
 ## Live checklist
 
@@ -201,3 +240,9 @@ Host and client each on an OpenShim build. Use a map with `<m>.des`,
 10. `OPENSHIM_DISABLE_LOBBY_BRIEFING=1` at launch: no button, log says disabled. `[Features] LobbyBriefing = 0`: no button, no log line.
 11. Options row off, then Reset to Stock: the feature is gone (no button in
     the next lobby; the row reads Off).
+12. CR `misn2bcr`: title "Red Arrival", the crmoon video loops in the picture
+    box, `crmoon.des` in the sidebar, stock backdrop; log `SP entry` and
+    `planet video crmoon.ogv`.
+13. CR `bd03cr`: title "Spilt Milk", crganym video, text tinted 153,141,179,
+    `msnbrfbd_center.png` backdrop. Then switch to `misn2bcr`: stock colour
+    and backdrop come back.
