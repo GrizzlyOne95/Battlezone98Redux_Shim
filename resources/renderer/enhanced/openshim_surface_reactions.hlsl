@@ -13,7 +13,7 @@
     uniform float4 surfaceMuzzle0, uniform float4 surfaceMuzzle1, \
     uniform float4 surfaceBarrel0, uniform float4 surfaceBarrel1, \
     uniform float4x4 surfaceViewToLocal, uniform float surfaceRainTime, \
-    uniform float4 surfaceSnow, uniform float4 surfaceDust, \
+    uniform float4 surfaceSnow, uniform float4 surfaceDust, uniform float4 surfaceDustCoat, \
     uniform float4 osMark0, uniform float4 osMark1, uniform float4 osMark2, \
     uniform float4 osMark3, uniform float4 osMark4, uniform float4 osMark5, \
     uniform float4 osMark6, uniform float4 osMark7, \
@@ -169,14 +169,17 @@ float ose_snow_cover(float up, float noise, float amount)
     return smoothstep(threshold, threshold + 0.25, up + noise * 0.30) * min(1.0, amount * 4.0);
 }
 
-// Dust: surfaceDust rgb is the linear dust colour, w the amount. Up-facing
-// faces collect it first; sheltered (1 - AO exposure) and concave texels
-// collect it even on slopes. Tops out at 75% so markings still read.
-float ose_dust_cover(float up, float noise, float shelter, float concave, float amount)
+// Dust: surfaceDust rgb is the linear dust colour, w the amount. Static dust
+// sits only where the ACT map says a texel is sheltered (1 - AO exposure) or
+// concave. coat (surfaceDustCoat.x, 0..1, per object) is a dynamic layer on
+// up-facing faces: the mod grows it while a unit stands still and blows it
+// off when it moves; 0 means no coat. Tops out at 75% so markings still read.
+float ose_dust_cover(float up, float noise, float shelter, float concave, float amount, float coat)
 {
     amount = saturate(amount);
     if (amount < 0.002) return 0.0;
-    float settle = smoothstep(lerp(0.9, 0.1, amount), 1.0, up + noise * 0.35);
+    coat = saturate(coat);
+    float settle = smoothstep(lerp(1.0, 0.5, coat), 1.0, up + noise * 0.35) * saturate(coat * 4.0);
     float trapped = saturate(shelter * 1.2 + concave * 0.8) * smoothstep(-0.6, 0.3, up);
     return saturate(max(settle, trapped) * (0.55 + noise * 0.45)) * min(1.0, amount * 3.0) * 0.75;
 }
