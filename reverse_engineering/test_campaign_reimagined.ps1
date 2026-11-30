@@ -32,6 +32,7 @@ param(
     [ValidateSet('dx9','dx11')][string]$Renderer='dx11',
     [ValidatePattern('^[A-Za-z0-9_-]+\.bzn$')][string]$Mission='misn02b.bzn',
     [switch]$SetupOnly,
+    [ValidateRange(10,1800)][int]$SimulationTimeoutSeconds=120,
     [switch]$MenuStart
 )
 $ErrorActionPreference='Stop'
@@ -109,9 +110,9 @@ try {
     [pscustomobject]@{Pid=$auditProc.Id;Started=$auditStarted.ToString('o');Mission=$Mission;Renderer=$Renderer;ShimRepo=$ShimRepo;EnabledMod=$auditCampaignRoot;MenuStart=[bool]$MenuStart} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $auditRoot 'run.json')
     Write-Output "Started $Label PID=$($auditProc.Id) mission=$Mission renderer=$Renderer"
+    $simulationObserved=$false
     if($MenuStart){
         Write-Output 'Activate the intended local campaign and select its mission in the game menu (five-minute limit).'
-        $simulationObserved=$false
         for($i=0;$i -lt 150;$i++){
             Start-Sleep -Seconds 2
             $auditProc.Refresh()
@@ -130,6 +131,23 @@ try {
         $auditProc.Refresh()
         if($auditProc.HasExited){throw "Game exited before the 40-second smoke completed (exit $($auditProc.ExitCode))"}
     }
+    # A cold first launch can still be building CR's resources at 40 s; snapshot modules only once the sim is up.
+    # Copy-then-read: never open the log the game is appending to.
+    $simWaitStart=Get-Date
+    while(-not $simulationObserved){
+        $auditProc.Refresh()
+        if($auditProc.HasExited){throw "Game exited before the simulation initialized (exit $($auditProc.ExitCode))"}
+        foreach($path in @((Join-Path $GameRoot 'BZLogger.txt'),(Join-Path $GameRoot 'logs\BZLogger.txt'))){
+            if(-not (Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).LastWriteTime -lt $auditStarted){continue}
+            $logCopy=Join-Path $auditRoot 'simwait-BZLogger.tmp'
+            try{Copy-Item -LiteralPath $path -Destination $logCopy -Force; if(Select-String -LiteralPath $logCopy -SimpleMatch 'Game Simulation Initialized' -Quiet){$simulationObserved=$true}}catch{}
+            if($simulationObserved){break}
+        }
+        if($simulationObserved){break}
+        if(((Get-Date)-$simWaitStart).TotalSeconds -ge $SimulationTimeoutSeconds){throw "Fixture failure: the simulation never initialized within $SimulationTimeoutSeconds s of the 40-second mark (no 'Game Simulation Initialized' in BZLogger.txt)."}
+        Start-Sleep -Seconds 2
+    }
+    Remove-Item -LiteralPath (Join-Path $auditRoot 'simwait-BZLogger.tmp') -Force -ErrorAction SilentlyContinue
     $auditModules=@($auditProc.Modules | Where-Object ModuleName -Match 'winmm|bzloader|openshim|exu|bzfile|RenderSystem' | Select-Object ModuleName,FileName)
     $auditModules | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $auditRoot 'modules.json')
     Stop-BZRGame -Id $auditProc.Id
