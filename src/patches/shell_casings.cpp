@@ -240,6 +240,10 @@ namespace BZROpenShim
                 Vec3 portDirection = {};
                 LegacyMat3 matrix;
                 Vec3 shooterVelocity; // sim space
+                bool haveShooterPosition = false;
+                Vec3 shooterPosition = {}; // sim space, the firing craft's centre
+                bool haveShooterRight = false;
+                Vec3 shooterRight = {}; // sim space, the firing craft's right axis
                 int shooterHandle;
                 SC::WeaponKind kind;
                 int ammoCost;
@@ -550,6 +554,7 @@ namespace BZROpenShim
             uint32_t g_StatSpawned = 0;
             uint32_t g_StatFiltered = 0;
             uint32_t g_StatCulled = 0;
+            uint32_t g_StatMirrored = 0; // casings whose side was flipped away from the hull
             uint32_t g_StatGroundHits = 0;
             uint32_t g_StatObjectHits = 0;
             uint32_t g_StatSubmits = 0;
@@ -952,8 +957,20 @@ namespace BZROpenShim
                 params.authoredPort = shot.authoredPort;
                 params.portOffset = shot.portOffset;
                 params.portDirection = shot.portDirection;
+                if (shot.haveShooterPosition && SC::Finite(shot.shooterPosition))
+                {
+                    params.haveBodyCenter = true;
+                    params.bodyCenter = SC::SimToRenderPoint(shot.shooterPosition, origin);
+                    if (shot.haveShooterRight && SC::Finite(shot.shooterRight))
+                    {
+                        params.haveBodyRight = true;
+                        params.bodyRight = SC::SimToRenderDir(shot.shooterRight);
+                    }
+                }
                 const SC::EjectState eject = SC::ComputeEject(frame, params, SC::SimToRenderDir(shot.shooterVelocity),
                                                               g_Random.Signed(), g_Random.Signed(), g_Random.Signed());
+                if (eject.mirrored)
+                    ++g_StatMirrored;
                 const Vec3 noise = {g_Random.Signed() * kTuning.legacyNoise, g_Random.Signed() * kTuning.legacyNoise,
                                     g_Random.Signed() * kTuning.legacyNoise};
                 // Tumble end over end about the axis across the ejection.
@@ -1135,12 +1152,12 @@ namespace BZROpenShim
                 }
                 LogChunkDiagnostic(
                     "shellcasings",
-                    L"[SHELLCASINGS] stats spawned/s=%u filtered/s=%u culled/s=%u dropped=%u active=%zu moving=%zu distanceHidden=%zu pool=%zu nearby=%zu groundHits/s=%u objectHits/s=%u submits/s=%u\n",
+                    L"[SHELLCASINGS] stats spawned/s=%u filtered/s=%u culled/s=%u dropped=%u active=%zu moving=%zu distanceHidden=%zu pool=%zu nearby=%zu groundHits/s=%u objectHits/s=%u submits/s=%u mirrored/s=%u\n",
                     g_StatSpawned, g_StatFiltered, g_StatCulled, g_DroppedShots, g_ActiveCount, moving, distanceCulled,
                     g_Slots.size(),
-                    g_Nearby.size(), g_StatGroundHits, g_StatObjectHits, g_StatSubmits);
+                    g_Nearby.size(), g_StatGroundHits, g_StatObjectHits, g_StatSubmits, g_StatMirrored);
                 g_StatSpawned = g_StatFiltered = g_StatCulled = 0;
-                g_StatGroundHits = g_StatObjectHits = g_StatSubmits = 0;
+                g_StatGroundHits = g_StatObjectHits = g_StatSubmits = g_StatMirrored = 0;
             }
 
             bool CopyCasingOdfSeh(void* objectClass, char* out) noexcept
@@ -1151,6 +1168,20 @@ namespace BZROpenShim
                     size_t i = 0;
                     for (; i < 16 && name[i] >= 0x20 && name[i] < 0x7f; ++i) out[i] = name[i];
                     return i > 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool CopyObj76RightSeh(void* obj76, Vec3& out) noexcept
+            {
+                if (!obj76)
+                    return false;
+                __try
+                {
+                    const auto* m = reinterpret_cast<const LegacyMat3*>(static_cast<const uint8_t*>(obj76) +
+                                                                       kObj76TransformOffset);
+                    out = {m->right_x, m->right_y, m->right_z};
+                    return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             }
@@ -1217,6 +1248,10 @@ namespace BZROpenShim
                 shot.portDirection = {portDirection.x, portDirection.y, portDirection.z};
                 shot.shooterHandle = 0;
                 shot.shooterVelocity = {0, 0, 0};
+                float shooterPosition[3] = {};
+                shot.haveShooterPosition = TryGetObjectWorldPositionFromObj76(ownerObj76, shooterPosition);
+                shot.shooterPosition = {shooterPosition[0], shooterPosition[1], shooterPosition[2]};
+                shot.haveShooterRight = CopyObj76RightSeh(ownerObj76, shot.shooterRight);
                 void* shooter = nullptr;
                 if (ownerObj76 && TryGetGameObjectFromObj76(ownerObj76, shooter) && shooter)
                 {

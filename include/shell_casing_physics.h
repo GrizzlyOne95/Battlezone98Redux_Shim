@@ -276,6 +276,14 @@ namespace BZROpenShim
             bool authoredPort = false;
             Vec3 portOffset = {};
             Vec3 portDirection = {1, 0.7f, -0.25f};
+            // Centre and right axis of the firing craft (render space). When set, the sideways
+            // part of the ejection is mirrored so a casing never flies across the hull: a barrel
+            // left of the craft's centreline throws left, one on the right throws right. The
+            // craft's own right axis is used so a traversing turret does not flip sides with aim.
+            bool haveBodyCenter = false;
+            Vec3 bodyCenter = {};
+            bool haveBodyRight = false;
+            Vec3 bodyRight = {};
         };
 
         struct EjectState
@@ -283,6 +291,7 @@ namespace BZROpenShim
             Vec3 position = {0, 0, 0};
             Vec3 velocity = {0, 0, 0};
             Vec3 direction = {1, 0, 0}; // unit ejection direction (no jitter)
+            bool mirrored = false;      // the side was flipped away from the hull
         };
 
         // r0..r2 are uniform randoms in [-1, 1].
@@ -301,6 +310,20 @@ namespace BZROpenShim
             {
                 out.position = Add(frame.position, Add(Add(Scale(right, p.portOffset.x), Scale(up, p.portOffset.y)), Scale(front, p.portOffset.z)));
                 out.direction = Normalize(Add(Add(Scale(right, p.portDirection.x), Scale(up, p.portDirection.y)), Scale(front, p.portDirection.z)), right);
+            }
+            if (p.haveBodyCenter)
+            {
+                // Signed distance of the port from the craft's centreline along the craft's right
+                // axis (the gun's right when the craft frame is unknown). Within 5 cm the gun sits
+                // on the centreline and keeps its authored side.
+                const Vec3 axis = p.haveBodyRight ? Normalize(p.bodyRight, right) : right;
+                const float side = Dot(Sub(out.position, p.bodyCenter), axis);
+                const float lateral = Dot(out.direction, axis);
+                if (std::fabs(side) > 0.05f && side * lateral < 0.0f)
+                {
+                    out.direction = Normalize(Sub(out.direction, Scale(axis, 2.0f * lateral)), right);
+                    out.mirrored = true;
+                }
             }
             const float speed = std::max(0.0f, p.speed);
             const Vec3 jitter = {r0 * p.jitter * speed, r1 * p.jitter * speed, r2 * p.jitter * speed};
