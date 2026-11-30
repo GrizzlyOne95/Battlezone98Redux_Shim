@@ -1580,15 +1580,15 @@ void base_fragment(
         // Snow fills panel lines: flatten the mapped normal under it.
         viewNormal = safe_normalize(lerp(viewNormal, snowGeometric, snowCover * 0.3));
     }
-    // Dust settles on tops and, with an ACT map, in occluded corners and
-    // creases; rain washes it off.
+    // Static dust sits in occluded corners and creases (ACT map); a parked
+    // unit's tops gather the dynamic coat. Rain washes both off.
     float dustCover = 0.0;
     if (surfaceDust.w > 0.002)
     {
         float dustUp = mul(inverseViewMatrix, float4(safe_normalize(vViewNormal), 0.0)).y;
         float3 dustLocal = mul(surfaceViewToLocal, float4(viewPos, 1.0)).xyz;
         float dustNoise = ose_snow_noise(dustLocal.xz * 1.3 + dustLocal.y * 0.9);
-        dustCover = ose_dust_cover(dustUp, dustNoise, 1.0 - actExposure, actConcave, surfaceDust.w);
+        dustCover = ose_dust_cover(dustUp, dustNoise, 1.0 - actExposure, actConcave, surfaceDust.w, surfaceDustCoat.x);
         dustCover *= 1.0 - saturate(surfaceState.x);
     }
 #endif
