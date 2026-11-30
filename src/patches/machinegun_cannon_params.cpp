@@ -150,7 +150,7 @@ namespace BZROpenShim
             std::unordered_set<uint64_t> g_LoggedReadFails;
             // Weapons whose trigger was held while dry last tick.
             std::unordered_set<const void*> g_HeldDry;
-            // Last click per sound owner (the unit): every weapon of a group
+            // Last click per unit (weapon +0x18): every weapon of a group
             // runs its own Simulate, so a 4-gun turret would click 4 times.
             constexpr ULONGLONG kOwnerClickGapMs = 100;
             std::unordered_map<const void*, ULONGLONG> g_LastOwnerClick;
@@ -219,6 +219,9 @@ namespace BZROpenShim
                 int ammo = 0;
                 int ammoCost = 0;
                 void* soundOwner = nullptr;
+                // weapon +0x18: the unit (its +0x14 flags carry the user bit);
+                // +0x10 is per weapon, so it cannot dedupe a group.
+                const void* unit = nullptr;
                 bool user = false;
             };
 
@@ -235,7 +238,8 @@ namespace BZROpenShim
                     out.ammo = static_cast<int>(*reinterpret_cast<const uint32_t*>(holder + kHolderAmmo) ^ kAmmoXor);
                     out.soundOwner = *reinterpret_cast<void* const*>(weapon + kWeaponSoundOwner);
                     const uint8_t* obj76 = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponObj76);
-                    out.user = obj76 && (*reinterpret_cast<const uint32_t*>(obj76 + kObj76Flags) & kObj76UserFlag) != 0;
+                    out.unit = obj76;
+                    out.user = obj76 &&(*reinterpret_cast<const uint32_t*>(obj76 + kObj76Flags) & kObj76UserFlag) != 0;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -401,12 +405,15 @@ namespace BZROpenShim
                     return;
                 // One click per unit: the first weapon of the group plays it.
                 const ULONGLONG now = GetTickCount64();
-                const auto last = g_LastOwnerClick.find(state.soundOwner);
-                if (last != g_LastOwnerClick.end() && now - last->second < kOwnerClickGapMs)
-                    return;
-                if (g_LastOwnerClick.size() >= kMaxHeldDry)
-                    g_LastOwnerClick.clear();
-                g_LastOwnerClick[state.soundOwner] = now;
+                if (state.unit)
+                {
+                    const auto last = g_LastOwnerClick.find(state.unit);
+                    if (last != g_LastOwnerClick.end() && now - last->second < kOwnerClickGapMs)
+                        return;
+                    if (g_LastOwnerClick.size() >= kMaxHeldDry)
+                        g_LastOwnerClick.clear();
+                    g_LastOwnerClick[state.unit] = now;
+                }
                 const int played = PlayDryClick(sound, state.soundOwner, state.user);
                 if (g_DryClickLogs < kMaxDryClickLogs)
                 {
@@ -414,8 +421,8 @@ namespace BZROpenShim
                     char odf[9];
                     OdfText(packed, odf);
                     static const wchar_t* const kResult[] = { L"faulted", L"sound returned no handle", L"played" };
-                    Log(L"[MG_CANNON] %hs dry fire: ammo %d < cost %d, %hs %ls%ls\n", odf, state.ammo,
-                        state.ammoCost, sound, kResult[played],
+                    Log(L"[MG_CANNON] %hs dry fire: ammo %d < cost %d, unit %p, %hs %ls%ls\n", odf, state.ammo,
+                        state.ammoCost, state.unit, sound, kResult[played],
                         g_DryClickLogs == kMaxDryClickLogs ? L" (further clicks not logged)" : L"");
                 }
             }

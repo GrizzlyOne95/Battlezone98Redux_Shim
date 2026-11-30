@@ -45,7 +45,7 @@ dryFireSound = "click.wav"
 
 - Read from `[WeaponClass]`, else `[MachineGunClass]` (stock machinegun ODFs keep `fireSound` in `[WeaponClass]` and have no `[MachineGunClass]` section). Read on the first dry press of each weapon class and cached for that class; an ODF that cannot be read counts as no key (logged once).
 - Plays once per trigger press while the weapon's ammo is below one shot's cost (`ammo` = `[weapon+0xD4]+0x210` xor `0x33333333`, FUN_00417c80; cost = ordnance `+0x4C`, FUN_0050b960.c line 44), and once when ammo runs out with the trigger held. Holding the trigger does not repeat it. A unit with several copies of the weapon clicks once (at most one click per unit per 100 ms).
-- Played as Cannon plays its one-shot: control flags `0x1000`, priority `0x41` on the player's own unit (FUN_0048efe0.c lines 66-73).
+- Played as Cannon plays its one-shot: control flags `0x1000`, priority `0x41` on the player's own unit (FUN_0048efe0.c lines 66-73). Stock ignores PlayGlobalSound's return value (FUN_0043aa30 returns 0 when the sound system is off or the voice cannot be created or started), so the log's "sound returned no handle" is not by itself a fault. In the background test harness every click on an enemy turret returned 0, so the audible click is UNVERIFIED until heard in play.
 - Absent key: nothing plays (stock behaviour). The name is at most 15 characters (a 16-byte field, as `fireSound`); a longer value or one with a blank inside is logged and ignored.
 - Works on every machinegun, stock path or cannon path. Single player only. If a needed engine function does not resolve, the install line says `dryFireSound off` and the cannon path still installs.
 
