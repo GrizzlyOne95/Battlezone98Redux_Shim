@@ -1,0 +1,27 @@
+// Tests for the MachineGun cannon-parameters rule (include/machinegun_cannon_params_policy.h).
+
+#include "machinegun_cannon_params_policy.h"
+#include "test_check.h"
+
+using namespace BZROpenShim::MachineGunCannonParamsPolicy;
+using OpenShimTest::Check;
+
+int main()
+{
+    // Stock machinegun: no alternate, salvo 1 -> stock MG Simulate.
+    Check(!UseCannonPath(true, false, 1, 1, 0.1f), "stock MG stays stock");
+    Check(!UseCannonPath(true, false, 4, 1, 0.1f), "grouped MG without shotAlternate stays stock");
+    // shotAlternate with one weapon in the group changes nothing.
+    Check(!UseCannonPath(true, true, 1, 1, 0.1f), "lone alternating MG stays stock");
+    // Opted in.
+    Check(UseCannonPath(true, true, 4, 1, 0.1f), "alternating group of 4 takes the cannon path");
+    Check(UseCannonPath(true, false, 1, 3, 0.1f), "salvo takes the cannon path");
+    // Multiplayer stands down.
+    Check(!UseCannonPath(false, true, 4, 3, 0.1f), "MP stays stock");
+    // Bad state fails closed.
+    Check(!UseCannonPath(true, true, 0, 1, 0.1f), "group count 0 stays stock");
+    Check(!UseCannonPath(true, true, 4, 1, 0.0f), "zero cycle time stays stock");
+    Check(!UseCannonPath(true, true, 4, 0, 0.1f), "salvo 0 stays stock");
+    Check(!UseCannonPath(true, false, 1, 3, -1.0f), "negative cycle stays stock");
+    return OpenShimTest::ExitCode();
+}

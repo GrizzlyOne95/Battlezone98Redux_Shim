@@ -5718,6 +5718,24 @@
       "identity": "RTTI .?AVDayWrecker@@ primary vtable"
     },
     {
+      "name": "MachineGunVtable",
+      "address": "0x0087D4D0",
+      "kind": "data",
+      "identity": "RTTI .?AVMachineGun@@ primary vtable; written by the MachineGun ctor 0x0050B8D0 (FUN_0050b8d0.c:6) and dtor 0x0050B940. Slot 6 (+0x18) holds MachineGun::Simulate 0x0050B960 (Ghidra read_bytes 2026-11-30)."
+    },
+    {
+      "name": "MachineGunSimulate",
+      "address": "0x0050B960",
+      "expected": "55 8B EC 81 EC 6C 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "MachineGun::Simulate (FUN_0050b960.c): timer [w+0xC0] += dt; trigger [w+0xD8], ammo, aim 0x00611840 gate; loop sound (flags 0x1001) into [w+0xE0]; while timer > 0 fire via 0x00586FF0, timer -= shotDelay [class+0x80]; clears [w+0xD8]. Wrapped at MachineGunVtable slot 6 by MachineGun cannon params."
+    },
+    {
+      "name": "CannonSimulate",
+      "address": "0x0048EFE0",
+      "expected": "55 8B EC 81 EC 68 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Cannon::Simulate (FUN_0048efe0.c): slot gate [w+0xD0] == [w+0xB4], salvo [w+0xC4] = salvoCount [class+0x84], timer -= cycle [w+0xCC] / groupCount [w+0xB8], one-shot sound (0x1000) from [class+0x58] at salvo start, salvo shots every salvoDelay [class+0x88]. Cannon/Mortar/SniperGun vtable slot 6. Called directly by MachineGun cannon params on MachineGun weapons (MachineGun ctor 0x0050B8D0 chains the Cannon ctor 0x0048EDA0, which sets [w+0xCC])."
+    },
+    {
       "name": "DayWreckerDistributedVtable",
       "address": "0x00878574",
       "kind": "data",
