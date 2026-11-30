@@ -136,9 +136,10 @@ namespace BZROpenShim
 
             // Sim thread only, so no locks. Keyed by class pointer and checked
             // against the packed ODF name: Redux reads an ODF from the folder
-            // of the mission being played, so a mod's gmachgun.odf and the
-            // stock one are different classes and never share an entry. A
-            // failed read is not cached (retried on the next dry press).
+            // of the mission being played; a freed class whose address is
+            // reused by another ODF is read again. A failed read is cached as
+            // "no sound" too, so a held dry trigger never re-opens the ODF
+            // every tick.
             struct DryFireClass
             {
                 uint64_t packed = 0;
@@ -149,6 +150,10 @@ namespace BZROpenShim
             std::unordered_set<uint64_t> g_LoggedReadFails;
             // Weapons whose trigger was held while dry last tick.
             std::unordered_set<const void*> g_HeldDry;
+            // Last click per sound owner (the unit): every weapon of a group
+            // runs its own Simulate, so a 4-gun turret would click 4 times.
+            constexpr ULONGLONG kOwnerClickGapMs = 100;
+            std::unordered_map<const void*, ULONGLONG> g_LastOwnerClick;
             std::unordered_set<uint64_t> g_LoggedCannonOdfs;
             int g_DryClickLogs = 0;
 
@@ -323,10 +328,9 @@ namespace BZROpenShim
                 if (!ReadDryFireKey(odfFile, raw))
                 {
                     if (g_LoggedReadFails.size() < kMaxLoggedOdfs && g_LoggedReadFails.insert(packed).second)
-                        Log(L"[MG_CANNON] %hs: ODF could not be read; no dry-fire sound this press\n", odf);
-                    return data;
+                        Log(L"[MG_CANNON] %hs: ODF could not be read; no dry-fire sound for this class\n", odf);
                 }
-                if (raw[0] && !Policy::ParseSoundName(raw, data.sound))
+                else if (raw[0] && !Policy::ParseSoundName(raw, data.sound))
                     Log(L"[MG_CANNON] %hs: dryFireSound \"%hs\" is not a sound name of 1-15 characters; ignored\n",
                         odf, raw);
                 else if (data.sound[0])
@@ -395,13 +399,21 @@ namespace BZROpenShim
                 }
                 if (!click)
                     return;
+                // One click per unit: the first weapon of the group plays it.
+                const ULONGLONG now = GetTickCount64();
+                const auto last = g_LastOwnerClick.find(state.soundOwner);
+                if (last != g_LastOwnerClick.end() && now - last->second < kOwnerClickGapMs)
+                    return;
+                if (g_LastOwnerClick.size() >= kMaxHeldDry)
+                    g_LastOwnerClick.clear();
+                g_LastOwnerClick[state.soundOwner] = now;
                 const int played = PlayDryClick(sound, state.soundOwner, state.user);
                 if (g_DryClickLogs < kMaxDryClickLogs)
                 {
                     ++g_DryClickLogs;
                     char odf[9];
                     OdfText(packed, odf);
-                    static const wchar_t* const kResult[] = { L"faulted", L"no sound handle", L"played" };
+                    static const wchar_t* const kResult[] = { L"faulted", L"sound returned no handle", L"played" };
                     Log(L"[MG_CANNON] %hs dry fire: ammo %d < cost %d, %hs %ls%ls\n", odf, state.ammo,
                         state.ammoCost, sound, kResult[played],
                         g_DryClickLogs == kMaxDryClickLogs ? L" (further clicks not logged)" : L"");
