@@ -696,8 +696,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Artillery AI fires every hardpoint its weaponMask names as one volley instead of the "
       "first. A stock howitzer fires four rounds per cycle. Single player only." },
+    // Read once at startup; absent key = off, so defaultIndex 1 selects "0" (Off).
     { "Howitzer Approach", "SinglePlayer", "HowitzerAttackApproach", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "An out-of-reach attack order makes your howitzer pack up, drive toward the target, "
       "then deploy and fire once in reach. Your team only. Single player only. Restart "
