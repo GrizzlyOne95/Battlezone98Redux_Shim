@@ -2,7 +2,8 @@
 // BZR Open Shim - MachineGun cannon parameters: a machinegun ODF that sets
 // shotAlternate = 1 (with more than one weapon in the group) or
 // salvoCount > 1 fires through Cannon::Simulate's firing logic, and keeps
-// the machinegun's looping fire sound.
+// the machinegun's looping fire sound. Any machinegun ODF may also set
+// dryFireSound, played once per trigger press without enough ammo.
 //
 // Stock (GOG 2.2.301): MachineGun : Cannon (the MachineGun ctor 0x0050B8D0
 // chains the Cannon ctor 0x0048EDA0), and MachineGunClass : CannonClass, so
@@ -16,7 +17,8 @@
 // lines 131-139, so those are not a trigger): it fires every hardpoint each
 // shotDelay, with a looping sound (flags 0x1001) held in
 // weapon +0xE0 while the trigger is down. Cannon::Simulate (0x0048EFE0)
-// honours them and plays a one-shot sound (flags 0x1000) per salvo.
+// honours them and plays a one-shot sound (flags 0x1000) on each tick a
+// salvo shot is due (FUN_0048efe0.c lines 63-73).
 //
 // Hook: MachineGun vtable (0x0087D4D0) slot 6 (+0x18, Simulate). When the
 // rule in include/machinegun_cannon_params_policy.h says so, the wrapper
@@ -25,15 +27,20 @@
 //      (its fire loop needs timer > 0) and clears the trigger byte;
 //   2. restores the timer and the trigger byte (+0xD8);
 //   3. runs Cannon::Simulate with the class fire-sound name (class +0x58)
-//      blanked for the call while the loop (weapon +0xE0) plays, so no
-//      one-shot plays over it. With the trigger up the loop has stopped, so
-//      the rest of a salvo plays Cannon's one-shot per shot instead of
-//      firing silently.
-// Every save is restored in a __finally, so a fault inside either call
-// cannot leave the class sound blanked or the timer parked.
+//      blanked for the call, so it never plays a one-shot: only the loop
+//      sounds while firing, and the salvo tail after release is silent.
+// Every save is restored in a __finally.
 // Otherwise the stock MachineGun::Simulate runs untouched. The aim gate
 // 0x00611840 both functions call is a pure check, so running it twice per
 // tick is harmless. Single player only; multiplayer runs stock.
+//
+// Dry fire (any machinegun, both paths): before either Simulate runs, the
+// wrapper reads the trigger, the ammo (FUN_00417c80: [weapon+0xD4]+0x210
+// xor 0x33333333, the call at 0x0050B9D4 passes ecx = [weapon+0xD4]) and the
+// shot cost ([weapon+0x0C]+0x4C, FUN_0050b960.c line 44). On the first tick
+// of a press without enough ammo it plays the ODF's dryFireSound through
+// PlayGlobalSound with Cannon's one-shot setup (control flags 0x1000,
+// priority 0x41 for the player's own unit; FUN_0048efe0.c lines 66-73).
 //
 // Limits: Cannon::Simulate advances at most one alternate slot per tick (as
 // stock cannons do), and the 'gtec' muzzle flash MachineGun::Simulate adds
@@ -50,11 +57,15 @@
 #include "machinegun_cannon_params_policy.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "tracked_vehicle_physics.h"
 
 #include <windows.h>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace BZROpenShim
 {
@@ -63,42 +74,81 @@ namespace BZROpenShim
         namespace
         {
             namespace Policy = MachineGunCannonParamsPolicy;
+            namespace TP = TrackedPhysics;
 
             constexpr size_t kSimulateSlot = 6;
 
             // Weapon fields (GOG 2.2.301; see the header comment).
             constexpr size_t kWeaponClass = 0x08;
+            constexpr size_t kWeaponOrdnance = 0x0C;
+            constexpr size_t kWeaponSoundOwner = 0x10;
+            constexpr size_t kWeaponObj76 = 0x18;
             constexpr size_t kWeaponGroupCount = 0xB8;
             constexpr size_t kWeaponShotTimer = 0xC0;
             constexpr size_t kWeaponCycleTime = 0xCC;
+            constexpr size_t kWeaponAmmoHolder = 0xD4;
             constexpr size_t kWeaponTrigger = 0xD8;
-            constexpr size_t kWeaponLoopSound = 0xE0;
 
             // WeaponClass fields.
+            constexpr size_t kClassOdfName = 0x18; // 8 characters, no extension
             constexpr size_t kClassFireSound = 0x58;
             constexpr size_t kClassShotAlternate = 0x78;
             constexpr size_t kClassSalvoCount = 0x84;
 
+            constexpr size_t kOrdnanceAmmoCost = 0x4C;
+            constexpr size_t kHolderAmmo = 0x210;
+            constexpr uint32_t kAmmoXor = 0x33333333u;
+            constexpr size_t kObj76Flags = 0x14;
+            constexpr uint32_t kObj76UserFlag = 0x10;
+
+            // Sound blocks (as tracked_vehicle_class.cpp; Cannon's one-shot).
+            constexpr size_t kSoundControlBytes = 0x2C;
+            constexpr size_t kSoundPrepBytes = 0x1C;
+            constexpr size_t kSoundControlFlags = 0x10;
+            constexpr uint32_t kSoundOneShotFlags = 0x1000;
+            constexpr size_t kSoundPrepPriority = 0x04;
+            constexpr uint32_t kSoundPriorityUser = 0x41;
+
             constexpr float kParkedTimer = -1.0e9f;
+            constexpr size_t kMaxHeldDry = 256;
+            constexpr size_t kMaxLoggedOdfs = 32;
 
             using FnSimulate = void(__thiscall*)(void* self, float dt);
+            using FnOpenScope = void*(__thiscall*)(void*, const char*);
+            using FnRawGet = const char*(__thiscall*)(void*, uint32_t, uint32_t);
+            using FnPopScope = void(__thiscall*)(void*);
+            using FnSoundInit = void(__cdecl*)(void* block);
+            using FnSoundPlay = void*(__cdecl*)(const char* name, void* owner, void* control, void* prep);
 
             bool g_Installed = false;
             uint32_t g_MachineGunVtable = 0;
             uint32_t g_CannonSimulate = 0;
             void* g_SimulateNext = nullptr;
-            volatile long g_LogBudget = 8;
 
-            void LogBudgeted(const wchar_t* fmt, ...)
+            // Dry fire: null when a resolve missed (dry fire then stays off).
+            FnOpenScope g_OpenScope = nullptr;
+            FnRawGet g_RawGet = nullptr;
+            FnPopScope g_PopScope = nullptr;
+            FnSoundInit g_SoundInitControl = nullptr;
+            FnSoundInit g_SoundInitPrep = nullptr;
+            FnSoundPlay g_SoundPlay = nullptr;
+
+            // Sim thread only, so no locks. Keyed by the packed eight-character
+            // weapon ODF name, so nothing is kept per class pointer across
+            // missions.
+            struct DryFireClass
             {
-                if (InterlockedDecrement(&g_LogBudget) < 0)
-                    return;
-                wchar_t line[256] = {};
-                va_list args;
-                va_start(args, fmt);
-                _vsnwprintf_s(line, _countof(line), _TRUNCATE, fmt, args);
-                va_end(args);
-                Log(L"%ls", line);
+                char sound[Policy::kSoundNameChars] = {};
+            };
+            std::unordered_map<uint64_t, DryFireClass> g_DryFireClasses;
+            // Weapons whose trigger was held while dry last tick.
+            std::unordered_set<const void*> g_HeldDry;
+            std::unordered_set<uint64_t> g_LoggedCannonOdfs;
+
+            void OdfText(uint64_t packed, char (&out)[9])
+            {
+                std::memcpy(out, &packed, sizeof(packed));
+                out[8] = 0;
             }
 
             // Reads what the rule needs. False when a read faults.
@@ -122,28 +172,206 @@ namespace BZROpenShim
                 return true;
             }
 
-            // Logs one line per weapon class (ODF) that switches path, so a live
-            // run shows which ODFs opted in. Sim thread only.
-            void NoteCannonPath(const uint8_t* weapon, const uint8_t* cls, bool alternate, int groupCount,
-                                int salvoCount)
+            bool ReadOdfName(const uint8_t* cls, uint64_t& packed)
             {
-                static const void* s_Seen[8] = {};
-                static size_t s_SeenCount = 0;
-                for (size_t i = 0; i < s_SeenCount; ++i)
-                    if (s_Seen[i] == cls)
-                        return;
-                static bool s_Overflowed = false;
-                if (s_Overflowed)
-                    return;
-                if (s_SeenCount == _countof(s_Seen))
+                __try
                 {
-                    s_Overflowed = true;
-                    Log(L"[MG_CANNON] further weapon classes on the cannon path are not logged\n");
-                    return;
+                    std::memcpy(&packed, cls + kClassOdfName, sizeof(packed));
                 }
-                s_Seen[s_SeenCount++] = cls;
-                LogBudgeted(L"[MG_CANNON] weapon %p fires as a cannon (shotAlternate %d, group %d, salvoCount %d)\n",
-                            weapon, alternate ? 1 : 0, groupCount, salvoCount);
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                return packed != 0;
+            }
+
+            // Logs one line per weapon ODF that switches path, so a live run
+            // shows which ODFs opted in.
+            void NoteCannonPath(const uint8_t* cls, bool alternate, int groupCount, int salvoCount)
+            {
+                uint64_t packed = 0;
+                if (!ReadOdfName(cls, packed) || g_LoggedCannonOdfs.size() >= kMaxLoggedOdfs ||
+                    !g_LoggedCannonOdfs.insert(packed).second)
+                    return;
+                char odf[9];
+                OdfText(packed, odf);
+                Log(L"[MG_CANNON] %hs fires as a cannon (shotAlternate %d, group %d, salvoCount %d)\n", odf,
+                    alternate ? 1 : 0, groupCount, salvoCount);
+            }
+
+            // ---- dry fire -------------------------------------------------
+
+            struct DryFireRead
+            {
+                bool trigger = false;
+                int ammo = 0;
+                int ammoCost = 0;
+                void* soundOwner = nullptr;
+                bool user = false;
+            };
+
+            bool ReadDryFireState(const uint8_t* weapon, DryFireRead& out)
+            {
+                __try
+                {
+                    out.trigger = weapon[kWeaponTrigger] != 0;
+                    const uint8_t* ordnance = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponOrdnance);
+                    const uint8_t* holder = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponAmmoHolder);
+                    if (!ordnance || !holder)
+                        return false;
+                    out.ammoCost = *reinterpret_cast<const int*>(ordnance + kOrdnanceAmmoCost);
+                    out.ammo = static_cast<int>(*reinterpret_cast<const uint32_t*>(holder + kHolderAmmo) ^ kAmmoXor);
+                    out.soundOwner = *reinterpret_cast<void* const*>(weapon + kWeaponSoundOwner);
+                    const uint8_t* obj76 = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponObj76);
+                    out.user = obj76 && (*reinterpret_cast<const uint32_t*>(obj76 + kObj76Flags) & kObj76UserFlag) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                return true;
+            }
+
+            bool ReadTriggerOnly(const uint8_t* weapon, bool& trigger)
+            {
+                __try
+                {
+                    trigger = weapon[kWeaponTrigger] != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                return true;
+            }
+
+            void CopyRaw(const char* value, char (&out)[32])
+            {
+                out[0] = 0;
+                if (!value)
+                    return;
+                for (size_t i = 0; i + 1 < sizeof(out); ++i)
+                {
+                    out[i] = value[i];
+                    if (!value[i])
+                        return;
+                }
+                out[sizeof(out) - 1] = 0;
+            }
+
+            // [WeaponClass] dryFireSound, else [MachineGunClass] dryFireSound.
+            // As walker_free_head.cpp ReadWalkerKeys: outside BuildClass the
+            // scope open loads the ODF (once per ODF: the result is cached).
+            bool ReadDryFireKey(const char* odfFile, char (&raw)[32])
+            {
+                raw[0] = 0;
+                void* scope = nullptr;
+                __try
+                {
+                    g_OpenScope(&scope, odfFile);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                if (!scope)
+                    return false;
+                bool ok = true;
+                __try
+                {
+                    constexpr uint32_t key = TP::OdfHash("dryFireSound");
+                    CopyRaw(g_RawGet(&scope, TP::OdfHash("WeaponClass"), key), raw);
+                    if (!raw[0])
+                        CopyRaw(g_RawGet(&scope, TP::OdfHash("MachineGunClass"), key), raw);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ok = false;
+                }
+                __try
+                {
+                    g_PopScope(&scope);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ok = false;
+                }
+                return ok;
+            }
+
+            const DryFireClass& DryFireClassFor(uint64_t packed)
+            {
+                const auto found = g_DryFireClasses.find(packed);
+                if (found != g_DryFireClasses.end())
+                    return found->second;
+                DryFireClass data{};
+                char odf[9];
+                OdfText(packed, odf);
+                char odfFile[16] = {};
+                std::snprintf(odfFile, sizeof(odfFile), "%.8s.odf", odf);
+                char raw[32];
+                if (!ReadDryFireKey(odfFile, raw))
+                    Log(L"[MG_CANNON] %hs: ODF could not be read; no dry-fire sound\n", odf);
+                else if (raw[0] && !Policy::ParseSoundName(raw, data.sound))
+                    Log(L"[MG_CANNON] %hs: dryFireSound \"%hs\" is not a sound name of 1-15 characters; ignored\n",
+                        odf, raw);
+                else if (data.sound[0])
+                    Log(L"[MG_CANNON] %hs: dryFireSound \"%hs\"\n", odf, data.sound);
+                return g_DryFireClasses.emplace(packed, data).first->second;
+            }
+
+            void PlayDryClick(const char* name, void* owner, bool user)
+            {
+                __try
+                {
+                    alignas(8) uint8_t control[kSoundControlBytes] = {};
+                    alignas(8) uint8_t prep[kSoundPrepBytes] = {};
+                    g_SoundInitControl(control);
+                    *reinterpret_cast<uint32_t*>(control + kSoundControlFlags) = kSoundOneShotFlags;
+                    g_SoundInitPrep(prep);
+                    if (user)
+                        *reinterpret_cast<uint32_t*>(prep + kSoundPrepPriority) = kSoundPriorityUser;
+                    g_SoundPlay(name, owner, control, prep);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            // Runs before either Simulate (MachineGun::Simulate clears the
+            // trigger byte).
+            void DryFireTick(const uint8_t* weapon, const uint8_t* cls, bool singlePlayer)
+            {
+                if (!g_SoundPlay || !singlePlayer)
+                    return;
+                bool heldDry = g_HeldDry.count(weapon) != 0;
+                bool trigger = false;
+                // Cheap exit for the common case: trigger up, no press to end.
+                if (!heldDry && (!ReadTriggerOnly(weapon, trigger) || !trigger))
+                    return;
+                DryFireRead state{};
+                uint64_t packed = 0;
+                const char* sound = nullptr;
+                if (ReadDryFireState(weapon, state) && ReadOdfName(cls, packed))
+                {
+                    const DryFireClass& data = DryFireClassFor(packed);
+                    if (data.sound[0])
+                        sound = data.sound;
+                }
+                const bool click =
+                    Policy::DryFireClick(true, sound != nullptr, state.trigger, state.ammo, state.ammoCost, heldDry);
+                if (heldDry)
+                {
+                    if (g_HeldDry.size() >= kMaxHeldDry)
+                        g_HeldDry.clear(); // weapons freed while held; a press may click twice
+                    g_HeldDry.insert(weapon);
+                }
+                else
+                {
+                    g_HeldDry.erase(weapon);
+                }
+                if (click)
+                    PlayDryClick(sound, state.soundOwner, state.user);
             }
 
             // MachineGun vtable slot 6 (thiscall this, float dt; RET 4).
@@ -157,13 +385,19 @@ namespace BZROpenShim
                 int groupCount = 0;
                 int salvoCount = 0;
                 float cycle = 0.0f;
-                if (!weapon || !ReadState(weapon, cls, alternate, groupCount, salvoCount, cycle) ||
-                    !Policy::UseCannonPath(IsSinglePlayerSession(), alternate, groupCount, salvoCount, cycle))
+                if (!weapon || !ReadState(weapon, cls, alternate, groupCount, salvoCount, cycle))
                 {
                     stock(self, dt);
                     return;
                 }
-                NoteCannonPath(weapon, cls, alternate, groupCount, salvoCount);
+                const bool singlePlayer = IsSinglePlayerSession();
+                DryFireTick(weapon, cls, singlePlayer);
+                if (!Policy::UseCannonPath(singlePlayer, alternate, groupCount, salvoCount, cycle))
+                {
+                    stock(self, dt);
+                    return;
+                }
+                NoteCannonPath(cls, alternate, groupCount, salvoCount);
 
                 float& timer = *reinterpret_cast<float*>(weapon + kWeaponShotTimer);
                 uint8_t& trigger = weapon[kWeaponTrigger];
@@ -183,15 +417,12 @@ namespace BZROpenShim
                     trigger = savedTrigger;
                 }
 
-                // 3: Cannon firing. While the loop plays, its one-shot is
-                // blanked; the sim is single-threaded and the sound helper
-                // copies the name, so blanking the shared class byte for the
-                // call is invisible to other weapons of the class. With the
-                // loop stopped (trigger up, salvo tail) the one-shot plays.
-                const bool loopPlaying = *reinterpret_cast<const uint32_t*>(weapon + kWeaponLoopSound) != 0;
+                // 3: Cannon firing with its one-shot blanked: the loop is the
+                // only fire sound. The sim is single-threaded and the loop
+                // start above already ran, so blanking the shared class byte
+                // for this call is invisible to other weapons of the class.
                 const char savedLead = soundLead;
-                if (loopPlaying)
-                    soundLead = '\0';
+                soundLead = '\0';
                 __try
                 {
                     reinterpret_cast<FnSimulate>(static_cast<uintptr_t>(g_CannonSimulate))(self, dt);
@@ -213,6 +444,32 @@ namespace BZROpenShim
                     !GetModuleHandleExW(flags, reinterpret_cast<LPCWSTR>(&InThisModule), &self))
                     return false;
                 return owner == self;
+            }
+
+            // Dry fire is optional: a missed resolve leaves it off and the
+            // cannon path still installs.
+            void BindDryFire()
+            {
+                const char* const names[] = {
+                    "ParameterDB::OpenScope", "WeaponPresentation::RawGet", "WeaponPresentation::PopScope",
+                    "Sound::InitControl", "Sound::InitPrep", "PlayGlobalSound",
+                };
+                uintptr_t addr[_countof(names)] = {};
+                for (size_t i = 0; i < _countof(names); ++i)
+                {
+                    addr[i] = HookEngine::ResolveNamedAddress(names[i]);
+                    if (!addr[i])
+                    {
+                        Log(L"[MG_CANNON] %hs did not resolve; dryFireSound is off\n", names[i]);
+                        return;
+                    }
+                }
+                g_OpenScope = reinterpret_cast<FnOpenScope>(addr[0]);
+                g_RawGet = reinterpret_cast<FnRawGet>(addr[1]);
+                g_PopScope = reinterpret_cast<FnPopScope>(addr[2]);
+                g_SoundInitControl = reinterpret_cast<FnSoundInit>(addr[3]);
+                g_SoundInitPrep = reinterpret_cast<FnSoundInit>(addr[4]);
+                g_SoundPlay = reinterpret_cast<FnSoundPlay>(addr[5]);
             }
         }
 
@@ -258,6 +515,7 @@ namespace BZROpenShim
                     simulateAddr);
                 return;
             }
+            BindDryFire();
             void* vtableHolder = &g_MachineGunVtable;
             const ComVtablePatch::Result patched = ComVtablePatch::PatchEntry(
                 vtableHolder, kSimulateSlot, reinterpret_cast<void*>(&SimulateHook), g_SimulateNext,
@@ -270,7 +528,8 @@ namespace BZROpenShim
             }
             g_Installed = true;
             Log(L"[MG_CANNON] installed (machinegun ODFs with shotAlternate or salvoCount > 1 fire "
-                L"through Cannon::Simulate with the loop sound; single player only)\n");
+                L"through Cannon::Simulate with the loop sound; dryFireSound %ls; single player only)\n",
+                g_SoundPlay ? L"on" : L"off");
         }
     }
 }

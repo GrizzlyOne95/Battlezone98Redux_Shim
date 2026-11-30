@@ -15,6 +15,10 @@
 // ignores shotAlternate and salvo: it fires every hardpoint on shotDelay.
 // It does apply shotVariance/shotPitch to each shot (FUN_0050b960.c lines
 // 131-139), so those already work on stock machineguns.
+//
+// Dry fire: an optional weapon ODF key, dryFireSound (in [WeaponClass], or
+// [MachineGunClass]), plays once per trigger press while the weapon has
+// less ammo than one shot costs. Stock plays nothing then.
 
 namespace BZROpenShim
 {
@@ -37,6 +41,54 @@ namespace BZROpenShim
             if (salvoCount < 1 || salvoCount > 256)
                 return false;
             return (shotAlternate && groupCount > 1) || salvoCount > 1;
+        }
+
+        // Sound names live in a char[16] like the class fire sound (WeaponClass
+        // +0x58), so at most 15 characters.
+        constexpr int kSoundNameChars = 16;
+
+        // dryFireSound = "click.wav": quotes and surrounding blanks optional.
+        // False (out empty) when the value is empty, holds a blank inside the
+        // name, or is longer than 15 characters.
+        inline bool ParseSoundName(const char* raw, char (&out)[kSoundNameChars])
+        {
+            out[0] = 0;
+            if (!raw)
+                return false;
+            while (*raw == ' ' || *raw == '\t' || *raw == '"')
+                ++raw;
+            int n = 0;
+            while (raw[n] && raw[n] != '"' && raw[n] != ' ' && raw[n] != '\t' && raw[n] != '\r' && raw[n] != '\n')
+            {
+                if (n >= kSoundNameChars - 1)
+                {
+                    out[0] = 0;
+                    return false;
+                }
+                out[n] = raw[n];
+                ++n;
+            }
+            out[n] = 0;
+            for (const char* rest = raw + n; *rest; ++rest)
+                if (*rest != '"' && *rest != ' ' && *rest != '\t' && *rest != '\r' && *rest != '\n')
+                {
+                    out[0] = 0;
+                    return false;
+                }
+            return n > 0;
+        }
+
+        // One tick of the dry-fire rule. heldDry carries "trigger held while
+        // dry" from the last tick. True on the tick the click plays: the first
+        // tick of a press without enough ammo for one shot (ammoCost > 0), or
+        // the tick ammo runs out with the trigger still held.
+        inline bool DryFireClick(bool singlePlayer, bool hasSound, bool trigger, int ammo, int ammoCost,
+                                 bool& heldDry)
+        {
+            const bool dry = singlePlayer && hasSound && trigger && ammoCost > 0 && ammo < ammoCost;
+            const bool click = dry && !heldDry;
+            heldDry = dry;
+            return click;
         }
     }
 }
