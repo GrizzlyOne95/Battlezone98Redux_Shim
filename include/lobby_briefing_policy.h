@@ -114,6 +114,7 @@ namespace BZROpenShim::LobbyBriefingPolicy
     struct CampaignEntry
     {
         std::string missionName;
+        int missionIndex = 0;     // n of [MISSIONn]; 0 when not a number
         std::string missionBG;
         std::string planet;        // as written; only "custom" is shown
         std::string planetDisplay; // .ogv (spin) or .png (still)
@@ -209,6 +210,16 @@ namespace BZROpenShim::LobbyBriefingPolicy
                 inMission = name.size() > 7 && EqualNoCase(name.substr(0, 7), "MISSION");
                 matched = false;
                 current = CampaignEntry();
+                if (inMission)
+                    for (const char ch : name.substr(7))
+                    {
+                        if (ch < '0' || ch > '9' || current.missionIndex > 9999)
+                        {
+                            current.missionIndex = 0;
+                            break;
+                        }
+                        current.missionIndex = current.missionIndex * 10 + (ch - '0');
+                    }
                 continue;
             }
             if (!inMission)

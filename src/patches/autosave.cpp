@@ -19,7 +19,9 @@
 #include "game_state.h"
 #include "memory_access.h"
 #include "native_save_flag.h"
+#include "openshim_assets.h"
 #include "quicksave.h"
+#include "save_label_policy.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -35,7 +37,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <system_error>
+#include <vector>
 
 namespace BZROpenShim
 {
@@ -628,23 +633,83 @@ namespace BZROpenShim
             return true;
         }
 
+        // "CR NSDF 03: The Relic Discovered" for a mission a campaign INI
+        // beside its .bzn lists, else the stem (Docs/AUTOSAVE.md "Slot
+        // labels"). The folder scan runs once per mission, not per save.
+        std::string LookUpMissionTitle(const std::string& stem)
+        {
+            static std::string s_stem;
+            static std::string s_title;
+            if (stem == s_stem)
+                return s_title;
+            s_stem = stem;
+            s_title = stem;
+            namespace Policy = SaveLabelPolicy;
+            constexpr uintmax_t kMaxCampaignIniBytes = 256 * 1024;
+            std::filesystem::path found;
+            try
+            {
+                const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
+                std::vector<std::filesystem::path> roots{ gameDir / "addon" };
+                for (auto& root : Assets::GetContentRootCandidates(gameDir))
+                    roots.push_back(std::move(root));
+                std::error_code ec;
+                std::filesystem::path folder;
+                for (const auto& root : roots)
+                    if (!root.empty() && std::filesystem::is_regular_file(root / (stem + ".bzn"), ec))
+                    {
+                        folder = root;
+                        break;
+                    }
+                if (!folder.empty())
+                    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                    {
+                        const auto& path = it->path();
+                        if (_wcsicmp(path.extension().c_str(), L".ini") != 0)
+                            continue;
+                        const uintmax_t size = std::filesystem::file_size(path, ec);
+                        if (ec || size == 0 || size > kMaxCampaignIniBytes)
+                        {
+                            ec.clear();
+                            continue;
+                        }
+                        std::ifstream in(path, std::ios::binary);
+                        const std::string ini((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                        LobbyBriefingPolicy::CampaignEntry entry;
+                        if (!LobbyBriefingPolicy::FindCampaignEntry(ini, stem, entry))
+                            continue;
+                        const std::string campaign = Policy::DescriptionName(ini);
+                        s_title = Policy::MissionTitle(stem, campaign, entry.missionIndex, entry.missionName);
+                        found = path;
+                        break;
+                    }
+            }
+            catch (...)
+            {
+                s_title = stem;
+            }
+            LogShimA(LogLevel::Info, "autosave", "Save label for %s: '%s' (%s)", stem.c_str(), s_title.c_str(),
+                     found.empty() ? "no campaign entry" : found.filename().string().c_str());
+            return s_title;
+        }
+
         void WriteSaveLabel(const std::filesystem::path& labelPath, const char* suffix)
         {
             // This file is the text drawn on the injected AutoSave load button,
-            // so it is for the player, not for parsing. Naming the mission is
-            // the difference between "AutoSave" and knowing which one it is --
-            // parity with the label EXU writes, without depending on EXU.
+            // so it is for the player, not for parsing. Naming the mission and
+            // the time is the difference between "AutoSave" and knowing which
+            // one it is.
             char missionName[kQueuedLoadNameBufferLen + 1] = {};
             const bool haveMission = SafeReadMissionName(missionName);
+            const std::string title =
+                haveMission ? LookUpMissionTitle(SaveLabelPolicy::MissionStem(missionName)) : std::string();
+            SYSTEMTIME now = {};
+            GetLocalTime(&now);
+            const SaveLabelPolicy::LocalTime when{ now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute };
 
             std::ofstream label(labelPath, std::ios::binary | std::ios::trunc);
             if (label.is_open())
-            {
-                if (haveMission)
-                    label << missionName << " - " << suffix;
-                else
-                    label << suffix;
-            }
+                label << SaveLabelPolicy::FormatLabel(title, suffix, &when);
             else
                 LogShimA(
                     LogLevel::Warn,
