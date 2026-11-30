@@ -43,7 +43,7 @@ Every save is restored in a `__finally`, so a fault in either call cannot leave 
 dryFireSound = "click.wav"
 ```
 
-- Read from `[WeaponClass]`, else `[MachineGunClass]` (stock machinegun ODFs keep `fireSound` in `[WeaponClass]` and have no `[MachineGunClass]` section). Read once per weapon ODF and cached.
+- Read from `[WeaponClass]`, else `[MachineGunClass]` (stock machinegun ODFs keep `fireSound` in `[WeaponClass]` and have no `[MachineGunClass]` section). Read on the first dry press of each weapon class and cached per class (a mod and stock ODF of the same name stay apart); a failed read is retried on the next dry press.
 - Plays once per trigger press while the weapon's ammo is below one shot's cost (`ammo` = `[weapon+0xD4]+0x210` xor `0x33333333`, FUN_00417c80; cost = ordnance `+0x4C`, FUN_0050b960.c line 44), and once when ammo runs out with the trigger held. Holding the trigger does not repeat it.
 - Played as Cannon plays its one-shot: control flags `0x1000`, priority `0x41` on the player's own unit (FUN_0048efe0.c lines 66-73).
 - Absent key: nothing plays (stock behaviour). The name is at most 15 characters (a 16-byte field, as `fireSound`); a longer value or one with a blank inside is logged and ignored.

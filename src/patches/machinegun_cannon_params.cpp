@@ -112,6 +112,7 @@ namespace BZROpenShim
             constexpr float kParkedTimer = -1.0e9f;
             constexpr size_t kMaxHeldDry = 256;
             constexpr size_t kMaxLoggedOdfs = 32;
+            constexpr int kMaxDryClickLogs = 16;
 
             using FnSimulate = void(__thiscall*)(void* self, float dt);
             using FnOpenScope = void*(__thiscall*)(void*, const char*);
@@ -133,17 +134,23 @@ namespace BZROpenShim
             FnSoundInit g_SoundInitPrep = nullptr;
             FnSoundPlay g_SoundPlay = nullptr;
 
-            // Sim thread only, so no locks. Keyed by the packed eight-character
-            // weapon ODF name, so nothing is kept per class pointer across
-            // missions.
+            // Sim thread only, so no locks. Keyed by class pointer and checked
+            // against the packed ODF name: Redux reads an ODF from the folder
+            // of the mission being played, so a mod's gmachgun.odf and the
+            // stock one are different classes and never share an entry. A
+            // failed read is not cached (retried on the next dry press).
             struct DryFireClass
             {
+                uint64_t packed = 0;
                 char sound[Policy::kSoundNameChars] = {};
             };
-            std::unordered_map<uint64_t, DryFireClass> g_DryFireClasses;
+            constexpr size_t kMaxDryFireClasses = 256;
+            std::unordered_map<const void*, DryFireClass> g_DryFireClasses;
+            std::unordered_set<uint64_t> g_LoggedReadFails;
             // Weapons whose trigger was held while dry last tick.
             std::unordered_set<const void*> g_HeldDry;
             std::unordered_set<uint64_t> g_LoggedCannonOdfs;
+            int g_DryClickLogs = 0;
 
             void OdfText(uint64_t packed, char (&out)[9])
             {
@@ -299,28 +306,39 @@ namespace BZROpenShim
                 return ok;
             }
 
-            const DryFireClass& DryFireClassFor(uint64_t packed)
+            // The class's dryFireSound, or empty. Reads the ODF on the first
+            // dry press of each class.
+            DryFireClass DryFireClassFor(const void* cls, uint64_t packed)
             {
-                const auto found = g_DryFireClasses.find(packed);
-                if (found != g_DryFireClasses.end())
+                const auto found = g_DryFireClasses.find(cls);
+                if (found != g_DryFireClasses.end() && found->second.packed == packed)
                     return found->second;
                 DryFireClass data{};
+                data.packed = packed;
                 char odf[9];
                 OdfText(packed, odf);
                 char odfFile[16] = {};
                 std::snprintf(odfFile, sizeof(odfFile), "%.8s.odf", odf);
                 char raw[32];
                 if (!ReadDryFireKey(odfFile, raw))
-                    Log(L"[MG_CANNON] %hs: ODF could not be read; no dry-fire sound\n", odf);
-                else if (raw[0] && !Policy::ParseSoundName(raw, data.sound))
+                {
+                    if (g_LoggedReadFails.size() < kMaxLoggedOdfs && g_LoggedReadFails.insert(packed).second)
+                        Log(L"[MG_CANNON] %hs: ODF could not be read; no dry-fire sound this press\n", odf);
+                    return data;
+                }
+                if (raw[0] && !Policy::ParseSoundName(raw, data.sound))
                     Log(L"[MG_CANNON] %hs: dryFireSound \"%hs\" is not a sound name of 1-15 characters; ignored\n",
                         odf, raw);
                 else if (data.sound[0])
                     Log(L"[MG_CANNON] %hs: dryFireSound \"%hs\"\n", odf, data.sound);
-                return g_DryFireClasses.emplace(packed, data).first->second;
+                if (g_DryFireClasses.size() >= kMaxDryFireClasses)
+                    g_DryFireClasses.clear();
+                g_DryFireClasses[cls] = data;
+                return data;
             }
 
-            void PlayDryClick(const char* name, void* owner, bool user)
+            // 0 = faulted, 1 = PlayGlobalSound returned null, 2 = sound started.
+            int PlayDryClick(const char* name, void* owner, bool user)
             {
                 __try
                 {
@@ -331,10 +349,11 @@ namespace BZROpenShim
                     g_SoundInitPrep(prep);
                     if (user)
                         *reinterpret_cast<uint32_t*>(prep + kSoundPrepPriority) = kSoundPriorityUser;
-                    g_SoundPlay(name, owner, control, prep);
+                    return g_SoundPlay(name, owner, control, prep) ? 2 : 1;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
+                    return 0;
                 }
             }
 
@@ -351,10 +370,14 @@ namespace BZROpenShim
                     return;
                 DryFireRead state{};
                 uint64_t packed = 0;
+                DryFireClass data{};
                 const char* sound = nullptr;
-                if (ReadDryFireState(weapon, state) && ReadOdfName(cls, packed))
+                // Only a dry press needs the key, so a press with ammo never
+                // reads the ODF.
+                if (ReadDryFireState(weapon, state) && state.trigger && state.ammoCost > 0 &&
+                    state.ammo < state.ammoCost && ReadOdfName(cls, packed))
                 {
-                    const DryFireClass& data = DryFireClassFor(packed);
+                    data = DryFireClassFor(cls, packed);
                     if (data.sound[0])
                         sound = data.sound;
                 }
@@ -370,8 +393,19 @@ namespace BZROpenShim
                 {
                     g_HeldDry.erase(weapon);
                 }
-                if (click)
-                    PlayDryClick(sound, state.soundOwner, state.user);
+                if (!click)
+                    return;
+                const int played = PlayDryClick(sound, state.soundOwner, state.user);
+                if (g_DryClickLogs < kMaxDryClickLogs)
+                {
+                    ++g_DryClickLogs;
+                    char odf[9];
+                    OdfText(packed, odf);
+                    static const wchar_t* const kResult[] = { L"faulted", L"no sound handle", L"played" };
+                    Log(L"[MG_CANNON] %hs dry fire: ammo %d < cost %d, %hs %ls%ls\n", odf, state.ammo,
+                        state.ammoCost, sound, kResult[played],
+                        g_DryClickLogs == kMaxDryClickLogs ? L" (further clicks not logged)" : L"");
+                }
             }
 
             // MachineGun vtable slot 6 (thiscall this, float dt; RET 4).
@@ -450,20 +484,26 @@ namespace BZROpenShim
             // cannon path still installs.
             void BindDryFire()
             {
+                // Literal names at each call: patch_registration_tests checks them.
                 const char* const names[] = {
                     "ParameterDB::OpenScope", "WeaponPresentation::RawGet", "WeaponPresentation::PopScope",
                     "Sound::InitControl", "Sound::InitPrep", "PlayGlobalSound",
                 };
-                uintptr_t addr[_countof(names)] = {};
-                for (size_t i = 0; i < _countof(names); ++i)
-                {
-                    addr[i] = HookEngine::ResolveNamedAddress(names[i]);
+                const uintptr_t addr[] = {
+                    HookEngine::ResolveNamedAddress("ParameterDB::OpenScope"),
+                    HookEngine::ResolveNamedAddress("WeaponPresentation::RawGet"),
+                    HookEngine::ResolveNamedAddress("WeaponPresentation::PopScope"),
+                    HookEngine::ResolveNamedAddress("Sound::InitControl"),
+                    HookEngine::ResolveNamedAddress("Sound::InitPrep"),
+                    HookEngine::ResolveNamedAddress("PlayGlobalSound"),
+                };
+                static_assert(_countof(names) == _countof(addr), "one name per address");
+                for (size_t i = 0; i < _countof(addr); ++i)
                     if (!addr[i])
                     {
                         Log(L"[MG_CANNON] %hs did not resolve; dryFireSound is off\n", names[i]);
                         return;
                     }
-                }
                 g_OpenScope = reinterpret_cast<FnOpenScope>(addr[0]);
                 g_RawGet = reinterpret_cast<FnRawGet>(addr[1]);
                 g_PopScope = reinterpret_cast<FnPopScope>(addr[2]);
