@@ -179,7 +179,9 @@ float ose_dust_cover(float up, float noise, float shelter, float concave, float 
     amount = saturate(amount);
     if (amount < 0.002) return 0.0;
     coat = saturate(coat);
-    float settle = smoothstep(lerp(1.0, 0.5, coat), 1.0, up + noise * 0.35) * saturate(coat * 4.0);
+    float settle = 0.0;
+    if (coat > 0.0)
+        settle = smoothstep(lerp(1.0, 0.5, coat) - 0.001, 1.0, up + noise * 0.35) * saturate(coat * 4.0);
     float trapped = saturate(shelter * 1.2 + concave * 0.8) * smoothstep(-0.6, 0.3, up);
     return saturate(max(settle, trapped) * (0.55 + noise * 0.45)) * min(1.0, amount * 3.0) * 0.75;
 }
