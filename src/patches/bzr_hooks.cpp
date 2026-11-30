@@ -1674,6 +1674,7 @@ namespace BZROpenShim
             {"InstallEmissionLightFixIfPossible", &InstallEmissionLightFixIfPossible},
             {"InstallOrdnanceEntityLeakFixIfPossible", &InstallOrdnanceEntityLeakFixIfPossible},
             {"InstallDayWreckerSpawnFallIfPossible", &InstallDayWreckerSpawnFallIfPossible},
+            {"InstallMachineGunCannonParamsIfPossible", &InstallMachineGunCannonParamsIfPossible},
             {"VerifyExpectedOgreExportsIfPossible", &VerifyExpectedOgreExportsIfPossible},
             {"InitializeJetFlamesConfig", &InitializeJetFlamesConfig},
             {"InitializeUnitVoConfig", &InitializeUnitVoConfig},
