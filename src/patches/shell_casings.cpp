@@ -244,10 +244,11 @@ namespace BZROpenShim
                 SC::WeaponKind kind;
                 int ammoCost;
                 SC::CasingType casingType;
+                float casingLength; // 0 = casingType length
                 char odf[20];
                 char mesh[128];
             };
-            struct ClassCasing { std::array<char, 20> odf{}; char mesh[128] = {}; SC::CasingType type = SC::CasingType::None; };
+            struct ClassCasing { std::array<char, 20> odf{}; char mesh[128] = {}; SC::CasingType type = SC::CasingType::None; float length = 0.0f; };
             std::unordered_map<void*, ClassCasing> g_ClassCasings; // bounded; lookup never allocates
             bool g_ClassCasingOverflow = false;
             std::array<PendingShot, kMaxPendingShots> g_Pending;
@@ -943,7 +944,7 @@ namespace BZROpenShim
                 }
 
                 const SC::KindDefaults defaults = SC::DefaultsFor(shot.kind);
-                const float length = SC::CasingTypeLength(shot.casingType);
+                const float length = shot.casingLength > 0.0f ? shot.casingLength : SC::CasingTypeLength(shot.casingType);
                 SC::EjectParams params;
                 params.barrelLength = defaults.barrelLength;
                 params.speed = defaults.speed;
@@ -1175,11 +1176,13 @@ namespace BZROpenShim
                     return;
                 shot.casingType = g_ClassCasingOverflow ? SC::CasingType::None : SC::StockCasingType(shot.odf);
                 shot.mesh[0] = 0;
+                shot.casingLength = 0.0f;
                 const auto authored = g_ClassCasings.find(weaponClass);
                 if (authored != g_ClassCasings.end() &&
                     std::strncmp(authored->second.odf.data(), shot.odf, sizeof(shot.odf)) == 0)
                 {
                     shot.casingType = authored->second.type;
+                    shot.casingLength = authored->second.length;
                     std::memcpy(shot.mesh, authored->second.mesh, sizeof(shot.mesh));
                 }
                 if (shot.casingType == SC::CasingType::None) { ++g_StatFiltered; return; }
@@ -1472,7 +1475,8 @@ namespace BZROpenShim
             return reinterpret_cast<void*>(&WeaponPresentation::NativeBridges::CannonOrdnanceCallBridge);
         }
 
-        void ObserveShellCasingClass(void* objectClass, const char* casingType, const char* casingMesh) noexcept
+        void ObserveShellCasingClass(void* objectClass, const char* casingType, const char* casingMesh,
+                                     const char* casingLength) noexcept
         {
             if (!objectClass || !IsShellCasingsEnabled()) return;
             // The class contains the original ODF filename, not its 8-byte tag.
@@ -1482,9 +1486,10 @@ namespace BZROpenShim
             try
             {
                 g_ClassCasings.erase(objectClass);
-                if (!read || (!casingType && !casingMesh)) return; // missing: conservative stock fallback
+                if (!read || (!casingType && !casingMesh && !casingLength)) return; // missing: conservative stock fallback
                 entry.type = casingType ? SC::ParseCasingType(casingType) : SC::StockCasingType(entry.odf.data());
                 if (casingMesh && !SC::ParseCasingMesh(casingMesh, entry.mesh)) entry.type = SC::CasingType::None;
+                if (casingLength) entry.length = SC::ParseCasingLength(casingLength);
                 if (g_ClassCasings.size() < 512) g_ClassCasings.emplace(objectClass, entry);
                 else g_ClassCasingOverflow = true; // cannot lose an explicit "none" and emit stock brass
             }

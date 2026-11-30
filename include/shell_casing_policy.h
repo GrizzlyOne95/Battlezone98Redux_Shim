@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdlib>
 #include <string_view>
 
 namespace BZROpenShim::ShellCasings
@@ -70,5 +71,24 @@ namespace BZROpenShim::ShellCasings
         case CasingType::Large: return 0.40f;
         default: return 0.0f;
         }
+    }
+
+    // Optional explicit case length in meters (fit the brass to the fired
+    // shell). Overrides the casingType size, never enables brass by itself.
+    // 0 = use the casingType length; malformed or out of range fails to 0.
+    inline float ParseCasingLength(std::string_view value) noexcept
+    {
+        const auto begin = value.find_first_not_of(" \t\r\n");
+        if (begin == value.npos) return 0.0f;
+        value = value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+            value = value.substr(1, value.size() - 2);
+        char text[32] = {};
+        if (value.empty() || value.size() >= sizeof(text)) return 0.0f;
+        for (size_t i = 0; i < value.size(); ++i) text[i] = value[i];
+        char* end = nullptr;
+        const float length = std::strtof(text, &end);
+        if (end != text + value.size() || !(length >= 0.02f && length <= 2.0f)) return 0.0f;
+        return length;
     }
 }
