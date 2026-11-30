@@ -53,7 +53,11 @@ param(
     [string]$ReportDir = '',
     [ValidateRange(5, 600)][int]$HeartbeatGapSeconds = 30,
     [ValidateRange(3, 600)][int]$StallFailSeconds = 30,
-    [string]$AnalyzeOnly = ''
+    [string]$AnalyzeOnly = '',
+    # A caller that already holds bzr_livetest.lock (tools/Build-DxbcSeedPack.ps1)
+    # passes the lock file's exact contents: the run then uses that lock instead
+    # of taking one, and leaves it in place for the caller to remove.
+    [string]$HeldLockToken = ''
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
@@ -487,8 +491,13 @@ if (@(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue).Count
     throw 'Refusing to start while another Battlezone process is running'
 }
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
-if (Test-Path -LiteralPath $lock) { throw "Live-test lock held: $(Get-Content -LiteralPath $lock -Raw)" }
-[IO.File]::WriteAllText($lock, "Run-BZRModeStress.ps1 pid=$PID $(Get-Date -Format o)")
+if ($HeldLockToken) {
+    $holder = if (Test-Path -LiteralPath $lock) { (Get-Content -LiteralPath $lock -Raw).Trim() } else { '' }
+    if ($holder -ne $HeldLockToken.Trim()) { throw "-HeldLockToken given, but the live-test lock is not the caller's: '$holder'" }
+} else {
+    if (Test-Path -LiteralPath $lock) { throw "Live-test lock held: $(Get-Content -LiteralPath $lock -Raw)" }
+    [IO.File]::WriteAllText($lock, "Run-BZRModeStress.ps1 pid=$PID $(Get-Date -Format o)")
+}
 
 $meta = [ordered]@{
     planPath = $PlanPath; renderer = $Renderer; startedLocal = $null; locked = 'unknown'
@@ -642,7 +651,7 @@ try {
             Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
             Remove-Item -LiteralPath $b.backup -Force
         }
-        Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
+        if (-not $HeldLockToken) { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }
     }
     [IO.File]::WriteAllText((Join-Path $ReportDir 'run.json'), ($meta | ConvertTo-Json -Depth 6))
 }

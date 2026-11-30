@@ -30,6 +30,10 @@ The candidate must pass the repository's normal Build Win32 workflow, including:
 
 A tagged GitHub release must pass the same gates before publication.
 
+## DXBC seed pack
+
+Before freezing the candidate, rebuild `resources/renderer/enhanced/openshim_dxbc_seed.pack` with the release DLL: `pwsh -NoProfile -File tools/Build-DxbcSeedPack.ps1 -Dll <release openshim.dll> -Verify` (about an hour on GOG; it warms the shell, Instant Action, the LAN game room and every Campaign Reimagined mission from an empty cache). Seed entries only hit when the DLL and shader sources match the build that produced them, so any shader or D3DCompile change since the last pack makes it stale. Commit the new pack when its verify line shows the CR mission compiling few or no shaders. If only the verify step failed, rerun it alone with `-VerifyOnly` (a few minutes).
+
 ## GOG 2.2.301
 
 Test the exact release candidate files on the supported GOG executable.
