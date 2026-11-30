@@ -29,7 +29,7 @@ static const char* const kShimCategoryVideo[] = {
     kShimRowEffects, kShimRowMenuTheme, kShimRowPerformance };
 static const char* const kShimCategoryEffects[] = {
     "Faction-Specific VFX", "Destruction Chunks",
-    "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth" };
+    "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Mesh-Accurate Impacts" };
 static const char* const kShimCategoryLighting[] = {
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
     "AI Headlights", "Pilot Flashlight", "Pilot Light Color", "Pilot Light Beam",
@@ -77,10 +77,10 @@ static const char* const kShimCategoryRtsOverlays[] = {
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
     "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Satellite Fog", "Attack Neutrals",
-    "Rally Points", "Extended Unit Cap", kShimRowAiBehavior };
+    "Rally Points", "Extended Unit Cap", "Mesh-Accurate Hits", kShimRowAiBehavior };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
-    "AI Mine Volley", "AI ODF Tuning" };
+    "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence" };
 static const char* const kShimCategoryFixes[] = {
     "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
@@ -96,7 +96,7 @@ static const char* const kShimCategorySystem[] = {
     "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Briefing Pages", "Database",
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
-    "Per-Frame Mouse", "GPU Skinning", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
+    "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
     "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 
 struct ShimSettingsCategory

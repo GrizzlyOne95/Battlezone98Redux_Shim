@@ -619,6 +619,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::ReadOnNextUse,
       "DX11 only: animate craft on the GPU instead of the CPU, freeing CPU time with many "
       "craft on screen. Edges may differ from stock by a fraction of a pixel. Next mission." },
+    // Read when a mission starts; absent key = off, so defaultIndex 1 selects "0" (Off).
+    { "GPU Instancing", "Experimental", "GpuInstancing", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Experimental. DX11 only, needs GPU Skinning: craft that share a mesh are drawn in one "
+      "batch instead of one by one. Any fault turns it off until restart. Next mission." },
     // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
     { "Primary Monitor Fix", "Graphics", "D3D11PrimaryMonitor", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
@@ -696,6 +702,18 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "An out-of-reach attack order makes your howitzer pack up, drive toward the target, "
       "then deploy and fire once in reach. Your team only. Single player only. Restart "
       "required." },
+    // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
+    { "Turret Attack Orders", "SinglePlayer", "TurretAttackOrders", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Your turret tanks accept ATTACK orders: they pack up, close in, deploy and fire. "
+      "Your team only. Single player only. Restart required." },
+    // Read once at startup; absent key = off, so defaultIndex 1 selects "0" (Off).
+    { "Daywrecker Defence", "SinglePlayer", "DaywreckerDefence", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Units can be ordered to ATTACK an incoming enemy Daywrecker or Comet, and nearby units "
+      "dodge it the way stock AI dodges ordnance. Single player only. Restart required." },
     { "AI Mine Volley", "SinglePlayer", "AiWeaponMaskMinelayer", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -996,6 +1014,18 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Experimental vehicle contact against legacy hull geometry. All supported vehicles; single player, GOG only. Restart required." },
+    // Read once at startup; absent key = off, so defaultIndex 1 selects "0" (Off).
+    { "Mesh-Accurate Hits", "SinglePlayer", "MeshAccurateHits", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Trial. Shots hit a craft's real mesh: a shot that passes between parts misses and keeps "
+      "flying. Single player, GOG only. Restart required." },
+    // Read once at startup; absent key = off, so defaultIndex 1 selects "0" (Off).
+    { "Mesh-Accurate Impacts", "Display", "MeshAccurateImpacts", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Impact sparks and explosions are drawn where a shot meets the hull, not on the hit "
+      "sphere. Damage is unchanged. Single player, GOG only. Restart required." },
     { "APC Allied Deploy", "Fixes", "ApcAlliedTargetDeploy", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1259,14 +1289,14 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "BriefingPages", "0" }, { "Database", "0" }, { "LobbyBriefing", "0" },
     { "MapFilterExtras", "0" }, { "Enabled", "0" }, { "QuickSaveEnabled", "0" }, { "WeaponConvergence", "0" },
     { "MuzzleFlash", "0" }, { "MeshRecoil", "0" }, { "ShellCasings", "0" }, { "LaserSight", "0" },
-    { "SkinnedGibs", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "PlayerReticleConvergence", "0" },
+    { "SkinnedGibs", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "GpuInstancing", "0" }, { "PlayerReticleConvergence", "0" },
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" },
     { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
-    { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" },
+    { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
     { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },
