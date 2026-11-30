@@ -27,4 +27,8 @@ int main()
     Check(CasingTypeLength(CasingType::None) == 0, "disabled length");
     Check(CasingTypeLength(CasingType::Small) < CasingTypeLength(CasingType::Medium) &&
         CasingTypeLength(CasingType::Medium) < CasingTypeLength(CasingType::Large), "ordered sizes");
+    Check(ParseCasingLength(" \"0.6\"\r\n") == 0.6f, "quoted length");
+    Check(ParseCasingLength("2") == 2.0f && ParseCasingLength("0.02") == 0.02f, "length bounds inclusive");
+    for (auto value : {"", "0", "0.01", "2.5", "-1", "0.6m", "abc", "nan", "inf", "\"0.6"})
+        Check(ParseCasingLength(value) == 0.0f, "invalid length falls back to type");
 }

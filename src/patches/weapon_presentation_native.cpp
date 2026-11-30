@@ -260,8 +260,11 @@ namespace BZROpenShim::Hooks
             const auto casingStatus = ReadValue(scope, Policy::Hash("WeaponClass"), Policy::Hash("casingType"), casing);
             char casingMesh[kMaxValueBytes] = {};
             const auto meshStatus = ReadValue(scope, Policy::Hash("WeaponClass"), Policy::Hash("casingMesh"), casingMesh);
+            char casingLength[kMaxValueBytes] = {};
+            const auto lengthStatus = ReadValue(scope, Policy::Hash("WeaponClass"), Policy::Hash("casingLength"), casingLength);
             ObserveShellCasingClass(objectClass, casingStatus == ValueStatus::Missing ? nullptr : casing,
-                meshStatus == ValueStatus::Missing ? nullptr : meshStatus == ValueStatus::Present ? casingMesh : "\"");
+                meshStatus == ValueStatus::Missing ? nullptr : meshStatus == ValueStatus::Present ? casingMesh : "\"",
+                lengthStatus == ValueStatus::Present ? casingLength : nullptr);
             if (!g_Ready) return;
             g_FlashClasses.erase(objectClass); // failed/reloaded read cannot retain stale configuration
             try

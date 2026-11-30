@@ -72,6 +72,10 @@ resource cache key. Resolution happens outside the firing hook, once per choice.
 Author one rigid case centred at the origin, unit length 1 along local +Z,
 base at Z=-0.5 and mouth at Z=+0.5. The type uniformly scales the entire mesh
 by 0.12/0.24/0.40; collision still uses the existing approximate casing sphere.
+Optional `casingLength = 0.6` (meters, 0.02-2.0) replaces the type length so
+a case can fit its fired shell; the mesh, collision sphere and rest height all
+scale with it. It never enables brass by itself; malformed or out-of-range
+values fall back to the type length. Read at the same ODF scope seam.
 The mesh supplies its material names; there is no separate casingMaterial key.
 CR's `ODF/gminigun.odf` includes a commented, regeneration-safe example.
 
