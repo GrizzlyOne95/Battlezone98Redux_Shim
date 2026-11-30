@@ -12,7 +12,9 @@
 // (+0x8C/+0x90; MachineGunClass ctor 0x0050BFD0 chains the Cannon ODF load
 // 0x0048F940), and Regroup gives each alternating weapon its slot
 // index/count (weapon +0xB4/+0xB8). MachineGun::Simulate (0x0050B960)
-// ignores all of them: it fires every hardpoint on shotDelay, dead ahead.
+// ignores shotAlternate and salvo: it fires every hardpoint on shotDelay.
+// It does apply shotVariance/shotPitch to each shot (FUN_0050b960.c lines
+// 131-139), so those already work on stock machineguns.
 
 namespace BZROpenShim
 {
@@ -20,13 +22,13 @@ namespace BZROpenShim
     {
         // True when the weapon should fire through Cannon::Simulate.
         // shotAlternate only matters with more than one weapon in the group;
-        // a salvo needs salvoCount > 1; any non-zero shotVariance or
-        // shotPitch opts in too (stock machinegun ODFs set none of these).
-        // cycleTime (weapon +0xCC, set by the
+        // a salvo needs salvoCount > 1 (stock machinegun ODFs set neither).
+        // shotVariance/shotPitch are not a trigger: stock MG Simulate already
+        // applies them per shot. cycleTime (weapon +0xCC, set by the
         // Cannon constructor) and groupCount must be sane or Cannon::Simulate
         // would divide by zero or never fire; stock MG Simulate runs then.
         inline bool UseCannonPath(bool singlePlayer, bool shotAlternate, int groupCount, int salvoCount,
-                                  float cycleTime, float shotVariance = 0.0f, float shotPitch = 0.0f)
+                                  float cycleTime)
         {
             if (!singlePlayer)
                 return false;
@@ -34,9 +36,7 @@ namespace BZROpenShim
                 return false;
             if (salvoCount < 1 || salvoCount > 256)
                 return false;
-            // NaN compares unequal to 0 but fails both > and <, so it stays out.
-            const bool aimed = shotVariance > 0.0f || shotVariance < 0.0f || shotPitch > 0.0f || shotPitch < 0.0f;
-            return (shotAlternate && groupCount > 1) || salvoCount > 1 || aimed;
+            return (shotAlternate && groupCount > 1) || salvoCount > 1;
         }
     }
 }

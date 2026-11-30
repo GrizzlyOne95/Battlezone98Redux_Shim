@@ -1,7 +1,7 @@
 // machinegun_cannon_params.cpp
 // BZR Open Shim - MachineGun cannon parameters: a machinegun ODF that sets
-// shotAlternate = 1 (with more than one weapon in the group), salvoCount > 1,
-// or a non-zero shotVariance or shotPitch fires through Cannon::Simulate's firing logic, and keeps
+// shotAlternate = 1 (with more than one weapon in the group) or
+// salvoCount > 1 fires through Cannon::Simulate's firing logic, and keeps
 // the machinegun's looping fire sound.
 //
 // Stock (GOG 2.2.301): MachineGun : Cannon (the MachineGun ctor 0x0050B8D0
@@ -11,8 +11,10 @@
 // shotPitch (class +0x8C/+0x90; MachineGunClass ctor 0x0050BFD0 chains the
 // Cannon ODF load 0x0048F940), the Regroup slot
 // index/count (weapon +0xB4/+0xB8) and the cycle time (weapon +0xCC, set by
-// the Cannon ctor). MachineGun::Simulate (0x0050B960) ignores them: it fires
-// every hardpoint each shotDelay, with a looping sound (flags 0x1001) held in
+// the Cannon ctor). MachineGun::Simulate (0x0050B960) ignores alternate and
+// salvo (it applies shotVariance/shotPitch per shot itself, FUN_0050b960.c
+// lines 131-139, so those are not a trigger): it fires every hardpoint each
+// shotDelay, with a looping sound (flags 0x1001) held in
 // weapon +0xE0 while the trigger is down. Cannon::Simulate (0x0048EFE0)
 // honours them and plays a one-shot sound (flags 0x1000) per salvo.
 //
@@ -76,8 +78,6 @@ namespace BZROpenShim
             constexpr size_t kClassFireSound = 0x58;
             constexpr size_t kClassShotAlternate = 0x78;
             constexpr size_t kClassSalvoCount = 0x84;
-            constexpr size_t kClassShotVariance = 0x8C;
-            constexpr size_t kClassShotPitch = 0x90;
 
             constexpr float kParkedTimer = -1.0e9f;
 
@@ -103,7 +103,7 @@ namespace BZROpenShim
 
             // Reads what the rule needs. False when a read faults.
             bool ReadState(const uint8_t* weapon, uint8_t*& cls, bool& alternate, int& groupCount,
-                           int& salvoCount, float& cycle, float& variance, float& pitch)
+                           int& salvoCount, float& cycle)
             {
                 __try
                 {
@@ -112,8 +112,6 @@ namespace BZROpenShim
                         return false;
                     alternate = cls[kClassShotAlternate] != 0;
                     salvoCount = *reinterpret_cast<const int*>(cls + kClassSalvoCount);
-                    variance = *reinterpret_cast<const float*>(cls + kClassShotVariance);
-                    pitch = *reinterpret_cast<const float*>(cls + kClassShotPitch);
                     groupCount = *reinterpret_cast<const int*>(weapon + kWeaponGroupCount);
                     cycle = *reinterpret_cast<const float*>(weapon + kWeaponCycleTime);
                 }
@@ -127,19 +125,25 @@ namespace BZROpenShim
             // Logs one line per weapon class (ODF) that switches path, so a live
             // run shows which ODFs opted in. Sim thread only.
             void NoteCannonPath(const uint8_t* weapon, const uint8_t* cls, bool alternate, int groupCount,
-                                int salvoCount, float variance, float pitch)
+                                int salvoCount)
             {
                 static const void* s_Seen[8] = {};
                 static size_t s_SeenCount = 0;
                 for (size_t i = 0; i < s_SeenCount; ++i)
                     if (s_Seen[i] == cls)
                         return;
-                if (s_SeenCount >= _countof(s_Seen))
+                static bool s_Overflowed = false;
+                if (s_Overflowed)
                     return;
+                if (s_SeenCount == _countof(s_Seen))
+                {
+                    s_Overflowed = true;
+                    Log(L"[MG_CANNON] further weapon classes on the cannon path are not logged\n");
+                    return;
+                }
                 s_Seen[s_SeenCount++] = cls;
-                LogBudgeted(L"[MG_CANNON] weapon %p fires as a cannon (shotAlternate %d, group %d, salvoCount %d, "
-                            L"shotVariance %.4f, shotPitch %.4f)\n",
-                            weapon, alternate ? 1 : 0, groupCount, salvoCount, variance, pitch);
+                LogBudgeted(L"[MG_CANNON] weapon %p fires as a cannon (shotAlternate %d, group %d, salvoCount %d)\n",
+                            weapon, alternate ? 1 : 0, groupCount, salvoCount);
             }
 
             // MachineGun vtable slot 6 (thiscall this, float dt; RET 4).
@@ -153,16 +157,13 @@ namespace BZROpenShim
                 int groupCount = 0;
                 int salvoCount = 0;
                 float cycle = 0.0f;
-                float variance = 0.0f;
-                float pitch = 0.0f;
-                if (!weapon || !ReadState(weapon, cls, alternate, groupCount, salvoCount, cycle, variance, pitch) ||
-                    !Policy::UseCannonPath(IsSinglePlayerSession(), alternate, groupCount, salvoCount, cycle,
-                                           variance, pitch))
+                if (!weapon || !ReadState(weapon, cls, alternate, groupCount, salvoCount, cycle) ||
+                    !Policy::UseCannonPath(IsSinglePlayerSession(), alternate, groupCount, salvoCount, cycle))
                 {
                     stock(self, dt);
                     return;
                 }
-                NoteCannonPath(weapon, cls, alternate, groupCount, salvoCount, variance, pitch);
+                NoteCannonPath(weapon, cls, alternate, groupCount, salvoCount);
 
                 float& timer = *reinterpret_cast<float*>(weapon + kWeaponShotTimer);
                 uint8_t& trigger = weapon[kWeaponTrigger];
@@ -268,8 +269,8 @@ namespace BZROpenShim
                 return;
             }
             g_Installed = true;
-            Log(L"[MG_CANNON] installed (machinegun ODFs with shotAlternate, salvoCount > 1, shotVariance or "
-                L"shotPitch fire through Cannon::Simulate with the loop sound; single player only)\n");
+            Log(L"[MG_CANNON] installed (machinegun ODFs with shotAlternate or salvoCount > 1 fire "
+                L"through Cannon::Simulate with the loop sound; single player only)\n");
         }
     }
 }
