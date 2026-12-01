@@ -1298,13 +1298,16 @@ namespace BZROpenShim
         }
 
         // PersonProcess::DoWait looks for an empty craft within 100 m every
-        // wait tick. A player-team person with an order that is not idle
-        // (IsIdle) skips that search, so a Follow or Defend does not end in
-        // the nearest seat; after Go To ends the order is clear and the stock
-        // search seats the pilot in an empty craft at the destination.
-        inline bool SuppressPersonGetIn(bool active, bool playerTeam, bool isUser, int currentWhat, int pendingWhat)
+        // wait tick. A player-team person this feature made selectable
+        // (touched: the reticle offered it or X/J added it) with an order that
+        // is not idle (IsIdle) skips that search, so a Follow or Defend does
+        // not end in the nearest seat; after Go To ends the order is clear and
+        // the stock search seats the pilot in an empty craft at the
+        // destination. Persons only mission Lua or an AIP ordered stay stock.
+        inline bool SuppressPersonGetIn(bool active, bool playerTeam, bool isUser, bool touched, int currentWhat,
+                                        int pendingWhat)
         {
-            return active && playerTeam && !isUser && !IsIdle(currentWhat, pendingWhat);
+            return active && playerTeam && !isUser && touched && !IsIdle(currentWhat, pendingWhat);
         }
     }
 }

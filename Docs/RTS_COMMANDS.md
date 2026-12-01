@@ -348,9 +348,12 @@ category or command-bar slot (their team slot stays -1).
 - **Seats.** PersonProcess::DoWait (0x005A4500) looks for an empty craft
   within 100 m every wait tick (FUN_005a4500.c lines 14-18). The row
   `PersonOrdersDoWaitGetEmptyVehicleCall` (call 0x005A4559) is redirected:
-  a player-team person (not the player) whose current or pending order is
-  not idle (`SuppressPersonGetIn`, the `IsIdle` rule) gets no craft, so a
-  Follow or Defend does not end in the nearest seat. Go To clears the order
+  a player-team person (not the player) that this feature made selectable
+  (the reticle offered it or X/J added it) and whose current or pending
+  order is not idle (`SuppressPersonGetIn`, the `IsIdle` rule) gets no
+  craft, so a Follow or Defend does not end in the nearest seat. The mark
+  clears when its order goes idle; persons that only mission Lua or an AIP
+  ordered keep the stock seat search. Go To clears the order
   on arrival, so the stock search then seats a pilot sent to an empty
   craft. DoUState1's call (0x005A471C) stays stock.
 - **Log.** `[RTS] person orders enabled=%d sp=%d hooks=%d active=%d` on

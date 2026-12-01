@@ -232,13 +232,14 @@ namespace
         Check(PersonReticleCommand(0, true, 0, 0, true, true, true) == 0, "the player's own pilot");
         Check(PersonReticleCommand(4, true, 0, 0, true, true, false) == 4, "a stock answer is kept");
 
-        Check(SuppressPersonGetIn(true, true, false, 3, 0), "Go To in progress skips the seat search");
-        Check(SuppressPersonGetIn(true, true, false, 0, 5), "pending Follow skips the seat search");
-        Check(!SuppressPersonGetIn(true, true, false, 0, 0), "no order: stock seat search");
-        Check(!SuppressPersonGetIn(true, true, false, 1, 2), "select/stop count as idle");
-        Check(!SuppressPersonGetIn(false, true, false, 3, 0), "inactive: stock");
-        Check(!SuppressPersonGetIn(true, false, false, 3, 0), "other teams: stock");
-        Check(!SuppressPersonGetIn(true, true, true, 3, 0), "the player: stock");
+        Check(SuppressPersonGetIn(true, true, false, true, 3, 0), "Go To in progress skips the seat search");
+        Check(SuppressPersonGetIn(true, true, false, true, 0, 5), "pending Follow skips the seat search");
+        Check(!SuppressPersonGetIn(true, true, false, true, 0, 0), "no order: stock seat search");
+        Check(!SuppressPersonGetIn(true, true, false, true, 1, 2), "select/stop count as idle");
+        Check(!SuppressPersonGetIn(false, true, false, true, 3, 0), "inactive: stock");
+        Check(!SuppressPersonGetIn(true, false, false, true, 3, 0), "other teams: stock");
+        Check(!SuppressPersonGetIn(true, true, true, true, 3, 0), "the player: stock");
+        Check(!SuppressPersonGetIn(true, true, false, false, 3, 0), "a Lua/AIP order on an untouched person: stock");
     }
 
     void TestCycles()

@@ -1338,6 +1338,51 @@ namespace BZROpenShim::Hooks
 
         // Game thread. Writes the person menu (Go To, Follow Me, Attack,
         // Defend) into the object's ModeList, keeping its active slot.
+        // Persons this feature made selectable (reticle offer, X/J), until
+        // their order goes idle. Only these skip the DoWait seat search, so
+        // mission Lua and AIP orders on own persons stay stock. A full table
+        // drops new entries (stock behaviour for them).
+        constexpr int kPersonTouchedMax = 64;
+        std::atomic<uint32_t> g_PersonTouched[kPersonTouchedMax] = {};
+
+        void MarkPersonTouched(void* obj)
+        {
+            const uint32_t handle = SafeGetHandle(obj);
+            if (handle == 0)
+                return;
+            for (auto& slot : g_PersonTouched)
+                if (slot.load(std::memory_order_relaxed) == handle)
+                    return;
+            for (auto& slot : g_PersonTouched)
+            {
+                uint32_t empty = 0;
+                if (slot.compare_exchange_strong(empty, handle))
+                    return;
+            }
+        }
+
+        bool TakePersonTouched(uint32_t handle, bool clear)
+        {
+            if (handle == 0)
+                return false;
+            for (auto& slot : g_PersonTouched)
+            {
+                if (slot.load(std::memory_order_relaxed) == handle)
+                {
+                    if (clear)
+                        slot.store(0);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void ResetPersonTouched()
+        {
+            for (auto& slot : g_PersonTouched)
+                slot.store(0);
+        }
+
         void FillPersonModeList(void* obj)
         {
             const uintptr_t list = reinterpret_cast<uintptr_t>(obj) + kModeListOffset;
@@ -1354,7 +1399,10 @@ namespace BZROpenShim::Hooks
         void PrepareSelect(void* obj, Policy::Family family)
         {
             if (family == Policy::Family::Person)
+            {
                 FillPersonModeList(obj);
+                MarkPersonTouched(obj);
+            }
         }
 
         // Person vtable slot 23 (UpdateModeList): the stock empty method, then
@@ -1373,6 +1421,11 @@ namespace BZROpenShim::Hooks
             const int stock = g_FnObjectAimGetCommand(self, target);
             if (stock != 0 || !target || !g_PersonOrdersActive.load(std::memory_order_acquire))
                 return stock;
+            // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
+            // GetCommand delegates to the first selected unit's vtable+0x34
+            // when it is > 0 (FUN_0045bbe0.c lines 10-13).
+            // PersonReticleCommand requires selectNum == 0, so that delegate
+            // answer is never overridden.
             int selectNum = -1;
             int panelMode = -1;
             if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) ||
@@ -1386,6 +1439,7 @@ namespace BZROpenShim::Hooks
             if (result != stock)
             {
                 FillPersonModeList(target);
+                MarkPersonTouched(target);
                 if (target != s_lastLogged)
                     PersonLog(L"[RTS] person orders: reticle offers select for person handle=0x%08X\n",
                                 SafeGetHandle(target));
@@ -1405,14 +1459,22 @@ namespace BZROpenShim::Hooks
             int pending = 0;
             const bool playerTeam = IsPlayerTeam(owner);
             const bool isUser = owner == UserObject();
+            const uint32_t ownerHandle = SafeGetHandle(owner);
+            bool suppress = false;
             if (ReadInt(base + RtsPlacement::kCurrentRecordOffset + RtsPlacement::kRecordWhatOffset, current) &&
-                ReadInt(base + RtsPlacement::kPendingRecordOffset + RtsPlacement::kRecordWhatOffset, pending) &&
-                Policy::SuppressPersonGetIn(true, playerTeam, isUser, current, pending))
+                ReadInt(base + RtsPlacement::kPendingRecordOffset + RtsPlacement::kRecordWhatOffset, pending))
+            {
+                // An idle person leaves the touched set: a later Lua/AIP order
+                // on it stays stock until the player selects it again.
+                const bool touched = TakePersonTouched(ownerHandle, Policy::IsIdle(current, pending));
+                suppress = Policy::SuppressPersonGetIn(true, playerTeam, isUser, touched, current, pending);
+            }
+            if (suppress)
             {
                 // Change-only: DoWait runs every AI tick.
                 static uint32_t s_lastHandle = 0;
                 static int s_lastWhat = -1;
-                const uint32_t handle = SafeGetHandle(owner);
+                const uint32_t handle = ownerHandle;
                 const int what = current != 0 ? current : pending;
                 if (handle != s_lastHandle || what != s_lastWhat)
                 {
@@ -2934,7 +2996,7 @@ namespace BZROpenShim::Hooks
         MarkParts();
         const bool all = SmartMenuPartsReady() && g_TargetReady && g_AreaReady && HoldHooksReady() &&
                          g_HoldClickReady && g_LabelReady && BuildNavPartsReady() && g_IdleReady && g_AlertsReady &&
-                         g_FollowReady && PersonHooksReady();
+                         g_FollowReady;
         if (all || s_attempts >= kMaxInstallAttempts)
         {
             s_done = true;
@@ -2946,6 +3008,14 @@ namespace BZROpenShim::Hooks
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",
                 g_FollowReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no");
+            // Person orders are optional and off by default, so they are not
+            // part of `all`: a build whose Person rows fail does not hold the
+            // other parts in retries.
+            if (!PersonHooksReady())
+                Log(L"[RTS] person orders: hooks did not bind (menu %hs, reticle %hs, seat search %hs); "
+                    L"RtsPersonOrders stays off\n",
+                    g_PersonMenuReady ? "yes" : "no", g_PersonReticleReady ? "yes" : "no",
+                    g_PersonDoWaitReady ? "yes" : "no");
         }
         RefreshRtsCommandsState();
     }
@@ -3096,6 +3166,7 @@ namespace BZROpenShim::Hooks
         g_ScavStateLogBudget = 300;
         g_LogBudget = 48;
         g_PersonLogBudget = 64;
+        ResetPersonTouched();
         RefreshRtsCommandsState();
     }
 
