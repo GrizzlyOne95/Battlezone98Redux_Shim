@@ -48,7 +48,7 @@ Native `winmm.dll` shim for Battlezone 98 Redux. This repository owns low-level 
 ## Policy decisions
 
 - New gameplay options ship off by default; the player opts in.
-- Balance-changing features are hard-gated to single player via `IsSinglePlayerSession()`; that is not an ini choice.
+- Balance-changing features run in a network game only when the mission script opts in (an SDK/EXU call); an ini setting alone never enables them there. Without the opt-in they stay gated to single player via `IsSinglePlayerSession()`.
 - Campaign Reimagined does not force OpenShim options from Lua; the ini owns them.
 
 ## Publication routing

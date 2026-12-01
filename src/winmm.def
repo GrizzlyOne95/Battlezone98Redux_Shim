@@ -302,3 +302,7 @@ EXPORTS
     OpenShimSetAiDefendRefreshEnabled
     OpenShimSetAiHold
     OpenShimSetRallyPointsAllowedInNetwork
+    OpenShimSetMruNetworkEnabled
+    OpenShimPollMruDeployChange
+    OpenShimSetMruRemoteDeployed
+    OpenShimGetLocalMruDeployStates

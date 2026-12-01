@@ -16,6 +16,7 @@
 #include "geometry_contact_test.h"
 #include "shim_log.h"
 #include "hook_engine.h"
+#include "mru_class.h"
 #include <cstdio>
 
 extern "C" BOOL WINAPI OpenShimImpl_GetNetworkTrafficSnapshot(void* output, DWORD size);
@@ -163,6 +164,35 @@ extern "C" BOOL WINAPI OpenShimImpl_SetAiHold(int handle, BOOL hold)
 extern "C" BOOL WINAPI OpenShimImpl_SetRallyPointsAllowedInNetwork(BOOL allowed)
 {
     return BZROpenShim::SetRallyPointsAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_SetMruNetworkEnabled(BOOL enabled)
+{
+    return BZROpenShim::SetMruNetworkEnabled(enabled != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_PollMruDeployChange(DWORD* handle, BOOL* deployed)
+{
+    if (!handle || !deployed)
+        return FALSE;
+    uint32_t h = 0;
+    bool d = false;
+    if (!BZROpenShim::PollMruDeployChange(h, d))
+        return FALSE;
+    *handle = h;
+    *deployed = d ? TRUE : FALSE;
+    return TRUE;
+}
+
+extern "C" int WINAPI OpenShimImpl_SetMruRemoteDeployed(DWORD handle, BOOL deployed)
+{
+    return BZROpenShim::SetMruRemoteDeployed(handle, deployed != FALSE);
+}
+
+extern "C" int WINAPI OpenShimImpl_GetLocalMruDeployStates(DWORD* handles, int* deployed, int capacity)
+{
+    static_assert(sizeof(DWORD) == sizeof(uint32_t), "DWORD handles");
+    return BZROpenShim::GetLocalMruDeployStates(reinterpret_cast<uint32_t*>(handles), deployed, capacity);
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_SetHowitzerVolleyEnabled(BOOL enabled)
@@ -856,6 +886,10 @@ namespace
         .OpenShimImpl_SetAiDefendRefreshEnabled = OpenShimImpl_SetAiDefendRefreshEnabled,
         .OpenShimImpl_SetAiHold = OpenShimImpl_SetAiHold,
         .OpenShimImpl_SetRallyPointsAllowedInNetwork = OpenShimImpl_SetRallyPointsAllowedInNetwork,
+        .OpenShimImpl_SetMruNetworkEnabled = OpenShimImpl_SetMruNetworkEnabled,
+        .OpenShimImpl_PollMruDeployChange = OpenShimImpl_PollMruDeployChange,
+        .OpenShimImpl_SetMruRemoteDeployed = OpenShimImpl_SetMruRemoteDeployed,
+        .OpenShimImpl_GetLocalMruDeployStates = OpenShimImpl_GetLocalMruDeployStates,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

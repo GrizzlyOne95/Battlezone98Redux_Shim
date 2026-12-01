@@ -9,7 +9,8 @@ covers plan steps 1-6:
 3. a native pod drop with a cooldown, paid from the MRU's ammo gauge;
 4. Deploy / Undeploy with a native deployed flag; a deployed MRU holds
    position;
-5. a per-MRU radius service tick (repair and reload), single player only;
+5. a per-MRU radius service tick (repair and reload): single player, or a
+   network game whose mission script opts in (section "Multiplayer");
 6. Drop Repair / Drop Ammo wired to step 3;
 
 plus the non-combat rule (user, 2026-11-20; section "Non-combat" below):
@@ -24,7 +25,9 @@ unchanged (research section 7.2). Test ODFs are below.
   unknown classLabel, as in stock Redux.
 - The menu entries and all gameplay need `[SinglePlayer] MruGameplay = 1`
   (default 0, read once at install) and a single-player session. Kill switch
-  `OPENSHIM_DISABLE_MRU_GAMEPLAY=1`. Off, an MRU is a plain hover craft with
+  `OPENSHIM_DISABLE_MRU_GAMEPLAY=1`. In a network game the ini option does
+  nothing: only the mission script's opt-in (EXU `SetMruNetworkEnabled`)
+  turns MRU gameplay on there (section "Multiplayer"). Off, an MRU is a plain hover craft with
   the stock menu and no service (this replaces the step 1-2 probe, which drew
   the entries without an option).
 
@@ -303,7 +306,8 @@ Change-only unless marked "budgeted" (256 lines per process per kind):
   per class build, with every parsed value and the gameplay state).
 - `class <p>: objects get the MRU vtable copy ...` / `... no [MruClass]
   section; objects stay plain hover`.
-- `menu on (single player)` / `menu and gameplay off (network game)` (when
+- `menu on (single player)` / `menu on (network game, mission opt-in)` /
+  `menu and gameplay off (network game without the mission opt-in)` (when
   the session kind changes).
 - `menu probe: obj=.. slot 7 holds stock Cloak/Decloak ...; MRU entry ..
   skipped` (once).
@@ -374,6 +378,64 @@ Utility units, an MRU can't be built while all 10 Utility slots are taken.
 
 Live check: build an MRU and confirm it appears under Utility (F3, keys 1-0),
 not Offense, and that Ctrl+Offense does not select it.
+
+## Multiplayer
+
+**Policy (user, 2026-12-01): game-changing features run in a network game
+only when the mission script opts in; an ini setting alone never enables
+them there. Single player is unchanged (`MruGameplay`).**
+
+Opt-in: EXU `exu.SetMruNetworkEnabled(true)` (SDK
+`OpenShimSetMruNetworkEnabled`) on every machine. The first enable binds the
+ownership rows `DistributedObjectIsRemote` and `GameObjectSimulateRemoteCopy`
+(layout guards for the ownership byte at GameObject+0x18+0x68: 1 this
+machine, 2 another machine); if they do not bind the opt-in is refused and
+never retried. The opt-in is mission-scoped: a mission reset or load clears
+it. Without it an MRU in a network game is a plain hover craft with the
+stock menu, as before.
+
+Each machine works only on what it owns:
+
+| What | Owner of the MRU | Other machines (remote copy) |
+|---|---|---|
+| Menu entries, pod drops, Deploy/Undeploy, move-order pack, AI hook | Yes | No: stock menu |
+| Gauge (ammo) | Drains it through AddAmmo; the engine replicates it | Reads the synced ratio x maxAmmo; never writes it |
+| Service of craft owned by this machine | Yes, as in single player | Yes, while the relayed deploy state (or `serviceDeployed = 0`) allows, limited by the synced gauge |
+| Service of craft owned elsewhere | Writes nothing; drains its gauge by an estimate of what that craft's machine grants: min(grant, synced headroom) | Writes nothing |
+
+A remote copy runs the class Simulate too, so each machine's tick finds its
+own craft near any MRU. The owner's deployed flag reaches the others through
+the mission script: OpenShim queues each change of an owned MRU (latest per
+handle, cap 64, oldest dropped with a warn); the script polls it
+(`PollMruDeployChange`), sends it, and the receiver calls
+`SetMruRemoteDeployed` (1 changed, 0 same, -1 handle not resolved: not
+replicated yet or already gone, so retry a bounded number of times, -2
+refused). `GetLocalMruDeployStates` lists the owned MRUs for a
+resync on a join. Campaign Reimagined does this in `CRCoopMru.lua`.
+
+An owner change (the engine hands an object to another machine) clears both
+deploy flags and the queued drop; the new owner then reports packed.
+
+Drift: the owner's drain for remote craft is an estimate computed from the
+synced health/ammo ratios. It can differ by a tick or two from what the
+craft's machine applied, and it is charged even when that machine applied
+nothing (no OpenShim or no opt-in there, or the relayed deploy state not
+arrived yet). Every machine must therefore opt in together, as
+`CRCoopMru.lua` does. The gauge stays authoritative on the owner. Remote copies'
+`curHealth`/`curAmmo` are not kept current by the engine, so the code uses
+ratio x max for them.
+
+Log lines: `network-game opt-in set|cleared by the mission`, `opt-in
+refused: ...`, `menu on (network game, mission opt-in)`, `menu and gameplay
+off (network game without the mission opt-in)`, `obj=.. owner changed (now
+..)`, `obj=.. replica service on|off (owner deployed|packed, relayed by the
+mission script)`, `obj=.. handle=.. owner deployed|packed (relayed)`,
+`service tick (owner|replica): ... remoteCharged=..`, `deploy change queue
+full`.
+
+UNVERIFIED until the co-op live test passes: that the ammo ratio syncs to
+remote copies, that remote copies get the MRU vtable through the class
+Build, and that a pod built by the owner replicates.
 
 ## Limits
 

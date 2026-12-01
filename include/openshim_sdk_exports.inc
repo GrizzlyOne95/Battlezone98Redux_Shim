@@ -127,6 +127,12 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiHold, OpenShimImpl_SetAiHo
 // Mission-scoped network-game (co-op) opt-in for producer rally points (Docs/PRODUCER_RALLY_POINTS.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetRallyPointsAllowedInNetwork, OpenShimImpl_SetRallyPointsAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in and deploy relay for the MRU class (Docs/MRU_CLASS.md "Multiplayer").
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetMruNetworkEnabled, OpenShimImpl_SetMruNetworkEnabled, (BOOL enabled), (enabled), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimPollMruDeployChange, OpenShimImpl_PollMruDeployChange, (DWORD* handle, BOOL* deployed), (handle, deployed), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimSetMruRemoteDeployed, OpenShimImpl_SetMruRemoteDeployed, (DWORD handle, BOOL deployed), (handle, deployed), -2)
+OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimGetLocalMruDeployStates, OpenShimImpl_GetLocalMruDeployStates, (DWORD* handles, int* deployed, int capacity), (handles, deployed, capacity), 0)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
