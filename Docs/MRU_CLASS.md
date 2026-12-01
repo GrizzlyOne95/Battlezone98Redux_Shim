@@ -516,8 +516,10 @@ Steps:
    cooldown): one click, no submenu, the selection clears, the unit keeps
    following, `menu pick ... consumed, drop queued`, then `pod "repamine"
    built team=1 at (...)` about 6 m behind the MRU. Drop Repair and Drop
-   Ammo grey out for 30 s, then re-enable. A pick during the cooldown logs
-   `consumed, cooldown` and does nothing. Note whether the pod falls, sits or
+   Ammo grey out for 30 s, then re-enable. Key 7 during the cooldown does
+   nothing: the stock menu swallows a greyed entry's key before OpenShim
+   sees it, so no `menu pick` line is logged, no pod drops and the selection
+   stays (live run 2026-12-01). Note whether the pod falls, sits or
    floats, and whether the MRU picks up its own pod.
 5. Drop Ammo: as step 4 with `ammomine`. If the pod ODF is missing: one
    `pod class "ammomine" not found; Drop Ammo stays disabled` warning and the
