@@ -2,7 +2,7 @@
 
 A **DATABASE** button on the stock Single Player screen opens an OpenShim
 screen with faction tabs on the left (NSDF, CCA, Black Dogs, CRA,
-Fury, Briefings), a paged entry list under them, and the selected entry on the
+Fury, Relics, Briefings), a paged entry list under them, and the selected entry on the
 right. Back or Esc returns to Single Player. Nothing is sent over the network
 and no Lua runs.
 
@@ -43,7 +43,8 @@ The screen uses a painted 1440x1080 panel, `osh_database_center.png`
 
 - Frame with the brackets capped at y 828, title plate (470,132,500,56)
   with the title label on it.
-- Tab strip: six 150x40 slots at y 236, pitch 160, from x 228.
+- Tab strip: seven 132x40 slots at y 236, pitch 142, from x 228 (the last ends
+  at x 1212, the detail box's right edge).
 - List box (228,288,400,630): **14 rows** a page (wells 368x36, pitch 40
   from y 300), then a Prev / "Page n/m" / Next footer at y 872.
 - Detail box (644,288,568,630): 44 px header band holding the entry title,
@@ -75,11 +76,12 @@ A header may carry a trailing comment (`[tab nsdf] ; x`). A value ends at a
 | --- | --- |
 | `[tab <id>]` | `label` |
 | `[unit <odf>]` | `tab`, `name` (role; overrides the .inf), `model` (overrides the .inf), `designation = text \| citation` (repeatable), `icon` (texture name), `lore` (empty in v1) |
+| `[relic <odf>]` | `tab`, `name` (caption override), `icon` (fallback picture); the detail text is the whole `<odf>.inf` |
 | `[campaign <id>]` | `tab`, `label`, `source` (optional, shown in the title), `missions` (stems, space or comma separated; repeatable) |
 | any other kind | `tab`, `label`, `text` (repeatable lines), `icon` |
 
 Tabs show in file order and, inside a tab, its sections in file order.
-Other kinds (relics, personnel) need no code: give them a `tab` and `text`
+Other kinds (personnel, say) need no code: give them a `tab` and `text`
 lines.
 
 Override: a mod (for example Campaign Reimagined) ships its own `oshdb.cfg`.
@@ -89,8 +91,9 @@ each time it opens and merges it over the built-in file:
 - a section with the same `[kind id]` merges into the stock one: each key
   the mod names replaces every stock value of that key;
 - `remove = 1` drops the section;
-- a new section is appended (new tabs land after the stock tabs; up to 6
-  tabs show).
+- a new section is appended (new tabs land after the stock tabs; up to 7
+  tabs show, and the stock content uses all 7, so a mod adds a tab only by
+  removing one).
 
 Parse errors are logged as `[DATABASE] override line N: ...`. When a mod
 removes a tab that still has entries, the log says `[DATABASE] override tab
@@ -122,6 +125,21 @@ Nothing is inferred.
   `LoadingScreenCV*.png`) show it; the others show none.
 - The Black Dogs, CRA and Fury entries need the Red Odyssey content; without it
   their ODFs are not found and the entries say so.
+
+## Relic entries
+
+- Caption: `name` key, else the value of the first `Name:` line of
+  `<odf>.inf`, else the ODF's `unitName`, else the ODF name.
+- Detail: the whole `.inf`, normalised (CRLF to LF, tabs to spaces, trailing
+  whitespace trimmed, leading and trailing blank lines dropped, blank runs
+  collapsed to one). No ODF stats. A missing `.inf` reads "No .inf found".
+- Model: the unit preview path (`Db::PreviewMeshStem` from the ODF, fit,
+  picture fallback).
+- The stock relic entries (`oblema` .. `ubtart`, the Styx `hbbld*` buildings
+  and `hbelec`) are all `bzone.zfs` content.
+- A `[relic]` section may sit on any tab: the Fury tab uses it for the Hadean
+  and Olympian objects (`hbcerb`, `hbhydr`, `hbchar`, weapons such as
+  `hbdayw`), whose `.inf` files are freeform like the relics'.
 
 ## Briefings tab
 
@@ -282,7 +300,7 @@ mod that ships an `oshdb.cfg`.
 2. The training-prompt variant of Single Player (fresh profile) shows no
    DATABASE button and works as stock.
 3. Click DATABASE: the screen opens on the NSDF tab with the first unit
-   selected. Tabs read NSDF, CCA, Black Dogs, CRA, Fury, Briefings; the selected
+   selected. Tabs read NSDF, CCA, Black Dogs, CRA, Fury, Relics, Briefings; the selected
    tab and row show the tinted highlight quad.
 4. NSDF list: captions are `MODEL - ROLE`; 14 rows a page, with Prev/Next
    and "Page 1/n" when there are more. Captions fit the wells.
@@ -291,64 +309,70 @@ mod that ships an `oshdb.cfg`.
    `avturr.odf`. Select avfigh: the loading-screen picture shows.
 6. CCA, Black Dogs, CRA, Fury: each lists its units; Black Dogs show the Red
    Odyssey model numbers (CRA entries show none, because the manual gives CRA units no designations); no entry reads "ODF not found".
-7. Briefings: Training, NSDF, CCA, Black Dogs and CRA missions listed; selecting
+   Fury also lists 13 Hadean/Olympian objects (Cerberus Unit .. Phantom VIR)
+   with their full `.inf` text.
+7. Relics: 22 entries (Lemnos Factory first; Styx A, C-F and Electro-Power
+   Plant last); each spins its model and shows
+   its full `.inf` text (obdata reads "OBJECT UNKNOWN.", captioned Data Disk).
+   The seven tab captions fit their slots.
+8. Briefings: Training, NSDF, CCA, Black Dogs and CRA missions listed; selecting
    one shows its `.des` text and the title names the campaign (Black Dogs and CRA
    end "(Red Odyssey)"); a multi-page mission pages with Prev/Next; long
    text scrolls with the block's arrows.
-8. Unused list rows and hidden page buttons show no caption and do nothing
+9. Unused list rows and hidden page buttons show no caption and do nothing
    when clicked.
-9. Back and Esc both return to Single Player, which still works (Campaign,
+10. Back and Esc both return to Single Player, which still works (Campaign,
    Instant Action, Red Odyssey). Open and close the screen three times: no
    crash or stale text.
-10. Override: a mod `oshdb.cfg` with `[unit avfigh]` `designation = Test |
-    test`, `[unit avmine]` `remove = 1`, a new `[tab relics]` `label =
-    Relics`, and `[relic r1]` `tab = relics`, `label = Test relic`, `text =
+11. Override: a mod `oshdb.cfg` with `[unit avfigh]` `designation = Test |
+    test`, `[unit avmine]` `remove = 1`, a new `[tab extras]` `label =
+    Extras`, and `[note r1]` `tab = extras`, `label = Test note`, `text =
     hello`. The avfigh entry shows only the test designation, avmine is gone,
-    a Relics tab lists "Test relic" showing "hello". Log `[DATABASE] oshdb.cfg
+    an Extras tab lists "Test note" showing "hello". Log `[DATABASE] oshdb.cfg
     from the game file system merged`.
-11. Regression: the MP lobby Briefing overlay still opens and pages
+12. Regression: the MP lobby Briefing overlay still opens and pages
     (`Docs/LOBBY_BRIEFING.md` steps 1-5); it now uses the shared reader.
-12. `[Features] Database = 0`, then `OPENSHIM_DISABLE_DATABASE=1`: no button
+13. `[Features] Database = 0`, then `OPENSHIM_DISABLE_DATABASE=1`: no button
     next time Single Player opens.
-13. Options row off, then Reset to Stock: the feature is gone (and the row
+14. Options row off, then Reset to Stock: the feature is gone (and the row
     shows Off after Reset to Stock).
-14. Theme: for each Menu Colors preset (Stock, Blue, Red, Amber) at
+15. Theme: for each Menu Colors preset (Stock, Blue, Red, Amber) at
     16:9 and at 4:3, open the screen. The painted panel recolours with the
     other screens; the frame, boxes, slots and wells line up with the tab,
     row, picture, text and footer widgets; nothing is clipped at 4:3.
-15. Highlight quads: the selected tab and row show behind their captions in
+16. Highlight quads: the selected tab and row show behind their captions in
     every preset, hover and click still work on tabs and rows, and clicking
     on a highlighted row selects it (the quad takes no click).
-16. Loading-screen picture (select avfigh): it sits letterboxed inside the
+17. Loading-screen picture (select avfigh): it sits letterboxed inside the
     260x260 square with no stretch; note the real aspect if 16:9 is wrong.
-17. 3D preview (`[DATABASE] preview ready on <class>`): each unit with a
+18. 3D preview (`[DATABASE] preview ready on <class>`): each unit with a
     mesh spins inside the painted 260x260 square, never clipped, not tiny;
     log `shows <stem>` and `fit <stem>`. Walker, recycler, factory, turret.
-18. Briefings tab and an entry without a mesh: the model goes and the
+19. Briefings tab and an entry without a mesh: the model goes and the
     picture (or empty square) shows. Clicking list rows while a model shows
     selects them.
-19. Switch units 30 times and open/close the screen 5 times: every
+20. Switch units 30 times and open/close the screen 5 times: every
     `preview closed` line shows node/entity/light 0x00000000 and private KB
     stays flat after the first loads.
-20. After closing the screen, play an Instant Action mission: the sun light
+21. After closing the screen, play an Instant Action mission: the sun light
     is there and the sniper scope (key 0xBB on default binds) shows its view.
-21. Direct3D9 (Ogre.cfg): the preview works the same, or one `preview off`
+22. Direct3D9 (Ogre.cfg): the preview works the same, or one `preview off`
     / `declined` line and pictures only.
 
 ## Known limits
 
 - 3D preview, live 2026-11-20 (DX11, windowed 1600x900, painted panel
-  deployed): steps 17-19 pass. The preview fills the painted square exactly.
+  deployed): steps 18-20 pass. The preview fills the painted square exactly.
   Avfigh, avwalk, avrecy, avmuf and avturr spin unclipped; walker distance
   29.9 (stock 34.0), recycler 72.6 (stock 45.3). 30 posted row clicks all
   selected; first mesh builds 9-24 ms, cached under 1 ms. Every close logged
   node/entity/light 0x00000000; private bytes per close stayed at 290-297k KB,
   the growth being first loads of new meshes. An Instant Action mission
   after the screen rendered with its sun light.
-- UNVERIFIED: step 20's sniper scope. The test mission's tank carries no
+- UNVERIFIED: step 21's sniper scope. The test mission's tank carries no
   scope weapon, so the scope key showed nothing. Retest with a sniper rifle
   (pilot on foot).
-- UNVERIFIED: step 21 (Direct3D9). Setting Ogre.cfg `Render System` to
+- UNVERIFIED: step 22 (Direct3D9). Setting Ogre.cfg `Render System` to
   Direct3D9 still started D3D11 twice; something else picks the renderer.
   By code, nothing in the path is DX11-only, and a missing render target or
   camera declines to pictures with one log line.
@@ -370,7 +394,7 @@ mod that ships an `oshdb.cfg`.
 - Briefings have no stock pictures, so the picture area stays empty for them.
 - Rows past the end of the list are blanked by caption; their hover
   highlight may still show (they sit over painted empty wells).
-- Up to 6 tabs, 30 characters per list caption and 12 per tab caption; cuts
+- Up to 7 tabs, 30 characters per list caption and 12 per tab caption; cuts
   never split a UTF-8 character.
 - File reads (ODF, weapon ODFs, `.inf`) run on the UI thread when the screen
   opens and on each selection; they are small and cached per open.

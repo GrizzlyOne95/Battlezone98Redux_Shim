@@ -299,8 +299,36 @@ namespace
     }
 }
 
+namespace
+{
+    void TestRelic()
+    {
+        const std::string oblema = "Name: Lemnos Factory\r\nFunction: Bio Metal Factory\t\r\n\r\n\r\n\r\nLemnos is the sole\ttext.  \r\n\r\n";
+        Check(InfName(oblema) == "Lemnos Factory", "relic Name: line");
+        Check(InfName("OBJECT UNKNOWN.").empty(), "no Name: line");
+        Check(InfName("\xEF\xBB\xBF  name:  X Y \n") == "X Y", "Name: any case, trimmed, BOM ok");
+        Check(NormalizeInf(oblema) ==
+                  "Name: Lemnos Factory\nFunction: Bio Metal Factory\n\nLemnos is the sole text.\n",
+              "CRLF, tabs, trailing space, blank runs, trailing blanks normalised");
+        Check(NormalizeInf("\r\n\r\nA\rB\n\n\n\nC") == "A\nB\n\nC\n", "leading blanks dropped, lone CR splits");
+        Check(NormalizeInf("OBJECT UNKNOWN.") == "OBJECT UNKNOWN.\n", "one line");
+        Check(NormalizeInf(" \t \r\n").empty(), "blank file is empty");
+        Check(RelicCaption("Override", "Inf", "Unit", "odf") == "Override", "name key wins");
+        Check(RelicCaption("", "Inf", "Unit", "odf") == "Inf", "then the .inf Name:");
+        Check(RelicCaption("", "", "Data Disk", "obdata") == "Data Disk", "then unitName");
+        Check(RelicCaption("", "", "", "obdata") == "obdata", "then the ODF name");
+        const Labels labels;
+        Check(FormatRelicDetail("obdata", true, "OBJECT UNKNOWN.\r\n", labels) == "OBJECT UNKNOWN.\n", "detail is the .inf");
+        Check(FormatRelicDetail("obx", false, "", labels) == "No .inf found (obx.inf)\n", "missing .inf line");
+        Check(FormatRelicDetail("obx", true, " \n", labels) == "No .inf found (obx.inf)\n", "blank .inf line");
+        const Content c = ParseContent("[relic OBLEMA]\ntab = relics\nname = Lemnos\n");
+        Check(c.Find(kKindRelic, "oblema") && c.InTab("relics").size() == 1, "relic section parses");
+    }
+}
+
 int main()
 {
+    TestRelic();
     TestPreview();
     TestParse();
     TestDesignation();
