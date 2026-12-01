@@ -106,7 +106,17 @@ not Ogre clips.
   `.skeleton` with the matching bone names.
 - **Ready test unit:** stock `bvmru.vdf` already has both indices. CR's
   `ODF/bvmru.odf` (`classLabel = "mru"`, no geometryName) animates as soon as
-  MRU gameplay is on.
+  MRU gameplay is on. But its ANIM is a placeholder: its 7 keyed parts are
+  attachment points (bda, POV, GS1, ror, NFR, NFl, LGT), each with two
+  identical keys at frames 0 and 120, so nothing visible moves. The live test
+  (2026-12-01) proves the start/stop path from the log, not by eye; a visible
+  check needs a model with real keys.
+- **Live test harness:** `reverse_engineering/mru_anim/live.ps1` (background,
+  windowed, hash-restores everything) builds a bvmru and an avmru on the
+  lcbench map from the CR mod folder and cycles them with the test-only
+  `OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S=N` (N s deployed, N s packed). Expect
+  `deploy animation started (VDF ANIM index 0` and `undeploy animation started
+  (VDF ANIM index 1` each cycle for bvmru, and `no deploy animation` for avmru.
 
 ## Multiplayer and determinism
 

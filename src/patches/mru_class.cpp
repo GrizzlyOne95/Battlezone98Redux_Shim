@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <unordered_map>
@@ -1099,9 +1100,39 @@ namespace BZROpenShim
             Pack,
         };
 
-        AiDeployRequest AiDeployHook(void* /*object*/, const MruObjectState& /*state*/,
+        // Test-only: OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S=N (1..600) deploys every
+        // MRU for N seconds, packs it for N seconds, and repeats, so a
+        // background live test can see the deploy/pack animation without
+        // menu input (key picks don't reach a background window). Unset = 0.
+        DWORD TestDeployCycleMs()
+        {
+            static const DWORD cycleMs = []() -> DWORD {
+                char value[16] = {};
+                const DWORD len = GetEnvironmentVariableA("OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S", value,
+                                                          static_cast<DWORD>(sizeof(value)));
+                if (len == 0 || len >= sizeof(value))
+                    return 0;
+                const long seconds = std::strtol(value, nullptr, 10);
+                if (seconds < 1 || seconds > 600)
+                    return 0;
+                LogShimA(LogLevel::Warn, kComponent, "TEST deploy cycle on: %ld s deployed, %ld s packed", seconds,
+                    seconds);
+                return static_cast<DWORD>(seconds) * 1000u;
+            }();
+            return cycleMs;
+        }
+
+        AiDeployRequest AiDeployHook(void* /*object*/, const MruObjectState& state,
                                      const Policy::Config& /*config*/)
         {
+            const DWORD cycleMs = TestDeployCycleMs();
+            if (cycleMs == 0)
+                return AiDeployRequest::None;
+            const bool wantDeployed = ((GetTickCount64() / cycleMs) % 2u) == 1u;
+            if (wantDeployed && !state.deployed)
+                return AiDeployRequest::Deploy;
+            if (!wantDeployed && state.deployed)
+                return AiDeployRequest::Pack;
             return AiDeployRequest::None;
         }
 
