@@ -135,7 +135,11 @@ Nothing is inferred.
   collapsed to one). No ODF stats. A missing `.inf` reads "No .inf found".
 - Model: the unit preview path (`Db::PreviewMeshStem` from the ODF, fit,
   picture fallback).
-- The stock relic entries (`oblema` .. `ubtart`) are all `bzone.zfs` content.
+- The stock relic entries (`oblema` .. `ubtart`, the Styx `hbbld*` buildings
+  and `hbelec`) are all `bzone.zfs` content.
+- A `[relic]` section may sit on any tab: the Fury tab uses it for the Hadean
+  and Olympian objects (`hbcerb`, `hbhydr`, `hbchar`, weapons such as
+  `hbdayw`), whose `.inf` files are freeform like the relics'.
 
 ## Briefings tab
 
@@ -305,7 +309,10 @@ mod that ships an `oshdb.cfg`.
    `avturr.odf`. Select avfigh: the loading-screen picture shows.
 6. CCA, Black Dogs, CRA, Fury: each lists its units; Black Dogs show the Red
    Odyssey model numbers (CRA entries show none, because the manual gives CRA units no designations); no entry reads "ODF not found".
-7. Relics: 16 entries (Lemnos Factory first); each spins its model and shows
+   Fury also lists 13 Hadean/Olympian objects (Cerberus Unit .. Phantom VIR)
+   with their full `.inf` text.
+7. Relics: 22 entries (Lemnos Factory first; Styx A, C-F and Electro-Power
+   Plant last); each spins its model and shows
    its full `.inf` text (obdata reads "OBJECT UNKNOWN.", captioned Data Disk).
    The seven tab captions fit their slots.
 8. Briefings: Training, NSDF, CCA, Black Dogs and CRA missions listed; selecting
