@@ -50,4 +50,23 @@ namespace BZROpenShim
     // True for an MRU menu object that is deployed (the Deploy entry then
     // reads Undeploy).
     bool IsMruDeployed(void* object);
+
+    // Network game (Docs/MRU_CLASS.md "Multiplayer"). The mission script
+    // opts in (EXU SetMruNetworkEnabled); the [SinglePlayer] option never
+    // enables MRU gameplay in a network game. Cleared on mission reset.
+    // False (refused) without the gameplay rows or the ownership check.
+    bool SetMruNetworkEnabled(bool enabled);
+    // Owner side: the next deploy change of this machine's own MRUs for the
+    // script to send (latest state per handle). False when none is waiting.
+    bool PollMruDeployChange(uint32_t& handle, bool& deployed);
+    // Replica side: the owner's relayed deploy state. 1 changed, 0
+    // unchanged, -1 handle not resolved (not replicated yet, or already
+    // gone: retry a bounded number of times), -2 refused (no opt-in, not an
+    // MRU, or not another machine's object).
+    int SetMruRemoteDeployed(uint32_t handle, bool deployed);
+    // This machine's own MRUs and their deploy states, for a resync. Returns
+    // the count written (at most capacity).
+    int GetLocalMruDeployStates(uint32_t* handles, int* deployed, int capacity);
+    // Mission reset: clears the opt-in and the queue.
+    void ResetMruNetwork();
 }

@@ -327,6 +327,54 @@ namespace
             usedByMru = usedByMru || e.slot == kSlotAttack;
         Check(!usedByMru, "no MRU entry lives in the cleared Attack slot");
     }
+
+    void TestNetworkRules()
+    {
+        Check(ModeFor(true, true, false, false) == GameplayMode::SinglePlayer, "single player follows the option");
+        Check(ModeFor(true, false, true, true) == GameplayMode::Off, "single player ignores the mission opt-in");
+        Check(ModeFor(false, true, false, true) == GameplayMode::Off, "the option alone never enables a network game");
+        Check(ModeFor(false, false, true, true) == GameplayMode::Network, "the mission opt-in enables a network game");
+        Check(ModeFor(false, true, true, false) == GameplayMode::Off, "no ownership check, no network game");
+
+        Check(OwnershipOf(true, kObjectTypeLocal) == Ownership::Local, "type 1 is local");
+        Check(OwnershipOf(true, kObjectTypeRemote) == Ownership::Remote, "type 2 is remote");
+        Check(OwnershipOf(true, 0) == Ownership::Unknown && OwnershipOf(true, 3) == Ownership::Unknown,
+              "other types are unknown");
+        Check(OwnershipOf(false, kObjectTypeLocal) == Ownership::Unknown, "an unreadable byte is unknown");
+
+        Check(RoleServes(ServiceRole::SinglePlayer, Ownership::Unknown), "single player serves every target");
+        Check(RoleServes(ServiceRole::Owner, Ownership::Local) && RoleServes(ServiceRole::Owner, Ownership::Remote),
+              "the owner serves local and charges remote targets");
+        Check(!RoleServes(ServiceRole::Owner, Ownership::Unknown), "the owner skips unknown targets");
+        Check(RoleServes(ServiceRole::Replica, Ownership::Local), "a replica serves this machine's craft");
+        Check(!RoleServes(ServiceRole::Replica, Ownership::Remote) && !RoleServes(ServiceRole::Replica, Ownership::Unknown),
+              "a replica never touches another machine's craft");
+
+        Check(Near(RemoteServed(100.0f, 500.0f, 1000.0f), 100.0f), "remote grant under the headroom is charged in full");
+        Check(Near(RemoteServed(100.0f, 950.0f, 1000.0f), 50.0f), "remote grant is capped at the headroom");
+        Check(Near(RemoteServed(100.0f, 1000.0f, 1000.0f), 0.0f), "a full target costs nothing");
+        Check(Near(RemoteServed(100.0f, 0.0f, 1000.0f), 100.0f), "an empty ammo load is charged");
+        Check(Near(RemoteServed(100.0f, -1.0f, 1000.0f), 0.0f), "an unreadable value costs nothing");
+        Check(Near(RemoteServed(100.0f, 500.0f, 0.0f), 0.0f), "an unknown max costs nothing");
+        Check(Near(RemoteServed(NAN, 500.0f, 1000.0f), 0.0f) && Near(RemoteServed(100.0f, INFINITY, 1000.0f), 0.0f),
+              "non-finite values cost nothing");
+
+        bool reported = false;
+        Check(!TakeDeployChange(false, reported), "no change, nothing to send");
+        Check(TakeDeployChange(true, reported) && reported, "a deploy is sent once");
+        Check(!TakeDeployChange(true, reported), "an unchanged deploy is not resent");
+        Check(TakeDeployChange(false, reported) && !reported, "a pack is sent once");
+
+        Ownership last = Ownership::Unknown;
+        bool seen = false;
+        OwnershipReset r = OnOwnership(last, seen, Ownership::Local);
+        Check(!r.changed && seen && last == Ownership::Local, "the first sighting is not a change");
+        r = OnOwnership(last, seen, Ownership::Local);
+        Check(!r.changed, "the same owner is not a change");
+        r = OnOwnership(last, seen, Ownership::Remote);
+        Check(r.changed && r.clearDeployed && r.clearRemoteDeployed && last == Ownership::Remote,
+              "an owner change clears both deploy flags");
+    }
 }
 
 int main()
@@ -344,6 +392,7 @@ int main()
     TestDeployRules();
     TestTargetRules();
     TestNonCombatRules();
+    TestNetworkRules();
     if (OpenShimTest::ExitCode() == 0)
         std::printf("mru_class_policy_tests: all checks passed\n");
     return OpenShimTest::ExitCode();

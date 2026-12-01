@@ -10,6 +10,7 @@
 #include "bool_token.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "mru_class.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -278,6 +279,7 @@ namespace BZROpenShim
         // its mid-mission tracks own live GotoTasks, so it is not reset here.
         ResetDaywreckerDefence();
         ResetProducerRallyPoints();
+        ResetMruNetwork();
         ResetUnitLoadouts();
         ResetAutoGroupNewUnits();
         ResetOffenseOverflow();
