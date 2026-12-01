@@ -2,7 +2,9 @@
 # patches.json, sets [SinglePlayer] MruGameplay=1, plays castst.lua on the lcbench map from the CR mod
 # folder, cycles deploy/pack every -CycleSeconds, captures frames, then hash-restores everything.
 # The BZN embeds terrain lcbench and msn_filename lcbench.bzn, so map files and the Lua keep that stem.
-param([int]$CycleSeconds = 8, [int]$RunSeconds = 150, [string]$Frames = '1500,1800,2100,2400,2700,3000,3300,3600,3900,4200,4500,4800,5100,5400')
+# -ModFiles: branch asset files (e.g. a CR worktree's models, materials, textures) copied flat into the
+# mod folder for the run; a file already there is backed up and hash-restored, a new one is removed.
+param([int]$CycleSeconds = 8, [int]$RunSeconds = 150, [string]$Frames = '1500,1800,2100,2400,2700,3000,3300,3600,3900,4200,4500,4800,5100,5400', [string[]]$ModFiles = @())
 $ErrorActionPreference = 'Stop'
 $wt = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $GameRoot = 'C:/Program Files (x86)/GOG Galaxy/Games/Battlezone 98 Redux'
@@ -32,6 +34,11 @@ $backup = @{
     "$GameRoot/openshim/openshim.ini"     = $null
     "$GameRoot/openshim_community.key"    = $null
     "$GameRoot/ogre.cfg"                  = $null
+}
+$overlay = @{}
+foreach ($f in $ModFiles) {
+    $src = (Resolve-Path $f).Path; $dst = "$ModDir/$(Split-Path $src -Leaf)"
+    if (Test-Path $dst) { $backup[$dst] = $src } else { $overlay[$dst] = $src }
 }
 $saved = @{}
 $added = @()
@@ -71,7 +78,8 @@ try {
     $dst = "$ModDir/lcbench.lua"
     if (Test-Path $dst) { throw "$dst already exists" }
     Copy-Item "$wt/reverse_engineering/mru_anim/castst.lua" $dst; $added += $dst
-    Log "mission files added: $($added.Count)"
+    foreach ($k in $overlay.Keys) { Copy-Item $overlay[$k] $k; $added += $k }
+    Log "mission files added: $($added.Count); mod files overlaid: $($ModFiles.Count)"
 
     $mutex = Enter-BZRLaunchLock -TimeoutSeconds 600
     if (-not ((Get-Content $lockPath -Raw) -match "mru-anim live.ps1 .* pid $PID\b")) { throw 'lock changed hands' }

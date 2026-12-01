@@ -63,10 +63,10 @@ logic.
 The format is the TurretTank's: legacy VDF ANIM elements chosen by index,
 not Ogre clips.
 
-| VDF ANIM index | Played when | Stock example (bvmru.vdf, avturr.vdf) |
+| VDF ANIM index | Played when | Examples (CR avmru.vdf, stock avturr.vdf) |
 | --- | --- | --- |
-| 0 | the MRU deploys | bvmru start 0, length 121; avturr start 0, length 16 |
-| 1 | the MRU packs | bvmru start 120, length -121; avturr start 16, length -16 |
+| 0 | the MRU deploys | avmru start 0, length 21; avturr start 0, length 16 |
+| 1 | the MRU packs | avmru start 20, length -21; avturr start 16, length -16 |
 
 - **Index 1** usually replays index 0's keys backwards: start at index 0's
   last frame, with a negative length. Speed is frames per second (stock 15).
@@ -100,23 +100,24 @@ not Ogre clips.
   (reverse).
   - A pad parented to its arm rides the arm, as stock hierarchies do.
   - Moving parts keep their GEO collision with them (the parts' boxes move).
-- **avmru retrofit:** CR's `avmru.vdf` has no ANIM chunk today. Checked with
-  the toolkit's VDFSerializer, it reads `anim_obj is None`. Add an ANIM with
-  indices 0 and 1 over the parts that move, and re-export `.mesh` and
-  `.skeleton` with the matching bone names.
-- **Ready test unit:** stock `bvmru.vdf` already has both indices. CR's
-  `ODF/bvmru.odf` (`classLabel = "mru"`, no geometryName) animates as soon as
-  MRU gameplay is on. But its ANIM is a placeholder: its 7 keyed parts are
-  attachment points (bda, POV, GS1, ror, NFR, NFl, LGT), each with two
-  identical keys at frames 0 and 120, so nothing visible moves. The live test
-  (2026-12-01) proves the start/stop path from the log, not by eye; a visible
-  check needs a model with real keys.
+- **CR avmru and bvmru:** both use the Resurgence MRU geometry (`avmru.skeleton`;
+  the bvmru is the Black Dog skin of it). Their VDFs carry a 21-frame ANIM
+  (about 1.4 s at speed 15): the wing thrusters `rwi`/`lwi` fold up 55 degrees
+  about local Z over frames 0-10, and the body `bng11bda` settles 0.7 m over
+  frames 8-20.
+  - Sign: `rwi` is keyed -55 degrees and `lwi` +55. The opposite sign droops
+    the pods into the ground; a live A/B on 2026-12-01 decided it.
+  - Index 1 is the same keys backwards (start 20, length -21).
+- **Stock bvmru (not shipped by CR):** its ANIM is a placeholder: its 7 keyed
+  parts are attachment points (bda, POV, GS1, ror, NFR, NFl, LGT), each with
+  two identical keys at frames 0 and 120, so nothing visible moves.
 - **Live test harness:** `reverse_engineering/mru_anim/live.ps1` (background,
   windowed, hash-restores everything) builds a bvmru and an avmru on the
   lcbench map from the CR mod folder and cycles them with the test-only
-  `OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S=N` (N s deployed, N s packed). Expect
-  `deploy animation started (VDF ANIM index 0` and `undeploy animation started
-  (VDF ANIM index 1` each cycle for bvmru, and `no deploy animation` for avmru.
+  `OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S=N` (N s deployed, N s packed). `-ModFiles`
+  overlays branch assets (a CR worktree's models, materials, textures) into the
+  mod folder for the run. Expect `deploy animation started (VDF ANIM index 0`
+  and `undeploy animation started (VDF ANIM index 1` each cycle for both.
 
 ## Multiplayer and determinism
 
