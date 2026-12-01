@@ -21,13 +21,19 @@
 //   icon = LoadingScreen avtank_v1.png                     (optional)
 //   lore =               (kept empty until stock lore is cited)
 //
+//   [relic oblema]       a Relics-tab entry: the whole <odf>.inf is the text
+//   tab = relics
+//   name = ...           optional caption; else "Name:" in the .inf, else the
+//                        ODF's unitName, else the ODF name
+//   icon = ...           optional fallback picture
+//
 //   [campaign nsdf]      a Briefings-tab entry: missions with .des pages
 //   tab = briefings
 //   label = NSDF
 //   missions = misn01 misn02 ...                           (repeatable)
 //
-// Kinds other than tab/unit/campaign parse and merge like any section, so a
-// later kind (relic, personnel) needs no format change. The override merges
+// Kinds other than tab/unit/relic/campaign parse and merge like any section, so a
+// later kind (personnel, say) needs no format change. The override merges
 // per (kind, id): each key it names replaces every value of that key in the
 // stock section (a repeated key is replaced as a whole list), `remove = 1`
 // drops the section, and a section the stock file lacks is appended.
@@ -47,6 +53,7 @@ namespace BZROpenShim::DatabasePolicy
     constexpr const char* kKindTab = "tab";
     constexpr const char* kKindUnit = "unit";
     constexpr const char* kKindCampaign = "campaign";
+    constexpr const char* kKindRelic = "relic";
     // ODF weapon slots read: weaponName1 .. weaponName<kMaxWeaponSlots>.
     constexpr int kMaxWeaponSlots = 8;
 
@@ -550,6 +557,7 @@ namespace BZROpenShim::DatabasePolicy
         std::string odf = "ODF";
         std::string noOdf = "ODF not found";
         std::string lore = "Notes";
+        std::string noInf = "No .inf found";
     };
 
     struct UnitDetail
@@ -628,6 +636,76 @@ namespace BZROpenShim::DatabasePolicy
         if (!unitName.empty())
             return unitName;
         return odf;
+    }
+
+    // ---- relic .inf ----------------------------------------------------------
+
+    // Relic .inf files are freeform text. Normalised for the text block: CRLF
+    // and lone CR become LF, tabs become spaces, trailing whitespace is cut per
+    // line, leading and trailing blank lines are dropped and a run of blank
+    // lines collapses to one.
+    inline std::string NormalizeInf(const std::string& text)
+    {
+        std::string out;
+        bool pendingBlank = false;
+        for (const std::string& raw : SplitLines(StripBom(text)))
+        {
+            std::string line = raw;
+            for (char& c : line)
+                if (c == '\t')
+                    c = ' ';
+            size_t end = line.size();
+            while (end > 0 && std::isspace(static_cast<unsigned char>(line[end - 1])))
+                --end;
+            line.resize(end);
+            if (line.empty())
+            {
+                pendingBlank = !out.empty();
+                continue;
+            }
+            if (pendingBlank)
+                out += "\n";
+            pendingBlank = false;
+            out += line + "\n";
+        }
+        return out;
+    }
+
+    // The value of the first line starting "Name:" (any case), trimmed; empty
+    // when there is none.
+    inline std::string InfName(const std::string& text)
+    {
+        for (const std::string& raw : SplitLines(StripBom(text)))
+        {
+            const std::string line = Trim(raw);
+            if (Lower(line).rfind("name:", 0) == 0)
+                return Trim(line.substr(5));
+        }
+        return std::string();
+    }
+
+    // List caption for a relic: the `name` key, else the .inf's Name: line,
+    // else the ODF's unitName, else the ODF stem.
+    inline std::string RelicCaption(const std::string& nameKey, const std::string& infName,
+                                    const std::string& unitName, const std::string& odf)
+    {
+        if (!Trim(nameKey).empty())
+            return Trim(nameKey);
+        if (!infName.empty())
+            return infName;
+        if (!unitName.empty())
+            return unitName;
+        return odf;
+    }
+
+    // A relic's detail text: its whole .inf, or the "No .inf found" line.
+    inline std::string FormatRelicDetail(const std::string& odf, bool infFound, const std::string& infText,
+                                         const Labels& labels)
+    {
+        if (!infFound)
+            return labels.noInf + " (" + odf + ".inf)\n";
+        const std::string body = NormalizeInf(infText);
+        return body.empty() ? labels.noInf + " (" + odf + ".inf)\n" : body;
     }
 
     // ---- list paging -----------------------------------------------------

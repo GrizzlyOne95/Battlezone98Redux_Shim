@@ -88,7 +88,7 @@ The user's spec, modelled on BZ2's FactoryPanel:
 - **Entry:** a **DATABASE** button on the stock Single Player screen. It goes in an empty spot at the middle top or bottom, chosen from a screenshot.
 - **Screen:**
   - A native shell screen built like the Career screen (`career_screen.cpp`, `shell_screens.cpp`), with painted panel art. Back or Esc returns.
-  - Left side: faction tabs (NSDF, CCA, Black Dogs, Fury, plus Briefings), with a scrolling list under each.
+  - Left side: faction tabs (NSDF, CCA, Black Dogs, Fury, Relics, plus Briefings), with a scrolling list under each.
   - Right side: the selected entry's details.
 - **Contents (v1):** units only. The data format and the tabs must allow more categories later (relics, personnel and so on) without a redesign.
 - **Unit entry (v1, user 2026-11-20):**
