@@ -55,6 +55,19 @@ namespace BZROpenShim
         constexpr char kKillSwitch[] = "OPENSHIM_DISABLE_MRU_CLASS";
         constexpr char kGameplayKillSwitch[] = "OPENSHIM_DISABLE_MRU_GAMEPLAY";
         constexpr char kGameplayOption[] = "MruGameplay";
+        constexpr char kAnimKillSwitch[] = "OPENSHIM_DISABLE_MRU_DEPLOY_ANIM";
+        // VDF ANIM indices TurretTank plays: 0 deploy, 1 undeploy
+        // (TurretTank::Simulate 0x005F2A40 starts index 0 at 0x005F2C86;
+        // Docs/MRU_DEPLOY_ANIMATION.md).
+        constexpr int kAnimDeployIndex = 0;
+        constexpr int kAnimUndeployIndex = 1;
+        // AnimObj active list entry (0x20 bytes at 0x02A17498): status at +0
+        // (1 running), anim header at +4; the header's obj76 is at +0x38
+        // (AnimObj_Start FUN_0062a270.c: the header search compares +0x38,
+        // then the slot gets status 1 and the header).
+        constexpr size_t kAnimEntryHeader = 0x4;
+        constexpr size_t kAnimHeaderObj76 = 0x38;
+        constexpr int kAnimRunning = 1;
 
         // GameObjectClass. class_id at +0x1C (2 STRUCTURE1, 5 SIGN, 7 SCRAP
         // are the ones Dispenser::Simulate builds without the carrier's
@@ -130,6 +143,12 @@ namespace BZROpenShim
         using FnSetCommand = void (__thiscall*)(void*, int);
         using FnIsAlly = uint8_t (__thiscall*)(void*, void*);
         using FnGetHandle = uint32_t (__thiscall*)(void*);
+        // AnimObj_Start(obj76, index, int* handle), AnimObj_Status(handle,
+        // entry**), AnimObj_Stop(handle); all cdecl (TurretTank's calls at
+        // 0x005F2C86 and 0x005F2AB8 pop their own arguments).
+        using FnAnimObjStart = int (__cdecl*)(void*, int, int*);
+        using FnAnimObjStatus = int (__cdecl*)(int, uint8_t**);
+        using FnAnimObjStop = int (__cdecl*)(int);
 
         FnSetMode g_SetMode = nullptr;
         FnOpenScope g_OpenScope = nullptr;
@@ -148,6 +167,11 @@ namespace BZROpenShim
         FnSetCommand g_SetCommand = nullptr;
         FnIsAlly g_IsAlly = nullptr;
         FnGetHandle g_GetHandle = nullptr;
+        FnAnimObjStart g_AnimStart = nullptr;
+        FnAnimObjStatus g_AnimStatus = nullptr;
+        FnAnimObjStop g_AnimStop = nullptr;
+        // The three AnimObj rows bound and the anim kill switch unset.
+        bool g_AnimOn = false;
         uintptr_t g_ObjectListGlobal = 0;
         // [SinglePlayer] MruGameplay, every row bound, kill switch unset.
         bool g_GameplayOn = false;
@@ -258,6 +282,13 @@ namespace BZROpenShim
             Policy::Ownership ownership = Policy::Ownership::Unknown;
             bool ownershipSeen = false;
             bool replicaServiceWasActive = false;
+            // Deploy animation (Docs/MRU_DEPLOY_ANIMATION.md). animHandle:
+            // our AnimObj active-list slot, -1 none. animDeployed: the state
+            // the model was last animated to. animMissing: AnimObj_Start
+            // failed for that index (no VDF ANIM), so it is not retried.
+            int animHandle = -1;
+            bool animDeployed = false;
+            bool animMissing[2] = { false, false };
         };
 
         // Non-combat refusal log, change-only per object: the last order
@@ -282,6 +313,7 @@ namespace BZROpenShim
         volatile long g_EnemyQueryLogBudget = 256;
         volatile long g_IndependenceLogBudget = 256;
         volatile long g_NetworkLogBudget = 256;
+        volatile long g_AnimLogBudget = 256;
 
         bool IsExecutableAddress(uintptr_t address)
         {
@@ -1231,6 +1263,116 @@ namespace BZROpenShim
             }
         }
 
+        // ---- deploy animation (Docs/MRU_DEPLOY_ANIMATION.md) ---------------
+
+        void* ReadObj76(void* object)
+        {
+            __try
+            {
+                return *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(object) + kObjObj76);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // 1: the slot is ours and running. 0: ours but finished (stop it).
+        // -1: freed (the entity delete callback stops an object's anims) or
+        // reused by another object, so it must not be stopped: AnimObj_Stop
+        // lowers the active count whatever the slot holds (FUN_0062a5d0.c).
+        int DeployAnimSlot(int handle, const void* obj76)
+        {
+            __try
+            {
+                uint8_t* entry = nullptr;
+                if (g_AnimStatus(handle, &entry) != 0 || !entry)
+                    return -1;
+                const auto* header = *reinterpret_cast<const uint8_t* const*>(entry + kAnimEntryHeader);
+                if (!header || *reinterpret_cast<const void* const*>(header + kAnimHeaderObj76) != obj76)
+                    return -1;
+                return *reinterpret_cast<const int*>(entry) == kAnimRunning ? 1 : 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
+        void SafeAnimStop(int handle)
+        {
+            __try
+            {
+                g_AnimStop(handle);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        int SafeAnimStart(void* obj76, int index)
+        {
+            __try
+            {
+                int handle = -1;
+                return g_AnimStart(obj76, index, &handle) == 0 ? handle : -1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
+        // Plays VDF ANIM 0 when `deployed` turns on and ANIM 1 when it turns
+        // off, as TurretTank::Simulate does, and stops a finished one
+        // (TurretTank's reap, 1.5 TurretTank_Simulate). Local and visual:
+        // driven by the owner's deploy state or the relayed remote one.
+        void SyncDeployAnim(void* object, MruObjectState& state, bool deployed)
+        {
+            if (!g_AnimOn)
+                return;
+            void* obj76 = ReadObj76(object);
+            if (!obj76)
+                return;
+            if (state.animHandle >= 0)
+            {
+                const int slot = DeployAnimSlot(state.animHandle, obj76);
+                if (slot == 0)
+                    SafeAnimStop(state.animHandle);
+                if (slot != 1)
+                    state.animHandle = -1;
+            }
+            if (deployed == state.animDeployed)
+                return;
+            state.animDeployed = deployed;
+            const int index = deployed ? kAnimDeployIndex : kAnimUndeployIndex;
+            if (state.animHandle >= 0)
+            {
+                SafeAnimStop(state.animHandle);
+                state.animHandle = -1;
+            }
+            if (state.animMissing[index])
+                return;
+            const int handle = SafeAnimStart(obj76, index);
+            if (handle >= 0)
+            {
+                state.animHandle = handle;
+                if (BudgetLeft(g_AnimLogBudget))
+                {
+                    LogShimA(LogLevel::Info, kComponent, "obj=%p %s animation started (VDF ANIM index %d, slot %d)",
+                        object, deployed ? "deploy" : "undeploy", index, handle);
+                }
+                return;
+            }
+            state.animMissing[index] = true;
+            if (BudgetLeft(g_AnimLogBudget))
+            {
+                LogShimA(LogLevel::Info, kComponent,
+                    "obj=%p no %s animation (AnimObj_Start failed for VDF ANIM index %d); the model stays still",
+                    object, deployed ? "deploy" : "undeploy", index);
+            }
+        }
+
         // A remote MRU in a network game: service this machine's craft while
         // the owner's relayed deploy state (or serviceDeployed 0) allows.
         void ReplicaTick(void* object, const Policy::Config& c, MruObjectState& state, float dt)
@@ -1286,7 +1428,10 @@ namespace BZROpenShim
                     }
                 }
                 if (owner == Policy::Ownership::Remote)
+                {
                     ReplicaTick(object, c, state, dt);
+                    SyncDeployAnim(object, state, state.remoteDeployed);
+                }
                 if (owner != Policy::Ownership::Local)
                 {
                     StoreState(object, state);
@@ -1363,6 +1508,7 @@ namespace BZROpenShim
                 QueueDeployChange(SafeGetHandle(object), state.deployed);
             }
 
+            SyncDeployAnim(object, state, state.deployed);
             StoreState(object, state);
         }
 
@@ -1993,6 +2139,32 @@ namespace BZROpenShim
             return option;
         }
 
+        // The deploy animation's rows, bound apart so a miss turns off only
+        // the animation.
+        bool BindAnimRows()
+        {
+            if (EnvFlagEnabled(kAnimKillSwitch))
+            {
+                LogShimA(LogLevel::Info, kComponent, "deploy animation off (%s set)", kAnimKillSwitch);
+                return false;
+            }
+            uint32_t start = 0, status = 0, stop = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "AnimObjStart", &start },
+                { "AnimObjStatus", &status },
+                { "AnimObjStop", &stop },
+            };
+            if (!HookEngine::BindEngineRows("MRU deploy animation", rows))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "deploy animation off: an AnimObj row did not bind");
+                return false;
+            }
+            g_AnimStart = reinterpret_cast<FnAnimObjStart>(start);
+            g_AnimStatus = reinterpret_cast<FnAnimObjStatus>(status);
+            g_AnimStop = reinterpret_cast<FnAnimObjStop>(stop);
+            return true;
+        }
+
         // The gameplay rows, needed by the option and the mission opt-in
         // alike. Missing rows or the kill switch leave the class a plain
         // hover with the `mru` label: no menu entries, no service.
@@ -2316,6 +2488,7 @@ namespace BZROpenShim
         g_PopScope = reinterpret_cast<FnPopScope>(popScope);
         g_HoverVtable = hoverVtable;
         g_RowsBound = BindGameplayRows();
+        g_AnimOn = g_RowsBound && BindAnimRows();
         g_GameplayOn = g_RowsBound && ReadGameplayOption();
         g_Installed = true;
         // The gates pass through unless MRU gameplay runs (single player
@@ -2327,9 +2500,9 @@ namespace BZROpenShim
         }
         LogShimA(LogLevel::Info, kComponent,
             "installed classLabel=mru (HoverCraftClass alias; vtable copy slots %u UpdateModeList, %u Simulate, "
-            "%u destructor; kill switch %s); gameplay %s",
+            "%u destructor; kill switch %s); deploy animation %s; gameplay %s",
             static_cast<unsigned>(kUpdateModeListSlot), static_cast<unsigned>(kSimulateSlot),
-            static_cast<unsigned>(kDestructorSlot), kKillSwitch,
+            static_cast<unsigned>(kDestructorSlot), kKillSwitch, g_AnimOn ? "on" : "off",
             g_GameplayOn ? "on in single player (menu slots 7/8/9, pods, deploy, service); network games need "
                            "the mission opt-in"
             : g_RowsBound ? "off in single player; network games need the mission opt-in"

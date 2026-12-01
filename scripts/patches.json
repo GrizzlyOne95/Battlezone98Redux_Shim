@@ -7571,6 +7571,24 @@
       "identity": "Lua GetCurAmmo(handle) worker (binding name \"GetCurAmmo\" 0x0087CC78, table entry 0x008721A0 -> 0x00504F10), cdecl, returns long: -1234 for a dead handle, else the decoded GameObject::GetCurAmmo 0x00417C80 (FUN_005cd040.c lines 8-14). mru_class.cpp reads the MRU gauge and a reload target's ammo through it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-11-19. See Docs/MRU_CLASS.md."
     },
     {
+      "name": "AnimObjStart",
+      "address": "0x0062A270",
+      "expected": "55 8B EC 83 EC 30 8B 45 08 89 45 F4 8B 4D 10 C7 01 FF FF FF FF",
+      "identity": "AnimObj_Start(obj76, int index, int* handle) FUN_0062a270, cdecl: *handle = -1; finds the anim header whose +0x38 is obj76, then the ANIM entry with that index (else logs \"has no animation at index %d\" and returns -1), takes a free 0x20-byte active-list slot at 0x02A17498 (status 1, header at +4), writes its index to *handle, returns 0. TurretTank::Simulate calls it with (obj+0xF4, 0, obj+0x304) at 0x005F2C86. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01. mru_class.cpp plays the MRU deploy animation through it. See Docs/MRU_DEPLOY_ANIMATION.md."
+    },
+    {
+      "name": "AnimObjStatus",
+      "address": "0x0062A540",
+      "expected": "55 8B EC 83 7D 08 00 7C 18 81 7D 08 00 02 00 00 7D 0F 8B 45 08",
+      "identity": "AnimObj_Status(int handle, entry** out) FUN_0062a540, cdecl: -1 (and *out = 0) when the handle is outside 0..0x1FF or its active-list slot status is 0, else 0 and *out = &slot. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01. mru_class.cpp plays the MRU deploy animation through it. See Docs/MRU_DEPLOY_ANIMATION.md."
+    },
+    {
+      "name": "AnimObjStop",
+      "address": "0x0062A5D0",
+      "expected": "55 8B EC 51 83 7D 08 00 7C 09 81 7D 08 00 02 00 00 7C 16 8B 45 08",
+      "identity": "AnimObj_Stop(int handle) FUN_0062a5d0, cdecl (TurretTank pops its argument at 0x005F2ABD): zeroes the active-list slot and lowers the active count 0x00920C58 whatever the slot held, so only a slot the caller still owns may be stopped. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01. mru_class.cpp plays the MRU deploy animation through it. See Docs/MRU_DEPLOY_ANIMATION.md."
+    },
+    {
       "name": "GameObjectClassFindByName",
       "address": "0x004FF060",
       "expected": "55 8B EC 8B 45 08 50 E8 54 D0 F5 FF 83 C4 04 52 50 E8 FA 1E FE FF 83 C4 08 5D C3",

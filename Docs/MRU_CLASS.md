@@ -439,6 +439,9 @@ Build, and that a pod built by the owner replicates.
 
 ## Limits
 
+- Deploy animation: deploy and pack play the model's VDF ANIM index 0 and 1,
+  as a TurretTank does; a model without them stays still. See
+  `Docs/MRU_DEPLOY_ANIMATION.md` (model convention, MP impact).
 - Not saved: after a save load an MRU is undeployed with its cooldown ready
   (the per-object state is keyed by the object pointer). The drain carry
   (under one point) is lost too.
