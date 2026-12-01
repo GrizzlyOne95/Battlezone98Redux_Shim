@@ -194,6 +194,9 @@ namespace BZROpenShim
             // Change-only log state.
             bool serviceWasActive = false;
             bool gaugeWasEmpty = false;
+            // Per pod action: a drop was refused for a short gauge (logged
+            // once, re-armed when that drop is allowed again).
+            bool podBlockLogged[2] = { false, false };
             // Non-combat: the AI process was seen not to be a UnitProcess
             // (a pilot's UserProcess), so independence is left alone.
             bool processSkipLogged = false;
@@ -218,6 +221,7 @@ namespace BZROpenShim
         volatile long g_PickLogBudget = 256;
         volatile long g_DeployLogBudget = 256;
         volatile long g_DropLogBudget = 256;
+        volatile long g_PodBlockLogBudget = 256;
         volatile long g_ServiceLogBudget = 256;
         volatile long g_RefuseLogBudget = 256;
         volatile long g_EnemyQueryLogBudget = 256;
@@ -752,6 +756,24 @@ namespace BZROpenShim
             return gauge > 0 ? gauge : 0;
         }
 
+        // Change-only decision line for a pod refused on gauge: once per
+        // object until a drop passes again.
+        void NotePodBlock(void* object, MruObjectState& state, const Policy::Config& c,
+            Policy::Action action, Policy::DropBlock block, long gauge)
+        {
+            bool& logged = state.podBlockLogged[PodIndex(action)];
+            if (block == Policy::DropBlock::None)
+                logged = false;
+            if (block != Policy::DropBlock::Gauge || logged)
+                return;
+            logged = true;
+            if (BudgetLeft(g_PodBlockLogBudget))
+            {
+                LogShimA(LogLevel::Info, kComponent, "obj=%p %s pod blocked: gauge %ld < cost %ld", object,
+                    Policy::ActionName(action), gauge, Policy::PodCost(c, action));
+            }
+        }
+
         void DeployMru(void* object, MruObjectState& state, const char* why)
         {
             state.deployed = true;
@@ -968,8 +990,10 @@ namespace BZROpenShim
             {
                 const Policy::Action action = state.pendingDrop;
                 state.pendingDrop = Policy::Action::None;
+                const long gauge = GaugeOf(object);
                 const Policy::DropBlock block = Policy::WhyNoDrop(
-                    c, action, state.cooldownLeft, GaugeOf(object), data.podFailed[PodIndex(action)]);
+                    c, action, state.cooldownLeft, gauge, data.podFailed[PodIndex(action)]);
+                NotePodBlock(object, state, c, action, block, gauge);
                 if (block == Policy::DropBlock::None)
                 {
                     if (DropPod(object, objectClass, c, action))
@@ -1052,17 +1076,24 @@ namespace BZROpenShim
             void* objectClass = nullptr;
             if (!LookupClassData(object, data, objectClass))
                 return;
-            const MruObjectState state = LoadState(object);
+            MruObjectState state = LoadState(object);
             const long gauge = GaugeOf(object);
+            const bool wasLogged[2] = { state.podBlockLogged[0], state.podBlockLogged[1] };
             for (int i = 0; i < Policy::kMenuEntryCount; ++i)
             {
                 const Policy::Action action = Policy::kMenuEntries[i].action;
                 if (Policy::IsPodAction(action))
                 {
-                    enables[i] = Policy::CanDrop(data.config, action, state.cooldownLeft, gauge,
-                                                 data.podFailed[PodIndex(action)]) ? 1 : 0;
+                    // A greyed entry's key and click never reach the pick
+                    // hook, so the gauge refusal is logged here.
+                    const Policy::DropBlock block = Policy::WhyNoDrop(data.config, action, state.cooldownLeft,
+                        gauge, data.podFailed[PodIndex(action)]);
+                    NotePodBlock(object, state, data.config, action, block, gauge);
+                    enables[i] = block == Policy::DropBlock::None ? 1 : 0;
                 }
             }
+            if (state.podBlockLogged[0] != wasLogged[0] || state.podBlockLogged[1] != wasLogged[1])
+                StoreState(object, state);
         }
 
         // Stock Cloak/Decloak (FUN_004aefa0(7) in HoverCraft::UpdateModeList) owns slot 7 on a
@@ -1298,6 +1329,69 @@ namespace BZROpenShim
             return g_OrigEnemyWithin(craft, range);
         }
 
+        // ---- pod pickup gate --------------------------------------------------
+        //
+        // An MRU never collects a repair or ammo pod (it would eat its own
+        // drop). PowerUp::RegCollision (GOG FUN_005a9ea0, main vtable slot
+        // 18) calls main-vtable slot 25 (+0x64) with the collider GameObject
+        // when the collider is class 1/6/2, the pod is not consumed (flags
+        // 0x1000200) and the collider is local (FUN_005a9ea0.c lines 191-196).
+        // Slot 25 is HealthPowerup::GivePower 0x004E9220 (vtable 0x0087AAE0)
+        // and AmmoPowerup::GivePower 0x0046D1C0 (vtable 0x008755A4); both
+        // are __thiscall(pod, GameObject* target), RET 4, al = applied.
+        // Each asks slot 24 (+0x60, can-give) first; on false it plays the
+        // reject sound and returns false, on true it adds health/ammo, plays
+        // the pickup sound and sets pod flag 0x200 (consumed). A false return
+        // makes RegCollision take its normal-collision branch (clsn_info
+        // copy, FUN_005a9ea0.c lines 233-245), so the pod stays untouched.
+        // The hook returns false for an MRU target without calling the
+        // original: no power, no sound, no flag. `target` is the complete
+        // GameObject (Ammo reads its +0 vtable, Health its +0x18 one), the
+        // pointer HasMruVtable reads.
+        using FnGivePower = bool (__thiscall*)(void*, void*);
+        // Both entries: push ebp; mov ebp,esp; sub esp,0Ch (1+2+3 bytes).
+        constexpr uint8_t kGivePowerPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+
+        InlineDetour32 g_HealthGivePowerDetour;
+        InlineDetour32 g_AmmoGivePowerDetour;
+        FnGivePower g_OrigHealthGivePower = nullptr;
+        FnGivePower g_OrigAmmoGivePower = nullptr;
+        volatile long g_PodSkipLogBudget = 256;
+        // Change-only log: the collision repeats every frame while the MRU
+        // rests on the pod. Game thread only.
+        void* g_LastSkipMru = nullptr;
+        void* g_LastSkipPod = nullptr;
+
+        bool SkipPodPickupForMru(void* pod, void* target)
+        {
+            if (!IsNonCombatMru(target))
+                return false;
+            if ((pod != g_LastSkipPod || target != g_LastSkipMru) && BudgetLeft(g_PodSkipLogBudget))
+            {
+                char odf[16] = {};
+                if (!Hooks::TryGetCraftOdfName(pod, odf, sizeof(odf)))
+                    std::snprintf(odf, sizeof(odf), "?");
+                LogShimA(LogLevel::Info, kComponent, "obj=%p skipped pod pickup \"%s\" pod=%p", target, odf, pod);
+            }
+            g_LastSkipMru = target;
+            g_LastSkipPod = pod;
+            return true;
+        }
+
+        bool __fastcall HealthGivePowerHook(void* self, void* /*edx*/, void* target)
+        {
+            if (SkipPodPickupForMru(self, target))
+                return false;
+            return g_OrigHealthGivePower(self, target);
+        }
+
+        bool __fastcall AmmoGivePowerHook(void* self, void* /*edx*/, void* target)
+        {
+            if (SkipPodPickupForMru(self, target))
+                return false;
+            return g_OrigAmmoGivePower(self, target);
+        }
+
         bool ReadAiProcess(const void* object, uintptr_t& process, uintptr_t& vtable)
         {
             process = 0;
@@ -1460,6 +1554,34 @@ namespace BZROpenShim
                 setCommandInfo, info ? "detoured" : "NOT installed (stock)",
                 setCommandWhat, what ? "detoured" : "NOT installed (stock)",
                 enemyWithin, enemy ? "detoured" : "NOT installed (stock)");
+        }
+
+        void InstallPodPickupGate()
+        {
+            uint32_t healthGive = 0, ammoGive = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "HealthPowerupGivePower", &healthGive },
+                { "AmmoPowerupGivePower", &ammoGive },
+            };
+            if (!HookEngine::BindEngineRows("MRU pod pickup", rows))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                    "pod pickup gate off: an engine row did not bind (an mru collects pods)");
+                return;
+            }
+            const bool health = InstallInlineDetour32(g_HealthGivePowerDetour, healthGive,
+                reinterpret_cast<void*>(&HealthGivePowerHook), sizeof(kGivePowerPrologue),
+                kGivePowerPrologue, sizeof(kGivePowerPrologue),
+                reinterpret_cast<void* volatile*>(&g_OrigHealthGivePower));
+            const bool ammo = InstallInlineDetour32(g_AmmoGivePowerDetour, ammoGive,
+                reinterpret_cast<void*>(&AmmoGivePowerHook), sizeof(kGivePowerPrologue),
+                kGivePowerPrologue, sizeof(kGivePowerPrologue),
+                reinterpret_cast<void* volatile*>(&g_OrigAmmoGivePower));
+            LogShimA((health && ammo) ? LogLevel::Info : LogLevel::Warn, kComponent,
+                "pod pickup gate: HealthPowerup::GivePower 0x%08X %s, AmmoPowerup::GivePower 0x%08X %s; "
+                "an mru collects no repair or ammo pod",
+                healthGive, health ? "detoured" : "NOT installed (stock)",
+                ammoGive, ammo ? "detoured" : "NOT installed (stock)");
         }
 
         // ---- install ---------------------------------------------------------
@@ -1769,20 +1891,22 @@ namespace BZROpenShim
             }
             else
             {
+                const long gauge = GaugeOf(object);
                 const Policy::DropBlock block = Policy::WhyNoDrop(data.config, action, state.cooldownLeft,
-                    GaugeOf(object), data.podFailed[PodIndex(action)]);
+                    gauge, data.podFailed[PodIndex(action)]);
                 if (block == Policy::DropBlock::None)
                 {
                     // Dropped in the next Simulate, as Dispenser::Trigger
                     // arms and Dispenser::Simulate builds.
                     state.pendingDrop = action;
-                    StoreState(object, state);
                     result = "drop queued for the next Simulate";
                 }
                 else
                 {
+                    NotePodBlock(object, state, data.config, action, block, gauge);
                     result = Policy::DropBlockName(block);
                 }
+                StoreState(object, state);
             }
         }
 
@@ -1853,7 +1977,10 @@ namespace BZROpenShim
         g_GameplayOn = BindGameplay();
         g_Installed = true;
         if (g_GameplayOn)
+        {
             InstallNonCombatGates();
+            InstallPodPickupGate();
+        }
         LogShimA(LogLevel::Info, kComponent,
             "installed classLabel=mru (HoverCraftClass alias; vtable copy slots %u UpdateModeList, %u Simulate, "
             "%u destructor; kill switch %s); gameplay %s",

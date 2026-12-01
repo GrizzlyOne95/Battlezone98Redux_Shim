@@ -32,7 +32,7 @@ namespace
         Check(c.serviceDeployed, "serviceDeployed defaults to on");
         Check(Near(c.podCooldown, 30.0f), "podCooldown defaults to 30 s");
         Check(c.repairPodClass[0] == 0 && c.ammoPodClass[0] == 0, "pod classes default to unset");
-        Check(Near(c.ammoPerRepairPod, 0.0f) && Near(c.ammoPerAmmoPod, 0.0f), "pod cost defaults to free");
+        Check(Near(c.ammoPerRepairPod, 300.0f) && Near(c.ammoPerAmmoPod, 300.0f), "pod cost defaults to 300");
     }
 
     void TestKeyNamesAreTheOdfKeys()
@@ -185,7 +185,7 @@ namespace
         Check(PodClass(c, Action::Deploy)[0] == 0, "deploy has no pod");
         Check(PodCost(c, Action::DropRepair) == 40, "repair pod cost");
         Check(PodCost(c, Action::DropAmmo) == 20, "fractional cost rounds up");
-        Check(PodCost(Config(), Action::DropAmmo) == 0, "default cost is free");
+        Check(PodCost(Config(), Action::DropAmmo) == 300, "default cost is 300");
 
         Check(CanDrop(c, Action::DropRepair, 0.0f, 40, false), "ready, gauge exact");
         Check(!CanDrop(c, Action::DropRepair, 0.0f, 39, false), "gauge short");
@@ -197,6 +197,11 @@ namespace
         Config freePod = PodConfig();
         freePod.ammoPerAmmoPod = 0.0f;
         Check(CanDrop(freePod, Action::DropAmmo, 0.0f, 0, false), "free pod drops on an empty gauge");
+        Config defaultCost = PodConfig();
+        defaultCost.ammoPerRepairPod = Config().ammoPerRepairPod;
+        Check(WhyNoDrop(defaultCost, Action::DropRepair, 0.0f, 299, false) == DropBlock::Gauge,
+            "default cost blocks at 299");
+        Check(CanDrop(defaultCost, Action::DropRepair, 0.0f, 300, false), "default cost drops at 300");
 
         Check(WhyNoDrop(c, Action::DropRepair, 1.0f, 0, true) == DropBlock::PodNotFound,
               "a missing pod class is reported before the cooldown");

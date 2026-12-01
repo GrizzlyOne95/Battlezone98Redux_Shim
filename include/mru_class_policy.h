@@ -36,8 +36,8 @@ namespace BZROpenShim
             float podCooldown = 30.0f;      // seconds between pod drops
             char repairPodClass[kPodClassBytes] = {};  // empty: no repair pod
             char ammoPodClass[kPodClassBytes] = {};    // empty: no ammo pod
-            float ammoPerRepairPod = 0.0f;  // gauge cost per pod; 0 = free
-            float ammoPerAmmoPod = 0.0f;
+            float ammoPerRepairPod = 300.0f; // gauge cost per pod; explicit 0 = free
+            float ammoPerAmmoPod = 300.0f;
         };
 
         // Order of the raw values ReadMruKeys copies out of the ODF.
