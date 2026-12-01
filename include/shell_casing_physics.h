@@ -292,6 +292,8 @@ namespace BZROpenShim
             Vec3 velocity = {0, 0, 0};
             Vec3 direction = {1, 0, 0}; // unit ejection direction (no jitter)
             bool mirrored = false;      // the side was flipped away from the hull
+            float side = 0.0f;          // port offset from the craft centreline (trace only)
+            float lateral = 0.0f;       // ejection direction along the craft right, before any flip
         };
 
         // r0..r2 are uniform randoms in [-1, 1].
@@ -319,6 +321,8 @@ namespace BZROpenShim
                 const Vec3 axis = p.haveBodyRight ? Normalize(p.bodyRight, right) : right;
                 const float side = Dot(Sub(out.position, p.bodyCenter), axis);
                 const float lateral = Dot(out.direction, axis);
+                out.side = side;
+                out.lateral = lateral;
                 if (std::fabs(side) > 0.05f && side * lateral < 0.0f)
                 {
                     out.direction = Normalize(Sub(out.direction, Scale(axis, 2.0f * lateral)), right);

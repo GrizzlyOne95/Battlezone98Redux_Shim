@@ -1013,12 +1013,15 @@ namespace BZROpenShim
                 {
                     LogChunkDiagnostic(
                         "shellcasings",
-                        L"[SHELLCASINGS]   spawn weapon=%hs kind=%hs ammoCost=%d len=%.3f mesh=%hs pos=(%.2f, %.2f, %.2f) vel=(%.2f, %.2f, %.2f) shooter=0x%08X active=%zu\n",
+                        L"[SHELLCASINGS]   spawn weapon=%hs kind=%hs ammoCost=%d len=%.3f mesh=%hs pos=(%.2f, %.2f, %.2f) vel=(%.2f, %.2f, %.2f) shooter=0x%08X active=%zu authored=%d side=%.3f lateral=%.3f gunDotBody=%.3f mirrored=%d\n",
                         shot.odf, SC::WeaponKindLabel(shot.kind), shot.ammoCost, static_cast<double>(length),
                         mesh.c_str(), static_cast<double>(slot->position.x), static_cast<double>(slot->position.y),
                         static_cast<double>(slot->position.z), static_cast<double>(slot->velocity.x),
                         static_cast<double>(slot->velocity.y), static_cast<double>(slot->velocity.z),
-                        static_cast<uint32_t>(shot.shooterHandle), g_ActiveCount);
+                        static_cast<uint32_t>(shot.shooterHandle), g_ActiveCount, shot.authoredPort ? 1 : 0,
+                        static_cast<double>(eject.side), static_cast<double>(eject.lateral),
+                        static_cast<double>(params.haveBodyRight ? SC::Dot(SC::Normalize(frame.right, {1, 0, 0}), SC::Normalize(params.bodyRight, {1, 0, 0})) : 0.0f),
+                        eject.mirrored ? 1 : 0);
                 }
             }
 
