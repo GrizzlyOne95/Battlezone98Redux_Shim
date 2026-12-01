@@ -712,6 +712,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsAreaSelect" = "0"
     "Gameplay/RtsHold" = "0"
     "Gameplay/RtsQuickCommands" = "0"
+    "Gameplay/RtsPersonOrders" = "0"
     "Gameplay/RtsAmmoAlert" = "0"
     "Gameplay/RtsScrapFullAlert" = "0"
     "Gameplay/RtsBuildAtNav" = "0"

@@ -6888,6 +6888,18 @@
       "identity": "RTTI .?AVPersonProcess@@ vtable"
     },
     {
+      "name": "PersonOrdersReticleGetCommandCall",
+      "address": "0x005BA9E7",
+      "expected": "8B 91 AC 00 00 00 52 B9 3F 55 91 00 E8 E8 11 EA FF",
+      "identity": "Reticle::Simulate 0x005BA560, the object-aim GetCommand call (FUN_005ba560.c line 167): mov edx,[ecx+0xAC] (the reticle object), push edx, mov ecx,0x0091553F, `call 0x0045BBE0` at +0xC = 0x005BA9F3 (thiscall ret 4). The only one of its three callers that sets the reticle command; OverView 0x00588574 and 0x005DEC4C stay stock. RtsPersonOrders redirects it (REL32) to answer CMD_SELECT for an own commandable Person, which GetCommand refuses for its team slot -1 (FUN_0045bbe0.c lines 23-26). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01."
+    },
+    {
+      "name": "PersonOrdersDoWaitGetEmptyVehicleCall",
+      "address": "0x005A454D",
+      "expected": "50 8D 4D F0 51 8B 55 FC 8B 42 34 50 E8 62 FC EB FF 83 C4 0C",
+      "identity": "PersonProcess::DoWait 0x005A4500, the empty-craft search (FUN_005a4500.c lines 14-18): push exclude (GetObj of owner +0x22C), push &range (10000.0f, 100 m squared), push owner [process+0x34], `call 0x004641C0` (GetEmptyVehicle, cdecl, 3 args) at +0xC = 0x005A4559, add esp,0xC. A non-null answer sets getIn (+0x7C) and starts the GetIn task. RtsPersonOrders redirects it (REL32) to answer null while a player-team person has an order that is not idle. The second caller in DoUState1 0x005A471C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01."
+    },
+    {
       "name": "RocketTankProcessVtable",
       "address": "0x0088A5C0",
       "kind": "data",

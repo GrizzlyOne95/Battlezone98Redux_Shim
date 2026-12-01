@@ -81,6 +81,7 @@
 
 #include <Windows.h>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -122,6 +123,12 @@ namespace BZROpenShim::Hooks
         using FnOverViewSetObject = void(__thiscall*)(void* overview, void* obj);
         using FnSetCommandWhere = void(__thiscall*)(void* obj, int what, const float* where, uint32_t paramLow,
                                                     uint32_t paramHigh);
+        // Person orders: the object-aim GetCommand (0x0045BBE0, thiscall ret
+        // 4, ecx = 0x0091553F), GetEmptyVehicle (0x004641C0, cdecl, 3 args)
+        // and the shared empty GameObject method in Person's slot 23.
+        using FnObjectAimGetCommand = int(__thiscall*)(void* self, void* target);
+        using FnGetEmptyVehicle = void*(__cdecl*)(void* owner, const float* rangeSq, void* exclude);
+        using FnThisVoid = void(__thiscall*)(void* self);
 
         // ControlPanel fields (FUN_004a7140, FUN_004a6c70; ControlPanelGlobal row).
         constexpr size_t kSelectListOffset = 0x1C;
@@ -154,6 +161,15 @@ namespace BZROpenShim::Hooks
         constexpr uint32_t kLabelCallOffset = 0x13;
         constexpr uint32_t kNavPickCallOffset = 0x11;       // BroadcastCommand, 0x004A4A75
         constexpr uint32_t kNavPickSelectNoneOffset = 0x1C; // SelectNone, 0x004A4A80
+        constexpr uint32_t kPersonReticleCallOffset = 0xC;  // object-aim GetCommand, 0x005BA9F3
+        constexpr uint32_t kPersonDoWaitCallOffset = 0xC;   // GetEmptyVehicle, 0x005A4559
+        // Person vtable slot 23 (+0x5C, 0x00885688): UpdateModeList, the
+        // shared empty method 0x00417C60 on Person (mru_class.cpp uses the
+        // same slot on HoverCraft).
+        constexpr size_t kUpdateModeListSlot = 23;
+        // ControlPanel +0x1170: its pick mode, 0 when no menu pick is armed
+        // (FUN_004a7370; FUN_0045bbe0.c line 18 requires 0 to select).
+        constexpr size_t kPanelModeOffset = 0x1170;
         // DistributedObject +0x68: 2 for a remote replica (FUN_004b9830). The
         // DistributedObject base sits at GameObject +0x18, so GameObject +0x80
         // (as kGoObjectTypeOffset in producer_rally_points.cpp).
@@ -224,6 +240,11 @@ namespace BZROpenShim::Hooks
         uint32_t g_OverViewSetObjectRowAddr = 0; // OverView_SetObject(handle) wrapper
         uint32_t g_OverViewSetObjectAddr = 0;
         uint32_t g_OverViewAddr = 0; // the global OverView, read from the wrapper
+        // Person orders.
+        uint32_t g_PersonVtableAddr = 0;
+        uint32_t g_PersonEmptyFnAddr = 0; // GameObjectDeselect: the shared empty method
+        uint32_t g_PersonReticleRowAddr = 0;
+        uint32_t g_PersonDoWaitRowAddr = 0;
 
         FnGetObj g_FnGetObj = nullptr;
         FnIntersect g_FnIntersect = nullptr;
@@ -248,6 +269,9 @@ namespace BZROpenShim::Hooks
         FnGetLocalTeam g_FnGetTeam = nullptr;
         FnGetValue g_FnGetScrap = nullptr;
         FnGetValue g_FnGetMaxScrap = nullptr;
+        FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
+        FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
+        FnThisVoid g_FnPersonUpdateModeList = nullptr;
 
         // Config ([Gameplay]); main thread.
         bool g_ConfigRead = false;
@@ -262,6 +286,7 @@ namespace BZROpenShim::Hooks
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
         bool g_QuickEnabled = false;
+        bool g_PersonOrdersEnabled = false;
 
         // Part readiness (patch thread, then read-only).
         bool g_SharedReady = false;
@@ -278,6 +303,9 @@ namespace BZROpenShim::Hooks
         bool g_IdleReady = false;
         bool g_AlertsReady = false; // the ammo-out and scrap-full getters
         bool g_FollowReady = false;
+        bool g_PersonMenuReady = false;    // Person slot 23
+        bool g_PersonReticleReady = false; // reticle GetCommand call
+        bool g_PersonDoWaitReady = false;  // DoWait GetEmptyVehicle call
 
         // Live state.
         std::atomic<unsigned> g_SmartMask{ 0 }; // Policy::SmartSet bits in force
@@ -292,6 +320,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
         std::atomic<bool> g_FollowActive{ false };
+        std::atomic<bool> g_PersonOrdersActive{ false };
         std::atomic<bool> g_IdleResetPending{ false };
         std::atomic<bool> g_AmmoResetPending{ false };
         std::atomic<bool> g_ScrapResetPending{ false };
@@ -1278,6 +1307,129 @@ namespace BZROpenShim::Hooks
             return held;
         }
 
+        // ---- Person orders (RtsPersonOrders) ----------------------------------
+
+        // Their own budget: DoWait and the reticle run every tick.
+        volatile long g_PersonLogBudget = 64;
+
+        void PersonLog(const wchar_t* fmt, ...)
+        {
+            if (InterlockedDecrement(&g_PersonLogBudget) < 0)
+                return;
+            wchar_t text[256];
+            va_list args;
+            va_start(args, fmt);
+            _vsnwprintf_s(text, _countof(text), _TRUNCATE, fmt, args);
+            va_end(args);
+            Log(L"%ls", text);
+        }
+
+        bool PersonHooksReady()
+        {
+            return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_PersonDoWaitReady;
+        }
+
+        bool IsPersonObject(void* obj)
+        {
+            RttiNameBuffer name;
+            const char* rtti = obj ? RttiName(obj, name) : nullptr;
+            return rtti && std::strcmp(rtti, ".?AVPerson@@") == 0;
+        }
+
+        // Game thread. Writes the person menu (Go To, Follow Me, Attack,
+        // Defend) into the object's ModeList, keeping its active slot.
+        void FillPersonModeList(void* obj)
+        {
+            const uintptr_t list = reinterpret_cast<uintptr_t>(obj) + kModeListOffset;
+            int32_t active = -1;
+            if (!obj || !ReadInt(list + offsetof(Policy::ModeList, active), active))
+                return;
+            const Policy::ModeList fill = Policy::PersonModeList(active);
+            WriteBytes(list, &fill, sizeof(fill));
+        }
+
+        // Before a person joins the selection: Person::Simulate never runs
+        // Craft::Simulate, the per-frame UpdateModeList caller, so a person
+        // spawned before the option turned on has an empty menu.
+        void PrepareSelect(void* obj, Policy::Family family)
+        {
+            if (family == Policy::Family::Person)
+                FillPersonModeList(obj);
+        }
+
+        // Person vtable slot 23 (UpdateModeList): the stock empty method, then
+        // the person menu while the option is active.
+        void __fastcall PersonUpdateModeListHook(void* self, void* /*edx*/)
+        {
+            g_FnPersonUpdateModeList(self);
+            if (g_PersonOrdersActive.load(std::memory_order_acquire))
+                FillPersonModeList(self);
+        }
+
+        // Entered in place of `call 0x0045BBE0` at 0x005BA9F3 (Reticle::Simulate,
+        // every frame, game thread).
+        int __fastcall PersonReticleGetCommandHook(void* self, void* /*edx*/, void* target)
+        {
+            const int stock = g_FnObjectAimGetCommand(self, target);
+            if (stock != 0 || !target || !g_PersonOrdersActive.load(std::memory_order_acquire))
+                return stock;
+            int selectNum = -1;
+            int panelMode = -1;
+            if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) ||
+                !ReadInt(g_ControlPanelAddr + kPanelModeOffset, panelMode))
+                return stock;
+            const bool ownPerson = IsPersonObject(target) && IsPlayerTeam(target);
+            const bool commandable = ownPerson && SafeCanCommand(target);
+            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson, commandable,
+                                                            target == UserObject());
+            static void* s_lastLogged = nullptr;
+            if (result != stock)
+            {
+                FillPersonModeList(target);
+                if (target != s_lastLogged)
+                    PersonLog(L"[RTS] person orders: reticle offers select for person handle=0x%08X\n",
+                                SafeGetHandle(target));
+            }
+            s_lastLogged = result != stock ? target : nullptr;
+            return result;
+        }
+
+        // Entered in place of `call GetEmptyVehicle` at 0x005A4559
+        // (PersonProcess::DoWait, game thread).
+        void* __cdecl PersonDoWaitGetEmptyVehicleHook(void* owner, const float* rangeSq, void* exclude)
+        {
+            if (!owner || !g_PersonOrdersActive.load(std::memory_order_acquire))
+                return g_FnGetEmptyVehicle(owner, rangeSq, exclude);
+            const uintptr_t base = reinterpret_cast<uintptr_t>(owner);
+            int current = 0;
+            int pending = 0;
+            const bool playerTeam = IsPlayerTeam(owner);
+            const bool isUser = owner == UserObject();
+            if (ReadInt(base + RtsPlacement::kCurrentRecordOffset + RtsPlacement::kRecordWhatOffset, current) &&
+                ReadInt(base + RtsPlacement::kPendingRecordOffset + RtsPlacement::kRecordWhatOffset, pending) &&
+                Policy::SuppressPersonGetIn(true, playerTeam, isUser, current, pending))
+            {
+                // Change-only: DoWait runs every AI tick.
+                static uint32_t s_lastHandle = 0;
+                static int s_lastWhat = -1;
+                const uint32_t handle = SafeGetHandle(owner);
+                const int what = current != 0 ? current : pending;
+                if (handle != s_lastHandle || what != s_lastWhat)
+                {
+                    s_lastHandle = handle;
+                    s_lastWhat = what;
+                    PersonLog(L"[RTS] person orders: seat search skipped handle=0x%08X what=%d/%d\n", handle,
+                                current, pending);
+                }
+                return nullptr;
+            }
+            void* const vehicle = g_FnGetEmptyVehicle(owner, rangeSq, exclude);
+            if (vehicle && playerTeam && !isUser)
+                PersonLog(L"[RTS] person orders: person handle=0x%08X gets in craft handle=0x%08X\n",
+                            SafeGetHandle(owner), SafeGetHandle(vehicle));
+            return vehicle;
+        }
+
         // ---- Quick commands --------------------------------------------------
 
         bool QuickHooksReady()
@@ -1670,13 +1822,14 @@ namespace BZROpenShim::Hooks
             const bool pickedLive = picked && IsLiveObject(picked, n);
             Policy::Family family = Policy::Family::None;
             RttiNameBuffer name;
+            const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
             if (pickedLive && IsPlayerTeam(picked) && SafeCanCommand(picked))
-                family = Policy::ClassifyFamily(RttiName(picked, name));
+                family = Policy::ClassifyFamilyWithPersons(RttiName(picked, name), persons);
             void* first = nullptr;
             if (selectedCount > 0)
                 first = SafeGetObj(selected[0]);
             if (family == Policy::Family::None && first)
-                family = Policy::ClassifyFamily(RttiName(first, name));
+                family = Policy::ClassifyFamilyWithPersons(RttiName(first, name), persons);
             if (family == Policy::Family::None)
             {
                 LogBudgeted(L"[RTS] area select: no unit family under the reticle or selected\n");
@@ -1704,7 +1857,7 @@ namespace BZROpenShim::Hooks
                 void* const obj = g_ObjectScratch[i];
                 if (!IsPlayerTeam(obj) || obj == UserObject())
                     continue;
-                const Policy::Family f = Policy::ClassifyFamily(RttiName(obj, name));
+                const Policy::Family f = Policy::ClassifyFamilyWithPersons(RttiName(obj, name), persons);
                 if (f != family)
                     continue;
                 Policy::AreaCandidate& c = candidates[candidateCount];
@@ -1726,6 +1879,8 @@ namespace BZROpenShim::Hooks
                 if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, now) || now >= Policy::kSelectCapacity)
                     break;
                 void* const obj = SafeGetObj(add[i]);
+                if (obj)
+                    PrepareSelect(obj, family);
                 if (obj && SafeSelectAdd(reinterpret_cast<void*>(g_ControlPanelAddr), obj))
                     ++added;
             }
@@ -1812,7 +1967,8 @@ namespace BZROpenShim::Hooks
             if (!obj || obj == user || !IsPlayerTeam(obj))
                 return false;
             RttiNameBuffer name;
-            family = Policy::ClassifyFamily(RttiName(obj, name));
+            family = Policy::ClassifyFamilyWithPersons(RttiName(obj, name),
+                                                       g_PersonOrdersActive.load(std::memory_order_acquire));
             if (!Policy::IdleTracksFamily(family) || !SafeCanCommand(obj))
                 return false;
             handle = SafeGetHandle(obj);
@@ -1881,6 +2037,8 @@ namespace BZROpenShim::Hooks
                     if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, now) || now >= Policy::kSelectCapacity)
                         break;
                     void* const obj = SafeGetObj(pick[i]);
+                    if (obj && IsPersonObject(obj))
+                        PrepareSelect(obj, Policy::Family::Person);
                     if (obj && SafeSelectAdd(panel, obj))
                         ++added;
                 }
@@ -1954,7 +2112,8 @@ namespace BZROpenShim::Hooks
                 bool idle = false;
                 int current = 0;
                 int pending = 0;
-                if (idleOn && ReadIdleState(obj, handle, family, idle, current, pending))
+                if (idleOn && Policy::IdleAlertTracksFamily(family) &&
+                    ReadIdleState(obj, handle, family, idle, current, pending))
                 {
                     const Policy::IdleObservation o = g_IdleTracker.Observe(handle, idle, now);
                     if ((o.first || o.changed) && InterlockedDecrement(&g_IdleStateLogBudget) >= 0)
@@ -2333,6 +2492,7 @@ namespace BZROpenShim::Hooks
             static bool s_broadcastBound = false;
             static bool s_holdMenuBound = false;
             static bool s_buildNavBound = false;
+            static bool s_personBound = false;
             if (!s_mergeBound)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -2536,6 +2696,83 @@ namespace BZROpenShim::Hooks
                     }
                 }
             }
+            if (!s_personBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "PersonVtable", &g_PersonVtableAddr },
+                    { "GameObjectDeselect", &g_PersonEmptyFnAddr },
+                    { "PersonOrdersReticleGetCommandCall", &g_PersonReticleRowAddr },
+                    { "PersonOrdersDoWaitGetEmptyVehicleCall", &g_PersonDoWaitRowAddr },
+                };
+                if (HookEngine::BindEngineRows("RTS person orders", rows))
+                {
+                    if (VtableTypeNameMatches(g_PersonVtableAddr, ".?AVPerson@@"))
+                    {
+                        s_personBound = true;
+                    }
+                    else
+                    {
+                        g_PersonVtableAddr = 0;
+                        LogBudgeted(L"[RTS] PersonVtable RTTI mismatch; person orders not installed\n");
+                    }
+                }
+            }
+            if (s_personBound)
+            {
+                // The callees come from the call bytes the rows just guarded.
+                auto calleeOf = [](uint32_t site) -> uint32_t {
+                    uint8_t call[5] = {};
+                    int32_t rel = 0;
+                    if (!ReadBytes(site, call, sizeof(call)) || call[0] != 0xE8)
+                        return 0;
+                    std::memcpy(&rel, call + 1, sizeof(rel));
+                    return site + 5 + static_cast<uint32_t>(rel);
+                };
+                if (!g_PersonReticleReady)
+                {
+                    const uint32_t site = g_PersonReticleRowAddr + kPersonReticleCallOffset;
+                    const uint32_t callee = calleeOf(site);
+                    if (callee != 0)
+                    {
+                        g_FnObjectAimGetCommand = reinterpret_cast<FnObjectAimGetCommand>(callee);
+                        g_PersonReticleReady =
+                            RedirectCall(site, reinterpret_cast<const void*>(&PersonReticleGetCommandHook), callee,
+                                         "Reticle::Simulate/GetCommand (rts person orders)") != 0;
+                    }
+                }
+                if (!g_PersonDoWaitReady)
+                {
+                    const uint32_t site = g_PersonDoWaitRowAddr + kPersonDoWaitCallOffset;
+                    const uint32_t callee = calleeOf(site);
+                    if (callee != 0)
+                    {
+                        g_FnGetEmptyVehicle = reinterpret_cast<FnGetEmptyVehicle>(callee);
+                        g_PersonDoWaitReady =
+                            RedirectCall(site, reinterpret_cast<const void*>(&PersonDoWaitGetEmptyVehicleHook), callee,
+                                         "PersonProcess::DoWait/GetEmptyVehicle (rts person orders)") != 0;
+                    }
+                }
+                if (!g_PersonMenuReady)
+                {
+                    const uintptr_t slotAddr = g_PersonVtableAddr + kUpdateModeListSlot * sizeof(void*);
+                    void* const current = ReadPtr(slotAddr);
+                    void* const hook = reinterpret_cast<void*>(&PersonUpdateModeListHook);
+                    if (current == reinterpret_cast<void*>(static_cast<uintptr_t>(g_PersonEmptyFnAddr)))
+                    {
+                        g_FnPersonUpdateModeList = reinterpret_cast<FnThisVoid>(g_PersonEmptyFnAddr);
+                        g_PersonMenuReady = WritePointerValue(slotAddr, hook);
+                        Log(L"[RTS] person orders: Person UpdateModeList slot 0x%08X %hs (was 0x%08X)\n",
+                            static_cast<uint32_t>(slotAddr), g_PersonMenuReady ? "hooked" : "write refused",
+                            g_PersonEmptyFnAddr);
+                    }
+                    else if (current != hook && InterlockedDecrement(&g_InstallLogBudget) >= 0)
+                    {
+                        Log(L"[RTS] person orders: Person slot 0x%08X holds 0x%08X, not 0x%08X; left stock\n",
+                            static_cast<uint32_t>(slotAddr),
+                            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)), g_PersonEmptyFnAddr);
+                    }
+                }
+            }
             if (!g_IdleReady)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -2631,6 +2868,8 @@ namespace BZROpenShim::Hooks
                   "Unavailable: Satellite Follow did not hook on this game build (see openshim.log)." },
                 { "RtsQuickCommands", QuickHooksReady(),
                   "Unavailable: Quick Commands did not hook on this game build (see openshim.log)." },
+                { "RtsPersonOrders", PersonHooksReady(),
+                  "Unavailable: Person Orders did not hook on this game build (see openshim.log)." },
             };
             for (const Mark& m : marks)
             {
@@ -2660,6 +2899,7 @@ namespace BZROpenShim::Hooks
         g_ScrapAlertEnabled = ReadBoolOption("RtsScrapFullAlert", false);
         g_FollowEnabled = ReadBoolOption("RtsFollowCamera", false);
         g_QuickEnabled = ReadBoolOption("RtsQuickCommands", false);
+        g_PersonOrdersEnabled = ReadBoolOption("RtsPersonOrders", false);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -2668,11 +2908,12 @@ namespace BZROpenShim::Hooks
         if (!g_ConfigRead)
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
-                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs\n",
+                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs RtsPersonOrders=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
-                g_ScrapAlertEnabled ? "yes" : "no", g_FollowEnabled ? "yes" : "no");
+                g_ScrapAlertEnabled ? "yes" : "no", g_FollowEnabled ? "yes" : "no",
+                g_PersonOrdersEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -2693,18 +2934,18 @@ namespace BZROpenShim::Hooks
         MarkParts();
         const bool all = SmartMenuPartsReady() && g_TargetReady && g_AreaReady && HoldHooksReady() &&
                          g_HoldClickReady && g_LabelReady && BuildNavPartsReady() && g_IdleReady && g_AlertsReady &&
-                         g_FollowReady;
+                         g_FollowReady && PersonHooksReady();
         if (all || s_attempts >= kMaxInstallAttempts)
         {
             s_done = true;
             Log(L"[RTS] install %hs after %d attempt(s): merge %hs, dispatch %hs, Defend target %hs, target %hs, "
                 L"area %hs, hold %hs, Shift+Defend click %hs, label %hs, Build at Nav %hs, idle %hs, ammo/scrap alerts %hs, "
-                L"follow %hs\n",
+                L"follow %hs, person orders %hs\n",
                 all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
                 g_BroadcastReady ? "yes" : "no", g_TargetReady ? "yes" : "no", g_AreaReady ? "yes" : "no",
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",
-                g_FollowReady ? "yes" : "no");
+                g_FollowReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no");
         }
         RefreshRtsCommandsState();
     }
@@ -2749,6 +2990,13 @@ namespace BZROpenShim::Hooks
         const long quickState = (g_QuickEnabled ? 1 : 0) | (sp ? 2 : 0);
         if (InterlockedExchange(&s_quickState, quickState) != quickState)
             Log(L"[RTS] quick commands enabled=%d sp=%d\n", g_QuickEnabled ? 1 : 0, sp ? 1 : 0);
+        const bool personOrders = Policy::PersonOrdersAvailable(g_PersonOrdersEnabled, PersonHooksReady(), sp);
+        g_PersonOrdersActive.store(personOrders, std::memory_order_release);
+        static volatile long s_personState = -1;
+        const long personState = (g_PersonOrdersEnabled ? 1 : 0) | (sp ? 2 : 0) | (PersonHooksReady() ? 4 : 0);
+        if (InterlockedExchange(&s_personState, personState) != personState)
+            Log(L"[RTS] person orders enabled=%d sp=%d hooks=%d active=%d\n", g_PersonOrdersEnabled ? 1 : 0,
+                sp ? 1 : 0, PersonHooksReady() ? 1 : 0, personOrders ? 1 : 0);
         g_HoldMenuActive.store(holdKey && g_HoldMode == Policy::kHoldKeyAndShiftMenu && g_HoldClickReady &&
                                    g_LabelReady,
                                std::memory_order_release);
@@ -2847,6 +3095,7 @@ namespace BZROpenShim::Hooks
         g_AlertLogBudget = 300;
         g_ScavStateLogBudget = 300;
         g_LogBudget = 48;
+        g_PersonLogBudget = 64;
         RefreshRtsCommandsState();
     }
 
