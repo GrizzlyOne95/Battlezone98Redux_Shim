@@ -55,8 +55,8 @@ serviceDeployed = 1       ; service only while deployed (default 1)
 podCooldown = 30.0        ; seconds between pod drops (default 30)
 repairPodClass = "repamine" ; pod ODF for Drop Repair (default unset)
 ammoPodClass = "ammomine"   ; pod ODF for Drop Ammo (default unset)
-ammoPerRepairPod = 0      ; gauge cost per pod, 0 = free (default 0)
-ammoPerAmmoPod = 0
+ammoPerRepairPod = 300    ; gauge cost per pod, explicit 0 = free (default 300)
+ammoPerAmmoPod = 300
 ```
 
 Parse rules (include/mru_class_policy.h, tested by
@@ -202,6 +202,37 @@ Simulate, single player and `MruGameplay = 1` only. In order:
 Player and AI MRUs run the same tick; an AI MRU services only while
 deployed (no AI rule deploys it yet) or with `serviceDeployed = 0`.
 
+**No pod pickup.** An MRU never collects a repair or ammo pod, its own or
+anyone else's; every other craft still does. PowerUp::RegCollision (GOG
+FUN_005a9ea0, vtable slot 18) calls the pod's vtable slot 25 (+0x64) with
+the collider when the collider is class 1/6/2, the pod is not consumed
+(flags 0x1000200) and the collider is local (FUN_005a9ea0.c lines 191-196).
+Slot 25 is HealthPowerup::GivePower 0x004E9220 and AmmoPowerup::GivePower
+0x0046D1C0 (rows `HealthPowerupGivePower`, `AmmoPowerupGivePower`): each
+asks slot 24 (can-give) and then adds health/ammo, plays the pickup sound and
+sets pod flag 0x200 (FUN_004e9220.c, FUN_0046d1c0.c). For an MRU target the
+detour returns false before any of that, so RegCollision takes its
+normal-collision branch (FUN_005a9ea0.c lines 233-245) and the pod stays,
+with no reject sound. Same gate as the rest: single player, `MruGameplay =
+1`, both kill switches.
+
+Live result (2026-12-01, stock `bvmru` model via a `bvmrux` copy, maxHealth
+2550, maxAmmo 2000). The MRU was parked on the pod (0.0 m) at hp 1275 (50%),
+and at ammo 1000 (50%) for the ammo pod. In the control (shipped DLL, no
+gate) it did not collect its own dropped `repamine` (hp 1275 -> 1275) or a
+built `ammomine` (ammo 1000 -> 1000). A `bvtank` collected a `repamine` (hp
+765 -> 1765). With the gate the result was the same and no `skipped pod
+pickup` line was logged, so for the stock model the engine never reaches
+GivePower and the gate has no effect. The cause is UNVERIFIED.
+RegCollision's class check (collider +0x84 must be 1/6/2, FUN_005a9ea0) is
+the likely one; the user notes the stock bvmru VDF has no collision volumes.
+The gate stays for MRU models that do collide: re-verify with the CR
+Resurgence models.
+
+No trickle: deployed, gauge 0, a damaged friendly 42 m away, GetCurAmmo
+stayed 0.000 every second for 10 s (a bvtank also stayed 0.000). The gauge
+stays 0.
+
 ## How it works
 
 - **Alias.** The `GameObjectClass::Find` label-compare hook
@@ -249,6 +280,9 @@ deployed (no AI rule deploys it yet) or with `serviceDeployed = 0`.
   checked, which also keeps them bound for the other features that call
   them), then inline-detour all four entries (stolen prologues checked: 5,
   5, 7 and 9 bytes, whole instructions, no relative operands). A miss leaves that path stock and logs a warning.
+  The pod pickup gate binds `HealthPowerupGivePower` and
+  `AmmoPowerupGivePower` the same way and detours both entries (6-byte
+  steal each: push ebp; mov ebp,esp; sub esp,0Ch).
 - **Fail closed.** Every engine read, write and call is under SEH, in small
   helpers with no C++ objects inside `__try`. A fault in the slot 7-9 fill
   leaves the stock fill. A class that cannot be stamped stays a plain hover.
@@ -278,6 +312,9 @@ Change-only unless marked "budgeted" (256 lines per process per kind):
   dispatch` (budgeted). Refusal reasons: `no pod class in [MruClass]`, `pod
   class not found`, `cooldown`, `gauge too low`.
 - `obj=.. <entry> refused at drop time: <reason>` (budgeted).
+- `obj=.. <entry> pod blocked: gauge N < cost C` (change-only per MRU and
+  pod type, from the menu-enable check that greys the entry or the
+  drop-time re-check; re-armed once that drop is allowed again).
 - `obj=.. <entry>: pod "<name>" built|Build returned null|Build
   faulted|built, a follow-up call faulted team=.. at (x, y, z) cost=..`
   (budgeted).
@@ -308,6 +345,13 @@ Change-only unless marked "budgeted" (256 lines per process per kind):
 - `obj=.. independence N -> 0: mru picks no targets` (budgeted, only when
   it was not 0), `obj=.. AI process .. is not a UnitProcess (piloted?);
   independence left alone` (per object, change-only).
+- `pod pickup gate: HealthPowerup::GivePower 0x.. detoured|NOT installed
+  (stock), AmmoPowerup::GivePower ...` (once at install; a warning when
+  either is missing), `pod pickup gate off: an engine row did not bind`
+  (warning).
+- `obj=.. skipped pod pickup "<odf>" pod=..` (change-only per MRU and pod,
+  plus budgeted: the collision repeats every frame while the MRU rests on
+  the pod).
 
 ## AI deploy
 
@@ -341,8 +385,8 @@ not Offense, and that Ctrl+Offense does not select it.
   (orders, not physics, decide). UNVERIFIED whether the APC/RocketTank AI
   process re-orders a stopped AI MRU and so packs it at once.
 - A pod spawns 6 m behind the MRU, at its height (no terrain snap). Whether
-  the pod falls, sits or floats, and whether the owner collects its own pod,
-  is UNVERIFIED (research 4a(a)).
+  the pod falls, sits or floats is UNVERIFIED (research 4a(a)). The MRU
+  never collects a pod (see Gameplay, No pod pickup).
 - The pod is built from inside the MRU's Simulate, the same frame phase as
   Dispenser::Simulate builds from (a weapon's Simulate under its carrier).
   Object-list safety of that is the engine's own pattern, UNVERIFIED for a
@@ -515,12 +559,18 @@ Steps:
 4. Order Follow, then pick Drop Repair (mouse, then key 7 after the
    cooldown): one click, no submenu, the selection clears, the unit keeps
    following, `menu pick ... consumed, drop queued`, then `pod "repamine"
-   built team=1 at (...)` about 6 m behind the MRU. Drop Repair and Drop
+   built team=1 at (...) cost=300` about 6 m behind the MRU, and the MRU's
+   ammo bar falls by 300. Drop Repair and Drop
    Ammo grey out for 30 s, then re-enable. Key 7 during the cooldown does
    nothing: the stock menu swallows a greyed entry's key before OpenShim
    sees it, so no `menu pick` line is logged, no pod drops and the selection
    stays (live run 2026-12-01). Note whether the pod falls, sits or
-   floats, and whether the MRU picks up its own pod.
+   floats. Drive the MRU onto the pod: it stays, and `obj=.. skipped pod
+   pickup "repamine"` is logged once (only with a model whose collision
+   reaches GivePower; the stock bvmru never logs it, see No pod pickup); a non-MRU craft over the same pod
+   collects it. With the gauge under 300 (default cost), both drop entries
+   are grey, no pod drops and `obj=.. Drop Repair pod blocked: gauge N <
+   cost 300` is logged once (and once for Drop Ammo).
 5. Drop Ammo: as step 4 with `ammomine`. If the pod ODF is missing: one
    `pod class "ammomine" not found; Drop Ammo stays disabled` warning and the
    entry stays grey.

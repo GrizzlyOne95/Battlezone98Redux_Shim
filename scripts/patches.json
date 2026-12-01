@@ -3505,6 +3505,18 @@
       "identity": "GameObject::SetCommand(AiCommand what), thiscall ret 4 (0x004DBD52; FUN_004dbce0): priority +0xC8 = 0, what +0xCC, who +0xD0 = 0, as Lua Defend(h, 0). RtsHold gives CMD_DEFEND (0xF) this way before the native hold. The MRU class inline-detours it (7-byte steal on instruction boundaries: push ebp; mov ebp,esp; push ecx; mov [ebp-4],ecx) and refuses CMD_ATTACK (4) and CMD_HUNT (20) for a non-combat MRU; other callers and orders pass to the trampoline. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-11-16."
     },
     {
+      "name": "HealthPowerupGivePower",
+      "address": "0x004E9220",
+      "expected": "55 8B EC 83 EC 0C 89 4D FC 8B 45 08 50 8B 4D FC",
+      "identity": "HealthPowerup::GivePower(GameObject* target), main vtable 0x0087AAE0 slot 25 (+0x64), __thiscall RET 4, returns al (FUN_004e9220): asks slot 24 (+0x60, health < max, FUN_004e91c0) first; false plays the reject sound and returns false, true adds healthUp (class+0x170) through target+0x18 vtable +0x28, plays the pickup sound and sets pod flag 0x200. Called by PowerUp::RegCollision FUN_005a9ea0 (slot 18) through *this+0x64 with the collider. The MRU class (mru_class.cpp) inline-detours the entry (6-byte steal: push ebp; mov ebp,esp; sub esp,0Ch) and returns false for an MRU target so the pod stays. Exact GOG Redux 2.2.301, bytes read through the Ghidra bridge 2026-12-01."
+    },
+    {
+      "name": "AmmoPowerupGivePower",
+      "address": "0x0046D1C0",
+      "expected": "55 8B EC 83 EC 0C 89 4D FC 8B 45 08 50 8B 4D FC",
+      "identity": "AmmoPowerup::GivePower(GameObject* target), main vtable 0x008755A4 slot 25 (+0x64), __thiscall RET 4, returns al (FUN_0046d1c0): asks slot 24 (+0x60, ammo < max and has a carrier, FUN_0046d170) first; false plays the reject sound and returns false, true adds ammoUp (class+0x170) through target vtable +0x18, plays the pickup sound and sets pod flag 0x200. Called by PowerUp::RegCollision FUN_005a9ea0 through *this+0x64. The MRU class (mru_class.cpp) inline-detours the entry (6-byte steal: push ebp; mov ebp,esp; sub esp,0Ch) and returns false for an MRU target so the pod stays. Exact GOG Redux 2.2.301, bytes read through the Ghidra bridge 2026-12-01."
+    },
+    {
       "name": "GameObjectSetTarget",
       "address": "0x0049F450",
       "expected": "55 8B EC 83 EC 08 89 4D F8 83 7D 08 00 74 0D 8B",
