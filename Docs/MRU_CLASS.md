@@ -216,6 +216,23 @@ normal-collision branch (FUN_005a9ea0.c lines 233-245) and the pod stays,
 with no reject sound. Same gate as the rest: single player, `MruGameplay =
 1`, both kill switches.
 
+Live result (2026-12-01, stock `bvmru` model via a `bvmrux` copy, maxHealth
+2550, maxAmmo 2000). The MRU was parked on the pod (0.0 m) at hp 1275 (50%),
+and at ammo 1000 (50%) for the ammo pod. In the control (shipped DLL, no
+gate) it did not collect its own dropped `repamine` (hp 1275 -> 1275) or a
+built `ammomine` (ammo 1000 -> 1000). A `bvtank` collected a `repamine` (hp
+765 -> 1765). With the gate the result was the same and no `skipped pod
+pickup` line was logged, so for the stock model the engine never reaches
+GivePower and the gate has no effect. The cause is UNVERIFIED.
+RegCollision's class check (collider +0x84 must be 1/6/2, FUN_005a9ea0) is
+the likely one; the user notes the stock bvmru VDF has no collision volumes.
+The gate stays for MRU models that do collide: re-verify with the CR
+Resurgence models.
+
+No trickle: deployed, gauge 0, a damaged friendly 42 m away, GetCurAmmo
+stayed 0.000 every second for 10 s (a bvtank also stayed 0.000). The gauge
+stays 0.
+
 ## How it works
 
 - **Alias.** The `GameObjectClass::Find` label-compare hook
@@ -549,7 +566,8 @@ Steps:
    sees it, so no `menu pick` line is logged, no pod drops and the selection
    stays (live run 2026-12-01). Note whether the pod falls, sits or
    floats. Drive the MRU onto the pod: it stays, and `obj=.. skipped pod
-   pickup "repamine"` is logged once; a non-MRU craft over the same pod
+   pickup "repamine"` is logged once (only with a model whose collision
+   reaches GivePower; the stock bvmru never logs it, see No pod pickup); a non-MRU craft over the same pod
    collects it. With the gauge under 300 (default cost), both drop entries
    are grey, no pod drops and `obj=.. Drop Repair pod blocked: gauge N <
    cost 300` is logged once (and once for Drop Ammo).
