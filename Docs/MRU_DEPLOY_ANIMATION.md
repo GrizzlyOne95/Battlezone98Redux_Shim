@@ -16,8 +16,8 @@ and the log says so once per object (see Decision log).
 - Engine rows `AnimObjStart`, `AnimObjStatus`, `AnimObjStop` in
   `scripts/patches.json`. They are bound by `BindAnimRows`, apart from the
   gameplay rows, so a missing row only turns the animation off.
-- It runs only while MRU gameplay runs (`[SinglePlayer] MruGameplay = 1`,
-  or a mission's network opt-in). Kill switch:
+- It runs only while MRU gameplay runs, and only in single player
+  (`[SinglePlayer] MruGameplay = 1`; see Multiplayer below). Kill switch:
   `OPENSHIM_DISABLE_MRU_DEPLOY_ANIM`. The install line reads
   `deploy animation on|off`.
 
@@ -120,6 +120,10 @@ not Ogre clips.
 
 ## Multiplayer and determinism
 
+- **Single player only for now.** `SyncDeployAnim` returns at once unless
+  `Hooks::IsSinglePlayerSession()`, even where a mission opted MRU gameplay
+  into a network game. The points below describe the network design; it turns
+  on only after a network test clears the lockstep question.
 - **Visual and local.** It adds no network traffic and no new decision. It
   follows the deploy state each machine already has:
   - the owner's own `deployed`;

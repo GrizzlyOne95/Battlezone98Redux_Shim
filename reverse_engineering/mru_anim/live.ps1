@@ -23,10 +23,8 @@ $deadline = [DateTime]::UtcNow.AddMinutes(20)
 while ((Test-Path $lockPath) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 10 }
 if (Test-Path $lockPath) { Log "lock still held: $(Get-Content $lockPath -Raw)"; throw 'lock held' }
 "mru-anim live.ps1 $(Get-Date -Format s) pid $PID" | Set-Content $lockPath
-# The harness rewrites ogre.cfg when dot-sourced: snapshot it first.
 $ogrePath = "$GameRoot/ogre.cfg"; $ogreBak = "$GameRoot/ogre.cfg.bzrharness-backup"
-$ogreOrig = [IO.File]::ReadAllBytes($ogrePath); $ogreBakPre = Test-Path $ogreBak
-. "$wt/reverse_engineering/BZRHarness.ps1"
+$ogreBakPre = Test-Path $ogreBak
 
 $backup = @{
     "$GameRoot/plugins/openshim.dll"      = "$wt/bin/Release/plugins/openshim.dll"
@@ -42,16 +40,19 @@ $mutex = $null
 $ok = $true
 try {
     Log "lock taken; harness backup pre-existed=$ogreBakPre"
+    # The harness rewrites ogre.cfg when dot-sourced: snapshot everything first.
     foreach ($k in $backup.Keys) { $saved[$k] = [IO.File]::ReadAllBytes($k); Log "backup $k $(Hash $k)" }
-    $saved[$ogrePath] = $ogreOrig
+    . "$wt/reverse_engineering/BZRHarness.ps1"
     foreach ($k in $backup.Keys) { if ($backup[$k]) { Copy-Item $backup[$k] $k -Force } }
     Log "deployed dll match=$((Hash "$GameRoot/plugins/openshim.dll") -eq (Hash "$wt/bin/Release/plugins/openshim.dll")) patches match=$((Hash "$GameRoot/openshim/patches.json") -eq (Hash "$wt/scripts/patches.json"))"
 
     $ini = "$GameRoot/openshim/openshim.ini"
     $text = [IO.File]::ReadAllText($ini)
-    if ($text -match '(?m)^\[SinglePlayer\]') {
-        if ($text -match '(?m)^MruGameplay\s*=') { $text = [regex]::Replace($text, '(?m)^MruGameplay\s*=.*$', 'MruGameplay = 1') }
-        else { $text = [regex]::Replace($text, '(?m)^\[SinglePlayer\]\s*$', "[SinglePlayer]`r`nMruGameplay = 1") }
+    # Set MruGameplay only inside [SinglePlayer]: drop any copy there, then add one under the header.
+    $sp = [regex]::Match($text, '(?ms)^\[SinglePlayer\][^\r\n]*\r?\n(.*?)(?=^\[|\z)')
+    if ($sp.Success) {
+        $body = [regex]::Replace($sp.Groups[1].Value, '(?m)^\s*MruGameplay\s*=.*(\r?\n|$)', '')
+        $text = $text.Substring(0, $sp.Groups[1].Index) + "MruGameplay = 1`r`n" + $body + $text.Substring($sp.Index + $sp.Length)
     } else { $text += "`r`n[SinglePlayer]`r`nMruGameplay = 1`r`n" }
     [IO.File]::WriteAllText($ini, $text, [Text.UTF8Encoding]::new($false))
 
@@ -82,9 +83,10 @@ try {
 } catch {
     $ok = $false; Log "ERROR $($_.Exception.Message)"
 } finally {
+    # Never -Force (the harness forbids it in scripts): a game that ignores WM_CLOSE is left running.
     if ($proc -and -not $proc.HasExited) { try { Stop-BZRGame -Id $proc.Id -TimeoutSeconds 30 } catch { Log "stop failed: $($_.Exception.Message)" } }
     Log 'stopped game'
-    Exit-BZRLaunchLock -Mutex $mutex
+    if ($mutex) { try { Exit-BZRLaunchLock -Mutex $mutex } catch { Log "mutex release failed: $($_.Exception.Message)" } }
     foreach ($f in 'openshim.log', 'openshim_crash.log', 'BZLogger.txt') { try { Copy-Item "$GameRoot/logs/$f" $Out -ErrorAction Stop } catch { } }
     try { New-Item -ItemType Directory -Force "$Out/png" | Out-Null; Get-ChildItem "$GameRoot/logs" -Filter 'openshim_frame_*.png' | Move-Item -Destination "$Out/png" -Force } catch { Log "png move failed" }
     foreach ($a in $added) { try { Remove-Item $a -Force; Log "removed $a" } catch { Log "remove failed $a" } }

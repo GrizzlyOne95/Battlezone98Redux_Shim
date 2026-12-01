@@ -1360,7 +1360,9 @@ namespace BZROpenShim
         // driven by the owner's deploy state or the relayed remote one.
         void SyncDeployAnim(void* object, MruObjectState& state, bool deployed)
         {
-            if (!g_AnimOn)
+            // Single player only until a network test shows the moving parts'
+            // collision cannot desync a lockstep game (Docs/MRU_DEPLOY_ANIMATION.md).
+            if (!g_AnimOn || !Hooks::IsSinglePlayerSession())
                 return;
             void* obj76 = ReadObj76(object);
             if (!obj76)
