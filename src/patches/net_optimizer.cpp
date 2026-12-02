@@ -202,6 +202,12 @@ namespace
         { EngineGlobals::NetTunable::DivisorMPPI2NPPI, "DivisorMPPI2NPPI", 1,  64 }, // 0x008e8c08
     };
 
+    // The MinBandwidth NetGlobalsPatchThread is actually writing: 0 until its
+    // slot passes the plausibility gate, and forever 0 if the config value was
+    // ignored or the slot vetoed. GovernorPatchThread seeds from it, so a
+    // vetoed floor never raises the cold-start poke.
+    std::atomic<uint32_t> g_MinBandwidthFloorApplied{0};
+
     enum NetGlobalIndex : size_t
     {
         kNgMinBandwidth = 0,
@@ -1039,6 +1045,8 @@ namespace
         // still says NetMinBandwidth=16000, and a faster send under that cap
         // just skips send ticks. Below 48000 the absent key means stock; an
         // explicit key always wins. The user's file is never rewritten.
+        // This gate only matters when hosting: the host's 0x4250 broadcast
+        // replaces every client's cap, so as a client the host's cap decides.
         {
             constexpr uint32_t kAbsent = 0xFFFFFFFFu;
             const uint32_t configured = ReadIniUint("OpenShimSocket", "NetMinSendIntervalMs", kAbsent);
@@ -3337,8 +3345,17 @@ namespace
             return 0;
 
         // Never poke the cold start below the floor NetGlobalsPatchThread
-        // writes; the engine would only clamp it back up a tick later.
-        const uint32_t govTarget = std::max(g_Config.govStart, g_Config.netMinBandwidth);
+        // writes; the engine would only clamp it back up a tick later. Only a
+        // floor that passed its gate counts, and the result stays within
+        // GovernorStart's own limit. Re-read every poll: both threads start
+        // after the same 15 s wait.
+        const auto currentGovTarget = []() {
+            return ClampUint(
+                std::max(g_Config.govStart, g_MinBandwidthFloorApplied.load()),
+                0,
+                kGovStartMax);
+        };
+        uint32_t govTarget = currentGovTarget();
 
         Sleep(15000);
         if (InterlockedCompareExchange(&g_GovStop, 0, 0) != 0)
@@ -3391,6 +3408,7 @@ namespace
 
         while (InterlockedCompareExchange(&g_GovStop, 0, 0) == 0)
         {
+            govTarget = currentGovTarget();
             const uint64_t nowMs = GetTickCount64();
             const uint32_t observed = *govRate;
             const uint32_t previousPoll = lastObserved;
@@ -3631,6 +3649,8 @@ namespace
                         live,
                         slot.want,
                         static_cast<unsigned long>(reinterpret_cast<uintptr_t>(address)));
+                    if (&slot == &slots[kNgMinBandwidth])
+                        g_MinBandwidthFloorApplied.store(slot.want);
                 }
 
                 if (live != slot.want)

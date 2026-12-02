@@ -41,7 +41,9 @@ int main()
     check(ReclampClientSendInterval(50, 48, 0, 0) == 50, "off keeps stock");
 
     // Stock host on its floor (broadcasts 48, client clamps to 50): use ours.
-    check(ReclampClientSendInterval(50, 48, 32, 0) == 32, "stock host floor -> our floor");
+    // Our client's own LimitLow is 32, so the stock apply keeps the host's 48.
+    check(ReclampClientSendInterval(48, 48, 32, 0) == 32, "stock host floor -> our floor");
+    check(ReclampClientSendInterval(50, 48, 32, 0) == 32, "stock-clamped 50 -> our floor");
     check(kStockHostFloorWireMs == 48, "stock floor on the wire is 50 & ~3");
 
     // The engine's jitter floor still wins over ours.

@@ -145,7 +145,7 @@ Assert-RegexAbsent `
 Assert-RegexCount `
     -Name 'Governor cold-start poke never lands below NetMinBandwidth' `
     -Text $source `
-    -Pattern 'std::max\(\s*g_Config\.govStart\s*,\s*g_Config\.netMinBandwidth\s*\)'
+    -Pattern 'std::max\(\s*g_Config\.govStart\s*,\s*g_MinBandwidthFloorApplied\.load\(\)\s*\)'
 
 Write-Host 'Network correctness baseline validation passed.'
 

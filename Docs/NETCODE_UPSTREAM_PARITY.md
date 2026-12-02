@@ -152,9 +152,14 @@ The 0x4250 message also carries the host's bandwidth cap, which replaces every
 client's own cap every 2 s; only the host runs the governor. Two consequences:
 
 - An OpenShim host's cap, at least `NetMinBandwidth` = 48000, reaches stock
-  clients too. They may then send more upstream than under a stock host's
-  4000..16000 floor; on a weak uplink that is extra load the stock client did
-  not choose. The governor still backs the cap off when ping rises.
+  clients too. This is the remaining mixed-lobby behaviour change: the
+  governor's step down (`Net::AdjustBandwidth`) clamps at `MinBandwidth`, so
+  an OpenShim host can no longer back stock clients off below 48000 B/s when
+  ping rises (the old floor was 16000, stock 4000). On a weak uplink that is
+  extra upstream load the stock client did not choose.
+- An OpenShim host's own send floor of 32 ms (`LimitLowNPPI`) also means it
+  sends its state to every peer up to 1.5x as often as a stock host (48 ms),
+  so stock clients receive up to 1.5x more downstream from it.
 - A client's own `NetMinBandwidth` protects its send ticks only when it is the
   host. Under a stock host the faster client can hit that host's cap, and the
   send tick then skips, which limits it to what that host allows.
