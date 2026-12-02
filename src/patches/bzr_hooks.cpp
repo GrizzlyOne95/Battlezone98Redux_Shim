@@ -283,6 +283,7 @@ namespace BZROpenShim
         {
             TickCareerSessionState();
             TickAiBuildLedgerTrace();
+            TickAiProducerProbe();
             TickOdfIndexWorldEdge();
             TickCareerPendingVictims();
             DispatchPendingEvents();
@@ -1661,6 +1662,7 @@ namespace BZROpenShim
             {"InitializeNoDamageSlowdownConfig", &InitializeNoDamageSlowdownConfig},
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
+            {"InitializeAiProducerProbe", &InitializeAiProducerProbe},
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},

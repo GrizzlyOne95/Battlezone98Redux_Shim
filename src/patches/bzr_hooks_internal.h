@@ -2519,6 +2519,11 @@ namespace BZROpenShim
         void InitializeAiBuildLedgerTraceConfig();
         void TickAiBuildLedgerTrace();
 
+        // --- AI producer probe (ai_producer_probe.cpp) ------------------------
+        // Diagnostic only: OPENSHIM_AI_PRODUCER_PROBE=1, read-only, no hook when unset.
+        void InitializeAiProducerProbe();
+        void TickAiProducerProbe();
+
         // --- Unit VO queue policy (unit_vo.cpp) ------------------------------
         extern bool g_UnitVoConfigInitialized;
         void InitializeUnitVoConfig();

@@ -5508,6 +5508,18 @@
       "identity": "int AI tick counter, incremented once per AISchedule_Simulate tick (FUN_006a3490)."
     },
     {
+      "name": "AiProducerIteratorNext",
+      "address": "0x006A3C70",
+      "expected": "55 8B EC 83 EC 10 8B 45 08 89 45 F8",
+      "identity": "AI producer-record iterator, cdecl rec* (iter*) (FUN_006a3c70): walks the object list, returns BuildAttachment+4 for the next object of iter[2]'s team and refreshes its state at rec+0x1c (FUN_006a1590). Called per producer by the AI producer pass FUN_00691a60. OPENSHIM_AI_PRODUCER_PROBE hook; first 6 bytes relocated (loop branches target 0x006A3C8C)."
+    },
+    {
+      "name": "GameObjectIsDeployedGetter",
+      "address": "0x004AE300",
+      "expected": "55 8B EC 83 EC 08 89 4D F8 8B 45 F8 83 B8 28 02 00 00 02",
+      "identity": "Plain deployed getter in vtable slot 0x68 of 18 GameObject vtables: returns dword this+0x228 == 2. Read by FUN_004738b0/FUN_004723d0. The producer probe never calls it; it only compares slot targets against it."
+    },
+    {
       "name": "ModSourceRegister",
       "address": "0x00820E00",
       "expected": "55 8B EC 83 EC 08 C7 45 FC 00 00 00 00",
