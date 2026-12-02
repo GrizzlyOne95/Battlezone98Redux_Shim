@@ -5406,6 +5406,12 @@
       "identity": "AIP planner tick (FUN_006927b0, cdecl(ai), plain ret; sole caller AI_Process FUN_0068f970 per AI team at 0x0068F9FB, followed by add esp,4). When the plan (+0xB4) is set it rebuilds the node list (FUN_00690e80) and buys nodes (FUN_00692700/006925e0/00691a60 -> FUN_00690fc0, which adds each cost to spent +0xB8). AIStrandedCredit detours it; first 9 bytes relocated, the call at +0xA is left in place. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
     },
     {
+      "name": "AiBuildCreditDistribute",
+      "address": "0x00692990",
+      "expected": "55 8B EC 83 EC 0C 8B 45 08 8B 0D 04 0F 92 00",
+      "identity": "AIBuild_CreditDistribute (FUN_00692990, cdecl(team), plain ret; logs \"AIBuild_CreditDistribute team %d\"): zeroes the team's 32 credit accounts and re-adds the total through CreditAdd 0x00692BA0. Reached from AI_Team::SetPlan FUN_00695560 via the budget setup FUN_00692d70.c:26, i.e. on every SetAIP. AIStrandedCredit detours it to restart that team's stall clock; first 9 bytes relocated. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
+    },
+    {
       "name": "AiCountsTableSizeA",
       "address": "0x009310C4",
       "kind": "data",

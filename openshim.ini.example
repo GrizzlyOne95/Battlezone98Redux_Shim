@@ -603,12 +603,15 @@ AIConstructionCounterRepair = 0
 ; AIP build stall (usually 30-45 minutes in) that re-calling SetAIP clears: the
 ; planner pays for a build-list node only from that node's own account, so
 ; accounts whose wants are met hoard their share while the others stay below
-; cost once scrap sits at the cap. After 60 s without an AI purchase, moves
-; idle-account credit into the build-list nodes it makes affordable (team total
-; unchanged), at most once per 60 s per team.
-; Accepted: boolean. Default: ON. Single player; off in a network game unless the
-; mission opts in on every machine (SDK OpenShimSetAiStrandedCreditAllowedInNetwork).
-; Log tag [AICREDIT]. Env override to disable: OPENSHIM_DISABLE_AI_STRANDED_CREDIT
+; cost once scrap sits at the cap. After 60 s of game time without an AI
+; purchase, moves idle-account credit into the build-list nodes it makes
+; affordable (team total unchanged), at most once per 60 s per team.
+; Accepted: boolean. Default: ON. This key decides in single player only. In a
+; network game the fix runs only when the mission opts in on every machine (SDK
+; OpenShimSetAiStrandedCreditAllowedInNetwork, EXU exu.AllowAiStrandedCredit),
+; and then the mission decides, not this key, so every peer runs the same rule.
+; Log tag [AICREDIT]. Debug kill switch: OPENSHIM_DISABLE_AI_STRANDED_CREDIT
+; (beats a mission opt-in too, so it desyncs an opted-in network game).
 AIStrandedCredit = 1
 
 ; Release a constructor from its deployed state when another constructor

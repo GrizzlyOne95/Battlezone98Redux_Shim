@@ -108,9 +108,40 @@ namespace
         credit[2] = 10;
         const P::Node nodes[] = { MakeNode(2, 30), MakeNode(2, 50) };
         const P::Plan plan = P::Compute(credit, nodes, 2);
-        Check(plan.delta[2] == 40 && plan.moved == 40,
-              "a second node in the same account is topped up to its own cost");
+        Check(plan.delta[2] == 70 && plan.moved == 70,
+              "an account is funded for the summed cost of its pending nodes");
         Check(Sum(credit, plan, 1) == 110, "total conserved");
+    }
+
+    void TestRemainingUnitsAreSummed()
+    {
+        int credit[P::kAccounts] = {};
+        credit[1] = 500;
+        credit[2] = 10;
+        const P::Node nodes[] = { MakeNode(2, 40, 3) };
+        const P::Plan plan = P::Compute(credit, nodes, 1);
+        Check(plan.delta[2] == 110 && plan.moved == 110, "remaining 3 x cost 40 is funded, less the 10 held");
+        Check(Sum(credit, plan, 1) == 510, "total conserved");
+    }
+
+    void TestPartialUnitsOnlyWhole()
+    {
+        int credit[P::kAccounts] = {};
+        credit[1] = 75;
+        credit[2] = 0;
+        const P::Node nodes[] = { MakeNode(2, 30, 5) };
+        const P::Plan plan = P::Compute(credit, nodes, 1);
+        Check(plan.delta[2] == 60 && plan.delta[1] == -60, "only whole units the pool covers are funded");
+    }
+
+    void TestSkippedNodeReservesNothing()
+    {
+        int credit[P::kAccounts] = {};
+        credit[1] = 40;
+        credit[2] = 0;
+        const P::Node nodes[] = { MakeNode(2, 100), MakeNode(2, 30) };
+        const P::Plan plan = P::Compute(credit, nodes, 2);
+        Check(plan.delta[2] == 30 && plan.moved == 30, "an unfundable node does not block a cheaper one in its account");
     }
 
     void TestThrottle()
@@ -154,6 +185,9 @@ int main()
     TestRichestDonorFirstAcrossSeveral();
     TestIgnoredNodes();
     TestTwoNodesSameAccount();
+    TestRemainingUnitsAreSummed();
+    TestPartialUnitsOnlyWhole();
+    TestSkippedNodeReservesNothing();
     TestThrottle();
     TestPauseDoesNotRunStallClock();
 

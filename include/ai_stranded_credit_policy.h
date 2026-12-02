@@ -19,17 +19,21 @@ namespace BZROpenShim
         constexpr int kAccounts = 32;
         // AIBuild_CostOfObject returns this for a type that is neither unit nor building.
         constexpr int kUnbuildableCost = 1000000000;
-        // A team must go this long (planner-active time) without a purchase, and this
+        // A team must go this long (game time) without a purchase, and this
         // long since its last move, before credit is moved again.
         constexpr uint64_t kStallMs = 60000;
         constexpr uint64_t kMinIntervalMs = 60000;
-        // Gaps between planner ticks longer than this (pause, load, alt-tab) count as
-        // this much, so a paused game does not run the stall clock.
+        // Gaps between planner ticks longer than this (pause, load) count as this much.
+        // AI_Process runs once 1/60 s of TimeStep accumulates (FUN_006a3490.c:17-19),
+        // so in a running game the gap stays far below 1 s and the clamp never bites.
         constexpr uint64_t kMaxTickGapMs = 1000;
+        // Units per node the policy will fund (a node's remaining count is small; this
+        // only bounds the arithmetic against a garbage read).
+        constexpr int kMaxUnitsPerNode = 64;
 
         struct Node
         {
-            int remaining = 0; // > 0: still wanted after this planner tick
+            int remaining = 0; // units still wanted; each purchase takes one (FUN_00690fc0.c:49)
             int account = 0;
             int cost = 0;
         };
@@ -66,20 +70,35 @@ namespace BZROpenShim
             if (pool <= 0)
                 return plan;
 
-            // Receivers: fund each unaffordable node in build-list order, only when the
-            // pool covers its whole deficit, so every moved credit enables a purchase.
+            // Receivers: walk the nodes in build-list order and, per account, fund the
+            // cumulative cost of its pending units (cost x remaining, summed over the
+            // account's nodes). Only whole units are funded, so every moved credit
+            // pays for a purchase; a node the pool cannot fund even one unit of is
+            // skipped and reserves nothing.
             int64_t need = 0;
+            int64_t committed[kAccounts] = {};
             for (int i = 0; i < nodeCount; ++i)
             {
                 const Node& n = nodes[i];
                 if (n.remaining <= 0 || !IsSpendAccount(n.account) || n.cost <= 0 || n.cost >= kUnbuildableCost)
                     continue;
-                const int64_t have = static_cast<int64_t>(credit[n.account]) + plan.delta[n.account];
-                const int64_t deficit = static_cast<int64_t>(n.cost) - have;
-                if (deficit <= 0 || deficit > pool - need)
+                const int a = n.account;
+                const int64_t cost = n.cost;
+                const int64_t have = static_cast<int64_t>(credit[a]) + plan.delta[a];
+                // Largest unit count k with committed + k*cost <= have + (pool - need).
+                const int64_t room = have + (pool - need) - committed[a];
+                int64_t units = room > 0 ? room / cost : 0;
+                const int64_t wanted = n.remaining < kMaxUnitsPerNode ? n.remaining : kMaxUnitsPerNode;
+                if (units > wanted)
+                    units = wanted;
+                if (units <= 0)
                     continue;
-                plan.delta[n.account] += static_cast<int>(deficit);
-                plan.toMask |= 1u << n.account;
+                committed[a] += units * cost;
+                const int64_t deficit = committed[a] - have;
+                if (deficit <= 0)
+                    continue;
+                plan.delta[a] += static_cast<int>(deficit);
+                plan.toMask |= 1u << a;
                 need += deficit;
             }
             if (need <= 0)
@@ -115,7 +134,7 @@ namespace BZROpenShim
         {
             bool seen = false;
             uint64_t lastTickMs = 0;
-            uint64_t stalledMs = 0;   // planner-active time since the last purchase
+            uint64_t stalledMs = 0;   // game time since the last purchase
             uint64_t sinceMoveMs = kMinIntervalMs;
         };
 

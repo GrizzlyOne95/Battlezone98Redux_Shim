@@ -28,8 +28,13 @@
 // Multiplayer: AI planning is part of the simulation and every peer runs it, so
 // the fix stands down in a network game unless the running mission opts in on
 // every machine (SDK OpenShimSetAiStrandedCreditAllowedInNetwork, mission
-// scoped, cleared at mission end and by the EXU mission-hook reset). The user's
-// [Fixes] AIStrandedCredit still decides.
+// scoped, cleared at mission end and by the EXU mission-hook reset). Once a
+// mission opts in, the mission decides and each player's [Fixes]
+// AIStrandedCredit is ignored, so every peer runs the same rule. Everything the
+// decision reads is simulation state: game time (GetGameTime), spent, credits,
+// the node list, and a per-team clock reset by SetAIP's CreditDistribute
+// (0x00692990, reached from AI_Team::SetPlan FUN_00695560 via FUN_00692d70.c:26),
+// by the opt-in call and at the mission seams. No heap pointer is compared.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -64,13 +69,17 @@ namespace BZROpenShim
             using FnPlannerTick = void(__cdecl*)(void* ai);
             using FnCostOfObject = int(__cdecl*)(unsigned type);
             using FnGetGameTime = float(__cdecl*)();
+            using FnCreditDistribute = void(__cdecl*)(int team);
 
             // push ebp; mov ebp,esp; sub esp,8; mov eax,[ebp+8] (next: push eax; call rel32).
             const uint8_t kPlannerTickPrologue[9] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8B, 0x45, 0x08 };
             const uint8_t kCostOfObjectPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+            // push ebp; mov ebp,esp; sub esp,0Ch; mov eax,[ebp+8] (next: mov ecx,[0x00920F04]).
+            const uint8_t kCreditDistributePrologue[9] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x8B, 0x45, 0x08 };
 
             bool g_ConfigRead = false;
-            bool g_Enabled = false;
+            bool g_IniEnabled = false; // [Fixes] AIStrandedCredit; decides in single player only
+            bool g_KillSwitch = false; // OPENSHIM_DISABLE_AI_STRANDED_CREDIT
             bool g_Installed = false;
             std::atomic<bool> g_MissionAllowsNetwork{ false };
 
@@ -78,15 +87,27 @@ namespace BZROpenShim
             FnGetGameTime g_GameTime = nullptr;
             InlineDetour32 g_TickDetour;
             FnPlannerTick g_OrigTick = nullptr;
+            InlineDetour32 g_DistributeDetour;
+            FnCreditDistribute g_OrigDistribute = nullptr;
 
             // Game thread only (AI_Process).
             Policy::TeamClock g_Clock[kTeamCount];
-            uintptr_t g_ClockAi[kTeamCount] = {};
+
+            void ResetAllClocks()
+            {
+                for (int team = 0; team < kTeamCount; ++team)
+                    g_Clock[team] = Policy::TeamClock{};
+            }
 
             bool Active()
             {
-                return g_Enabled && g_Installed &&
-                       (IsSinglePlayerSession() || g_MissionAllowsNetwork.load(std::memory_order_acquire));
+                if (!g_Installed)
+                    return false;
+                // In a network game the mission's opt-in decides alone, so every peer
+                // applies the same rule whatever its own INI says.
+                if (!IsSinglePlayerSession())
+                    return g_MissionAllowsNetwork.load(std::memory_order_acquire);
+                return g_IniEnabled;
             }
 
             void FormatMask(uint32_t mask, char* out, size_t len)
@@ -155,12 +176,6 @@ namespace BZROpenShim
                 const int team = *reinterpret_cast<const int*>(ai + kAiTeam);
                 if (team < 0 || team >= kTeamCount)
                     return;
-                // Same team slot owned by a new AI object: new mission or SetAIP rebuild.
-                if (g_ClockAi[team] != reinterpret_cast<uintptr_t>(ai))
-                {
-                    g_ClockAi[team] = reinterpret_cast<uintptr_t>(ai);
-                    g_Clock[team] = Policy::TeamClock{};
-                }
                 const bool purchased = *reinterpret_cast<const int*>(ai + kAiSpent) != spentBefore;
                 // Simulation time, not wall time: every peer of an opted-in network
                 // game must decide on the same tick, and a pause must not count.
@@ -178,13 +193,23 @@ namespace BZROpenShim
                 Log(L"[AICREDIT] team=%d moved=%d from=[%hs] to=[%hs]\n", team, plan.moved, from, to);
             }
 
+            // SetAIP (AI_Team::SetPlan) pools the team's credit here; a new plan starts
+            // a fresh stall clock, as the stock workaround does.
+            void __cdecl CreditDistributeHook(int team)
+            {
+                g_OrigDistribute(team);
+                if (team >= 0 && team < kTeamCount)
+                    g_Clock[team] = Policy::TeamClock{};
+            }
+
             bool InstallHooks()
             {
-                uint32_t fnTick = 0, fnCost = 0, fnTime = 0;
+                uint32_t fnTick = 0, fnCost = 0, fnTime = 0, fnDistribute = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AiBuildPlannerTick", &fnTick },
                     { "AiBuildCostOfObject", &fnCost },
                     { "GetGameTime", &fnTime },
+                    { "AiBuildCreditDistribute", &fnDistribute },
                 };
                 if (!HookEngine::BindEngineRows("AI stranded credit", rows))
                     return false;
@@ -195,6 +220,15 @@ namespace BZROpenShim
                 }
                 g_Cost = reinterpret_cast<FnCostOfObject>(fnCost);
                 g_GameTime = reinterpret_cast<FnGetGameTime>(fnTime);
+                // Clock reset first: without it the tick detour must not run.
+                if (!InstallInlineDetour32(g_DistributeDetour, fnDistribute, reinterpret_cast<void*>(CreditDistributeHook),
+                                           sizeof(kCreditDistributePrologue), kCreditDistributePrologue,
+                                           sizeof(kCreditDistributePrologue),
+                                           reinterpret_cast<void* volatile*>(&g_OrigDistribute)))
+                {
+                    Log(L"[AICREDIT] CreditDistribute detour failed; fix disabled\n");
+                    return false;
+                }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),
                                            sizeof(kPlannerTickPrologue), kPlannerTickPrologue, sizeof(kPlannerTickPrologue),
                                            reinterpret_cast<void* volatile*>(&g_OrigTick)))
@@ -207,11 +241,14 @@ namespace BZROpenShim
             }
         }
 
+        // Game thread (mission Lua). Restarts every team's stall clock so all peers,
+        // including one that joined mid-game, count from the same call.
         bool SetAiStrandedCreditNetworkAllowed(bool allowed)
         {
             g_MissionAllowsNetwork.store(allowed, std::memory_order_release);
-            Log(L"[AICREDIT] network-game opt-in %hs by the mission (enabled=%hs installed=%hs)\n",
-                allowed ? "set" : "cleared", g_Enabled ? "yes" : "no", g_Installed ? "yes" : "no");
+            ResetAllClocks();
+            Log(L"[AICREDIT] network-game opt-in %hs by the mission (ini=%hs installed=%hs)\n",
+                allowed ? "set" : "cleared", g_IniEnabled ? "on" : "off", g_Installed ? "yes" : "no");
             return true;
         }
 
@@ -221,11 +258,7 @@ namespace BZROpenShim
         {
             if (g_MissionAllowsNetwork.exchange(false, std::memory_order_acq_rel))
                 Log(L"[AICREDIT] network-game opt-in cleared (mission reset)\n");
-            for (int team = 0; team < kTeamCount; ++team)
-            {
-                g_Clock[team] = Policy::TeamClock{};
-                g_ClockAi[team] = 0;
-            }
+            ResetAllClocks();
         }
 
         void InitializeAiStrandedCreditConfig()
@@ -235,14 +268,18 @@ namespace BZROpenShim
             g_ConfigRead = true;
 
             // Bug fix: default ON when the key is absent. Read once at startup.
+            // The hooks install even when the INI is off: in a network game a mission
+            // opt-in overrides the INI.
             bool cfg = true;
-            g_Enabled = !TryGetUserConfigBool(kUserConfigFixesSection, "AIStrandedCredit", cfg) || cfg;
-            if (EnvFlagEnabled("OPENSHIM_DISABLE_AI_STRANDED_CREDIT"))
-                g_Enabled = false;
-            if (g_Enabled && !InstallHooks())
-                g_Enabled = false;
-            Log(L"[AICREDIT] AI stranded credit fix %hs (single player, or a network game the mission opts in; after 60 s without an AI purchase, moves idle account credit to unaffordable build-list nodes, at most once per 60 s per team)\n",
-                g_Enabled ? "active" : "off");
+            g_IniEnabled = !TryGetUserConfigBool(kUserConfigFixesSection, "AIStrandedCredit", cfg) || cfg;
+            // Debug kill switch. It also beats a mission opt-in, so a peer that sets it
+            // in an opted-in network game diverges from the others (desync).
+            g_KillSwitch = EnvFlagEnabled("OPENSHIM_DISABLE_AI_STRANDED_CREDIT");
+            if (!g_KillSwitch)
+                InstallHooks();
+            Log(L"[AICREDIT] AI stranded credit fix %hs, single player %hs (network game: only when the mission opts in; after 60 s of game time without an AI purchase, moves idle account credit to unaffordable build-list nodes, at most once per 60 s per team)\n",
+                g_KillSwitch ? "killed by env" : (g_Installed ? "installed" : "not installed"),
+                g_IniEnabled ? "on" : "off");
         }
     }
 }
