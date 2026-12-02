@@ -45,6 +45,7 @@ local nextPoll = 0.0
 local stage = 0
 local selectedCase = "cpms"
 local fixtureCommit = "unknown"
+local endSeconds = 90.0
 local arm = nil
 
 local player = nil
@@ -122,6 +123,28 @@ local function Supply()
     SetPilot(AI_TEAM, 50)
 end
 
+-- The player is a hostile target for the AI team and nobody drives it, so a
+-- tank-heavy AIP kills it within minutes and the engine fails the mission
+-- (seen at ~4 min in the first long run). Keep whatever the player currently
+-- is (tank or ejected pilot) at full health so a long run lasts its full
+-- endSeconds; the AI still sees a live enemy to attack.
+local playerHandle = nil
+local function ShieldPlayer()
+    local p = GetPlayerHandle()
+    if p == nil or not IsValid(p) then
+        return
+    end
+    if p ~= playerHandle then
+        playerHandle = p
+        print(string.format("[LCROAD][AIP] PLAYER T+%.3f handle=%s odf=%s",
+            elapsed, tostring(p), tostring(GetOdf(p))))
+    end
+    local maxHp = GetMaxHealth(p)
+    if maxHp ~= nil and maxHp > 0 and GetCurHealth(p) < maxHp then
+        SetCurHealth(p, maxHp)
+    end
+end
+
 local function DeployedText(h)
     if h == nil or not IsValid(h) then
         return "invalid"
@@ -167,12 +190,13 @@ local function Snapshot(label)
     end
     print(string.format(
         "[LCROAD][AIP] T+%.3f %s case=%s %s " ..
-        "events=%d scrap=%d pilots=%d recycler=%s factory=%s recyDep=%s prodDep=%s",
+        "events=%d scrap=%d pilots=%d recycler=%s factory=%s recyDep=%s prodDep=%s playerHp=%.0f",
         elapsed, label, tostring(selectedCase),
         CountsText(counts), buildEvents,
         GetScrap(AI_TEAM), GetPilot(AI_TEAM),
         ValidText(recycler), ValidText(factory),
-        DeployedText(recycler), prodDep))
+        DeployedText(recycler), prodDep,
+        (playerHandle ~= nil and IsValid(playerHandle)) and GetCurHealth(playerHandle) or -1.0))
 end
 
 function Start()
@@ -188,6 +212,7 @@ function Start()
     local config = OpenODF("rmacfg")
     selectedCase = GetODFString(config, "Roadmap", "case", "cpms")
     fixtureCommit = GetODFString(config, "Roadmap", "commit", "unknown")
+    endSeconds = GetODFFloat(config, "Roadmap", "endSeconds", 90.0)
     arm = ARMS[selectedCase]
     if arm == nil then
         arm = ARMS.cpms
@@ -195,9 +220,9 @@ function Start()
 
     player = GetPlayerHandle()
     print(string.format(
-        "[LCROAD][AIP] START build=2.2.301 case=%s commit=%s arm=%s player=%s",
+        "[LCROAD][AIP] START build=2.2.301 case=%s commit=%s arm=%s player=%s endSeconds=%.1f",
         tostring(selectedCase), tostring(fixtureCommit),
-        tostring(arm.label), tostring(player)))
+        tostring(arm.label), tostring(player), endSeconds))
 
     -- Rule out the most basic explanation for a custom unit never being built:
     -- that its ODF does not load at all. Spawned on team 0 so the census (which
@@ -262,6 +287,7 @@ end
 
 function Update(dt)
     elapsed = elapsed + (dt or 0.0)
+    ShieldPlayer()
 
     -- Hold the budget open so a missing build is never a scrap or pilot
     -- shortage. Throttled: nothing here may run every frame, because
@@ -307,7 +333,7 @@ function Update(dt)
         nextPoll = nextPoll + 2.0
     end
 
-    if stage == 1 and elapsed >= 90.0 then
+    if stage == 1 and elapsed >= endSeconds then
         local counts = Census()
         Snapshot("RESULT")
         print(string.format(

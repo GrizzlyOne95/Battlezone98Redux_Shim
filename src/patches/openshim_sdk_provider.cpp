@@ -217,6 +217,11 @@ extern "C" int WINAPI OpenShimImpl_GetLocalMruDeployStates(DWORD* handles, int* 
     return BZROpenShim::GetLocalMruDeployStates(reinterpret_cast<uint32_t*>(handles), deployed, capacity);
 }
 
+extern "C" BOOL WINAPI OpenShimImpl_SetAiStrandedCreditAllowedInNetwork(BOOL allowed)
+{
+    return BZROpenShim::SetAiStrandedCreditAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
+}
+
 extern "C" BOOL WINAPI OpenShimImpl_SetHowitzerVolleyEnabled(BOOL enabled)
 {
     return BZROpenShim::SetHowitzerVolleyEnabledFromBridge(enabled != FALSE) ? TRUE : FALSE;
@@ -913,6 +918,7 @@ namespace
         .OpenShimImpl_SetMruRemoteDeployed = OpenShimImpl_SetMruRemoteDeployed,
         .OpenShimImpl_GetLocalMruDeployStates = OpenShimImpl_GetLocalMruDeployStates,
         .OpenShimImpl_HoldRemotePose = OpenShimImpl_HoldRemotePose,
+        .OpenShimImpl_SetAiStrandedCreditAllowedInNetwork = OpenShimImpl_SetAiStrandedCreditAllowedInNetwork,
         .OpenShimImpl_AllPeersMatch = OpenShimImpl_AllPeersMatch,
         .OpenShimImpl_MpGateLiftActive = OpenShimImpl_MpGateLiftActive,
     };

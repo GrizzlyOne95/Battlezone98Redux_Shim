@@ -1661,6 +1661,7 @@ namespace BZROpenShim
             {"InitializeNoDamageSlowdownConfig", &InitializeNoDamageSlowdownConfig},
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
+            {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
             {"InitializeMpBlockFreeCam", &InitializeMpBlockFreeCam},

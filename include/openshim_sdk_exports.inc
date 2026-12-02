@@ -136,6 +136,8 @@ OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimGetLocalMruDeployStates, OpenShi
 // Network-game script hold of a remote object's pose for this frame and the next (Docs/REMOTE_POSE_HOLD.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_HoldRemotePose, (DWORD handle, const double* pos, const float* rot), (handle, pos, rot), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in for the AIStrandedCredit AI build-stall fix.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiStrandedCreditAllowedInNetwork, OpenShimImpl_SetAiStrandedCreditAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
 // Multiplayer OpenShim version handshake (src/patches/os_version_handshake.cpp, ACTIVE_PATCHES.md).
 // AllPeersMatch: network game and every remote player announced this build. MpGateLiftActive: that,
 // and the host set [Multiplayer] LiftGatesWhenAllOpenShim = 1.

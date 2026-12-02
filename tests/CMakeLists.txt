@@ -870,6 +870,10 @@ openshim_add_test(ai_range_policy_tests STD 20 SOURCES
     ai_range_policy_tests.cpp
 )
 
+openshim_add_test(ai_stranded_credit_policy_tests STD 20 SOURCES
+    ai_stranded_credit_policy_tests.cpp
+)
+
 openshim_add_test(os_version_handshake_policy_tests STD 20 SOURCES
     os_version_handshake_policy_tests.cpp
 )

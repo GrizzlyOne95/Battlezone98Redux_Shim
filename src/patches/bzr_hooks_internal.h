@@ -2506,6 +2506,14 @@ namespace BZROpenShim
         // --- AI construction counter repair (ai_construction_counter_repair.cpp)
         void InitializeAiConstructionCounterRepairConfig();
 
+        // --- AI stranded credit (ai_stranded_credit.cpp) ----------------------
+        // [Fixes] AIStrandedCredit, default ON, single-player only.
+        void InitializeAiStrandedCreditConfig();
+        // Mission-scoped network-game opt-in (SDK OpenShimSetAiStrandedCreditAllowedInNetwork).
+        bool SetAiStrandedCreditNetworkAllowed(bool allowed);
+        // Mission end / EXU reset: clears the opt-in and the per-team stall clocks.
+        void ResetAiStrandedCreditMission();
+
         // --- AI build ledger trace (ai_build_ledger_trace.cpp) ---------------
         // [Diagnostics] TraceAIBuildLedger, default OFF, read-only.
         void InitializeAiBuildLedgerTraceConfig();
