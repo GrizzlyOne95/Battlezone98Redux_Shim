@@ -1,6 +1,7 @@
 #include "mru_class.h"
 
 #include "bzr_hooks_internal.h"
+#include "bzr_object_layout.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "mru_class_policy.h"
@@ -9,11 +10,16 @@
 #include "tracked_vehicle_physics.h"
 
 #include <Windows.h>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <unordered_map>
+#include <vector>
 
 // classLabel = "mru" (Docs/MRU_CLASS.md), plan steps 1-6 of
 // Docs/NIGHTINGALE_RESEARCH.md: the HoverCraftClass alias, the [MruClass]
@@ -33,7 +39,10 @@
 // three entries and hands their picks here. The copy also wraps Simulate
 // (slot 15: cooldown, queued pod drop, deploy hold, service tick) and the
 // destructor (slot 0: drops the per-object state). The menu entries and the
-// gameplay need [SinglePlayer] MruGameplay = 1 and a single-player session.
+// gameplay need [SinglePlayer] MruGameplay = 1 in single player, and the
+// mission's opt-in (EXU SetMruNetworkEnabled) in a network game, where each
+// machine services only its own craft and the owner alone deploys, drops
+// and drains (Docs/MRU_CLASS.md "Multiplayer").
 
 namespace BZROpenShim
 {
@@ -47,6 +56,19 @@ namespace BZROpenShim
         constexpr char kKillSwitch[] = "OPENSHIM_DISABLE_MRU_CLASS";
         constexpr char kGameplayKillSwitch[] = "OPENSHIM_DISABLE_MRU_GAMEPLAY";
         constexpr char kGameplayOption[] = "MruGameplay";
+        constexpr char kAnimKillSwitch[] = "OPENSHIM_DISABLE_MRU_DEPLOY_ANIM";
+        // VDF ANIM indices TurretTank plays: 0 deploy, 1 undeploy
+        // (TurretTank::Simulate 0x005F2A40 starts index 0 at 0x005F2C86;
+        // Docs/MRU_DEPLOY_ANIMATION.md).
+        constexpr int kAnimDeployIndex = 0;
+        constexpr int kAnimUndeployIndex = 1;
+        // AnimObj active list entry (0x20 bytes at 0x02A17498): status at +0
+        // (1 running), anim header at +4; the header's obj76 is at +0x38
+        // (AnimObj_Start FUN_0062a270.c: the header search compares +0x38,
+        // then the slot gets status 1 and the header).
+        constexpr size_t kAnimEntryHeader = 0x4;
+        constexpr size_t kAnimHeaderObj76 = 0x38;
+        constexpr int kAnimRunning = 1;
 
         // GameObjectClass. class_id at +0x1C (2 STRUCTURE1, 5 SIGN, 7 SCRAP
         // are the ones Dispenser::Simulate builds without the carrier's
@@ -122,6 +144,12 @@ namespace BZROpenShim
         using FnSetCommand = void (__thiscall*)(void*, int);
         using FnIsAlly = uint8_t (__thiscall*)(void*, void*);
         using FnGetHandle = uint32_t (__thiscall*)(void*);
+        // AnimObj_Start(obj76, index, int* handle), AnimObj_Status(handle,
+        // entry**), AnimObj_Stop(handle); all cdecl (TurretTank's calls at
+        // 0x005F2C86 and 0x005F2AB8 pop their own arguments).
+        using FnAnimObjStart = int (__cdecl*)(void*, int, int*);
+        using FnAnimObjStatus = int (__cdecl*)(int, uint8_t**);
+        using FnAnimObjStop = int (__cdecl*)(int);
 
         FnSetMode g_SetMode = nullptr;
         FnOpenScope g_OpenScope = nullptr;
@@ -140,9 +168,52 @@ namespace BZROpenShim
         FnSetCommand g_SetCommand = nullptr;
         FnIsAlly g_IsAlly = nullptr;
         FnGetHandle g_GetHandle = nullptr;
+        FnAnimObjStart g_AnimStart = nullptr;
+        FnAnimObjStatus g_AnimStatus = nullptr;
+        FnAnimObjStop g_AnimStop = nullptr;
+        // The three AnimObj rows bound and the anim kill switch unset.
+        bool g_AnimOn = false;
         uintptr_t g_ObjectListGlobal = 0;
         // [SinglePlayer] MruGameplay, every row bound, kill switch unset.
         bool g_GameplayOn = false;
+        // Every gameplay row bound and the kill switch unset, whatever the
+        // option: what a network game's mission opt-in needs.
+        bool g_RowsBound = false;
+
+        // Network game (mission opt-in, Docs/MRU_CLASS.md "Multiplayer").
+        // Cleared on mission reset. The ownership check is bound on the
+        // first opt-in and never retried.
+        enum class OwnerCheck : int
+        {
+            Untried,
+            Bound,
+            Failed,
+        };
+        std::atomic<bool> g_NetworkOptIn{ false };
+        std::atomic<OwnerCheck> g_OwnerCheck{ OwnerCheck::Untried };
+        // DistributedObject (GameObject+0x18) +0x68: 1 local, 2 remote,
+        // pinned by rows DistributedObjectIsRemote and
+        // GameObjectSimulateRemoteCopy (producer_rally_points.cpp).
+        constexpr size_t kObjOwnershipType = 0x18 + 0x68;
+        // GameObject::Save "healthRatio" (+0x200) and "ammoRatio" (+0x20C,
+        // FUN_004de110.c line 125), maxHealth +0x208 (FUN_004624f0), maxAmmo
+        // +0x214 XOR 0x33333333 (FUN_0046d060.c). A remote copy keeps the
+        // synced ratios while +0x204 curHealth stays at max
+        // (armory_repair_pick.cpp), so remote values are ratio * max.
+        constexpr size_t kObjHealthRatio = 0x200;
+        constexpr size_t kObjMaxHealth = 0x208;
+        constexpr size_t kObjAmmoRatio = 0x20C;
+
+        // Owner deploy changes waiting for the mission script, coalesced by
+        // handle (the latest state wins). Game thread in, game thread out.
+        struct DeployChange
+        {
+            uint32_t handle;
+            bool deployed;
+        };
+        constexpr size_t kDeployQueueCap = 64;
+        SRWLOCK g_DeployQueueLock = SRWLOCK_INIT;
+        std::deque<DeployChange> g_DeployQueue;
 
         uintptr_t g_HoverVtable = 0;
         // [0] is the stock RTTI locator, so the copy still reads as
@@ -194,12 +265,31 @@ namespace BZROpenShim
             // Change-only log state.
             bool serviceWasActive = false;
             bool gaugeWasEmpty = false;
+            // Per pod action: a drop was refused for a short gauge (logged
+            // once, re-armed when that drop is allowed again).
+            bool podBlockLogged[2] = { false, false };
             // Non-combat: the AI process was seen not to be a UnitProcess
             // (a pilot's UserProcess), so independence is left alone.
             bool processSkipLogged = false;
             // Non-combat: an attack sub-state was already saved when
             // independence was first cleared (logged once).
             bool retaliationLogged = false;
+            // Network game. remoteDeployed: the owner's deploy state as the
+            // mission script relayed it (written only by
+            // SetMruRemoteDeployed). reportedDeployed: the owner's state last
+            // queued for the script. ownership: last seen owner.
+            bool remoteDeployed = false;
+            bool reportedDeployed = false;
+            Policy::Ownership ownership = Policy::Ownership::Unknown;
+            bool ownershipSeen = false;
+            bool replicaServiceWasActive = false;
+            // Deploy animation (Docs/MRU_DEPLOY_ANIMATION.md). animHandle:
+            // our AnimObj active-list slot, -1 none. animDeployed: the state
+            // the model was last animated to. animMissing: AnimObj_Start
+            // failed for that index (no VDF ANIM), so it is not retried.
+            int animHandle = -1;
+            bool animDeployed = false;
+            bool animMissing[2] = { false, false };
         };
 
         // Non-combat refusal log, change-only per object: the last order
@@ -218,10 +308,13 @@ namespace BZROpenShim
         volatile long g_PickLogBudget = 256;
         volatile long g_DeployLogBudget = 256;
         volatile long g_DropLogBudget = 256;
+        volatile long g_PodBlockLogBudget = 256;
         volatile long g_ServiceLogBudget = 256;
         volatile long g_RefuseLogBudget = 256;
         volatile long g_EnemyQueryLogBudget = 256;
         volatile long g_IndependenceLogBudget = 256;
+        volatile long g_NetworkLogBudget = 256;
+        volatile long g_AnimLogBudget = 256;
 
         bool IsExecutableAddress(uintptr_t address)
         {
@@ -401,10 +494,17 @@ namespace BZROpenShim
                     "Deploy (0x%X); drops enabled when ready",
                     object, Policy::kModeDropRepair, Policy::kModeDropAmmo, Policy::kModeDeploy);
             }
+            else if (decision == 2)
+            {
+                LogShimA(LogLevel::Info, kComponent,
+                    "menu on (network game, mission opt-in): obj=%p slots 7/8/9 = Drop Repair, Drop Ammo, Deploy "
+                    "on this machine's own MRUs", object);
+            }
             else
             {
                 LogShimA(LogLevel::Info, kComponent,
-                    "menu and gameplay off (network game): obj=%p keeps the stock hover menu", object);
+                    "menu and gameplay off (network game without the mission opt-in): obj=%p keeps the stock "
+                    "hover menu", object);
             }
         }
 
@@ -752,6 +852,159 @@ namespace BZROpenShim
             return gauge > 0 ? gauge : 0;
         }
 
+        // ---- network play (mission opt-in) ----------------------------------
+
+        Policy::Ownership ReadOwnership(const void* object)
+        {
+            uint8_t type = 0;
+            bool readable = false;
+            __try
+            {
+                type = *(static_cast<const uint8_t*>(object) + kObjOwnershipType);
+                readable = true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                readable = false;
+            }
+            return Policy::OwnershipOf(readable, type);
+        }
+
+        // A remote copy's synced ratios and its maxima (curHealth and
+        // curAmmo are not kept current on a remote copy).
+        struct RemoteVitals
+        {
+            float healthRatio;
+            float maxHealth;
+            float ammoRatio;
+            long maxAmmo;
+        };
+
+        bool ReadRemoteVitals(const void* object, RemoteVitals& v)
+        {
+            __try
+            {
+                const auto* p = static_cast<const uint8_t*>(object);
+                uint32_t maxAmmoRaw = 0;
+                std::memcpy(&v.healthRatio, p + kObjHealthRatio, sizeof(float));
+                std::memcpy(&v.maxHealth, p + kObjMaxHealth, sizeof(float));
+                std::memcpy(&v.ammoRatio, p + kObjAmmoRatio, sizeof(float));
+                std::memcpy(&maxAmmoRaw, p + ObjectLayout::kGameObjectMaxAmmoObfuscated, sizeof(maxAmmoRaw));
+                v.maxAmmo = static_cast<long>(maxAmmoRaw ^ ObjectLayout::kGameObjectAmmoObfuscationKey);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // -1 when unreadable.
+        float RemoteHealth(const RemoteVitals& v)
+        {
+            if (!std::isfinite(v.healthRatio) || !std::isfinite(v.maxHealth) || !(v.maxHealth > 0.0f))
+                return -1.0f;
+            return v.healthRatio * v.maxHealth;
+        }
+
+        long RemoteAmmo(const RemoteVitals& v)
+        {
+            if (!std::isfinite(v.ammoRatio) || v.maxAmmo <= 0 || v.ammoRatio < 0.0f)
+                return -1;
+            return static_cast<long>(v.ammoRatio * static_cast<float>(v.maxAmmo) + 0.5f);
+        }
+
+        // Owner side: the latest deploy state per handle for the mission
+        // script (EXU PollMruDeployChange). Oldest dropped when full.
+        void QueueDeployChange(uint32_t handle, bool deployed)
+        {
+            if (!handle)
+                return;
+            bool dropped = false;
+            AcquireSRWLockExclusive(&g_DeployQueueLock);
+            try
+            {
+                bool merged = false;
+                for (DeployChange& e : g_DeployQueue)
+                {
+                    if (e.handle == handle)
+                    {
+                        e.deployed = deployed;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged)
+                {
+                    if (g_DeployQueue.size() >= kDeployQueueCap)
+                    {
+                        g_DeployQueue.pop_front();
+                        dropped = true;
+                    }
+                    g_DeployQueue.push_back(DeployChange{ handle, deployed });
+                }
+            }
+            catch (...)
+            {
+            }
+            ReleaseSRWLockExclusive(&g_DeployQueueLock);
+            if (dropped && BudgetLeft(g_NetworkLogBudget))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                    "network: deploy change queue full (%u, mission script not polling); oldest dropped",
+                    static_cast<unsigned>(kDeployQueueCap));
+            }
+        }
+
+        Policy::GameplayMode CurrentMode()
+        {
+            if (!g_RowsBound)
+                return Policy::GameplayMode::Off;
+            return Policy::ModeFor(Hooks::IsSinglePlayerSession(), g_GameplayOn,
+                g_NetworkOptIn.load(std::memory_order_acquire),
+                g_OwnerCheck.load(std::memory_order_acquire) == OwnerCheck::Bound);
+        }
+
+        // The MRU entries show in single player, and in a network game only
+        // on this machine's own MRUs.
+        bool MenuOn(const void* object)
+        {
+            const Policy::GameplayMode mode = CurrentMode();
+            return mode == Policy::GameplayMode::SinglePlayer ||
+                (mode == Policy::GameplayMode::Network && ReadOwnership(object) == Policy::Ownership::Local);
+        }
+
+        const char* RoleName(Policy::ServiceRole role)
+        {
+            switch (role)
+            {
+            case Policy::ServiceRole::Owner:
+                return "owner";
+            case Policy::ServiceRole::Replica:
+                return "replica";
+            default:
+                return "single player";
+            }
+        }
+
+        // Change-only decision line for a pod refused on gauge: once per
+        // object until a drop passes again.
+        void NotePodBlock(void* object, MruObjectState& state, const Policy::Config& c,
+            Policy::Action action, Policy::DropBlock block, long gauge)
+        {
+            bool& logged = state.podBlockLogged[PodIndex(action)];
+            if (block == Policy::DropBlock::None)
+                logged = false;
+            if (block != Policy::DropBlock::Gauge || logged)
+                return;
+            logged = true;
+            if (BudgetLeft(g_PodBlockLogBudget))
+            {
+                LogShimA(LogLevel::Info, kComponent, "obj=%p %s pod blocked: gauge %ld < cost %ld", object,
+                    Policy::ActionName(action), gauge, Policy::PodCost(c, action));
+            }
+        }
+
         void DeployMru(void* object, MruObjectState& state, const char* why)
         {
             state.deployed = true;
@@ -847,21 +1100,66 @@ namespace BZROpenShim
             Pack,
         };
 
-        AiDeployRequest AiDeployHook(void* /*object*/, const MruObjectState& /*state*/,
+        // Test-only: OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S=N (1..600) deploys every
+        // MRU for N seconds, packs it for N seconds, and repeats, so a
+        // background live test can see the deploy/pack animation without
+        // menu input (key picks don't reach a background window). Unset = 0.
+        DWORD TestDeployCycleMs()
+        {
+            static const DWORD cycleMs = []() -> DWORD {
+                char value[16] = {};
+                const DWORD len = GetEnvironmentVariableA("OPENSHIM_TEST_MRU_DEPLOY_CYCLE_S", value,
+                                                          static_cast<DWORD>(sizeof(value)));
+                if (len == 0 || len >= sizeof(value))
+                    return 0;
+                const long seconds = std::strtol(value, nullptr, 10);
+                if (seconds < 1 || seconds > 600)
+                    return 0;
+                LogShimA(LogLevel::Warn, kComponent, "TEST deploy cycle on: %ld s deployed, %ld s packed", seconds,
+                    seconds);
+                return static_cast<DWORD>(seconds) * 1000u;
+            }();
+            return cycleMs;
+        }
+
+        AiDeployRequest AiDeployHook(void* /*object*/, const MruObjectState& state,
                                      const Policy::Config& /*config*/)
         {
+            const DWORD cycleMs = TestDeployCycleMs();
+            if (cycleMs == 0)
+                return AiDeployRequest::None;
+            const bool wantDeployed = ((GetTickCount64() / cycleMs) % 2u) == 1u;
+            if (wantDeployed && !state.deployed)
+                return AiDeployRequest::Deploy;
+            if (!wantDeployed && state.deployed)
+                return AiDeployRequest::Pack;
             return AiDeployRequest::None;
         }
 
         // One service tick: every friendly helicopter/vehicle inside the
         // radius (any order, moving or not), at most kMaxServiceTargets.
-        void ServiceTick(void* object, const Policy::Config& c, MruObjectState& state)
+        // Owner (network game): writes local targets and charges remote ones
+        // what their own machine grants (capped at their synced headroom).
+        // Replica: writes only this machine's craft, from the synced gauge,
+        // and drains nothing (the owner's drain replicates).
+        void ServiceTick(void* object, const Policy::Config& c, MruObjectState& state, Policy::ServiceRole role)
         {
             ObjectInfo self{};
             if (!ReadObjectInfo(object, self))
                 return;
+            const bool replica = role == Policy::ServiceRole::Replica;
             const uint32_t selfHandle = SafeGetHandle(object);
-            long gauge = SafeGetCurAmmo(selfHandle);
+            long gauge = -1;
+            if (replica)
+            {
+                RemoteVitals sv{};
+                if (ReadRemoteVitals(object, sv))
+                    gauge = RemoteAmmo(sv);
+            }
+            else
+            {
+                gauge = SafeGetCurAmmo(selfHandle);
+            }
             if (gauge < 0)
                 gauge = 0;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
@@ -869,6 +1167,7 @@ namespace BZROpenShim
             float healed = 0.0f;
             long reloaded = 0;
             long drained = 0;
+            long remoteCharged = 0;
             for (size_t i = 0; i < n && targets < Policy::kMaxServiceTargets; ++i)
             {
                 void* const other = g_ObjectScratch[i];
@@ -884,8 +1183,23 @@ namespace BZROpenShim
                 if (!Policy::InRadius(t.posit[0] - self.posit[0], t.posit[1] - self.posit[1],
                                       t.posit[2] - self.posit[2], c.serviceRadius))
                     continue;
+                const Policy::Ownership owner = role == Policy::ServiceRole::SinglePlayer
+                    ? Policy::Ownership::Unknown : ReadOwnership(other);
+                if (!Policy::RoleServes(role, owner))
+                    continue;
+                const bool remoteTarget = role == Policy::ServiceRole::Owner && owner == Policy::Ownership::Remote;
                 const uint32_t handle = isSelf ? selfHandle : SafeGetHandle(other);
-                const float before = SafeGetCurHealth(handle);
+                RemoteVitals v{};
+                float before = -1.0f;
+                if (remoteTarget)
+                {
+                    if (ReadRemoteVitals(other, v))
+                        before = RemoteHealth(v);
+                }
+                else
+                {
+                    before = SafeGetCurHealth(handle);
+                }
                 if (!(before > 0.0f))
                     continue;
                 ++targets;
@@ -894,17 +1208,28 @@ namespace BZROpenShim
                                                          static_cast<float>(gauge) - state.drainCarry);
                 if (repair > 0.0f)
                 {
-                    SafeAddHealth(handle, repair);
-                    const float served = SafeGetCurHealth(handle) - before;
+                    float served = 0.0f;
+                    if (remoteTarget)
+                    {
+                        served = Policy::RemoteServed(repair, before, v.maxHealth);
+                    }
+                    else
+                    {
+                        SafeAddHealth(handle, repair);
+                        served = SafeGetCurHealth(handle) - before;
+                    }
                     if (served > 0.0f)
                     {
                         healed += served;
                         const long d = Policy::TakeDrain(state.drainCarry, served, c.ammoPerRepair, gauge);
                         if (d > 0)
                         {
-                            SafeAddAmmo(selfHandle, -d);
+                            if (!replica)
+                                SafeAddAmmo(selfHandle, -d);
                             gauge -= d;
                             drained += d;
+                            if (remoteTarget)
+                                remoteCharged += d;
                         }
                     }
                 }
@@ -917,11 +1242,23 @@ namespace BZROpenShim
                                                         static_cast<float>(gauge) - state.drainCarry);
                 if (reload <= 0)
                     continue;
-                const long ammoBefore = SafeGetCurAmmo(handle);
-                if (ammoBefore < 0)
-                    continue;
-                SafeAddAmmo(handle, reload);
-                const long served = SafeGetCurAmmo(handle) - ammoBefore;
+                long served = 0;
+                if (remoteTarget)
+                {
+                    const long ammoBefore = RemoteAmmo(v);
+                    if (ammoBefore < 0)
+                        continue;
+                    served = static_cast<long>(Policy::RemoteServed(static_cast<float>(reload),
+                        static_cast<float>(ammoBefore), static_cast<float>(v.maxAmmo)));
+                }
+                else
+                {
+                    const long ammoBefore = SafeGetCurAmmo(handle);
+                    if (ammoBefore < 0)
+                        continue;
+                    SafeAddAmmo(handle, reload);
+                    served = SafeGetCurAmmo(handle) - ammoBefore;
+                }
                 if (served > 0)
                 {
                     reloaded += served;
@@ -929,9 +1266,12 @@ namespace BZROpenShim
                                                      c.ammoPerReload, gauge);
                     if (d > 0)
                     {
-                        SafeAddAmmo(selfHandle, -d);
+                        if (!replica)
+                            SafeAddAmmo(selfHandle, -d);
                         gauge -= d;
                         drained += d;
+                        if (remoteTarget)
+                            remoteCharged += d;
                     }
                 }
             }
@@ -941,20 +1281,155 @@ namespace BZROpenShim
             if (empty != state.gaugeWasEmpty)
             {
                 state.gaugeWasEmpty = empty;
-                LogShimA(LogLevel::Info, kComponent, "obj=%p gauge %s", object,
+                LogShimA(LogLevel::Info, kComponent, "obj=%p (%s) gauge %s", object, RoleName(role),
                     empty ? "empty: costed service stops (free service continues)" : "refilled: costed service resumes");
             }
             if ((healed > 0.0f || reloaded > 0) && BudgetLeft(g_ServiceLogBudget))
             {
                 LogShimA(LogLevel::Info, kComponent,
-                    "obj=%p service tick: %d unit(s) in range, healed=%.0f reloaded=%ld drained=%ld gauge=%ld",
-                    object, targets, healed, reloaded, drained, gauge);
+                    "obj=%p service tick (%s): %d unit(s) in range, healed=%.0f reloaded=%ld drained=%ld "
+                    "remoteCharged=%ld gauge=%ld%s",
+                    object, RoleName(role), targets, healed, reloaded, drained, remoteCharged, gauge,
+                    replica ? " (synced gauge, not drained here)" : "");
             }
         }
 
+        // ---- deploy animation (Docs/MRU_DEPLOY_ANIMATION.md) ---------------
+
+        void* ReadObj76(void* object)
+        {
+            __try
+            {
+                return *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(object) + kObjObj76);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // 1: the slot is ours and running. 0: ours but finished (stop it).
+        // -1: freed (the entity delete callback stops an object's anims) or
+        // reused by another object, so it must not be stopped: AnimObj_Stop
+        // lowers the active count whatever the slot holds (FUN_0062a5d0.c).
+        int DeployAnimSlot(int handle, const void* obj76)
+        {
+            __try
+            {
+                uint8_t* entry = nullptr;
+                if (g_AnimStatus(handle, &entry) != 0 || !entry)
+                    return -1;
+                const auto* header = *reinterpret_cast<const uint8_t* const*>(entry + kAnimEntryHeader);
+                if (!header || *reinterpret_cast<const void* const*>(header + kAnimHeaderObj76) != obj76)
+                    return -1;
+                return *reinterpret_cast<const int*>(entry) == kAnimRunning ? 1 : 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
+        void SafeAnimStop(int handle)
+        {
+            __try
+            {
+                g_AnimStop(handle);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        int SafeAnimStart(void* obj76, int index)
+        {
+            __try
+            {
+                int handle = -1;
+                return g_AnimStart(obj76, index, &handle) == 0 ? handle : -1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
+        // Plays VDF ANIM 0 when `deployed` turns on and ANIM 1 when it turns
+        // off, as TurretTank::Simulate does, and stops a finished one
+        // (TurretTank's reap, 1.5 TurretTank_Simulate). Local and visual:
+        // driven by the owner's deploy state or the relayed remote one.
+        void SyncDeployAnim(void* object, MruObjectState& state, bool deployed)
+        {
+            // Single player only until a network test shows the moving parts'
+            // collision cannot desync a lockstep game (Docs/MRU_DEPLOY_ANIMATION.md).
+            if (!g_AnimOn || !Hooks::IsSinglePlayerSession())
+                return;
+            void* obj76 = ReadObj76(object);
+            if (!obj76)
+                return;
+            if (state.animHandle >= 0)
+            {
+                const int slot = DeployAnimSlot(state.animHandle, obj76);
+                if (slot == 0)
+                    SafeAnimStop(state.animHandle);
+                if (slot != 1)
+                    state.animHandle = -1;
+            }
+            if (deployed == state.animDeployed)
+                return;
+            state.animDeployed = deployed;
+            const int index = deployed ? kAnimDeployIndex : kAnimUndeployIndex;
+            if (state.animHandle >= 0)
+            {
+                SafeAnimStop(state.animHandle);
+                state.animHandle = -1;
+            }
+            if (state.animMissing[index])
+                return;
+            const int handle = SafeAnimStart(obj76, index);
+            if (handle >= 0)
+            {
+                state.animHandle = handle;
+                if (BudgetLeft(g_AnimLogBudget))
+                {
+                    LogShimA(LogLevel::Info, kComponent, "obj=%p %s animation started (VDF ANIM index %d, slot %d)",
+                        object, deployed ? "deploy" : "undeploy", index, handle);
+                }
+                return;
+            }
+            state.animMissing[index] = true;
+            if (BudgetLeft(g_AnimLogBudget))
+            {
+                LogShimA(LogLevel::Info, kComponent,
+                    "obj=%p no %s animation (AnimObj_Start failed for VDF ANIM index %d); the model stays still",
+                    object, deployed ? "deploy" : "undeploy", index);
+            }
+        }
+
+        // A remote MRU in a network game: service this machine's craft while
+        // the owner's relayed deploy state (or serviceDeployed 0) allows.
+        void ReplicaTick(void* object, const Policy::Config& c, MruObjectState& state, float dt)
+        {
+            const bool active = Policy::ServiceActive(c, state.remoteDeployed);
+            if (active != state.replicaServiceWasActive)
+            {
+                state.replicaServiceWasActive = active;
+                state.serviceAccumulator = 0.0f;
+                if (BudgetLeft(g_NetworkLogBudget))
+                {
+                    LogShimA(LogLevel::Info, kComponent,
+                        "obj=%p replica service %s (owner %s, relayed by the mission script)", object,
+                        active ? "on" : "off", state.remoteDeployed ? "deployed" : "packed");
+                }
+            }
+            if (active && Policy::ConsumeTick(state.serviceAccumulator, dt, c.serviceInterval))
+                ServiceTick(object, c, state, Policy::ServiceRole::Replica);
+        }
+
         // Slot 15 work after the stock Simulate: cooldown, the queued drop,
-        // the deploy hold, the AI hook point, the service tick.
-        void MruTick(void* object, float dt)
+        // the deploy hold, the AI hook point, the service tick. In a network
+        // game only the owner runs this; a remote copy runs ReplicaTick.
+        void MruTick(void* object, float dt, Policy::GameplayMode mode)
         {
             MruClassData data;
             void* objectClass = nullptr;
@@ -962,14 +1437,51 @@ namespace BZROpenShim
                 return;
             const Policy::Config& c = data.config;
             MruObjectState state = LoadState(object);
+            Policy::ServiceRole role = Policy::ServiceRole::SinglePlayer;
+            if (mode == Policy::GameplayMode::Network)
+            {
+                const Policy::Ownership owner = ReadOwnership(object);
+                const Policy::OwnershipReset reset = Policy::OnOwnership(state.ownership, state.ownershipSeen, owner);
+                if (reset.changed)
+                {
+                    if (reset.clearDeployed)
+                        state.deployed = false;
+                    if (reset.clearRemoteDeployed)
+                        state.remoteDeployed = false;
+                    state.pendingDrop = Policy::Action::None;
+                    state.sawIdleCurrent = false;
+                    // A new owner reports its packed state to the others.
+                    state.reportedDeployed = owner == Policy::Ownership::Local;
+                    if (BudgetLeft(g_NetworkLogBudget))
+                    {
+                        LogShimA(LogLevel::Info, kComponent,
+                            "obj=%p owner changed (now %s): deploy states cleared", object,
+                            owner == Policy::Ownership::Local ? "this machine"
+                            : owner == Policy::Ownership::Remote ? "another machine" : "unknown");
+                    }
+                }
+                if (owner == Policy::Ownership::Remote)
+                {
+                    ReplicaTick(object, c, state, dt);
+                    SyncDeployAnim(object, state, state.remoteDeployed);
+                }
+                if (owner != Policy::Ownership::Local)
+                {
+                    StoreState(object, state);
+                    return;
+                }
+                role = Policy::ServiceRole::Owner;
+            }
             state.cooldownLeft = Policy::TickCooldown(state.cooldownLeft, dt);
 
             if (state.pendingDrop != Policy::Action::None)
             {
                 const Policy::Action action = state.pendingDrop;
                 state.pendingDrop = Policy::Action::None;
+                const long gauge = GaugeOf(object);
                 const Policy::DropBlock block = Policy::WhyNoDrop(
-                    c, action, state.cooldownLeft, GaugeOf(object), data.podFailed[PodIndex(action)]);
+                    c, action, state.cooldownLeft, gauge, data.podFailed[PodIndex(action)]);
+                NotePodBlock(object, state, c, action, block, gauge);
                 if (block == Policy::DropBlock::None)
                 {
                     if (DropPod(object, objectClass, c, action))
@@ -1021,18 +1533,26 @@ namespace BZROpenShim
                                             : "serviceDeployed 0");
             }
             if (active && Policy::ConsumeTick(state.serviceAccumulator, dt, c.serviceInterval))
-                ServiceTick(object, c, state);
+                ServiceTick(object, c, state, role);
 
+            if (mode == Policy::GameplayMode::Network &&
+                Policy::TakeDeployChange(state.deployed, state.reportedDeployed))
+            {
+                QueueDeployChange(SafeGetHandle(object), state.deployed);
+            }
+
+            SyncDeployAnim(object, state, state.deployed);
             StoreState(object, state);
         }
 
-        // Slot 15 of the MRU vtable copy.
+        // Slot 15 of the MRU vtable copy. A remote copy runs it too.
         void __fastcall MruSimulateHook(void* self, void* /*edx*/, float dt)
         {
             reinterpret_cast<FnSimulate>(g_Thunks + kSimulateSlot * kThunkStride)(self, dt);
-            if (!g_GameplayOn || !Hooks::IsSinglePlayerSession())
+            const Policy::GameplayMode mode = CurrentMode();
+            if (mode == Policy::GameplayMode::Off)
                 return;
-            MruTick(self, dt);
+            MruTick(self, dt, mode);
         }
 
         // Slot 0 of the MRU vtable copy.
@@ -1052,17 +1572,24 @@ namespace BZROpenShim
             void* objectClass = nullptr;
             if (!LookupClassData(object, data, objectClass))
                 return;
-            const MruObjectState state = LoadState(object);
+            MruObjectState state = LoadState(object);
             const long gauge = GaugeOf(object);
+            const bool wasLogged[2] = { state.podBlockLogged[0], state.podBlockLogged[1] };
             for (int i = 0; i < Policy::kMenuEntryCount; ++i)
             {
                 const Policy::Action action = Policy::kMenuEntries[i].action;
                 if (Policy::IsPodAction(action))
                 {
-                    enables[i] = Policy::CanDrop(data.config, action, state.cooldownLeft, gauge,
-                                                 data.podFailed[PodIndex(action)]) ? 1 : 0;
+                    // A greyed entry's key and click never reach the pick
+                    // hook, so the gauge refusal is logged here.
+                    const Policy::DropBlock block = Policy::WhyNoDrop(data.config, action, state.cooldownLeft,
+                        gauge, data.podFailed[PodIndex(action)]);
+                    NotePodBlock(object, state, data.config, action, block, gauge);
+                    enables[i] = block == Policy::DropBlock::None ? 1 : 0;
                 }
             }
+            if (state.podBlockLogged[0] != wasLogged[0] || state.podBlockLogged[1] != wasLogged[1])
+                StoreState(object, state);
         }
 
         // Stock Cloak/Decloak (FUN_004aefa0(7) in HoverCraft::UpdateModeList) owns slot 7 on a
@@ -1104,12 +1631,26 @@ namespace BZROpenShim
         void __fastcall MruUpdateModeListHook(void* self, void* /*edx*/)
         {
             reinterpret_cast<FnThisVoid>(g_Thunks + kUpdateModeListSlot * kThunkStride)(self);
-            if (!g_GameplayOn)
+            if (!g_RowsBound)
                 return;
-            const bool on = Hooks::IsSinglePlayerSession();
-            LogMenuDecision(on ? 1 : 0, self);
-            if (!on)
+            const Policy::GameplayMode mode = CurrentMode();
+            if (mode == Policy::GameplayMode::SinglePlayer)
+            {
+                LogMenuDecision(1, self);
+            }
+            else if (mode == Policy::GameplayMode::Network)
+            {
+                // Another machine's MRU keeps the stock menu here.
+                if (ReadOwnership(self) != Policy::Ownership::Local)
+                    return;
+                LogMenuDecision(2, self);
+            }
+            else
+            {
+                if (!Hooks::IsSinglePlayerSession())
+                    LogMenuDecision(0, self);
                 return;
+            }
             int enables[Policy::kMenuEntryCount] = {};
             MenuEnables(self, enables);
             bool attackInSlot3 = false;
@@ -1218,7 +1759,8 @@ namespace BZROpenShim
 
         bool IsNonCombatMru(const void* object)
         {
-            return g_Installed && g_GameplayOn && HasMruVtable(object) && Hooks::IsSinglePlayerSession();
+            return g_Installed && g_RowsBound && HasMruVtable(object) &&
+                CurrentMode() != Policy::GameplayMode::Off;
         }
 
         bool ReadCmdInfoWhat(const void* info, int& what)
@@ -1296,6 +1838,69 @@ namespace BZROpenShim
                 return nullptr;
             }
             return g_OrigEnemyWithin(craft, range);
+        }
+
+        // ---- pod pickup gate --------------------------------------------------
+        //
+        // An MRU never collects a repair or ammo pod (it would eat its own
+        // drop). PowerUp::RegCollision (GOG FUN_005a9ea0, main vtable slot
+        // 18) calls main-vtable slot 25 (+0x64) with the collider GameObject
+        // when the collider is class 1/6/2, the pod is not consumed (flags
+        // 0x1000200) and the collider is local (FUN_005a9ea0.c lines 191-196).
+        // Slot 25 is HealthPowerup::GivePower 0x004E9220 (vtable 0x0087AAE0)
+        // and AmmoPowerup::GivePower 0x0046D1C0 (vtable 0x008755A4); both
+        // are __thiscall(pod, GameObject* target), RET 4, al = applied.
+        // Each asks slot 24 (+0x60, can-give) first; on false it plays the
+        // reject sound and returns false, on true it adds health/ammo, plays
+        // the pickup sound and sets pod flag 0x200 (consumed). A false return
+        // makes RegCollision take its normal-collision branch (clsn_info
+        // copy, FUN_005a9ea0.c lines 233-245), so the pod stays untouched.
+        // The hook returns false for an MRU target without calling the
+        // original: no power, no sound, no flag. `target` is the complete
+        // GameObject (Ammo reads its +0 vtable, Health its +0x18 one), the
+        // pointer HasMruVtable reads.
+        using FnGivePower = bool (__thiscall*)(void*, void*);
+        // Both entries: push ebp; mov ebp,esp; sub esp,0Ch (1+2+3 bytes).
+        constexpr uint8_t kGivePowerPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+
+        InlineDetour32 g_HealthGivePowerDetour;
+        InlineDetour32 g_AmmoGivePowerDetour;
+        FnGivePower g_OrigHealthGivePower = nullptr;
+        FnGivePower g_OrigAmmoGivePower = nullptr;
+        volatile long g_PodSkipLogBudget = 256;
+        // Change-only log: the collision repeats every frame while the MRU
+        // rests on the pod. Game thread only.
+        void* g_LastSkipMru = nullptr;
+        void* g_LastSkipPod = nullptr;
+
+        bool SkipPodPickupForMru(void* pod, void* target)
+        {
+            if (!IsNonCombatMru(target))
+                return false;
+            if ((pod != g_LastSkipPod || target != g_LastSkipMru) && BudgetLeft(g_PodSkipLogBudget))
+            {
+                char odf[16] = {};
+                if (!Hooks::TryGetCraftOdfName(pod, odf, sizeof(odf)))
+                    std::snprintf(odf, sizeof(odf), "?");
+                LogShimA(LogLevel::Info, kComponent, "obj=%p skipped pod pickup \"%s\" pod=%p", target, odf, pod);
+            }
+            g_LastSkipMru = target;
+            g_LastSkipPod = pod;
+            return true;
+        }
+
+        bool __fastcall HealthGivePowerHook(void* self, void* /*edx*/, void* target)
+        {
+            if (SkipPodPickupForMru(self, target))
+                return false;
+            return g_OrigHealthGivePower(self, target);
+        }
+
+        bool __fastcall AmmoGivePowerHook(void* self, void* /*edx*/, void* target)
+        {
+            if (SkipPodPickupForMru(self, target))
+                return false;
+            return g_OrigAmmoGivePower(self, target);
         }
 
         bool ReadAiProcess(const void* object, uintptr_t& process, uintptr_t& vtable)
@@ -1462,6 +2067,34 @@ namespace BZROpenShim
                 enemyWithin, enemy ? "detoured" : "NOT installed (stock)");
         }
 
+        void InstallPodPickupGate()
+        {
+            uint32_t healthGive = 0, ammoGive = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "HealthPowerupGivePower", &healthGive },
+                { "AmmoPowerupGivePower", &ammoGive },
+            };
+            if (!HookEngine::BindEngineRows("MRU pod pickup", rows))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                    "pod pickup gate off: an engine row did not bind (an mru collects pods)");
+                return;
+            }
+            const bool health = InstallInlineDetour32(g_HealthGivePowerDetour, healthGive,
+                reinterpret_cast<void*>(&HealthGivePowerHook), sizeof(kGivePowerPrologue),
+                kGivePowerPrologue, sizeof(kGivePowerPrologue),
+                reinterpret_cast<void* volatile*>(&g_OrigHealthGivePower));
+            const bool ammo = InstallInlineDetour32(g_AmmoGivePowerDetour, ammoGive,
+                reinterpret_cast<void*>(&AmmoGivePowerHook), sizeof(kGivePowerPrologue),
+                kGivePowerPrologue, sizeof(kGivePowerPrologue),
+                reinterpret_cast<void* volatile*>(&g_OrigAmmoGivePower));
+            LogShimA((health && ammo) ? LogLevel::Info : LogLevel::Warn, kComponent,
+                "pod pickup gate: HealthPowerup::GivePower 0x%08X %s, AmmoPowerup::GivePower 0x%08X %s; "
+                "an mru collects no repair or ammo pod",
+                healthGive, health ? "detoured" : "NOT installed (stock)",
+                ammoGive, ammo ? "detoured" : "NOT installed (stock)");
+        }
+
         // ---- install ---------------------------------------------------------
 
         bool BuildMruVtable(uintptr_t stockVtable, uintptr_t stockUpdateModeList)
@@ -1523,19 +2156,53 @@ namespace BZROpenShim
             LogShimA(LogLevel::Warn, kComponent, "classLabel=mru not installed: %s", what);
         }
 
-        // [SinglePlayer] MruGameplay (default off, read once) and its rows.
-        // Off, missing rows or the kill switch leave the class a plain hover
-        // with the `mru` label: no menu entries, no service.
-        bool BindGameplay()
+        // [SinglePlayer] MruGameplay (default off, read once): single player
+        // only. A network game needs the mission's opt-in instead.
+        bool ReadGameplayOption()
         {
             bool option = false;
             if (!TryGetUserConfigBool(Hooks::kUserConfigSinglePlayerSection, kGameplayOption, option))
                 option = false;
             if (!option)
             {
-                LogShimA(LogLevel::Info, kComponent, "gameplay off ([SinglePlayer] %s = 0)", kGameplayOption);
+                LogShimA(LogLevel::Info, kComponent,
+                    "gameplay off in single player ([SinglePlayer] %s = 0); a network game needs the mission opt-in",
+                    kGameplayOption);
+            }
+            return option;
+        }
+
+        // The deploy animation's rows, bound apart so a miss turns off only
+        // the animation.
+        bool BindAnimRows()
+        {
+            if (EnvFlagEnabled(kAnimKillSwitch))
+            {
+                LogShimA(LogLevel::Info, kComponent, "deploy animation off (%s set)", kAnimKillSwitch);
                 return false;
             }
+            uint32_t start = 0, status = 0, stop = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "AnimObjStart", &start },
+                { "AnimObjStatus", &status },
+                { "AnimObjStop", &stop },
+            };
+            if (!HookEngine::BindEngineRows("MRU deploy animation", rows))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "deploy animation off: an AnimObj row did not bind");
+                return false;
+            }
+            g_AnimStart = reinterpret_cast<FnAnimObjStart>(start);
+            g_AnimStatus = reinterpret_cast<FnAnimObjStatus>(status);
+            g_AnimStop = reinterpret_cast<FnAnimObjStop>(stop);
+            return true;
+        }
+
+        // The gameplay rows, needed by the option and the mission opt-in
+        // alike. Missing rows or the kill switch leave the class a plain
+        // hover with the `mru` label: no menu entries, no service.
+        bool BindGameplayRows()
+        {
             if (EnvFlagEnabled(kGameplayKillSwitch))
             {
                 LogShimA(LogLevel::Info, kComponent, "gameplay off (%s set)", kGameplayKillSwitch);
@@ -1658,7 +2325,8 @@ namespace BZROpenShim
             "built ODF %.8s as mru class=%p [MruClass] %s: serviceRadius=%.1f serviceInterval=%.2f "
             "repairPerTick=%.1f reloadPerTick=%.1f ammoPerRepair=%.2f ammoPerReload=%.2f serviceSelf=%d "
             "serviceDeployed=%d podCooldown=%.1f repairPodClass=%s ammoPodClass=%s ammoPerRepairPod=%.1f "
-            "ammoPerAmmoPod=%.1f (used only with [SinglePlayer] %s = 1: %s)",
+            "ammoPerAmmoPod=%.1f (single player needs [SinglePlayer] %s = 1: %s; a network game needs the mission "
+            "opt-in)",
             odfName, objectClass, data.sectionPresent ? "present" : "absent (plain hover menu)",
             c.serviceRadius, c.serviceInterval, c.repairPerTick, c.reloadPerTick, c.ammoPerRepair,
             c.ammoPerReload, c.serviceSelf ? 1 : 0, c.serviceDeployed ? 1 : 0, c.podCooldown,
@@ -1714,7 +2382,7 @@ namespace BZROpenShim
 
     bool IsMruMenuObject(void* object)
     {
-        return g_Installed && g_GameplayOn && HasMruVtable(object) && Hooks::IsSinglePlayerSession();
+        return g_Installed && g_RowsBound && HasMruVtable(object) && MenuOn(object);
     }
 
     bool IsMruDeployed(void* object)
@@ -1769,20 +2437,22 @@ namespace BZROpenShim
             }
             else
             {
+                const long gauge = GaugeOf(object);
                 const Policy::DropBlock block = Policy::WhyNoDrop(data.config, action, state.cooldownLeft,
-                    GaugeOf(object), data.podFailed[PodIndex(action)]);
+                    gauge, data.podFailed[PodIndex(action)]);
                 if (block == Policy::DropBlock::None)
                 {
                     // Dropped in the next Simulate, as Dispenser::Trigger
                     // arms and Dispenser::Simulate builds.
                     state.pendingDrop = action;
-                    StoreState(object, state);
                     result = "drop queued for the next Simulate";
                 }
                 else
                 {
+                    NotePodBlock(object, state, data.config, action, block, gauge);
                     result = Policy::DropBlockName(block);
                 }
+                StoreState(object, state);
             }
         }
 
@@ -1850,21 +2520,190 @@ namespace BZROpenShim
         g_RawGet = reinterpret_cast<FnRawGet>(rawGet);
         g_PopScope = reinterpret_cast<FnPopScope>(popScope);
         g_HoverVtable = hoverVtable;
-        g_GameplayOn = BindGameplay();
+        g_RowsBound = BindGameplayRows();
+        g_AnimOn = g_RowsBound && BindAnimRows();
+        g_GameplayOn = g_RowsBound && ReadGameplayOption();
         g_Installed = true;
-        if (g_GameplayOn)
+        // The gates pass through unless MRU gameplay runs (single player
+        // option or a mission's network opt-in, which can come later).
+        if (g_RowsBound)
+        {
             InstallNonCombatGates();
+            InstallPodPickupGate();
+        }
         LogShimA(LogLevel::Info, kComponent,
             "installed classLabel=mru (HoverCraftClass alias; vtable copy slots %u UpdateModeList, %u Simulate, "
-            "%u destructor; kill switch %s); gameplay %s",
+            "%u destructor; kill switch %s); deploy animation %s; gameplay %s",
             static_cast<unsigned>(kUpdateModeListSlot), static_cast<unsigned>(kSimulateSlot),
-            static_cast<unsigned>(kDestructorSlot), kKillSwitch,
-            g_GameplayOn ? "on (menu slots 7/8/9, pods, deploy, service; single player)"
-                         : "off (plain hover menu, no service)");
+            static_cast<unsigned>(kDestructorSlot), kKillSwitch, g_AnimOn ? "on" : "off",
+            g_GameplayOn ? "on in single player (menu slots 7/8/9, pods, deploy, service); network games need "
+                           "the mission opt-in"
+            : g_RowsBound ? "off in single player; network games need the mission opt-in"
+                          : "off (plain hover menu, no service)");
     }
 
     bool IsMruClassInstalled()
     {
         return g_Installed;
+    }
+
+    bool SetMruNetworkEnabled(bool enabled)
+    {
+        if (!g_Installed || !g_RowsBound)
+        {
+            if (enabled && BudgetLeft(g_NetworkLogBudget))
+            {
+                LogShimA(LogLevel::Info, kComponent, "network-game opt-in refused: mru class %s",
+                    g_Installed ? "gameplay rows not bound" : "not installed");
+            }
+            return false;
+        }
+        if (enabled && g_OwnerCheck.load(std::memory_order_acquire) == OwnerCheck::Untried)
+        {
+            // Layout guards, as in producer_rally_points.cpp: IsRemote pins
+            // DistributedObject+0x68, SimulateRemoteCopy pins
+            // DistributedObject at GameObject+0x18. Not retried.
+            uint32_t isRemote = 0;
+            uint32_t remoteCopy = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "DistributedObjectIsRemote", &isRemote },
+                { "GameObjectSimulateRemoteCopy", &remoteCopy },
+            };
+            const bool bound = HookEngine::BindEngineRows("MRU network check", rows) &&
+                               isRemote != 0 && remoteCopy != 0;
+            g_OwnerCheck.store(bound ? OwnerCheck::Bound : OwnerCheck::Failed, std::memory_order_release);
+        }
+        if (enabled && g_OwnerCheck.load(std::memory_order_acquire) != OwnerCheck::Bound)
+        {
+            if (BudgetLeft(g_NetworkLogBudget))
+                LogShimA(LogLevel::Warn, kComponent, "network-game opt-in refused: ownership check rows not bound");
+            return false;
+        }
+        const bool was = g_NetworkOptIn.exchange(enabled, std::memory_order_acq_rel);
+        if (!enabled)
+        {
+            AcquireSRWLockExclusive(&g_DeployQueueLock);
+            g_DeployQueue.clear();
+            ReleaseSRWLockExclusive(&g_DeployQueueLock);
+        }
+        if (was != enabled)
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                "network-game opt-in %s by the mission (each machine services its own craft; owners deploy, drop "
+                "and drain)", enabled ? "set" : "cleared");
+        }
+        return true;
+    }
+
+    bool PollMruDeployChange(uint32_t& handle, bool& deployed)
+    {
+        bool got = false;
+        AcquireSRWLockExclusive(&g_DeployQueueLock);
+        if (!g_DeployQueue.empty())
+        {
+            handle = g_DeployQueue.front().handle;
+            deployed = g_DeployQueue.front().deployed;
+            g_DeployQueue.pop_front();
+            got = true;
+        }
+        ReleaseSRWLockExclusive(&g_DeployQueueLock);
+        return got;
+    }
+
+    namespace
+    {
+        void* SafeObjectFromHandle(uint32_t handle)
+        {
+            if (!handle)
+                return nullptr;
+            __try
+            {
+                return GameObjectFromHandleGog(static_cast<int>(handle));
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+    }
+
+    int SetMruRemoteDeployed(uint32_t handle, bool deployed)
+    {
+        if (!g_Installed || CurrentMode() != Policy::GameplayMode::Network)
+            return -2;
+        void* const object = SafeObjectFromHandle(handle);
+        if (!object)
+            return -1;
+        if (!HasMruVtable(object) || ReadOwnership(object) != Policy::Ownership::Remote)
+            return -2;
+        int result = 0;
+        AcquireSRWLockExclusive(&g_ObjectStateLock);
+        try
+        {
+            MruObjectState& state = g_ObjectStates[reinterpret_cast<uintptr_t>(object)];
+            if (state.remoteDeployed != deployed)
+            {
+                state.remoteDeployed = deployed;
+                result = 1;
+            }
+        }
+        catch (...)
+        {
+            result = -1;
+        }
+        ReleaseSRWLockExclusive(&g_ObjectStateLock);
+        if (result == 1 && BudgetLeft(g_NetworkLogBudget))
+        {
+            LogShimA(LogLevel::Info, kComponent, "obj=%p handle=0x%08X owner %s (relayed)", object, handle,
+                deployed ? "deployed" : "packed");
+        }
+        return result;
+    }
+
+    int GetLocalMruDeployStates(uint32_t* handles, int* deployed, int capacity)
+    {
+        if (!handles || !deployed || capacity <= 0 || !g_Installed ||
+            CurrentMode() != Policy::GameplayMode::Network)
+            return 0;
+        std::vector<std::pair<void*, bool>> local;
+        AcquireSRWLockShared(&g_ObjectStateLock);
+        try
+        {
+            for (const auto& kv : g_ObjectStates)
+            {
+                if (kv.second.ownershipSeen && kv.second.ownership == Policy::Ownership::Local)
+                    local.emplace_back(reinterpret_cast<void*>(kv.first), kv.second.deployed);
+            }
+        }
+        catch (...)
+        {
+        }
+        ReleaseSRWLockShared(&g_ObjectStateLock);
+        int count = 0;
+        for (const auto& e : local)
+        {
+            if (count >= capacity)
+                break;
+            // The cached owner can lag a migration by one tick.
+            if (ReadOwnership(e.first) != Policy::Ownership::Local)
+                continue;
+            const uint32_t handle = SafeGetHandle(e.first);
+            if (!handle)
+                continue;
+            handles[count] = handle;
+            deployed[count] = e.second ? 1 : 0;
+            ++count;
+        }
+        return count;
+    }
+
+    void ResetMruNetwork()
+    {
+        const bool was = g_NetworkOptIn.exchange(false, std::memory_order_acq_rel);
+        AcquireSRWLockExclusive(&g_DeployQueueLock);
+        g_DeployQueue.clear();
+        ReleaseSRWLockExclusive(&g_DeployQueueLock);
+        if (was)
+            LogShimA(LogLevel::Info, kComponent, "network-game opt-in cleared (mission reset)");
     }
 }

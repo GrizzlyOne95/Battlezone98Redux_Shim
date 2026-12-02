@@ -103,7 +103,8 @@ do
         probe.Attach({$infoOpts
             mission = "$Mission",
             getM = function() return M end,
-            CRCoop = CRCoop, exu = exu, native = native,
+            -- Missions that keep CRCoop under another local still load the module.
+            CRCoop = CRCoop or package.loaded.CRCoop, exu = exu, native = native,
             -- Marks a film as running for code gated on the mission's own flag
             -- (PDA suppression); the caller runs the native camera itself.
             setCameraActive = function(v) localCameraActive = v == true end,

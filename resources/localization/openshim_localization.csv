@@ -779,6 +779,7 @@ openshim_ui:database_slot~Slot~~~~~~
 openshim_ui:database_no_weapons~none~~~~~~
 openshim_ui:database_odf~ODF~~~~~~
 openshim_ui:database_no_odf~ODF not found~~~~~~
+openshim_ui:database_no_inf~No .inf found~~~~~~
 openshim_ui:database_notes~Notes~~~~~~
 openshim_ui:database_no_briefing~No briefing found (%s).~~~~~~
 openshim_ui:database_title~DATABASE~~~~~~

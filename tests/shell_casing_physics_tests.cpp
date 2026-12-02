@@ -39,6 +39,26 @@ namespace
         const EjectState jittered = ComputeEject(frame, p, {0, 0, 0}, 1, -1, 1);
         Check(Near(Sub(jittered.velocity, e.velocity), {1, -1, 1}), "jitter is +-fraction of speed per axis");
 
+        // Casings throw away from the hull: a barrel left of the craft centre mirrors to the left.
+        p.jitter = 0.0f;
+        p.haveBodyCenter = true;
+        p.bodyCenter = {11, 2, 5}; // centre is 1 m to the gun's right
+        const EjectState left = ComputeEject(frame, p, {0, 0, 0}, 0, 0, 0);
+        Check(left.direction.x < 0.0f && Near(left.direction.y, e.direction.y) && Near(left.direction.z, e.direction.z),
+              "a left-side barrel ejects left, away from the hull; up/back unchanged");
+        Check(left.mirrored && !e.mirrored, "the flip is reported for the stats line");
+        p.bodyCenter = {9, 2, 5}; // centre to the gun's left: the default right side already points away
+        Check(Near(ComputeEject(frame, p, {0, 0, 0}, 0, 0, 0).direction, e.direction), "a right-side barrel keeps its side");
+        p.bodyCenter = {10.02f, 0, 0}; // centreline gun: keeps the default side
+        Check(Near(ComputeEject(frame, p, {0, 0, 0}, 0, 0, 0).direction, e.direction), "a centreline gun keeps its side");
+        p.authoredPort = true;
+        p.portOffset = {0, 0, 0};
+        p.portDirection = {1, 0, 0};
+        p.bodyCenter = {11, 2, 5};
+        Check(ComputeEject(frame, p, {0, 0, 0}, 0, 0, 0).direction.x < 0.0f, "an authored port pointing into the hull is mirrored too");
+        p.authoredPort = false;
+        p.haveBodyCenter = false;
+
         // A rotated weapon: yawed 90 degrees, so front is +X and right is -Z.
         MuzzleFrame yawed;
         yawed.right = {0, 0, -1};
@@ -46,6 +66,20 @@ namespace
         p.jitter = 0.0f;
         const EjectState y = ComputeEject(yawed, p, {0, 0, 0}, 0, 0, 0);
         Check(y.direction.z < 0.0f && y.direction.x < 0.0f, "ejection follows the weapon frame");
+
+        // A turret yawed 90 degrees whose pivot is off the hull centre: the gun's right axis runs
+        // along the hull, so only the craft's own right axis tells it sits on the centreline.
+        p.haveBodyCenter = true;
+        p.bodyCenter = {y.position.x, 0, y.position.z - 0.5f};
+        Check(ComputeEject(yawed, p, {0, 0, 0}, 0, 0, 0).mirrored, "without the craft axis the gun's right axis misreads the side");
+        p.haveBodyRight = true;
+        p.bodyRight = {1, 0, 0};
+        const EjectState turret = ComputeEject(yawed, p, {0, 0, 0}, 0, 0, 0);
+        Check(!turret.mirrored && Near(turret.direction, y.direction), "a centreline turret keeps its side at any traverse");
+        p.bodyCenter = {y.position.x + 1.0f, 0, y.position.z};
+        Check(ComputeEject(yawed, p, {0, 0, 0}, 0, 0, 0).direction.x < 0.0f, "a barrel left of the craft centreline throws left");
+        p.haveBodyRight = false;
+        p.haveBodyCenter = false;
 
         // Degenerate frames fall back to sane axes instead of NaN.
         MuzzleFrame broken;

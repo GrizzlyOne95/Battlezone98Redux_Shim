@@ -313,14 +313,14 @@ def bans_center():
 
 
 # Layout contract with src/patches/database_screen.cpp (1440x1080 design space).
-# Six tab slots, a list box of 14 row wells with a Prev / Next footer, and a
+# Seven tab slots, a list box of 14 row wells with a Prev / Next footer, and a
 # detail box (header band, a 260x260 picture square reserved for a later 3D
 # preview, the text block, a briefing Prev / Next footer). cap_y frees the
 # lower screen as on the category pages.
 DATABASE_LAYOUT = {
     'title': (470, 132, 500, 56),
     'cap_y': 828,
-    'tabs': [(228 + 160 * k, 236, 150, 40) for k in range(6)],
+    'tabs': [(228 + 142 * k, 236, 132, 40) for k in range(7)],
     'list_box': (228, 288, 400, 630),
     'row_wells': [(244, 300 + 40 * k, 368, 36) for k in range(14)],
     'list_prev': (244, 872, 110, 36),

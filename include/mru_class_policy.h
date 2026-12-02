@@ -36,8 +36,8 @@ namespace BZROpenShim
             float podCooldown = 30.0f;      // seconds between pod drops
             char repairPodClass[kPodClassBytes] = {};  // empty: no repair pod
             char ammoPodClass[kPodClassBytes] = {};    // empty: no ammo pod
-            float ammoPerRepairPod = 0.0f;  // gauge cost per pod; 0 = free
-            float ammoPerAmmoPod = 0.0f;
+            float ammoPerRepairPod = 300.0f; // gauge cost per pod; explicit 0 = free
+            float ammoPerAmmoPod = 300.0f;
         };
 
         // Order of the raw values ReadMruKeys copies out of the ODF.
@@ -531,6 +531,127 @@ namespace BZROpenShim
         {
             for (int i = 0; i < 3; ++i)
                 out[i] = posit[i] - static_cast<double>(front[i]) * static_cast<double>(back);
+        }
+
+        // ---- network play (mission opt-in; Docs/MRU_CLASS.md "Multiplayer") --
+
+        // Who runs the MRU rules this frame. Single player: the [SinglePlayer]
+        // MruGameplay option. A network game: only the mission's opt-in (EXU
+        // SetMruNetworkEnabled) with the ownership check bound; the INI option
+        // alone never turns MRU gameplay on in a network game.
+        enum class GameplayMode
+        {
+            Off,
+            SinglePlayer,
+            Network,
+        };
+
+        inline GameplayMode ModeFor(bool singlePlayerSession, bool singlePlayerOption,
+                                    bool networkOptIn, bool networkReady)
+        {
+            if (singlePlayerSession)
+                return singlePlayerOption ? GameplayMode::SinglePlayer : GameplayMode::Off;
+            return networkOptIn && networkReady ? GameplayMode::Network : GameplayMode::Off;
+        }
+
+        // DistributedObject+0x68 (GameObject+0x18+0x68): 1 local, 2 remote
+        // (DistributedObject::IsLocal 0x004B9860 / IsRemote 0x004B9830).
+        constexpr uint8_t kObjectTypeLocal = 1;
+        constexpr uint8_t kObjectTypeRemote = 2;
+
+        enum class Ownership
+        {
+            Unknown,
+            Local,
+            Remote,
+        };
+
+        inline Ownership OwnershipOf(bool readable, uint8_t objectType)
+        {
+            if (!readable)
+                return Ownership::Unknown;
+            if (objectType == kObjectTypeLocal)
+                return Ownership::Local;
+            if (objectType == kObjectTypeRemote)
+                return Ownership::Remote;
+            return Ownership::Unknown;
+        }
+
+        // Whose service pass this is. SinglePlayer and Owner heal and reload
+        // local targets and drain the gauge; Owner also charges remote
+        // targets (their own machine grants). Replica grants only to this
+        // machine's own craft, from the replicated gauge, and never drains.
+        enum class ServiceRole
+        {
+            SinglePlayer,
+            Owner,
+            Replica,
+        };
+
+        // Which targets a pass touches: what the role may write or charge.
+        // An unknown owner is skipped (fail closed).
+        inline bool RoleServes(ServiceRole role, Ownership target)
+        {
+            switch (role)
+            {
+            case ServiceRole::SinglePlayer:
+                return true;
+            case ServiceRole::Owner:
+                return target == Ownership::Local || target == Ownership::Remote;
+            case ServiceRole::Replica:
+                return target == Ownership::Local;
+            }
+            return false;
+        }
+
+        // What the owner charges for a remote target: the grant, capped at
+        // the target's replicated headroom (its own machine's AddHealth or
+        // AddAmmo clamps to the same max). Full targets cost nothing; the
+        // caller skips dead ones (an empty ammo load is still served).
+        inline float RemoteServed(float grant, float current, float maximum)
+        {
+            if (!(grant > 0.0f) || !(current >= 0.0f) || !(maximum > 0.0f) ||
+                !std::isfinite(grant) || !std::isfinite(current) || !std::isfinite(maximum))
+                return 0.0f;
+            const float headroom = maximum - current;
+            if (!(headroom > 0.0f))
+                return 0.0f;
+            return grant < headroom ? grant : headroom;
+        }
+
+        // Owner side: true (and `reported` updated) when the deploy state
+        // differs from the last one handed to the mission script.
+        inline bool TakeDeployChange(bool deployed, bool& reported)
+        {
+            if (deployed == reported)
+                return false;
+            reported = deployed;
+            return true;
+        }
+
+        // An ownership move (host migration) resets the deploy states: the
+        // new owner starts packed and a replica waits for the next message.
+        struct OwnershipReset
+        {
+            bool changed;
+            bool clearDeployed;
+            bool clearRemoteDeployed;
+        };
+
+        inline OwnershipReset OnOwnership(Ownership& last, bool& seen, Ownership now)
+        {
+            OwnershipReset r{ false, false, false };
+            if (seen && last == now)
+                return r;
+            const bool wasSeen = seen;
+            last = now;
+            seen = true;
+            if (!wasSeen)
+                return r;
+            r.changed = true;
+            r.clearDeployed = true;
+            r.clearRemoteDeployed = true;
+            return r;
         }
     }
 }

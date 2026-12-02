@@ -105,6 +105,48 @@ Assert-RegexCount `
     -Text $source `
     -Pattern 'DEPRECATED packet duplication is enabled'
 
+Assert-RegexCount `
+    -Name 'NetMinBandwidth is read from [OpenShimSocket] with a NetTune default' `
+    -Text $source `
+    -Pattern 'ReadIniUint\(\s*"OpenShimSocket"\s*,\s*"NetMinBandwidth"\s*,\s*netTune\s*\?\s*48000\s*:\s*0\s*\)'
+
+Assert-RegexCount `
+    -Name 'Shipped profile sets NetMinBandwidth=48000' `
+    -Text $ini `
+    -Pattern '^\s*NetMinBandwidth\s*=\s*48000\s*$'
+
+Assert-RegexCount `
+    -Name 'NetMinSendIntervalMs default is derived from the effective MinBandwidth' `
+    -Text $source `
+    -Pattern 'DefaultIntervalForBandwidth\(\s*32\s*,\s*g_Config\.netMinBandwidth\s*\)'
+
+# Only values the code keeps unchanged (multiples of 4 in 16..48); anything
+# else would be silently rounded or clamped.
+Assert-RegexCount `
+    -Name 'Shipped profile documents NetMinSendIntervalMs at a value the engine keeps' `
+    -Text $ini `
+    -Pattern '^\s*;?\s*NetMinSendIntervalMs\s*=\s*(16|20|24|28|32|36|40|44|48)\s*$'
+
+Assert-RegexAbsent `
+    -Name 'Shipped profile does not force NetMinSendIntervalMs (lets the bandwidth check decide)' `
+    -Text $ini `
+    -Pattern '^\s*NetMinSendIntervalMs\s*='
+
+Assert-RegexCount `
+    -Name 'NetPingDivisor is opt-in only (stock unless the key is set)' `
+    -Text $source `
+    -Pattern 'ReadIniUint\(\s*"OpenShimSocket"\s*,\s*"NetPingDivisor"\s*,\s*0\s*\)'
+
+Assert-RegexAbsent `
+    -Name 'Shipped profile does not set NetPingDivisor' `
+    -Text $ini `
+    -Pattern '^\s*NetPingDivisor\s*='
+
+Assert-RegexCount `
+    -Name 'Governor cold-start poke never lands below NetMinBandwidth' `
+    -Text $source `
+    -Pattern 'std::max\(\s*g_Config\.govStart\s*,\s*g_MinBandwidthFloorApplied\.load\(\)\s*\)'
+
 Write-Host 'Network correctness baseline validation passed.'
 
 if ($env:GITHUB_STEP_SUMMARY) {

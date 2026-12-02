@@ -173,6 +173,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::RunPatcher(SHIM_VERSION));
     // Ping-adaptive reliable retry waits; needs the patches.json resolves, so after RunPatcher.
     PATCH_STAGE(BZROpenShim::Hooks::InitializeP2PAdaptiveRetry());
+    // Client re-clamp of the host's send interval (net.ini NetMinSendIntervalMs);
+    // needs the resolves and the optimizer's config, so after both.
+    PATCH_STAGE(BZROpenShim::InstallSendIntervalReclampIfPossible());
 
     // Multiplayer starting-vehicle list faction policy. Installs after the
     // patcher so scripts/patches.json resolves are loaded; the hook itself is

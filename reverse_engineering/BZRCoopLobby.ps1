@@ -21,7 +21,7 @@ param(
     # Clicks on the map list's scroll-down arrow before the row pick (a map past the 11 visible rows).
     [int]$MapListScroll = 0,
     # Upper bound on scroll-down steps when the map is not in the visible rows.
-    [int]$MapScrollCap = 40,
+    [int]$MapScrollCap = 80,
     [string]$MapBzn = '',
     [switch]$SyncJoin,
     # Optional script dot-sourced after every guest has joined and before they

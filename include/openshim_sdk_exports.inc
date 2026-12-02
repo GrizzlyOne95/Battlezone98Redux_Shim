@@ -127,6 +127,15 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiHold, OpenShimImpl_SetAiHo
 // Mission-scoped network-game (co-op) opt-in for producer rally points (Docs/PRODUCER_RALLY_POINTS.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetRallyPointsAllowedInNetwork, OpenShimImpl_SetRallyPointsAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in and deploy relay for the MRU class (Docs/MRU_CLASS.md "Multiplayer").
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetMruNetworkEnabled, OpenShimImpl_SetMruNetworkEnabled, (BOOL enabled), (enabled), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimPollMruDeployChange, OpenShimImpl_PollMruDeployChange, (DWORD* handle, BOOL* deployed), (handle, deployed), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimSetMruRemoteDeployed, OpenShimImpl_SetMruRemoteDeployed, (DWORD handle, BOOL deployed), (handle, deployed), -2)
+OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimGetLocalMruDeployStates, OpenShimImpl_GetLocalMruDeployStates, (DWORD* handles, int* deployed, int capacity), (handles, deployed, capacity), 0)
+
+// Network-game script hold of a remote object's pose for this frame and the next (Docs/REMOTE_POSE_HOLD.md).
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_HoldRemotePose, (DWORD handle, const double* pos, const float* rot), (handle, pos, rot), FALSE)
+
 // Mission-scoped network-game (co-op) opt-in for the AIStrandedCredit AI build-stall fix.
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiStrandedCreditAllowedInNetwork, OpenShimImpl_SetAiStrandedCreditAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
 

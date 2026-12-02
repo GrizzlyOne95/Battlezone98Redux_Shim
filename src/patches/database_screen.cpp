@@ -88,12 +88,13 @@ namespace BZROpenShim
             // osh_database_center.png. Change both together.
             constexpr const char* kPanelTexture = "osh_database_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
-            constexpr size_t kMaxTabs = 6;
-            constexpr float kTabX = 228.0f, kTabY = 236.0f, kTabW = 150.0f, kTabH = 40.0f, kTabPitch = 160.0f;
+            constexpr size_t kMaxTabs = 7;
+            // Seven slots span the list box left edge to the detail box right edge (x 228..1212).
+            constexpr float kTabX = 228.0f, kTabY = 236.0f, kTabW = 132.0f, kTabH = 40.0f, kTabPitch = 142.0f;
             constexpr size_t kRowsPerPage = 14;
             constexpr float kRowX = 244.0f, kRowY = 300.0f, kRowW = 368.0f, kRowH = 36.0f, kRowPitch = 40.0f;
             constexpr size_t kMaxRowChars = 30;  // fits the 368 px well
-            constexpr size_t kMaxTabChars = 12;  // fits the 150 px slot
+            constexpr size_t kMaxTabChars = 12;  // fits the 132 px slot
             const Shell::Rect kListPrevRect{ 244.0f, 872.0f, 110.0f, 36.0f };
             const Shell::Rect kListNextRect{ 518.0f, 872.0f, 110.0f, 36.0f };
             const Shell::Rect kListPageRect{ 358.0f, 872.0f, 156.0f, 36.0f };
@@ -157,6 +158,7 @@ namespace BZROpenShim
             enum class EntryKind
             {
                 Unit,
+                Relic,
                 Mission,
                 Other,
             };
@@ -202,6 +204,8 @@ namespace BZROpenShim
                 std::map<std::string, Db::InfHeader> infCache;
                 std::map<std::string, std::string> weaponNames;
                 std::map<std::string, std::string> unitNames;
+                // Relic .inf text by ODF: found flag and the raw text.
+                std::map<std::string, std::pair<bool, std::string>> relicInfs;
                 Ui ui;
             };
             State g_State;
@@ -311,6 +315,16 @@ namespace BZROpenShim
                 if (ReadGameText(odf + ".inf", text))
                     header = Db::ParseInfHeader(text);
                 return g_State.infCache.emplace(odf, header).first->second;
+            }
+
+            const std::pair<bool, std::string>& RelicInfFor(const std::string& odf)
+            {
+                auto found = g_State.relicInfs.find(odf);
+                if (found != g_State.relicInfs.end())
+                    return found->second;
+                std::string text;
+                const bool ok = ReadGameText(odf + ".inf", text);
+                return g_State.relicInfs.emplace(odf, std::make_pair(ok, text)).first->second;
             }
 
             // [GameObjectClass] unitName of an ODF, for units with no .inf header.
@@ -1052,6 +1066,7 @@ namespace BZROpenShim
                 l.noWeapons = ShimText("openshim_ui:database_no_weapons", "none");
                 l.odf = ShimText("openshim_ui:database_odf", "ODF");
                 l.noOdf = ShimText("openshim_ui:database_no_odf", "ODF not found");
+                l.noInf = ShimText("openshim_ui:database_no_inf", "No .inf found");
                 l.lore = ShimText("openshim_ui:database_notes", "Notes");
                 return l;
             }
@@ -1080,6 +1095,22 @@ namespace BZROpenShim
                     SetShown(g_State.ui.image, false);
                 else
                     ShowImage(unit.Get("icon"));
+            }
+
+            // Relics: the unit preview path, with the whole .inf as the text.
+            void ShowRelic(const Entry& entry)
+            {
+                const Db::Section& relic = *entry.section;
+                const std::string& odfName = relic.id;
+                const std::pair<bool, std::string>& inf = RelicInfFor(odfName);
+                std::string odfText;
+                const Db::Odf odf = ReadGameText(odfName + ".odf", odfText) ? Db::ParseOdf(odfText) : Db::Odf();
+                SetLabel(g_State.ui.detailTitle, entry.caption);
+                SetDetailText(Db::FormatRelicDetail(odfName, inf.first, inf.second, LocalizedLabels()));
+                if (Preview::Show(Db::PreviewMeshStem(odf, odfName)))
+                    SetShown(g_State.ui.image, false);
+                else
+                    ShowImage(relic.Get("icon"));
             }
 
             void ShowMission(const Entry& entry)
@@ -1137,6 +1168,9 @@ namespace BZROpenShim
                 {
                 case EntryKind::Unit:
                     ShowUnit(entry);
+                    break;
+                case EntryKind::Relic:
+                    ShowRelic(entry);
                     break;
                 case EntryKind::Mission:
                     ShowMission(entry);
@@ -1228,6 +1262,20 @@ namespace BZROpenShim
                         e.caption = Db::UnitCaption(model, role,
                                                     model.empty() && role.empty() ? OdfUnitName(section->id) : std::string(),
                                                     section->id);
+                        s.entries.push_back(e);
+                    }
+                    else if (section->kind == Db::kKindRelic)
+                    {
+                        const std::string nameKey = section->Get("name");
+                        const std::pair<bool, std::string>& inf = RelicInfFor(section->id);
+                        const std::string infName = Db::InfName(inf.second);
+                        Entry e;
+                        e.kind = EntryKind::Relic;
+                        e.section = section;
+                        e.caption = Db::RelicCaption(nameKey, infName,
+                                                     Db::Trim(nameKey).empty() && infName.empty()
+                                                         ? OdfUnitName(section->id) : std::string(),
+                                                     section->id);
                         s.entries.push_back(e);
                     }
                     else if (section->kind == Db::kKindCampaign)
