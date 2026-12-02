@@ -2856,11 +2856,11 @@ StockFactionSet = as
 ; (rotation settles about 2x faster, like stock). Corrections over 15 m snap.
 ; Client-local and display-only: physics, hit detection, authority and the
 ; wire format are unchanged, so it is safe with stock peers.
-; Accepted: integer 0..300. Default: 0 (stock). Suggested: 100.
+; Accepted: integer 0..300 (0 = stock). Default when absent: 50.
 ; Restart required after changing.
 ; Site: GOG 2.2.301 GameObject::Simulate at 0x004DEEC0; a signature mismatch
 ; keeps stock.
-RemoteSmoothingMs = 0
+RemoteSmoothingMs = 50
 
 
 [Mods]
