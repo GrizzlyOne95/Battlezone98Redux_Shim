@@ -342,6 +342,7 @@
     <ClCompile Include="src\patches\steam_public_listing.cpp" />
     <ClCompile Include="src\patches\steam_tunnel_join.cpp" />
     <ClCompile Include="src\patches\net_tag_dispatch.cpp" />
+    <ClCompile Include="src\patches\os_version_handshake.cpp" />
     <ClCompile Include="src\patches\mp_daywrecker_armory_collision.cpp" />
     <ClCompile Include="src\patches\splinter_payload_local.cpp" />
     <ClCompile Include="src\patches\daywrecker_defence.cpp" />
@@ -654,6 +655,8 @@
     <ClInclude Include="include\objective_objects_fix.h" />
     <ClInclude Include="include\objective_objects_fix_install.h" />
     <ClInclude Include="include\mp_mission_end_sync_install.h" />
+    <ClInclude Include="include\os_version_handshake.h" />
+    <ClInclude Include="include\os_version_handshake_policy.h" />
     <ClInclude Include="include\mp_splinter_sync_install.h" />
     <ClInclude Include="include\mp_lives_infinite.h" />
     <ClInclude Include="include\mp_host_leave_install.h" />

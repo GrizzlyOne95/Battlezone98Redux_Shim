@@ -327,3 +327,5 @@ OpenShimSetMruRemoteDeployed@8
 OpenShimGetLocalMruDeployStates@12
 OpenShimHoldRemotePose@12
 OpenShimSetAiStrandedCreditAllowedInNetwork@4
+OpenShimAllPeersMatch@0
+OpenShimMpGateLiftActive@0

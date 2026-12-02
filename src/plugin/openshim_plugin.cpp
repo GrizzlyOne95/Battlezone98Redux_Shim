@@ -80,6 +80,7 @@
 #include "lua_send_length_install.h"
 #include "objective_objects_fix_install.h"
 #include "mp_mission_end_sync_install.h"
+#include "os_version_handshake.h"
 #include "mp_splinter_sync_install.h"
 #include "mp_host_leave_install.h"
 #include "mp_invite_password_install.h"
@@ -277,6 +278,12 @@ static unsigned __stdcall PatchThreadProc(void*)
     // through the same End. Byte-guarded and fail-closed (both detours or
     // neither); [Fixes] MissionEndSync = 0 leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::MissionEndSync::InstallMissionEndSyncIfPossible());
+
+    // Every OpenShim peer announces its build in an "OV" message through the
+    // same dispatcher, so all-OpenShim features can tell when every player
+    // runs the same OpenShim version. Stock peers drop the tag silently.
+    // Fail-closed; OPENSHIM_DISABLE_OS_VERSION_HANDSHAKE turns it off.
+    PATCH_STAGE(BZROpenShim::OsVersionHandshake::InstallOsVersionHandshakeIfPossible());
 
     // A thrown Splinter deploys independently on every peer and nothing
     // carries its death. The launcher broadcasts the deploy position and any

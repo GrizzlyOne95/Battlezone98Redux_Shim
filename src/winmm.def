@@ -308,3 +308,5 @@ EXPORTS
     OpenShimGetLocalMruDeployStates
     OpenShimHoldRemotePose
     OpenShimSetAiStrandedCreditAllowedInNetwork
+    OpenShimAllPeersMatch
+    OpenShimMpGateLiftActive

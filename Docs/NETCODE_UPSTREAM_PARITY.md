@@ -123,14 +123,24 @@ sends no faster than every 48 ms, whatever the ping.
 | key | default | what it writes |
 |---|---|---|
 | `NetMinSendIntervalMs` | 32 under `NetTune`, only when `NetMinBandwidth` >= 48000 | `LimitLowNPPI`. Clamped to 16..50 and rounded down to a multiple of 4 (50 gives 48); 0 leaves the game's 50. An existing net.ini that still says `NetMinBandwidth=16000` keeps stock and logs it once; an explicit key always wins, and the file is never rewritten |
-| `NetPingDivisor` | 0 (stock 3), opt-in only | Both `DivisorPing2NPPI` and `DivisorMPPI2NPPI`. Clamped to 1..12 |
+| `NetPingDivisor` | absent: automatic, 6 only while hosting a session where every peer runs this OpenShim build, else the game's value (stock 3) | Both `DivisorPing2NPPI` and `DivisorMPPI2NPPI`. Clamped to 1..12; an explicit key always wins, and 0 keeps stock |
 
 `NetPingDivisor` is deliberately not part of `NetTune`. As host it changes the
 interval broadcast to every peer, stock clients included: on a link with a
 300 ms worst ping, ping / 6 = 48 ms instead of ping / 3 = 100 ms, so stock
-clients send up to twice as often. It is an all-OpenShim lever, reserved for a
-later version handshake that can confirm every peer runs OpenShim before
-turning it on.
+clients send up to twice as often. It is an all-OpenShim lever, so with the key
+absent it is driven by the OpenShim version handshake
+(`src/patches/os_version_handshake.cpp`, 'O','V' message): the host writes 6 to
+both divisors only while every remote player has announced the same OpenShim
+build, and restores the value it found (stock 3 unless net.ini `[Net]` sets
+one) as soon as a stock or different-version player joins, the match drops, or
+it stops hosting. Each change logs once (`net_globals: ... auto NetPingDivisor`).
+An explicit `NetPingDivisor` always wins, and net.ini is never rewritten.
+
+Campaign Reimagined installs get the shipped net.ini: CR's installer replaces
+`net.ini` with its bundled payload whenever the hashes differ, so CR players run
+`NetMinBandwidth=48000` and the automatic divisor above; a hand-edited net.ini
+does not survive a CR install.
 
 Mixed lobbies with the defaults:
 

@@ -13,6 +13,9 @@ namespace BZROpenShim
     void SetAppliedPatchCount(uint32_t count);
     void SetCompatibleVersion(bool compatible);
 
+    // "2.2.301 + BZR Open Shim <a.b.c.d>" from this module's VERSIONINFO.
+    const char* GetOpenShimBuildVersionTag();
+
     // Expected BZR.exe file version (decimal 301)
     static constexpr uint32_t BZR_EXPECTED_VERSION = 301; // 0x12D
 

@@ -138,6 +138,11 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_Ho
 
 // Mission-scoped network-game (co-op) opt-in for the AIStrandedCredit AI build-stall fix.
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiStrandedCreditAllowedInNetwork, OpenShimImpl_SetAiStrandedCreditAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
+// Multiplayer OpenShim version handshake (src/patches/os_version_handshake.cpp, ACTIVE_PATCHES.md).
+// AllPeersMatch: network game and every remote player announced this build. MpGateLiftActive: that,
+// and the host set [Multiplayer] LiftGatesWhenAllOpenShim = 1.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimAllPeersMatch, OpenShimImpl_AllPeersMatch, (void), (), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimMpGateLiftActive, OpenShimImpl_MpGateLiftActive, (void), (), FALSE)
 
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
