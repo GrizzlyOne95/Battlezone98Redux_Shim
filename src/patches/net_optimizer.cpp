@@ -293,7 +293,7 @@ namespace
         uint32_t netMaxPing = 450;
         uint32_t netMaxPingsLost = 0;
         uint32_t netMinSendIntervalMs = 32;
-        uint32_t netPingDivisor = 6;
+        uint32_t netPingDivisor = 0;
         uint32_t packetLogLimit = kDefaultPacketLogLimit;
         uint32_t packetLogInterval = kDefaultPacketLogInterval;
         uint32_t reorderWindowMs = kDefaultReorderWindowMs;
@@ -970,9 +970,11 @@ namespace
         g_Config.sendDup = ReadIniBool("OpenShimSocket", "SendDup", false);
         g_Config.dupDelayMs = ClampUint(ReadIniUint("OpenShimSocket", "DupDelayMs", kDefaultDupDelayMs), 0, 500);
         g_Config.dupMaxPps = ClampUint(ReadIniUint("OpenShimSocket", "DupMaxPps", kDefaultDupMaxPps), 0, 2000);
-        // V5.3 netcode patch defaults BZ_GOV_START to 40000 when tuning is on.
+        // V5.3 netcode patch defaults BZ_GOV_START to 40000 when tuning is on;
+        // ours is 48000 to match NetMinBandwidth, so the cold-start poke never
+        // lands below the floor (GovernorPatchThread also seeds max of both).
         g_Config.govStart = ClampUint(
-            ReadIniUint("OpenShimSocket", "GovernorStart", governorTuning ? 40000 : 0),
+            ReadIniUint("OpenShimSocket", "GovernorStart", governorTuning ? 48000 : 0),
             0,
             kGovStartMax);
         g_Config.govScan = ReadIniBool("OpenShimSocket", "GovernorScan", false);
@@ -1027,15 +1029,41 @@ namespace
         // peer ping / DivisorPing2NPPI, clamped to [LimitLowNPPI, 333]; stock
         // is ping / 3 floored at 50 ms. NetMinSendIntervalMs becomes this
         // machine's LimitLowNPPI (clamped to 16..50, rounded down to the
-        // engine's 4 ms step) and NetPingDivisor both divisors. Mixed-lobby
-        // safe: a stock client clamps the host's broadcast to its own 50 ms
-        // floor, and under a stock host Net::ApplySendInterval's re-clamp
-        // lowers our interval to the floor only while the host sits on its own
-        // 50 ms floor (NetSendInterval::ReclampClientSendInterval).
-        g_Config.netMinSendIntervalMs = NetSendInterval::ClampConfiguredIntervalMs(
-            ReadIniUint("OpenShimSocket", "NetMinSendIntervalMs", netTune ? 32 : 0));
+        // engine's 4 ms step). Mixed-lobby safe: a stock client clamps the
+        // host's broadcast to its own 50 ms floor, and under a stock host
+        // Net::ApplySendInterval's re-clamp lowers our interval only while the
+        // host broadcasts the stock floor value
+        // (NetSendInterval::ReclampClientSendInterval).
+        //
+        // Its default needs room in the bandwidth cap: an existing net.ini
+        // still says NetMinBandwidth=16000, and a faster send under that cap
+        // just skips send ticks. Below 48000 the absent key means stock; an
+        // explicit key always wins. The user's file is never rewritten.
+        {
+            constexpr uint32_t kAbsent = 0xFFFFFFFFu;
+            const uint32_t configured = ReadIniUint("OpenShimSocket", "NetMinSendIntervalMs", kAbsent);
+            uint32_t intervalMs = configured;
+            if (configured == kAbsent)
+            {
+                intervalMs = netTune
+                    ? NetSendInterval::DefaultIntervalForBandwidth(32, g_Config.netMinBandwidth)
+                    : 0;
+                if (netTune && intervalMs == 0)
+                {
+                    Logf("[OpenShimNet] send_interval: NetMinBandwidth=%u is below %u; "
+                         "keeping the stock interval (set NetMinSendIntervalMs to override)",
+                        g_Config.netMinBandwidth,
+                        NetSendInterval::kMinBandwidthForFastSend);
+                }
+            }
+            g_Config.netMinSendIntervalMs = NetSendInterval::ClampConfiguredIntervalMs(intervalMs);
+        }
+        // NetPingDivisor is opt-in only, never on by NetTune: as host it sets
+        // DivisorPing2NPPI, which shortens the interval it broadcasts to stock
+        // clients too (ping / 6 sends twice as often as ping / 3 on a high-ping
+        // link), so it is not mixed-lobby neutral.
         g_Config.netPingDivisor = NetSendInterval::ClampPingDivisor(
-            ReadIniUint("OpenShimSocket", "NetPingDivisor", netTune ? 6 : 0));
+            ReadIniUint("OpenShimSocket", "NetPingDivisor", 0));
 
         // Report the two halves separately, because they affect different
         // people: the governor half changes how much this client sends, and is
@@ -3308,6 +3336,10 @@ namespace
         if (g_Config.govStart == 0)
             return 0;
 
+        // Never poke the cold start below the floor NetGlobalsPatchThread
+        // writes; the engine would only clamp it back up a tick later.
+        const uint32_t govTarget = std::max(g_Config.govStart, g_Config.netMinBandwidth);
+
         Sleep(15000);
         if (InterlockedCompareExchange(&g_GovStop, 0, 0) != 0)
             return 0;
@@ -3330,7 +3362,7 @@ namespace
         Logf("[OpenShimNet] governor_patch: version confirmed; watching 0x%08lX coldStart=%u target=%u",
             static_cast<unsigned long>(reinterpret_cast<uintptr_t>(govRate)),
             kGovColdStart,
-            g_Config.govStart);
+            govTarget);
 
         uint32_t bumps = 0;
         uint32_t rescues = 0;
@@ -3353,7 +3385,7 @@ namespace
         InterlockedExchange(&g_GovBumps, 0);
         Logf("[OpenShimNet] governor_patch: initial observed=%u target=%u descentBand=%u descentMs=%u",
             lastObserved,
-            g_Config.govStart,
+            govTarget,
             kGovDescentBand,
             kGovDescentMs);
 
@@ -3395,7 +3427,7 @@ namespace
             {
                 const char* reason = observed == kGovColdStart
                     ? (descentArrival ? "governor collapsed onto its floor" : "cold-start trigger")
-                    : (observed == g_Config.govStart ? "target restored" : "game overwrite or clamp");
+                    : (observed == govTarget ? "target restored" : "game overwrite or clamp");
                 Logf("[OpenShimNet] governor_patch: observed transition %u -> %u reason=%s heldMs=%llu",
                     previousPoll,
                     observed,
@@ -3415,7 +3447,7 @@ namespace
 
             if (observed == kGovColdStart && (!descentArrival || rescueDue))
             {
-                *govRate = g_Config.govStart;
+                *govRate = govTarget;
                 const uint32_t readback = *govRate;
                 if (descentArrival)
                 {
@@ -3436,7 +3468,7 @@ namespace
                 Logf("[OpenShimNet] governor_patch: applied %s previous=%u requested=%u readback=%u bumps=%u rescues=%u",
                     descentArrival ? "floor-rescue" : "cold-start",
                     observed,
-                    g_Config.govStart,
+                    govTarget,
                     readback,
                     bumps,
                     rescues);
@@ -3445,7 +3477,7 @@ namespace
             {
                 Logf("[OpenShimNet] governor_trace: observed=%u target=%u windowMin=%u windowMax=%u samples=%u peak=%u bumps=%u rescues=%u",
                     observed,
-                    g_Config.govStart,
+                    govTarget,
                     windowSamples ? windowMin : 0u,
                     windowMax,
                     windowSamples,
@@ -3467,7 +3499,7 @@ namespace
             rescues,
             peak,
             static_cast<long>(finalObserved),
-            g_Config.govStart);
+            govTarget);
         return 0;
     }
 
@@ -5730,8 +5762,8 @@ namespace
     // (payload byte 4 * 4 ms) into Net::SendInterval, clamped to this machine's
     // LimitLowNPPI/LimitHiNPPI and floored at Net::InboundGapMax /
     // DivisorMPPI2NPPI. The detour calls it unchanged, then lowers the stored
-    // value to NetMinSendIntervalMs only when the host sat on the stock 50 ms
-    // floor (NetSendInterval::ReclampClientSendInterval). Code is patched only
+    // value to NetMinSendIntervalMs only when the host broadcast exactly 48, the
+    // stock floor (NetSendInterval::ReclampClientSendInterval). Patched only
     // through InstallInlineDetour32 at plugin start, like the other net detours
     // (net_tag_dispatch.cpp); the hook itself only writes .data.
     namespace

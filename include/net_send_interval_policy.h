@@ -17,8 +17,18 @@
 // A stock client clamps to its own 50 ms floor, so a lower floor elsewhere
 // never makes it send faster. An OpenShim client under a stock host would
 // stay at that host's floor; ReclampClientSendInterval lowers it to ours, but
-// only when the host's value sits at the stock floor. A host value above it
-// was derived from ping and is kept.
+// only when the broadcast is exactly the stock floor value, 48.
+//
+// Why exactly 48 (FUN_005732d0, host side): interval = maxPing / DivisorPing,
+// then min(LimitHi), then max(LimitLow), then & ~3; the wire byte is
+// interval >> 2. Before the governor reaches phase 2 the broadcast is the
+// .data initial 50 >> 2, also 48. So a stock host sends 48 both before it has
+// measured ping and whenever maxPing / 3 <= 51 ms; every ping-derived stock
+// value is >= 52. Anything else (36..44 from an OpenShim host with a lower
+// LimitLow, or >= 52 from anyone) carried ping information and is kept.
+// Known ambiguity: an OpenShim host with a lower LimitLow also sends 48 when
+// maxPing / 3 lands in 48..51 (ping about 144..155 ms); the wire cannot tell
+// that from the stock floor, so that narrow band is lowered too.
 
 #pragma once
 
@@ -30,8 +40,12 @@ namespace BZROpenShim
     namespace NetSendInterval
     {
         // Stock LimitLowNPPI. A stock host broadcasts 50 & ~3 = 48 while it
-        // sits on that floor.
+        // sits on that floor or has not measured ping yet.
         constexpr uint32_t kStockLimitLowMs = 50;
+        constexpr uint32_t kStockHostFloorWireMs = kStockLimitLowMs & ~3u;
+        // A send floor below 48 needs at least this cap (B/s), or the send
+        // tick skips while usage exceeds the cap; see net_optimizer.cpp.
+        constexpr uint32_t kMinBandwidthForFastSend = 48000;
         constexpr uint32_t kMinIntervalMs = 16;
         constexpr uint32_t kMaxIntervalMs = 50;
         constexpr uint32_t kMinPingDivisor = 1;
@@ -60,7 +74,8 @@ namespace BZROpenShim
         // floorMs is the configured floor (0 = off); jitterFloorMs is the
         // engine's own inbound-gap floor (gap / DivisorMPPI2NPPI).
         // Only ever lowers the stock result, never below floorMs or the
-        // jitter floor, and only when the host sat on the stock floor.
+        // jitter floor, and only when the host broadcast the stock floor
+        // value (48), which carries no ping information.
         inline uint32_t ReclampClientSendInterval(uint32_t stockResult,
                                                   uint32_t hostIntervalMs,
                                                   uint32_t floorMs,
@@ -68,10 +83,20 @@ namespace BZROpenShim
         {
             if (floorMs == 0)
                 return stockResult;
-            if (hostIntervalMs > kStockLimitLowMs)
+            if (hostIntervalMs != kStockHostFloorWireMs)
                 return stockResult;
             const uint32_t target = std::max(floorMs, jitterFloorMs);
             return std::min(stockResult, target);
+        }
+
+        // Default NetMinSendIntervalMs when the key is absent: the tuned floor
+        // only if the effective MinBandwidth leaves room for it, else 0 (stock).
+        // effectiveMinBandwidth 0 means "the game's own value", which is the
+        // stock 4000 unless a mod's net.ini reaches it, so it counts as too low.
+        inline uint32_t DefaultIntervalForBandwidth(uint32_t tunedDefaultMs,
+                                                    uint32_t effectiveMinBandwidth)
+        {
+            return effectiveMinBandwidth >= kMinBandwidthForFastSend ? tunedDefaultMs : 0;
         }
     }
 }

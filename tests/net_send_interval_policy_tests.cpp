@@ -42,7 +42,7 @@ int main()
 
     // Stock host on its floor (broadcasts 48, client clamps to 50): use ours.
     check(ReclampClientSendInterval(50, 48, 32, 0) == 32, "stock host floor -> our floor");
-    check(ReclampClientSendInterval(50, 50, 32, 10) == 32, "host at exactly 50 -> our floor");
+    check(kStockHostFloorWireMs == 48, "stock floor on the wire is 50 & ~3");
 
     // The engine's jitter floor still wins over ours.
     check(ReclampClientSendInterval(50, 48, 32, 40) == 40, "jitter floor respected");
@@ -52,11 +52,25 @@ int main()
     check(ReclampClientSendInterval(64, 64, 32, 0) == 64, "ping-derived host value kept");
     check(ReclampClientSendInterval(333, 332, 32, 0) == 333, "slow host kept");
 
-    // OpenShim host already below 50: the engine applied it; never go below ours
-    // and never raise it.
+    check(ReclampClientSendInterval(52, 52, 32, 0) == 52, "lowest ping-derived stock value kept");
+
+    // 36..44 can only come from an OpenShim host with a lower LimitLow, derived
+    // from its ping: keep whatever the stock apply made of it.
+    for (uint32_t host = 36; host <= 44; host += 4)
+        check(ReclampClientSendInterval(host, host, 32, 0) == host, "OpenShim host 36..44 kept");
+    check(ReclampClientSendInterval(48, 40, 32, 0) == 48, "host 40 kept even if our clamp raised it");
+
+    // Below our floor, or a degenerate broadcast: untouched, never raised.
     check(ReclampClientSendInterval(32, 32, 32, 0) == 32, "OpenShim host at our floor");
     check(ReclampClientSendInterval(32, 16, 32, 0) == 32, "never below the engine's own clamp");
     check(ReclampClientSendInterval(24, 24, 32, 0) == 24, "never raises the stock result");
+    check(ReclampClientSendInterval(50, 0, 32, 0) == 50, "zero broadcast kept");
+
+    // Interval default follows the effective MinBandwidth.
+    check(DefaultIntervalForBandwidth(32, 48000) == 32, "48000 allows the tuned floor");
+    check(DefaultIntervalForBandwidth(32, 320000) == 32, "higher cap allows it");
+    check(DefaultIntervalForBandwidth(32, 16000) == 0, "old 16000 keeps stock");
+    check(DefaultIntervalForBandwidth(32, 0) == 0, "game's own value keeps stock");
 
     if (g_failures == 0)
         std::printf("net_send_interval_policy_tests: all passed\n");

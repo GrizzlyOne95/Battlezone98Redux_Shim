@@ -14,8 +14,10 @@ if the upstream repository ever disappears.
 ## What OpenShim already had
 
 - Governor cold-start poke (`GovernorStart`), signature-gated on the same
-  unique 15-byte `.text` pattern. Shipped preset now matches V5.3
-  (`GovernorStart=40000` / `BZ_GOV_START=40000`) when `GovernorTuning = OpenShim`.
+  unique 15-byte `.text` pattern. V5.3 ships `BZ_GOV_START=40000`; OpenShim's
+  preset is now `GovernorStart=48000` when `GovernorTuning = OpenShim`, to
+  match `NetMinBandwidth`, and the poke is seeded with
+  max(`GovernorStart`, `NetMinBandwidth`) so it never lands below the floor.
 - The four auto-kick globals, already on the V4.9/V5.2 relaxed preset
   (`60000 / 2000 / 200 / 60000`) — the values upstream converged back to after
   V5.0's tightening ejected a live tester twice in one evening.
@@ -109,37 +111,53 @@ Measure-only. No pacing or smoothing is applied.
 ### 5. Send interval (OpenShim-only, not from upstream)
 
 How often a peer sends its object state is `Net::SendInterval` (0x008E8C04).
-The host sets it from its worst average peer ping divided by `DivisorPing2NPPI`
-(stock 3), clamps it to `[LimitLowNPPI, LimitHiNPPI]` (stock 50..333 ms), masks
-it to a 4 ms step and broadcasts it every 2 s as message 0x4250 (one byte, ms / 4).
-Each client applies it in `Net::ApplySendInterval` (0x00571D00), clamped to its
-own limits and floored at the largest inbound gap / `DivisorMPPI2NPPI` (stock 3).
-So stock sends no faster than every 50 ms, whatever the ping.
+The host (FUN_005732d0) sets it from its worst average peer ping divided by
+`DivisorPing2NPPI` (stock 3), caps it at `LimitHiNPPI` (333), floors it at
+`LimitLowNPPI` (50), masks it to a 4 ms step and broadcasts it every 2 s as
+message 0x4250 (one byte, ms / 4). Until the governor reaches its measuring
+phase the broadcast is the `.data` initial 50, also 48 on the wire. Each client
+applies it in `Net::ApplySendInterval` (0x00571D00), clamped to its own limits
+and floored at the largest inbound gap / `DivisorMPPI2NPPI` (stock 3). So stock
+sends no faster than every 48 ms, whatever the ping.
 
 | key | default | what it writes |
 |---|---|---|
-| `NetMinSendIntervalMs` | 32 | `LimitLowNPPI`. Clamped to 16..50 and rounded down to a multiple of 4 (50 gives 48); 0 leaves the game's 50 |
-| `NetPingDivisor` | 6 | Both `DivisorPing2NPPI` and `DivisorMPPI2NPPI`. Clamped to 1..12; 0 leaves the game's 3 |
+| `NetMinSendIntervalMs` | 32 under `NetTune`, only when `NetMinBandwidth` >= 48000 | `LimitLowNPPI`. Clamped to 16..50 and rounded down to a multiple of 4 (50 gives 48); 0 leaves the game's 50. An existing net.ini that still says `NetMinBandwidth=16000` keeps stock and logs it once; an explicit key always wins, and the file is never rewritten |
+| `NetPingDivisor` | 0 (stock 3), opt-in only | Both `DivisorPing2NPPI` and `DivisorMPPI2NPPI`. Clamped to 1..12 |
 
-Both follow `NetTune`, so `GovernorTuning = Stock` leaves them at stock.
+`NetPingDivisor` is deliberately not part of `NetTune`. As host it changes the
+interval broadcast to every peer, stock clients included: on a link with a
+300 ms worst ping, ping / 6 = 48 ms instead of ping / 3 = 100 ms, so stock
+clients send up to twice as often. It is an all-OpenShim lever, reserved for a
+later version handshake that can confirm every peer runs OpenShim before
+turning it on.
 
-Mixed lobbies stay safe in both directions:
+Mixed lobbies with the defaults:
 
-- **OpenShim host, stock client.** The host broadcasts a lower interval; the
-  stock client clamps it to its own 50 ms floor and sends as it always did.
-- **Stock host, OpenShim client.** The host sits on its own 50 ms floor and
-  broadcasts 48. The client's detour on `Net::ApplySendInterval` runs the stock
-  apply, then lowers the result to `NetMinSendIntervalMs` (never below the
-  engine's inbound-gap floor) only while the host's value is at or below 50.
-  A larger host value was derived from ping and is kept. The re-clamp never
-  raises the interval.
+- **OpenShim host, stock client.** The host's own floor is 32, so at a low ping
+  it broadcasts less than 48; the stock client clamps that to its own 50 ms
+  floor and sends as it always did. Above the floor the host's value is
+  ping / 3, exactly as stock.
+- **Stock host, OpenShim client.** The client's detour on
+  `Net::ApplySendInterval` runs the stock apply, then lowers the result to
+  `NetMinSendIntervalMs` (never below the engine's inbound-gap floor), but only
+  when the broadcast is exactly 48. A stock host sends 48 only before it has
+  measured ping or while worst ping / 3 <= 51 ms; every ping-derived stock value
+  is >= 52 and is kept, as is any 36..44 from an OpenShim host. The re-clamp
+  never raises the interval. Known ambiguity: an OpenShim host also sends 48
+  when worst ping / 3 lands in 48..51 (about 144..155 ms), which the wire cannot
+  tell from the stock floor, so that narrow band is lowered too.
 
-The 0x4250 message also carries the host's bandwidth cap, which replaces the
-client's own cap every 2 s; only the host runs the governor. A client's
-`NetMinBandwidth` therefore protects its send ticks only when it is the host,
-or under an OpenShim host that broadcasts a cap of at least 48000. Under a stock
-host the faster client can hit that host's cap, and the send tick then skips,
-which limits it to what that host allows.
+The 0x4250 message also carries the host's bandwidth cap, which replaces every
+client's own cap every 2 s; only the host runs the governor. Two consequences:
+
+- An OpenShim host's cap, at least `NetMinBandwidth` = 48000, reaches stock
+  clients too. They may then send more upstream than under a stock host's
+  4000..16000 floor; on a weak uplink that is extra load the stock client did
+  not choose. The governor still backs the cap off when ping rises.
+- A client's own `NetMinBandwidth` protects its send ticks only when it is the
+  host. Under a stock host the faster client can hit that host's cap, and the
+  send tick then skips, which limits it to what that host allows.
 
 ## Deliberately not ported
 
