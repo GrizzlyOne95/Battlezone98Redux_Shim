@@ -11,8 +11,11 @@
 //
 // Lifetime: there is no release call. A hold lasts through the frame of the
 // last call and the frame after it, then expires. Frames are told apart by the
-// game time (GetGameTime), which is constant within a frame; a time that runs
-// backwards (a new mission or a load) drops every hold. The frame counter only
+// game time (GetGameTime), which is constant within a frame; a NaN time or a
+// jump back of more than kMaxBackStep seconds drops every hold, and a smaller
+// step back (time sync jitter) counts as a new frame. Mission changes are
+// cleared by the reset seams. Each entry keeps the object's handle so the hook
+// can check the pointer still belongs to the same object. The frame counter only
 // advances when the table is touched, which the hook does for every simulated
 // object while any hold exists, so no extra per-frame hook is needed.
 // Main thread only.
@@ -29,12 +32,14 @@ namespace BZROpenShim
     namespace RemotePoseHold
     {
         constexpr std::size_t kCapacity = 32;
+        // Seconds of backwards game time tolerated as an ordinary new frame.
+        constexpr float kMaxBackStep = 1.0f;
 
         class Table
         {
         public:
             // Records or refreshes a hold. False when the table is full.
-            bool Set(const void* key, const RemoteSmoothing::Transform& pose, float now)
+            bool Set(const void* key, uint32_t handle, const RemoteSmoothing::Transform& pose, float now)
             {
                 if (!key) return false;
                 Advance(now);
@@ -47,19 +52,38 @@ namespace BZROpenShim
                 if (!slot) return false;
                 if (!slot->key) ++m_Count;
                 slot->key = key;
+                slot->handle = handle;
                 slot->pose = pose;
                 slot->callFrame = m_Frame;
                 return true;
             }
 
             // The held pose for `key` this frame, or null. Expires stale entries.
-            const RemoteSmoothing::Transform* Lookup(const void* key, float now)
+            // `handle` (optional) receives the handle stored with the hold.
+            const RemoteSmoothing::Transform* Lookup(const void* key, float now, uint32_t* handle = nullptr)
             {
                 if (!m_Count || !key) return nullptr;
                 Advance(now);
                 for (Entry& e : m_Entries)
-                    if (e.key == key) return &e.pose;
+                {
+                    if (e.key != key) continue;
+                    if (handle) *handle = e.handle;
+                    return &e.pose;
+                }
                 return nullptr;
+            }
+
+            // Drops the hold for `key`, if any.
+            void Remove(const void* key)
+            {
+                if (!key) return;
+                for (Entry& e : m_Entries)
+                {
+                    if (e.key != key) continue;
+                    e = Entry{};
+                    --m_Count;
+                    return;
+                }
             }
 
             bool Empty() const { return m_Count == 0; }
@@ -77,6 +101,7 @@ namespace BZROpenShim
             struct Entry
             {
                 const void* key = nullptr;
+                uint32_t handle = 0;
                 RemoteSmoothing::Transform pose{};
                 uint32_t callFrame = 0;
             };
@@ -90,10 +115,11 @@ namespace BZROpenShim
                     return;
                 }
                 if (now == m_LastTime) return;
-                if (now < m_LastTime || now != now)
+                if (now != now || now < m_LastTime - kMaxBackStep)
                 {
-                    // Time ran backwards (mission change or load) or is not a
-                    // number: no hold survives it.
+                    // Time is not a number or jumped back more than
+                    // kMaxBackStep (a load): no hold survives it. A smaller
+                    // step back is time sync jitter and advances the frame.
                     for (Entry& e : m_Entries) e = Entry{};
                     m_Count = 0;
                     m_LastTime = now;

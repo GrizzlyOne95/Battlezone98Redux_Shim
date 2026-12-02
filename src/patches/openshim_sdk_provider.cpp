@@ -167,11 +167,11 @@ extern "C" BOOL WINAPI OpenShimImpl_SetRallyPointsAllowedInNetwork(BOOL allowed)
     return BZROpenShim::SetRallyPointsAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
 }
 
-extern "C" BOOL WINAPI OpenShimImpl_HoldRemotePose(void* go, const double* pos, const float* rot)
+extern "C" BOOL WINAPI OpenShimImpl_HoldRemotePose(DWORD handle, const double* pos, const float* rot)
 {
-    if (!go || !pos || !rot)
+    if (!handle || !pos || !rot)
         return FALSE;
-    return BZROpenShim::HoldRemotePose(go, *reinterpret_cast<const double(*)[3]>(pos),
+    return BZROpenShim::HoldRemotePose(static_cast<uint32_t>(handle), *reinterpret_cast<const double(*)[3]>(pos),
                                        *reinterpret_cast<const float(*)[9]>(rot))
                ? TRUE
                : FALSE;

@@ -1,6 +1,6 @@
 # Remote pose hold
 
-`OpenShimHoldRemotePose(void* go, const double pos[3], const float rot[9]) -> BOOL`, bound in EXU as
+`OpenShimHoldRemotePose(DWORD handle, const double pos[3], const float rot[9]) -> BOOL`, bound in EXU as
 `exu.HoldRemotePose(handle, matrix)`.
 
 ## Why
@@ -13,6 +13,10 @@ the script on every peer hold the other players' craft at the pose it computes i
 
 ## Behaviour
 
+- The handle is resolved natively (a stale or unknown handle returns `FALSE`). The table is keyed by
+  the GameObject pointer but stores the handle; each frame the hook re-resolves it and applies the hold
+  only if it still maps to that same GameObject, else drops it, so a new object that reuses a dead held
+  object's address is never moved.
 - Network games only, remote objects only (`GO+0x18+0x68 == 2`), and only while the object is not
   flagged deleted (`obj76+0x14 & 0x200`). Anything else returns `FALSE`. The call itself is the script's
   opt-in; there is no ini option.
@@ -23,8 +27,9 @@ the script on every peer hold the other players' craft at the pose it computes i
   held pose to the display transform (`obj76+0x20`) and to `true_transform` (`GO+0x28`), then calls
   UpdatePosition (0x004DB100). Held objects skip `[Network] RemoteSmoothingMs` blending.
 - Lifetime: through the frame of the last call and the frame after it, then the hold expires. Call it
-  every frame to keep holding; stop calling to release. Frames are told apart by the game time; a time
-  that goes backwards, and the mission reset seams, drop every hold. At most 32 objects are held at once.
+  every frame to keep holding; stop calling to release. Frames are told apart by the game time; a NaN
+  time, a jump back of more than 1 s, and the mission reset seams drop every hold. A smaller step back
+  (time sync jitter) counts as a new frame. At most 32 objects are held at once.
 - The detour is now installed on every compatible build. With no hold and `RemoteSmoothingMs = 0` it only
   calls the original. A fault while reading an object turns both smoothing and holds off for the session.
 

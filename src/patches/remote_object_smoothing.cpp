@@ -33,7 +33,10 @@
 //   - not held, smoothing on: as above.
 // Holds live in a main-thread table (include/remote_pose_hold_policy.h): a
 // hold lasts through the frame of the last call and the next, then expires;
-// the mission reset seams clear it. The NaN transform guard chains over this
+// the mission reset seams clear it. Holds are keyed by GameObject* but store
+// the handle too: the hook applies a hold only while the handle still resolves
+// to that GameObject, so a new object allocated at a dead one's address within
+// the grace frame is never moved. The NaN transform guard chains over this
 // detour (nan_transform_guard.cpp); keep the 9-byte stock steal here.
 
 #include "remote_object_smoothing.h"
@@ -202,8 +205,15 @@ namespace BZROpenShim
             {
                 go = g_FromObj76(obj);
                 if (!go) return false;
-                const RemoteSmoothing::Transform* held = g_Holds.Lookup(go, g_GameTime());
+                uint32_t handle = 0;
+                const RemoteSmoothing::Transform* held = g_Holds.Lookup(go, g_GameTime(), &handle);
                 if (!held) return false;
+                if (GameObjectFromHandleGog(static_cast<int>(handle)) != go)
+                {
+                    // The held object died and its slot now holds another.
+                    g_Holds.Remove(go);
+                    return false;
+                }
                 pose = *held;
                 return true;
             }
@@ -338,9 +348,9 @@ namespace BZROpenShim
                      "[RemoteSmoothing] smoothing off; detour 0x%08X installed for remote pose holds", simulate);
     }
 
-    bool HoldRemotePose(void* go, const double (&pos)[3], const float (&rot)[9])
+    bool HoldRemotePose(uint32_t handle, const double (&pos)[3], const float (&rot)[9])
     {
-        if (!g_Installed || g_Faulted || !go) return false;
+        if (!g_Installed || g_Faulted || !handle) return false;
         RemoteSmoothing::Transform pose{};
         for (int i = 0; i < 9; ++i) pose.m[i] = rot[i];
         for (int i = 0; i < 3; ++i)
@@ -350,6 +360,8 @@ namespace BZROpenShim
         }
         if (!RemoteSmoothing::IsRotation(pose.m)) return false;
 
+        void* go = GameObjectFromHandleGog(static_cast<int>(handle));
+        if (!go) return false;
         void* obj = nullptr;
         if (!Hooks::TryGetGameObjectObj76(go, obj) || !obj) return false;
         float now = 0.0f;
@@ -367,7 +379,7 @@ namespace BZROpenShim
             InterlockedExchange(&g_Faulted, 1);
             return false;
         }
-        if (!g_Holds.Set(go, pose, now)) return false;
+        if (!g_Holds.Set(go, handle, pose, now)) return false;
         // Whether a script runs before or after this frame's Simulate is
         // UNVERIFIED, so the pose is written now as well as in the hook.
         return WritePose(obj, go, pose);

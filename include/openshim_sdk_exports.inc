@@ -134,7 +134,7 @@ OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimSetMruRemoteDeployed, OpenShimIm
 OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimGetLocalMruDeployStates, OpenShimImpl_GetLocalMruDeployStates, (DWORD* handles, int* deployed, int capacity), (handles, deployed, capacity), 0)
 
 // Network-game script hold of a remote object's pose for this frame and the next (Docs/REMOTE_POSE_HOLD.md).
-OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_HoldRemotePose, (void* go, const double* pos, const float* rot), (go, pos, rot), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_HoldRemotePose, (DWORD handle, const double* pos, const float* rot), (handle, pos, rot), FALSE)
 
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
