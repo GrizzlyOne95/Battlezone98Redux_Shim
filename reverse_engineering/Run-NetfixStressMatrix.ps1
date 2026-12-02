@@ -233,7 +233,7 @@ if (-not $ResumeMatrix) {
         openShim = Get-RepoState $OpenShimRepo @('reverse_engineering\Run-NetfixStressMatrix.ps1', 'reverse_engineering\p2p_netfix_score.py')
         harness = Get-RepoState (Split-Path $HarnessRoot) @(@('Run-BZRCoopMission.ps1', 'BZRCoopMission.ps1', 'BZRCoopLobby.ps1',
             'BZRCoopSession.ps1', 'BZRCoopDiagnostics.ps1', 'BZRCoopAudio.cs') | ForEach-Object { "reverse_engineering\$_" })
-        server = Get-RepoState $ServerRepo @('server.py', 'native_network_health.py', 'relay_impairment.py')
+        server = Get-RepoState $ServerRepo @('server.py', 'tools\native_network_health.py', 'native_network_health.py', 'relay_impairment.py')
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $matrixDir 'matrix.json')
 }
 Write-Host "[matrix] -> $matrixDir"

@@ -3,7 +3,7 @@
 param([ValidateRange(4,160)][int]$Units = 40,
       [ValidateRange(15,300)][int]$Seconds = 60,
       [string]$Impair = '',
-      [string]$ServerRepo = (Join-Path $HOME 'Documents/GIT/Battlezone98Redux_DedicatedServer-bounded-pairports'),
+      [string]$ServerRepo = (Join-Path $HOME 'Documents/GIT/Battlezone98Redux_DedicatedServer'),
       [string]$Python = 'python',
       [switch]$AllowNoAudioEndpoint,
       [ValidateRange(0,16)][int]$Beacons = 0,

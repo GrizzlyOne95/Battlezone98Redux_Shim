@@ -28,6 +28,15 @@ function Sample-Battle([string]$Phase) {
     }
 }
 
+# Quantile (upper bin edge, metres) of the 0.05 m display-jerk histogram; $null when empty.
+function Get-JerkQuantile($Hist, [double]$Fraction) {
+    $h = @(@($Hist) | Where-Object { $_ -is [ValueType] -and $_ -isnot [bool] }); $total = ($h | Measure-Object -Sum).Sum
+    if (-not $total) { return $null }
+    $need = [math]::Max(1, [math]::Ceiling($total * $Fraction)); $seen = 0
+    for ($b = 0; $b -lt $h.Count; $b++) { $seen += $h[$b]; if ($seen -ge $need) { return [math]::Round(($b + 1) * 0.05, 2) } }
+    return [math]::Round($h.Count * 0.05, 2)
+}
+
 function Get-LastArmy([int]$Index) {
     $rows = @($samples | Where-Object { $_.client -eq $Index })
     $rows[$rows.Count - 1].state.army
@@ -47,6 +56,9 @@ function Get-StrategyTable {
         $clients["$i"] = [ordered]@{ team = $a.team; remoteUnitFrames = $a.rSamples; remoteWarps = $a.rWarps;
             remoteWarpsPer1000UnitFrames = $rate; remoteJumpsOver25m = $a.rBig; remoteMaxJumpM = [math]::Round($a.rMax,1);
             remoteWarpDistanceSumM = [math]::Round($a.rDist,1);
+            remoteJerkSamples = $a.rJerkN; remoteJerkMedianM = (Get-JerkQuantile $a.rJerk 0.5);
+            remoteJerkP95M = (Get-JerkQuantile $a.rJerk 0.95); remoteJerkMaxM = [math]::Round($a.rJerkMax,2);
+            localJerkP95M = (Get-JerkQuantile $a.lJerk 0.95);
             localUnitFrames = $a.lSamples; localWarps = $a.lWarps; localWarpsPer1000UnitFrames = $localRate;
             peaks = @($a.p5, $a.p6, $a.p7, $a.p8); spawnFailed = $a.spawnFailed; localOwned = $a.localOwned }
         $byTeam[[int]$a.team] = $a
@@ -114,5 +126,5 @@ Invoke-CRFlowStep 'each owner removes its own army; every client converges to ze
     Sample-Battle 'cleanup'
 } | Out-Null
 $summary.cleanupQualified = $true
-$summary.note = 'Command latency includes probe polling. Warp rates use per-frame GetPosition deltas against 80 m/s * dt + 10 m; not renderer FPS.'
+$summary.note = 'Command latency includes probe polling. Warp rates use per-frame GetPosition deltas against 80 m/s * dt + 10 m; not renderer FPS. Jerk is the departure from constant-velocity motion between mission updates (0.05 m bins).'
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath

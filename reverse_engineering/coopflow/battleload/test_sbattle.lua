@@ -93,6 +93,18 @@ assert(sampled == false, "repeated timestamp is skipped")
 sampled, warp = WarpObserve(prev, h, p(500 + 90), 4, 8)
 assert(sampled and warp == nil, "90 m over 2 s is below the limit (170 m)")
 
+-- Display jerk: departure from constant-velocity motion, in metres.
+local jprev, jh = {}, {}
+local function jo(x, t, f) local _, w, j = WarpObserve(jprev, jh, p(x), t, f); return w, j end
+local w, j = jo(0, 1, 1); assert(j == nil, "baseline has no jerk")
+w, j = jo(4, 1.25, 2); assert(j == nil, "first interval has no velocity yet")
+w, j = jo(8, 1.5, 3); assert(w == nil and j and j < 1e-9, "constant velocity is zero jerk")
+w, j = jo(14, 1.75, 4); assert(w == nil and math.abs(j - 2) < 1e-9, "2 m off the constant-velocity prediction")
+w, j = jo(14 + 100, 2, 5); assert(w and j == nil, "warp is counted as a warp, not jerk")
+w, j = jo(114 + 4, 2.25, 6); assert(j == nil, "velocity is re-seeded after a warp")
+w, j = jo(114 + 8, 2.5, 7); assert(j and j < 1e-9)
+w, j = jo(114 + 12, 4, 8); assert(j == nil, "hitch longer than 0.5 s is not smoothness")
+
 -- Owner client simulation: team 7, remote team 5 (enemy) and team 8 (ally).
 local enemy = make("svtank", 5, SetVector(2470, 0, 2715))
 local allyRemote = make("svfigh", 8, SetVector(2650, 0, 2765))

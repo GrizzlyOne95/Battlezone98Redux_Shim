@@ -25,6 +25,32 @@ def finished(state):
     return state.get("finished") or (state.get("army") or {}).get("finished")
 
 
+JERK_BIN_M = 0.05  # must match ERR_BIN in nbattle.lua
+
+
+def hist_quantile(hist, fraction):
+    """Upper bin edge in metres holding the quantile; None when empty. Last bin is overflow (a lower bound)."""
+    hist = [c for c in hist if isinstance(c, (int, float)) and not isinstance(c, bool)]
+    total = sum(hist)
+    if not total:
+        return None
+    need, seen = max(1, math.ceil(total * fraction)), 0
+    for index, count in enumerate(hist):
+        seen += count
+        if seen >= need:
+            return (index + 1) * JERK_BIN_M
+    return len(hist) * JERK_BIN_M
+
+
+def jerk_metrics(army, prefix, name):
+    """Display-jerk summary (metres off constant-velocity motion); empty when the run predates the metric."""
+    hist = army.get(prefix + "Jerk")
+    if hist is None:
+        return {}
+    return {name + "JerkSamples": army[prefix + "JerkN"], name + "JerkMedianM": hist_quantile(hist, .5),
+            name + "JerkP95M": hist_quantile(hist, .95), name + "JerkMaxM": army[prefix + "JerkMax"]}
+
+
 def army_metrics(army):
     """Strategy-mode per-client metrics; rates are None when nothing was sampled."""
     def per_1000(count, frames):
@@ -35,7 +61,8 @@ def army_metrics(army):
             "remoteWarpsPer1000UnitFrames": per_1000(army["rWarps"], army["rSamples"]),
             "remoteJumpsOver25m": army["rBig"], "remoteMaxJumpM": army["rMax"],
             "localWarps": army["lWarps"], "localUnitFrames": army["lSamples"],
-            "peaksTeams5to8": [army["p5"], army["p6"], army["p7"], army["p8"]]}
+            "peaksTeams5to8": [army["p5"], army["p6"], army["p7"], army["p8"]],
+            **jerk_metrics(army, "r", "remote"), **jerk_metrics(army, "l", "local")}
 
 
 def summarize(run):
@@ -117,8 +144,17 @@ def summarize(run):
                 "Relay ingress bytes exclude UDP/IP headers; decision timestamps do not measure send completion.",
                 "Reliable repeats use sequence+payload hash per directed link; these are send attempts, not receiver acceptance.",
                 "Empty-map idle differs in object count; packet growth is not isolated to combat alone.",
+                "Display jerk is |position - constant-velocity prediction| between mission updates (0.05 m bins; median/p95 are bin upper edges, max is exact; a final-bin quantile is a lower bound). It is not true-versus-drawn error and not render-frame rate.",
                 "CPU, mission updates and simulation clocks are not renderer FPS; four clients share this PC.",
                 "Scrap is census-observed; short-lived pieces and reused native handles can be missed."]}
+
+
+def fmt_m(value):
+    return "n/a" if value is None else f"{value:.2f}"
+
+
+def fmt_jerk(a):
+    return " / ".join(fmt_m(a.get(k)) for k in ("remoteJerkMedianM", "remoteJerkP95M", "remoteJerkMaxM"))
 
 
 if __name__ == "__main__":
@@ -135,11 +171,11 @@ if __name__ == "__main__":
         lines.append(f'| {client} | {value["peakAI"]} | {value["peakScrap"]} | {value["newScrapObserved"]} | {value["cpuEquivalentCores"]:.2f} | {value["simulationSecondsPerWallSecond"]:.3f} | {value["probeCommandMsP95"]:.1f} |')
     armies = {c: v["army"] for c, v in report["clients"].items() if "army" in v}
     if armies:
-        lines += ["", "| Client | Army team | Damage taken | Own shots | Deaths | Remote warps/1000 unit-frames | Jumps >25 m | Max jump m |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+        lines += ["", "| Client | Army team | Damage taken | Own shots | Deaths | Remote warps/1000 unit-frames | Jumps >25 m | Max jump m | Remote jerk median/p95/max m | Own-unit jerk p95 m |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for client, a in armies.items():
             rate = a["remoteWarpsPer1000UnitFrames"]
             rate = "n/a" if rate is None else f"{rate:.2f}"
-            lines.append(f'| {client} | {a["team"]} | {a["damageEvents"]} | {a["ammoDrops"]} | {a["deaths"]} | {rate} | {a["remoteJumpsOver25m"]} | {a["remoteMaxJumpM"]:.1f} |')
+            lines.append(f'| {client} | {a["team"]} | {a["damageEvents"]} | {a["ammoDrops"]} | {a["deaths"]} | {rate} | {a["remoteJumpsOver25m"]} | {a["remoteMaxJumpM"]:.1f} | {fmt_jerk(a)} | {fmt_m(a.get("localJerkP95M"))} |')
     lines += ["", *["- " + limit for limit in report["limitations"]]]
     (args.run / "battle-network-report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(json.dumps({"report": str(args.run / "battle-network-report.md"), "host": report["hostFinalMeasured"], "rates": {p: {k:v for k,v in r.items() if k != "links"} for p,r in report["rates"].items()}}, indent=2))
