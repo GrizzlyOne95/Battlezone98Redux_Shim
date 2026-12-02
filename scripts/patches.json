@@ -5460,6 +5460,18 @@
       "identity": "int: next free prereq id (valid ids are 1..count-1; FUN_0069f030 starts it at 1 and increments per assigned prereq)."
     },
     {
+      "name": "TeamPointerTable",
+      "address": "0x00918370",
+      "kind": "data",
+      "identity": "Team* [16] indexed by team number: Team::GetTeam(n) 0x005E0BC0 returns [0x00918370 + n*4] (bytes 8B 04 85 70 83 91 00). Team scrap = [Team+0x16C] xor 0x33333333 (FUN_005E10B0), scrap cap = [Team+0x170] (Team::AddScrap 0x005E1010 clamps to it)."
+    },
+    {
+      "name": "AiBuildCostOfObject",
+      "address": "0x00690D20",
+      "expected": "55 8B EC 83 EC 08 0F B7 45 08 50 E8",
+      "identity": "AIBuild_CostOfObject(type) cdecl (FUN_00690D20): scrap cost of a build-list node type (unit +0x20, building ushort +0x56; 1000000000 if neither). FUN_00690FC0 consumes a node only when this cost <= the node's account credit (AI struct +0xBC + account*4). Read-only getter; TraceAIBuildLedger calls it for the C/N dump. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-11-30."
+    },
+    {
       "name": "AiCountsTableSizeA",
       "address": "0x009310C4",
       "kind": "data",

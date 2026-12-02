@@ -14,6 +14,13 @@
 //      occupancy.
 //   3. Producer::StartBuild (0x005AECB0) returning 0 when called by
 //      Build_ConstructUnit / Build_ConstructBuild (candidate 3).
+//   4. Every 10 s, per live AI team, the AIP credit ledger (D3, the SetAIP
+//      workaround): team scrap and cap, the 32 account credits and budgets, and the
+//      pending build-list nodes with their account and cost. A node is consumed only
+//      when cost <= credit[account] (FUN_00690FC0), income reaches the accounts only
+//      as the scrap Team::AddScrap actually applied (0x005E1010, clamped at the cap),
+//      and SetAIP's CreditDistribute (0x00692990) pools every account back into
+//      account 0 and re-splits it by budget.
 //
 // Nothing here changes behaviour. Every read is bounds-checked against the
 // verified table layouts; a byte mismatch at any hooked address stands it down.
@@ -45,10 +52,27 @@ namespace BZROpenShim
 
             using FnConstruction = void(__cdecl*)(int team, int prereq);
             using FnStartBuild = unsigned(__fastcall*)(void* self, void* edx, void* typeInfo);
+            using FnCostOfObject = unsigned(__cdecl*)(unsigned type);
+
+            // AI struct (*(AiTeamTable) + team*4) layout, from FUN_00692990 / 00692BA0 /
+            // 00692C40 / 00690FC0 in the GOG decompile.
+            constexpr uintptr_t kAiCredits = 0xBC;      // int [32], account 0 = unassigned pool
+            constexpr uintptr_t kAiBudgets = 0x13C;     // int [32], account split weights
+            constexpr uintptr_t kAiBudgetTotal = 0x1BC; // float, sum of budgets 1..31
+            constexpr uintptr_t kAiBudgetValid = 0x240; // int, gates the split in 0x00692BA0
+            constexpr uintptr_t kAiSpent = 0xB8;        // int, += cost per consumed node
+            constexpr uintptr_t kAiNodeCount = 0x264;   // int
+            constexpr uintptr_t kAiNodes = 0x26C;       // {remaining, type, account, mode, ptr} x N
+            constexpr uintptr_t kAiNodeStride = 20;
+            constexpr int kAccounts = 32;
+            constexpr int kMaxNodesLogged = 48;
+            constexpr uintptr_t kTeamScrap = 0x16C;     // xor 0x33333333 (FUN_005E10B0)
+            constexpr uintptr_t kTeamScrapCap = 0x170;  // Team::AddScrap clamp
 
             // Prologues from the shipping exe; the rows in patches.json pin the same bytes.
             const uint8_t kConstructionPrologue[6] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08 };
             const uint8_t kStartBuildPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+            const uint8_t kCostOfObjectPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
 
             bool g_ConfigRead = false;
             bool g_Installed = false;
@@ -61,6 +85,8 @@ namespace BZROpenShim
             uint32_t g_ReservedAddr = 0;      // char [16*0x20]       0x02BFDDB0
             uint32_t g_PrereqTableAddr = 0;   // pointer variable     0x02CEB7E8
             uint32_t g_PrereqCountAddr = 0;   // int variable         0x02CEB7FC
+            uint32_t g_TeamPtrTableAddr = 0;  // Team* [16]           0x00918370
+            uint32_t g_CostFnAddr = 0;        // AIBuild_CostOfObject 0x00690D20
             uint32_t g_TickAddr = 0;          // int variable         0x00931014
 
             InlineDetour32 g_BeginDetour;
@@ -202,6 +228,82 @@ namespace BZROpenShim
                 }
             }
 
+            // Fills the C (credit) and N (pending node) lines for one team. SEH-guarded:
+            // the node array's allocated length is not pinned, only its count.
+            bool FormatCreditLines(int team, wchar_t* c, size_t cLen, wchar_t* n, size_t nLen)
+            {
+                __try
+                {
+                    const uintptr_t ai = reinterpret_cast<const uintptr_t*>(
+                        *reinterpret_cast<const uintptr_t*>(g_TeamTableAddr))[team];
+                    const uintptr_t teamObj = reinterpret_cast<const uintptr_t*>(g_TeamPtrTableAddr)[team];
+                    if (ai == 0)
+                        return false;
+                    int scrap = -1, cap = -1;
+                    if (teamObj != 0)
+                    {
+                        scrap = static_cast<int>(*reinterpret_cast<const uint32_t*>(teamObj + kTeamScrap) ^ 0x33333333u);
+                        cap = *reinterpret_cast<const int*>(teamObj + kTeamScrapCap);
+                    }
+                    const int* credit = reinterpret_cast<const int*>(ai + kAiCredits);
+                    const int* budget = reinterpret_cast<const int*>(ai + kAiBudgets);
+                    int sum = 0;
+                    for (int a = 0; a < kAccounts; ++a)
+                        sum += credit[a];
+                    int w = _snwprintf_s(c, cLen, _TRUNCATE,
+                        L"[AIBUILD] C team=%d scrap=%d cap=%d creditSum=%d spent=%d valid=%d total=%.0f tick=%d acct(credit/budget):",
+                        team, scrap, cap, sum, *reinterpret_cast<const int*>(ai + kAiSpent),
+                        *reinterpret_cast<const int*>(ai + kAiBudgetValid),
+                        static_cast<double>(*reinterpret_cast<const float*>(ai + kAiBudgetTotal)), ReadTick());
+                    for (int a = 0; a < kAccounts && w > 0 && static_cast<size_t>(w) < cLen; ++a)
+                    {
+                        if (credit[a] == 0 && budget[a] == 0)
+                            continue;
+                        const int k = _snwprintf_s(c + w, cLen - w, _TRUNCATE, L" %d=%d/%d", a, credit[a], budget[a]);
+                        w = k < 0 ? -1 : w + k;
+                    }
+                    const int nodes = *reinterpret_cast<const int*>(ai + kAiNodeCount);
+                    auto cost = reinterpret_cast<FnCostOfObject>(g_CostFnAddr);
+                    w = _snwprintf_s(n, nLen, _TRUNCATE, L"[AIBUILD] N team=%d nodes=%d pending(i:type/acct/cost/credit):", team, nodes);
+                    int shown = 0;
+                    for (int i = 0; i < nodes && shown < kMaxNodesLogged && w > 0 && static_cast<size_t>(w) < nLen; ++i)
+                    {
+                        const int* node = reinterpret_cast<const int*>(ai + kAiNodes + static_cast<uintptr_t>(i) * kAiNodeStride);
+                        if (node[0] <= 0)
+                            continue;
+                        const int acct = node[2];
+                        const int acctCredit = (acct >= 0 && acct < kAccounts) ? credit[acct] : -1;
+                        const unsigned type = static_cast<unsigned>(node[1]);
+                        const int k = _snwprintf_s(n + w, nLen - w, _TRUNCATE, L" %d:%u/%d/%u/%d%hs", i, type & 0xFFFF, acct,
+                                                   cost ? cost(type) : 0u, acctCredit, node[0] > 1 ? "+" : "");
+                        w = k < 0 ? -1 : w + k;
+                        ++shown;
+                    }
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void DumpCredits(int team)
+            {
+                wchar_t c[1024];
+                wchar_t n[2048];
+                c[0] = n[0] = 0;
+                if (!FormatCreditLines(team, c, _countof(c), n, _countof(n)))
+                {
+                    if (LineBudget())
+                        Log(L"[AIBUILD] C team=%d unreadable\n", team);
+                    return;
+                }
+                if (LineBudget())
+                    Log(L"%ls\n", c);
+                if (LineBudget())
+                    Log(L"%ls\n", n);
+            }
+
             bool InstallHooks()
             {
                 uint32_t fnBegin = 0, fnEnd = 0, fnStartBuild = 0;
@@ -220,6 +322,8 @@ namespace BZROpenShim
                     { "AiTickCounter", &g_TickAddr },
                     { "AiCountsTableSizeA", &g_SizeAAddr },
                     { "AiCountsTableSizeB", &g_SizeBAddr },
+                    { "TeamPointerTable", &g_TeamPtrTableAddr },
+                    { "AiBuildCostOfObject", &g_CostFnAddr },
                 };
                 if (!HookEngine::BindEngineRows("AI build ledger trace", rows))
                     return false;
@@ -230,6 +334,13 @@ namespace BZROpenShim
                 {
                     Log(L"[AIBUILD] Hook site bytes do not match this build; trace stands down\n");
                     return false;
+                }
+                // The credit dump is read-only apart from this pure getter; without it the
+                // N line logs cost 0 rather than calling an unverified address.
+                if (!ExpectedBytesMatchAt(g_CostFnAddr, kCostOfObjectPrologue, sizeof(kCostOfObjectPrologue)))
+                {
+                    Log(L"[AIBUILD] AIBuild_CostOfObject bytes differ; node costs not logged\n");
+                    g_CostFnAddr = 0;
                 }
 
                 bool ok = InstallInlineDetour32(g_BeginDetour, fnBegin, reinterpret_cast<void*>(BeginHook),
@@ -263,7 +374,7 @@ namespace BZROpenShim
             if (!wanted)
                 return;
             g_Installed = InstallHooks();
-            Log(L"[AIBUILD] AI build ledger trace %hs (read-only; Begin/End calls, 10 s counter dumps, StartBuild failures)\n",
+            Log(L"[AIBUILD] AI build ledger trace %hs (read-only; Begin/End calls, 10 s counter and credit dumps, StartBuild failures)\n",
                 g_Installed ? "active" : "failed to install");
         }
 
@@ -281,7 +392,10 @@ namespace BZROpenShim
             for (int team = 0; team < kTeamCount; ++team)
             {
                 if (*reinterpret_cast<const uint8_t*>(g_ControlAddr + static_cast<uintptr_t>(team) * kTeamControlStride) != 0)
+                {
                     DumpTeam(team);
+                    DumpCredits(team);
+                }
             }
         }
     }
