@@ -30,7 +30,7 @@ the script on every peer hold the other players' craft at the pose it computes i
   every frame to keep holding; stop calling to release. Frames are told apart by the game time; a NaN
   time, a jump back of more than 1 s, and the mission reset seams drop every hold. A smaller step back
   (time sync jitter) counts as a new frame. At most 32 objects are held at once.
-- The detour is now installed on every compatible build. With no hold and `RemoteSmoothingMs = 0` (the default is 100) it only
+- The detour is now installed on every compatible build. With no hold and `RemoteSmoothingMs = 0` (the default is 50) it only
   calls the original. A fault while reading an object turns both smoothing and holds off for the session.
 
 ## Unverified

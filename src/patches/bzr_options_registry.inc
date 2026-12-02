@@ -1123,12 +1123,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "OpenShim's socket layer as a whole. Off gives stock networking; "
       "turn it off to rule the shim out of a connection problem." },
-    // Read once at startup (remote_object_smoothing.cpp); absent key = 100 ms, so defaultIndex 2.
+    // Read once at startup (remote_object_smoothing.cpp); absent key = 50 ms, so defaultIndex 1.
     { "Remote Smoothing", "Network", "RemoteSmoothingMs", nullptr, 0,
-      kShimSettingsRemoteSmoothingValues, kShimSettingsRemoteSmoothingLabels, 5, 2,
+      kShimSettingsRemoteSmoothingValues, kShimSettingsRemoteSmoothingLabels, 5, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Eases other players' craft toward each network update instead of snapping, "
-      "for high-ping games. 100 ms suits most; higher looks smoother but lags more. "
+      "for high-ping games. 50 ms suits most; higher looks smoother but lags more. "
       "Local only. Restart required." },
     // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
     { "Ping-Aware Retry", "Network", "ReliableRetryAdaptToPing", nullptr, 0,

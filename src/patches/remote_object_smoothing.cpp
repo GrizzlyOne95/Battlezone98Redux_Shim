@@ -277,9 +277,9 @@ namespace BZROpenShim
 
         // [Network] RemoteSmoothingMs: 0 = stock, else the position time
         // constant in milliseconds, clamped to 0..300. An absent key means
-        // kDefaultTauMs (a lag A/B with 150 ms delay roughly halved the
-        // worst remote jump at 100 ms); an explicit value always wins.
-        constexpr int kDefaultTauMs = 100;
+        // kDefaultTauMs (a lag sweep with 150 ms delay: 50, 100 and 150 ms all
+        // cut the worst remote jump ~2.5x alike; 50 lags least); an explicit value always wins.
+        constexpr int kDefaultTauMs = 50;
         int ReadTauMs()
         {
             std::string text;
