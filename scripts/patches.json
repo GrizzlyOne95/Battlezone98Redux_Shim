@@ -5400,6 +5400,12 @@
       "identity": "AIBuild_CostOfObject(type) cdecl (FUN_00690D20): scrap cost of a build-list node type (unit +0x20, building ushort +0x56; 1000000000 if neither). FUN_00690FC0 consumes a node only when this cost <= the node's account credit (AI struct +0xBC + account*4). Read-only getter; TraceAIBuildLedger calls it for the C/N dump. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-11-30."
     },
     {
+      "name": "AiBuildPlannerTick",
+      "address": "0x006927B0",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 50 E8",
+      "identity": "AIP planner tick (FUN_006927b0, cdecl(ai), plain ret; sole caller AI_Process FUN_0068f970 per AI team at 0x0068F9FB, followed by add esp,4). When the plan (+0xB4) is set it rebuilds the node list (FUN_00690e80) and buys nodes (FUN_00692700/006925e0/00691a60 -> FUN_00690fc0, which adds each cost to spent +0xB8). AIStrandedCredit detours it; first 9 bytes relocated, the call at +0xA is left in place. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
+    },
+    {
       "name": "AiCountsTableSizeA",
       "address": "0x009310C4",
       "kind": "data",

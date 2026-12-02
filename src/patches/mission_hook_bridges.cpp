@@ -129,6 +129,11 @@ namespace BZROpenShim
         return SetProducerRallyPointsNetworkAllowed(allowed);
     }
 
+    bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed)
+    {
+        return SetAiStrandedCreditNetworkAllowed(allowed);
+    }
+
     bool SetBomberAiRangeEnabledFromBridge(bool enabled)
     {
         // Bomber range is now part of AI ODF gameplay tuning; the export
@@ -280,6 +285,7 @@ namespace BZROpenShim
         ResetProducerRallyPoints();
         ResetUnitLoadouts();
         ResetAutoGroupNewUnits();
+        ResetAiStrandedCreditMission();
         ResetOffenseOverflow();
         ResetGroupStrip();
         ResetProducerBadges();

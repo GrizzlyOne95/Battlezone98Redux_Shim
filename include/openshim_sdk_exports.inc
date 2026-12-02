@@ -127,6 +127,9 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiHold, OpenShimImpl_SetAiHo
 // Mission-scoped network-game (co-op) opt-in for producer rally points (Docs/PRODUCER_RALLY_POINTS.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetRallyPointsAllowedInNetwork, OpenShimImpl_SetRallyPointsAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in for the AIStrandedCredit AI build-stall fix.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetAiStrandedCreditAllowedInNetwork, OpenShimImpl_SetAiStrandedCreditAllowedInNetwork, (BOOL allowed), (allowed), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED

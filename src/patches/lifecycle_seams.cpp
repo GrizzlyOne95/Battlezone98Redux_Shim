@@ -642,6 +642,8 @@ namespace BZROpenShim
                 // Rallies belong to the world being left; without this a load
                 // that restores the same producer handle would inherit them.
                 ResetProducerRallyPoints();
+                // The AIStrandedCredit co-op opt-in is mission scoped too.
+                ResetAiStrandedCreditMission();
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();
