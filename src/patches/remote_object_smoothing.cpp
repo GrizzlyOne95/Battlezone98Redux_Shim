@@ -275,12 +275,15 @@ namespace BZROpenShim
                 ReportCounters();
         }
 
-        // [Network] RemoteSmoothingMs: 0 (default) = stock, else the position
-        // time constant in milliseconds, clamped to 0..300.
+        // [Network] RemoteSmoothingMs: 0 = stock, else the position time
+        // constant in milliseconds, clamped to 0..300. An absent key means
+        // kDefaultTauMs (a lag A/B with 150 ms delay roughly halved the
+        // worst remote jump at 100 ms); an explicit value always wins.
+        constexpr int kDefaultTauMs = 100;
         int ReadTauMs()
         {
             std::string text;
-            if (!TryGetUserConfigString("Network", "RemoteSmoothingMs", text) || text.empty()) return 0;
+            if (!TryGetUserConfigString("Network", "RemoteSmoothingMs", text) || text.empty()) return kDefaultTauMs;
             char* end = nullptr;
             const long value = std::strtol(text.c_str(), &end, 10);
             if (end == text.c_str()) return 0;
