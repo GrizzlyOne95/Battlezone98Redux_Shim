@@ -1,0 +1,332 @@
+// os_version_handshake.cpp -- every OpenShim peer announces its build, so
+// all-OpenShim features can tell when every player in a network game runs the
+// same OpenShim version.
+//
+// Wire: one 8-byte 'O','V' message (os_version_handshake_policy.h) broadcast
+// through Net::BroadcastSend(buf, 8, 1, 1), the reliable broadcast the Lua Send
+// binding and mp_mission_end_sync.cpp use. Sent when this machine enters a
+// network game and every 2 s for 30 s after any change in the session's player
+// count (late joiners), then not at all.
+//
+// Stock peers. Net::Receive 0x00570500 (decompile FUN_00570500-00570500.c)
+// routes a message whose first byte is '_' to the Lua path (:80) and otherwise
+// tests the little-endian tag against a fixed if/switch chain (:96-:299). 0x564F
+// is above 0x5348 and above 0x5370, so it reaches the `uVar1 < 0x6f79` branch
+// (:252), which only tests 0x6f78, 0x5450, 0x616c and 0x6f69; there is no
+// default case and no log, so a stock peer drops it silently, exactly as it
+// does the existing 'ME', 'SD', 'SK' and 'TY' tags (Net::Receive identity in
+// scripts/patches.json; Docs/Archive/2026/MP_MISSION_END_SYNC_20261027.md:16).
+//
+// Players: Net::NextPlayer(0) walks the player map; Player+0x28 is the short
+// net id (the same id Net::Receive's senderId carries: the ping check
+// FUN_00576B70:50 compares it with the local id 0x009180D4 that Net::Receive
+// compares senderId with at :81) and Player+0x8E is set on the local player
+// (FUN_00578640:10). Same offsets as lobby_drop_keeps_match.cpp.
+//
+// Everything engine-facing runs on the game thread (Tick from the world
+// render-queue hook, the handler from Net::Execute). The queries read atomics
+// that Tick publishes, so net_optimizer's globals thread may call them.
+
+#include "os_version_handshake.h"
+#include "os_version_handshake_policy.h"
+
+#include "bzr_options_ui.h"
+#include "env_switch_table.h"
+#include "hook_engine.h"
+#include "net_tag_dispatch.h"
+#include "patcher.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <atomic>
+#include <cstdint>
+
+namespace BZROpenShim
+{
+    namespace OsVersionHandshake
+    {
+        namespace
+        {
+            constexpr const char* kComponent = "OSVER";
+            constexpr int kSessionInGame = 4;
+            constexpr uintptr_t kSessionStateOffset = 8;
+            constexpr uintptr_t kPlayerShortIdOffset = 0x28;
+            constexpr uintptr_t kPlayerIsLocalOffset = 0x8E;
+            constexpr int kMaxPlayerWalk = 64;
+            constexpr ULONGLONG kTickIntervalMs = 200;
+
+            using FnBroadcastSend = char(__cdecl*)(const void* buf, unsigned len, int p3, char p4);
+            using FnIsHost = unsigned char(__cdecl*)();
+            using FnIsPlayerHost = unsigned char(__cdecl*)(int playerId);
+            using FnLocalPlayerId = uint16_t(__cdecl*)();
+            using FnNextPlayer = uintptr_t(__cdecl*)(uintptr_t player);
+
+            std::atomic<bool> g_Done{ false };
+            bool g_Installed = false;
+            FnBroadcastSend g_Send = nullptr;
+            FnIsHost g_IsHost = nullptr;
+            FnIsPlayerHost g_IsPlayerHost = nullptr;
+            FnLocalPlayerId g_LocalPlayerId = nullptr;
+            FnNextPlayer g_NextPlayer = nullptr;
+            uintptr_t g_SessionPtrAddr = 0;
+            uint32_t g_LocalHash = 0;
+
+            SRWLOCK g_Lock = SRWLOCK_INIT;
+            PeerTable g_Table; // under g_Lock
+            ResendSchedule g_Schedule;
+            ULONGLONG g_NextTick = 0;
+            bool g_WasNetGame = false;
+            bool g_IniLift = false;
+
+            std::atomic<bool> g_AllMatch{ false };
+            std::atomic<bool> g_GateLift{ false };
+            std::atomic<bool> g_IsHostSnapshot{ false };
+
+            // Change-only log state.
+            // Start at the out-of-game state so menus and single player stay
+            // silent.
+            unsigned g_LoggedPeers = 0;
+            unsigned g_LoggedMatched = 0;
+            int g_LoggedAll = 0;
+            int g_LoggedLift = 0;
+
+            bool IsEnabled()
+            {
+                bool enabled = true;
+                static const EnvSwitches::EnvSwitch rows[] = {
+                    { &enabled, EnvSwitches::Kind::KillSwitch,
+                      "OPENSHIM_DISABLE_OS_VERSION_HANDSHAKE", "BZR_DISABLE_OS_VERSION_HANDSHAKE" },
+                };
+                EnvSwitches::Apply(rows, EnvFlagEnabled);
+                return enabled;
+            }
+
+            bool SafeReadU32(uintptr_t address, uint32_t& out)
+            {
+                __try { out = *reinterpret_cast<const uint32_t*>(address); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool SessionInGame()
+            {
+                uint32_t session = 0;
+                uint32_t state = 0;
+                return SafeReadU32(g_SessionPtrAddr, session) && session != 0 &&
+                       SafeReadU32(session + kSessionStateOffset, state) &&
+                       static_cast<int>(state) == kSessionInGame;
+            }
+
+            uint16_t SafeLocalId()
+            {
+                __try { return g_LocalPlayerId(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+            }
+
+            bool SafeIsHost()
+            {
+                __try { return g_IsHost() != 0; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool SafeIsPlayerHost(uint16_t id)
+            {
+                __try { return g_IsPlayerHost(static_cast<int>(static_cast<short>(id))) != 0; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            char SafeSend(const uint8_t* packet)
+            {
+                __try { return g_Send(packet, kPacketLen, 1, 1); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+            }
+
+            // Remote short ids now in the player map; -1 if the walk faulted
+            // or found more than kMaxPeers remotes.
+            // No C++ objects with destructors: __try cannot share their frame.
+            int CollectRemoteIds(uint16_t localId, uint16_t (&ids)[kMaxPeers])
+            {
+                int n = 0;
+                __try
+                {
+                    uintptr_t p = g_NextPlayer(0);
+                    for (int i = 0; p && i < kMaxPlayerWalk; ++i, p = g_NextPlayer(p))
+                    {
+                        const uint8_t isLocal = *reinterpret_cast<const uint8_t*>(p + kPlayerIsLocalOffset);
+                        const uint16_t id = *reinterpret_cast<const uint16_t*>(p + kPlayerShortIdOffset);
+                        if (isLocal || id == 0 || id == localId)
+                            continue;
+                        if (n >= static_cast<int>(kMaxPeers))
+                            return -1; // more remotes than we track: fail closed
+                        ids[n++] = id;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return -1;
+                }
+                return n;
+            }
+
+            void Publish(const MatchResult& r, bool isHost, bool lift)
+            {
+                g_AllMatch.store(r.all, std::memory_order_release);
+                g_GateLift.store(lift, std::memory_order_release);
+                g_IsHostSnapshot.store(isHost, std::memory_order_release);
+                if (r.peers != g_LoggedPeers || r.matched != g_LoggedMatched ||
+                    static_cast<int>(r.all) != g_LoggedAll || static_cast<int>(lift) != g_LoggedLift)
+                {
+                    g_LoggedPeers = r.peers;
+                    g_LoggedMatched = r.matched;
+                    g_LoggedAll = r.all ? 1 : 0;
+                    g_LoggedLift = lift ? 1 : 0;
+                    LogShimA(LogLevel::Info, kComponent, "peers=%u matched=%u all=%d lift=%d host=%d",
+                             r.peers, r.matched, g_LoggedAll, g_LoggedLift, isHost ? 1 : 0);
+                }
+            }
+
+            // Registered with NetTagDispatch. Our tag is always consumed;
+            // anything malformed is dropped (stock would drop it too).
+            bool ReceiveHandler(unsigned senderId, const unsigned char* buf, unsigned len)
+            {
+                Announcement a;
+                if (!DecodePacket(buf, len, a))
+                    return true;
+                const uint16_t id = static_cast<uint16_t>(senderId & 0xFFFF);
+                if (id == 0 || id == SafeLocalId())
+                    return true;
+                AcquireSRWLockExclusive(&g_Lock);
+                const bool stored = g_Table.Record(id, a);
+                ReleaseSRWLockExclusive(&g_Lock);
+                if (!stored)
+                    LogShimA(LogLevel::Warn, kComponent, "peer table full; ignored announcement from %u", id);
+                return true;
+            }
+
+            bool DoInstall()
+            {
+                // Literal names so patch_registration_tests can check them
+                // against scripts/patches.json.
+                const uint32_t sendAddr = HookEngine::ResolveNamedAddress("Net::BroadcastSend");
+                const uint32_t sessionAddr = HookEngine::ResolveNamedAddress("Net::Session");
+                const uint32_t isPlayerHostAddr = HookEngine::ResolveNamedAddress("Net::IsPlayerHost");
+                const uint32_t localIdAddr = HookEngine::ResolveNamedAddress("GetLocalPlayerNetId");
+                const uint32_t nextPlayerAddr = HookEngine::ResolveNamedAddress("Net::NextPlayer");
+                uint32_t isHostAddr = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "IsHost", &isHostAddr },
+                };
+                if (!sendAddr || !sessionAddr || !isPlayerHostAddr || !localIdAddr || !nextPlayerAddr ||
+                    !HookEngine::BindEngineRows("OsVersionHandshake", rows))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "an address did not resolve; version handshake not installed");
+                    return false;
+                }
+
+                g_Send = reinterpret_cast<FnBroadcastSend>(sendAddr);
+                g_IsHost = reinterpret_cast<FnIsHost>(isHostAddr);
+                g_IsPlayerHost = reinterpret_cast<FnIsPlayerHost>(isPlayerHostAddr);
+                g_LocalPlayerId = reinterpret_cast<FnLocalPlayerId>(localIdAddr);
+                g_NextPlayer = reinterpret_cast<FnNextPlayer>(static_cast<uintptr_t>(nextPlayerAddr));
+                g_SessionPtrAddr = sessionAddr;
+
+                const char* version = GetOpenShimBuildVersionTag();
+                g_LocalHash = HashVersionString(version);
+
+                if (!NetTagDispatch::RegisterNetTagHandler(kTag, &ReceiveHandler))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "Net::Receive handler not registered; version handshake not installed");
+                    return false;
+                }
+                g_Installed = true;
+                LogShimA(LogLevel::Info, kComponent, "installed: version \"%s\" hash 0x%08X", version, g_LocalHash);
+                return true;
+            }
+        }
+
+        void InstallOsVersionHandshakeIfPossible()
+        {
+            if (g_Done.exchange(true))
+                return;
+            if (!IsEnabled())
+            {
+                LogShimA(LogLevel::Info, kComponent, "disabled (OPENSHIM_DISABLE_OS_VERSION_HANDSHAKE)");
+                return;
+            }
+            DoInstall();
+        }
+
+        void Tick()
+        {
+            if (!g_Installed)
+                return;
+            const ULONGLONG now = GetTickCount64();
+            if (now < g_NextTick)
+                return;
+            g_NextTick = now + kTickIntervalMs;
+
+            const uint16_t localId = SessionInGame() ? SafeLocalId() : 0;
+            uint16_t ids[kMaxPeers] = {};
+            const int n = localId != 0 ? CollectRemoteIds(localId, ids) : -1;
+            if (n < 0)
+            {
+                // Not in a network game (or the walk faulted): forget peers.
+                g_Schedule.Tick(-1, now);
+                if (g_WasNetGame)
+                {
+                    g_WasNetGame = false;
+                    AcquireSRWLockExclusive(&g_Lock);
+                    g_Table.Clear();
+                    ReleaseSRWLockExclusive(&g_Lock);
+                }
+                Publish(MatchResult{}, false, false);
+                return;
+            }
+
+            if (!g_WasNetGame)
+            {
+                g_WasNetGame = true;
+                bool lift = false;
+                TryGetUserConfigBool("Multiplayer", "LiftGatesWhenAllOpenShim", lift);
+                g_IniLift = lift;
+            }
+
+            const bool isHost = SafeIsHost();
+            uint16_t hostId = 0;
+            if (!isHost)
+            {
+                for (int i = 0; i < n && hostId == 0; ++i)
+                    if (SafeIsPlayerHost(ids[i]))
+                        hostId = ids[i];
+            }
+
+            if (g_Schedule.Tick(n, now))
+            {
+                uint8_t packet[kPacketLen] = {};
+                EncodePacket(g_LocalHash, LocalFlags(isHost, g_IniLift), packet);
+                SafeSend(packet);
+            }
+
+            AcquireSRWLockExclusive(&g_Lock);
+            g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
+            const MatchResult r = g_Table.Evaluate(true, g_LocalHash, ids, static_cast<std::size_t>(n), hostId);
+            ReleaseSRWLockExclusive(&g_Lock);
+
+            Publish(r, isHost, GateLiftActive(r.all, isHost, g_IniLift, r.hostLift));
+        }
+
+        bool AllPeersMatchOpenShim()
+        {
+            return g_AllMatch.load(std::memory_order_acquire);
+        }
+
+        bool MpGateLiftActive()
+        {
+            return g_GateLift.load(std::memory_order_acquire);
+        }
+
+        bool LocalIsSessionHost()
+        {
+            return g_IsHostSnapshot.load(std::memory_order_acquire);
+        }
+    }
+}

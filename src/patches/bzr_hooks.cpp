@@ -63,6 +63,7 @@
 #include "openshim_events.h"
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
+#include "os_version_handshake.h"
 #include "pond_class_label.h"
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
@@ -1869,6 +1870,10 @@ namespace BZROpenShim
         // gate: every SinglePlayer-tier feature is reconciled here rather than
         // waiting on the first chunk effect of the match. Internally throttled.
         TickMpGateReconcile();
+        // Multiplayer OpenShim version handshake: announce/resend and peer
+        // match evaluation. Internally throttled (200 ms), so both drivers
+        // calling it is not duplicate work.
+        OsVersionHandshake::Tick();
 
         // One read of the object handle sequence counter per render-queue
         // update; logs only when it crosses 90% or exhausts the 20-bit space.
@@ -1975,6 +1980,10 @@ namespace BZROpenShim
         // LegacyWorldUpdateRenderQueueHook) failed to install. Shares
         // TickMpGateReconcile's throttle, so this is not duplicate work.
         TickMpGateReconcile();
+        // Multiplayer OpenShim version handshake: announce/resend and peer
+        // match evaluation. Internally throttled (200 ms), so both drivers
+        // calling it is not duplicate work.
+        OsVersionHandshake::Tick();
         // Multiplayer vehicle flags: render from the sim tick whenever the
         // engine is not dispatching the hooked FlagDisplay::Submit slot.
         MaybeDriveMultiplayerFlagRenderFallback();

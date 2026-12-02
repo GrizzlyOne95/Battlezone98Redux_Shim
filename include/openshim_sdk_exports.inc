@@ -136,6 +136,12 @@ OPENSHIM_SDK_EXPORT_APPEND(int, WINAPI, OpenShimGetLocalMruDeployStates, OpenShi
 // Network-game script hold of a remote object's pose for this frame and the next (Docs/REMOTE_POSE_HOLD.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimHoldRemotePose, OpenShimImpl_HoldRemotePose, (DWORD handle, const double* pos, const float* rot), (handle, pos, rot), FALSE)
 
+// Multiplayer OpenShim version handshake (src/patches/os_version_handshake.cpp, ACTIVE_PATCHES.md).
+// AllPeersMatch: network game and every remote player announced this build. MpGateLiftActive: that,
+// and the host set [Multiplayer] LiftGatesWhenAllOpenShim = 1.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimAllPeersMatch, OpenShimImpl_AllPeersMatch, (void), (), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimMpGateLiftActive, OpenShimImpl_MpGateLiftActive, (void), (), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED

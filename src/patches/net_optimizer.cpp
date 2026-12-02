@@ -12,6 +12,8 @@
 #include "hook_engine.h"
 #include "dns_family_policy.h"
 #include "net_send_interval_policy.h"
+#include "os_version_handshake.h"
+#include "os_version_handshake_policy.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -300,6 +302,9 @@ namespace
         uint32_t netMaxPingsLost = 0;
         uint32_t netMinSendIntervalMs = 32;
         uint32_t netPingDivisor = 0;
+        // NetPingDivisor absent from net.ini: use the handshake's automatic
+        // divisor while hosting a session where every peer runs this build.
+        bool netPingDivisorAuto = false;
         uint32_t packetLogLimit = kDefaultPacketLogLimit;
         uint32_t packetLogInterval = kDefaultPacketLogInterval;
         uint32_t reorderWindowMs = kDefaultReorderWindowMs;
@@ -1066,12 +1071,23 @@ namespace
             }
             g_Config.netMinSendIntervalMs = NetSendInterval::ClampConfiguredIntervalMs(intervalMs);
         }
-        // NetPingDivisor is opt-in only, never on by NetTune: as host it sets
+        // NetPingDivisor is never on by NetTune: as host it sets
         // DivisorPing2NPPI, which shortens the interval it broadcasts to stock
         // clients too (ping / 6 sends twice as often as ping / 3 on a high-ping
-        // link), so it is not mixed-lobby neutral.
-        g_Config.netPingDivisor = NetSendInterval::ClampPingDivisor(
-            ReadIniUint("OpenShimSocket", "NetPingDivisor", 0));
+        // link), so it is not mixed-lobby neutral. An explicit key always wins
+        // (0 = leave the stock divisor alone). With the key absent, the divisor
+        // is automatic: 6 only while this machine hosts a network game in
+        // which every remote player announced this OpenShim build (OV
+        // handshake, os_version_handshake.cpp), back to the game's own value
+        // as soon as that stops holding.
+        {
+            constexpr uint32_t kAbsent = 0xFFFFFFFFu;
+            const uint32_t configured = ReadIniUint("OpenShimSocket", "NetPingDivisor", kAbsent);
+            g_Config.netPingDivisorAuto = configured == kAbsent;
+            g_Config.netPingDivisor = g_Config.netPingDivisorAuto
+                ? 0
+                : NetSendInterval::ClampPingDivisor(configured);
+        }
 
         // Report the two halves separately, because they affect different
         // people: the governor half changes how much this client sends, and is
@@ -1080,7 +1096,7 @@ namespace
         // question is nearly always about one or the other, not both.
         Logf("[OpenShimNet] governor tuning: %s (source=%s) | client/governor=%s "
              "(MinBandwidth=%u MaxBandwidth=%u UpCount=%u DownCount=%u MaxPing=%u "
-             "MinSendIntervalMs=%u PingDivisor=%u) | "
+             "MinSendIntervalMs=%u PingDivisor=%u%s) | "
              "host/autokick=%s (Start=%u Ping=%u Loss=%u Time=%u) | 0 = leave the game's own value alone",
             governorTuning ? "OpenShim" : "Stock",
             governorTuningSource,
@@ -1092,6 +1108,7 @@ namespace
             g_Config.netMaxPing,
             g_Config.netMinSendIntervalMs,
             g_Config.netPingDivisor,
+            g_Config.netPingDivisorAuto ? " (auto when all peers match)" : "",
             autoKickRelax ? "relaxed" : "stock",
             g_Config.autoKickStart,
             g_Config.autoKickPing,
@@ -3573,7 +3590,12 @@ namespace
             }
             anyWanted = true;
         }
-        if (!anyWanted)
+        // Automatic NetPingDivisor (key absent): the two divisor slots stay at
+        // want=0, so the generic loop below leaves them alone; the auto block
+        // at the end of each poll drives them instead.
+        const bool divisorAuto = g_Config.netPingDivisorAuto &&
+            slots[kNgDivisorPing2NPPI].want == 0 && slots[kNgDivisorMPPI2NPPI].want == 0;
+        if (!anyWanted && !divisorAuto)
             return 0;
 
         Sleep(15000);
@@ -3595,6 +3617,32 @@ namespace
                 Logf("[OpenShimNet] net_globals: Net::%s unresolved; leaving it alone", slot.def->name);
                 slot.want = 0;
             }
+        }
+
+        // Auto divisor state. autoRestore holds what the game had in each slot
+        // when the auto divisor engaged (stock 3 unless net.ini [Net] set it).
+        const NetGlobalDef* const autoDefs[2] =
+            { slots[kNgDivisorPing2NPPI].def, slots[kNgDivisorMPPI2NPPI].def };
+        uint32_t* autoAddress[2] = {};
+        uint32_t autoRestore[2] = {};
+        bool autoUsable = false;
+        bool autoEngaged = false;
+        if (divisorAuto)
+        {
+            autoUsable = true;
+            for (int i = 0; i < 2; ++i)
+            {
+                autoAddress[i] = reinterpret_cast<uint32_t*>(
+                    EngineGlobals::NetTunableAddress(autoDefs[i]->id));
+                if (!autoAddress[i])
+                    autoUsable = false;
+            }
+            if (!autoUsable)
+                Logf("[OpenShimNet] net_globals: auto NetPingDivisor off; divisor addresses unresolved");
+            else
+                Logf("[OpenShimNet] net_globals: NetPingDivisor auto (%u while hosting a session where "
+                     "every peer runs this OpenShim build, else the game's value)",
+                    OsVersionHandshake::kAutoPingDivisor);
         }
 
         Logf("[OpenShimNet] net_globals: version confirmed; asserting "
@@ -3655,6 +3703,54 @@ namespace
 
                 if (live != slot.want)
                     *address = slot.want;
+            }
+
+            if (autoUsable)
+            {
+                const uint32_t autoWant = OsVersionHandshake::AutoPingDivisor(
+                    false,
+                    OsVersionHandshake::LocalIsSessionHost(),
+                    OsVersionHandshake::AllPeersMatchOpenShim());
+                if (autoWant && !autoEngaged)
+                {
+                    // Same first-contact sanity gate as above: refuse to write
+                    // when either slot holds an implausible value.
+                    const uint32_t live0 = *autoAddress[0];
+                    const uint32_t live1 = *autoAddress[1];
+                    if (live0 < autoDefs[0]->plausibleMin || live0 > autoDefs[0]->plausibleMax ||
+                        live1 < autoDefs[1]->plausibleMin || live1 > autoDefs[1]->plausibleMax)
+                    {
+                        autoUsable = false;
+                        Logf("[OpenShimNet] net_globals: auto NetPingDivisor vetoed; %s=%u %s=%u",
+                            autoDefs[0]->name, live0, autoDefs[1]->name, live1);
+                    }
+                    else
+                    {
+                        autoRestore[0] = live0;
+                        autoRestore[1] = live1;
+                        autoEngaged = true;
+                        Logf("[OpenShimNet] net_globals: hosting with all peers on this OpenShim build; "
+                             "auto NetPingDivisor %s %u -> %u, %s %u -> %u",
+                            autoDefs[0]->name, live0, autoWant, autoDefs[1]->name, live1, autoWant);
+                    }
+                }
+                else if (!autoWant && autoEngaged)
+                {
+                    autoEngaged = false;
+                    for (int i = 0; i < 2; ++i)
+                        *autoAddress[i] = autoRestore[i];
+                    Logf("[OpenShimNet] net_globals: peer match or host role lost; "
+                         "auto NetPingDivisor restored %s=%u %s=%u",
+                        autoDefs[0]->name, autoRestore[0], autoDefs[1]->name, autoRestore[1]);
+                }
+                if (autoEngaged)
+                {
+                    for (int i = 0; i < 2; ++i)
+                    {
+                        if (*autoAddress[i] != autoWant)
+                            *autoAddress[i] = autoWant;
+                    }
+                }
             }
             Sleep(kGovPollMs);
         }
@@ -5692,6 +5788,7 @@ namespace
             g_Config.netMaxPingsLost = 0;
             g_Config.netMinSendIntervalMs = 0;
             g_Config.netPingDivisor = 0;
+            g_Config.netPingDivisorAuto = false;
             LogShimA(LogLevel::Info, "net",
                 "[OpenShimNet] Socket optimizer disabled; installing observational capture hooks only");
         }
@@ -5759,7 +5856,7 @@ namespace
             g_Config.autoKickStart || g_Config.autoKickPing || g_Config.autoKickLoss || g_Config.autoKickTime ||
             g_Config.netMinBandwidth || g_Config.netMaxBandwidth || g_Config.netUpCount ||
             g_Config.netDownCount || g_Config.netMaxPing || g_Config.netMaxPingsLost ||
-            g_Config.netMinSendIntervalMs || g_Config.netPingDivisor;
+            g_Config.netMinSendIntervalMs || g_Config.netPingDivisor || g_Config.netPingDivisorAuto;
         if (wantNetGlobals && !g_AutoKickThread)
         {
             InterlockedExchange(&g_AutoKickStop, 0);

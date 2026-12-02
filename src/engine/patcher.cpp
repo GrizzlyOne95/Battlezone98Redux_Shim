@@ -184,6 +184,12 @@ namespace BZROpenShim
 
         return g_OpenShimVersionTag;
     }
+
+    // Public read of the same string (os_version_handshake.cpp hashes it).
+    const char* GetOpenShimBuildVersionTag()
+    {
+        return GetOpenShimVersionTag();
+    }
     static constexpr uint32_t kDefaultMaxSoundChannels = 256;
     static constexpr uint32_t kMaxSupportedSoundChannels = 256;
     // GAS master +0x04 is the voice cap: FirstGAS sets it to 0x40 through the

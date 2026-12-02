@@ -133,9 +133,14 @@ Assert-RegexAbsent `
     -Pattern '^\s*NetMinSendIntervalMs\s*='
 
 Assert-RegexCount `
-    -Name 'NetPingDivisor is opt-in only (stock unless the key is set)' `
+    -Name 'NetPingDivisor reads absent as automatic (handshake-gated), an explicit key wins' `
     -Text $source `
-    -Pattern 'ReadIniUint\(\s*"OpenShimSocket"\s*,\s*"NetPingDivisor"\s*,\s*0\s*\)'
+    -Pattern 'ReadIniUint\(\s*"OpenShimSocket"\s*,\s*"NetPingDivisor"\s*,\s*kAbsent\s*\)'
+
+Assert-RegexCount `
+    -Name 'Automatic NetPingDivisor engages only as host with every peer on this OpenShim build' `
+    -Text $source `
+    -Pattern 'AutoPingDivisor\(\s*false\s*,\s*OsVersionHandshake::LocalIsSessionHost\(\)\s*,\s*OsVersionHandshake::AllPeersMatchOpenShim\(\)\s*\)'
 
 Assert-RegexAbsent `
     -Name 'Shipped profile does not set NetPingDivisor' `

@@ -3272,6 +3272,26 @@ AutoStage = 1
 ; Start the game directly instead of Rebellion's launcher (Steam on Windows only). OpenShim writes Launcher\d3d9.dll while this is 1 and removes it at 0. Hold Shift while launching to see the launcher; the first launch (no Ogre.cfg yet) always shows it. Default: 0.
 SkipRebellionLauncher = 0
 
+[Multiplayer]
+
+; Lift the single-player gate when every player runs this OpenShim build.
+;
+; In a network game every OpenShim peer announces its build in a small "OV"
+; message (stock players ignore it). While every remote player has announced
+; the same build as this one, the session counts as "all OpenShim". This key
+; says whether the HOST then lets single-player-only OpenShim features run for
+; everyone. Only the host's value counts: the host sends it with its own
+; announcement and clients follow it; a client's own setting is ignored.
+; A stock or different-version player joining turns it off again.
+;
+; For now this is only reported, through the SDK exports
+; OpenShimAllPeersMatch and OpenShimMpGateLiftActive; each feature that wants
+; to honour it opts in separately.
+;
+; Accepted: boolean. Default: OFF (this is what an absent key does).
+LiftGatesWhenAllOpenShim = 0
+
+
 [Career]
 
 ; Career statistics tracking. Records kills, deaths and missions played to

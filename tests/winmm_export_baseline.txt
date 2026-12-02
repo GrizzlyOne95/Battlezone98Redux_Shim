@@ -326,3 +326,5 @@ OpenShimPollMruDeployChange@8
 OpenShimSetMruRemoteDeployed@8
 OpenShimGetLocalMruDeployStates@12
 OpenShimHoldRemotePose@12
+OpenShimAllPeersMatch@0
+OpenShimMpGateLiftActive@0
