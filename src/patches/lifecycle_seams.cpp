@@ -648,6 +648,8 @@ namespace BZROpenShim
                 ResetMruNetwork();
                 // Remote pose holds are mission-scoped too.
                 ResetRemotePoseHolds();
+                // The AIStrandedCredit co-op opt-in is mission scoped too.
+                ResetAiStrandedCreditMission();
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();
