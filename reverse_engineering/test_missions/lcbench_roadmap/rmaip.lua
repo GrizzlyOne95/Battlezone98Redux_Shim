@@ -37,7 +37,9 @@ local ARMS = {
     alls = { producers = {"svrecy"},          label = "CONTROL: same shape, ONLY stock units" },
     ss2  = { producers = {"svrecy"},          label = "CONTROL: two STOCK units in one account" },
     cc2  = { producers = {"svrecy"},          label = "CONTROL: two CUSTOM units in one account" },
-    ccak = { producers = {"svrecy"},           label = "CONTROL: shipped ccatank.aip verbatim" },
+    -- ccatank.aip builds its own factory (svmuf), which also deploys only on a
+    -- geyser, so the arm leaves free geysers for it.
+    ccak = { producers = {"svrecy"}, spareGeysers = 2, label = "CONTROL: shipped ccatank.aip verbatim" },
 }
 
 local elapsed = 0.0
@@ -276,6 +278,18 @@ function Start()
             (p ~= nil and IsValid(p)) and GetDistance(p, site) or -1.0))
     end
     recycler = producers[1]
+
+    -- Free geysers for producers the AIP builds itself (e.g. the factory).
+    -- Map geysers not taken by a spawned producer count first.
+    local spareWanted = arm.spareGeysers or 0
+    local spareFree = math.max(0, #found - #arm.producers)
+    for i = 1, math.max(0, spareWanted - spareFree) do
+        local g = BuildObject("eggeizr1", 0, Place(180.0, -60.0 + ((#arm.producers + i) * 60.0)))
+        print(string.format("[LCROAD][AIP] SPARE GEYSER slot=%d valid=%s class=%s",
+            i, ValidText(g), tostring(g ~= nil and IsValid(g) and GetClassLabel(g))))
+    end
+    print(string.format("[LCROAD][AIP] SPARE GEYSERS wanted=%d mapFree=%d",
+        spareWanted, spareFree))
 
     Supply()
     EnsureDeployed()
