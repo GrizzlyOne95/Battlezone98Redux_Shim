@@ -105,6 +105,23 @@ Assert-RegexCount `
     -Text $source `
     -Pattern 'DEPRECATED packet duplication is enabled'
 
+foreach ($key in @('NetMinBandwidth', 'NetMinSendIntervalMs', 'NetPingDivisor')) {
+    Assert-RegexCount `
+        -Name "$key is read from [OpenShimSocket] with a NetTune default" `
+        -Text $source `
+        -Pattern ('ReadIniUint\(\s*"OpenShimSocket"\s*,\s*"' + $key + '"\s*,\s*netTune\s*\?')
+
+    Assert-RegexCount `
+        -Name "Shipped profile documents $key" `
+        -Text $ini `
+        -Pattern ('^\s*' + $key + '\s*=\s*\d+\s*$')
+}
+
+Assert-RegexCount `
+    -Name 'Send interval floor stays inside the engine clamp' `
+    -Text $ini `
+    -Pattern '^\s*NetMinSendIntervalMs\s*=\s*(1[6-9]|[2-4]\d|50)\s*$'
+
 Write-Host 'Network correctness baseline validation passed.'
 
 if ($env:GITHUB_STEP_SUMMARY) {

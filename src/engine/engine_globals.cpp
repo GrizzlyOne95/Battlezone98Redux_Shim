@@ -96,6 +96,9 @@ namespace BZROpenShim
             case NetTunable::AutoKickPing:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::AutoKickPing"); });
             case NetTunable::AutoKickLoss:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::AutoKickLoss"); });
             case NetTunable::AutoKickTime:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::AutoKickTime"); });
+            case NetTunable::LimitLowNPPI:      return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::LimitLowNPPI"); });
+            case NetTunable::DivisorPing2NPPI:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::DivisorPing2NPPI"); });
+            case NetTunable::DivisorMPPI2NPPI:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::DivisorMPPI2NPPI"); });
             case NetTunable::GovernorRate:  return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("Net::GovernorRate"); });
             }
             return 0;

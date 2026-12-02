@@ -11,6 +11,7 @@
 #include "matchmaking_server.h"
 #include "hook_engine.h"
 #include "dns_family_policy.h"
+#include "net_send_interval_policy.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -194,6 +195,11 @@ namespace
         { EngineGlobals::NetTunable::AutoKickPing,  "AutoKickPing",    50,   60000 }, // 0x008e8cf8
         { EngineGlobals::NetTunable::AutoKickLoss,  "AutoKickLoss",     1,  100000 }, // 0x008e8bfc
         { EngineGlobals::NetTunable::AutoKickTime,  "AutoKickTime", 1000,  600000 }, // 0x008e8ce4
+        // Send-interval floor (stock 50) and the two divisors (stock 3). The
+        // engine divides by both divisors, so 0 is never plausible.
+        { EngineGlobals::NetTunable::LimitLowNPPI,     "LimitLowNPPI",     4, 333 }, // 0x008e8c00
+        { EngineGlobals::NetTunable::DivisorPing2NPPI, "DivisorPing2NPPI", 1,  64 }, // 0x008e8d00
+        { EngineGlobals::NetTunable::DivisorMPPI2NPPI, "DivisorMPPI2NPPI", 1,  64 }, // 0x008e8c08
     };
 
     enum NetGlobalIndex : size_t
@@ -208,6 +214,9 @@ namespace
         kNgAutoKickPing,
         kNgAutoKickLoss,
         kNgAutoKickTime,
+        kNgLimitLowNPPI,
+        kNgDivisorPing2NPPI,
+        kNgDivisorMPPI2NPPI,
         kNgCount,
     };
 
@@ -277,12 +286,14 @@ namespace
         uint32_t autoKickPing = 2000;
         uint32_t autoKickLoss = 200;
         uint32_t autoKickTime = 60000;
-        uint32_t netMinBandwidth = 16000;
+        uint32_t netMinBandwidth = 48000;
         uint32_t netMaxBandwidth = 320000;
         uint32_t netUpCount = 100;
         uint32_t netDownCount = 50;
         uint32_t netMaxPing = 450;
         uint32_t netMaxPingsLost = 0;
+        uint32_t netMinSendIntervalMs = 32;
+        uint32_t netPingDivisor = 6;
         uint32_t packetLogLimit = kDefaultPacketLogLimit;
         uint32_t packetLogInterval = kDefaultPacketLogInterval;
         uint32_t reorderWindowMs = kDefaultReorderWindowMs;
@@ -366,6 +377,9 @@ namespace
     NetConfig g_Config;
     std::string g_NetIniPath;
     INIT_ONCE g_NetworkInitOnce = INIT_ONCE_STATIC_INIT;
+    // NetMinSendIntervalMs as finally applied: 0 while the optimizer is off,
+    // observation-only, or the key is 0. Read by the send-interval re-clamp.
+    std::atomic<uint32_t> g_SendIntervalFloorMs{ 0 };
 
     SRWLOCK g_SocketLock = SRWLOCK_INIT;
     std::unordered_map<SOCKET, SocketState> g_Sockets;
@@ -974,10 +988,13 @@ namespace
         // MinBandwidth is the collapse floor. The 2026-08-12 session took 54
         // consecutive DownCount steps and bottomed out at 4,150 -> 4,000 B/s --
         // the stock floor, not net.ini's documented 16000, which is how we know
-        // the file was not being applied. 16000 makes that collapse survivable
+        // the file was not being applied. 16000 made that collapse survivable
         // and, as a bonus, lifts the floor out of the cold-start sentinel's
         // reach, which is the structural fix for the misfire rather than the
-        // defensive one.
+        // defensive one. It is now 48000: with NetMinSendIntervalMs at 32 a
+        // peer sends about 1.5x as often, and the send tick (FUN_004b9da0) is
+        // skipped whole while measured bytes/s exceed the cap, which the
+        // governor only raises while usage is above 0.8 x cap.
         //
         // MaxBandwidth at 320000 effectively removes the cap. A lower "safe"
         // ceiling is a regression: sessions have been measured ramping to 79,600
@@ -999,12 +1016,26 @@ namespace
         //
         // MaxPingsLost is left alone by default: no evidence a change helps.
         const bool netTune = ReadIniBool("OpenShimSocket", "NetTune", governorTuning);
-        g_Config.netMinBandwidth = ReadIniUint("OpenShimSocket", "NetMinBandwidth", netTune ? 16000 : 0);
+        g_Config.netMinBandwidth = ReadIniUint("OpenShimSocket", "NetMinBandwidth", netTune ? 48000 : 0);
         g_Config.netMaxBandwidth = ReadIniUint("OpenShimSocket", "NetMaxBandwidth", netTune ? 320000 : 0);
         g_Config.netUpCount = ReadIniUint("OpenShimSocket", "NetUpCount", netTune ? 100 : 0);
         g_Config.netDownCount = ReadIniUint("OpenShimSocket", "NetDownCount", netTune ? 50 : 0);
         g_Config.netMaxPing = ReadIniUint("OpenShimSocket", "NetMaxPing", netTune ? 450 : 0);
         g_Config.netMaxPingsLost = ReadIniUint("OpenShimSocket", "NetMaxPingsLost", 0);
+
+        // Send interval. The host sets every peer's interval to its worst
+        // peer ping / DivisorPing2NPPI, clamped to [LimitLowNPPI, 333]; stock
+        // is ping / 3 floored at 50 ms. NetMinSendIntervalMs becomes this
+        // machine's LimitLowNPPI (clamped to 16..50, rounded down to the
+        // engine's 4 ms step) and NetPingDivisor both divisors. Mixed-lobby
+        // safe: a stock client clamps the host's broadcast to its own 50 ms
+        // floor, and under a stock host Net::ApplySendInterval's re-clamp
+        // lowers our interval to the floor only while the host sits on its own
+        // 50 ms floor (NetSendInterval::ReclampClientSendInterval).
+        g_Config.netMinSendIntervalMs = NetSendInterval::ClampConfiguredIntervalMs(
+            ReadIniUint("OpenShimSocket", "NetMinSendIntervalMs", netTune ? 32 : 0));
+        g_Config.netPingDivisor = NetSendInterval::ClampPingDivisor(
+            ReadIniUint("OpenShimSocket", "NetPingDivisor", netTune ? 6 : 0));
 
         // Report the two halves separately, because they affect different
         // people: the governor half changes how much this client sends, and is
@@ -1012,7 +1043,8 @@ namespace
         // half only does anything when this machine is the host. A parity
         // question is nearly always about one or the other, not both.
         Logf("[OpenShimNet] governor tuning: %s (source=%s) | client/governor=%s "
-             "(MinBandwidth=%u MaxBandwidth=%u UpCount=%u DownCount=%u MaxPing=%u) | "
+             "(MinBandwidth=%u MaxBandwidth=%u UpCount=%u DownCount=%u MaxPing=%u "
+             "MinSendIntervalMs=%u PingDivisor=%u) | "
              "host/autokick=%s (Start=%u Ping=%u Loss=%u Time=%u) | 0 = leave the game's own value alone",
             governorTuning ? "OpenShim" : "Stock",
             governorTuningSource,
@@ -1022,6 +1054,8 @@ namespace
             g_Config.netUpCount,
             g_Config.netDownCount,
             g_Config.netMaxPing,
+            g_Config.netMinSendIntervalMs,
+            g_Config.netPingDivisor,
             autoKickRelax ? "relaxed" : "stock",
             g_Config.autoKickStart,
             g_Config.autoKickPing,
@@ -3464,6 +3498,9 @@ namespace
             { &kNetGlobals[kNgAutoKickPing],  g_Config.autoKickPing, nullptr, 0, false, false },
             { &kNetGlobals[kNgAutoKickLoss],  g_Config.autoKickLoss, nullptr, 0, false, false },
             { &kNetGlobals[kNgAutoKickTime],  g_Config.autoKickTime, nullptr, 0, false, false },
+            { &kNetGlobals[kNgLimitLowNPPI],     g_Config.netMinSendIntervalMs, nullptr, 0, false, false },
+            { &kNetGlobals[kNgDivisorPing2NPPI], g_Config.netPingDivisor, nullptr, 0, false, false },
+            { &kNetGlobals[kNgDivisorMPPI2NPPI], g_Config.netPingDivisor, nullptr, 0, false, false },
         };
 
         // Never write something the sanity gate would reject on read-back anyway:
@@ -3512,7 +3549,8 @@ namespace
 
         Logf("[OpenShimNet] net_globals: version confirmed; asserting "
             "MinBandwidth=%u MaxBandwidth=%u UpCount=%u DownCount=%u MaxPing=%u MaxPingsLost=%u "
-            "AutoKickStart=%u AutoKickPing=%u AutoKickLoss=%u AutoKickTime=%u (0 = leave alone)",
+            "AutoKickStart=%u AutoKickPing=%u AutoKickLoss=%u AutoKickTime=%u "
+            "LimitLowNPPI=%u DivisorPing2NPPI=%u DivisorMPPI2NPPI=%u (0 = leave alone)",
             slots[kNgMinBandwidth].want,
             slots[kNgMaxBandwidth].want,
             slots[kNgUpCount].want,
@@ -3522,7 +3560,10 @@ namespace
             slots[kNgAutoKickStart].want,
             slots[kNgAutoKickPing].want,
             slots[kNgAutoKickLoss].want,
-            slots[kNgAutoKickTime].want);
+            slots[kNgAutoKickTime].want,
+            slots[kNgLimitLowNPPI].want,
+            slots[kNgDivisorPing2NPPI].want,
+            slots[kNgDivisorMPPI2NPPI].want);
 
         while (InterlockedCompareExchange(&g_AutoKickStop, 0, 0) == 0)
         {
@@ -5597,6 +5638,8 @@ namespace
             g_Config.netDownCount = 0;
             g_Config.netMaxPing = 0;
             g_Config.netMaxPingsLost = 0;
+            g_Config.netMinSendIntervalMs = 0;
+            g_Config.netPingDivisor = 0;
             LogShimA(LogLevel::Info, "net",
                 "[OpenShimNet] Socket optimizer disabled; installing observational capture hooks only");
         }
@@ -5663,7 +5706,8 @@ namespace
         const bool wantNetGlobals =
             g_Config.autoKickStart || g_Config.autoKickPing || g_Config.autoKickLoss || g_Config.autoKickTime ||
             g_Config.netMinBandwidth || g_Config.netMaxBandwidth || g_Config.netUpCount ||
-            g_Config.netDownCount || g_Config.netMaxPing || g_Config.netMaxPingsLost;
+            g_Config.netDownCount || g_Config.netMaxPing || g_Config.netMaxPingsLost ||
+            g_Config.netMinSendIntervalMs || g_Config.netPingDivisor;
         if (wantNetGlobals && !g_AutoKickThread)
         {
             InterlockedExchange(&g_AutoKickStop, 0);
@@ -5672,8 +5716,116 @@ namespace
                 LogShimA(LogLevel::Warn, "net", "[OpenShimNet] Failed to start net globals patch thread err=%lu", GetLastError());
         }
 
+        g_SendIntervalFloorMs.store(g_Config.netMinSendIntervalMs, std::memory_order_release);
+
         LogShimA(LogLevel::Info, "net", "[OpenShimNet] Initialization complete");
         return TRUE;
+    }
+
+    // ---- Client re-clamp of the host's send interval -------------------------
+    //
+    // Net::ApplySendInterval 0x00571D00 is __thiscall(Net* this, const int*
+    // payload, unsigned len), ret 8; Net::Receive calls it for every 0x4250
+    // broadcast from the host (every 2 s). It stores the host's interval
+    // (payload byte 4 * 4 ms) into Net::SendInterval, clamped to this machine's
+    // LimitLowNPPI/LimitHiNPPI and floored at Net::InboundGapMax /
+    // DivisorMPPI2NPPI. The detour calls it unchanged, then lowers the stored
+    // value to NetMinSendIntervalMs only when the host sat on the stock 50 ms
+    // floor (NetSendInterval::ReclampClientSendInterval). Code is patched only
+    // through InstallInlineDetour32 at plugin start, like the other net detours
+    // (net_tag_dispatch.cpp); the hook itself only writes .data.
+    namespace
+    {
+        using FnApplySendInterval = void(__thiscall*)(void* net, const int* payload, unsigned len);
+
+        // push ebp / mov ebp,esp / sub esp,0xC; no relative operands.
+        constexpr uint8_t kApplySendIntervalStolen[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+
+        InlineDetour32 g_ApplySendIntervalDetour = {};
+        void* volatile g_ApplySendIntervalOriginal = nullptr;
+        volatile uint32_t* g_SendIntervalAddr = nullptr;
+        volatile uint32_t* g_InboundGapMaxAddr = nullptr;
+        volatile uint32_t* g_DivisorMPPI2NPPIAddr = nullptr;
+        std::atomic<uint32_t> g_ReclampLastLogged{ 0 };
+
+        void ReclampAfterApply(const int* payload, unsigned len)
+        {
+            const uint32_t floorMs = g_SendIntervalFloorMs.load(std::memory_order_acquire);
+            if (floorMs == 0 || !payload || len < 8)
+                return;
+            const uint32_t hostMs = static_cast<uint32_t>(reinterpret_cast<const uint8_t*>(payload)[4]) << 2;
+            const uint32_t stockResult = *g_SendIntervalAddr;
+            // Same signed divide as the engine (cdq / idiv).
+            const int32_t divisor = static_cast<int32_t>(*g_DivisorMPPI2NPPIAddr);
+            const int32_t gap = static_cast<int32_t>(*g_InboundGapMaxAddr);
+            const uint32_t jitterFloor = (divisor > 0 && gap > 0) ? static_cast<uint32_t>(gap / divisor) : 0;
+            const uint32_t result = NetSendInterval::ReclampClientSendInterval(stockResult, hostMs, floorMs, jitterFloor);
+            if (result != stockResult)
+                *g_SendIntervalAddr = result;
+            // Change-only, so the 2 s broadcast does not flood the log.
+            const uint32_t key = (hostMs << 16) | (result & 0xFFFF);
+            if (g_ReclampLastLogged.exchange(key) != key)
+            {
+                LogShimA(LogLevel::Info, "net",
+                    "[OpenShimNet] send_interval: host=%ums engine=%ums jitterFloor=%ums floor=%ums -> %ums",
+                    hostMs, stockResult, jitterFloor, floorMs, result);
+            }
+        }
+
+        void __fastcall ApplySendIntervalHook(void* net, void* /*edx*/, const int* payload, unsigned len)
+        {
+            const FnApplySendInterval original = reinterpret_cast<FnApplySendInterval>(g_ApplySendIntervalOriginal);
+            if (original)
+                original(net, payload, len);
+            __try
+            {
+                ReclampAfterApply(payload, len);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                // The stock apply already ran; losing the re-clamp is harmless.
+            }
+        }
+    }
+
+    void InstallSendIntervalReclampIfPossible()
+    {
+        static std::atomic<bool> done{ false };
+        if (done.exchange(true))
+            return;
+        const uint32_t floorMs = g_SendIntervalFloorMs.load(std::memory_order_acquire);
+        if (floorMs == 0)
+        {
+            LogShimA(LogLevel::Info, "net",
+                "[OpenShimNet] send_interval: re-clamp off (NetMinSendIntervalMs = 0 or optimizer off)");
+            return;
+        }
+        // Literal names so patch_registration_tests can check them against
+        // scripts/patches.json.
+        const uint32_t applyAddr = HookEngine::ResolveNamedAddress("Net::ApplySendInterval");
+        const uint32_t intervalAddr = HookEngine::ResolveNamedAddress("Net::SendInterval");
+        const uint32_t gapAddr = HookEngine::ResolveNamedAddress("Net::InboundGapMax");
+        const uintptr_t divisorAddr = EngineGlobals::NetTunableAddress(EngineGlobals::NetTunable::DivisorMPPI2NPPI);
+        if (!applyAddr || !intervalAddr || !gapAddr || !divisorAddr)
+        {
+            LogShimA(LogLevel::Warn, "net",
+                "[OpenShimNet] send_interval: an address did not resolve; re-clamp not installed");
+            return;
+        }
+        g_SendIntervalAddr = reinterpret_cast<volatile uint32_t*>(static_cast<uintptr_t>(intervalAddr));
+        g_InboundGapMaxAddr = reinterpret_cast<volatile uint32_t*>(static_cast<uintptr_t>(gapAddr));
+        g_DivisorMPPI2NPPIAddr = reinterpret_cast<volatile uint32_t*>(divisorAddr);
+        if (!InstallInlineDetour32(g_ApplySendIntervalDetour, applyAddr, reinterpret_cast<void*>(ApplySendIntervalHook),
+                                   sizeof(kApplySendIntervalStolen), kApplySendIntervalStolen,
+                                   sizeof(kApplySendIntervalStolen), &g_ApplySendIntervalOriginal))
+        {
+            LogShimA(LogLevel::Warn, "net",
+                "[OpenShimNet] send_interval: Net::ApplySendInterval at 0x%08X failed its byte guard; re-clamp not installed",
+                applyAddr);
+            return;
+        }
+        LogShimA(LogLevel::Info, "net",
+            "[OpenShimNet] send_interval: installed Net::ApplySendInterval 0x%08X floor=%ums", applyAddr, floorMs);
     }
 
     void InitializeNetworkOptimizer()

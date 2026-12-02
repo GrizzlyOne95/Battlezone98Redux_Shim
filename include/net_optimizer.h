@@ -9,6 +9,12 @@ namespace BZROpenShim
     // Safe to call once from the shim worker thread after process attach.
     void InitializeNetworkOptimizer();
 
+    // Detours Net::ApplySendInterval so a client under a stock host sends at
+    // net.ini NetMinSendIntervalMs instead of that host's 50 ms floor. Needs
+    // the patches.json resolves and the optimizer's config, so call after
+    // RunPatcher and InitializeNetworkOptimizer. Byte-guarded, fail-closed.
+    void InstallSendIntervalReclampIfPossible();
+
     // Flushes optional network diagnostics before the shim unloads.
     void ShutdownNetworkOptimizer();
     // Existing signature-qualified BZRNet route flag, shared with tunnel DNS guard.
