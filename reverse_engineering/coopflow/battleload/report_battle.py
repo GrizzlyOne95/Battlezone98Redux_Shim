@@ -30,6 +30,7 @@ JERK_BIN_M = 0.05  # must match ERR_BIN in nbattle.lua
 
 def hist_quantile(hist, fraction):
     """Upper bin edge in metres holding the quantile; None when empty. Last bin is overflow (a lower bound)."""
+    hist = [c for c in hist if isinstance(c, (int, float)) and not isinstance(c, bool)]
     total = sum(hist)
     if not total:
         return None

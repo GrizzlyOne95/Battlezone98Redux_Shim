@@ -28,7 +28,8 @@ local ARMY_MAX_PER_CLIENT = 40
 local WARP_MAX_SPEED = 80          -- m/s a unit may legitimately move
 local WARP_SLACK = 10              -- m of tolerance on top of speed * dt
 local WARP_BIG = 25                -- m; warps at least this long also counted
-local ERR_BIN, ERR_BINS = 0.05, 64   -- jerk histogram: 0.05 m bins, last bin is overflow
+local ERR_BIN, ERR_BINS = 0.05, 40   -- jerk histogram: 0.05 m bins, last bin is overflow (>= 1.95 m).
+                                -- Keep <= 47: Probe.Encode truncates arrays past 48 items.
 local ERR_MAX_DT = 0.5                -- s; longer gaps are hitches, not smoothness
 local armyUnits, warpPrev, warpFrame, armyNextSpawn, armyNextOrder = {}, {}, 0, 0, 0
 

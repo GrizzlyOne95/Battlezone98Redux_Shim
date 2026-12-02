@@ -59,8 +59,8 @@ class ReportEvidence(unittest.TestCase):
                                 "ammoDrops": 9, "rSamples": 2000, "rWarps": 4, "rBig": 1, "rMax": 42.5,
                                 "lSamples": 500, "lWarps": 0, "p5": 10, "p6": 10, "p7": 10, "p8": 10,
                                 "rampCompleted": 10, "finished": seconds == 30,
-                                "rJerk": [90, 5, 4, 0, 1] + [0] * 59, "rJerkN": 100, "rJerkMax": 0.21,
-                                "lJerk": [100] + [0] * 63, "lJerkN": 100, "lJerkMax": 0.01}
+                                "rJerk": [90, 5, 4, 0, 1] + [0] * 35 + ["<+2>"], "rJerkN": 100, "rJerkMax": 0.21,
+                                "lJerk": [100] + [0] * 39, "lJerkN": 100, "lJerkMax": 0.01}
                         samples.append({"client": client, "phase": phase,
                             "at": dt.datetime.fromtimestamp(origin + seconds, dt.timezone.utc).isoformat(),
                             "cpuSeconds": seconds * .5, "commandMs": 250, "workingSetBytes": 1000, "state": state})

@@ -30,7 +30,7 @@ function Sample-Battle([string]$Phase) {
 
 # Quantile (upper bin edge, metres) of the 0.05 m display-jerk histogram; $null when empty.
 function Get-JerkQuantile($Hist, [double]$Fraction) {
-    $h = @($Hist); $total = ($h | Measure-Object -Sum).Sum
+    $h = @(@($Hist) | Where-Object { $_ -is [ValueType] -and $_ -isnot [bool] }); $total = ($h | Measure-Object -Sum).Sum
     if (-not $total) { return $null }
     $need = [math]::Max(1, [math]::Ceiling($total * $Fraction)); $seen = 0
     for ($b = 0; $b -lt $h.Count; $b++) { $seen += $h[$b]; if ($seen -ge $need) { return [math]::Round(($b + 1) * 0.05, 2) } }
