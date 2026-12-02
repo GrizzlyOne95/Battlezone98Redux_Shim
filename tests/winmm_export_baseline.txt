@@ -325,3 +325,4 @@ OpenShimSetMruNetworkEnabled@4
 OpenShimPollMruDeployChange@8
 OpenShimSetMruRemoteDeployed@8
 OpenShimGetLocalMruDeployStates@12
+OpenShimHoldRemotePose@12

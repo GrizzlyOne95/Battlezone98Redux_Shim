@@ -306,3 +306,4 @@ EXPORTS
     OpenShimPollMruDeployChange
     OpenShimSetMruRemoteDeployed
     OpenShimGetLocalMruDeployStates
+    OpenShimHoldRemotePose

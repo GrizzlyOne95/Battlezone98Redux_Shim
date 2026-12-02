@@ -19,6 +19,25 @@
 // Step 2 discards the display at the start of every frame, so the blend never
 // feeds back into physics. A sentinel frame keeps the stock result.
 // See reverse_engineering/notes/remote_object_smoothing_20261107.md.
+//
+// Remote pose hold (SDK OpenShimHoldRemotePose, EXU HoldRemotePose): a mission
+// script on every peer can pin another player's remote object to a pose it
+// computes itself. The detour is installed on every compatible build for this,
+// whatever RemoteSmoothingMs says:
+//   - object held this frame: run the step, then write the held pose to the
+//     display transform (obj76+0x20, R:FUN_004deec0:78-92, 169-174) and to
+//     true_transform (GO+0x28, R:FUN_004deec0:142-148), then UpdatePosition
+//     (0x004DB100, R:FUN_004deec0:175). Writing true_transform makes the next
+//     frame's dead reckoning start from the held pose (step 2).
+//   - not held, RemoteSmoothingMs = 0: the original only.
+//   - not held, smoothing on: as above.
+// Holds live in a main-thread table (include/remote_pose_hold_policy.h): a
+// hold lasts through the frame of the last call and the next, then expires;
+// the mission reset seams clear it. Holds are keyed by GameObject* but store
+// the handle too: the hook applies a hold only while the handle still resolves
+// to that GameObject, so a new object allocated at a dead one's address within
+// the grace frame is never moved. The NaN transform guard chains over this
+// detour (nan_transform_guard.cpp); keep the 9-byte stock steal here.
 
 #include "remote_object_smoothing.h"
 
@@ -27,11 +46,14 @@
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
+#include "remote_pose_hold_policy.h"
 #include "remote_smoothing_policy.h"
 #include "shim_log.h"
 
 #include <Windows.h>
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -61,19 +83,24 @@ namespace BZROpenShim
         using FromObj76Fn = void*(__cdecl*)(void* obj);
         using UpdatePositionFn = void(__thiscall*)(void* go);
         using TimeStepFn = float(__cdecl*)();
+        using GameTimeFn = float(__cdecl*)();
 
         InlineDetour32 g_Detour;
         FromObj76Fn g_FromObj76 = nullptr;
         UpdatePositionFn g_UpdatePosition = nullptr;
         TimeStepFn g_TimeStep = nullptr;
+        GameTimeFn g_GameTime = nullptr;
         uint32_t g_IsNetGameAddr = 0;
         double g_TauSeconds = 0.0;
         volatile LONG g_Faulted = 0;
+        bool g_Installed = false;
 
-        // Main thread only.
+        // Main thread only (Simulate and the Lua-driven SDK call).
+        RemotePoseHold::Table g_Holds;
         uint32_t g_Blended = 0;
         uint32_t g_Snapped = 0;
         uint32_t g_Skipped = 0;
+        uint32_t g_Held = 0;
         ULONGLONG g_LastReport = 0;
 
         template <typename T>
@@ -143,25 +170,100 @@ namespace BZROpenShim
             }
         }
 
+        // Writes `pose` as the display transform (obj76+0x20) and the
+        // true_transform (GO+0x28) of a live remote object in a network game,
+        // then reruns UpdatePosition. Each matrix keeps its own pad float.
+        bool WritePose(void* obj, void* go, const RemoteSmoothing::Transform& pose)
+        {
+            constexpr size_t kPositOffset = offsetof(RemoteSmoothing::Transform, p);
+            __try
+            {
+                const auto o = reinterpret_cast<uintptr_t>(obj);
+                const auto g = reinterpret_cast<uintptr_t>(go);
+                if (!At<uint8_t>(g_IsNetGameAddr)) return false;
+                if (At<uint32_t>(o + kObjFlagsOffset) & kObjFlagDeleted) return false;
+                if (At<uint8_t>(g + kGoObjectTypeOffset) != kObjectTypeRemote) return false;
+                std::memcpy(reinterpret_cast<void*>(o + kObjTransformOffset), pose.m, sizeof(pose.m));
+                std::memcpy(reinterpret_cast<void*>(o + kObjTransformOffset + kPositOffset), pose.p, sizeof(pose.p));
+                std::memcpy(reinterpret_cast<void*>(g + kGoTrueTransformOffset), pose.m, sizeof(pose.m));
+                std::memcpy(reinterpret_cast<void*>(g + kGoTrueTransformOffset + kPositOffset), pose.p,
+                            sizeof(pose.p));
+                g_UpdatePosition(go);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                InterlockedExchange(&g_Faulted, 1);
+                return false;
+            }
+        }
+
+        // The pose held for this object this frame, if any.
+        bool LookupHold(void* obj, void*& go, RemoteSmoothing::Transform& pose)
+        {
+            __try
+            {
+                go = g_FromObj76(obj);
+                if (!go) return false;
+                uint32_t handle = 0;
+                const RemoteSmoothing::Transform* held = g_Holds.Lookup(go, g_GameTime(), &handle);
+                if (!held) return false;
+                if (GameObjectFromHandleGog(static_cast<int>(handle)) != go)
+                {
+                    // The held object died and its slot now holds another.
+                    g_Holds.Remove(go);
+                    return false;
+                }
+                pose = *held;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                InterlockedExchange(&g_Faulted, 1);
+                return false;
+            }
+        }
+
         void ReportCounters()
         {
             const ULONGLONG now = GetTickCount64();
             if (now - g_LastReport < 30000) return;
             g_LastReport = now;
-            if (!g_Blended && !g_Snapped && !g_Skipped) return;
+            if (!g_Blended && !g_Snapped && !g_Skipped && !g_Held) return;
             LogShimA(LogLevel::Info, kComponent,
-                     "[RemoteSmoothing] last 30 s: blended=%u snapped=%u skipped=%u",
-                     g_Blended, g_Snapped, g_Skipped);
-            g_Blended = g_Snapped = g_Skipped = 0;
+                     "[RemoteSmoothing] last 30 s: blended=%u snapped=%u skipped=%u held=%u",
+                     g_Blended, g_Snapped, g_Skipped, g_Held);
+            g_Blended = g_Snapped = g_Skipped = g_Held = 0;
         }
 
         void __cdecl SimulateHook(void* obj)
         {
             const auto original = reinterpret_cast<SimulateFn>(g_Detour.trampoline);
-            if (g_Faulted)
+            if (g_Faulted || (g_TauSeconds <= 0.0 && g_Holds.Empty()))
             {
                 original(obj);
                 return;
+            }
+            if (!g_Holds.Empty())
+            {
+                void* go = nullptr;
+                RemoteSmoothing::Transform pose;
+                if (LookupHold(obj, go, pose))
+                {
+                    original(obj);
+                    if (WritePose(obj, go, pose)) ++g_Held;
+                    if (g_Faulted)
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[RemoteSmoothing] fault reading an object; stock path from now on");
+                    else
+                        ReportCounters();
+                    return;
+                }
+                if (g_TauSeconds <= 0.0 || g_Faulted)
+                {
+                    original(obj);
+                    return;
+                }
             }
             Pre pre;
             const bool armed = CapturePrevious(obj, pre);
@@ -188,8 +290,10 @@ namespace BZROpenShim
 
     void InitializeRemoteObjectSmoothing()
     {
+        // Installed on every compatible build: the remote pose hold needs the
+        // detour even with smoothing off (tau 0 then calls straight through
+        // to the original unless the object is held).
         const int tauMs = ReadTauMs();
-        if (tauMs <= 0) return;  // stock; nothing logged for the default
         if (!IsCompatibleGameVersion())
         {
             LogShimA(LogLevel::Warn, kComponent, "[RemoteSmoothing] stands down: unsupported game build");
@@ -203,12 +307,14 @@ namespace BZROpenShim
         uint32_t isRemote = 0;
         uint32_t updatePosition = 0;
         uint32_t isNetGame = 0;
+        uint32_t gameTime = 0;
         const HookEngine::EngineRow rows[] = {
             { "GameObjectSimulate", &simulate },
             { "GameObjectSimulateRemoteCopy", &remoteCopy },
             { "DistributedObjectIsRemote", &isRemote },
             { "GameObjectUpdatePosition", &updatePosition },
             { "IsNetGameFlag", &isNetGame },
+            { "GetGameTime", &gameTime },
         };
         const uint32_t fromObj76 = HookEngine::ResolveNamedAddress("GameObject::FromObj76");
         const uint32_t timeStep = HookEngine::ResolveNamedAddress("TimeStep");
@@ -220,6 +326,7 @@ namespace BZROpenShim
 
         g_FromObj76 = reinterpret_cast<FromObj76Fn>(static_cast<uintptr_t>(fromObj76));
         g_TimeStep = reinterpret_cast<TimeStepFn>(static_cast<uintptr_t>(timeStep));
+        g_GameTime = reinterpret_cast<GameTimeFn>(static_cast<uintptr_t>(gameTime));
         g_UpdatePosition = reinterpret_cast<UpdatePositionFn>(static_cast<uintptr_t>(updatePosition));
         g_IsNetGameAddr = isNetGame;
         g_TauSeconds = tauMs / 1000.0;
@@ -231,8 +338,55 @@ namespace BZROpenShim
                      "[RemoteSmoothing] stands down: entry detour at 0x%08X failed", simulate);
             return;
         }
-        LogShimA(LogLevel::Info, kComponent,
-                 "[RemoteSmoothing] enabled: tau=%d ms (rotation %.0f ms), snap %.0f m, detour 0x%08X",
-                 tauMs, tauMs / RemoteSmoothing::kRotationTauDivisor, RemoteSmoothing::kSnapDistance, simulate);
+        g_Installed = true;
+        if (tauMs > 0)
+            LogShimA(LogLevel::Info, kComponent,
+                     "[RemoteSmoothing] enabled: tau=%d ms (rotation %.0f ms), snap %.0f m, detour 0x%08X",
+                     tauMs, tauMs / RemoteSmoothing::kRotationTauDivisor, RemoteSmoothing::kSnapDistance, simulate);
+        else
+            LogShimA(LogLevel::Info, kComponent,
+                     "[RemoteSmoothing] smoothing off; detour 0x%08X installed for remote pose holds", simulate);
+    }
+
+    bool HoldRemotePose(uint32_t handle, const double (&pos)[3], const float (&rot)[9])
+    {
+        if (!g_Installed || g_Faulted || !handle) return false;
+        RemoteSmoothing::Transform pose{};
+        for (int i = 0; i < 9; ++i) pose.m[i] = rot[i];
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!std::isfinite(pos[i])) return false;
+            pose.p[i] = pos[i];
+        }
+        if (!RemoteSmoothing::IsRotation(pose.m)) return false;
+
+        void* go = GameObjectFromHandleGog(static_cast<int>(handle));
+        if (!go) return false;
+        void* obj = nullptr;
+        if (!Hooks::TryGetGameObjectObj76(go, obj) || !obj) return false;
+        float now = 0.0f;
+        __try
+        {
+            const auto o = reinterpret_cast<uintptr_t>(obj);
+            const auto g = reinterpret_cast<uintptr_t>(go);
+            if (!At<uint8_t>(g_IsNetGameAddr)) return false;
+            if (At<uint32_t>(o + kObjFlagsOffset) & kObjFlagDeleted) return false;
+            if (At<uint8_t>(g + kGoObjectTypeOffset) != kObjectTypeRemote) return false;
+            now = g_GameTime();
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            InterlockedExchange(&g_Faulted, 1);
+            return false;
+        }
+        if (!g_Holds.Set(go, handle, pose, now)) return false;
+        // Whether a script runs before or after this frame's Simulate is
+        // UNVERIFIED, so the pose is written now as well as in the hook.
+        return WritePose(obj, go, pose);
+    }
+
+    void ResetRemotePoseHolds()
+    {
+        g_Holds.Clear();
     }
 }

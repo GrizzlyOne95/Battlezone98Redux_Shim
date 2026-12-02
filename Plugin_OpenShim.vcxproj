@@ -605,6 +605,7 @@
     <ClInclude Include="include\armory_repair_pick.h" />
     <ClInclude Include="include\armory_repair_pick_policy.h" />
     <ClInclude Include="include\remote_object_smoothing.h" />
+    <ClInclude Include="include\remote_pose_hold_policy.h" />
     <ClInclude Include="include\remote_smoothing_policy.h" />
     <ClInclude Include="include\mouse_every_frame.h" />
     <ClInclude Include="include\thread_scheduling.h" />

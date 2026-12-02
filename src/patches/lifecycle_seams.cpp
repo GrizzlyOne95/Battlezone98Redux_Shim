@@ -11,6 +11,7 @@
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "mru_class.h"
+#include "remote_object_smoothing.h"
 #include "scene_mutation_drain.h"
 #include "engine_globals.h"
 #include "game_state.h"
@@ -645,6 +646,8 @@ namespace BZROpenShim
                 ResetProducerRallyPoints();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
+                // Remote pose holds are mission-scoped too.
+                ResetRemotePoseHolds();
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();
