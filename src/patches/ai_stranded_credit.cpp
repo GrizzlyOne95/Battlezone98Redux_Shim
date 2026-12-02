@@ -249,7 +249,9 @@ namespace BZROpenShim
             ResetAllClocks();
             Log(L"[AICREDIT] network-game opt-in %hs by the mission (ini=%hs installed=%hs)\n",
                 allowed ? "set" : "cleared", g_IniEnabled ? "on" : "off", g_Installed ? "yes" : "no");
-            return true;
+            // Report a refusal (kill switch, byte mismatch, failed detour) so the mission can
+            // see that this peer will not move credit, instead of desyncing silently.
+            return !allowed || g_Installed;
         }
 
         // Game thread (mission end seam / EXU reset); the planner tick runs on the
