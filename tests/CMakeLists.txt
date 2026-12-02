@@ -61,6 +61,10 @@ add_executable(remote_smoothing_policy_tests remote_smoothing_policy_tests.cpp)
 target_include_directories(remote_smoothing_policy_tests PRIVATE ../include)
 target_compile_features(remote_smoothing_policy_tests PRIVATE cxx_std_14)
 add_test(NAME remote_smoothing_policy_tests COMMAND remote_smoothing_policy_tests)
+add_executable(remote_pose_hold_policy_tests remote_pose_hold_policy_tests.cpp)
+target_include_directories(remote_pose_hold_policy_tests PRIVATE ../include)
+target_compile_features(remote_pose_hold_policy_tests PRIVATE cxx_std_14)
+add_test(NAME remote_pose_hold_policy_tests COMMAND remote_pose_hold_policy_tests)
 
 if(WIN32)
     execute_process(COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File

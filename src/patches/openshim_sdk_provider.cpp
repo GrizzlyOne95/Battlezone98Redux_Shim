@@ -17,6 +17,7 @@
 #include "shim_log.h"
 #include "hook_engine.h"
 #include "mru_class.h"
+#include "remote_object_smoothing.h"
 #include <cstdio>
 
 extern "C" BOOL WINAPI OpenShimImpl_GetNetworkTrafficSnapshot(void* output, DWORD size);
@@ -164,6 +165,16 @@ extern "C" BOOL WINAPI OpenShimImpl_SetAiHold(int handle, BOOL hold)
 extern "C" BOOL WINAPI OpenShimImpl_SetRallyPointsAllowedInNetwork(BOOL allowed)
 {
     return BZROpenShim::SetRallyPointsAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_HoldRemotePose(void* go, const double* pos, const float* rot)
+{
+    if (!go || !pos || !rot)
+        return FALSE;
+    return BZROpenShim::HoldRemotePose(go, *reinterpret_cast<const double(*)[3]>(pos),
+                                       *reinterpret_cast<const float(*)[9]>(rot))
+               ? TRUE
+               : FALSE;
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_SetMruNetworkEnabled(BOOL enabled)
@@ -890,6 +901,7 @@ namespace
         .OpenShimImpl_PollMruDeployChange = OpenShimImpl_PollMruDeployChange,
         .OpenShimImpl_SetMruRemoteDeployed = OpenShimImpl_SetMruRemoteDeployed,
         .OpenShimImpl_GetLocalMruDeployStates = OpenShimImpl_GetLocalMruDeployStates,
+        .OpenShimImpl_HoldRemotePose = OpenShimImpl_HoldRemotePose,
     };
 
     // Designated initializers enforce order but not completeness: a slot left
