@@ -28,6 +28,8 @@ local ARMY_MAX_PER_CLIENT = 40
 local WARP_MAX_SPEED = 80          -- m/s a unit may legitimately move
 local WARP_SLACK = 10              -- m of tolerance on top of speed * dt
 local WARP_BIG = 25                -- m; warps at least this long also counted
+local ERR_BIN, ERR_BINS = 0.05, 64   -- jerk histogram: 0.05 m bins, last bin is overflow
+local ERR_MAX_DT = 0.5                -- s; longer gaps are hitches, not smoothness
 local armyUnits, warpPrev, warpFrame, armyNextSpawn, armyNextOrder = {}, {}, 0, 0, 0
 
 function ArmyTeamForHuman(human)
@@ -60,7 +62,10 @@ function ArmySlotPosition(team, slot)
     return SetVector(x, 0, z)
 end
 
--- Returns sampled, warpDistance (nil when the jump is within plausible speed).
+-- Returns sampled, warpDistance (nil when the jump is within plausible speed),
+-- jerkMetres (nil unless two contiguous intervals exist and this one is not a warp).
+-- jerkMetres = |position - (lastPosition + lastVelocity * dt)|: how far the drawn
+-- position departs from constant-velocity motion; ~0 when drawn smoothly.
 -- First sample, unseen-last-frame objects and repeated timestamps are skipped.
 function WarpObserve(prev, h, p, now, frame)
     local e = prev[h]
@@ -70,15 +75,41 @@ function WarpObserve(prev, h, p, now, frame)
     end
     local contiguous = e.frame == frame - 1
     if contiguous and now <= e.t then e.frame = frame; return false end
-    local sampled, warp = false, nil
+    local sampled, warp, jerk = false, nil, nil
+    local dt = now - e.t
     if contiguous then
         local dx, dy, dz = p.x - e.x, p.y - e.y, p.z - e.z
         local d = math.sqrt(dx * dx + dy * dy + dz * dz)
         sampled = true
-        if d > WARP_MAX_SPEED * (now - e.t) + WARP_SLACK then warp = d end
+        if d > WARP_MAX_SPEED * dt + WARP_SLACK then
+            warp = d
+            e.vx = nil
+        else
+            if e.vx and dt <= ERR_MAX_DT then
+                local ex, ey, ez = dx - e.vx * dt, dy - e.vy * dt, dz - e.vz * dt
+                jerk = math.sqrt(ex * ex + ey * ey + ez * ez)
+            end
+            e.vx, e.vy, e.vz = dx / dt, dy / dt, dz / dt
+        end
+    else
+        e.vx = nil
     end
     e.x, e.y, e.z, e.t, e.frame = p.x, p.y, p.z, now, frame
-    return sampled, warp
+    return sampled, warp, jerk
+end
+
+local function jerkRecord(a, k, jerk)
+    local hist = a[k .. "Jerk"]
+    local bin = math.min(ERR_BINS, math.floor(jerk / ERR_BIN) + 1)
+    hist[bin] = hist[bin] + 1
+    a[k .. "JerkN"] = a[k .. "JerkN"] + 1
+    a[k .. "JerkMax"] = math.max(a[k .. "JerkMax"], jerk)
+end
+
+local function newJerkHist()
+    local t = {}
+    for i = 1, ERR_BINS do t[i] = 0 end
+    return t
 end
 
 local function armyScan(now, wantEnemies)
@@ -94,10 +125,11 @@ local function armyScan(now, wantEnemies)
                 if vehicleOdfs[GetOdf(h)] then
                     alive[team - 4] = alive[team - 4] + 1
                     local own = team == a.team
-                    local sampled, warp = WarpObserve(warpPrev, h, GetPosition(h), now, warpFrame)
+                    local sampled, warp, jerk = WarpObserve(warpPrev, h, GetPosition(h), now, warpFrame)
                     if sampled then
                         local k = own and "l" or "r"
                         a[k .. "Samples"] = a[k .. "Samples"] + 1
+                        if jerk then jerkRecord(a, k, jerk) end
                         if warp then
                             a[k .. "Warps"], a[k .. "Dist"] = a[k .. "Warps"] + 1, a[k .. "Dist"] + warp
                             a[k .. "Max"] = math.max(a[k .. "Max"], warp)
@@ -197,7 +229,8 @@ function ArmyBegin(perClient, seconds, humanTeam)
         alive = 0, deaths = 0, damageEvents = 0, ammoDrops = 0, orders = 0, craft = 0,
         a5 = 0, a6 = 0, a7 = 0, a8 = 0, p5 = 0, p6 = 0, p7 = 0, p8 = 0,
         lSamples = 0, lWarps = 0, lDist = 0, lMax = 0, lBig = 0,
-        rSamples = 0, rWarps = 0, rDist = 0, rMax = 0, rBig = 0}
+        rSamples = 0, rWarps = 0, rDist = 0, rMax = 0, rBig = 0,
+        lJerk = newJerkHist(), lJerkN = 0, lJerkMax = 0, rJerk = newJerkHist(), rJerkN = 0, rJerkMax = 0}
     armyUnits, warpPrev, warpFrame, armyNextSpawn, armyNextOrder = {}, {}, 0, 0, 0
     armyAlliances()
     return true
