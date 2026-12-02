@@ -188,6 +188,10 @@ try {
     Write-Host "[run] staged CR from $CampaignContent ($contentCommit)"
 
     # ----------------------------------------------------------- server --
+    # The server repo moved its analyzer into tools/ (server #30); accept either layout.
+    $healthAnalyzer = @('tools\native_network_health.py', 'native_network_health.py') |
+        ForEach-Object { Join-Path $ServerRepo $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($Clients -gt 2 -and -not $healthAnalyzer) { throw "native_network_health.py not found under $ServerRepo" }
     $serverLog = Join-Path $runDir 'server.log'
     $serverArgs = @('server.py', '--ws-host', '127.0.0.1', '--udp-host', '127.0.0.1', '--relay-host', '127.0.0.1',
                     '--health-host', '127.0.0.1', '--state-file', (Join-Path $runDir 'server-state.json'), '--log-level', 'DEBUG')
@@ -248,7 +252,7 @@ try {
         scenarioArgs = $ScenarioArgs
         serverCommit = (git -C $ServerRepo rev-parse HEAD)
         serverSha256 = (Get-FileHash -LiteralPath (Join-Path $ServerRepo 'server.py')).Hash
-        nativeHealthAnalyzerSha256 = if ($Clients -gt 2) { (Get-FileHash -LiteralPath (Join-Path $ServerRepo 'native_network_health.py')).Hash } else { $null }
+        nativeHealthAnalyzerSha256 = if ($Clients -gt 2) { (Get-FileHash -LiteralPath $healthAnalyzer).Hash } else { $null }
         relayPairPorts = ($Clients -gt 2)
         impair = $Impair
         maxNetworkLogging = [bool]$MaxNetworkLogging
@@ -362,7 +366,7 @@ try {
             # detect the game's sustained rejection of newer position/ping data.
             $healthPath = Join-Path $runDir 'native-network-health.json'
             try {
-                & $Python (Join-Path $ServerRepo 'native_network_health.py') --run-dir $runDir --clients $Clients --json-out $healthPath | Out-Host
+                & $Python $healthAnalyzer --run-dir $runDir --clients $Clients --json-out $healthPath | Out-Host
                 $healthExit = $LASTEXITCODE
                 $health = Get-Content -LiteralPath $healthPath -Raw | ConvertFrom-Json
                 Add-CRFlowCheck 'native peers have no sustained post-loading sequence rejection' ($healthExit -eq 0 -and $health.status -eq 'pass') @{ status = $health.status; report = $healthPath }
