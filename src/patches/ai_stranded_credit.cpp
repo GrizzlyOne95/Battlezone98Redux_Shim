@@ -18,12 +18,24 @@
 //     feeds no new credit, and accounts below cost stay there forever.
 //
 // Fix: detour the planner tick. After the original runs, if the team has gone
-// 60 s of game time without a purchase (spent +0xB8 unchanged), move credit
+// 60 s of game time without a purchase, move credit
 // from accounts with no pending node into pending nodes it makes affordable
 // (AiStrandedCreditPolicy::Compute), at most once per 60 s per team. Only
 // credit[1..31] (+0xBC + a*4) is written; their sum, credit[0], the plan
 // (+0x60/+0xB4), the node list (+0x264/+0x26C), the counters and unit records
 // are read-only here.
+//
+// Purchase signal: the credit debit AIBuild_CreditDebit FUN_0068ff30(team,
+// account, cost) is detoured and counts one purchase per call. Its sole caller is
+// the node purchase FUN_00690fc0.c:46, once per consumed node, and that function
+// runs only inside the planner tick (FUN_006927b0.c:23-25 -> 00692700 / 006925e0 /
+// 00691a60 -> 006919a0). The AI struct's +0xB8 is NOT a purchase signal: it is the
+// "Prespent Allowance" (FUN_006928f0.c:13), += cost per consumed node
+// (FUN_00690fc0.c:48) and -= cost when the build starts (FUN_0068ffb0.c:9, from
+// Build_ConstructUnit 006a4230.c:34 / Build 006a4380.c:34) in the same tick, so a
+// unit purchase nets 0 there. AIBuild_ConstructionBegin 0x00690570 fires at the same
+// point (FUN_00690fc0.c:45) but is detoured only by the opt-in TraceAIBuildLedger
+// diagnostic; the debit has no other detour.
 //
 // Multiplayer: AI planning is part of the simulation and every peer runs it, so
 // the fix stands down in a network game unless the running mission opts in on
@@ -31,7 +43,7 @@
 // scoped, cleared at mission end and by the EXU mission-hook reset). Once a
 // mission opts in, the mission decides and each player's [Fixes]
 // AIStrandedCredit is ignored, so every peer runs the same rule. Everything the
-// decision reads is simulation state: game time (GetGameTime), spent, credits,
+// decision reads is simulation state: game time (GetGameTime), debit calls, credits,
 // the node list, and a per-team clock reset by SetAIP's CreditDistribute
 // (0x00692990, reached from AI_Team::SetPlan FUN_00695560 via FUN_00692d70.c:26),
 // by the opt-in call and at the mission seams. No heap pointer is compared.
@@ -57,7 +69,6 @@ namespace BZROpenShim
 
             constexpr int kTeamCount = 16;
             constexpr uintptr_t kAiTeam = 0x00;         // int team number
-            constexpr uintptr_t kAiSpent = 0xB8;        // int, += cost per consumed node
             constexpr uintptr_t kAiCredits = 0xBC;      // int [32], account 0 = team total
             constexpr uintptr_t kAiBudgetValid = 0x240; // int, 0 = no split (FUN_00692d70)
             constexpr uintptr_t kAiNodeCount = 0x264;   // int
@@ -70,12 +81,15 @@ namespace BZROpenShim
             using FnCostOfObject = int(__cdecl*)(unsigned type);
             using FnGetGameTime = float(__cdecl*)();
             using FnCreditDistribute = void(__cdecl*)(int team);
+            using FnCreditDebit = void(__cdecl*)(int team, int account, int cost);
 
             // push ebp; mov ebp,esp; sub esp,8; mov eax,[ebp+8] (next: push eax; call rel32).
             const uint8_t kPlannerTickPrologue[9] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8B, 0x45, 0x08 };
             const uint8_t kCostOfObjectPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
             // push ebp; mov ebp,esp; sub esp,0Ch; mov eax,[ebp+8] (next: mov ecx,[0x00920F04]).
             const uint8_t kCreditDistributePrologue[9] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x8B, 0x45, 0x08 };
+            // push ebp; mov ebp,esp; push ecx; mov eax,[ebp+8] (next: mov ecx,[0x00920F04]).
+            const uint8_t kCreditDebitPrologue[7] = { 0x55, 0x8B, 0xEC, 0x51, 0x8B, 0x45, 0x08 };
 
             bool g_ConfigRead = false;
             bool g_IniEnabled = false; // [Fixes] AIStrandedCredit; decides in single player only
@@ -89,14 +103,43 @@ namespace BZROpenShim
             FnPlannerTick g_OrigTick = nullptr;
             InlineDetour32 g_DistributeDetour;
             FnCreditDistribute g_OrigDistribute = nullptr;
+            InlineDetour32 g_DebitDetour;
+            FnCreditDebit g_OrigDebit = nullptr;
 
             // Game thread only (AI_Process).
             Policy::TeamClock g_Clock[kTeamCount];
+            Policy::NoMoveLog g_NoMoveLog[kTeamCount];
+            uint32_t g_Debits[kTeamCount] = {}; // credit debits (purchases) per team, wraps
 
             void ResetAllClocks()
             {
                 for (int team = 0; team < kTeamCount; ++team)
+                {
                     g_Clock[team] = Policy::TeamClock{};
+                    g_NoMoveLog[team] = Policy::NoMoveLog{};
+                }
+            }
+
+            // Why an expired stall moved nothing (NoMoveLog reasons; 0 is reserved).
+            enum NoMoveReason : int
+            {
+                kMoved = 0,
+                kBudgetNotSplit = 1,
+                kNodeCountOutOfRange = 2,
+                kNoDeficit = 3,
+                kReadFault = 4,
+            };
+
+            const char* NoMoveReasonText(int reason)
+            {
+                switch (reason)
+                {
+                case kBudgetNotSplit: return "budget not split (+0x240 = 0)";
+                case kNodeCountOutOfRange: return "node count out of range";
+                case kNoDeficit: return "no deficit (no idle credit, or no pending node it can fund)";
+                case kReadFault: return "read fault";
+                default: return "?";
+                }
             }
 
             bool Active()
@@ -126,16 +169,18 @@ namespace BZROpenShim
             }
 
             // Reads the nodes and credits, plans, and applies the move. SEH-guarded:
-            // the node array's allocation is inferred, not pinned.
-            bool Rebalance(uint8_t* ai, Policy::Plan& plan)
+            // the node array's allocation is inferred, not pinned. Returns kMoved or
+            // the reason nothing moved; count gets the node count read.
+            int Rebalance(uint8_t* ai, Policy::Plan& plan, int& count)
             {
+                count = 0;
                 __try
                 {
                     if (*reinterpret_cast<const int*>(ai + kAiBudgetValid) == 0)
-                        return false;
-                    const int count = *reinterpret_cast<const int*>(ai + kAiNodeCount);
+                        return kBudgetNotSplit;
+                    count = *reinterpret_cast<const int*>(ai + kAiNodeCount);
                     if (count <= 0 || count > kMaxNodes)
-                        return false;
+                        return kNodeCountOutOfRange;
                     Policy::Node nodes[kMaxNodes];
                     for (int i = 0; i < count; ++i)
                     {
@@ -152,14 +197,14 @@ namespace BZROpenShim
                         snapshot[a] = credit[a];
                     plan = Policy::Compute(snapshot, nodes, count);
                     if (plan.moved <= 0)
-                        return false;
+                        return kNoDeficit;
                     for (int a = 1; a < Policy::kAccounts; ++a)
                         credit[a] += plan.delta[a];
-                    return true;
+                    return kMoved;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
-                    return false;
+                    return kReadFault;
                 }
             }
 
@@ -171,12 +216,18 @@ namespace BZROpenShim
                     g_OrigTick(aiPtr);
                     return;
                 }
-                const int spentBefore = *reinterpret_cast<const int*>(ai + kAiSpent);
-                g_OrigTick(aiPtr);
                 const int team = *reinterpret_cast<const int*>(ai + kAiTeam);
                 if (team < 0 || team >= kTeamCount)
+                {
+                    g_OrigTick(aiPtr);
                     return;
-                const bool purchased = *reinterpret_cast<const int*>(ai + kAiSpent) != spentBefore;
+                }
+                // Every debit of this team happens inside this call (see the header).
+                const uint32_t debitsBefore = g_Debits[team];
+                g_OrigTick(aiPtr);
+                const bool purchased = g_Debits[team] != debitsBefore;
+                if (purchased)
+                    Policy::ClearNoMoveLog(g_NoMoveLog[team]);
                 // Simulation time, not wall time: every peer of an opted-in network
                 // game must decide on the same tick, and a pause must not count.
                 const float gameTime = g_GameTime();
@@ -184,9 +235,19 @@ namespace BZROpenShim
                 if (!Policy::OnPlannerTick(g_Clock[team], nowMs, purchased))
                     return;
                 Policy::Plan plan;
-                if (!Rebalance(ai, plan))
+                int count = 0;
+                const int reason = Rebalance(ai, plan, count);
+                if (reason != kMoved)
+                {
+                    // Decision log: the stall expired but nothing moved. Change-only,
+                    // at most once per 60 s per team.
+                    if (Policy::ShouldLogNoMove(g_NoMoveLog[team], nowMs, reason))
+                        Log(L"[AICREDIT] team=%d stalled %llus, moved=0: %hs (nodes=%d)\n", team,
+                            static_cast<unsigned long long>(g_Clock[team].stalledMs / 1000), NoMoveReasonText(reason), count);
                     return;
+                }
                 Policy::OnMoved(g_Clock[team]);
+                Policy::ClearNoMoveLog(g_NoMoveLog[team]);
                 char from[128], to[128];
                 FormatMask(plan.fromMask, from, sizeof(from));
                 FormatMask(plan.toMask, to, sizeof(to));
@@ -199,17 +260,29 @@ namespace BZROpenShim
             {
                 g_OrigDistribute(team);
                 if (team >= 0 && team < kTeamCount)
+                {
                     g_Clock[team] = Policy::TeamClock{};
+                    g_NoMoveLog[team] = Policy::NoMoveLog{};
+                }
+            }
+
+            // AIBuild_CreditDebit: one call per purchased node (FUN_00690fc0.c:46).
+            void __cdecl CreditDebitHook(int team, int account, int cost)
+            {
+                g_OrigDebit(team, account, cost);
+                if (team >= 0 && team < kTeamCount)
+                    ++g_Debits[team];
             }
 
             bool InstallHooks()
             {
-                uint32_t fnTick = 0, fnCost = 0, fnTime = 0, fnDistribute = 0;
+                uint32_t fnTick = 0, fnCost = 0, fnTime = 0, fnDistribute = 0, fnDebit = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AiBuildPlannerTick", &fnTick },
                     { "AiBuildCostOfObject", &fnCost },
                     { "GetGameTime", &fnTime },
                     { "AiBuildCreditDistribute", &fnDistribute },
+                    { "AiBuildCreditDebit", &fnDebit },
                 };
                 if (!HookEngine::BindEngineRows("AI stranded credit", rows))
                     return false;
@@ -227,6 +300,14 @@ namespace BZROpenShim
                                            reinterpret_cast<void* volatile*>(&g_OrigDistribute)))
                 {
                     Log(L"[AICREDIT] CreditDistribute detour failed; fix disabled\n");
+                    return false;
+                }
+                // Purchase signal next: without it every tick would read as a stall.
+                if (!InstallInlineDetour32(g_DebitDetour, fnDebit, reinterpret_cast<void*>(CreditDebitHook),
+                                           sizeof(kCreditDebitPrologue), kCreditDebitPrologue, sizeof(kCreditDebitPrologue),
+                                           reinterpret_cast<void* volatile*>(&g_OrigDebit)))
+                {
+                    Log(L"[AICREDIT] CreditDebit detour failed; fix disabled\n");
                     return false;
                 }
                 if (!InstallInlineDetour32(g_TickDetour, fnTick, reinterpret_cast<void*>(PlannerTickHook),

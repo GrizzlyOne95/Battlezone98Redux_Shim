@@ -159,5 +159,32 @@ namespace BZROpenShim
         {
             clock.sinceMoveMs = 0;
         }
+
+        // Decision log gate for a stall that expired but moved nothing. The stall
+        // check then repeats every planner tick, so the line is change-only (a new
+        // reason, or the first after a purchase or a move) and at most once per
+        // kMinIntervalMs of game time per team.
+        struct NoMoveLog
+        {
+            int lastReason = 0; // 0 = nothing logged since the last purchase or move
+            uint64_t lastLogMs = 0;
+        };
+
+        inline bool ShouldLogNoMove(NoMoveLog& log, uint64_t nowMs, int reason)
+        {
+            if (reason == log.lastReason)
+                return false;
+            if (log.lastReason != 0 && nowMs >= log.lastLogMs && nowMs - log.lastLogMs < kMinIntervalMs)
+                return false;
+            log.lastReason = reason;
+            log.lastLogMs = nowMs;
+            return true;
+        }
+
+        // A purchase or a move ends the episode; the next no-move logs again.
+        inline void ClearNoMoveLog(NoMoveLog& log)
+        {
+            log.lastReason = 0;
+        }
     }
 }

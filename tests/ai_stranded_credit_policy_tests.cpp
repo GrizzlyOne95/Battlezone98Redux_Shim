@@ -175,6 +175,18 @@ namespace
         Check(!P::OnPlannerTick(clock, 600000, false), "a long gap counts as kMaxTickGapMs");
         Check(clock.stalledMs == P::kMaxTickGapMs, "gap capped");
     }
+
+    void TestNoMoveLogIsChangeOnlyAndRateLimited()
+    {
+        P::NoMoveLog log;
+        Check(P::ShouldLogNoMove(log, 60000, 1), "first no-move logs");
+        Check(!P::ShouldLogNoMove(log, 60500, 1), "same reason next tick is silent");
+        Check(!P::ShouldLogNoMove(log, 61000, 2), "a new reason within 60 s of the last line waits");
+        Check(!P::ShouldLogNoMove(log, 600000, 1), "same reason stays silent later");
+        Check(P::ShouldLogNoMove(log, 600500, 2), "a new reason 60 s after the last line logs");
+        P::ClearNoMoveLog(log);
+        Check(P::ShouldLogNoMove(log, 601000, 2), "after a purchase or move the next no-move logs");
+    }
 }
 
 int main()
@@ -190,6 +202,7 @@ int main()
     TestSkippedNodeReservesNothing();
     TestThrottle();
     TestPauseDoesNotRunStallClock();
+    TestNoMoveLogIsChangeOnlyAndRateLimited();
 
     if (OpenShimTest::FailureCount() != 0)
     {

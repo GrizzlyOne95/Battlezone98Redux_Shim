@@ -5403,13 +5403,19 @@
       "name": "AiBuildPlannerTick",
       "address": "0x006927B0",
       "expected": "55 8B EC 83 EC 08 8B 45 08 50 E8",
-      "identity": "AIP planner tick (FUN_006927b0, cdecl(ai), plain ret; sole caller AI_Process FUN_0068f970 per AI team at 0x0068F9FB, followed by add esp,4). When the plan (+0xB4) is set it rebuilds the node list (FUN_00690e80) and buys nodes (FUN_00692700/006925e0/00691a60 -> FUN_00690fc0, which adds each cost to spent +0xB8). AIStrandedCredit detours it; first 9 bytes relocated, the call at +0xA is left in place. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
+      "identity": "AIP planner tick (FUN_006927b0, cdecl(ai), plain ret; sole caller AI_Process FUN_0068f970 per AI team at 0x0068F9FB, followed by add esp,4). When the plan (+0xB4) is set it rebuilds the node list (FUN_00690e80) and buys nodes (FUN_00692700/006925e0/00691a60 -> FUN_00690fc0, which debits each node's cost through AiBuildCreditDebit). AIStrandedCredit detours it; first 9 bytes relocated, the call at +0xA is left in place. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
     },
     {
       "name": "AiBuildCreditDistribute",
       "address": "0x00692990",
       "expected": "55 8B EC 83 EC 0C 8B 45 08 8B 0D 04 0F 92 00",
       "identity": "AIBuild_CreditDistribute (FUN_00692990, cdecl(team), plain ret; logs \"AIBuild_CreditDistribute team %d\"): zeroes the team's 32 credit accounts and re-adds the total through CreditAdd 0x00692BA0. Reached from AI_Team::SetPlan FUN_00695560 via the budget setup FUN_00692d70.c:26, i.e. on every SetAIP. AIStrandedCredit detours it to restart that team's stall clock; first 9 bytes relocated. Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
+    },
+    {
+      "name": "AiBuildCreditDebit",
+      "address": "0x0068FF30",
+      "expected": "55 8B EC 51 8B 45 08 8B 0D 04 0F 92 00",
+      "identity": "AIBuild_CreditDebit (FUN_0068ff30, cdecl(team, account, cost), plain ret): account 0 forwards to FUN_00690150, else credit[account] -= cost and credit[0] -= cost (FUN_0068ff30.c:12-13). Sole caller the node purchase FUN_00690fc0.c:46 (once per consumed node, beside AIBuild_ConstructionBegin at :45), which runs only inside the planner tick (FUN_006927b0.c:23-25). AIStrandedCredit detours it as its per-team purchase signal; first 7 bytes relocated (forward branches only). Exact GOG Redux 2.2.301 bytes read from the shipped exe 2026-12-01."
     },
     {
       "name": "AiCountsTableSizeA",
