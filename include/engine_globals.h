@@ -51,6 +51,9 @@ namespace BZROpenShim
             AutoKickPing,
             AutoKickLoss,
             AutoKickTime,
+            LimitLowNPPI,
+            DivisorPing2NPPI,
+            DivisorMPPI2NPPI,
             GovernorRate,
         };
         uintptr_t NetTunableAddress(NetTunable which);
