@@ -15,6 +15,9 @@
 namespace
 {
     using BZROpenShim::Crc32Update;
+    using BZROpenShim::SanitizeCommandLine;
+    using BZROpenShim::SanitizeContext;
+    using BZROpenShim::SanitizeLogText;
     using BZROpenShim::StoreZipWriter;
 
     uint32_t Get32(const std::vector<unsigned char>& b, size_t at)
@@ -99,12 +102,130 @@ namespace
         DeleteFileW(source.c_str());
         DeleteFileW(zipPath.c_str());
     }
+
+    void TestSanitizeNetworkAndVersions()
+    {
+        SanitizeContext ctx;
+        const std::string line =
+            "[2026-12-02T08:22:12.002Z] OpenShim 1.0.0.83 v1.0.0.82 sendto remote=91.222.185.219:514 "
+            "local=127.0.0.1:52075 peer=[fe80::1]:52075 v6=2001:db8::1 mac=00:1A:2B:3C:4D:5E";
+        const std::string out = SanitizeLogText(line, ctx);
+        CHECK(out.find("91.222.185.219") == std::string::npos);
+        CHECK(out.find("127.0.0.1") == std::string::npos);
+        CHECK(out.find("fe80::1") == std::string::npos);
+        CHECK(out.find("2001:db8::1") == std::string::npos);
+        CHECK(out.find("00:1A:2B:3C:4D:5E") == std::string::npos);
+        CHECK(out.find("[REDACTED_IP]:514") != std::string::npos);
+        CHECK(out.find("[REDACTED_IP]:52075") != std::string::npos);
+        CHECK(out.find("[REDACTED_IPV6]:52075") != std::string::npos);
+        CHECK(out.find("[REDACTED_MAC]") != std::string::npos);
+        // Timestamps and version strings stay readable.
+        CHECK(out.find("08:22:12.002Z") != std::string::npos);
+        CHECK(out.find("OpenShim 1.0.0.83") != std::string::npos);
+        CHECK(out.find("v1.0.0.82") != std::string::npos);
+    }
+
+    void TestSanitizeTokensPathsIdsAndNames()
+    {
+        SanitizeContext ctx;
+        ctx.username = "ian";
+        ctx.computerName = "WORKSTATION-99";
+        ctx.extraNames = { "GrizzlyOne" };
+
+        const std::string text =
+            "path=C:\\Users\\Alice\\Games\\BZR unix=/home/bob/.local/share "
+            "Authorization: Bearer tok_secret_abc \"api_key\": \"k123\" password=hunter2 "
+            "email=alice@example.com steam=76561198012345678 gogid=987654 "
+            "nickname=PilotBob campaign=misn03 user=ian host=WORKSTATION-99 "
+            "GrizzlyOne joined name='patch_ok'";
+        const std::string out = SanitizeLogText(text, ctx);
+        CHECK(out.find("Alice") == std::string::npos);
+        CHECK(out.find("/home/bob") == std::string::npos);
+        CHECK(out.find("tok_secret_abc") == std::string::npos);
+        CHECK(out.find("k123") == std::string::npos);
+        CHECK(out.find("hunter2") == std::string::npos);
+        CHECK(out.find("alice@example.com") == std::string::npos);
+        CHECK(out.find("76561198012345678") == std::string::npos);
+        CHECK(out.find("987654") == std::string::npos);
+        CHECK(out.find("PilotBob") == std::string::npos);
+        CHECK(out.find("WORKSTATION-99") == std::string::npos);
+        CHECK(out.find("GrizzlyOne") == std::string::npos);
+        CHECK(out.find("C:\\Users\\[USER]\\Games\\BZR") != std::string::npos);
+        CHECK(out.find("/home/[USER]/.local/share") != std::string::npos);
+        // Word-bounded replacement must not corrupt "campaign" when username is "ian",
+        // and general logs keep patch name='patch_ok'.
+        CHECK(out.find("campaign=misn03") != std::string::npos);
+        CHECK(out.find("name='patch_ok'") != std::string::npos);
+
+        // INI mode redacts bare name=/host= keys too.
+        const std::string iniOut = SanitizeLogText("name=PilotBob\nSteamTunnelHost=relay.example.net\n", ctx, true);
+        CHECK(iniOut.find("PilotBob") == std::string::npos);
+        CHECK(iniOut.find("relay.example.net") == std::string::npos);
+    }
+
+    void TestSanitizeCommandLine()
+    {
+        SanitizeContext ctx;
+        ctx.username = "Alice";
+        const std::string cmd =
+            "\"C:\\Users\\Alice\\BZR\\battlezone98redux.exe\" -connect 68.183.35.188:1338 "
+            "-password \"my secret\" --token=abc123 -name PilotBob -windowed";
+        const std::string out = SanitizeCommandLine(cmd, ctx);
+        CHECK(out.find("Alice") == std::string::npos);
+        CHECK(out.find("68.183.35.188") == std::string::npos);
+        CHECK(out.find("my secret") == std::string::npos);
+        CHECK(out.find("abc123") == std::string::npos);
+        CHECK(out.find("PilotBob") == std::string::npos);
+        CHECK(out.find("-windowed") != std::string::npos);
+    }
+
+    void TestAddSanitizedFileWritesValidZip()
+    {
+        const std::wstring source = TempPath(L"openshim_bundle_sanitize_src.log");
+        const std::wstring zipPath = TempPath(L"openshim_bundle_sanitize.zip");
+        {
+            std::ofstream out(source, std::ios::binary);
+            out << "old line 192.168.1.10\n";
+            out << "remote=91.222.185.219:514 token=secret999\n";
+        }
+
+        SanitizeContext ctx;
+        StoreZipWriter zip;
+        OpenShimTest::Require(zip.Open(zipPath), "zip.Open(zipPath)");
+        uint64_t copied = 0;
+        uint64_t total = 0;
+        CHECK(zip.AddSanitizedFile("logs/net.log", source, 1024, ctx, copied, total, false));
+        CHECK(copied == total);
+        OpenShimTest::Require(zip.Close(), "zip.Close()");
+
+        const std::vector<unsigned char> bytes = ReadAll(zipPath);
+        const std::string asText(bytes.begin(), bytes.end());
+        CHECK(asText.find("192.168.1.10") == std::string::npos);
+        CHECK(asText.find("91.222.185.219") == std::string::npos);
+        CHECK(asText.find("secret999") == std::string::npos);
+        CHECK(asText.find("[REDACTED_IP]:514") != std::string::npos);
+        CHECK(asText.find("[REDACTED_TOKEN]") != std::string::npos);
+
+        // Verify local header CRC and size match the sanitized payload.
+        const uint32_t entrySize = Get32(bytes, 18);
+        const uint32_t entryCrc = Get32(bytes, 14);
+        const size_t nameLen = Get16(bytes, 26);
+        OpenShimTest::Require(bytes.size() > 30 + nameLen + entrySize, "zip payload bounds");
+        CHECK(entryCrc == Crc32Update(0, &bytes[30 + nameLen], entrySize));
+
+        DeleteFileW(source.c_str());
+        DeleteFileW(zipPath.c_str());
+    }
 }
 
 int main()
 {
     TestCrcMatchesTheZipPolynomial();
     TestArchiveLayout();
+    TestSanitizeNetworkAndVersions();
+    TestSanitizeTokensPathsIdsAndNames();
+    TestSanitizeCommandLine();
+    TestAddSanitizedFileWritesValidZip();
     if (OpenShimTest::FailureCount() == 0)
         std::printf("troubleshooting_bundle_tests: all passed\n");
     return OpenShimTest::ExitCode();

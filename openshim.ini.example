@@ -435,10 +435,10 @@ ExplainMultiplayerNotReady = 1
 ; Everything in this section defaults to ON. These are bug fixes, not
 ; enhancements, and normal play wants them on.
 ;
-; Ten of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
-; OwnedObjectReveal, HowitzerUndeployedRetaliation, TugCargoPostLoad,
-; ConstructorRemoteBuild, ConstructorRecycleStaleTarget, PreciseTimestep and
-; ProducerScriptPredicates --
+; Eleven of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
+; OwnedObjectReveal, HowitzerUndeployedRetaliation, PerceivedTeamTargeting,
+; TugCargoPostLoad, ConstructorRemoteBuild, ConstructorRecycleStaleTarget,
+; PreciseTimestep and ProducerScriptPredicates --
 ; change simulation behaviour, and none of them is negotiated with peers, so
 ; they are gated on the net id exactly the way [SinglePlayer] features are:
 ; they stand down for the duration of a network game and a lobby that mixes
@@ -559,6 +559,21 @@ OwnedObjectReveal = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_HOWITZER_DEPLOY_FIX
 HowitzerUndeployedRetaliation = 1
 
+; Let a disguised unit pick its own targets as in 1.5. Redux added a check to
+; its target scans: a unit whose perceived team differs from its real team
+; skips every target that would not already treat that perceived team as an
+; enemy, so it never opens fire on the team it is disguised as. 1.5 has no
+; such check, and stock missions depend on that: the two preplaced gun towers
+; in Chinese mission 7 "Reclaim Our Base" are disguised as team 2 so the enemy
+; leaves them alone, and are meant to open fire once you power them. In Redux
+; they never do. With this on, the check is removed from all three target
+; scans and disguised units engage as they did in 1.5 (they reveal themselves
+; when their shots land, as stock does). GOG/Steam 2.2.301; stands down if a
+; site does not match.
+; Accepted: boolean. Default: ON. Stands down in a network game.
+; Env alias to force it off: OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING
+PerceivedTeamTargeting = 1
+
 ; Arm the stock deploy transition after a tug finishes loading cargo.
 ; Craft::Deploy only arms control.deploy while UNDEPLOYED, so a tug that
 ; picked up cargo never transitioned.
@@ -644,13 +659,20 @@ PreciseTimestep = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_MUSIC_SINGLE_FILL
 MusicSingleFill = 1
 
-; Music streams from a 3 s ring of 16 chunks. The decoder thread refills one
-; chunk per DirectSound notification, but the notifications share one
-; auto-reset event, so two that fire before the thread wakes count once and
-; the writer stays a chunk behind for the rest of the track. Enough misses
-; replay stale audio: a skip like a scratched CD. This refills every chunk
-; playback has passed on each wake and ignores stale wakes. The log line
-; [MusicRefillCatchUp] counts how often it had to catch up.
+; Music streams from a 3 s ring of 16 chunks. The stock decoder thread
+; refills one chunk per DirectSound notification and never looks at the play
+; cursor. Two notifications that fire before the thread wakes count once (they
+; share one auto-reset event), leaving the writer behind until stale audio
+; replays: a skip like a scratched CD. A notification that comes early, twice
+; or for no reason refills the chunk that is still playing. Players hear
+; stutter when Windows output (44.1 kHz) differs from the 48 kHz music, and it
+; goes away when the rates match, which points at this timing (issue #1059).
+; With this on, each wake refills only the chunks playback has finished and
+; leaves a writer that is already ahead alone; the decoder also wakes every
+; 25 ms, so no notification has to arrive on time; and a wake with no stream
+; no longer ends the decoder thread (stock would stop refilling that stream
+; slot for the rest of the session). [MusicRefillCatchUp] log lines count each
+; kind of event and print a summary every ~3 minutes of music.
 ; Accepted: boolean. Default: ON. Client-local audio; also runs in network games.
 ; Env alias to force it off: OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP
 MusicRefillCatchUp = 1
@@ -922,6 +944,20 @@ DaywreckerArmoryCollision = 1
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_MP_INVITE_PASSWORD
 InvitePassword = 1
+
+; Write floats and doubles in ASCII saves (/asciisave) at full precision.
+; Stock prints them with "%g", 6 significant digits, so a text save changes
+; values on reload: positions are rounded and 999999.875 becomes "1e+06".
+; Mission scripts that test a "not started" timer value for equality break on
+; load: Red Odyssey's "Stranded" (BlackDog11) never starts its portal
+; detonation and cannot be won. With this on, floats use "%.9g" and doubles
+; "%.17g", which reload bit-exact. The stock reader parses both, so the saves
+; still load without OpenShim. Binary saves (the default) are unchanged. Saves
+; already written by stock keep their rounded values.
+; GOG/Steam Redux 2.2.301; stands down if either writer site does not match.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_ASCII_SAVE_PRECISION
+AsciiSavePrecision = 1
 
 ; Start every new hosted game with Sync Join on. Sync Join locks the game once
 ; it starts so nobody joins mid-game; a late joiner loads the mission fresh
@@ -2145,6 +2181,16 @@ TraceSunFlash = 0
 ; Legacy env alias: OPENSHIM_TRACE_BZN_LOAD
 TraceBznLoad = 0
 
+; Log every music decoder wake under [MusicRefillTrace]: notification or 25 ms
+; poll, the play and write cursors, bytes behind, the time since the previous
+; notification, and how many chunks were refilled. Also logs the default output
+; device's mix rate at startup. Use it to see how DirectSound delivers music
+; notifications when the device rate differs from the music (issue #1059).
+; Needs [Fixes] MusicRefillCatchUp = 1.
+; Accepted: boolean. Default: OFF. About five lines per second of music.
+; Legacy env alias: OPENSHIM_TRACE_MUSIC_REFILL
+TraceMusicRefill = 0
+
 ; Trace DX11 texture/SRV/backbuffer/color-space activity.
 ; Accepted: integer flag 0/1. Default: 0. Very noisy diagnostic.
 ; Legacy env alias: OPENSHIM_TRACE_DX11_COLORSPACE
@@ -3088,6 +3134,18 @@ RtsHold = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Quick Commands".
 RtsQuickCommands = 0
+
+; Person orders. Your soldiers and pilots on foot can be selected: the smart
+; reticle offers Select over one, and X/Shift+X (RtsAreaSelect) and
+; J/Shift+J (idle units) take them too, without a command-bar slot. Their
+; unit menu offers Go To, Follow Me, Attack and Defend. While one has an
+; order it does not jump into the nearest empty craft; a pilot sent to an
+; empty craft gets in when it arrives. The idle alert ignores them. Single
+; player only.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Person Orders".
+RtsPersonOrders = 0
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
