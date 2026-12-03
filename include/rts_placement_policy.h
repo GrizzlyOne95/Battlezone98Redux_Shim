@@ -307,6 +307,100 @@ namespace BZROpenShim
             return chosen;
         }
 
+        // ---- Strict power placement ([Gameplay] RtsStrictPowerPlacement) ------
+        // The stock preview (ConstructionRig::GetCommand 0x0049D230, row
+        // RtsPowerTestPoint) measures from the class bounding-sphere centre
+        // (GetBoundingSphere 0x0049C590, class +0x124) carried through the drop
+        // matrix. A built COMM/TURR/SHLD is powered by the shared ClosestPower
+        // helper 0x005CA740, which measures from the object's own position,
+        // GameObject +0x108 (row RtsPowerRuntimePoint): the matrix origin,
+        // where the drop matrix puts it. For a mesh whose sphere centre sits
+        // off its origin the two disagree, and a spot near the rim can pass
+        // the preview with the origin outside: an unpowered tower.
+        //
+        // The strict test measures from the origin, as the runtime will, at
+        // every candidate height (the drop matrix height and the terrain under
+        // the origin, where the object settles), and asks for
+        // kPowerPlacementMargin metres to spare so float rounding, settling and
+        // a physics nudge cannot put it back on the rim. Both tests must pass:
+        // the shim only ever turns a stock "valid" into "no power", never the
+        // reverse.
+        constexpr float kPowerPlacementMargin = 1.0f;
+        constexpr size_t kMaxPlacementHeights = 4;
+
+        // A plant whose ring may power anything: allied, finite, a sane radius
+        // (the same filter as SelectPowerRings).
+        inline bool PlantUsable(const PlantCandidate& p)
+        {
+            return p.ally && std::isfinite(p.pos[0]) && std::isfinite(p.pos[1]) && std::isfinite(p.pos[2]) &&
+                   std::isfinite(p.radius) && p.radius > 0.0f && p.radius <= kMaxPowerRadius;
+        }
+
+        // True when the point is inside the radius of the plant with the
+        // margin to spare, in 3D, strictly (the runtime compares d^2 < r^2).
+        inline bool InsideWithMargin(const float point[3], const float plant[3], float radius, float margin)
+        {
+            if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2]) ||
+                !std::isfinite(margin) || margin < 0.0f)
+                return false;
+            const float reach = radius - margin;
+            if (!(reach > 0.0f))
+                return false;
+            const double dx = static_cast<double>(point[0]) - plant[0];
+            const double dy = static_cast<double>(point[1]) - plant[1];
+            const double dz = static_cast<double>(point[2]) - plant[2];
+            return dx * dx + dy * dy + dz * dz < static_cast<double>(reach) * reach;
+        }
+
+        // True when one usable plant covers the origin (x, z) at every one of
+        // the heights (at least one, at most kMaxPlacementHeights; non-finite
+        // heights are skipped, and none left means not powered).
+        inline bool PlacementPowered(const PlantCandidate* plants, size_t count, float x, const float* heights,
+                                     size_t heightCount, float z, float margin)
+        {
+            if (!plants || !heights || heightCount == 0 || heightCount > kMaxPlacementHeights)
+                return false;
+            float ys[kMaxPlacementHeights] = {};
+            size_t n = 0;
+            for (size_t h = 0; h < heightCount; ++h)
+                if (std::isfinite(heights[h]))
+                    ys[n++] = heights[h];
+            if (n == 0)
+                return false;
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (!PlantUsable(plants[i]))
+                    continue;
+                bool all = true;
+                for (size_t h = 0; h < n && all; ++h)
+                {
+                    const float point[3] = {x, ys[h], z};
+                    all = InsideWithMargin(point, plants[i].pos, plants[i].radius, margin);
+                }
+                if (all)
+                    return true;
+            }
+            return false;
+        }
+
+        // The ring RtsPowerRange draws while the strict test is on: the reach
+        // the strict test grants (never below zero).
+        inline float StrictRingRadius(float radius, float margin)
+        {
+            const float r = radius - margin;
+            return r > 0.0f ? r : 0.0f;
+        }
+
+        // The answer left after a stock GetCommand: only a valid spot for a
+        // powered class that the strict test does not cover turns into
+        // "refused"; everything else passes through unchanged.
+        inline int StrictPowerResult(int stockResult, bool needsPower, bool strictPowered)
+        {
+            if (stockResult != kResultValid || !needsPower || strictPowered)
+                return stockResult;
+            return kResultRefused;
+        }
+
         // ---- Waypoint lines ----------------------------------------------------
         constexpr size_t kMaxWaypointUnits = 16;
         // GameObject command records (row RtsCommandPromote): current at

@@ -802,6 +802,11 @@ namespace BZROpenShim
               nullptr, &RefreshSniperEjectAimFixState },
             { "OwnedObjectReveal", FeatureTier::SinglePlayer,
               nullptr, &RefreshOwnedObjectRevealFixState },
+            // Removes Redux's disguised-searcher cover check from the three
+            // target scans (1.5 targeting). Byte patch: stock bytes go back
+            // online and at mission end.
+            { "PerceivedTeamTargeting", FeatureTier::SinglePlayer,
+              &RevertPerceivedTeamTargetingFixToBaseline, &RefreshPerceivedTeamTargetingFixState },
             { "TugCargoPostLoad", FeatureTier::SinglePlayer,
               nullptr, &RefreshTugCargoPostLoadFixState },
             { "ConstructorRecycleStaleTarget", FeatureTier::SinglePlayer,

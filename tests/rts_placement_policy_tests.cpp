@@ -141,6 +141,71 @@ namespace
         Check(!YawBasis(vertical, rr, uu, ff), "straight up has no yaw");
     }
 
+    void StrictPowerTests()
+    {
+        PlantCandidate plant;
+        plant.ally = true;
+        plant.radius = 100.0f;
+        const float y0[1] = {0.0f};
+
+        // The issue: a spot the stock sphere-centre test passes but whose
+        // origin is past the rim. Origin at 100.5 m: outside, however the
+        // building turns.
+        Check(!PlacementPowered(&plant, 1, 100.5f, y0, 1, 0.0f, 0.0f), "origin past the rim: no power");
+        Check(!PlacementPowered(&plant, 1, 100.0f, y0, 1, 0.0f, 0.0f), "origin on the rim: no power (strict <)");
+        Check(PlacementPowered(&plant, 1, 99.5f, y0, 1, 0.0f, 0.0f), "origin inside, no margin: powered");
+        Check(!PlacementPowered(&plant, 1, 99.5f, y0, 1, 0.0f, kPowerPlacementMargin),
+              "inside by less than the margin: no power");
+        Check(PlacementPowered(&plant, 1, 98.9f, y0, 1, 0.0f, kPowerPlacementMargin),
+              "inside by more than the margin: powered");
+
+        // 3D, as the runtime: a plant 40 m below shortens the reach.
+        PlantCandidate low = plant;
+        low.pos[1] = -40.0f;
+        Check(!PlacementPowered(&low, 1, 95.0f, y0, 1, 0.0f, kPowerPlacementMargin), "height counts (3D)");
+        Check(PlacementPowered(&low, 1, 90.0f, y0, 1, 0.0f, kPowerPlacementMargin), "3D inside");
+
+        // Every candidate height must pass (drop height and settled height).
+        const float ys[2] = {0.0f, 30.0f};
+        Check(PlacementPowered(&plant, 1, 90.0f, ys, 1, 0.0f, kPowerPlacementMargin), "one height inside");
+        Check(!PlacementPowered(&plant, 1, 96.0f, ys, 2, 0.0f, kPowerPlacementMargin),
+              "the settled height leaves the reach: no power");
+        const float nanY[2] = {std::nanf(""), 0.0f};
+        Check(PlacementPowered(&plant, 1, 90.0f, nanY, 2, 0.0f, kPowerPlacementMargin), "a bad height is skipped");
+        const float allNan[1] = {std::nanf("")};
+        Check(!PlacementPowered(&plant, 1, 0.0f, allNan, 1, 0.0f, 0.0f), "no usable height: no power");
+        Check(!PlacementPowered(&plant, 1, 0.0f, y0, 0, 0.0f, 0.0f), "no heights: no power");
+        Check(!PlacementPowered(&plant, 1, 0.0f, y0, kMaxPlacementHeights + 1, 0.0f, 0.0f), "too many heights");
+
+        // One plant must cover the spot on its own; enemies and bad reads
+        // never do.
+        PlantCandidate plants[4] = {plant, plant, plant, plant};
+        plants[0].ally = false;
+        plants[0].pos[0] = 150.0f;
+        plants[1].radius = std::nanf("");
+        plants[1].pos[0] = 150.0f;
+        plants[2].pos[0] = 300.0f;
+        plants[3].pos[0] = 260.0f;
+        Check(!PlacementPowered(plants, 3, 150.0f, y0, 1, 0.0f, 0.0f), "enemy or bad plant: no power");
+        Check(PlacementPowered(plants, 4, 200.0f, y0, 1, 0.0f, kPowerPlacementMargin), "a second plant covers it");
+        Check(!PlacementPowered(nullptr, 4, 0.0f, y0, 1, 0.0f, 0.0f), "no plants: no power");
+        Check(!PlacementPowered(&plant, 1, 0.0f, y0, 1, 0.0f, -1.0f), "negative margin refused");
+        PlantCandidate tiny = plant;
+        tiny.radius = 0.5f;
+        Check(!PlacementPowered(&tiny, 1, 0.0f, y0, 1, 0.0f, kPowerPlacementMargin),
+              "a radius under the margin powers nothing");
+
+        Check(Near(StrictRingRadius(100.0f, kPowerPlacementMargin), 99.0f), "ring shrinks by the margin");
+        Check(StrictRingRadius(0.5f, 1.0f) == 0.0f, "ring never negative");
+
+        Check(StrictPowerResult(kResultValid, true, false) == kResultRefused, "valid, not covered: refused");
+        Check(StrictPowerResult(kResultValid, true, true) == kResultValid, "valid and covered: valid");
+        Check(StrictPowerResult(kResultValid, false, false) == kResultValid, "unpowered class: untouched");
+        Check(StrictPowerResult(kResultRefused, true, true) == kResultRefused, "never turns refused into valid");
+        Check(StrictPowerResult(0, true, false) == 0 && StrictPowerResult(3, true, false) == 3,
+              "other commands untouched");
+    }
+
     void PowerTests()
     {
         size_t count = 99;
@@ -458,6 +523,7 @@ int main(int argc, char** argv)
     MeshNameTests();
     OrientationTests();
     PowerTests();
+    StrictPowerTests();
     WaypointTests();
     RouteTests();
     PoolTests();

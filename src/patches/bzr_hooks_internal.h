@@ -1210,6 +1210,18 @@ namespace BZROpenShim
         inline constexpr bool kOwnedObjectRevealFixEnabledDefault = true;
         inline constexpr long kOwnedObjectRevealTraceBudgetDefault = 96;
 
+        // [Fixes] PerceivedTeamTargeting (perceived_team_reveal.cpp). Redux
+        // added a cover check to its three target scans: a searcher whose
+        // perceivedTeam differs from its team skips every candidate that is
+        // not hostile to that perceived team, so a disguised unit never picks
+        // a fight that would blow its cover. 1.5 has no such check, and stock
+        // missions rely on that (CCA 7's preplaced gun towers, perceived as
+        // team 2, are meant to open fire once powered). Removing the check
+        // restores 1.5 target selection. Single player only.
+        inline constexpr bool kPerceivedTeamTargetingFixEnabledDefault = true;
+        void RefreshPerceivedTeamTargetingFixState();
+        void RevertPerceivedTeamTargetingFixToBaseline();
+
         // --- Lifecycle seams (lifecycle_seams.cpp) -----------------------------
         inline constexpr int kBzrRunStateStarted = 5;
         inline constexpr int kBzrRunStateUnknown = -1;
@@ -1768,17 +1780,24 @@ namespace BZROpenShim
         extern volatile long g_TargetCamSatelliteLogBudget;
         extern bool g_ThumbnailBmpGuardEnabled;
         extern bool g_ThumbnailBmpGuardInstalled;
+        extern bool g_LoadingScreenMissionFixEnabled;
+        extern bool g_LoadingScreenMissionFixInstalled;
+        extern volatile long g_LoadingScreenMissionLogBudget;
         void InstallBriefingPageStrideFixIfPossible();
         void InstallBriefingPagesIfPossible();
         // Briefing button and page overlay on the MP lobby (lobby_briefing.cpp).
         void InstallLobbyBriefingIfPossible();
         // DATABASE button on Single Player and the Database screen (database_screen.cpp).
         void InstallDatabaseScreenIfPossible();
+        // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
+        void InstallCampaignResetIfPossible();
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;
         void InstallQuakeReplayFadeIfPossible();
         void InstallTargetCamSatelliteFixIfPossible();
+        // Custom campaign loading screen shows the launched mission's picture (#1062).
+        void InstallLoadingScreenMissionFixIfPossible();
         // sniper_eject_aim_fix.cpp: keeps a tilted (ejected) pilot's shot on the reticle.
         extern bool g_SniperEjectAimFixEnabled;
         extern bool g_SniperEjectAimFixActive;

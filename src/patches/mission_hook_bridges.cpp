@@ -131,6 +131,11 @@ namespace BZROpenShim
         return SetProducerRallyPointsNetworkAllowed(allowed);
     }
 
+    bool SetCoopProductionSharingAllowedInNetworkFromBridge(bool allowed)
+    {
+        return ::BZROpenShim::SetCoopProductionSharingNetworkAllowed(allowed);
+    }
+
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed)
     {
         return SetAiStrandedCreditNetworkAllowed(allowed);
@@ -285,6 +290,7 @@ namespace BZROpenShim
         // its mid-mission tracks own live GotoTasks, so it is not reset here.
         ResetDaywreckerDefence();
         ResetProducerRallyPoints();
+        ResetCoopProductionSharing();
         ResetMruNetwork();
         ResetRemotePoseHolds();
         ResetUnitLoadouts();

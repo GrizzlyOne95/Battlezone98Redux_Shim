@@ -644,6 +644,7 @@ namespace BZROpenShim
                 // Rallies belong to the world being left; without this a load
                 // that restores the same producer handle would inherit them.
                 ResetProducerRallyPoints();
+                ResetCoopProductionSharing();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
                 // Remote pose holds are mission-scoped too.
@@ -656,6 +657,8 @@ namespace BZROpenShim
                 // Stock scavenger bytes go back before the next mission's
                 // single-player gate has run (it may be a network game).
                 RevertScavengerInstantStartToBaseline();
+                // Same for the perceived-team targeting skip.
+                RevertPerceivedTeamTargetingFixToBaseline();
                 ResetUnderAttackAlertCooldown();
                 ResetHopOutAttackAlertTracking();
             }

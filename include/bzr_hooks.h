@@ -91,6 +91,13 @@ namespace BZROpenShim
         int ProducerRallyCommandHookIndex(const char* patchName);
         void* PrepareProducerRallyCommandHook(int index, uint32_t site);
         void NoteProducerRallyCommandHookInstalled(int index);
+        // Co-op production sharing routes only the scrap/pilot resource fields
+        // for human teams 1-4; all other Team state remains independent.
+        int CoopProductionSharingHookIndex(const char* patchName);
+        uint32_t CoopProductionSharingHookPatchLength(int index);
+        void* PrepareCoopProductionSharingHook(int index, uint32_t site);
+        void NoteCoopProductionSharingHookInstalled(int index);
+        bool CanSelectCoopAlliedProducer(void* target);
         // Listener seam on the same BroadcastCommand detour (0x004A70C0, the
         // ground-point broadcaster), so no second detour is written there:
         // called on the game thread before the stock call, for every order
@@ -208,6 +215,10 @@ namespace BZROpenShim
     bool SetAiDefendRefreshEnabledFromBridge(bool enabled);
     bool SetAiHoldFromBridge(int handle, bool hold);
     bool SetRallyPointsAllowedInNetworkFromBridge(bool allowed);
+    bool SetCoopProductionSharingAllowedInNetworkFromBridge(bool allowed);
+    bool SetCoopProductionSharingNetworkAllowed(bool allowed);
+    void ResetCoopProductionSharing();
+    void TickCoopProductionSharing();
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed);
     bool SetHowitzerVolleyEnabledFromBridge(bool enabled);
     bool SetWeaponMaskCarrierBiasEnabledFromBridge(bool enabled);

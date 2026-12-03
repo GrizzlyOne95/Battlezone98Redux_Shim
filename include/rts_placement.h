@@ -10,7 +10,11 @@
 //    the power radius of every allied power plant (drawn by rts_markers.cpp).
 //  * [Gameplay] RtsWaypointLines: the destination reader for the waypoint
 //    lines rts_markers.cpp draws.
-// Nothing is sent, saved or written to the engine. See Docs/RTS_MARKERS.md.
+//  * [Gameplay] RtsStrictPowerPlacement: refuses a powered building's spot
+//    unless its origin (the point the built tower's power test measures
+//    from) is inside an allied plant's radius with a margin to spare.
+// Nothing is sent or saved; the only engine write is the strict test turning
+// the stock quad's sprite from ground.G to ground.Y. See Docs/RTS_MARKERS.md.
 #pragma once
 
 #include <cstddef>
@@ -29,6 +33,16 @@ namespace BZROpenShim
         // While true, the GetCommand post-hook records nothing: Build at Nav
         // validates a nav with its own GetCommand call (game thread).
         void SuppressRtsGhostRecord(bool suppress);
+
+        // [Gameplay] RtsStrictPowerPlacement: the answer after a stock
+        // ConstructionRig::GetCommand(VECTOR_3D*) for `rig`. A valid spot (8)
+        // for a COMM/TURR/SHLD class whose drop matrix origin is not inside an
+        // allied plant's radius with RtsPlacement::kPowerPlacementMargin to
+        // spare becomes 9 (no power) and the stock quad turns yellow; any
+        // other answer, or the option off or unbound, passes through. The
+        // vtable post-hook applies it to the reticle; Build at Nav calls it
+        // after its own direct GetCommand call. Game thread.
+        int FilterRtsPowerPlacement(void* rig, int stockResult);
 
         // Game thread, from the RTS marker tick (rts_markers.cpp), outside
         // render-queue traversal, with the live SceneManager and the render
