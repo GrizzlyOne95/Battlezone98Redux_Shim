@@ -357,6 +357,51 @@
       "identity": "Object-aim GetCommand(GameObject* target) at 0x0045BBE0 on GOG Redux 2.2.301, thiscall ret 4 (0x0045BD70). Called with `mov ecx,0x91553F` from Reticle::Simulate 0x005BA560 (call 0x005BA9F3, target = [reticle+0xAC], result to [reticle+0xB0] then ControlPanel 0x004A7230), OverView 0x00587EF0 (0x00588574) and 0x005DEAE0 (0x005DEC4C); whole-image E8 scan 2026-11-12. Body: selectNum [0x00978FA8] > 0 -> GetObj 0x004DA060 of the first selected handle [0x00978E3C], vtable+0x34(target); else the class/sig checks returning 0/1/3/4/5. ProducerRallyPoints detours the entry (JMP5 over the 6-byte push ebp/mov ebp,esp/sub esp,10h prologue, relocated to a trampoline) to return 0 while rally set mode is armed. Single match in the GOG image (scan 2026-11-12)."
     },
     {
+      "name": "Co-op Production Team AddScrap Hook",
+      "pattern": "55 8B EC 83 EC 08 89 4D FC 8B 4D FC E8 ?? ?? ?? ?? 89 45 F8 8B 4D FC E8 ?? ?? ?? ?? 03 45 08 50",
+      "offset": 0,
+      "expected_size": 6,
+      "fallback": "0x005E1010",
+      "require_unique": true,
+      "identity": "Team::AddScrap at 0x005E1010, thiscall ret 4. It updates encoded curScrap at +0x16C, clamps to maxScrap at +0x170, and reports the resulting delta through Team::teamNumber; its internal SetScrap call remains the stock side-effect path. The hook syncs the caller Team from Team 1's pool before the stock method, then mirrors only +0x16C..+0x178, preserving caller-specific bookkeeping and each Team object's slots, alliance mask, identity, and lifetime. Exact GOG Redux 2.2.301 prologue bytes match the live capture from 2026-11-19."
+    },
+    {
+      "name": "Co-op Production Team SetScrap Hook",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 08 35 33 33 33 33 8B 4D FC 89 81 6C 01 00 00 8B E5 5D C2 04 00",
+      "offset": 0,
+      "expected_size": 7,
+      "fallback": "0x005E10D0",
+      "require_unique": true,
+      "identity": "Team::SetScrap at 0x005E10D0, thiscall ret 4. It stores curScrap xor 0x33333333 at +0x16C with no additional side effects; the hook syncs the caller Team from Team 1's pool, applies the setter to the caller, and mirrors the resource fields to the other human teams. Exact GOG Redux 2.2.301 prologue bytes match the live capture from 2026-11-19."
+    },
+    {
+      "name": "Co-op Production Team AddMaxScrap Hook",
+      "pattern": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 8B 88 70 01 00 00 03 4D 08 8B 55 FC 89 8A 70 01 00 00 8B 4D",
+      "offset": 0,
+      "expected_size": 6,
+      "fallback": "0x005E10F0",
+      "require_unique": true,
+      "identity": "Team::AddMaxScrap at 0x005E10F0, thiscall ret 4. It changes maxScrap at +0x170 and, when the new cap is below curScrap, reduces curScrap through Team::SetScrap and reports the resource delta. The hook syncs the caller Team from the shared pool before the stock method, then mirrors resource fields while preserving Team-specific bookkeeping. GOG Redux 2.2.301 live ReadProcessMemory capture on 2026-12-02, PID 19064, image base 0x00400000, exe SHA256 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413: 55 8B EC 83 EC 08."
+    },
+    {
+      "name": "Co-op Production Team AddPilot Hook",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 FC 8B 88 74 01 00 00 03 4D 08 8B 55 FC 89 8A 74 01 00 00 8B 45 FC 8B",
+      "offset": 0,
+      "expected_size": 7,
+      "fallback": "0x005E11B0",
+      "require_unique": true,
+      "identity": "Team::AddPilot at 0x005E11B0, thiscall ret 4. It changes curPilot at +0x174, clamps to maxPilot at +0x178, and only performs local depletion feedback when this is the local player's Team. The hook syncs the caller Team from Team 1's pool before the stock method, then mirrors resource fields while preserving this caller-specific feedback and avoiding Team object aliasing. Exact GOG Redux 2.2.301 prologue bytes match the live capture from 2026-11-19."
+    },
+    {
+      "name": "Co-op Production Team AddMaxPilot Hook",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 FC 8B 88 78 01 00 00 03 4D 08 8B 55 FC 89 8A 78 01 00 00 8B 45 FC 8B",
+      "offset": 0,
+      "expected_size": 7,
+      "fallback": "0x005E1240",
+      "require_unique": true,
+      "identity": "Team::AddMaxPilot at 0x005E1240, thiscall ret 4. It changes maxPilot at +0x178 and clamps curPilot at +0x174 when the cap falls. The hook syncs the caller Team from the shared pool before the stock method, then mirrors resource fields while preserving Team-specific bookkeeping. GOG Redux 2.2.301 live ReadProcessMemory capture on 2026-12-02, PID 19064, image base 0x00400000, exe SHA256 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413: 55 8B EC 51 89 4D FC."
+    },
+    {
       "name": "Producer Rally Broadcast Command Hook",
       "pattern": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D F8 8B 55 FC 3B 91 88 01 00 00 7D 48 8B 45 FC 8B 4D F8 8B 54 81 1C 52 E8 ?? ?? ?? ?? 83 C4 04 89 45 F4 8B 45 F4 8B 10 8B 4D F4 8B 42 38 FF D0 0F B6 C8 85 C9 74 1C 8B 55 F8 8B 82 88 01 00 00 99 52 50 8B 45 0C 50 8B 4D 08 51 8B 4D F4 E8",
       "offset": 0,
@@ -1692,6 +1737,16 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "GameObject::userObject on exact GOG Redux 2.2.301, read from the mov eax,[imm32] of FUN_00417c70, a leaf accessor whose whole body returns it; FlagDisplay::Submit uses that accessor for its skip-own-craft compare. The pattern runs into the int3 padding and the next function's prologue because the accessor alone is not unique. Five files carried it as 0x00917AFC or the RVA 0x00517AFC."
+    },
+    {
+      "name": "ControlPanelGetMode",
+      "pattern": "55 8B EC 83 EC 08 89 4D F8 0F BE 05 75 98 91 00 85 C0 74 09 C7 45 FC 00 00 00 00 EB 0C 8B 4D F8",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004A7370",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "ControlPanel::GetMode at 0x004A7370 on GOG Redux 2.2.301, thiscall with no stack arguments. FUN_0045BBE0 uses it to distinguish normal selection (mode 0) from object-command targeting; co-op selection permits allied producers only in the same normal-selection state. The method reads the active-mode gate and ControlPanel +0x1170. Live ReadProcessMemory capture on 2026-12-02, PID 19064, image base 0x00400000, exe SHA256 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413 matched the 32-byte resolve pattern."
     },
     {
       "name": "RenderGlobals",

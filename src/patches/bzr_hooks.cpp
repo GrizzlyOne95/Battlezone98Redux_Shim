@@ -1909,6 +1909,7 @@ namespace BZROpenShim
         TickRtsOrderQueue();
         // Build queue: likewise.
         TickRtsBuildQueue();
+        TickCoopProductionSharing();
 
         // Sample after the stock world queue update, when Ogre has evaluated
         // the entity materials and its hardware-animation decision is current.
