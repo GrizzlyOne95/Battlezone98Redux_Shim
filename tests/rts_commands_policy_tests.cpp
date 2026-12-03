@@ -189,6 +189,59 @@ namespace
         Check(!IsBaseStructure(false, ".?AVWingman@@"), "units do not");
     }
 
+    void TestPersonOrders()
+    {
+        Check(ClassifyFamily(".?AVPerson@@") == Family::None, "person has no family by default");
+        Check(ClassifyFamilyWithPersons(".?AVPerson@@", false) == Family::None, "person off without the option");
+        Check(ClassifyFamilyWithPersons(".?AVPerson@@", true) == Family::Person, "person family with the option");
+        Check(ClassifyFamilyWithPersons(".?AVWingman@@", true) == Family::Combat, "other families unchanged");
+        Check(ClassifyFamilyWithPersons(nullptr, true) == Family::None, "null name");
+        Check(std::string(FamilyName(Family::Person)) == "person", "person family name");
+        Check(IdleTracksFamily(Family::Person), "idle select takes persons");
+        Check(!IdleAlertTracksFamily(Family::Person), "idle alert skips persons");
+        Check(IdleAlertTracksFamily(Family::Combat), "idle alert keeps combat");
+        Check(!IdleAlertTracksFamily(Family::None), "idle alert skips none");
+        Check(!AmmoTracksFamily(Family::Person), "ammo alert skips persons");
+
+        Check(PersonOrdersAvailable(true, true, true), "on in single player");
+        Check(!PersonOrdersAvailable(true, true, false), "off online");
+        Check(!PersonOrdersAvailable(true, false, true), "off without hooks");
+        Check(!PersonOrdersAvailable(false, true, true), "off by option");
+
+        const ModeList person = PersonModeList(-1);
+        Check(person.modes[0] == kModeGoTo && person.modes[1] == kModeFollowMe && person.modes[3] == kModeAttack &&
+                  person.modes[9] == kModeDefend,
+              "person menu slots");
+        Check(person.enabled == Bits({ 0, 1, 3, 9 }), "person menu enabled bits");
+        Check(person.modes[2] == 0 && person.modes[7] == 0 && person.modes[8] == 0, "no other modes");
+        Check(PersonModeList(3).active == 3, "active slot kept");
+
+        // A person and a wingman selected together keep all four entries.
+        ModeList merged = PersonModeList(-1);
+        StockIntersect(merged, Wingman(false, false));
+        Check(UnitTakesMode(merged, kModeGoTo) && UnitTakesMode(merged, kModeFollowMe) &&
+                  UnitTakesMode(merged, kModeAttack) && UnitTakesMode(merged, kModeDefend),
+              "person + wingman keeps Go To/Follow/Attack/Defend");
+
+        Check(PersonReticleCommand(0, true, 0, 0, true, true, false) == kCmdSelect, "own person selects");
+        Check(PersonReticleCommand(0, false, 0, 0, true, true, false) == 0, "inactive stays stock");
+        Check(PersonReticleCommand(0, true, 1, 0, true, true, false) == 0, "with a selection stays stock");
+        Check(PersonReticleCommand(0, true, 0, 1, true, true, false) == 0, "panel mode stays stock");
+        Check(PersonReticleCommand(0, true, 0, 0, false, true, false) == 0, "not an own person");
+        Check(PersonReticleCommand(0, true, 0, 0, true, false, false) == 0, "not commandable");
+        Check(PersonReticleCommand(0, true, 0, 0, true, true, true) == 0, "the player's own pilot");
+        Check(PersonReticleCommand(4, true, 0, 0, true, true, false) == 4, "a stock answer is kept");
+
+        Check(SuppressPersonGetIn(true, true, false, true, 3, 0), "Go To in progress skips the seat search");
+        Check(SuppressPersonGetIn(true, true, false, true, 0, 5), "pending Follow skips the seat search");
+        Check(!SuppressPersonGetIn(true, true, false, true, 0, 0), "no order: stock seat search");
+        Check(!SuppressPersonGetIn(true, true, false, true, 1, 2), "select/stop count as idle");
+        Check(!SuppressPersonGetIn(false, true, false, true, 3, 0), "inactive: stock");
+        Check(!SuppressPersonGetIn(true, false, false, true, 3, 0), "other teams: stock");
+        Check(!SuppressPersonGetIn(true, true, true, true, 3, 0), "the player: stock");
+        Check(!SuppressPersonGetIn(true, true, false, false, 3, 0), "a Lua/AIP order on an untouched person: stock");
+    }
+
     void TestCycles()
     {
         uint32_t handles[] = { 0x00100005u, 0x00200009u, 0x00300001u, 0x00000007u };
@@ -853,6 +906,7 @@ int main()
     TestMixedGroupFixture();
     TestSmartParts();
     TestFamilies();
+    TestPersonOrders();
     TestCycles();
     TestAreaSelect();
     TestHoldLabel();

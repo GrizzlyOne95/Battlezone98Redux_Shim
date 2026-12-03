@@ -1779,6 +1779,8 @@ namespace BZROpenShim
         void InstallLobbyBriefingIfPossible();
         // DATABASE button on Single Player and the Database screen (database_screen.cpp).
         void InstallDatabaseScreenIfPossible();
+        // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
+        void InstallCampaignResetIfPossible();
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;

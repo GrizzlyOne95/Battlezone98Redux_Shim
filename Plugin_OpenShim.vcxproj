@@ -161,6 +161,7 @@
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
+    <ClCompile Include="src\patches\coop_production_sharing.cpp" />
     <ClCompile Include="src\patches\auto_group_new_units.cpp" />
     <ClCompile Include="src\patches\group_strip.cpp" />
     <ClCompile Include="src\patches\offense_overflow.cpp" />
@@ -275,6 +276,7 @@
     <ClCompile Include="src\patches\briefing_pages.cpp" />
     <ClCompile Include="src\patches\lobby_briefing.cpp" />
     <ClCompile Include="src\patches\des_reader.cpp" />
+    <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
     <ClCompile Include="src\patches\never_activate.cpp" />
@@ -442,6 +444,7 @@
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
+    <ClInclude Include="include\campaign_reset_policy.h" />
     <ClInclude Include="include\lobby_briefing_policy.h" />
     <ClInclude Include="include\des_reader.h" />
     <ClInclude Include="include\database_policy.h" />

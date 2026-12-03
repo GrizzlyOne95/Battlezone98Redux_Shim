@@ -144,6 +144,12 @@ namespace
         Check(Mapped(ini, "BZR_DISABLE_PERCEIVED_TEAM_TARGETING") == "1", "PerceivedTeamTargeting BZR_ alias reads the same key");
         ini.Set("Fixes", "PerceivedTeamTargeting", "1");
         Check(Mapped(ini, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") == "0", "PerceivedTeamTargeting on reads as DISABLE=0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") == "<none>", "unset AsciiSavePrecision keeps the code default");
+        ini.Set("Fixes", "AsciiSavePrecision", "0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") == "1", "ASCII save precision off reads as DISABLE=1");
+        Check(Mapped(ini, "BZR_DISABLE_ASCII_SAVE_PRECISION") == "1", "ASCII save precision BZR_ alias reads the same key");
+        ini.Set("Fixes", "AsciiSavePrecision", "1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") == "0", "ASCII save precision on reads as DISABLE=0");
         ini.Set("Features", "Database", "0");
         Check(Mapped(ini, "OPENSHIM_DISABLE_DATABASE") == "1", "Database off reads as DISABLE=1");
         Check(Mapped(ini, "BZR_DISABLE_DATABASE") == "1", "Database BZR_ alias reads the same key");

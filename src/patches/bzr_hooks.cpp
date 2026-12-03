@@ -1091,6 +1091,7 @@ namespace BZROpenShim
             {"InstallBriefingPagesIfPossible", &InstallBriefingPagesIfPossible},
             {"InstallLobbyBriefingIfPossible", &InstallLobbyBriefingIfPossible},
             {"InstallDatabaseScreenIfPossible", &InstallDatabaseScreenIfPossible},
+            {"InstallCampaignResetIfPossible", &InstallCampaignResetIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
             {"InstallSplinterUndeadFixIfPossible", &InstallSplinterUndeadFixIfPossible},
@@ -1759,6 +1760,7 @@ namespace BZROpenShim
 		InstallBriefingPagesIfPossible();
 		InstallLobbyBriefingIfPossible();
 		InstallDatabaseScreenIfPossible();
+		InstallCampaignResetIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
@@ -1907,6 +1909,7 @@ namespace BZROpenShim
         TickRtsOrderQueue();
         // Build queue: likewise.
         TickRtsBuildQueue();
+        TickCoopProductionSharing();
 
         // Sample after the stock world queue update, when Ogre has evaluated
         // the entity materials and its hardware-animation decision is current.

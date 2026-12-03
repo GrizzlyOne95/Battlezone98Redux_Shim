@@ -644,6 +644,7 @@ namespace BZROpenShim
                 // Rallies belong to the world being left; without this a load
                 // that restores the same producer handle would inherit them.
                 ResetProducerRallyPoints();
+                ResetCoopProductionSharing();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
                 // Remote pose holds are mission-scoped too.

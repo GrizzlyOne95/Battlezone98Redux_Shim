@@ -204,6 +204,7 @@ namespace BZROpenShim
             Scavenger,
             Tug,
             ConstructionRig,
+            Person, // soldiers and pilots on foot; only while RtsPersonOrders is active
         };
 
         // From the object's most-derived MSVC RTTI type name (".?AVWingman@@").
@@ -247,6 +248,7 @@ namespace BZROpenShim
             case Family::Scavenger: return "scavenger";
             case Family::Tug: return "tug";
             case Family::ConstructionRig: return "construction rig";
+            case Family::Person: return "person";
             default: return "none";
             }
         }
@@ -464,6 +466,13 @@ namespace BZROpenShim
         inline bool IdleTracksFamily(Family family)
         {
             return family != Family::None;
+        }
+
+        // The idle alert skips persons: a soldier or pilot on foot stands
+        // idle most of the time, so it would ping on every stop.
+        inline bool IdleAlertTracksFamily(Family family)
+        {
+            return IdleTracksFamily(family) && family != Family::Person;
         }
 
         // A scavenger gathers scrap on its own while both command records read
@@ -1234,6 +1243,71 @@ namespace BZROpenShim
         inline bool KeepSelectionAfterNavPick(int built, int stockOrdered, int refused)
         {
             return refused > 0 && built == 0 && stockOrdered == 0;
+        }
+
+        // ---- person orders (RtsPersonOrders) --------------------------------
+
+        // Persons (RTTI exactly ".?AVPerson@@") join area and idle select only
+        // while the option is active; otherwise ClassifyFamily's answer.
+        inline Family ClassifyFamilyWithPersons(const char* rttiName, bool personOrders)
+        {
+            if (personOrders && rttiName && std::strcmp(rttiName, ".?AVPerson@@") == 0)
+                return Family::Person;
+            return ClassifyFamily(rttiName);
+        }
+
+        inline bool PersonOrdersAvailable(bool enabled, bool hooksInstalled, bool singlePlayer)
+        {
+            return enabled && hooksInstalled && singlePlayer;
+        }
+
+        // The person menu: Go To, Follow Me, Attack and Defend in the slots
+        // Wingman::UpdateModeList (0x00613630) uses, so a mixed selection
+        // with combat units keeps them through the stock intersect.
+        constexpr int kPersonSlotGoTo = 0;
+        constexpr int kPersonSlotFollowMe = 1;
+        constexpr int kPersonSlotAttack = 3;
+        constexpr int kPersonSlotDefend = 9;
+
+        inline ModeList PersonModeList(int32_t active)
+        {
+            ModeList list;
+            list.modes[kPersonSlotGoTo] = kModeGoTo;
+            list.modes[kPersonSlotFollowMe] = kModeFollowMe;
+            list.modes[kPersonSlotAttack] = kModeAttack;
+            list.modes[kPersonSlotDefend] = kModeDefend;
+            list.enabled = (1u << kPersonSlotGoTo) | (1u << kPersonSlotFollowMe) | (1u << kPersonSlotAttack) |
+                           (1u << kPersonSlotDefend);
+            list.active = active;
+            return list;
+        }
+
+        // The smart reticle's object GetCommand (0x0045BBE0) refuses a person
+        // (team slot -1). With nothing selected and the panel in its normal
+        // mode, an own commandable person under the reticle answers
+        // CMD_SELECT (1) instead; every other answer stays stock.
+        constexpr int kCmdSelect = 1;
+
+        inline int PersonReticleCommand(int stockCommand, bool active, int selectNum, int panelMode, bool ownPerson,
+                                        bool commandable, bool isUser)
+        {
+            if (stockCommand != 0 || !active || selectNum != 0 || panelMode != 0 || !ownPerson || !commandable ||
+                isUser)
+                return stockCommand;
+            return kCmdSelect;
+        }
+
+        // PersonProcess::DoWait looks for an empty craft within 100 m every
+        // wait tick. A player-team person this feature made selectable
+        // (touched: the reticle offered it or X/J added it) with an order that
+        // is not idle (IsIdle) skips that search, so a Follow or Defend does
+        // not end in the nearest seat; after Go To ends the order is clear and
+        // the stock search seats the pilot in an empty craft at the
+        // destination. Persons only mission Lua or an AIP ordered stay stock.
+        inline bool SuppressPersonGetIn(bool active, bool playerTeam, bool isUser, bool touched, int currentWhat,
+                                        int pendingWhat)
+        {
+            return active && playerTeam && !isUser && touched && !IsIdle(currentWhat, pendingWhat);
         }
     }
 }

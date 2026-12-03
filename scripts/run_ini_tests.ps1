@@ -307,6 +307,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/DaywreckerArmoryCollision",
     # Fills the invited lobby's own password into an invite join. Local only.
     "Fixes/InvitePassword",
+    # ASCII save writers print floats/doubles with round-trip precision; the
+    # stock reader parses it. Text saves only; binary saves never reach it.
+    "Fixes/AsciiSavePrecision",
     # Multiplayer splinter deploy position and damage kill, as two new tags
     # that stock peers ignore. SplinterUndead also runs in a network game
     # while this is on.
@@ -659,6 +662,7 @@ $shippingPolicyChecks = @{
     "Fixes/MissionEndSync" = "1"
     "Fixes/DaywreckerArmoryCollision" = "1"
     "Fixes/InvitePassword" = "1"
+    "Fixes/AsciiSavePrecision" = "1"
     "Fixes/SplinterSync" = "1"
     "Fixes/SplinterPayloadLocal" = "1"
     "Fixes/AnyNationToggle" = "1"
@@ -720,6 +724,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsAreaSelect" = "0"
     "Gameplay/RtsHold" = "0"
     "Gameplay/RtsQuickCommands" = "0"
+    "Gameplay/RtsPersonOrders" = "0"
     "Gameplay/RtsAmmoAlert" = "0"
     "Gameplay/RtsScrapFullAlert" = "0"
     "Gameplay/RtsBuildAtNav" = "0"

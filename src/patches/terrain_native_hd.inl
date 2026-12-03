@@ -789,38 +789,43 @@ bool InstallNativeTerrainHd()
             !SafeReadIntAddress(g_terrainOriginZVa, selected.originZ) ||
             !TerrainSemantic::BuildVertices(ProvideNativeHdCell, &selected, g_proxy.semanticVertices))
             throw std::runtime_error("native HD selected tile semantics unavailable");
-        if (binding->paint.enabled)
+        // One pack-folder mount for every array below (TerrainHdMountScope in
+        // terrain_proxy.cpp); it is unmounted when this block closes.
         {
-            if (!g_ogre.createTextureUnitState || !g_ogre.removeTextureUnitState)
-                throw std::runtime_error("paint control unit API unavailable");
-            TerrainHdMaterialBinding colour, control;
-            SplitTerrainPaintControl(*binding, colour, control);
-            if (!BuildTerrainHdTextureArray(colour, array)) throw std::runtime_error("native HD texture array declined");
-            if (!BuildTerrainHdTextureArray(control, controlArray, kHdControlChannel))
-                throw std::runtime_error("native HD paint control array declined");
-        }
-        else if (!BuildTerrainHdTextureArray(*binding, array)) throw std::runtime_error("native HD texture array declined");
-        if (liveInput)
-        {
-            D3D11_TEXTURE2D_DESC controlDesc{};
-            g_hdChannelNativeTextures[kHdControlChannel]->GetDesc(&controlDesc);
-            const UINT controlSize = controlDesc.Width;
-            if (controlSize > kLivePaintMaxSize)
-                throw std::runtime_error("live paint array too wide: " + std::to_string(controlSize));
-            // The baked placeholder belongs to another map: cover it with the
-            // recipe's outside weights until the worker finishes.
-            UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
-            StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize);
-        }
-        for (unsigned c = 0; c < 3; ++c)
-        {
-            if (!g_HdChannelEnabled[c]) continue;
-            auto channel = *binding;
-            channel.fallback = binding->channels[c].fallback;
-            channel.tiles = binding->channels[c].tiles;
-            if (!BuildTerrainHdTextureArray(channel, channelArrays[c], int(c)))
-                throw std::runtime_error("native HD material array declined");
-        }
+            TerrainHdMountScope hdMountScope;
+            if (binding->paint.enabled)
+            {
+                if (!g_ogre.createTextureUnitState || !g_ogre.removeTextureUnitState)
+                    throw std::runtime_error("paint control unit API unavailable");
+                TerrainHdMaterialBinding colour, control;
+                SplitTerrainPaintControl(*binding, colour, control);
+                if (!BuildTerrainHdTextureArray(colour, array)) throw std::runtime_error("native HD texture array declined");
+                if (!BuildTerrainHdTextureArray(control, controlArray, kHdControlChannel))
+                    throw std::runtime_error("native HD paint control array declined");
+            }
+            else if (!BuildTerrainHdTextureArray(*binding, array)) throw std::runtime_error("native HD texture array declined");
+            if (liveInput)
+            {
+                D3D11_TEXTURE2D_DESC controlDesc{};
+                g_hdChannelNativeTextures[kHdControlChannel]->GetDesc(&controlDesc);
+                const UINT controlSize = controlDesc.Width;
+                if (controlSize > kLivePaintMaxSize)
+                    throw std::runtime_error("live paint array too wide: " + std::to_string(controlSize));
+                // The baked placeholder belongs to another map: cover it with the
+                // recipe's outside weights until the worker finishes.
+                UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
+                StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize);
+            }
+            for (unsigned c = 0; c < 3; ++c)
+            {
+                if (!g_HdChannelEnabled[c]) continue;
+                auto channel = *binding;
+                channel.fallback = binding->channels[c].fallback;
+                channel.tiles = binding->channels[c].tiles;
+                if (!BuildTerrainHdTextureArray(channel, channelArrays[c], int(c)))
+                    throw std::runtime_error("native HD material array declined");
+            }
+        } // hdMountScope
         std::map<std::string, std::string> cache;
         std::map<std::string, std::array<bool, 3>> programChannels;
         // controlUnit: the pass texture unit (and PS register) the paint
