@@ -466,6 +466,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "InvitePassword", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") ||
+            Equals(name, "BZR_DISABLE_ASCII_SAVE_PRECISION"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "AsciiSavePrecision", true, out);
+        }
         // New switches: these two had no opt-out of any kind before.
         if (Equals(name, "OPENSHIM_DISABLE_PRODUCER_SCRIPT_PREDICATES") ||
             Equals(name, "BZR_DISABLE_PRODUCER_SCRIPT_PREDICATES"))
