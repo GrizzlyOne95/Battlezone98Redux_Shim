@@ -24,8 +24,9 @@ namespace BZROpenShim
     bool IsReduxCompatibilityPatchName(const char* name);
     ReduxCompatibilityGate PrepareReduxCompatibilityGate(bool steam);
 
-    // Applies the locale call site independently and the two TRN producer
-    // sites as one guarded group. Returns the number of written patch sites.
+    // Applies the locale call site on its own, the two ASCII BZN comma-decimal
+    // reader sites as one guarded group, and the two TRN producer sites as
+    // another. Returns the number of patch sites written.
     int ApplyReduxCompatibilityPatches(
         std::vector<HookEngine::PatchDef>& patches,
         const ReduxCompatibilityGate& gate);

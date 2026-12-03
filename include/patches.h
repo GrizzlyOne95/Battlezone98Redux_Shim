@@ -367,12 +367,14 @@ namespace BZROpenShim
             // because the previous definitions were known to crash the GOG build.
             // Keep them out of the active registry so a deliberately absent unsafe
             // patch is not misreported as stale deployment configuration.
-            // Confirmed Redux 2.2.301 compatibility defects. These three sites
-            // are hash-gated, must resolve uniquely, and are applied by
+            // Confirmed Redux 2.2.301 compatibility defects. These sites are
+            // hash-gated, must resolve uniquely, and are applied by
             // redux_compatibility.cpp rather than the generic patch loop.
             { 0, HookEngine::PatchType::BYTES, {}, "Redux Numeric Locale Compatibility Call", false, {} },
             { 0, HookEngine::PatchType::BYTES, {}, "Redux TRN Binary Writer Mode", false, {} },
             { 0, HookEngine::PatchType::BYTES, {}, "Redux TRN Canonical Fwrite Hook", false, {} },
+            { 0, HookEngine::PatchType::BYTES, {}, "Redux BZN Comma Decimal Float Read", false, {} },
+            { 0, HookEngine::PatchType::BYTES, {}, "Redux BZN Comma Decimal Double Read", false, {} },
             { 0, HookEngine::PatchType::BYTES, {}, "P2P Reliable Send Backlog", false, {} },
             { 0, HookEngine::PatchType::BYTES, {}, "P2P Reliable First Retry", false, {} },
             { 0, HookEngine::PatchType::BYTES, {}, "P2P Reliable Retry Interval", false, {} },

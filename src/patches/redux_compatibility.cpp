@@ -2,6 +2,7 @@
 
 #include "redux_compatibility.h"
 
+#include "bzn_numeric_compat.h"
 #include "numeric_locale_compat.h"
 #include "patcher.h"
 #include "trn_codec.h"
@@ -13,6 +14,7 @@
 #include "startup_file_sha256.h"
 
 #include <array>
+#include <atomic>
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -26,15 +28,20 @@ namespace BZROpenShim
         constexpr char kLocalePatchName[] = "Redux Numeric Locale Compatibility Call";
         constexpr char kTrnModePatchName[] = "Redux TRN Binary Writer Mode";
         constexpr char kTrnWritePatchName[] = "Redux TRN Canonical Fwrite Hook";
+        constexpr char kBznFloatPatchName[] = "Redux BZN Comma Decimal Float Read";
+        constexpr char kBznDoublePatchName[] = "Redux BZN Comma Decimal Double Read";
         constexpr char kGogSha256[] = "8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413";
         constexpr char kSteamSha256[] = "D298782FC9A13EDB0665DB934110440C45461031DB5F7FE1A76C8784B61CC90D";
 
         using LanguageInitializer = int (__cdecl*)();
         using ReduxFwrite = size_t (__cdecl*)(const void*, size_t, size_t, void*);
+        using ReduxSscanf = int (__cdecl*)(const char*, const char*, ...);
 
         LanguageInitializer g_OriginalLanguageInitializer = nullptr;
         SetLocaleFunction g_ReduxSetLocale = nullptr;
         ReduxFwrite g_ReduxFwrite = nullptr;
+        ReduxSscanf g_ReduxSscanf = nullptr;
+        std::atomic<unsigned> g_BznCommaRepairs { 0 };
         char g_TrnBinaryMode[] = "wb";
 
         bool BytesEqual(uint32_t address, const uint8_t* expected, size_t size)
@@ -196,13 +203,104 @@ namespace BZROpenShim
             std::memcpy(payload.data() + 1, &relative, sizeof(relative));
             return payload;
         }
+
+        void NoteBznCommaRepair(const char* kind, const char* line, double value)
+        {
+            const unsigned count = ++g_BznCommaRepairs;
+            if (count <= 8)
+            {
+                Log(L"[BZN] Comma-decimal %hs line \"%.40hs\" read as %.9g (repair #%u)\n",
+                    kind, line, value, count);
+            }
+            else if ((count & (count - 1)) == 0)
+            {
+                Log(L"[BZN] Comma-decimal repairs so far: %u\n", count);
+            }
+        }
+
+        // The two hooks below replace the indirect "call [sscanf]" in
+        // Redux's ASCII in(float*) 0x004CEB10 and in(double*) 0x004CEC20. Each
+        // caller pushes (line, "%g" or "%lg", destination), cleans the stack
+        // itself (add esp, 0Ch), and treats a return of 1 as success. When
+        // that call runs, in_prep 0x004CE0B0 has put a NUL at the line's CR,
+        // so "line" is exactly one value line. A line that is one
+        // comma-decimal number (written by Redux's own fprintf("%g") under
+        // setlocale(LC_ALL, "German"/"Spanish")) is parsed without the
+        // locale. Every other line goes to the real MSVCR120 sscanf with the
+        // original arguments, so stock behaviour is unchanged.
+        int __cdecl ReduxBznFloatSscanf(const char* line, const char* format, float* destination)
+        {
+            double value = 0.0;
+            if (destination && TryParseCommaDecimalLine(line, value))
+            {
+                *destination = static_cast<float>(value);
+                NoteBznCommaRepair("float", line, value);
+                return 1;
+            }
+            return g_ReduxSscanf ? g_ReduxSscanf(line, format, destination) : 0;
+        }
+
+        int __cdecl ReduxBznDoubleSscanf(const char* line, const char* format, double* destination)
+        {
+            double value = 0.0;
+            if (destination && TryParseCommaDecimalLine(line, value))
+            {
+                *destination = value;
+                NoteBznCommaRepair("double", line, value);
+                return 1;
+            }
+            return g_ReduxSscanf ? g_ReduxSscanf(line, format, destination) : 0;
+        }
+
+        // Both reader sites or neither: a file read half one way and half
+        // the other would be worse than stock.
+        int ApplyBznCommaDecimalReaders(std::vector<HookEngine::PatchDef>& patches, HMODULE msvcr120)
+        {
+            static constexpr uint8_t kSscanfCallExpected[] = { 0xFF, 0x15, 0x0C, 0x95, 0x86, 0x00 };
+            auto* floatPatch = FindPatch(patches, kBznFloatPatchName);
+            auto* doublePatch = FindPatch(patches, kBznDoublePatchName);
+            const bool ready =
+                PatchHasExpectedBytes(floatPatch, kSscanfCallExpected, sizeof(kSscanfCallExpected)) &&
+                PatchHasExpectedBytes(doublePatch, kSscanfCallExpected, sizeof(kSscanfCallExpected)) &&
+                AddressBelongsToModule(reinterpret_cast<void*>(g_ReduxSscanf), msvcr120);
+            if (!ready)
+            {
+                Log(L"[BZN] Comma-decimal reader not applied: unique signatures, bytes, or MSVCR120 ownership failed\n");
+                return 0;
+            }
+
+            floatPatch->payload = MakeCallPayload(
+                floatPatch->address, reinterpret_cast<void*>(ReduxBznFloatSscanf), 6);
+            doublePatch->payload = MakeCallPayload(
+                doublePatch->address, reinterpret_cast<void*>(ReduxBznDoubleSscanf), 6);
+
+            if (!HookEngine::ApplyPatch(*floatPatch))
+            {
+                Log(L"[BZN] Comma-decimal reader not applied: float site write failed\n");
+                return 0;
+            }
+            if (!HookEngine::ApplyPatch(*doublePatch))
+            {
+                const bool rolledBack = HookEngine::WriteMemory(
+                    floatPatch->address, kSscanfCallExpected, sizeof(kSscanfCallExpected));
+                Log(L"[BZN] Comma-decimal reader not applied: double site write failed; float rollback=%hs\n",
+                    rolledBack ? "ok" : "failed");
+                return 0;
+            }
+
+            Log(L"[BZN] Applied comma-decimal ASCII reader float=0x%08X double=0x%08X\n",
+                floatPatch->address, doublePatch->address);
+            return 2;
+        }
     }
 
     bool IsReduxCompatibilityPatchName(const char* name)
     {
         return name && (std::strcmp(name, kLocalePatchName) == 0 ||
             std::strcmp(name, kTrnModePatchName) == 0 ||
-            std::strcmp(name, kTrnWritePatchName) == 0);
+            std::strcmp(name, kTrnWritePatchName) == 0 ||
+            std::strcmp(name, kBznFloatPatchName) == 0 ||
+            std::strcmp(name, kBznDoublePatchName) == 0);
     }
 
     ReduxCompatibilityGate PrepareReduxCompatibilityGate(bool steam)
@@ -265,6 +363,8 @@ namespace BZROpenShim
         auto* fwriteIat = reinterpret_cast<ReduxFwrite*>(gate.moduleBase + 0x00469484u);
         g_ReduxSetLocale = setLocaleIat ? *setLocaleIat : nullptr;
         g_ReduxFwrite = fwriteIat ? *fwriteIat : nullptr;
+        auto* sscanfIat = reinterpret_cast<ReduxSscanf*>(gate.moduleBase + 0x0046950Cu);
+        g_ReduxSscanf = sscanfIat ? *sscanfIat : nullptr;
 
         int applied = 0;
         if (PatchHasExpectedBytes(localePatch, kLocaleExpected, sizeof(kLocaleExpected)))
@@ -297,6 +397,8 @@ namespace BZROpenShim
         {
             Log(L"[LOCALE] Not applied: unique signature/expected-byte check failed\n");
         }
+
+        applied += ApplyBznCommaDecimalReaders(patches, msvcr120);
 
         const bool trnReady =
             PatchHasExpectedBytes(modePatch, kModeExpected, sizeof(kModeExpected)) &&

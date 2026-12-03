@@ -372,6 +372,7 @@
     <ClCompile Include="src\patches\steam_tunnel_transport.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)third_party\steam-networking;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\patches\bzn_numeric_compat.cpp" />
     <ClCompile Include="src\patches\numeric_locale_compat.cpp" />
     <ClCompile Include="src\patches\odf_compat.cpp" />
     <ClCompile Include="src\patches\map_folder_items.cpp" />
@@ -574,6 +575,7 @@
     <ClInclude Include="include\pilot_fp_animation_trace.h" />
     <ClInclude Include="include\walker_cockpit_trace.h" />
     <ClInclude Include="include\file_io_hooks.h" />
+    <ClInclude Include="include\bzn_numeric_compat.h" />
     <ClInclude Include="include\numeric_locale_compat.h" />
     <ClInclude Include="include\redux_compatibility.h" />
     <ClInclude Include="include\trn_codec.h" />
