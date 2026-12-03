@@ -258,6 +258,31 @@ will use, whatever happens to the live session.
 The in-lobby `/nickname` command keeps working either way. Its recycle runs
 while a lounge is registered, which is the unknown case above.
 
+### Going back to the account name (#1057)
+
+A non-empty override (`[Network] Nickname` or the stock `/nickname=` launch
+argument) replaces the Steam/GOG account name in every Authorization, so later
+account renames are ignored. Both outlive a reinstall. Until #1057 every
+OpenShim entry point rejected an empty name, so a player who had set a nickname
+once could not get the account name back without editing `openshim.ini`.
+
+An empty name now means "clear the override": it zeroes the `0x009453E0`
+buffer and writes `Nickname =` blank, and the next Authorization falls back to
+the platform `realname` (Steam `GetPersonaName()`, read fresh at each launch).
+The ways in:
+
+- Pre-lobby: empty the nickname entry and press Continue (an authorised
+  connection is recycled, as for any name change).
+- Lobby entry: empty it and press Enter (applies on the next connection).
+- Chat: `/nickname clear`. `/nickname` alone reports the current name or that
+  the account name is in use.
+- `OpenShimSetBZRNetNickname("")` from companion DLLs.
+
+OpenShim cannot remove a launch argument. At startup it logs
+`[BZRNET] Multiplayer name source=...` naming which overrides are set, and a
+clear made while `/nickname=` is on the command line says so in chat and in the
+log, since stock copies it into the buffer again on the next start.
+
 ### Endpoint switching
 
 The redirect at `getaddrinfo` swaps the **host**, and the **port** when the
