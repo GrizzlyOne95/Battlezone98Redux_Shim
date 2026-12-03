@@ -138,6 +138,12 @@ namespace
         Check(Mapped(ini, "BZR_DISABLE_ORDNANCE_ENTITY_LEAK_FIX") == "1", "ordnance leak BZR_ alias reads the same key");
         ini.Set("Fixes", "OrdnanceEntityLeak", "1");
         Check(Mapped(ini, "OPENSHIM_DISABLE_ORDNANCE_ENTITY_LEAK_FIX") == "0", "ordnance leak fix on reads as DISABLE=0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") == "<none>", "unset PerceivedTeamTargeting keeps the code default");
+        ini.Set("Fixes", "PerceivedTeamTargeting", "0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") == "1", "PerceivedTeamTargeting off reads as DISABLE=1");
+        Check(Mapped(ini, "BZR_DISABLE_PERCEIVED_TEAM_TARGETING") == "1", "PerceivedTeamTargeting BZR_ alias reads the same key");
+        ini.Set("Fixes", "PerceivedTeamTargeting", "1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") == "0", "PerceivedTeamTargeting on reads as DISABLE=0");
         ini.Set("Features", "Database", "0");
         Check(Mapped(ini, "OPENSHIM_DISABLE_DATABASE") == "1", "Database off reads as DISABLE=1");
         Check(Mapped(ini, "BZR_DISABLE_DATABASE") == "1", "Database BZR_ alias reads the same key");
