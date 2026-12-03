@@ -91,6 +91,9 @@ namespace BZROpenShim
         bool g_CinematicSatelliteZoomFixInstalled = false;
         bool g_CinematicSatelliteZoomFixEnabled = true;
         volatile long g_CinematicSatelliteZoomLogBudget = 8;
+        bool g_LoadingScreenMissionFixInstalled = false;
+        bool g_LoadingScreenMissionFixEnabled = true;
+        volatile long g_LoadingScreenMissionLogBudget = 8;
 
         // Scroll stride vs. rendered page (briefing text cut off). cUI_TextBlock
         // 0x007CCE90 measures how many lines fit the box by growing a probe
@@ -995,6 +998,136 @@ namespace BZROpenShim
             Log(L"[TARGETCAM] Installed satellite/F9 stale target camera fix call=0x%08X viewMode=0x%08X\n",
                 static_cast<uint32_t>(g_TargetCamEnabledCallAddr),
                 static_cast<uint32_t>(g_ViewModeAddr));
+        }
+
+        // Loading screen picture for an Archive launch (#1062). cUI_Loading's
+        // ctor 0x0078BBA0 picks a custom campaign's per-mission picture from
+        // the mission record +0xB0 (FUN_004880E0(campaign, index)), but takes
+        // the index from FUN_00488EC0(campaign): the campaign's progress, i.e.
+        // the newest unlocked mission. A launch from the normal mission screen
+        // (0x0078EE60) launches exactly that mission so the two agree; the
+        // Mission Archives launch (0x00790C60) copies an older mission's name
+        // into 0x00915540 and the loading screen still shows the newest one.
+        // Restart of an archived mission has the same mismatch. Ask the
+        // engine's own name->index lookup FUN_004888B0(&campaign), which scans
+        // the campaign's records for the name in 0x00915540 (the stock
+        // mission-end code at 0x005D439F and the save path at 0x004FCB49 call
+        // it the same way), and keep the progress index when it finds nothing.
+        // Stock campaigns never read the index (FUN_00488D80 gate), so only
+        // custom campaigns change.
+        uint32_t g_LoadingScreenProgressCallAddr = 0;   // 0x0078BC85, row start
+        uint32_t g_CampaignMissionIndexByNameAddr = 0;  // 0x004888B0
+        static void* g_LoadingScreenMissionResumePtr = nullptr;
+
+        // The row guard covers the progress call, its stack cleanup and the
+        // two displaced instructions; the detour sits on the last 7 bytes.
+        constexpr size_t kLoadingScreenMissionSiteOffset = 8;
+        constexpr size_t kLoadingScreenMissionDetourLen = 7;
+
+        using FnCampaignMissionIndexByName = int32_t(__cdecl*)(const void* campaignName);
+
+        static uint32_t __stdcall ResolveLoadingScreenMissionIndex(const void* campaignName,
+                                                                   uint32_t progressIndex)
+        {
+            if (!g_LoadingScreenMissionFixEnabled || !campaignName)
+                return progressIndex;
+            int32_t found = -1;
+            __try
+            {
+                found = reinterpret_cast<FnCampaignMissionIndexByName>(
+                    g_CampaignMissionIndexByNameAddr)(campaignName);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                found = -1;
+            }
+            if (found < 0)
+                return progressIndex;
+            const uint32_t index = static_cast<uint32_t>(found);
+            if (index != (progressIndex & 0xFFu) &&
+                InterlockedDecrement(&g_LoadingScreenMissionLogBudget) >= 0)
+            {
+                Log(L"[LOADSCREEN] Loading screen uses launched mission index %u instead of campaign progress %u\n",
+                    index, progressIndex & 0xFFu);
+            }
+            return index;
+        }
+
+#if defined(_M_IX86)
+        // Entry contract at 0x0078BC8D inside cUI_Loading::cUI_Loading, GOG 2.2.301:
+        //   0078BC85  E8 rel32        call 0x00488EC0 (progress; by-value std::string, callee destroys)
+        //   0078BC8A  83 C4 18        add esp, 0x18
+        //   0078BC8D  89 45 A0        mov [ebp-0x60], eax          <- detour (stolen)
+        //   0078BC90  0F B6 45 A0     movzx eax, byte [ebp-0x60]   <- detour (stolen)
+        //   0078BC94  50              push eax                     <- resume (index arg of 0x004880E0)
+        // eax = progress index; [ebp-0x28] = live std::string copy of the
+        // current campaign name (FUN_00482850, EH state 1). ecx/edx are dead:
+        // the resume path reloads both (sub esp,0x18 / mov ecx,esp / lea edx,[ebp-0x28]).
+        // [ebp-0x60] is not read anywhere else in the ctor. No branch targets
+        // 0x0078BC8E..0x0078BC93.
+        static void __declspec(naked) LoadingScreenMissionIndexHook()
+        {
+            __asm
+            {
+                mov   [ebp - 0x60], eax        // stolen: mov [ebp-0x60], eax
+                pushad
+                push  eax                      // progressIndex
+                lea   ecx, [ebp - 0x28]
+                push  ecx                      // campaignName (std::string*)
+                call  ResolveLoadingScreenMissionIndex
+                mov   [ebp - 0x60], eax
+                popad
+                movzx eax, byte ptr [ebp - 0x60] // stolen: movzx eax, byte [ebp-0x60]
+                jmp   [g_LoadingScreenMissionResumePtr]
+            }
+        }
+#endif
+
+        void InstallLoadingScreenMissionFixIfPossible()
+        {
+            if (!g_LoadingScreenMissionFixEnabled || g_LoadingScreenMissionFixInstalled)
+                return;
+            static int s_bound = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "LoadingScreenProgressIndexCall", &g_LoadingScreenProgressCallAddr },
+                { "CampaignMissionIndexByName", &g_CampaignMissionIndexByNameAddr },
+            };
+            if (!BindUiCameraRows("Loading screen mission picture fix", rows, s_bound))
+                return;
+
+#if !defined(_M_IX86)
+            return;
+#else
+            const uint32_t site = g_LoadingScreenProgressCallAddr +
+                                  static_cast<uint32_t>(kLoadingScreenMissionSiteOffset);
+            static const uint8_t kExpectedSiteBytes[kLoadingScreenMissionDetourLen] =
+            {
+                0x89, 0x45, 0xA0, 0x0F, 0xB6, 0x45, 0xA0
+            };
+            if (!ExpectedBytesMatchAt(site, kExpectedSiteBytes, sizeof(kExpectedSiteBytes)))
+                return;
+
+            g_LoadingScreenMissionResumePtr =
+                reinterpret_cast<void*>(site + kLoadingScreenMissionDetourLen);
+
+            uint8_t patch[kLoadingScreenMissionDetourLen] =
+            {
+                0xE9, 0x00, 0x00, 0x00, 0x00, 0x90, 0x90
+            };
+            const int32_t relative =
+                static_cast<int32_t>(reinterpret_cast<uintptr_t>(LoadingScreenMissionIndexHook)) -
+                static_cast<int32_t>(site + 5);
+            std::memcpy(patch + 1, &relative, sizeof(relative));
+            if (!WritePatchBytes(site, patch, sizeof(patch)))
+            {
+                Log(L"[LOADSCREEN] Failed installing loading screen mission fix at 0x%08X\n", site);
+                return;
+            }
+
+            g_LoadingScreenMissionFixInstalled = true;
+            Log(L"[LOADSCREEN] Installed loading screen mission picture fix site=0x%08X lookup=0x%08X\n",
+                site, static_cast<uint32_t>(g_CampaignMissionIndexByNameAddr));
+#endif
         }
 
         // Cinematic camera satellite zoom fix (#58) helpers.

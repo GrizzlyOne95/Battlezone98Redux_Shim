@@ -6498,6 +6498,18 @@
       "identity": "MultiRenderClass ctor right after the ParameterDB read of rendercount: xor ecx,ecx; mov edx,[ebp-0x54]; mov eax,[edx+0x108] (exactly the 11 bytes the clamp displaces)"
     },
     {
+      "name": "LoadingScreenProgressIndexCall",
+      "address": "0x0078BC85",
+      "expected": "E8 36 D2 CF FF 83 C4 18 89 45 A0 0F B6 45 A0 50",
+      "identity": "cUI_Loading ctor 0x0078BBA0 (stores vtable 0x0089DBAC): call 0x00488EC0 (campaign progress index, by-value std::string) / add esp,0x18 / mov [ebp-0x60],eax / movzx eax,byte [ebp-0x60] / push eax as the index argument of FUN_004880E0 whose record +0xB0 is the custom-campaign loading picture. The #1062 fix detours the 7 bytes at +8 and resumes at +15 (push eax)."
+    },
+    {
+      "name": "CampaignMissionIndexByName",
+      "address": "0x004888B0",
+      "expected": "55 8B EC 6A FF 68 08 90 84 00 64 A1 00 00 00 00 50 83 EC 48",
+      "identity": "cdecl int(std::string* campaign): pushes 0x00915540 (launch mission name), loops FUN_004880E0(campaign, i) over FUN_004885D0(campaign) records and returns the first index whose filename equals it, else -1. Stock callers: mission end 0x005D439F and save load 0x004FCB49, both storing the result in 0x0091831C."
+    },
+    {
       "name": "ShieldTowerSimulate",
       "address": "0x005D0D80",
       "expected": "55 8B EC 81 EC EC 01 00 00 A1 00 70 8E 00",
