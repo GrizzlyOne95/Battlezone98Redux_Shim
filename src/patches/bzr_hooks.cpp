@@ -1091,6 +1091,7 @@ namespace BZROpenShim
             {"InstallBriefingPagesIfPossible", &InstallBriefingPagesIfPossible},
             {"InstallLobbyBriefingIfPossible", &InstallLobbyBriefingIfPossible},
             {"InstallDatabaseScreenIfPossible", &InstallDatabaseScreenIfPossible},
+            {"InstallCampaignResetIfPossible", &InstallCampaignResetIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
             {"InstallSplinterUndeadFixIfPossible", &InstallSplinterUndeadFixIfPossible},
@@ -1759,6 +1760,7 @@ namespace BZROpenShim
 		InstallBriefingPagesIfPossible();
 		InstallLobbyBriefingIfPossible();
 		InstallDatabaseScreenIfPossible();
+		InstallCampaignResetIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
