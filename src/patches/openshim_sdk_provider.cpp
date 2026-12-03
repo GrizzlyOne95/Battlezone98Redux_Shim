@@ -168,6 +168,11 @@ extern "C" BOOL WINAPI OpenShimImpl_SetRallyPointsAllowedInNetwork(BOOL allowed)
     return BZROpenShim::SetRallyPointsAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
 }
 
+extern "C" BOOL WINAPI OpenShimImpl_SetCoopProductionSharingAllowedInNetwork(BOOL allowed)
+{
+    return BZROpenShim::SetCoopProductionSharingAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
+}
+
 extern "C" BOOL WINAPI OpenShimImpl_HoldRemotePose(DWORD handle, const double* pos, const float* rot)
 {
     if (!handle || !pos || !rot)
@@ -913,6 +918,7 @@ namespace
         .OpenShimImpl_SetAiDefendRefreshEnabled = OpenShimImpl_SetAiDefendRefreshEnabled,
         .OpenShimImpl_SetAiHold = OpenShimImpl_SetAiHold,
         .OpenShimImpl_SetRallyPointsAllowedInNetwork = OpenShimImpl_SetRallyPointsAllowedInNetwork,
+        .OpenShimImpl_SetCoopProductionSharingAllowedInNetwork = OpenShimImpl_SetCoopProductionSharingAllowedInNetwork,
         .OpenShimImpl_SetMruNetworkEnabled = OpenShimImpl_SetMruNetworkEnabled,
         .OpenShimImpl_PollMruDeployChange = OpenShimImpl_PollMruDeployChange,
         .OpenShimImpl_SetMruRemoteDeployed = OpenShimImpl_SetMruRemoteDeployed,

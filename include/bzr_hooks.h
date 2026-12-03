@@ -208,6 +208,10 @@ namespace BZROpenShim
     bool SetAiDefendRefreshEnabledFromBridge(bool enabled);
     bool SetAiHoldFromBridge(int handle, bool hold);
     bool SetRallyPointsAllowedInNetworkFromBridge(bool allowed);
+    bool SetCoopProductionSharingAllowedInNetworkFromBridge(bool allowed);
+    bool SetCoopProductionSharingNetworkAllowed(bool allowed);
+    void ResetCoopProductionSharing();
+    void TickCoopProductionSharing();
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed);
     bool SetHowitzerVolleyEnabledFromBridge(bool enabled);
     bool SetWeaponMaskCarrierBiasEnabledFromBridge(bool enabled);
