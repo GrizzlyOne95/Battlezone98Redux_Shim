@@ -118,6 +118,24 @@
       "identity": "View setup (inside the Onyx2015 camera/viewport setup at 0x00664110) loads the main camera near clip 0.08 from 0x008A2530, passes it to Camera vtable +0x140, then stores near * [0x008A2608] (1.0000001f) to 0x008ED780, the screen-space 2D depth floor. This mulss is the only reference to 0x008A2608 in .text and the only writer of 0x008ED780; FUN_0068B050 clamps DAT_00920EF4 to it, FUN_0068B0E0 seeds it, FUN_0068CE80 rejects depths below it. FUN_00686600 maps 2D vertex z through the camera projection, so the floor layer (HUD text, gauges, weapon icons, reticle) sits one ULP in front of the near plane and is clipped for some far-clip values. A Frida dump of DynamicMain on GOG SHA256 8D71F56C... (hilo.trn broken NormalView, 2026-10-03) showed the HUD floor-layer batches at squared depth 6.4e-3 = 0.08^2; with this patch the same TRN renders all HUD text, gauges, icons and reticle (validated 2026-10-03, live floor 0.080008). The patch rewrites only the abs32 operand to an OpenShim-owned 1.0001f; the whole five-instruction sequence is matched, so any other layout stands down."
     },
     {
+      "name": "ASCII Save Float Precision",
+      "pattern": "F3 0F 5A 04 81 83 EC 08 F2 0F 11 04 24 68 08 97 87 00 8B 55 08 52 FF 15",
+      "offset": 14,
+      "expected_size": 4,
+      "fallback": "0x004CD40B",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413 text-save writers. FUN_004CD360 is out(FILE*, float*, size, name) (ASCII branch when binarySave 0x009173B6 is 0: header '%s [%d] =', then one fprintf per float) and FUN_004CD440 is out(FILE*, double*, size, name) (same, size>>3). They are the only two references to the 5-byte literal '%g\\r\\n' at 0x00879708 (whole-image scan 2026-12-03). out(float*) has 154 direct callers, including the VECTOR_3D/VECTOR_2D/MAT_3D/EULER writers 0x004CD5E0..0x004CDBE9, so every float in an ASCII save goes through it; the readers in(float*) 0x004CEB10 ('%g') and in(double*) 0x004CEC20 ('%lg') parse any precision. %g keeps 6 significant digits, so 999999.875f (the 999999.9f 'unset' sentinel) saves as '1e+06' and loads as 1000000.0f, which breaks BlackDog11Mission::Execute 0x00641750 (exact compares at 0x00642876/0x00642999) after an /asciisave load. Site: out(float*) loop at 0x004CD3FD (cvtss2sd; sub esp,8; movsd [esp]; push 0x00879708; push [ebp+8]; call [fprintf]). Only the push imm32 is pointed at an OpenShim-owned '%.9g\\r\\n', which round-trips every IEEE single. The operand bytes are in the pattern, so a different literal or layout stands down. Binary saves never reach this instruction."
+    },
+    {
+      "name": "ASCII Save Double Precision",
+      "pattern": "83 EC 08 F2 0F 10 04 C1 F2 0F 11 04 24 68 08 97 87 00 8B 55 08 52 FF 15",
+      "offset": 14,
+      "expected_size": 4,
+      "fallback": "0x004CD4EB",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413 text-save writers. FUN_004CD360 is out(FILE*, float*, size, name) (ASCII branch when binarySave 0x009173B6 is 0: header '%s [%d] =', then one fprintf per float) and FUN_004CD440 is out(FILE*, double*, size, name) (same, size>>3). They are the only two references to the 5-byte literal '%g\\r\\n' at 0x00879708 (whole-image scan 2026-12-03). out(float*) has 154 direct callers, including the VECTOR_3D/VECTOR_2D/MAT_3D/EULER writers 0x004CD5E0..0x004CDBE9, so every float in an ASCII save goes through it; the readers in(float*) 0x004CEB10 ('%g') and in(double*) 0x004CEC20 ('%lg') parse any precision. %g keeps 6 significant digits, so 999999.875f (the 999999.9f 'unset' sentinel) saves as '1e+06' and loads as 1000000.0f, which breaks BlackDog11Mission::Execute 0x00641750 (exact compares at 0x00642876/0x00642999) after an /asciisave load. Site: out(double*) loop at 0x004CD4DD (sub esp,8; movsd xmm0,[ecx+eax*8]; movsd [esp]; push 0x00879708; push [ebp+8]; call [fprintf]); 4 direct callers. Only the push imm32 is pointed at an OpenShim-owned '%.17g\\r\\n', which round-trips every IEEE double. The operand bytes are in the pattern, so a different literal or layout stands down."
+    },
+    {
       "name": "GameObject Handle Stale Slot Guard",
       "pattern": "55 8B EC 51 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 04 89 45 FC 83 7D FC 00 75 04 33 C0 EB 16 8B 4D FC E8 ?? ?? ?? ?? 25 00 02 00 00 74 04 33 C0 EB 03 8B 45 FC 8B E5 5D C3",
       "offset": 0,
