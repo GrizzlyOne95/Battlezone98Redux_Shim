@@ -1,21 +1,12 @@
 #pragma once
 
-
 namespace BZROpenShim
 {
     namespace CoopProductionSharingPolicy
     {
-        constexpr int kHumanTeamMin = 1;
-        constexpr int kHumanTeamMax = 4;
-
-        inline bool IsHumanTeam(int team)
+        inline bool CanActivate(bool requested, bool networkSession, bool resourceRoutingVerified)
         {
-            return team >= kHumanTeamMin && team <= kHumanTeamMax;
-        }
-
-        inline bool TeamsCanShareProduction(int localTeam, int targetTeam, bool active)
-        {
-            return active && IsHumanTeam(localTeam) && IsHumanTeam(targetTeam);
+            return requested && networkSession && resourceRoutingVerified;
         }
     }
 }

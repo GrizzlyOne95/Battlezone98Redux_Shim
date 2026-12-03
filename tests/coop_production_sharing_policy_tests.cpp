@@ -6,15 +6,9 @@ int main()
 {
     using namespace BZROpenShim::CoopProductionSharingPolicy;
 
-    assert(!IsHumanTeam(0));
-    assert(IsHumanTeam(1));
-    assert(IsHumanTeam(4));
-    assert(!IsHumanTeam(5));
-
-    assert(TeamsCanShareProduction(1, 2, true));
-    assert(TeamsCanShareProduction(4, 1, true));
-    assert(!TeamsCanShareProduction(1, 5, true));
-    assert(!TeamsCanShareProduction(5, 1, true));
-    assert(!TeamsCanShareProduction(1, 2, false));
+    assert(!CanActivate(false, true, true));
+    assert(!CanActivate(true, false, true));
+    assert(!CanActivate(true, true, false));
+    assert(CanActivate(true, true, true));
     return 0;
 }
