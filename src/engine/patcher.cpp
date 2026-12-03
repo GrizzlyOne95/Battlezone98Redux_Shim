@@ -33,6 +33,7 @@
 #include "mp_lives_infinite.h"
 #include "gas_copy_pool.h"
 #include "construction_blob_faction.h"
+#include "ascii_save_precision.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -435,6 +436,21 @@ namespace BZROpenShim
 
     static bool IsDisableControlSmoothingPatchName(const char* name) { return name && strcmp(name, "Disable Control Smoothing") == 0; }
 
+    static bool IsAsciiSavePrecisionPatchName(const char* name) {
+        return name && (strcmp(name, "ASCII Save Float Precision") == 0 ||
+                        strcmp(name, "ASCII Save Double Precision") == 0);
+    }
+
+    // [Fixes] AsciiSavePrecision (default ON) arrives inverted through the
+    // env mapping. Off leaves both writers on the stock 6-digit "%g".
+    static bool ShouldEnableAsciiSavePrecision() {
+        static int s_cached = -1;
+        if (s_cached < 0)
+            s_cached = (EnvFlagEnabledByName("OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") ||
+                        EnvFlagEnabledByName("BZR_DISABLE_ASCII_SAVE_PRECISION")) ? 0 : 1;
+        return s_cached != 0;
+    }
+
     static bool IsShellCasingPatchName(const char* name) { return name && strncmp(name, "Shell Casings ", 14) == 0; }
 
     // [General] ShellCasings (default OFF) arrives inverted through the env
@@ -586,6 +602,9 @@ namespace BZROpenShim
         }
         if (!ShouldEnableDisableControlSmoothing()) {
             patches.erase(std::remove_if(patches.begin(), patches.end(), [](const HookEngine::PatchDef& p) { return IsDisableControlSmoothingPatchName(p.name.c_str()); }), patches.end());
+        }
+        if (!ShouldEnableAsciiSavePrecision()) {
+            patches.erase(std::remove_if(patches.begin(), patches.end(), [](const HookEngine::PatchDef& p) { return IsAsciiSavePrecisionPatchName(p.name.c_str()); }), patches.end());
         }
         bool muzzleFlash = false, meshRecoil = false;
         TryGetUserConfigBool("SinglePlayer", "MuzzleFlash", muzzleFlash);
@@ -1168,6 +1187,17 @@ namespace BZROpenShim
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(detour)), 6);
                 continue;
             }
+            if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0) {
+                void* detour = Hooks::PrepareCoopProductionSharingHook(coopHook, p.address);
+                if (!detour) {
+                    p.verified = false;
+                    continue;
+                }
+                p.payload = HookEngine::MakeJmp5Payload(
+                    p.address, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(detour)),
+                    Hooks::CoopProductionSharingHookPatchLength(coopHook));
+                continue;
+            }
             // RtsMarkers object-order pings: same trampoline pattern; a
             // prologue mismatch leaves the site stock.
             if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str())) {
@@ -1552,6 +1582,10 @@ namespace BZROpenShim
             else if (p.name == "Chunk Effect Simulate VTable Hook") val = chunkE;
             else if (p.name == "Legacy World Update RenderQueue VTable Hook") val = legacyRQ;
             else if (p.name == "HUD 2D Depth Floor Margin") val = depthFloorScale;
+            // The game keeps these pointers for the life of the process;
+            // the strings are static storage in this DLL.
+            else if (p.name == "ASCII Save Float Precision") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(AsciiSavePrecision::kFloatFormat));
+            else if (p.name == "ASCII Save Double Precision") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(AsciiSavePrecision::kDoubleFormat));
             else if (p.name == "TRO Banner Movie Name") val = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GetTroBannerMovieName()));
             else if (IsProducerBuildMenuPatchName(p.name.c_str())) val = ProducerBuildMenuPatchTarget(p.name.c_str());
             if (val) { p.payload.resize(4); memcpy(p.payload.data(), &val, 4); }
@@ -1813,6 +1847,8 @@ namespace BZROpenShim
                 if (p.name == "TRO Banner Mode Refresh 2/2") NoteTroModeRefreshHookInstalled(1);
                 if (const int rallyHook = Hooks::ProducerRallyCommandHookIndex(p.name.c_str()); rallyHook >= 0)
                     Hooks::NoteProducerRallyCommandHookInstalled(rallyHook);
+                if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0)
+                    Hooks::NoteCoopProductionSharingHookInstalled(coopHook);
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)

@@ -68,10 +68,10 @@ static const char* const kShimCategoryControls[] = {
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
-    "Quick Commands", "Build at Nav", "Queue Orders", "Build Queue", "Unit Loadouts",
+    "Quick Commands", "Person Orders", "Build at Nav", "Queue Orders", "Build Queue", "Unit Loadouts",
     kShimRowRtsOverlays };
 static const char* const kShimCategoryRtsOverlays[] = {
-    "Build Ghost", "Pending Build Ghost", "Power Range", "Waypoint Lines", "Producer Badges",
+    "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",
     "Idle Unit Alert", "Ammo Alert", "Scrap Full Alert", "Satellite Follow", "Attack Marks",
     "Weapon Range", "Radar Range", "Mine Range", "Range Labels" };
 static const char* const kShimCategoryGameplay[] = {

@@ -8,6 +8,7 @@
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "bzrnet_nickname_policy.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -2641,11 +2642,17 @@ namespace BZROpenShim
                 IsWidgetLiveChildOfParent(g_PreLobbyUiParent, entry);
             if (!hostLive && !clientLive && !preLobbyLive)
                 return;
-            const char* text = (result == BzrNetNicknameResult::NativeSendCompleted)
-                ? "Sent to server"
-                : (result == BzrNetNicknameResult::ReauthQueued)
-                    ? "Reconnecting..."
-                    : "Saved-next conn";
+            // An empty override after an accepted apply means it was cleared.
+            char current[128] = {};
+            const bool cleared =
+                ReadBzrNetNickname(current, sizeof(current)) && current[0] == '\0';
+            const char* text = cleared
+                ? "Account name"
+                : (result == BzrNetNicknameResult::NativeSendCompleted)
+                    ? "Sent to server"
+                    : (result == BzrNetNicknameResult::ReauthQueued)
+                        ? "Reconnecting..."
+                        : "Saved-next conn";
             g_BzrFn_SetTooltip(entry, text);
         }
 
@@ -2684,7 +2691,8 @@ namespace BZROpenShim
         // Keep the launch/auth nickname synchronized with the committed UI
         // value, then try the native live SetPlayerData path. The fixed buffer
         // at 0x009453E0 remains the Authorization `name` source for a later
-        // reconnect in this same process.
+        // reconnect in this same process. An empty value (override cleared)
+        // leaves the entry empty behind the usual prompt.
         static void SyncNicknameEntryText(void* entry, const char* value)
         {
             if (!entry || !value || !g_BzrFn_TextEntryClear || !g_BzrFn_TextEntryAppendText)
@@ -2692,9 +2700,10 @@ namespace BZROpenShim
             __try
             {
                 g_BzrFn_TextEntryClear(entry);
-                g_BzrFn_TextEntryAppendText(entry, value);
+                if (value[0] != '\0')
+                    g_BzrFn_TextEntryAppendText(entry, value);
                 if (g_BzrFn_SetTooltip)
-                    g_BzrFn_SetTooltip(entry, value);
+                    g_BzrFn_SetTooltip(entry, value[0] != '\0' ? value : kNicknamePlaceholder);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -2736,8 +2745,16 @@ namespace BZROpenShim
             }
 
             const std::string trimmed = TrimAsciiCopy(text);
-            if (trimmed.empty() || trimmed == kNicknamePlaceholder)
+            if (trimmed == kNicknamePlaceholder)
                 return BzrNetNicknameResult::InvalidNickname;
+            if (trimmed.empty())
+            {
+                // An emptied entry clears the override (#1057); with no
+                // override there is nothing to do.
+                char current[128] = {};
+                if (!ReadBzrNetNickname(current, sizeof(current)) || current[0] == '\0')
+                    return BzrNetNicknameResult::InvalidNickname;
+            }
 
             const BzrNetNicknameResult result = ApplyBzrNetNicknameAuthoritative(
                 trimmed.c_str(), source);
@@ -3606,8 +3623,9 @@ namespace BZROpenShim
             UpdateFlagPreviewWidget(g_FlagPreviewPreLobby);
     }
 
-    // True when the entry holds a usable name that is not already the
-    // persisted one: Continue applies exactly in that case.
+    // True when Continue has a nickname change to apply: a new name, or an
+    // emptied entry while an override is set (out is then "", which clears
+    // the override so the account name is used again, #1057).
     bool PreLobbyGetPendingNickname(char* out, size_t outSize)
     {
         if (!out || outSize == 0)
@@ -3625,15 +3643,21 @@ namespace BZROpenShim
         }
 
         const std::string trimmed = TrimAsciiCopy(text);
-        if (trimmed.empty() || trimmed == kNicknamePlaceholder)
-            return false;
-
         char persisted[128] = {};
-        if (ReadBzrNetNickname(persisted, sizeof(persisted)) && trimmed == persisted)
-            return false;
+        if (!ReadBzrNetNickname(persisted, sizeof(persisted)))
+            persisted[0] = '\0';
 
-        std::snprintf(out, outSize, "%s", trimmed.c_str());
-        return true;
+        switch (NicknamePolicy::DecideEntryAction(trimmed, kNicknamePlaceholder, persisted))
+        {
+        case NicknamePolicy::EntryAction::Set:
+            std::snprintf(out, outSize, "%s", trimmed.c_str());
+            return true;
+        case NicknamePolicy::EntryAction::Clear:
+            out[0] = '\0';
+            return true;
+        default:
+            return false;
+        }
     }
 
     // False when the name was not stored (invalid or not persisted).

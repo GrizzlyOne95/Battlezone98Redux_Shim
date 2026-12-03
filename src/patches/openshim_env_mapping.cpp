@@ -156,6 +156,8 @@ namespace
             return TryReadMappedBool(ini, "Diagnostics", "TraceSunFlash", false, out);
         if (Equals(name, "OPENSHIM_TRACE_BZN_LOAD"))
             return TryReadMappedBool(ini, "Diagnostics", "TraceBznLoad", false, out);
+        if (Equals(name, "OPENSHIM_TRACE_MUSIC_REFILL"))
+            return TryReadMappedBool(ini, "Diagnostics", "TraceMusicRefill", false, out);
         if (Equals(name, "OPENSHIM_INTERACTIVE_FOG_WAKES"))
             return TryReadMappedBool(ini, "Experimental", "InteractiveFogWakes", false, out);
         if (Equals(name, "OPENSHIM_GPU_SKINNING"))
@@ -291,6 +293,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "HowitzerUndeployedRetaliation", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") ||
+            Equals(name, "BZR_DISABLE_PERCEIVED_TEAM_TARGETING"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "PerceivedTeamTargeting", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_TUG_CARGO_FIX") ||
             Equals(name, "BZR_DISABLE_TUG_CARGO_FIX"))
         {
@@ -300,6 +307,11 @@ namespace
             Equals(name, "BZR_DISABLE_CONSTRUCTOR_RECYCLE_FIX"))
         {
             return TryReadMappedBool(ini, "Fixes", "ConstructorRecycleStaleTarget", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX") ||
+            Equals(name, "BZR_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "ConstructorBuildOrderFix", true, out);
         }
         if (Equals(name, "OPENSHIM_DISABLE_CONSTRUCTOR_REMOTE_BUILD_FIX") ||
             Equals(name, "BZR_DISABLE_CONSTRUCTOR_REMOTE_BUILD_FIX"))
@@ -465,6 +477,11 @@ namespace
             Equals(name, "BZR_DISABLE_MP_INVITE_PASSWORD"))
         {
             return TryReadMappedBool(ini, "Fixes", "InvitePassword", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_ASCII_SAVE_PRECISION") ||
+            Equals(name, "BZR_DISABLE_ASCII_SAVE_PRECISION"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "AsciiSavePrecision", true, out);
         }
         // New switches: these two had no opt-out of any kind before.
         if (Equals(name, "OPENSHIM_DISABLE_PRODUCER_SCRIPT_PREDICATES") ||

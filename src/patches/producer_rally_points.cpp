@@ -602,7 +602,11 @@ namespace BZROpenShim::Hooks
         {
             if (Policy::OverrideAimCommand(g_Armed.load(std::memory_order_acquire), ArmedAndMatching()))
                 return Policy::kCmdNone;
-            return g_OrigAimObject(self, target);
+            const int result = g_OrigAimObject(self, target);
+            if (result == 0 && !g_Armed.load(std::memory_order_acquire) &&
+                CanSelectCoopAlliedProducer(target))
+                return 1;
+            return result;
         }
 
         // ControlPanel::BroadcastCommand (0x004A70C0): thiscall, two stack

@@ -161,6 +161,7 @@
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
+    <ClCompile Include="src\patches\coop_production_sharing.cpp" />
     <ClCompile Include="src\patches\auto_group_new_units.cpp" />
     <ClCompile Include="src\patches\group_strip.cpp" />
     <ClCompile Include="src\patches\offense_overflow.cpp" />
@@ -275,6 +276,7 @@
     <ClCompile Include="src\patches\briefing_pages.cpp" />
     <ClCompile Include="src\patches\lobby_briefing.cpp" />
     <ClCompile Include="src\patches\des_reader.cpp" />
+    <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
     <ClCompile Include="src\patches\never_activate.cpp" />
@@ -443,6 +445,7 @@
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
+    <ClInclude Include="include\campaign_reset_policy.h" />
     <ClInclude Include="include\lobby_briefing_policy.h" />
     <ClInclude Include="include\des_reader.h" />
     <ClInclude Include="include\database_policy.h" />
@@ -537,6 +540,7 @@
     <ClInclude Include="include\render_profile_request_tracker.h" />
     <ClInclude Include="include\openshim_assets.h" />
     <ClInclude Include="include\bzrnet_protocol.h" />
+    <ClInclude Include="include\bzrnet_nickname_policy.h" />
     <ClInclude Include="include\bzrnet_trace.h" />
     <ClInclude Include="include\bzrnet_instrumentation.h" />
     <ClInclude Include="include\crash_logger.h" />
@@ -607,6 +611,7 @@
     <ClInclude Include="include\music_refill_catchup.h" />
     <ClInclude Include="include\music_rate_match.h" />
     <ClInclude Include="include\music_resampler.h" />
+    <ClInclude Include="include\music_refill_policy.h" />
     <ClInclude Include="include\precise_timestep.h" />
     <ClInclude Include="include\armory_repair_pick.h" />
     <ClInclude Include="include\armory_repair_pick_policy.h" />

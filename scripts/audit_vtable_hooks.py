@@ -56,8 +56,9 @@ HOOKS = [
     ("ProducerUpdateModeList", "ProducerUpdateModeList", [P(f"{c} UpdateModeList VTable Hook") for c in PRODUCERS]),
     ("ProducerSetActiveMode", "ProducerSetActiveMode", [P(f"{c} SetActiveMode VTable Hook") for c in PRODUCERS]),
     ("GameObjectDeselect (shared empty fn)", "GameObjectDeselect",
-     [P(f"{c} Deselect VTable Hook") for c in PRODUCERS] + [VT("ArtilleryFriendVtable", 25)],
-     "only the producer classes replace the shared empty Deselect; HowitzerAttackApproach wraps ArtilleryFriend EndAttack"),
+     [P(f"{c} Deselect VTable Hook") for c in PRODUCERS] + [VT("ArtilleryFriendVtable", 25), VT("PersonVtable", 23)],
+     "only the producer classes replace the shared empty Deselect; HowitzerAttackApproach wraps ArtilleryFriend EndAttack; "
+     "RtsPersonOrders wraps only Person's UpdateModeList (slot 23)"),
     ("ConstructionRigUpdateModeList", "ConstructionRigUpdateModeList", [P("ConstructionRig UpdateModeList VTable Hook")]),
     ("ConstructionRigSetActiveMode", "ConstructionRigSetActiveMode", [P("ConstructionRig SetActiveMode VTable Hook")]),
     ("ConstructionRigDeselect", "ConstructionRigDeselect", [P("ConstructionRig Deselect VTable Hook")]),

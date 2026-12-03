@@ -185,6 +185,7 @@ endfunction()
 
 openshim_add_test(camera_fov_policy_tests STD 17 SOURCES camera_fov_policy_tests.cpp)
 openshim_add_test(scrap_render_policy_tests STD 17 SOURCES scrap_render_policy_tests.cpp)
+openshim_add_test(coop_production_sharing_policy_tests STD 17 SOURCES coop_production_sharing_policy_tests.cpp)
 openshim_add_test(pool_draw_distance_policy_tests STD 17 SOURCES pool_draw_distance_policy_tests.cpp)
 openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_entity_leak_policy_tests.cpp)
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
@@ -192,6 +193,7 @@ openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_poli
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
 openshim_add_test(save_label_policy_tests STD 17 SOURCES save_label_policy_tests.cpp)
 openshim_add_test(database_policy_tests STD 17 SOURCES database_policy_tests.cpp)
+openshim_add_test(campaign_reset_policy_tests STD 14 SOURCES campaign_reset_policy_tests.cpp)
 openshim_add_test(lan_discovery_tests STD 17 SOURCES lan_discovery_tests.cpp)
 openshim_add_test(lan_no_auth_policy_tests STD 17 SOURCES lan_no_auth_policy_tests.cpp)
 openshim_add_test(embedded_lan_model_tests STD 17 SOURCES embedded_lan_model_tests.cpp ../src/network/embedded_lan_model.cpp)
@@ -586,6 +588,10 @@ openshim_add_test(bool_token_tests STD 20 SOURCES
     bool_token_tests.cpp
 )
 
+openshim_add_test(bzrnet_nickname_policy_tests STD 17 SOURCES
+    bzrnet_nickname_policy_tests.cpp
+)
+
 openshim_add_test(global_turbo_mode_tests STD 17 SOURCES
     global_turbo_mode_tests.cpp
 )
@@ -787,6 +793,12 @@ openshim_add_test(launcher_proxy_logic_tests STD 17 SOURCES launcher_proxy_logic
 openshim_add_test(openshim_env_mapping_tests STD 20 SOURCES
     openshim_env_mapping_tests.cpp
     ../src/patches/openshim_env_mapping.cpp
+)
+
+# [Fixes] AsciiSavePrecision: the replacement save formats round-trip every
+# float and double through the stock "%g"/"%lg" readers. Header only.
+openshim_add_test(ascii_save_precision_tests STD 20 SOURCES
+    ascii_save_precision_tests.cpp
 )
 
 # The non-throwing scripts/patches.json readers the patch thread relies on.
@@ -1317,3 +1329,4 @@ openshim_add_test(unit_loadouts_policy_tests STD 20 SOURCES unit_loadouts_policy
 openshim_add_test(crash_dump_retention_tests STD 14 SOURCES crash_dump_retention_tests.cpp)
 openshim_add_test(crash_av_classify_tests STD 14 SOURCES crash_av_classify_tests.cpp)
 openshim_add_test(music_resampler_tests STD 17 SOURCES music_resampler_tests.cpp)
+openshim_add_test(music_refill_policy_tests STD 17 SOURCES music_refill_policy_tests.cpp)

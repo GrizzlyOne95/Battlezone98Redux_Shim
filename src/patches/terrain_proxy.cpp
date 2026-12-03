@@ -2988,10 +2988,82 @@ namespace BZROpenShim
             g_proxy.hdMipmaps = 0;
         }
 
+        // The pack folder is mounted only while BuildTerrainHdTextureArray loads
+        // tiles (TerrainHdMountScope), then removed again. The folder is usually
+        // the CR Workshop folder: thousands of files, including CR's *_cockpit
+        // meshes, whose materials are deliberately not parsed (#1007). Left
+        // mounted, every later by-name lookup in a stock mission could find
+        // them: the engine's "<craft>_cockpit.mesh" probe then loaded CR
+        // cockpits whose CR materials do not exist, so Ogre drew those
+        // submeshes with BaseWhite, which the DX11 compat ladder turns into
+        // opaque white (CR issue #671: white cockpit glass hiding the world).
+        constexpr const char* kTerrainHdGroup = "OpenShimTerrainHd";
+        constexpr const char* kRemoveResourceLocationExport =
+            "?removeResourceLocation@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z";
+        using FnRgmRemoveLocation = void(__thiscall*)(void*, const std::string&, const std::string&);
+        struct TerrainHdMount
+        {
+            std::string dir;        // mounted location, empty when none
+            int depth = 0;          // open TerrainHdMountScope count
+            bool logged = false;    // mount/unmount pair logged once per process
+        };
+        TerrainHdMount g_hdMount;
+
+        void ReleaseTerrainHdResourceLocation()
+        {
+            if (g_hdMount.dir.empty()) return;
+            const std::string dir = g_hdMount.dir;
+            g_hdMount.dir.clear();
+            try
+            {
+                using FnGetRgm = void*(__cdecl*)();
+                HMODULE ogre = GetModuleHandleW(L"OgreMain.dll");
+                const auto getRgm = ogre ? Resolve<FnGetRgm>(ogre,
+                    "?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ") : nullptr;
+                const auto remove = ogre ? Resolve<FnRgmRemoveLocation>(ogre, kRemoveResourceLocationExport) : nullptr;
+                void* manager = getRgm ? getRgm() : nullptr;
+                if (!manager || !remove)
+                {
+                    LogShimA(LogLevel::Warn, "terrain-hd",
+                        "[TERRAIN-HD] could not unmount pack folder=\"%s\"; its files stay resolvable this session",
+                        dir.c_str());
+                    return;
+                }
+                remove(manager, dir, std::string(kTerrainHdGroup));
+                if (!g_hdMount.logged)
+                {
+                    g_hdMount.logged = true;
+                    LogShimA(LogLevel::Info, "terrain-hd",
+                        "[TERRAIN-HD] unmounted pack folder after tile upload path=\"%s\" (mounted only while tiles load)",
+                        dir.c_str());
+                }
+            }
+            catch (...)
+            {
+                LogShimA(LogLevel::Warn, "terrain-hd",
+                    "[TERRAIN-HD] exception unmounting pack folder=\"%s\"", dir.c_str());
+            }
+        }
+
+        // Keeps the pack folder mounted for the tile loads inside it; the
+        // outermost scope unmounts. Main thread only, like every caller.
+        struct TerrainHdMountScope
+        {
+            TerrainHdMountScope() { ++g_hdMount.depth; }
+            ~TerrainHdMountScope()
+            {
+                if (--g_hdMount.depth == 0)
+                    ReleaseTerrainHdResourceLocation();
+            }
+            TerrainHdMountScope(const TerrainHdMountScope&) = delete;
+            TerrainHdMountScope& operator=(const TerrainHdMountScope&) = delete;
+        };
+
         // The separately-subscribed HD pack folder is not necessarily mounted by
         // Redux (BZR ignores Workshop dependencies), so make the manifest's
-        // directory an Ogre resource location before the first tile loads. Once
-        // per directory; any failure leaves the existing soft-fail path.
+        // directory an Ogre resource location before a tile loads. It stays
+        // mounted only until the enclosing TerrainHdMountScope closes; a
+        // directory that failed to mount is not retried.
         void EnsureTerrainHdResourceLocation(const std::string& firstResource)
         {
             using FnGetRgm = void*(__cdecl*)();
@@ -2999,10 +3071,20 @@ namespace BZROpenShim
             using FnRgmGroupExists = bool(__thiscall*)(void*, const std::string&);
             using FnRgmCreate = void(__thiscall*)(void*, const std::string&, bool);
             using FnRgmAddLocation = void(__thiscall*)(void*, const std::string&, const std::string&, const std::string&, bool, bool);
-            static std::set<std::string> attempted;
+            static std::set<std::string> failed;
+            static std::set<std::string> resolvableLogged;
             if (g_hdManifest.path.empty()) return;
             const std::string dir = g_hdManifest.path.parent_path().string();
-            if (dir.empty() || !attempted.insert(dir).second) return;
+            if (dir.empty() || failed.count(dir) != 0) return;
+            if (g_hdMount.dir == dir) return;          // mounted for this scope already
+            if (!g_hdMount.dir.empty()) ReleaseTerrainHdResourceLocation();
+            // Outside any scope nothing would unmount it again: refuse.
+            if (g_hdMount.depth <= 0)
+            {
+                LogShimA(LogLevel::Warn, "terrain-hd",
+                    "[TERRAIN-HD] pack folder mount requested outside a tile upload; not mounted");
+                return;
+            }
             try
             {
                 HMODULE ogre = GetModuleHandleW(L"OgreMain.dll");
@@ -3018,8 +3100,12 @@ namespace BZROpenShim
                 const auto addLocation = Resolve<FnRgmAddLocation>(ogre,
                     "?addResourceLocation@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@00_N1@Z");
                 void* manager = getRgm ? getRgm() : nullptr;
-                if (!manager || !groupExists || !create || !addLocation)
+                // A folder that could not be unmounted again is not mounted at
+                // all: the stock atlas is the safe answer.
+                const auto removeLocation = Resolve<FnRgmRemoveLocation>(ogre, kRemoveResourceLocationExport);
+                if (!manager || !groupExists || !create || !addLocation || !removeLocation)
                 {
+                    failed.insert(dir);
                     LogShimA(LogLevel::Warn, "terrain-hd",
                         "[TERRAIN-HD] Ogre resource manager unavailable; cannot mount pack folder=\"%s\"",
                         dir.c_str());
@@ -3027,12 +3113,13 @@ namespace BZROpenShim
                 }
                 if (existsAny && existsAny(manager, firstResource))
                 {
-                    LogShimA(LogLevel::Info, "terrain-hd",
-                        "[TERRAIN-HD] pack textures already resolvable (e.g. \"%s\"); folder not mounted",
-                        firstResource.c_str());
+                    if (resolvableLogged.insert(dir).second)
+                        LogShimA(LogLevel::Info, "terrain-hd",
+                            "[TERRAIN-HD] pack textures already resolvable (e.g. \"%s\"); folder not mounted",
+                            firstResource.c_str());
                     return;
                 }
-                const std::string group = "OpenShimTerrainHd";
+                const std::string group = kTerrainHdGroup;
                 if (!groupExists(manager, group))
                     create(manager, group, false);
                 // addResourceLocation indexes the folder's files, which is all a
@@ -3041,12 +3128,15 @@ namespace BZROpenShim
                 // folder, so stock missions paid ~1.4 s parsing 428 CR scripts
                 // and loaded CR's materials beside stock ones.
                 addLocation(manager, dir, "FileSystem", group, false, false);
-                LogShimA(LogLevel::Info, "terrain-hd",
-                    "[TERRAIN-HD] mounted pack folder group=%s path=\"%s\"",
-                    group.c_str(), dir.c_str());
+                g_hdMount.dir = dir;
+                if (!g_hdMount.logged)
+                    LogShimA(LogLevel::Info, "terrain-hd",
+                        "[TERRAIN-HD] mounted pack folder group=%s path=\"%s\"",
+                        group.c_str(), dir.c_str());
             }
             catch (...)
             {
+                failed.insert(dir);
                 LogShimA(LogLevel::Warn, "terrain-hd",
                     "[TERRAIN-HD] exception mounting pack folder=\"%s\"; stock atlas retained if textures fail",
                     dir.c_str());
@@ -3176,6 +3266,8 @@ namespace BZROpenShim
             void* textureManager = g_ogre.getTextureManager();
             if (!textureManager)
                 return false;
+            // The pack folder is visible to Ogre only while this upload runs.
+            TerrainHdMountScope mountScope;
             OgreSharedPtr fallbackTexture;
             // Only drop resources this upload created, and only when the pack
             // explicitly declares its tile files to be transient upload inputs.

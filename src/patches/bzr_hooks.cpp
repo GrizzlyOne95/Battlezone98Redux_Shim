@@ -456,6 +456,8 @@ namespace BZROpenShim
 			: nullptr;
 		g_TargetCamSatelliteFixInstalled = false;
 		g_TargetCamSatelliteLogBudget = 8;
+		g_LoadingScreenMissionFixInstalled = false;
+		g_LoadingScreenMissionLogBudget = 8;
 		g_SniperEjectAimFixInstalled = false;
 		g_SniperEjectAimLogCount = 0;
 		g_CinematicSatelliteZoomFixInstalled = false;
@@ -467,6 +469,9 @@ namespace BZROpenShim
 		g_ConstructorRecycleStaleTargetFixInstalled = false;
 		g_ConstructorRecycleStaleTargetMismatchLogged = false;
 		g_ConstructorRecycleStaleTargetLogBudget = 16;
+		g_ConstructorBuildOrderPathFixInstalled = false;
+		g_ConstructorBuildOrderGoalFixInstalled = false;
+		g_ConstructorBuildOrderLogBudget = 16;
 		g_ApcAlliedTargetDeployFixInstalled = false;
         g_AttackRevealTraceBudget = kAttackRevealTraceBudgetDefault;
         g_PilotCarrierNullLoggedObjects.clear();
@@ -645,6 +650,9 @@ namespace BZROpenShim
         Log(L"[TARGETCAM] Satellite/F9 stale target camera fix: %hs hook=%hs\n",
             g_TargetCamSatelliteFixEnabled ? "enabled" : "disabled",
             g_TargetCamSatelliteFixInstalled ? "installed" : "pending");
+        Log(L"[LOADSCREEN] Loading screen mission picture fix: %hs hook=%hs\n",
+            g_LoadingScreenMissionFixEnabled ? "enabled" : "disabled",
+            g_LoadingScreenMissionFixInstalled ? "installed" : "pending");
         Log(L"[CINECAM] Cinematic-from-satellite zoom fix: %hs hook=%hs\n",
             g_CinematicSatelliteZoomFixEnabled ? "enabled" : "disabled",
             g_CinematicSatelliteZoomFixInstalled ? "installed" : "pending");
@@ -1035,6 +1043,8 @@ namespace BZROpenShim
              "OPENSHIM_DISABLE_TUG_CARGO_FIX", "BZR_DISABLE_TUG_CARGO_FIX"},
             {&g_ConstructorRecycleStaleTargetFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_CONSTRUCTOR_RECYCLE_FIX", "BZR_DISABLE_CONSTRUCTOR_RECYCLE_FIX"},
+            {&g_ConstructorBuildOrderFixEnabled, EnvSwitches::Kind::KillSwitch,
+             "OPENSHIM_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX", "BZR_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX"},
             {&g_ApcAlliedTargetDeployFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_APC_DEPLOY_FIX", "BZR_DISABLE_APC_DEPLOY_FIX"},
             {&g_OrdnanceEntityLeakFixEnabled, EnvSwitches::Kind::KillSwitch,
@@ -1043,6 +1053,8 @@ namespace BZROpenShim
              "OPENSHIM_DISABLE_QUAKE_FADE", "BZR_DISABLE_QUAKE_FADE"},
             {&g_TargetCamSatelliteFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_TARGETCAM_FIX", "BZR_DISABLE_TARGETCAM_FIX"},
+            {&g_LoadingScreenMissionFixEnabled, EnvSwitches::Kind::KillSwitch,
+             "OPENSHIM_DISABLE_LOADSCREEN_MISSION_FIX", "BZR_DISABLE_LOADSCREEN_MISSION_FIX"},
             {&g_CinematicSatelliteZoomFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_CINECAM_FIX", "BZR_DISABLE_CINECAM_FIX"},
             {&g_SniperEjectAimFixEnabled, EnvSwitches::Kind::KillSwitch,
@@ -1053,6 +1065,7 @@ namespace BZROpenShim
         RefreshTugCargoPostLoadFixState();
         RefreshSniperEjectAimFixState();
         RefreshConstructorRecycleStaleTargetFixState();
+        RefreshConstructorBuildOrderFixState();
         RefreshApcAlliedTargetDeployFixState();
 
         g_OwnedObjectRevealFixEnabled = kOwnedObjectRevealFixEnabledDefault;
@@ -1091,15 +1104,18 @@ namespace BZROpenShim
             {"InstallBriefingPagesIfPossible", &InstallBriefingPagesIfPossible},
             {"InstallLobbyBriefingIfPossible", &InstallLobbyBriefingIfPossible},
             {"InstallDatabaseScreenIfPossible", &InstallDatabaseScreenIfPossible},
+            {"InstallCampaignResetIfPossible", &InstallCampaignResetIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
             {"InstallSplinterUndeadFixIfPossible", &InstallSplinterUndeadFixIfPossible},
             {"InstallMpauthHooksIfPossible", &InstallMpauthHooksIfPossible},
             {"InstallTugCargoPostLoadFixIfPossible", &InstallTugCargoPostLoadFixIfPossible},
             {"InstallConstructorRecycleStaleTargetFixIfPossible", &InstallConstructorRecycleStaleTargetFixIfPossible},
+            {"InstallConstructorBuildOrderFixIfPossible", &InstallConstructorBuildOrderFixIfPossible},
             {"InstallApcAlliedTargetDeployFixIfPossible", &InstallApcAlliedTargetDeployFixIfPossible},
             {"InstallQuakeReplayFadeIfPossible", &InstallQuakeReplayFadeIfPossible},
             {"InstallTargetCamSatelliteFixIfPossible", &InstallTargetCamSatelliteFixIfPossible},
+            {"InstallLoadingScreenMissionFixIfPossible", &InstallLoadingScreenMissionFixIfPossible},
             {"InstallSniperEjectAimFixIfPossible", &InstallSniperEjectAimFixIfPossible},
             {"InstallCinematicSatelliteZoomFixIfPossible", &InstallCinematicSatelliteZoomFixIfPossible},
             {"InstallPlayerFovIfPossible", &InstallPlayerFovIfPossible},
@@ -1759,13 +1775,16 @@ namespace BZROpenShim
 		InstallBriefingPagesIfPossible();
 		InstallLobbyBriefingIfPossible();
 		InstallDatabaseScreenIfPossible();
+		InstallCampaignResetIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
 		InstallConstructorRecycleStaleTargetFixIfPossible();
+		InstallConstructorBuildOrderFixIfPossible();
 		InstallApcAlliedTargetDeployFixIfPossible();
 		InstallQuakeReplayFadeIfPossible();
 		InstallTargetCamSatelliteFixIfPossible();
+		InstallLoadingScreenMissionFixIfPossible();
 		InstallSniperEjectAimFixIfPossible();
 		InstallCinematicSatelliteZoomFixIfPossible();
 		InstallPlayerFovIfPossible();
@@ -1907,6 +1926,7 @@ namespace BZROpenShim
         TickRtsOrderQueue();
         // Build queue: likewise.
         TickRtsBuildQueue();
+        TickCoopProductionSharing();
 
         // Sample after the stock world queue update, when Ogre has evaluated
         // the entity materials and its hardware-animation decision is current.

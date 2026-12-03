@@ -213,6 +213,7 @@
     <ClInclude Include="include\music_refill_catchup.h" />
     <ClInclude Include="include\music_rate_match.h" />
     <ClInclude Include="include\music_resampler.h" />
+    <ClInclude Include="include\music_refill_policy.h" />
     <ClInclude Include="include\precise_timestep.h" />
     <ClInclude Include="include\remote_object_smoothing.h" />
     <ClInclude Include="include\remote_pose_hold_policy.h" />
