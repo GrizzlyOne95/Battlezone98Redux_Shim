@@ -10,10 +10,12 @@
 #include "troubleshooting_bundle.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <string_view>
 
 namespace BZROpenShim
 {
@@ -106,7 +108,7 @@ namespace BZROpenShim
             return text;
         }
 
-        void AppendSystemInfo(std::string& out, const std::wstring& root)
+        void AppendSystemInfo(std::string& out, const std::wstring& root, const SanitizeContext& context)
         {
             using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
             using WineGetVersionFn = const char*(__cdecl*)();
@@ -120,8 +122,8 @@ namespace BZROpenShim
             const auto wineGetVersion =
                 ntdll ? reinterpret_cast<WineGetVersionFn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
             AppendF(out, "Wine/Proton: %s\n", wineGetVersion ? wineGetVersion() : "no");
-            AppendF(out, "Game folder: %s\n", Narrow(root).c_str());
-            AppendF(out, "Command line: %s\n", Narrow(GetCommandLineW()).c_str());
+            AppendF(out, "Game folder: %s\n", SanitizeLogText(Narrow(root), context).c_str());
+            AppendF(out, "Command line: %s\n", SanitizeCommandLine(Narrow(GetCommandLineW()), context).c_str());
 
             // Identity of the shim and loader on disk: a stale copy is a common cause.
             const wchar_t* const binaries[] = { L"winmm.dll", L"bzloader.dll", L"battlezone98redux.exe" };
@@ -136,6 +138,821 @@ namespace BZROpenShim
                     AppendF(out, "%s: not found\n", Narrow(binary).c_str());
             }
         }
+
+        char LowerAscii(char c)
+        {
+            return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+
+        bool IsAlphaAscii(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
+        bool IsDigitAscii(char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }
+        bool IsHexAscii(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
+        bool IsAlnumAscii(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; }
+        bool IsSpaceAscii(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+        bool IsWordChar(char c) { return IsAlnumAscii(c) || c == '_'; }
+
+        bool EqualsNoCase(std::string_view a, std::string_view b)
+        {
+            if (a.size() != b.size())
+                return false;
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                if (LowerAscii(a[i]) != LowerAscii(b[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        bool StartsWithNoCase(std::string_view text, size_t pos, std::string_view prefix)
+        {
+            if (pos + prefix.size() > text.size())
+                return false;
+            return EqualsNoCase(text.substr(pos, prefix.size()), prefix);
+        }
+
+        bool IsGenericWord(std::string_view name)
+        {
+            static constexpr const char* kGeneric[] = {
+                "user", "player", "admin", "administrator", "default", "none",
+                "null", "auto", "localhost", "guest", "public", "system", "local",
+            };
+            for (const char* word : kGeneric)
+            {
+                if (EqualsNoCase(name, word))
+                    return true;
+            }
+            return false;
+        }
+
+        std::string ReadEnvUtf8(const wchar_t* name)
+        {
+            wchar_t stackBuf[256] = {};
+            const DWORD len = GetEnvironmentVariableW(name, stackBuf, static_cast<DWORD>(std::size(stackBuf)));
+            if (len > 0 && len < std::size(stackBuf))
+                return Narrow(std::wstring(stackBuf, len));
+            if (len >= std::size(stackBuf))
+            {
+                std::wstring dyn(len, L'\0');
+                const DWORD actual = GetEnvironmentVariableW(name, dyn.data(), len);
+                if (actual > 0 && actual < len)
+                {
+                    dyn.resize(actual);
+                    return Narrow(dyn);
+                }
+            }
+            return {};
+        }
+
+        void AddExtraName(std::vector<std::string>& out, std::string_view raw)
+        {
+            while (!raw.empty() && (IsSpaceAscii(raw.front()) || raw.front() == '"' || raw.front() == '\''))
+                raw.remove_prefix(1);
+            while (!raw.empty() && (IsSpaceAscii(raw.back()) || raw.back() == '"' || raw.back() == '\''))
+                raw.remove_suffix(1);
+            if (raw.size() < 3 || IsGenericWord(raw))
+                return;
+            for (const std::string& existing : out)
+            {
+                if (EqualsNoCase(existing, raw))
+                    return;
+            }
+            out.emplace_back(raw);
+        }
+
+        void CollectIniIdentityValues(const std::wstring& path, std::vector<std::string>& out)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return;
+            char buf[65536];
+            DWORD read = 0;
+            const BOOL ok = ReadFile(file, buf, sizeof(buf), &read, nullptr);
+            CloseHandle(file);
+            if (!ok || read == 0)
+                return;
+
+            static constexpr const char* kKeys[] = {
+                "name", "player", "playername", "player_name", "nickname", "nick",
+                "username", "user_name", "displayname", "display_name", "personaname",
+                "steamtunnelhost", "tunneludpbridge",
+            };
+            std::string_view text(buf, read);
+            size_t pos = 0;
+            while (pos < text.size())
+            {
+                const size_t eol = text.find('\n', pos);
+                std::string_view line = text.substr(pos, eol == std::string_view::npos ? text.size() - pos : eol - pos);
+                pos = (eol == std::string_view::npos) ? text.size() : eol + 1;
+                while (!line.empty() && (line.back() == '\r' || IsSpaceAscii(line.back())))
+                    line.remove_suffix(1);
+                while (!line.empty() && IsSpaceAscii(line.front()))
+                    line.remove_prefix(1);
+                if (line.empty() || line.front() == ';' || line.front() == '#' || line.front() == '[')
+                    continue;
+                const size_t eq = line.find('=');
+                if (eq == std::string_view::npos)
+                    continue;
+                std::string_view key = line.substr(0, eq);
+                while (!key.empty() && IsSpaceAscii(key.back()))
+                    key.remove_suffix(1);
+                std::string_view val = line.substr(eq + 1);
+                for (const char* k : kKeys)
+                {
+                    if (EqualsNoCase(key, k))
+                    {
+                        AddExtraName(out, val);
+                        break;
+                    }
+                }
+            }
+        }
+
+        std::string SanitizeUserPaths(const std::string& input)
+        {
+            std::string out;
+            out.reserve(input.size());
+            size_t i = 0;
+            while (i < input.size())
+            {
+                // Windows: X:\Users\<user>, X:/Users/<user>, X:\\Users\\<user>, or Documents and Settings
+                if (i + 9 < input.size() && IsAlphaAscii(input[i]) && input[i + 1] == ':')
+                {
+                    const char sep1 = input[i + 2];
+                    if (sep1 == '\\' || sep1 == '/')
+                    {
+                        const bool doubled = (sep1 == '\\' && i + 3 < input.size() && input[i + 3] == '\\');
+                        const size_t dirStart = i + 2 + (doubled ? 2 : 1);
+                        const char* folders[] = { "Users", "Documents and Settings" };
+                        bool matched = false;
+                        for (const char* folder : folders)
+                        {
+                            const std::string_view fv(folder);
+                            if (StartsWithNoCase(input, dirStart, fv))
+                            {
+                                const size_t afterFolder = dirStart + fv.size();
+                                if (afterFolder < input.size() && (input[afterFolder] == '\\' || input[afterFolder] == '/'))
+                                {
+                                    const bool doubled2 = (input[afterFolder] == '\\' && afterFolder + 1 < input.size() &&
+                                                           input[afterFolder + 1] == '\\');
+                                    const size_t userStart = afterFolder + (doubled2 ? 2 : 1);
+                                    size_t userEnd = userStart;
+                                    while (userEnd < input.size() && input[userEnd] != '\\' && input[userEnd] != '/' &&
+                                           input[userEnd] != '"' && input[userEnd] != '\'' && !IsSpaceAscii(input[userEnd]))
+                                    {
+                                        ++userEnd;
+                                    }
+                                    if (userEnd > userStart)
+                                    {
+                                        out.append(input, i, userStart - i);
+                                        out.append("[USER]");
+                                        i = userEnd;
+                                        matched = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (matched)
+                            continue;
+                    }
+                }
+
+                // Unix / Wine / Proton: /home/<user> or /Users/<user>
+                if (input[i] == '/' && (i == 0 || !IsAlnumAscii(input[i - 1])))
+                {
+                    const char* prefixes[] = { "/home/", "/Users/" };
+                    bool matched = false;
+                    for (const char* prefix : prefixes)
+                    {
+                        const std::string_view pv(prefix);
+                        if (StartsWithNoCase(input, i, pv))
+                        {
+                            const size_t userStart = i + pv.size();
+                            size_t userEnd = userStart;
+                            while (userEnd < input.size() && input[userEnd] != '/' && input[userEnd] != '\\' &&
+                                   input[userEnd] != '"' && input[userEnd] != '\'' && !IsSpaceAscii(input[userEnd]))
+                            {
+                                ++userEnd;
+                            }
+                            if (userEnd > userStart)
+                            {
+                                out.append(input, i, pv.size());
+                                out.append("[USER]");
+                                i = userEnd;
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (matched)
+                        continue;
+                }
+
+                out.push_back(input[i]);
+                ++i;
+            }
+            return out;
+        }
+
+        enum class KeyRedactKind
+        {
+            None,
+            Token,
+            Id,
+            Name,
+            Generic,
+        };
+
+        KeyRedactKind ClassifyKey(std::string_view key, bool redactIniIdentityKeys)
+        {
+            static constexpr const char* kTokenKeys[] = {
+                "token", "access_token", "refresh_token", "auth_token", "session_token", "id_token",
+                "secret", "client_secret", "api_key", "apikey", "auth_key", "community_key",
+                "session_key", "private_key", "secret_key", "encryption_key", "license_key",
+                "password", "passwd", "pass", "pwd", "passphrase",
+                "auth_ticket", "steam_ticket", "ticket", "session_id", "sessionid", "cookie", "set-cookie",
+            };
+            for (const char* k : kTokenKeys)
+            {
+                if (EqualsNoCase(key, k))
+                    return KeyRedactKind::Token;
+            }
+
+            static constexpr const char* kIdKeys[] = {
+                "steamid", "steam_id", "gogid", "gog_id", "galaxyid", "galaxy_id",
+                "accountid", "account_id", "userid", "user_id", "discordid", "discord_id",
+            };
+            for (const char* k : kIdKeys)
+            {
+                if (EqualsNoCase(key, k))
+                    return KeyRedactKind::Id;
+            }
+
+            static constexpr const char* kNameKeys[] = {
+                "nickname", "nick", "playername", "player_name", "username", "user_name",
+                "displayname", "display_name", "personaname", "persona_name", "accountname",
+                "account_name", "gamertag", "callsign", "lobbyname", "lobby_name",
+                "steam_name", "gog_name", "multiplayer_name",
+            };
+            for (const char* k : kNameKeys)
+            {
+                if (EqualsNoCase(key, k))
+                    return KeyRedactKind::Name;
+            }
+
+            static constexpr const char* kNetKeys[] = {
+                "tunneludpbridge", "steamtunnelhost", "relay_host", "server_ip", "host_ip",
+                "peer_ip", "remote_ip", "local_ip", "external_ip", "public_ip",
+            };
+            for (const char* k : kNetKeys)
+            {
+                if (EqualsNoCase(key, k))
+                    return KeyRedactKind::Generic;
+            }
+
+            if (redactIniIdentityKeys)
+            {
+                static constexpr const char* kIniKeys[] = { "name", "player", "host", "server", "address", "ip" };
+                for (const char* k : kIniKeys)
+                {
+                    if (EqualsNoCase(key, k))
+                        return KeyRedactKind::Generic;
+                }
+            }
+            return KeyRedactKind::None;
+        }
+
+        const char* RedactPlaceholder(KeyRedactKind kind)
+        {
+            switch (kind)
+            {
+            case KeyRedactKind::Token: return "[REDACTED_TOKEN]";
+            case KeyRedactKind::Id: return "[REDACTED_ID]";
+            case KeyRedactKind::Name: return "[REDACTED_NAME]";
+            case KeyRedactKind::Generic: return "[REDACTED]";
+            case KeyRedactKind::None: default: return "";
+            }
+        }
+
+        std::string SanitizeKeyValuesAndAuth(const std::string& input, bool redactIniIdentityKeys)
+        {
+            std::string out;
+            out.reserve(input.size());
+            size_t i = 0;
+            while (i < input.size())
+            {
+                // Authorization: Bearer <tok> / Bearer <tok>
+                if ((i == 0 || !IsWordChar(input[i - 1])) &&
+                    (StartsWithNoCase(input, i, "Bearer ") || StartsWithNoCase(input, i, "Basic ")))
+                {
+                    const size_t schemeLen = StartsWithNoCase(input, i, "Bearer ") ? 7 : 6;
+                    size_t valStart = i + schemeLen;
+                    while (valStart < input.size() && input[valStart] == ' ')
+                        ++valStart;
+                    size_t valEnd = valStart;
+                    while (valEnd < input.size() && !IsSpaceAscii(input[valEnd]) &&
+                           input[valEnd] != '"' && input[valEnd] != '\'' && input[valEnd] != ',')
+                    {
+                        ++valEnd;
+                    }
+                    if (valEnd > valStart)
+                    {
+                        out.append(input, i, valStart - i);
+                        out.append("[REDACTED_TOKEN]");
+                        i = valEnd;
+                        continue;
+                    }
+                }
+
+                // Key-value pairs: key=val, key = val, "key": "val"
+                if (IsAlphaAscii(input[i]) || input[i] == '_')
+                {
+                    const bool quotedKey = (i > 0 && (input[i - 1] == '"' || input[i - 1] == '\''));
+                    const bool validBoundary = (i == 0 || !IsWordChar(input[i - 1]));
+                    if (validBoundary)
+                    {
+                        size_t keyEnd = i;
+                        while (keyEnd < input.size() && (IsWordChar(input[keyEnd]) || input[keyEnd] == '-'))
+                            ++keyEnd;
+                        const std::string_view key(input.data() + i, keyEnd - i);
+                        const KeyRedactKind kind = ClassifyKey(key, redactIniIdentityKeys);
+                        if (kind != KeyRedactKind::None)
+                        {
+                            size_t sep = keyEnd;
+                            if (quotedKey && sep < input.size() && (input[sep] == '"' || input[sep] == '\''))
+                                ++sep;
+                            while (sep < input.size() && (input[sep] == ' ' || input[sep] == '\t'))
+                                ++sep;
+                            if (sep < input.size() && (input[sep] == '=' || input[sep] == ':'))
+                            {
+                                ++sep;
+                                while (sep < input.size() && (input[sep] == ' ' || input[sep] == '\t'))
+                                    ++sep;
+                                if (sep < input.size() && input[sep] != '\r' && input[sep] != '\n')
+                                {
+                                    if (input[sep] == '"' || input[sep] == '\'')
+                                    {
+                                        const char quote = input[sep];
+                                        const size_t valStart = sep + 1;
+                                        size_t valEnd = valStart;
+                                        while (valEnd < input.size() && input[valEnd] != quote &&
+                                               input[valEnd] != '\r' && input[valEnd] != '\n')
+                                        {
+                                            ++valEnd;
+                                        }
+                                        if (valEnd > valStart)
+                                        {
+                                            out.append(input, i, valStart - i);
+                                            out.append(RedactPlaceholder(kind));
+                                            i = valEnd;
+                                            continue;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        const size_t valStart = sep;
+                                        size_t valEnd = valStart;
+                                        while (valEnd < input.size() && !IsSpaceAscii(input[valEnd]) &&
+                                               input[valEnd] != '&' && input[valEnd] != ',' &&
+                                               input[valEnd] != ';' && input[valEnd] != ')' &&
+                                               input[valEnd] != ']' && input[valEnd] != '}')
+                                        {
+                                            ++valEnd;
+                                        }
+                                        if (valEnd > valStart &&
+                                            !StartsWithNoCase(input, valStart, "[REDACTED"))
+                                        {
+                                            out.append(input, i, valStart - i);
+                                            out.append(RedactPlaceholder(kind));
+                                            i = valEnd;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                out.push_back(input[i]);
+                ++i;
+            }
+            return out;
+        }
+
+        bool IsEmailChar(char c)
+        {
+            return IsAlnumAscii(c) || c == '.' || c == '_' || c == '%' || c == '+' || c == '-';
+        }
+
+        std::string SanitizeEmailsAndIds(const std::string& input)
+        {
+            std::string out;
+            out.reserve(input.size());
+            size_t i = 0;
+            while (i < input.size())
+            {
+                // SteamID64: 7656119 + 10 digits (17 digits total)
+                if ((i == 0 || !IsDigitAscii(input[i - 1])) &&
+                    i + 17 <= input.size() && std::memcmp(input.data() + i, "7656119", 7) == 0)
+                {
+                    bool allDigits = true;
+                    for (size_t k = 7; k < 17; ++k)
+                    {
+                        if (!IsDigitAscii(input[i + k]))
+                        {
+                            allDigits = false;
+                            break;
+                        }
+                    }
+                    if (allDigits && (i + 17 == input.size() || !IsDigitAscii(input[i + 17])))
+                    {
+                        out.append("[REDACTED_STEAM_ID]");
+                        i += 17;
+                        continue;
+                    }
+                }
+
+                // Email: local@domain.tld
+                if (IsEmailChar(input[i]) && (i == 0 || !IsEmailChar(input[i - 1])))
+                {
+                    size_t scan = i;
+                    while (scan < input.size() && IsEmailChar(input[scan]))
+                        ++scan;
+                    if (scan > i && scan + 3 < input.size() && input[scan] == '@')
+                    {
+                        const size_t domStart = scan + 1;
+                        size_t domEnd = domStart;
+                        bool sawDot = false;
+                        while (domEnd < input.size() &&
+                               (IsAlnumAscii(input[domEnd]) || input[domEnd] == '.' || input[domEnd] == '-'))
+                        {
+                            if (input[domEnd] == '.')
+                                sawDot = true;
+                            ++domEnd;
+                        }
+                        if (sawDot && domEnd > domStart + 2 && input[domEnd - 1] != '.' && input[domStart] != '.')
+                        {
+                            out.append("[REDACTED_EMAIL]");
+                            i = domEnd;
+                            continue;
+                        }
+                    }
+                }
+
+                out.push_back(input[i]);
+                ++i;
+            }
+            return out;
+        }
+
+        bool IsVersionContext(std::string_view input, size_t ipStart, size_t ipEnd, unsigned a, unsigned b, unsigned c)
+        {
+            if (ipEnd + 1 < input.size() && input[ipEnd] == ':' && IsDigitAscii(input[ipEnd + 1]))
+                return false;
+
+            // Check preceding keyword (e.g. "version=1.0.0.83", "OpenShim 1.0.0.83", "v1.0.0.83")
+            size_t p = ipStart;
+            while (p > 0 && (input[p - 1] == ' ' || input[p - 1] == '=' || input[p - 1] == ':' || input[p - 1] == '-'))
+                --p;
+            if (p > 0)
+            {
+                if ((input[p - 1] == 'v' || input[p - 1] == 'V') && (p == 1 || !IsAlphaAscii(input[p - 2])))
+                    return true;
+                size_t wordStart = p;
+                while (wordStart > 0 && IsAlphaAscii(input[wordStart - 1]))
+                    --wordStart;
+                const std::string_view prevWord(input.data() + wordStart, p - wordStart);
+                static constexpr const char* kVerWords[] = {
+                    "ver", "version", "build", "openshim", "exu", "ogre", "windows", "win", "dx", "release", "sdk",
+                };
+                for (const char* w : kVerWords)
+                {
+                    if (EqualsNoCase(prevWord, w))
+                        return true;
+                }
+                static constexpr const char* kIpWords[] = {
+                    "ip", "addr", "address", "remote", "local", "endpoint", "host", "server", "peer", "client", "to", "from",
+                };
+                for (const char* w : kIpWords)
+                {
+                    if (EqualsNoCase(prevWord, w))
+                        return false;
+                }
+            }
+
+            // OpenShim version strings like 1.0.0.83 when not in an explicit IP context.
+            if (a == 1 && b == 0 && c == 0)
+                return true;
+
+            return false;
+        }
+
+        std::string SanitizeNetworkAddresses(const std::string& input)
+        {
+            std::string out;
+            out.reserve(input.size());
+            size_t i = 0;
+            while (i < input.size())
+            {
+                // Bracketed IPv6: [fe80::1] or [2001:db8::1]
+                if (input[i] == '[')
+                {
+                    size_t end = i + 1;
+                    int colons = 0;
+                    bool valid = true;
+                    while (end < input.size() && input[end] != ']')
+                    {
+                        const char ch = input[end];
+                        if (ch == ':')
+                            ++colons;
+                        else if (!IsHexAscii(ch) && ch != '.' && ch != '%')
+                        {
+                            valid = false;
+                            break;
+                        }
+                        ++end;
+                    }
+                    if (valid && end < input.size() && input[end] == ']' && colons >= 2)
+                    {
+                        out.append("[REDACTED_IPV6]");
+                        i = end + 1;
+                        continue;
+                    }
+                }
+
+                // MAC address: XX:XX:XX:XX:XX:XX or XX-XX-XX-XX-XX-XX
+                if (i + 17 <= input.size() && (i == 0 || !IsHexAscii(input[i - 1])) &&
+                    IsHexAscii(input[i]) && IsHexAscii(input[i + 1]) &&
+                    (input[i + 2] == ':' || input[i + 2] == '-'))
+                {
+                    const char sep = input[i + 2];
+                    bool isMac = true;
+                    for (int g = 0; g < 6; ++g)
+                    {
+                        const size_t base = i + static_cast<size_t>(g) * 3;
+                        if (!IsHexAscii(input[base]) || !IsHexAscii(input[base + 1]))
+                        {
+                            isMac = false;
+                            break;
+                        }
+                        if (g < 5 && input[base + 2] != sep)
+                        {
+                            isMac = false;
+                            break;
+                        }
+                    }
+                    if (isMac && (i + 17 == input.size() || (!IsHexAscii(input[i + 17]) && input[i + 17] != sep)))
+                    {
+                        out.append("[REDACTED_MAC]");
+                        i += 17;
+                        continue;
+                    }
+                }
+
+                // Unbracketed IPv6 containing "::" (with >= 2 colons total and at least one hex digit)
+                if ((IsHexAscii(input[i]) || input[i] == ':') && (i == 0 || (!IsHexAscii(input[i - 1]) && input[i - 1] != ':')))
+                {
+                    size_t end = i;
+                    int colons = 0;
+                    bool hasDoubleColon = false;
+                    bool hasHex = false;
+                    while (end < input.size() && (IsHexAscii(input[end]) || input[end] == ':'))
+                    {
+                        if (input[end] == ':')
+                        {
+                            ++colons;
+                            if (end + 1 < input.size() && input[end + 1] == ':')
+                                hasDoubleColon = true;
+                        }
+                        else
+                        {
+                            hasHex = true;
+                        }
+                        ++end;
+                    }
+                    if (hasDoubleColon && hasHex && colons >= 2 && end - i >= 3)
+                    {
+                        out.append("[REDACTED_IPV6]");
+                        i = end;
+                        continue;
+                    }
+                }
+
+                // IPv4: a.b.c.d
+                if (IsDigitAscii(input[i]) && (i == 0 || (!IsDigitAscii(input[i - 1]) && input[i - 1] != '.')))
+                {
+                    size_t cur = i;
+                    unsigned octets[4] = {};
+                    bool ok = true;
+                    for (int part = 0; part < 4; ++part)
+                    {
+                        if (cur >= input.size() || !IsDigitAscii(input[cur]))
+                        {
+                            ok = false;
+                            break;
+                        }
+                        unsigned val = 0;
+                        int digits = 0;
+                        while (cur < input.size() && IsDigitAscii(input[cur]) && digits < 4)
+                        {
+                            val = val * 10u + static_cast<unsigned>(input[cur] - '0');
+                            ++cur;
+                            ++digits;
+                        }
+                        if (digits > 3 || val > 255u)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        octets[part] = val;
+                        if (part < 3)
+                        {
+                            if (cur >= input.size() || input[cur] != '.')
+                            {
+                                ok = false;
+                                break;
+                            }
+                            ++cur;
+                        }
+                    }
+                    if (ok && (cur == input.size() || (!IsDigitAscii(input[cur]) && input[cur] != '.')))
+                    {
+                        if (!IsVersionContext(input, i, cur, octets[0], octets[1], octets[2]))
+                        {
+                            out.append("[REDACTED_IP]");
+                            i = cur;
+                            continue;
+                        }
+                    }
+                }
+
+                out.push_back(input[i]);
+                ++i;
+            }
+            return out;
+        }
+
+        std::string ReplaceWordNoCase(const std::string& input, std::string_view needle, std::string_view replacement)
+        {
+            if (needle.size() < 3 || IsGenericWord(needle))
+                return input;
+            std::string out;
+            out.reserve(input.size());
+            size_t i = 0;
+            while (i < input.size())
+            {
+                if (i + needle.size() <= input.size() &&
+                    (i == 0 || !IsWordChar(input[i - 1])) &&
+                    (i + needle.size() == input.size() || !IsWordChar(input[i + needle.size()])) &&
+                    EqualsNoCase(std::string_view(input.data() + i, needle.size()), needle))
+                {
+                    out.append(replacement);
+                    i += needle.size();
+                    continue;
+                }
+                out.push_back(input[i]);
+                ++i;
+            }
+            return out;
+        }
+    }
+
+    SanitizeContext BuildDefaultSanitizeContext(const std::wstring& gameRoot)
+    {
+        SanitizeContext ctx;
+        ctx.username = ReadEnvUtf8(L"USERNAME");
+        if (ctx.username.empty())
+            ctx.username = ReadEnvUtf8(L"USER");
+
+        wchar_t comp[MAX_COMPUTERNAME_LENGTH + 1] = {};
+        DWORD compLen = static_cast<DWORD>(std::size(comp));
+        if (GetComputerNameW(comp, &compLen) && compLen > 0)
+            ctx.computerName = Narrow(std::wstring(comp, compLen));
+        else
+            ctx.computerName = ReadEnvUtf8(L"COMPUTERNAME");
+
+        const std::string profile = ReadEnvUtf8(L"USERPROFILE");
+        if (!profile.empty())
+        {
+            const size_t slash = profile.find_last_of("\\/");
+            if (slash != std::string::npos && slash + 1 < profile.size())
+                AddExtraName(ctx.extraNames, std::string_view(profile).substr(slash + 1));
+        }
+
+        if (!gameRoot.empty())
+        {
+            CollectIniIdentityValues(gameRoot + L"multi.ini", ctx.extraNames);
+            CollectIniIdentityValues(gameRoot + L"net.ini", ctx.extraNames);
+            CollectIniIdentityValues(gameRoot + L"openshim\\openshim.ini", ctx.extraNames);
+        }
+        return ctx;
+    }
+
+    std::string SanitizeLogText(const std::string& text, const SanitizeContext& context, bool redactIniIdentityKeys)
+    {
+        std::string s = SanitizeUserPaths(text);
+        s = SanitizeKeyValuesAndAuth(s, redactIniIdentityKeys);
+        s = SanitizeEmailsAndIds(s);
+        s = SanitizeNetworkAddresses(s);
+        s = ReplaceWordNoCase(s, context.username, "[REDACTED_USER]");
+        s = ReplaceWordNoCase(s, context.computerName, "[REDACTED_HOST]");
+        for (const std::string& extra : context.extraNames)
+            s = ReplaceWordNoCase(s, extra, "[REDACTED_NAME]");
+        return s;
+    }
+
+    std::string SanitizeCommandLine(const std::string& commandLine, const SanitizeContext& context)
+    {
+        static constexpr const char* kSensitiveFlags[] = {
+            "connect", "ip", "server", "host", "password", "pass", "pwd",
+            "token", "auth", "key", "secret", "name", "player", "nickname",
+            "nick", "user", "username",
+        };
+        std::string out;
+        out.reserve(commandLine.size());
+        size_t i = 0;
+        while (i < commandLine.size())
+        {
+            if ((commandLine[i] == '-' || commandLine[i] == '+' || commandLine[i] == '/') &&
+                (i == 0 || IsSpaceAscii(commandLine[i - 1])))
+            {
+                size_t flagStart = i + 1;
+                if (commandLine[i] == '-' && flagStart < commandLine.size() && commandLine[flagStart] == '-')
+                    ++flagStart;
+                size_t flagEnd = flagStart;
+                while (flagEnd < commandLine.size() && (IsAlnumAscii(commandLine[flagEnd]) || commandLine[flagEnd] == '_' || commandLine[flagEnd] == '-'))
+                    ++flagEnd;
+                const std::string_view flag(commandLine.data() + flagStart, flagEnd - flagStart);
+                bool sensitive = false;
+                for (const char* f : kSensitiveFlags)
+                {
+                    if (EqualsNoCase(flag, f))
+                    {
+                        sensitive = true;
+                        break;
+                    }
+                }
+                if (sensitive && flagEnd < commandLine.size())
+                {
+                    if (commandLine[flagEnd] == '=' || commandLine[flagEnd] == ':')
+                    {
+                        size_t valStart = flagEnd + 1;
+                        size_t valEnd = valStart;
+                        if (valStart < commandLine.size() && (commandLine[valStart] == '"' || commandLine[valStart] == '\''))
+                        {
+                            const char q = commandLine[valStart];
+                            ++valStart;
+                            valEnd = valStart;
+                            while (valEnd < commandLine.size() && commandLine[valEnd] != q)
+                                ++valEnd;
+                        }
+                        else
+                        {
+                            while (valEnd < commandLine.size() && !IsSpaceAscii(commandLine[valEnd]))
+                                ++valEnd;
+                        }
+                        out.append(commandLine, i, valStart - i);
+                        out.append("[REDACTED]");
+                        i = valEnd;
+                        continue;
+                    }
+                    if (IsSpaceAscii(commandLine[flagEnd]))
+                    {
+                        size_t valStart = flagEnd;
+                        while (valStart < commandLine.size() && IsSpaceAscii(commandLine[valStart]))
+                            ++valStart;
+                        if (valStart < commandLine.size() &&
+                            commandLine[valStart] != '-' && commandLine[valStart] != '+' && commandLine[valStart] != '/')
+                        {
+                            size_t valEnd = valStart;
+                            if (commandLine[valStart] == '"' || commandLine[valStart] == '\'')
+                            {
+                                const char q = commandLine[valStart];
+                                ++valStart;
+                                valEnd = valStart;
+                                while (valEnd < commandLine.size() && commandLine[valEnd] != q)
+                                    ++valEnd;
+                            }
+                            else
+                            {
+                                while (valEnd < commandLine.size() && !IsSpaceAscii(commandLine[valEnd]))
+                                    ++valEnd;
+                            }
+                            out.append(commandLine, i, valStart - i);
+                            out.append("[REDACTED]");
+                            i = valEnd;
+                            continue;
+                        }
+                    }
+                }
+            }
+            out.push_back(commandLine[i]);
+            ++i;
+        }
+        return SanitizeLogText(out, context);
     }
 
     uint32_t Crc32Update(uint32_t crc, const void* data, size_t length)
@@ -309,6 +1126,83 @@ namespace BZROpenShim
         return FinishEntry(entry);
     }
 
+    bool StoreZipWriter::AddSanitizedFile(const std::string& name, const std::wstring& source, uint64_t maxBytes,
+                                          const SanitizeContext& context, uint64_t& copiedBytes,
+                                          uint64_t& sourceBytes, bool redactIniIdentityKeys)
+    {
+        copiedBytes = 0;
+        sourceBytes = 0;
+        HANDLE input = CreateFileW(source.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (input == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER size = {};
+        if (!GetFileSizeEx(input, &size))
+        {
+            CloseHandle(input);
+            return false;
+        }
+        sourceBytes = static_cast<uint64_t>(size.QuadPart);
+        const uint64_t want = std::min(sourceBytes, maxBytes);
+        if (want < sourceBytes)
+        {
+            LARGE_INTEGER start = {};
+            start.QuadPart = static_cast<LONGLONG>(sourceBytes - want);
+            if (!SetFilePointerEx(input, start, nullptr, FILE_BEGIN))
+            {
+                CloseHandle(input);
+                return false;
+            }
+        }
+
+        Entry entry;
+        bool ok = BeginEntry(name, entry);
+        std::vector<char> buffer(64 * 1024);
+        std::string pending;
+        uint32_t crc = 0;
+        uint64_t writtenBytes = 0;
+
+        auto flushLine = [&](const std::string& line) {
+            const std::string clean = SanitizeLogText(line, context, redactIniIdentityKeys);
+            if (!clean.empty())
+            {
+                crc = Crc32Update(crc, clean.data(), clean.size());
+                ok = Write(clean.data(), clean.size());
+                writtenBytes += clean.size();
+            }
+        };
+
+        while (ok && copiedBytes < want)
+        {
+            const DWORD chunk = static_cast<DWORD>(std::min<uint64_t>(buffer.size(), want - copiedBytes));
+            DWORD read = 0;
+            if (!ReadFile(input, buffer.data(), chunk, &read, nullptr) || read == 0)
+                break;
+            copiedBytes += read;
+            pending.append(buffer.data(), read);
+
+            size_t lineStart = 0;
+            while (ok)
+            {
+                const size_t nl = pending.find('\n', lineStart);
+                if (nl == std::string::npos)
+                    break;
+                flushLine(pending.substr(lineStart, nl - lineStart + 1));
+                lineStart = nl + 1;
+            }
+            if (lineStart > 0)
+                pending.erase(0, lineStart);
+        }
+        CloseHandle(input);
+        if (ok && !pending.empty())
+            flushLine(pending);
+        if (!ok || writtenBytes > 0xFFFFFFFFull)
+            return false;
+        entry.crc = crc;
+        entry.size = static_cast<uint32_t>(writtenBytes);
+        return FinishEntry(entry);
+    }
+
     bool StoreZipWriter::Close()
     {
         if (m_file == INVALID_HANDLE_VALUE)
@@ -375,13 +1269,15 @@ namespace BZROpenShim
             return result;
         }
 
+        const SanitizeContext sanitizeCtx = BuildDefaultSanitizeContext(root);
+
         std::string manifest;
         AppendF(manifest, "OpenShim troubleshooting bundle, %04u-%02u-%02u %02u:%02u:%02u local\n\n", now.wYear,
                 now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
-        AppendSystemInfo(manifest, root);
+        AppendSystemInfo(manifest, root, sanitizeCtx);
         manifest += "\nFiles:\n";
 
-        auto add = [&](const std::wstring& relative, uint64_t cap) {
+        auto add = [&](const std::wstring& relative, uint64_t cap, bool sanitize, bool redactIniIdentityKeys) {
             const std::wstring source = root + relative;
             uint64_t size = 0;
             FILETIME written = {};
@@ -395,7 +1291,10 @@ namespace BZROpenShim
             }
             uint64_t copied = 0;
             uint64_t total = 0;
-            if (zip.AddFile(ZipName(relative), source, cap, copied, total))
+            const bool added = sanitize
+                ? zip.AddSanitizedFile(ZipName(relative), source, cap, sanitizeCtx, copied, total, redactIniIdentityKeys)
+                : zip.AddFile(ZipName(relative), source, cap, copied, total);
+            if (added)
             {
                 ++result.fileCount;
                 AppendF(manifest, "  %s, %llu bytes, modified %s%s\n", ZipName(relative).c_str(),
@@ -410,7 +1309,10 @@ namespace BZROpenShim
         };
 
         for (const wchar_t* file : kRootFiles)
-            add(file, kMaxLogBytes);
+        {
+            const bool isNetOrMulti = (_wcsicmp(file, L"net.ini") == 0 || _wcsicmp(file, L"multi.ini") == 0);
+            add(file, kMaxLogBytes, true, isNetOrMulti);
+        }
 
         // logs\: every text log, plus only the newest crash dump (dumps run
         // to hundreds of MB each and older ones rarely matter).
@@ -445,7 +1347,7 @@ namespace BZROpenShim
                 {
                     if (EndsWithNoCase(name, extension))
                     {
-                        add(L"logs\\" + name, kMaxLogBytes);
+                        add(L"logs\\" + name, kMaxLogBytes, true, false);
                         break;
                     }
                 }
@@ -462,12 +1364,13 @@ namespace BZROpenShim
                         static_cast<unsigned long long>(kMaxDumpBytes >> 20), Narrow(newestDump).c_str(),
                         static_cast<unsigned long long>(size));
             else
-                add(L"logs\\" + newestDump, kMaxDumpBytes);
+                add(L"logs\\" + newestDump, kMaxDumpBytes, false, false);
         }
         if (olderDumps > 0)
             AppendF(manifest, "  (%llu older crash dump(s) left out)\n", static_cast<unsigned long long>(olderDumps));
 
-        const bool manifestOk = zip.AddBytes("summary.txt", manifest.data(), manifest.size());
+        const std::string cleanManifest = SanitizeLogText(manifest, sanitizeCtx);
+        const bool manifestOk = zip.AddBytes("summary.txt", cleanManifest.data(), cleanManifest.size());
         result.zipBytes = zip.BytesWritten();
         if (!zip.Close() || !manifestOk)
         {
