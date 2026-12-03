@@ -156,6 +156,8 @@ namespace
             return TryReadMappedBool(ini, "Diagnostics", "TraceSunFlash", false, out);
         if (Equals(name, "OPENSHIM_TRACE_BZN_LOAD"))
             return TryReadMappedBool(ini, "Diagnostics", "TraceBznLoad", false, out);
+        if (Equals(name, "OPENSHIM_TRACE_MUSIC_REFILL"))
+            return TryReadMappedBool(ini, "Diagnostics", "TraceMusicRefill", false, out);
         if (Equals(name, "OPENSHIM_INTERACTIVE_FOG_WAKES"))
             return TryReadMappedBool(ini, "Experimental", "InteractiveFogWakes", false, out);
         if (Equals(name, "OPENSHIM_GPU_SKINNING"))
