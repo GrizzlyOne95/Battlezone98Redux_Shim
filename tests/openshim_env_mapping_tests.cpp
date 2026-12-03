@@ -292,6 +292,10 @@ namespace
         ini.Set("Diagnostics", "TraceBznLoad", "0");
         ini.Set("Environment", "OPENSHIM_TRACE_BZN_LOAD", "1");
         Check(Mapped(ini, "OPENSHIM_TRACE_BZN_LOAD") == "0", "the documented key wins over [Environment]");
+
+        FakeIni music;
+        music.Set("Diagnostics", "TraceMusicRefill", "1");
+        Check(Mapped(music, "OPENSHIM_TRACE_MUSIC_REFILL") == "1", "TraceMusicRefill maps to its trace switch");
     }
 
     void TestEnvironmentSectionPassesAnyName()
