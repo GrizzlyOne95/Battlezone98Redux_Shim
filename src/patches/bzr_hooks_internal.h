@@ -1210,6 +1210,18 @@ namespace BZROpenShim
         inline constexpr bool kOwnedObjectRevealFixEnabledDefault = true;
         inline constexpr long kOwnedObjectRevealTraceBudgetDefault = 96;
 
+        // [Fixes] PerceivedTeamTargeting (perceived_team_reveal.cpp). Redux
+        // added a cover check to its three target scans: a searcher whose
+        // perceivedTeam differs from its team skips every candidate that is
+        // not hostile to that perceived team, so a disguised unit never picks
+        // a fight that would blow its cover. 1.5 has no such check, and stock
+        // missions rely on that (CCA 7's preplaced gun towers, perceived as
+        // team 2, are meant to open fire once powered). Removing the check
+        // restores 1.5 target selection. Single player only.
+        inline constexpr bool kPerceivedTeamTargetingFixEnabledDefault = true;
+        void RefreshPerceivedTeamTargetingFixState();
+        void RevertPerceivedTeamTargetingFixToBaseline();
+
         // --- Lifecycle seams (lifecycle_seams.cpp) -----------------------------
         inline constexpr int kBzrRunStateStarted = 5;
         inline constexpr int kBzrRunStateUnknown = -1;
