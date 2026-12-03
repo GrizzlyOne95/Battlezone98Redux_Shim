@@ -1316,3 +1316,4 @@ openshim_add_test(rts_build_queue_policy_tests STD 20 SOURCES rts_build_queue_po
 openshim_add_test(unit_loadouts_policy_tests STD 20 SOURCES unit_loadouts_policy_tests.cpp)
 openshim_add_test(crash_dump_retention_tests STD 14 SOURCES crash_dump_retention_tests.cpp)
 openshim_add_test(crash_av_classify_tests STD 14 SOURCES crash_av_classify_tests.cpp)
+openshim_add_test(music_resampler_tests STD 17 SOURCES music_resampler_tests.cpp)

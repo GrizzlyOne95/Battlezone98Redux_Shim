@@ -49,6 +49,7 @@
 #include "soak_telemetry.h"
 #include "fp_trap_log.h"
 #include "mode_stress_driver.h"
+#include "music_rate_match.h"
 #include "music_refill_catchup.h"
 #include "music_single_fill.h"
 #include "p2p_reliable_send_fix.h"
@@ -416,6 +417,8 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializeMusicSingleFill());
     // Refill every music chunk playback has passed ([Fixes] MusicRefillCatchUp).
     PATCH_STAGE(BZROpenShim::InitializeMusicRefillCatchUp());
+    // Convert the soundtrack to the output mix rate ([Fixes] MusicRateMatch, default off).
+    PATCH_STAGE(BZROpenShim::InitializeMusicRateMatch());
     PATCH_STAGE(BZROpenShim::InitializeNativeCpuSampler());
 
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "dllmain", "Patch thread exiting");

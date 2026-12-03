@@ -655,6 +655,23 @@ MusicSingleFill = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP
 MusicRefillCatchUp = 1
 
+; The soundtrack is 48 kHz Ogg Vorbis, and the game creates its DirectSound
+; buffer at the file's rate. When Windows output runs at another rate (44.1 kHz
+; is common) DirectSound resamples the stream, and players hear the music
+; stutter; setting the device to 48 kHz is the known workaround (#1059). This
+; does the conversion in OpenShim instead: the game is told the track runs at
+; the device's mix rate and is handed PCM converted to it (80-tap windowed
+; sinc, flat to 18 kHz, aliasing below -75 dB), so the DirectSound buffer
+; always matches the device. The mix rate is read at startup and re-read at
+; each track change; tracks already at that rate pass through unchanged.
+; Costs well under 1% of a core, plus a few ms at each track change for the
+; first 3 s. [MusicRateMatch] log lines report the device rate and each
+; converted track.
+; Accepted: boolean. Default: OFF (not yet live-tested). Client-local audio;
+; also runs in network games. Takes effect at the next track after launch.
+; Env alias to force it on: OPENSHIM_MUSIC_RATE_MATCH
+MusicRateMatch = 0
+
 ; Skip magnet-mine attraction when the ODF declares a non-finite or
 ; non-positive range, which otherwise faults. Base Mine::Simulate still runs,
 ; so mine lifetime and removal are unchanged. Only content with a broken range
