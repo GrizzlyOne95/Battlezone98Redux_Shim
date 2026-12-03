@@ -6300,6 +6300,54 @@
       "identity": "Live cUI_Mission pointer: set by the ctor at 0x0078F131, cleared by the dtor body at 0x00790A5E. Briefing pages act only while it names the screen they built."
     },
     {
+      "name": "CampaignProgressEntry",
+      "address": "0x0048A3B0",
+      "expected": "55 8B EC 83 EC 1C 89 4D F8 8B 45 08 50 8D 4D F4",
+      "identity": "Campaign progress map operator[], thiscall(map = CampaignProgressMap, const std::string* key), RET 4 (0x0048A45D): finds or inserts the key's record and returns node + 0x18, the record {int current; int furthest} cpProgress.def stores. Stock calls it as push 0x0094FEE0 / mov ecx, 0x0094FFD8 (0x00489A2F, 0x00489B3E). Called by the RESET PROGRESS button (campaign_reset.cpp)."
+    },
+    {
+      "name": "CampaignProgressSave",
+      "address": "0x00487F30",
+      "expected": "55 8B EC 6A FF 68 A3 8E 84 00 64 A1 00 00 00 00",
+      "identity": "Campaign progress writer, cdecl void(), plain RET (0x004880D9); does not read ECX. Clamps every record to its campaign's mission count (0x004879F0), then writes \"current\" and \"furthest\" for every map entry (0x00488005, 0x00488054) and saves to the path in the std::string at 0x0095001C (save directory + \"cpProgress.def\", assigned at 0x00482E65..0x00482EA3; the loader reads the same string at 0x00487C01). The stock progression path FUN_004897D0 ends with this call (0x00489B53). Called after a RESET PROGRESS confirmation (campaign_reset.cpp)."
+    },
+    {
+      "name": "CampaignProgressMap",
+      "address": "0x0094FFD8",
+      "kind": "data",
+      "identity": "std::map<std::string, {current, furthest}> behind cpProgress.def. Operand of mov ecx, imm32 at 0x00487F7C inside CampaignProgressSave (campaign_reset.cpp checks it at bind) and at 0x00489A34 / 0x00489B43 in FUN_004897D0."
+    },
+    {
+      "name": "CampaignKeyUsa",
+      "address": "0x0094FFE0",
+      "kind": "data",
+      "identity": "std::string \"usa\" (static initializer 0x00404903 assigns literal 0x00876924): the key factory case 0x07 (Stars and Stripes cUI_Mission) passes. campaign_reset.cpp reads the text before each use."
+    },
+    {
+      "name": "CampaignKeyUssr",
+      "address": "0x0094FEA8",
+      "kind": "data",
+      "identity": "std::string \"ussr\" (static initializer 0x00404933, literal 0x00876928): the key factory case 0x08 (Red Brigade) passes. campaign_reset.cpp reads the text before each use."
+    },
+    {
+      "name": "CampaignKeyTraining",
+      "address": "0x0094FEF8",
+      "kind": "data",
+      "identity": "std::string \"training\" (static initializer 0x004049C3, literal 0x00876980): the key factory case 0x09 (Training) passes. campaign_reset.cpp reads the text before each use."
+    },
+    {
+      "name": "CampaignKeyBlackDogs",
+      "address": "0x0094FE78",
+      "kind": "data",
+      "identity": "std::string \"blackdogs\" (static initializer 0x00404963, literal 0x00876930): the key factory case 0x21 (Black Dogs) passes. campaign_reset.cpp reads the text before each use."
+    },
+    {
+      "name": "CampaignKeyChinese",
+      "address": "0x0094FE90",
+      "kind": "data",
+      "identity": "std::string \"chinese\" (static initializer 0x00404993, literal 0x0087693C): the key factory case 0x22 (Red Odyssey, CHMission_SinglePlayer) passes. campaign_reset.cpp reads the text before each use."
+    },
+    {
       "name": "DescriptionFileLoad",
       "address": "0x004889C0",
       "expected": "55 8B EC 6A FF 68 51 90 84 00 64 A1 00 00 00 00",

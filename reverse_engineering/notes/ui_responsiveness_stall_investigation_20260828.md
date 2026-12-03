@@ -689,7 +689,7 @@ running mission:
 | `Abort` | `0x00788EE0` |
 | `Restart` | `0x00788EF0` |
 
-Red Brigade campaign screen (`Screen0x22`, vtable `0x0089E2A8`), reached from
+Red Odyssey campaign screen (`Screen0x22`, key `chinese`, vtable `0x0089E2A8`; Red Brigade is `0x08`, see Docs/CAMPAIGN_RESET.md), reached from
 `CHMission_SinglePlayer` (`0x007BEDC0`): `Back` `0x0078ED70`, `Options`
 `0x0078ED80`, `Launch` `0x0078ED90`, `Archive` `0x0078EDA0`, `MainMenu`
 `0x0078EDB0`, and a `Mission` list with `MissionpageUp` `0x0078ED20` /

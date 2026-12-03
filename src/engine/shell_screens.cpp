@@ -129,7 +129,7 @@ namespace BZROpenShim::ShellScreens
             uint32_t id;
             StockBuiltFn built;
         };
-        constexpr size_t kMaxStockObservers = 8;
+        constexpr size_t kMaxStockObservers = 16;
         StockObserver g_StockObservers[kMaxStockObservers] = {};
         size_t g_StockObserverCount = 0;
 
