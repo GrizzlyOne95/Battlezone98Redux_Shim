@@ -4,6 +4,10 @@
 // with sscanf "%g" (float) and "%lg" (double). Every value must come back
 // bit-identical; stock "%g" must not (that is the defect being fixed).
 
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+
 #include "ascii_save_precision.h"
 
 #include <cfloat>
