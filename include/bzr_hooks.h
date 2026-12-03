@@ -28,6 +28,8 @@ namespace BZROpenShim
         ReauthQueued = 7,
     };
 
+    // An empty (or all-whitespace) nickname clears the override, so the next
+    // BZRNet connection uses the Steam/GOG account name again.
     BzrNetNicknameResult SetBzrNetNicknameFromBridge(const char* nickname);
     // Runtime-resolved BZR pointers and helpers.
     void ResolveBzrHooks(bool isSteam);

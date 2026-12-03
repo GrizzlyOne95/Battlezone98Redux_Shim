@@ -6,6 +6,7 @@
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "bzrnet_nickname_policy.h"
 #include "hook_engine.h"
 #include "lan_no_auth.h"
 #include "net_optimizer.h"
@@ -234,18 +235,26 @@ namespace BZROpenShim
             return false;
         }
 
-        static bool IsValidBzrNetNickname(const std::string& value)
+        static_assert(NicknamePolicy::kCapacity == kBzrNetNicknameCapacity,
+                      "nickname policy and native buffer capacity must agree");
+
+        // The stock /nickname= launch argument, read from the wide command
+        // line: stock strtok()s the ANSI buffer in place, but the wide copy
+        // is a separate buffer and stays intact. Converted with CP_ACP, which
+        // is what GetCommandLineA hands stock.
+        bool TryGetLaunchOptionNickname(std::string& out)
         {
-            if (value.empty() || value.size() >= kBzrNetNicknameCapacity)
+            out.clear();
+            const wchar_t* const wide = GetCommandLineW();
+            if (!wide || !*wide)
                 return false;
-            for (const unsigned char ch : value)
-            {
-                // Preserve printable UTF-8 bytes while rejecting ASCII control
-                // characters that could corrupt chat/config presentation.
-                if (ch < 0x20 || ch == 0x7F)
-                    return false;
-            }
-            return true;
+            const int bytes = WideCharToMultiByte(CP_ACP, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+            if (bytes <= 1)
+                return false;
+            std::string narrow(static_cast<size_t>(bytes), '\0');
+            if (WideCharToMultiByte(CP_ACP, 0, wide, -1, &narrow[0], bytes, nullptr, nullptr) <= 0)
+                return false;
+            return NicknamePolicy::FindLaunchNicknameOverride(narrow.c_str(), out);
         }
 
         const char* BzrNetNicknameResultName(BzrNetNicknameResult result)
@@ -309,15 +318,21 @@ namespace BZROpenShim
             const char* operationSource = "unknown";
             bool localUpdated = false;
             bool persisted = false;
+            // An empty request drops the override so the next Authorization
+            // carries the platform account name again (#1057).
+            bool cleared = false;
         };
 
-        // False when the nickname is invalid (nothing is written).
+        // False when the nickname is invalid (nothing is written). An empty
+        // value is valid and means "use the account name": the buffer is
+        // zeroed and [Network] Nickname is written blank.
         static bool StoreBzrNetNickname(
             const char* requestedValue, const char* source, BzrNetNicknameStore& store)
         {
             store.nickname = TrimAsciiCopy(requestedValue ? requestedValue : "");
             const std::string& nickname = store.nickname;
-            if (!IsValidBzrNetNickname(nickname))
+            store.cleared = nickname.empty();
+            if (!store.cleared && !NicknamePolicy::IsValidNickname(nickname))
             {
                 Log(L"[BZRNET] Nickname rejected (source=%hs reason=invalid)\n",
                     source ? source : "unknown");
@@ -374,6 +389,26 @@ namespace BZROpenShim
                 oldNicknameReadable ? oldNickname : "<unavailable>",
                 nickname.c_str(),
                 operationSource);
+
+            if (store.cleared)
+            {
+                // Clearing only lasts if nothing sets the buffer again. The
+                // stock launch argument does, on every start (#1057).
+                std::string launchNickname;
+                if (TryGetLaunchOptionNickname(launchNickname) && !launchNickname.empty())
+                {
+                    Log(L"[BZRNET] NicknameCleared source=%hs launch-option=present: the "
+                        L"/nickname= launch argument sets the name again on the next start; "
+                        L"remove it from the launch options to keep the account name\n",
+                        operationSource);
+                }
+                else
+                {
+                    Log(L"[BZRNET] NicknameCleared source=%hs: the next Authorization "
+                        L"uses the platform account name\n",
+                        operationSource);
+                }
+            }
             return true;
         }
 
@@ -615,11 +650,37 @@ namespace BZROpenShim
             // nickname at identity time rather than latching it at startup, so
             // a later edit is still meaningful. An absent or blank key leaves
             // the buffer alone so the platform account name keeps winning.
+            bool iniNicknameSet = false;
             if (TryGetUserConfigString(kUserConfigNetworkSection, "Nickname", value))
             {
                 const std::string nickname = TrimAsciiCopy(value);
                 if (!nickname.empty())
+                {
                     WriteBzrNetNickname(nickname.c_str());
+                    iniNicknameSet = true;
+                }
+            }
+
+            // Say once where the multiplayer name comes from. A Steam rename
+            // that "does not stick" is almost always one of these two
+            // overrides, and both outlive a reinstall (#1057).
+            if (firstRun)
+            {
+                std::string launchNickname;
+                const bool launchNicknameSet =
+                    TryGetLaunchOptionNickname(launchNickname) && !launchNickname.empty();
+                const char* const nameSource = iniNicknameSet
+                    ? (launchNicknameSet ? "openshim.ini+launch-option" : "openshim.ini")
+                    : (launchNicknameSet ? "launch-option" : "account");
+                Log(L"[BZRNET] Multiplayer name source=%hs ([Network] Nickname %hs, "
+                    L"/nickname= launch argument %hs)%hs\n",
+                    nameSource,
+                    iniNicknameSet ? "set" : "blank",
+                    launchNicknameSet ? "present" : "absent",
+                    (iniNicknameSet || launchNicknameSet)
+                        ? "; Steam/GOG renames are ignored while an override is set - "
+                          "/nickname clear or an empty name on the multiplayer setup screen removes it"
+                        : "");
             }
 
             // The port is deliberately applied once, on the first pass. The

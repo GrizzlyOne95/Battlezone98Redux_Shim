@@ -6,6 +6,7 @@
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "bzrnet_nickname_policy.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -729,6 +730,7 @@ namespace BZROpenShim
                 "/lock - prevent new players from joining",
                 "/unlock - allow new players to join",
                 "/nickname <text> - set your multiplayer name (/name alias)",
+                "/nickname clear - go back to your Steam/GOG account name",
                 "/team <1-15> - host: move the selected player (or /team <name> <1-15>)",
                 "/swap <team> <team> - host: swap the players on two teams",
                 "/host - host: hand the lobby to the selected player (or /host <name>)",
@@ -771,21 +773,32 @@ namespace BZROpenShim
             if (requested.empty())
             {
                 char current[128] = {};
-                if (ReadBzrNetNickname(current, sizeof(current)) && current[0] != '\0')
+                const bool currentReadable = ReadBzrNetNickname(current, sizeof(current));
+                if (currentReadable && current[0] != '\0')
                 {
                     std::snprintf(message, sizeof(message),
-                                  "Multiplayer name is \"%s\" - /nickname <text> to change it", current);
+                                  "Multiplayer name is \"%s\" - /nickname <text> to change it, "
+                                  "/nickname clear for your account name", current);
+                }
+                else if (!currentReadable)
+                {
+                    std::snprintf(message, sizeof(message), "Usage: /nickname <text>");
                 }
                 else
                 {
-                    std::snprintf(message, sizeof(message), "Usage: /nickname <text>");
+                    std::snprintf(message, sizeof(message),
+                                  "Using your account name - /nickname <text> to set a different one");
                 }
                 report(message);
                 return true;
             }
 
+            // "/nickname clear" drops the override; the authoritative apply
+            // treats an empty value as "use the account name" (#1057).
+            const bool clearRequested = BZROpenShim::NicknamePolicy::IsClearKeyword(requested);
+            const std::string applied = clearRequested ? std::string() : requested;
             const BzrNetNicknameResult result = ApplyBzrNetNicknameAuthoritative(
-                requested.c_str(), "chat_command");
+                applied.c_str(), "chat_command");
             if (!IsAcceptedBzrNetNicknameResult(result))
             {
                 if (result == BzrNetNicknameResult::InvalidNickname)
@@ -795,7 +808,7 @@ namespace BZROpenShim
                 return true;
             }
 
-            SyncNicknameEntriesFromAuthoritativeValue(requested.c_str());
+            SyncNicknameEntriesFromAuthoritativeValue(applied.c_str());
             const char* outcome = "saved for the next BZRNet connection";
             if (result == BzrNetNicknameResult::NativeSendCompleted)
                 outcome = "sent to the server; peers should see the new name shortly";
@@ -808,10 +821,29 @@ namespace BZROpenShim
             else if (result == BzrNetNicknameResult::NativeStateInvalid)
                 outcome = "saved; live BZRNet state unavailable";
 
-            std::snprintf(message, sizeof(message),
-                          "Multiplayer name set to \"%s\" - %s",
-                          requested.c_str(), outcome);
-            report(message);
+            if (clearRequested)
+            {
+                std::snprintf(message, sizeof(message),
+                              "Nickname cleared, using your account name - %s",
+                              outcome);
+                report(message);
+                std::string launchNickname;
+                if (TryGetLaunchOptionNickname(launchNickname) && !launchNickname.empty())
+                {
+                    std::snprintf(message, sizeof(message),
+                                  "Your launch options still contain /nickname=%s - remove it "
+                                  "or it comes back next start",
+                                  launchNickname.c_str());
+                    report(message);
+                }
+            }
+            else
+            {
+                std::snprintf(message, sizeof(message),
+                              "Multiplayer name set to \"%s\" - %s",
+                              requested.c_str(), outcome);
+                report(message);
+            }
             Log(L"[BZRNET] /nickname result=%hs\n",
                 BzrNetNicknameResultName(result));
             NetRouteRefreshHost();

@@ -2496,7 +2496,11 @@ namespace BZROpenShim
             const char* requestedValue, const char* source);
         // Multiplayer pre-lobby apply: persists like the authoritative path,
         // sends no live keys, recycles an authorised control connection.
+        // Both apply paths treat an empty value as "clear the override and
+        // use the platform account name".
         BzrNetNicknameResult ApplyBzrNetNicknameForPreLobby(const char* nickname);
+        // The stock /nickname= launch argument, if the command line has one.
+        bool TryGetLaunchOptionNickname(std::string& out);
         const char* BzrNetNicknameResultName(BzrNetNicknameResult result);
         bool IsAcceptedBzrNetNicknameResult(BzrNetNicknameResult result);
 
