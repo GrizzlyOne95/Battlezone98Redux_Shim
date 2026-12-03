@@ -1168,6 +1168,17 @@ namespace BZROpenShim
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(detour)), 6);
                 continue;
             }
+            if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0) {
+                void* detour = Hooks::PrepareCoopProductionSharingHook(coopHook, p.address);
+                if (!detour) {
+                    p.verified = false;
+                    continue;
+                }
+                p.payload = HookEngine::MakeJmp5Payload(
+                    p.address, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(detour)),
+                    Hooks::CoopProductionSharingHookPatchLength(coopHook));
+                continue;
+            }
             // RtsMarkers object-order pings: same trampoline pattern; a
             // prologue mismatch leaves the site stock.
             if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str())) {
@@ -1813,6 +1824,8 @@ namespace BZROpenShim
                 if (p.name == "TRO Banner Mode Refresh 2/2") NoteTroModeRefreshHookInstalled(1);
                 if (const int rallyHook = Hooks::ProducerRallyCommandHookIndex(p.name.c_str()); rallyHook >= 0)
                     Hooks::NoteProducerRallyCommandHookInstalled(rallyHook);
+                if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0)
+                    Hooks::NoteCoopProductionSharingHookInstalled(coopHook);
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)

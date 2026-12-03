@@ -210,6 +210,13 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::JMP5, {}, "Producer Rally Ground Command Hook", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Producer Rally Object Command Hook", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Producer Rally Broadcast Command Hook", false, {} },
+            // Co-op production sharing keeps Team objects distinct and routes
+            // only the shared scrap/pilot resource methods for teams 1-4.
+            { 0, HookEngine::PatchType::JMP5, {}, "Co-op Production Team AddScrap Hook", false, {} },
+            { 0, HookEngine::PatchType::JMP5, {}, "Co-op Production Team SetScrap Hook", false, {} },
+            { 0, HookEngine::PatchType::JMP5, {}, "Co-op Production Team AddMaxScrap Hook", false, {} },
+            { 0, HookEngine::PatchType::JMP5, {}, "Co-op Production Team AddPilot Hook", false, {} },
+            { 0, HookEngine::PatchType::JMP5, {}, "Co-op Production Team AddMaxPilot Hook", false, {} },
             // RtsMarkers: pass-through on ControlPanel::BroadcastCommand
             // (what, GameObject*) that notes an order ping for the local
             // player. Without it, object orders draw no ping.
