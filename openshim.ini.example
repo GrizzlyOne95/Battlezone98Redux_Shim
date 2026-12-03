@@ -3089,6 +3089,18 @@ RtsHold = 0
 ; Exposed on the OpenShim Settings page as "Quick Commands".
 RtsQuickCommands = 0
 
+; Person orders. Your soldiers and pilots on foot can be selected: the smart
+; reticle offers Select over one, and X/Shift+X (RtsAreaSelect) and
+; J/Shift+J (idle units) take them too, without a command-bar slot. Their
+; unit menu offers Go To, Follow Me, Attack and Defend. While one has an
+; order it does not jump into the nearest empty craft; a pilot sent to an
+; empty craft gets in when it arrives. The idle alert ignores them. Single
+; player only.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Person Orders".
+RtsPersonOrders = 0
+
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
 ; spot with the rig's own placement test (slope, overlap, power for guns

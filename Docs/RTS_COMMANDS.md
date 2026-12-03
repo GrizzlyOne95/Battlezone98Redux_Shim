@@ -14,6 +14,7 @@ RTS Commands. Keys: Options > Input > RTS Actions (written to
 | Area select | `RtsAreaSelect` (off) | `RtsAreaSelectKey` (X), Shift+X wide | Runs (UNVERIFIED live) |
 | Hold | `RtsHold` (0) | `RtsHoldKey` (Z); Shift on the Defend entry | Off (single player only) |
 | Quick commands | `RtsQuickCommands` (off) | `RtsQuickFollowKey` (Numpad1), `RtsQuickDefendKey` (Numpad2), `RtsQuickAttackKey` (Numpad3), `RtsQuickStopKey` (Numpad5) | Off (single player only) |
+| Person orders | `RtsPersonOrders` (off) | smart reticle select, X and J; stock menu keys | Off (single player only) |
 | Select next idle unit | none (always on) | `RtsIdleUnitKey` (J), Shift+J all | Runs (UNVERIFIED live) |
 | Idle unit alert | `RtsIdleUnitAlert` (off) | none (a sound) | Runs (live 2026-11-17: alert, 5 s limit, no start-up alerts) |
 | Ammo-out and scrap-full alerts | `RtsAmmoAlert` (off), `RtsScrapFullAlert` (off) | none (a voice line) | Runs (UNVERIFIED live) |
@@ -317,6 +318,56 @@ the selected own units without the command menu (research:
   its menu (a wingman lists Hunt, Follow Close and Defend; if tanks lack
   mode 14 Attack My Target refuses them) and every behaviour above live.
 
+## Person orders (soldiers and pilots on foot)
+
+`[Gameplay] RtsPersonOrders` (default off, single player only:
+`PersonOrdersAvailable` needs `IsSinglePlayerSession()`). Own-team persons
+(RTTI exactly `.?AVPerson@@`) become selectable and orderable without a unit
+category or command-bar slot (their team slot stays -1).
+
+- **Select.** The smart reticle's object `GetCommand` (0x0045BBE0) refuses a
+  person: it needs a team slot >= 0 (FUN_0045bbe0.c lines 23-26). The row
+  `PersonOrdersReticleGetCommandCall` (Reticle::Simulate, call 0x005BA9F3)
+  is redirected (REL32): when stock answers 0, nothing is selected, the
+  panel mode (+0x1170) is 0 and the object is an own commandable person
+  that is not the player, the answer is CMD_SELECT (1)
+  (`PersonReticleCommand`). The stock click then runs SelectOne/SelectAdd,
+  which only test vtable +0x38 (CanCommand). OverView's two callers stay
+  stock. Area select (X) and idle select (J) treat persons as their own
+  family (`ClassifyFamilyWithPersons`, family "person"); the idle alert
+  skips them (`IdleAlertTracksFamily`), the ammo alert already did.
+- **Menu.** Person's vtable slot 23 (UpdateModeList, 0x0088562C + 0x5C) holds
+  the shared empty method 0x00417C60 (row `GameObjectDeselect`); it is
+  replaced by a wrapper that calls it, then writes Go To (slot 0), Follow
+  Me (1), Attack (3) and Defend (9) with their enabled bits
+  (`PersonModeList`, the Wingman slots, so a mixed selection keeps them
+  through the stock intersect). Person::Simulate (0x0059D340) never runs
+  Craft::Simulate, the per-frame caller of slot 23, so the menu is also
+  written whenever the reticle offers a person and before X/J add one. The
+  menu picks go through the stock Craft::ExecuteMode (slot 11, 0x004A8560).
+- **Seats.** PersonProcess::DoWait (0x005A4500) looks for an empty craft
+  within 100 m every wait tick (FUN_005a4500.c lines 14-18). The row
+  `PersonOrdersDoWaitGetEmptyVehicleCall` (call 0x005A4559) is redirected:
+  a player-team person (not the player) that this feature made selectable
+  (the reticle offered it or X/J added it) and whose current or pending
+  order is not idle (`SuppressPersonGetIn`, the `IsIdle` rule) gets no
+  craft, so a Follow or Defend does not end in the nearest seat. The mark
+  clears when its order goes idle; persons that only mission Lua or an AIP
+  ordered keep the stock seat search. Go To clears the order
+  on arrival, so the stock search then seats a pilot sent to an empty
+  craft. DoUState1's call (0x005A471C) stays stock.
+- **Log.** `[RTS] person orders enabled=%d sp=%d hooks=%d active=%d` on
+  every change, the slot install line, and (own budget of 64 per mission)
+  `reticle offers select`, `seat search skipped` and `gets in craft` lines.
+- **Live (2026-12-01, background, Lua `Goto`/`Follow` on lcbench).** Slot
+  hook and `active=1` logged; a soldier's Go To moved it 55 m; a pilot
+  140 m from the player's empty craft (outside the 100 m stock search) was
+  sent Go To the craft and got in on arrival (`gets in craft`); a pilot
+  following a soldier 21 m from the craft stayed out for 60 s, but no
+  `seat search skipped` line was logged (its Follow never reached DoWait),
+  so the suppression path is UNVERIFIED live. Reticle Select, the menu and
+  X/J need input and are UNVERIFIED live.
+
 ## Build at Nav
 
 With a building picked on a selected Construction Rig, the unit menu's Go To
@@ -557,6 +608,16 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
     option off nothing happens. Rebind a row to another key and back; the
     ini holds `Numpad1`. In multiplayer the keys do nothing.
     `openshim.log` shows the `quick commands enabled=` line.
+
+11e. Person orders (`RtsPersonOrders = 1`, single player): aim at an own
+    soldier: the reticle offers Select; click: it is selected and the menu
+    shows Go To, Follow Me, Attack, Defend. Go To a spot: it walks there.
+    Aim at another pilot of yours on foot, select it and Go To
+    an empty craft: it gets in on arrival. Follow Me with an empty craft
+    nearby: it follows and does not get in. X over a soldier adds nearby
+    soldiers; J picks idle ones; no idle alert plays for them. Option off or
+    multiplayer: persons are not selectable. `openshim.log` shows the
+    `person orders enabled=` line.
 
 11b. Satellite follow (`RtsFollowCamera = 1`): enter satellite, select a
     moving unit, Shift+C: the view stays on it. Select another unit and
