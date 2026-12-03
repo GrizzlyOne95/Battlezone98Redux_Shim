@@ -43,3 +43,23 @@ The towers are team 1 with perceivedTeam 2. Every team-2 candidate fails `candid
 `[Fixes] PerceivedTeamTargeting` (default on, single player only) writes `EB 3A` (jmp to the pass target) over the first two bytes of each check. Stock `8B 4D` is restored online and at mission end. The engine_addresses rows `TargetScanCoverCheck::*` pin each 60-byte block. No branch enters the blocks from outside.
 
 UNKNOWN: whether any Redux-authored content relies on the cover check. The candidates are missions that set a perceived team expecting the unit to hold fire. That needs a content scan for `SetPerceivedTeam` users.
+
+## Content scan (stock + Red Odyssey mission source, bz98r tree)
+
+Source: `Battlezone_Source/BZ1/BZ1-TRO Mission Source.zip`, `BZ1_mission_source/bz98r/{base,tro}`. Teams for the CCA missions come from `bz1/base/bz1_lua_from_GBD/misns7.bzn` / `misns8.bzn`. Calls on `user` are left out because the player's craft never runs the AI target scan. The check only matters for AI units whose perceived team differs from their real team, and only if they would pick a target on their own.
+
+| Mission | Unit (team → perceived) | Orders while disguised | Effect of the fix (= 1.5) |
+|---|---|---|---|
+| Misns7 CCA 7 | guntower1/2 `sbtowe` (1 → 2) | none (GunTowerProcess scan) | **Intended fix.** Powered towers engage team 2. The mission re-applies perceived 2 at every AIP change, so a tower that gets revealed can be disguised again, and with the fix it keeps firing. |
+| Misns7 CCA 7 | svrecycle (0 or 1 → 2) | none | No weapons, so no change. |
+| Misns8 CCA 8 | NSDF `abtowe` basetower1/2, avtower1 (2 → 1), plus non-firing power, recycler and muf | none | **Visible change.** While disguised as team 1, these NSDF towers held fire at the player's team in Redux. With the fix they fire, as in 1.5. The player's own AI still ignores them, because that side uses the unchanged double EnemyP. |
+| Chinese03 | howitzers (player side → 2) after AI attach | none until `Attack(howitzer, apc, 1)` | Possible change: an idle, *deployed* disguised howitzer may fire at team-2 units in range. TurretTankProcess only scans when deployed. |
+| Chinese03 | Soviet APCs (2 → 1) | `Goto(…, 1)` | Probably none (order-driven). Needs a live check. |
+| Chinese06 | traitor reinforcements (1 → 2) | `Goto(path, 1)` | Probably none. If they did engage en route, the "health < 0.7" check would trigger the betrayal early. Same as 1.5. |
+| Chinese05 | scouts `cvfighh` (1 → 2) | `Goto` / `Formation(…, 1)` | Probably none (order-driven). Needs a live check. |
+| Chinese01 | escorts `svfigh` (1 → 2) | `SetIndependence(0)`, `Goto(…, 1)` | None. Independence 0 never self-engages. |
+| Chinese02 | walker (0 → 1) | `Retreat` | None. |
+| BlackDog08 | APC `cvapc` (2 → 0) | Goto, Stop, Retreat, and pilotless spells | Redux check: `EnemyP(0)` is always false, so the APC could never acquire anything. With the fix it can during idle gaps. Low impact. |
+| Misn07 | wingtank2/3 (→ 1) | `SetIndependence(0)`, `Stop` | None. |
+
+Priority 1 means "uncommandable" (`Docs/BZR_LUA_AGENT_REFERENCE.md`), not "ignore enemies". So the "order-driven" rows are expectations, not proof. No stock mission sets a disguise *in order to* make the disguised unit itself hold fire. The scripts that use disguises do it so the *other* side ignores the unit, and that side is unchanged by this patch.
