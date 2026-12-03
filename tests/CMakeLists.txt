@@ -454,6 +454,11 @@ openshim_add_test(numeric_locale_compat_tests STD 20 SOURCES
     ../src/patches/numeric_locale_compat.cpp
 )
 
+openshim_add_test(bzn_numeric_compat_tests STD 20 SOURCES
+    bzn_numeric_compat_tests.cpp
+    ../src/patches/bzn_numeric_compat.cpp
+)
+
 add_executable(native_ui_validation_tests
     native_ui_validation_tests.cpp
 )

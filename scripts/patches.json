@@ -250,6 +250,24 @@
       "identity": "The single fwrite(buffer, 1, size, FILE*) at 0x00786E9A inside the TRN writer FUN_00786C80 (GOG 8D71F56C; Steam settled bytes match). Disassembly of 0x00786E38-0x00786EF1 on 2026-09-25: the raw loader at 0x00829130 returns the whole existing TRN in one buffer with its size in [ebp-0x20C4]; fopen at 0x00786E6B; this one fwrite; a return-value check against the size; fclose at 0x00786EC6; the buffer is freed. No loop and no second write, so the hook may apply the whole-file codec (encoding decision, trailing-LF rule) to this call's payload. That is the only reason per-call canonicalization is correct here; a writer that split a file across calls would need the accumulate-until-close design instead."
     },
     {
+      "name": "Redux BZN Comma Decimal Float Read",
+      "pattern": "68 18 99 87 00 8B 0D 08 DB 60 02 51 FF 15 0C 95 86 00 83 C4 0C",
+      "offset": 12,
+      "expected_size": 6,
+      "fallback": "0x004CEBCF",
+      "require_unique": true,
+      "identity": "The call [sscanf] (MSVCR120 IAT 0x0086950C) at 0x004CEBCF inside the ASCII in(float*) reader FUN_004CEB10 (GOG 8D71F56C), the per-element value read sscanf(line, \"%g\", &dst[i]); the pattern pins the push of the \"%g\" literal 0x00879918, the load of the line pointer from 0x0260DB08, and the caller's add esp,0Ch. Same function as the 1.5 PDB's in(_iobuf*, float*, uint). Called by in(Matrix*) 0x004CEF70 (9 rotation floats), the vector readers 0x004CED10/0x004CEE40/0x004CF350 and about 180 direct call sites in class Load paths. The line is NUL-terminated at its CR by in_prep 0x004CE0B0. Replaced with a cdecl call to ReduxBznFloatSscanf plus a NOP, so the caller's stack cleanup is unchanged. Paired with the Double Read row below; either failing stands both down."
+    },
+    {
+      "name": "Redux BZN Comma Decimal Double Read",
+      "pattern": "68 04 99 87 00 A1 08 DB 60 02 50 FF 15 0C 95 86 00 83 C4 0C",
+      "offset": 11,
+      "expected_size": 6,
+      "fallback": "0x004CECD1",
+      "require_unique": true,
+      "identity": "The call [sscanf] (MSVCR120 IAT 0x0086950C) at 0x004CECD1 inside the ASCII in(double*) reader FUN_004CEC20 (GOG 8D71F56C), the per-element value read sscanf(line, \"%lg\", &dst[i]); the pattern pins the push of the \"%lg\" literal 0x00879904, the load of the line pointer from 0x0260DB08, and the caller's add esp,0Ch. in(Matrix*) 0x004CEF70 reads posit_x/y/z through it. Replaced with a cdecl call to ReduxBznDoubleSscanf plus a NOP. Paired with the Float Read row above."
+    },
+    {
       "name": "Pilot Carrier Null Guard",
       "pattern": "8B 95 C0 FC FF FF 8B 8A A0 01 00 00 E8 ?? ?? ?? ?? 89 85 00 FB FF FF C7 85 70 FC FF FF 00 00 00 00",
       "offset": 13,
