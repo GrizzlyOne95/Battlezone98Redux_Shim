@@ -308,6 +308,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "ConstructorRecycleStaleTarget", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX") ||
+            Equals(name, "BZR_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "ConstructorBuildOrderFix", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_CONSTRUCTOR_REMOTE_BUILD_FIX") ||
             Equals(name, "BZR_DISABLE_CONSTRUCTOR_REMOTE_BUILD_FIX"))
         {

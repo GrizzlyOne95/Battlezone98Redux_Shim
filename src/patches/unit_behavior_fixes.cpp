@@ -107,6 +107,10 @@ namespace BZROpenShim
 		bool g_ConstructorRecycleStaleTargetFixEnabled = true;
 		bool g_ConstructorRecycleStaleTargetMismatchLogged = false;
 		volatile long g_ConstructorRecycleStaleTargetLogBudget = 16;
+		bool g_ConstructorBuildOrderFixEnabled = true;
+		bool g_ConstructorBuildOrderPathFixInstalled = false;
+		bool g_ConstructorBuildOrderGoalFixInstalled = false;
+		volatile long g_ConstructorBuildOrderLogBudget = 16;
         bool g_SplinterUndeadFixEnabled = kSplinterUndeadFixEnabledDefault;
         volatile long g_SplinterUndeadTraceBudget = kSplinterUndeadTraceBudgetDefault;
         bool g_ConstructorRemoteBuildFixEnabled = kConstructorRemoteBuildFixEnabledDefault;
@@ -770,6 +774,283 @@ namespace BZROpenShim
 						g_RigProcessCleanUState2Detour.trampoline)),
 					g_GameObjectHandleGetObjAddr);
 			}
+		}
+
+		// ---- Constructor build-order path fix (issue #1056) -------------------
+		//
+		// Picking a building from a constructor's menu runs
+		// ConstructionRig::SetActiveMode (0x0049D0E0), which queues CMD_BUILD
+		// (0x15) with the building class and *no* destination. On the next AI
+		// tick RigProcess::ChangesState (0x0049DC90) sees the where-less BUILD
+		// and, like its CMD_NO_DROPOFF (9) branch, calls GameObject::GetWhat
+		// (0x004DBB40) and returns 0, so the process stays in its current state.
+		// GetWhat releases the current command's AiPath (GameObject +0xB4)
+		// through 0x00460600 -- deleted outright for every player-issued path --
+		// before copying the pending record over it.
+		//
+		// But the task the process is still running holds that same AiPath:
+		// UnitProcess::ChangeState (0x005FB1E0) / RigProcess::ChangeState
+		// (0x0049DEB0) copy +0xB4 into process +0x10, and InitGoto (0x005FB500) /
+		// RigProcess::InitUState (0x0049E940) hand it to GotoTask / BuildGoto,
+		// which keep the raw pointer at task +0x134 with release byte +0x13C = 0.
+		// Every time the task reaches the end of a plan segment, GotoTask::DoState
+		// (0x004E69CC..0x004E6AC2) re-reads path->count (+4), path->type (+0x10)
+		// and path->points (+8)[i], copies the point into its goto point and
+		// re-plans. Once the freed block is reused, the constructor re-plans to a
+		// garbage destination (the "warp" across the map) or faults on a garbage
+		// pointer (the Lifeline crash). BZ 1.5 has the identical code
+		// (RigProcess::ChangesState LAB_0041081c), so this is an original defect.
+		//
+		// Fix: on exactly those two GetWhat branches, when the running task is a
+		// GotoTask/BuildGoto (RTTI-checked vtable rows) still borrowing the
+		// current command's path, detach the path from the command record and
+		// set the task's release byte, so GetWhat no longer frees it and the
+		// task's own destructor (0x004E5A70) releases it instead. process +0x10
+		// is cleared too when it holds the same pointer; it is only read when a
+		// GOTO task is created (0x005FB500) and stock clears it on CleanGoto /
+		// task completion (0x005FB720 / 0x005FB794). Everything else, including
+		// the command record GetWhat writes, stays stock.
+		//
+		// Second, independent stock defect in the same flow: BuildGoto::
+		// DoStateProlog (0x0049E3D0) stage 0, the "rig starts inside the
+		// footprint, back off to radius + 5" branch, writes the new X and then
+		// the new Z both to the task's goal point X (+0x34). The Z store at
+		// 0x0049E582 is F3 0F 11 42 34 (movss [edx+0x34]); it should be +0x3C
+		// (UnitTask::InitGoto 0x00601070 lays the goal point out as +0x34/+0x38/
+		// +0x3C). The patch rewrites that one displacement byte.
+		static uint32_t g_RigProcessChangesStateAddr = 0;
+
+		static uint32_t g_BuildGotoVtableAddr = 0;
+
+		static uint32_t g_GotoTaskVtableAddr = 0;
+
+		static uint32_t g_BuildGotoBackoffGoalZStoreAddr = 0;
+
+		static InlineDetour32 g_RigProcessChangesStateDetour = {};
+
+		using FnRigProcessChangesState = uint32_t(__thiscall*)(void* process, int command);
+
+		static FnRigProcessChangesState g_BzrFn_RigProcessChangesStateOriginal = nullptr;
+
+		constexpr size_t kRigProcessChangesStateDetourLen = 6; // push ebp; mov ebp,esp; sub esp,0Ch
+
+		constexpr int kAiCmdNoDropoff = 9;
+
+		constexpr int kAiCmdBuild = 0x15;
+
+		constexpr size_t kRigProcessTaskOffset = 0x38;
+
+		constexpr size_t kUnitProcessWhereOffset = 0x10;
+
+		constexpr size_t kGameObjectCurrentWhereOffset = 0xB4; // curCmd.where
+
+		constexpr size_t kGameObjectPendingWhereOffset = 0xD4; // nextCmd.where
+
+		constexpr size_t kGotoTaskPathOffset = 0x134;
+
+		constexpr size_t kGotoTaskReleaseOffset = 0x13C;
+
+		// movss [edx+disp8]; the displacement byte is the fifth byte.
+		constexpr size_t kGoalZStoreDispOffset = 4;
+
+		constexpr uint8_t kGoalZStoreStockDisp = 0x34;
+
+		constexpr uint8_t kGoalZStoreFixedDisp = 0x3C;
+
+		static bool g_ConstructorBuildOrderGoalPatchActive = false;
+
+		uint32_t __fastcall RigProcessChangesStateFixHook(void* process, void* /*edx*/, int command)
+		{
+			bool transferred = false;
+			void* rig = nullptr;
+			void* task = nullptr;
+			void* path = nullptr;
+
+			if (g_ConstructorBuildOrderFixActive && process &&
+				(command == kAiCmdBuild || command == kAiCmdNoDropoff))
+			{
+				__try
+				{
+					auto* proc = static_cast<uint8_t*>(process);
+					rig = *reinterpret_cast<void**>(proc + kRigProcessCraftOffset);
+					task = *reinterpret_cast<void**>(proc + kRigProcessTaskOffset);
+					if (rig && task)
+					{
+						auto* rigBytes = static_cast<uint8_t*>(rig);
+						const void* pendingWhere =
+							*reinterpret_cast<void**>(rigBytes + kGameObjectPendingWhereOffset);
+
+						// The two branches that reach GetWhat without changing
+						// state: NO_DROPOFF always, BUILD only without a where
+						// (BUILD with a where switches state, and the stock
+						// Execute destroys the task before calling GetWhat).
+						const bool getWhatBranch =
+							command == kAiCmdNoDropoff || pendingWhere == nullptr;
+
+						path = *reinterpret_cast<void**>(rigBytes + kGameObjectCurrentWhereOffset);
+						if (getWhatBranch && path)
+						{
+							auto* taskBytes = static_cast<uint8_t*>(task);
+							const uint32_t vtable = *reinterpret_cast<uint32_t*>(task);
+							const bool gotoFamily =
+								(g_GotoTaskVtableAddr != 0 && vtable == g_GotoTaskVtableAddr) ||
+								(g_BuildGotoVtableAddr != 0 && vtable == g_BuildGotoVtableAddr);
+							void* taskPath = *reinterpret_cast<void**>(taskBytes + kGotoTaskPathOffset);
+							uint8_t& release = *(taskBytes + kGotoTaskReleaseOffset);
+
+							if (gotoFamily && taskPath == path && release == 0)
+							{
+								*reinterpret_cast<void**>(rigBytes + kGameObjectCurrentWhereOffset) = nullptr;
+								release = 1;
+								void*& processWhere =
+									*reinterpret_cast<void**>(proc + kUnitProcessWhereOffset);
+								if (processWhere == path)
+									processWhere = nullptr;
+								transferred = true;
+							}
+						}
+					}
+				}
+				__except (EXCEPTION_EXECUTE_HANDLER)
+				{
+					transferred = false;
+				}
+			}
+
+			const uint32_t result = g_BzrFn_RigProcessChangesStateOriginal
+				? g_BzrFn_RigProcessChangesStateOriginal(process, command)
+				: 0u;
+
+			if (transferred)
+			{
+				const long remaining = InterlockedDecrement(&g_ConstructorBuildOrderLogBudget);
+				if (remaining >= 0)
+					Log(L"[RIGBUILDPATH] Kept running task's path alive across %hs remaining=%ld process=0x%08X rig=0x%08X task=0x%08X path=0x%08X\n",
+						command == kAiCmdBuild ? "where-less BUILD" : "NO_DROPOFF",
+						remaining,
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(rig)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(task)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(path)));
+			}
+			return result;
+		}
+
+		static bool WriteBuildGotoGoalZDisp(bool patched)
+		{
+			const uint8_t disp = patched ? kGoalZStoreFixedDisp : kGoalZStoreStockDisp;
+			if (WritePatchBytes(g_BuildGotoBackoffGoalZStoreAddr + kGoalZStoreDispOffset, &disp, 1))
+				return true;
+			Log(L"[RIGBUILDPATH] Failed writing BuildGoto goal-Z displacement patched=%hs\n",
+				BoolText(patched));
+			return false;
+		}
+
+		// Multiplayer gate. The detour tests g_ConstructorBuildOrderFixActive on
+		// every call; the goal-point byte has to be put back for the duration of
+		// a network game, like the APC branch patch.
+		void RefreshConstructorBuildOrderFixState()
+		{
+			g_ConstructorBuildOrderFixActive =
+				g_ConstructorBuildOrderFixEnabled && IsSinglePlayerSession();
+
+			if (!g_ConstructorBuildOrderGoalFixInstalled)
+				return;
+			const bool wantActive = g_ConstructorBuildOrderFixActive;
+			if (wantActive == g_ConstructorBuildOrderGoalPatchActive)
+				return;
+			if (!WriteBuildGotoGoalZDisp(wantActive))
+				return;
+			g_ConstructorBuildOrderGoalPatchActive = wantActive;
+			Log(L"[RIGBUILDPATH] BuildGoto goal-Z store %hs (%hs)\n",
+				wantActive ? "fixed" : "reverted to stock",
+				wantActive ? "single-player" : "network game");
+		}
+
+		static bool ConstructorBuildOrderAddressesBound()
+		{
+			static const bool bound = [] {
+				const HookEngine::EngineRow rows[] = {
+					{ "RigProcessChangesState", &g_RigProcessChangesStateAddr },
+					{ "GotoTaskVtable", &g_GotoTaskVtableAddr },
+					{ "BuildGotoVtable", &g_BuildGotoVtableAddr },
+					{ "BuildGotoBackoffGoalZStore", &g_BuildGotoBackoffGoalZStoreAddr },
+				};
+				return HookEngine::BindEngineRows("Constructor build-order fix", rows);
+			}();
+			return bound;
+		}
+
+		void InstallConstructorBuildOrderFixIfPossible()
+		{
+			if (!g_ConstructorBuildOrderFixEnabled ||
+				(g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled))
+				return;
+			if (!ConstructorBuildOrderAddressesBound())
+				return;
+
+			// The vtable rows are data rows; prove them by RTTI before the hook
+			// compares task vtables against them.
+			if (!VtableTypeNameMatches(g_GotoTaskVtableAddr, ".?AVGotoTask@@") ||
+				!VtableTypeNameMatches(g_BuildGotoVtableAddr, ".?AVBuildGoto@@"))
+			{
+				Log(L"[RIGBUILDPATH] GotoTask/BuildGoto RTTI mismatch goto=0x%08X build=0x%08X; fix skipped\n",
+					g_GotoTaskVtableAddr, g_BuildGotoVtableAddr);
+				return;
+			}
+
+			if (!g_ConstructorBuildOrderPathFixInstalled)
+			{
+				// Identity: the RigProcessChangesState row guard runs past the
+				// prologue into the command switch (cmp [ebp-8],15h / ja).
+				static const uint8_t kExpectedEntryBytes[kRigProcessChangesStateDetourLen] =
+				{
+					0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C
+				};
+				const uintptr_t entry = g_RigProcessChangesStateAddr;
+				if (InstallInlineDetour32(g_RigProcessChangesStateDetour,
+										  entry,
+										  reinterpret_cast<void*>(RigProcessChangesStateFixHook),
+										  kRigProcessChangesStateDetourLen,
+										  kExpectedEntryBytes,
+										  sizeof(kExpectedEntryBytes)))
+				{
+					g_BzrFn_RigProcessChangesStateOriginal =
+						reinterpret_cast<FnRigProcessChangesState>(
+							g_RigProcessChangesStateDetour.trampoline);
+					g_ConstructorBuildOrderPathFixInstalled =
+						(g_BzrFn_RigProcessChangesStateOriginal != nullptr);
+				}
+				if (g_ConstructorBuildOrderPathFixInstalled)
+					Log(L"[RIGBUILDPATH] Installed RigProcess::ChangesState path-lifetime fix entry=0x%08X trampoline=0x%08X\n",
+						static_cast<uint32_t>(entry),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+							g_RigProcessChangesStateDetour.trampoline)));
+				else
+					Log(L"[RIGBUILDPATH] Failed installing RigProcess::ChangesState detour at 0x%08X\n",
+						static_cast<uint32_t>(entry));
+			}
+
+			if (!g_ConstructorBuildOrderGoalFixInstalled)
+			{
+				// The row guard has matched the full stock store; accept either
+				// displacement byte so a re-resolve with the patch in place
+				// seeds the active flag instead of misreading it as stock.
+				uint8_t disp = 0;
+				if (HookEngine::ReadMemory(g_BuildGotoBackoffGoalZStoreAddr + kGoalZStoreDispOffset, &disp, 1) &&
+					(disp == kGoalZStoreStockDisp || disp == kGoalZStoreFixedDisp))
+				{
+					g_ConstructorBuildOrderGoalPatchActive = (disp == kGoalZStoreFixedDisp);
+					g_ConstructorBuildOrderGoalFixInstalled = true;
+				}
+				else
+				{
+					Log(L"[RIGBUILDPATH] BuildGoto goal-Z store byte unexpected at 0x%08X; goal fix skipped\n",
+						g_BuildGotoBackoffGoalZStoreAddr + static_cast<uint32_t>(kGoalZStoreDispOffset));
+				}
+			}
+
+			RefreshConstructorBuildOrderFixState();
 		}
 
 		static bool TugCargoAddressesBound()

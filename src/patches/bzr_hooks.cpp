@@ -469,6 +469,9 @@ namespace BZROpenShim
 		g_ConstructorRecycleStaleTargetFixInstalled = false;
 		g_ConstructorRecycleStaleTargetMismatchLogged = false;
 		g_ConstructorRecycleStaleTargetLogBudget = 16;
+		g_ConstructorBuildOrderPathFixInstalled = false;
+		g_ConstructorBuildOrderGoalFixInstalled = false;
+		g_ConstructorBuildOrderLogBudget = 16;
 		g_ApcAlliedTargetDeployFixInstalled = false;
         g_AttackRevealTraceBudget = kAttackRevealTraceBudgetDefault;
         g_PilotCarrierNullLoggedObjects.clear();
@@ -1040,6 +1043,8 @@ namespace BZROpenShim
              "OPENSHIM_DISABLE_TUG_CARGO_FIX", "BZR_DISABLE_TUG_CARGO_FIX"},
             {&g_ConstructorRecycleStaleTargetFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_CONSTRUCTOR_RECYCLE_FIX", "BZR_DISABLE_CONSTRUCTOR_RECYCLE_FIX"},
+            {&g_ConstructorBuildOrderFixEnabled, EnvSwitches::Kind::KillSwitch,
+             "OPENSHIM_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX", "BZR_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX"},
             {&g_ApcAlliedTargetDeployFixEnabled, EnvSwitches::Kind::KillSwitch,
              "OPENSHIM_DISABLE_APC_DEPLOY_FIX", "BZR_DISABLE_APC_DEPLOY_FIX"},
             {&g_OrdnanceEntityLeakFixEnabled, EnvSwitches::Kind::KillSwitch,
@@ -1060,6 +1065,7 @@ namespace BZROpenShim
         RefreshTugCargoPostLoadFixState();
         RefreshSniperEjectAimFixState();
         RefreshConstructorRecycleStaleTargetFixState();
+        RefreshConstructorBuildOrderFixState();
         RefreshApcAlliedTargetDeployFixState();
 
         g_OwnedObjectRevealFixEnabled = kOwnedObjectRevealFixEnabledDefault;
@@ -1105,6 +1111,7 @@ namespace BZROpenShim
             {"InstallMpauthHooksIfPossible", &InstallMpauthHooksIfPossible},
             {"InstallTugCargoPostLoadFixIfPossible", &InstallTugCargoPostLoadFixIfPossible},
             {"InstallConstructorRecycleStaleTargetFixIfPossible", &InstallConstructorRecycleStaleTargetFixIfPossible},
+            {"InstallConstructorBuildOrderFixIfPossible", &InstallConstructorBuildOrderFixIfPossible},
             {"InstallApcAlliedTargetDeployFixIfPossible", &InstallApcAlliedTargetDeployFixIfPossible},
             {"InstallQuakeReplayFadeIfPossible", &InstallQuakeReplayFadeIfPossible},
             {"InstallTargetCamSatelliteFixIfPossible", &InstallTargetCamSatelliteFixIfPossible},
@@ -1773,6 +1780,7 @@ namespace BZROpenShim
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
 		InstallConstructorRecycleStaleTargetFixIfPossible();
+		InstallConstructorBuildOrderFixIfPossible();
 		InstallApcAlliedTargetDeployFixIfPossible();
 		InstallQuakeReplayFadeIfPossible();
 		InstallTargetCamSatelliteFixIfPossible();

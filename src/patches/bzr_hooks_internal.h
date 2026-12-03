@@ -1706,6 +1706,11 @@ namespace BZROpenShim
         extern bool g_ConstructorRecycleStaleTargetFixInstalled;
         extern volatile long g_ConstructorRecycleStaleTargetLogBudget;
         extern bool g_ConstructorRecycleStaleTargetMismatchLogged;
+        extern bool g_ConstructorBuildOrderFixActive;
+        extern bool g_ConstructorBuildOrderFixEnabled;
+        extern bool g_ConstructorBuildOrderPathFixInstalled;
+        extern bool g_ConstructorBuildOrderGoalFixInstalled;
+        extern volatile long g_ConstructorBuildOrderLogBudget;
         extern bool g_ConstructorRemoteBuildFixActive;
         extern bool g_ConstructorRemoteBuildFixEnabled;
         extern bool g_ConstructorRemoteBuildFixInstalled;
@@ -1728,6 +1733,8 @@ namespace BZROpenShim
         void InstallProducerScriptPredicateHooksIfPossible();
         void InstallSplinterUndeadFixIfPossible();
         void InstallConstructorRecycleStaleTargetFixIfPossible();
+        void InstallConstructorBuildOrderFixIfPossible();
+        void RefreshConstructorBuildOrderFixState();
         void InstallTugCargoPostLoadFixIfPossible();
         void RefreshApcAlliedTargetDeployFixState();
         void InstallApcAlliedTargetDeployFixIfPossible();

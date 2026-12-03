@@ -435,9 +435,9 @@ ExplainMultiplayerNotReady = 1
 ; Everything in this section defaults to ON. These are bug fixes, not
 ; enhancements, and normal play wants them on.
 ;
-; Eleven of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
+; Twelve of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
 ; OwnedObjectReveal, HowitzerUndeployedRetaliation, PerceivedTeamTargeting,
-; TugCargoPostLoad, ConstructorRemoteBuild, ConstructorRecycleStaleTarget,
+; TugCargoPostLoad, ConstructorRemoteBuild, ConstructorRecycleStaleTarget, ConstructorBuildOrderFix,
 ; PreciseTimestep and ProducerScriptPredicates --
 ; change simulation behaviour, and none of them is negotiated with peers, so
 ; they are gated on the net id exactly the way [SinglePlayer] features are:
@@ -636,6 +636,16 @@ AIStrandedCredit = 1
 ; Accepted: boolean. Default: ON. Stands down in a network game.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_CONSTRUCTOR_RECYCLE_FIX
 ConstructorRecycleStaleTarget = 1
+
+; Picking a building from a moving constructor's menu frees the path of the
+; move it is still driving. Stock then re-reads that freed memory, so the
+; constructor heads for a garbage spot across the map or the game crashes
+; (TRO "Lifeline" and others, issue #1056). Keeps the path alive until the
+; running task ends, and fixes the stock BuildGoto back-off writing the goal Z
+; into the goal X.
+; Accepted: boolean. Default: ON. Stands down in a network game.
+; Env alias to force it off: OPENSHIM_DISABLE_CONSTRUCTOR_BUILD_ORDER_FIX
+ConstructorBuildOrderFix = 1
 
 ; Redux measures each frame in whole milliseconds and hands the simulation that
 ; rounded value, so at 144 fps the step alternates 6 and 7 ms while the screen

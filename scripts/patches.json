@@ -4892,6 +4892,18 @@
       "identity": "AI per-team data, stride 0x1E0, byte 0 is the AI-controlled flag"
     },
     {
+      "name": "RigProcessChangesState",
+      "address": "0x0049DC90",
+      "expected": "55 8B EC 83 EC 0C 56 89 4D FC 8B 45 08 89 45 F8 83 7D F8 15 0F 87 B3 01 00 00",
+      "identity": "RigProcess::ChangesState(AiCommand), thiscall ret 4: RigProcess vtable 0x00877C80 slot 9 (RTTI .?AVRigProcess@@). Guard runs into the command switch (cmp cmd,15h; ja). Case 0x15 with nextCmd.where (+0xD4) == 0 and case 9 call GameObject::GetWhat 0x004DBB40 and return 0; BZ 1.5 RigProcess::ChangesState 0x004107B4 LAB_0041081c. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image. Issue #1056."
+    },
+    {
+      "name": "BuildGotoBackoffGoalZStore",
+      "address": "0x0049E582",
+      "expected": "F3 0F 11 42 ?? 8B 45 E0 C7 80 4C 01 00 00 04 00 00 00",
+      "identity": "BuildGoto::DoStateProlog 0x0049E3D0 stage-0 back-off: movss [edx+34h],xmm0 storing the new goal Z into goal X (+0x34) instead of +0x3C (goal point +0x34/+0x38/+0x3C per UnitTask::InitGoto 0x00601070), followed by mov [eax+14Ch],4. Displacement byte (+4) wildcarded: 34 stock, 3C patched. Issue #1056."
+    },
+    {
       "name": "RigProcessCleanUState2",
       "address": "0x0049EE10",
       "expected": "55 8B EC 83 EC 10 89 4D F8 8B 45 F8 8B 48 34 E8 8C DF FF FF 8B 4D F8 8B 51 38",

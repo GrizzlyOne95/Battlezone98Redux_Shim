@@ -184,6 +184,8 @@ namespace BZROpenShim
 
         bool g_ConstructorRecycleStaleTargetFixActive = true;
 
+        bool g_ConstructorBuildOrderFixActive = true;
+
         bool g_SplinterUndeadFixActive = kSplinterUndeadFixEnabledDefault;
 
         bool g_ConstructorRemoteBuildFixActive = kConstructorRemoteBuildFixEnabledDefault;
@@ -809,6 +811,8 @@ namespace BZROpenShim
               nullptr, &RefreshTugCargoPostLoadFixState },
             { "ConstructorRecycleStaleTarget", FeatureTier::SinglePlayer,
               nullptr, &RefreshConstructorRecycleStaleTargetFixState },
+            { "ConstructorBuildOrderFix", FeatureTier::SinglePlayer,
+              nullptr, &RefreshConstructorBuildOrderFixState },
             { "ConstructorRemoteBuild", FeatureTier::SinglePlayer,
               nullptr, &RefreshConstructorRemoteBuildFixState },
             // Rewrites the float sim step every frame (precise_timestep.cpp);

@@ -225,6 +225,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Confirmed stale-target defect; releases only the losing constructor and
     # stands down in network games with the other simulation fixes.
     "Fixes/ConstructorRecycleStaleTarget",
+    # Confirmed use-after-free of a moving constructor's path (#1056) plus a
+    # stock goal-point typo; single player only (stands down in network games).
+    "Fixes/ConstructorBuildOrderFix",
     # Confirmed AIP account-stranding stall; moves credit between AI accounts
     # only in single player (stands down in network games).
     "Fixes/AIStrandedCredit",
@@ -634,6 +637,7 @@ $shippingPolicyChecks = @{
     "Fixes/TugCargoPostLoad" = "1"
     "Fixes/ConstructorRemoteBuild" = "1"
     "Fixes/ConstructorRecycleStaleTarget" = "1"
+    "Fixes/ConstructorBuildOrderFix" = "1"
     "Fixes/AIStrandedCredit" = "1"
     "Fixes/PreciseTimestep" = "1"
     "Fixes/MusicSingleFill" = "1"
