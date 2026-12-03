@@ -561,4 +561,959 @@ namespace BZROpenShim
             void* current = nullptr;
             __try
             {
-       
+                current = *reinterpret_cast<void**>(slotAddr);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                current = nullptr;
+            }
+
+            if (current != reinterpret_cast<void*>(SprayBuildingSimulateUndeadFixHook) &&
+                current != reinterpret_cast<void*>(g_SprayBuildingSimulateAddr))
+            {
+                Log(L"[SPLINTER] SprayBuilding::Simulate vtable mismatch slot=0x%08X current=0x%08X expected=0x%08X\n",
+                    static_cast<uint32_t>(slotAddr),
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)),
+                    g_SprayBuildingSimulateAddr);
+                return;
+            }
+
+            const bool patched =
+                (current == reinterpret_cast<void*>(SprayBuildingSimulateUndeadFixHook)) ||
+                WritePointerValue(slotAddr,
+                                  reinterpret_cast<void*>(SprayBuildingSimulateUndeadFixHook));
+            g_SprayBuildingSimulateHookInstalled =
+                patched &&
+                g_BzrFn_SprayBuildingSimulateOriginal &&
+                g_BzrFn_BuildingSimulate;
+
+            if (g_SprayBuildingSimulateHookInstalled)
+            {
+                Log(L"[SPLINTER] Installed splinter undead fix slot=0x%08X original=0x%08X base=0x%08X trace=%hs\n",
+                    static_cast<uint32_t>(slotAddr),
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_SprayBuildingSimulateOriginal)),
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_BuildingSimulate)),
+                    BoolText(ShouldTraceSplinterUndeadFix()));
+            }
+		}
+
+		bool __fastcall TugPostLoadCargoDeployFixHook(void* thisPtr, void* /*edx*/)
+		{
+			const bool loaded = g_BzrFn_TugPostLoadOriginal
+				? g_BzrFn_TugPostLoadOriginal(thisPtr)
+				: false;
+
+			if (!loaded || !g_TugCargoPostLoadFixActive || !thisPtr)
+				return loaded;
+
+			bool armedDeploy = false;
+			__try
+			{
+				auto* tug = static_cast<uint8_t*>(thisPtr);
+				const bool hasCargo =
+					*reinterpret_cast<void**>(tug + kTugCargoOffset) != nullptr;
+				const uint32_t state =
+					*reinterpret_cast<const uint32_t*>(tug + kTugDeployStateOffset);
+				auto* control =
+					*reinterpret_cast<uint8_t**>(tug + kTugControlBlockOffset);
+
+				// Craft::Deploy only arms control.deploy while UNDEPLOYED (state 0).
+				// Let Tug::Simulate perform the stock animation and state transition.
+				if (hasCargo && state == 0 && control)
+				{
+					*reinterpret_cast<uint32_t*>(control + kTugControlDeployOffset) = 1;
+					armedDeploy = true;
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER)
+			{
+				armedDeploy = false;
+			}
+
+			if (armedDeploy)
+			{
+				const long remaining = InterlockedDecrement(&g_TugCargoPostLoadLogBudget);
+				if (remaining >= 0)
+					Log(L"[TUGCARGO] Armed stock deploy transition after cargo PostLoad remaining=%ld tug=0x%08X\n",
+						remaining,
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(thisPtr)));
+			}
+
+			return loaded;
+		}
+
+		// RigProcess::CleanUState2. Runs whenever the constructor leaves its
+		// unbuild state. Stock cancels the unbuild here but never undeploys, and
+		// the only undeploy on the recycle path lives in UnBuild::DoNear's
+		// completion branch -- which a rig whose target died first never reaches,
+		// because this teardown removes its task before it is ticked again.
+		//
+		// Scoped deliberately to the one case that is broken: the recycle target
+		// no longer resolves. Every other way of leaving this state -- finishing
+		// the unbuild, or the player replacing the order -- is left stock.
+		void __fastcall RigProcessCleanUState2FixHook(void* process)
+		{
+			bool undeployed = false;
+			uint32_t targetHandle = 0;
+			void* rig = nullptr;
+
+			if (g_ConstructorRecycleStaleTargetFixActive && process &&
+				g_BzrFn_GameObjectHandleGetObj)
+			{
+				__try
+				{
+					auto* bytes = static_cast<uint8_t*>(process);
+					rig = *reinterpret_cast<void**>(bytes + kRigProcessCraftOffset);
+					targetHandle = *reinterpret_cast<uint32_t*>(
+						bytes + kRigProcessUnbuildTargetHandleOffset);
+
+					if (rig && targetHandle != 0 &&
+						g_BzrFn_GameObjectHandleGetObj(targetHandle) == nullptr)
+					{
+						const uint32_t deployState = *reinterpret_cast<uint32_t*>(
+							static_cast<uint8_t*>(rig) + kCraftDeployStateOffsetEarly);
+
+						// Only a rig that is deployed or still deploying has an
+						// undeploy to ask for. One already undeploying (3) or
+						// undeployed (0) is left alone, so the rig that finished
+						// its unbuild normally is never touched.
+						if (deployState == kCraftDeployStateDeployed ||
+							deployState == kCraftDeployStateDeploying)
+						{
+							auto** vtable = *reinterpret_cast<void***>(rig);
+							auto undeploy = reinterpret_cast<FnCraftUndeploy>(
+								vtable[kCraftUndeployVtableIndex]);
+							undeploy(rig);
+							undeployed = true;
+						}
+					}
+				}
+				__except (EXCEPTION_EXECUTE_HANDLER)
+				{
+					undeployed = false;
+				}
+			}
+
+			if (g_BzrFn_RigProcessCleanUState2Original)
+				g_BzrFn_RigProcessCleanUState2Original(process);
+
+			if (undeployed)
+			{
+				const long remaining =
+					InterlockedDecrement(&g_ConstructorRecycleStaleTargetLogBudget);
+				if (remaining >= 0)
+					Log(L"[RIGRECYCLE] Undeployed constructor whose recycle target vanished remaining=%ld process=0x%08X rig=0x%08X handle=0x%08X\n",
+						remaining,
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(rig)),
+						targetHandle);
+			}
+		}
+
+		static bool ConstructorRecycleAddressesBound()
+		{
+			static const bool bound = [] {
+				const HookEngine::EngineRow rows[] = {
+					{ "RigProcessCleanUState2", &g_RigProcessCleanUState2Addr },
+					{ "GameObjectHandleGetObj", &g_GameObjectHandleGetObjAddr },
+				};
+				return HookEngine::BindEngineRows("Constructor recycle undeploy fix", rows);
+			}();
+			return bound;
+		}
+
+		void InstallConstructorRecycleStaleTargetFixIfPossible()
+		{
+			if (!g_ConstructorRecycleStaleTargetFixEnabled ||
+				g_ConstructorRecycleStaleTargetFixInstalled)
+				return;
+
+			// Identity is the RigProcessCleanUState2 row guard, which runs past
+			// the entry prologue (shared by thousands of functions) into the
+			// body: the load of the craft at +0x34 feeding the call to
+			// ConstructionRig::CancelUnbuild, and the load of the task pointer
+			// at +0x38 that this function exists to destroy. The
+			// GameObjectHandleGetObj row guards GetObj's __cdecl prologue.
+			if (!ConstructorRecycleAddressesBound())
+				return;
+
+			static const uint8_t kExpectedEntryBytes[kRigProcessCleanUState2DetourLen] =
+			{
+				0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10
+			};
+
+			const uintptr_t entry = g_RigProcessCleanUState2Addr;
+			if (!g_BzrFn_GameObjectHandleGetObj)
+				g_BzrFn_GameObjectHandleGetObj =
+					reinterpret_cast<FnGameObjectHandleGetObj>(g_GameObjectHandleGetObjAddr);
+
+			if (!InstallInlineDetour32(g_RigProcessCleanUState2Detour,
+									   entry,
+									   reinterpret_cast<void*>(RigProcessCleanUState2FixHook),
+									   kRigProcessCleanUState2DetourLen,
+									   kExpectedEntryBytes,
+									   sizeof(kExpectedEntryBytes)))
+			{
+				Log(L"[RIGRECYCLE] Failed installing RigProcess::CleanUState2 detour at 0x%08X\n",
+					static_cast<uint32_t>(entry));
+				return;
+			}
+
+			g_BzrFn_RigProcessCleanUState2Original =
+				reinterpret_cast<FnRigProcessCleanUState2>(
+					g_RigProcessCleanUState2Detour.trampoline);
+			g_ConstructorRecycleStaleTargetFixInstalled =
+				(g_BzrFn_RigProcessCleanUState2Original != nullptr);
+
+			if (g_ConstructorRecycleStaleTargetFixInstalled)
+			{
+				g_ConstructorRecycleStaleTargetMismatchLogged = false;
+				Log(L"[RIGRECYCLE] Installed constructor recycle undeploy fix entry=0x%08X trampoline=0x%08X getObj=0x%08X\n",
+					static_cast<uint32_t>(entry),
+					static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+						g_RigProcessCleanUState2Detour.trampoline)),
+					g_GameObjectHandleGetObjAddr);
+			}
+		}
+
+		// ---- Constructor build-order path fix (issue #1056) -------------------
+		//
+		// Picking a building from a constructor's menu runs
+		// ConstructionRig::SetActiveMode (0x0049D0E0), which queues CMD_BUILD
+		// (0x15) with the building class and *no* destination. On the next AI
+		// tick RigProcess::ChangesState (0x0049DC90) sees the where-less BUILD
+		// and, like its CMD_NO_DROPOFF (9) branch, calls GameObject::GetWhat
+		// (0x004DBB40) and returns 0, so the process stays in its current state.
+		// GetWhat releases the current command's AiPath (GameObject +0xB4)
+		// through 0x00460600 -- deleted outright for every player-issued path --
+		// before copying the pending record over it.
+		//
+		// But the task the process is still running holds that same AiPath:
+		// UnitProcess::ChangeState (0x005FB1E0) / RigProcess::ChangeState
+		// (0x0049DEB0) copy +0xB4 into process +0x10, and InitGoto (0x005FB500) /
+		// RigProcess::InitUState (0x0049E940) hand it to GotoTask / BuildGoto,
+		// which keep the raw pointer at task +0x134 with release byte +0x13C = 0.
+		// Every time the task reaches the end of a plan segment, GotoTask::DoState
+		// (0x004E69CC..0x004E6AC2) re-reads path->count (+4), path->type (+0x10)
+		// and path->points (+8)[i], copies the point into its goto point and
+		// re-plans. Once the freed block is reused, the constructor re-plans to a
+		// garbage destination (the "warp" across the map) or faults on a garbage
+		// pointer (the Lifeline crash). BZ 1.5 has the identical code
+		// (RigProcess::ChangesState LAB_0041081c), so this is an original defect.
+		//
+		// Fix: on exactly those two GetWhat branches, when the running task is a
+		// GotoTask/BuildGoto (RTTI-checked vtable rows) still borrowing the
+		// current command's path, detach the path from the command record and
+		// set the task's release byte, so GetWhat no longer frees it and the
+		// task's own destructor (0x004E5A70) releases it instead. process +0x10
+		// is cleared too when it holds the same pointer; it is only read when a
+		// GOTO task is created (0x005FB500) and stock clears it on CleanGoto /
+		// task completion (0x005FB720 / 0x005FB794). Everything else, including
+		// the command record GetWhat writes, stays stock.
+		//
+		// Second, independent stock defect in the same flow: BuildGoto::
+		// DoStateProlog (0x0049E3D0) stage 0, the "rig starts inside the
+		// footprint, back off to radius + 5" branch, writes the new X and then
+		// the new Z both to the task's goal point X (+0x34). The Z store at
+		// 0x0049E582 is F3 0F 11 42 34 (movss [edx+0x34]); it should be +0x3C
+		// (UnitTask::InitGoto 0x00601070 lays the goal point out as +0x34/+0x38/
+		// +0x3C). The patch rewrites that one displacement byte.
+		static uint32_t g_RigProcessChangesStateAddr = 0;
+
+		static uint32_t g_BuildGotoVtableAddr = 0;
+
+		static uint32_t g_GotoTaskVtableAddr = 0;
+
+		static uint32_t g_BuildGotoBackoffGoalZStoreAddr = 0;
+
+		static InlineDetour32 g_RigProcessChangesStateDetour = {};
+
+		using FnRigProcessChangesState = uint32_t(__thiscall*)(void* process, int command);
+
+		static FnRigProcessChangesState g_BzrFn_RigProcessChangesStateOriginal = nullptr;
+
+		constexpr size_t kRigProcessChangesStateDetourLen = 6; // push ebp; mov ebp,esp; sub esp,0Ch
+
+		constexpr int kAiCmdNoDropoff = 9;
+
+		constexpr int kAiCmdBuild = 0x15;
+
+		constexpr size_t kRigProcessTaskOffset = 0x38;
+
+		constexpr size_t kUnitProcessWhereOffset = 0x10;
+
+		constexpr size_t kGameObjectCurrentWhereOffset = 0xB4; // curCmd.where
+
+		constexpr size_t kGameObjectPendingWhereOffset = 0xD4; // nextCmd.where
+
+		constexpr size_t kGotoTaskPathOffset = 0x134;
+
+		constexpr size_t kGotoTaskReleaseOffset = 0x13C;
+
+		// movss [edx+disp8]; the displacement byte is the fifth byte.
+		constexpr size_t kGoalZStoreDispOffset = 4;
+
+		constexpr uint8_t kGoalZStoreStockDisp = 0x34;
+
+		constexpr uint8_t kGoalZStoreFixedDisp = 0x3C;
+
+		static bool g_ConstructorBuildOrderGoalPatchActive = false;
+
+		uint32_t __fastcall RigProcessChangesStateFixHook(void* process, void* /*edx*/, int command)
+		{
+			bool transferred = false;
+			void* rig = nullptr;
+			void* task = nullptr;
+			void* path = nullptr;
+
+			if (g_ConstructorBuildOrderFixActive && process &&
+				(command == kAiCmdBuild || command == kAiCmdNoDropoff))
+			{
+				__try
+				{
+					auto* proc = static_cast<uint8_t*>(process);
+					rig = *reinterpret_cast<void**>(proc + kRigProcessCraftOffset);
+					task = *reinterpret_cast<void**>(proc + kRigProcessTaskOffset);
+					if (rig && task)
+					{
+						auto* rigBytes = static_cast<uint8_t*>(rig);
+						const void* pendingWhere =
+							*reinterpret_cast<void**>(rigBytes + kGameObjectPendingWhereOffset);
+
+						// The two branches that reach GetWhat without changing
+						// state: NO_DROPOFF always, BUILD only without a where
+						// (BUILD with a where switches state, and the stock
+						// Execute destroys the task before calling GetWhat).
+						const bool getWhatBranch =
+							command == kAiCmdNoDropoff || pendingWhere == nullptr;
+
+						path = *reinterpret_cast<void**>(rigBytes + kGameObjectCurrentWhereOffset);
+						if (getWhatBranch && path)
+						{
+							auto* taskBytes = static_cast<uint8_t*>(task);
+							const uint32_t vtable = *reinterpret_cast<uint32_t*>(task);
+							const bool gotoFamily =
+								(g_GotoTaskVtableAddr != 0 && vtable == g_GotoTaskVtableAddr) ||
+								(g_BuildGotoVtableAddr != 0 && vtable == g_BuildGotoVtableAddr);
+							void* taskPath = *reinterpret_cast<void**>(taskBytes + kGotoTaskPathOffset);
+							uint8_t& release = *(taskBytes + kGotoTaskReleaseOffset);
+
+							if (gotoFamily && taskPath == path && release == 0)
+							{
+								*reinterpret_cast<void**>(rigBytes + kGameObjectCurrentWhereOffset) = nullptr;
+								release = 1;
+								void*& processWhere =
+									*reinterpret_cast<void**>(proc + kUnitProcessWhereOffset);
+								if (processWhere == path)
+									processWhere = nullptr;
+								transferred = true;
+							}
+						}
+					}
+				}
+				__except (EXCEPTION_EXECUTE_HANDLER)
+				{
+					transferred = false;
+				}
+			}
+
+			const uint32_t result = g_BzrFn_RigProcessChangesStateOriginal
+				? g_BzrFn_RigProcessChangesStateOriginal(process, command)
+				: 0u;
+
+			if (transferred)
+			{
+				const long remaining = InterlockedDecrement(&g_ConstructorBuildOrderLogBudget);
+				if (remaining >= 0)
+					Log(L"[RIGBUILDPATH] Kept running task's path alive across %hs remaining=%ld process=0x%08X rig=0x%08X task=0x%08X path=0x%08X\n",
+						command == kAiCmdBuild ? "where-less BUILD" : "NO_DROPOFF",
+						remaining,
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(process)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(rig)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(task)),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(path)));
+			}
+			return result;
+		}
+
+		static bool WriteBuildGotoGoalZDisp(bool patched)
+		{
+			const uint8_t disp = patched ? kGoalZStoreFixedDisp : kGoalZStoreStockDisp;
+			if (WritePatchBytes(g_BuildGotoBackoffGoalZStoreAddr + kGoalZStoreDispOffset, &disp, 1))
+				return true;
+			Log(L"[RIGBUILDPATH] Failed writing BuildGoto goal-Z displacement patched=%hs\n",
+				BoolText(patched));
+			return false;
+		}
+
+		// Multiplayer gate. The detour tests g_ConstructorBuildOrderFixActive on
+		// every call; the goal-point byte has to be put back for the duration of
+		// a network game, like the APC branch patch.
+		void RefreshConstructorBuildOrderFixState()
+		{
+			g_ConstructorBuildOrderFixActive =
+				g_ConstructorBuildOrderFixEnabled && IsSinglePlayerSession();
+
+			if (!g_ConstructorBuildOrderGoalFixInstalled)
+				return;
+			const bool wantActive = g_ConstructorBuildOrderFixActive;
+			if (wantActive == g_ConstructorBuildOrderGoalPatchActive)
+				return;
+			if (!WriteBuildGotoGoalZDisp(wantActive))
+				return;
+			g_ConstructorBuildOrderGoalPatchActive = wantActive;
+			Log(L"[RIGBUILDPATH] BuildGoto goal-Z store %hs (%hs)\n",
+				wantActive ? "fixed" : "reverted to stock",
+				wantActive ? "single-player" : "network game");
+		}
+
+		static bool ConstructorBuildOrderAddressesBound()
+		{
+			static const bool bound = [] {
+				const HookEngine::EngineRow rows[] = {
+					{ "RigProcessChangesState", &g_RigProcessChangesStateAddr },
+					{ "GotoTaskVtable", &g_GotoTaskVtableAddr },
+					{ "BuildGotoVtable", &g_BuildGotoVtableAddr },
+					{ "BuildGotoBackoffGoalZStore", &g_BuildGotoBackoffGoalZStoreAddr },
+				};
+				return HookEngine::BindEngineRows("Constructor build-order fix", rows);
+			}();
+			return bound;
+		}
+
+		void InstallConstructorBuildOrderFixIfPossible()
+		{
+			if (!g_ConstructorBuildOrderFixEnabled ||
+				(g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled))
+				return;
+			if (!ConstructorBuildOrderAddressesBound())
+				return;
+
+			// The vtable rows are data rows; prove them by RTTI before the hook
+			// compares task vtables against them.
+			if (!VtableTypeNameMatches(g_GotoTaskVtableAddr, ".?AVGotoTask@@") ||
+				!VtableTypeNameMatches(g_BuildGotoVtableAddr, ".?AVBuildGoto@@"))
+			{
+				Log(L"[RIGBUILDPATH] GotoTask/BuildGoto RTTI mismatch goto=0x%08X build=0x%08X; fix skipped\n",
+					g_GotoTaskVtableAddr, g_BuildGotoVtableAddr);
+				return;
+			}
+
+			if (!g_ConstructorBuildOrderPathFixInstalled)
+			{
+				// Identity: the RigProcessChangesState row guard runs past the
+				// prologue into the command switch (cmp [ebp-8],15h / ja).
+				static const uint8_t kExpectedEntryBytes[kRigProcessChangesStateDetourLen] =
+				{
+					0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C
+				};
+				const uintptr_t entry = g_RigProcessChangesStateAddr;
+				if (InstallInlineDetour32(g_RigProcessChangesStateDetour,
+										  entry,
+										  reinterpret_cast<void*>(RigProcessChangesStateFixHook),
+										  kRigProcessChangesStateDetourLen,
+										  kExpectedEntryBytes,
+										  sizeof(kExpectedEntryBytes)))
+				{
+					g_BzrFn_RigProcessChangesStateOriginal =
+						reinterpret_cast<FnRigProcessChangesState>(
+							g_RigProcessChangesStateDetour.trampoline);
+					g_ConstructorBuildOrderPathFixInstalled =
+						(g_BzrFn_RigProcessChangesStateOriginal != nullptr);
+				}
+				if (g_ConstructorBuildOrderPathFixInstalled)
+					Log(L"[RIGBUILDPATH] Installed RigProcess::ChangesState path-lifetime fix entry=0x%08X trampoline=0x%08X\n",
+						static_cast<uint32_t>(entry),
+						static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+							g_RigProcessChangesStateDetour.trampoline)));
+				else
+					Log(L"[RIGBUILDPATH] Failed installing RigProcess::ChangesState detour at 0x%08X\n",
+						static_cast<uint32_t>(entry));
+			}
+
+			if (!g_ConstructorBuildOrderGoalFixInstalled)
+			{
+				// The row guard has matched the full stock store; accept either
+				// displacement byte so a re-resolve with the patch in place
+				// seeds the active flag instead of misreading it as stock.
+				uint8_t disp = 0;
+				if (HookEngine::ReadMemory(g_BuildGotoBackoffGoalZStoreAddr + kGoalZStoreDispOffset, &disp, 1) &&
+					(disp == kGoalZStoreStockDisp || disp == kGoalZStoreFixedDisp))
+				{
+					g_ConstructorBuildOrderGoalPatchActive = (disp == kGoalZStoreFixedDisp);
+					g_ConstructorBuildOrderGoalFixInstalled = true;
+				}
+				else
+				{
+					Log(L"[RIGBUILDPATH] BuildGoto goal-Z store byte unexpected at 0x%08X; goal fix skipped\n",
+						g_BuildGotoBackoffGoalZStoreAddr + static_cast<uint32_t>(kGoalZStoreDispOffset));
+				}
+			}
+
+			RefreshConstructorBuildOrderFixState();
+		}
+
+		static bool TugCargoAddressesBound()
+		{
+			static const bool bound = [] {
+				const HookEngine::EngineRow rows[] = {
+					{ "TugVtable", &g_TugVtableAddr },
+					{ "TugPostLoad", &g_TugPostLoadAddr },
+				};
+				return HookEngine::BindEngineRows("Tug cargo PostLoad fix", rows);
+			}();
+			return bound;
+		}
+
+		void InstallTugCargoPostLoadFixIfPossible()
+		{
+			if (!g_TugCargoPostLoadFixEnabled || g_TugCargoPostLoadFixInstalled)
+				return;
+			if (!TugCargoAddressesBound())
+				return;
+
+			if (!VtableTypeNameMatches(g_TugVtableAddr, ".?AVTug@@"))
+			{
+				Log(L"[TUGCARGO] Tug RTTI mismatch vtable=0x%08X; cargo PostLoad fix skipped\n",
+					g_TugVtableAddr);
+				return;
+			}
+			const uintptr_t slotAddr = g_TugVtableAddr + kTugPostLoadVtableIndex * sizeof(void*);
+
+			void* current = nullptr;
+			__try { current = *reinterpret_cast<void**>(slotAddr); }
+			__except (EXCEPTION_EXECUTE_HANDLER) { current = nullptr; }
+
+			if (current != reinterpret_cast<void*>(TugPostLoadCargoDeployFixHook) &&
+				current != reinterpret_cast<void*>(g_TugPostLoadAddr))
+			{
+				Log(L"[TUGCARGO] Tug::PostLoad vtable mismatch slot=0x%08X current=0x%08X expected=0x%08X\n",
+					static_cast<uint32_t>(slotAddr),
+					static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)),
+					g_TugPostLoadAddr);
+				return;
+			}
+
+			if (!g_BzrFn_TugPostLoadOriginal)
+				g_BzrFn_TugPostLoadOriginal =
+					reinterpret_cast<FnTugPostLoad>(g_TugPostLoadAddr);
+
+			g_TugCargoPostLoadFixInstalled =
+				(current == reinterpret_cast<void*>(TugPostLoadCargoDeployFixHook)) ||
+				WritePointerValue(slotAddr,
+					reinterpret_cast<void*>(TugPostLoadCargoDeployFixHook));
+
+			if (g_TugCargoPostLoadFixInstalled)
+			{
+				Log(L"[TUGCARGO] Installed cargo PostLoad deploy-state fix slot=0x%08X original=0x%08X\n",
+					static_cast<uint32_t>(slotAddr),
+					g_TugPostLoadAddr);
+			}
+		}
+
+		// Writes both APC relation branches together. A half-applied pair leaves
+		// one relation test rewritten and the other stock, which is neither the
+		// fixed behaviour nor the stock one, so both writes are reported as one.
+		static bool WriteApcAlliedTargetDeployBranches(bool patched)
+		{
+			const bool firstOk = WritePatchBytes(
+				g_ApcActualTeamRejectBranchAddr,
+				patched ? g_ApcActualTeamRejectPatched
+				        : g_ApcActualTeamRejectOriginal,
+				kApcRejectBranchLen);
+			const bool secondOk = WritePatchBytes(
+				g_ApcPerceivedTeamRejectBranchAddr,
+				patched ? g_ApcPerceivedTeamRejectPatched
+				        : g_ApcPerceivedTeamRejectOriginal,
+				kApcRejectBranchLen);
+
+			if (firstOk && secondOk)
+				return true;
+
+			Log(L"[APCDEPLOY] Failed writing allied-target deployment branches patched=%hs first=%hs second=%hs\n",
+				BoolText(patched), BoolText(firstOk), BoolText(secondOk));
+			return false;
+		}
+
+		// Multiplayer gate. Unlike the other four [Fixes] entries this one is two
+		// rewritten branch displacements rather than a flag inside a hook, so the
+		// stock bytes have to go back for the duration of a network game. Only
+		// touches .text when the wanted state actually differs.
+		void RefreshApcAlliedTargetDeployFixState()
+		{
+			if (!g_ApcAlliedTargetDeployFixInstalled)
+				return;
+
+			const bool wantActive =
+				g_ApcAlliedTargetDeployFixEnabled && IsSinglePlayerSession();
+			if (wantActive == g_ApcAlliedTargetDeployPatchActive)
+				return;
+
+			if (!WriteApcAlliedTargetDeployBranches(wantActive))
+				return;
+
+			g_ApcAlliedTargetDeployPatchActive = wantActive;
+			Log(L"[APCDEPLOY] Allied-target deployment branches %hs (%hs)\n",
+				wantActive ? "applied" : "reverted to stock",
+				wantActive ? "single-player" : "network game");
+		}
+
+		// The patched form of a stock jz rel32: same opcode, retargeted at the
+		// no-target scan. The row guard has just matched the stock bytes.
+		static bool BuildApcRejectBranchPair(uint32_t branchAddr,
+		                                     uint8_t (&original)[kApcRejectBranchLen],
+		                                     uint8_t (&patched)[kApcRejectBranchLen])
+		{
+			if (!HookEngine::ReadMemory(branchAddr, original, kApcRejectBranchLen) ||
+				original[0] != 0x0F || original[1] != 0x84)
+				return false;
+			const int32_t rel = static_cast<int32_t>(
+				g_ApcNoTargetScanAddr - (branchAddr + kApcRejectBranchLen));
+			std::memcpy(patched, original, 2);
+			std::memcpy(patched + 2, &rel, sizeof(rel));
+			return true;
+		}
+
+		static bool ApcAlliedTargetAddressesBound()
+		{
+			static const bool bound = [] {
+				const HookEngine::EngineRow rows[] = {
+					{ "ApcActualTeamRejectBranch", &g_ApcActualTeamRejectBranchAddr },
+					{ "ApcPerceivedTeamRejectBranch", &g_ApcPerceivedTeamRejectBranchAddr },
+					{ "ApcNoTargetScan", &g_ApcNoTargetScanAddr },
+				};
+				return HookEngine::BindEngineRows("APC allied-target deploy fix", rows) &&
+				       BuildApcRejectBranchPair(g_ApcActualTeamRejectBranchAddr,
+				                                g_ApcActualTeamRejectOriginal,
+				                                g_ApcActualTeamRejectPatched) &&
+				       BuildApcRejectBranchPair(g_ApcPerceivedTeamRejectBranchAddr,
+				                                g_ApcPerceivedTeamRejectOriginal,
+				                                g_ApcPerceivedTeamRejectPatched);
+			}();
+			return bound;
+		}
+
+		void InstallApcAlliedTargetDeployFixIfPossible()
+		{
+			if (!g_ApcAlliedTargetDeployFixEnabled || g_ApcAlliedTargetDeployFixInstalled)
+				return;
+			if (!ApcAlliedTargetAddressesBound())
+				return;
+
+			const bool firstPatched = ExpectedBytesMatchAt(
+				g_ApcActualTeamRejectBranchAddr,
+				g_ApcActualTeamRejectPatched,
+				kApcRejectBranchLen);
+			const bool secondPatched = ExpectedBytesMatchAt(
+				g_ApcPerceivedTeamRejectBranchAddr,
+				g_ApcPerceivedTeamRejectPatched,
+				kApcRejectBranchLen);
+
+			// Both guards passed, so the site is ours to drive. Seed the active
+			// flag from what the bytes already say before handing the write to the
+			// gate: a re-resolve with the patch already in place must not read as
+			// "not applied yet" and then skip the revert a network game needs.
+			g_ApcAlliedTargetDeployPatchActive = firstPatched && secondPatched;
+			g_ApcAlliedTargetDeployFixInstalled = true;
+			RefreshApcAlliedTargetDeployFixState();
+			if (g_ApcAlliedTargetDeployPatchActive)
+			{
+				Log(L"[APCDEPLOY] Allied targets now fall through to stock nearby-enemy deployment scan (SP-only)\n");
+			}
+		}
+
+        bool ShouldTraceConstructorRemoteBuildFix()
+        {
+            return EnvFlagEnabled("OPENSHIM_TRACE_CONSTRUCTOR_REMOTE_BUILD") ||
+                   EnvFlagEnabled("OPENSHIM_TRACE_CONSTRUCTOR_BUILD_CLEANUP") ||
+                   EnvFlagEnabled("BZR_TRACE_CONSTRUCTOR_REMOTE_BUILD");
+        }
+
+        static void TraceConstructorRemoteBuildEvent(const char* action,
+                                                     const char* reason,
+                                                     void* unitPtr,
+                                                     const ConstructorCleanupSnapshot* snapshot)
+        {
+            if (!ShouldTraceConstructorRemoteBuildFix())
+                return;
+
+            const long remaining = InterlockedDecrement(&g_ConstructorRemoteBuildTraceBudget);
+            if (remaining < 0)
+                return;
+
+            const ConstructorCleanupSnapshot empty = {};
+            const ConstructorCleanupSnapshot& current = snapshot ? *snapshot : empty;
+            Log(L"[AICONSTRUCT] trace remaining=%ld action=%hs reason=%hs team=%d teamPtr=0x%08X unit=0x%08X constructType=%u cost=%u constructing=%u account=%u reservedArea=%u helpers=end:%hs reserved:%hs refund:%hs add:%hs stop:%hs\n",
+                remaining,
+                action ? action : "unknown",
+                reason ? reason : "unspecified",
+                current.teamId,
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current.teamPtr)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(unitPtr)),
+                current.constructType,
+                current.constructCost,
+                current.constructing,
+                current.account,
+                current.reservedArea,
+                BoolText(g_BzrFn_AIBuildConstructionEnd != nullptr),
+                BoolText(g_BzrFn_AIBuildReservedAreaRemove != nullptr),
+                BoolText(g_BzrFn_AISpentCreditRefund != nullptr),
+                BoolText(g_BzrFn_AIBuildUnassignedCCAdd != nullptr),
+                BoolText(g_BzrFn_UnitsSOrderStop != nullptr));
+        }
+
+        static bool TryCaptureConstructorCleanupSnapshot(void* unitPtr,
+                                                        ConstructorCleanupSnapshot& outSnapshot,
+                                                        const char** outReason)
+        {
+            outSnapshot = {};
+            if (outReason)
+                *outReason = "unknown";
+            if (!unitPtr)
+            {
+                if (outReason)
+                    *outReason = "null_unit";
+                return false;
+            }
+
+            __try
+            {
+                if (*reinterpret_cast<const uint32_t*>(g_AiGameInitialisedAddr) == 0)
+                {
+                    if (outReason)
+                        *outReason = "ai_not_ready";
+                    return false;
+                }
+
+                auto* unitBytes = reinterpret_cast<const uint8_t*>(unitPtr);
+                const int teamId =
+                    static_cast<int>(*reinterpret_cast<const int8_t*>(unitBytes + kUnitTeamOffset));
+                if (teamId < 0)
+                {
+                    if (outReason)
+                        *outReason = "team_invalid";
+                    return false;
+                }
+
+                auto* teamAicontrol =
+                    reinterpret_cast<const uint8_t*>(g_AiTeamDataBaseAddr + (teamId * kAiTeamDataStride));
+                if (*teamAicontrol == 0)
+                {
+                    if (outReason)
+                        *outReason = "team_not_ai";
+                    return false;
+                }
+
+                auto* teamTable = reinterpret_cast<void* const*>(g_AiTeamTableAddr);
+                outSnapshot.teamPtr = teamTable[teamId];
+                if (!outSnapshot.teamPtr)
+                {
+                    if (outReason)
+                        *outReason = "team_ptr_missing";
+                    return false;
+                }
+
+                void* typePtr = *reinterpret_cast<void* const*>(unitBytes + kUnitTypeOffset);
+                if (!typePtr)
+                {
+                    if (outReason)
+                        *outReason = "missing_type";
+                    return false;
+                }
+
+                const uint32_t abilities =
+                    *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(typePtr) +
+                                                       kUnitTypeAbilitiesOffset);
+                if ((abilities & kConstructorAbilityMask) == 0)
+                {
+                    if (outReason)
+                        *outReason = "not_constructor";
+                    return false;
+                }
+
+                outSnapshot.teamId = teamId;
+                outSnapshot.constructType =
+                    *reinterpret_cast<const uint32_t*>(unitBytes + kUnitAiConstructTypeOffset);
+                outSnapshot.constructCost =
+                    *reinterpret_cast<const uint32_t*>(unitBytes + kUnitAiConstructCostOffset);
+                outSnapshot.constructing =
+                    *reinterpret_cast<const uint32_t*>(unitBytes + kUnitAiConstructingOffset);
+                outSnapshot.reservedArea =
+                    *reinterpret_cast<const uint32_t*>(unitBytes + kUnitAiReservedAreaOffset);
+                outSnapshot.account =
+                    *reinterpret_cast<const uint32_t*>(unitBytes + kUnitAiAccountOffset);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                outSnapshot = {};
+                if (outReason)
+                    *outReason = "access_fault";
+                return false;
+            }
+
+            if (outReason)
+                *outReason = "eligible";
+            return true;
+        }
+
+        static bool TryApplyConstructorRemoteBuildDeathCleanup(void* unitPtr,
+                                                               ConstructorCleanupSnapshot& outSnapshot,
+                                                               const char** outReason)
+        {
+            outSnapshot = {};
+            if (outReason)
+                *outReason = "unknown";
+
+            if (!g_ConstructorRemoteBuildFixActive ||
+                !g_BzrFn_AIBuildConstructionEnd ||
+                !g_BzrFn_AIBuildReservedAreaRemove ||
+                !g_BzrFn_AISpentCreditRefund ||
+                !g_BzrFn_AIBuildUnassignedCCAdd ||
+                !unitPtr)
+            {
+                if (outReason)
+                    *outReason = !g_ConstructorRemoteBuildFixActive
+                        ? (g_ConstructorRemoteBuildFixEnabled ? "network_game" : "fix_disabled")
+                        : (!unitPtr ? "null_unit" : "helpers_missing");
+                return false;
+            }
+
+            if (!TryCaptureConstructorCleanupSnapshot(unitPtr, outSnapshot, outReason))
+                return false;
+
+            if (outSnapshot.constructType == 0)
+            {
+                if (outReason)
+                    *outReason = "construct_type_zero";
+                return false;
+            }
+
+            if (outSnapshot.constructing == 0)
+            {
+                if (outReason)
+                    *outReason = "constructing_zero";
+                return false;
+            }
+
+            g_BzrFn_AIBuildConstructionEnd(outSnapshot.teamId, static_cast<int>(outSnapshot.constructType));
+            g_BzrFn_AIBuildReservedAreaRemove(outSnapshot.teamId, static_cast<int>(outSnapshot.reservedArea));
+            g_BzrFn_AISpentCreditRefund(outSnapshot.teamId, nullptr, unitPtr);
+            if (outSnapshot.teamPtr)
+                g_BzrFn_AIBuildUnassignedCCAdd(outSnapshot.teamPtr, unitPtr);
+            if (g_BzrFn_UnitsSOrderStop)
+                g_BzrFn_UnitsSOrderStop(unitPtr);
+
+            auto* unitBytes = reinterpret_cast<uint8_t*>(unitPtr);
+            *reinterpret_cast<uint32_t*>(unitBytes + kUnitAiConstructTypeOffset) = 0;
+            *reinterpret_cast<uint32_t*>(unitBytes + kUnitAiConstructCostOffset) = 0;
+            *reinterpret_cast<uint32_t*>(unitBytes + kUnitAiConstructingOffset) = 0;
+            *reinterpret_cast<uint32_t*>(unitBytes + kUnitAiAccountOffset) = 0;
+            *reinterpret_cast<uint32_t*>(unitBytes + kUnitAiReservedAreaOffset) = 0;
+
+            Log(L"[AICONSTRUCT] Applied constructor death cleanup action=death_cleanup team=%d teamPtr=0x%08X unit=0x%08X constructType=%u cost=%u constructing=%u account=%u reservedArea=%u end=0x%08X reserved=0x%08X refund=0x%08X add=0x%08X stop=0x%08X\n",
+                outSnapshot.teamId,
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(outSnapshot.teamPtr)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(unitPtr)),
+                outSnapshot.constructType,
+                outSnapshot.constructCost,
+                outSnapshot.constructing,
+                outSnapshot.account,
+                outSnapshot.reservedArea,
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_AIBuildConstructionEnd)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_AIBuildReservedAreaRemove)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_AISpentCreditRefund)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_AIBuildUnassignedCCAdd)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_BzrFn_UnitsSOrderStop)));
+
+            if (outReason)
+                *outReason = "applied";
+            TraceConstructorRemoteBuildEvent("death_cleanup", "applied", unitPtr, &outSnapshot);
+
+            return true;
+        }
+
+        void __cdecl AIUnitRemoveConstructorCleanupHook(void* unitPtr)
+        {
+            ConstructorCleanupSnapshot snapshot = {};
+            const char* reason = nullptr;
+            const bool applied = TryApplyConstructorRemoteBuildDeathCleanup(unitPtr, snapshot, &reason);
+
+            TraceConstructorRemoteBuildEvent(applied ? "forward_after_cleanup" : "fallback", reason, unitPtr, &snapshot);
+            if (g_BzrFn_AIUnitRemove)
+                g_BzrFn_AIUnitRemove(unitPtr);
+        }
+
+        static bool ConstructorRemoteBuildAddressesBound()
+        {
+            static const bool bound = [] {
+                const HookEngine::EngineRow rows[] = {
+                    { "AIUnitRemove", &g_AIUnitRemoveAddr },
+                    { "AiGameInitialised", &g_AiGameInitialisedAddr },
+                    { "AiTeamTable", &g_AiTeamTableAddr },
+                    { "AiTeamData", &g_AiTeamDataBaseAddr },
+                };
+                return HookEngine::BindEngineRows("Constructor remote-build cleanup", rows);
+            }();
+            return bound;
+        }
+
+        void InstallConstructorRemoteBuildFixIfPossible()
+        {
+            if (!g_ConstructorRemoteBuildFixEnabled)
+                return;
+
+            if (g_ConstructorRemoteBuildFixInstalled)
+                return;
+
+            if (g_AIUnitRemoveDetour.trampoline && g_BzrFn_AIUnitRemove)
+            {
+                g_ConstructorRemoteBuildFixInstalled = true;
+                return;
+            }
+
+            if (!ConstructorRemoteBuildAddressesBound())
+                return;
+
+            // push ebp; mov ebp,esp; push ecx; cmp dword [AiGameInitialised],0.
+            // The AIUnitRemove row guard covers these bytes, so the copy taken
+            // here is the stock entry of whichever build the row was made for.
+            uint8_t expectedAIUnitRemoveBytes[kAIUnitRemoveDetourLen] = {};
+            if (!HookEngine::ReadMemory(g_AIUnitRemoveAddr, expectedAIUnitRemoveBytes,
+                                        sizeof(expectedAIUnitRemoveBytes)))
+            {
+                if (!g_ConstructorRemoteBuildFixMismatchLogged)
+                {
+                    Log(L"[AICONSTRUCT] AI_UnitRemove entry unreadable at 0x%08X; deferring constructor death cleanup hook\n",
+                        g_AIUnitRemoveAddr);
+                    g_ConstructorRemoteBuildFixMismatchLogged = true;
+                }
+                return;
+            }
+
+            if (!InstallInlineDetour32(g_AIUnitRemoveDetour,
+                                       g_AIUnitRemoveAddr,
+                                       reinterpret_cast<void*>(AIUnitRemoveConstructorCleanupHook),
+                                       kAIUnitRemoveDetourLen,
+                                       expectedAIUnitRemoveBytes,
+                                       sizeof(expectedAIUnitRemoveBytes)))
+            {
+                Log(L"[AICONSTRUCT] Failed installing AI_UnitRemove cleanup hook at 0x%08X\n",
+                    g_AIUnitRemoveAddr);
+                return;
+            }
+
+            g_BzrFn_AIUnitRemove =
+                reinterpret_cast<FnAIUnitRemove>(g_AIUnitRemoveDetour.trampoline);
+            g_ConstructorRemoteBuildFixInstalled = (g_BzrFn_AIUnitRemove != nullptr);
+            if (g_ConstructorRemoteBuildFixInstalled)
+            {
+                g_ConstructorRemoteBuildFixMismatchLogged = false;
+                Log(L"[AICONSTRUCT] Installed AI_UnitRemove cleanup hook entry=0x%08X trampoline=0x%08X trace=%hs\n",
+                    g_AIUnitRemoveAddr,
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_AIUnitRemoveDetour.trampoline)),
+                    BoolText(ShouldTraceConstructorRemoteBuildFix()));
+            }
+        }
+    }
+
+}

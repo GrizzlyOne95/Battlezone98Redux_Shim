@@ -409,4 +409,165 @@ namespace
             Check(!enabled(nullptr), std::string(name) + " malformed stays off");
         }
         env.values["OPENSHIM_DISABLE_SHELL_CASINGS"] = "0";
-        env.values["BZ
+        env.values["BZR_DISABLE_SHELL_CASINGS"] = "1";
+        Check(!enabled(nullptr), "either disable alias vetoes explicit opt-in");
+        ini.Set("General", "ShellCasings", "1");
+        Check(enabled(&ini), "friendly INI key still takes precedence over launch environment");
+    }
+
+    void TestCaptureNamesLetTheEnvironmentWin()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        ini.Set("Diagnostics", "RelayLogging", "0");
+        Check(Lookup("OPENSHIM_RELAY_CAPTURE", &ini, env) == "0", "capture reads the INI when the environment is unset");
+
+        env.values["OPENSHIM_RELAY_CAPTURE"] = "1";
+        Check(Lookup("OPENSHIM_RELAY_CAPTURE", &ini, env) == "1", "a set capture variable beats the INI");
+
+        env.values["OPENSHIM_RELAY_CAPTURE"] = "";
+        Check(Lookup("OPENSHIM_RELAY_CAPTURE", &ini, env) == "0", "an empty capture variable does not");
+
+        // An ordinary name set in both places still takes the INI.
+        env.values["OPENSHIM_TRACE_SUN_FLASH"] = "1";
+        ini.Set("Diagnostics", "TraceSunFlash", "0");
+        Check(Lookup("OPENSHIM_TRACE_SUN_FLASH", &ini, env) == "0", "non-capture name is INI first");
+
+        Check(IsCaptureOverrideName("bz_bzrnet_trace_queue"), "capture names match without case");
+
+        // Crash dumps: the ini key ships on, the old env kill switch still wins.
+        FakeIni dumpIni;
+        FakeEnv dumpEnv;
+        dumpIni.Set("Diagnostics", "CrashMinidumps", "1");
+        Check(Lookup("OPENSHIM_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "0", "CrashMinidumps = 1 leaves dumps on");
+        dumpIni.Set("Diagnostics", "CrashMinidumps", "0");
+        Check(Lookup("OPENSHIM_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "1", "CrashMinidumps = 0 turns dumps off");
+        dumpIni.Set("Diagnostics", "CrashMinidumps", "1");
+        dumpEnv.values["OPENSHIM_DISABLE_CRASH_DUMP"] = "1";
+        Check(Lookup("OPENSHIM_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "1", "the env kill switch beats CrashMinidumps = 1");
+        dumpEnv.values["OPENSHIM_DISABLE_CRASH_DUMP"] = "";
+        dumpEnv.values["BZR_DISABLE_CRASH_DUMP"] = "1";
+        Check(Lookup("BZR_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "1", "the BZR_ alias wins too");
+        Check(!IsCaptureOverrideName("OPENSHIM_TRACE_HITS"), "trace flags are not capture names");
+        Check(!IsCaptureOverrideName(nullptr), "null is not a capture name");
+    }
+
+    void TestTerrainReliefUiAndHarnessPrecedence()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        constexpr const char* name = "OPENSHIM_TERRAIN_MICRO_RELIEF_TEST";
+        Check(Lookup(name, &ini, env) == "<unset>", "absent relief setting is not mapped (off)");
+        ini.Set("Terrain", "TerrainMicroRelief", "On");
+        Check(Lookup(name, &ini, env) == "1", "saved UI On enables relief without launch environment");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "flat harness control overrides saved On");
+        ini.Set("Terrain", "TerrainMicroRelief", "Off");
+        env.values[name] = "1";
+        Check(Lookup(name, &ini, env) == "1", "relief harness overrides shipped Off");
+        env.values.clear();
+        Check(Lookup(name, &ini, env) == "0", "saved UI Off disables relief after harness ends");
+        ini.Set("Terrain", "TerrainMicroRelief", "invalid");
+        Check(Lookup(name, &ini, env) == "<unset>", "invalid relief setting does not opt in");
+    }
+
+    void TestTerrainPaintLivePrecedence()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        constexpr const char* name = "OPENSHIM_TERRAIN_PAINT_LIVE";
+        Check(IsCaptureOverrideName(name), "live paint env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent live paint key is not mapped (off)");
+        ini.Set("Terrain", "TerrainPaintLive", "1");
+        Check(Lookup(name, &ini, env) == "1", "saved On enables live paint without launch environment");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env 0 overrides saved On");
+        ini.Set("Terrain", "TerrainPaintLive", "0");
+        env.values[name] = "1";
+        Check(Lookup(name, &ini, env) == "1", "env 1 overrides saved Off");
+        env.values.clear();
+        Check(Lookup(name, &ini, env) == "0", "saved Off disables live paint");
+        ini.Set("Terrain", "TerrainPaintLive", "invalid");
+        Check(Lookup(name, &ini, env) == "<unset>", "invalid live paint value does not opt in");
+    }
+
+    void TestTerrainIceParallaxPrecedence()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        constexpr const char* name = "OPENSHIM_TERRAIN_ICE_PARALLAX";
+        Check(IsCaptureOverrideName(name), "ice parallax env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent ice parallax key is not mapped (reader defaults on)");
+        ini.Set("Terrain", "TerrainIceParallax", "1");
+        Check(Lookup(name, &ini, env) == "1", "saved On enables ice parallax");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env 0 overrides saved On");
+        env.values.clear();
+        ini.Set("Terrain", "TerrainIceParallax", "0");
+        Check(Lookup(name, &ini, env) == "0", "saved Off disables ice parallax");
+        ini.Set("Terrain", "TerrainIceParallax", "invalid");
+        Check(Lookup(name, &ini, env) == "<unset>", "invalid ice value is not mapped (reader defaults on)");
+    }
+
+    void TestEmptyNamesPassThrough()
+    {
+        FakeIni ini;
+        FakeEnv env;
+        ini.Set("Environment", "", "x");
+        Check(Lookup("", &ini, env) == "<unset>", "empty name goes to the environment");
+        Check(env.calls == 1, "empty name makes exactly one environment call");
+        std::string out;
+        Check(!TryReadFromIni(nullptr, ini.Reader(), out), "null name has no INI answer");
+        Check(!TryReadFromIni("", ini.Reader(), out), "empty name has no INI answer");
+    }
+
+    void TestCopyContract()
+    {
+        char buffer[8];
+        std::memset(buffer, 'x', sizeof(buffer));
+        Check(CopyEnvironmentValue("abc", nullptr, 0) == 4, "size 0 reports the size with terminator");
+        Check(CopyEnvironmentValue("abc", nullptr, 4) == 0, "no buffer with a size copies nothing");
+        Check(CopyEnvironmentValue("abc", buffer, 3) == 4 && buffer[0] == '\0',
+              "too small reports the size and clears the buffer");
+        Check(CopyEnvironmentValue("abc", buffer, 4) == 3 && std::strcmp(buffer, "abc") == 0,
+              "an exact fit copies and reports the length");
+        Check(CopyEnvironmentValue("", buffer, 4) == 0 && buffer[0] == '\0', "empty value copies the terminator");
+
+        // A mapped value comes back through the same contract.
+        FakeIni ini;
+        FakeEnv env;
+        ini.Set("General", "SoundChannels", "128");
+        const IniReader reader = ini.Reader();
+        char small[3] = {'x', 'x', 'x'};
+        Check(GetEnvironmentValue("OPENSHIM_MAX_SOUND_CHANNELS", small, sizeof(small), &reader, env.Reader()) == 4,
+              "mapped value too big for the buffer reports its size");
+        Check(env.calls == 0, "a mapped value never consults the environment");
+    }
+}
+
+int main()
+{
+    TestBooleanKeysNormalise();
+    TestFactionFlameNamesIgnoreLegacyIniKey();
+    TestDisableNamesInvertPositiveKeys();
+    TestRunInBackgroundMapping();
+    TestNamesMatchWithoutCase();
+    TestAbsentAndUnparseableKeys();
+    TestFriendlyKeyBeatsEnvironmentSection();
+    TestEnvironmentSectionPassesAnyName();
+    TestStringKeysAreVerbatim();
+    TestGovernorTuningWords();
+    TestProducerMenusDefaultOnFromTheirOwnFile();
+    TestIniBeatsLaunchEnvironment();
+    TestShellCasingsDefaultOff();
+    TestCaptureNamesLetTheEnvironmentWin();
+    TestTerrainReliefUiAndHarnessPrecedence();
+    TestTerrainPaintLivePrecedence();
+    TestTerrainIceParallaxPrecedence();
+    TestEmptyNamesPassThrough();
+    TestCopyContract();
+
+    if (OpenShimTest::FailureCount() == 0)
+        std::printf("openshim_env_mapping_tests: %d checks passed\n", OpenShimTest::CheckCount());
+    return OpenShimTest::ExitCode();
+}
