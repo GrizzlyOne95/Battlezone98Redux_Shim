@@ -923,6 +923,20 @@ DaywreckerArmoryCollision = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_MP_INVITE_PASSWORD
 InvitePassword = 1
 
+; Write floats and doubles in ASCII saves (/asciisave) at full precision.
+; Stock prints them with "%g", 6 significant digits, so a text save changes
+; values on reload: positions are rounded and 999999.875 becomes "1e+06".
+; Mission scripts that test a "not started" timer value for equality break on
+; load: Red Odyssey's "Stranded" (BlackDog11) never starts its portal
+; detonation and cannot be won. With this on, floats use "%.9g" and doubles
+; "%.17g", which reload bit-exact. The stock reader parses both, so the saves
+; still load without OpenShim. Binary saves (the default) are unchanged. Saves
+; already written by stock keep their rounded values.
+; GOG/Steam Redux 2.2.301; stands down if either writer site does not match.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_ASCII_SAVE_PRECISION
+AsciiSavePrecision = 1
+
 ; Start every new hosted game with Sync Join on. Sync Join locks the game once
 ; it starts so nobody joins mid-game; a late joiner loads the mission fresh
 ; and pushes its own starting units to the host, which duplicates them and

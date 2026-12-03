@@ -151,6 +151,17 @@ namespace BZROpenShim
             // constant with real margin; see Docs/Archive/2026/FEEDBACK_MASTER_20260909.md
             // section 12.1.
             { 0, HookEngine::PatchType::DWORD, {}, "HUD 2D Depth Floor Margin", false, {} },
+            // ASCII saves (/asciisave) print every float and double with "%g",
+            // which keeps 6 significant digits: 999999.875f is written as
+            // "1e+06" and loads back as 1000000.0f, so script sentinels such
+            // as BlackDog11's explodeTime == 999999.9f never match again and
+            // the mission soft-locks. Repoint the two push imm32 operands of
+            // the shared "%g\r\n" literal at OpenShim-owned "%.9g\r\n" and
+            // "%.17g\r\n", which round-trip every float and double. The stock
+            // readers ("%g"/"%lg") parse either, so stock can load the saves.
+            // [Fixes] AsciiSavePrecision.
+            { 0, HookEngine::PatchType::DWORD, {}, "ASCII Save Float Precision", false, {} },
+            { 0, HookEngine::PatchType::DWORD, {}, "ASCII Save Double Precision", false, {} },
             { 0, HookEngine::PatchType::BYTE1, { 0xEB }, "Vehicle List Mod Fix 3/4 (Always Update Vehicle Control)", false, {} },
             // The UI render-frame catch (0x007C7340) runs the quality ladder, which
             // quits the application once exhausted and otherwise repopulates the options
