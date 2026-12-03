@@ -178,6 +178,21 @@ Four more local-only features share the tick and the ring pool. Their rows are o
 - **Power Range** (`[Gameplay] RtsPowerRange`). While a ghost of a `COMM`, `TURR` or `SHLD` class shows (cursor or nav), a yellow ground ring of `powerRadius` around each allied power plant, nearest 16 first. This works with Build Ghost off.
 - **Waypoint Lines** (`[Gameplay] RtsWaypointLines`). For each selected own-team unit (at most 16, never the piloted vehicle), a 0.6 m draped ribbon from the unit to its current order's destination (green Go, red Attack, blue Follow / Formation / Defend, yellow anything else; when two units target one object with different orders, the first selected unit's colour wins), and a dimmer one (alpha x0.45) from there to its pending order's destination. Idle units and orders without a path or target draw nothing. An order on an object (the record's `who` handle is set and still resolves) ends its line at the object's live position, replacing the stale last route point, and puts a ring in the line's colour around that object (sized like the attack ping; one ring per object however many units target it, at most 16). The change-only log line `[RTSMARKERS] unit line source=route|straight what=N [target=live]` records which kind each unit drew.
 
+### Strict Power Placement
+
+`[Gameplay] RtsStrictPowerPlacement` (default off) is a gameplay fix, not a visual (issue #1060: a gun tower built on the rim of a plant's reach ends up "half powered", out of range).
+
+Why the stock check lets it happen:
+
+- PROVEN (bytes, row `RtsPowerTestPoint`): `ConstructionRig::GetCommand` 0x0049D230 measures from the picked class's bounding-sphere centre (`GetBoundingSphere` 0x0049C590 returns class +0x124; +0x130 is the radius) carried through the drop matrix by 0x00820180, then `Dist3D_Squared` 0x004620B0 against each allied plant, `< powerRadius^2`.
+- PROVEN (bytes, row `RtsPowerRuntimePoint`): once built, TurretCraft (0x005F0750, from Simulate 0x005F0D90), CommTower (0x0049BAE0) and ShieldTower (0x005D0CC0) pass GameObject +0x108 to the shared ClosestPower helper 0x005CA740, which keeps or picks a live allied plant with `Dist3D_Squared(+0x108, plant +0x108) < powerRadius^2` (strict).
+- STRONG INFERENCE: +0x108 is the object's world position, i.e. the matrix origin the drop matrix sets (the same field `team_filter_mines.cpp` reads as a mine's position).
+- So for a mesh whose sphere centre is off its origin, the preview and the runtime measure different points; the gap is the centre's offset in the player's facing, which is why it shows up "on the outer reach" and depends on how the building faces. A flat "tighten by a few metres" only hides it for offsets smaller than the tightening.
+
+What the option does: after the stock call returns 8 for a COMM/TURR/SHLD class, `ApplyStrictPower` (rts_placement.cpp) re-tests from the drop matrix origin, in 3D like the runtime, at both the drop matrix height and `Terrain::HeightAt` under the origin (when the nav rows bound it), against every live allied plant (position +0x108, radius class +0x160), and requires `RtsPlacement::kPowerPlacementMargin` (1 m) to spare. If no single plant covers it, the answer becomes 9 and the stock quad's sprite goes from ground.G to ground.Y, the stock "no power" look. It never turns a refusal into a valid spot, and an unreadable plant list leaves the stock answer. Build at Nav applies the same filter after its direct GetCommand call (`FilterRtsPowerPlacement`). With Power Range on, the rings shrink by the margin to show the reach the strict test grants. Logs: `[RTSPLACE] strict power: refused ...` (budgeted).
+
+It needs the power rows and the two rows above; without them the option reads Unavailable. Local only: it refuses the local player's own placements and sends nothing beyond the stock order.
+
 Where the code lives:
 
 - Code: `src/patches/rts_placement.cpp` (ghosts, preview record, plant and command reads); the rings and lines are drawn by `rts_markers.cpp`.
@@ -259,6 +274,8 @@ Waypoint lines:
 | `RtsPowerPlantList` | 0x0049D3C5 | plant vector address (imm32 at +0x03) |
 | `RtsPowerIsAlly` | 0x004DB510 | IsAlly, called |
 | `RtsPowerRadius` | 0x0049D47C | plant class +0x160 |
+| `RtsPowerTestPoint` | 0x0049D39E | the stock preview's point: bounding-sphere centre (class +0x124) through the drop matrix |
+| `RtsPowerRuntimePoint` | 0x005F0779 | the built tower's point: GameObject +0x108, passed to ClosestPower 0x005CA740 |
 | `RtsNavSubmenuOpen` | 0x004A465A | +0x117C and the menu id address (imm32 at +0x0E) |
 | `RtsNavSlotLoop` | 0x004A49BE | slots 0x23..0x2C |
 | `RtsUserTeam` | 0x00462370 | user Team* global (imm32 at +0x04) |
@@ -282,6 +299,7 @@ Each group binds once on the patch thread (all or nothing, byte-checked); every 
 - UNVERIFIED: record bytes +0x10/+0x14 (never read here).
 - UNVERIFIED: multiplayer. Everything is local and reads only the local player's own selection and rigs, but nothing was run in a network game.
 - The power ring is flat (2D); the stock test is 3D distance from the plant to the building's sphere centre, so on slopes a spot just inside a ring can still be yellow.
+- UNVERIFIED live: Strict Power Placement (below). The reticle click is assumed to take the same slot-12 answer as the hover (the slot is GetCommand's only reference in the image), so a 9 from the filter is refused like the stock "no power" spot.
 - Animated or skinned building meshes show in bind pose.
 - UNVERIFIED: whether anything other than GetCommand moves a rig's drop matrix between the order and FinishBuild. A later reticle hover over the same rig moves it; the pending ghost of that rig is hidden while the cursor ghost shows, and follows the moved matrix afterwards.
 
@@ -295,6 +313,7 @@ Each group binds once on the patch thread (all or nothing, byte-checked); every 
 6. Pick a building whose mesh does not exist (a mod class with a bad baseName): no ghost, one warning in openshim.log, no repeat.
 7. Waypoint Lines: select three units, Go to a far point: three green lines on the ground, following hills. Queue an order with a pending record (Shift-queue, if the mod has it): a dimmer second line from the first destination. Idle units: no line.
 8. Hide the HUD (Ctrl+=): ghosts, rings and lines all hide.
+14. Strict Power Placement (`RtsStrictPowerPlacement` = 1, Power Range on): pick a gun tower and sweep the reticle outward from a plant. The quad turns yellow about 1 m inside the (shrunk) ring, a click there buzzes, and a tower built just inside stays powered (fires, never shows the no-power state) through a full turret rotation. Repeat with a modded tower whose mesh centre is off its origin, facing away from and towards the plant. Option off: stock behaviour. Repeat with Build at Nav on a nav just outside the margin: refused with the buzz.
 9. DX9 and DX11: ghosts are see-through, unlit, unaffected by fog, and hidden behind hills.
 10. Turn each option off in Options > Controls > RTS Commands: its visuals go on the next frame; the others stay.
 11. Multiplayer: repeat 1-7 and 12 as a client and as the host; nothing appears for other players.
