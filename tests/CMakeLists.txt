@@ -789,6 +789,12 @@ openshim_add_test(openshim_env_mapping_tests STD 20 SOURCES
     ../src/patches/openshim_env_mapping.cpp
 )
 
+# [Fixes] AsciiSavePrecision: the replacement save formats round-trip every
+# float and double through the stock "%g"/"%lg" readers. Header only.
+openshim_add_test(ascii_save_precision_tests STD 20 SOURCES
+    ascii_save_precision_tests.cpp
+)
+
 # The non-throwing scripts/patches.json readers the patch thread relies on.
 # Pure nlohmann over the document, so it runs on the Linux host lane, and it
 # walks the shipped patches.json to prove the readers accept every entry.
