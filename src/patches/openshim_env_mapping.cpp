@@ -291,6 +291,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "HowitzerUndeployedRetaliation", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") ||
+            Equals(name, "BZR_DISABLE_PERCEIVED_TEAM_TARGETING"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "PerceivedTeamTargeting", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_TUG_CARGO_FIX") ||
             Equals(name, "BZR_DISABLE_TUG_CARGO_FIX"))
         {

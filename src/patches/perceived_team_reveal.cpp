@@ -675,4 +675,131 @@ namespace BZROpenShim
     {
         RevealProcessOwnerPerceivedTeam(processPtr, "attack_state_entry");
     }
+
+    // ------------------------------------------------------------------
+    // [Fixes] PerceivedTeamTargeting: 1.5 target selection for disguised
+    // searchers.
+    //
+    // GOG Redux 2.2.301 GetClosestEnemyWithin (0x00463240), its byte-identical
+    // twin 0x004637F0 and the list scan 0x00463D90 each run, after the stock
+    // pair of EnemyP(searcher, candidate team / candidate perceivedTeam)
+    // tests:
+    //
+    //     if (searcher->perceivedTeam != searcher->GetTeam() &&
+    //         !candidate->EnemyP(searcher->perceivedTeam))
+    //         continue;   // attacking would blow the searcher's cover
+    //
+    // 1.5 GetClosestEnemyWithin (0x00406302) and GetClosestEnemyOrMineWithin
+    // (0x00406597) go straight from the EnemyP pair to the maxHealth/isCargo
+    // tests. With the check, a unit disguised as team 2 never acquires a
+    // team-2 target on its own. That is why the preplaced CCA 7 gun towers,
+    // which the mission sets to perceivedTeam 2 so the enemy leaves them
+    // alone until they are powered, never fire in Redux.
+    //
+    // Each site starts at "mov ecx,[ebp+8]" (8B 4D) right after the stock
+    // EnemyP pair. Writing "jmp +0x3A" (EB 3A) there lands on the
+    // instruction the check jumps to when it passes, so the rest of the
+    // scan is unchanged. The engine_addresses rows pin the whole 60-byte
+    // check. Nothing branches into it. The 2 bytes are swapped back for
+    // network games and at mission end, like the other single-player
+    // byte fixes.
+    // ------------------------------------------------------------------
+    namespace Hooks
+    {
+        namespace
+        {
+            constexpr size_t kTargetCoverSiteCount = 3;
+            constexpr uint8_t kTargetCoverStockBytes[2] = { 0x8B, 0x4D };
+            constexpr uint8_t kTargetCoverSkipBytes[2] = { 0xEB, 0x3A };
+
+            uint32_t g_TargetCoverSites[kTargetCoverSiteCount] = {};
+            int g_TargetCoverBound = 0; // 0 not tried, 1 bound, -1 unavailable
+            bool g_TargetCoverPatchActive = false;
+            bool g_PerceivedTeamTargetingFixEnabled = kPerceivedTeamTargetingFixEnabledDefault;
+
+            bool BindTargetCoverSites()
+            {
+                if (g_TargetCoverBound != 0)
+                    return g_TargetCoverBound > 0;
+
+                g_PerceivedTeamTargetingFixEnabled =
+                    !(EnvFlagEnabled("OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING") ||
+                      EnvFlagEnabled("BZR_DISABLE_PERCEIVED_TEAM_TARGETING"));
+
+                const HookEngine::EngineRow rows[] = {
+                    { "TargetScanCoverCheck::GetClosestEnemyWithin", &g_TargetCoverSites[0] },
+                    { "TargetScanCoverCheck::GetClosestEnemyWithin2", &g_TargetCoverSites[1] },
+                    { "TargetScanCoverCheck::ListScan", &g_TargetCoverSites[2] },
+                };
+                if (!HookEngine::BindEngineRows("Perceived-team targeting", rows))
+                {
+                    g_TargetCoverBound = -1;
+                    Log(L"[PTTARGET] unavailable: a target-scan cover check did not match this game build; stock targeting kept\n");
+                    return false;
+                }
+
+                // The rows matched the stock check. Seed from the live bytes
+                // anyway so a reload with the skip already written reads as on.
+                uint8_t current[2] = {};
+                if (!HookEngine::ReadMemory(g_TargetCoverSites[0], current, sizeof(current)))
+                {
+                    g_TargetCoverBound = -1;
+                    return false;
+                }
+                g_TargetCoverPatchActive =
+                    std::memcmp(current, kTargetCoverSkipBytes, sizeof(current)) == 0;
+                g_TargetCoverBound = 1;
+                Log(L"[PTTARGET] ready: sites 0x%08X 0x%08X 0x%08X (%hs, option %hs)\n",
+                    g_TargetCoverSites[0], g_TargetCoverSites[1], g_TargetCoverSites[2],
+                    g_TargetCoverPatchActive ? "skip" : "stock",
+                    g_PerceivedTeamTargetingFixEnabled ? "on" : "off");
+                return true;
+            }
+
+            void ApplyTargetCoverSkip(bool wantActive, const char* reason)
+            {
+                if (g_TargetCoverBound <= 0 || wantActive == g_TargetCoverPatchActive)
+                    return;
+
+                const uint8_t* bytes = wantActive ? kTargetCoverSkipBytes : kTargetCoverStockBytes;
+                for (size_t i = 0; i < kTargetCoverSiteCount; ++i)
+                {
+                    if (!WritePatchBytes(g_TargetCoverSites[i], bytes, 2))
+                    {
+                        Log(L"[PTTARGET] write failed at 0x%08X (wanted %hs)\n",
+                            g_TargetCoverSites[i], wantActive ? "1.5 targeting" : "stock");
+                        // Put any site already written back so the three agree.
+                        for (size_t j = 0; j < i; ++j)
+                            WritePatchBytes(g_TargetCoverSites[j],
+                                            wantActive ? kTargetCoverStockBytes : kTargetCoverSkipBytes, 2);
+                        return;
+                    }
+                }
+                g_TargetCoverPatchActive = wantActive;
+                Log(L"[PTTARGET] disguised-unit targeting: %hs (%hs)\n",
+                    wantActive ? "1.5 (cover check removed)" : "stock Redux",
+                    reason);
+            }
+        }
+
+        // MP gate callback (global_feature_config.cpp registry). Runs only
+        // while a mission world is live, so the first .text write happens
+        // after SteamStub has settled.
+        void RefreshPerceivedTeamTargetingFixState()
+        {
+            if (!BindTargetCoverSites())
+                return;
+            const bool singlePlayer = IsSinglePlayerSession();
+            ApplyTargetCoverSkip(g_PerceivedTeamTargetingFixEnabled && singlePlayer,
+                                 !g_PerceivedTeamTargetingFixEnabled ? "PerceivedTeamTargeting off"
+                                 : singlePlayer ? "single-player" : "network game");
+        }
+
+        // Mission end: stock bytes back before the next mission's gate runs,
+        // which may be a network game.
+        void RevertPerceivedTeamTargetingFixToBaseline()
+        {
+            ApplyTargetCoverSkip(false, "mission end");
+        }
+    }
 }

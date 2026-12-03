@@ -435,10 +435,10 @@ ExplainMultiplayerNotReady = 1
 ; Everything in this section defaults to ON. These are bug fixes, not
 ; enhancements, and normal play wants them on.
 ;
-; Ten of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
-; OwnedObjectReveal, HowitzerUndeployedRetaliation, TugCargoPostLoad,
-; ConstructorRemoteBuild, ConstructorRecycleStaleTarget, PreciseTimestep and
-; ProducerScriptPredicates --
+; Eleven of them -- AiMultiProducerMakers, ApcAlliedTargetDeploy, SplinterUndead,
+; OwnedObjectReveal, HowitzerUndeployedRetaliation, PerceivedTeamTargeting,
+; TugCargoPostLoad, ConstructorRemoteBuild, ConstructorRecycleStaleTarget,
+; PreciseTimestep and ProducerScriptPredicates --
 ; change simulation behaviour, and none of them is negotiated with peers, so
 ; they are gated on the net id exactly the way [SinglePlayer] features are:
 ; they stand down for the duration of a network game and a lobby that mixes
@@ -558,6 +558,21 @@ OwnedObjectReveal = 1
 ; Accepted: boolean. Default: ON. Stands down in a network game.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_HOWITZER_DEPLOY_FIX
 HowitzerUndeployedRetaliation = 1
+
+; Let a disguised unit pick its own targets as in 1.5. Redux added a check to
+; its target scans: a unit whose perceived team differs from its real team
+; skips every target that would not already treat that perceived team as an
+; enemy, so it never opens fire on the team it is disguised as. 1.5 has no
+; such check, and stock missions depend on that: the two preplaced gun towers
+; in Chinese mission 7 "Reclaim Our Base" are disguised as team 2 so the enemy
+; leaves them alone, and are meant to open fire once you power them. In Redux
+; they never do. With this on, the check is removed from all three target
+; scans and disguised units engage as they did in 1.5 (they reveal themselves
+; when their shots land, as stock does). GOG/Steam 2.2.301; stands down if a
+; site does not match.
+; Accepted: boolean. Default: ON. Stands down in a network game.
+; Env alias to force it off: OPENSHIM_DISABLE_PERCEIVED_TEAM_TARGETING
+PerceivedTeamTargeting = 1
 
 ; Arm the stock deploy transition after a tug finishes loading cargo.
 ; Craft::Deploy only arms control.deploy while UNDEPLOYED, so a tug that

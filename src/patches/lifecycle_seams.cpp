@@ -657,6 +657,8 @@ namespace BZROpenShim
                 // Stock scavenger bytes go back before the next mission's
                 // single-player gate has run (it may be a network game).
                 RevertScavengerInstantStartToBaseline();
+                // Same for the perceived-team targeting skip.
+                RevertPerceivedTeamTargetingFixToBaseline();
                 ResetUnderAttackAlertCooldown();
                 ResetHopOutAttackAlertTracking();
             }

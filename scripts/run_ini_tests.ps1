@@ -217,6 +217,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # single player and restores the firing craft's reveal after a landed hit.
     "Fixes/OwnedObjectReveal",
     "Fixes/HowitzerUndeployedRetaliation",
+    # Removes Redux's disguised-searcher cover check from the target scans
+    # (1.5 parity); single player only, stock bytes restored online.
+    "Fixes/PerceivedTeamTargeting",
     "Fixes/TugCargoPostLoad",
     "Fixes/ConstructorRemoteBuild",
     # Confirmed stale-target defect; releases only the losing constructor and
@@ -627,6 +630,7 @@ $shippingPolicyChecks = @{
     "Fixes/SplinterUndead" = "1"
     "Fixes/OwnedObjectReveal" = "1"
     "Fixes/HowitzerUndeployedRetaliation" = "1"
+    "Fixes/PerceivedTeamTargeting" = "1"
     "Fixes/TugCargoPostLoad" = "1"
     "Fixes/ConstructorRemoteBuild" = "1"
     "Fixes/ConstructorRecycleStaleTarget" = "1"
