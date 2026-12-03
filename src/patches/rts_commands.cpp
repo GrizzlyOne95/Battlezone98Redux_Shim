@@ -1176,6 +1176,10 @@ namespace BZROpenShim::Hooks
                 SuppressRtsGhostRecord(true);
                 const bool queried = enabled[i] && havePos && SafeRigGetCommand(obj, pos, result);
                 SuppressRtsGhostRecord(false);
+                // The direct call skips the vtable post-hook: apply the
+                // strict power test here too (RtsStrictPowerPlacement).
+                if (queried)
+                    result = FilterRtsPowerPlacement(obj, result);
                 const Policy::BuildAtNavVerdict verdict =
                     Policy::DecideBuildAtNav(enabled[i], havePos, queried, result);
                 if (verdict == Policy::BuildAtNavVerdict::Build &&
