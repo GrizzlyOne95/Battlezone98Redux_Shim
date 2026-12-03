@@ -731,6 +731,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsBuildGhost" = "0"
     "Gameplay/RtsPendingBuildGhost" = "0"
     "Gameplay/RtsPowerRange" = "0"
+    "Gameplay/RtsStrictPowerPlacement" = "0"
     "Gameplay/RtsWaypointLines" = "0"
     "Gameplay/RtsAttackMarks" = "0"
     "Gameplay/RtsRadarPings" = "0"

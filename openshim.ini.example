@@ -3192,6 +3192,21 @@ RtsPendingBuildGhost = 0
 ; Exposed on the OpenShim Settings page as "Power Range".
 RtsPowerRange = 0
 
+; Strict Power Placement. The stock placement check measures a powered
+; building's distance to the plant from the centre of its bounding sphere,
+; but the built gun tower, Comm Bunker or shield tower measures from its own
+; origin. On a model whose sphere centre sits off its origin, a spot on the
+; rim of a plant's reach passes the check and builds a tower that is out of
+; range, unpowered. With this on, such a spot reads yellow (no power) unless
+; the origin is at least 1 m inside an allied plant's reach, in 3D, at both
+; the placement height and the ground under it. Power Range rings shrink by
+; the same 1 m. It only refuses your own placements (reticle and Build at
+; Nav); nothing is sent beyond the stock order.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Strict Power Placement".
+RtsStrictPowerPlacement = 0
+
 ; Waypoint Lines. For up to 16 selected units of yours, a thin line on the
 ; ground to where their current order takes them, and a fainter one on to
 ; their next order. Idle units and orders without a path draw nothing.

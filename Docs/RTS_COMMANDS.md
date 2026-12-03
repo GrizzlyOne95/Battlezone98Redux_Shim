@@ -22,9 +22,10 @@ RTS Commands. Keys: Options > Input > RTS Actions (written to
 | Build ghost | `RtsBuildGhost` (off) | none (shows while placing) | Local visual (UNVERIFIED live) |
 | Pending build ghost | `RtsPendingBuildGhost` (off) | none (shows until the rig starts building) | Local visual (UNVERIFIED live) |
 | Power range | `RtsPowerRange` (off) | none (shows while placing a powered building) | Local visual (UNVERIFIED live) |
+| Strict power placement | `RtsStrictPowerPlacement` (off) | none (refuses rim spots while placing a powered building) | Local placement fix (UNVERIFIED live) |
 | Waypoint lines | `RtsWaypointLines` (off) | none (shows for the selection) | Local visual (UNVERIFIED live) |
 
-The last four are the placement aids in `src/patches/rts_placement.cpp`,
+The last five are the placement aids in `src/patches/rts_placement.cpp`,
 drawn with the RTS marker rings; see Docs/RTS_MARKERS.md, "Placement aids".
 Build at Nav's own placement check runs inside `SuppressRtsGhostRecord`, so
 it never moves the build ghost.

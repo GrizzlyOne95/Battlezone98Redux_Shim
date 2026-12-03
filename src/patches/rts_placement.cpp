@@ -17,6 +17,16 @@
 //    plant's powerRadius (rings drawn by rts_markers.cpp).
 //  * [Gameplay] RtsWaypointLines (default off): the command-record reader for
 //    the waypoint lines rts_markers.cpp draws.
+//  * [Gameplay] RtsStrictPowerPlacement (default off): a gameplay fix, not a
+//    visual. The stock preview measures power from the class bounding-sphere
+//    centre, the built tower from its own position (the matrix origin), so a
+//    rim spot can be accepted for a tower that then sits unpowered. When the
+//    stock answer is "valid" for a COMM/TURR/SHLD class, the post-hook
+//    re-tests from the drop matrix origin, 3D, at the drop and the terrain
+//    height, with RP::kPowerPlacementMargin to spare, and otherwise turns the
+//    answer into "no power" (result 9, ground.Y), the stock refusal. Build at
+//    Nav applies the same filter (FilterRtsPowerPlacement). It only ever
+//    refuses; nothing is sent beyond what the stock click sends.
 //
 // The preview is read, never driven: a pass-through post-hook on
 // ConstructionRig::GetCommand (vtable 0x00877994 slot 12, 0x0049D230; the
@@ -100,6 +110,7 @@ namespace BZROpenShim
             constexpr size_t kObj76FlagsOffset = 0x14;       // as laser_sight.cpp: 0x200 = dead
             constexpr uint32_t kObj76DeadFlag = 0x200;
             constexpr size_t kMaxObjects = 4096;             // as rts_commands.cpp
+            constexpr size_t kGameObjectPositionOffset = 0x108; // RtsPowerRuntimePoint (ClosestPower's point)
 
             // MAT_3D (bzr_hooks_internal.h LegacyMat3): right, up, front
             // floats, a pad, then the position as doubles.
@@ -119,6 +130,7 @@ namespace BZROpenShim
             bool g_PowerOn = false;
             bool g_LinesOn = false;
             bool g_PendingOn = false;
+            bool g_StrictPowerOn = false;
 
             void LoadConfig()
             {
@@ -130,10 +142,14 @@ namespace BZROpenShim
                 g_LinesOn = TryGetUserConfigBool("Gameplay", "RtsWaypointLines", value) ? value : false;
                 value = false;
                 g_PendingOn = TryGetUserConfigBool("Gameplay", "RtsPendingBuildGhost", value) ? value : false;
+                value = false;
+                g_StrictPowerOn = TryGetUserConfigBool("Gameplay", "RtsStrictPowerPlacement", value) ? value : false;
                 g_ConfigLoaded = true;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[RTSPLACE] config buildGhost=%d powerRange=%d waypointLines=%d pendingBuildGhost=%d",
-                         g_GhostOn ? 1 : 0, g_PowerOn ? 1 : 0, g_LinesOn ? 1 : 0, g_PendingOn ? 1 : 0);
+                         "[RTSPLACE] config buildGhost=%d powerRange=%d waypointLines=%d pendingBuildGhost=%d "
+                         "strictPowerPlacement=%d",
+                         g_GhostOn ? 1 : 0, g_PowerOn ? 1 : 0, g_LinesOn ? 1 : 0, g_PendingOn ? 1 : 0,
+                         g_StrictPowerOn ? 1 : 0);
             }
 
             // ---- Engine bindings (patch thread, then read-only) --------------
@@ -150,11 +166,13 @@ namespace BZROpenShim
             bool g_PowerTried = false;
             bool g_LinesTried = false;
             bool g_PendingTried = false;
+            bool g_StrictTried = false;
             bool g_SlotRefusalLogged = false;
             bool g_NavBound = false;
             bool g_PowerBound = false;
             bool g_LinesBound = false;
             bool g_PendingBound = false;
+            bool g_StrictBound = false;
             uint32_t g_RigVtable = 0;
             uint32_t g_BuildGotoVtable = 0;
             uintptr_t g_ObjectListGlobal = 0;
@@ -279,10 +297,110 @@ namespace BZROpenShim
                 }
             }
 
+            // ---- Strict power placement (game thread) ------------------------
+            volatile long g_StrictLogBudget = 16;
+
+            // The allied plants as the runtime ClosestPower (0x005CA740) sees
+            // them: position GameObject +0x108, radius class +0x160, dead
+            // plants (obj76 flag 0x200) skipped. False when the vector cannot
+            // be read (the caller then leaves the stock answer alone).
+            bool GatherStrictPlants(void* rig, RP::PlantCandidate* out, size_t& count)
+            {
+                static uint32_t plants[RP::kMaxPlantEntries];
+                count = 0;
+                uint32_t vec[2] = {};
+                size_t n = 0;
+                if (!CopySeh(g_PlantVector, vec, sizeof(vec)) || !RP::PlantVectorSane(vec[0], vec[1], n))
+                    return false;
+                if (n && !CopySeh(vec[0], plants, n * sizeof(uint32_t)))
+                    return false;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    RP::PlantCandidate& c = out[i];
+                    c = RP::PlantCandidate{};
+                    void* const plant = reinterpret_cast<void*>(static_cast<uintptr_t>(plants[i]));
+                    uint32_t obj76 = 0, flags = 0, plantClass = 0;
+                    float radius = 0.0f;
+                    if (plants[i] < 0x10000 || !SafeIsAlly(rig, plant) ||
+                        !ReadU32(plants[i] + kObjectMatrixBlockOffset, obj76) || obj76 < 0x10000 ||
+                        !ReadU32(obj76 + kObj76FlagsOffset, flags) || (flags & kObj76DeadFlag) != 0 ||
+                        !ReadU32(plants[i] + kGameObjectClassOffset, plantClass) || plantClass < 0x10000 ||
+                        !CopySeh(static_cast<uintptr_t>(plantClass) + kPowerRadiusOffset, &radius, sizeof(radius)) ||
+                        !CopySeh(plants[i] + kGameObjectPositionOffset, c.pos, sizeof(c.pos)))
+                        continue;
+                    c.radius = radius;
+                    c.ally = true;
+                }
+                count = n;
+                return true;
+            }
+
+            bool ClassNeedsPower(uint32_t buildClass)
+            {
+                uint32_t sig = 0;
+                return buildClass >= 0x10000 &&
+                       ReadU32(static_cast<uintptr_t>(buildClass) + kClassSigOffset, sig) && RP::NeedsPower(sig);
+            }
+
+            // Stock result 8 turned into 9 shows ground.Y like the stock
+            // "no power" exit (0x0049C8B0), but only when the stock call set
+            // ground.G: it sets the sprite only for a rig allied to the user.
+            void DowngradeSpriteSeh()
+            {
+                __try
+                {
+                    uintptr_t* const sprite = reinterpret_cast<uintptr_t*>(g_Display + kDisplaySpriteOffset);
+                    const uintptr_t green = *reinterpret_cast<const uintptr_t*>(g_Display + kDisplayGreenOffset);
+                    const uintptr_t yellow = *reinterpret_cast<const uintptr_t*>(g_Display + kDisplayYellowOffset);
+                    if (*sprite == green && yellow)
+                        *sprite = yellow;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            int ApplyStrictPower(void* rig, int result)
+            {
+                if (result != RP::kResultValid || !g_StrictPowerOn || !g_StrictBound || !rig)
+                    return result;
+                const uintptr_t base = reinterpret_cast<uintptr_t>(rig);
+                uint32_t buildClass = 0;
+                DropMatrix m = {};
+                if (!ReadU32(base + kRigDropClassOffset, buildClass) || !ClassNeedsPower(buildClass) ||
+                    !CopySeh(base + kRigDropMatrixOffset, &m, sizeof(m)))
+                    return result;
+                static RP::PlantCandidate plants[RP::kMaxPlantEntries];
+                size_t count = 0;
+                if (!GatherStrictPlants(rig, plants, count))
+                    return result; // unreadable: stock answer stands (fail open to stock, never to "valid")
+                const float x = static_cast<float>(m.posit[0]);
+                const float z = static_cast<float>(m.posit[2]);
+                float heights[2] = {static_cast<float>(m.posit[1]), std::nanf("")};
+                size_t heightCount = 1;
+                double ground = 0.0;
+                if (TerrainHeightSeh(m.posit[0], m.posit[2], ground))
+                    heights[heightCount++] = static_cast<float>(ground);
+                const bool covered =
+                    RP::PlacementPowered(plants, count, x, heights, heightCount, z, RP::kPowerPlacementMargin);
+                const int strict = RP::StrictPowerResult(result, true, covered);
+                if (strict != result)
+                {
+                    DowngradeSpriteSeh();
+                    if (InterlockedDecrement(&g_StrictLogBudget) >= 0)
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[RTSPLACE] strict power: refused class=0x%08X at (%.1f, %.1f, %.1f) ground=%.1f "
+                                 "(stock sphere-centre test passed; origin not %.1f m inside a plant)",
+                                 buildClass, x, heights[0], z, heightCount > 1 ? heights[1] : heights[0],
+                                 RP::kPowerPlacementMargin);
+                }
+                return strict;
+            }
+
             // ConstructionRig::GetCommand(const VECTOR_3D*): thiscall, ret 4.
             int __fastcall RigGetCommandHook(void* rig, void* /*edx*/, const float* pos)
             {
-                const int result = g_OrigGetCommand(rig, pos);
+                const int result = ApplyStrictPower(rig, g_OrigGetCommand(rig, pos));
                 if (!g_SuppressRecord && (g_GhostOn || g_PowerOn) && rig)
                 {
                     RecordPreviewSeh(rig, result);
@@ -1044,13 +1162,6 @@ namespace BZROpenShim
             size_t g_PowerRingCount = 0;
             volatile long g_PowerLogBudget = 4;
 
-            bool ClassNeedsPower(uint32_t buildClass)
-            {
-                uint32_t sig = 0;
-                return buildClass >= 0x10000 &&
-                       ReadU32(static_cast<uintptr_t>(buildClass) + kClassSigOffset, sig) && RP::NeedsPower(sig);
-            }
-
             void GatherPowerRings(void* rig, float focusX, float focusZ)
             {
                 static uint32_t plants[RP::kMaxPlantEntries];
@@ -1088,7 +1199,11 @@ namespace BZROpenShim
                 for (size_t i = 0; i < n; ++i)
                 {
                     std::memcpy(g_PowerRings[i].centre, candidates[chosen[i]].pos, sizeof(g_PowerRings[i].centre));
-                    g_PowerRings[i].radius = candidates[chosen[i]].radius;
+                    // With the strict test on, the ring is the reach it grants.
+                    g_PowerRings[i].radius = g_StrictPowerOn && g_StrictBound
+                                                 ? RP::StrictRingRadius(candidates[chosen[i]].radius,
+                                                                        RP::kPowerPlacementMargin)
+                                                 : candidates[chosen[i]].radius;
                 }
                 g_PowerRingCount = n;
             }
@@ -1170,6 +1285,19 @@ namespace BZROpenShim
                         g_FnIsAlly = reinterpret_cast<FnIsAlly>(static_cast<uintptr_t>(isAlly));
                         g_PowerBound = true;
                     }
+                }
+                // Strict power placement: the power rows plus the two points
+                // the stock preview and the runtime measure from (both read
+                // only, byte-checked, so another build fails closed).
+                if (g_CoreBound && g_PowerBound && !g_StrictTried)
+                {
+                    g_StrictTried = true;
+                    uint32_t testPoint = 0, runtimePoint = 0;
+                    const HookEngine::EngineRow rows[] = {
+                        {"RtsPowerTestPoint", &testPoint},
+                        {"RtsPowerRuntimePoint", &runtimePoint},
+                    };
+                    g_StrictBound = HookEngine::BindEngineRows("RTS strict power placement", rows);
                 }
                 if (g_CoreBound && !g_PendingTried)
                 {
@@ -1261,6 +1389,8 @@ namespace BZROpenShim
                      "Unavailable: Waypoint Lines did not bind on this game build (see openshim.log)."},
                     {"RtsPendingBuildGhost", GhostReady() && g_PendingBound,
                      "Unavailable: Pending Build Ghost did not hook on this game build (see openshim.log)."},
+                    {"RtsStrictPowerPlacement", GhostReady() && g_PowerBound && g_StrictBound,
+                     "Unavailable: Strict Power Placement did not hook on this game build (see openshim.log)."},
                 };
                 for (const Mark& m : marks)
                 {
@@ -1285,16 +1415,17 @@ namespace BZROpenShim
             if (g_CoreBound && !g_SlotInstalled)
                 g_SlotInstalled = InstallSlot();
             MarkOptions();
-            const bool all = GhostReady() && g_NavBound && g_PowerBound && g_LinesBound && g_PendingBound;
+            const bool all =
+                GhostReady() && g_NavBound && g_PowerBound && g_LinesBound && g_PendingBound && g_StrictBound;
             if (all || s_attempts >= kMaxInstallAttempts)
             {
                 s_done = true;
                 LogShimA(LogLevel::Info, kComponent,
                          "[RTSPLACE] install %s after %d attempt(s): ghost %s, nav ghosts %s, power %s, lines %s, "
-                         "pending %s",
+                         "pending %s, strict power %s",
                          all ? "complete" : "gave up", s_attempts, GhostReady() ? "yes" : "no",
                          g_NavBound ? "yes" : "no", g_PowerBound ? "yes" : "no", g_LinesBound ? "yes" : "no",
-                         g_PendingBound ? "yes" : "no");
+                         g_PendingBound ? "yes" : "no", g_StrictBound ? "yes" : "no");
             }
         }
 
@@ -1307,6 +1438,13 @@ namespace BZROpenShim
         void SuppressRtsGhostRecord(bool suppress)
         {
             g_SuppressRecord = suppress;
+        }
+
+        int FilterRtsPowerPlacement(void* rig, int stockResult)
+        {
+            if (!g_ConfigLoaded)
+                LoadConfig();
+            return ApplyStrictPower(rig, stockResult);
         }
 
         bool RtsPlacementAnyEnabled()
