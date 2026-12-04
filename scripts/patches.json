@@ -136,6 +136,105 @@
       "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413 text-save writers. FUN_004CD360 is out(FILE*, float*, size, name) (ASCII branch when binarySave 0x009173B6 is 0: header '%s [%d] =', then one fprintf per float) and FUN_004CD440 is out(FILE*, double*, size, name) (same, size>>3). They are the only two references to the 5-byte literal '%g\\r\\n' at 0x00879708 (whole-image scan 2026-12-03). out(float*) has 154 direct callers, including the VECTOR_3D/VECTOR_2D/MAT_3D/EULER writers 0x004CD5E0..0x004CDBE9, so every float in an ASCII save goes through it; the readers in(float*) 0x004CEB10 ('%g') and in(double*) 0x004CEC20 ('%lg') parse any precision. %g keeps 6 significant digits, so 999999.875f (the 999999.9f 'unset' sentinel) saves as '1e+06' and loads as 1000000.0f, which breaks BlackDog11Mission::Execute 0x00641750 (exact compares at 0x00642876/0x00642999) after an /asciisave load. Site: out(double*) loop at 0x004CD4DD (sub esp,8; movsd xmm0,[ecx+eax*8]; movsd [esp]; push 0x00879708; push [ebp+8]; call [fprintf]); 4 direct callers. Only the push imm32 is pointed at an OpenShim-owned '%.17g\\r\\n', which round-trips every IEEE double. The operand bytes are in the pattern, so a different literal or layout stands down."
     },
     {
+      "name": "SinglePlayerUI Load Button Stray SetLayer",
+      "pattern": "00 00 6A 03 8B 95 EC FB FF FF 8B 8A 58 01 00 00 E8 84 2D 01 00 6A 00 8B",
+      "offset": 2,
+      "expected_size": 19,
+      "fallback": "0x007C1189",
+      "require_unique": true,
+      "identity": "cUI_SinglePlayer ctor (FUN_007BF440) on GOG Redux 2.2.301. LoadMission_SinglePlayer (param_1[0x56], +0x158) sets layer 10 at 0x007C10D3, binds load1.ogv, calls SetText (creating the rendered text slot at layer 10+2=12 in DAT_02B79B38), sets text scale 1.25, and then erroneously calls cUI_View::SetLayer(3) at 0x007C1189..0x007C119B (push 3; mov edx,[ebp-0x414]; mov ecx,[edx+0x158]; call 0x007D3F20). Because cUI_Text only writes its slot layer byte in FUN_007CC750 (SetText/SetColor/SetVisible), not SetLayer, the button drops to layer 3 while its text remains at layer 12 (unlike trainingMission_SinglePlayer, which stays at layer 10). NOPing this 19-byte call keeps LoadMission_SinglePlayer consistently on layer 10. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Overlay Layer MainScreen",
+      "pattern": "E8 1F 59 04 00 6A 09 8B 55 F0 8B 8A 60 01 00 00 E8 BF 6F 04 00 6A 00 8B",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x0078CF52",
+      "require_unique": true,
+      "identity": "cUI_MainScreen full-screen movie backdrop setup (FUN_0078CDF0) on GOG Redux 2.2.301: push 9; mov edx,[ebp-0x10]; mov ecx,[edx+0x160]; call cUI_View::SetLayer (0x007D3F20). Layer 9 maps to Ogre queue 69 (layer+60), below UI button text on layer 10+2=12 (queue 73, layer+61 in FUN_00686520/FUN_00686590). Raising the imm8 to 14 (queue 74) keeps the backdrop above all screen text. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Overlay Layer MissionSuccess",
+      "pattern": "82 48 01 00 00 6A 09 8B 4D F0 8B 89 48 01 00 00 E8 48 0D 04 00 68 60 DF 89 00",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x007931C9",
+      "require_unique": true,
+      "identity": "cUI_MissionSuccess full-screen movie backdrop setup (FUN_00793070) on GOG Redux 2.2.301: push 9; mov ecx,[ebp-0x10]; mov ecx,[ecx+0x148]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 9 to 14 (Ogre queue 74) places the backdrop above all UI text layers (<=12, queue 73). Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Overlay Layer SinglePlayer",
+      "pattern": "E8 BB 11 01 00 6A 09 8B 55 F0 8B 8A 44 01 00 00 E8 5B 28 01 00 6A 00 8B",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x007C16B6",
+      "require_unique": true,
+      "identity": "cUI_SinglePlayer full-screen movie backdrop setup (FUN_007C1580) on GOG Redux 2.2.301: push 9; mov edx,[ebp-0x10]; mov ecx,[edx+0x144]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 9 to 14 (Ogre queue 74) places the backdrop above all UI text layers (<=12, queue 73). Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MainScreen Intro",
+      "pattern": "88 64 01 00 00 6A 0A 8B 55 F0 8B 8A 64 01 00 00 E8 A1 75 04 00 6A 01 8B 45 F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x0078C970",
+      "require_unique": true,
+      "identity": "cUI_MainScreen intro.ogv player (FUN_0078C890) on GOG Redux 2.2.301: push 10; mov edx,[ebp-0x10]; mov ecx,[edx+0x164]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 (queue 70) to 15 (queue 75) places full-screen video above all UI text layers (<=12, queue 73) and its layer-14 backdrop. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MainScreen Credits",
+      "pattern": "88 64 01 00 00 6A 0A 8B 55 F0 8B 8A 64 01 00 00 E8 41 74 04 00 6A 01 8B 45 F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x0078CAD0",
+      "require_unique": true,
+      "identity": "cUI_MainScreen credits.ogv player (FUN_0078C9F0) on GOG Redux 2.2.301: push 10; mov edx,[ebp-0x10]; mov ecx,[edx+0x164]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) places full-screen video above all UI text layers. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer SinglePlayer TRO Intro",
+      "pattern": "91 48 01 00 00 6A 0A 8B 45 EC 8B 88 48 01 00 00 E8 AB 4C 01 00 6A 01 8B 4D EC",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x007BF266",
+      "require_unique": true,
+      "identity": "cUI_SinglePlayer 02TRO_Intro.ogv player (FUN_007BEFD0) on GOG Redux 2.2.301: push 10; mov eax,[ebp-0x14]; mov ecx,[eax+0x148]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) prevents layer-12 SP button text from drawing over the full-screen TRO intro video. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MissionSuccess Credits",
+      "pattern": "91 4C 01 00 00 6A 0A 8B 45 F0 8B 88 4C 01 00 00 E8 40 13 04 00 6A 01 8B 4D F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x00792BD1",
+      "require_unique": true,
+      "identity": "cUI_MissionSuccess credits.ogv player (FUN_00792AB0) on GOG Redux 2.2.301: push 10; mov eax,[ebp-0x10]; mov ecx,[eax+0x14C]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) places full-screen video above all UI text layers. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MissionSuccess Outro 1",
+      "pattern": "91 4C 01 00 00 6A 0A 8B 45 F0 8B 88 4C 01 00 00 E8 48 FD 03 00 6A 01 8B 4D F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x007941C9",
+      "require_unique": true,
+      "identity": "cUI_MissionSuccess outro.ogv player (FUN_00793CA0) on GOG Redux 2.2.301: push 10; mov eax,[ebp-0x10]; mov ecx,[eax+0x14C]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) places full-screen video above all UI text layers. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MissionSuccess Outro 2",
+      "pattern": "82 4C 01 00 00 6A 0A 8B 4D F0 8B 89 4C 01 00 00 E8 DA FB 03 00 6A 01 8B 55 F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x00794337",
+      "require_unique": true,
+      "identity": "cUI_MissionSuccess 01TRO_OutroV1.ogv player (FUN_00793CA0) on GOG Redux 2.2.301: push 10; mov ecx,[ebp-0x10]; mov ecx,[ecx+0x14C]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) places full-screen video above all UI text layers. Single match in GOG 2.2.301."
+    },
+    {
+      "name": "Fullscreen Video Layer MissionSuccess Outro 3",
+      "pattern": "91 4C 01 00 00 6A 0A 8B 45 F0 8B 88 4C 01 00 00 E8 93 FA 03 00 6A 01 8B 4D F0",
+      "offset": 6,
+      "expected_size": 1,
+      "fallback": "0x0079447E",
+      "require_unique": true,
+      "identity": "cUI_MissionSuccess custom campaign .ogv player (FUN_00793CA0) on GOG Redux 2.2.301: push 10; mov eax,[ebp-0x10]; mov ecx,[eax+0x14C]; call cUI_View::SetLayer (0x007D3F20). Raising the imm8 from 10 to 15 (Ogre queue 75) places full-screen video above all UI text layers. Single match in GOG 2.2.301."
+    },
+    {
       "name": "GameObject Handle Stale Slot Guard",
       "pattern": "55 8B EC 51 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 04 89 45 FC 83 7D FC 00 75 04 33 C0 EB 16 8B 4D FC E8 ?? ?? ?? ?? 25 00 02 00 00 74 04 33 C0 EB 03 8B 45 FC 8B E5 5D C3",
       "offset": 0,
