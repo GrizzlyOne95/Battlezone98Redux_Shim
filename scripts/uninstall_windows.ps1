@@ -572,7 +572,7 @@ foreach ($gameDir in $gamePaths) {
     }
     # Steam launcher skip proxy (Settings > System > Skip Launcher), and the copy
     # it renames aside while the launcher holds it. Only OpenShim-built files go.
-    foreach ($relative in @("Launcher\d3d9.dll", "Launcher\d3d9.dll.openshim-old")) {
+    foreach ($relative in @("Launcher\d3d9.dll", "Launcher\d3d9.dll.openshim-old", "Launcher\d3d9.dll.openshim-new")) {
         Remove-OpenShimBinary (Join-Path $gameDir $relative)
     }
     foreach ($relative in @("winmm.dll", "bzloader.dll", "plugins\openshim.dll")) {

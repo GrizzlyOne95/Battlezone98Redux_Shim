@@ -9,10 +9,16 @@ using OpenShimTest::Check;
 int main()
 {
     Check(ShouldSkipLauncher(false, true, true, false), "all gates pass: skip");
+    Check(ShouldSkipLauncher(false, true, true, false, true), "all gates pass with shimPresent=true: skip");
+    Check(!ShouldSkipLauncher(false, true, true, false, false), "missing winmm.dll shows the launcher");
     Check(!ShouldSkipLauncher(true, true, true, false), "Shift shows the launcher");
     Check(!ShouldSkipLauncher(false, false, true, false), "toggle off shows the launcher");
     Check(!ShouldSkipLauncher(false, true, false, false), "first run (no Ogre.cfg) shows the launcher");
     Check(!ShouldSkipLauncher(false, true, true, true), "Wine/Proton shows the launcher");
+
+    Check(ShouldSelfRetire(false, false), "missing winmm.dll on native Windows retires proxy");
+    Check(!ShouldSelfRetire(true, false), "present winmm.dll keeps proxy");
+    Check(!ShouldSelfRetire(false, true), "Wine/Proton does not self-retire");
 
     Check(ParseToggle(L"1"), "1 is on");
     Check(ParseToggle(L"true"), "true is on");
