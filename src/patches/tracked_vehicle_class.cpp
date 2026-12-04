@@ -2,6 +2,7 @@
 
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
+#include "convoy_class.h"
 #include "mru_class.h"
 #include "net_tag_dispatch.h"
 #include "pond_class_label.h"
@@ -888,14 +889,17 @@ namespace BZROpenShim
             // so nested class lookups stay ordinary.
             const bool tracked = g_TrackedBuildPending;
             g_TrackedBuildPending = false;
-            // classLabel = mru rides on the same detour (mru_class.cpp).
+            // classLabel = mru and convoy ride on the same detour.
             const bool mru = TakeMruBuildPending();
+            const bool convoy = TakeConvoyBuildPending();
 
             void* objectClass = g_OriginalBuildClass(thisPtr, odfNameLo, odfNameHi);
             if (tracked && objectClass)
                 ConfigureTrackedClass(objectClass, odfNameLo, odfNameHi);
             else if (mru && objectClass)
                 ConfigureMruClass(objectClass, odfNameLo, odfNameHi);
+            else if (convoy && objectClass)
+                ConfigureConvoyClass(objectClass, odfNameLo, odfNameHi);
             return objectClass;
         }
 
@@ -955,6 +959,7 @@ namespace BZROpenShim
             else if (object)
             {
                 OnHoverObjectBuilt(objectClass, object);
+                OnConvoyObjectBuilt(objectClass, object);
             }
             return object;
         }

@@ -67,6 +67,7 @@
 #include "pond_class_label.h"
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
+#include "convoy_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
 #include "handle_sequence_check_install.h"
@@ -1744,6 +1745,7 @@ namespace BZROpenShim
         InstallTrackedVehicleClassIfPossible();
         InstallWalkerFreeHeadIfPossible();
         InstallMruClassIfPossible();
+        InstallConvoyClassIfPossible();
         InstallServiceDepotSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
