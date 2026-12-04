@@ -142,6 +142,7 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Rewrite for Hop-Fix 3/3", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Fix Support 1/3", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "Main Menu Version Text OpenShim", false, {} },
+            { 0, HookEngine::PatchType::DWORD, {}, "Startup Log Version Text OpenShim", false, {} },
             // View setup stores the screen-space 2D depth floor as
             // near * 1.0000001, one float ULP in front of the near plane. HUD
             // text, gauges, weapon icons and the reticle all sit on that floor,

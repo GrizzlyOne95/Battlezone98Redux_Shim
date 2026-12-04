@@ -93,7 +93,7 @@ static const char* const kShimCategoryNetwork[] = {
     "MP Setup Screen", "Map Letter Jump", "Block Free Camera", kShimRowBans };
 static const char* const kShimCategorySystem[] = {
     kShimRowUpdateCheck, "Auto-Install", "Skip Launcher", "Career Stats", "Reset Career", "Reset to Stock",
-    "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Briefing Pages", "Database",
+    "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Map Mode Colors", "Briefing Pages", "Database",
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
