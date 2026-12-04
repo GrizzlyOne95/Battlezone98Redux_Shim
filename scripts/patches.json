@@ -856,6 +856,8 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "CSound::RestoreBuffer 0x004394A0 on GOG Redux 2.2.301 (__thiscall, stack: IDirectSoundBuffer* pDSB, uint8_t* pbWasRestored, ret 8). Called by StreamingOggSound::Refill (0x00416AA0), Reset (0x00416CF0), FillBufferWithSound (0x00416E10), and sound Play helpers (0x004392B0, 0x00439650). Stock loops Restore() twice per pass with no retry limit and no Sleep on non-DSERR_BUFFERLOST errors while callers hold the music stream lock (+0x2F4). Detoured by MusicRestoreBufferGuard (#1068)."
+    },
+    {
       "name": "BzrNetJson::IsPrintPredicate",
       "pattern": "55 8B EC 51 8B 45 08 50 FF 15 ?? ?? ?? ?? 83 C4 04 85 C0 74 06 C6 45 FF 01 EB 04 C6 45 FF 00 8A 45 FF 8B E5 5D C3",
       "offset": 0,
