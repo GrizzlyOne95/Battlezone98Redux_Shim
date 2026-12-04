@@ -248,11 +248,12 @@ FastMenuTransitions = 1
 MapRefreshFixes = 1
 
 ; Multiplayer Create Game map list additions:
-;  - "5+ Players" (maps that seat five or more) and "Stock Maps" (maps
-;    shipped with the game, no Workshop content) in the filter list, each
-;    offered only when at least one installed map matches it. If the filter
-;    dropdown has more entries than rows, the rest scroll instead of being
-;    dropped.
+;  - "Favorites" (matches openshim\map_favorites.txt or map_favorites.txt;
+;    one "<workshop_id><TAB><map_stem_or_*>" rule per line), "5+ Players",
+;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI", and
+;    "Action MPI" in the filter list, each offered only when at least one
+;    installed map matches it. If the filter dropdown has more entries than
+;    rows, the rest scroll instead of being dropped.
 ;  - A search box above the list (click it, type, Enter or Escape to stop
 ;    typing). It narrows the current filter by map title or file name; a
 ;    search that matches nothing leaves the list unsearched.
@@ -264,6 +265,13 @@ MapRefreshFixes = 1
 ; Exposed on the OpenShim Settings page as "Map Filters+"; restart required.
 ; Env override to enable: OPENSHIM_MAP_FILTER_EXTRAS
 MapFilterExtras = 0
+
+; Colors Create Game map list rows by game mode (Strategy, Deathmatch, KOTH,
+; Mission MPI, Action MPI). Byte-guarded; a mismatch stands it down.
+; Accepted: boolean. Default: OFF. Restart required.
+; Exposed on the OpenShim Settings page as "Map Mode Colors".
+; Env override to enable: OPENSHIM_MAP_LIST_MODE_COLORS
+MapListModeColors = 0
 
 ; Create Game map list quick jump: Ctrl+A..Ctrl+Z select the next map in the
 ; displayed list whose title starts with that letter (wraps around). The

@@ -1575,7 +1575,11 @@ namespace BZROpenShim
         for (auto& p : patches) {
             if (p.type != HookEngine::PatchType::DWORD) continue;
             uint32_t val = 0;
-            if (p.name.find("Main Menu") != std::string::npos) val = tag;
+            if (p.name.find("Main Menu") != std::string::npos ||
+                p.name == "Startup Log Version Text OpenShim")
+            {
+                val = tag;
+            }
             else if (p.name == "Engine Flame Control VTable Hook") val = flameC;
             else if (p.name == "Engine Flame Submit VTable Hook") val = flameS;
             else if (ConstructionBlobFaction::IsPatchName(p.name.c_str())) val = ConstructionBlobFaction::DwordTarget(p.name.c_str());

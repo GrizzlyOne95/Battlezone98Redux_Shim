@@ -3440,6 +3440,36 @@
       "kind": "data"
     },
     {
+      "name": "LobbyMapTitleAppendCall",
+      "address": "0x007A1902",
+      "expected": "E8 09 7F CA FF C7 85 AC FE FF FF 00 00 00 00 8D",
+      "identity": "Lobby screen map-title string append call (CALL 0x00449810) inside FUN_007A1720; appends local map title to [ebp-0x28], empty when the lobby map is not installed locally"
+    },
+    {
+      "name": "BzrStringAppendString",
+      "address": "0x00449810",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 8B 4D FC E8 AD",
+      "identity": "Engine MSVC120 std::string::append(const std::string&) called at 0x007A1902"
+    },
+    {
+      "name": "MapComponentPopulateList",
+      "address": "0x007A4400",
+      "expected": "55 8B EC 83 EC 08 89 4D F8 C7 45 FC 00 00 00 00",
+      "identity": "Map component row-population loop (calls cUI_Selectlist::SetRowText 0x007CABF0 for each entry in filtered deque +0x18)"
+    },
+    {
+      "name": "MapComponentRefreshVisible",
+      "address": "0x007A4260",
+      "expected": "55 8B EC 6A FF 68 A8 B7 84 00 64 A1 00 00 00 00",
+      "identity": "Map component visible-row refresh (called on scroll and list update at 0x007A3124, 0x007A3144, 0x007A3D66)"
+    },
+    {
+      "name": "StaticTextRebuild",
+      "address": "0x007CC750",
+      "expected": "55 8B EC 83 EC 28 89 4D F8 8B 45 F8 83 B8 28 09",
+      "identity": "cUI_StaticText text-geometry rebuild after updating the row RGB color at +0x91C"
+    },
+    {
       "name": "LoadScreenClearSelection",
       "address": "0x00482860",
       "expected": "55 8B EC 8B 45 08 50 B9 E0 FE 94 00 E8 9F CE F9"
@@ -8600,6 +8630,11 @@
     {
       "name": "Main Menu Version Text OpenShim",
       "fallback": "0x0078DD4E",
+      "expected_original": "E4 84 87 00"
+    },
+    {
+      "name": "Startup Log Version Text OpenShim",
+      "fallback": "0x00618C2F",
       "expected_original": "E4 84 87 00"
     },
     {
