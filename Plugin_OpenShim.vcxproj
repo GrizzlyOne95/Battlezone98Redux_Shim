@@ -365,6 +365,7 @@
     <ClCompile Include="src\patches\music_refill_catchup.cpp" />
     <ClCompile Include="src\patches\music_restore_buffer_guard.cpp" />
     <ClCompile Include="src\patches\bzrnet_json_utf8_fix.cpp" />
+    <ClCompile Include="src\patches\startup_preflight.cpp" />
     <ClCompile Include="src\patches\music_rate_match.cpp" />
     <ClCompile Include="src\patches\precise_timestep.cpp" />
     <ClCompile Include="src\patches\armory_repair_pick.cpp" />
@@ -620,6 +621,8 @@
     <ClInclude Include="include\music_restore_buffer_policy.h" />
     <ClInclude Include="include\bzrnet_json_utf8_fix.h" />
     <ClInclude Include="include\bzrnet_json_utf8_policy.h" />
+    <ClInclude Include="include\startup_preflight.h" />
+    <ClInclude Include="include\startup_preflight_policy.h" />
     <ClInclude Include="include\precise_timestep.h" />
     <ClInclude Include="include\armory_repair_pick.h" />
     <ClInclude Include="include\armory_repair_pick_policy.h" />
