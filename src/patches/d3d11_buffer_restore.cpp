@@ -54,6 +54,7 @@
 #include <exception>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace BZROpenShim
 {
@@ -108,20 +109,26 @@ namespace BZROpenShim
 
         struct Mirror
         {
-            uint8_t* data;      // null when the buffer predates the hooks
+            uint64_t fileOffset; // SlotAllocator::kInvalidOffset for dynamic or late buffers
             size_t size;
-            bool valid;         // data matches the buffer's contents
-            bool locked;        // the current lock was handed the mirror
+            uint8_t* lockBuf;    // transient scratch allocated only during an active lock
             uint32_t lockOffset;
             uint32_t lockLength;
             uint32_t lockOptions;
-            bool late;          // predates the hooks; counted in g_LateBuffers
+            bool valid;          // backing store matches the buffer's contents (or dynamic)
+            bool dynamic;        // D3D11_USAGE_DYNAMIC: pass lock/unlock through, recreate empty
+            bool hasWritten;     // at least one write landed in the backing file
+            bool locked;         // lockBuf is currently handed out to the caller
+            bool late;           // predates the hooks; counted in g_LateBuffers
         };
 
         // Never destroyed: the renderer frees buffers during process exit,
         // after static destructors would have run.
         SRWLOCK g_MapLock = SRWLOCK_INIT;
+        SRWLOCK g_FileLock = SRWLOCK_INIT;
         std::unordered_map<const void*, Mirror*>* g_Mirrors = new std::unordered_map<const void*, Mirror*>();
+        SlotAllocator* g_Allocator = new SlotAllocator();
+        HANDLE g_BackingFile = INVALID_HANDLE_VALUE;
 
         std::atomic<bool> g_Active{false};
         std::atomic<bool> g_InDeviceLost{false};
@@ -136,6 +143,100 @@ namespace BZROpenShim
         std::atomic<uint32_t> g_Invalidated{0};
         std::atomic<uint32_t> g_AllocFailures{0};
         std::atomic<uint32_t> g_UploadFailures{0};
+
+        bool OpenBackingFile()
+        {
+            if (g_BackingFile != INVALID_HANDLE_VALUE)
+                return true;
+            wchar_t tempDir[MAX_PATH] = {};
+            const DWORD dirLen = GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
+            if (dirLen == 0 || dirLen >= std::size(tempDir) - 48)
+                return false;
+            wchar_t filePath[MAX_PATH] = {};
+            swprintf_s(filePath, L"%sbzr_openshim_d3d11_%lu_%lu.tmp",
+                       tempDir, static_cast<unsigned long>(GetCurrentProcessId()),
+                       static_cast<unsigned long>(GetTickCount()));
+            HANDLE h = CreateFileW(filePath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+                return false;
+            g_BackingFile = h;
+            return true;
+        }
+
+        bool ReadAt(uint64_t fileOffset, void* dst, size_t count)
+        {
+            if (count == 0)
+                return true;
+            if (g_BackingFile == INVALID_HANDLE_VALUE)
+                return false;
+            AcquireSRWLockExclusive(&g_FileLock);
+            auto* out = static_cast<uint8_t*>(dst);
+            size_t done = 0;
+            bool ok = true;
+            while (done < count)
+            {
+                const uint64_t pos = fileOffset + done;
+                OVERLAPPED ov = {};
+                ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFull);
+                ov.OffsetHigh = static_cast<DWORD>(pos >> 32);
+                const DWORD chunk = static_cast<DWORD>((count - done) > 0x40000000u ? 0x40000000u : (count - done));
+                DWORD got = 0;
+                if (!ReadFile(g_BackingFile, out + done, chunk, &got, &ov) || got == 0)
+                {
+                    ok = false;
+                    break;
+                }
+                done += got;
+            }
+            ReleaseSRWLockExclusive(&g_FileLock);
+            return ok;
+        }
+
+        bool WriteAt(uint64_t fileOffset, const void* src, size_t count)
+        {
+            if (count == 0)
+                return true;
+            if (g_BackingFile == INVALID_HANDLE_VALUE)
+                return false;
+            AcquireSRWLockExclusive(&g_FileLock);
+            const auto* in = static_cast<const uint8_t*>(src);
+            size_t done = 0;
+            bool ok = true;
+            while (done < count)
+            {
+                const uint64_t pos = fileOffset + done;
+                OVERLAPPED ov = {};
+                ov.Offset = static_cast<DWORD>(pos & 0xFFFFFFFFull);
+                ov.OffsetHigh = static_cast<DWORD>(pos >> 32);
+                const DWORD chunk = static_cast<DWORD>((count - done) > 0x40000000u ? 0x40000000u : (count - done));
+                DWORD put = 0;
+                if (!WriteFile(g_BackingFile, in + done, chunk, &put, &ov) || put == 0)
+                {
+                    ok = false;
+                    break;
+                }
+                done += put;
+            }
+            ReleaseSRWLockExclusive(&g_FileLock);
+            return ok;
+        }
+
+        bool CopyBackingRange(uint64_t srcOffset, uint64_t dstOffset, size_t count)
+        {
+            if (count == 0 || srcOffset == dstOffset)
+                return true;
+            uint8_t chunk[65536];
+            size_t done = 0;
+            while (done < count)
+            {
+                const size_t n = (count - done) > sizeof(chunk) ? sizeof(chunk) : (count - done);
+                if (!ReadAt(srcOffset + done, chunk, n) || !WriteAt(dstOffset + done, chunk, n))
+                    return false;
+                done += n;
+            }
+            return true;
+        }
 
         template <class T>
         T& Field(const void* object, size_t offset)
@@ -170,6 +271,24 @@ namespace BZROpenShim
             return mirror;
         }
 
+        void ReleaseMirrorSlot(Mirror* mirror)
+        {
+            if (!mirror)
+                return;
+            if (mirror->late)
+                g_LateBuffers.fetch_sub(1);
+            if (mirror->lockBuf)
+                HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
+            if (mirror->fileOffset != SlotAllocator::kInvalidOffset)
+            {
+                g_MirrorBytes.fetch_sub(mirror->size);
+                AcquireSRWLockExclusive(&g_MapLock);
+                g_Allocator->Free(mirror->fileOffset, mirror->size);
+                ReleaseSRWLockExclusive(&g_MapLock);
+            }
+            delete mirror;
+        }
+
         void Insert(const void* buffer, Mirror* mirror)
         {
             AcquireSRWLockExclusive(&g_MapLock);
@@ -178,16 +297,7 @@ namespace BZROpenShim
             slot = mirror;
             ReleaseSRWLockExclusive(&g_MapLock);
             if (stale)
-            {
-                // An address reused without our destructor running: the old
-                // record is meaningless now.
-                if (stale->data)
-                {
-                    g_MirrorBytes.fetch_sub(stale->size);
-                    HeapFree(GetProcessHeap(), 0, stale->data);
-                }
-                delete stale;
-            }
+                ReleaseMirrorSlot(stale);
         }
 
         void NoteMirrorGrowth()
@@ -199,7 +309,7 @@ namespace BZROpenShim
                 const uint64_t next = bytes - bytes % kMirrorLogStep;
                 if (g_MirrorBytesLogged.compare_exchange_weak(logged, next))
                 {
-                    LogShimA(LogLevel::Info, kComponent, "[DX11 Buffers] CPU copies now hold %llu MB",
+                    LogShimA(LogLevel::Info, kComponent, "[DX11 Buffers] file-backed mirror now tracks %llu MB",
                              static_cast<unsigned long long>(next >> 20));
                     break;
                 }
@@ -211,18 +321,20 @@ namespace BZROpenShim
             if (!g_Active.load(std::memory_order_acquire) || !IsMirrorable(buffer))
                 return;
             const size_t size = Field<uint32_t>(buffer, kOffSizeInBytes);
-            if (size == 0 || Field<D3D11_BUFFER_DESC>(buffer, kOffDesc).ByteWidth != size)
+            const D3D11_BUFFER_DESC& desc = Field<D3D11_BUFFER_DESC>(buffer, kOffDesc);
+            if (size == 0 || desc.ByteWidth != size)
                 return;
-            auto* data = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size));
-            if (!data)
+            const bool isDynamic = (desc.Usage == D3D11_USAGE_DYNAMIC);
+            uint64_t fileOffset = SlotAllocator::kInvalidOffset;
+            if (!isDynamic)
             {
-                if (g_AllocFailures.fetch_add(1) == 0)
-                    LogShimA(LogLevel::Warn, kComponent,
-                             "[DX11 Buffers] no memory for a %zu-byte CPU copy; that buffer will come back empty after a device loss",
-                             size);
+                AcquireSRWLockExclusive(&g_MapLock);
+                fileOffset = g_Allocator->Alloc(size);
+                ReleaseSRWLockExclusive(&g_MapLock);
             }
-            Insert(buffer, new Mirror{data, size, data != nullptr, false, 0, 0, 0, false});
-            if (data)
+            auto* mirror = new Mirror{fileOffset, size, nullptr, 0, 0, 0, true, isDynamic, false, false, false};
+            Insert(buffer, mirror);
+            if (!isDynamic)
             {
                 g_MirrorBytes.fetch_add(size);
                 NoteMirrorGrowth();
@@ -238,7 +350,8 @@ namespace BZROpenShim
             if (!g_Active.load(std::memory_order_acquire) || !g_BufferVtable ||
                 *reinterpret_cast<const void* const*>(buffer) != g_BufferVtable || !IsMirrorable(buffer))
                 return nullptr;
-            auto* mirror = new Mirror{nullptr, Field<uint32_t>(buffer, kOffSizeInBytes), false, false, 0, 0, 0, true};
+            auto* mirror = new Mirror{SlotAllocator::kInvalidOffset, Field<uint32_t>(buffer, kOffSizeInBytes),
+                                      nullptr, 0, 0, 0, false, false, false, false, true};
             Insert(buffer, mirror);
             g_LateBuffers.fetch_add(1);
             if (g_LateBuffersSeen.fetch_add(1) == 0)
@@ -256,17 +369,20 @@ namespace BZROpenShim
             {
                 mirror = it->second;
                 g_Mirrors->erase(it);
+                if (mirror && mirror->fileOffset != SlotAllocator::kInvalidOffset)
+                {
+                    g_Allocator->Free(mirror->fileOffset, mirror->size);
+                    mirror->fileOffset = SlotAllocator::kInvalidOffset;
+                    g_MirrorBytes.fetch_sub(mirror->size);
+                }
             }
             ReleaseSRWLockExclusive(&g_MapLock);
             if (!mirror)
                 return;
             if (mirror->late)
                 g_LateBuffers.fetch_sub(1);
-            if (mirror->data)
-            {
-                g_MirrorBytes.fetch_sub(mirror->size);
-                HeapFree(GetProcessHeap(), 0, mirror->data);
-            }
+            if (mirror->lockBuf)
+                HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
             delete mirror;
         }
 
@@ -290,10 +406,11 @@ namespace BZROpenShim
                          buffer, static_cast<unsigned long>(hr), n + 1);
         }
 
-        void Upload(const void* buffer, const Mirror& mirror, uint32_t offset, uint32_t length, uint32_t options)
+        void UploadRange(const void* buffer, const uint8_t* source, size_t bufferSize,
+                         uint32_t offset, uint32_t length, uint32_t options)
         {
             const D3D11_BUFFER_DESC& desc = Field<D3D11_BUFFER_DESC>(buffer, kOffDesc);
-            const UploadPlan plan = PlanUpload(desc.Usage, options, offset, length, mirror.size);
+            const UploadPlan plan = PlanUpload(desc.Usage, options, offset, length, bufferSize);
             if (plan.kind == UploadKind::None)
                 return;
             ID3D11Buffer* target = Field<ID3D11Buffer*>(buffer, kOffD3DBuffer);
@@ -303,7 +420,6 @@ namespace BZROpenShim
                 NoteUploadFailure(buffer, E_POINTER);
                 return;
             }
-            const uint8_t* source = mirror.data + plan.offset;
             if (plan.kind == UploadKind::UpdateSubresource)
             {
                 const D3D11_BOX box = {static_cast<UINT>(plan.offset), 0, 0,
@@ -335,24 +451,54 @@ namespace BZROpenShim
 
         void __fastcall HookDtor(void* self, void*)
         {
-            Untrack(self);
+            if (g_Active.load(std::memory_order_acquire))
+                Untrack(self);
             g_RealDtor(self, nullptr);
         }
 
         void* __fastcall HookLockImpl(void* self, void*, uint32_t offset, uint32_t length, uint32_t options)
         {
+            if (!g_Active.load(std::memory_order_acquire))
+                return g_RealLockImpl(self, nullptr, offset, length, options);
             Mirror* mirror = Find(self);
             if (!mirror)
                 mirror = TrackLate(self);
-            if (mirror && mirror->valid && !mirror->locked)
+            if (mirror && !mirror->dynamic && mirror->valid && !mirror->locked &&
+                mirror->fileOffset != SlotAllocator::kInvalidOffset && length > 0)
             {
                 if (RangeFits(offset, length, mirror->size) && Field<uint32_t>(self, kOffSizeInBytes) == mirror->size)
                 {
+                    auto* lockBuf = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), 0, length));
+                    if (!lockBuf)
+                    {
+                        if (g_AllocFailures.fetch_add(1) == 0)
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[DX11 Buffers] no memory for a %u-byte lock scratch; buffer will fall back", length);
+                        Invalidate(*mirror, self, "lock scratch allocation failed");
+                        return g_RealLockImpl(self, nullptr, offset, length, options);
+                    }
+                    if (options != LockDiscard && options != LockWriteOnly)
+                    {
+                        if (mirror->hasWritten)
+                        {
+                            if (!ReadAt(mirror->fileOffset + offset, lockBuf, length))
+                            {
+                                HeapFree(GetProcessHeap(), 0, lockBuf);
+                                Invalidate(*mirror, self, "backing file read failed");
+                                return g_RealLockImpl(self, nullptr, offset, length, options);
+                            }
+                        }
+                        else
+                        {
+                            std::memset(lockBuf, 0, length);
+                        }
+                    }
                     mirror->locked = true;
+                    mirror->lockBuf = lockBuf;
                     mirror->lockOffset = offset;
                     mirror->lockLength = length;
                     mirror->lockOptions = options;
-                    return mirror->data + offset;
+                    return lockBuf;
                 }
                 Invalidate(*mirror, self, "a lock outside the copy");
             }
@@ -361,30 +507,59 @@ namespace BZROpenShim
 
         void __fastcall HookUnlockImpl(void* self, void*)
         {
+            if (!g_Active.load(std::memory_order_acquire))
+            {
+                g_RealUnlockImpl(self, nullptr);
+                return;
+            }
             Mirror* mirror = Find(self);
             if (!mirror || !mirror->locked)
             {
                 g_RealUnlockImpl(self, nullptr);
                 return;
             }
+            uint8_t* const lockBuf = mirror->lockBuf;
+            const uint32_t lockOffset = mirror->lockOffset;
+            const uint32_t lockLength = mirror->lockLength;
+            const uint32_t lockOptions = mirror->lockOptions;
             mirror->locked = false;
-            Upload(self, *mirror, mirror->lockOffset, mirror->lockLength, mirror->lockOptions);
+            mirror->lockBuf = nullptr;
+            if (lockOptions != LockReadOnly)
+            {
+                if (!WriteAt(mirror->fileOffset + lockOffset, lockBuf, lockLength))
+                    Invalidate(*mirror, self, "backing file write failed");
+                else
+                    mirror->hasWritten = true;
+                UploadRange(self, lockBuf, mirror->size, lockOffset, lockLength, lockOptions);
+            }
+            HeapFree(GetProcessHeap(), 0, lockBuf);
         }
 
         void __fastcall HookCopyDataImpl(void* self, void*, void* source, uint32_t sourceOffset, uint32_t offset,
                                          uint32_t length, uint32_t discard)
         {
-            Mirror* target = Find(self);
-            if (!target)
-                target = TrackLate(self);
-            if (target && target->valid)
+            if (g_Active.load(std::memory_order_acquire))
             {
-                Mirror* from = source ? Find(source) : nullptr;
-                if (from && from->valid && RangeFits(sourceOffset, length, from->size) &&
-                    RangeFits(offset, length, target->size))
-                    std::memmove(target->data + offset, from->data + sourceOffset, length);
-                else
-                    Invalidate(*target, self, "a GPU copy from a buffer without a CPU copy");
+                Mirror* target = Find(self);
+                if (!target)
+                    target = TrackLate(self);
+                if (target && !target->dynamic && target->valid &&
+                    target->fileOffset != SlotAllocator::kInvalidOffset)
+                {
+                    Mirror* from = source ? Find(source) : nullptr;
+                    if (from && !from->dynamic && from->valid && from->hasWritten &&
+                        from->fileOffset != SlotAllocator::kInvalidOffset &&
+                        RangeFits(sourceOffset, length, from->size) &&
+                        RangeFits(offset, length, target->size))
+                    {
+                        if (CopyBackingRange(from->fileOffset + sourceOffset, target->fileOffset + offset, length))
+                            target->hasWritten = true;
+                        else
+                            Invalidate(*target, self, "backing file copy failed");
+                    }
+                    else
+                        Invalidate(*target, self, "a GPU copy from a buffer without a CPU copy");
+                }
             }
             g_RealCopyDataImpl(self, nullptr, source, sourceOffset, offset, length, discard);
         }
@@ -404,6 +579,7 @@ namespace BZROpenShim
         RestoreSummary RestoreBuffers()
         {
             RestoreSummary summary;
+            std::vector<uint8_t> scratch;
             AcquireSRWLockShared(&g_MapLock);
             for (const auto& entry : *g_Mirrors)
             {
@@ -430,10 +606,32 @@ namespace BZROpenShim
                     }
                 }
                 const D3D11_BUFFER_DESC desc = Field<D3D11_BUFFER_DESC>(buffer, kOffDesc);
-                const bool withData = mirror.valid && mirror.data && desc.ByteWidth == mirror.size;
-                D3D11_SUBRESOURCE_DATA initial = {withData ? mirror.data : nullptr, 0, 0};
+                bool hasInitial = false;
+                bool missingData = false;
+                if (mirror.dynamic)
+                {
+                    // Dynamic buffers are rewritten by Ogre/BZR on subsequent frames.
+                    hasInitial = false;
+                }
+                else if (mirror.valid && mirror.fileOffset != SlotAllocator::kInvalidOffset &&
+                         desc.ByteWidth == mirror.size)
+                {
+                    if (mirror.hasWritten)
+                    {
+                        scratch.resize(mirror.size);
+                        if (ReadAt(mirror.fileOffset, scratch.data(), mirror.size))
+                            hasInitial = true;
+                        else
+                            missingData = true;
+                    }
+                }
+                else
+                {
+                    missingData = true;
+                }
+                D3D11_SUBRESOURCE_DATA initial = {hasInitial ? scratch.data() : nullptr, 0, 0};
                 ID3D11Buffer* fresh = nullptr;
-                const HRESULT hr = device->CreateBuffer(&desc, withData ? &initial : nullptr, &fresh);
+                const HRESULT hr = device->CreateBuffer(&desc, hasInitial ? &initial : nullptr, &fresh);
                 if (FAILED(hr) || !fresh)
                 {
                     if (summary.failed++ == 0)
@@ -444,9 +642,9 @@ namespace BZROpenShim
                     slot->Release();
                 slot = fresh;
                 ++summary.restored;
-                if (withData)
+                if (hasInitial)
                     summary.bytes += mirror.size;
-                else
+                else if (missingData)
                     ++summary.withoutData;
             }
             ReleaseSRWLockShared(&g_MapLock);
@@ -657,20 +855,19 @@ namespace BZROpenShim
         }
     }
 
+    void ShutdownD3D11BufferRestore() noexcept
+    {
+        g_Active.store(false, std::memory_order_release);
+    }
+
     bool InstallD3D11BufferRestore(HMODULE renderer)
     {
         char value[16] = {};
-        const DWORD n = GetEnvironmentVariableA("OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE", value,
+        const DWORD n = GetEnvironmentVariableA("OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE", value,
                                                 static_cast<DWORD>(sizeof(value)));
         if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
         {
-            LogShimA(LogLevel::Warn, kComponent,
-                     "[DX11 Buffers] explicit experimental opt-in OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE");
-        }
-        else
-        {
-            LogShimA(LogLevel::Info, kComponent,
-                     "[DX11 Buffers] disabled by default; set OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE=1 for testing");
+            LogShimA(LogLevel::Info, kComponent, "[DX11 Buffers] disabled by OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE");
             return false;
         }
         if (!renderer || !IsKnownRenderer(renderer))
@@ -679,6 +876,17 @@ namespace BZROpenShim
                      "[DX11 Buffers] RenderSystem_Direct3D11.dll is not the build this was written for; buffers left as stock");
             return false;
         }
+        if (!OpenBackingFile())
+        {
+            LogShimA(LogLevel::Warn, kComponent,
+                     "[DX11 Buffers] could not create temp backing file; buffers left as stock");
+            return false;
+        }
+        // Pin openshim.dll so patched renderer thunks cannot jump into an
+        // unloaded module during late process teardown.
+        HMODULE pinned = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                           reinterpret_cast<LPCWSTR>(&InstallD3D11BufferRestore), &pinned);
         HMODULE ogre = GetModuleHandleW(L"OgreMain.dll");
         g_BufferVtable = reinterpret_cast<const void*>(GetProcAddress(renderer, "??_7D3D11HardwareBuffer@Ogre@@6B@"));
         g_MeshManagerPtr = ogre ? reinterpret_cast<FnGetSingletonPtr>(GetProcAddress(ogre, "?getSingletonPtr@MeshManager@Ogre@@SAPAV12@XZ"))
@@ -756,7 +964,7 @@ namespace BZROpenShim
 
         EnsureMeshManagerHook();
         LogShimA(LogLevel::Info, kComponent,
-                 "[DX11 Buffers] installed: vertex and index buffers keep CPU copies for in-place restore after a device loss");
+                 "[DX11 Buffers] installed: static vertex and index buffers use a file-backed mirror for in-place restore after a device loss");
         return true;
     }
 }
