@@ -2749,6 +2749,96 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "Same UserProcess::Execute site as UserInput::SteerRight (0x0060AC43). The m32 operand of cvtsi2ss xmm0,[m32] at 0x0060AC77: the analog steer axis 0x009198B0 (int, 16.16; input.map steer = mouse HorizVel), which UserProcess divides by 65536 and low-passes into ctrl.steer when neither arrow byte is set (GD FUN_0060a480:253-260). walker_free_head.cpp reads it as the head command (mouse only)."
+    },
+    {
+      "name": "RepairDepot::Simulate",
+      "pattern": "55 8B EC 83 EC 58 89 4D FC 8B 45 FC 83 B8 38 02 00 00 00 0F 8C 88 00 00 00 8D 4D E4",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005B9540",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "RepairDepot::Simulate(float dt), __thiscall ret 4 (FUN_005b9540) on exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Checks build-anim handle at +0x238, advances timer at +0x23C against repairDelay (+0x164), repairs the closest friendly unit within repairRange (+0x160), and tail-calls Building::Simulate (0x0047FCB0). service_depot.cpp inline-detours the 6-byte prologue (push ebp; mov ebp,esp; sub esp,58h) for multi-unit servicing and servicedepot dual repair+supply."
+    },
+    {
+      "name": "RepairDepotClass::BuildClass",
+      "pattern": "55 8B EC 6A FF 68 6C 5F 84 00 64 A1 00 00 00 00 50 83 EC 10 A1 00 70 8E 00 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 4D E8 68 80 01 00 00 FF 15 28 94 86 00 83 C4 04 89 45 F0 C7 45 FC 00 00 00 00 83 7D F0 00 74 19 8B 45 0C 50 8B 4D 08 51 8B 55 E8 52 8B 4D F0 E8 46 FE",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005B9A60",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "RepairDepotClass::BuildClass(uint32 lo, uint32 hi), __thiscall ret 8 (FUN_005b9a60) on exact GOG Redux 2.2.301. Allocates 0x180 bytes and constructs RepairDepotClass (FUN_005b9900). service_depot.cpp inline-detours the 5-byte prologue (push ebp; mov ebp,esp; push -1) to stamp classLabel=\"servicedepot\" and parse [SupplyDepotClass] keys when PondClassLabelCompareHook matched servicedepot."
+    },
+    {
+      "name": "SupplyDepot::Simulate",
+      "pattern": "55 8B EC 83 EC 4C 56 89 4D FC 8B 45 FC 83 B8 38 02 00 00 00 0F 8C 88 00 00 00 8D 4D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005DD570",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "SupplyDepot::Simulate(float dt), __thiscall ret 4 (FUN_005dd570) on exact GOG Redux 2.2.301. Checks build-anim handle at +0x238, advances timer at +0x23C against supplyDelay (+0x164), reloads the closest friendly unit within supplyRange (+0x160), and tail-calls Building::Simulate (0x0047FCB0). service_depot.cpp inline-detours the 6-byte prologue (push ebp; mov ebp,esp; sub esp,4Ch) for multi-unit servicing."
+    },
+    {
+      "name": "Team::FindSlot",
+      "pattern": "55 8B EC 83 EC 08 89 4D F8 8B 45 08 89 45 FC EB 09 8B 4D FC 83 C1 01 89 4D FC 8B 55 FC 3B 55 0C 7F 13 8B 45 FC 8B 4D F8 83 3C 81 00 74 05 8B 45 FC EB 05 EB DC 83 C8 FF",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005E0FD0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Team::FindSlot(int minSlot, int maxSlot), __thiscall ret 8 (FUN_005e0fd0) on exact GOG Redux 2.2.301. Scans team->slots[minSlot..maxSlot] for the first non-null slot or -1; all six craft UpdateModeList implementations query (0x41, 0x45) to enable Get Reload. service_depot.cpp inline-detours the 6-byte prologue to fall back to any servicedepot in 0x3C..0x40 when (0x41, 0x45) is empty."
+    },
+    {
+      "name": "ReloadProcess::SelectTarget",
+      "pattern": "55 8B EC 6A FF 68 AC D1 84 00 64 A1 00 00 00 00 50 83 EC 54 56 A1 00 70 8E 00 33 C5 50 8D 45 F4",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005FC2B0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "ReloadProcess::SelectTarget(), __thiscall no args (FUN_005fc2b0) on exact GOG Redux 2.2.301. Chooses an Armory (slot 3) or SupplyDepot (slots 0x41..0x45) and builds the move path. service_depot.cpp inline-detours the 5-byte prologue so a closer servicedepot in 0x3C..0x40 is also considered for Get Reload orders."
+    },
+    {
+      "name": "ReloadProcess::Execute",
+      "pattern": "55 8B EC 6A FF 68 7C A1 84 00 64 A1 00 00 00 00 50 83 EC 2C A1 00 70 8E 00 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 4D F0 8B 45 F0 83 78 38 00 75 0F 8B 4D F0 C7 41 20 03 00 00 00 E9 0C 02 00 00 8B 55 F0 83 7A 3C 00 0F 85 DE 00 00 00 51 F3 0F 10 05 3C 29 8A 00 F3 0F 11 04 24 6A FF 68 4F 4D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005FC5F0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "ReloadProcess::Execute(), __thiscall no args (FUN_005fc5f0) on exact GOG Redux 2.2.301. Validates the reload target's team slot and completes the order when ammo is full. service_depot.cpp inline-detours the 5-byte prologue so a servicedepot target (in slots 0x3C..0x40) stays valid until ammo is full."
+    },
+    {
+      "name": "GameObject::IsEnemyTeam",
+      "pattern": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 83 B8 7C 01 00 00 00 74 28 83 7D 08 00 7C 22 8B 4D 08 51 8B 55 FC 8B 8A 7C 01 00 00 E8 23 5D 10 00 0F B6 C0 85 C0 74 09 C7 45 F8 01 00 00 00 EB 07 C7 45 F8",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004DB600",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "GameObject::IsEnemyTeam(int otherTeam), __thiscall ret 4 (FUN_004db600) on exact GOG Redux 2.2.301. Called by both RepairDepot::Simulate (0x005B9540) and SupplyDepot::Simulate (0x005DD570) to skip mutual-enemy units. service_depot.cpp calls it directly to preserve exact stock team-filtering."
+    },
+    {
+      "name": "PlaySound3D",
+      "pattern": "55 8B EC 83 EC 08 C7 45 F8 00 00 00 00 83 7D 0C 00 75 24 E8 68 51 1F 00 89 45 FC 83",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004376C0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos), __cdecl (FUN_004376c0) on exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
+    },
+    {
+      "name": "GameObject::FindByHandle",
+      "pattern": "55 8B EC 51 8B 45 08 50 E8 23 7A 07 00 83 C4 04 89 45 FC 83 7D FC 00 75 04 33 C0 EB",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00462630",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "GameObject::FindByHandle(uint32 handle), __cdecl (FUN_00462630) on exact GOG Redux 2.2.301. Calls GetObj (0x004DA060) and filters out dead/flagged-0x200 objects. Called by ReloadProcess::Execute (0x005FC68A) and ReloadProcess::SelectTarget (0x005FC3C1); service_depot.cpp uses it to validate servicedepot reload targets."
     }
   ],
   "engine_addresses": [

@@ -22,6 +22,7 @@
 #include "patcher.h"
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
+#include "service_depot.h"
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
 #include "x86_length.h"
@@ -730,6 +731,12 @@ namespace BZROpenShim
             // radius scan and evasion. Revert drops the bomb registry and cooldowns.
             { "DaywreckerDefence", FeatureTier::SinglePlayer,
               &ResetDaywreckerDefence, &RefreshDaywreckerDefenceState },
+            // [SinglePlayer] DepotMultiUnitService: Hangars, Supply Depots, and
+            // Service Depots service all eligible friendly units in range per tick.
+            // Network games ignore the ini value and require mission opt-in or
+            // MpGateLiftActive().
+            { "DepotMultiUnitService", FeatureTier::SinglePlayer,
+              &ResetDepotMultiUnitService, &RefreshDepotMultiUnitServiceState },
             // [Gameplay] ProducerRallyPoints: V/Shift+V rally points for
             // Recycler/Factory. Revert drops the rally table at mission end.
             // SinglePlayer tier, but a co-op mission can opt in (EXU
