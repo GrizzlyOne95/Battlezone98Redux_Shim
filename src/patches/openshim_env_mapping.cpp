@@ -448,6 +448,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "ObjectiveObjectsIterator", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_API_FIXES") ||
+            Equals(name, "BZR_DISABLE_LUA_API_FIXES"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaApiStockFixes", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_MP_MISSION_END_SYNC") ||
             Equals(name, "BZR_DISABLE_MP_MISSION_END_SYNC"))
         {

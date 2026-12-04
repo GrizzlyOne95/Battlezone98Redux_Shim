@@ -2271,6 +2271,96 @@
       "identity": "Entry of Redux's ObjectiveObjects iterator step FUN_00502760 (1.5 ObjectiveObjectsNext @0x0041C004) on exact GOG Redux 2.2.301; its only reference is the push in the ObjectiveObjects binding FUN_00502810 (0x00502823), which installs it as a closure with upvalue 1 = 0. The step reads the index from upvalue 1 (lua_tointeger -10003), compares it with the objective count 0x00917AF8, loads the slot from the objective array 0x00917A78 and skips a null slot or a class with flag 0x200, but never increments the index, so it returns slot 0 forever or spins. objective_objects_fix.cpp checks all 0xA4 body bytes except the call and global operands, then rewrites the body in place with a top-down walk. Verified by whole-image scan on 2026-11-21: one match for this pattern and for the masked body, no branch or pointer into +1..+0xA3. Rewritten by objective_objects_fix.cpp."
     },
     {
+      "name": "Lua::GetWeaponClassPushCall",
+      "pattern": "6A 08 8B 4D F4 8B 51 08 83 C2 18 52 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 0C B8 01 00 00 00",
+      "offset": 16,
+      "mode": "address",
+      "fallback": "0x005000D3",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Call to lua_pushlstring(L, weaponClass+0x18, 8) inside GetWeaponClass Lua wrapper FUN_00500060 (registered at 0x00871C58) on exact GOG Redux 2.2.301. Hardcoded length 8 includes trailing NUL bytes for weapon names shorter than 8 chars. Whole-image scan 2026-12-04: single match at 0x005000D3. Retargeted by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::GetBasePushCall",
+      "pattern": "6A 08 8B 4D FC 83 C1 18 8B 55 FC 8B 42 18 8B 10 FF D2 83 C0 28 50 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 0C",
+      "offset": 26,
+      "mode": "address",
+      "fallback": "0x00500136",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Call to lua_pushlstring(L, class+0x28, 8) inside GetBase Lua wrapper FUN_005000F0 (registered at 0x00871C60) on exact GOG Redux 2.2.301. Hardcoded length 8 includes trailing NUL bytes for base names shorter than 8 chars. Whole-image scan 2026-12-04: single match at 0x00500136. Retargeted by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::GetPilotClassPushCall",
+      "pattern": "6A 08 8B 45 FC 8B 88 EC 00 00 00 83 C1 30 51 8B 55 08 52 E8 ?? ?? ?? ?? 83 C4 0C",
+      "offset": 19,
+      "mode": "address",
+      "fallback": "0x0050092B",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Call to lua_pushlstring(L, pilotClass+0x30, 8) inside GetPilotClass Lua wrapper FUN_005008E0 (registered at 0x00871D40) on exact GOG Redux 2.2.301. Hardcoded length 8 includes trailing NUL bytes for pilot class names shorter than 8 chars. Whole-image scan 2026-12-04: single match at 0x0050092B. Retargeted by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::HoppedOutOfReturn",
+      "pattern": "55 8B EC 51 6A 01 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 08 89 45 FC 8B 4D FC 51 E8 ?? ?? ?? ?? 83 C4 04 50 8B 55 08 52 E8 ?? ?? ?? ?? 83 C4 08 33 C0 8B E5 5D C3",
+      "offset": 43,
+      "mode": "address",
+      "fallback": "0x00504D0B",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Epilogue of HoppedOutOf Lua wrapper FUN_00504CE0 on exact GOG Redux 2.2.301: pushes the vehicle handle via PushHandle (0x004FF770) then executes add esp,8 / xor eax,eax / mov esp,ebp / pop ebp / ret, discarding the pushed handle. Whole-image scan 2026-12-04: single match at 0x00504D0B. Rewritten to mov eax,1 by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::MatrixNewIndexRightArg",
+      "pattern": "6A 02 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 08 89 45 F0 83 7D F0 00 74 10 8B 4D F0 51 8B 55 F8 52 E8 ?? ?? ?? ??",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00508956",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "MAT_3D.__newindex (FUN_005087F0) whole-vector setter for 'right' on exact GOG Redux 2.2.301: pushes stack index 2 (key) instead of 3 (value) to TestVector3D (0x004FF7A0). Whole-image scan 2026-12-04: single match at 0x00508956. Patched 6A 02 -> 6A 03 by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::MatrixNewIndexUpArg",
+      "pattern": "6A 02 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 08 89 45 EC 83 7D EC 00 74 10 8B 4D EC 51 8B 55 F8 52 E8 ?? ?? ?? ??",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005089D4",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "MAT_3D.__newindex (FUN_005087F0) whole-vector setter for 'up' on exact GOG Redux 2.2.301: pushes stack index 2 (key) instead of 3 (value) to TestVector3D (0x004FF7A0). Whole-image scan 2026-12-04: single match at 0x005089D4. Patched 6A 02 -> 6A 03 by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::MatrixNewIndexFrontArg",
+      "pattern": "6A 02 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 08 89 45 E8 83 7D E8 00 74 10 8B 4D E8 51 8B 55 F8 52 E8 ?? ?? ?? ??",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00508A53",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "MAT_3D.__newindex (FUN_005087F0) whole-vector setter for 'front' on exact GOG Redux 2.2.301: pushes stack index 2 (key) instead of 3 (value) to TestVector3D (0x004FF7A0). Whole-image scan 2026-12-04: single match at 0x00508A53. Patched 6A 02 -> 6A 03 by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::MatrixNewIndexPositArg",
+      "pattern": "6A 02 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 08 89 45 F4 83 7D F4 00 74 3B 8B 4D F4 F3 0F 5A 41 08",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00508AD2",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "MAT_3D.__newindex (FUN_005087F0) whole-vector setter for 'posit' on exact GOG Redux 2.2.301: pushes stack index 2 (key) instead of 3 (value) to TestVector3D (0x004FF7A0). Whole-image scan 2026-12-04: single match at 0x00508AD2. Patched 6A 02 -> 6A 03 by lua_api_fixes.cpp."
+    },
+    {
+      "name": "Lua::GetPlayerHandleTeamCall",
+      "pattern": "6A 01 8B 4D 08 51 E8 ?? ?? ?? ?? 83 C4 08 89 45 F8 8B 55 F8 52 E8 ?? ?? ?? ?? 83 C4 04 89 45 FC EB 08 E8 ?? ?? ?? ?? 89 45 FC",
+      "offset": 21,
+      "mode": "address",
+      "fallback": "0x004FFCFD",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Call to GetPlayerHandle(int team) (0x005C8010) inside the GetPlayerHandle Lua wrapper FUN_004FFCD0 (registered at 0x00871C18) on exact GOG Redux 2.2.301. Followed 13 bytes later by the no-arg GetPlayerHandle() call (0x005C7FB0). Stock GetPlayerHandle(team) reads Team::slots[0] which is never populated. Whole-image scan 2026-12-04: single match at 0x004FFCFD. Retargeted by lua_api_fixes.cpp."
+    },
+    {
       "name": "Lua::PackString length room check",
       "pattern": "8B 55 08 8B 02 8B 4D FC 8D 54 08 01 3B 55 0C 72 04 32 C0 EB",
       "offset": 0,

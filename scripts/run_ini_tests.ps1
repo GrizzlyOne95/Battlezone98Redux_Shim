@@ -302,6 +302,10 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Lua ObjectiveObjects() advances its index; script-side only, one
     # byte-guarded same-length write.
     "Fixes/ObjectiveObjectsIterator",
+    # Stock Lua API fixes: bounded C-string length for GetWeaponClass/GetBase/
+    # GetPilotClass, HoppedOutOf return count 1, MAT_3D.__newindex stack idx 3,
+    # and GetPlayerHandle(team) resolution. Byte-guarded and fail-closed.
+    "Fixes/LuaApiStockFixes",
     # Host mission end is broadcast as one new tag that stock peers ignore;
     # guests apply it only from the host, once, to a live mission.
     "Fixes/MissionEndSync",
@@ -664,6 +668,7 @@ $shippingPolicyChecks = @{
     "Fixes/HandleSequenceCheck" = "1"
     "Fixes/LuaSendLengthUnsigned" = "1"
     "Fixes/ObjectiveObjectsIterator" = "1"
+    "Fixes/LuaApiStockFixes" = "1"
     "Fixes/MissionEndSync" = "1"
     "Fixes/DaywreckerArmoryCollision" = "1"
     "Fixes/InvitePassword" = "1"

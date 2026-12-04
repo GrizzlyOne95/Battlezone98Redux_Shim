@@ -918,6 +918,24 @@ LuaSendLengthUnsigned = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_OBJECTIVE_OBJECTS_FIX
 ObjectiveObjectsIterator = 1
 
+; Fix four stock Lua API defects:
+;   1. GetWeaponClass(), GetBase(), and GetPilotClass() pass a hardcoded length
+;      of 8 to lua_pushlstring, returning embedded trailing NUL bytes for names
+;      shorter than 8 chars. Now uses bounded C-string length (matching GetOdf).
+;   2. HoppedOutOf(h) pushes the vehicle handle then returns 0 results instead
+;      of 1, discarding the handle. Now returns 1.
+;   3. MAT_3D.__newindex checks Lua stack index 2 (the key string) instead of
+;      index 3 (the value) for right/up/front/posit, making whole-vector
+;      assignments silent no-ops. Now checks stack index 3.
+;   4. GetPlayerHandle(team) reads Team::slots[0], which the engine never
+;      populates, so it always returns nil. Now checks the local player first
+;      and otherwise scans GameObject::objectList for a live user-controlled
+;      object on that team.
+; Each fix checks its exact stock bytes first and stands down if they differ.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_LUA_API_FIXES
+LuaApiStockFixes = 1
+
 ; Make a mission ending on the host end for everyone. Stock Redux has no
 ; network message for it: when only the host's script calls SucceedMission or
 ; FailMission, guests keep playing forever. The host broadcasts a 21-byte "ME"

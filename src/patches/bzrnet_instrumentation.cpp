@@ -1,4 +1,5 @@
 #include "bzrnet_instrumentation.h"
+#include "d3d11_buffer_restore.h"
 #include "json_escape.h"
 #include "bool_token.h"
 #include "bzrnet_protocol.h"
@@ -747,6 +748,7 @@ namespace
         // normal execution context so both capture writers can finish first.
         if (InterlockedCompareExchange(&g_ProcessExitShutdown, 1, 0) == 0)
         {
+            ShutdownD3D11BufferRestore();
             ShutdownBzrNetInstrumentation();
             ShutdownNetworkOptimizer();
         }
