@@ -242,6 +242,8 @@ void TestCheckedInStockBase()
     }
     // BZBaseDebug has only plain `high` techniques (3 lods), kept so it is never empty.
     Check(enPssm && enNoshadow && enPlain && foreign == 3, "en- high keeps all three en- shadow modes, no other family");
+    Check(!enHighOnly.empty() && enHighOnly.front().rfind("en-", 0) == 0,
+          "en- high keeps an en-* diffuse technique ahead of glow");
     Check(enHighOnly.size() < high.size(), "family prune drops more");
     std::printf("  %zu techniques, %zu kept on high\n", all.size(), high.size());
     Check(all.size() >= 90, "the base has its ~100 techniques");
@@ -278,6 +280,32 @@ void TestCheckedInStockBase()
     Check(blocks >= 13, "found the OSEPassScheme passes");
 }
 
+void TestCheckedInStockTerrainBase()
+{
+    std::printf("TestCheckedInStockTerrainBase\n");
+    std::ifstream in(OPENSHIM_ENHANCED_PAYLOAD_DIR "/openshim_stock_bzterrainbase.import", std::ios::binary);
+    Check(in.good(), "terrain payload readable");
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const std::string text = ss.str();
+
+    // Under Enhanced family pruning, plain stock tiers are dropped. `scheme glow`
+    // (texture unit 0 = EmissiveMap / black.dds) must remain AFTER the en-*
+    // techniques so technique 0 of BZTerrainBase is still an en-* diffuse pass;
+    // otherwise the engine's MapRadar palette sampler (which locks technique 0,
+    // pass 0, unit 0) reads black.dds and produces a pure-black minimap.
+    for (uint32_t tier : { kTierHigh, kTierMedium, kTierLow, kTierLowest })
+    {
+        const std::vector<std::string> enOnly = SurvivingSchemes(text, tier, kFamilyEnhanced);
+        Check(!enOnly.empty() && enOnly.front().rfind("en-", 0) == 0,
+              "terrain en- prune keeps an en-* technique at index 0 (not glow)");
+        bool hasGlow = false;
+        for (const auto& s : enOnly)
+            hasGlow |= s == "glow";
+        Check(hasGlow, "terrain en- prune still keeps glow");
+    }
+}
+
 int main()
 {
     TestTierBits();
@@ -285,6 +313,7 @@ int main()
     TestPruneScript();
     TestKeepsWhatItCannotProve();
     TestCheckedInStockBase();
+    TestCheckedInStockTerrainBase();
 
     if (OpenShimTest::FailureCount() != 0)
     {
