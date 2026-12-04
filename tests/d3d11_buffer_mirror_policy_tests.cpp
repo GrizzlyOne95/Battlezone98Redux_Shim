@@ -49,5 +49,28 @@ int main() {
     check(PlanUpload(UsageDefault, LockNormal, 90, 20, 100).kind == UploadKind::None, "range past the end sends nothing");
     check(PlanUpload(7, LockNormal, 0, 10, 100).kind == UploadKind::None, "unknown usage sends nothing");
 
+    // SlotAllocator: alignment, reuse, neighbor coalescing, high-water trim.
+    {
+        SlotAllocator alloc;
+        const uint64_t a = alloc.Alloc(10);   // 0..16
+        const uint64_t b = alloc.Alloc(32);   // 16..48
+        const uint64_t c = alloc.Alloc(17);   // 48..80
+        check(a == 0 && b == 16 && c == 48, "sequential aligned allocations");
+        check(alloc.LiveBytes() == 80 && alloc.HighWater() == 80, "live/highwater after 3 allocs");
+
+        alloc.Free(b, 32);                    // free middle [16, 48)
+        check(alloc.LiveBytes() == 48 && alloc.FreeRangeCount() == 1, "middle free recorded");
+        const uint64_t d = alloc.Alloc(16);   // splits [16, 48) -> [16, 32) allocated, [32, 48) free
+        check(d == 16 && alloc.HighWater() == 80 && alloc.FreeRangeCount() == 1, "reused split middle slot");
+
+        alloc.Free(d, 16);                    // coalesces with [32, 48) -> [16, 48)
+        check(alloc.FreeRangeCount() == 1, "coalesced with right neighbor");
+        alloc.Free(a, 10);                    // coalesces with [16, 48) -> [0, 48)
+        check(alloc.FreeRangeCount() == 1, "coalesced with left+right neighbors");
+        alloc.Free(c, 17);                    // coalesces [0, 48) + [48, 80) -> trimmed to highWater 0
+        check(alloc.LiveBytes() == 0 && alloc.HighWater() == 0 && alloc.FreeRangeCount() == 0,
+              "full free trims highWater back to 0");
+    }
+
     return failures ? 1 : 0;
 }

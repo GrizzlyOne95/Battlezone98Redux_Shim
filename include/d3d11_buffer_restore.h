@@ -14,4 +14,8 @@ namespace BZROpenShim
     // it creates a device. Returns true when every hook is in place; on any
     // other result the renderer is left exactly as shipped.
     bool InstallD3D11BufferRestore(HMODULE renderer);
+
+    // Stops tracking new or destroyed D3D11 buffers during process exit so
+    // late renderer teardown never touches OpenShim's heap or file store.
+    void ShutdownD3D11BufferRestore() noexcept;
 }

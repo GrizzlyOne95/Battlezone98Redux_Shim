@@ -9,8 +9,10 @@
 // WRITE_NO_OVERWRITE map for a dynamic one, and a plain WRITE map for a
 // staging one. Kept free of Windows headers so the tests can drive it.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace BZROpenShim
 {
@@ -81,5 +83,95 @@ namespace D3D11BufferMirror
             return {UploadKind::None, 0, 0};
         }
     }
+
+    // Simple 16-byte aligned first-fit allocator with neighbor coalescing for
+    // the temp-file-backed mirror store, so multi-mission sessions reuse file
+    // ranges without growing unboundedly.
+    class SlotAllocator
+    {
+    public:
+        static constexpr uint64_t kAlign = 16;
+        static constexpr uint64_t kInvalidOffset = ~0ull;
+
+        struct FreeRange
+        {
+            uint64_t offset;
+            uint64_t size;
+        };
+
+        static uint64_t AlignUp(uint64_t size) noexcept
+        {
+            if (size == 0) return kAlign;
+            const uint64_t rem = size % kAlign;
+            return rem == 0 ? size : size + (kAlign - rem);
+        }
+
+        uint64_t Alloc(uint64_t rawSize)
+        {
+            const uint64_t size = AlignUp(rawSize);
+            for (size_t i = 0; i < free_.size(); ++i)
+            {
+                if (free_[i].size >= size)
+                {
+                    const uint64_t offset = free_[i].offset;
+                    if (free_[i].size == size)
+                        free_.erase(free_.begin() + static_cast<ptrdiff_t>(i));
+                    else
+                    {
+                        free_[i].offset += size;
+                        free_[i].size -= size;
+                    }
+                    liveBytes_ += size;
+                    return offset;
+                }
+            }
+            const uint64_t offset = highWater_;
+            highWater_ += size;
+            liveBytes_ += size;
+            return offset;
+        }
+
+        void Free(uint64_t offset, uint64_t rawSize)
+        {
+            if (offset == kInvalidOffset) return;
+            const uint64_t size = AlignUp(rawSize);
+            if (liveBytes_ >= size) liveBytes_ -= size;
+            auto it = std::lower_bound(free_.begin(), free_.end(), offset,
+                [](const FreeRange& r, uint64_t off) { return r.offset < off; });
+            it = free_.insert(it, FreeRange{offset, size});
+            // Coalesce with next range.
+            if (it + 1 != free_.end() && it->offset + it->size == (it + 1)->offset)
+            {
+                it->size += (it + 1)->size;
+                free_.erase(it + 1);
+            }
+            // Coalesce with previous range.
+            if (it != free_.begin())
+            {
+                auto prev = it - 1;
+                if (prev->offset + prev->size == it->offset)
+                {
+                    prev->size += it->size;
+                    free_.erase(it);
+                    it = prev;
+                }
+            }
+            // Trim trailing free space back from the high-water mark.
+            if (!free_.empty() && free_.back().offset + free_.back().size == highWater_)
+            {
+                highWater_ = free_.back().offset;
+                free_.pop_back();
+            }
+        }
+
+        uint64_t LiveBytes() const noexcept { return liveBytes_; }
+        uint64_t HighWater() const noexcept { return highWater_; }
+        size_t FreeRangeCount() const noexcept { return free_.size(); }
+
+    private:
+        std::vector<FreeRange> free_;
+        uint64_t highWater_ = 0;
+        uint64_t liveBytes_ = 0;
+    };
 }
 }
