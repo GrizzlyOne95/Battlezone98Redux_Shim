@@ -823,7 +823,7 @@ Piece StockFallbackMesh(unsigned kind)
     chunk(body, 0x9000, bounds);
     Bytes out;
     put(out, uint16_t{0x1000});
-    line(out, "[MeshSerializer_v1.8]");
+    line(out, "[MeshSerializer_v1.100]");
     chunk(out, 0x3000, body);
     return {"stock_chunk" + std::to_string(kind), std::move(out), g.count / 3};
 }
@@ -961,7 +961,7 @@ Piece CasingMesh(unsigned sides)
     chunk(body, 0x9000, bounds);
     Bytes out;
     put(out, uint16_t{0x1000});
-    line(out, "[MeshSerializer_v1.8]");
+    line(out, "[MeshSerializer_v1.100]");
     chunk(out, 0x3000, body);
     return {"openshim_casing", std::move(out), triangles};
 }
@@ -1125,7 +1125,7 @@ Piece RallyBeaconMesh(bool amberLamp)
     chunk(body, 0x9000, bounds);
     Bytes out;
     put(out, uint16_t{0x1000});
-    line(out, "[MeshSerializer_v1.8]");
+    line(out, "[MeshSerializer_v1.100]");
     chunk(out, 0x3000, body);
     return {amberLamp ? "openshim_rally_beacon_fac" : "openshim_rally_beacon", std::move(out), triangles};
 }
@@ -1208,7 +1208,7 @@ Piece LaserBeamSectionMesh(unsigned sides, unsigned section, unsigned sections, 
     chunk(body, 0x9000, bounds);
     Bytes out;
     put(out, uint16_t{0x1000});
-    line(out, "[MeshSerializer_v1.8]");
+    line(out, "[MeshSerializer_v1.100]");
     chunk(out, 0x3000, body);
     return {"openshim_lasersight", std::move(out), g.count / 3};
 }
@@ -1386,7 +1386,7 @@ bool Extract(const Bytes &bytes, const Bytes &skeleton, std::vector<Piece> &piec
             chunk(body, 0x9000, bounds);
             Bytes out;
             put(out, uint16_t{0x1000});
-            line(out, "[MeshSerializer_v1.8]");
+            line(out, "[MeshSerializer_v1.100]");
             chunk(out, 0x3000, body);
             pieces.push_back({b.name, std::move(out), triangles, {frame.center[0], frame.center[1], frame.center[2]}});
         }
@@ -2962,7 +2962,7 @@ bool ExtractGibs(const Bytes &bytes, const Bytes &skeleton, const GibOptions &op
             //    exactly as Extract writes a chunk piece.
             Bytes body;
             put(body, uint16_t{0x1000});
-            line(body, "[MeshSerializer_v1.8]");
+            line(body, "[MeshSerializer_v1.100]");
             const size_t meshChunk = openChunk(body, 0x3000);
             put(body, uint8_t{0});
             uint32_t triangles = 0;
@@ -4711,7 +4711,7 @@ bool ExtractFracture(const Bytes &bytes, const Bytes &skeleton, const FractureOp
             }
             Bytes body;
             put(body, uint16_t{0x1000});
-            line(body, "[MeshSerializer_v1.8]");
+            line(body, "[MeshSerializer_v1.100]");
             const size_t meshChunk = openChunk(body, 0x3000);
             put(body, uint8_t{0});
             uint32_t triangles = 0;

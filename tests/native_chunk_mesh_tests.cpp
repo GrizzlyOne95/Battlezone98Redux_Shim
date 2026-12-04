@@ -1,6 +1,7 @@
 #include "native_chunk_mesh.h"
 #include "gib_flesh_texture.h"
 #include "native_chunk_cache.h"
+#include "native_chunk_prune.h"
 #include "test_check.h"
 #include <algorithm>
 #include <array>
@@ -1616,16 +1617,18 @@ int main(int argc, char **argv)
             "fallback choice is stable, bounded and independent of model assets");
     Require(StockFallbackMesh(0).mesh.empty() && StockFallbackMesh(3).mesh.empty(),
             "invalid fallback templates fail closed");
-    Require(StockFallbackBatchKind("fallback/v1/stock_chunk1.mesh") == 1 &&
-                StockFallbackBatchKind("fallback/v1/stock_chunk2.mesh") == 2 &&
+    Require(StockFallbackBatchKind(OPENSHIM_CHUNK_CACHE_FALLBACK_DIR "stock_chunk1.mesh") == 1 &&
+                StockFallbackBatchKind(OPENSHIM_CHUNK_CACHE_FALLBACK_DIR "stock_chunk2.mesh") == 2 &&
                 !StockFallbackBatchKind("native/abc/stock_chunk1.mesh") &&
-                !StockFallbackBatchKind("fallback/v1/stock_chunk1.mesh.extra") &&
-                !StockFallbackBatchKind("fallback/v2/stock_chunk1.mesh"),
+                !StockFallbackBatchKind(OPENSHIM_CHUNK_CACHE_FALLBACK_DIR "stock_chunk1.mesh.extra") &&
+                !StockFallbackBatchKind("fallback/v1/stock_chunk1.mesh"),
             "batch classification cannot swallow model parts or similarly named assets");
     for (unsigned kind = 1; kind <= 2; ++kind)
     {
         const auto fallback = StockFallbackMesh(kind);
         const std::string data(fallback.mesh.begin(), fallback.mesh.end());
+        Require(data.find("[MeshSerializer_v1.100]") != std::string::npos,
+                "generated meshes emit Ogre 1.10 MeshSerializer_v1.100 without legacy upgrade warnings");
         Require(data.find("scarpmat2") != std::string::npos && SkeletonName(fallback.mesh).empty(),
                 "fallback uses the stock scrap material and no skeleton");
         Require(fallback.mesh == StockFallbackMesh(kind).mesh && fallback.mesh.size() < 2048,

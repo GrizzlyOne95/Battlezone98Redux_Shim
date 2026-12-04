@@ -5,13 +5,13 @@
 // layout: every writer builds its paths from them, and the pruner derives the
 // "current" version of each tree from the same strings. Bumping a version here
 // makes the old tree obsolete, and the next startup deletes it.
-#define OPENSHIM_CHUNK_CACHE_NATIVE_DIR "native/v4/"
-#define OPENSHIM_CHUNK_CACHE_GIBS_DIR "gibs/v6/"
-#define OPENSHIM_CHUNK_CACHE_FALLBACK_DIR "fallback/v1/"
-#define OPENSHIM_CHUNK_CACHE_CASINGS_DIR "casings/v1/"
-#define OPENSHIM_CHUNK_CACHE_RALLY_DIR "rally/v1/"
-#define OPENSHIM_CHUNK_CACHE_FRACTURE_DIR "fracture/v2/"
-#define OPENSHIM_CHUNK_CACHE_LASERSIGHT_DIR "lasersight/v1/"
+#define OPENSHIM_CHUNK_CACHE_NATIVE_DIR "native/v5/"
+#define OPENSHIM_CHUNK_CACHE_GIBS_DIR "gibs/v7/"
+#define OPENSHIM_CHUNK_CACHE_FALLBACK_DIR "fallback/v2/"
+#define OPENSHIM_CHUNK_CACHE_CASINGS_DIR "casings/v2/"
+#define OPENSHIM_CHUNK_CACHE_RALLY_DIR "rally/v2/"
+#define OPENSHIM_CHUNK_CACHE_FRACTURE_DIR "fracture/v3/"
+#define OPENSHIM_CHUNK_CACHE_LASERSIGHT_DIR "lasersight/v2/"
 
 #include <cstddef>
 #include <cstdint>
