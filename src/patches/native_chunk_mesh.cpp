@@ -634,7 +634,10 @@ void appendGeometry(Bytes &out, const Geometry &g, const std::vector<uint32_t> &
             continue;
         Bytes d;
         put(d, e.source);
-        put(d, e.type);
+        // Ogre's legacy VET_COLOUR type is byte-order ambiguous. Fracture
+        // payloads are serialized by this writer and consumed by Ogre/D3D11,
+        // so emit explicit ARGB (type 10), matching the generic packed layout.
+        put(d, e.semantic == 5 && e.type == 4 ? uint16_t{10} : e.type);
         put(d, e.semantic);
         put(d, e.offset);
         put(d, e.index);

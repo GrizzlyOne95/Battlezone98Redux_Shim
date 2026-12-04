@@ -3001,23 +3001,25 @@ namespace BZROpenShim
 
         void DeactivateSkinnedGibs(const wchar_t* reason)
         {
-            // Mission left simulation: the scene is still alive, so hide every
-            // gib (keeping the objects for reuse, as chunk proxies do) and drop
-            // the per-mission payload map and suppression list.
-            size_t hidden = 0;
+            // Mission left simulation: destroy every shim-owned entity and node
+            // instead of retaining them as hidden pool slots. Keeping slots
+            // across maps retains generated Ogre mesh resources and is a source
+            // of monotonic mission-to-mission private-memory growth.
+            size_t forgotten = 0;
+            void* sceneManager = GetOgreSceneManagerRuntime();
             for (GibSlot& slot : g_Slots)
             {
-                if (slot.active)
-                {
-                    ReleaseSlot(slot);
-                    ++hidden;
-                }
+                if (slot.sceneManager && slot.sceneManager == sceneManager)
+                    DestroyShimOwnedMeshObject(slot.sceneManager, slot.node, slot.entity);
+                if (slot.node || slot.entity)
+                    ++forgotten;
             }
             g_ActiveCount = 0;
             g_Suppressed.clear();
             g_PartialFragmented.clear();
             g_Capture.active = false;
             g_FailedMeshes.clear();
+            g_Slots.clear();
             // Dust too; the set stays for reuse, like the hidden gibs.
             g_Dust.count = 0;
             if (g_Dust.set && g_Dust.drawn && g_Dust.sceneManager == GetOgreSceneManagerRuntime())
@@ -3028,9 +3030,9 @@ namespace BZROpenShim
                     DisableDust(L"BillboardSet clear faulted");
             }
             ResetSkinnedGibPayloads();
-            if (hidden)
+            if (forgotten)
             {
-                LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] hid %zu gib(s) (%ls)\n", hidden,
+                LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] forgot %zu gib(s) (%ls)\n", forgotten,
                                    reason ? reason : L"unspecified");
             }
         }

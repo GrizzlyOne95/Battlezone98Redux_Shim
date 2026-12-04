@@ -660,11 +660,17 @@ namespace BZROpenShim
     bool InstallD3D11BufferRestore(HMODULE renderer)
     {
         char value[16] = {};
-        const DWORD n = GetEnvironmentVariableA("OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE", value,
+        const DWORD n = GetEnvironmentVariableA("OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE", value,
                                                 static_cast<DWORD>(sizeof(value)));
         if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
         {
-            LogShimA(LogLevel::Info, kComponent, "[DX11 Buffers] disabled by OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE");
+            LogShimA(LogLevel::Warn, kComponent,
+                     "[DX11 Buffers] explicit experimental opt-in OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE");
+        }
+        else
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                     "[DX11 Buffers] disabled by default; set OPENSHIM_ENABLE_D3D11_BUFFER_RESTORE=1 for testing");
             return false;
         }
         if (!renderer || !IsKnownRenderer(renderer))

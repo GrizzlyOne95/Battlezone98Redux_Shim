@@ -159,6 +159,14 @@ namespace BZROpenShim
                 char trn[kTrnPathMax];
                 ReadTrnPath(trn);
                 CheckHg2(l, trn);
+                InterlockedExchange(&g_SampleLogBudget, 8);
+                // Mission reload may leave zone-table rows behind from a larger
+                // prior map. Clear every height-table entry first, then let the
+                // stock build repopulate this layout. This prevents stale pointers
+                // surviving into a later mission and being sampled as terrain.
+                uintptr_t* heights = reinterpret_cast<uintptr_t*>(kHeightTable);
+                for (size_t i = 0; i < kTableEntries; ++i)
+                    heights[i] = kDefaultZone;
                 if (bits == 0)
                 {
                     g_OrigBuild();
@@ -174,7 +182,6 @@ namespace BZROpenShim
                 At<int32_t>(kDepthZones) = l.depth;
 
                 // b. In-range zones only, stock numbering.
-                uintptr_t* heights = reinterpret_cast<uintptr_t*>(kHeightTable);
                 uintptr_t* materials = reinterpret_cast<uintptr_t*>(kMaterialTable);
                 const uint32_t written = BuildBounded(l, [&](int32_t idx, int32_t n) {
                     heights[idx] = g_HeightZone(n);
