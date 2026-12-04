@@ -48,10 +48,9 @@ namespace BZROpenShim::ContextualHud
         // Same for the radar render slot: in for the fade or a post-draw callback.
         std::atomic<bool> g_radarSlotReady{false};
         std::atomic<RadarPostDraw> g_radarPostDraw{nullptr};
-        std::atomic<CommandPanelPostDraw> g_commandPostDraw{nullptr};
-        // Up to kMaxCommandScopes consumers may register render scopes; before
-        // hooks run in registration order and after hooks run in reverse order.
+        // Up to kMaxCommandScopes consumers may register post-draw or render scopes.
         constexpr size_t kMaxCommandScopes = 4;
+        std::atomic<CommandPanelPostDraw> g_commandPostDraw[kMaxCommandScopes] = {};
         std::atomic<CommandPanelBeforeRender> g_commandBefore[kMaxCommandScopes] = {};
         std::atomic<CommandPanelAfterRender> g_commandAfter[kMaxCommandScopes] = {};
         std::atomic<bool> g_keepCompass{false};
@@ -540,8 +539,14 @@ namespace BZROpenShim::ContextualHud
                 // Inside the fade scope, so the consumer's native draws fade
                 // with the panel. EXU's command claim restyles the native
                 // rows itself; a stock-styled extra row would not match.
-                const auto post = g_commandPostDraw.load(std::memory_order_acquire);
-                if (post && !ExternallyOwned(Group::Commands)) CallCommandPostDraw(post,self,g_drawOpacity);
+                if (!ExternallyOwned(Group::Commands))
+                {
+                    for (size_t i = 0; i < kMaxCommandScopes; ++i)
+                    {
+                        if (const auto post = g_commandPostDraw[i].load(std::memory_order_acquire))
+                            CallCommandPostDraw(post, self, g_drawOpacity);
+                    }
+                }
             }
             __finally
             {
@@ -865,13 +870,22 @@ namespace BZROpenShim::ContextualHud
     bool RegisterCommandPanelPostDraw(CommandPanelPostDraw callback)
     {
         if (!callback || !IsCompatibleGameVersion()) return false;
-        CommandPanelPostDraw expected = nullptr;
-        if (!g_commandPostDraw.compare_exchange_strong(expected,callback,std::memory_order_acq_rel) &&
-            expected != callback)
+        size_t slot = kMaxCommandScopes;
+        for (size_t i = 0; i < kMaxCommandScopes; ++i)
+        {
+            CommandPanelPostDraw expected = nullptr;
+            if (g_commandPostDraw[i].compare_exchange_strong(expected, callback, std::memory_order_acq_rel) ||
+                expected == callback)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot >= kMaxCommandScopes)
             return false;
         HookEngine::FrameThreadSitesScope frameSites;
         if (InstallCommandSlot()) return true;
-        g_commandPostDraw.store(nullptr,std::memory_order_release);
+        g_commandPostDraw[slot].store(nullptr, std::memory_order_release);
         Log(L"[HUDFADE] Command panel post-draw not installed: render slot unavailable\n");
         return false;
     }

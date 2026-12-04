@@ -57,6 +57,10 @@ namespace BZROpenShim::Hooks
         using FnPlaySound = int(__cdecl*)(const char* filename, uint32_t, uint32_t, uint32_t);
         using FnUpdateMenuItems = void(__thiscall*)(void* panel);
         using FnInputUpdate = void(__cdecl*)();
+        using FnFontDraw = void(__cdecl*)(void* font, void* pane, int x, int y, const char* text);
+        using FnTextHeight = float(__cdecl*)(void* font, const char* text);
+        using FnTextMeasure = void(__cdecl*)(void* font, const char* text, float* outW, float* outH);
+        using FnFillRect = void(__cdecl*)(void* pane, int x1, int y1, int x2, int y2, uint32_t argb, uint32_t flags);
 
         // ControlPanel field offsets (verified in FUN_004a08e0 / FUN_004a6f00 / FUN_004a6f70).
         constexpr size_t kSelectListOffset = 0x1C;
@@ -68,9 +72,16 @@ namespace BZROpenShim::Hooks
         constexpr size_t kCurrentItemOffset = 0x117C;
         constexpr size_t kItemSelectedOffset = 0x1188;
         constexpr size_t kItemEverAvailableOffset = 0x1190;
+        constexpr size_t kPanelStateOffset = 0x11A0; // 2 = Root menu ("Unit Types")
         constexpr size_t kCanCommandSlot = 14;
         constexpr size_t kClassOdfOffset = 0x30;
         constexpr size_t kClassOdfChars = 8;
+        constexpr size_t kClassUnitNameOffset = 0x64;
+        constexpr size_t kClassUnitNameChars = 0x20;
+        constexpr uint32_t kKeyCapArgb = 0xFFFFFFFFu;
+        constexpr uint32_t kKeyGlyphArgb = 0xFF000000u;
+        constexpr uint32_t kGroupRowTextArgb = 0xFF28FF28u;
+        constexpr float kKeyCapZStep = 0.01f;
 
         // Offsets from HudFadeCommandInputs (0x00919870) in native-input-actions.csv.
         constexpr size_t kInpCmdMulti = 0x05;       // 0x00919875
@@ -109,6 +120,20 @@ namespace BZROpenShim::Hooks
         uint32_t g_PlaySoundAddr = 0;
         uint32_t g_UpdateMenuItemsAddr = 0;
         uint32_t g_InputUpdateAddr = 0;
+        // Optional root-menu post-draw rows (F1-F10 list in lower half of left Command Panel).
+        uint32_t g_PanelPaneAddr = 0;
+        uint32_t g_PanelFontAddr = 0;
+        uint32_t g_PanelAltLayoutAddr = 0;
+        uint32_t g_PanelAnchorsAddr = 0;
+        uint32_t g_PanelKeyInsetAddr = 0;
+        uint32_t g_PanelFontDrawAddr = 0;
+        uint32_t g_PanelTextHeightAddr = 0;
+        uint32_t g_PanelTextMeasureAddr = 0;
+        uint32_t g_PanelFillAddr = 0;
+        uint32_t g_SpriteZAddr = 0;
+        uint32_t g_UnitNameGuardAddr = 0;
+        bool g_PanelDrawReady = false;
+        std::atomic<bool> g_PostDrawPending{ false };
 
         FnGetObj g_FnGetObj = nullptr;
         FnGetTeam g_FnGetTeam = nullptr;
@@ -289,6 +314,200 @@ namespace BZROpenShim::Hooks
             }
             out[len] = '\0';
             return len > 0;
+        }
+
+        bool SafeReadDisplayName(void* obj, uintptr_t& outClassKey, char out[kClassUnitNameChars + 1])
+        {
+            outClassKey = 0;
+            out[0] = '\0';
+            if (!obj)
+                return false;
+            void* sub = reinterpret_cast<uint8_t*>(obj) + kGameObjectClassSubObjOffset;
+            void* vtable = ReadPtr(reinterpret_cast<uintptr_t>(sub));
+            void* fn = vtable ? ReadPtr(reinterpret_cast<uintptr_t>(vtable)) : nullptr;
+            if (!fn)
+                return false;
+            void* cls = nullptr;
+            __try { cls = reinterpret_cast<FnGetClass>(fn)(sub); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            if (!cls)
+                return false;
+            outClassKey = reinterpret_cast<uintptr_t>(cls);
+            char raw[kClassUnitNameChars] = {};
+            if (ReadBytes(outClassKey + kClassUnitNameOffset, raw, sizeof(raw)))
+            {
+                size_t len = 0;
+                for (size_t i = 0; i < kClassUnitNameChars && raw[i] != '\0'; ++i)
+                {
+                    const unsigned char ch = static_cast<unsigned char>(raw[i]);
+                    if (ch >= 0x20 && ch < 0x7F)
+                        out[len++] = raw[i];
+                }
+                while (len > 0 && out[len - 1] == ' ')
+                    --len;
+                out[len] = '\0';
+            }
+            if (out[0] == '\0')
+            {
+                char odf[kClassOdfChars + 1] = {};
+                if (SafeReadOdf(obj, odf))
+                    strncpy_s(out, kClassUnitNameChars + 1, odf, _TRUNCATE);
+                else
+                    strncpy_s(out, kClassUnitNameChars + 1, "Unit", _TRUNCATE);
+            }
+            return true;
+        }
+
+        Policy::HandleList ReadLiveGroup(uintptr_t panelBase, int g);
+
+        // Draws active F1-F10 groups in the unused lower rows (5..9) of the
+        // left Command Panel whenever the root menu (panelState == 2) is shown.
+        void Bz2RootPanelPostDraw(void* panel, float)
+        {
+            if (!g_Active.load(std::memory_order_acquire) || !g_PanelDrawReady)
+                return;
+            if (reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
+                return;
+
+            int32_t panelState = 0;
+            uint8_t altLayout = 1;
+            int32_t inset = 0;
+            void* pane = nullptr;
+            void* font = nullptr;
+            if (!ReadBytes(g_ControlPanelAddr + kPanelStateOffset, &panelState, sizeof(panelState)) ||
+                panelState != 2)
+                return;
+            if (!ReadBytes(g_PanelAltLayoutAddr, &altLayout, 1) || altLayout != 0)
+                return;
+            if (!ReadBytes(g_PanelKeyInsetAddr, &inset, sizeof(inset)))
+                return;
+            pane = ReadPtr(g_PanelPaneAddr);
+            font = ReadPtr(g_PanelFontAddr);
+            if (!pane || !font)
+                return;
+
+            struct GroupRow
+            {
+                int group = 0;
+                int count = 0;
+                bool mixed = false;
+                char name[kClassUnitNameChars + 1] = {};
+            };
+            GroupRow rows[Policy::kGroupCount] = {};
+            int rowCount = 0;
+
+            for (int g = 0; g < Policy::kGroupCount; ++g)
+            {
+                Policy::HandleList grp = ReadLiveGroup(g_ControlPanelAddr, g);
+                if (grp.count <= 0)
+                    continue;
+                GroupRow r = {};
+                r.group = g;
+                r.count = grp.count;
+                uintptr_t firstCls = 0;
+                for (int i = 0; i < grp.count; ++i)
+                {
+                    uintptr_t cls = 0;
+                    char nm[kClassUnitNameChars + 1] = {};
+                    if (SafeReadDisplayName(SafeGetObj(grp.handles[i]), cls, nm))
+                    {
+                        if (firstCls == 0)
+                        {
+                            firstCls = cls;
+                            std::memcpy(r.name, nm, sizeof(r.name));
+                        }
+                        else if (cls != firstCls)
+                        {
+                            r.mixed = true;
+                        }
+                    }
+                }
+                if (r.name[0] == '\0')
+                    strncpy_s(r.name, "Unit", _TRUNCATE);
+                rows[rowCount++] = r;
+            }
+
+            if (rowCount == 0)
+                return;
+
+            // Rows 5..9 (the 5 free rows beneath 1 Recycler .. 5 Nav Beacons).
+            constexpr int kFirstFreeRow = 5;
+            constexpr int kFreeRowCount = 5;
+            int32_t anchors[kFreeRowCount * 2] = {};
+            if (!ReadBytes(g_PanelAnchorsAddr + kFirstFreeRow * 8, anchors, sizeof(anchors)))
+                return;
+
+            const auto fontDraw = reinterpret_cast<FnFontDraw>(g_PanelFontDrawAddr);
+            const auto textHeight = reinterpret_cast<FnTextHeight>(g_PanelTextHeightAddr);
+            const auto textMeasure = reinterpret_cast<FnTextMeasure>(g_PanelTextMeasureAddr);
+            const auto fillRect = reinterpret_cast<FnFillRect>(g_PanelFillAddr);
+            auto* const fontColour = reinterpret_cast<uint32_t*>(font);
+            auto* const spriteZ = reinterpret_cast<float*>(g_SpriteZAddr);
+
+            uint32_t savedColour = 0;
+            float savedZ = 0.0f;
+            bool colourSaved = false;
+            bool zSaved = false;
+
+            __try
+            {
+                savedColour = *fontColour;
+                colourSaved = true;
+                savedZ = *spriteZ;
+                zSaved = true;
+
+                const int drawCount = (rowCount <= kFreeRowCount) ? rowCount : (kFreeRowCount - 1);
+                for (int i = 0; i < drawCount; ++i)
+                {
+                    const int ax = anchors[i * 2];
+                    const int ay = anchors[i * 2 + 1];
+                    char keyBuf[8] = {};
+                    _snprintf_s(keyBuf, _TRUNCATE, "F%d", rows[i].group + 1);
+                    char labelBuf[64] = {};
+                    _snprintf_s(labelBuf, _TRUNCATE, "%dx %s%s",
+                                rows[i].count, rows[i].name, rows[i].mixed ? "+" : "");
+
+                    float keyW = 0.0f, keyH = 0.0f;
+                    textMeasure(font, keyBuf, &keyW, &keyH);
+                    const float lineH = textHeight(font, labelBuf);
+                    const int capH = static_cast<int>(lineH + 2.0f);
+                    const int capW = static_cast<int>(keyW + 6.0f);
+                    const int capRight = ax - inset;
+                    const int capLeft = capRight - capW;
+                    const int capTop = ay - capH / 2;
+                    const int capBot = capTop + capH;
+
+                    // White key cap one z-step behind black key text.
+                    *spriteZ = savedZ + kKeyCapZStep;
+                    fillRect(pane, capLeft, capTop, capRight, capBot, kKeyCapArgb, 0);
+                    *spriteZ = savedZ;
+
+                    *fontColour = kKeyGlyphArgb;
+                    fontDraw(font, pane, capLeft + (capW - static_cast<int>(keyW)) / 2,
+                             ay - static_cast<int>(keyH / 2.0f), keyBuf);
+
+                    *fontColour = kGroupRowTextArgb;
+                    fontDraw(font, pane, ax, ay - static_cast<int>(lineH / 2.0f), labelBuf);
+                }
+
+                if (rowCount > kFreeRowCount)
+                {
+                    const int ax = anchors[(kFreeRowCount - 1) * 2];
+                    const int ay = anchors[(kFreeRowCount - 1) * 2 + 1];
+                    char moreBuf[48] = {};
+                    _snprintf_s(moreBuf, _TRUNCATE, "+%d more (F1-F10)", rowCount - drawCount);
+                    const float lineH = textHeight(font, moreBuf);
+                    *fontColour = kGroupRowTextArgb;
+                    fontDraw(font, pane, ax, ay - static_cast<int>(lineH / 2.0f), moreBuf);
+                }
+            }
+            __finally
+            {
+                if (colourSaved)
+                    *fontColour = savedColour;
+                if (zSaved)
+                    *spriteZ = savedZ;
+            }
         }
 
         bool ControlPanelIdentityOk()
@@ -1107,8 +1326,30 @@ namespace BZROpenShim::Hooks
 
             g_HooksReady = true;
             g_ScopePending.store(true, std::memory_order_release);
-            Log(L"[BZ2CTRL] hooks installed (ControlPanel=0x%08X, UpdateMenuItems=0x%08X, InputUpdate=0x%08X)\n",
-                g_ControlPanelAddr, g_UpdateMenuItemsAddr, g_InputUpdateAddr);
+
+            // Optional rows for drawing F1-F10 group rows inside the empty lower
+            // half of the left Command Panel while on the root menu.
+            const HookEngine::EngineRow panelRows[] = {
+                { "HudPaneBuffer", &g_PanelPaneAddr },
+                { "UiFontContext", &g_PanelFontAddr },
+                { "CommandMenuAltLayoutFlag", &g_PanelAltLayoutAddr },
+                { "CommandMenuRowAnchors", &g_PanelAnchorsAddr },
+                { "CommandMenuKeyInset", &g_PanelKeyInsetAddr },
+                { "HudFadeFont", &g_PanelFontDrawAddr },
+                { "CommandMenuTextHeight", &g_PanelTextHeightAddr },
+                { "CommandMenuTextMeasure", &g_PanelTextMeasureAddr },
+                { "HudFillRect", &g_PanelFillAddr },
+                { "HudSpriteZ", &g_SpriteZAddr },
+                { "GroupStripUnitNameRead", &g_UnitNameGuardAddr },
+            };
+            if (HookEngine::BindEngineRows("BZ2 control scheme (root panel draw)", panelRows))
+            {
+                g_PanelDrawReady = true;
+                g_PostDrawPending.store(true, std::memory_order_release);
+            }
+
+            Log(L"[BZ2CTRL] hooks installed (ControlPanel=0x%08X, UpdateMenuItems=0x%08X, InputUpdate=0x%08X, panelDraw=%d)\n",
+                g_ControlPanelAddr, g_UpdateMenuItemsAddr, g_InputUpdateAddr, g_PanelDrawReady ? 1 : 0);
             return true;
         }
     }
@@ -1191,6 +1432,14 @@ namespace BZROpenShim::Hooks
                                      "Unavailable: command panel render scope could not be registered.");
             }
             RefreshBz2ControlSchemeState();
+        }
+
+        if (g_PostDrawPending.exchange(false, std::memory_order_acq_rel))
+        {
+            if (ContextualHud::RegisterCommandPanelPostDraw(&Bz2RootPanelPostDraw))
+                Log(L"[BZ2CTRL] root panel F1-F10 post-draw registered\n");
+            else
+                Log(L"[BZ2CTRL] root panel F1-F10 post-draw unavailable\n");
         }
 
         if (!g_Active.load(std::memory_order_acquire))
