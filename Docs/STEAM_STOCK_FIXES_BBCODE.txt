@@ -52,6 +52,10 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed the host's sniper kills not being scored or announced. Stock scores a snipe only when the victim belongs to another player's machine, so a snipe of a craft the sniping machine owns removes the pilot with no kill message and no score.
 [*] Fixed the Lua [code]ObjectiveObjects()[/code] iterator returning the first objective forever or freezing the game. The stock iterator never advances its position (a loop-counter bug carried over from 1.5).
 [*] Fixed players with non-ASCII UTF-8 characters in their Steam profile name (such as "DFØ:") getting stuck on "Not Ready (Yet)" and unable to join multiplayer invites. Stock's JSON serializer passed signed chars to locale-dependent isprint(), splitting or corrupting UTF-8 names during BZRNet authorization.
+[*] Fixed Lua [code]GetWeaponClass()[/code], [code]GetBase()[/code] and [code]GetPilotClass()[/code] returning 8-byte null-padded strings for names shorter than 8 characters. Stock passed a hardcoded length of 8 to Lua instead of stopping at the terminating null byte as [code]GetOdf()[/code] does.
+[*] Fixed Lua [code]HoppedOutOf()[/code] always returning nothing. Stock pushed the vehicle handle onto the Lua stack and then returned a result count of 0 instead of 1.
+[*] Fixed Lua whole-vector assignments to matrix fields ([code]m.right[/code], [code]m.up[/code], [code]m.front[/code], [code]m.posit[/code]) silently doing nothing. Stock read Lua stack index 2 (the field name) instead of index 3 (the vector value).
+[*] Fixed Lua [code]GetPlayerHandle(team)[/code] always returning nil when given a team number. Stock looked up [code]Team::slots[0][/code], which the engine never populates; it now resolves the local player or a live user-controlled craft on that team.
 [/list]
 
 [h2]Crashes[/h2]

@@ -336,6 +336,7 @@
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
     <ClCompile Include="src\patches\lua_send_length.cpp" />
     <ClCompile Include="src\patches\objective_objects_fix.cpp" />
+    <ClCompile Include="src\patches\lua_api_fixes.cpp" />
     <ClCompile Include="src\patches\mp_mission_end_sync.cpp" />
     <ClCompile Include="src\patches\mp_splinter_sync.cpp" />
     <ClCompile Include="src\patches\mp_lives_infinite.cpp" />
@@ -648,6 +649,8 @@
     <ClInclude Include="include\engine_globals.h" />
     <ClInclude Include="include\iat_patch.h" />
     <ClInclude Include="include\lua_formation_fix.h" />
+    <ClInclude Include="include\lua_api_fixes.h" />
+    <ClInclude Include="include\lua_api_fixes_install.h" />
     <ClInclude Include="include\lua_formation_fix_install.h" />
     <ClInclude Include="include\lua_getindependence_guard.h" />
     <ClInclude Include="include\lua_getindependence_guard_install.h" />

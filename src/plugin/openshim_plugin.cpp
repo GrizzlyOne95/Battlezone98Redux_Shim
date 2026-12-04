@@ -83,6 +83,7 @@
 #include "sniper_kill_credit_install.h"
 #include "lua_send_length_install.h"
 #include "objective_objects_fix_install.h"
+#include "lua_api_fixes_install.h"
 #include "mp_mission_end_sync_install.h"
 #include "os_version_handshake.h"
 #include "mp_splinter_sync_install.h"
@@ -278,6 +279,13 @@ static unsigned __stdcall PatchThreadProc(void*)
     // rewritten in place to walk the list top down. Byte-guarded and fail-closed;
     // [Fixes] ObjectiveObjectsIterator = 0 leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::ObjectiveObjectsFix::InstallObjectiveObjectsFixIfPossible());
+
+    // Four stock Lua API defects: null-padded strings in GetWeaponClass/GetBase/
+    // GetPilotClass, HoppedOutOf returning 0 instead of 1, MAT_3D.__newindex
+    // checking stack index 2 instead of 3 for right/up/front/posit, and
+    // GetPlayerHandle(team) reading the unpopulated Team::slots[0]. Each fix is
+    // byte-guarded and fail-closed; [Fixes] LuaApiStockFixes = 0 disables them.
+    PATCH_STAGE(BZROpenShim::LuaApiFixes::InstallLuaApiFixesIfPossible());
 
     // Stock multiplayer carries no mission-end message: when only the host's
     // script calls SucceedMission/FailMission, guests run on forever. The host

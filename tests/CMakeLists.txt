@@ -679,6 +679,10 @@ openshim_add_test(objective_objects_fix_tests STD 14 SOURCES
     objective_objects_fix_tests.cpp
 )
 
+openshim_add_test(lua_api_fixes_tests STD 14 SOURCES
+    lua_api_fixes_tests.cpp
+)
+
 openshim_add_test(lua_handle_sync_tests STD 14 SOURCES
     lua_handle_sync_tests.cpp
 )
