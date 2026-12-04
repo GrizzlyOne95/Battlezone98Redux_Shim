@@ -1541,6 +1541,16 @@ namespace BZROpenShim
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 
+        // [Gameplay] Bz2ControlScheme: full BZ2/BZCC control scheme parity.
+        void InstallBz2ControlSchemeIfPossible();
+        void ReloadBz2ControlSchemeConfig();
+        void RefreshBz2ControlSchemeState();
+        void ResetBz2ControlScheme();
+        void TickBz2ControlScheme();
+        bool IsBz2ControlSchemeActive();
+        int Bz2ControlSchemeMemberGroup();
+        void TogglePlayerHeadlightsFromHotkey();
+
         // --- RTS command extras (rts_commands.cpp) -----------------------------
         // Remote target, building cycle, smart command menu, smart
         // Repair/Reload, area select and Hold (Docs/RTS_COMMANDS.md).

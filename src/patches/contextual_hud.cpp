@@ -49,8 +49,11 @@ namespace BZROpenShim::ContextualHud
         std::atomic<bool> g_radarSlotReady{false};
         std::atomic<RadarPostDraw> g_radarPostDraw{nullptr};
         std::atomic<CommandPanelPostDraw> g_commandPostDraw{nullptr};
-        std::atomic<CommandPanelBeforeRender> g_commandBefore{nullptr};
-        std::atomic<CommandPanelAfterRender> g_commandAfter{nullptr};
+        // Up to kMaxCommandScopes consumers may register render scopes; before
+        // hooks run in registration order and after hooks run in reverse order.
+        constexpr size_t kMaxCommandScopes = 4;
+        std::atomic<CommandPanelBeforeRender> g_commandBefore[kMaxCommandScopes] = {};
+        std::atomic<CommandPanelAfterRender> g_commandAfter[kMaxCommandScopes] = {};
         std::atomic<bool> g_keepCompass{false};
         std::atomic<uint32_t> g_externalOwner{0};
         std::atomic<float> g_opacity[kGroups] = {1,1,1,1,1,1,1};
@@ -514,11 +517,20 @@ namespace BZROpenShim::ContextualHud
         void __fastcall CommandDraw(void* self, void*)
         {
             if (g_commandsReady.load(std::memory_order_acquire)) UpdateCommandOpacity(self);
-            // Outside the fade scope: the render scope changes engine state
-            // the stock render reads, it draws nothing itself.
-            const auto before = g_commandBefore.load(std::memory_order_acquire);
-            const auto after = g_commandAfter.load(std::memory_order_acquire);
-            const bool scoped = before && after && CallCommandBefore(before,self);
+            // Outside the fade scope: the render scopes change engine state
+            // the stock render reads, drawing nothing themselves.
+            CommandPanelAfterRender activeAfter[kMaxCommandScopes] = {};
+            bool scoped[kMaxCommandScopes] = {};
+            for (size_t i = 0; i < kMaxCommandScopes; ++i)
+            {
+                const auto before = g_commandBefore[i].load(std::memory_order_acquire);
+                const auto after = g_commandAfter[i].load(std::memory_order_acquire);
+                if (before && after && CallCommandBefore(before, self))
+                {
+                    activeAfter[i] = after;
+                    scoped[i] = true;
+                }
+            }
             const float previous = BeginDraw(Group::Commands);
             // Rendering also processes native command input, selection and
             // menu sounds. Always execute it, including when alpha is zero.
@@ -535,7 +547,11 @@ namespace BZROpenShim::ContextualHud
             {
                 EndDraw(previous);
                 // Also on a fault unwinding through the stock render.
-                if (scoped) CallCommandAfter(after,self);
+                for (size_t i = kMaxCommandScopes; i > 0; --i)
+                {
+                    if (scoped[i - 1])
+                        CallCommandAfter(activeAfter[i - 1], self);
+                }
             }
         }
 
@@ -875,15 +891,24 @@ namespace BZROpenShim::ContextualHud
     bool RegisterCommandPanelRenderScope(CommandPanelBeforeRender before, CommandPanelAfterRender after)
     {
         if (!before || !after || !IsCompatibleGameVersion()) return false;
-        CommandPanelBeforeRender expected = nullptr;
-        if (!g_commandBefore.compare_exchange_strong(expected,before,std::memory_order_acq_rel) &&
-            expected != before)
+        size_t slot = kMaxCommandScopes;
+        for (size_t i = 0; i < kMaxCommandScopes; ++i)
+        {
+            CommandPanelBeforeRender expected = nullptr;
+            if (g_commandBefore[i].compare_exchange_strong(expected, before, std::memory_order_acq_rel) ||
+                expected == before)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot >= kMaxCommandScopes)
             return false;
         // The wrapper runs `before` only once `after` is set too.
-        g_commandAfter.store(after,std::memory_order_release);
+        g_commandAfter[slot].store(after, std::memory_order_release);
         HookEngine::FrameThreadSitesScope frameSites;
         if (InstallCommandSlot()) return true;
-        g_commandBefore.store(nullptr,std::memory_order_release);
+        g_commandBefore[slot].store(nullptr, std::memory_order_release);
         Log(L"[HUDFADE] Command panel render scope not installed: render slot unavailable\n");
         return false;
     }

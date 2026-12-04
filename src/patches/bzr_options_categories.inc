@@ -64,7 +64,7 @@ static const char* const kShimCategoryPalette[] = {
 static const char* const kShimCategoryControls[] = {
     kShimRowKeyBindings, "Custom Keybinds", "Raw Mouse Input", "Input Smoothing",
     "Satellite Zoom", "Satellite Pan", "Editor Placement", "Background Mouse",
-    "Auto Group", "Group Member Menu", "Group Strip",
+    "Auto Group", "Group Member Menu", "Group Strip", "BZ2 Control Scheme",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",

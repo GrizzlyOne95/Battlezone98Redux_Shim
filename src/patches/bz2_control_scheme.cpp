@@ -1,0 +1,1227 @@
+// bz2_control_scheme.cpp
+// BZR Open Shim - Full Battlezone II / BZCC control scheme parity.
+// [Gameplay] Bz2ControlScheme, default OFF (opt-in, switchable in Options -> Controls).
+// Pure rules: include/bz2_control_scheme_policy.h
+// Unit tests: tests/bz2_control_scheme_policy_tests.cpp
+//
+// Fully separated from stock BZ98 Redux: when OFF, all hooks pass straight
+// through untouched and toggling OFF restores stock menus and keybinds on the
+// very next frame without modifying input.map on disk.
+//
+// Engine touch points (all bound via scripts/patches.json rows, fail-closed):
+//   * ContextualHud::RegisterCommandPanelRenderScope (ControlPanel::Render 0x004A08E0):
+//     - Swaps MENU_ITEM[0..8] (0x008E7990), SAT_IDX (0x008E7BE4) and NAV_IDX
+//       (0x008E7BF4) to BZ2 layout (1 Recycler, 2 Factory, 3 Armory, 4 Satellite,
+//       5 Nav Beacons; Offense/Defense/Utility/Constructor decoupled into F1-F10)
+//       for the duration of Render only, restored unconditionally in __finally.
+//     - Intercepts group_select_0..9 (F1-F10) for BZ2 additive toggle and
+//       Ctrl+F1-F10 move / Split Group member list, plus ` (~) for Nav / Select Single.
+//   * ControlPanelUpdateMenuItems (0x004A6F70, JMP5 detour):
+//     - Remaps unit command ModeList at ControlPanel +0x113C to BZ2 slot order
+//       (1 Follow Me, 2 Go To Nav, 3 Attack/Role, 4 Defend, 5 Pick Me Up, 6 Hunt,
+//        7-9 Repair/Reload/Cloak/FollowClose, 0 Recycle). Producer/Armory/Rig
+//       build menus are untouched.
+//   * InputUpdateHook (0x006210A0, JMP5 detour):
+//     - Post-processes the per-frame action bytes at 0x00919870..0x009198F2 for
+//       BZ2 keybinds (F1-F10 groups, LeftShift cmd_multi, C deploy, K weapon_link,
+//       L headlights, N drop_beacon, R radar toggle, ` nav/select-single,
+//       Ctrl+C/Ctrl+R satellite center) without touching input.map on disk.
+#include "bz2_control_scheme_policy.h"
+#include "bzr_hooks_internal.h"
+#include "bzr_options_ui.h"
+#include "contextual_hud.h"
+#include "engine_globals.h"
+#include "game_state.h"
+#include "hook_engine.h"
+#include "patcher.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+
+namespace BZROpenShim::Hooks
+{
+    namespace
+    {
+        namespace Policy = Bz2ControlSchemePolicy;
+
+        using FnGetObj = void*(__cdecl*)(uint32_t handle);
+        using FnGetHandle = uint32_t(__thiscall*)(void* obj);
+        using FnCanCommand = bool(__thiscall*)(void* obj);
+        using FnGetClass = void*(__thiscall*)(void* sub);
+        using FnGetTeam = void*(__cdecl*)();
+        using FnSelectNone = void(__thiscall*)(void* panel);
+        using FnSetSelected = void(__thiscall*)(void* obj, bool on);
+        using FnPlaySound = int(__cdecl*)(const char* filename, uint32_t, uint32_t, uint32_t);
+        using FnUpdateMenuItems = void(__thiscall*)(void* panel);
+        using FnInputUpdate = void(__cdecl*)();
+
+        // ControlPanel field offsets (verified in FUN_004a08e0 / FUN_004a6f00 / FUN_004a6f70).
+        constexpr size_t kSelectListOffset = 0x1C;
+        constexpr size_t kSelectNumOffset = 0x188;
+        constexpr size_t kGroupListOffset = 0x18C;
+        constexpr size_t kGroupStride = 0x16C;
+        constexpr size_t kGroupNumOffset = 0xFC4;
+        constexpr size_t kModeListOffset = 0x113C;
+        constexpr size_t kCurrentItemOffset = 0x117C;
+        constexpr size_t kItemSelectedOffset = 0x1188;
+        constexpr size_t kItemEverAvailableOffset = 0x1190;
+        constexpr size_t kCanCommandSlot = 14;
+        constexpr size_t kClassOdfOffset = 0x30;
+        constexpr size_t kClassOdfChars = 8;
+
+        // Offsets from HudFadeCommandInputs (0x00919870) in native-input-actions.csv.
+        constexpr size_t kInpCmdMulti = 0x05;       // 0x00919875
+        constexpr size_t kInpCenterPlayer = 0x06;   // 0x00919876
+        constexpr size_t kInpCenterRecycler = 0x07; // 0x00919877
+        constexpr size_t kInpMenuBack = 0x1B;       // 0x0091988B
+        constexpr size_t kInpMenuCycle = 0x1D;      // 0x0091988D
+        constexpr size_t kInpGroupSelect0 = 0x20;   // 0x00919890..0x00919899
+        constexpr size_t kInpPitchUp = 0x4C;        // 0x009198BC
+        constexpr size_t kInpWeaponLink = 0x53;     // 0x009198C3
+        constexpr size_t kInpWeaponSelect0 = 0x55;  // 0x009198C5..0x009198C9
+        constexpr size_t kInpDeploy = 0x5C;         // 0x009198CC
+        constexpr size_t kInpCycleBeacon = 0x60;    // 0x009198D0
+        constexpr size_t kInpDropBeacon = 0x61;     // 0x009198D1
+        constexpr size_t kInpSuppressed = 0x88;     // 0x009198F8 (chat/text input suppressed)
+        constexpr size_t kViewRecordCurrentViewOffset = 8; // 3 = Satellite / OverView
+
+        constexpr ULONGLONG kAutoGroupPeriodMs = 250;
+        constexpr int kMaxInstallAttempts = 40;
+
+        // Bound engine addresses.
+        uint32_t g_ControlPanelAddr = 0;
+        uint32_t g_ControlPanelVtableAddr = 0;
+        uint32_t g_MenuItemsAddr = 0;
+        uint32_t g_SatIdxAddr = 0;
+        uint32_t g_NavIdxAddr = 0;
+        uint32_t g_InputsAddr = 0;
+        uint32_t g_EditModeFlagAddr = 0;
+        uint32_t g_ViewRecordAddr = 0;
+        uint32_t g_RadarFlagAddr = 0;
+        uint32_t g_GetObjAddr = 0;
+        uint32_t g_GetTeamAddr = 0;
+        uint32_t g_TeamGetSlotAddr = 0;
+        uint32_t g_SelectNoneAddr = 0;
+        uint32_t g_SetSelectedAddr = 0;
+        uint32_t g_PlaySoundAddr = 0;
+        uint32_t g_UpdateMenuItemsAddr = 0;
+        uint32_t g_InputUpdateAddr = 0;
+
+        FnGetObj g_FnGetObj = nullptr;
+        FnGetTeam g_FnGetTeam = nullptr;
+        FnSelectNone g_FnSelectNone = nullptr;
+        FnSetSelected g_FnSetSelected = nullptr;
+        FnPlaySound g_FnPlaySound = nullptr;
+        FnUpdateMenuItems g_OrigUpdateMenuItems = nullptr;
+        FnInputUpdate g_OrigInputUpdate = nullptr;
+
+        uint8_t* g_UpdateMenuItemsTrampoline = nullptr;
+        uint8_t* g_InputUpdateTrampoline = nullptr;
+
+        bool g_ConfigRead = false;
+        bool g_Enabled = false;
+        bool g_HooksReady = false;
+        std::atomic<bool> g_ScopePending{ false };
+        std::atomic<bool> g_ScopeInstalled{ false };
+        std::atomic<bool> g_Active{ false };
+        std::atomic<bool> g_ClearEverAvailablePending{ false };
+        std::atomic<bool> g_GravePressedPending{ false };
+        std::atomic<int> g_MemberGroup{ -1 };
+        int g_InstallAttempts = 0;
+        ULONGLONG g_LastAutoGroupTick = 0;
+        volatile long g_LogBudget = 32;
+
+        // Per-frame guard so UpdateMenuItemsHook remaps once per Render call
+        // even though ControlPanel::Render calls FUN_004a6f70 twice.
+        bool g_RemappedThisFrame = false;
+
+        enum class MemberMode
+        {
+            None,
+            SplitGroup,
+            SelectSingle,
+        };
+        MemberMode g_MemberMode = MemberMode::None;
+        uint32_t g_SelectSingleHandles[Policy::kMemberMenuCapacity] = {};
+        int g_SelectSingleCount = 0;
+
+        // Saved state for BeforeRender / AfterRender scope (frame thread only).
+        struct RenderScopeSave
+        {
+            bool active = false;
+            Policy::MenuItemEntry stockMenu[Policy::kRootMenuCount] = {};
+            int32_t stockSatIdx = 8;
+            int32_t stockNavIdx = 3;
+            bool slotsSwapped = false;
+            void* team = nullptr;
+            void* savedTeamSlots[Policy::kMemberMenuCapacity] = {};
+        };
+        RenderScopeSave g_RenderSave;
+
+        // Edge-tracking for BZ2 keys in InputUpdateHook (game thread only).
+        struct KeyEdgeState
+        {
+            bool fKey[Policy::kGroupCount] = {};
+            bool keyC = false;
+            bool keyK = false;
+            bool keyL = false;
+            bool keyN = false;
+            bool keyR = false;
+            bool keyGrave = false;
+        };
+        KeyEdgeState g_PrevKeys;
+
+        void LogBudgeted(const wchar_t* fmt, ...)
+        {
+            if (InterlockedDecrement(&g_LogBudget) < 0)
+                return;
+            wchar_t buffer[384];
+            va_list args;
+            va_start(args, fmt);
+            _vsnwprintf_s(buffer, _TRUNCATE, fmt, args);
+            va_end(args);
+            Log(L"%ls", buffer);
+        }
+
+        // ---- fault-safe memory helpers (no C++ objects inside __try) --------
+
+        void* ReadPtr(uintptr_t addr)
+        {
+            if (addr < 0x10000)
+                return nullptr;
+            __try { return *reinterpret_cast<void* const*>(addr); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        }
+
+        bool ReadBytes(uintptr_t addr, void* out, size_t size)
+        {
+            if (addr < 0x10000)
+                return false;
+            __try { std::memcpy(out, reinterpret_cast<const void*>(addr), size); return true; }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        bool WriteBytes(uintptr_t addr, const void* data, size_t size)
+        {
+            if (addr < 0x10000)
+                return false;
+            __try { std::memcpy(reinterpret_cast<void*>(addr), data, size); return true; }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        void* SafeGetObj(uint32_t handle)
+        {
+            if (!g_FnGetObj || handle == 0)
+                return nullptr;
+            __try { return g_FnGetObj(handle); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        }
+
+        uint32_t SafeGetHandle(void* obj)
+        {
+            const auto fn = reinterpret_cast<FnGetHandle>(g_GameObjectGetHandleAddr);
+            if (!fn || !obj)
+                return 0;
+            __try { return fn(obj); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+        }
+
+        bool SafeCanCommand(void* obj)
+        {
+            void* vtable = ReadPtr(reinterpret_cast<uintptr_t>(obj));
+            void* fn = vtable ? ReadPtr(reinterpret_cast<uintptr_t>(vtable) + kCanCommandSlot * sizeof(void*)) : nullptr;
+            if (!fn)
+                return false;
+            __try { return reinterpret_cast<FnCanCommand>(fn)(obj); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        void SafeSetSelected(void* obj, bool on)
+        {
+            if (!g_FnSetSelected || !obj)
+                return;
+            __try { g_FnSetSelected(obj, on); }
+            __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+
+        void SafeSelectNone(void* panel)
+        {
+            if (!g_FnSelectNone || !panel)
+                return;
+            __try { g_FnSelectNone(panel); }
+            __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+
+        void SafePlaySound(const char* wav)
+        {
+            if (!g_FnPlaySound || !wav)
+                return;
+            __try { g_FnPlaySound(wav, 0, 0, 0); }
+            __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+
+        bool SafeReadOdf(void* obj, char out[kClassOdfChars + 1])
+        {
+            out[0] = '\0';
+            if (!obj)
+                return false;
+            void* sub = reinterpret_cast<uint8_t*>(obj) + kGameObjectClassSubObjOffset;
+            void* vtable = ReadPtr(reinterpret_cast<uintptr_t>(sub));
+            void* fn = vtable ? ReadPtr(reinterpret_cast<uintptr_t>(vtable)) : nullptr;
+            if (!fn)
+                return false;
+            void* cls = nullptr;
+            __try { cls = reinterpret_cast<FnGetClass>(fn)(sub); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            if (!cls)
+                return false;
+            char raw[kClassOdfChars] = {};
+            if (!ReadBytes(reinterpret_cast<uintptr_t>(cls) + kClassOdfOffset, raw, sizeof(raw)))
+                return false;
+            size_t len = 0;
+            while (len < kClassOdfChars && raw[len] != '\0')
+            {
+                out[len] = raw[len];
+                ++len;
+            }
+            out[len] = '\0';
+            return len > 0;
+        }
+
+        bool ControlPanelIdentityOk()
+        {
+            const uintptr_t vtable = reinterpret_cast<uintptr_t>(ReadPtr(g_ControlPanelAddr));
+            return vtable != 0 && vtable == g_ControlPanelVtableAddr &&
+                   VtableTypeNameMatches(vtable, ".?AVControlPanel@@");
+        }
+
+        bool IsWorldInteractive()
+        {
+            if (!SatelliteWorldIsLive())
+                return false;
+            if (IsPauseMenuOpen())
+                return false;
+            const ShellUiState ui = ReadShellUiState();
+            if (!ui.readable)
+                return false;
+            if (ui.wrapperActive && ui.screenPresent && IsNonGameplayScreenType(ui.screenType))
+                return false;
+            if (g_EditModeFlagAddr)
+            {
+                uint8_t editFlag = 0;
+                if (ReadBytes(g_EditModeFlagAddr, &editFlag, 1) && editFlag != 0)
+                    return false;
+            }
+            return true;
+        }
+
+        bool IsInSatelliteView()
+        {
+            if (!g_ViewRecordAddr)
+                return false;
+            int32_t view = 0;
+            return ReadBytes(g_ViewRecordAddr + kViewRecordCurrentViewOffset, &view, sizeof(view)) && view == 3;
+        }
+
+        bool IsGameWindowForeground()
+        {
+            HWND fg = GetForegroundWindow();
+            if (!fg)
+                return false;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fg, &pid);
+            return pid == GetCurrentProcessId();
+        }
+
+        // ---- ControlPanel handle list helpers -------------------------------
+
+        Policy::HandleList ReadLiveGroup(uintptr_t panelBase, int g)
+        {
+            Policy::HandleList out = {};
+            int32_t n = 0;
+            if (!ReadBytes(panelBase + kGroupNumOffset + static_cast<size_t>(g) * 4, &n, sizeof(n)))
+                return out;
+            if (n <= 0)
+                return out;
+            if (n > Policy::kGroupCapacity)
+                n = Policy::kGroupCapacity;
+            uint32_t raw[Policy::kGroupCapacity] = {};
+            if (!ReadBytes(panelBase + kGroupListOffset + static_cast<size_t>(g) * kGroupStride,
+                           raw, static_cast<size_t>(n) * 4))
+                return out;
+            for (int i = 0; i < n; ++i)
+            {
+                void* obj = SafeGetObj(raw[i]);
+                if (obj && SafeCanCommand(obj))
+                    out.AppendUnique(raw[i]);
+            }
+            return out;
+        }
+
+        void WriteGroup(uintptr_t panelBase, int g, const Policy::HandleList& list)
+        {
+            const int32_t count = list.count;
+            if (count > 0)
+            {
+                WriteBytes(panelBase + kGroupListOffset + static_cast<size_t>(g) * kGroupStride,
+                           list.handles, static_cast<size_t>(count) * 4);
+            }
+            WriteBytes(panelBase + kGroupNumOffset + static_cast<size_t>(g) * 4, &count, sizeof(count));
+        }
+
+        Policy::HandleList ReadLiveSelection(uintptr_t panelBase)
+        {
+            Policy::HandleList out = {};
+            int32_t n = 0;
+            if (!ReadBytes(panelBase + kSelectNumOffset, &n, sizeof(n)) || n <= 0)
+                return out;
+            if (n > Policy::kGroupCapacity)
+                n = Policy::kGroupCapacity;
+            uint32_t raw[Policy::kGroupCapacity] = {};
+            if (!ReadBytes(panelBase + kSelectListOffset, raw, static_cast<size_t>(n) * 4))
+                return out;
+            for (int i = 0; i < n; ++i)
+            {
+                void* obj = SafeGetObj(raw[i]);
+                if (obj && SafeCanCommand(obj))
+                    out.AppendUnique(raw[i]);
+            }
+            return out;
+        }
+
+        bool IsBaseBuildingObject(void* team, void* obj)
+        {
+            if (!team || !obj)
+                return false;
+            void* slots[3] = {};
+            if (!ReadBytes(reinterpret_cast<uintptr_t>(team) + 4, slots, sizeof(slots)))
+                return false;
+            return obj == slots[0] || obj == slots[1] || obj == slots[2];
+        }
+
+        bool IsSelectionBaseBuilding(void* team, const Policy::HandleList& sel)
+        {
+            if (!team || sel.count <= 0)
+                return false;
+            void* first = SafeGetObj(sel.handles[0]);
+            return IsBaseBuildingObject(team, first);
+        }
+
+        void ApplySelectionToPanel(uintptr_t panelBase,
+                                   const Policy::HandleList& prev,
+                                   const Policy::HandleList& next)
+        {
+            for (int i = 0; i < prev.count; ++i)
+            {
+                if (!next.Contains(prev.handles[i]))
+                {
+                    if (void* obj = SafeGetObj(prev.handles[i]))
+                        SafeSetSelected(obj, false);
+                }
+            }
+            for (int i = 0; i < next.count; ++i)
+            {
+                if (!prev.Contains(next.handles[i]))
+                {
+                    if (void* obj = SafeGetObj(next.handles[i]))
+                        SafeSetSelected(obj, true);
+                }
+            }
+            if (next.count > 0)
+            {
+                WriteBytes(panelBase + kSelectListOffset, next.handles, static_cast<size_t>(next.count) * 4);
+            }
+            const int32_t count = next.count;
+            WriteBytes(panelBase + kSelectNumOffset, &count, sizeof(count));
+            const int32_t neg1 = -1;
+            const uint32_t zero = 0;
+            WriteBytes(panelBase + kCurrentItemOffset, &neg1, sizeof(neg1));
+            WriteBytes(panelBase + kItemSelectedOffset, &zero, sizeof(zero));
+        }
+
+        void ClearMemberMode()
+        {
+            g_MemberMode = MemberMode::None;
+            g_MemberGroup.store(-1, std::memory_order_release);
+            g_SelectSingleCount = 0;
+        }
+
+        // ---- 4 Hz BZ2 auto-grouper (slots 4..34 -> F1..F10) -----------------
+
+        void RunAutoGroupScan()
+        {
+            if (!g_Active.load(std::memory_order_acquire) || !g_HooksReady || !IsWorldInteractive())
+                return;
+            if (!g_FnGetTeam || !ControlPanelIdentityOk())
+                return;
+
+            void* team = nullptr;
+            __try { team = g_FnGetTeam(); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+            if (!team)
+                return;
+
+            const uintptr_t panelBase = g_ControlPanelAddr;
+            Policy::HandleList groups[Policy::kGroupCount];
+            char groupOdfBuf[Policy::kGroupCount][kClassOdfChars + 1] = {};
+            const char* groupOdfs[Policy::kGroupCount] = {};
+            bool groupHomo[Policy::kGroupCount] = {};
+            int groupCounts[Policy::kGroupCount] = {};
+
+            for (int g = 0; g < Policy::kGroupCount; ++g)
+            {
+                int32_t rawN = 0;
+                ReadBytes(panelBase + kGroupNumOffset + static_cast<size_t>(g) * 4, &rawN, sizeof(rawN));
+                groups[g] = ReadLiveGroup(panelBase, g);
+                if (groups[g].count != rawN)
+                    WriteGroup(panelBase, g, groups[g]);
+
+                groupCounts[g] = groups[g].count;
+                groupHomo[g] = true;
+                for (int i = 0; i < groups[g].count; ++i)
+                {
+                    char odf[kClassOdfChars + 1] = {};
+                    if (SafeReadOdf(SafeGetObj(groups[g].handles[i]), odf))
+                    {
+                        if (groupOdfBuf[g][0] == '\0')
+                            std::memcpy(groupOdfBuf[g], odf, sizeof(odf));
+                        else if (!Policy::OdfEqualsIgnoreCase(groupOdfBuf[g], odf))
+                            groupHomo[g] = false;
+                    }
+                }
+                groupOdfs[g] = groupOdfBuf[g][0] ? groupOdfBuf[g] : nullptr;
+            }
+
+            // Scan Team slots 4..34 (Constructor, Offense, Defense, Utility).
+            void* teamSlots[Policy::kMaxMobileUnitTeamSlot - Policy::kMinMobileUnitTeamSlot + 1] = {};
+            if (!ReadBytes(reinterpret_cast<uintptr_t>(team) + static_cast<size_t>(Policy::kMinMobileUnitTeamSlot) * 4,
+                           teamSlots, sizeof(teamSlots)))
+                return;
+
+            for (size_t i = 0; i < sizeof(teamSlots) / sizeof(teamSlots[0]); ++i)
+            {
+                void* obj = teamSlots[i];
+                if (!obj || !SafeCanCommand(obj))
+                    continue;
+                const uint32_t handle = SafeGetHandle(obj);
+                if (handle == 0)
+                    continue;
+
+                bool alreadyGrouped = false;
+                for (int g = 0; g < Policy::kGroupCount; ++g)
+                {
+                    if (groups[g].Contains(handle))
+                    {
+                        alreadyGrouped = true;
+                        break;
+                    }
+                }
+                if (alreadyGrouped)
+                    continue;
+
+                char odf[kClassOdfChars + 1] = {};
+                SafeReadOdf(obj, odf);
+                const int slot = Policy::PickAutoGroupSlot(odf, groupOdfs, groupHomo, groupCounts);
+                if (slot < 0)
+                    continue;
+
+                if (groups[slot].AppendUnique(handle))
+                {
+                    WriteGroup(panelBase, slot, groups[slot]);
+                    groupCounts[slot] = groups[slot].count;
+                    if (groupCounts[slot] == 1 && odf[0] != '\0')
+                    {
+                        std::memcpy(groupOdfBuf[slot], odf, sizeof(odf));
+                        groupOdfs[slot] = groupOdfBuf[slot];
+                        groupHomo[slot] = true;
+                    }
+                    LogBudgeted(L"[BZ2CTRL] auto-grouped teamSlot=%d handle=0x%08X odf=%hs -> F%d (count=%d)\n",
+                                static_cast<int>(Policy::kMinMobileUnitTeamSlot + i),
+                                handle, odf[0] ? odf : "?", slot + 1, groupCounts[slot]);
+                }
+            }
+        }
+
+        // ---- ControlPanel::Render scope (BeforeRender / AfterRender) --------
+
+        bool Bz2BeforeRender(void* panel)
+        {
+            g_RenderSave.active = false;
+            g_RenderSave.slotsSwapped = false;
+            g_RemappedThisFrame = false;
+
+            if (!g_Active.load(std::memory_order_acquire) || !g_HooksReady)
+                return false;
+            if (reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
+                return false;
+            if (!IsWorldInteractive())
+                return false;
+
+            const uintptr_t panelBase = g_ControlPanelAddr;
+
+            // Clear stale stock itemEverAvailable bits once when entering BZ2 mode.
+            if (g_ClearEverAvailablePending.exchange(false, std::memory_order_acq_rel))
+            {
+                const uint32_t zero = 0;
+                const int32_t neg1 = -1;
+                WriteBytes(panelBase + kItemEverAvailableOffset, &zero, sizeof(zero));
+                WriteBytes(panelBase + kCurrentItemOffset, &neg1, sizeof(neg1));
+                WriteBytes(panelBase + kItemSelectedOffset, &zero, sizeof(zero));
+                ClearMemberMode();
+            }
+
+            void* team = nullptr;
+            if (g_FnGetTeam)
+            {
+                __try { team = g_FnGetTeam(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { team = nullptr; }
+            }
+
+            // 1. Intercept F1-F10 group_select_0..9 for BZ2 Toggle / Ctrl+Move / Split.
+            if (g_InputsAddr)
+            {
+                uint8_t groupKeys[Policy::kGroupCount] = {};
+                if (ReadBytes(g_InputsAddr + kInpGroupSelect0, groupKeys, sizeof(groupKeys)))
+                {
+                    int pressedGroup = -1;
+                    for (int g = 0; g < Policy::kGroupCount; ++g)
+                    {
+                        if (groupKeys[g] != 0)
+                        {
+                            pressedGroup = g;
+                            const uint8_t z = 0;
+                            WriteBytes(g_InputsAddr + kInpGroupSelect0 + static_cast<size_t>(g), &z, 1);
+                            break;
+                        }
+                    }
+
+                    if (pressedGroup >= 0)
+                    {
+                        const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+                        Policy::HandleList sel = ReadLiveSelection(panelBase);
+                        const bool baseSel = IsSelectionBaseBuilding(team, sel);
+
+                        Policy::HandleList groups[Policy::kGroupCount];
+                        for (int g = 0; g < Policy::kGroupCount; ++g)
+                            groups[g] = ReadLiveGroup(panelBase, g);
+
+                        if (ctrlDown || (g_MemberMode == MemberMode::SplitGroup && sel.count > 0 && !baseSel))
+                        {
+                            // In BZ2, base buildings cannot be moved into F-groups.
+                            Policy::HandleList movable = baseSel ? Policy::HandleList{} : sel;
+                            const Policy::MoveResult res = Policy::ApplyGroupMove(pressedGroup, movable, groups);
+                            if (res == Policy::MoveResult::Moved)
+                            {
+                                for (int g = 0; g < Policy::kGroupCount; ++g)
+                                    WriteGroup(panelBase, g, groups[g]);
+                                ClearMemberMode();
+                                SafePlaySound("mnu_clik.wav");
+                            }
+                            else if (res == Policy::MoveResult::EnterSplitGroup)
+                            {
+                                SafeSelectNone(panel);
+                                g_MemberMode = MemberMode::SplitGroup;
+                                g_MemberGroup.store(pressedGroup, std::memory_order_release);
+                                const int32_t zeroItem = 0;
+                                const uint32_t bit0 = 1u;
+                                WriteBytes(panelBase + kCurrentItemOffset, &zeroItem, sizeof(zeroItem));
+                                WriteBytes(panelBase + kItemSelectedOffset, &bit0, sizeof(bit0));
+                                SafePlaySound("mnu_next.wav");
+                            }
+                        }
+                        else
+                        {
+                            ClearMemberMode();
+                            Policy::HandleList nextSel = sel;
+                            const Policy::ToggleResult res = Policy::ApplyGroupToggle(groups[pressedGroup], baseSel, nextSel);
+                            if (res == Policy::ToggleResult::AddGroup)
+                            {
+                                ApplySelectionToPanel(panelBase, sel, nextSel);
+                                SafePlaySound("mnu_next.wav");
+                            }
+                            else if (res == Policy::ToggleResult::DeselectGroup)
+                            {
+                                ApplySelectionToPanel(panelBase, sel, nextSel);
+                                SafePlaySound("mnu_back.wav");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Handle ` (~) press: Nav Beacons (root) or Select Single (>1 selected).
+            if (g_GravePressedPending.exchange(false, std::memory_order_acq_rel))
+            {
+                Policy::HandleList sel = ReadLiveSelection(panelBase);
+                int32_t curItem = -1;
+                ReadBytes(panelBase + kCurrentItemOffset, &curItem, sizeof(curItem));
+
+                if (sel.count == 0 && curItem < 0 && team)
+                {
+                    // Check if any nav beacon exists in Team slots 35..44.
+                    void* navs[10] = {};
+                    bool hasNav = false;
+                    if (ReadBytes(reinterpret_cast<uintptr_t>(team) + 35 * 4, navs, sizeof(navs)))
+                    {
+                        for (void* n : navs)
+                        {
+                            if (n != nullptr) { hasNav = true; break; }
+                        }
+                    }
+                    if (hasNav)
+                    {
+                        ClearMemberMode();
+                        const int32_t navRow = Policy::kBz2NavRow;
+                        const uint32_t navBit = 1u << Policy::kBz2NavRow;
+                        WriteBytes(panelBase + kCurrentItemOffset, &navRow, sizeof(navRow));
+                        WriteBytes(panelBase + kItemSelectedOffset, &navBit, sizeof(navBit));
+                        SafePlaySound("mnu_next.wav");
+                    }
+                }
+                else if (sel.count > 1 && !IsSelectionBaseBuilding(team, sel))
+                {
+                    g_SelectSingleCount = (sel.count < Policy::kMemberMenuCapacity) ? sel.count : Policy::kMemberMenuCapacity;
+                    for (int i = 0; i < g_SelectSingleCount; ++i)
+                        g_SelectSingleHandles[i] = sel.handles[i];
+                    SafeSelectNone(panel);
+                    g_MemberMode = MemberMode::SelectSingle;
+                    g_MemberGroup.store(-1, std::memory_order_release);
+                    const int32_t zeroItem = 0;
+                    const uint32_t bit0 = 1u;
+                    WriteBytes(panelBase + kCurrentItemOffset, &zeroItem, sizeof(zeroItem));
+                    WriteBytes(panelBase + kItemSelectedOffset, &bit0, sizeof(bit0));
+                    SafePlaySound("mnu_next.wav");
+                }
+            }
+
+            // 3. Check if an active SplitGroup / SelectSingle member list should close.
+            if (g_MemberMode != MemberMode::None)
+            {
+                int32_t curItem = -1;
+                int32_t selNum = 0;
+                uint8_t menuBack = 0;
+                ReadBytes(panelBase + kCurrentItemOffset, &curItem, sizeof(curItem));
+                ReadBytes(panelBase + kSelectNumOffset, &selNum, sizeof(selNum));
+                if (g_InputsAddr)
+                    ReadBytes(g_InputsAddr + kInpMenuBack, &menuBack, 1);
+
+                const bool leftShift = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
+                if (menuBack != 0 || curItem != 0 || (g_MemberMode == MemberMode::SelectSingle && selNum > 0 && !leftShift))
+                {
+                    ClearMemberMode();
+                }
+            }
+
+            // 4. Save stock MENU_ITEM[0..8], SAT_IDX, NAV_IDX and swap to BZ2 layout.
+            if (!ReadBytes(g_MenuItemsAddr, g_RenderSave.stockMenu, sizeof(g_RenderSave.stockMenu)) ||
+                !ReadBytes(g_SatIdxAddr, &g_RenderSave.stockSatIdx, sizeof(g_RenderSave.stockSatIdx)) ||
+                !ReadBytes(g_NavIdxAddr, &g_RenderSave.stockNavIdx, sizeof(g_RenderSave.stockNavIdx)))
+            {
+                return false;
+            }
+
+            Policy::MenuItemEntry bz2Menu[Policy::kRootMenuCount] = {};
+            int32_t bz2SatIdx = Policy::kBz2SatelliteRow;
+            int32_t bz2NavIdx = Policy::kBz2NavRow;
+            Policy::BuildBz2RootMenu(g_RenderSave.stockMenu, bz2Menu, bz2SatIdx, bz2NavIdx);
+
+            // If SplitGroup or SelectSingle is open, temporarily overlay row 0 -> Team slots 5..14
+            // with the member objects so stock ControlPanel renders and handles 1-0 clicks natively.
+            if (g_MemberMode != MemberMode::None && team)
+            {
+                void* memberObjs[Policy::kMemberMenuCapacity] = {};
+                int memberCount = 0;
+
+                if (g_MemberMode == MemberMode::SplitGroup)
+                {
+                    const int g = g_MemberGroup.load(std::memory_order_acquire);
+                    if (g >= 0 && g < Policy::kGroupCount)
+                    {
+                        Policy::HandleList grp = ReadLiveGroup(panelBase, g);
+                        for (int i = 0; i < grp.count && memberCount < Policy::kMemberMenuCapacity; ++i)
+                        {
+                            if (void* obj = SafeGetObj(grp.handles[i]))
+                                memberObjs[memberCount++] = obj;
+                        }
+                    }
+                }
+                else if (g_MemberMode == MemberMode::SelectSingle)
+                {
+                    for (int i = 0; i < g_SelectSingleCount && memberCount < Policy::kMemberMenuCapacity; ++i)
+                    {
+                        void* obj = SafeGetObj(g_SelectSingleHandles[i]);
+                        if (obj && SafeCanCommand(obj))
+                            memberObjs[memberCount++] = obj;
+                    }
+                }
+
+                if (memberCount > 0 &&
+                    ReadBytes(reinterpret_cast<uintptr_t>(team) + 5 * 4,
+                              g_RenderSave.savedTeamSlots, sizeof(g_RenderSave.savedTeamSlots)))
+                {
+                    g_RenderSave.team = team;
+                    g_RenderSave.slotsSwapped = WriteBytes(reinterpret_cast<uintptr_t>(team) + 5 * 4,
+                                                           memberObjs, sizeof(memberObjs));
+                    if (g_RenderSave.slotsSwapped)
+                    {
+                        bz2Menu[0] = g_RenderSave.stockMenu[Policy::kStockOffenseRow];
+                    }
+                }
+                else
+                {
+                    ClearMemberMode();
+                }
+            }
+
+            if (!WriteBytes(g_MenuItemsAddr, bz2Menu, sizeof(bz2Menu)) ||
+                !WriteBytes(g_SatIdxAddr, &bz2SatIdx, sizeof(bz2SatIdx)) ||
+                !WriteBytes(g_NavIdxAddr, &bz2NavIdx, sizeof(bz2NavIdx)))
+            {
+                // Roll back partially written state.
+                WriteBytes(g_MenuItemsAddr, g_RenderSave.stockMenu, sizeof(g_RenderSave.stockMenu));
+                WriteBytes(g_SatIdxAddr, &g_RenderSave.stockSatIdx, sizeof(g_RenderSave.stockSatIdx));
+                WriteBytes(g_NavIdxAddr, &g_RenderSave.stockNavIdx, sizeof(g_RenderSave.stockNavIdx));
+                if (g_RenderSave.slotsSwapped && g_RenderSave.team)
+                {
+                    WriteBytes(reinterpret_cast<uintptr_t>(g_RenderSave.team) + 5 * 4,
+                               g_RenderSave.savedTeamSlots, sizeof(g_RenderSave.savedTeamSlots));
+                    g_RenderSave.slotsSwapped = false;
+                }
+                return false;
+            }
+
+            g_RenderSave.active = true;
+            return true;
+        }
+
+        void Bz2AfterRender(void*)
+        {
+            if (!g_RenderSave.active)
+                return;
+            WriteBytes(g_MenuItemsAddr, g_RenderSave.stockMenu, sizeof(g_RenderSave.stockMenu));
+            WriteBytes(g_SatIdxAddr, &g_RenderSave.stockSatIdx, sizeof(g_RenderSave.stockSatIdx));
+            WriteBytes(g_NavIdxAddr, &g_RenderSave.stockNavIdx, sizeof(g_RenderSave.stockNavIdx));
+            if (g_RenderSave.slotsSwapped && g_RenderSave.team)
+            {
+                WriteBytes(reinterpret_cast<uintptr_t>(g_RenderSave.team) + 5 * 4,
+                           g_RenderSave.savedTeamSlots, sizeof(g_RenderSave.savedTeamSlots));
+            }
+            g_RenderSave.slotsSwapped = false;
+            g_RenderSave.active = false;
+        }
+
+        // ---- ControlPanel::UpdateMenuItems detour (0x004A6F70) --------------
+
+        void __fastcall UpdateMenuItemsHook(void* panel, void*)
+        {
+            if (g_Active.load(std::memory_order_acquire) && !g_RemappedThisFrame &&
+                reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr)
+            {
+                Policy::ModeListData in = {};
+                if (ReadBytes(g_ControlPanelAddr + kModeListOffset, &in, sizeof(in)))
+                {
+                    Policy::ModeListData out = {};
+                    if (Policy::RemapUnitModeListToBz2(in, out))
+                    {
+                        WriteBytes(g_ControlPanelAddr + kModeListOffset, &out, sizeof(out));
+                    }
+                    g_RemappedThisFrame = true;
+                }
+            }
+            if (g_OrigUpdateMenuItems)
+                g_OrigUpdateMenuItems(panel);
+        }
+
+        // ---- Input::Update detour (0x006210A0) ------------------------------
+
+        void __cdecl InputUpdateHook()
+        {
+            if (g_OrigInputUpdate)
+                g_OrigInputUpdate();
+
+            if (!g_Active.load(std::memory_order_acquire) || !g_InputsAddr)
+                return;
+            if (!IsWorldInteractive() || !IsGameWindowForeground())
+            {
+                g_PrevKeys = {};
+                return;
+            }
+
+            // Do not hijack keys while chat or text entry suppresses game input.
+            uint32_t suppressed = 0;
+            if (ReadBytes(g_InputsAddr + kInpSuppressed, &suppressed, sizeof(suppressed)) && suppressed != 0)
+            {
+                g_PrevKeys = {};
+                return;
+            }
+
+            const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            const bool lShiftDown = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
+            const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+            const bool inSatellite = IsInSatelliteView();
+
+            const uintptr_t inp = g_InputsAddr;
+
+            // 1. LeftShift = cmd_multi (BZ2); suppress stock LeftShift menu_cycle.
+            const uint8_t multiByte = lShiftDown ? 1 : 0;
+            const uint8_t zeroByte = 0;
+            WriteBytes(inp + kInpCmdMulti, &multiByte, 1);
+            WriteBytes(inp + kInpMenuCycle, &zeroByte, 1);
+
+            // 2. F1-F10 (without Shift/Alt) -> group_select_0..9; suppress F8-F10 weapon_select_0..2.
+            for (int g = 0; g < Policy::kGroupCount; ++g)
+            {
+                const bool down = (GetAsyncKeyState(VK_F1 + g) & 0x8000) != 0;
+                const bool rising = down && !g_PrevKeys.fKey[g];
+                g_PrevKeys.fKey[g] = down;
+
+                if (rising && !shiftDown && !altDown)
+                {
+                    const uint8_t one = 1;
+                    WriteBytes(inp + kInpGroupSelect0 + static_cast<size_t>(g), &one, 1);
+                }
+                if (g >= 7 && down && !shiftDown && !altDown)
+                {
+                    // F8..F10 must not trigger stock weapon_select_0..2.
+                    WriteBytes(inp + kInpWeaponSelect0 + static_cast<size_t>(g - 7), &zeroByte, 1);
+                }
+            }
+
+            // 3. C -> deploy (cockpit) or Ctrl+C -> center_player (satellite).
+            //    Suppress stock K->deploy and stock C->pitch_up in cockpit.
+            const bool cDown = (GetAsyncKeyState('C') & 0x8000) != 0;
+            const bool cRising = cDown && !g_PrevKeys.keyC;
+            g_PrevKeys.keyC = cDown;
+            WriteBytes(inp + kInpDeploy, &zeroByte, 1);
+            if (!inSatellite && cDown && !ctrlDown && !altDown)
+                WriteBytes(inp + kInpPitchUp, &zeroByte, 1);
+            if (cRising && !altDown)
+            {
+                const uint8_t one = 1;
+                if (!inSatellite && !ctrlDown)
+                    WriteBytes(inp + kInpDeploy, &one, 1);
+                else if (inSatellite && ctrlDown)
+                    WriteBytes(inp + kInpCenterPlayer, &one, 1);
+            }
+
+            // 4. K -> weapon_link (BZ2); suppress stock L->weapon_link.
+            const bool kDown = (GetAsyncKeyState('K') & 0x8000) != 0;
+            const bool kRising = kDown && !g_PrevKeys.keyK;
+            g_PrevKeys.keyK = kDown;
+            WriteBytes(inp + kInpWeaponLink, &zeroByte, 1);
+            if (kRising && !ctrlDown && !altDown)
+            {
+                const uint8_t one = 1;
+                WriteBytes(inp + kInpWeaponLink, &one, 1);
+            }
+
+            // 5. L -> Headlights toggle (BZ2).
+            const bool lDown = (GetAsyncKeyState('L') & 0x8000) != 0;
+            const bool lRising = lDown && !g_PrevKeys.keyL;
+            g_PrevKeys.keyL = lDown;
+            if (lRising && !ctrlDown && !altDown)
+            {
+                TogglePlayerHeadlightsFromHotkey();
+            }
+
+            // 6. N -> drop_beacon (BZ2 nav_beacon); Shift+N keeps cycle_beacon.
+            const bool nDown = (GetAsyncKeyState('N') & 0x8000) != 0;
+            const bool nRising = nDown && !g_PrevKeys.keyN;
+            g_PrevKeys.keyN = nDown;
+            if (nRising && !ctrlDown && !altDown)
+            {
+                if (!shiftDown)
+                {
+                    const uint8_t one = 1;
+                    WriteBytes(inp + kInpCycleBeacon, &zeroByte, 1);
+                    WriteBytes(inp + kInpDropBeacon, &one, 1);
+                }
+            }
+
+            // 7. R -> Radar toggle (cockpit) or Ctrl+R -> center_recycler (satellite).
+            const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
+            const bool rRising = rDown && !g_PrevKeys.keyR;
+            g_PrevKeys.keyR = rDown;
+            if (rRising && !altDown)
+            {
+                if (inSatellite && ctrlDown)
+                {
+                    const uint8_t one = 1;
+                    WriteBytes(inp + kInpCenterRecycler, &one, 1);
+                }
+                else if (!inSatellite && !ctrlDown && g_RadarFlagAddr)
+                {
+                    uint32_t vis = 1;
+                    if (ReadBytes(g_RadarFlagAddr, &vis, sizeof(vis)))
+                    {
+                        vis = vis ? 0u : 1u;
+                        WriteBytes(g_RadarFlagAddr, &vis, sizeof(vis));
+                    }
+                }
+            }
+
+            // 8. ` (~) -> Nav Beacons (root) or Select Single (>1 unit selected).
+            const bool graveDown = (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
+            const bool graveRising = graveDown && !g_PrevKeys.keyGrave;
+            g_PrevKeys.keyGrave = graveDown;
+            if (graveRising && !ctrlDown && !altDown)
+            {
+                g_GravePressedPending.store(true, std::memory_order_release);
+            }
+        }
+
+        // ---- JMP5 trampoline helper (6-byte prologue, no relative ops) ------
+
+        bool InstallJmp5Detour(uintptr_t targetAddr, size_t stealLen, void* detourFn,
+                               uint8_t*& outTrampoline, void** outOrigFn)
+        {
+            if (targetAddr < 0x10000 || stealLen < 5 || !detourFn || !outOrigFn)
+                return false;
+
+            auto* tramp = static_cast<uint8_t*>(
+                VirtualAlloc(nullptr, stealLen + 5, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+            if (!tramp)
+                return false;
+
+            if (!ReadBytes(targetAddr, tramp, stealLen))
+            {
+                VirtualFree(tramp, 0, MEM_RELEASE);
+                return false;
+            }
+
+            const uintptr_t resumeAddr = targetAddr + stealLen;
+            tramp[stealLen] = 0xE9;
+            const int32_t backRel = static_cast<int32_t>(
+                resumeAddr - (reinterpret_cast<uintptr_t>(tramp) + stealLen + 5));
+            std::memcpy(tramp + stealLen + 1, &backRel, sizeof(backRel));
+            FlushInstructionCache(GetCurrentProcess(), tramp, stealLen + 5);
+
+            DWORD oldProt = 0;
+            if (!VirtualProtect(reinterpret_cast<void*>(targetAddr), stealLen, PAGE_EXECUTE_READWRITE, &oldProt))
+            {
+                VirtualFree(tramp, 0, MEM_RELEASE);
+                return false;
+            }
+
+            uint8_t patch[16] = {};
+            patch[0] = 0xE9;
+            const int32_t fwdRel = static_cast<int32_t>(
+                reinterpret_cast<uintptr_t>(detourFn) - (targetAddr + 5));
+            std::memcpy(patch + 1, &fwdRel, sizeof(fwdRel));
+            for (size_t i = 5; i < stealLen; ++i)
+                patch[i] = 0x90;
+
+            std::memcpy(reinterpret_cast<void*>(targetAddr), patch, stealLen);
+            FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(targetAddr), stealLen);
+            DWORD tmp = 0;
+            VirtualProtect(reinterpret_cast<void*>(targetAddr), stealLen, oldProt, &tmp);
+
+            outTrampoline = tramp;
+            *outOrigFn = tramp;
+            return true;
+        }
+
+        bool TryInstallHooks()
+        {
+            if (g_HooksReady)
+                return true;
+            if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != 0x00400000)
+                return false;
+
+            const HookEngine::EngineRow rows[] = {
+                { "ControlPanelGlobal", &g_ControlPanelAddr },
+                { "ControlPanelVtable", &g_ControlPanelVtableAddr },
+                { "ControlPanelMenuItems", &g_MenuItemsAddr },
+                { "ControlPanelSatelliteIndex", &g_SatIdxAddr },
+                { "ControlPanelNavIndex", &g_NavIdxAddr },
+                { "HudFadeCommandInputs", &g_InputsAddr },
+                { "GameObjectHandleGetObj", &g_GetObjAddr },
+                { "HudFadeGetTeam", &g_GetTeamAddr },
+                { "TeamGetSlot", &g_TeamGetSlotAddr },
+                { "ControlPanelSelectNone", &g_SelectNoneAddr },
+                { "GameObjectSetSelected", &g_SetSelectedAddr },
+                { "ControlPanelUpdateMenuItems", &g_UpdateMenuItemsAddr },
+                { "InputUpdateHook", &g_InputUpdateAddr },
+            };
+            if (!HookEngine::BindEngineRows("BZ2 control scheme", rows))
+                return false;
+            if (!ControlPanelIdentityOk())
+            {
+                Log(L"[BZ2CTRL] ControlPanel identity check failed\n");
+                return false;
+            }
+
+            // Optional rows (degrade gracefully if absent).
+            const HookEngine::EngineRow optEdit[] = { { "InputEditModeFlag", &g_EditModeFlagAddr } };
+            HookEngine::BindEngineRows("BZ2 control scheme (edit flag)", optEdit);
+            const HookEngine::EngineRow optView[] = { { "ViewRecord", &g_ViewRecordAddr } };
+            HookEngine::BindEngineRows("BZ2 control scheme (view record)", optView);
+            const HookEngine::EngineRow optRadar[] = { { "HudRadarVisibleFlag", &g_RadarFlagAddr } };
+            HookEngine::BindEngineRows("BZ2 control scheme (radar flag)", optRadar);
+            g_PlaySoundAddr = HookEngine::ResolveNamedAddress("PlayGlobalSound");
+
+            // Validate expected 6-byte prologues before detouring.
+            uint8_t updatePrologue[6] = {};
+            uint8_t inputPrologue[6] = {};
+            const uint8_t expectedUpdate[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+            const uint8_t expectedInput[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28 };
+            if (!ReadBytes(g_UpdateMenuItemsAddr, updatePrologue, 6) ||
+                std::memcmp(updatePrologue, expectedUpdate, 6) != 0)
+            {
+                Log(L"[BZ2CTRL] ControlPanelUpdateMenuItems prologue mismatch at 0x%08X\n", g_UpdateMenuItemsAddr);
+                return false;
+            }
+            if (!ReadBytes(g_InputUpdateAddr, inputPrologue, 6) ||
+                std::memcmp(inputPrologue, expectedInput, 6) != 0)
+            {
+                Log(L"[BZ2CTRL] InputUpdateHook prologue mismatch at 0x%08X\n", g_InputUpdateAddr);
+                return false;
+            }
+
+            g_FnGetObj = reinterpret_cast<FnGetObj>(g_GetObjAddr);
+            g_FnGetTeam = reinterpret_cast<FnGetTeam>(g_GetTeamAddr);
+            g_FnSelectNone = reinterpret_cast<FnSelectNone>(g_SelectNoneAddr);
+            g_FnSetSelected = reinterpret_cast<FnSetSelected>(g_SetSelectedAddr);
+            g_FnPlaySound = reinterpret_cast<FnPlaySound>(g_PlaySoundAddr);
+
+            if (!InstallJmp5Detour(g_UpdateMenuItemsAddr, 6,
+                                   reinterpret_cast<void*>(&UpdateMenuItemsHook),
+                                   g_UpdateMenuItemsTrampoline,
+                                   reinterpret_cast<void**>(&g_OrigUpdateMenuItems)))
+            {
+                Log(L"[BZ2CTRL] failed to detour ControlPanelUpdateMenuItems\n");
+                return false;
+            }
+            if (!InstallJmp5Detour(g_InputUpdateAddr, 6,
+                                   reinterpret_cast<void*>(&InputUpdateHook),
+                                   g_InputUpdateTrampoline,
+                                   reinterpret_cast<void**>(&g_OrigInputUpdate)))
+            {
+                Log(L"[BZ2CTRL] failed to detour InputUpdateHook\n");
+                return false;
+            }
+
+            g_HooksReady = true;
+            g_ScopePending.store(true, std::memory_order_release);
+            Log(L"[BZ2CTRL] hooks installed (ControlPanel=0x%08X, UpdateMenuItems=0x%08X, InputUpdate=0x%08X)\n",
+                g_ControlPanelAddr, g_UpdateMenuItemsAddr, g_InputUpdateAddr);
+            return true;
+        }
+    }
+
+    void ReloadBz2ControlSchemeConfig()
+    {
+        g_ConfigRead = true;
+        const bool prev = g_Enabled;
+        bool val = false;
+        g_Enabled = TryGetUserConfigBool("Gameplay", "Bz2ControlScheme", val) ? val : false;
+        if (g_Enabled != prev)
+        {
+            g_ClearEverAvailablePending.store(true, std::memory_order_release);
+            if (!g_Enabled && g_HooksReady && g_ControlPanelAddr)
+            {
+                const uint32_t zero = 0;
+                const int32_t neg1 = -1;
+                WriteBytes(g_ControlPanelAddr + kItemEverAvailableOffset, &zero, sizeof(zero));
+                WriteBytes(g_ControlPanelAddr + kCurrentItemOffset, &neg1, sizeof(neg1));
+                WriteBytes(g_ControlPanelAddr + kItemSelectedOffset, &zero, sizeof(zero));
+                ClearMemberMode();
+            }
+            Log(L"[BZ2CTRL] Bz2ControlScheme=%d\n", g_Enabled ? 1 : 0);
+        }
+        RefreshBz2ControlSchemeState();
+    }
+
+    void InstallBz2ControlSchemeIfPossible()
+    {
+        if (!g_ConfigRead)
+            ReloadBz2ControlSchemeConfig();
+        if (!g_Enabled)
+            return;
+        if (!TryInstallHooks())
+        {
+            MarkOptionHookFailed("Bz2ControlScheme",
+                                 "Unavailable: BZ2 Control Scheme did not bind on this game build (see openshim.log).");
+            return;
+        }
+        ClearOptionHookFailed("Bz2ControlScheme");
+        RefreshBz2ControlSchemeState();
+    }
+
+    void RefreshBz2ControlSchemeState()
+    {
+        if (!g_ConfigRead)
+            ReloadBz2ControlSchemeConfig();
+        const bool want = g_Enabled && g_HooksReady && g_ScopeInstalled.load(std::memory_order_acquire);
+        g_Active.store(want, std::memory_order_release);
+        if (!want)
+            ClearMemberMode();
+    }
+
+    void TickBz2ControlScheme()
+    {
+        if (!g_ConfigRead)
+            ReloadBz2ControlSchemeConfig();
+
+        if (g_Enabled && !g_HooksReady && g_InstallAttempts < kMaxInstallAttempts)
+        {
+            ++g_InstallAttempts;
+            if (TryInstallHooks())
+                ClearOptionHookFailed("Bz2ControlScheme");
+            else if (g_InstallAttempts >= kMaxInstallAttempts)
+                MarkOptionHookFailed("Bz2ControlScheme",
+                                     "Unavailable: BZ2 Control Scheme did not bind on this game build (see openshim.log).");
+        }
+
+        if (g_ScopePending.exchange(false, std::memory_order_acq_rel))
+        {
+            if (ContextualHud::RegisterCommandPanelRenderScope(&Bz2BeforeRender, &Bz2AfterRender))
+            {
+                g_ScopeInstalled.store(true, std::memory_order_release);
+                Log(L"[BZ2CTRL] command panel render scope registered\n");
+            }
+            else
+            {
+                Log(L"[BZ2CTRL] command panel render scope unavailable\n");
+                MarkOptionHookFailed("Bz2ControlScheme",
+                                     "Unavailable: command panel render scope could not be registered.");
+            }
+            RefreshBz2ControlSchemeState();
+        }
+
+        if (!g_Active.load(std::memory_order_acquire))
+            return;
+
+        const ULONGLONG now = GetTickCount64();
+        if (now - g_LastAutoGroupTick >= kAutoGroupPeriodMs)
+        {
+            g_LastAutoGroupTick = now;
+            RunAutoGroupScan();
+        }
+    }
+
+    void ResetBz2ControlScheme()
+    {
+        ClearMemberMode();
+        g_PrevKeys = {};
+        g_GravePressedPending.store(false, std::memory_order_release);
+        g_ClearEverAvailablePending.store(true, std::memory_order_release);
+        g_LastAutoGroupTick = 0;
+        g_LogBudget = 32;
+        RefreshBz2ControlSchemeState();
+    }
+
+    bool IsBz2ControlSchemeActive()
+    {
+        return g_Active.load(std::memory_order_acquire);
+    }
+
+    int Bz2ControlSchemeMemberGroup()
+    {
+        return g_MemberGroup.load(std::memory_order_acquire);
+    }
+}

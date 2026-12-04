@@ -297,6 +297,7 @@ namespace BZROpenShim
         ResetAutoGroupNewUnits();
         ResetAiStrandedCreditMission();
         ResetOffenseOverflow();
+        ResetBz2ControlScheme();
         ResetGroupStrip();
         ResetProducerBadges();
         // Content render-profile requests are mission/session scoped: the
