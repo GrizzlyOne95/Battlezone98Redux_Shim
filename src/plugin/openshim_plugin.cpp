@@ -51,6 +51,8 @@
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
 #include "music_refill_catchup.h"
+#include "music_restore_buffer_guard.h"
+#include "bzrnet_json_utf8_fix.h"
 #include "startup_preflight.h"
 #include "music_single_fill.h"
 #include "p2p_reliable_send_fix.h"
@@ -421,8 +423,12 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializeMusicSingleFill());
     // Refill every music chunk playback has passed ([Fixes] MusicRefillCatchUp).
     PATCH_STAGE(BZROpenShim::InitializeMusicRefillCatchUp());
+    // Bound DirectSound RestoreBuffer retries so unplugged audio devices cannot hang the music lock (#1068).
+    PATCH_STAGE(BZROpenShim::InitializeMusicRestoreBufferGuard());
     // Convert the soundtrack to the output mix rate ([Fixes] MusicRateMatch, default off).
     PATCH_STAGE(BZROpenShim::InitializeMusicRateMatch());
+    // Keep UTF-8 profile names intact in BZRNet JSON serialization (#1077).
+    PATCH_STAGE(BZROpenShim::InitializeBzrNetJsonUtf8Fix());
     PATCH_STAGE(BZROpenShim::InitializeNativeCpuSampler());
 
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "dllmain", "Patch thread exiting");
