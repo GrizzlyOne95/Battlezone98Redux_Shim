@@ -73,7 +73,7 @@ static const char* const kShimCategoryRtsCommands[] = {
 static const char* const kShimCategoryRtsOverlays[] = {
     "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",
     "Idle Unit Alert", "Ammo Alert", "Scrap Full Alert", "Satellite Follow", "Attack Marks",
-    "Weapon Range", "Radar Range", "Mine Range", "Range Labels" };
+    "Weapon Range", "Weapon Range HUD", "Radar Range", "Mine Range", "Range Labels" };
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
     "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Satellite Fog", "Attack Neutrals",

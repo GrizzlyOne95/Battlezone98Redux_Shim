@@ -296,6 +296,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Over a target, add brackets and contract a custom cross; tint red for enemies, green for "
       "allies. Neutral or disguised units keep your color. Visual only." },
+    { "Weapon Range HUD", "Display", "ReticleWeaponRange", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      "Show the active direct-fire weapon range in meters near the reticle (omits mortars and mines). Visual only." },
     { "Hit Markers", "Display", "HitMarkers", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Ticks pop out when your weapon actually lowers health, larger when one shot hits several targets. "
@@ -1293,7 +1296,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RadarHudFade", "0" }, { "HullHudFade", "0" }, { "AmmoHudFade", "0" },
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
-    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "FpsOverlay", "0" },
+    { "ReactiveReticle", "0" }, { "ReticleWeaponRange", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "FpsOverlay", "0" },
     { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },
