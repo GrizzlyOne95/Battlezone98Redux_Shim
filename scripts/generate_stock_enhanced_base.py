@@ -213,6 +213,20 @@ def declared_programs():
     return names
 
 
+def glow_technique_offset(text, start, end):
+    """Offset of the first `scheme glow` technique inside `text[start:end]`, or None."""
+    body_start = text.index("{", start, end) + 1
+    body_end = text.rindex("}", start, end)
+    inner = text[body_start:body_end]
+    for header, ts, te in blocks(inner):
+        if header != "technique":
+            continue
+        scheme = re.search(r"^\s*scheme\s+(\S+)", strip_comments(inner[ts:te]), re.M)
+        if scheme and scheme.group(1) == "glow":
+            return body_start + ts
+    return None
+
+
 def generate(target, stock_dir, cr_dir, programs):
     stock_path = stock_dir / target["stock"]
     cr_path = cr_dir / target["cr"]
@@ -254,14 +268,23 @@ def generate(target, stock_dir, cr_dir, programs):
         passes.append(pass_re.sub(target["pass_to"] + r"\1", block, count=1))
 
     out = stock.rstrip("\n") + "\n"
-    # Insert techniques at the end of each stock material, last first so
-    # earlier offsets stay valid.
+    # Insert en-* techniques before `scheme glow` (or at the end if absent),
+    # last first so earlier offsets stay valid. Keeping `scheme glow` last
+    # matches CR's CR_BZBase / CR_BZTerrainBase: when Enhanced scheme pruning
+    # drops plain stock tiers, technique 0 stays an en-* diffuse pass instead
+    # of `scheme glow` (whose unit 0 is EmissiveMap / black.dds, which the
+    # engine's MapRadar terrain palette sampler reads from technique 0).
     spans = sorted(((find_block(out, "material " + m), m) for m in additions), reverse=True)
     for (s, e), material in spans:
-        close = out.rindex("}", s, e)
-        insert = "\n\t// ---- OpenShim Enhanced (en-*) techniques ----\n\n\t" + "\n\n\t".join(
-            t.strip("\n").lstrip() for t in additions[material]) + "\n"
-        out = out[:close] + insert + out[close:]
+        glow_at = glow_technique_offset(out, s, e)
+        joined = "\n\n\t".join(t.strip("\n").lstrip() for t in additions[material])
+        if glow_at is not None:
+            insert = "\t// ---- OpenShim Enhanced (en-*) techniques ----\n\n\t" + joined + "\n\n"
+            out = out[:glow_at] + insert + out[glow_at:]
+        else:
+            close = out.rindex("}", s, e)
+            insert = "\n\t// ---- OpenShim Enhanced (en-*) techniques ----\n\n\t" + joined + "\n"
+            out = out[:close] + insert + out[close:]
     first_material = min(s for (s, _), _ in spans)
     out = (out[:first_material]
            + "// ---- OpenShim Enhanced abstract passes ----\n\n"

@@ -1575,31 +1575,6 @@ material BZBase
 		}
     }
 
-	technique
-	{
-        scheme glow		  
-		pass
- 		{
-			ambient $glow 
-			diffuse $glow 
-			depth_bias $bias
-
-			vertex_program_ref Textured_vertex
-			{
-			}
-			fragment_program_ref Textured_fragment
-			{
-				param_named fogColour float3 0 0 0
-			} 
-
-			texture_unit emissiveMap
-			{
-				texture_alias EmissiveMap
-				texture black.png
-			}
-		}
-	}
-
 	// ---- OpenShim Enhanced (en-*) techniques ----
 
 	technique
@@ -2153,6 +2128,31 @@ material BZBase
 			}
 		}
 	}
+
+	technique
+	{
+        scheme glow		  
+		pass
+ 		{
+			ambient $glow 
+			diffuse $glow 
+			depth_bias $bias
+
+			vertex_program_ref Textured_vertex
+			{
+			}
+			fragment_program_ref Textured_fragment
+			{
+				param_named fogColour float3 0 0 0
+			} 
+
+			texture_unit emissiveMap
+			{
+				texture_alias EmissiveMap
+				texture black.png
+			}
+		}
+	}
 }
 
 material BZBaseCockpit
@@ -2261,31 +2261,6 @@ material BZBaseCockpit
  		{
 		}
     }
-
-	technique
-	{
-        scheme glow
-		pass
- 		{
-			ambient $glow 
-			diffuse $glow 
-			depth_bias $bias
-
-			vertex_program_ref Textured_vertex
-			{
-			}
-			fragment_program_ref Textured_fragment
-			{
-				param_named fogColour float3 0 0 0
-			} 
-
-			texture_unit emissiveMap
-			{
-				texture_alias EmissiveMap
-				texture black.png
-			}
-		}
-	}
 
 	// ---- OpenShim Enhanced (en-*) techniques ----
 
@@ -2498,6 +2473,31 @@ material BZBaseCockpit
  		{
 			fragment_program_ref OSE_BaseENLowestNoShadow_fragment
 			{
+			}
+		}
+	}
+
+	technique
+	{
+        scheme glow
+		pass
+ 		{
+			ambient $glow 
+			diffuse $glow 
+			depth_bias $bias
+
+			vertex_program_ref Textured_vertex
+			{
+			}
+			fragment_program_ref Textured_fragment
+			{
+				param_named fogColour float3 0 0 0
+			} 
+
+			texture_unit emissiveMap
+			{
+				texture_alias EmissiveMap
+				texture black.png
 			}
 		}
 	}
