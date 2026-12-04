@@ -24,18 +24,24 @@
 
 namespace
 {
+    HMODULE g_selfModule = nullptr;
     BYTE* g_entry = nullptr;
     BYTE g_savedEntry[5] = {};
 
-    std::wstring ModuleDirectory(HMODULE module)
+    std::wstring ModuleFilePath(HMODULE module)
     {
         wchar_t path[MAX_PATH] = {};
         const DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
         if (length == 0 || length >= MAX_PATH)
             return {};
-        std::wstring dir(path, length);
-        const size_t slash = dir.find_last_of(L"\\/");
-        return slash == std::wstring::npos ? std::wstring() : dir.substr(0, slash);
+        return std::wstring(path, length);
+    }
+
+    std::wstring ModuleDirectory(HMODULE module)
+    {
+        const std::wstring path = ModuleFilePath(module);
+        const size_t slash = path.find_last_of(L"\\/");
+        return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
     }
 
     bool FileExists(const std::wstring& path)
@@ -102,6 +108,26 @@ namespace
         FlushInstructionCache(GetCurrentProcess(), g_entry, sizeof(g_savedEntry));
     }
 
+    // Moves this leftover Launcher\d3d9.dll aside when OpenShim (winmm.dll) is
+    // gone so future launches of BZLauncher.exe load the system d3d9.dll.
+    // Windows permits renaming a loaded DLL; best-effort reboot delete cleans
+    // the renamed file when elevated.
+    void RetireOrphanedProxy(const std::wstring& launcherDir)
+    {
+        DeleteFileW((launcherDir + L"\\d3d9.dll.openshim-new").c_str());
+
+        const std::wstring selfPath = g_selfModule ? ModuleFilePath(g_selfModule) : std::wstring();
+        const std::wstring targetPath = launcherDir + L"\\d3d9.dll";
+        if (selfPath.empty() || _wcsicmp(selfPath.c_str(), targetPath.c_str()) != 0)
+            return;
+
+        const std::wstring asidePath = launcherDir + L"\\d3d9.dll.openshim-old";
+        if (MoveFileExW(selfPath.c_str(), asidePath.c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            MoveFileExW(asidePath.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        }
+    }
+
     // Runs at the launcher's entry point, outside the loader lock. Returns
     // only when the launcher should run as stock.
     void DecideAtEntry()
@@ -111,12 +137,20 @@ namespace
         const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
         const std::wstring launcherDir = ModuleDirectory(nullptr);
         const size_t slash = launcherDir.find_last_of(L"\\/");
-        if (shiftHeld || slash == std::wstring::npos)
+        if (slash == std::wstring::npos)
             return;
         const std::wstring gameRoot = launcherDir.substr(0, slash);
+        const bool underWine = RunningUnderWine();
+        const bool shimPresent = FileExists(gameRoot + L"\\winmm.dll");
+
+        if (BZROpenShim::LauncherProxy::ShouldSelfRetire(shimPresent, underWine))
+        {
+            RetireOrphanedProxy(launcherDir);
+            return;
+        }
 
         if (!BZROpenShim::LauncherProxy::ShouldSkipLauncher(
-                shiftHeld, ToggleOn(gameRoot), FileExists(gameRoot + L"\\Ogre.cfg"), RunningUnderWine()))
+                shiftHeld, ToggleOn(gameRoot), FileExists(gameRoot + L"\\Ogre.cfg"), underWine, shimPresent))
             return;
 
         DWORD exitCode = 0;
@@ -199,6 +233,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
+        g_selfModule = module;
         DisableThreadLibraryCalls(module);
         HookEntryPoint();
     }

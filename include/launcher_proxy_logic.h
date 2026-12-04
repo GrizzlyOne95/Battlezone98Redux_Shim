@@ -15,10 +15,23 @@ namespace LauncherProxy
 {
     // The launcher goes straight to the game only when every gate passes.
     // Shift held, the toggle off, no Ogre.cfg yet (first run: the launcher
-    // writes it) or Wine/Proton each show the stock launcher.
-    inline bool ShouldSkipLauncher(bool shiftHeld, bool toggleOn, bool ogreCfgExists, bool underWine)
+    // writes it), Wine/Proton, or OpenShim no longer installed (winmm.dll
+    // removed) each show the stock launcher.
+    inline bool ShouldSkipLauncher(bool shiftHeld,
+                                   bool toggleOn,
+                                   bool ogreCfgExists,
+                                   bool underWine,
+                                   bool shimPresent = true)
     {
-        return !shiftHeld && toggleOn && ogreCfgExists && !underWine;
+        return !shiftHeld && toggleOn && ogreCfgExists && !underWine && shimPresent;
+    }
+
+    // When winmm.dll is gone on native Windows, OpenShim has been uninstalled
+    // (or manually removed) and this leftover Launcher\d3d9.dll should move
+    // itself out of the way so future launches never load it again.
+    inline bool ShouldSelfRetire(bool shimPresent, bool underWine)
+    {
+        return !shimPresent && !underWine;
     }
 
     // Reads an openshim.ini value with the same words as the plugin
