@@ -1,0 +1,116 @@
+// startup_preflight_policy_tests.cpp
+// Unit tests for startup pre-flight diagnostics and Ogre.cfg validation (#1079).
+
+#include "startup_preflight_policy.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+    int g_Failed = 0;
+
+    void Check(bool cond, const char* expr, int line)
+    {
+        if (!cond)
+        {
+            std::fprintf(stderr, "FAIL (line %d): %s\n", line, expr);
+            ++g_Failed;
+        }
+    }
+
+#define CHECK(expr) Check((expr), #expr, __LINE__)
+
+    using namespace BZROpenShim::StartupPreflight;
+
+    void TestCompatLayerDetection()
+    {
+        CHECK(FindLegacyCompatLayerTokens("").empty());
+        CHECK(FindLegacyCompatLayerTokens("RUNASADMIN HIGHDPIAWARE").empty());
+
+        const auto win98 = FindLegacyCompatLayerTokens("WIN98 RUNASADMIN");
+        CHECK(win98.size() == 1);
+        CHECK(win98[0] == "WIN98");
+
+        const auto multi = FindLegacyCompatLayerTokens("  winxpsp3   256COLOR  ");
+        CHECK(multi.size() == 2);
+        CHECK(multi[0] == "winxpsp3");
+        CHECK(multi[1] == "256COLOR");
+    }
+
+    void TestOverlayClassification()
+    {
+        CHECK(ClassifyOverlayModule("GameOverlayRenderer.dll") != nullptr);
+        CHECK(ClassifyOverlayModule("C:\\Program Files (x86)\\Steam\\gameoverlayrenderer.dll") != nullptr);
+        CHECK(ClassifyOverlayModule("RTSSHooks.dll") != nullptr);
+        CHECK(ClassifyOverlayModule("DiscordHook.dll") != nullptr);
+        CHECK(ClassifyOverlayModule("ow-graphics-hook32.dll") != nullptr);
+        CHECK(ClassifyOverlayModule("OgreMain.dll") == nullptr);
+        CHECK(ClassifyOverlayModule("d3d11.dll") == nullptr);
+    }
+
+    void TestOgreCfgValidation()
+    {
+        const std::string validCfg =
+            "Render System=Direct3D11 Rendering Subsystem\r\n"
+            "\r\n"
+            "[Direct3D11 Rendering Subsystem]\r\n"
+            "Full Screen=No\r\n"
+            "Video Mode=1600 x  900 @ 32-bit colour\r\n";
+        const auto ok = ValidateOgreCfg(validCfg);
+        CHECK(ok.valid);
+        CHECK(ok.renderSystem == "Direct3D11 Rendering Subsystem");
+        CHECK(ok.requiredPluginDll == "RenderSystem_Direct3D11.dll");
+        CHECK(ok.width == 1600u && ok.height == 900u);
+
+        // Minimal bootstrap Ogre.cfg (no section yet) is valid.
+        const auto minimal = ValidateOgreCfg("Render System=Direct3D9 Rendering Subsystem\n");
+        CHECK(minimal.valid);
+        CHECK(minimal.requiredPluginDll == "RenderSystem_Direct3D9.dll");
+
+        // Empty file is invalid.
+        CHECK(!ValidateOgreCfg("").valid);
+        CHECK(!ValidateOgreCfg("   \r\n").valid);
+
+        // Empty Render System= is invalid.
+        CHECK(!ValidateOgreCfg("Render System=\r\n").valid);
+
+        // Unknown Render System= is invalid.
+        CHECK(!ValidateOgreCfg("Render System=Vulkan Rendering Subsystem\r\n").valid);
+
+        // Malformed Video Mode= in active section is invalid.
+        const std::string badMode =
+            "Render System=OpenGL Rendering Subsystem\r\n"
+            "[OpenGL Rendering Subsystem]\r\n"
+            "Video Mode=not_a_mode\r\n";
+        CHECK(!ValidateOgreCfg(badMode).valid);
+
+        // Out-of-range Video Mode= is invalid.
+        const std::string zeroMode =
+            "Render System=OpenGL Rendering Subsystem\r\n"
+            "[OpenGL Rendering Subsystem]\r\n"
+            "Video Mode=0 x 0 @ 32-bit colour\r\n";
+        CHECK(!ValidateOgreCfg(zeroMode).valid);
+
+        // Baseline generator produces a valid Ogre.cfg.
+        const std::string baseline = BuildSafeBaselineOgreCfg("Direct3D11 Rendering Subsystem", 1920u, 1080u);
+        const auto baseCheck = ValidateOgreCfg(baseline);
+        CHECK(baseCheck.valid);
+        CHECK(baseCheck.width == 1920u && baseCheck.height == 1080u);
+    }
+} // namespace
+
+int main()
+{
+    TestCompatLayerDetection();
+    TestOverlayClassification();
+    TestOgreCfgValidation();
+
+    if (g_Failed != 0)
+    {
+        std::fprintf(stderr, "startup_preflight_policy_tests: %d failure(s)\n", g_Failed);
+        return 1;
+    }
+    std::printf("startup_preflight_policy_tests: PASS\n");
+    return 0;
+}

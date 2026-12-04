@@ -51,6 +51,7 @@
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
 #include "music_refill_catchup.h"
+#include "startup_preflight.h"
 #include "music_single_fill.h"
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
@@ -145,6 +146,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Workshop item this build was updated from; runs on its own worker.
     PATCH_STAGE(BZROpenShim::StartOpenShimAssetSync());
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin", "Patch thread started");
+    // Early pre-flight diagnostics: __COMPAT_LAYER check, loaded overlay
+    // telemetry, and Ogre.cfg / RenderSystem DLL verification (#1079).
+    PATCH_STAGE(BZROpenShim::InitializeStartupPreflight());
     // BZLoader is emphatically not started from here any more. The loader owns
     // this module's lifecycle -- it is what called BZPlugin_Load to get us
     // running -- so a call back up into it would invert the dependency graph.
