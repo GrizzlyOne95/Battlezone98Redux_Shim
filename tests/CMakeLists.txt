@@ -1335,3 +1335,4 @@ openshim_add_test(crash_dump_retention_tests STD 14 SOURCES crash_dump_retention
 openshim_add_test(crash_av_classify_tests STD 14 SOURCES crash_av_classify_tests.cpp)
 openshim_add_test(music_resampler_tests STD 17 SOURCES music_resampler_tests.cpp)
 openshim_add_test(music_refill_policy_tests STD 17 SOURCES music_refill_policy_tests.cpp)
+openshim_add_test(bzrnet_json_utf8_policy_tests STD 17 SOURCES bzrnet_json_utf8_policy_tests.cpp)

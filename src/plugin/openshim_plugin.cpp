@@ -51,6 +51,7 @@
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
 #include "music_refill_catchup.h"
+#include "bzrnet_json_utf8_fix.h"
 #include "music_single_fill.h"
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
@@ -419,6 +420,8 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializeMusicRefillCatchUp());
     // Convert the soundtrack to the output mix rate ([Fixes] MusicRateMatch, default off).
     PATCH_STAGE(BZROpenShim::InitializeMusicRateMatch());
+    // Keep UTF-8 profile names intact in BZRNet JSON serialization (#1077).
+    PATCH_STAGE(BZROpenShim::InitializeBzrNetJsonUtf8Fix());
     PATCH_STAGE(BZROpenShim::InitializeNativeCpuSampler());
 
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "dllmain", "Patch thread exiting");
