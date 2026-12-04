@@ -2,6 +2,7 @@
 
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
+#include "convoy_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
 #include "shim_log.h"
@@ -394,6 +395,9 @@ namespace BZROpenShim
                 return 0;
             // classLabel = servicedepot aliases onto repairdepot (service_depot.cpp).
             if (MatchServiceDepotClassLabel(registeredLabel, odfLabel, g_OriginalStricmp))
+                return 0;
+            // classLabel = convoy aliases onto hover (convoy_class.cpp).
+            if (MatchConvoyClassLabel(registeredLabel, odfLabel, g_OriginalStricmp))
                 return 0;
 
             return stockResult;

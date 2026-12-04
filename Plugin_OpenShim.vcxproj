@@ -424,6 +424,7 @@
     <ClCompile Include="src\patches\planet_environment.cpp" />
     <ClCompile Include="src\patches\pond_class_label.cpp" />
     <ClCompile Include="src\patches\mru_class.cpp" />
+    <ClCompile Include="src\patches\convoy_class.cpp" />
     <ClCompile Include="src\patches\service_depot.cpp" />
     <ClCompile Include="src\patches\tracked_vehicle_class.cpp" />
     <ClCompile Include="src\patches\walker_free_head.cpp" />
@@ -522,6 +523,8 @@
     <ClInclude Include="include\pond_class_label.h" />
     <ClInclude Include="include\mru_class.h" />
     <ClInclude Include="include\mru_class_policy.h" />
+    <ClInclude Include="include\convoy_class.h" />
+    <ClInclude Include="include\convoy_class_policy.h" />
     <ClInclude Include="include\service_depot.h" />
     <ClInclude Include="include\service_depot_policy.h" />
     <ClInclude Include="include\global_cr_assets.h" />

@@ -505,6 +505,7 @@ openshim_add_test(tracked_vehicle_turret_tests STD 17 SOURCES tracked_vehicle_tu
 openshim_add_test(tracked_vehicle_net_tests STD 17 SOURCES tracked_vehicle_net_tests.cpp)
 openshim_add_test(walker_free_head_math_tests STD 17 SOURCES walker_free_head_math_tests.cpp)
 openshim_add_test(mru_class_policy_tests STD 14 SOURCES mru_class_policy_tests.cpp)
+openshim_add_test(convoy_class_policy_tests STD 17 SOURCES convoy_class_policy_tests.cpp)
 openshim_add_test(service_depot_policy_tests STD 17 SOURCES service_depot_policy_tests.cpp)
 openshim_add_test(global_cr_assets_policy_tests STD 17 SOURCES global_cr_assets_policy_tests.cpp)
 
