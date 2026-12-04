@@ -1,0 +1,515 @@
+// global_cr_assets.cpp
+// BZR Open Shim - opt-in: expose Campaign Reimagined's fixed visual, model,
+// rig, collision, and audio assets (Option B) across all single-player content
+// (and multiplayer only when MpGateLiftActive() is true), without leaking CR
+// ODFs, missions, scripts, or text.
+//
+// Copyright (C) 2026 BZR Open Shim contributors
+// SPDX-License-Identifier: MIT
+//
+// How it works (verified against GOG Redux 2.2.301):
+//   1. Ogre "Modable" overlay (Ogre76Archive):
+//      Every cWorkshop::build*Resource clears non-stock overlays via
+//      Ogre76ArchiveClearOverlays (0x00667E40, __thiscall void(this)) and then
+//      adds enabled mods (priority 100+n..101) and the active mission folder
+//      (priority 10) via Ogre76ArchiveAddOverlay (0x006679C0, __thiscall
+//      void(this, int priority, const Msvc120StdString* path)).
+//      Lookup (FUN_00669800) picks the strictly highest priority (stock
+//      BZ_ASSETS is -1). Detouring Ogre76ArchiveClearOverlays and injecting CR
+//      at priority 1 beats stock while yielding to every active mission or
+//      enabled Global Mod.
+//   2. Engine VFS (0x00820E00 -> 0x00820F10 -> 0x008279C0):
+//      Lowest source index wins: addon\ (0), enabled mods, active mission
+//      folder, then stock ZIX archives. Detouring VfsRebuildIndex (0x00820F10)
+//      appends CR via ModSourceRegister (0x00820E00, which deduplicates
+//      case-insensitively — if CR is already registered for a CR mission, it
+//      returns false and CR runs unfiltered). When newly appended, its exact
+//      source index is *VfsExtraSourceCount (DAT_00946730).
+//      Detouring VfsScanSources (0x008279C0, __cdecl void*(size_t* outCount))
+//      compacts the returned 32-byte record array in-place, keeping only
+//      Option B extensions (.vdf, .sdf, .geo, .wav, .act) for the injected CR
+//      source index. ODFs, missions, scripts, text, and INIs are dropped.
+//   3. Multiplayer gate:
+//      The return address into Ogre76ArchiveClearOverlays identifies whether
+//      the current build is an MP mount builder (buildMPResources 0x0076A240
+//      or buildSingleMPResource 0x0076B350). On MP builds both channels stand
+//      down completely unless OsVersionHandshake::MpGateLiftActive() is true.
+//
+// Off unless [Mods] GlobalCrAssets = 1. OPENSHIM_DISABLE_GLOBAL_CR_ASSETS=1
+// forces it off as a diagnostic kill switch.
+
+#include "global_cr_assets.h"
+#include "global_cr_assets_policy.h"
+
+#include "bzr_hooks.h"
+#include "bzr_hooks_internal.h"
+#include "bzr_options_ui.h"
+#include "hook_engine.h"
+#include "openshim_assets.h"
+#include "os_version_handshake.h"
+#include "patcher.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <intrin.h>
+
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace BZROpenShim
+{
+    namespace Hooks
+    {
+        namespace
+        {
+            namespace fs = std::filesystem;
+
+            constexpr char kComponent[] = "global-cr-assets";
+            constexpr char kDisableSwitch[] = "OPENSHIM_DISABLE_GLOBAL_CR_ASSETS";
+            constexpr wchar_t kCrWorkshopIdW[] = L"3686673790";
+            constexpr size_t kEnginePathLimit = 0xFF;
+
+            // MP mount builders (same ranges as mod_subfolders.cpp):
+            // FUN_0076A240 (buildMPResources) and FUN_0076B350 (buildSingleMPResource).
+            constexpr uintptr_t kMpBuilderRanges[2][2] = {
+                { 0x0076A240, 0x0076A430 },
+                { 0x0076B350, 0x0076B7A0 }
+            };
+
+            // MSVC120 (VS2013) std::string ABI: 16-byte SSO buffer or const char*
+            // pointer at +0x00, size at +0x10, capacity at +0x14 (24 bytes total).
+            struct Msvc120StdString
+            {
+                union
+                {
+                    char buf[16];
+                    const char* ptr;
+                } bx;
+                uint32_t size;
+                uint32_t cap;
+            };
+            static_assert(sizeof(Msvc120StdString) == 24, "Msvc120StdString must be 24 bytes");
+
+            Msvc120StdString MakeMsvc120StringView(const std::string& s) noexcept
+            {
+                Msvc120StdString out = {};
+                const uint32_t len = static_cast<uint32_t>(s.size());
+                if (len < 16u)
+                {
+                    if (len > 0)
+                        std::memcpy(out.bx.buf, s.data(), len);
+                    out.bx.buf[len] = '\0';
+                    out.size = len;
+                    out.cap = 15u;
+                }
+                else
+                {
+                    out.bx.ptr = s.c_str();
+                    out.size = len;
+                    out.cap = len;
+                }
+                return out;
+            }
+
+            // Record returned by VfsScanSources (FUN_008279C0): 32 bytes each.
+            // +0x00..+0x0F: 16-char lower-cased filename key (FUN_00827640)
+            // +0x10..+0x11: uint16_t source index
+            // +0x12..+0x1F: zeroed/padding
+            struct VfsScanRecord
+            {
+                char name[16];
+                uint16_t sourceIndex;
+                uint8_t reserved[14];
+            };
+            static_assert(sizeof(VfsScanRecord) == 32, "VfsScanRecord must be 32 bytes");
+
+            // Stock prologues verified against GOG Redux 2.2.301.
+            // Ogre76ArchiveClearOverlays (0x00667E40):
+            //   push ebp / mov ebp,esp / sub esp,1Ch / mov [ebp-8],ecx (9 bytes)
+            constexpr size_t kClearOverlaysPatchLen = 9;
+            constexpr uint8_t kClearOverlaysStock[kClearOverlaysPatchLen] = {
+                0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x89, 0x4D, 0xF8
+            };
+
+            // VfsRebuildIndex (0x00820F10):
+            //   push ebp / mov ebp,esp / sub esp,0Ch / mov dword [ebp-0Ch],1 (13 bytes)
+            constexpr size_t kVfsRebuildPatchLen = 13;
+            constexpr uint8_t kVfsRebuildStock[kVfsRebuildPatchLen] = {
+                0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0xC7, 0x45, 0xF4, 0x01, 0x00, 0x00, 0x00
+            };
+
+            // VfsScanSources (0x008279C0):
+            //   push ebp / mov ebp,esp / push -1 / push 0x00865162 (10 bytes)
+            constexpr size_t kVfsScanPatchLen = 10;
+            constexpr uint8_t kVfsScanStock[kVfsScanPatchLen] = {
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x51, 0x86, 0x00
+            };
+
+            using FnClearOverlays = void(__thiscall*)(void* archiveThis);
+            using FnAddOverlay = void(__thiscall*)(void* archiveThis, int priority, const Msvc120StdString* path);
+            using FnVfsRebuildIndex = int(__cdecl*)();
+            using FnVfsScanSources = void*(__cdecl*)(size_t* outCount);
+            using FnModSourceRegister = unsigned char(__cdecl*)(const char* path);
+
+            InlineDetour32 g_ClearOverlaysDetour = {};
+            InlineDetour32 g_VfsRebuildDetour = {};
+            InlineDetour32 g_VfsScanDetour = {};
+
+            FnClearOverlays g_OrigClearOverlays = nullptr;
+            FnAddOverlay g_AddOverlay = nullptr;
+            FnVfsRebuildIndex g_OrigVfsRebuild = nullptr;
+            FnVfsScanSources g_OrigVfsScan = nullptr;
+            FnModSourceRegister g_RegisterSource = nullptr;
+            const int* g_ExtraSourceCountPtr = nullptr;
+
+            bool g_HooksInstalled = false;
+            bool g_ConfigInitialized = false;
+            volatile bool g_Enabled = false;
+            std::string g_CrRootNarrow;
+
+            // Per-build state shared between Ogre76ArchiveClearOverlays ->
+            // VfsRebuildIndex -> VfsScanSources on the main/mount thread.
+            bool g_LastBuildWasMp = false;
+            int g_InjectedCrSourceIndex = -1;
+            thread_local bool g_InClearHook = false;
+
+            bool IsKillSwitchActive()
+            {
+                char buf[16] = {};
+                const DWORD n = GetEnvironmentVariableA(kDisableSwitch, buf, static_cast<DWORD>(sizeof(buf)));
+                return n > 0 && buf[0] != '0';
+            }
+
+            bool CallerIsMpBuilder(uintptr_t retAddr) noexcept
+            {
+                for (const auto& range : kMpBuilderRanges)
+                {
+                    if (retAddr >= range[0] && retAddr < range[1])
+                        return true;
+                }
+                return false;
+            }
+
+            fs::path GetGameDirectory()
+            {
+                wchar_t exePath[MAX_PATH] = {};
+                const DWORD len = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+                if (len == 0 || len >= MAX_PATH)
+                    return {};
+                return fs::path(exePath).parent_path();
+            }
+
+            bool LooksLikeCrDirectory(const fs::path& dir)
+            {
+                std::error_code ec;
+                if (!fs::is_directory(dir, ec) || ec)
+                    return false;
+                if (fs::is_regular_file(dir / L"crcampgn.ini", ec) && !ec)
+                    return true;
+                ec.clear();
+                if (fs::is_regular_file(dir / L"abbarr.mesh", ec) && !ec)
+                    return true;
+                return false;
+            }
+
+            fs::file_time_type GetCrStampTime(const fs::path& dir, bool& ok)
+            {
+                ok = false;
+                std::error_code ec;
+                auto t = fs::last_write_time(dir / L"OpenShimManifest.lua", ec);
+                if (!ec)
+                {
+                    ok = true;
+                    return t;
+                }
+                ec.clear();
+                t = fs::last_write_time(dir / L"crcampgn.ini", ec);
+                if (!ec)
+                {
+                    ok = true;
+                    return t;
+                }
+                return {};
+            }
+
+            std::string DiscoverCrRootNarrow()
+            {
+                const fs::path gameDir = GetGameDirectory();
+                if (gameDir.empty())
+                    return {};
+
+                fs::path bestDir;
+                fs::file_time_type bestTime = {};
+                bool haveBestTime = false;
+
+                for (const auto& candidate : Assets::GetContentRootCandidates(gameDir))
+                {
+                    if (_wcsicmp(candidate.filename().c_str(), kCrWorkshopIdW) != 0)
+                        continue;
+                    if (!LooksLikeCrDirectory(candidate))
+                        continue;
+
+                    bool hasTime = false;
+                    const auto stamp = GetCrStampTime(candidate, hasTime);
+                    if (bestDir.empty() || (hasTime && (!haveBestTime || stamp > bestTime)))
+                    {
+                        bestDir = candidate;
+                        bestTime = stamp;
+                        haveBestTime = hasTime;
+                    }
+                }
+
+                if (bestDir.empty())
+                    return {};
+
+                try
+                {
+                    std::string narrow = bestDir.make_preferred().string();
+                    if (narrow.size() >= kEnginePathLimit)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "CR path exceeds engine 255-byte limit (%u chars): %s",
+                                 static_cast<unsigned>(narrow.size()), narrow.c_str());
+                        return {};
+                    }
+                    return narrow;
+                }
+                catch (...)
+                {
+                    return {};
+                }
+            }
+
+            bool ShouldInjectNow(bool isMpBuild)
+            {
+                const bool mpGateLift = isMpBuild ? OsVersionHandshake::MpGateLiftActive() : false;
+                return GlobalCrAssetsPolicy::ShouldInjectForBuild(
+                    g_Enabled, !g_CrRootNarrow.empty(), isMpBuild, mpGateLift);
+            }
+
+            void __fastcall Detour_Ogre76ArchiveClearOverlays(void* archiveThis, void* /*edx*/)
+            {
+                const uintptr_t retAddr = reinterpret_cast<uintptr_t>(_ReturnAddress());
+                const bool isMp = CallerIsMpBuilder(retAddr);
+                g_LastBuildWasMp = isMp;
+
+                g_OrigClearOverlays(archiveThis);
+
+                if (g_InClearHook || !g_AddOverlay)
+                    return;
+
+                if (!ShouldInjectNow(isMp))
+                    return;
+
+                g_InClearHook = true;
+                const Msvc120StdString pathView = MakeMsvc120StringView(g_CrRootNarrow);
+                g_AddOverlay(archiveThis, GlobalCrAssetsPolicy::kOverlayPriority, &pathView);
+                g_InClearHook = false;
+
+                LogShimA(LogLevel::Info, kComponent,
+                         "Mounted CR Ogre overlay (priority=%d, mp=%d): %s",
+                         GlobalCrAssetsPolicy::kOverlayPriority, isMp ? 1 : 0, g_CrRootNarrow.c_str());
+            }
+
+            int __cdecl Detour_VfsRebuildIndex()
+            {
+                g_InjectedCrSourceIndex = -1;
+
+                if (g_RegisterSource && g_ExtraSourceCountPtr && ShouldInjectNow(g_LastBuildWasMp))
+                {
+                    SetSuppressModSubfolderExpansion(true);
+                    const unsigned char added = g_RegisterSource(g_CrRootNarrow.c_str());
+                    SetSuppressModSubfolderExpansion(false);
+
+                    if (added != 0)
+                    {
+                        // Source 0 is addon\; registered mod sources occupy 1..*g_ExtraSourceCountPtr.
+                        const int count = *g_ExtraSourceCountPtr;
+                        if (count > 0 && count <= 0x800)
+                        {
+                            g_InjectedCrSourceIndex = count;
+                        }
+                    }
+                    else
+                    {
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "CR already registered in VFS (running unfiltered for CR content)");
+                    }
+                }
+
+                const int result = g_OrigVfsRebuild();
+                g_InjectedCrSourceIndex = -1;
+                return result;
+            }
+
+            void* __cdecl Detour_VfsScanSources(size_t* outCount)
+            {
+                void* raw = g_OrigVfsScan(outCount);
+                const int crSrc = g_InjectedCrSourceIndex;
+                if (!raw || !outCount || *outCount == 0 || crSrc <= 0)
+                    return raw;
+
+                auto* records = static_cast<VfsScanRecord*>(raw);
+                const size_t total = *outCount;
+                const uint16_t targetSource = static_cast<uint16_t>(crSrc);
+                size_t kept = 0;
+                size_t crKept = 0;
+                size_t crDropped = 0;
+
+                for (size_t i = 0; i < total; ++i)
+                {
+                    if (records[i].sourceIndex == targetSource)
+                    {
+                        const std::string_view key(records[i].name, sizeof(records[i].name));
+                        if (!GlobalCrAssetsPolicy::IsAllowedVfsFilename(key))
+                        {
+                            ++crDropped;
+                            continue;
+                        }
+                        ++crKept;
+                    }
+                    if (kept != i)
+                        records[kept] = records[i];
+                    ++kept;
+                }
+
+                *outCount = kept;
+                LogShimA(LogLevel::Info, kComponent,
+                         "VFS filter (source=%d): kept %u CR asset(s), dropped %u non-asset file(s)",
+                         crSrc, static_cast<unsigned>(crKept), static_cast<unsigned>(crDropped));
+                return raw;
+            }
+
+            bool InstallHooks()
+            {
+                if (g_HooksInstalled)
+                    return true;
+
+                const uintptr_t clearAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveClearOverlays");
+                const uintptr_t addAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveAddOverlay");
+                const uintptr_t rebuildAddr = HookEngine::ResolveNamedAddress("VfsRebuildIndex");
+                const uintptr_t scanAddr = HookEngine::ResolveNamedAddress("VfsScanSources");
+                const uintptr_t countAddr = HookEngine::ResolveNamedAddress("VfsExtraSourceCount");
+                const uintptr_t registerAddr = HookEngine::EngineAddress("ModSourceRegister");
+
+                if (!clearAddr || !addAddr || !rebuildAddr || !scanAddr || !countAddr || !registerAddr)
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "One or more addresses failed to resolve (clear=0x%08X add=0x%08X rebuild=0x%08X scan=0x%08X count=0x%08X reg=0x%08X); standing down",
+                             static_cast<uint32_t>(clearAddr),
+                             static_cast<uint32_t>(addAddr),
+                             static_cast<uint32_t>(rebuildAddr),
+                             static_cast<uint32_t>(scanAddr),
+                             static_cast<uint32_t>(countAddr),
+                             static_cast<uint32_t>(registerAddr));
+                    return false;
+                }
+
+                if (!ExpectedBytesMatchAt(clearAddr, kClearOverlaysStock, sizeof(kClearOverlaysStock)) ||
+                    !ExpectedBytesMatchAt(rebuildAddr, kVfsRebuildStock, sizeof(kVfsRebuildStock)) ||
+                    !ExpectedBytesMatchAt(scanAddr, kVfsScanStock, sizeof(kVfsScanStock)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "Prologue byte verification failed; standing down");
+                    return false;
+                }
+
+                g_AddOverlay = reinterpret_cast<FnAddOverlay>(addAddr);
+                g_RegisterSource = reinterpret_cast<FnModSourceRegister>(registerAddr);
+                g_ExtraSourceCountPtr = reinterpret_cast<const int*>(countAddr);
+
+                if (!InstallInlineDetour32(
+                        g_ClearOverlaysDetour, clearAddr,
+                        reinterpret_cast<void*>(&Detour_Ogre76ArchiveClearOverlays),
+                        kClearOverlaysPatchLen, kClearOverlaysStock, sizeof(kClearOverlaysStock)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "Failed to detour Ogre76ArchiveClearOverlays");
+                    return false;
+                }
+                g_OrigClearOverlays = reinterpret_cast<FnClearOverlays>(g_ClearOverlaysDetour.trampoline);
+
+                if (!InstallInlineDetour32(
+                        g_VfsRebuildDetour, rebuildAddr,
+                        reinterpret_cast<void*>(&Detour_VfsRebuildIndex),
+                        kVfsRebuildPatchLen, kVfsRebuildStock, sizeof(kVfsRebuildStock)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsRebuildIndex");
+                    return false;
+                }
+                g_OrigVfsRebuild = reinterpret_cast<FnVfsRebuildIndex>(g_VfsRebuildDetour.trampoline);
+
+                if (!InstallInlineDetour32(
+                        g_VfsScanDetour, scanAddr,
+                        reinterpret_cast<void*>(&Detour_VfsScanSources),
+                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsScanSources");
+                    return false;
+                }
+                g_OrigVfsScan = reinterpret_cast<FnVfsScanSources>(g_VfsScanDetour.trampoline);
+
+                g_HooksInstalled = true;
+                LogShimA(LogLevel::Info, kComponent,
+                         "Hooks installed (clear=0x%08X add=0x%08X rebuild=0x%08X scan=0x%08X)",
+                         static_cast<uint32_t>(clearAddr),
+                         static_cast<uint32_t>(addAddr),
+                         static_cast<uint32_t>(rebuildAddr),
+                         static_cast<uint32_t>(scanAddr));
+                return true;
+            }
+        }
+
+        void InitializeGlobalCrAssetsConfig()
+        {
+            if (g_ConfigInitialized)
+                return;
+            g_ConfigInitialized = true;
+
+            if (IsKillSwitchActive())
+            {
+                g_Enabled = false;
+                LogShimA(LogLevel::Info, kComponent, "Disabled by %s", kDisableSwitch);
+                return;
+            }
+
+            bool cfg = false;
+            const bool on = TryGetUserConfigBool("Mods", "GlobalCrAssets", cfg) && cfg;
+            g_Enabled = on;
+
+            if (on)
+            {
+                if (g_CrRootNarrow.empty())
+                    g_CrRootNarrow = DiscoverCrRootNarrow();
+
+                if (g_CrRootNarrow.empty())
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "GlobalCrAssets=on, but Campaign Reimagined (3686673790) was not found");
+                    return;
+                }
+
+                InstallHooks();
+            }
+
+            LogShimA(LogLevel::Info, kComponent,
+                     "GlobalCrAssets=%s (root=%s, hooked=%s)",
+                     on ? "on" : "off",
+                     g_CrRootNarrow.empty() ? "<none>" : g_CrRootNarrow.c_str(),
+                     g_HooksInstalled ? "yes" : "no");
+        }
+
+        void ReloadGlobalCrAssetsConfig()
+        {
+            g_ConfigInitialized = false;
+            InitializeGlobalCrAssetsConfig();
+        }
+
+        bool IsGlobalCrAssetsEnabled()
+        {
+            return g_Enabled && g_HooksInstalled && !g_CrRootNarrow.empty();
+        }
+    }
+}

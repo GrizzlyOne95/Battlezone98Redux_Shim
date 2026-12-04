@@ -2839,6 +2839,56 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "GameObject::FindByHandle(uint32 handle), __cdecl (FUN_00462630) on exact GOG Redux 2.2.301. Calls GetObj (0x004DA060) and filters out dead/flagged-0x200 objects. Called by ReloadProcess::Execute (0x005FC68A) and ReloadProcess::SelectTarget (0x005FC3C1); service_depot.cpp uses it to validate servicedepot reload targets."
+    },
+    {
+      "name": "Ogre76ArchiveClearOverlays",
+      "pattern": "55 8B EC 83 EC 1C 89 4D F8 8D 45 F4 50 8B 4D F8 83 C1 38 E8 ?? ?? ?? ?? 8D 4D F0 51 8B 4D F8 83 C1 38",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00667E40",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Ogre76Archive::ClearOverlays(), __thiscall void(this) (FUN_00667e40) on GOG Redux 2.2.301. Erases all non-stock (-1) overlay directories from the Modable Ogre76Archive; called at the start of every cWorkshop::build*Resource (0x0076A030..0x0076B350). global_cr_assets.cpp detours it to inject CR at priority 1."
+    },
+    {
+      "name": "Ogre76ArchiveAddOverlay",
+      "pattern": "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 04 01 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 F0 50 8D 45 F4 64 A3 00 00 00 00 89 8D 24 FF FF FF 8B 45 0C 50 8D 4D 08 51 8D 4D BC E8",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x006679C0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Ogre76Archive::AddOverlay(int priority, const std::string& path), __thiscall ret 8 (FUN_006679c0) on GOG Redux 2.2.301. Registers a directory overlay into the Modable Ogre76Archive (lookup FUN_00669800 picks the highest priority; stock is -1, mission folder is 10, enabled mods are 100+n). Called by global_cr_assets.cpp with priority 1."
+    },
+    {
+      "name": "VfsRebuildIndex",
+      "pattern": "55 8B EC 83 EC 0C C7 45 F4 01 00 00 00 E8 ?? ?? ?? ?? 89 45 F8 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 04 C7 45 FC 00 00 00 00",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00820F10",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Engine VFS rebuild (FUN_00820f10), __cdecl int() on GOG Redux 2.2.301. Registers addon\\ as source 0, all DAT_02C41B08 mod sources as 1..DAT_00946730, stock ZIX archives, then builds the flat index via FUN_008283e0. Called from FUN_00820ec0 <- FUN_00434440 at the end of every cWorkshop::build*Resource. global_cr_assets.cpp detours it to append CR last when not already registered."
+    },
+    {
+      "name": "VfsScanSources",
+      "pattern": "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 1C 05 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 F0",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x008279C0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Engine VFS directory/ZIX scanner (FUN_008279c0), __cdecl void*(size_t* outCount) on GOG Redux 2.2.301. Sole caller is index builder FUN_008283e0; returns a calloc array of 32-byte records (16-byte lower-cased name key + uint16 sourceIndex at +0x10). global_cr_assets.cpp detours it to filter the injected CR source index to Option B extensions (.vdf/.sdf/.geo/.wav/.act)."
+    },
+    {
+      "name": "VfsExtraSourceCount",
+      "pattern": "55 8B EC 83 EC 08 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D FC 3B 0D ?? ?? ?? ?? 7D 23",
+      "offset": 29,
+      "mode": "abs32_operand",
+      "fallback": "0x00946730",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Count of registered VFS mod sources (DAT_00946730) read via `cmp ecx, [0x00946730]` at 0x00820E1B inside ModSourceRegister (0x00820E00) on GOG Redux 2.2.301. Gives the exact 1-based source index of a newly appended CR root in VfsScanSources."
     }
   ],
   "engine_addresses": [

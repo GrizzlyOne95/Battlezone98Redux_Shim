@@ -224,6 +224,7 @@
     <ClCompile Include="src\patches\ai_build_ledger_trace.cpp" />
     <ClCompile Include="src\patches\ai_stranded_credit.cpp" />
     <ClCompile Include="src\patches\mod_subfolders.cpp" />
+    <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
     <ClCompile Include="src\patches\no_damage_slowdown.cpp" />
     <ClCompile Include="src\patches\mp_block_freecam.cpp" />
@@ -523,6 +524,8 @@
     <ClInclude Include="include\mru_class_policy.h" />
     <ClInclude Include="include\service_depot.h" />
     <ClInclude Include="include\service_depot_policy.h" />
+    <ClInclude Include="include\global_cr_assets.h" />
+    <ClInclude Include="include\global_cr_assets_policy.h" />
     <ClInclude Include="include\tracked_vehicle_class.h" />
     <ClInclude Include="include\tracked_vehicle_physics.h" />
     <ClInclude Include="include\tracked_vehicle_treads.h" />

@@ -2517,6 +2517,7 @@ namespace BZROpenShim
         void RefreshNoDamageSlowdownState();
         void InitializeModSubfoldersConfig();
         void ReloadModSubfoldersConfig();
+        void SetSuppressModSubfolderExpansion(bool suppress);
         void InitializeMpWhitelistTgaConfig();
         void ReloadMpWhitelistTgaConfig();
 

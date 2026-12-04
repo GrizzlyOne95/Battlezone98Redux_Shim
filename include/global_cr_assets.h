@@ -1,0 +1,20 @@
+// global_cr_assets.h
+// BZR Open Shim - opt-in: expose Campaign Reimagined's fixed visual, model,
+// rig, collision, and audio assets (Option B) across all single-player content
+// (and multiplayer only when MpGateLiftActive() is true), without leaking CR
+// ODFs, missions, scripts, or text.
+//
+// Copyright (C) 2026 BZR Open Shim contributors
+// SPDX-License-Identifier: MIT
+
+#pragma once
+
+namespace BZROpenShim
+{
+    namespace Hooks
+    {
+        void InitializeGlobalCrAssetsConfig();
+        void ReloadGlobalCrAssetsConfig();
+        bool IsGlobalCrAssetsEnabled();
+    }
+}
