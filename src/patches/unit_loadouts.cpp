@@ -1047,20 +1047,22 @@ namespace BZROpenShim::Hooks
 #if defined(_M_IX86)
             if (g_RowsBound)
                 return;
+            g_AddScrapAddr =
+                HookEngine::ResolveNamedAddress("Co-op Production Team AddScrap Hook");
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectHandleGetObj", &g_GetObjAddr },
                 { "BuildScrapCost", &g_CostAddr },
                 { "UnitLoadoutStartBuildCostCall", &g_StartBuildSiteAddr },
                 { "UnitLoadoutRefundCostCall", &g_RefundSiteAddr },
                 { "UnitLoadoutGiveWeapon", &g_GiveWeaponAddr },
-                { "UnitLoadoutTeamAddScrap", &g_AddScrapAddr },
                 { "InputHeldModifierKeys", &g_HeldModsAddr },
                 { "RecyclerVtable", &g_RecyclerVtable },
                 { "FactoryVtable", &g_FactoryVtable },
                 { "ArmoryVtable", &g_ArmoryVtable },
             };
             const uint32_t sound = HookEngine::ResolveNamedAddress("PlayGlobalSound");
-            if (g_GameObjectGetHandleAddr != 0 && HookEngine::BindEngineRows("Unit loadouts", rows))
+            if (g_GameObjectGetHandleAddr != 0 && g_AddScrapAddr != 0 &&
+                HookEngine::BindEngineRows("Unit loadouts", rows))
             {
                 g_RowsBound = true;
                 g_FnGetObj = reinterpret_cast<FnGetObj>(g_GetObjAddr);

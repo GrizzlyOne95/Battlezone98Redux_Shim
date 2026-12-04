@@ -668,6 +668,15 @@
   ],
   "resolves": [
     {
+      "name": "Co-op Production Team AddScrap Hook",
+      "pattern": "55 8B EC 83 EC 08 89 4D FC 8B 4D FC E8 ?? ?? ?? ?? 89 45 F8 8B 4D FC E8 ?? ?? ?? ?? 03 45 08 50",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x005E1010",
+      "require_unique": true,
+      "identity": "Team::AddScrap at 0x005E1010. The address is used by UnitLoadouts after the co-op production patch has rewritten the entry prologue to a JMP; the unique stock pattern is resolved during patch scanning and the fallback is the exact GOG address."
+    },
+    {
       "name": "MpLives::StdStringFromCStr",
       "pattern": "83 EC 18 8B CC 89 A5 44 FF FF FF 50 E8 ?? ?? ?? ?? 89 85 40 FF FF FF 8B 4D 0C E8",
       "offset": 12,
