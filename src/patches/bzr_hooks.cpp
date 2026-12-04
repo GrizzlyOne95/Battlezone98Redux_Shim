@@ -69,6 +69,7 @@
 #include "walker_free_head.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "global_cr_assets.h"
 #include "handle_sequence_check_install.h"
 
 #include <Windows.h>
@@ -1680,6 +1681,7 @@ namespace BZROpenShim
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},
+            {"InitializeGlobalCrAssetsConfig", &InitializeGlobalCrAssetsConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
             {"InitializeMpBlockFreeCam", &InitializeMpBlockFreeCam},
             {"InitializeSeismicWaveExtentClampConfig", &InitializeSeismicWaveExtentClampConfig},

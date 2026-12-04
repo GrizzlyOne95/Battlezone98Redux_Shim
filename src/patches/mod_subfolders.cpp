@@ -83,6 +83,7 @@ namespace BZROpenShim
             bool g_AllowTga = false;
             bool g_ConfigInitialized = false;
             bool g_InExpand = false;
+            thread_local bool g_SuppressExpand = false;
 
             std::string Lower(std::string s)
             {
@@ -274,7 +275,7 @@ namespace BZROpenShim
                 const uintptr_t ret = reinterpret_cast<uintptr_t>(_ReturnAddress());
                 const unsigned char result = g_OrigRegister(path);
                 // A refused root (duplicate or full table) was already expanded or cannot be.
-                if (result && g_Recurse && path && *path && !g_InExpand)
+                if (result && g_Recurse && path && *path && !g_InExpand && !g_SuppressExpand)
                 {
                     g_InExpand = true;
                     try
@@ -340,6 +341,11 @@ namespace BZROpenShim
         {
             g_ConfigInitialized = false;
             InitializeModSubfoldersConfig();
+        }
+
+        void SetSuppressModSubfolderExpansion(bool suppress)
+        {
+            g_SuppressExpand = suppress;
         }
     }
 }

@@ -2963,6 +2963,20 @@ RemoteSmoothingMs = 50
 ; Accepted: 0/1. Default: 0. Restart required after changing.
 RecurseModSubfolders = 0
 
+; Use Campaign Reimagined (Workshop 3686673790) fixed visual, model, rig,
+; collision, and audio assets across all single-player content without leaking
+; CR ODFs, missions, Lua scripts, or briefing text.
+; Mounts CR into Ogre Modable at priority 1 (above stock -1, below active
+; missions at 10 and enabled Global Mods at 100+) and appends a filtered VFS
+; source (.vdf/.sdf/.geo/.wav/.act only) after all normal mods and before stock
+; ZIX archives. Playing an actual CR mission still mounts CR unfiltered.
+; Stands down completely in multiplayer unless [Multiplayer]
+; LiftGatesWhenAllOpenShim = 1 and all peers match the same OpenShim build.
+; Diagnostic kill switch: OPENSHIM_DISABLE_GLOBAL_CR_ASSETS=1.
+; Accepted: 0/1. Default: 0. Restart required after changing.
+; Exposed on the OpenShim Settings page (Video) as "Global CR Assets".
+GlobalCrAssets = 0
+
 [Gameplay]
 
 ; Allow the normal player command target list to include team-0 neutral

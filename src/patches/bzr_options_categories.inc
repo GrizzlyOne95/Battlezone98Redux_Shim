@@ -24,7 +24,7 @@ constexpr const char* kShimRowAiBehavior = "AI Behavior";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Local Lights",
-    "Shadow Distance", "HD Terrain Tiles", "Hull Scorch",
+    "Shadow Distance", "HD Terrain Tiles", "Global CR Assets", "Hull Scorch",
     "Primary Monitor Fix", "Resolution Filter", "Resolution List",
     kShimRowEffects, kShimRowMenuTheme, kShimRowPerformance };
 static const char* const kShimCategoryEffects[] = {
