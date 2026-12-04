@@ -182,7 +182,6 @@ namespace BZROpenShim
                 At<int32_t>(kDepthZones) = l.depth;
 
                 // b. In-range zones only, stock numbering.
-                uintptr_t* heights = reinterpret_cast<uintptr_t*>(kHeightTable);
                 uintptr_t* materials = reinterpret_cast<uintptr_t*>(kMaterialTable);
                 const uint32_t written = BuildBounded(l, [&](int32_t idx, int32_t n) {
                     heights[idx] = g_HeightZone(n);
