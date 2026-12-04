@@ -425,6 +425,7 @@
     <ClCompile Include="src\patches\pond_class_label.cpp" />
     <ClCompile Include="src\patches\mru_class.cpp" />
     <ClCompile Include="src\patches\service_depot.cpp" />
+    <ClCompile Include="src\patches\service_pod.cpp" />
     <ClCompile Include="src\patches\tracked_vehicle_class.cpp" />
     <ClCompile Include="src\patches\walker_free_head.cpp" />
     <ClCompile Include="src\patches\redux_compatibility.cpp" />
@@ -524,6 +525,8 @@
     <ClInclude Include="include\mru_class_policy.h" />
     <ClInclude Include="include\service_depot.h" />
     <ClInclude Include="include\service_depot_policy.h" />
+    <ClInclude Include="include\service_pod.h" />
+    <ClInclude Include="include\service_pod_policy.h" />
     <ClInclude Include="include\global_cr_assets.h" />
     <ClInclude Include="include\global_cr_assets_policy.h" />
     <ClInclude Include="include\tracked_vehicle_class.h" />

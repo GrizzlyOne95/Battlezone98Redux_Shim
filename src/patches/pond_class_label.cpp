@@ -4,6 +4,7 @@
 #include "hook_engine.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "service_pod.h"
 #include "shim_log.h"
 #include "tracked_vehicle_class.h"
 
@@ -394,6 +395,9 @@ namespace BZROpenShim
                 return 0;
             // classLabel = servicedepot aliases onto repairdepot (service_depot.cpp).
             if (MatchServiceDepotClassLabel(registeredLabel, odfLabel, g_OriginalStricmp))
+                return 0;
+            // classLabel = servicepod aliases onto repairkit (service_pod.cpp).
+            if (MatchServicePodClassLabel(registeredLabel, odfLabel, g_OriginalStricmp))
                 return 0;
 
             return stockResult;

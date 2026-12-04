@@ -69,6 +69,7 @@
 #include "walker_free_head.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "service_pod.h"
 #include "global_cr_assets.h"
 #include "handle_sequence_check_install.h"
 
@@ -1747,6 +1748,7 @@ namespace BZROpenShim
         InstallWalkerFreeHeadIfPossible();
         InstallMruClassIfPossible();
         InstallServiceDepotSupportIfPossible();
+        InstallServicePodSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallD3DCompileCacheIfPossible();

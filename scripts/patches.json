@@ -2940,6 +2940,56 @@
       "identity": "GameObject::FindByHandle(uint32 handle), __cdecl (FUN_00462630) on exact GOG Redux 2.2.301. Calls GetObj (0x004DA060) and filters out dead/flagged-0x200 objects. Called by ReloadProcess::Execute (0x005FC68A) and ReloadProcess::SelectTarget (0x005FC3C1); service_depot.cpp uses it to validate servicedepot reload targets."
     },
     {
+      "name": "HealthPowerupClass::BuildClass",
+      "pattern": "55 8B EC 6A FF 68 6C 5F 84 00 64 A1 00 00 00 00 50 83 EC 10 A1 00 70 8E 00 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 4D E8 68 78 01 00 00 FF 15 28 94 86 00 83 C4 04 89 45 F0 C7 45 FC 00 00 00 00 83 7D F0 00 74 19 8B 45 0C 50 8B 4D 08 51 8B 55 E8 52 8B 4D F0 E8 36 FE",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E94F0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerupClass::BuildClass(uint32 lo, uint32 hi), __thiscall ret 8 (FUN_004e94f0) on exact GOG Redux 2.2.301. Allocates 0x178 bytes and constructs HealthPowerupClass (FUN_004e9380). service_pod.cpp inline-detours the 5-byte prologue to stamp classLabel=\"servicepod\" and parse [AmmoPowerupClass]/[ServicePowerup] keys."
+    },
+    {
+      "name": "HealthPowerup::ctor",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 0C 50 8B 4D 08 51 8B 4D FC E8 59 E8 0B 00 8B 55 FC C7 02 E0 AA 87 00 8B 45 FC C7 40 18 88 AA 87 00 8B 45 FC 8B E5 5D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E9180",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::HealthPowerup(proto, HealthPowerupClass*), __thiscall ret 8 (FUN_004e9180) on exact GOG Redux 2.2.301. Sets main vftable 0x0087AAE0 and interface vftable 0x0087AA88. service_pod.cpp inline-detours the 7-byte prologue to swap servicepod instances onto its 26-slot vtable copy."
+    },
+    {
+      "name": "HealthPowerup::vftable",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 0C 50 8B 4D 08 51 8B 4D FC E8 59 E8 0B 00 8B 55 FC C7 02 E0 AA 87 00 8B 45 FC C7 40 18 88 AA 87 00 8B 45 FC 8B E5 5D",
+      "offset": 28,
+      "mode": "abs32_operand",
+      "fallback": "0x0087AAE0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::vftable (0x0087AAE0) read from the mov dword ptr [edx], 0x0087AAE0 immediate at HealthPowerup::ctor+28 (0x004E919C) on exact GOG Redux 2.2.301. 26-slot vtable with CanGivePower in slot 24 and GivePower in slot 25."
+    },
+    {
+      "name": "HealthPowerup::CanGivePower",
+      "pattern": "55 8B EC 83 EC 14 89 4D EC 8B 4D 08 E8 FF 69 F8 FF D9 5D F8 F3 0F 10 45 F8 8B 4D 08 F3 0F 11 45 F0 E8 0A 93 F7 FF D9 5D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E91C0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::CanGivePower(GameObject* target), HealthPowerup::vftable slot 24 (+0x60) (FUN_004e91c0) on exact GOG Redux 2.2.301. Used by service_pod.cpp to verify HealthPowerup::vftable slot 24 before copying the vtable."
+    },
+    {
+      "name": "Obj76::SetFlags",
+      "pattern": "55 8B EC 83 7D 08 00 74 31 8B 45 08 8B 48 14 0B 4D 0C 8B 55 08 89 4A 14 8B 45 08 83 B8 80 00 00",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x0062DE40",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Obj76::SetFlags(_OBJ76* obj, uint32 flags), __cdecl (FUN_0062de40) on exact GOG Redux 2.2.301. Called by HealthPowerup::GivePower (0x004E9220) and AmmoPowerup::GivePower (0x0046D1C0) with flag 0x200 to mark a consumed powerup pod for removal."
+    },
+    {
       "name": "Ogre76ArchiveClearOverlays",
       "pattern": "55 8B EC 83 EC 1C 89 4D F8 8D 45 F4 50 8B 4D F8 83 C1 38 E8 ?? ?? ?? ?? 8D 4D F0 51 8B 4D F8 83 C1 38",
       "offset": 0,
