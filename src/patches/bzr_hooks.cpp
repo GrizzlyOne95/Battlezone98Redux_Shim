@@ -68,6 +68,7 @@
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
 #include "mru_class.h"
+#include "service_depot.h"
 #include "handle_sequence_check_install.h"
 
 #include <Windows.h>
@@ -1743,6 +1744,7 @@ namespace BZROpenShim
         InstallTrackedVehicleClassIfPossible();
         InstallWalkerFreeHeadIfPossible();
         InstallMruClassIfPossible();
+        InstallServiceDepotSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallD3DCompileCacheIfPossible();

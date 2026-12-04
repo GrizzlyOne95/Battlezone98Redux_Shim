@@ -17,6 +17,7 @@
 #include "shim_log.h"
 #include "hook_engine.h"
 #include "mru_class.h"
+#include "service_depot.h"
 #include "os_version_handshake.h"
 #include "remote_object_smoothing.h"
 #include <cstdio>
@@ -191,6 +192,11 @@ extern "C" BOOL WINAPI OpenShimImpl_AllPeersMatch(void)
 extern "C" BOOL WINAPI OpenShimImpl_MpGateLiftActive(void)
 {
     return BZROpenShim::OsVersionHandshake::MpGateLiftActive() ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled(BOOL enabled)
+{
+    return BZROpenShim::SetDepotMultiUnitServiceNetworkEnabled(enabled != FALSE) ? TRUE : FALSE;
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_SetMruNetworkEnabled(BOOL enabled)
@@ -927,6 +933,7 @@ namespace
         .OpenShimImpl_SetAiStrandedCreditAllowedInNetwork = OpenShimImpl_SetAiStrandedCreditAllowedInNetwork,
         .OpenShimImpl_AllPeersMatch = OpenShimImpl_AllPeersMatch,
         .OpenShimImpl_MpGateLiftActive = OpenShimImpl_MpGateLiftActive,
+        .OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled = OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

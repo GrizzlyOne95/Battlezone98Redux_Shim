@@ -311,3 +311,4 @@ EXPORTS
     OpenShimSetAiStrandedCreditAllowedInNetwork
     OpenShimAllPeersMatch
     OpenShimMpGateLiftActive
+    OpenShimSetDepotMultiUnitServiceNetworkEnabled

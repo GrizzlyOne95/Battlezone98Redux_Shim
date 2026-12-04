@@ -3955,6 +3955,20 @@ DaywreckerDefence = 0
 ; Accepted: boolean. Default: OFF.
 MruGameplay = 0
 
+; Multi-unit servicing for Hangars (repairdepot), Supply Depots (supplydepot),
+; and combined Service Depots (servicedepot).
+;
+; Stock Redux services only the single closest eligible unit in range per tick.
+; When enabled, every eligible friendly unit within range is repaired and/or
+; reloaded on each service tick (sound still plays once per tick).
+;
+; Single player only via this setting; in network games this key is ignored so
+; peers stay in step (use the EXU mission opt-in or
+; [Multiplayer] LiftGatesWhenAllOpenShim = 1).
+; Kill switch: set OPENSHIM_DISABLE_SERVICE_DEPOT=1.
+; Accepted: boolean. Default: OFF.
+DepotMultiUnitService = 0
+
 ; Hide undetected objects on the satellite view again.
 ;
 ; BZ 1.5 rendered the overview through Submit_Overview_Entities, which tested
