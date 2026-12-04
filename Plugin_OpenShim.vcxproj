@@ -174,6 +174,7 @@
     <ClCompile Include="src\patches\hud_gauge_overlay.cpp" />
     <ClCompile Include="src\patches\hud_visibility.cpp" />
     <ClCompile Include="src\patches\kill_ticker.cpp" />
+    <ClCompile Include="src\patches\offline_display_message.cpp" />
     <ClCompile Include="src\patches\autosave_restart.cpp" />
     <ClCompile Include="src\patches\quicksave.cpp" />
     <ClCompile Include="src\patches\bzrnet_settings.cpp" />
@@ -509,6 +510,8 @@
     <ClInclude Include="include\kill_ticker.h" />
     <ClInclude Include="include\fps_overlay_policy.h" />
     <ClInclude Include="include\kill_ticker_policy.h" />
+    <ClInclude Include="include\offline_display_message.h" />
+    <ClInclude Include="include\offline_display_message_policy.h" />
     <ClInclude Include="include\bzr_hooks.h" />
     <ClInclude Include="include\unit_damage.h" />
     <ClInclude Include="include\unit_damage_policy.h" />

@@ -1800,6 +1800,10 @@ DamageIndicatorDuration = 600
 ; hit is the one that destroys a non-allied unit or building. Visual only;
 ; runs in all content and in network games. Applies live.
 KillTicker = 0
+; Show Lua DisplayMessage() calls on the HUD in Instant Action and single-player
+; offline mode, where the stock multiplayer message box does not exist. Visual
+; only; leaves multiplayer untouched. Applies live.
+OfflineDisplayMessage = 0
 ; FPS overlay: a small top-right HUD line, refreshed twice a second, e.g.
 ; "FPS 56  avg 54  1% low 31  worst 44 ms  hitches 12/min". avg, 1% low (fps of
 ; the 99th-percentile frame), worst and hitches/min cover the last 10 seconds.

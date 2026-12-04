@@ -937,6 +937,10 @@ openshim_add_test(kill_ticker_policy_tests STD 17 SOURCES
     kill_ticker_policy_tests.cpp
 )
 
+openshim_add_test(offline_display_message_tests STD 17 SOURCES
+    offline_display_message_tests.cpp
+)
+
 openshim_add_test(fps_overlay_policy_tests STD 17 SOURCES
     fps_overlay_policy_tests.cpp
 )
