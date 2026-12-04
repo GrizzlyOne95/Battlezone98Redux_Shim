@@ -93,7 +93,7 @@ namespace BZROpenShim
         using FnTeamFindSlot = int (__thiscall*)(void*, int, int);
         using FnReloadProcVoid = void (__thiscall*)(void*);
         using FnIsEnemyTeam = uint8_t (__thiscall*)(void*, int);
-        using FnPlaySound3D = void (__cdecl*)(const char*, const void*);
+        using FnPlaySound3D = uint32_t (__cdecl*)(const char*, const void*, uint32_t);
         using FnFindByHandle = void* (__cdecl*)(uint32_t);
         using FnIfaceGetTeam = int (__thiscall*)(void*);
         using FnIfaceGetPos = const void* (__thiscall*)(void*);
@@ -429,7 +429,7 @@ namespace BZROpenShim
                     return;
                 const void* pos = reinterpret_cast<FnIfaceGetPos>(vtbl[12])(iface);
                 if (pos)
-                    g_PlaySound3D(soundName, pos);
+                    g_PlaySound3D(soundName, pos, 0);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
