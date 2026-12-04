@@ -314,6 +314,24 @@ namespace BZROpenShim::WeaponPresentation::NativePolicy
         return found == values.end() ? nullptr : &found->second;
     }
 
+    // Craft presentation keys live in [CraftClass] on vehicles and [PersonClass]
+    // on pilots; prefer [CraftClass] when both sections exist.
+    inline const std::string* OdfCraftOrPersonValue(const OdfValues& values, std::string_view key)
+    {
+        if (const auto* craft = OdfValue(values, "CraftClass", key)) return craft;
+        return OdfValue(values, "PersonClass", key);
+    }
+
+    // Activation succeeds when either the world entity or the requested
+    // cockpit/first-person entity accepts the clip (supports FP-only pilot
+    // clips). Restoration must succeed on every target that could have been
+    // driven so a failed restore is retried.
+    inline bool AnimationApplySucceeded(bool active, bool hasCockpit, bool worldOk, bool cockpitOk) noexcept
+    {
+        if (active) return worldOk || (hasCockpit && cockpitOk);
+        return worldOk && (!hasCockpit || cockpitOk);
+    }
+
     constexpr size_t kCraftSlots = 5;
     constexpr std::array<std::string_view, 13> kCraftSlotKeys = {"recoilDistance", "recoilReturn",
         "recoilPlaybackRate", "recoilName", "flashOffset", "recoilKick", "recoilAnimation", "recoilCockpit",

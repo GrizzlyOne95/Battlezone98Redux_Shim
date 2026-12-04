@@ -398,6 +398,12 @@ namespace BZROpenShim::Hooks
                     if (ReadValue(scope, Policy::Hash("GameObjectClass"), Policy::Hash("baseName"), raw) == ValueStatus::Present)
                         baseOdf = Policy::BaseOdfName(raw, odfName);
                 }
+                auto readScopeKey = [&](const std::string& key, char (&out)[kMaxValueBytes]) {
+                    const uint32_t keyHash = Policy::Hash(key);
+                    const auto status = ReadValue(scope, Policy::Hash("CraftClass"), keyHash, out);
+                    if (status != ValueStatus::Missing) return status;
+                    return ReadValue(scope, Policy::Hash("PersonClass"), keyHash, out);
+                };
                 if (!baseOdf.empty())
                 {
                     std::filesystem::path path;
@@ -413,7 +419,7 @@ namespace BZROpenShim::Hooks
                         {
                             char raw[kMaxValueBytes] = {};
                             for (const auto key : Policy::kCraftSlotKeys)
-                                if (ReadValue(scope, Policy::Hash("CraftClass"), Policy::Hash(std::string(key) + std::to_string(i + 1)), raw) !=
+                                if (readScopeKey(std::string(key) + std::to_string(i + 1), raw) !=
                                     ValueStatus::Missing) ownMask |= 1u << i;
                             raw[0] = 0;
                             if (ReadValue(scope, Policy::Hash("GameObjectClass"), Policy::Hash("weaponHard" + std::to_string(i + 1)), raw) ==
@@ -438,11 +444,12 @@ namespace BZROpenShim::Hooks
                     auto& slot = result.slots[i];
                     const auto suffix = std::to_string(i + 1);
                     const bool inherit = (inheritMask & (1u << i)) != 0;
-                    // Inherited slots read the base ODF's [CraftClass] with the same
-                    // Missing/Present/Invalid contract as the native parameter DB.
+                    // Inherited slots read the base ODF's [CraftClass] (or [PersonClass]
+                    // for pilots) with the same Missing/Present/Invalid contract as the
+                    // native parameter DB.
                     auto readKey = [&](const std::string& key, char (&out)[kMaxValueBytes]) {
-                        if (!inherit) return ReadValue(scope, Policy::Hash("CraftClass"), Policy::Hash(key), out);
-                        const auto* v = Policy::OdfValue(base, "CraftClass", key);
+                        if (!inherit) return readScopeKey(key, out);
+                        const auto* v = Policy::OdfCraftOrPersonValue(base, key);
                         if (!v) return ValueStatus::Missing;
                         if (v->size() >= kMaxValueBytes) { out[0] = 0; return ValueStatus::Invalid; }
                         std::memcpy(out, v->c_str(), v->size() + 1);
@@ -748,7 +755,11 @@ namespace BZROpenShim::Hooks
                 // An explicit clip wins even if unavailable: never silently
                 // slide a barrel that an authored animation was meant to own.
                 animation.length = 1;
-                if (!animation.Valid() || !ExuAnimation(state.owner, animation.clip, false, 0, 0, &animation.length)) return;
+                if (!animation.Valid()) return;
+                const bool worldOk = ExuAnimation(state.owner, animation.clip, false, 0, 0, &animation.length) != 0;
+                const bool cockpitOk = !worldOk && animation.cockpit &&
+                    ExuAnimation(state.owner, animation.clip, true, 0, 0, &animation.length) != 0;
+                if (!worldOk && !cockpitOk) return;
                 if (animation.Valid()) request.animation = std::move(animation);
                 return;
             }
@@ -1176,9 +1187,10 @@ namespace BZROpenShim::Hooks
             bool ApplyAnimation(const WP::Identity& owner, const WP::AnimationBinding& animation,
                 float time, bool active) noexcept override
             {
-                if (animation.cockpit)
-                    ExuAnimation(owner, animation.clip, true, active ? 1 : 2, time);
-                return ExuAnimation(owner, animation.clip, false, active ? 1 : 2, time) != 0;
+                const bool cockpitOk = animation.cockpit &&
+                    ExuAnimation(owner, animation.clip, true, active ? 1 : 2, time) != 0;
+                const bool worldOk = ExuAnimation(owner, animation.clip, false, active ? 1 : 2, time) != 0;
+                return Policy::AnimationApplySucceeded(active, animation.cockpit, worldOk, cockpitOk);
             }
             bool CreateFlash(std::string_view effect, const WP::Matrix& pose, void*& storage) noexcept override
             {

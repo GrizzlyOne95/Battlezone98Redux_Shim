@@ -129,5 +129,32 @@ int main()
         // An own cockpitFlashOffset2 marks slot 2 as authored, like any presentation key.
         Require(Policy::InheritedCraftSlots(0b00010, hard, base) == 0b00001, "own cockpit key did not stop inheritance");
     }
+    {
+        // PersonClass fallback + FP-only recoil animation apply/restore semantics.
+        const auto person = Policy::ParseOdfText(
+            "[GameObjectClass]\nweaponHard2 = \"GC1\"\n"
+            "[PersonClass]\nflashOffset2 = \"0 0.1 0.8\"\nrecoilAnimation2 = \"fireRecoilSniper\"\nrecoilCockpit2 = 1\n");
+        const auto* flash = Policy::OdfCraftOrPersonValue(person, "flashOffset2");
+        Require(flash && Policy::Offset(*flash) && Policy::Offset(*flash)->z == 0.8f,
+            "PersonClass flashOffset2 not readable via OdfCraftOrPersonValue");
+        const auto* anim = Policy::OdfCraftOrPersonValue(person, "recoilAnimation2");
+        Require(anim && Policy::Name(*anim) == "fireRecoilSniper",
+            "PersonClass recoilAnimation2 not readable via OdfCraftOrPersonValue");
+
+        const auto both = Policy::ParseOdfText(
+            "[CraftClass]\nflashOffset2 = \"0 0 2\"\n[PersonClass]\nflashOffset2 = \"0 0 9\"\n");
+        const auto* preferred = Policy::OdfCraftOrPersonValue(both, "flashOffset2");
+        Require(preferred && Policy::Offset(*preferred) && Policy::Offset(*preferred)->z == 2.0f,
+            "CraftClass did not win over PersonClass");
+
+        Require(Policy::AnimationApplySucceeded(true, true, false, true), "FP-only clip activation failed");
+        Require(Policy::AnimationApplySucceeded(true, true, true, false), "world-only clip activation failed");
+        Require(!Policy::AnimationApplySucceeded(true, false, false, true), "cockpit ignored when not requested");
+        Require(!Policy::AnimationApplySucceeded(true, true, false, false), "both-failed activation succeeded");
+        Require(Policy::AnimationApplySucceeded(false, true, true, true), "clean restore failed");
+        Require(!Policy::AnimationApplySucceeded(false, true, false, true), "partial world restore succeeded");
+        Require(!Policy::AnimationApplySucceeded(false, true, true, false), "partial cockpit restore succeeded");
+        Require(Policy::AnimationApplySucceeded(false, false, true, false), "world-only restore failed");
+    }
     std::puts("weapon_presentation_native_policy_tests: all checks passed");
 }
