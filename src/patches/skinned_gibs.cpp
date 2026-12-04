@@ -1772,16 +1772,39 @@ namespace BZROpenShim
                 // Per Part: models whose part cuts are not all warmed yet, and
                 // the next part index to warm.
                 std::vector<std::pair<std::string, size_t>> partsNext;
+                // Accumulators for the active time-sliced pass.
+                size_t passSlices = 0;
+                size_t passModels = 0;
+                size_t passParts = 0;
+                size_t passPieces = 0;
+                size_t passFailed = 0;
+                size_t passCutFailed = 0;
+                double passTotalMs = 0.0;
+                double passMaxSliceMs = 0.0;
+
+                void ResetPassStats()
+                {
+                    passSlices = 0;
+                    passModels = 0;
+                    passParts = 0;
+                    passPieces = 0;
+                    passFailed = 0;
+                    passCutFailed = 0;
+                    passTotalMs = 0.0;
+                    passMaxSliceMs = 0.0;
+                }
             };
             FracturePrewarmState g_Prewarm;
-            // Measured from the mission's first sim tick. Later passes catch
-            // craft a mission script spawns in its first seconds.
-            constexpr DWORD kPrewarmPassDelayMs[] = {0, 2000, 8000};
-            // Per pass. Models left over are retried by the next pass. The
-            // first pass runs while the mission is still settling in, so it
-            // gets the larger share (Per Part's cold cuts are 20-105 ms each).
-            constexpr double kPrewarmPassBudgetMs = 250.0;
-            constexpr double kPrewarmFirstPassBudgetMs = 1000.0;
+            // Measured from the mission's first sim tick. Pass 0 waits briefly
+            // so it never stacks with frame 1's first D3D11 render warm-up;
+            // later passes catch craft a mission script spawns in its first
+            // seconds.
+            constexpr DWORD kPrewarmPassDelayMs[] = {150, 2000, 8000};
+            // Time-sliced per-tick budget so prewarm spreads across early
+            // frames instead of causing a ~500-1000 ms single-frame hitch on
+            // mission start.
+            constexpr double kPrewarmSliceBudgetMs = 8.0;
+            constexpr size_t kPrewarmMaxSlicesPerPass = 240;
 
             // A model with a turret part (GEO class 65: avtank, gun towers,
             // howitzers) keeps its stock GEO chunks; every other craft or
@@ -1974,7 +1997,7 @@ namespace BZROpenShim
                                    shedGeoms.size(), names.c_str());
             }
 
-            void RunFracturePrewarmPass(size_t pass)
+            bool RunFracturePrewarmSlice(size_t pass)
             {
                 static void* s_objects[kGameObjectArenaSlotCapacity];
                 const size_t count = CollectLiveGameObjectsFromArena(s_objects, kGameObjectArenaSlotCapacity);
@@ -1983,7 +2006,7 @@ namespace BZROpenShim
                     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began)
                         .count();
                 };
-                const double budgetMs = pass == 0 ? kPrewarmFirstPassBudgetMs : kPrewarmPassBudgetMs;
+                const double budgetMs = kPrewarmSliceBudgetMs;
                 size_t models = 0, parts = 0, pieces = 0, failed = 0, cutFailed = 0, deferred = 0;
                 char className[64] = {};
                 char meshName[256] = {};
@@ -2076,11 +2099,30 @@ namespace BZROpenShim
                     else
                         ++deferred;
                 }
-                LogChunkDiagnostic(
-                    "skinnedgibs",
-                    L"[SKINNEDGIBS] fracture prewarm pass=%zu objects=%zu models=%zu parts=%zu pieces=%zu "
-                    L"failed=%zu cutFailed=%zu deferredObjects=%zu ms=%.1f\n",
-                    pass, count, models, parts, pieces, failed, cutFailed, deferred, elapsedMs());
+                const double sliceMs = elapsedMs();
+                ++g_Prewarm.passSlices;
+                g_Prewarm.passModels += models;
+                g_Prewarm.passParts += parts;
+                g_Prewarm.passPieces += pieces;
+                g_Prewarm.passFailed += failed;
+                g_Prewarm.passCutFailed += cutFailed;
+                g_Prewarm.passTotalMs += sliceMs;
+                if (sliceMs > g_Prewarm.passMaxSliceMs)
+                    g_Prewarm.passMaxSliceMs = sliceMs;
+
+                const bool done = (deferred == 0) || (g_Prewarm.passSlices >= kPrewarmMaxSlicesPerPass);
+                if (done)
+                {
+                    LogChunkDiagnostic(
+                        "skinnedgibs",
+                        L"[SKINNEDGIBS] fracture prewarm pass=%zu slices=%zu objects=%zu models=%zu parts=%zu "
+                        L"pieces=%zu failed=%zu cutFailed=%zu deferredObjects=%zu ms=%.1f maxSliceMs=%.1f\n",
+                        pass, g_Prewarm.passSlices, count, g_Prewarm.passModels, g_Prewarm.passParts,
+                        g_Prewarm.passPieces, g_Prewarm.passFailed, g_Prewarm.passCutFailed, deferred,
+                        g_Prewarm.passTotalMs, g_Prewarm.passMaxSliceMs);
+                    g_Prewarm.ResetPassStats();
+                }
+                return done;
             }
 
             void TickFracturePrewarm()
@@ -2094,16 +2136,18 @@ namespace BZROpenShim
                 const DWORD now = GetTickCount();
                 if (!g_Prewarm.firstTick)
                     g_Prewarm.firstTick = now ? now : 1;
-                if (now - g_Prewarm.firstTick < kPrewarmPassDelayMs[g_Prewarm.nextPass])
+                if (g_Prewarm.passSlices == 0 && now - g_Prewarm.firstTick < kPrewarmPassDelayMs[g_Prewarm.nextPass])
                     return;
-                const size_t pass = g_Prewarm.nextPass++;
+                const size_t pass = g_Prewarm.nextPass;
                 try
                 {
-                    RunFracturePrewarmPass(pass);
+                    if (RunFracturePrewarmSlice(pass))
+                        ++g_Prewarm.nextPass;
                 }
                 catch (...)
                 {
                     // Allocation failure: stand down for this mission.
+                    g_Prewarm.ResetPassStats();
                     g_Prewarm.nextPass = std::size(kPrewarmPassDelayMs);
                 }
             }
@@ -2212,6 +2256,7 @@ namespace BZROpenShim
             g_Prewarm.nextPass = 0;
             g_Prewarm.seen.clear();
             g_Prewarm.partsNext.clear();
+            g_Prewarm.ResetPassStats();
             g_PartTrees.clear(); // a mission load can swap a mesh's part tree
         }
 
