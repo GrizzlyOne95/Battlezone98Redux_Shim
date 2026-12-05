@@ -18,6 +18,10 @@ Issue #1109. The Career screen's OVERALL box shows `Accuracy` = shots hit / shot
 
 The OVERALL box also shows `Sniper kills`, stored as `profile.<key>.career.snipes`. A sniper kill is a snipe: one of the player's recorded rounds (a SniperShell) kills the pilot inside a non-allied craft and leaves it empty. RE shows a person on foot takes the same snipe path, but that is not live-tested. The key is the one the retired Campaign Reimagined career Lua used for snipes alone; its `career.sniperKills` also counted later kills made with sniper rounds, so it is not read. It uses the same victim rules as hits: own team, allies and neutral (team 0) do not count. The snipe is counted when it happens, whether or not the empty craft is destroyed later. The stock single-player kill pipeline counts only that later destruction.
 
+## Per-mission figures
+
+The same three counts are also stored per mission as `profile.<key>.mission.<missionKey>.shotsFired`, `.shotsHit` and `.snipes`, next to that mission's `kills` and `deaths`. Nothing displays them yet. The mission key is resolved when the session starts (or at the next periodic flush, every 10 s, if that came back empty) and pinned until the session-end flush, which runs on the next world's first frame and would otherwise credit the last seconds to the next mission.
+
 To make room, `Distinct missions` moved to the SINGLE PLAYER box and `Profiles combined` (shown only with more than one profile) to the MULTIPLAYER box.
 
 ## Native seams (GOG/Steam 2.2.301)
