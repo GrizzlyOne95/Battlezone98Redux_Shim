@@ -16,8 +16,9 @@
 // call this sets that bit, as typing the cheat would. Tries once a second, from OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS (default 5000)
 // after a player first exists, at most 10 times per player object, and stops
 // for that player once satellite is active (leaving it again is not undone).
-// Single player only. Driver: TickTestSatelliteView, from ChunkEffect::Simulate
-// on the game thread (bzr_hooks.cpp), next to TickRtsMarkers.
+// Single player only. Driver: TickTestSatelliteView, from
+// RunDeferredSceneMutations (frame start, outside render traversal; where the
+// RTS follow camera also drives OverView), not from inside the sim.
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
@@ -39,7 +40,13 @@ namespace BZROpenShim
             constexpr ULONGLONG kRetryMs = 1000;
 
             using FnGetPlayer = void*(__cdecl*)();
-            using FnSetViewMode = void(__cdecl*)(void* player, int mode);
+            // The first argument is the object the game-key handler passes:
+            // ViewPlayerGetter 0x0062C840 (returns [0x00920C78]). The satellite
+            // setter reads its +0 (`mov ecx,[ebp+8]; mov edx,[ecx]`, resolved
+            // by 0x00479F30 through [+0x8C]) and keeps the pointer for the
+            // per-frame camera, so only that long-lived object will do.
+            using FnSetViewMode = void(__cdecl*)(void* viewPlayer, int mode);
+            using FnViewPlayer = void*(__cdecl*)();
             constexpr size_t kProfileFlagsOffset = 0x30;
             constexpr uint32_t kProfileSatelliteCheat = 0x100; // bzview
 
@@ -47,6 +54,7 @@ namespace BZROpenShim
             ULONGLONG g_DelayMs = 5000;
             FnGetPlayer g_GetPlayer = nullptr;
             FnSetViewMode g_SetViewMode = nullptr;
+            FnViewPlayer g_ViewPlayer = nullptr;
             uintptr_t g_ProfilePtr = 0; // address of the profile pointer
             void* g_Player = nullptr;
             ULONGLONG g_PlayerSeenAt = 0;
@@ -68,11 +76,12 @@ namespace BZROpenShim
                     GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS", delay, sizeof(delay));
                 if (d > 0 && d < sizeof(delay))
                     g_DelayMs = static_cast<ULONGLONG>(std::strtoul(delay, nullptr, 10));
-                uint32_t getPlayer = 0, setViewMode = 0, profile = 0;
+                uint32_t getPlayer = 0, setViewMode = 0, profile = 0, viewPlayer = 0;
                 const HookEngine::EngineRow rows[] = {
                     {"HudFadeGetPlayer", &getPlayer},
                     {"SetViewMode", &setViewMode},
                     {"PlayerProfilePtr", &profile},
+                    {"ViewPlayerGetter", &viewPlayer},
                 };
                 if (!HookEngine::BindEngineRows("Test satellite view", rows))
                 {
@@ -83,6 +92,7 @@ namespace BZROpenShim
                 g_GetPlayer = reinterpret_cast<FnGetPlayer>(static_cast<uintptr_t>(getPlayer));
                 g_SetViewMode = reinterpret_cast<FnSetViewMode>(static_cast<uintptr_t>(setViewMode));
                 g_ProfilePtr = profile;
+                g_ViewPlayer = reinterpret_cast<FnViewPlayer>(static_cast<uintptr_t>(viewPlayer));
                 g_State = 1;
                 LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] armed delayMs=%llu", g_DelayMs);
             }
@@ -116,14 +126,37 @@ namespace BZROpenShim
                 }
             }
 
-            bool SafeSetViewMode(void* player, int mode)
+            DWORD g_FaultCode = 0;
+            uintptr_t g_FaultAddress = 0;
+            uintptr_t g_FaultData = 0; // access violation: the address touched
+
+            int RecordFault(EXCEPTION_POINTERS* info)
+            {
+                g_FaultCode = info->ExceptionRecord->ExceptionCode;
+                g_FaultAddress = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
+                g_FaultData = info->ExceptionRecord->NumberParameters >= 2
+                                  ? static_cast<uintptr_t>(info->ExceptionRecord->ExceptionInformation[1])
+                                  : 0;
+                return EXCEPTION_EXECUTE_HANDLER;
+            }
+
+            bool SafeSetViewMode(int mode)
             {
                 __try
                 {
-                    g_SetViewMode(player, mode);
+                    void* const viewPlayer = g_ViewPlayer();
+                    // Fail closed without a view player or its entity.
+                    if (!viewPlayer || !*reinterpret_cast<void* const*>(viewPlayer))
+                    {
+                        g_FaultCode = 0;
+                        g_FaultAddress = 0;
+                        g_FaultData = 0;
+                        return false;
+                    }
+                    g_SetViewMode(viewPlayer, mode);
                     return true;
                 }
-                __except (EXCEPTION_EXECUTE_HANDLER)
+                __except (RecordFault(GetExceptionInformation()))
                 {
                     return false;
                 }
@@ -167,9 +200,12 @@ namespace BZROpenShim
             g_LastAttempt = now;
             ++g_Attempts;
             const bool cheat = SetSatelliteCheatSeh();
-            const bool called = SafeSetViewMode(player, kOverViewMode);
+            const bool called = SafeSetViewMode(kOverViewMode);
             LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] attempt %d cheat=%d SetViewMode(7) ok=%d satellite=%d",
                      g_Attempts, cheat ? 1 : 0, called ? 1 : 0, IsSatelliteOverviewActive() ? 1 : 0);
+            if (!called)
+                LogShimA(LogLevel::Warn, kComponent, "[TESTSATVIEW] fault code=0x%08lX at=0x%08X data=0x%08X",
+                         g_FaultCode, static_cast<unsigned>(g_FaultAddress), static_cast<unsigned>(g_FaultData));
         }
     }
 }

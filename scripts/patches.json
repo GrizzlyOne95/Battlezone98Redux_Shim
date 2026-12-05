@@ -5855,6 +5855,12 @@
       "identity": "preset view record written by the satellite view setter (0x0061BD20): +0 Update_Camera, +4 previous view, +8 Current_View"
     },
     {
+      "name": "ViewPlayerGetter",
+      "address": "0x0062C840",
+      "expected": "55 8B EC A1 78 0C 92 00 5D C3",
+      "identity": "cdecl getter returning the global [0x00920C78]: the object the game-key handler 0x0061DC10 passes to SetViewMode (called at 0x0061DC16, stored at [ebp-4]). The satellite setter keeps this pointer and dereferences it each frame (+0 is the entity, resolved by 0x00479F30 through [entity+0x8C]), so a caller must pass this long-lived object, never a stack copy. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
       "name": "PlayerProfilePtr",
       "address": "0x0094672C",
       "kind": "data",
