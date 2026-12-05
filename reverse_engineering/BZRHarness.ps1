@@ -539,7 +539,27 @@ namespace BZRAudio
         // intervalMs until the game exits. Logs the first success per pid.
         public static bool Start(string gameName, int waitForGameMs, int intervalMs)
         {
+            return Start(gameName, waitForGameMs, intervalMs, null);
+        }
+
+        // gameRoots limits the mute to games whose image path is under one of the
+        // roots, so a run never mutes a game from the other install (Steam/GOG).
+        // With no roots every process of that name is muted.
+        static string[] Roots = null;
+
+        public static bool Start(string gameName, int waitForGameMs, int intervalMs, string[] gameRoots)
+        {
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0) return false;
+            List<string> roots = new List<string>();
+            if (gameRoots != null)
+                foreach (string r in gameRoots)
+                {
+                    if (string.IsNullOrWhiteSpace(r)) continue;
+                    string f;
+                    try { f = Path.GetFullPath(r.Trim()); } catch { f = r.Trim(); }
+                    roots.Add(f.TrimEnd('\\', '/') + "\\");
+                }
+            Roots = roots.Count == 0 ? null : roots.ToArray();
             Thread t = new Thread(delegate() {
                 try { Run(gameName, waitForGameMs, intervalMs); }
                 catch (Exception ex) { Note("audio mute error: " + ex.Message); }
@@ -559,7 +579,7 @@ namespace BZRAudio
             bool seen = false;
             while (true)
             {
-                Process[] procs = Process.GetProcessesByName(gameName);
+                Process[] procs = Array.FindAll(Process.GetProcessesByName(gameName), InScope);
                 if (procs.Length == 0)
                 {
                     if (seen) { Note("audio mute: game exited"); return; }
@@ -577,6 +597,19 @@ namespace BZRAudio
                 }
                 Thread.Sleep(intervalMs);
             }
+        }
+
+        // A process whose image path can't be read is not ours (never mute it).
+        static bool InScope(Process p)
+        {
+            string[] roots = Roots;
+            if (roots == null) return true;
+            string path = null;
+            try { path = p.MainModule.FileName; } catch { }
+            if (string.IsNullOrEmpty(path)) return false;
+            foreach (string r in roots)
+                if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
     }
 }
@@ -598,7 +631,12 @@ function Start-BZRGameAudioMute {
     [CmdletBinding()]
     param([int]$WaitForGameSeconds = 60, [int]$PollMilliseconds = 250)
     if ($env:BZR_GAME_AUDIO -eq '1') { return $false }
-    [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds)
+    $roots = @(@($script:BZRGameRoot) + @($env:BZR_GAME_ROOT -split ';') | Where-Object { $_ })
+    if ($roots.Count -gt 0 -and [BZRAudio.GameMute].GetMethod('Start', [type[]]@([string], [int], [int], [string[]]))) {
+        [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds, [string[]]$roots)
+    } else {
+        [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds)
+    }
 }
 
 function Set-BZRProcessAudioMute {

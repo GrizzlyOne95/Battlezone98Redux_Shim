@@ -81,7 +81,10 @@ param(
     # A caller that already holds bzr_livetest.lock (tools/Build-DxbcSeedPack.ps1)
     # passes the lock file's exact contents: the run then uses that lock instead
     # of taking one, and leaves it in place for the caller to remove.
-    [string]$HeldLockToken = ''
+    [string]$HeldLockToken = '',
+    # Steam and GOG are separate installs: with -AllowRunning a game running from
+    # the OTHER install does not block this run. A game from this -GameRoot always does.
+    [switch]$AllowRunning
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
@@ -621,8 +624,17 @@ if (-not $ReportDir) { $ReportDir = Join-Path $GameRoot "openshim_test_results\m
 New-Item -ItemType Directory -Path (Join-Path $ReportDir 'logs') -Force | Out-Null
 Copy-Item -LiteralPath $PlanPath -Destination (Join-Path $ReportDir 'plan.txt') -Force
 
-if (@(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw 'Refusing to start while another Battlezone process is running'
+$runningGames = @(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue)
+if ($AllowRunning) {
+    # A process whose path can't be read is treated as this install's (fail closed).
+    $rootPrefix = [IO.Path]::GetFullPath($GameRoot).TrimEnd('\') + '\'
+    $runningGames = @($runningGames | Where-Object {
+        -not $_.Path -or $_.Path.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) })
+}
+if ($runningGames.Count -gt 0) {
+    throw ('Refusing to start while another Battlezone process is running (pid {0}){1}' -f
+        (($runningGames | ForEach-Object { $_.Id }) -join ', '),
+        $(if ($AllowRunning) { ' from this install' } else { '; pass -AllowRunning if it is the other install' }))
 }
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
 if ($HeldLockToken) {
@@ -649,7 +661,7 @@ try {
     $env:BZR_FORCE_WINDOWED = $null
     . "$PSScriptRoot\BZRHarness.ps1"
     $env:OPENSHIM_NEVER_ACTIVATE = '1'
-    Assert-BZRSafeToLaunch
+    Assert-BZRSafeToLaunch -AllowRunning:$AllowRunning
 
     # ogre.cfg: windowed + renderer, behind the harness backup name so a crash of
     # this script is recovered by the next harness run (Restore-BZROrphanedOgreConfig).
