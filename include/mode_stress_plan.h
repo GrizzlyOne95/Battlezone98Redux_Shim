@@ -15,10 +15,18 @@
 //   ui <screen> <seconds>                    ; open an OpenShim shell screen and
 //                                            ; click each registered control
 //                                            ; through the stock mouse dispatch
+//   qsave <seconds>                          ; QuickSave the running mission, then
+//                                            ; hold <seconds>
+//   qload <seconds>                          ; QuickLoad Save\quick.sav, wait for
+//                                            ; the reload, then hold <seconds>
 //   loop <n>                                 ; run the whole list n times
 //
-// <seconds> counts from "ready" (the sim loop running) for mission/ia, and
-// from the main menu for shell. For ui it is the step's time limit, from
+// qsave and qload come only right after a mission, ia, qsave or qload step:
+// the mission step before them does not leave, and the last of the chain
+// leaves the mission as a mission step does.
+//
+// <seconds> counts from "ready" (the sim loop running) for mission/ia, from
+// "saved" for qsave and "reloaded" for qload, and from the main menu for shell. For ui it is the step's time limit, from
 // "begin" until it is back on the main menu; <screen> names a row of the
 // driver's UI registry (mode_stress_driver.cpp, e.g. campaign_reset), which
 // the driver checks when it loads the plan. Fail-closed: any bad line rejects
@@ -41,6 +49,8 @@ namespace ModeStress
         MpHost,
         Shell,
         Ui,
+        QuickSave,
+        QuickLoad,
     };
 
     struct Step
@@ -84,6 +94,8 @@ namespace ModeStress
         case StepKind::MpHost: return "mp_host";
         case StepKind::Shell: return "shell";
         case StepKind::Ui: return "ui";
+        case StepKind::QuickSave: return "qsave";
+        case StepKind::QuickLoad: return "qload";
         }
         return "?";
     }
@@ -248,6 +260,23 @@ namespace ModeStress
                 if (!ParseUnsigned(tok[2], 1, kMaxSeconds, step.seconds))
                     return fail("seconds must be 1-3600");
                 step.arg.assign(tok[1].data(), tok[1].size());
+            }
+            else if (kind == "qsave" || kind == "qload")
+            {
+                const bool save = kind == "qsave";
+                step.kind = save ? StepKind::QuickSave : StepKind::QuickLoad;
+                if (tok.size() != 2 || !ParseUnsigned(tok[1], 1, kMaxSeconds, step.seconds))
+                    return fail(save ? "qsave takes <seconds> 1-3600" : "qload takes <seconds> 1-3600");
+                // Only inside a running single-player mission.
+                const bool afterMission =
+                    !result.plan.steps.empty() &&
+                    (result.plan.steps.back().kind == StepKind::Mission ||
+                     result.plan.steps.back().kind == StepKind::InstantAction ||
+                     result.plan.steps.back().kind == StepKind::QuickSave ||
+                     result.plan.steps.back().kind == StepKind::QuickLoad);
+                if (!afterMission)
+                    return fail(save ? "qsave must follow a mission, ia, qsave or qload step"
+                                     : "qload must follow a mission, ia, qsave or qload step");
             }
             else
             {

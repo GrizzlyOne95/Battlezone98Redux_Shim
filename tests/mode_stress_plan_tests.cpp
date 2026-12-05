@@ -65,6 +65,24 @@ namespace
         check(ParsePlan("ui database 3600").ok, "the parser does not check the registry");
     }
 
+    void TestQuickSaveSteps()
+    {
+        const ParseResult r = ParsePlan("mission a.bzn 30\nqsave 5\nqload 10\nqsave 1\nia b.bzn 20\nqload 3\nshell 2\n");
+        check(r.ok, "a qsave/qload chain after mission and ia parses");
+        check(r.plan.steps.size() == 7, "qsave and qload are steps of their own");
+        if (r.plan.steps.size() != 7)
+            return;
+        check(r.plan.steps[1].kind == StepKind::QuickSave && r.plan.steps[1].seconds == 5 &&
+                  r.plan.steps[1].arg.empty() && r.plan.steps[1].line == 2,
+              "qsave step keeps seconds and line");
+        check(r.plan.steps[2].kind == StepKind::QuickLoad && r.plan.steps[2].seconds == 10, "qload step");
+        check(r.plan.steps[5].kind == StepKind::QuickLoad, "qload right after ia");
+        check(std::string(KindName(StepKind::QuickSave)) == "qsave" &&
+                  std::string(KindName(StepKind::QuickLoad)) == "qload",
+              "the qsave/qload kind names match the plan words");
+        check(ParsePlan("ia a.bzn 5\nqsave 3600\nloop 2\n").ok, "a chain with a loop parses");
+    }
+
     void TestDefaults()
     {
         const ParseResult r = ParsePlan("ia a.bzn 1");
@@ -109,6 +127,16 @@ namespace
         ExpectError("ui campaign_reset 30 extra\n", 1, "ui takes two arguments");
         ExpectError("ui ../reset 30\n", 1, "ui refuses path characters in the screen id");
         ExpectError("ui a2345678901234567890123456789012 30\n", 1, "ui refuses a 32-char screen id");
+        ExpectError("qsave 5\n", 1, "qsave cannot be the first step");
+        ExpectError("qload 5\nmission a.bzn 5\n", 1, "qload cannot be the first step");
+        ExpectError("shell 1\nqsave 5\n", 2, "qsave cannot follow shell");
+        ExpectError("shell 1\nui campaign_reset 30\nqload 5\n", 3, "qload cannot follow ui");
+        ExpectError("mp_host dm01.bzn 30\nqsave 5\n", 2, "qsave cannot follow mp_host");
+        ExpectError("mp_host dm01.bzn 30\nqload 5\n", 2, "qload cannot follow mp_host");
+        ExpectError("mission a.bzn 5\nqsave\n", 2, "qsave needs seconds");
+        ExpectError("mission a.bzn 5\nqload 0\n", 2, "qload refuses zero seconds");
+        ExpectError("mission a.bzn 5\nqsave 3601\n", 2, "qsave refuses over an hour");
+        ExpectError("mission a.bzn 5\nqsave 5 extra\n", 2, "qsave takes one argument");
         ExpectError("shell\n", 1, "shell needs seconds");
         ExpectError("shell 1\nloop 2\nloop 3\n", 3, "loop twice is refused");
         ExpectError("shell 1\nloop 0\n", 2, "loop 0 is refused");
@@ -125,6 +153,7 @@ int main()
 {
     TestFullPlan();
     TestUiStep();
+    TestQuickSaveSteps();
     TestDefaults();
     TestErrors();
     if (g_failures == 0)
