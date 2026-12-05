@@ -175,6 +175,11 @@ namespace BZROpenShim::Hooks
         constexpr size_t kCanCommandFlagsPtrOffset = 0xF4;
         constexpr size_t kCanCommandFlagsOffset = 0x14;
         constexpr int kCanCommandRefuseFlag = 0x200;
+        // TurretCraft +0x2C0: the power source (a power plant, null when
+        // unpowered), refreshed every tick by FUN_005F0750 (ClosestPower
+        // 0x005CA740, stored at 0x005F078D) and tested by Simulate at
+        // 0x005F0DBC (row TurretCraftSimulatePowerTest).
+        constexpr uintptr_t kTowerPowerSourceOffset = 0x2C0;
         // GameObject::aiProcess (GameObject +0xFC, GetAIProcess 0x0045BDF0).
         constexpr uintptr_t kAiProcessOffset = 0xFC;
         // Person vtable slot 23 (+0x5C, 0x00885688): UpdateModeList, the
@@ -265,6 +270,7 @@ namespace BZROpenShim::Hooks
         uint32_t g_TowerGetCommandSlotAddr = 0;
         uint32_t g_TowerCanCommandSlotAddr = 0;
         uint32_t g_TowerCraftGetCommandAddr = 0;
+        uint32_t g_TowerPowerTestAddr = 0; // guard only: pins kTowerPowerSourceOffset
 
         FnGetObj g_FnGetObj = nullptr;
         FnIntersect g_FnIntersect = nullptr;
@@ -1507,14 +1513,18 @@ namespace BZROpenShim::Hooks
 
         // TurretCraft vtable slot 14 (CanCommand, +0x38), game thread: every
         // vtable+0x38 caller on a gun tower (GetCommand, SelectOne/SelectAdd,
-        // BroadcastCommand). Stock first; the widened answer only while
-        // RtsGunTowerOrders is active. Fails closed on any unreadable field.
+        // BroadcastCommand). Stock first; while RtsGunTowerOrders is active an
+        // own unpowered tower is refused and an own powered one on its ctor
+        // record accepted. Fails closed on any unreadable field (an unreadable
+        // power source counts as unpowered).
         bool __fastcall TowerCanCommandHook(void* self, void* /*edx*/)
         {
             const bool stock = g_FnTowerCanCommand(self);
-            if (stock || !self || !g_GunTowerOrdersActive.load(std::memory_order_acquire))
+            if (!self || !g_GunTowerOrdersActive.load(std::memory_order_acquire))
                 return stock;
             const uintptr_t base = reinterpret_cast<uintptr_t>(self);
+            const bool playerTeam = IsPlayerTeam(self);
+            const bool powered = ReadPtr(base + kTowerPowerSourceOffset) != nullptr;
             const uintptr_t flagsBlock = reinterpret_cast<uintptr_t>(ReadPtr(base + kCanCommandFlagsPtrOffset));
             int flags = 0;
             int first = 0;
@@ -1522,10 +1532,10 @@ namespace BZROpenShim::Hooks
             if (!flagsBlock || !ReadInt(flagsBlock + kCanCommandFlagsOffset, flags) ||
                 !ReadInt(base + RtsPlacement::kCurrentRecordOffset, first) ||
                 !ReadInt(base + RtsPlacement::kCurrentRecordOffset + RtsPlacement::kRecordWhatOffset, what))
-                return stock;
-            return Policy::GunTowerCanCommand(stock, true, IsPlayerTeam(self), self == UserObject(),
+                return stock && !(playerTeam && !powered);
+            return Policy::GunTowerCanCommand(stock, true, playerTeam, self == UserObject(),
                                               (flags & kCanCommandRefuseFlag) != 0,
-                                              ReadPtr(base + kAiProcessOffset) != nullptr, first, what);
+                                              ReadPtr(base + kAiProcessOffset) != nullptr, powered, first, what);
         }
 
         // TurretCraft vtable slot 13 (GetCommand(target), +0x34), game thread:
@@ -2982,6 +2992,7 @@ namespace BZROpenShim::Hooks
                     { "TurretCraftGetCommandSlot", &g_TowerGetCommandSlotAddr },
                     { "TurretCraftCanCommandSlot", &g_TowerCanCommandSlotAddr },
                     { "CraftGetCommand", &g_TowerCraftGetCommandAddr },
+                    { "TurretCraftSimulatePowerTest", &g_TowerPowerTestAddr },
                 };
                 if (HookEngine::BindEngineRows("RTS gun tower orders", rows))
                 {

@@ -237,15 +237,21 @@ namespace
         Check(!GunTowerOrdersAvailable(true, false, true), "towers off without hooks");
         Check(!GunTowerOrdersAvailable(false, true, true), "towers off by option");
 
-        Check(GunTowerCanCommand(true, false, false, false, false, false, 0, 0), "stock true stays true");
-        Check(GunTowerCanCommand(false, true, true, false, false, true, 1, 0xF), "own tower on its ctor record");
-        Check(!GunTowerCanCommand(false, false, true, false, false, true, 1, 0xF), "inactive: stock");
-        Check(!GunTowerCanCommand(false, true, false, false, false, true, 1, 0xF), "other team: stock");
-        Check(!GunTowerCanCommand(false, true, true, true, false, true, 1, 0xF), "the user: stock");
-        Check(!GunTowerCanCommand(false, true, true, false, true, true, 1, 0xF), "flag 0x200: stock");
-        Check(!GunTowerCanCommand(false, true, true, false, false, false, 1, 0xF), "no AI process: stock");
-        Check(!GunTowerCanCommand(false, true, true, false, false, true, 2, 0xF), "other record word: stock");
-        Check(!GunTowerCanCommand(false, true, true, false, false, true, 1, 4), "other current command: stock");
+        Check(GunTowerCanCommand(true, false, false, false, false, false, false, 0, 0), "stock true stays true");
+        Check(GunTowerCanCommand(false, true, true, false, false, true, true, 1, 0xF), "own powered tower on its ctor record");
+        Check(!GunTowerCanCommand(false, true, true, false, false, true, false, 1, 0xF), "unpowered tower: stock");
+        Check(!GunTowerCanCommand(true, true, true, false, false, true, false, 0, 4),
+              "unpowered own tower refused even when stock accepts");
+        Check(GunTowerCanCommand(true, false, true, false, false, true, false, 0, 4), "inactive: unpowered keeps stock");
+        Check(GunTowerCanCommand(true, true, false, false, false, true, false, 0, 4), "other team: unpowered keeps stock");
+        Check(GunTowerCanCommand(true, true, true, false, false, true, true, 0, 4), "ordered powered tower: stock true");
+        Check(!GunTowerCanCommand(false, false, true, false, false, true, true, 1, 0xF), "inactive: stock");
+        Check(!GunTowerCanCommand(false, true, false, false, false, true, true, 1, 0xF), "other team: stock");
+        Check(!GunTowerCanCommand(false, true, true, true, false, true, true, 1, 0xF), "the user: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, true, true, true, 1, 0xF), "flag 0x200: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, false, true, 1, 0xF), "no AI process: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, true, true, 2, 0xF), "other record word: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, true, true, 1, 4), "other current command: stock");
 
         Check(GunTowerTargetCommand(0, true, 4) == 4, "tower offers Attack on an enemy");
         Check(GunTowerTargetCommand(0, false, 4) == 0, "inactive tower: stock");

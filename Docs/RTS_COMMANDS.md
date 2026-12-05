@@ -400,8 +400,16 @@ their attack).
   guard `80 BC 4D 00 90 0D 5F 00`, slots 14-15) gets `TowerCanCommandHook`: the stock answer, or,
   while active, for a player-team tower that is not the user, has the 0x200
   flag clear and an AI process, and still holds the ctor record (+0xA8 == 1,
-  +0xAC == 0x0F), true (`GunTowerCanCommand`). Any unreadable field keeps
-  the stock answer. The record itself is not changed.
+  +0xAC == 0x0F), true (`GunTowerCanCommand`). While active, an own tower
+  without power is refused even when stock would accept it: the power
+  source is TurretCraft +0x2C0 (a plant, null when unpowered), refreshed
+  every tick by 0x005F0750 (ClosestPower 0x005CA740) and tested by
+  Simulate at 0x005F0DBC (row `TurretCraftSimulatePowerTest`, bound with
+  the tower rows as the offset guard); an unreadable source counts as
+  unpowered. Any other unreadable field keeps the stock answer. The
+  record itself is not changed. A tower already selected when it loses
+  power stays selected; new orders skip it (BroadcastCommand re-tests
+  CanCommand).
 - **Select.** Stock GetCommand also needs a team slot >= 0 and byte
   [obj+0x9C]; the shared select hook (reticle 0x005BA9F3 and satellite
   0x00588574, see Person orders) answers CMD_SELECT for an own commandable
@@ -423,8 +431,9 @@ their attack).
   offered` (person budget).
 - **Unverified.** All of it live. After a player order the tower's
   current record becomes {0, what} (pending records carry 0, SetCommand
-  0x004DBD60), so stock CanCommand then accepts it on its own and the
-  tower stays commandable; whether GunTowerProcess returns to its own
+  0x004DBD60; promote 0x004DBB40 copies it), so stock CanCommand then
+  accepts a powered tower on its own and it stays commandable (static
+  search: only the ctor writes a non-zero first word); whether GunTowerProcess returns to its own
   target picking once the order ends is unverified. The tower's stock
   menu (UpdateModeList 0x005F0CB0: Go To in slot 0 enabled) shows when
   selected; picking it is untested.
@@ -686,7 +695,9 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
     it. Repeat in the satellite view (click a tower, then right-click or
     click an enemy). After the target dies, does the tower pick its own
     targets again? A turret tank (avturr) still selects and attacks as
-    before. Option off or multiplayer: towers are not selectable.
+    before. An own tower out of power-plant range is not selectable;
+    build a plant in range and it becomes selectable. Option off or
+    multiplayer: towers are not selectable.
     `openshim.log` shows `gun tower orders enabled=` and two
     `TurretCraft ... slot ... hooked` lines. Person orders: click an own
     soldier in the satellite view: it is selected.

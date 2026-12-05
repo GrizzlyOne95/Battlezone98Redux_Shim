@@ -1322,13 +1322,18 @@ namespace BZROpenShim
         // ctor (0x005F05A6) writes {1, CMD_DEFEND}, so a gun tower is never
         // commandable. The TurretCraft slot answers the stock result, or, for
         // a player-team tower still on that ctor record, the remaining stock
-        // tests (not the user, the 0x200 flag clear, an AI process).
+        // tests (not the user, the 0x200 flag clear, an AI process). While
+        // active, a player-team tower without a power source (+0x2C0 null,
+        // TurretCraft::Simulate 0x005F0DBC) is never commandable, even when
+        // stock would accept it (an earlier order left a {0, what} record).
         constexpr int kGunTowerRecordFirst = 1;
         constexpr int kGunTowerRecordWhat = kCmdDefend;
 
         inline bool GunTowerCanCommand(bool stock, bool active, bool playerTeam, bool isUser, bool flag200,
-                                       bool hasProcess, int recordFirst, int recordWhat)
+                                       bool hasProcess, bool powered, int recordFirst, int recordWhat)
         {
+            if (active && playerTeam && !powered)
+                return false;
             if (stock)
                 return true;
             return active && playerTeam && !isUser && !flag200 && hasProcess &&

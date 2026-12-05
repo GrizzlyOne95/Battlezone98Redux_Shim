@@ -7823,6 +7823,12 @@
       "identity": "TurretCraftVtable 0x00889380 slot 13 (+0x34), the GetCommand(GameObject* target) responder stock GetCommand 0x0045BBE0 calls on the first selected unit (FUN_0045bbe0.c lines 10-13). Holds 0x00435A40 (push ebp; ...; xor eax,eax; ret 4: always 0), so a selected gun tower never offers Attack (the guard also covers slot 14, CanCommand 0x004DBC80). RtsGunTowerOrders writes its wrapper here; it answers CMD_ATTACK (4) when Craft::GetCommand 0x004AE110 (CraftGetCommand, the Wingman/HoverCraft slot 13) does. TurretTank uses its own vtable 0x00889498 (slot 13 0x005F5D10) and is not touched. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
     },
     {
+      "name": "TurretCraftSimulatePowerTest",
+      "address": "0x005F0DBC",
+      "expected": "83 B8 C0 02 00 00 00 74 17",
+      "identity": "TurretCraft::Simulate 0x005F0D90, the power test right after the power refresh call 0x005F0750 (call at 0x005F0DB1): cmp dword [eax+0x2C0],0; je 0x005F0DDC (skips the powered-only ammo refill 0x0046D060/0x004A7700); 0x005F0DE2 repeats the test with the AI process +0xFC before 0x005F07F0/0x005F08C0. +0x2C0 is the tower's power source (the plant from ClosestPower 0x005CA740, stored at 0x005F078D; null when unpowered). Read only: RtsGunTowerOrders binds it with the tower rows as the guard for reading +0x2C0 and refuses an own unpowered tower in CanCommand. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
       "name": "TurretCraftCanCommandSlot",
       "address": "0x008893B8",
       "expected": "80 BC 4D 00 90 0D 5F 00",
