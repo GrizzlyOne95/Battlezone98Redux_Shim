@@ -1,4 +1,5 @@
 #include "dx11_enhanced_fxaa.h"
+#include "dx11_enhanced_refraction.h"
 #include "iat_patch.h"
 #include "com_vtable_patch.h"
 #include "diagnostic_switch.h"
@@ -1001,6 +1002,9 @@ namespace BZROpenShim
                 return;
             }
             g_ScenePassDoneThisFrame = true;
+            // Special refraction draws into the scene first so FXAA covers
+            // it; a no-op when that pass is off or already ran this frame.
+            RunDx11EnhancedRefractionAtSceneBoundary(queueGroup);
             ApplyFxaaToBoundTarget(queueGroup);
         }
 

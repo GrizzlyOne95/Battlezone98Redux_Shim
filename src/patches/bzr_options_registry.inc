@@ -395,6 +395,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "FXAA 3.11 anti-aliasing pass on the DX11 Enhanced pipeline. DX11 only. Restart required." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
+    { "DX11 Refraction", "DX11Enhanced", "SpecialRefraction", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Shimmer over friendly cloaked (Phantom VIR) units and a red haze bubble around RED Field units. "
+      "Enemy cloaks never show. DX11 Enhanced only. Restart required." },
+    // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Flip Model", "Graphics", "DxgiFlipModel", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
@@ -1326,7 +1332,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitHealthHighColor", "Default" }, { "UnitHealthMediumColor", "Default" },
     { "UnitHealthLowColor", "Default" }, { "UnitAmmoColor", "Default" },
     { "UnitEmptyColor", "Default" },
-    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "DxgiFlipModel", "0" },
+    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
     { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.

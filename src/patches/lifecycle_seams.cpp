@@ -31,6 +31,7 @@
 #include "gpu_instancing.h"
 #include "gpu_skinning.h"
 #include "local_damage.h"
+#include "dx11_enhanced_refraction.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
@@ -634,6 +635,7 @@ namespace BZROpenShim
                 GpuInstancingNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
                 NotifyExuMissionSimulationState(false);
                 NativeHud::Runtime::ResetMission();
@@ -665,6 +667,7 @@ namespace BZROpenShim
             else if (previous != kBzrRunStateStarted && current == kBzrRunStateStarted)
             {
                 HeadlightNotifyMissionRunStateChanged(true);
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(true);
                 // The engine rebuilds its sprite table from the active sheets
                 // while this mission loads; handles resolved for the previous
                 // mission's table would name other sprites.

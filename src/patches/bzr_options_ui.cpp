@@ -3343,6 +3343,7 @@ namespace BZROpenShim
             // Native mesh extraction (ChunkMeshes) needs no external payload pack.
             if (std::strcmp(setting.section, "DX11Enhanced") == 0 &&
                 (std::strcmp(setting.key, "FXAA") == 0 ||
+                 std::strcmp(setting.key, "SpecialRefraction") == 0 ||
                  std::strcmp(setting.key, "EnhancedLightSelectionV2") == 0) &&
                 !Assets::IsAssetFeatureAvailable(Assets::AssetFeature::EnhancedRenderer))
             {
