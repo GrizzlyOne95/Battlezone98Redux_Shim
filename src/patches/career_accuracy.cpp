@@ -151,8 +151,13 @@ namespace BZROpenShim::CareerAccuracy
         }
 
         // Optional seam: a failure leaves snipes unrecorded, accuracy runs on.
+        // Retried with the main seams' budget; the rows still match until
+        // the redirect lands, so a retry binds again cleanly.
+        int g_snipeAttempts = 0;
         void InstallSnipe()
         {
+            if (g_snipeInstalled || g_snipeAttempts >= kMaxInstallAttempts) return;
+            ++g_snipeAttempts;
             const HookEngine::EngineRow rows[] = {
                 {"CareerAccuracySnipeRemoteCall", &g_snipeCall},
                 {"SniperShellHitShellLocal", &g_shellLocalPin},
@@ -315,6 +320,11 @@ namespace BZROpenShim::CareerAccuracy
                 if (!g_installed && ++g_installAttempts == kMaxInstallAttempts)
                     Log(L"[CAREER] Accuracy seams unavailable after %d attempts; accuracy is not recorded\n",
                         kMaxInstallAttempts);
+            }
+            else if (g_installed && !g_snipeInstalled && now >= g_nextInstall)
+            {
+                g_nextInstall = now + 2000;
+                InstallSnipe();
             }
             g_active = g_installed;
         }

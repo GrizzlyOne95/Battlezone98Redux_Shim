@@ -16,7 +16,7 @@ Issue #1109. The Career screen's OVERALL box shows `Accuracy` = shots hit / shot
 
 ## Sniper kills
 
-The OVERALL box also shows `Sniper kills`, stored as `profile.<key>.career.sniperKills`. A sniper kill is a snipe: one of the player's recorded rounds (a SniperShell) kills the pilot inside a non-allied craft, or a person, and leaves the body empty. It uses the same victim rules as hits: own team, allies and neutral (team 0) do not count. The snipe is counted when it happens, whether or not the empty craft is destroyed later. The stock single-player kill pipeline counts only that later destruction.
+The OVERALL box also shows `Sniper kills`, stored as `profile.<key>.career.snipes`. A sniper kill is a snipe: one of the player's recorded rounds (a SniperShell) kills the pilot inside a non-allied craft and leaves it empty. RE shows a person on foot takes the same snipe path, but that is not live-tested. The key is the one the retired Campaign Reimagined career Lua used for snipes alone; its `career.sniperKills` also counted later kills made with sniper rounds, so it is not read. It uses the same victim rules as hits: own team, allies and neutral (team 0) do not count. The snipe is counted when it happens, whether or not the empty craft is destroyed later. The stock single-player kill pipeline counts only that later destruction.
 
 To make room, `Distinct missions` moved to the SINGLE PLAYER box and `Profiles combined` (shown only with more than one profile) to the MULTIPLAYER box.
 

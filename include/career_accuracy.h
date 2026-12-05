@@ -2,7 +2,7 @@
 // Career weapon accuracy (issue #1109): shots the local player's own weapons
 // fire and how many of them hit a non-allied target, plus sniper kills (a
 // player round sniping the pilot out of a non-allied craft or person).
-// Persisted as profile.<key>.career.shotsFired / shotsHit / sniperKills and
+// Persisted as profile.<key>.career.shotsFired / shotsHit / snipes and
 // shown on the Career screen. Runs whenever [Career] StatsTracking is on; reads engine state only,
 // never writes gameplay, sim or network state.
 //

@@ -1746,7 +1746,7 @@ namespace BZROpenShim
             if (hit > 0)
                 QueueCareerIncrementLocked(profilePrefix + ".career.shotsHit", static_cast<int>(hit));
             if (snipes > 0)
-                QueueCareerIncrementLocked(profilePrefix + ".career.sniperKills", static_cast<int>(snipes));
+                QueueCareerIncrementLocked(profilePrefix + ".career.snipes", static_cast<int>(snipes));
             ReleaseSRWLockExclusive(&g_CareerStatsLock);
             SignalCareerFlush();
         }

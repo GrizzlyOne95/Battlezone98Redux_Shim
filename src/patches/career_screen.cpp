@@ -132,7 +132,7 @@ namespace BZROpenShim
                 else if (tail == "career.mpKills")          out.mpKills += value;
                 else if (tail == "career.shotsFired")       out.shotsFired += value;
                 else if (tail == "career.shotsHit")         out.shotsHit += value;
-                else if (tail == "career.sniperKills")      out.sniperKills += value;
+                else if (tail == "career.snipes")           out.sniperKills += value;
                 else if (tail == "career.mpDeaths")         out.mpDeaths += value;
                 else if (tail == "career.missionsPlayed")   out.missionsPlayed += value;
                 else if (tail == "career.spMissionsPlayed") out.spMissions += value;
