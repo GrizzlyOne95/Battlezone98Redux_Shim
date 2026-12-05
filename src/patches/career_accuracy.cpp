@@ -44,9 +44,20 @@ namespace BZROpenShim::CareerAccuracy
         bool g_active = false;
         int g_childDepth = 0;
         uint64_t g_nextInstall = 0;
+        constexpr int kMaxInstallAttempts = 5;
+        int g_installAttempts = 0;
         uint64_t g_nextFlush = 0;
         volatile LONG g_pendingFired = 0;
         volatile LONG g_pendingHit = 0;
+        volatile LONG g_pendingSnipes = 0;
+        TeamAllied g_allied = nullptr;
+        // Snipe seam (optional: accuracy runs without it).
+        uint32_t g_snipeCall = 0;
+        uint32_t g_shellLocalPin = 0;
+        bool g_snipeInstalled = false;
+        // DistributedObject::IsRemote, the stock target of the snipe call.
+        uintptr_t g_isRemote = 0;
+        constexpr size_t kGameObjectPilot = 0xEC; // non-zero while a pilot is aboard
         // A few decision lines per mission, then silence.
         volatile LONG g_shotLogBudget = 4;
         volatile LONG g_hitLogBudget = 4;
@@ -74,16 +85,85 @@ namespace BZROpenShim::CareerAccuracy
         // Replaces `mov eax,[edx+10h]; call eax` (5 bytes) in
         // Ordnance::SimulateAll: ECX = ordnance, EDX = its vtable, one float
         // stack argument, callee RET 4. EAX (the callee's result) is kept.
+        // The previous value is saved and put back, so a nested Simulate
+        // leaves the outer round named. Stack at the inner push: [esp] =
+        // saved value, [esp+4] = our return address, [esp+8] = dt.
         __declspec(naked) void SimulateCallThunk()
         {
             __asm
             {
+                push dword ptr [g_currentOrdnance]
                 mov dword ptr [g_currentOrdnance], ecx
-                push dword ptr [esp + 4]
+                push dword ptr [esp + 8]
                 call dword ptr [edx + 10h]
-                mov dword ptr [g_currentOrdnance], 0
+                pop dword ptr [g_currentOrdnance]
                 ret 4
             }
+        }
+
+        bool AlliedTeam(int team) noexcept
+        {
+            const TeamAllied allied = g_allied;
+            return allied && team > 0 && team < 16 && allied(team);
+        }
+
+        // SniperShell::Hit after its snipe vcall (vtable+0x78, ExplodePilot)
+        // returned: victimDo is the victim's distributedObject (complete
+        // GameObject + 0x18), shell the SniperShell (Hit's `this`).
+        void __cdecl NoteSnipe(const uint8_t* victimDo, uintptr_t shell) noexcept
+        {
+            if (!g_active || !victimDo) return;
+            const ShotRecord* shot = g_ledger.Find(shell);
+            if (!shot) return; // not one of the player's rounds
+            int victimTeam = -1;
+            __try
+            {
+                const uint8_t* const victim = victimDo - 0x18;
+                // The vcall's effect is not re-checked by Hit: require the
+                // pilot to be gone.
+                if (*reinterpret_cast<const uintptr_t*>(victim + kGameObjectPilot) != 0) return;
+                victimTeam = *reinterpret_cast<const int*>(victim + ObjectLayout::kGameObjectActualTeam);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+            const Credit credit = ClassifyVictim(victimTeam, shot->team, AlliedTeam(victimTeam));
+            if (credit == Credit::Credited) InterlockedIncrement(&g_pendingSnipes);
+            Log(L"[CAREER] Sniper snipe by recorded shot ord=%p victimTeam=%d credit=%d\n",
+                reinterpret_cast<void*>(shell), victimTeam, static_cast<int>(credit));
+        }
+
+        // Replaces `call DistributedObject::IsRemote` at 0x005D6FA3 in
+        // SniperShell::Hit, reached only after a successful snipe. ECX =
+        // victim distributedObject; Hit keeps the shell at [ebp-0xA0] (row
+        // SniperShellHitShellLocal). The stock call is tail-jumped with ECX
+        // intact, so the caller still gets IsRemote's AL.
+        __declspec(naked) void SnipeIsRemoteThunk()
+        {
+            __asm
+            {
+                push ecx
+                push dword ptr [ebp - 0xA0]
+                push ecx
+                call NoteSnipe
+                add esp, 8
+                pop ecx
+                jmp dword ptr [g_isRemote]
+            }
+        }
+
+        // Optional seam: a failure leaves snipes unrecorded, accuracy runs on.
+        void InstallSnipe()
+        {
+            const HookEngine::EngineRow rows[] = {
+                {"CareerAccuracySnipeRemoteCall", &g_snipeCall},
+                {"SniperShellHitShellLocal", &g_shellLocalPin},
+            };
+            if (!HookEngine::BindEngineRows("Career sniper kills", rows)) return;
+            const uint32_t isRemote = ResolveRel32Target(reinterpret_cast<uint8_t*>(g_snipeCall));
+            if (!isRemote) return;
+            g_isRemote = isRemote;
+            if (!RedirectCallTarget(g_snipeCall, isRemote, reinterpret_cast<uintptr_t>(&SnipeIsRemoteThunk))) return;
+            g_snipeInstalled = true;
+            Log(L"[CAREER] Sniper kill seam installed (call 0x%08X, IsRemote 0x%08X)\n", g_snipeCall, isRemote);
         }
 
         bool IsExcludedCaller(uintptr_t returnAddress) noexcept
@@ -194,6 +274,7 @@ namespace BZROpenShim::CareerAccuracy
             if (!InstallInlineDetour32(g_factoryDetour, g_factoryAddr, reinterpret_cast<void*>(&FactoryHook),
                     sizeof(kFactoryPrologue), kFactoryPrologue, sizeof(kFactoryPrologue), &g_factoryTrampoline))
                 return false;
+            InstallSnipe();
             Log(L"[CAREER] Accuracy seams installed (factory 0x%08X, simulate call 0x%08X)\n",
                 g_factoryAddr, g_simulateCall);
             return true;
@@ -203,9 +284,10 @@ namespace BZROpenShim::CareerAccuracy
         {
             const LONG fired = InterlockedExchange(&g_pendingFired, 0);
             const LONG hit = InterlockedExchange(&g_pendingHit, 0);
-            if (fired <= 0 && hit <= 0) return;
-            RecordCareerAccuracy(fired, hit);
-            Log(L"[CAREER] Accuracy flushed fired=%ld hit=%ld\n", fired, hit);
+            const LONG snipes = InterlockedExchange(&g_pendingSnipes, 0);
+            if (fired <= 0 && hit <= 0 && snipes <= 0) return;
+            RecordCareerAccuracy(fired, hit, snipes);
+            Log(L"[CAREER] Accuracy flushed fired=%ld hit=%ld snipes=%ld\n", fired, hit, snipes);
         }
     }
 
@@ -223,10 +305,16 @@ namespace BZROpenShim::CareerAccuracy
         }
         else
         {
-            if (!g_installed && now >= g_nextInstall)
+            // A few retries cover Steam pages that are still settling; a
+            // stale patches.json or a changed site fails every time, so the
+            // feature then stands down for the process with one log line.
+            if (!g_installed && g_installAttempts < kMaxInstallAttempts && now >= g_nextInstall)
             {
-                g_nextInstall = now + 1000;
+                g_nextInstall = now + 2000;
                 g_installed = Install();
+                if (!g_installed && ++g_installAttempts == kMaxInstallAttempts)
+                    Log(L"[CAREER] Accuracy seams unavailable after %d attempts; accuracy is not recorded\n",
+                        kMaxInstallAttempts);
             }
             g_active = g_installed;
         }
@@ -237,7 +325,9 @@ namespace BZROpenShim::CareerAccuracy
         }
     }
 
-    void NoteDamage(const void* object, const void* damage, TeamAllied allied) noexcept
+    void SetTeamRelation(TeamAllied allied) noexcept { g_allied = allied; }
+
+    void NoteDamage(const void* object, const void* damage) noexcept
     {
         if (!g_active || !object || !damage) return;
         uintptr_t ordnance = 0, damager = 0;
@@ -265,7 +355,7 @@ namespace BZROpenShim::CareerAccuracy
                 static_cast<const uint8_t*>(object) + ObjectLayout::kGameObjectActualTeam);
         }
         __except (EXCEPTION_EXECUTE_HANDLER) { return; }
-        const bool related = allied && victimTeam > 0 && victimTeam < 16 && allied(victimTeam);
+        const bool related = AlliedTeam(victimTeam);
         const Credit credit = g_ledger.TryCredit(ordnance, damager, victimTeam, related);
         if (credit == Credit::Credited) InterlockedIncrement(&g_pendingHit);
         if (InterlockedDecrement(&g_hitLogBudget) >= 0)

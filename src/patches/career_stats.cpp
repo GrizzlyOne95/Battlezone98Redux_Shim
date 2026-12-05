@@ -1732,9 +1732,9 @@ namespace BZROpenShim
         // Career accuracy (career_accuracy.cpp) hands over its counts every
         // few seconds and at session end. Engine reads here on the game
         // thread; the file work goes to the writer like the kill counts.
-        void RecordCareerAccuracy(long fired, long hit)
+        void RecordCareerAccuracy(long fired, long hit, long snipes)
         {
-            if (!g_CareerStatsEnabled || (fired <= 0 && hit <= 0))
+            if (!g_CareerStatsEnabled || (fired <= 0 && hit <= 0 && snipes <= 0))
                 return;
             const std::string profileKey = ResolveCareerStatsProfileKey();
             if (profileKey.empty())
@@ -1745,6 +1745,8 @@ namespace BZROpenShim
                 QueueCareerIncrementLocked(profilePrefix + ".career.shotsFired", static_cast<int>(fired));
             if (hit > 0)
                 QueueCareerIncrementLocked(profilePrefix + ".career.shotsHit", static_cast<int>(hit));
+            if (snipes > 0)
+                QueueCareerIncrementLocked(profilePrefix + ".career.sniperKills", static_cast<int>(snipes));
             ReleaseSRWLockExclusive(&g_CareerStatsLock);
             SignalCareerFlush();
         }

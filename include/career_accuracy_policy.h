@@ -26,9 +26,21 @@ namespace BZROpenShim::CareerAccuracy
         NotRecorded,     // not one of the player's shots (or evicted)
         WrongDamager,    // the damage names another owner (a victim's death blast)
         Allied,          // the player's own team or an ally
+        NotTarget,       // neutral (team 0) or an unreadable team
         AlreadyCredited, // the shot already counted its hit
         Credited,
     };
+
+    // Whether damage or a snipe on a victim of victimTeam scores for a
+    // shooter of shooterTeam. alliedByRelation: the engine's team relation
+    // says the victim's team is friendly to the player. Neutral (team 0)
+    // objects are props, not targets: splash on one must not score.
+    inline Credit ClassifyVictim(int victimTeam, int shooterTeam, bool alliedByRelation) noexcept
+    {
+        if (victimTeam <= 0 || victimTeam >= 16) return Credit::NotTarget; // neutral or unreadable
+        if (victimTeam == shooterTeam || alliedByRelation) return Credit::Allied;
+        return Credit::Credited;
+    }
 
     struct ShotRecord
     {
@@ -64,9 +76,7 @@ namespace BZROpenShim::CareerAccuracy
             next_ = (next_ + 1) % N;
         }
 
-        // victimTeam: the damaged object's team. alliedByRelation: the
-        // engine's team relation says the victim's team is friendly to the
-        // player (same-team and neutral are decided here).
+        // victimTeam: the damaged object's team; see ClassifyVictim.
         Credit TryCredit(uintptr_t ordnance, uintptr_t damager, int victimTeam, bool alliedByRelation) noexcept
         {
             if (!ordnance) return Credit::NotRecorded;
@@ -74,13 +84,21 @@ namespace BZROpenShim::CareerAccuracy
             {
                 if (slot.ordnance != ordnance) continue;
                 if (slot.owner != damager) return Credit::WrongDamager;
-                if (victimTeam < 0 || victimTeam >= 16) return Credit::Allied; // unreadable: doubt never scores
-                if (victimTeam != 0 && (victimTeam == slot.team || alliedByRelation)) return Credit::Allied;
+                const Credit victim = ClassifyVictim(victimTeam, slot.team, alliedByRelation);
+                if (victim != Credit::Credited) return victim;
                 if (slot.credited) return Credit::AlreadyCredited;
                 slot.credited = true;
                 return Credit::Credited;
             }
             return Credit::NotRecorded;
+        }
+
+        // The record for a recorded round, else null.
+        const ShotRecord* Find(uintptr_t ordnance) const noexcept
+        {
+            for (const ShotRecord& slot : slots_)
+                if (ordnance && slot.ordnance == ordnance) return &slot;
+            return nullptr;
         }
 
         bool Contains(uintptr_t ordnance) const noexcept

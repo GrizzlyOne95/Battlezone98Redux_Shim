@@ -84,6 +84,7 @@ namespace BZROpenShim
             long long mpMatches = 0;
             long long shotsFired = 0;
             long long shotsHit = 0;
+            long long sniperKills = 0;
             long long killsByClass[kNamedKillClasses] = {};
             int missionsRecorded = 0;
         };
@@ -131,6 +132,7 @@ namespace BZROpenShim
                 else if (tail == "career.mpKills")          out.mpKills += value;
                 else if (tail == "career.shotsFired")       out.shotsFired += value;
                 else if (tail == "career.shotsHit")         out.shotsHit += value;
+                else if (tail == "career.sniperKills")      out.sniperKills += value;
                 else if (tail == "career.mpDeaths")         out.mpDeaths += value;
                 else if (tail == "career.missionsPlayed")   out.missionsPlayed += value;
                 else if (tail == "career.spMissionsPlayed") out.spMissions += value;
@@ -236,12 +238,12 @@ namespace BZROpenShim
             }
             boxes[0].rows[3] = { ShimText("openshim_ui:career_accuracy", "Accuracy"),
                                  CareerAccuracy::FormatAccuracy(t.shotsFired, t.shotsHit) };
-            // Five rows a box: with several profiles their count takes the
-            // distinct-missions row (a per-install figure that matters less).
+            boxes[0].rows[4] = { ShimText("openshim_ui:career_sniper_kills", "Sniper kills"), num(t.sniperKills) };
+            // Five rows a box and OVERALL is full: the mission and profile
+            // counts sit under the single- and multiplayer figures.
+            boxes[1].rows[3] = { ShimText("openshim_ui:career_distinct_missions", "Distinct missions"), num(t.missionsRecorded) };
             if (t.profiles > 1)
-                boxes[0].rows[4] = { ShimText("openshim_ui:career_profiles_combined", "Profiles combined"), num(t.profiles) };
-            else
-                boxes[0].rows[4] = { ShimText("openshim_ui:career_distinct_missions", "Distinct missions"), num(t.missionsRecorded) };
+                boxes[2].rows[3] = { ShimText("openshim_ui:career_profiles_combined", "Profiles combined"), num(t.profiles) };
 
             // "Other" is whatever the total holds beyond the nine named
             // categories: kills recorded before this feature existed and kills

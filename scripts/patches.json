@@ -5054,32 +5054,38 @@
     {
       "name": "CareerAccuracyFlareMineBuild",
       "address": "0x004D308E",
-      "expected": "E8 5D 3F 0B 00",
+      "expected": "E8 5D 3F 0B 00 89 85 EC FE FF",
       "identity": "FlareMine (FUN_004D2E90) call to the ordnance factory 0x00586FF0. A mine's round is not a weapon shot; career accuracy excludes this return address. GOG 2.2.301 Ghidra 2026-12-05."
     },
     {
       "name": "CareerAccuracyReceiveBuild",
       "address": "0x00584950",
-      "expected": "E8 9B 26 00 00",
+      "expected": "E8 9B 26 00 00 89 85 60 FF FF",
       "identity": "Ordnance::Receive 0x00584620 call to the ordnance factory 0x00586FF0: a network peer's round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
     },
     {
       "name": "CareerAccuracyPopperChildBuild",
       "address": "0x005A69BA",
-      "expected": "E8 31 06 FE FF",
+      "expected": "E8 31 06 FE FF 89 85 2C FF FF",
       "identity": "Popper::Control 0x005A6460 call to the ordnance factory 0x00586FF0: a popper's child round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
     },
     {
       "name": "CareerAccuracyQuakeChildBuild",
       "address": "0x005B1897",
-      "expected": "E8 54 57 FD FF",
+      "expected": "E8 54 57 FD FF 89 85 E8 FE FF",
       "identity": "QuakeBlast::Init 0x005B17B0 call to the ordnance factory 0x00586FF0: a child round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
     },
     {
       "name": "CareerAccuracySprayPayloadBuild",
       "address": "0x005DAB73",
-      "expected": "E8 78 C4 FA FF",
+      "expected": "E8 78 C4 FA FF 89 85 2C FE FF",
       "identity": "SprayBuilding::Simulate FUN_005DA6E0 payload call to the ordnance factory 0x00586FF0 (same site as patch Splinter payload kept local). Optional for career accuracy: excluded by return address while stock; once splinter_payload_local.cpp redirects it the row stops matching and that bridge opens CareerAccuracy::ChildOrdnanceScope instead. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracySnipeRemoteCall",
+      "address": "0x005D6FA3",
+      "expected": "E8 88 28 EE FF 0F B6 C8 85 C9 74 42",
+      "identity": "SniperShell::Hit 0x005D6E00 call to DistributedObject::IsRemote 0x004B9830 (thiscall ECX=victim+0x18, result in AL; caller uses only AL: movzx ecx,al / test / je). Reached only right after the snipe vcall [vtbl+0x78] at 0x005D6F98 (Craft::ExplodePilot 0x004AD700) passed the IsSnipable gate (vtbl+0x14, pilot at +0xEC). Hit keeps the shell at [ebp-0xA0] (row SniperShellHitShellLocal). Career sniper kills redirect this call to a thunk that tail-jumps the stock target. GOG 2.2.301 Ghidra 2026-12-05."
     },
     {
       "name": "LocalDamageBulletHitCall",

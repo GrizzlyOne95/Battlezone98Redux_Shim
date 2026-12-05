@@ -475,7 +475,7 @@ namespace BZROpenShim::HudFeedback
             if (receiver) ContextualHud::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18);
             // Career accuracy: powerups are not targets.
             if constexpr (Index != 3)
-                if (receiver) CareerAccuracy::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18, damage, AccuracyTeamAllied);
+                if (receiver) CareerAccuracy::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18, damage);
             const DamageContext context = BeforeDamage(receiver, damage, static_cast<KillTicker::DamageKind>(Index));
             if constexpr (Index == 1)
             {
@@ -515,6 +515,7 @@ namespace BZROpenShim::HudFeedback
                 };
                 g_relationReady = HookEngine::BindEngineRows("Kill ticker team filter", relationRows);
             }
+            CareerAccuracy::SetTeamRelation(AccuracyTeamAllied);
             void* const hooks[] = {reinterpret_cast<void*>(DamageHook<0>), reinterpret_cast<void*>(DamageHook<1>),
                 reinterpret_cast<void*>(DamageHook<2>), reinterpret_cast<void*>(DamageHook<3>)};
             static const uint8_t expected[4][9] = {

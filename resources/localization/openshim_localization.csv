@@ -777,13 +777,14 @@ openshim_ui:career_tracking_off_how2~System, Career Stats (restart).~Système, St
 openshim_ui:career_kills~Kills~Tués~Abschüsse~Bajas~Uccisioni~Óáèéñòâ~Abates
 openshim_ui:career_deaths~Deaths~Morts~Tode~Muertes~Morti~Ñìåğòåé~Mortes
 openshim_ui:career_kill_death~Kill / death~Tués / morts~Abschuss / Tod~Bajas / muertes~Uccisioni / morti~Óáèéñòâà / ñìåğòè~Abates / mortes
-openshim_ui:career_accuracy~Accuracy~Précision~Treffergenauigkeit~Precisión~Precisione~Òî÷íîñòü~Precisão
 openshim_ui:career_missions_played~Missions played~Missions jouées~Gespielte Missionen~Misiones jugadas~Missioni giocate~Ñûãğàíî ìèññèé~Missões jogadas
 openshim_ui:career_matches_played~Matches played~Parties jouées~Gespielte Matches~Partidas jugadas~Partite giocate~Ñûãğàíî ìàò÷åé~Partidas jogadas
 openshim_ui:career_no_record~No record yet.~Aucun enregistrement.~Noch keine Daten.~Aún no hay registros.~Ancora nessun dato.~Çàïèñåé ïîêà íåò.~Ainda sem registros.
 openshim_ui:career_no_record2~Kills, deaths and missions~Tués, morts et missions~Abschüsse, Tode und Missionen~Bajas, muertes y misiones~Uccisioni, morti e missioni~Óáèéñòâà, ñìåğòè è ìèññèè~Mortes, baixas e missões
 openshim_ui:career_no_record3~are recorded as you play.~sont enregistrés pendant le jeu.~werden beim Spielen erfasst.~se registran mientras juegas.~vengono registrati mentre giochi.~çàïèñûâàşòñÿ âî âğåìÿ èãğû.~são registrados enquanto você joga.
 openshim_ui:career_off_switch~Off switch: OpenShim Options, System.~Désactivation : Options OpenShim, Système.~Ausschalten: OpenShim-Optionen, System.~Para desactivar: Opciones OpenShim, Sistema.~Per disattivare: Opzioni OpenShim, Sistema.~Îòêëş÷èòü: Ïàğàìåòğû OpenShim, Ñèñòåìà.~Para desligar: Opções do OpenShim, Sistema.
+openshim_ui:career_accuracy~Accuracy~Précision~Treffergenauigkeit~Precisión~Precisione~Òî÷íîñòü~Precisão
+openshim_ui:career_sniper_kills~Sniper kills~Éliminations au sniper~Scharfschützen-Abschüsse~Bajas de francotirador~Uccisioni da cecchino~Ñíàéïåğñêèå óáèéñòâà~Abates de atirador
 openshim_ui:career_distinct_missions~Distinct missions~Missions distinctes~Versch. Missionen~Misiones distintas~Missioni distinte~Ğàçíûõ ìèññèé~Missões distintas
 openshim_ui:career_profiles_combined~Profiles combined~Profils combinés~Profile kombiniert~Perfiles combinados~Profili combinati~Ïğîôèëè îáúåäèíåíû~Perfis combinados
 openshim_ui:career_class_pilots~Pilots~Pilotes~Piloten~Pilotos~Piloti~Ïèëîòû~Pilotos

@@ -17,9 +17,10 @@ int main()
     ledger.Record(0xB0, owner, 1);
     Check(ledger.TryCredit(0xB0, owner, 1, false) == Credit::Allied, "own team is not a hit");
     Check(ledger.TryCredit(0xB0, owner, 4, true) == Credit::Allied, "allied team is not a hit");
-    Check(ledger.TryCredit(0xB0, owner, -1, false) == Credit::Allied, "unreadable team is not a hit");
+    Check(ledger.TryCredit(0xB0, owner, -1, false) == Credit::NotTarget, "unreadable team is not a hit");
+    Check(ledger.TryCredit(0xB0, owner, 0, false) == Credit::NotTarget, "neutral props are not targets");
     Check(ledger.TryCredit(0xB0, other, 2, false) == Credit::WrongDamager, "another owner's blast is not a hit");
-    Check(ledger.TryCredit(0xB0, owner, 0, true) == Credit::Credited, "neutral targets count");
+    Check(ledger.TryCredit(0xB0, owner, 5, false) == Credit::Credited, "a later enemy hit still credits the shot");
 
     // Pooled reuse: the factory hands the same pointer out to someone else.
     ledger.Record(0xC0, owner, 1);
@@ -36,6 +37,13 @@ int main()
     Check(!small.Contains(1) && small.Contains(2) && small.Contains(3), "ring evicts the oldest shot");
     small.Clear();
     Check(!small.Contains(2) && !small.Contains(3), "clear drops every shot");
+
+    Check(ClassifyVictim(2, 1, false) == Credit::Credited && ClassifyVictim(1, 1, false) == Credit::Allied &&
+          ClassifyVictim(3, 1, true) == Credit::Allied && ClassifyVictim(0, 1, false) == Credit::NotTarget,
+          "snipes use the same victim rules as hits");
+    ShotLedger<2> found;
+    found.Record(0x10, owner, 3);
+    Check(found.Find(0x10) && found.Find(0x10)->team == 3 && !found.Find(0x20), "find returns the shot's record");
 
     Check(FormatAccuracy(0, 0) == "-", "no shots shows a dash");
     Check(FormatAccuracy(3, 1) == "33.3%", "one decimal");
