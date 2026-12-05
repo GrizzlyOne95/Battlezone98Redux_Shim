@@ -58,7 +58,7 @@ Key = first cell of the row up to its first ` (`.
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
 | Stock campaign reset | assert:ui-click |
-| Database screen | none:the ui stress step registers only the campaign reset dialog so far |
+| Database screen | assert:ui-click |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
 | Render-sync vtable guard | smoke:mission |
 
