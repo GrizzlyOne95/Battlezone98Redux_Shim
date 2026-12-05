@@ -18,8 +18,13 @@ JSON_HDR = "## patches.json patches"
 
 def active_keys(path):
     keys = []
+    # Only the first table: a later table must not add its rows as patch keys.
     for line in path.read_text(encoding="utf8").splitlines():
-        if not line.startswith("|") or line.startswith("| ---") or line.startswith("| Patch |"):
+        if not line.startswith("|"):
+            if keys:
+                break
+            continue
+        if re.match(r"\|\s*(-+|Patch)\s*\|", line):
             continue
         cell = line.split("|")[1].strip()
         keys.append(cell.split(" (")[0].strip())
