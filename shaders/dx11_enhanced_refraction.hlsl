@@ -134,7 +134,9 @@ float4 SelfEdgeCue(float2 local, float2 pixel, float t, bool red)
     if (edge <= 0.0)
         discard;
     const float aspect = gTarget.z / max(gTarget.w, 1.0);
-    float2 offsetPx = Flow(float2(local.x * aspect, local.y) * 3.0, t * 0.8) * edge * 4.0;
+    // Fine enough noise (~10 cells per screen height) and a large enough
+    // shift that the cue reads in motion and in a still.
+    float2 offsetPx = Flow(float2(local.x * aspect, local.y) * 10.0, t * 1.2) * edge * 10.0;
 
     float glitch = 0.0;
     if (red)
@@ -145,7 +147,14 @@ float4 SelfEdgeCue(float2 local, float2 pixel, float t, bool red)
     }
 
     float3 colour = SampleScene(pixel + offsetPx);
-    float alpha = edge * 0.6;
+    if (!red)
+    {
+        // Untinted refraction fringe: red and blue split along the warp.
+        const float2 split = normalize(offsetPx + float2(1e-3, 0.0)) * 2.5 * edge;
+        colour.r = SampleScene(pixel + offsetPx + split).r;
+        colour.b = SampleScene(pixel + offsetPx - split).b;
+    }
+    float alpha = edge * 0.8;
     if (red)
     {
         const float3 tint = float3(1.0, 0.18, 0.1);
