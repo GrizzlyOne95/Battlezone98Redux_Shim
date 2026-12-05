@@ -75,11 +75,55 @@ namespace
     }
 }
 
+void TestStepTarget()
+{
+    Check(LobbyTeamStepTarget(1, -1) == 0, "team 1 cannot move up");
+    Check(LobbyTeamStepTarget(15, 1) == 0, "team 15 cannot move down");
+    Check(LobbyTeamStepTarget(3, 1) == 4, "3 down is 4");
+    Check(LobbyTeamStepTarget(3, -1) == 2, "3 up is 2");
+    Check(LobbyTeamStepTarget(1, 1) == 2, "1 down is 2");
+    Check(LobbyTeamStepTarget(15, -1) == 14, "15 up is 14");
+    Check(LobbyTeamStepTarget(0, 1) == 0, "team 0 is not a team");
+    Check(LobbyTeamStepTarget(16, -1) == 0, "team 16 is not a team");
+    Check(LobbyTeamStepTarget(-5, 1) == 0, "negative team is not a team");
+}
+
+void TestStagingChatCommands()
+{
+    Check(IsStagingChatCommand("/help"), "/help is taken on the staging screen");
+    Check(IsStagingChatCommand("/HELP"), "verbs are case-insensitive");
+    Check(!IsStagingChatCommand("/help me"), "/help with arguments is not the help command");
+    Check(IsStagingChatCommand("/nickname Bob") && IsStagingChatCommand("/name"), "nickname commands are taken");
+    Check(IsStagingChatCommand("/team 3") && IsStagingChatCommand("/swap 1 2") && IsStagingChatCommand("/host"),
+          "lobby team commands are taken");
+    Check(IsStagingChatCommand("/team"), "malformed /team is taken so it prints usage");
+    Check(!IsStagingChatCommand("/ban") && !IsStagingChatCommand("/mute") && !IsStagingChatCommand("/lock"),
+          "commands that need the in-game hook stay stock");
+    Check(!IsStagingChatCommand("/helpme") && !IsStagingChatCommand("/names"), "longer verbs are different");
+    Check(!IsStagingChatCommand("hello /help") && !IsStagingChatCommand("") && !IsStagingChatCommand(nullptr),
+          "plain chat is sent");
+}
+
+static void TestTeamPrefix()
+{
+    char buf[16];
+    Check(std::string(FormatLobbyTeamPrefix(3, buf, sizeof(buf))) == "3    ", "team 3 pads to five chars");
+    Check(std::string(FormatLobbyTeamPrefix(12, buf, sizeof(buf))) == "12   ", "team 12 pads to five chars");
+    Check(std::string(FormatLobbyTeamPrefix(0, buf, sizeof(buf))) == "     ", "no team is blank, same width");
+    Check(std::string(FormatLobbyTeamPrefix(16, buf, sizeof(buf))) == "     ", "team 16 is not a team");
+    Check(std::string(FormatLobbyTeamPrefix(-1, buf, sizeof(buf))) == "     ", "negative team is blank");
+    char small[3];
+    Check(std::string(FormatLobbyTeamPrefix(12, small, sizeof(small))) == "12", "short buffer truncates, terminated");
+}
+
 int main()
 {
+    TestTeamPrefix();
     TestOtherCommandsFallThrough();
     TestTeam();
     TestSwap();
     TestHost();
+    TestStepTarget();
+    TestStagingChatCommands();
     return OpenShimTest::ExitCode();
 }

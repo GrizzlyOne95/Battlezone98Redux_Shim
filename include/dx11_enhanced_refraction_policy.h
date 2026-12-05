@@ -5,9 +5,9 @@
 // Pure decisions for the DX11 Enhanced special refraction pass
 // ([DX11Enhanced] SpecialRefraction, src/patches/dx11_enhanced_refraction.cpp,
 // Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md): which special a unit is running,
-// whether the local player may see its effect, and where on screen the effect
-// goes. No Windows, D3D or engine types; host-tested in
-// tests/dx11_enhanced_refraction_policy_tests.cpp.
+// whether the local player may see its effect, how the player's own craft
+// shows it, and where on screen the effect goes. No Windows, D3D or engine
+// types; host-tested in tests/dx11_enhanced_refraction_policy_tests.cpp.
 //
 // Flag bits, GOG Redux 2.2.301 (owner = *(special+0x18), the unit's obj76;
 // the word is obj76+0x14, ObjectLayout kObjStateFlagsOffset):
@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace BZROpenShim
 {
@@ -52,36 +53,62 @@ namespace BZROpenShim
             return unitTeam == localTeam || engineSaysAlly;
         }
 
-        // Either cloak bit alone (0x40000000 ImageRefract active, 0x400 the
-        // hide bit multiplayer flags also honour) marks a hidden unit.
-        constexpr std::uint32_t kAnyCloakBits = 0x40000000u | 0x00000400u;
-
-        // Never reveal what a stock player could not know:
-        //  - the player's own craft is skipped (cockpit view would be a
-        //    full-screen smear, and the view mode is not read);
-        //  - a non-friendly unit with either cloak bit set never draws, of
-        //    any kind;
+        // Who sees an effect (the player is meant to learn what the effects
+        // look like, so they are not limited to friendly units):
+        //  - a friendly unit always draws;
+        //  - a non-friendly unit draws in single player, and in multiplayer
+        //    only while MpGateLiftActive() (every peer on the same OpenShim
+        //    build, host-authoritative so all peers agree);
         //  - a non-friendly unit never draws without a depth test, which is
-        //    what keeps it from showing through terrain;
-        //  - a cloak shows only on friendly units, single or multiplayer;
-        //  - a RED Field (the unit is visible anyway) shows on every unit in
-        //    single player and on friendly units in multiplayer.
-        inline bool ShouldDraw(SpecialKind kind, std::uint32_t stateFlags, bool isLocalPlayerObject, bool friendly,
-                               bool singlePlayer, bool depthTested)
+        //    what keeps it from showing through terrain.
+        // The local player's own craft goes through OwnCraftCue instead.
+        inline bool ShouldDraw(SpecialKind kind, bool friendly, bool singlePlayer, bool mpGateLift,
+                               bool depthTested)
         {
-            if (isLocalPlayerObject)
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
                 return false;
-            if (!friendly && ((stateFlags & kAnyCloakBits) != 0 || !depthTested))
+            if (friendly)
+                return true;
+            if (!depthTested)
                 return false;
-            switch (kind)
-            {
-            case SpecialKind::Cloak:
-                return friendly;
-            case SpecialKind::RedField:
-                return singlePlayer || friendly;
-            default:
-                return false;
-            }
+            return singlePlayer || mpGateLift;
+        }
+
+        // View mode 1 is the cockpit view (the CurrentViewMode global; EXU
+        // GetCameraView reads the same int), as in
+        // weapon_presentation_native_policy.h.
+        constexpr int kCockpitViewMode = 1;
+
+        enum class OwnCraftDraw : std::uint32_t
+        {
+            None = 0,
+            Normal = 1, // external view: the same ellipse as any other unit
+            Edge = 2,   // cockpit view: screen-edge vignette, centre untouched
+        };
+
+        // The local player's own craft with a special active. In cockpit view
+        // the camera sits inside the bubble, so the ellipse would smear the
+        // whole screen; a screen-edge cue replaces it. An unreadable view
+        // mode counts as cockpit, the view where the ellipse would hurt.
+        inline OwnCraftDraw OwnCraftCue(SpecialKind kind, std::optional<int> viewMode)
+        {
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
+                return OwnCraftDraw::None;
+            if (!viewMode || *viewMode == kCockpitViewMode)
+                return OwnCraftDraw::Edge;
+            return OwnCraftDraw::Normal;
+        }
+
+        // Shader kind (gParams.x in shaders/dx11_enhanced_refraction.hlsl):
+        // 1/2 the unit ellipses, 3/4 the own-craft screen-edge cues.
+        constexpr float kShaderSelfCloakEdge = 3.0f;
+        constexpr float kShaderSelfRedEdge = 4.0f;
+
+        inline float ShaderKind(SpecialKind kind, bool edge)
+        {
+            if (edge)
+                return kind == SpecialKind::RedField ? kShaderSelfRedEdge : kShaderSelfCloakEdge;
+            return static_cast<float>(static_cast<std::uint32_t>(kind));
         }
 
         // The RED Field bubble is wider than the hull; the cloak hugs it.
@@ -202,6 +229,125 @@ namespace BZROpenShim
             out.distance = distance;
             out.strength = distanceFade * sizeFade;
             return out.strength > 0.0f;
+        }
+
+        // ---- mesh method ---------------------------------------------------
+        //
+        // A unit whose Ogre::Entity can be proven live is drawn with its own
+        // mesh instead of the ellipse: a Phantom VIR swaps that Entity's
+        // materials to a refraction material and moves it into
+        // kMeshRenderQueueGroup; a RED Field gets a shim-owned shell Entity of
+        // the same mesh (sharing its skeleton) attached to the unit's node.
+        // Bridge root = *(GameObject+0xF0), GOG Redux 2.2.301
+        // (GameObject per-frame FUN_004db100 0x004DB484..0x004DB498 pushes it
+        // to the bridge update FUN_00680bd0):
+        //   root+0x00 obj76         (0x00680C75 matrix at +0x20)
+        //   root+0x94 Ogre::Entity* (0x00680C06; setRenderQueueGroup = vtable+0xC8)
+        //   root+0x98 SceneNode*    (0x00680BFA; setOrientation +0x24, setPosition +0x2C)
+        //   root+0x9C alpha-fade wrapper (0x00680EF9; FUN_006616a0 edits the
+        //             SubEntity materials while it exists)
+        // FUN_00680bd0 sets the Entity's group every sim frame: 6 own craft,
+        // 7 otherwise, then 0 when obj76+0x14 & 0x50000000 (0x00680EBE) or the
+        // fade obj76+0xD0 > 0.999 (0x00680FB4).
+
+        // Copy seam and mesh group. Stock uses nothing between 50 (world
+        // sprites) and 60 (screen-space cUI widgets and text, see
+        // reverse_engineering/notes/redux_scene_ui_boundary_20260921.md), so
+        // a group 59 only exists while a refraction mesh is queued. The scene
+        // copy runs at the start of the first group >= kSceneSeamGroup: 59
+        // when a mesh is queued (the copy then precedes the mesh, and the
+        // mesh precedes every screen-space group, so it never hides UI text),
+        // 60 otherwise (unchanged from the ellipse-only pass). 59 is inside
+        // the Glow mask's 10..90 range; the materials carry a `scheme glow`
+        // technique that writes no colour.
+        constexpr unsigned kMeshRenderQueueGroup = 59;
+        constexpr unsigned kSceneSeamGroup = kMeshRenderQueueGroup;
+        static_assert(kMeshRenderQueueGroup > 50 && kMeshRenderQueueGroup < 60,
+                      "between the world sprites and the first screen-space group");
+
+        // RED Field shell: vertices pushed out along the normal by this
+        // fraction of the mesh bounding radius.
+        constexpr float kShellInflateFraction = 0.06f;
+
+        // Renderable custom parameter the mesh shaders read (inflate, strength,
+        // seed, 0). LocalDamage owns 1400..1410.
+        constexpr unsigned kMeshCustomParameter = 1420;
+
+        // Records in flight at once; units beyond it keep the ellipse.
+        constexpr unsigned kMaxMeshUnits = 32;
+
+        enum class DrawMethod : std::uint32_t
+        {
+            None = 0,
+            Ellipse = 1,
+            Mesh = 2,
+        };
+
+        // How a unit that passed the visibility rule is drawn.
+        //  - meshPathReady: assets, Ogre exports and the scene texture are
+        //    usable this session;
+        //  - entityProven: the Entity at root+0x94 passed the RTTI check and
+        //    the SceneManager maps its name back to it, and root+0x98 is its
+        //    parent node;
+        //  - fadeWrapperActive: root+0x9C is set, so FUN_006616a0 is editing
+        //    the Entity's materials. Only the cloak swaps them; the RED shell
+        //    leaves the unit's Entity alone.
+        inline DrawMethod ChooseDrawMethod(SpecialKind kind, bool meshPathReady, bool entityProven,
+                                           bool fadeWrapperActive)
+        {
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
+                return DrawMethod::None;
+            if (!meshPathReady || !entityProven)
+                return DrawMethod::Ellipse;
+            if (kind == SpecialKind::Cloak && fadeWrapperActive)
+                return DrawMethod::Ellipse;
+            return DrawMethod::Mesh;
+        }
+
+        enum class MeshRecordAction : std::uint32_t
+        {
+            Keep = 0,    // still drawn with the mesh
+            Restore = 1, // give the Entity its materials back / destroy the shell
+            Forget = 2,  // drop the record without touching the Entity
+        };
+
+        // What happens to a unit already drawn with the mesh, each frame and
+        // at every lifecycle edge (decloak, RED off, death or slot reuse,
+        // option or profile off, mission end):
+        //  - the SceneManager it was made in is gone or replaced, or its
+        //    Entity is no longer proven live, or it is no longer the same
+        //    unit: Forget (never write to an Entity the scene does not own,
+        //    nor to another unit's Entity that reuses the address and name
+        //    space, e.g. a wreck: putting group 0 back on it would hide it);
+        //  - still wanted: Keep;
+        //  - otherwise Restore.
+        // sameObject: the arena sequence (+0x15C) is unchanged, root+0x94 is
+        // still the recorded Entity and its parent node is still root+0x98.
+        // The shell itself is shim-owned: it is destroyed whenever the
+        // record ends and the shell is proven live, whatever this returns.
+        inline MeshRecordAction DecideMeshRecord(bool stillWanted, bool sameObject, bool entityProven,
+                                                 bool sameSceneManager)
+        {
+            if (!sameSceneManager || !entityProven || !sameObject)
+                return MeshRecordAction::Forget;
+            if (stillWanted)
+                return MeshRecordAction::Keep;
+            return MeshRecordAction::Restore;
+        }
+
+        // The ellipse is drawn for a unit only when the mesh does not cover it.
+        inline bool DrawEllipse(SpecialKind kind, bool coveredByMesh)
+        {
+            return (kind == SpecialKind::Cloak || kind == SpecialKind::RedField) && !coveredByMesh;
+        }
+
+        // The render queue group the game last set (FUN_00680bd0 runs once
+        // per sim frame) is remembered so a restore puts it back. A frame
+        // without a sim tick still reads the mesh group; that is not the
+        // game's value and keeps the previous one.
+        inline unsigned NextGameGroup(unsigned remembered, unsigned observed)
+        {
+            return observed == kMeshRenderQueueGroup ? remembered : observed;
         }
     }
 }

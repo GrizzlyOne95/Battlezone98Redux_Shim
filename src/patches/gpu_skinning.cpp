@@ -33,6 +33,7 @@
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "dx11_enhanced_refraction_mesh_assets.h"
 #include "gpu_skinning_hlsl.h"
 #include "live_object_gate.h"
 #include "memory_access.h"
@@ -1770,6 +1771,23 @@ namespace BZROpenShim
             return true;
         }
 
+        // The DX11 Enhanced refraction mesh method has this Entity on its
+        // cloak material for now and restores the recorded names (these
+        // clones, if converted) itself; converting or reverting it here
+        // would fight that swap every frame.
+        bool EntityOnRefractionMaterial(void* entity)
+        {
+            const uint32_t count = g_ogre.entitySubEntityCount(entity);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                void* sub = g_ogre.entitySubEntity(entity, i);
+                const SharedPtr* current = sub ? g_ogre.subEntityMaterial(sub) : nullptr;
+                if (current && current->rep && RefractionMeshAssets::IsRefractionMaterialName(NameOf(current->rep)))
+                    return true;
+            }
+            return false;
+        }
+
         void CountReject(void* entity, const ConversionError& error)
         {
             ++g_stats.rejects[static_cast<int>(error.reason)];
@@ -1870,7 +1888,7 @@ namespace BZROpenShim
                                 AdoptSurfaceVariantNow(entity,change.index,change.before.c_str(),change.after.c_str());
                         }
                         g_scanStage = "on-clones";
-                        if (EntityOnClones(entity, converted->second))
+                        if (EntityOnClones(entity, converted->second) || EntityOnRefractionMaterial(entity))
                             continue;
                         g_scanStage = "reconvert";
                         // The game re-assigned a material since last frame:
@@ -1906,6 +1924,9 @@ namespace BZROpenShim
                     }
 
                     g_scanStage = "convert";
+                    // Not rejected: converted once the refraction swap ends.
+                    if (EntityOnRefractionMaterial(entity))
+                        continue;
                     EntityRecord record;
                     ConversionError error;
                     if (ConvertEntity(entity, record, error))

@@ -1,9 +1,13 @@
 #pragma once
 
+#include <filesystem>
+#include <vector>
+
 // DX11 Enhanced special refraction ([DX11Enhanced] SpecialRefraction,
 // OPENSHIM_DX11_ENHANCED_REFRACTION; Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md).
-// Render-only: a screen-space shimmer over friendly Phantom VIR units and a
-// heat-haze bubble around RED Field units. Never writes gameplay, sim or
+// Render-only: a refraction over Phantom VIR units and a heat-haze bubble
+// around RED Field units, drawn with the unit's own mesh where its Entity can
+// be proven live and as a screen-space ellipse otherwise. Never writes gameplay, sim or
 // network state. Inert unless the key is on, the active render system is
 // Direct3D 11 and the effective render profile is Enhanced.
 namespace BZROpenShim
@@ -23,6 +27,17 @@ namespace BZROpenShim
     // re-registers the listener even if the new world's SceneManager reuses
     // the old address.
     void Dx11EnhancedRefractionNotifyMissionRunStateChanged(bool running);
+
+    // SceneManager::destroyAllEntities of the world scene (lifecycle_seams.cpp),
+    // before Ogre frees anything: destroys the mesh method's RED Field shells
+    // and forgets the Phantom VIR material swaps.
+    void Dx11EnhancedRefractionNotifySceneEntitiesDestroying(void* sceneManager);
+
+    // Writes the mesh method's material script and shader into the chunk
+    // cache root (chunk_payload_resolve.cpp, next to the LaserSight assets).
+    // Must run before the payload group initialises.
+    void EnsureDx11EnhancedRefractionMeshAssets(const std::filesystem::path& cacheRoot,
+                                                const std::vector<std::filesystem::path>& payloadDirectories);
 
     // Runs the pass at most once per main-viewport render, at the first
     // render queue group of the world/UI seam. The FXAA scene listener calls

@@ -285,13 +285,15 @@ namespace BZROpenShim::CareerAccuracy
             return true;
         }
 
-        void Flush()
+        void Flush(bool sessionEnd)
         {
             const LONG fired = InterlockedExchange(&g_pendingFired, 0);
             const LONG hit = InterlockedExchange(&g_pendingHit, 0);
             const LONG snipes = InterlockedExchange(&g_pendingSnipes, 0);
+            // Called even with nothing pending: it pins (or releases) the
+            // mission key the per-mission figures go under.
+            RecordCareerAccuracy(fired, hit, snipes, sessionEnd);
             if (fired <= 0 && hit <= 0 && snipes <= 0) return;
-            RecordCareerAccuracy(fired, hit, snipes);
             Log(L"[CAREER] Accuracy flushed fired=%ld hit=%ld snipes=%ld\n", fired, hit, snipes);
         }
     }
@@ -331,7 +333,7 @@ namespace BZROpenShim::CareerAccuracy
         if (now >= g_nextFlush)
         {
             g_nextFlush = now + kFlushIntervalMs;
-            Flush();
+            Flush(false);
         }
     }
 
@@ -387,7 +389,7 @@ namespace BZROpenShim::CareerAccuracy
 
     void FlushToCareer()
     {
-        Flush();
+        Flush(true);
         g_nextFlush = GetTickCount64() + kFlushIntervalMs;
     }
 }

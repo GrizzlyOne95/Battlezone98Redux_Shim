@@ -65,6 +65,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "os_version_handshake.h"
+#include "mp_match_modifiers.h"
 #include "pond_class_label.h"
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
@@ -1018,6 +1019,7 @@ namespace BZROpenShim
             {"PinDirect3DModulesForShutdown", &PinDirect3DModulesForShutdown},
             {"InstallMultiplayerFlagRenderHookIfPossible", &InstallMultiplayerFlagRenderHookIfPossible},
             {"InstallNicknameTextEntryInputHookIfPossible", &InstallNicknameTextEntryInputHookIfPossible},
+            {"InstallStagingChatCommandHookIfPossible", &InstallStagingChatCommandHookIfPossible},
             {"StartCareerStatsMpSessionWorker", &StartCareerStatsMpSessionWorker},
             {"InstallShieldTowerTeamFilterHookIfPossible", &InstallShieldTowerTeamFilterHookIfPossible},
             {"InstallMineTeamFilterHooksIfPossible", &InstallMineTeamFilterHooksIfPossible},
@@ -1774,6 +1776,8 @@ namespace BZROpenShim
         PinDirect3DModulesForShutdown();
         InstallMultiplayerFlagRenderHookIfPossible();
         InstallNicknameTextEntryInputHookIfPossible();
+        InstallStagingChatCommandHookIfPossible();
+        InstallLobbyShowTeamsIfPossible();
         InstallMultiCreatePreviewFixIfPossible();
         InstallShieldTowerTeamFilterHookIfPossible();
         InstallMineTeamFilterHooksIfPossible();
@@ -1781,6 +1785,7 @@ namespace BZROpenShim
 		InstallBriefingPageStrideFixIfPossible();
 		InstallBriefingPagesIfPossible();
 		InstallLobbyBriefingIfPossible();
+		MatchModifiers::InstallMatchModifiersUiIfPossible();
 		InstallDatabaseScreenIfPossible();
 		InstallCampaignResetIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
@@ -1903,6 +1908,7 @@ namespace BZROpenShim
         // match evaluation. Internally throttled (200 ms), so both drivers
         // calling it is not duplicate work.
         OsVersionHandshake::Tick();
+        MatchModifiers::Tick();
 
         // One read of the object handle sequence counter per render-queue
         // update; logs only when it crosses 90% or exhausts the 20-bit space.
@@ -2018,6 +2024,7 @@ namespace BZROpenShim
         // match evaluation. Internally throttled (200 ms), so both drivers
         // calling it is not duplicate work.
         OsVersionHandshake::Tick();
+        MatchModifiers::Tick();
         // Multiplayer vehicle flags: render from the sim tick whenever the
         // engine is not dispatching the hooked FlagDisplay::Submit slot.
         MaybeDriveMultiplayerFlagRenderFallback();

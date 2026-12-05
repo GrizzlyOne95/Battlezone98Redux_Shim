@@ -315,6 +315,7 @@
     <ClCompile Include="src\patches\dxgi_flip_model.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_fxaa.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction.cpp" />
+    <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
     <ClCompile Include="src\patches\frame_bridge_camera_observer.cpp" />
@@ -360,6 +361,7 @@
     <ClCompile Include="src\patches\lua_handle_sync.cpp" />
     <ClCompile Include="src\patches\mp_faction_restrict.cpp" />
     <ClCompile Include="src\patches\mp_any_nation.cpp" />
+    <ClCompile Include="src\patches\mp_match_modifiers.cpp" />
     <ClCompile Include="src\patches\mp_ready_diagnostic.cpp" />
     <ClCompile Include="src\patches\mp_map_filter_extras.cpp" />
     <ClCompile Include="src\patches\mp_vehicle_preview_fix.cpp" />
@@ -594,6 +596,8 @@
     <ClInclude Include="include\dx11_enhanced_fxaa_resources.h" />
     <ClInclude Include="include\dx11_enhanced_refraction.h" />
     <ClInclude Include="include\dx11_enhanced_refraction_policy.h" />
+    <ClInclude Include="include\dx11_enhanced_refraction_mesh_assets.h" />
+    <ClInclude Include="src\patches\dx11_enhanced_refraction_mesh.h" />
     <ClInclude Include="include\dx11_enhanced_refraction_resources.h" />
     <ClInclude Include="include\options_ui_l10n.h" />
     <ClInclude Include="include\options_ui_l10n_resources.h" />
@@ -715,6 +719,9 @@
     <ClInclude Include="include\lobby_team_commands.h" />
     <ClInclude Include="include\mp_faction_restrict.h" />
     <ClInclude Include="include\mp_any_nation.h" />
+    <ClInclude Include="include\mp_lobby_data.h" />
+    <ClInclude Include="include\mp_match_modifiers.h" />
+    <ClInclude Include="include\mp_match_modifiers_policy.h" />
     <ClInclude Include="include\mp_ready_diagnostic.h" />
     <ClInclude Include="include\odf_compat.h" />
     <ClInclude Include="include\map_folder_items.h" />

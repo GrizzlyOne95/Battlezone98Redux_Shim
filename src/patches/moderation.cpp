@@ -734,6 +734,8 @@ namespace BZROpenShim
                 "/team <1-15> - host: move the selected player (or /team <name> <1-15>)",
                 "/swap <team> <team> - host: swap the players on two teams",
                 "/host - host: hand the lobby to the selected player (or /host <name>)",
+                "[^]/[v] - host: move the selected player up/down one team, swapping if taken "
+                "([Network] LobbyTeamButtons = 1)",
             };
 
             void* helpObj = (g_BzrPtr_920168 && *g_BzrPtr_920168) ? *g_BzrPtr_920168 : nullptr;
@@ -743,6 +745,7 @@ namespace BZROpenShim
                     g_BzrFn_HelpLog(helpObj, line);
                 if (g_BzrFn_HelpUi)
                     g_BzrFn_HelpUi(0, line);
+                LobbyChatEchoLine(line);
             }
             return true;
         }
@@ -766,6 +769,7 @@ namespace BZROpenShim
                     g_BzrFn_HelpLog(helpObj, line);
                 if (g_BzrFn_HelpUi)
                     g_BzrFn_HelpUi(0, line);
+                LobbyChatEchoLine(line);
             };
 
             const std::string requested = TrimAsciiCopy(nicknameArgs);

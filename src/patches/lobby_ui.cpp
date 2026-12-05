@@ -11,6 +11,7 @@
 #include "bzrnet_nickname_policy.h"
 #include "engine_globals.h"
 #include "game_state.h"
+#include "lobby_team_commands.h"
 #include "openshim_ini.h"
 #include "openshim_preset_migration.h"
 #include "openshim_assets.h"
@@ -132,6 +133,12 @@ namespace BZROpenShim
     float g_BanX = 0.0f;
 
     float g_BanY = 0.0f;
+
+    // Host-only team step buttons ("^" / "v") and their hover labels.
+    void* g_TeamUpButtonHost = nullptr;
+    void* g_TeamDownButtonHost = nullptr;
+    void* g_TeamUpLabelHost = nullptr;
+    void* g_TeamDownLabelHost = nullptr;
 
     namespace Hooks
     {
@@ -496,6 +503,69 @@ namespace BZROpenShim
             return true;
         }
 
+        // A source is high-res when it is larger than the legacy 64x32 mask in
+        // either dimension. Every source still converts to its 64x32 network
+        // mask exactly as before, so no existing flag's payload changes.
+        static bool IsHighResFlagSourceSize(UINT width, UINT height)
+        {
+            return width > static_cast<UINT>(kLegacyFlagWidth) ||
+                   height > static_cast<UINT>(kLegacyFlagHeight);
+        }
+
+        // Header-only size probe (PNG/BMP/TGA) so indexing a large flags
+        // folder of legacy BMPs never decodes them; other formats fall back
+        // to a GDI+ load.
+        static bool TryReadFlagSourceSize(const std::filesystem::path& path, UINT& outWidth, UINT& outHeight)
+        {
+            outWidth = outHeight = 0;
+            uint8_t head[32] = {};
+            size_t got = 0;
+            FILE* file = nullptr;
+            if (_wfopen_s(&file, path.wstring().c_str(), L"rb") == 0 && file)
+            {
+                got = std::fread(head, 1, sizeof(head), file);
+                std::fclose(file);
+            }
+            auto le32 = [&head](size_t o) {
+                return static_cast<int32_t>(head[o] | (head[o + 1] << 8) | (head[o + 2] << 16) |
+                                            (static_cast<uint32_t>(head[o + 3]) << 24));
+            };
+            auto be32 = [&head](size_t o) {
+                return (static_cast<uint32_t>(head[o]) << 24) | (head[o + 1] << 16) | (head[o + 2] << 8) | head[o + 3];
+            };
+            const std::string ext = ToLowerAscii(path.extension().string());
+            if (got >= 24 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G')
+            {
+                outWidth = be32(16);
+                outHeight = be32(20);
+                return outWidth && outHeight;
+            }
+            if (got >= 26 && head[0] == 'B' && head[1] == 'M')
+            {
+                const int64_t w = le32(18);
+                const int64_t h = le32(22);
+                outWidth = static_cast<UINT>(w < 0 ? -w : w);
+                outHeight = static_cast<UINT>(h < 0 ? -h : h);
+                return outWidth && outHeight;
+            }
+            if (got >= 18 && ext == ".tga")
+            {
+                outWidth = static_cast<UINT>(head[12] | (head[13] << 8));
+                outHeight = static_cast<UINT>(head[14] | (head[15] << 8));
+                return outWidth && outHeight;
+            }
+
+            std::string gdiplusError;
+            if (!EnsureGdiplusInitialized(gdiplusError))
+                return false;
+            Gdiplus::Image image(path.wstring().c_str(), FALSE);
+            if (image.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            outWidth = image.GetWidth();
+            outHeight = image.GetHeight();
+            return outWidth && outHeight;
+        }
+
         static bool TryBuildLegacyFlagPayloadFromSource(
             const std::filesystem::path& sourcePath,
             std::array<uint8_t, kLegacyFlagPayloadBytes>& outPayload,
@@ -620,6 +690,101 @@ namespace BZROpenShim
             }
 
             return true;
+        }
+
+        // Smooth counterpart of the legacy mask rule (alpha >= 64, and dark
+        // pixels unless the art is light-on-transparent), sampled at any size.
+        // Rows are top-down; 0 = transparent, 255 = fully on.
+        static bool TryBuildFlagCoverageFromSource(
+            const std::filesystem::path& sourcePath,
+            int width,
+            int height,
+            std::vector<uint8_t>& outCoverage)
+        {
+            outCoverage.clear();
+            std::string gdiplusError;
+            if (width <= 0 || height <= 0 || !EnsureGdiplusInitialized(gdiplusError))
+                return false;
+
+            Gdiplus::Bitmap original(sourcePath.wstring().c_str(), FALSE);
+            if (original.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            Gdiplus::Bitmap scaled(width, height, PixelFormat32bppARGB);
+            if (scaled.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            {
+                Gdiplus::Graphics graphics(&scaled);
+                if (graphics.GetLastStatus() != Gdiplus::Ok)
+                    return false;
+                graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+                graphics.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+                graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+                graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+                graphics.DrawImage(
+                    &original,
+                    // Stretched to the full 2:1 flag, exactly like the
+                    // legacy conversion, so HD and legacy share one shape.
+                    Gdiplus::Rect(0, 0, width, height),
+                    0,
+                    0,
+                    static_cast<INT>(original.GetWidth()),
+                    static_cast<INT>(original.GetHeight()),
+                    Gdiplus::UnitPixel);
+            }
+
+            Gdiplus::BitmapData data = {};
+            const Gdiplus::Rect lockRect(0, 0, width, height);
+            if (scaled.LockBits(&lockRect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok)
+                return false;
+
+            const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+            std::vector<uint8_t> alpha(count);
+            std::vector<uint8_t> luminance(count);
+            int opaqueCount = 0;
+            int darkCount = 0;
+            for (int y = 0; y < height; ++y)
+            {
+                const auto* row = static_cast<const uint8_t*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride;
+                for (int x = 0; x < width; ++x)
+                {
+                    const uint8_t* px = row + static_cast<size_t>(x) * 4u; // B, G, R, A
+                    const size_t i = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+                    alpha[i] = px[3];
+                    luminance[i] = static_cast<uint8_t>((299u * px[2] + 587u * px[1] + 114u * px[0]) / 1000u);
+                    if (alpha[i] >= 64)
+                    {
+                        ++opaqueCount;
+                        if (luminance[i] < 200)
+                            ++darkCount;
+                    }
+                }
+            }
+            scaled.UnlockBits(&data);
+
+            const bool useAlphaOnly = (opaqueCount > 0) && (darkCount == 0);
+            outCoverage.resize(count);
+            bool any = false;
+            for (size_t i = 0; i < count; ++i)
+            {
+                // Luminance ramps over 170..230 around the legacy 200 cut-off.
+                const int lumWeight = useAlphaOnly
+                    ? 255
+                    : (std::max)(0, (std::min)(255, (230 - static_cast<int>(luminance[i])) * 255 / 60));
+                outCoverage[i] = static_cast<uint8_t>(alpha[i] * lumWeight / 255);
+                any = any || outCoverage[i] != 0;
+            }
+            return any;
+        }
+
+        // 2:1 power-of-two texture size for a high-res source: 256x128 up to
+        // a 256-wide equivalent source, else 512x256.
+        static void ChooseHighResFlagTextureSize(UINT srcWidth, UINT srcHeight, int& outWidth, int& outHeight)
+        {
+            const uint64_t wideEquivalent = (std::max)(
+                static_cast<uint64_t>(srcWidth), static_cast<uint64_t>(srcHeight) * 2u);
+            outWidth = wideEquivalent > 256u ? kHighResFlagMaxWidth : 256;
+            outHeight = outWidth / 2;
         }
 
         static bool WriteLegacyFlagBitmap(
@@ -757,6 +922,8 @@ namespace BZROpenShim
             outPlayer = nullptr;
             return false;
         }
+
+        static void EnsureHighResFlagIndexBuilt();
 
         static void SortFlagCatalog()
         {
@@ -952,6 +1119,7 @@ namespace BZROpenShim
                 static_cast<unsigned>(g_FlagCatalog.size()),
                 g_SelectedFlagFileName.c_str(),
                 g_ConfigRequestedFlagsDirectory.empty() ? "" : g_ConfigRequestedFlagsDirectory.string().c_str());
+            EnsureHighResFlagIndexBuilt();
         }
 
         static const FlagCatalogEntry* GetSelectedFlagEntry()
@@ -963,6 +1131,98 @@ namespace BZROpenShim
                 return nullptr;
             }
             return &g_FlagCatalog[static_cast<size_t>(g_SelectedFlagIndex)];
+        }
+
+        // Payload hash -> local high-res source. Built once per session with
+        // the flag catalogue (lobby time); only high-res sources are decoded.
+        // The first catalogue entry (sorted) wins a shared mask. The built
+        // coverage, or a failed build, is cached so the render path's retries
+        // never redo the GDI+ work.
+        struct HighResFlagSource
+        {
+            std::filesystem::path path;
+            UINT width = 0;
+            UINT height = 0;
+            bool built = false;
+            bool ok = false;
+            std::vector<uint8_t> coverage;
+            int textureWidth = 0;
+            int textureHeight = 0;
+        };
+        static std::unordered_map<uint64_t, HighResFlagSource> g_HighResFlagSourcesByHash;
+        static bool g_HighResFlagIndexBuilt = false;
+
+        static void EnsureHighResFlagIndexBuilt()
+        {
+            if (g_HighResFlagIndexBuilt)
+                return;
+            g_HighResFlagIndexBuilt = true;
+            EnsureFlagCatalogLoaded();
+            unsigned scanned = 0;
+            for (const FlagCatalogEntry& entry : g_FlagCatalog)
+            {
+                UINT width = 0;
+                UINT height = 0;
+                if (!TryReadFlagSourceSize(entry.sourcePath, width, height) ||
+                    !IsHighResFlagSourceSize(width, height))
+                {
+                    continue;
+                }
+                ++scanned;
+                std::array<uint8_t, kLegacyFlagPayloadBytes> payload = {};
+                std::string error;
+                if (!TryBuildLegacyFlagPayloadFromSource(entry.sourcePath, payload, error))
+                    continue;
+                const uint64_t hash = HashMultiplayerFlagPayload(payload.data(), payload.size());
+                HighResFlagSource source = {};
+                source.path = entry.sourcePath;
+                source.width = width;
+                source.height = height;
+                g_HighResFlagSourcesByHash.emplace(hash, std::move(source));
+            }
+            Log(L"[FLAG] high-res flag index: %u high-res source(s), %u indexed, catalogue=%u\n",
+                scanned,
+                static_cast<unsigned>(g_HighResFlagSourcesByHash.size()),
+                static_cast<unsigned>(g_FlagCatalog.size()));
+        }
+
+        bool TryBuildHighResFlagCoverageForPayloadHash(
+            uint64_t payloadHash,
+            std::vector<uint8_t>& outCoverage,
+            int& outWidth,
+            int& outHeight)
+        {
+            outCoverage.clear();
+            outWidth = outHeight = 0;
+            EnsureHighResFlagIndexBuilt();
+            const auto found = g_HighResFlagSourcesByHash.find(payloadHash);
+            if (found == g_HighResFlagSourcesByHash.end())
+                return false;
+            HighResFlagSource& source = found->second;
+            if (!source.built)
+            {
+                source.built = true;
+                ChooseHighResFlagTextureSize(source.width, source.height, source.textureWidth, source.textureHeight);
+                source.ok = TryBuildFlagCoverageFromSource(
+                    source.path, source.textureWidth, source.textureHeight, source.coverage);
+                if (source.ok)
+                {
+                    Log(L"[FLAG] high-res flag %dx%d for hash=%016llx path=%hs\n",
+                        source.textureWidth, source.textureHeight,
+                        static_cast<unsigned long long>(payloadHash), source.path.string().c_str());
+                }
+                else
+                {
+                    source.coverage.clear();
+                    Log(L"[FLAG] high-res flag build failed path=%hs\n", source.path.string().c_str());
+                }
+            }
+            if (!source.ok)
+                return false;
+            outCoverage = source.coverage;
+            outWidth = source.textureWidth;
+            outHeight = source.textureHeight;
+            return true;
         }
 
         static bool TryGenerateSelectedFlagArtifacts(const char* source)
@@ -1485,6 +1745,10 @@ namespace BZROpenShim
                 g_PendingNicknameConfirmationEntry = nullptr;
             g_BanButtonHost = nullptr;
             g_BanLabelHost = nullptr;
+            g_TeamUpButtonHost = nullptr;
+            g_TeamDownButtonHost = nullptr;
+            g_TeamUpLabelHost = nullptr;
+            g_TeamDownLabelHost = nullptr;
             g_FlagButtonHost = nullptr;
             g_FlagButtonHostRight = nullptr;
             g_FlagLabelHost = nullptr;
@@ -2116,6 +2380,7 @@ namespace BZROpenShim
         // GPU, which would filter the 1-bpp mask into mush.
         static bool WriteFlagPreviewPng(
             const std::array<uint8_t, kLegacyFlagPayloadBytes>& payload,
+            const std::vector<uint8_t>& highResCoverage,
             const std::filesystem::path& outPath)
         {
             std::string gdiplusError;
@@ -2161,7 +2426,28 @@ namespace BZROpenShim
                 gfx.FillRectangle(&edgeDark, kFlagPanelBorder, 47, inner, 2);
             }
 
-            for (int y = 0; y < kFlagPreviewHeight; ++y)
+            const Gdiplus::Color fieldOn(255, 0, 0, 0);
+            const Gdiplus::Color fieldOff(255, 232, 31, 18);
+            if (!highResCoverage.empty())
+            {
+                for (int y = 0; y < kFlagPanelFieldHeight; ++y)
+                {
+                    for (int x = 0; x < kFlagPanelFieldWidth; ++x)
+                    {
+                        const int c = highResCoverage[
+                            static_cast<size_t>(y) * kFlagPanelFieldWidth + static_cast<size_t>(x)];
+                        auto mix = [c](int on, int off) { return static_cast<BYTE>((on * c + off * (255 - c)) / 255); };
+                        bitmap.SetPixel(
+                            kFlagPanelFieldX + x,
+                            kFlagPanelFieldY + y,
+                            Gdiplus::Color(255,
+                                mix(fieldOn.GetR(), fieldOff.GetR()),
+                                mix(fieldOn.GetG(), fieldOff.GetG()),
+                                mix(fieldOn.GetB(), fieldOff.GetB())));
+                    }
+                }
+            }
+            for (int y = 0; highResCoverage.empty() && y < kFlagPreviewHeight; ++y)
             {
                 const int payloadRow = (kLegacyFlagHeight - 1) - y;
                 for (int x = 0; x < kFlagPreviewWidth; ++x)
@@ -2284,7 +2570,22 @@ namespace BZROpenShim
             if (name == s_LastPreviewName && std::filesystem::exists(outPath, ec))
                 return name;
 
-            if (!WriteFlagPreviewPng(g_SelectedFlagPayload, outPath))
+            // A high-res source previews at the field's full 192x96 instead
+            // of the 3x-blown-up legacy mask.
+            std::vector<uint8_t> highResCoverage;
+            if (const FlagCatalogEntry* entry = GetSelectedFlagEntry())
+            {
+                UINT width = 0;
+                UINT height = 0;
+                if (TryReadFlagSourceSize(entry->sourcePath, width, height) &&
+                    IsHighResFlagSourceSize(width, height) &&
+                    !TryBuildFlagCoverageFromSource(
+                        entry->sourcePath, kFlagPanelFieldWidth, kFlagPanelFieldHeight, highResCoverage))
+                {
+                    highResCoverage.clear();
+                }
+            }
+            if (!WriteFlagPreviewPng(g_SelectedFlagPayload, highResCoverage, outPath))
                 return std::string();
             s_LastPreviewName = name;
             Log(L"[FLAG] wrote lobby preview name=%hs path=%hs\n",
@@ -2527,6 +2828,26 @@ namespace BZROpenShim
             }
             bool enabled = false;
             if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyBanButton", enabled))
+                return enabled;
+            return false;
+        }
+
+        // Host-only ^ / v buttons that step the highlighted player's lobby team.
+        //   openshim.ini  [Network] LobbyTeamButtons = 0   (default OFF)
+        static bool ShouldEnableLobbyTeamButtons()
+        {
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS") ||
+                EnvFlagEnabled("BZR_DISABLE_LOBBY_TEAM_BUTTONS"))
+            {
+                return false;
+            }
+            if (EnvFlagEnabled("OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") ||
+                EnvFlagEnabled("BZR_ENABLE_LOBBY_TEAM_BUTTONS"))
+            {
+                return true;
+            }
+            bool enabled = false;
+            if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyTeamButtons", enabled))
                 return enabled;
             return false;
         }
@@ -3080,6 +3401,7 @@ namespace BZROpenShim
 
     void __cdecl BanButtonOnClickHost()
     {
+        Log(L"[BAN] Host ban button clicked\n");
         if (!g_BzrPtr_9456D0 || !g_BzrFn_GetSelected)
             return;
         if (g_BzrFn_IsHost && g_BzrFn_IsHost() == 0)
@@ -3115,6 +3437,122 @@ namespace BZROpenShim
         AddBanConfigEntry(idbuf, &name, "host_button");
         KickBannedPlayers("host_button", 0, 0, 0);
         BzrStringFree(&name);
+    }
+
+    namespace
+    {
+        // ^ and v sit in the free column left of the stock W/M/K buttons, on
+        // the Whisper and Mute rows (W/M/K are 48x48 at x, y / y+48 / y+96 in
+        // FUN_007D0770, static analysis); the Ban button keeps the Kick row.
+        constexpr float kTeamButtonX = -48.0f;
+        constexpr float kTeamUpButtonY = 0.0f;
+        constexpr float kTeamDownButtonY = 48.0f;
+
+        // First hover per created button, so a live run shows whether the
+        // mouse reaches the button at all (reset when the buttons are built).
+        bool g_TeamUpHoverLogged = false;
+        bool g_TeamDownHoverLogged = false;
+
+        void TeamStepClickHost(int delta)
+        {
+            Log(L"[LOBBY] Team step button clicked delta=%d\n", delta);
+            LobbyChatEchoScope echo;
+            uint16_t id = 0;
+            if (!ReadLobbySelectedMiniId(id))
+            {
+                LobbyTeamStepSelected(0, delta);  // reports "select a player"
+                return;
+            }
+            LobbyTeamStepSelected(id, delta);
+        }
+    }
+
+    namespace
+    {
+        // 0 = no selection, 1 = player row read, 2 = non-player row, -1 = faulted.
+        // No C++ objects here so the raw reads can sit under SEH.
+        int ReadSelectedRowRaw(uint16_t& outId, int& outType, char* name, size_t nameSize)
+        {
+            __try
+            {
+                void* root = *g_BzrPtr_9456D0;
+                if (!root)
+                    return 0;
+                // GetSelected (0x007CB1A0) is the stock K path: index at list+0x14C,
+                // row 0x0066B170(index), user at row+0x18 (static analysis).
+                void* listObj = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + 0x0C);
+                void* selected = listObj ? g_BzrFn_GetSelected(listObj) : nullptr;
+                if (!selected)
+                    return 0;
+                // Same row filter as the host Ban button: only Steam/GOG user rows.
+                outType = *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(selected) + 0x08);
+                if (outType != 1 && outType != 2)
+                    return 2;
+                // The row is a cUser (miniid +0x28, name std::string +0x2C).
+                outId = *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(selected) + 0x28);
+                const BzrString* s = reinterpret_cast<const BzrString*>(reinterpret_cast<uint8_t*>(selected) + 0x2C);
+                const char* data = BzrStringData(s);
+                size_t n = s->size < nameSize - 1 ? s->size : nameSize - 1;
+                for (size_t k = 0; k < n; ++k)
+                    name[k] = data[k];
+                name[n] = '\0';
+                return 1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+    }
+
+    bool ReadLobbySelectedMiniId(uint16_t& outId)
+    {
+        outId = 0;
+        // 0x009456D0 is written by the W/M/K ctor and never cleared, so it
+        // dangles once the staging screen is gone.
+        if (!g_BzrPtr_9456D0 || !g_BzrFn_GetSelected || !LobbyStagingScreenLive())
+            return false;
+        int type = 0;
+        char name[64] = {};
+        const int r = ReadSelectedRowRaw(outId, type, name, sizeof(name));
+        if (r == 1)
+        {
+            Log(L"[LOBBY] Selected player miniid=%u name=%hs\n", outId, name);
+            return true;
+        }
+        if (r == 2)
+            Log(L"[LOBBY] Selected row type=%d is not a player\n", type);
+        else if (r == -1)
+            Log(L"[LOBBY] Selected row read faulted; ignoring the selection\n");
+        else
+            Log(L"[LOBBY] Selected player: none\n");
+        outId = 0;
+        return false;
+    }
+
+    void __cdecl TeamUpButtonOnClickHost() { TeamStepClickHost(-1); }
+    void __cdecl TeamDownButtonOnClickHost() { TeamStepClickHost(+1); }
+
+    void __cdecl TeamUpButtonOnHoverHost(void* param)
+    {
+        if (!g_TeamUpHoverLogged)
+        {
+            g_TeamUpHoverLogged = true;
+            Log(L"[LOBBY] Team up button: first hover\n");
+        }
+        if (g_BzrFn_LabelState && g_TeamUpLabelHost)
+            g_BzrFn_LabelState(g_TeamUpLabelHost, param);
+    }
+
+    void __cdecl TeamDownButtonOnHoverHost(void* param)
+    {
+        if (!g_TeamDownHoverLogged)
+        {
+            g_TeamDownHoverLogged = true;
+            Log(L"[LOBBY] Team down button: first hover\n");
+        }
+        if (g_BzrFn_LabelState && g_TeamDownLabelHost)
+            g_BzrFn_LabelState(g_TeamDownLabelHost, param);
     }
 
     void __cdecl BanButtonOnClickClient()
@@ -3257,6 +3695,81 @@ namespace BZROpenShim
                     if (g_BzrFn_SetTooltip) g_BzrFn_SetTooltip(g_BanLabelHost, "Ban highlighted player");
                     if (g_BzrFn_LabelState) g_BzrFn_LabelState(g_BanLabelHost, nullptr);
                     g_BzrFn_AddChild(parent, g_BanLabelHost, 0);
+                }
+            }
+        }
+
+        // Every client builds W/M/K (FUN_007D0770), so this hook runs for
+        // guests too; stock K is owner-only through CNetGameLobby::IsOwner
+        // (0x00742CF0) at click time. Ownership is not known yet when this
+        // screen is built (live: owner=0 on the real host), and it can move
+        // with /host, so the ^/v buttons are built like K and the click
+        // handler refuses non-owners.
+        const bool teamButtonsEnabled = ShouldEnableLobbyTeamButtons();
+        if (teamButtonsEnabled)
+            Log(L"[LOBBY] Team step buttons created (owner now=%d) at x=%.0f y=%.0f/%.0f\n",
+                LobbyLocalIsOwner() ? 1 : 0,
+                g_BanX + kTeamButtonX, g_BanY + kTeamUpButtonY, g_BanY + kTeamDownButtonY);
+        if (teamButtonsEnabled)
+        {
+            g_TeamUpHoverLogged = false;
+            g_TeamDownHoverLogged = false;
+            struct TeamButtonSpec
+            {
+                void** button;
+                void** label;
+                const char* text;
+                const char* tooltip;
+                float y;
+                void* onClick;
+                void* onHover;
+            };
+            const TeamButtonSpec specs[] = {
+                { &g_TeamUpButtonHost, &g_TeamUpLabelHost, "^",
+                  "Move highlighted player up one team (swaps if taken)", kTeamUpButtonY,
+                  reinterpret_cast<void*>(TeamUpButtonOnClickHost),
+                  reinterpret_cast<void*>(TeamUpButtonOnHoverHost) },
+                { &g_TeamDownButtonHost, &g_TeamDownLabelHost, "v",
+                  "Move highlighted player down one team (swaps if taken)", kTeamDownButtonY,
+                  reinterpret_cast<void*>(TeamDownButtonOnClickHost),
+                  reinterpret_cast<void*>(TeamDownButtonOnHoverHost) },
+            };
+            for (const TeamButtonSpec& spec : specs)
+            {
+                void* buttonMem = ::operator new(0x1EC, std::nothrow);
+                if (buttonMem)
+                {
+                    std::memset(buttonMem, 0, 0x1EC);
+                    *spec.button = g_BzrFn_ButtonCtor(buttonMem, spec.text,
+                        g_BanX + kTeamButtonX, g_BanY + spec.y, 48.0f, 48.0f, 0x20, parent, 0, 0);
+                    if (*spec.button)
+                    {
+                        if (g_BzrFn_SetTextureOff) g_BzrFn_SetTextureOff(*spec.button, "MultiplayerModeButton_off.png");
+                        if (g_BzrFn_SetTextureOver) g_BzrFn_SetTextureOver(*spec.button, "MultiplayerModeButton_over.png");
+                        if (g_BzrFn_SetTextureOn) g_BzrFn_SetTextureOn(*spec.button, "MultiplayerModeButton_on.png");
+                        if (g_BzrFn_SetButtonLabel) g_BzrFn_SetButtonLabel(*spec.button, spec.text);
+                        g_BzrFn_SetOnClick(*spec.button, spec.onClick);
+                        g_BzrFn_SetOnHover(*spec.button, spec.onHover);
+                        g_BzrFn_AddChild(parent, *spec.button, 0);
+                    }
+                }
+
+                void* labelMem = ::operator new(0x930, std::nothrow);
+                if (labelMem)
+                {
+                    std::memset(labelMem, 0, 0x930);
+                    *spec.label = g_BzrFn_LabelCtor(labelMem, "Lobby", 270.0f, 980.0f, 338.0f, 43.0f,
+                                                    0x8020, parent, 0);
+                    if (*spec.label)
+                    {
+                        if (g_BzrFn_SetTooltip) g_BzrFn_SetTooltip(*spec.label, spec.tooltip);
+                        if (g_BzrFn_LabelState) g_BzrFn_LabelState(*spec.label, nullptr);
+                        // LabelState (0x007CC5C0) only fades the colour at
+                        // +0x91C; the hidden label stays a live 338x43 view
+                        // that would swallow presses under it.
+                        MakeViewInputTransparent(*spec.label);
+                        g_BzrFn_AddChild(parent, *spec.label, 0);
+                    }
                 }
             }
         }
