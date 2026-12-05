@@ -3226,6 +3226,14 @@ RtsMineRange = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Range Labels".
 RtsRangeLabels = 0
+;
+; SatelliteAllUnitRanges: in satellite view only, a ring at the direct-fire reach (as
+; RtsWeaponRange) of every armed unit you can see, nearest 48 to the satellite cursor:
+; green for your team, blue for allies, red for enemies, white for neutrals. Enemy and
+; neutral units only while your team detects them, so nothing hidden is revealed.
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Satellite Unit Ranges".
+SatelliteAllUnitRanges = 0
 ; RTS command extras (rts_commands.cpp; Docs/RTS_COMMANDS.md). All five rows
 ; are on the OpenShim Settings page under Controls > RTS Commands. Orders go
 ; through the stock per-unit calls the unit menu itself uses.

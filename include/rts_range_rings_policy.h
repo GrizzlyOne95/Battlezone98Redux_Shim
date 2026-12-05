@@ -92,6 +92,62 @@ namespace BZROpenShim
             return std::min(count, cap);
         }
 
+        // ---- Satellite engagement rings (SatelliteAllUnitRanges) -------------
+        // Every armed unit's direct-fire reach in satellite view, tinted by its
+        // team's relation to the local player.
+        enum class Relation : uint8_t
+        {
+            Own,
+            Ally,
+            Enemy,
+            Neutral,
+        };
+
+        // Team 0 is neutral; the player's own team is Own; `friendly` is the
+        // engine's GameObject::FriendP(team) answer for any other team.
+        inline Relation ClassifyTeam(int team, int playerTeam, bool friendly)
+        {
+            if (team == playerTeam)
+                return Relation::Own;
+            if (team == 0)
+                return Relation::Neutral;
+            return friendly ? Relation::Ally : Relation::Enemy;
+        }
+
+        // Own and allied units always; enemy and neutral ones only while the
+        // local team detects them (GameObject +0x18C bit), so the rings never
+        // show a unit the stock satellite view would hide.
+        inline bool SatelliteRingShown(Relation relation, bool detected)
+        {
+            return relation == Relation::Own || relation == Relation::Ally || detected;
+        }
+
+        // Own bright green, allies blue, enemies red, neutrals white; low
+        // alpha so a cluster of overlapping rings stays readable.
+        inline Colour SatelliteRingColour(Relation relation)
+        {
+            switch (relation)
+            {
+            case Relation::Own:
+                return {0.30f, 1.00f, 0.35f, 0.40f};
+            case Relation::Ally:
+                return {0.30f, 0.55f, 1.00f, 0.40f};
+            case Relation::Enemy:
+                return {1.00f, 0.22f, 0.18f, 0.45f};
+            default:
+                return {1.00f, 1.00f, 1.00f, 0.35f};
+            }
+        }
+
+        // A ring rebuilds (two terrain reads per vertex) whenever its centre
+        // moves. Seen from satellite height a 2 m snap is invisible and lets
+        // up to 48 moving or hovering units skip most rebuilds.
+        constexpr float kSatelliteCentreStep = 2.0f;
+        inline float SnapSatelliteCentre(float v)
+        {
+            return std::isfinite(v) ? std::round(v / kSatelliteCentreStep) * kSatelliteCentreStep : v;
+        }
+
         // Shown only while its option is on and the HUD is up.
         inline bool RingShown(bool optionOn, bool hudHidden)
         {

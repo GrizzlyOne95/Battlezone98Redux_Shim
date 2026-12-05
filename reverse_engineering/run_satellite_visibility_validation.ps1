@@ -30,6 +30,10 @@
 # also reads the keyboard through OIS/DirectInput, so keys must be injected as
 # scan codes: a virtual-key-only SendInput is accepted by Windows and then
 # never seen by the game.
+# CORRECTION (2026-12-05, static decompile of GOG 2.2.301): the gate is
+# 0x0049F500, not a recycler. Offline it passes only with the `bzview` cheat
+# profile bit ([PlayerProfilePtr]+0x30 & 0x100) or dev mode. Background runs
+# should use OPENSHIM_TEST_SATELLITE_VIEW=1 instead (AGENT_TOOLING.md).
 
 param(
     [string]$GameRoot = "C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux",
