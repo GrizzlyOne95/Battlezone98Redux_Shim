@@ -897,6 +897,7 @@ namespace BZROpenShim
         static MissionTimerAddresses g_MissionTimer;
         static bool g_LegacyMissionTimerActive = false;
         static bool g_LegacyMissionTimerGuardMismatchLogged = false;
+        static bool g_LegacyMissionTimerWriteFailLogged = false;
         constexpr uint8_t kMissionTimerStockAnchorY[] = { 0x8B, 0x85, 0x78, 0xFF, 0xFF, 0xFF };
         constexpr uint8_t kMissionTimerTopAnchorY[] = { 0x31, 0xC0, 0x90, 0x90, 0x90, 0x90 };
 
@@ -930,9 +931,18 @@ namespace BZROpenShim
                 return;
             }
             if (!WritePatchBytes(g_MissionTimer.anchorYLoad, desired, sizeof(kMissionTimerStockAnchorY)))
+            {
+                if (!g_LegacyMissionTimerWriteFailLogged)
+                {
+                    g_LegacyMissionTimerWriteFailLogged = true;
+                    Log(L"[HUD] Mission timer write at 0x%08X failed; position unchanged\n",
+                        g_MissionTimer.anchorYLoad);
+                }
                 return;
+            }
             g_LegacyMissionTimerActive = active;
             g_LegacyMissionTimerGuardMismatchLogged = false;
+            g_LegacyMissionTimerWriteFailLogged = false;
             Log(L"[HUD] Mission timer position=%hs\n", active ? "top centre (legacy 1.5)" : "stock bottom");
         }
 
@@ -949,7 +959,10 @@ namespace BZROpenShim
 
             // Ahead of the baseline capture, which only succeeds in a mission,
             // so turning either option off reverts the timer from the menus too.
-            SetLegacyMissionTimerActive(g_ScrapPilotHudLegacyLayoutEnabled && g_LegacyMissionTimerEnabled);
+            // A mission override can put the gauge anywhere, top centre included,
+            // so the timer yields to stock while one is active.
+            SetLegacyMissionTimerActive(g_ScrapPilotHudLegacyLayoutEnabled && g_LegacyMissionTimerEnabled &&
+                                        !g_ScrapPilotHudMissionOverrideActive);
 
             std::array<int, kScrapPilotHudValueCount> live = {};
             if (!TryCaptureScrapPilotHudBaseline(live) && !g_ScrapPilotHudBaselineCaptured)

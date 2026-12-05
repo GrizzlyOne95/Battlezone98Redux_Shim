@@ -372,6 +372,8 @@ namespace BZROpenShim
             g_LegacyMissionTimerEnabled = false;
             if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value))
                 g_LegacyMissionTimerEnabled = value;
+            if (g_LegacyMissionTimerEnabled && !g_ScrapPilotHudLegacyLayoutEnabled)
+                Log(L"[HUD] LegacyMissionTimer needs ScrapPilotHud=Legacy; timer left at stock position\n");
 
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;
