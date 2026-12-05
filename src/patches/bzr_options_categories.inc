@@ -44,7 +44,8 @@ static const char* const kShimCategoryRadar[] = {
     "Radar Fade", "Radar Idle", "Radar Delay", "Radar Speed", "Keep Compass" };
 static const char* const kShimCategoryMeters[] = {
     "Hull Fade", "Hull Idle", "Hull Delay", "Hull Speed",
-    "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed" };
+    "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed",
+    "Legacy Mission Timer" };
 static const char* const kShimCategoryFading[] = {
     "Weapon Fade", "Weapon Idle", "Weapon Delay", "Weapon Speed",
     "Scrap Fade", "Scrap Idle", "Scrap Delay", "Scrap Speed",

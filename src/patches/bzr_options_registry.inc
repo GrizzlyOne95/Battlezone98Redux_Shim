@@ -473,6 +473,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsScrapHudValues, kShimSettingsScrapHudValues, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD." },
+    { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Show the mission timer at the top center of the screen, where Battlezone 1.5 had it. "
+      "Needs the Legacy Scrap/Pilot HUD, which frees that spot." },
     // Local HUD geometry, so this one is not single-player only.
     { "Radar Size", "Display", "RadarSizeScale", nullptr, 0,
       kShimSettingsRadarScaleValues, kShimSettingsRadarScaleLabels, 5, 0,
@@ -1312,7 +1317,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
-    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "RadarSizeScale", "1.0" },
+    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
