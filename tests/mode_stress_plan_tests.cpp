@@ -49,6 +49,22 @@ namespace
         check(std::string(KindName(StepKind::InstantAction)) == "ia", "kind names match the plan words");
     }
 
+    void TestUiStep()
+    {
+        const ParseResult r = ParsePlan("shell 3\nui campaign_reset 60   # confirmation dialog\nshell 3\n");
+        check(r.ok, "a plan with a ui step parses");
+        check(r.plan.steps.size() == 3, "ui is a step of its own");
+        if (r.plan.steps.size() != 3)
+            return;
+        const Step& ui = r.plan.steps[1];
+        check(ui.kind == StepKind::Ui && ui.arg == "campaign_reset" && ui.seconds == 60 && ui.line == 2 &&
+                  ui.campaign.empty(),
+              "ui step keeps the screen id, seconds and line");
+        check(std::string(KindName(StepKind::Ui)) == "ui", "the ui kind name matches the plan word");
+        check(ParsePlan("ui a234567890123456789012345678901 1").ok, "a 31-char screen id fits");
+        check(ParsePlan("ui database 3600").ok, "the parser does not check the registry");
+    }
+
     void TestDefaults()
     {
         const ParseResult r = ParsePlan("ia a.bzn 1");
@@ -86,6 +102,13 @@ namespace
         ExpectError("mp_host dm01.bzn\n", 1, "mp_host needs seconds");
         ExpectError("mp_host dm01.bzn 5 cr_campaign\n", 1, "mp_host takes no campaign");
         ExpectError("mp_join 127.0.0.1:17770 5\n", 1, "the old mp_join kind is gone");
+        ExpectError("ui campaign_reset\n", 1, "ui needs seconds");
+        ExpectError("ui 30\n", 1, "ui needs a screen id");
+        ExpectError("ui campaign_reset 0\n", 1, "ui refuses zero seconds");
+        ExpectError("ui campaign_reset 3601\n", 1, "ui refuses over an hour");
+        ExpectError("ui campaign_reset 30 extra\n", 1, "ui takes two arguments");
+        ExpectError("ui ../reset 30\n", 1, "ui refuses path characters in the screen id");
+        ExpectError("ui a2345678901234567890123456789012 30\n", 1, "ui refuses a 32-char screen id");
         ExpectError("shell\n", 1, "shell needs seconds");
         ExpectError("shell 1\nloop 2\nloop 3\n", 3, "loop twice is refused");
         ExpectError("shell 1\nloop 0\n", 2, "loop 0 is refused");
@@ -101,6 +124,7 @@ namespace
 int main()
 {
     TestFullPlan();
+    TestUiStep();
     TestDefaults();
     TestErrors();
     if (g_failures == 0)

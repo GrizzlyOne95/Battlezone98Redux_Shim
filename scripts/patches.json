@@ -5028,6 +5028,12 @@
       "identity": "push 1 alignment for the pilot value string."
     },
     {
+      "name": "CockpitTimerNormalAnchorYLoad",
+      "address": "0x0049A76C",
+      "expected": "8B 85 78 FF FF FF 89 45 B0 EB 58",
+      "identity": "CockpitTimer render (0x0049A3B0) non-VR branch: mov eax,[ebp-0x88] loads the bottom-anchored y (H - 30*sy - digitH), stored to the anchor at [ebp-0x50], then jmp past the VR branch. LegacyMissionTimer rewrites the load to xor eax,eax so the anchor is 0, BZ 1.5 CockpitTimer::Render placement."
+    },
+    {
       "name": "ScriptCanBuild",
       "address": "0x005CB4E0",
       "expected": "55 8B EC 83 EC 08 8B 45 08",
@@ -8506,6 +8512,18 @@
       "identity": "Released GOG 2.2.301 cUI_Selectlist scroll down thiscall(this): increments +0x150 while below item count (vector +0x168, 0x1C-byte elements) minus visible rows (vector +0x15C), then calls the refresh 0x007CB400."
     },
     {
+      "name": "SelectlistVtable",
+      "address": "0x008A08B0",
+      "kind": "data",
+      "identity": "RTTI .?AVcUI_Selectlist@@ vtable; slot 3 (+0x0C, 0x008A08BC) is the mouse wheel handler, inherited from cUI_View (0x007D23B0). SelectlistWheel replaces that slot."
+    },
+    {
+      "name": "UiViewOnWheel",
+      "address": "0x007D23B0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D F8 81 C1",
+      "identity": "Released GOG 2.2.301 cUI_View mouse wheel bool thiscall(int delta), ret 4: forwards the delta to each child (vector +0x12C) slot 3 and returns 0 if none handles it. Inherited by cUI_Selectlist and every shell screen except cUI_Multiplayer_Create (0x00799770). Reached from the UI root wheel dispatcher 0x007C6B00."
+    },
+    {
       "name": "SimLoopRunning",
       "address": "0x009183DC",
       "kind": "data",
@@ -8546,6 +8564,18 @@
       "address": "0x00790C60",
       "expected": "55 8B EC 83 EC 24 89 4D F4 C7 05 14 83 91 00 01 00 00 00",
       "identity": "Guard: custom campaign launch FUN_00790c60 opens with mov dword [0x00918314],1 (OldMissionMode), then copies the campaign mission name to 0x00915540 and runs the same SetShellState(5) / End(0) / LoadScreenPrep / Request(0x17) tail. The mode stress driver's mission step replays it. Not patched."
+    },
+    {
+      "name": "ModeStressShellMousePress",
+      "address": "0x005D4FE0",
+      "expected": "55 8B EC 51 83 3D 20 83 91 00 00 74 35 8B 45 10 50 8B 4D 0C 51 8B 55 08 52 8B 0D 20 83 91 00 E8 3C 1C 1F 00 0F B6 C0 85 C0 74 09 C7 45 FC 01 00 00 00 EB 07 C7 45 FC 00 00 00 00 8B 45 FC EB 04 EB 02 33 C0 8B E5 5D C3",
+      "identity": "Stock shell mouse-press entry FUN_005d4fe0, bool __cdecl(int x, int y, int button): the window procedure FUN_00435240 calls it for WM_LBUTTONDOWN (button 0) and WM_RBUTTONDOWN (1) with the client-pixel point. With the shell wrapper global 0x00918320 set it calls cUI_Parent 0x007C6C40 (moves the cursor through vtable slot 8, then vtable slot 9 MousePressed 0x007C6E00 -> current screen wrapper+0x14 vtable +0x1C, cUI_View::MousePressed 0x007D2570 child walk). Whole body (the rel32 pins 0x007C6C40). The mode stress driver's ui step injects clicks here so they take the stock hit-test route. Not patched."
+    },
+    {
+      "name": "ModeStressShellMouseRelease",
+      "address": "0x005D5030",
+      "expected": "55 8B EC 51 83 3D 20 83 91 00 00 74 35 8B 45 10 50 8B 4D 0C 51 8B 55 08 52 8B 0D 20 83 91 00 E8 5C 1C 1F 00 0F B6 C0 85 C0 74 09 C7 45 FC 01 00 00 00 EB 07 C7 45 FC 00 00 00 00 8B 45 FC EB 04 EB 02 33 C0 8B E5 5D C3",
+      "identity": "Stock shell mouse-release entry FUN_005d5030, bool __cdecl(int x, int y, int button): FUN_00435240 calls it for WM_LBUTTONUP (0) and WM_RBUTTONUP (1). Calls cUI_Parent 0x007C6CB0 -> vtable slot 10 MouseReleased 0x007C6E90 (only after a press reached the screen, wrapper+0x19) -> screen vtable +0x20, cUI_View::MouseReleased 0x007D26C0; cUI_Button's release 0x007C2D00 runs the +0x154 click slot when its own press flag +0x14A is set. Whole body (the rel32 pins 0x007C6CB0). Mode stress ui step only. Not patched."
     },
     {
       "name": "ModeStressLobbyScreenSlot",

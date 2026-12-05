@@ -146,6 +146,21 @@ plan with `mp_host` the script sets `OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON=1`, `
 `openshim.ini` `[Network] NoAuthLan=1`, and restores both files afterwards. It does not cover a second
 client joining; that stays with the two-client checks below.
 
+A `ui <screen> <seconds>` step opens an OpenShim shell screen from the main menu and clicks each control its
+registry row in `mode_stress_driver.cpp` (`kUiScreens`) lists. The clicks go into the stock shell mouse
+entries the window procedure calls (`FUN_005d4fe0` press, `FUN_005d5030` release; rows
+`ModeStressShellMousePress`/`Release`), so they take the stock `cUI_View` hit-test route; no handler is called
+directly. A "hit" control only proves the route: every listed button's click slot is swapped for a recorder
+for that one press and release and put back in the same frame, so a destructive button never runs. A "click"
+control runs its real handler, clicked once while every other listed button records, and must open the
+screen the row names. The step then backs out to the main
+menu; `<seconds>` is its time limit. `ui campaign_reset` opens the first stock campaign that has progress
+(the profile needs one), clicks RESET PROGRESS, hit-tests Restart (when built), Erase and Back, and clicks
+Cancel; progress is never reset. Failures log `[MODESTRESS] FAIL ui:<screen>:<control>:<stage>`, with
+control `-` for the step itself. Stages: `rows`, `wrapper`, `menu`, `open`, `find`, `type`, `rect`,
+`inject`, `hit` (the click reached no listed button), `wrong-control`, `effect` (a click did not open its
+screen), `left-screen`, `close` and `timeout`. A new screen joins with one registry row.
+
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
 before launch, and only the new content is scanned. Error, exception, fail, assert, crash, first-chance and
@@ -169,6 +184,8 @@ Acceptance:
 - no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
 - no FAIL-LOG: every flagged line is either fixed or added to the allowlist with a written reason, never a
   blanket pattern; review any change in allowlisted counts against the previous candidate
+
+What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
 
 ## Steam 2.2.301
 

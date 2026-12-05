@@ -632,6 +632,7 @@ namespace BZROpenShim
         };
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
+        extern bool g_LegacyMissionTimerEnabled;
         void RefreshScrapPilotHudLayout();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
@@ -1791,8 +1792,15 @@ namespace BZROpenShim
         void InstallLobbyBriefingIfPossible();
         // DATABASE button on Single Player and the Database screen (database_screen.cpp).
         void InstallDatabaseScreenIfPossible();
+        // Mode stress ui step: the Single Player screen id while the DATABASE
+        // button is installed, else 0 with `why` set.
+        uint32_t DatabaseStressScreen(const char*& why);
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
+        // Mode stress ui step: the first stock campaign screen id that gets the
+        // RESET PROGRESS button (installed and the campaign has progress), or 0
+        // with `why` set. Reads progress only.
+        uint32_t CampaignResetStressScreen(const char*& why);
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;

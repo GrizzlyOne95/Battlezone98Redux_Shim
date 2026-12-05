@@ -44,7 +44,8 @@ static const char* const kShimCategoryRadar[] = {
     "Radar Fade", "Radar Idle", "Radar Delay", "Radar Speed", "Keep Compass" };
 static const char* const kShimCategoryMeters[] = {
     "Hull Fade", "Hull Idle", "Hull Delay", "Hull Speed",
-    "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed" };
+    "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed",
+    "Legacy Mission Timer" };
 static const char* const kShimCategoryFading[] = {
     "Weapon Fade", "Weapon Idle", "Weapon Delay", "Weapon Speed",
     "Scrap Fade", "Scrap Idle", "Scrap Delay", "Scrap Speed",
@@ -63,7 +64,7 @@ static const char* const kShimCategoryPalette[] = {
     "Unit Critical", "Unit Ammo", "Empty Bars" };
 static const char* const kShimCategoryControls[] = {
     kShimRowKeyBindings, "Custom Keybinds", "Raw Mouse Input", "Input Smoothing",
-    "Satellite Zoom", "Satellite Pan", "Editor Placement", "Background Mouse",
+    "Satellite Zoom", "Satellite Pan", "Editor Placement", "Background Mouse", "List Wheel Scroll",
     "Auto Group", "Group Member Menu", "Group Strip",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {

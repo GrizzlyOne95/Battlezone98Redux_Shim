@@ -1642,5 +1642,11 @@ namespace BZROpenShim
             g_GaveUp = false;
             Log(L"[DATABASE] installed (Single Player button, shell screen 0x%X)\n", Shell::kDatabaseScreenId);
         }
+
+        uint32_t DatabaseStressScreen(const char*& why)
+        {
+            why = g_Active && ShouldEnable() ? nullptr : "the Database is not installed";
+            return why ? 0 : kSinglePlayerScreenId;
+        }
     }
 }

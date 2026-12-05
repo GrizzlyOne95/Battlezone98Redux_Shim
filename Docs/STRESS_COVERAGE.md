@@ -1,0 +1,153 @@
+# Release-stress coverage manifest
+
+Every `Docs/ACTIVE_PATCHES.md` row and every `scripts/patches.json` `patches[]` entry declares here how the release stress run covers it. `scripts/check_stress_coverage.py` (CTest `stress_coverage_manifest_check`) fails on a missing row, a stale row, a malformed value or `none:` without a reason. **A new feature or patch adds its row in the same PR** (issue #1120).
+
+Coverage values:
+
+- `assert:<check>`: the stress run checks this feature's result and fails when it is wrong. Checks: `patch-status` (per-patch applied/failed `[PATCH-STATUS]` lines), `ui-click` (stock-routed click-through of an OpenShim shell screen, plan step `ui`).
+- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
+- `manual:<section>`: covered by a manual step under that heading of `Docs/RELEASE_QUALIFICATION.md`.
+- `none:<reason>`: nothing exercises it today; say why.
+
+
+## ACTIVE_PATCHES rows
+
+Key = first cell of the row up to its first ` (`.
+
+| Key | Coverage |
+| --- | --- |
+| ASCII BZN comma-decimal reader | smoke:mission |
+| Multiplayer OpenShim version handshake | manual:Multiplayer |
+| Per-faction construction blobs and faction engine flames | none:FactionVfx defaults off and the stress config does not enable it |
+| Ally lock survives UI rebuild | smoke:mp_host |
+| AI stranded credit | smoke:mission |
+| GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
+| Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
+| Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
+| Handle sequence check | smoke:mission |
+| OpenShim UI images in `openshim\ui` | smoke:shell |
+| IPv4-only matchmaking lookup | manual:Multiplayer |
+| Perceived-team targeting | smoke:mission |
+| Mouse wheel scrolls mission lists | none:needs a wheel scroll over a shell mission list; the ui step clicks but never scrolls |
+| Legacy | none:LegacyMissionTimer defaults off and needs ScrapPilotHud = Legacy; the plan sets neither |
+| ASCII save float precision | none:the plan never saves a game |
+| Lua callback alert deferral | smoke:mission |
+| CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
+| Unit loadouts M1 | none:default off and the stress config does not enable it |
+| Producer rally points | none:needs a player issuing a rally command; plan has no input |
+| Single-player player paint | none:needs the Options row and a paint selection; plan has no input |
+| Auto-group new units | none:needs player-built units; plan has no input |
+| Extended unit cap | none:needs the cap reached; plan has no input |
+| Group member list | none:needs in-game UI interaction; plan has no input |
+| HUD group strip | none:needs groups assigned in game; plan has no input |
+| Weapon-mount transform getters | none:only called by scripts that use the EXU getters; no stress mission does |
+| RTS command extras, every option off by default | none:every option is off and the plan has no input |
+| Producer build badges | none:default off and the stress config does not enable it |
+| Scavenger instant start | none:default off; needs a scavenger built in game |
+| Seismic walker launch scale | none:needs a seismic walker firing; plan has no input |
+| Tracked vehicle class | none:needs a tracked-class ODF in a loaded mission; none in the plan |
+| Daywrecker fall-on-spawn | none:needs a daywrecker fired; plan has no input |
+| Daywrecker drop rate | none:needs a daywrecker fired; plan has no input |
+| Daywrecker AI defence | none:default off; needs a daywrecker attack |
+| MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
+| Howitzer attack approach | none:default off; needs a howitzer attack order |
+| Sniper kill credit on local craft | none:needs a sniper kill; plan has no input |
+| Splinter payload kept local | none:needs a splinter weapon fired; plan has no input |
+| Walker free-turning head | none:needs the player in a walker; plan has no input |
+| Mobile repair unit class | none:default off; needs an MRU ODF in a loaded mission |
+| Remote pose hold | manual:Multiplayer |
+| Lobby briefing overlay | smoke:mp_host |
+| Stock campaign reset | assert:ui-click |
+| Database screen | assert:ui-click |
+| Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
+| Render-sync vtable guard | smoke:mission |
+
+## patches.json patches
+
+| Key | Coverage |
+| --- | --- |
+| Campaign Manifest ID | assert:patch-status |
+| Map Description Bounds Guard | assert:patch-status |
+| Custom Planet Video Playback | assert:patch-status |
+| P2P Reliable Send Backlog | assert:patch-status |
+| Sync Join Default On | assert:patch-status |
+| P2P Reliable First Retry | assert:patch-status |
+| P2P Reliable Retry Interval | assert:patch-status |
+| P2P Early Unreliable Drop Log | assert:patch-status |
+| P2P Early NAK Accept | assert:patch-status |
+| P2P Early Unreliable Deliver | assert:patch-status |
+| World Builder Save Destination Dialog | assert:patch-status |
+| HUD 2D Depth Floor Margin | assert:patch-status |
+| ASCII Save Float Precision | assert:patch-status |
+| ASCII Save Double Precision | assert:patch-status |
+| SinglePlayerUI Load Button Stray SetLayer | assert:patch-status |
+| Fullscreen Video Overlay Layer MainScreen | assert:patch-status |
+| Fullscreen Video Overlay Layer MissionSuccess | assert:patch-status |
+| Fullscreen Video Overlay Layer SinglePlayer | assert:patch-status |
+| Fullscreen Video Layer MainScreen Intro | assert:patch-status |
+| Fullscreen Video Layer MainScreen Credits | assert:patch-status |
+| Fullscreen Video Layer SinglePlayer TRO Intro | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Credits | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 1 | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 2 | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 3 | assert:patch-status |
+| GameObject Handle Stale Slot Guard | assert:patch-status |
+| ODF UseItem Hook | assert:patch-status |
+| ODF GetItemSize Hook | assert:patch-status |
+| ODF UnlockItem Hook | assert:patch-status |
+| Editor World Map Resource Lifetime Guard | assert:patch-status |
+| Map List Rewrite for Hop-Fix 1/3 | assert:patch-status |
+| Map List Rewrite for Hop-Fix 2/3 | assert:patch-status |
+| Map List Rewrite for Hop-Fix 3/3 | assert:patch-status |
+| HoverCraft Engine Flame Emit Hook 1/2 | assert:patch-status |
+| HoverCraft Engine Flame Emit Hook 2/2 | assert:patch-status |
+| Redux Numeric Locale Compatibility Call | assert:patch-status |
+| Redux TRN Binary Writer Mode | assert:patch-status |
+| Redux TRN Canonical Fwrite Hook | assert:patch-status |
+| Redux BZN Comma Decimal Float Read | assert:patch-status |
+| Redux BZN Comma Decimal Double Read | assert:patch-status |
+| Pilot Carrier Null Guard | assert:patch-status |
+| Pilot Carrier Weapon Null Guard | assert:patch-status |
+| LensFlare MaterialManager Guard 1/2 | assert:patch-status |
+| LensFlare MaterialManager Guard 2/2 | assert:patch-status |
+| LensFlare Exit Destructor Skip | assert:patch-status |
+| Person Sniper Scan Weapon Null Guard | assert:patch-status |
+| Scavenger Process Scrap Position Guard | assert:patch-status |
+| Shell Casings Cannon Shot Call | assert:patch-status |
+| Shell Casings MachineGun Shot Call | assert:patch-status |
+| Path Block Faces BlockCells Hook | assert:patch-status |
+| Producer Rally Ground Command Hook | assert:patch-status |
+| Producer Rally Object Command Hook | assert:patch-status |
+| Co-op Production Team AddScrap Hook | assert:patch-status |
+| Co-op Production Team SetScrap Hook | assert:patch-status |
+| Co-op Production Team AddMaxScrap Hook | assert:patch-status |
+| Co-op Production Team AddPilot Hook | assert:patch-status |
+| Co-op Production Team AddMaxPilot Hook | assert:patch-status |
+| Producer Rally Broadcast Command Hook | assert:patch-status |
+| RTS Markers Object Command Hook | assert:patch-status |
+| Deferred Modable Rebuild Main Store | assert:patch-status |
+| Deferred Modable Rebuild Main Gate | assert:patch-status |
+| Deferred Modable Rebuild IA Store | assert:patch-status |
+| Deferred Modable Rebuild IA Gate | assert:patch-status |
+| Deferred Modable Rebuild MP Store | assert:patch-status |
+| Deferred Modable Rebuild MP Gate | assert:patch-status |
+| Deferred Modable Rebuild List Store | assert:patch-status |
+| Deferred Modable Rebuild List Gate | assert:patch-status |
+| Deferred Modable Rebuild Campaign Store | assert:patch-status |
+| Deferred Modable Rebuild Campaign Gate | assert:patch-status |
+| Deferred Modable Rebuild Mission Mount Call | assert:patch-status |
+| Deferred Modable Rebuild MP Room Mount Call | assert:patch-status |
+| HoverCraft Turbo Sound Stop Guard | assert:patch-status |
+| HoverCraft Nacelle Array Cap | assert:patch-status |
+| Neutral Attack Order Target Hook | assert:patch-status |
+| AIP Prereq Name Resolve Probe | assert:patch-status |
+| AIP Prereq Name Resolve Probe Force Matching | assert:patch-status |
+| AIP Prereq Name Resolve Probe Building Matching | assert:patch-status |
+| AI Multi Producer Maker Collect | assert:patch-status |
+| AI Multi Producer Maker Apply | assert:patch-status |
+| Lobby Drop Keeps Match Local | assert:patch-status |
+| Lobby Drop Keeps Match Remote | assert:patch-status |
+| Lobby Drop Keeps Match Ping | assert:patch-status |
+| Ally Lock Survives UI Rebuild | assert:patch-status |
+| TRO Banner Mode Refresh 1/2 | assert:patch-status |
+| TRO Banner Mode Refresh 2/2 | assert:patch-status |

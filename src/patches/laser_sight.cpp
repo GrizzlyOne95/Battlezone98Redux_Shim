@@ -279,7 +279,7 @@ namespace BZROpenShim
                 api.derivedScale = ResolveOgreProc<decltype(api.derivedScale)>(
                     "?_getDerivedScale@Node@Ogre@@UBEABVVector3@2@XZ");
                 api.setCastShadows = ResolveOgreProc<decltype(api.setCastShadows)>(
-                    "?setCastShadows@MovableObject@Ogre@@UAEX_N@Z");
+                    "?setCastShadows@MovableObject@Ogre@@QAEX_N@Z");
                 api.objects = api.entityBounds && api.parentSceneNode && api.derivedPosition &&
                               api.derivedOrientation && api.derivedScale;
                 return api;
