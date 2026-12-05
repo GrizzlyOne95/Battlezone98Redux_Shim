@@ -171,11 +171,17 @@ report is `openshim_test_results\modestress_<renderer>_<stamp>\mode_stress_repor
 segments copied next to it. After you edit the allowlist, re-score a run without relaunching:
 `Run-BZRModeStress.ps1 -AnalyzeOnly <report dir>`.
 
+The patcher logs one `[PATCH-STATUS] name=<patch> state=applied|skipped|failed reason=<why>` line per patch
+per apply pass. The report's `patchSites` section counts them and lists the failed names; the run fails as
+FAIL-PATCH when any patch is `failed` or when the log has no such lines (fail closed). There is no allowlist
+for this: a patch that cannot apply on a supported build is a release blocker, not noise.
+
 Acceptance:
 
 - every step is PASS, the log has `[MODESTRESS] done`, and the game exits on its own
 - no FAIL-CRASH (new `.dmp`, process exit or first-chance AV), FAIL-STALL (heartbeat gap or main-loop stall
   over `-StallFailSeconds`) or driver `[MODESTRESS] FAIL`
+- no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
 - no FAIL-LOG: every flagged line is either fixed or added to the allowlist with a written reason, never a
   blanket pattern; review any change in allowlisted counts against the previous candidate
 

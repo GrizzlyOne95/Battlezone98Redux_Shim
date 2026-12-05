@@ -30,6 +30,9 @@ namespace BZROpenShim
         constexpr char kTrnWritePatchName[] = "Redux TRN Canonical Fwrite Hook";
         constexpr char kBznFloatPatchName[] = "Redux BZN Comma Decimal Float Read";
         constexpr char kBznDoublePatchName[] = "Redux BZN Comma Decimal Double Read";
+        bool g_LocaleApplied = false;
+        bool g_BznApplied = false;
+        bool g_TrnApplied = false;
         constexpr char kGogSha256[] = "8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413";
         constexpr char kSteamSha256[] = "D298782FC9A13EDB0665DB934110440C45461031DB5F7FE1A76C8784B61CC90D";
 
@@ -288,10 +291,22 @@ namespace BZROpenShim
                 return 0;
             }
 
+            g_BznApplied = true;
             Log(L"[BZN] Applied comma-decimal ASCII reader float=0x%08X double=0x%08X\n",
                 floatPatch->address, doublePatch->address);
             return 2;
         }
+    }
+
+    bool ReduxCompatibilityPatchApplied(const char* name)
+    {
+        if (!name) return false;
+        if (std::strcmp(name, kLocalePatchName) == 0) return g_LocaleApplied;
+        if (std::strcmp(name, kBznFloatPatchName) == 0 || std::strcmp(name, kBznDoublePatchName) == 0)
+            return g_BznApplied;
+        if (std::strcmp(name, kTrnModePatchName) == 0 || std::strcmp(name, kTrnWritePatchName) == 0)
+            return g_TrnApplied;
+        return false;
     }
 
     bool IsReduxCompatibilityPatchName(const char* name)
@@ -380,6 +395,7 @@ namespace BZROpenShim
                 if (HookEngine::ApplyPatch(*localePatch))
                 {
                     ++applied;
+                    g_LocaleApplied = true;
                     Log(L"[LOCALE] Applied guarded post-language LC_NUMERIC=C call hook at 0x%08X\n",
                         localePatch->address);
                 }
@@ -431,6 +447,7 @@ namespace BZROpenShim
         }
 
         applied += 2;
+        g_TrnApplied = true;
         Log(L"[TRN] Applied guarded binary-mode/canonical serializer producer correction mode=0x%08X write=0x%08X\n",
             modePatch->address, writePatch->address);
         return applied;
