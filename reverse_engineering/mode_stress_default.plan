@@ -7,10 +7,13 @@
 #   shell <seconds>                           idle on the main menu
 #   ui <screen> <seconds>                     click an OpenShim screen's controls
 #                                             through the stock mouse route
+#   qsave <seconds>                           QuickSave the running mission
+#   qload <seconds>                           QuickLoad Save\quick.sav into it
 #   loop <n>                                  run the whole list n times
 #
 # <seconds> counts from "ready" (the mission sim loop running). Every load
-# returns to the main menu before the next step. The CR missions need Campaign
+# returns to the main menu before the next step, except that qsave/qload run inside
+# the mission the step before left running (the runner backs up quick.sav). The CR missions need Campaign
 # Reimagined (Workshop 3686673790) installed (campaign ids from its crcampgn,
 # crbd and crch .ini files). call2arm.bzn is the "Legacy Instant Action" addon
 # map (mapType instant_action); swap in any Instant Action map the install has.
@@ -24,6 +27,8 @@
 shell 5
 ui campaign_reset 60
 mission misn03cr.bzn 60 cr_campaign
+qsave 5
+qload 30
 shell 3
 mission bd01cr.bzn 60 cr_blackdog
 shell 3
