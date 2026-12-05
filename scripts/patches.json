@@ -6737,6 +6737,12 @@
       "identity": "GAS per-frame copy counter reset (called from 0x0043A170): clears the counter of every in-use entry of the 100. Whole function pinned; OpenShim's sound copy pool replaces it"
     },
     {
+      "name": "GasCreateRecord",
+      "address": "0x0043AF00",
+      "expected": "55 8B EC 83 EC 1C 56 57 E8 B3 0C 00 00 89 45 14 8B 45 14 50",
+      "identity": "GAS sound record creator, GAS_OBJECT* __cdecl (const char* name, OBJ76* owner, const GAS_CTRL* ctrl, int scratch); both callers (PlayGlobalSound 0x0043AA4F, ShellStartGASEvent 0x0043AB14) push four args and it stores the record in the fourth slot. Allocs (0x0043BBC0), copies the 11-dword template to +0x04 (bof/mod/eof callbacks at +0x24/+0x28/+0x2C), then strcpy's the name unbounded into the 16-byte field at +0x04. No branch lands in the first 16 bytes. OpenShim's sound record guard detours the first 6 bytes (three whole instructions)"
+    },
+    {
       "name": "LinkCopyPoolBaseA",
       "address": "0x0043BE8E",
       "expected": "81 C2 E8 C2 60 02 89 55 F4",
