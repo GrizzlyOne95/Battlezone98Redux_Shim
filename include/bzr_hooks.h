@@ -54,6 +54,9 @@ namespace BZROpenShim
     // or REL32 hook replaces a stock call it cannot forward.
     const char* FindUnboundEngineHelperForPatch(const char* patchName);
     bool AreInputBindingUiHooksInstalled();
+    // Re-runs the stock ReadMappingTable so the active key map takes effect
+    // now. False when the reload is unavailable or faulted.
+    bool ReloadInputMapTablesLive();
     bool AreRequiredDeferredRuntimeHooksInstalled();
     void InitBzrHookStrings();
     // Exact-call-site guards installed by the generic patch registry.

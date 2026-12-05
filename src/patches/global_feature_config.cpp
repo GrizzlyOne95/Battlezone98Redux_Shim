@@ -507,6 +507,8 @@ namespace BZROpenShim
             ReloadAutoGroupNewUnitsConfig();
             // [Gameplay] ExtendedUnitCap and GroupMemberMenu, likewise.
             ReloadOffenseOverflowConfig();
+            // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
+            ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
             ReloadRtsCommandsConfig();
             // [Gameplay] GroupStrip, likewise.
@@ -763,6 +765,13 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
+            // changes). Group arrays, the order-menu remap and auto-grouping
+            // live in the local ControlPanel; orders go out through the stock
+            // ControlPanel dispatch; input_bz2.map is a local file. Nothing is
+            // networked or CRC'd, so it stays on in multiplayer and co-op.
+            { "Bz2ControlScheme", FeatureTier::Display,
+              &ResetBz2ControlScheme, &RefreshBz2ControlSchemeState },
             // [Gameplay] Rts*: the menu, target and area parts pick which
             // selected units get a stock order and run online too; the refresh
             // stands Hold (native hold, single player only) down online.

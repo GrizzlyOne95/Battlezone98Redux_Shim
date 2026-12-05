@@ -2945,6 +2945,7 @@ namespace BZROpenShim
             InstallProducerRallyPointsIfPossible();
             InstallAutoGroupNewUnitsIfPossible();
             InstallOffenseOverflowIfPossible();
+            InstallBz2ControlSchemeIfPossible();
             InstallAttackTaskKiteHookIfPossible();
             InstallScrapPathScoreHookIfPossible();
             InstallScavengerRetargetHookIfPossible();

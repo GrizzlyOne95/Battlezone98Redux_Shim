@@ -1924,6 +1924,7 @@ namespace BZROpenShim
         TickProducerBadges();
         // Group member list: attaches its command-panel render scope once.
         TickOffenseOverflow();
+        TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).
         TickRtsCommands();
