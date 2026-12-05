@@ -5,6 +5,7 @@
 // its bridge accessor, with the opt-in player-kill research trace that
 // shares the RecordDeath hooks, split out of bzr_hooks.cpp. The event
 // layer itself stays there.
+#include "career_accuracy.h"
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
@@ -1728,6 +1729,28 @@ namespace BZROpenShim
             SignalCareerFlush();
         }
 
+        // Career accuracy (career_accuracy.cpp) hands over its counts every
+        // few seconds and at session end. Engine reads here on the game
+        // thread; the file work goes to the writer like the kill counts.
+        void RecordCareerAccuracy(long fired, long hit, long snipes)
+        {
+            if (!g_CareerStatsEnabled || (fired <= 0 && hit <= 0 && snipes <= 0))
+                return;
+            const std::string profileKey = ResolveCareerStatsProfileKey();
+            if (profileKey.empty())
+                return;
+            const std::string profilePrefix = "profile." + profileKey;
+            AcquireSRWLockExclusive(&g_CareerStatsLock);
+            if (fired > 0)
+                QueueCareerIncrementLocked(profilePrefix + ".career.shotsFired", static_cast<int>(fired));
+            if (hit > 0)
+                QueueCareerIncrementLocked(profilePrefix + ".career.shotsHit", static_cast<int>(hit));
+            if (snipes > 0)
+                QueueCareerIncrementLocked(profilePrefix + ".career.snipes", static_cast<int>(snipes));
+            ReleaseSRWLockExclusive(&g_CareerStatsLock);
+            SignalCareerFlush();
+        }
+
         // One mission play per single-player session. The multiplayer
         // equivalent is already owned by CareerStatsMpSessionThreadProc, which
         // needs its own poll because a network match can start without this
@@ -1799,6 +1822,7 @@ namespace BZROpenShim
             case OpenShimEventType::SimSessionEnded:
                 ClearCareerPendingVictims();
                 CareerLogMpKillMatching();
+                CareerAccuracy::FlushToCareer();
                 // Ended is drained on the next world's first frame; let the
                 // writer take it rather than stall that frame.
                 SignalCareerFlush();
