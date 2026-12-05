@@ -2519,6 +2519,10 @@ namespace BZROpenShim::RenderProfiles
 
         void InstallResourceGroupBootstrap()
         {
+            // Already installed once (DllMain); later hooks such as ui_performance_hooks
+            // chain over the slot, so re-checking its identity would warn falsely.
+            if (s_originalInitialiseGroup)
+                return;
             constexpr const char* name =
                 "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$"
                 "basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z";
