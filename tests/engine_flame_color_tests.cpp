@@ -105,5 +105,11 @@ int main()
     stock.factionEnabled = true;
     stock.faction = 'x';
     Check(FlameCheckPasses(stock), "unknown prefixes stay stock");
+
+    Check(!FlameHandleStale(true, "EXHAUST_B.0", "exhaust_b.0"), "handle still naming its sprite is kept");
+    Check(FlameHandleStale(true, "exhaust_r.0", "exhaust_b.0"), "#1124: blue handle now naming exhaust_r.0 is stale");
+    Check(FlameHandleStale(true, nullptr, "exhaust_b.0"), "handle outside the live table is stale");
+    Check(!FlameHandleStale(false, nullptr, "exhaust_b.0"), "unreadable sprite table keeps the handle");
+    Check(!FlameHandleStale(true, "exhaust_r.0", nullptr), "no recorded name: nothing to validate");
     return OpenShimTest::ExitCode();
 }
