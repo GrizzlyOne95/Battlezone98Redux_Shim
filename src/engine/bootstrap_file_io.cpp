@@ -9,10 +9,14 @@
 #include "game_log_path.h"
 
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <cwctype>
 #include <filesystem>
 #include <string>
+
+#include <intrin.h>
 
 namespace BZROpenShim::BootstrapFileIo
 {
@@ -412,11 +416,128 @@ namespace BZROpenShim::BootstrapFileIo
         return patched;
     }
 
-    void ApplyEarlyGameLogHooks()
+    namespace
+    {
+        struct LogOperandSite
+        {
+            uintptr_t instruction;
+            uintptr_t expectedString;
+            const char* replacement;
+        };
+
+        // Push sites of the stock log names in battlezone98redux.exe (GOG
+        // and the decrypted Steam image share them): BZOgreLogfile.log,
+        // BZLogger.txt, crc32host.log (x2), crc32mission.log. Each write is
+        // guarded by the full `68 <expected string VA>` instruction.
+        const LogOperandSite kLogOperandSites[] = {
+            {0x00663FF6u, 0x00892050u, g_BzOgreLogPath},
+            {0x0081E864u, 0x008A1EE0u, g_BzLoggerPath},
+            {0x00743E55u, 0x0089A794u, g_Crc32HostLogPath},
+            {0x0079631Fu, 0x0089A794u, g_Crc32HostLogPath},
+            {0x00743109u, 0x0089A760u, g_Crc32MissionLogPath},
+        };
+        constexpr int kLogOperandSiteCount =
+            static_cast<int>(sizeof(kLogOperandSites) / sizeof(kLogOperandSites[0]));
+        bool g_LogOperandApplied[kLogOperandSiteCount] = {};
+
+        // Imported by the exe from MSVCR120 and called exactly once, by the
+        // CRT startup (GOG 0x0083EE7C, `call [0x008696EC]`), right after
+        // __security_init_cookie and before _initterm_e/_initterm/WinMain.
+        constexpr char kPostDecryptSeamImport[] = "__crtGetShowWindowMode";
+        using PFN_CrtGetShowWindowMode = WORD(__cdecl*)();
+        PFN_CrtGetShowWindowMode g_RealCrtGetShowWindowMode = nullptr;
+        std::atomic<bool> g_PostDecryptSeamArmed{false};
+        uintptr_t g_TextBegin = 0;
+        uintptr_t g_TextEnd = 0;
+        RedirectReporter g_RedirectReporter = nullptr;
+
+        void Report(const char* format, ...)
+        {
+            if (!g_RedirectReporter)
+                return;
+            char line[256] = {};
+            va_list args;
+            va_start(args, format);
+            _vsnprintf_s(line, sizeof(line), _TRUNCATE, format, args);
+            va_end(args);
+            g_RedirectReporter(line);
+        }
+
+        int ApplyPendingLogOperands()
+        {
+            int applied = 0;
+            for (int i = 0; i < kLogOperandSiteCount; ++i)
+            {
+                if (!g_LogOperandApplied[i])
+                {
+                    const LogOperandSite& site = kLogOperandSites[i];
+                    g_LogOperandApplied[i] = PatchPushStringOperand(
+                        site.instruction, site.expectedString, site.replacement);
+                }
+                applied += g_LogOperandApplied[i] ? 1 : 0;
+            }
+            return applied;
+        }
+
+        bool HasSteamStubSection(HMODULE module)
+        {
+            const auto* base = reinterpret_cast<const uint8_t*>(module);
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+                return false;
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+            if (nt->Signature != IMAGE_NT_SIGNATURE)
+                return false;
+            const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+            for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+            {
+                if (std::memcmp(section->Name, ".bind\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
+                    return true;
+                if (std::memcmp(section->Name, ".text\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
+                {
+                    g_TextBegin = reinterpret_cast<uintptr_t>(base) + section->VirtualAddress;
+                    g_TextEnd = g_TextBegin + section->Misc.VirtualSize;
+                }
+            }
+            return false;
+        }
+
+        // Runs on the game's main thread. SteamStub jumps to the original
+        // entry only after decrypting .text, so a call whose return address
+        // lies in .text proves the plaintext is in place; a call from
+        // anywhere else (the stub) is forwarded and the seam stays armed.
+        WORD __cdecl CrtGetShowWindowModeSeam()
+        {
+            const PFN_CrtGetShowWindowMode real = g_RealCrtGetShowWindowMode;
+            const auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+            if (caller >= g_TextBegin && caller < g_TextEnd &&
+                g_PostDecryptSeamArmed.exchange(false, std::memory_order_acq_rel))
+            {
+                const int applied = ApplyPendingLogOperands();
+                const bool restored = PatchIATByFuncName(
+                    GetModuleHandleW(nullptr), kPostDecryptSeamImport,
+                    reinterpret_cast<void*>(real), nullptr);
+                if (applied == kLogOperandSiteCount)
+                    Report("[LOGREDIRECT] applied post-decrypt: %d/%d log-path operands "
+                           "(caller=0x%08X, seam %s)",
+                           applied, kLogOperandSiteCount, static_cast<unsigned>(caller),
+                           restored ? "removed" : "left in place");
+                else
+                    Report("[LOGREDIRECT] skipped post-decrypt: only %d/%d log-path operands "
+                           "matched the expected bytes (unknown build); unmatched logs stay "
+                           "in the game root",
+                           applied, kLogOperandSiteCount);
+            }
+            return real ? real() : static_cast<WORD>(SW_SHOWDEFAULT);
+        }
+    }
+
+    void ApplyEarlyGameLogHooks(RedirectReporter reporter)
     {
         HMODULE mainModule = GetModuleHandleW(nullptr);
         if (!mainModule)
             return;
+        g_RedirectReporter = reporter;
 
         PatchCreateFileHooksForModule(mainModule);
 
@@ -432,13 +553,48 @@ namespace BZROpenShim::BootstrapFileIo
                         MOVEFILE_REPLACE_EXISTING);
 
         // These logger paths are passed as immediate string pointers inside
-        // the executable and bypass the Win32 imports above through the
-        // statically linked runtime. Redirect the operands before the entry
-        // point runs. GOG and Steam currently share these settled bytes.
-        PatchPushStringOperand(0x00663FF6u, 0x00892050u, g_BzOgreLogPath);
-        PatchPushStringOperand(0x0081E864u, 0x008A1EE0u, g_BzLoggerPath);
-        PatchPushStringOperand(0x00743E55u, 0x0089A794u, g_Crc32HostLogPath);
-        PatchPushStringOperand(0x0079631Fu, 0x0089A794u, g_Crc32HostLogPath);
-        PatchPushStringOperand(0x00743109u, 0x0089A760u, g_Crc32MissionLogPath);
+        // the executable and opened through MSVCR120/MSVCP120's own kernel32
+        // imports, so the executable's CreateFile wrappers above never see
+        // them. Redirect the operands before the game's entry code runs.
+        // GOG's .text is plaintext here. Steam's decrypted .text has the same
+        // bytes at the same addresses, but at process attach it is still
+        // SteamStub ciphertext, so every guarded write misses and is retried
+        // from the post-decrypt CRT-startup seam below.
+        const int applied = ApplyPendingLogOperands();
+        if (applied == kLogOperandSiteCount)
+        {
+            Report("[LOGREDIRECT] applied early: %d/%d log-path operands at attach",
+                   applied, kLogOperandSiteCount);
+            return;
+        }
+
+        if (!HasSteamStubSection(mainModule))
+        {
+            Report("[LOGREDIRECT] skipped: only %d/%d log-path operands matched at attach "
+                   "and the executable is not SteamStub-packed (unknown build)",
+                   applied, kLogOperandSiteCount);
+            return;
+        }
+        if (g_TextBegin == 0 || g_TextEnd <= g_TextBegin)
+        {
+            Report("[LOGREDIRECT] skipped: SteamStub executable without a .text section");
+            return;
+        }
+
+        g_PostDecryptSeamArmed.store(true, std::memory_order_release);
+        if (!PatchIATByFuncName(mainModule, kPostDecryptSeamImport,
+                                reinterpret_cast<void*>(CrtGetShowWindowModeSeam),
+                                reinterpret_cast<void**>(&g_RealCrtGetShowWindowMode)) ||
+            g_RealCrtGetShowWindowMode == nullptr)
+        {
+            g_PostDecryptSeamArmed.store(false, std::memory_order_release);
+            Report("[LOGREDIRECT] skipped: %d/%d log-path operands at attach (SteamStub .text "
+                   "still encrypted) and the %s import slot was not found",
+                   applied, kLogOperandSiteCount, kPostDecryptSeamImport);
+            return;
+        }
+        Report("[LOGREDIRECT] deferred: %d/%d log-path operands at attach (SteamStub .text "
+               "still encrypted); retrying from the %s post-decrypt seam",
+               applied, kLogOperandSiteCount, kPostDecryptSeamImport);
     }
 }

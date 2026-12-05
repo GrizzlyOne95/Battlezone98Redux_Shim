@@ -188,8 +188,12 @@ BOOL WINAPI DllMain(HINSTANCE hModule, DWORD reason, LPVOID reserved)
         BZROpenShim::PinModuleForProcessLifetime(hModule);
 
         // The game creates BZLogger/Ogre logs immediately after process
-        // attach, long before any plugin could be hosted.
-        BZROpenShim::BootstrapFileIo::ApplyEarlyGameLogHooks();
+        // attach, long before any plugin could be hosted. On Steam the
+        // operand rewrite is deferred to a post-SteamStub seam; the reporter
+        // logs which path applied it (once at attach, once at the seam).
+        BZROpenShim::BootstrapFileIo::ApplyEarlyGameLogHooks([](const char* line) {
+            BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "dllmain", "%s", line);
+        });
 
         // Arm ONLY the startup interception here (loader-lock-bounded identity
         // checks plus one IAT pointer swap). The transport itself runs later,
