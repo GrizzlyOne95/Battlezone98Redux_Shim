@@ -437,8 +437,9 @@ void OnLobbyPublish(void* svc)
 
 // A guest without the Scrap/Damage buttons (MpMatchModifiers = 0 there)
 // still sees the host's non-stock values: one local line in the staging
-// chat. Game thread (lobby read hook). Retried on later reads until the
-// staging chat accepts it.
+// chat. Game thread (lobby read hook, then Tick). Retried every frame until
+// the staging chat accepts it (the first read can land before the staging
+// screen is live); dropped when the match starts.
 static bool g_NoticePending = false;
 
 static void NoticeHostValues(int s, int d)
@@ -457,6 +458,8 @@ static void NoticeHostValues(int s, int d)
     std::snprintf(line, sizeof(line), "Host match modifiers: %s, %s", scrap, damage);
     LobbyChatEchoScope echo;
     g_NoticePending = !LobbyChatEchoLine(line);
+    if (!g_NoticePending)
+        LogShimA(LogLevel::Info, kComponent, "[MPMODS] guest notice shown: %s", line);
 }
 
 void OnLobbyRead(void* svc, void* info)
@@ -529,6 +532,10 @@ void Tick()
     const uint64_t now = GetTickCount64();
     const Policy::MatchLatch::Event ev = g_Latch.Tick(view.netGame, view.peerSetGen, view.agreement.all, now);
     using Event = Policy::MatchLatch::Event;
+    if (ev == Event::MatchStart)
+        g_NoticePending = false;
+    else if (g_NoticePending)
+        NoticeHostValues(lobbyScrap, lobbyDamage);
     if (ev == Event::LatchedCustom)
     {
         g_MatchScrap = lobbyScrap;
