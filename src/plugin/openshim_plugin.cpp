@@ -38,6 +38,7 @@
 #include "d3d11_primary_monitor.h"
 #include "resolution_list_filter.h"
 #include "resolution_dropdown.h"
+#include "selectlist_wheel.h"
 #include "fullscreen_mode_choice.h"
 #include "dxgi_flip_model.h"
 #include "dx11_enhanced_fxaa.h"
@@ -205,6 +206,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Dropdown for the options-screen resolution row; hooks the same screen
     // ctor after the filter above has trimmed the list it reads.
     PATCH_STAGE(BZROpenShim::InitializeResolutionDropdown());
+
+    // Mouse wheel scrolls the hovered shell list (IA, custom campaign...).
+    // Writes one cUI_Selectlist vtable slot; needs the patches.json resolves.
+    PATCH_STAGE(BZROpenShim::InitializeSelectlistWheel());
 
     // Full Screen row: Windowed / Fullscreen / Borderless on DX11. Redirects
     // two call sites on the same options screen (not the ctor entry).
