@@ -57,7 +57,7 @@
 *openshim.log :: \[INFO\] \[net\] \[OpenShimNet\] net_globals: version confirmed; asserting MinBandwidth=
 
 # Per-mission counters that report zero failures.
-*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+ objects=\d+ models=\d+ pieces=\d+ failed=0 
+*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+ slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 
 *openshim.log :: \[INFO\] \[gpu-skinning\] \[GPUINST\] twin summary: twins=\d+ passes=\d+ refused_passes=\d+ failed=0$
 
 # BZN loader advisory printed for missions that share a terrain with another
@@ -118,3 +118,13 @@
 # Per-destruction fracture record with zero failed pieces (a unit died and
 # broke into gib pieces as designed).
 *openshim.log :: \[INFO\] \[skinnedgibs\] \[FRACTURE\] mesh=\S+ pieces=\d+ spawned=\d+ failed=0 
+
+# Stock pc/materials/TestGround.material references programs this build does not ship;
+# Ogre logs the compile error on every material parse. Not caused by mode transitions.
+*BZOgreLogfile.log :: Compiler error: reference to a non existing object in pc/materials/TestGround\.material\((7|10)\)
+
+# OpenShim installed its Lua alert deferral; INFO text that trips the word filter ('error alert').
+*openshim.log :: \[INFO\] \[LuaAlertDefer\] \[LUAALERT\] installed: \d+ of \d+ sim callback dispatches defer their error alert
+
+# The stress harness runs windowed with VSync off; D3D11 prints a generic timing advisory.
+*BZOgreLogfile.log :: D3D11: WARNING - disabling VSync in windowed mode can cause timing issues
