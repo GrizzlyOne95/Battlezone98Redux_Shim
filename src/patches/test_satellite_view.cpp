@@ -9,9 +9,11 @@
 // satellite features. Unset (the default) it reads one env var once and
 // does nothing else.
 //
-// The setter itself stays stock: it does nothing unless the player's team may
-// use satellite (normally: owns a Recycler), exactly as for the key. Tries
-// once a second, from OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS (default 5000)
+// The stock setter only switches when its gate 0x0049F500 passes; offline
+// that is the player-profile flag the `bzview` cheat sets ([profile]+0x30
+// bit 0x100, row PlayerProfilePtr; a mission's profile reload clears it).
+// Not a Recycler: the gate reads no object, team or building. So before each
+// call this sets that bit, as typing the cheat would. Tries once a second, from OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS (default 5000)
 // after a player first exists, at most 10 times per player object, and stops
 // for that player once satellite is active (leaving it again is not undone).
 // Single player only. Driver: TickTestSatelliteView, from ChunkEffect::Simulate
@@ -38,11 +40,14 @@ namespace BZROpenShim
 
             using FnGetPlayer = void*(__cdecl*)();
             using FnSetViewMode = void(__cdecl*)(void* player, int mode);
+            constexpr size_t kProfileFlagsOffset = 0x30;
+            constexpr uint32_t kProfileSatelliteCheat = 0x100; // bzview
 
             int g_State = -1; // -1 unread, 0 off, 1 on, 2 on but rows unbound
             ULONGLONG g_DelayMs = 5000;
             FnGetPlayer g_GetPlayer = nullptr;
             FnSetViewMode g_SetViewMode = nullptr;
+            uintptr_t g_ProfilePtr = 0; // address of the profile pointer
             void* g_Player = nullptr;
             ULONGLONG g_PlayerSeenAt = 0;
             ULONGLONG g_LastAttempt = 0;
@@ -63,10 +68,11 @@ namespace BZROpenShim
                     GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS", delay, sizeof(delay));
                 if (d > 0 && d < sizeof(delay))
                     g_DelayMs = static_cast<ULONGLONG>(std::strtoul(delay, nullptr, 10));
-                uint32_t getPlayer = 0, setViewMode = 0;
+                uint32_t getPlayer = 0, setViewMode = 0, profile = 0;
                 const HookEngine::EngineRow rows[] = {
                     {"HudFadeGetPlayer", &getPlayer},
                     {"SetViewMode", &setViewMode},
+                    {"PlayerProfilePtr", &profile},
                 };
                 if (!HookEngine::BindEngineRows("Test satellite view", rows))
                 {
@@ -76,6 +82,7 @@ namespace BZROpenShim
                 }
                 g_GetPlayer = reinterpret_cast<FnGetPlayer>(static_cast<uintptr_t>(getPlayer));
                 g_SetViewMode = reinterpret_cast<FnSetViewMode>(static_cast<uintptr_t>(setViewMode));
+                g_ProfilePtr = profile;
                 g_State = 1;
                 LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] armed delayMs=%llu", g_DelayMs);
             }
@@ -89,6 +96,23 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                     return nullptr;
+                }
+            }
+
+            // Sets the bzview bit; false when the profile is unreadable.
+            bool SetSatelliteCheatSeh()
+            {
+                __try
+                {
+                    uint8_t* const profile = *reinterpret_cast<uint8_t* const*>(g_ProfilePtr);
+                    if (!profile)
+                        return false;
+                    *reinterpret_cast<uint32_t*>(profile + kProfileFlagsOffset) |= kProfileSatelliteCheat;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
                 }
             }
 
@@ -137,15 +161,15 @@ namespace BZROpenShim
             if (g_Attempts >= kMaxAttempts)
             {
                 g_Done = true;
-                LogShimA(LogLevel::Warn, kComponent,
-                         "[TESTSATVIEW] gave up after %d attempts (no Recycler on the player's team?)", g_Attempts);
+                LogShimA(LogLevel::Warn, kComponent, "[TESTSATVIEW] gave up after %d attempts", g_Attempts);
                 return;
             }
             g_LastAttempt = now;
             ++g_Attempts;
+            const bool cheat = SetSatelliteCheatSeh();
             const bool called = SafeSetViewMode(player, kOverViewMode);
-            LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] attempt %d SetViewMode(7) ok=%d satellite=%d",
-                     g_Attempts, called ? 1 : 0, IsSatelliteOverviewActive() ? 1 : 0);
+            LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] attempt %d cheat=%d SetViewMode(7) ok=%d satellite=%d",
+                     g_Attempts, cheat ? 1 : 0, called ? 1 : 0, IsSatelliteOverviewActive() ? 1 : 0);
         }
     }
 }

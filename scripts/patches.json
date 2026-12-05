@@ -5855,6 +5855,12 @@
       "identity": "preset view record written by the satellite view setter (0x0061BD20): +0 Update_Camera, +4 previous view, +8 Current_View"
     },
     {
+      "name": "PlayerProfilePtr",
+      "address": "0x0094672C",
+      "kind": "data",
+      "identity": "BZPLYR.DEF player-profile pointer; +0x30 flags. The satellite gate 0x0049F500 (called by 0x0061BD20 at 0x0061BD80) passes offline when bit 0x100 (the bzview cheat, toggled by 0x0061D2D0) or bit 1 (dev mode) is set; the profile reload 0x008205E0 clears them. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (static GOG 2.2.301 decompile 2026-12-05)."
+    },
+    {
       "name": "HudDisplayInterfaceFlag",
       "address": "0x008EAAB0",
       "kind": "data",
