@@ -95,7 +95,7 @@ namespace BZROpenShim::Hooks
             bool visible = false;
             ULONGLONG takenAt = 0;
             size_t count = 0;
-            Policy::StripGroup groups[Policy::kKeyedGroupCount];
+            Policy::StripGroup groups[Policy::kMaxGroupCount];
             bool gaugeKnown = false;
             int gaugePoints[Policy::kGaugePointCount * 2] = {};
             bool hint = false;
@@ -105,7 +105,7 @@ namespace BZROpenShim::Hooks
         SRWLOCK g_SnapshotLock = SRWLOCK_INIT;
         Snapshot g_Snapshot;
         // Game thread only (TakeSnapshot); ResetGroupStrip asks for a clear.
-        Policy::FlashState g_Flash[Policy::kKeyedGroupCount];
+        Policy::FlashState g_Flash[Policy::kMaxGroupCount];
         std::atomic<bool> g_FlashResetPending{ false };
 
         // ---- fault-safe reads (no C++ objects, so __try is legal) ----------
@@ -298,14 +298,16 @@ namespace BZROpenShim::Hooks
         }
 
         // ShimText may allocate on first use; nothing may throw out of here.
-        void CopyHintText(Policy::HintKind kind, char (&out)[kHintChars])
+        void CopyHintText(Policy::HintKind kind, bool bz2Scheme, char (&out)[kHintChars])
         {
             out[0] = '\0';
             try
             {
                 const char* const text = kind == Policy::HintKind::Sort
                     ? ShimText("openshim_ui:groupstrip_sort_hint", "Y: group unassigned")
-                    : ShimText("openshim_ui:groupstrip_assign_hint", "Ctrl+F1-F7: assign");
+                    : (bz2Scheme
+                        ? ShimText("openshim_ui:groupstrip_bz2_move_hint", "Ctrl+F1-F10: move")
+                        : ShimText("openshim_ui:groupstrip_assign_hint", "Ctrl+F1-F7: assign"));
                 if (text)
                     strncpy_s(out, text, _TRUNCATE);
             }
@@ -327,9 +329,11 @@ namespace BZROpenShim::Hooks
                 Publish(snap);
                 return;
             }
-            Policy::StripGroup all[Policy::kKeyedGroupCount];
-            const int memberGroup = OffenseOverflowMemberGroup();
-            for (int g = 0; g < Policy::kKeyedGroupCount; ++g)
+            const bool bz2 = IsBz2ControlSchemeActive();
+            const int groupCount = bz2 ? Policy::kMaxGroupCount : Policy::kKeyedGroupCount;
+            Policy::StripGroup all[Policy::kMaxGroupCount];
+            const int memberGroup = bz2 ? Bz2ControlSchemeMemberGroup() : OffenseOverflowMemberGroup();
+            for (int g = 0; g < groupCount; ++g)
             {
                 int stored = 0;
                 uint32_t handles[Policy::kGroupCapacity] = {};
@@ -367,11 +371,19 @@ namespace BZROpenShim::Hooks
                 selectNum = 0;
             // The sort key lives in the rally window subclass (AutoGroupSortKeyApplies).
             const Policy::HintKind hint = Policy::ChooseHint(
-                selectNum, memberGroup, selectNum == 0 && ProducerWindowSubclassed() && AutoGroupSortKeyApplies());
+                selectNum, memberGroup, !bz2 && selectNum == 0 && ProducerWindowSubclassed() && AutoGroupSortKeyApplies());
             snap.hint = hint != Policy::HintKind::None;
-            snap.count = Policy::SelectShown(all, snap.hint, snap.groups);
+            {
+                size_t shown = 0;
+                for (int g = 0; g < groupCount; ++g)
+                {
+                    if (snap.hint || all[g].liveCount > 0 || all[g].memberList)
+                        snap.groups[shown++] = all[g];
+                }
+                snap.count = shown;
+            }
             if (snap.hint)
-                CopyHintText(hint, snap.hintText);
+                CopyHintText(hint, bz2, snap.hintText);
             if (g_GaugePointsBound)
             {
                 bool ok = true;

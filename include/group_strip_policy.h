@@ -15,10 +15,11 @@ namespace BZROpenShim
 {
     namespace GroupStripPolicy
     {
-        // Groups 0-6 are the keyed ones: stock input.map binds
-        // group_select_0..6 to F1-F7 (see auto_group_policy.h), so group n is
-        // shown as F(n+1). Groups 7-9 have no key and are never shown.
+        // Groups 0-6 are the keyed ones in stock input.map (F1-F7). With
+        // [Gameplay] Bz2ControlScheme on, all 10 ControlPanel groups (F1-F10)
+        // are keyed and shown.
         constexpr int kKeyedGroupCount = 7;
+        constexpr int kMaxGroupCount = 10;
         // 0x16C bytes per stored group (ControlPanel, FUN_004a6f00).
         constexpr int kGroupCapacity = 0x16C / 4;
         // GameObjectClass::unitName is char[0x20] (FUN_004e0450 line 89 reads

@@ -5,7 +5,15 @@
 # BZRCoopSession.ps1; dot-source it to get the functions.
 
 if (-not ('BZRWin.Native' -as [type])) {
-    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+    # Windows PowerShell 5.1 finds everything in System.Drawing; PowerShell 7
+    # (.NET Core) splits it across these reference assemblies.
+    $bzrWinRefs = if ($PSVersionTable.PSEdition -eq 'Core') {
+        Add-Type -AssemblyName System.Drawing.Common
+        $drawing = [System.Drawing.Bitmap].Assembly
+        @($drawing.Location) + @($drawing.GetReferencedAssemblies() | ForEach-Object { [Reflection.Assembly]::Load($_).Location }) +
+            @('System.Threading.Thread', 'System.Runtime.InteropServices', 'System.Collections')
+    } else { @('System.Drawing') }
+    Add-Type -ReferencedAssemblies $bzrWinRefs -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;

@@ -632,6 +632,7 @@ namespace BZROpenShim
         };
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
+        extern bool g_LegacyMissionTimerEnabled;
         void RefreshScrapPilotHudLayout();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
@@ -1545,6 +1546,29 @@ namespace BZROpenShim
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 
+        // [Gameplay] Bz2ControlScheme: full BZ2/BZCC control scheme parity.
+        void InstallBz2ControlSchemeIfPossible();
+        void ReloadBz2ControlSchemeConfig();
+        void RefreshBz2ControlSchemeState();
+        void ResetBz2ControlScheme();
+        void TickBz2ControlScheme();
+        bool IsBz2ControlSchemeActive();
+        int Bz2ControlSchemeMemberGroup();
+        // Full path of the key map the engine reads while the scheme has
+        // redirected it (input_bz2.map), or empty while the stock input.map
+        // is in use.
+        std::string Bz2ActiveInputMapPath();
+        // Same for gamekey_bz2.map / gamekey.map.
+        std::string Bz2ActiveGameKeyMapPath();
+        // Clears the game-key table, then re-runs the stock gamekey loader.
+        // False if the loader is unbound, faulted or found no file.
+        bool ClearAndReloadGameKeyTable();
+        // Options -> Controls Reset while the scheme is on: rebuilds both BZ2
+        // maps from the stock maps and reloads them. False if the scheme is
+        // off or a write/reload failed.
+        bool RebuildBz2KeyMapDefaults();
+        void TogglePlayerHeadlightsFromHotkey();
+
         // --- RTS command extras (rts_commands.cpp) -----------------------------
         // Remote target, building cycle, smart command menu, smart
         // Repair/Reload, area select and Hold (Docs/RTS_COMMANDS.md).
@@ -1793,8 +1817,15 @@ namespace BZROpenShim
         void InstallLobbyBriefingIfPossible();
         // DATABASE button on Single Player and the Database screen (database_screen.cpp).
         void InstallDatabaseScreenIfPossible();
+        // Mode stress ui step: the Single Player screen id while the DATABASE
+        // button is installed, else 0 with `why` set.
+        uint32_t DatabaseStressScreen(const char*& why);
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
+        // Mode stress ui step: the first stock campaign screen id that gets the
+        // RESET PROGRESS button (installed and the campaign has progress), or 0
+        // with `why` set. Reads progress only.
+        uint32_t CampaignResetStressScreen(const char*& why);
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;

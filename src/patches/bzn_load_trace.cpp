@@ -20,6 +20,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -77,9 +78,21 @@ namespace BZROpenShim
             }
         }
 
-        bool ReadGameLogTail(std::string& out)
+        std::string GameRootLogPath()
         {
-            const std::string path = GetGameLogPath("BZLogger.txt");
+            char modulePath[MAX_PATH] = {};
+            const DWORD len = GetModuleFileNameA(nullptr, modulePath, MAX_PATH);
+            if (len == 0 || len >= MAX_PATH)
+                return "BZLogger.txt";
+            char* lastSlash = std::strrchr(modulePath, '\\');
+            if (!lastSlash)
+                return "BZLogger.txt";
+            *(lastSlash + 1) = '\0';
+            return std::string(modulePath) + "BZLogger.txt";
+        }
+
+        bool ReadGameLogTail(const std::string& path, std::string& out)
+        {
             const HANDLE file = CreateFileA(path.c_str(), GENERIC_READ,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -378,9 +391,14 @@ namespace BZROpenShim
                 g_MissionSnapshot = {};
             }
             std::string gameLog;
-            if (!ReadGameLogTail(gameLog))
+            const std::string logsPath = GetGameLogPath("BZLogger.txt");
+            const std::string rootPath = GameRootLogPath();
+            // The stock game writes BZLogger.txt to the logs folder on some
+            // installs and to the game root on others (Steam).
+            if (!ReadGameLogTail(logsPath, gameLog) && !ReadGameLogTail(rootPath, gameLog))
             {
-                Log(L"[BZNLOAD] Mission quit: BZLogger.txt could not be read; load-failure correlation unavailable\n");
+                Log(L"[BZNLOAD] Mission quit: BZLogger.txt could not be read (tried %hs and %hs); load-failure correlation unavailable\n",
+                    logsPath.c_str(), rootPath.c_str());
                 return;
             }
 

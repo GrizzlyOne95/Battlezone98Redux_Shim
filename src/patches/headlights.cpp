@@ -1511,5 +1511,13 @@ namespace BZROpenShim
             InitializeHeadlightConfig();
         }
 
+        void TogglePlayerHeadlightsFromHotkey()
+        {
+            InitializeHeadlightConfig();
+            g_HeadlightPlayerVisibleConfigured = true;
+            g_HeadlightPlayerVisible = !g_HeadlightPlayerVisible;
+            g_HeadlightLastRefreshTick = 0;
+        }
+
     }
 }

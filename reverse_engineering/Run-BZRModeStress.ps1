@@ -104,7 +104,7 @@ function Get-ModeStressPlan([string]$Path) {
         switch ($tok[0]) {
             'loop' { $loops = [int]$tok[1] }
             'shell' { $steps += [pscustomobject]@{ kind = 'shell'; arg = '-'; seconds = [int]$tok[1] } }
-            { $_ -in @('mission', 'ia', 'mp_host') } {
+            { $_ -in @('mission', 'ia', 'mp_host', 'ui') } {
                 $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2] }
             }
             default { throw "Plan line ${n}: unknown step '$($tok[0])' (the driver would refuse it too)" }

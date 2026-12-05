@@ -281,6 +281,15 @@ MapListModeColors = 0
 ; Env override to disable: OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP
 MapListLetterJump = 1
 
+; Mouse wheel scrolls the shell list under the cursor (Instant Action, custom
+; campaign, load/save and other mission lists). Stock only scrolls the Create
+; Game map list; every other list ignores the wheel. Reuses the lists' own
+; scroll routines. Identity-checked; a mismatch stands it down.
+; Accepted: boolean. Default: ON. Restart required.
+; Exposed on the OpenShim Settings page as "List Wheel Scroll".
+; Env override to disable: OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL
+MissionListWheelScroll = 1
+
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
 ; Redux creates its streaming music buffer without DirectSound's GLOBALFOCUS
@@ -1894,6 +1903,14 @@ MultiplayerFlags = 1
 ; Default: Legacy.
 ScrapPilotHud = Legacy
 
+; LegacyMissionTimer: draw the mission/cockpit timer at the top center of the
+; screen, where BZ 1.5 drew it, instead of Redux's bottom center. Takes effect
+; only with ScrapPilotHud = Legacy, which moves the scrap/pilot gauge to the top
+; left and frees that spot. Display only, so it applies in network games too.
+; VR keeps its own placement. Toggling either key reverts at runtime.
+; Default: 0.
+LegacyMissionTimer = 0
+
 ; RadarSizeScale: cockpit radar size as a multiple of stock (0.25 - 4.0).
 ; The projection is re-anchored to the backdrop at any scale so the radar mesh
 ; and its underlay stay concentric. Local HUD geometry, so it applies in
@@ -3071,6 +3088,36 @@ GroupMemberMenu = 1
 ; Accepted: boolean. Default: ON.
 ; Exposed on the OpenShim Settings page as "Group Strip".
 GroupStrip = 1
+
+; Full Battlezone II / BZCC control scheme parity.
+; Switches the command panel, unit grouping, and keybinds to stock BZ2/BZCC
+; muscle memory. Setting back to 0 restores stock BZ98 controls immediately;
+; units already sorted into F1-F10 groups stay grouped.
+;   * Root menu: 1 Recycler, 2 Factory, 3 Armory, 4 Satellite, 5 (and `) Navs.
+;   * F1-F10 unit groups: Offense, Defense, Utility, and Constructor units are
+;     decoupled from the number menu and auto-grouped into F1-F10. Plain F1-F10
+;     toggles groups additively; Ctrl+F1-F10 moves selected units into a group
+;     or opens Split Group when nothing is selected; ` opens Select Single when
+;     multiple units are selected.
+;   * Unit order menu in BZ2 Craft list order: 1 Go, 2 Go To Nav, 3 Attack
+;     (or the unit's role: Scavenge, Drop Off, Lay Mines, Go To Geyser, Build),
+;     4 Hold, 5 Pick Me Up, 6 Hunt, 0 Recycle. BZ98-only orders (Follow Me,
+;     Get Repair, Get Reload, Cloak, Follow Close) go to 7 and 8, then any free
+;     slot; build menus are unchanged.
+;   * Keys come from input_bz2.map next to input.map and gamekey_bz2.map next
+;     to gamekey.map. They are made once from your input.map/gamekey.map with
+;     the BZ2 changes (LeftShift multi-select, C deploy, K weapon link, UpArrow
+;     pitch up, N drop nav beacon, Shift+N cycle navs, F8-F10 groups 8-10,
+;     R radar toggle with Caps kept, Repeat Audio on J, Center Recycler on X,
+;     chat-to-all on Enter only so ` is just Select Single) and never
+;     overwritten; Options > Controls edits them while this is on, and its
+;     Reset rebuilds both. Delete them to regenerate. L toggles headlights.
+; Local UI/input only; orders use the stock commands, so it works in single
+; player, multiplayer and co-op.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "BZ2 Control Scheme".
+Bz2ControlScheme = 0
 
 ; RTS command pings (from BZCC/RTS games). Each order the local player gives
 ; draws a short ring on the ground: a green ring shrinking onto a Go point, a

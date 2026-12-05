@@ -168,6 +168,7 @@ namespace BZROpenShim
         static bool g_TurretAimPitchBaselineEnabled = true;
 
         bool g_ScrapPilotHudLegacyLayoutEnabled = true;
+        bool g_LegacyMissionTimerEnabled = false;
 
         ULONGLONG g_ScrapPilotHudLastRefreshTick = 0;
 
@@ -366,6 +367,14 @@ namespace BZROpenShim
                 }
             }
 
+            // Display-only: moves the mission timer to its 1.5 place, and only
+            // under the Legacy scrap/pilot layout, so no multiplayer gate.
+            g_LegacyMissionTimerEnabled = false;
+            if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value))
+                g_LegacyMissionTimerEnabled = value;
+            if (g_LegacyMissionTimerEnabled && !g_ScrapPilotHudLegacyLayoutEnabled)
+                Log(L"[HUD] LegacyMissionTimer needs ScrapPilotHud=Legacy; timer left at stock position\n");
+
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;
             if (TryGetUserConfigBool(kUserConfigSinglePlayerSection, "WeaponConvergence", value))
@@ -498,6 +507,8 @@ namespace BZROpenShim
             ReloadAutoGroupNewUnitsConfig();
             // [Gameplay] ExtendedUnitCap and GroupMemberMenu, likewise.
             ReloadOffenseOverflowConfig();
+            // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
+            ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
             ReloadRtsCommandsConfig();
             // [Gameplay] GroupStrip, likewise.
@@ -617,8 +628,9 @@ namespace BZROpenShim
             RefreshScavengerInstantStartState();
             RefreshScrapPilotHudLayout();
 
-            Log(L"[GLOBAL] scrapPilotHud=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
+            Log(L"[GLOBAL] scrapPilotHud=%hs legacyMissionTimer=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
                 g_ScrapPilotHudLegacyLayoutEnabled ? "legacy" : "stock",
+                BoolText(g_LegacyMissionTimerEnabled),
                 BoolText(g_ShotConvergenceBaselineEnabled),
                 BoolText(g_PlayerReticleShotConvergenceBaselineEnabled),
                 static_cast<double>(g_SmartReticleRangeBaseline),
@@ -753,6 +765,13 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
+            // changes). Group arrays, the order-menu remap and auto-grouping
+            // live in the local ControlPanel; orders go out through the stock
+            // ControlPanel dispatch; input_bz2.map is a local file. Nothing is
+            // networked or CRC'd, so it stays on in multiplayer and co-op.
+            { "Bz2ControlScheme", FeatureTier::Display,
+              &ResetBz2ControlScheme, &RefreshBz2ControlSchemeState },
             // [Gameplay] Rts*: the menu, target and area parts pick which
             // selected units get a stock order and run online too; the refresh
             // stands Hold (native hold, single player only) down online.

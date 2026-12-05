@@ -3984,6 +3984,96 @@
       "identity": "ControlPanel::Render 0x004A08E0, the F-key loop (FUN_004a08e0.c lines 528-540): `movsx edx,byte [ecx+0x919890]` (group_select_0..9) then `movsx eax,byte [0x919875]` (cmd_multi): SelectGroup 0x004A6DD0 without it, BindGroup 0x004A6F00 with it, first set byte only. Guard only: OffenseOverflow (GroupMemberMenu) reads those bytes before the render and clears the one press it turns into the member list; this loop is their only code reader. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-11-16."
     },
     {
+      "name": "ControlPanelSatelliteIndex",
+      "address": "0x008E7BE4",
+      "kind": "data",
+      "identity": "ControlPanel root-menu index of the Satellite entry (stock value 8). Referenced only at 0x004A2A2E and 0x004A6209 inside ControlPanel::Render 0x004A08E0 (whole-.text imm32 scan on GOG Redux 2.2.301). Bz2ControlScheme swaps it to 3 (key 4) for the duration of ControlPanel::Render and restores it in __finally."
+    },
+    {
+      "name": "ControlPanelNavIndex",
+      "address": "0x008E7BF4",
+      "kind": "data",
+      "identity": "ControlPanel root-menu index of the Nav Beacons entry (stock value 3). Referenced only at 0x004A4668, 0x004A492F and 0x004A504D inside ControlPanel::Render 0x004A08E0 (whole-.text imm32 scan on GOG Redux 2.2.301). Bz2ControlScheme swaps it to 4 (key 5) for the duration of ControlPanel::Render and restores it in __finally."
+    },
+    {
+      "name": "ControlPanelUpdateMenuItems",
+      "address": "0x004A6F70",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 01 00 00 00 EB 09 8B 45",
+      "identity": "ControlPanel::UpdateMenuItems (FUN_004a6f70, __thiscall, plain ret) on GOG Redux 2.2.301. Copies ModeList at ControlPanel+0x113C (slots 1..10) into display rows at ControlPanel+0x102C. Single match in .text. Bz2ControlScheme detours the 6-byte prologue (55 8B EC 83 EC 0C) to remap unit command rows to BZ2 slots before the stock copy."
+    },
+    {
+      "name": "Bz2InputMapNameReadMappingTable",
+      "address": "0x00620025",
+      "expected": "C7 85 90 FD FF FF F0 CB 88 00",
+      "identity": "ReadMappingTable 0x00620010: `mov dword [ebp-0x270],0x0088CBF0`, the file name it formats as \"%s\\%s\" with the config directory, then the fallback directory. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapNameCopyFromTemp",
+      "address": "0x0061F097",
+      "expected": "68 F0 CB 88 00 68 28 13 87 00",
+      "identity": "FUN_0061f060 (called at the end of WriteInputMapKey): `push 0x0088CBF0`, the destination name when temp.map is copied back over the key map. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapNameWriteKeyPrimary",
+      "address": "0x0061F1F7",
+      "expected": "68 F0 CB 88 00 68 28 13 87 00",
+      "identity": "WriteInputMapKey 0x0061F1C0: `push 0x0088CBF0` for sprintf(\"%s%s%s\", config dir, sep, name), the first key map it opens. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapNameWriteKeySecondary",
+      "address": "0x0061F23F",
+      "expected": "68 F0 CB 88 00 68 28 13 87 00",
+      "identity": "WriteInputMapKey 0x0061F1C0: `push 0x0088CBF0` for the fallback-directory path when the config-directory key map does not open. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapNameReadKeyPrimary",
+      "address": "0x0061F663",
+      "expected": "68 F0 CB 88 00 68 28 13 87 00",
+      "identity": "Key map reader FUN_0061f650 (Options key list): `push 0x0088CBF0` for the config-directory path. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapNameReadKeySecondary",
+      "address": "0x0061F6AB",
+      "expected": "68 F0 CB 88 00 68 28 13 87 00",
+      "identity": "Key map reader FUN_0061f650: `push 0x0088CBF0` for the fallback-directory path. The imm32 is the address of the only \"input.map\" string (0x0088CBF0); a whole-.text imm32 scan finds exactly six references and this is one. Bz2ControlScheme repoints the operand at its own \"input_bz2.map\" string while [Gameplay] Bz2ControlScheme is on and writes the original value back when off; it binds all six or none and checks they hold the same value. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapDirPushPrimary",
+      "address": "0x0062006C",
+      "expected": "68 00 20 CF 02 68 10 84 87 00",
+      "identity": "ReadMappingTable 0x00620010: `push 0x02CF2000`, the config directory buffer (filled at startup by FUN_0041c080 before config.ini is read) that it tries first. Read only: Bz2ControlScheme takes the buffer address from the operand to find or create input_bz2.map where the engine will look. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapDirPushSecondary",
+      "address": "0x006200B6",
+      "expected": "68 00 00 CF 02 68 10 84 87 00",
+      "identity": "ReadMappingTable 0x00620010: `push 0x02CF0000`, the fallback directory buffer it tries when the config-directory key map does not open. Read only, as Bz2InputMapDirPushPrimary. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2InputMapLoadedFlagCmp",
+      "address": "0x0062002F",
+      "expected": "83 3D 48 A4 91 00 00 75 14",
+      "identity": "ReadMappingTable 0x00620010: `cmp dword [0x0091A448],0`, the flag that is nonzero once the key tables are loaded (the reload path frees them first). Read only: Bz2ControlScheme reads the flag address from the operand and re-runs ReadMappingTable after a map swap only when it is set. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2GameKeyMapName",
+      "address": "0x006209A6",
+      "expected": "68 A0 D1 88 00 68 28 13 87 00",
+      "identity": "ReloadGameKeyMap 0x00620980: `push 0x0088D1A0`, the file name it formats as \"%s%s%s\" with the directory buffer. The imm32 is the address of the only \"gamekey.map\" string; a whole-.text imm32 scan finds this single reference. Bz2ControlScheme repoints the operand at its own \"gamekey_bz2.map\" string while [Gameplay] Bz2ControlScheme is on (together with the six Bz2InputMapName* operands, all or none) and writes the original value back when off. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2GameKeyMapDirPush",
+      "address": "0x006209B0",
+      "expected": "68 00 00 CF 02 68 10 84 87 00",
+      "identity": "ReloadGameKeyMap 0x00620980: `push 0x02CF0000`, the directory buffer it reads gamekey.map from. Read only: Bz2ControlScheme takes the buffer address from the operand to find or create gamekey_bz2.map where the engine will look. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2GameKeyTableInit",
+      "address": "0x0062099F",
+      "expected": "C6 81 50 88 91 00 0B 68 A0 D1 88 00",
+      "identity": "ReloadGameKeyMap 0x00620980: `mov byte [ecx+0x00918850],0x0B`, the hardcoded Esc entry of the 0x1000-byte key+modifier action table that the loader fills (read only by the lookup at 0x006217F0). The loader never clears the table and refuses a slot already set to another action, so Bz2ControlScheme reads the table address from this operand and zeroes the table before re-running the loader on a map swap. Read only. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
       "name": "InputEditModeFlag",
       "address": "0x009181B8",
       "kind": "data",
@@ -5026,6 +5116,12 @@
       "address": "0x005C735B",
       "expected": "6A 01 6A 00 6A FF 8B 0D 5C 75 91 00",
       "identity": "push 1 alignment for the pilot value string."
+    },
+    {
+      "name": "CockpitTimerNormalAnchorYLoad",
+      "address": "0x0049A76C",
+      "expected": "8B 85 78 FF FF FF 89 45 B0 EB 58",
+      "identity": "CockpitTimer render (0x0049A3B0) non-VR branch: mov eax,[ebp-0x88] loads the bottom-anchored y (H - 30*sy - digitH), stored to the anchor at [ebp-0x50], then jmp past the VR branch. LegacyMissionTimer rewrites the load to xor eax,eax so the anchor is 0, BZ 1.5 CockpitTimer::Render placement."
     },
     {
       "name": "ScriptCanBuild",
@@ -8506,6 +8602,18 @@
       "identity": "Released GOG 2.2.301 cUI_Selectlist scroll down thiscall(this): increments +0x150 while below item count (vector +0x168, 0x1C-byte elements) minus visible rows (vector +0x15C), then calls the refresh 0x007CB400."
     },
     {
+      "name": "SelectlistVtable",
+      "address": "0x008A08B0",
+      "kind": "data",
+      "identity": "RTTI .?AVcUI_Selectlist@@ vtable; slot 3 (+0x0C, 0x008A08BC) is the mouse wheel handler, inherited from cUI_View (0x007D23B0). SelectlistWheel replaces that slot."
+    },
+    {
+      "name": "UiViewOnWheel",
+      "address": "0x007D23B0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D F8 81 C1",
+      "identity": "Released GOG 2.2.301 cUI_View mouse wheel bool thiscall(int delta), ret 4: forwards the delta to each child (vector +0x12C) slot 3 and returns 0 if none handles it. Inherited by cUI_Selectlist and every shell screen except cUI_Multiplayer_Create (0x00799770). Reached from the UI root wheel dispatcher 0x007C6B00."
+    },
+    {
       "name": "SimLoopRunning",
       "address": "0x009183DC",
       "kind": "data",
@@ -8546,6 +8654,18 @@
       "address": "0x00790C60",
       "expected": "55 8B EC 83 EC 24 89 4D F4 C7 05 14 83 91 00 01 00 00 00",
       "identity": "Guard: custom campaign launch FUN_00790c60 opens with mov dword [0x00918314],1 (OldMissionMode), then copies the campaign mission name to 0x00915540 and runs the same SetShellState(5) / End(0) / LoadScreenPrep / Request(0x17) tail. The mode stress driver's mission step replays it. Not patched."
+    },
+    {
+      "name": "ModeStressShellMousePress",
+      "address": "0x005D4FE0",
+      "expected": "55 8B EC 51 83 3D 20 83 91 00 00 74 35 8B 45 10 50 8B 4D 0C 51 8B 55 08 52 8B 0D 20 83 91 00 E8 3C 1C 1F 00 0F B6 C0 85 C0 74 09 C7 45 FC 01 00 00 00 EB 07 C7 45 FC 00 00 00 00 8B 45 FC EB 04 EB 02 33 C0 8B E5 5D C3",
+      "identity": "Stock shell mouse-press entry FUN_005d4fe0, bool __cdecl(int x, int y, int button): the window procedure FUN_00435240 calls it for WM_LBUTTONDOWN (button 0) and WM_RBUTTONDOWN (1) with the client-pixel point. With the shell wrapper global 0x00918320 set it calls cUI_Parent 0x007C6C40 (moves the cursor through vtable slot 8, then vtable slot 9 MousePressed 0x007C6E00 -> current screen wrapper+0x14 vtable +0x1C, cUI_View::MousePressed 0x007D2570 child walk). Whole body (the rel32 pins 0x007C6C40). The mode stress driver's ui step injects clicks here so they take the stock hit-test route. Not patched."
+    },
+    {
+      "name": "ModeStressShellMouseRelease",
+      "address": "0x005D5030",
+      "expected": "55 8B EC 51 83 3D 20 83 91 00 00 74 35 8B 45 10 50 8B 4D 0C 51 8B 55 08 52 8B 0D 20 83 91 00 E8 5C 1C 1F 00 0F B6 C0 85 C0 74 09 C7 45 FC 01 00 00 00 EB 07 C7 45 FC 00 00 00 00 8B 45 FC EB 04 EB 02 33 C0 8B E5 5D C3",
+      "identity": "Stock shell mouse-release entry FUN_005d5030, bool __cdecl(int x, int y, int button): FUN_00435240 calls it for WM_LBUTTONUP (0) and WM_RBUTTONUP (1). Calls cUI_Parent 0x007C6CB0 -> vtable slot 10 MouseReleased 0x007C6E90 (only after a press reached the screen, wrapper+0x19) -> screen vtable +0x20, cUI_View::MouseReleased 0x007D26C0; cUI_Button's release 0x007C2D00 runs the +0x154 click slot when its own press flag +0x14A is set. Whole body (the rel32 pins 0x007C6CB0). Mode stress ui step only. Not patched."
     },
     {
       "name": "ModeStressLobbyScreenSlot",
