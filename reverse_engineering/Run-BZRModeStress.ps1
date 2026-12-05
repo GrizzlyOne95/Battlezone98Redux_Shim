@@ -692,6 +692,20 @@ try {
         $env:OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON = '1'
     }
 
+    # qsave overwrites the player's Save\quick.sav: keep it and put it back.
+    if (@($steps | Where-Object { $_.kind -in @('qsave', 'qload') }).Count) {
+        $quickSav = Join-Path $GameRoot 'Save\quick.sav'
+        $quickBak = "$quickSav.modestress-bak"
+        if (Test-Path -LiteralPath $quickBak) { throw "$quickBak exists (an earlier run did not restore it); restore it by hand first" }
+        if (Test-Path -LiteralPath $quickSav) {
+            Copy-Item -LiteralPath $quickSav -Destination $quickBak
+            $iniBackups += [pscustomobject]@{ file = $quickSav; backup = $quickBak }
+        } else {
+            # No player save: the one the run writes is removed afterwards.
+            $iniBackups += [pscustomobject]@{ file = $quickSav; backup = $null }
+        }
+    }
+
     $env:OPENSHIM_MODE_STRESS_PLAN = $PlanPath
     $env:OPENSHIM_SOAK_TELEMETRY = '1'
     # Faction jet flames on, so every faction route is coloured and checked.
@@ -837,8 +851,12 @@ try {
     } else {
         if ($ogreTouched) { [void](Restore-BZROrphanedOgreConfig -GameRoot $GameRoot) }
         foreach ($b in $iniBackups) {
-            Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
-            Remove-Item -LiteralPath $b.backup -Force
+            if ($b.backup) {
+                Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
+                Remove-Item -LiteralPath $b.backup -Force
+            } else {
+                Remove-Item -LiteralPath $b.file -Force -ErrorAction SilentlyContinue
+            }
         }
         if (-not $HeldLockToken) { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }
     }

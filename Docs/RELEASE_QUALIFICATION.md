@@ -165,7 +165,7 @@ screen), `left-screen`, `close` and `timeout`. A new screen joins with one regis
 mission, which then does not leave until the chain ends. They queue the same request as the QuickSave and
 QuickLoad keys, so `[QuickSave] QuickSaveEnabled` must be on. `qsave` waits up to 15 s for `Save\quick.sav`'s
 write time to change and logs `saved`; `qload` logs `load-requested`, waits for the sim loop to stop and run
-again, and logs `reloaded`. Each then holds `<seconds>`. Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
+again, and logs `reloaded`. Each then holds `<seconds>`. The runner backs up the player's `Save\quick.sav` and puts it back afterwards (or deletes the run's save when there was none). Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
 
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
