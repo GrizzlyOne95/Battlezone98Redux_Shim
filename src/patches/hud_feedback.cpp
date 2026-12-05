@@ -466,27 +466,36 @@ namespace BZROpenShim::HudFeedback
         }
 
         // MP match modifiers (#1107): DAMAGE::value (+0x0C, pinned by the
-        // MpModsDamageValueRead row) is scaled for the outermost DamageAlloc
-        // call only (Building forwards through slot 0x38 and re-enters) and
-        // restored afterwards, since the caller may reuse the DAMAGE for the
-        // next splash receiver. Game thread only.
-        int g_damageDepth = 0;
+        // MpModsDamageValueRead row) is scaled once per DAMAGE while it is in
+        // flight and restored afterwards, since the caller may reuse it for
+        // the next splash receiver. A nested call with the same DAMAGE
+        // (Building forwards through slot 0x38) is not scaled again; a nested
+        // call with another DAMAGE (a chain explosion) is. Game thread only;
+        // ResetMission clears the list in case an SEH unwind skipped a
+        // destructor.
+        constexpr int kMaxScaledDamage = 8;
+        void* g_scaledDamage[kMaxScaledDamage] = {};
+        int g_scaledDamageCount = 0;
         class MatchDamageScale
         {
         public:
             explicit MatchDamageScale(void* damage)
             {
-                if (g_damageDepth++ != 0 || !damage) return;
+                if (!damage || g_scaledDamageCount >= kMaxScaledDamage) return;
+                for (int i = 0; i < g_scaledDamageCount; ++i)
+                    if (g_scaledDamage[i] == damage) return;
                 const float k = MatchModifiers::DamageEntryScale();
                 if (k == 1.0f) return;
+                g_scaledDamage[g_scaledDamageCount++] = damage;
                 m_value = reinterpret_cast<float*>(static_cast<uint8_t*>(damage) + 0x0C);
                 m_before = *m_value;
                 *m_value = m_before * k;
             }
             ~MatchDamageScale()
             {
-                --g_damageDepth;
-                if (m_value) *m_value = m_before;
+                if (!m_value) return;
+                *m_value = m_before;
+                if (g_scaledDamageCount > 0) --g_scaledDamageCount;
             }
             MatchDamageScale(const MatchDamageScale&) = delete;
             MatchDamageScale& operator=(const MatchDamageScale&) = delete;
@@ -708,6 +717,7 @@ namespace BZROpenShim::HudFeedback
 
     void ResetMission() noexcept
     {
+        g_scaledDamageCount = 0;
         StockReticleFx::Invalidate();
         KillTicker::ResetMission();
         CareerAccuracy::ResetMission();
