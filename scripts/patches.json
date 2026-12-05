@@ -2927,7 +2927,7 @@
       "fallback": "0x004376C0",
       "prefer": "scan",
       "require_unique": true,
-      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos), __cdecl (FUN_004376c0) on exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
+      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos, GAS_CTRL* ctrl), __cdecl (FUN_004376c0); ctrl goes straight to PlayGlobalSound 0x0043AA30 (mov edx,[ebp+0x10]; push edx at 0x004376FF), stock callers push 0. Exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
     },
     {
       "name": "GameObject::FindByHandle",
