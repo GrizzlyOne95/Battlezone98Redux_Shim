@@ -55,7 +55,8 @@ namespace BZROpenShim::CareerAccuracy
 
 namespace BZROpenShim::Hooks
 {
-    // career_stats.cpp: queue the deltas for the current profile and wake the
-    // writer. Game thread (resolves the profile key).
-    void RecordCareerAccuracy(long fired, long hit, long snipes);
+    // career_stats.cpp: queue the deltas for the current profile (career and
+    // mission totals) and wake the writer. Game thread. A periodic call pins
+    // the session's mission key; the session-end call uses it and releases it.
+    void RecordCareerAccuracy(long fired, long hit, long snipes, bool sessionEnd);
 }
