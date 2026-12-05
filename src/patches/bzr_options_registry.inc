@@ -568,7 +568,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Map Filters+", "General", "MapFilterExtras", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Create Game map list: Favorites, 5+ Players, Stock (BZ98/TRO), and MPI filters, plus a search box. Restart required." },
+      "Create Game map list: Favorites, 5+ Players, Stock (BZ98/TRO), MPI, and CR Co-op filters, plus a search box. Restart required." },
     { "Map Mode Colors", "General", "MapListModeColors", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,

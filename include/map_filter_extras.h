@@ -32,7 +32,13 @@ namespace MapFilterExtras
         StockTro,        // stock Red Odyssey map (workshopId == "0", evolve_*)
         MissionMpi,      // Mission MPI (mode char 'M')
         ActionMpi,       // Action MPI (mode char 'A')
+        CrCoop,          // Campaign Reimagined co-op map (CR's Workshop id)
     };
+
+    // Campaign Reimagined's Workshop item. Every multiplayer map CR ships is a
+    // co-op mission. A copy under the game's mods folder sits in a folder
+    // named after the same id.
+    constexpr const char kCrWorkshopId[] = "3686673790";
 
     struct ExtraFilterInfo
     {
@@ -51,6 +57,7 @@ namespace MapFilterExtras
         { Extra::StockTro,        "OpenShim:StockTRO",     "Stock (TRO)" },
         { Extra::MissionMpi,      "OpenShim:MissionMPI",   "Mission MPI" },
         { Extra::ActionMpi,       "OpenShim:ActionMPI",    "Action MPI" },
+        { Extra::CrCoop,          "OpenShim:CRCoop",       "CR Co-op" },
     };
 
     inline Extra ExtraFromKey(const char* key)
@@ -245,6 +252,8 @@ namespace MapFilterExtras
             return Detail::Upper(modeChar) == 'M';
         case Extra::ActionMpi:
             return Detail::Upper(modeChar) == 'A';
+        case Extra::CrCoop:
+            return workshopId && std::strcmp(workshopId, kCrWorkshopId) == 0;
         }
         return false;
     }

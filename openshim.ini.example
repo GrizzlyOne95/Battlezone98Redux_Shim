@@ -250,8 +250,9 @@ MapRefreshFixes = 1
 ; Multiplayer Create Game map list additions:
 ;  - "Favorites" (matches openshim\map_favorites.txt or map_favorites.txt;
 ;    one "<workshop_id><TAB><map_stem_or_*>" rule per line), "5+ Players",
-;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI", and
-;    "Action MPI" in the filter list, each offered only when at least one
+;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI",
+;    "Action MPI", and "CR Co-op" (Campaign Reimagined co-op maps) in the
+;    filter list, each offered only when at least one
 ;    installed map matches it. If the filter dropdown has more entries than
 ;    rows, the rest scroll instead of being dropped.
 ;  - A search box above the list (click it, type, Enter or Escape to stop
