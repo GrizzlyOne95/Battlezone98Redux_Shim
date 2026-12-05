@@ -218,6 +218,9 @@ namespace BZROpenShim
                 // destroyAllLights follows in the same call and frees the light.
                 PilotFlashlightNotifySceneEntitiesDestroyed();
                 NotifyFracturePrewarmSceneEntitiesDestroyed();
+                // Refraction RED Field shells share a unit's skeleton: gone
+                // before the units' Entities are.
+                Dx11EnhancedRefractionNotifySceneEntitiesDestroying(sceneManager);
             }
             DestroySkinnedGibSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyShellCasingSceneObjects(sceneManager, L"destroyAllEntities");

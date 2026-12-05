@@ -230,5 +230,121 @@ namespace BZROpenShim
             out.strength = distanceFade * sizeFade;
             return out.strength > 0.0f;
         }
+
+        // ---- mesh method ---------------------------------------------------
+        //
+        // A unit whose Ogre::Entity can be proven live is drawn with its own
+        // mesh instead of the ellipse: a Phantom VIR swaps that Entity's
+        // materials to a refraction material and moves it into
+        // kMeshRenderQueueGroup; a RED Field gets a shim-owned shell Entity of
+        // the same mesh (sharing its skeleton) attached to the unit's node.
+        // Bridge root = *(GameObject+0xF0), GOG Redux 2.2.301
+        // (GameObject per-frame FUN_004db100 0x004DB484..0x004DB498 pushes it
+        // to the bridge update FUN_00680bd0):
+        //   root+0x00 obj76         (0x00680C75 matrix at +0x20)
+        //   root+0x94 Ogre::Entity* (0x00680C06; setRenderQueueGroup = vtable+0xC8)
+        //   root+0x98 SceneNode*    (0x00680BFA; setOrientation +0x24, setPosition +0x2C)
+        //   root+0x9C alpha-fade wrapper (0x00680EF9; FUN_006616a0 edits the
+        //             SubEntity materials while it exists)
+        // FUN_00680bd0 sets the Entity's group every sim frame: 6 own craft,
+        // 7 otherwise, then 0 when obj76+0x14 & 0x50000000 (0x00680EBE) or the
+        // fade obj76+0xD0 > 0.999 (0x00680FB4).
+
+        // Copy seam and mesh group. Stock uses nothing between 50 (world
+        // sprites) and 60 (screen-space cUI widgets and text, see
+        // reverse_engineering/notes/redux_scene_ui_boundary_20260921.md), so
+        // a group 59 only exists while a refraction mesh is queued. The scene
+        // copy runs at the start of the first group >= kSceneSeamGroup: 59
+        // when a mesh is queued (the copy then precedes the mesh, and the
+        // mesh precedes every screen-space group, so it never hides UI text),
+        // 60 otherwise (unchanged from the ellipse-only pass). 59 is inside
+        // the Glow mask's 10..90 range; the materials carry a `scheme glow`
+        // technique that writes no colour.
+        constexpr unsigned kMeshRenderQueueGroup = 59;
+        constexpr unsigned kSceneSeamGroup = kMeshRenderQueueGroup;
+        static_assert(kMeshRenderQueueGroup > 50 && kMeshRenderQueueGroup < 60,
+                      "between the world sprites and the first screen-space group");
+
+        // RED Field shell: vertices pushed out along the normal by this
+        // fraction of the mesh bounding radius.
+        constexpr float kShellInflateFraction = 0.06f;
+
+        // Renderable custom parameter the mesh shaders read (inflate, strength,
+        // seed, 0). LocalDamage owns 1400..1410.
+        constexpr unsigned kMeshCustomParameter = 1420;
+
+        // Records in flight at once; units beyond it keep the ellipse.
+        constexpr unsigned kMaxMeshUnits = 32;
+
+        enum class DrawMethod : std::uint32_t
+        {
+            None = 0,
+            Ellipse = 1,
+            Mesh = 2,
+        };
+
+        // How a unit that passed the visibility rule is drawn.
+        //  - meshPathReady: assets, Ogre exports and the scene texture are
+        //    usable this session;
+        //  - entityProven: the Entity at root+0x94 passed the RTTI check and
+        //    the SceneManager maps its name back to it, and root+0x98 is its
+        //    parent node;
+        //  - fadeWrapperActive: root+0x9C is set, so FUN_006616a0 is editing
+        //    the Entity's materials. Only the cloak swaps them; the RED shell
+        //    leaves the unit's Entity alone.
+        inline DrawMethod ChooseDrawMethod(SpecialKind kind, bool meshPathReady, bool entityProven,
+                                           bool fadeWrapperActive)
+        {
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
+                return DrawMethod::None;
+            if (!meshPathReady || !entityProven)
+                return DrawMethod::Ellipse;
+            if (kind == SpecialKind::Cloak && fadeWrapperActive)
+                return DrawMethod::Ellipse;
+            return DrawMethod::Mesh;
+        }
+
+        enum class MeshRecordAction : std::uint32_t
+        {
+            Keep = 0,    // still drawn with the mesh
+            Restore = 1, // give the Entity its materials back / destroy the shell
+            Forget = 2,  // drop the record without touching the Entity
+        };
+
+        // What happens to a unit already drawn with the mesh, each frame and
+        // at every lifecycle edge (decloak, RED off, death or slot reuse,
+        // option or profile off, mission end):
+        //  - the SceneManager it was made in is gone or replaced, or its
+        //    Entity is no longer proven live: Forget (never write to an
+        //    Entity the scene does not own);
+        //  - still wanted and the arena slot holds the same object
+        //    (sequence +0x15C unchanged): Keep;
+        //  - otherwise Restore, which is only reached with a live Entity.
+        // The shell itself is shim-owned: it is destroyed whenever the
+        // record ends and the shell is proven live, whatever this returns.
+        inline MeshRecordAction DecideMeshRecord(bool stillWanted, bool sameObject, bool entityProven,
+                                                 bool sameSceneManager)
+        {
+            if (!sameSceneManager || !entityProven)
+                return MeshRecordAction::Forget;
+            if (stillWanted && sameObject)
+                return MeshRecordAction::Keep;
+            return MeshRecordAction::Restore;
+        }
+
+        // The ellipse is drawn for a unit only when the mesh does not cover it.
+        inline bool DrawEllipse(SpecialKind kind, bool coveredByMesh)
+        {
+            return (kind == SpecialKind::Cloak || kind == SpecialKind::RedField) && !coveredByMesh;
+        }
+
+        // The render queue group the game last set (FUN_00680bd0 runs once
+        // per sim frame) is remembered so a restore puts it back. A frame
+        // without a sim tick still reads the mesh group; that is not the
+        // game's value and keeps the previous one.
+        inline unsigned NextGameGroup(unsigned remembered, unsigned observed)
+        {
+            return observed == kMeshRenderQueueGroup ? remembered : observed;
+        }
     }
 }

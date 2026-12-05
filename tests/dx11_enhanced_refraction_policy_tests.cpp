@@ -186,6 +186,44 @@ namespace
     }
 }
 
+namespace
+{
+    void MeshMethod()
+    {
+        Check(kSceneSeamGroup == 59 && kMeshRenderQueueGroup == 59, "mesh group sits before the screen-space groups");
+        Check(ChooseDrawMethod(SpecialKind::None, true, true, false) == DrawMethod::None, "no special, nothing");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, true, true, false) == DrawMethod::Mesh, "proven cloak uses the mesh");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, true, false) == DrawMethod::Mesh, "proven RED uses the shell");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, false, true, false) == DrawMethod::Ellipse,
+              "mesh path unavailable falls back to the ellipse");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, false, false) == DrawMethod::Ellipse,
+              "unproven Entity falls back to the ellipse");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, true, true, true) == DrawMethod::Ellipse,
+              "cloak mid alpha fade keeps the ellipse (the fade edits the materials)");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, true, true) == DrawMethod::Mesh,
+              "the RED shell never touches the unit's materials, so a fade does not matter");
+
+        Check(DecideMeshRecord(true, true, true, true) == MeshRecordAction::Keep, "still wanted: keep");
+        Check(DecideMeshRecord(false, true, true, true) == MeshRecordAction::Restore, "decloak / RED off: restore");
+        Check(DecideMeshRecord(true, false, true, true) == MeshRecordAction::Restore,
+              "slot reused but the old Entity still lives: restore it");
+        Check(DecideMeshRecord(true, true, false, true) == MeshRecordAction::Forget,
+              "dead Entity: forget without touching");
+        Check(DecideMeshRecord(false, false, false, true) == MeshRecordAction::Forget, "death: forget");
+        Check(DecideMeshRecord(true, true, true, false) == MeshRecordAction::Forget,
+              "SceneManager changed: forget without touching");
+
+        Check(DrawEllipse(SpecialKind::Cloak, false), "uncovered cloak draws the ellipse");
+        Check(!DrawEllipse(SpecialKind::Cloak, true), "mesh-covered cloak draws no ellipse");
+        Check(!DrawEllipse(SpecialKind::RedField, true), "mesh-covered RED draws no ellipse");
+        Check(!DrawEllipse(SpecialKind::None, false), "no special, no ellipse");
+
+        Check(NextGameGroup(0, 0) == 0, "cloaked unit: the game's group 0");
+        Check(NextGameGroup(0, 7) == 7, "forced unit: the game's group 7");
+        Check(NextGameGroup(7, kMeshRenderQueueGroup) == 7, "a frame without a sim tick keeps the remembered group");
+    }
+}
+
 int main()
 {
     Decode();
@@ -193,5 +231,6 @@ int main()
     OwnCraft();
     Fade();
     Projection();
+    MeshMethod();
     return OpenShimTest::ExitCode();
 }
