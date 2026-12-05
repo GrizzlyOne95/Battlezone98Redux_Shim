@@ -475,3 +475,25 @@ blank, the `[FLAG] wrote lobby preview` line will still be present (PNG created)
 and the fix is to register the generated dir into the correct group (candidates:
 the group holding `BZ_ASSETS_CORE/common/ui`, or the "Modable" mod group seen in
 BZOgreLogfile) rather than "General".
+
+## 2026-12-05 high-resolution flags (issue #1110)
+
+Audit: the network payload is fixed at slot `0x0D`, 256 bytes (64x32, 1 bpp),
+and legacy clients read nothing else, so it stays as is. There is no network
+transfer of source art; flags are matched locally.
+
+- Any flag source larger than 64x32 in either dimension is "high-res". Its
+  legacy mask is still sent as before (aspect-fit into 2:1 instead of
+  stretched; legacy-size sources keep the exact stretch, so every existing
+  payload is byte-identical).
+- When the flag catalogue loads (lobby), `lobby_ui.cpp` indexes the local flags folder: header
+  size probe for every source, legacy mask + FNV hash only for high-res ones.
+  A received payload whose hash matches renders that local source as a
+  256x128 (sources up to 256 wide-equivalent) or 512x256 smooth-coverage TGA,
+  still white with alpha, on the same 2x1 m quad (built once per hash and cached). Players without the file,
+  or on older OpenShim builds, see the 64x32 mask.
+- Materials now use mipmaps (`texture flag.tga 2d unlimited`, clamp).
+  Legacy masks: `filtering linear point linear` (unchanged up close, no
+  distance shimmer). High-res: `filtering anisotropic`, `max_anisotropy 8`.
+  Runtime material/texture files are rewritten once per hash per session.
+- The lobby preview draws high-res sources at the full 192x96 field.
