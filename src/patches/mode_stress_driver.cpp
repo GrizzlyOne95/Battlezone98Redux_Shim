@@ -800,8 +800,8 @@ namespace BZROpenShim
                     if (!buttons[i])
                         continue;
                     saved[i] = *reinterpret_cast<void* const*>(static_cast<uint8_t*>(buttons[i]) + kButtonClickSlotOffset);
+                    swapped[i] = true;  // before the call, so a fault inside it still restores the slot
                     g_BzrFn_SetOnClick(buttons[i], reinterpret_cast<void*>(kUiRecorders[i]));
-                    swapped[i] = true;
                 }
                 reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMousePressAddr))(x, y, 0);
                 reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMouseReleaseAddr))(x, y, 0);
