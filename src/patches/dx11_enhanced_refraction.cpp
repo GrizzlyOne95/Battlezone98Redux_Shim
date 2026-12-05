@@ -1262,12 +1262,29 @@ namespace BZROpenShim
         // Ogre walks the scene, so the mesh group set here is the one the
         // frame renders with. Scene objects may be created and destroyed here
         // (the scene mutation drain uses the same point).
+        // The lifecycle seam flips g_MissionRunning on the run-state edge to
+        // Started; a launch that is already Started when the seam starts
+        // watching (a direct .bzn launch) never sees that edge, so the live
+        // run state counts too (gpu_skinning.cpp starts the same way).
+        bool MissionRunningNow()
+        {
+            if (g_MissionRunning)
+                return true;
+            int state = 0;
+            if (!Hooks::TryReadBzrRunState(state) || state != Hooks::kBzrRunStateStarted)
+                return false;
+            g_MissionRunning = true;
+            LogShimA(LogLevel::Info, kComponent,
+                "[DX11 Enhanced refraction] mission already running without a start edge; mesh method follows the run state");
+            return true;
+        }
+
         void MeshFrameStarted()
         {
             if (g_ShutdownRequested.load(std::memory_order_acquire))
                 return;
             std::lock_guard<std::mutex> lock(g_RuntimeMutex);
-            const bool enabled = PassAllowed() && g_MissionRunning && g_RegisteredSceneManager && ProfileAllowsPass();
+            const bool enabled = PassAllowed() && MissionRunningNow() && g_RegisteredSceneManager && ProfileAllowsPass();
             if (!enabled)
             {
                 RefractionMesh::Update(nullptr, 0, false);
@@ -1285,6 +1302,16 @@ namespace BZROpenShim
                 s_candidates[i].seed = s_units[i].seed;
             }
             RefractionMesh::Update(s_candidates, count, true);
+            // One line per run if units qualify but none took the mesh path,
+            // so a silent ellipse fallback shows up in the log.
+            static bool s_fallbackLogged = false;
+            if (count > 0 && !RefractionMesh::WantsSceneCopy() && !s_fallbackLogged)
+            {
+                s_fallbackLogged = true;
+                LogShimA(LogLevel::Info, kComponent,
+                    "[DX11 Enhanced refraction] %u unit(s) qualify but none is on the mesh method; ellipse fallback",
+                    static_cast<unsigned>(count));
+            }
         }
 
         void MeshFrameEnded()
