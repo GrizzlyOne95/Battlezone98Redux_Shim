@@ -20,6 +20,8 @@ namespace BZROpenShim::GasRecordGuard
     constexpr size_t kModOffset = 0x28;
     constexpr size_t kEofOffset = 0x2C;
     constexpr size_t kRecordSize = 0x88;
+    // GAS_CTRL template the creator copies to +0x04 (11 dwords).
+    constexpr size_t kCtrlSize = 0x2C;
 
     // Bit per callback slot, in the order bof, mod, eof.
     constexpr unsigned kBofBit = 1u;

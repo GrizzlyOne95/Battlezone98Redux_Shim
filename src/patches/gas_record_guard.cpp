@@ -11,7 +11,7 @@
 
 // Wraps the GAS sound record creator 0x0043AF00, the only place a sound record
 // gets its name and callbacks (called from PlayGlobalSound 0x0043AA30 and
-// ShellStartGASEvent 0x0043AAC0). Two fixes, both ship on:
+// ShellStartGASEvent 0x0043AAC0). Three fixes, all ship on:
 //  - the stock name copy is an unbounded strcpy into the 16-byte field at
 //    +0x04; a 32+ character name (Lua StartSound passes any string) lands on
 //    the bof/mod callbacks. Names are bounded to 15 characters first. Longer
@@ -21,6 +21,9 @@
 //    points at executable image memory, so the per-frame update (0x0043ADEE
 //    bof, 0x0043A50C mod) cannot call garbage. Stock only ever sets eof
 //    (0x00438530, 0x0043D3E0, 0x0078ED40, all in .text).
+//  - the template is copied under SEH first; an unreadable one is replaced
+//    by the defaults (NULL) instead of faulting inside the creator after the
+//    record is already on the active list.
 // OPENSHIM_STOCK_GAS_CREATE=1 leaves the creator alone.
 namespace BZROpenShim::Hooks
 {
@@ -96,7 +99,38 @@ namespace BZROpenShim::Hooks
                         count == kLogLimit ? L" (further occurrences not logged)" : L"");
             }
 
-            void* record = reinterpret_cast<FnCreate>(g_Original)(useName, owner, ctrl, scratch);
+            // The creator copies the template after it has allocated the record
+            // and pushed it on the active list; an unreadable template faults
+            // there and leaves a half-built record behind. Copy it here first
+            // and fall back to the defaults (NULL) when it cannot be read.
+            uint8_t ctrlCopy[GasRecordGuard::kCtrlSize] = {};
+            const void* useCtrl = ctrl;
+            bool ctrlUnreadable = false;
+            if (ctrl)
+            {
+                __try
+                {
+                    std::memcpy(ctrlCopy, ctrl, sizeof(ctrlCopy));
+                    useCtrl = ctrlCopy;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    useCtrl = nullptr;
+                    ctrlUnreadable = true;
+                }
+            }
+            if (ctrlUnreadable)
+            {
+                const int count = g_ClearedLogged.fetch_add(1) + 1;
+                if (count <= kLogLimit)
+                    Log(L"[SOUND] record guard: unreadable sound template 0x%08X replaced by defaults "
+                        L"caller=0x%08X%s\n",
+                        static_cast<unsigned>(reinterpret_cast<uintptr_t>(ctrl)),
+                        static_cast<unsigned>(reinterpret_cast<uintptr_t>(_ReturnAddress())),
+                        count == kLogLimit ? L" (further occurrences not logged)" : L"");
+            }
+
+            void* record = reinterpret_cast<FnCreate>(g_Original)(useName, owner, useCtrl, scratch);
             if (record)
             {
                 uintptr_t cleared[3] = {};
