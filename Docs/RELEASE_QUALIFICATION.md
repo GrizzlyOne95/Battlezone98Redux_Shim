@@ -25,6 +25,7 @@ The candidate must pass the repository's normal Build Win32 workflow, including:
 - INI/config tests
 - complete CTest regression suite
 - DX11 Enhanced FXAA shader compilation
+- DX11 Enhanced special refraction shader compilation
 - Release | Win32 MSBuild
 - release output/hash verification
 
