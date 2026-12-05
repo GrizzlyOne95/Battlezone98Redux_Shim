@@ -180,6 +180,7 @@
     <ClCompile Include="src\patches\bzrnet_settings.cpp" />
     <ClCompile Include="src\patches\community_key_auth.cpp" />
     <ClCompile Include="src\patches\community_key_secret.cpp" />
+    <ClCompile Include="src\patches\career_accuracy.cpp" />
     <ClCompile Include="src\patches\career_stats.cpp" />
     <ClCompile Include="src\patches\career_screen.cpp" />
     <ClCompile Include="src\patches\bans_screen.cpp" />
@@ -312,6 +313,7 @@
     <ClCompile Include="src\patches\fullscreen_mode_choice.cpp" />
     <ClCompile Include="src\patches\dxgi_flip_model.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_fxaa.cpp" />
+    <ClCompile Include="src\patches\dx11_enhanced_refraction.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
     <ClCompile Include="src\patches\frame_bridge_camera_observer.cpp" />
@@ -589,6 +591,9 @@
     <ClInclude Include="include\frame_bridge_camera.h" />
     <ClInclude Include="include\frame_bridge_camera_observer.h" />
     <ClInclude Include="include\dx11_enhanced_fxaa_resources.h" />
+    <ClInclude Include="include\dx11_enhanced_refraction.h" />
+    <ClInclude Include="include\dx11_enhanced_refraction_policy.h" />
+    <ClInclude Include="include\dx11_enhanced_refraction_resources.h" />
     <ClInclude Include="include\options_ui_l10n.h" />
     <ClInclude Include="include\options_ui_l10n_resources.h" />
     <ClInclude Include="include\fracture_interior_resources.h" />
@@ -743,6 +748,7 @@
       <PreprocessorDefinitions>OPENSHIM_MODULE_PLUGIN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ResourceCompile>
     <ResourceCompile Include="dx11_enhanced_fxaa.rc" />
+    <ResourceCompile Include="dx11_enhanced_refraction.rc" />
     <ResourceCompile Include="options_ui_l10n.rc" />
     <ResourceCompile Include="database_content.rc" />
     <ResourceCompile Include="fracture_interior_textures.rc" />
@@ -751,6 +757,7 @@
     </ResourceCompile>
     <None Include="src\winmm.def" />
     <None Include="shaders\dx11_enhanced_fxaa.hlsl" />
+    <None Include="shaders\dx11_enhanced_refraction.hlsl" />
     <None Include="src\patches\bzr_options_registry.inc" />
     <None Include="src\patches\bzr_options_categories.inc" />
     <None Include="resources\localization\openshim_localization.csv" />

@@ -81,7 +81,10 @@ param(
     # A caller that already holds bzr_livetest.lock (tools/Build-DxbcSeedPack.ps1)
     # passes the lock file's exact contents: the run then uses that lock instead
     # of taking one, and leaves it in place for the caller to remove.
-    [string]$HeldLockToken = ''
+    [string]$HeldLockToken = '',
+    # Steam and GOG are separate installs: with -AllowRunning a game running from
+    # the OTHER install does not block this run. A game from this -GameRoot always does.
+    [switch]$AllowRunning
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
@@ -118,7 +121,9 @@ function Get-ModeStressPlan([string]$Path) {
         $tok = @($line -split '\s+')
         switch ($tok[0]) {
             'loop' { $loops = [int]$tok[1] }
-            'shell' { $steps += [pscustomobject]@{ kind = 'shell'; arg = '-'; seconds = [int]$tok[1] } }
+            { $_ -in @('shell', 'qsave', 'qload') } {
+                $steps += [pscustomobject]@{ kind = $tok[0]; arg = '-'; seconds = [int]$tok[1] }
+            }
             { $_ -in @('mission', 'ia', 'mp_host', 'ui') } {
                 $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2] }
             }
@@ -413,11 +418,13 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         $ev = if ($tl.steps.ContainsKey($i)) { $tl.steps[$i].events } else { [ordered]@{} }
         $reasons = @()
         $status = 'PASS'
+        # qsave/qload hold from "saved"/"reloaded" instead of "ready".
+        $readyMarker = switch ($s.kind) { 'qsave' { 'saved' } 'qload' { 'reloaded' } default { 'ready' } }
         $fail = @($tl.fails | Where-Object { $_.step -eq $i })
         if ($fail.Count) { $status = 'FAIL'; $reasons += @($fail | ForEach-Object { $_.reason }) }
         elseif (-not $ev.Contains('begin')) { $status = 'NOT-RUN'; $reasons += 'no begin marker' }
         elseif (-not $ev.Contains('end')) { $status = 'FAIL'; $reasons += 'no end marker' }
-        elseif (-not $ev.Contains('ready')) { $status = 'FAIL'; $reasons += 'no ready marker' }
+        elseif (-not $ev.Contains($readyMarker)) { $status = 'FAIL'; $reasons += "no $readyMarker marker" }
         $stepCrash = @($crashes | Where-Object { $_.step -eq $i })
         if ($stepCrash.Count) { $status = 'FAIL-CRASH'; $reasons += @($stepCrash | ForEach-Object { "crash dump $($_.file)" }) }
         $limitMs = $StallFailSeconds * 1000
@@ -436,9 +443,10 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         $flames = [ordered]@{ ok = ($stepFlames.Count - $flameFails.Count); fail = $flameFails.Count
             failing = @($flameFails | ForEach-Object { $_.line }) }
         $holdSeconds = $null
-        if ($ev.Contains('ready') -and $ev.Contains('end')) { $holdSeconds = [Math]::Round(($ev['end'] - $ev['ready']).TotalSeconds, 1) }
+        if ($ev.Contains($readyMarker) -and $ev.Contains('end')) { $holdSeconds = [Math]::Round(($ev['end'] - $ev[$readyMarker]).TotalSeconds, 1) }
         $loadSeconds = $null
-        if ($ev.Contains('launched') -and $ev.Contains('ready')) { $loadSeconds = [Math]::Round(($ev['ready'] - $ev['launched']).TotalSeconds, 1) }
+        $loadStart = if ($s.kind -eq 'qload') { 'load-requested' } else { 'launched' }
+        if ($ev.Contains($loadStart) -and $ev.Contains($readyMarker)) { $loadSeconds = [Math]::Round(($ev[$readyMarker] - $ev[$loadStart]).TotalSeconds, 1) }
         $results += [pscustomobject]@{
             index = $i; kind = $s.kind; arg = $s.arg; seconds = $s.seconds; status = $status
             loadSeconds = $loadSeconds; readyToEndSeconds = $holdSeconds; earlyEnd = $ev.Contains('early-end')
@@ -613,7 +621,7 @@ if ($missingMaps.Count) {
 }
 if ($TimeoutMinutes -eq 0) {
     $sec = 300
-    foreach ($s in $steps) { $sec += $s.seconds + $(if ($s.kind -in @('mission', 'ia', 'mp_host')) { 180 } else { 30 }) }
+    foreach ($s in $steps) { $sec += $s.seconds + $(if ($s.kind -in @('mission', 'ia', 'mp_host', 'qload')) { 180 } else { 30 }) }
     $TimeoutMinutes = [int][Math]::Ceiling($sec / 60.0)
 }
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
@@ -621,8 +629,17 @@ if (-not $ReportDir) { $ReportDir = Join-Path $GameRoot "openshim_test_results\m
 New-Item -ItemType Directory -Path (Join-Path $ReportDir 'logs') -Force | Out-Null
 Copy-Item -LiteralPath $PlanPath -Destination (Join-Path $ReportDir 'plan.txt') -Force
 
-if (@(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw 'Refusing to start while another Battlezone process is running'
+$runningGames = @(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue)
+if ($AllowRunning) {
+    # A process whose path can't be read is treated as this install's (fail closed).
+    $rootPrefix = [IO.Path]::GetFullPath($GameRoot).TrimEnd('\') + '\'
+    $runningGames = @($runningGames | Where-Object {
+        -not $_.Path -or $_.Path.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) })
+}
+if ($runningGames.Count -gt 0) {
+    throw ('Refusing to start while another Battlezone process is running (pid {0}){1}' -f
+        (($runningGames | ForEach-Object { $_.Id }) -join ', '),
+        $(if ($AllowRunning) { ' from this install' } else { '; pass -AllowRunning if it is the other install' }))
 }
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
 if ($HeldLockToken) {
@@ -649,7 +666,7 @@ try {
     $env:BZR_FORCE_WINDOWED = $null
     . "$PSScriptRoot\BZRHarness.ps1"
     $env:OPENSHIM_NEVER_ACTIVATE = '1'
-    Assert-BZRSafeToLaunch
+    Assert-BZRSafeToLaunch -AllowRunning:$AllowRunning
 
     # ogre.cfg: windowed + renderer, behind the harness backup name so a crash of
     # this script is recovered by the next harness run (Restore-BZROrphanedOgreConfig).
@@ -673,6 +690,20 @@ try {
         Set-IniValue (Join-Path $GameRoot 'multi.ini') 'multi' 'syncJoin' '0'
         Set-IniValue (Join-Path $GameRoot $shimIniRel) 'Network' 'NoAuthLan' '1'
         $env:OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON = '1'
+    }
+
+    # qsave overwrites the player's Save\quick.sav: keep it and put it back.
+    if (@($steps | Where-Object { $_.kind -in @('qsave', 'qload') }).Count) {
+        $quickSav = Join-Path $GameRoot 'Save\quick.sav'
+        $quickBak = "$quickSav.modestress-bak"
+        if (Test-Path -LiteralPath $quickBak) { throw "$quickBak exists (an earlier run did not restore it); restore it by hand first" }
+        if (Test-Path -LiteralPath $quickSav) {
+            Copy-Item -LiteralPath $quickSav -Destination $quickBak
+            $iniBackups += [pscustomobject]@{ file = $quickSav; backup = $quickBak }
+        } else {
+            # No player save: the one the run writes is removed afterwards.
+            $iniBackups += [pscustomobject]@{ file = $quickSav; backup = $null }
+        }
     }
 
     $env:OPENSHIM_MODE_STRESS_PLAN = $PlanPath
@@ -820,8 +851,12 @@ try {
     } else {
         if ($ogreTouched) { [void](Restore-BZROrphanedOgreConfig -GameRoot $GameRoot) }
         foreach ($b in $iniBackups) {
-            Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
-            Remove-Item -LiteralPath $b.backup -Force
+            if ($b.backup) {
+                Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
+                Remove-Item -LiteralPath $b.backup -Force
+            } else {
+                Remove-Item -LiteralPath $b.file -Force -ErrorAction SilentlyContinue
+            }
         }
         if (-not $HeldLockToken) { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }
     }

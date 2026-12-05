@@ -27,6 +27,11 @@ namespace BZROpenShim::QuickSave
     // other action's). Does not touch the ini; the caller persists it.
     const char* SetChordText(bool save, const char* text);
 
+    // Queues a QuickSave (true) or QuickLoad (false) exactly as the key chord
+    // does; the next Tick runs it through the same gates (live single-player
+    // mission, enabled) and drops it if no Tick comes within a second.
+    void Request(bool save);
+
     // Runs on the main thread from the AutoSave world-update hook: installs
     // the key filters on first use and executes a pending save/load request.
     void Tick();

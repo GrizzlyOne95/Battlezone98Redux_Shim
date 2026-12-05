@@ -1621,6 +1621,18 @@ TerrainHdManifest = auto
 ; Legacy environment override: OPENSHIM_DX11_ENHANCED_FXAA
 FXAA = 1
 
+; Screen-space refraction for two specials (Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md):
+; a faint untinted shimmer over friendly Phantom VIR (cloaked) units, and a red
+; heat-haze bubble with a ripple ring and brief static around RED Field units.
+; Never reveals an enemy cloak; enemy RED Fields show only in single player.
+; Accepted: 0/1. Default: OFF. Visual only; DX11 with the Enhanced profile only.
+; Runs before FXAA when both are on. Restart required.
+; Exposed on the OpenShim Settings page as "DX11 Refraction".
+; Environment override: OPENSHIM_DX11_ENHANCED_REFRACTION
+; Live-test aid: OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE=1 logs [REFRACT-FLAGS]
+; lines when a unit gains or loses the special state bits.
+SpecialRefraction = 0
+
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
 ; 24-slot budget; directional lights retain producer order so the PSSM sun is

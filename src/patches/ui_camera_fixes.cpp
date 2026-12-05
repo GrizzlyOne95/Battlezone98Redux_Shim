@@ -1083,8 +1083,126 @@ namespace BZROpenShim
         }
 #endif
 
+        // Missing custom loading picture. The same ctor shows the mission
+        // record's +0xB0 loadingBG only when FUN_0048B730(&record+0xB0, "")
+        // (std::string != const char*) at 0x0078BCD5 is true; otherwise it
+        // falls through to the stock picture chosen from the campaign name
+        // (0x0078BD1E: tables 0x008F0660/54/2C, default 0x008F0638). A
+        // loadingBG Ogre cannot locate (e.g. a direct .bzn launch before the
+        // mod folder is mounted) leaves the background material without a
+        // loaded texture, so the layer samples whatever texture was bound
+        // last. Report "empty" for a name no resource group has, so the stock
+        // picture is used instead.
+        using FnEngineStringNotEqual = bool(__cdecl*)(const void* engineString, const char* text);
+        using FnOgreGroupManager = void*(__cdecl*)();
+        using FnOgreResourceExistsAnyGroup = bool(__thiscall*)(void*, const std::string&);
+        static uint32_t g_LoadingScreenBgCompareCallAddr = 0;  // 0x0078BCD5
+        static uint32_t g_EngineStringNotEqualAddr = 0;       // 0x0048B730
+        static FnOgreGroupManager g_LoadingBgOgreGroupManager = nullptr;
+        static FnOgreResourceExistsAnyGroup g_LoadingBgOgreResourceExists = nullptr;
+        static bool g_LoadingScreenBgFallbackInstalled = false;
+
+        // MSVC std::string as the engine lays it out: 16-byte buffer/pointer,
+        // size at +0x10, capacity at +0x14 (inline while capacity <= 15).
+        static bool CopyEngineStringSeh(const void* engineString, char* out, size_t outSize)
+        {
+            __try
+            {
+                const auto* bytes = static_cast<const uint8_t*>(engineString);
+                const uint32_t size = *reinterpret_cast<const uint32_t*>(bytes + 0x10);
+                const uint32_t capacity = *reinterpret_cast<const uint32_t*>(bytes + 0x14);
+                if (size >= outSize || size > capacity)
+                    return false;
+                const char* text = capacity <= 15
+                    ? reinterpret_cast<const char*>(bytes)
+                    : *reinterpret_cast<const char* const*>(bytes);
+                std::memcpy(out, text, size);
+                out[size] = '\0';
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        static bool OgreResourceExistsSeh(const std::string& name, bool& exists)
+        {
+            __try
+            {
+                void* manager = g_LoadingBgOgreGroupManager();
+                if (!manager)
+                    return false;
+                exists = g_LoadingBgOgreResourceExists(manager, name);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        static bool __cdecl LoadingScreenBgNotEmptyHook(const void* loadingBg, const char* text)
+        {
+            if (!reinterpret_cast<FnEngineStringNotEqual>(g_EngineStringNotEqualAddr)(loadingBg, text))
+                return false;
+            char name[260] = {};
+            if (!CopyEngineStringSeh(loadingBg, name, sizeof(name)))
+                return true;
+            const std::string resource(name);
+            bool exists = true;
+            if (!OgreResourceExistsSeh(resource, exists) || exists)
+                return true;
+            static std::string s_lastMissing;
+            if (s_lastMissing != resource)
+            {
+                s_lastMissing = resource;
+                Log(L"[LOADSCREEN] loadingBG '%S' not found -> stock fallback\n", name);
+            }
+            return false;
+        }
+
+        static void InstallLoadingScreenBgFallbackIfPossible()
+        {
+            if (g_LoadingScreenBgFallbackInstalled)
+                return;
+            static int s_bound = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "LoadingScreenBackgroundCompareCall", &g_LoadingScreenBgCompareCallAddr },
+                { "EngineStringNotEqualCStr", &g_EngineStringNotEqualAddr },
+            };
+            if (!BindUiCameraRows("Loading screen picture fallback", rows, s_bound))
+                return;
+            if (!g_LoadingBgOgreGroupManager || !g_LoadingBgOgreResourceExists)
+            {
+                g_LoadingBgOgreGroupManager = ResolveOgreProc<FnOgreGroupManager>(
+                    "?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
+                g_LoadingBgOgreResourceExists = ResolveOgreProc<FnOgreResourceExistsAnyGroup>(
+                    "?resourceExistsInAnyGroup@ResourceGroupManager@Ogre@@QAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                if (!g_LoadingBgOgreGroupManager || !g_LoadingBgOgreResourceExists)
+                    return;
+            }
+            if (!RedirectCallTarget(g_LoadingScreenBgCompareCallAddr,
+                                    g_EngineStringNotEqualAddr,
+                                    reinterpret_cast<uintptr_t>(LoadingScreenBgNotEmptyHook)))
+            {
+                static bool s_loggedRedirectFailure = false;
+                if (!s_loggedRedirectFailure)
+                {
+                    s_loggedRedirectFailure = true;
+                    Log(L"[LOADSCREEN] Failed redirecting loading picture check at 0x%08X\n",
+                        static_cast<uint32_t>(g_LoadingScreenBgCompareCallAddr));
+                }
+                return;
+            }
+            g_LoadingScreenBgFallbackInstalled = true;
+            Log(L"[LOADSCREEN] Installed loading picture fallback call=0x%08X\n",
+                static_cast<uint32_t>(g_LoadingScreenBgCompareCallAddr));
+        }
+
         void InstallLoadingScreenMissionFixIfPossible()
         {
+            InstallLoadingScreenBgFallbackIfPossible();
             if (!g_LoadingScreenMissionFixEnabled || g_LoadingScreenMissionFixInstalled)
                 return;
             static int s_bound = 0;

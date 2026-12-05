@@ -1,0 +1,3 @@
+#pragma once
+
+#define IDR_DX11_ENHANCED_REFRACTION_HLSL 4303
