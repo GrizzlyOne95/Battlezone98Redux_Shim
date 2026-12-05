@@ -251,6 +251,16 @@ namespace
         ini.Set("General", "MapListLetterJump", "1");
         Check(Mapped(ini, "OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP") == "0", "MapListLetterJump = 1 reads as DISABLE=0");
 
+        // MissionListWheelScroll: inverted switch.
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "<none>",
+              "unset MissionListWheelScroll keeps the code default");
+        ini.Set("General", "MissionListWheelScroll", "0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "1",
+              "MissionListWheelScroll = 0 reads as DISABLE=1");
+        ini.Set("General", "MissionListWheelScroll", "1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "0",
+              "MissionListWheelScroll = 1 reads as DISABLE=0");
+
         // PathBlockFaces: inverted switch, trace from [Diagnostics].
         Check(Mapped(ini, "OPENSHIM_DISABLE_PATH_BLOCK_FACES") == "<none>", "unset PathBlockFaces keeps the code default");
         ini.Set("General", "PathBlockFaces", "0");

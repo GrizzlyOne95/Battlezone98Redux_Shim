@@ -20,6 +20,8 @@ Adding a patch normally requires both:
 1. A `scripts/patches.json` entry: `patches` for a scanned site or `globals` for a direct address.
 2. An entry in the patch list in `include/patches.h`.
 
+Also add the patch's row to `Docs/STRESS_COVERAGE.md` in the same PR; CTest `stress_coverage_manifest_check` fails without it.
+
 If the patch needs a hook target, add its `p.name == "..."` branch in `src/engine/patcher.cpp`. Every `HookEngine::ResolveNamedAddress("Name")` call also needs a matching `resolves` entry.
 
 An entry present only in `patches.json` is never walked and produces no runtime diagnostic. An entry present only in `patches.h` resolves to zero and logs `[STALE-CONFIG]`. `tests/patch_registration_tests.cpp` checks both directions for `patches` and `globals` entries, and every `ResolveNamedAddress` literal anywhere under `src/`; run the test suite after changing either file. A `globals` entry kept deliberately unwalked carries a `"parked"` key giving the reason; the test fails if a parked entry is also listed.

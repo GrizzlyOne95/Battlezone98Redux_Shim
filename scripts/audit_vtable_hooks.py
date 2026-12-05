@@ -93,6 +93,8 @@ HOOKS = [
     ("TurretTankGetCommand", "TurretTankGetCommand", [VT("TurretTankVtable", 13)]),
     ("CraftGetCommand (DaywreckerDefence)", "CraftGetCommand", [VT(f"{c}Vtable", 13) for c in CRAFT_GETCOMMAND]),
     ("TurretTankUpdateModeList", "TurretTankUpdateModeList", [VT("TurretTankVtable", 23)]),
+    ("SelectlistWheel", "UiViewOnWheel", [VT("SelectlistVtable", 3)],
+     "Only cUI_Selectlist scrolls on the wheel; every other cUI_View subclass keeps the stock forward-to-children handler"),
     ("TurretTankProcessInitAttack", "TurretTankProcessInitAttack",
      [VT(f"TurretTank{s}Vtable", 24) for s in ("Process", "Friend", "Enemy")]),
     ("ProducerFinishBuild", "ProducerFinishBuild",

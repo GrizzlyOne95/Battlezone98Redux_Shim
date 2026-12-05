@@ -5028,6 +5028,12 @@
       "identity": "push 1 alignment for the pilot value string."
     },
     {
+      "name": "CockpitTimerNormalAnchorYLoad",
+      "address": "0x0049A76C",
+      "expected": "8B 85 78 FF FF FF 89 45 B0 EB 58",
+      "identity": "CockpitTimer render (0x0049A3B0) non-VR branch: mov eax,[ebp-0x88] loads the bottom-anchored y (H - 30*sy - digitH), stored to the anchor at [ebp-0x50], then jmp past the VR branch. LegacyMissionTimer rewrites the load to xor eax,eax so the anchor is 0, BZ 1.5 CockpitTimer::Render placement."
+    },
+    {
       "name": "ScriptCanBuild",
       "address": "0x005CB4E0",
       "expected": "55 8B EC 83 EC 08 8B 45 08",
@@ -8504,6 +8510,18 @@
       "address": "0x007CB540",
       "expected": "55 8B EC 51 56 89 4D FC 8B 4D FC 81 C1 68 01 00 00 E8 FA FB E9 FF 8B F0 8B 4D FC 81 C1 5C 01 00",
       "identity": "Released GOG 2.2.301 cUI_Selectlist scroll down thiscall(this): increments +0x150 while below item count (vector +0x168, 0x1C-byte elements) minus visible rows (vector +0x15C), then calls the refresh 0x007CB400."
+    },
+    {
+      "name": "SelectlistVtable",
+      "address": "0x008A08B0",
+      "kind": "data",
+      "identity": "RTTI .?AVcUI_Selectlist@@ vtable; slot 3 (+0x0C, 0x008A08BC) is the mouse wheel handler, inherited from cUI_View (0x007D23B0). SelectlistWheel replaces that slot."
+    },
+    {
+      "name": "UiViewOnWheel",
+      "address": "0x007D23B0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D F8 81 C1",
+      "identity": "Released GOG 2.2.301 cUI_View mouse wheel bool thiscall(int delta), ret 4: forwards the delta to each child (vector +0x12C) slot 3 and returns 0 if none handles it. Inherited by cUI_Selectlist and every shell screen except cUI_Multiplayer_Create (0x00799770). Reached from the UI root wheel dispatcher 0x007C6B00."
     },
     {
       "name": "SimLoopRunning",

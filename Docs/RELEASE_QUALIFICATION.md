@@ -179,6 +179,8 @@ Acceptance:
 - no FAIL-LOG: every flagged line is either fixed or added to the allowlist with a written reason, never a
   blanket pattern; review any change in allowlisted counts against the previous candidate
 
+What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
+
 ## Steam 2.2.301
 
 Test the exact same release candidate files on the supported Steam executable.
