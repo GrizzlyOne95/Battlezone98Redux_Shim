@@ -16,6 +16,13 @@
 // call this sets that bit, as typing the cheat would. Tries once a second, from OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS (default 5000)
 // after a player first exists, at most 10 times per player object, and stops
 // for that player once satellite is active (leaving it again is not undone).
+// Once satellite is active it writes the satellite zoom (OverView +0x40;
+// larger is CLOSER, stock range 2.0-8.0, default 4.0) every frame for
+// OPENSHIM_TEST_SATELLITE_ZOOM_MS (default 120000; 0 = off), as
+// OPENSHIM_TEST_SATELLITE_ZOOM (default 2.0, the widest), so wide rings fit
+// on screen, as holding '-' would. Setting the stock zoom-key bytes from here
+// (0x009198F0..F2, polled by the zoom step 0x00587B90) had no effect in a
+// live run, so the float is written directly.
 // Single player only. Driver: TickTestSatelliteView, from
 // RunDeferredSceneMutations (frame start, outside render traversal; where the
 // RTS follow camera also drives OverView), not from inside the sim.
@@ -25,6 +32,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 
@@ -57,10 +65,18 @@ namespace BZROpenShim
             FnViewPlayer g_ViewPlayer = nullptr;
             uintptr_t g_ProfilePtr = 0; // address of the profile pointer
             void* g_Player = nullptr;
+            uintptr_t g_OverView = 0;     // the global OverView (0: zoom not logged)
+            ULONGLONG g_ZoomHoldMs = 120000;
+            ULONGLONG g_ZoomUntil = 0;    // > 0: holding the zoom
+            float g_ZoomBefore = 0.0f;
+            float g_Zoom = 2.0f;          // the stock widest view
+            constexpr size_t kOverViewZoomOffset = 0x40;
             ULONGLONG g_PlayerSeenAt = 0;
             ULONGLONG g_LastAttempt = 0;
             int g_Attempts = 0;
             bool g_Done = false;
+
+            void ReadOverViewSeh(uint32_t byHandle);
 
             void ReadConfig()
             {
@@ -93,8 +109,70 @@ namespace BZROpenShim
                 g_SetViewMode = reinterpret_cast<FnSetViewMode>(static_cast<uintptr_t>(setViewMode));
                 g_ProfilePtr = profile;
                 g_ViewPlayer = reinterpret_cast<FnViewPlayer>(static_cast<uintptr_t>(viewPlayer));
+                char zoom[32] = {};
+                DWORD z = GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_ZOOM", zoom, sizeof(zoom));
+                if (z > 0 && z < sizeof(zoom))
+                {
+                    const float zoomValue = static_cast<float>(std::strtod(zoom, nullptr));
+                    if (zoomValue > 0.0f)
+                        g_Zoom = zoomValue;
+                }
+                z = GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_ZOOM_MS", zoom, sizeof(zoom));
+                if (z > 0 && z < sizeof(zoom))
+                    g_ZoomHoldMs = std::strtoull(zoom, nullptr, 10);
+                // Zoom, optional: the OverView is the `mov ecx, imm32` at +0x10
+                // of OverViewSetObjectByHandle (as rts_commands.cpp).
+                uint32_t byHandle = 0;
+                const HookEngine::EngineRow zoomRows[] = {
+                    {"OverViewSetObjectByHandle", &byHandle},
+                };
+                if (g_ZoomHoldMs > 0 && HookEngine::BindEngineRows("Test satellite zoom", zoomRows))
+                    ReadOverViewSeh(byHandle);
                 g_State = 1;
                 LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] armed delayMs=%llu", g_DelayMs);
+            }
+
+            void ReadOverViewSeh(uint32_t byHandle)
+            {
+                __try
+                {
+                    const uint8_t* site = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(byHandle));
+                    if (site[0x10] == 0xB9)
+                        g_OverView = *reinterpret_cast<const uint32_t*>(site + 0x11);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    g_OverView = 0;
+                }
+            }
+
+            float ReadZoomSeh()
+            {
+                if (!g_OverView)
+                    return std::nanf("");
+                __try
+                {
+                    return *reinterpret_cast<const float*>(g_OverView + kOverViewZoomOffset);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return std::nanf("");
+                }
+            }
+
+            bool WriteZoomSeh()
+            {
+                if (!g_OverView)
+                    return false;
+                __try
+                {
+                    *reinterpret_cast<float*>(g_OverView + kOverViewZoomOffset) = g_Zoom;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
             }
 
             void* SafeGetPlayer()
@@ -180,13 +258,30 @@ namespace BZROpenShim
                 g_LastAttempt = 0;
                 g_Attempts = 0;
                 g_Done = false;
+                g_ZoomUntil = 0;
+            }
+            if (g_ZoomUntil)
+            {
+                // Stop on time, or at once if satellite was left.
+                const bool hold = now < g_ZoomUntil && IsSatelliteOverviewActive();
+                if (!hold || !WriteZoomSeh())
+                {
+                    g_ZoomUntil = 0;
+                    LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] zoom hold ended zoom %.2f -> %.2f",
+                             g_ZoomBefore, ReadZoomSeh());
+                }
+                return;
             }
             if (g_Done)
                 return;
             if (IsSatelliteOverviewActive())
             {
                 g_Done = true;
-                LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] satellite active after %d attempt(s)", g_Attempts);
+                g_ZoomBefore = ReadZoomSeh();
+                LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] satellite active after %d attempt(s) zoom=%.2f",
+                         g_Attempts, g_ZoomBefore);
+                if (g_ZoomHoldMs > 0 && WriteZoomSeh())
+                    g_ZoomUntil = now + g_ZoomHoldMs;
                 return;
             }
             if (now - g_PlayerSeenAt < g_DelayMs || (g_LastAttempt && now - g_LastAttempt < kRetryMs))

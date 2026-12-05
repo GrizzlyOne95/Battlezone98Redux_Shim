@@ -2518,7 +2518,7 @@ namespace BZROpenShim
             }
 
             void LogSatelliteRingDiagSeh(const DiagApi& api, void* ringNode, void* ringManual, void* unitEntity,
-                                         const Vec3& origin, const float centre[3])
+                                         const Vec3& origin, const float centre[3], float radius)
             {
                 const FnDiagParent parent = api.parent;
                 const FnDiagDerived derived = api.derived;
@@ -2555,10 +2555,10 @@ namespace BZROpenShim
                     return;
                 }
                 LogShimA(LogLevel::Info, kComponent,
-                         "[RTSRANGE] satellite diag origin=(%.1f,%.1f,%.1f) centre=(%.1f,%.1f,%.1f) "
+                         "[RTSRANGE] satellite diag radius=%.1f origin=(%.1f,%.1f,%.1f) centre=(%.1f,%.1f,%.1f) "
                          "ringNode=(%.1f,%.1f,%.1f) unitNode=(%.1f,%.1f,%.1f) ringFlags=0x%08X unitFlags=0x%08X "
                          "ringQueue=%d unitQueue=%d",
-                         origin.x, origin.y, origin.z, centre[0], centre[1], centre[2], ring[0], ring[1], ring[2],
+                         radius, origin.x, origin.y, origin.z, centre[0], centre[1], centre[2], ring[0], ring[1], ring[2],
                          unit[0], unit[1], unit[2], ringFlags, unitFlags, ringQueue, unitQueue);
             }
 
@@ -2589,7 +2589,8 @@ namespace BZROpenShim
                     }
                 }
                 LogSatelliteRingDiagSeh(GetDiagApi(), slot.node, slot.manual, entity, origin,
-                                        requests[RM::kFirstSatelliteRingSlot].centre);
+                                        requests[RM::kFirstSatelliteRingSlot].centre,
+                                        requests[RM::kFirstSatelliteRingSlot].radius);
             }
 
             void TickEnabled(float dt)
