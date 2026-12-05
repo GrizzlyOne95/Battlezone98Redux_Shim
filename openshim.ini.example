@@ -281,6 +281,15 @@ MapListModeColors = 0
 ; Env override to disable: OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP
 MapListLetterJump = 1
 
+; Mouse wheel scrolls the shell list under the cursor (Instant Action, custom
+; campaign, load/save and other mission lists). Stock only scrolls the Create
+; Game map list; every other list ignores the wheel. Reuses the lists' own
+; scroll routines. Identity-checked; a mismatch stands it down.
+; Accepted: boolean. Default: ON. Restart required.
+; Exposed on the OpenShim Settings page as "List Wheel Scroll".
+; Env override to disable: OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL
+MissionListWheelScroll = 1
+
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
 ; Redux creates its streaming music buffer without DirectSound's GLOBALFOCUS

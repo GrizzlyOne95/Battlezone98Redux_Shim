@@ -8506,6 +8506,18 @@
       "identity": "Released GOG 2.2.301 cUI_Selectlist scroll down thiscall(this): increments +0x150 while below item count (vector +0x168, 0x1C-byte elements) minus visible rows (vector +0x15C), then calls the refresh 0x007CB400."
     },
     {
+      "name": "SelectlistVtable",
+      "address": "0x008A08B0",
+      "kind": "data",
+      "identity": "RTTI .?AVcUI_Selectlist@@ vtable; slot 3 (+0x0C, 0x008A08BC) is the mouse wheel handler, inherited from cUI_View (0x007D23B0). SelectlistWheel replaces that slot."
+    },
+    {
+      "name": "UiViewOnWheel",
+      "address": "0x007D23B0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D F8 81 C1",
+      "identity": "Released GOG 2.2.301 cUI_View mouse wheel bool thiscall(int delta), ret 4: forwards the delta to each child (vector +0x12C) slot 3 and returns 0 if none handles it. Inherited by cUI_Selectlist and every shell screen except cUI_Multiplayer_Create (0x00799770). Reached from the UI root wheel dispatcher 0x007C6B00."
+    },
+    {
       "name": "SimLoopRunning",
       "address": "0x009183DC",
       "kind": "data",
