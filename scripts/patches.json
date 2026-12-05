@@ -6797,6 +6797,42 @@
       "identity": "CNetGameLobby::IsOwner, __thiscall; GetLobbyOwner (+0x68) of this+0x28 (current lobby id, the add ecx,0x28 here) compared with GetMyID (+0x38). Called first by AssignTeam 0x007468F8"
     },
     {
+      "name": "StagingChatSend",
+      "address": "0x00745FA0",
+      "expected": "55 8B EC 6A FF 68 D0 B6 85 00 64 A1 00 00 00 00",
+      "identity": "CNetGameLobby send-chat entry, __thiscall(const std::string*), ret 4. Called by the staging chat Enter handler 0x00796000 (call at 0x0079603A, ecx = screen+0x1BC) and the room browser 0x0079DD2A; special-cases a leading '~' then calls the broadcast 0x007458A0. OpenShim detours the first 5 bytes (push ebp; mov ebp,esp; push -1) for staging-screen slash commands"
+    },
+    {
+      "name": "NetGameLobbyAddLocalChatLine",
+      "address": "0x00745770",
+      "expected": "55 8B EC 6A FF 68 A0 B5 85 00 64 A1 00 00 00 00",
+      "identity": "CNetGameLobby local chat line, __thiscall(const std::string*), ret 4: logs the line, pushes it to the chat-history deque at this+0x0C (0x00747E10, capped at 1000 by 0x00747F30) and calls 0x007476A0, which refreshes the staging screen (0x00795CD0). Stock callers pass localized notices (e.g. 0x0079DEFA, 0x0073E2D6). The staging chatText widget (reader 0x007CE580) draws GetBzrNetLobby()+0x0C"
+    },
+    {
+      "name": "LobbyPlayerRowNameWriteCall",
+      "address": "0x007A8E43",
+      "expected": "E8 E8 B8 DC FF 83 C4 08 8B 55 8C 0F B6 02 85 C0 0F 84 11 01 00 00 8B 4D 88",
+      "identity": "Inside the staging Player Status row builder FUN_007A8C60 on exact GOG Redux 2.2.301: `lea eax,[ebp-0x28]; push eax; mov ecx,[ebp-0xB0]; push ecx; call 0x00574730; add esp,8` writes the (21-char-truncated) player name into the row stringstream; the guard runs on to `mov ecx,[ebp-0x78]` at 0x007A8E59, which reloads the cUser* (team at +0x80, read at 0x007A8E6B). lobby_screen_hooks.cpp ([Network] LobbyShowTeams) redirects this rel32 to a thunk that writes a team prefix first; the padding loop at 0x007A8F84 measures the whole stream, so the vehicle column stays aligned. Bytes read from the shipped image (dumpbin) 2026-12-05."
+    },
+    {
+      "name": "LobbyPlayerHeaderLocalizeCall",
+      "address": "0x0079821C",
+      "expected": "E8 1F 49 08 00 83 C4 08 50 8B 8D 58 FF FF FF 8B 11 8B 8D 58 FF FF FF 8B 42 3C FF D0",
+      "identity": "Staging screen ctor FUN_00796880 on exact GOG Redux 2.2.301: `push 0x0087BA24 (\"player\"); push 0x0088D91C (\"multi_common\"); call UiLocalize 0x0081CB40; add esp,8; push eax` then the Player Status header label ([ebp-0xA8]) vtbl+0x3C SetText(const char*). lobby_screen_hooks.cpp ([Network] LobbyShowTeams) redirects this rel32 so the header reads \"Team  Player\". Bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "OstreamWriteStdString",
+      "address": "0x00574730",
+      "expected": "55 8B EC 6A FF 68 D8 B7 84 00 64 A1 00 00 00 00",
+      "identity": "ostream* __cdecl operator<<(ostream*, const std::string*) on exact GOG Redux 2.2.301, caller pops (add esp,8 at 0x007A8E48 and 0x007A9185, both in the lobby row builder FUN_007A8C60). LobbyShowTeams' row thunk tail-jumps here with the original arguments. Bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "OstreamWriteCString",
+      "address": "0x004BC590",
+      "expected": "55 8B EC 6A FF 68 C8 9B 84 00 64 A1 00 00 00 00",
+      "identity": "ostream& __cdecl operator<<(ostream&, const char*) on exact GOG Redux 2.2.301, caller pops (add esp,8); FUN_007A8C60 writes its padding spaces (0x0088D764) with it at 0x007A90E9 and the debug miniid/team text at 0x007A8EBE. LobbyShowTeams writes the team prefix with it. Bytes read from the shipped image 2026-12-05."
+    },
+    {
       "name": "NetGameLobbyFindRecord",
       "address": "0x007470B0",
       "expected": "55 8B EC 6A FF 68 5B B8 85 00 64 A1 00 00 00 00",

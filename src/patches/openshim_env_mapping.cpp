@@ -686,6 +686,26 @@ namespace
         {
             return TryReadMappedBool(ini, "Network", "LobbyBanButton", false, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS") ||
+            Equals(name, "BZR_DISABLE_LOBBY_TEAM_BUTTONS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyTeamButtons", true, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") ||
+            Equals(name, "BZR_ENABLE_LOBBY_TEAM_BUTTONS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyTeamButtons", false, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS") ||
+            Equals(name, "BZR_DISABLE_LOBBY_SHOW_TEAMS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyShowTeams", true, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") ||
+            Equals(name, "BZR_ENABLE_LOBBY_SHOW_TEAMS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyShowTeams", false, out);
+        }
         // Persistent per-player mute. Positive key, default ON, so absence keeps
         // the shipped behaviour: a mute is written to mutes.cfg and reapplied on
         // later sessions. Off leaves Redux's own per-process mute alone, which is

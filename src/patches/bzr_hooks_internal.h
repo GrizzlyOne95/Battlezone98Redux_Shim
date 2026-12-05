@@ -1859,6 +1859,8 @@ namespace BZROpenShim
 
         // --- Lobby screen hooks (lobby_screen_hooks.cpp) -----------------------
         void InstallNicknameTextEntryInputHookIfPossible();
+        void InstallStagingChatCommandHookIfPossible();
+        void InstallLobbyShowTeamsIfPossible();
         void InstallMultiCreatePreviewFixIfPossible();
 
         // --- Craft bounds and frustum cull (ogre_entity_frustum_cull.cpp) ------

@@ -166,6 +166,13 @@ namespace
         Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_BAN_BUTTON") == "1", "ENABLE_ name reads the key as written");
         Check(Mapped(ini, "OPENSHIM_DISABLE_LOBBY_BAN_BUTTON") == "0", "DISABLE_ name reads it inverted");
 
+        ini.Set("Network", "LobbyTeamButtons", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") == "1", "team buttons ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_DISABLE_LOBBY_TEAM_BUTTONS") == "0", "team buttons DISABLE_ reads inverted");
+        ini.Set("Network", "LobbyShowTeams", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") == "1", "show teams ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_DISABLE_LOBBY_SHOW_TEAMS") == "0", "show teams DISABLE_ reads inverted");
+
         // A missing ChunkMeshes key means off, not "unmapped" (which read as on).
         Check(Mapped(ini, "OPENSHIM_DISABLE_CHUNK_MESH_PROXY") == "1", "missing ChunkMeshes key disables chunk meshes");
 

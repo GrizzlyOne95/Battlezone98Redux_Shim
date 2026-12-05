@@ -146,6 +146,74 @@ namespace BZROpenShim
         return request;
     }
 
+    // Target team for a one-step move from `currentTeam` by `delta` (-1 = up
+    // towards team 1, +1 = down), or 0 when the current team is not 1-15 or
+    // the step would leave 1-15.
+    inline int LobbyTeamStepTarget(int currentTeam, int delta)
+    {
+        if (currentTeam < kLobbyMinTeam || currentTeam > kLobbyMaxTeam)
+            return 0;
+        const int target = currentTeam + delta;
+        if (target < kLobbyMinTeam || target > kLobbyMaxTeam)
+            return 0;
+        return target;
+    }
+
+    // The staging-lobby chat box (FUN_00745FA0) has no command handling of its
+    // own, so OpenShim takes only the commands it implements there and lets
+    // anything else -- /ban, /mute, /lock and plain chat included -- go out as
+    // stock chat. /ban and /mute stay with the in-game command hook, whose
+    // player id they need.
+    inline bool IsStagingChatCommand(const char* text)
+    {
+        if (!text || text[0] != '/')
+            return false;
+        static const char* const kVerbs[] = { "/help", "/nickname", "/name" };
+        const char* args = nullptr;
+        for (const char* verb : kVerbs)
+            if (LobbyCommandDetail::MatchVerb(text, verb, args))
+                return std::strcmp(verb, "/help") != 0 || LobbyCommandDetail::Trim(args).empty();
+        return ParseLobbyTeamCommand(text).kind != LobbyCommandKind::None;
+    }
+
+    // Player Status row prefix ([Network] LobbyShowTeams): the team number
+    // padded with spaces to kLobbyTeamPrefixChars characters, or that many
+    // spaces when `team` is not a lobby team, so every row's name starts at
+    // the same character. Always NUL-terminates; returns `out`.
+    constexpr size_t kLobbyTeamPrefixChars = 5;
+    inline char* FormatLobbyTeamPrefix(int team, char* out, size_t capacity)
+    {
+        if (!out || capacity == 0)
+            return out;
+        size_t n = 0;
+        if (team >= kLobbyMinTeam && team <= kLobbyMaxTeam)
+        {
+            if (team >= 10 && n + 1 < capacity)
+                out[n++] = static_cast<char>('0' + team / 10);
+            if (n + 1 < capacity)
+                out[n++] = static_cast<char>('0' + team % 10);
+        }
+        while (n < kLobbyTeamPrefixChars && n + 1 < capacity)
+            out[n++] = ' ';
+        out[n] = '\0';
+        return out;
+    }
+
+    // Lobby-screen buttons: move the selected player (cUser miniid) one team
+    // by `delta` (-1 / +1), swapping with the holder of the target team.
+    // Same guards as the /swap command; reports via the chat log.
+    bool LobbyTeamStepSelected(uint16_t selectedMiniId, int delta);
+
+    // True while the MP staging lobby screen exists (screen global
+    // 0x0094555C). The W/M/K helper global 0x009456D0 is never cleared, so
+    // anything that reads the player list must check this first.
+    bool LobbyStagingScreenLive();
+
+    // CNetGameLobby::IsOwner (0x00742CF0) on the live BZRNet lobby, through
+    // the same guarded rows as the commands. False when anything is unbound
+    // or unreadable (fail closed).
+    bool LobbyLocalIsOwner();
+
     // Handles /team, /swap and /host from the multiplayer command hook.
     // Returns true when the command was one of these (handled or refused,
     // with a chat-log line either way); false lets the next handler run.
