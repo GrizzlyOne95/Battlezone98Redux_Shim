@@ -17,6 +17,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <array>
 #include <cstdint>
@@ -214,6 +215,12 @@ namespace BZROpenShim
                 return;
             }
             g_CommunityKeyHookDone = true;
+            // The serializer it checks the call against is a literal address.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Community identity key"))
+            {
+                LanNoAuth::InstallIfPossible(false);
+                return;
+            }
 
             uint32_t serializeRow = 0, contentLocal = 0, jsonIndex = 0, jsonAssign = 0, stringCtor = 0, stringDtor = 0;
             const HookEngine::EngineRow rows[] = {

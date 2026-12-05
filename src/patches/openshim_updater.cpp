@@ -18,6 +18,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 #include <process.h>
 #include <wincrypt.h>
 
@@ -1084,6 +1085,9 @@ namespace BZROpenShim
         bool InNetworkSession()
         {
             if (Hooks::ReadLocalPlayerNetIdValue() != 0)
+                return true;
+            // The multiplayer byte is a literal address; without it, fail closed.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Updater auto-stage MP check"))
                 return true;
             __try
             {

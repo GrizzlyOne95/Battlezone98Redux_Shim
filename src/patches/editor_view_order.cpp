@@ -59,6 +59,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <cctype>
 #include <cstdint>
@@ -280,6 +281,9 @@ namespace BZROpenShim
     void ApplyEditorOverheadPlacementOrderFix()
     {
         if (!ReadEnabledFromUserConfig())
+            return;
+        // Both registration sites are literal addresses.
+        if (!ReferenceBuild::LiteralAddressesApply("Editor overhead placement order"))
             return;
 
         // Both guards plaintext: the image is already decrypted (GOG).

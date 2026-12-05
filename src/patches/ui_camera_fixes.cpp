@@ -45,6 +45,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include <Windows.h>
+#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -361,6 +362,9 @@ namespace BZROpenShim
                 return;
             InstallScrollTextScaleFixIfPossible();
             if (g_BriefingPageStrideFixInstalled)
+                return;
+            // The pushed literal strings it retargets are literal addresses.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Briefing page stride fix"))
                 return;
             static int s_bound = 0;
             const HookEngine::EngineRow rows[] = {

@@ -31,6 +31,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -298,6 +299,9 @@ namespace BZROpenShim
                 return;
             attempted = true;
 
+            // WndProc branches and flags are literal addresses.
+            if (!ReferenceBuild::LiteralAddressesApply("Background run"))
+                return;
             if (!SignaturesMatch())
                 return;
 

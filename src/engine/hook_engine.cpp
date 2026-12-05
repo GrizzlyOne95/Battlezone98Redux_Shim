@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <algorithm>
@@ -708,25 +709,9 @@ namespace HookEngine
 
     namespace
     {
-        // Link timestamp of the build the literal addresses in feature code
-        // were taken from: Redux 2.2.301. GOG and Steam ship the same link
-        // (same timestamp and PDB GUID); Steam only wraps it in SteamStub.
-        constexpr uint32_t kLiteralReferenceStamps[] = { 0x58D9D6CC };
-
         std::once_flag g_EffectiveOnce;
         std::string g_EffectiveText;
         BuildInfo g_BuildInfo;
-
-        uint32_t RunningExeStamp()
-        {
-            const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-            if (!base) return 0;
-            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-            if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
-            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
-            if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
-            return nt->FileHeader.TimeDateStamp;
-        }
 
         BuildMatch ToBuildMatch(BZROpenShim::BuildOverlay::Match match)
         {
@@ -741,7 +726,7 @@ namespace HookEngine
 
         void LoadEffectivePatches()
         {
-            g_BuildInfo.exeStamp = RunningExeStamp();
+            g_BuildInfo.exeStamp = BZROpenShim::ReferenceBuild::RunningExeStamp();
             const std::string path = FindPatchesJsonPath();
             if (path.empty()) return;
             std::string text;
@@ -804,10 +789,8 @@ namespace HookEngine
 
     bool IsReferenceBuild()
     {
-        const uint32_t stamp = GetBuildInfo().exeStamp;
-        for (uint32_t s : kLiteralReferenceStamps)
-            if (s == stamp) return true;
-        return false;
+        // reference_build.h owns the rule; this is its silent form.
+        return BZROpenShim::ReferenceBuild::LiteralAddressesApply();
     }
 
     bool IsKnownBuild()

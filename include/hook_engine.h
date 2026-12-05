@@ -200,6 +200,9 @@ namespace HookEngine
     // True when the running exe is the build that the addresses still written
     // as literals in feature code were taken from. A feature built on such a
     // literal must stand down when this is false: no patches.json can move it.
+    // Silent form of ReferenceBuild::LiteralAddressesApply (reference_build.h);
+    // installers call that one with their subsystem name so a stand-down is
+    // logged.
     bool IsReferenceBuild();
 
     // True when patches.json describes the running exe (its base entries or

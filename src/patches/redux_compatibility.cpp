@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 #include "startup_file_sha256.h"
 
 #include <array>
@@ -33,8 +34,6 @@ namespace BZROpenShim
         bool g_LocaleApplied = false;
         bool g_BznApplied = false;
         bool g_TrnApplied = false;
-        constexpr char kGogSha256[] = "8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413";
-        constexpr char kSteamSha256[] = "D298782FC9A13EDB0665DB934110440C45461031DB5F7FE1A76C8784B61CC90D";
 
         using LanguageInitializer = int (__cdecl*)();
         using ReduxFwrite = size_t (__cdecl*)(const void*, size_t, size_t, void*);
@@ -322,6 +321,10 @@ namespace BZROpenShim
     {
         ReduxCompatibilityGate gate;
         gate.steam = steam;
+        // The sites below are RVAs of the reference build and the hash names
+        // its exact files; on any other build neither can be right.
+        if (!ReferenceBuild::LiteralAddressesApply("Redux compatibility (locale/TRN/BZN)"))
+            return gate;
         HMODULE module = GetModuleHandleW(nullptr);
         gate.moduleBase = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(module));
         if (module)
@@ -340,8 +343,7 @@ namespace BZROpenShim
         const DWORD pathLength = GetModuleFileNameW(nullptr, path, MAX_PATH);
         if (pathLength > 0 && pathLength < MAX_PATH)
             TryHashStartupFile(path, gate.sha256, gate.fileSize);
-        const char* expectedHash = steam ? kSteamSha256 : kGogSha256;
-        gate.supportedHash = !gate.sha256.empty() && gate.sha256 == expectedHash;
+        gate.supportedHash = !gate.sha256.empty() && ReferenceBuild::IsReferenceSha256(gate.sha256, steam);
         gate.settledBytes = gate.supportedHash &&
             WaitForSettledCompatibilityBytes(gate.moduleBase, steam);
 

@@ -13,6 +13,12 @@ Read this document for work that changes OpenShim patch sites, named address res
 
 A unique byte sequence is not identity proof. Record independent evidence such as a call site, xref, or decompile in `identity`, then inspect the emitted `[RESOLVE]` line for match count, scanned address, fallback, selected source, and agreement. A sigmaker can produce a robust signature for the wrong function.
 
+### Literal addresses and build overlays
+
+A new exe build is supported by adding a `build_overlays` block (from `reverse_engineering/build_port/port_patches.py`); only `patches.json` addresses follow it. Code that still writes an engine address as a literal, or identifies the exe by SHA-256, must ask `ReferenceBuild::LiteralAddressesApply("Subsystem")` (`include/reference_build.h`) before it installs: true on the base build only, and on any other build it logs one `[BUILD] <Subsystem> stands down` line. Do not add timestamp or hash checks elsewhere.
+
+Do not add new literals. CTest `engine_literal_ratchet` (`scripts/check_engine_literals.py`) scans `src/` and `include/` code (not comments or strings) for hex values inside the exe image and fails on any `file:literal` missing from `scripts/engine_literal_allowlist.txt`; add a `patches.json` `engine_addresses`/`resolves` row and use `BindEngineRows` instead. When you remove literals, rerun the script with `--write` (stale entries also fail). In-range values that are not addresses (masks, colours, hashes) go in its reviewed `NON_ADDRESS_VALUES` list with a reason.
+
 ## Patch registration checklist
 
 Adding a patch normally requires both:

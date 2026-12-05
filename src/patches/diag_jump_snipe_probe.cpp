@@ -43,6 +43,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include <Windows.h>
+#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -364,6 +365,9 @@ namespace BZROpenShim
         {
             HookEngine::FrameThreadSitesScope frameSites;
             if (!ShouldEnableJumpSnipingProbe() || g_JumpSnipeProbeInstalled)
+                return;
+            // Person::Simulate is a literal address.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Jump-snipe probe"))
                 return;
 
             if (g_PersonSimulateDetour.trampoline && g_BzrFn_PersonSimulate)

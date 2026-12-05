@@ -30,6 +30,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <cmath>
 #include <cstdint>
@@ -250,6 +251,9 @@ namespace BZROpenShim
         void InstallSniperEjectAimFixIfPossible()
         {
             if (!g_SniperEjectAimFixEnabled || g_SniperEjectAimFixInstalled)
+                return;
+            // The profile global it reads is a literal address.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Sniper eject aim fix"))
                 return;
             static int s_bound = 0;
             if (s_bound < 0)

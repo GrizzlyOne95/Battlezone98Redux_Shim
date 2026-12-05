@@ -16,6 +16,7 @@
 #include "patcher.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <cstdint>
 #include <cstring>
@@ -188,6 +189,9 @@ namespace BZROpenShim::ScreenFlash
     bool VerifyCallSite(unsigned long site, int maxAttempts, unsigned delayMs)
     {
         if (site >= kCallSiteCount)
+            return false;
+        // Call sites and callees are literal addresses (screen_flash.h).
+        if (!ReferenceBuild::LiteralAddressesApply("Screen flash"))
             return false;
         if (maxAttempts < 1)
             maxAttempts = 1;

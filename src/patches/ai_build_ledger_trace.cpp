@@ -32,6 +32,7 @@
 #include "shim_log.h"
 
 #include <windows.h>
+#include "reference_build.h"
 #include <intrin.h>
 #include <cstdint>
 
@@ -306,6 +307,9 @@ namespace BZROpenShim
 
             bool InstallHooks()
             {
+                // The Build_* caller range it filters on is a literal address range.
+                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("AI build ledger trace"))
+                    return false;
                 uint32_t fnBegin = 0, fnEnd = 0, fnStartBuild = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AIBuildConstructionBegin", &fnBegin },

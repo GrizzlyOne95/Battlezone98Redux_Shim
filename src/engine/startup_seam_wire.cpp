@@ -35,6 +35,7 @@ namespace BZROpenShim::StartupSeam
         case 10: return "iat-binding-mismatch";
         case 11: return "iat-protect-failed";
         case 12: return "iat-write-faulted";
+        case 13: return "not-reference-build";
         default: return "unknown";
         }
     }

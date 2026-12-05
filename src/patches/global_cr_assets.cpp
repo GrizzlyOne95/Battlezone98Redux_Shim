@@ -51,6 +51,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 #include <intrin.h>
 
 #include <cstdint>
@@ -387,6 +388,9 @@ namespace BZROpenShim
             {
                 if (g_HooksInstalled)
                     return true;
+                // The MP-builder ranges that keep CR assets out of MP are literal addresses.
+                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Global CR assets"))
+                    return false;
 
                 const uintptr_t clearAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveClearOverlays");
                 const uintptr_t addAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveAddOverlay");

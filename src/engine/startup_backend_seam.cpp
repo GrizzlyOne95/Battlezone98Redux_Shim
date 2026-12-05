@@ -37,6 +37,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <atomic>
 #include <cstdio>
@@ -598,6 +599,7 @@ namespace BZROpenShim::RenderProfiles
             BindingMismatch,
             ProtectFailed,
             SlotWriteFaulted,
+            NotReferenceBuild,
         };
 
         // startup_seam_wire.cpp renders these by number, in both modules.
@@ -605,6 +607,7 @@ namespace BZROpenShim::RenderProfiles
         static_assert(static_cast<uint32_t>(BackendSeamArmStatus::NotAttempted) == 0u, "");
         static_assert(static_cast<uint32_t>(BackendSeamArmStatus::Armed) == 1u, "");
         static_assert(static_cast<uint32_t>(BackendSeamArmStatus::SlotWriteFaulted) == 12u, "");
+        static_assert(static_cast<uint32_t>(BackendSeamArmStatus::NotReferenceBuild) == 13u, "");
 
         std::atomic<BackendSeamArmStatus> s_seamArmStatus {
             BackendSeamArmStatus::NotAttempted
@@ -709,6 +712,14 @@ namespace BZROpenShim::RenderProfiles
             {
                 return FailStartupBackendSeamArm(
                     BackendSeamArmStatus::UnsupportedExecutable);
+            }
+            // The IAT slot, call site and marker below are literal addresses
+            // of the reference build. Silent form: this runs under the loader
+            // lock, and the status is rendered later by the runtime.
+            if (!ReferenceBuild::LiteralAddressesApply())
+            {
+                return FailStartupBackendSeamArm(
+                    BackendSeamArmStatus::NotReferenceBuild);
             }
 
             const auto* dosHeader =
