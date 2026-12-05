@@ -49,6 +49,16 @@ namespace
         CHECK(!MatchesExtra(Extra::StockTro, 2, 8, "999999", "evolve_01.bzn", 'S'));
     }
 
+    void TestCrCoopMeansCrWorkshopId()
+    {
+        CHECK(MatchesExtra(Extra::CrCoop, 2, 4, "3686673790", "bd01cr.bzn", 'S'));
+        CHECK(MatchesExtra(Extra::CrCoop, 2, 4, "3686673790", "misn15.bzn", 'S'));
+        CHECK(!MatchesExtra(Extra::CrCoop, 2, 4, "0", "bd01cr.bzn", 'S'));
+        CHECK(!MatchesExtra(Extra::CrCoop, 2, 4, "36866737900", "bd01cr.bzn", 'S'));
+        CHECK(!MatchesExtra(Extra::CrCoop, 2, 4, "", "bd01cr.bzn", 'S'));
+        CHECK(!MatchesExtra(Extra::CrCoop, 2, 4, nullptr));
+    }
+
     void TestMpiFilters()
     {
         CHECK(MatchesExtra(Extra::MissionMpi, 2, 4, "0", "mp01.bzn", 'M'));
@@ -157,6 +167,7 @@ int main()
     TestFavoritesParsingAndMatching();
     TestModeColors();
     TestUnknownLobbyMapFormatting();
+    TestCrCoopMeansCrWorkshopId();
     TestNoneKeepsEverything();
     TestSearch();
     if (OpenShimTest::FailureCount())
