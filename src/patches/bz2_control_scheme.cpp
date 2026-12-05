@@ -1331,10 +1331,30 @@ namespace BZROpenShim::Hooks
             return {};
         }
 
+        // The engine formats "<folder><map name>" into 260-byte stack buffers
+        // (0x620010, 0x61F1C0, 0x61F650). The BZ2 names are longer than the
+        // stock ones, so refuse a folder whose path would no longer fit.
+        bool Bz2MapPathsFit(const std::string* dirs, size_t dirCount, const char* bz2Name)
+        {
+            for (size_t i = 0; i < dirCount; ++i)
+            {
+                if (!dirs[i].empty() && dirs[i].size() + std::strlen(bz2Name) + 1 > 259)
+                {
+                    Log(L"[BZ2CTRL] map folder path too long for %hs (%u chars); scheme unavailable\n",
+                        bz2Name, static_cast<unsigned>(dirs[i].size()));
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool EnsureBz2MapFiles(std::string& inputPath, std::string& gameKeyPath)
         {
             const std::string inputDirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
             const std::string gameKeyDirs[1] = { MapDirectory(g_GameKeyDirAddr) };
+            if (!Bz2MapPathsFit(inputDirs, 2, kBz2InputMapFileName) ||
+                !Bz2MapPathsFit(gameKeyDirs, 1, kBz2GameKeyMapFileName))
+                return false;
             return EnsureDerivedMapFile(inputDirs, 2, kStockInputMapFileName, kBz2InputMapFileName,
                                         &Policy::BuildBz2InputMapText, inputPath) &&
                    EnsureDerivedMapFile(gameKeyDirs, 1, kStockGameKeyMapFileName, kBz2GameKeyMapFileName,
@@ -1735,12 +1755,27 @@ namespace BZROpenShim::Hooks
 
     std::string Bz2ActiveInputMapPath()
     {
-        return g_MapRedirected ? g_ActiveMapPath : std::string();
+        if (!g_MapRedirected)
+            return {};
+        // Same search order as the engine (primary, then secondary folder):
+        // a copy created later in the primary folder wins over the cached one.
+        const std::string dirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
+        for (const std::string& dir : dirs)
+        {
+            if (!dir.empty() && FileExistsA(dir + kBz2InputMapFileName))
+                return dir + kBz2InputMapFileName;
+        }
+        return g_ActiveMapPath;
     }
 
     std::string Bz2ActiveGameKeyMapPath()
     {
         return g_MapRedirected ? g_ActiveGameKeyMapPath : std::string();
+    }
+
+    bool ClearAndReloadGameKeyTable()
+    {
+        return SafeReloadGameKeyTable();
     }
 
     // Options -> Controls Reset while the scheme is on: rebuilds both BZ2 maps
@@ -1757,7 +1792,7 @@ namespace BZROpenShim::Hooks
         bool wrote = !inputSource.empty() && !gameKeySource.empty();
         if (!wrote)
             Log(L"[BZ2CTRL] reset: stock input.map/gamekey.map not found\n");
-        wrote = wrote && WriteDerivedMapFile(inputSource, g_ActiveMapPath, &Policy::BuildBz2InputMapText, true);
+        wrote = wrote && WriteDerivedMapFile(inputSource, Bz2ActiveInputMapPath(), &Policy::BuildBz2InputMapText, true);
         wrote = wrote && WriteDerivedMapFile(gameKeySource, g_ActiveGameKeyMapPath, &Policy::BuildBz2GameKeyMapText, true);
         const bool reloaded = ReloadKeyMapsLive();
         return wrote && reloaded;

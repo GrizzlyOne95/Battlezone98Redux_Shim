@@ -1557,6 +1557,9 @@ namespace BZROpenShim
         std::string Bz2ActiveInputMapPath();
         // Same for gamekey_bz2.map / gamekey.map.
         std::string Bz2ActiveGameKeyMapPath();
+        // Clears the game-key table, then re-runs the stock gamekey loader.
+        // False if the loader is unbound, faulted or found no file.
+        bool ClearAndReloadGameKeyTable();
         // Options -> Controls Reset while the scheme is on: rebuilds both BZ2
         // maps from the stock maps and reloads them. False if the scheme is
         // off or a write/reload failed.

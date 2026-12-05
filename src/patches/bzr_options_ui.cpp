@@ -4657,7 +4657,9 @@ namespace BZROpenShim
             if (!SetGameKeyBindingPrimaryChord(action, newChord, outError))
                 return false;
 
-            if (g_BzrFn_ReloadGameKeyMap)
+            // The loader adds entries on top of the table; clear it first so
+            // the old chord stops firing.
+            if (!Hooks::ClearAndReloadGameKeyTable() && g_BzrFn_ReloadGameKeyMap)
                 g_BzrFn_ReloadGameKeyMap();
             return true;
         }
