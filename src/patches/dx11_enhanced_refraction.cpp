@@ -66,7 +66,9 @@ namespace BZROpenShim
         // The word the specials set. ImageRefract/RadarDamper::Activate OR
         // their bits into *(special+0x18)+0x14; the owner is the unit's obj76
         // (multiplayer_vehicle_flags.cpp hides flag billboards on obj76+0x14
-        // & 0x600). OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE logs both
+        // & 0x600), and the BZ 1.5 PDB types special+0x18 as _OBJ76*
+        // (ImageRefract::Activate 0x005306FA, obj_set_flag). The trace
+        // OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE logs both
         // candidate words live; if the GameObject word turns out to be the
         // one, flip this constant and nothing else.
         constexpr bool kSpecialFlagsOnObj76 = true;

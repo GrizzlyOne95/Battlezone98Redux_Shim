@@ -65,7 +65,7 @@ When both are on, the refraction always runs first. The FXAA scene listener call
 | --- | --- |
 | Phantom VIR active bits `0x40000400` on the owner's +0x14 word | `ImageRefract::Activate` FUN_004f2d20 ORs them; `ImageRefract::IsActive` FUN_004f2ce0 tests 0x40000000 |
 | RED Field active bits `0x20000001` on the owner's +0x14 word | `RadarDamper::Activate` FUN_005b1d30 |
-| Owner = `*(special+0x18)`, the unit's obj76 (`GameObject+0xF4`) | `multiplayer_vehicle_flags.cpp` hides flag billboards when obj76+0x14 & 0x600, which covers cloaked units. **Verified live with the trace below before shipping.** |
+| Owner = `*(special+0x18)`, the unit's obj76 (`GameObject+0xF4`) | `multiplayer_vehicle_flags.cpp` hides flag billboards when obj76+0x14 & 0x600, which covers cloaked units. Confirmed statically: the BZ 1.5 PDB types the field as `_OBJ76*` (`ImageRefract::Activate` 0x005306FA calls `obj_set_flag(_OBJ76*)` on it and ORs `0x400` into its +0x14). Not yet confirmed with a live activation; the trace below does that. |
 | Position = obj76 matrix posit (+0x20 matrix, doubles) | `TryGetGameObjectWorldPosition` (`path_block.cpp`, `mru_class.cpp`) |
 | Sim to render space: `(x-o.x, y-o.y, -z-o.z)` | `WorldRenderOrigin` row 0x025F8E4C |
 | Bounding radius = `GameObject::GetSphere()+0x0C` | engine row `GameObjectGetSphere` 0x00462400 |
