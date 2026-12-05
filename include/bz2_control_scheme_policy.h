@@ -12,16 +12,23 @@
 //     Plain F1-F10 toggles a group in/out of the active selection (additive).
 //     Ctrl+F1-F10 moves selected units into that group, or enters Split Group
 //     member mode when nothing is selected.
-//   * Unit command menu rows remapped to BZ2 muscle-memory slots:
-//     1 Follow Me, 2 Go To Nav, 3 Attack/Role, 4 Defend, 5 Pick Me Up (Rescue),
-//     6 Hunt, 7-9 BZ1 extras (Get Repair, Get Reload, Cloak/Follow Close/Deploy),
-//     0 Recycle. Producer/Armory/Constructor build pages stay untouched.
+//   * Unit command menu rows remapped to the BZ2 Craft list slots:
+//     1 Go, 2 Go To Nav, 3 class role (Attack / Scavenge / Drop Off / Lay Mines /
+//     Go To Geyser / Build), 4 Hold (Defend), 5 Pick Me Up, 6 Hunt, 9 empty
+//     (BZ2 Bailout has no BZ98 equivalent), 0 Recycle. BZ98-only commands
+//     (Follow Me, Get Repair, Get Reload, Cloak/Decloak, Follow Close) fill the
+//     empty slots 7/8 first, then overflow. Producer/Armory/Constructor build
+//     pages stay untouched.
+//   * BuildBz2InputMapText: derives input_bz2.map from the user's input.map.
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace BZROpenShim::Bz2ControlSchemePolicy
 {
@@ -227,8 +234,18 @@ namespace BZROpenShim::Bz2ControlSchemePolicy
             }
         };
 
-        // Fixed BZ2 muscle-memory slots:
-        placeFirstOf(1, { kModeFollowMe, kModeGoTo });
+        // BZ2 Craft list slots (keys 1..9, 0 = slots 1..10):
+        //   1 Go, 2 Go To Nav, 3 class role, 4 Hold, 5 Pick Me Up, 6 Hunt,
+        //   7/8 empty, 9 Bailout (no BZ98 equivalent), 0 Recycle.
+        placeFirstOf(1, { kModeGoTo });
+        if (out.modes[1] == kModeNone && in.modes[0] == kModeGoTo)
+        {
+            // Stock keeps Go To only in the hidden default slot 0; BZ2 shows it
+            // on key 1. Slot 0 keeps its copy so right-click orders still work.
+            out.modes[1] = kModeGoTo;
+            if (in.enableMask & 1u)
+                out.enableMask |= (1u << 1);
+        }
         placeFirstOf(2, { kModeGoToNav });
         placeFirstOf(3, { kModeAttack, kModeScavenge, kModeLayMines, kModeDropOff, kModeGoToGeyser, kModeBuild });
         placeFirstOf(4, { kModeDefend });
@@ -236,15 +253,27 @@ namespace BZROpenShim::Bz2ControlSchemePolicy
         placeFirstOf(6, { kModeHunt });
         placeFirstOf(10, { kModeRecycle });
 
-        // BZ1-specific extras placed cleanly in BZ2's open slots 7..9:
-        placeFirstOf(7, { kModeGetRepair, kModeDropOff });
-        placeFirstOf(8, { kModeGetReload });
-        placeFirstOf(9, { kModeCloak, kModeDecloak, kModeFollowClose });
-
-        // Place any remaining unplaced modes (e.g., unit with both Cloak and
-        // FollowClose, or a mod-defined mode) into the first open slot in 7..9,
-        // then 1..6.
-        const int overflowOrder[] = { 7, 8, 9, 4, 5, 6, 1, 2, 3 };
+        // BZ98-only commands go to the slots BZ2 leaves empty (7, 8), then
+        // to slot 9 and any free BZ2 slot, never displacing a BZ2 command.
+        const uint32_t extrasPriority[] = { kModeFollowMe, kModeGetRepair, kModeGetReload,
+                                            kModeCloak, kModeDecloak, kModeFollowClose };
+        const int overflowOrder[] = { 7, 8, 9, 4, 5, 6, 3, 2, 1 };
+        auto placeOverflow = [&](int i) {
+            for (int dest : overflowOrder)
+            {
+                if (out.modes[dest] == kModeNone)
+                {
+                    placeAt(i, dest);
+                    return;
+                }
+            }
+        };
+        for (uint32_t m : extrasPriority)
+        {
+            const int idx = findUnplaced(m);
+            if (idx >= 0)
+                placeOverflow(idx);
+        }
         for (int i = 0; i < count; ++i)
         {
             if (entries[i].placed)
@@ -427,5 +456,307 @@ namespace BZROpenShim::Bz2ControlSchemePolicy
             groups[targetGroup].AppendUnique(h);
         }
         return MoveResult::Moved;
+    }
+    // ---- input_bz2.map generation ------------------------------------------
+    //
+    // input.map syntax (engine ReadMappingTable): `name {` opens a block, each
+    // body line is `<+|-> <device> <key>` (all lines in a block are ANDed),
+    // `}` closes it; several blocks with the same name are ORed. `#` lines are
+    // comments. Line endings in the shipped file are mixed, so every kept line
+    // keeps its own EOL and inserted lines use the first line's EOL.
+
+    struct InputMapBlockRule
+    {
+        const char* name;
+        // Body lines without leading tab / EOL, e.g. "+ keyboard\tC".
+        std::vector<const char*> body;
+    };
+
+    namespace InputMapDetail
+    {
+        struct Segment
+        {
+            std::string name;               // empty => plain line(s)
+            std::vector<std::string> lines; // raw lines including EOL
+        };
+
+        inline std::string Trim(const std::string& s)
+        {
+            size_t b = 0;
+            size_t e = s.size();
+            while (b < e && std::isspace(static_cast<unsigned char>(s[b])))
+                ++b;
+            while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1])))
+                --e;
+            return s.substr(b, e - b);
+        }
+
+        // "name {" -> name, else empty.
+        inline std::string BlockOpenName(const std::string& rawLine)
+        {
+            const std::string t = Trim(rawLine);
+            if (t.empty() || t[0] == '#' || t.back() != '{')
+                return {};
+            const std::string n = Trim(t.substr(0, t.size() - 1));
+            if (n.empty())
+                return {};
+            for (char c : n)
+            {
+                if (std::isspace(static_cast<unsigned char>(c)))
+                    return {};
+            }
+            return n;
+        }
+
+        inline std::vector<std::string> SplitLines(const std::string& text)
+        {
+            std::vector<std::string> out;
+            size_t pos = 0;
+            while (pos < text.size())
+            {
+                const size_t nlPos = text.find('\n', pos);
+                if (nlPos == std::string::npos)
+                {
+                    out.push_back(text.substr(pos));
+                    break;
+                }
+                out.push_back(text.substr(pos, nlPos + 1 - pos));
+                pos = nlPos + 1;
+            }
+            return out;
+        }
+
+        inline std::vector<Segment> Parse(const std::string& text)
+        {
+            std::vector<Segment> segs;
+            const std::vector<std::string> lines = SplitLines(text);
+            for (size_t i = 0; i < lines.size(); ++i)
+            {
+                const std::string name = BlockOpenName(lines[i]);
+                if (!name.empty())
+                {
+                    Segment blk;
+                    blk.name = name;
+                    blk.lines.push_back(lines[i]);
+                    size_t j = i + 1;
+                    bool closed = false;
+                    for (; j < lines.size(); ++j)
+                    {
+                        blk.lines.push_back(lines[j]);
+                        if (Trim(lines[j]) == "}")
+                        {
+                            closed = true;
+                            break;
+                        }
+                    }
+                    if (closed)
+                    {
+                        segs.push_back(std::move(blk));
+                        i = j;
+                        continue;
+                    }
+                    // Unterminated block: keep the rest verbatim.
+                    blk.lines.clear();
+                }
+                Segment plain;
+                plain.lines.push_back(lines[i]);
+                segs.push_back(std::move(plain));
+            }
+            return segs;
+        }
+
+        // True if the block has a "+ keyboard <key>" line for `key`.
+        inline bool BlockBindsKeyboard(const Segment& blk, const char* key)
+        {
+            for (size_t i = 1; i + 1 < blk.lines.size(); ++i)
+            {
+                const std::string t = Trim(blk.lines[i]);
+                if (t.empty() || t[0] != '+')
+                    continue;
+                std::string rest = Trim(t.substr(1));
+                if (rest.compare(0, 8, "keyboard") != 0)
+                    continue;
+                rest = Trim(rest.substr(8));
+                if (rest == key)
+                    return true;
+            }
+            return false;
+        }
+
+        inline std::string RenderBlock(const char* name, const std::vector<const char*>& body, const std::string& eol)
+        {
+            std::string s = std::string(name) + " {" + eol;
+            for (const char* line : body)
+                s += std::string("\t") + line + eol;
+            s += "}" + eol;
+            return s;
+        }
+    }
+
+    // Derives the BZ2 Control Scheme key map from the user's input.map text.
+    // Pure text transform; bindings the scheme does not touch stay verbatim.
+    //   cmd_multi      -> LeftShift (was Control)
+    //   deploy         -> C in cockpit (was K)
+    //   weapon_link    -> K (was L; L becomes the native headlight toggle)
+    //   pitch_up       -> UpArrow (was C)
+    //   drop_beacon    -> + N (P kept)
+    //   cycle_beacon   -> Shift+N (was N)
+    //   menu_cycle     -> removed (was LeftShift; collides with cmd_multi)
+    //   weapon_select_0..2 F8/F9/F10 -> removed; group_select_7..9 -> F8/F9/F10
+    inline std::string BuildBz2InputMapText(const std::string& inputMapText)
+    {
+        using namespace InputMapDetail;
+        std::vector<Segment> segs = Parse(inputMapText);
+
+        std::string eol = "\r\n";
+        if (!segs.empty() && !segs.front().lines.empty())
+        {
+            const std::string& first = segs.front().lines.front();
+            if (first.size() >= 1 && first.back() == '\n')
+                eol = (first.size() >= 2 && first[first.size() - 2] == '\r') ? "\r\n" : "\n";
+        }
+
+        const std::vector<InputMapBlockRule> replaceRules = {
+            { "cmd_multi", { "+ keyboard\tLeftShift", "- program\tEditMode" } },
+            { "deploy", { "+ keyboard\tC", "- program\tControlMode", "- program\tEditMode" } },
+            { "weapon_link", { "+ keyboard\tK", "- program\tEditMode" } },
+            { "pitch_up", { "+ keyboard\tUpArrow", "- program\tEditMode" } },
+            { "cycle_beacon", { "+ keyboard\tN", "+ keyboard\tLeftShift", "- program\tEditMode" } },
+        };
+        const std::vector<InputMapBlockRule> addRules = {
+            { "drop_beacon", { "+ keyboard\tN", "- keyboard\tLeftShift", "- program\tEditMode" } },
+        };
+        const char* const groupKeys[3] = { "F8", "F9", "F10" };
+
+        std::vector<Segment> out;
+        out.reserve(segs.size() + 8);
+        std::vector<bool> replaced(replaceRules.size(), false);
+        std::vector<bool> added(addRules.size(), false);
+        bool haveGroup[3] = { false, false, false };
+        for (const Segment& seg : segs)
+        {
+            for (int g = 0; g < 3; ++g)
+            {
+                if (seg.name == "group_select_" + std::to_string(7 + g))
+                    haveGroup[g] = true;
+            }
+        }
+        size_t lastGroupSelect = std::string::npos;
+
+        auto blockSegment = [&](const char* name, const std::vector<const char*>& body) {
+            Segment blk;
+            blk.name = name;
+            blk.lines = SplitLines(RenderBlock(name, body, eol));
+            return blk;
+        };
+
+        for (const Segment& seg : segs)
+        {
+            if (seg.name.empty())
+            {
+                out.push_back(seg);
+                continue;
+            }
+
+            bool handled = false;
+            for (size_t r = 0; r < replaceRules.size(); ++r)
+            {
+                if (seg.name == replaceRules[r].name)
+                {
+                    if (!replaced[r])
+                    {
+                        out.push_back(blockSegment(replaceRules[r].name, replaceRules[r].body));
+                        replaced[r] = true;
+                    }
+                    handled = true; // later blocks of the same command are dropped
+                    break;
+                }
+            }
+            if (handled)
+                continue;
+
+            if (seg.name == "menu_cycle")
+                continue;
+
+            if (seg.name == "weapon_select_0" || seg.name == "weapon_select_1" || seg.name == "weapon_select_2")
+            {
+                bool bindsGroupKey = false;
+                for (const char* k : groupKeys)
+                    bindsGroupKey = bindsGroupKey || BlockBindsKeyboard(seg, k);
+                if (bindsGroupKey)
+                    continue;
+            }
+
+            out.push_back(seg);
+            if (seg.name.compare(0, 13, "group_select_") == 0)
+                lastGroupSelect = out.size() - 1;
+
+            for (size_t r = 0; r < addRules.size(); ++r)
+            {
+                if (!added[r] && seg.name == addRules[r].name)
+                {
+                    Segment sep;
+                    sep.lines.push_back(eol);
+                    out.push_back(sep);
+                    out.push_back(blockSegment(addRules[r].name, addRules[r].body));
+                    added[r] = true;
+                }
+            }
+        }
+
+        // group_select_7..9 after the last existing group_select block (or at end).
+        std::vector<Segment> groupBlocks;
+        for (int g = 0; g < 3; ++g)
+        {
+            if (haveGroup[g])
+                continue;
+            const std::string name = "group_select_" + std::to_string(7 + g);
+            Segment sep;
+            sep.lines.push_back(eol);
+            groupBlocks.push_back(sep);
+            Segment blk;
+            blk.name = name;
+            blk.lines = SplitLines(RenderBlock(name.c_str(), { "+ keyboard\t", "- keyboard\tLeftShift" }, eol));
+            blk.lines[1] = std::string("\t+ keyboard\t") + groupKeys[g] + eol;
+            groupBlocks.push_back(std::move(blk));
+        }
+        if (!groupBlocks.empty())
+        {
+            const size_t at = (lastGroupSelect == std::string::npos) ? out.size() : lastGroupSelect + 1;
+            out.insert(out.begin() + static_cast<std::ptrdiff_t>(at), groupBlocks.begin(), groupBlocks.end());
+        }
+
+        std::vector<Segment> tail;
+        for (size_t r = 0; r < replaceRules.size(); ++r)
+        {
+            if (!replaced[r])
+                tail.push_back(blockSegment(replaceRules[r].name, replaceRules[r].body));
+        }
+        for (size_t r = 0; r < addRules.size(); ++r)
+        {
+            if (!added[r])
+                tail.push_back(blockSegment(addRules[r].name, addRules[r].body));
+        }
+
+        std::string result = "# Generated by OpenShim BZ2 Control Scheme from input.map." + eol +
+                             "# Used instead of input.map while [Gameplay] Bz2ControlScheme is on." + eol +
+                             "# OpenShim never overwrites this file; delete it to regenerate." + eol;
+        for (const Segment& seg : out)
+        {
+            for (const std::string& line : seg.lines)
+                result += line;
+        }
+        if (!tail.empty())
+        {
+            if (!result.empty() && result.back() != '\n')
+                result += eol;
+            for (const Segment& seg : tail)
+            {
+                result += eol;
+                for (const std::string& line : seg.lines)
+                    result += line;
+            }
+        }
+        return result;
     }
 }

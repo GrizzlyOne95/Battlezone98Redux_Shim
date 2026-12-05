@@ -3074,19 +3074,26 @@ GroupStrip = 1
 
 ; Full Battlezone II / BZCC control scheme parity.
 ; Switches the command panel, unit grouping, and keybinds to stock BZ2/BZCC
-; muscle memory without modifying input.map on disk (setting back to 0
-; restores stock BZ98 controls immediately):
+; muscle memory. Setting back to 0 restores stock BZ98 controls immediately;
+; units already sorted into F1-F10 groups stay grouped.
 ;   * Root menu: 1 Recycler, 2 Factory, 3 Armory, 4 Satellite, 5 (and `) Navs.
 ;   * F1-F10 unit groups: Offense, Defense, Utility, and Constructor units are
 ;     decoupled from the number menu and auto-grouped into F1-F10. Plain F1-F10
 ;     toggles groups additively; Ctrl+F1-F10 moves selected units into a group
 ;     or opens Split Group when nothing is selected; ` opens Select Single when
 ;     multiple units are selected.
-;   * Unit order menu remapped to BZ2 slots (4 Defend, 5 Pick Me Up, 6 Hunt,
-;     0 Recycle; Repair/Reload/Cloak/Follow Close in 7-9; build menus unchanged).
-;   * BZ2 keybinds: LeftShift multi-select, C deploy (Ctrl+C satellite center),
-;     K weapon link, L headlights, N drop nav beacon, R radar toggle.
-; Local UI/input only; works in single player and multiplayer.
+;   * Unit order menu in BZ2 Craft list order: 1 Go, 2 Go To Nav, 3 Attack
+;     (or the unit's role: Scavenge, Drop Off, Lay Mines, Go To Geyser, Build),
+;     4 Hold, 5 Pick Me Up, 6 Hunt, 0 Recycle. BZ98-only orders (Follow Me,
+;     Get Repair, Get Reload, Cloak, Follow Close) go to 7 and 8, then any free
+;     slot; build menus are unchanged.
+;   * Keys come from input_bz2.map next to input.map. It is made once from
+;     your input.map with the BZ2 changes (LeftShift multi-select, C deploy,
+;     K weapon link, UpArrow pitch up, N drop nav beacon, Shift+N cycle navs,
+;     F8-F10 groups 8-10) and never overwritten; Options > Controls edits it
+;     while this is on. Delete it to regenerate. L toggles headlights.
+; Local UI/input only; orders use the stock commands, so it works in single
+; player, multiplayer and co-op.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "BZ2 Control Scheme".

@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace BZROpenShim::Bz2ControlSchemePolicy;
 
@@ -72,25 +73,83 @@ static void TestUnitModeListRemapWingman()
     ModeListData out = {};
     CHECK(RemapUnitModeListToBz2(in, out));
 
+    // BZ2 Craft list: 1 Go, 2 Go To Nav, 3 Attack, 4 Hold, 5 Pick Me Up,
+    // 6 Hunt, 0 Recycle; BZ98-only extras in 7, 8, then 9.
     CHECK(out.modes[0] == kModeGoTo);
-    CHECK(out.modes[1] == kModeFollowMe);
+    CHECK(out.modes[1] == kModeGoTo);
     CHECK(out.modes[2] == kModeGoToNav);
     CHECK(out.modes[3] == kModeAttack);
     CHECK(out.modes[4] == kModeDefend);
     CHECK(out.modes[5] == kModePickMeUp);
     CHECK(out.modes[6] == kModeHunt);
-    CHECK(out.modes[7] == kModeGetRepair);
-    CHECK(out.modes[8] == kModeGetReload);
-    CHECK(out.modes[9] == kModeFollowClose);
+    CHECK(out.modes[7] == kModeFollowMe);
+    CHECK(out.modes[8] == kModeGetRepair);
+    CHECK(out.modes[9] == kModeGetReload);
     CHECK(out.modes[10] == kModeRecycle);
+    // Ten commands plus Go exceed ten key slots: Follow Close (lowest extra
+    // priority) has no slot left.
+    for (int s = 1; s < kModeSlotCount; ++s)
+        CHECK(out.modes[s] != kModeFollowClose);
 
     // Enabled bits preserved at new positions.
+    CHECK((out.enableMask & (1u << 1)) != 0); // Go copied from slot 0
     CHECK((out.enableMask & (1u << 4)) != 0); // Defend enabled
     CHECK((out.enableMask & (1u << 5)) == 0); // PickMeUp disabled
     CHECK((out.enableMask & (1u << 6)) != 0); // Hunt enabled
-    CHECK((out.enableMask & (1u << 7)) == 0); // GetRepair disabled
+    CHECK((out.enableMask & (1u << 7)) != 0); // FollowMe enabled
+    CHECK((out.enableMask & (1u << 8)) == 0); // GetRepair disabled
     CHECK((out.enableMask & (1u << 10)) != 0); // Recycle enabled
     CHECK(out.selectedIndex == 4); // Defend moved 9 -> 4
+}
+
+static void TestUnitModeListRemapHovercraftAndRoles()
+{
+    // Stock hovercraft: 1 FollowMe, 2 GoToNav, 3 Attack, 4 PickMeUp,
+    // 5 GetRepair, 6 GetReload, 7 Cloak, 10 Recycle.
+    ModeListData in = {};
+    in.modes[0] = kModeGoTo;
+    in.modes[1] = kModeFollowMe;
+    in.modes[2] = kModeGoToNav;
+    in.modes[3] = kModeAttack;
+    in.modes[4] = kModePickMeUp;
+    in.modes[5] = kModeGetRepair;
+    in.modes[6] = kModeGetReload;
+    in.modes[7] = kModeCloak;
+    in.modes[10] = kModeRecycle;
+    in.enableMask = 0x7FFu;
+
+    ModeListData out = {};
+    CHECK(RemapUnitModeListToBz2(in, out));
+    CHECK(out.modes[1] == kModeGoTo);
+    CHECK(out.modes[2] == kModeGoToNav);
+    CHECK(out.modes[3] == kModeAttack);
+    CHECK(out.modes[5] == kModePickMeUp);
+    CHECK(out.modes[7] == kModeFollowMe); // never displaces Go in slot 1
+    CHECK(out.modes[8] == kModeGetRepair);
+    CHECK(out.modes[9] == kModeGetReload);
+    CHECK(out.modes[4] == kModeCloak);    // overflow into a free BZ2 slot
+    CHECK(out.modes[6] == kModeNone);
+    CHECK(out.modes[10] == kModeRecycle);
+
+    // Class role goes to slot 3.
+    const uint32_t roles[] = { kModeScavenge, kModeLayMines, kModeDropOff, kModeGoToGeyser };
+    for (uint32_t role : roles)
+    {
+        ModeListData r = {};
+        r.modes[0] = kModeGoTo;
+        r.modes[1] = kModeFollowMe;
+        r.modes[2] = kModeGoToNav;
+        r.modes[3] = role;
+        r.modes[10] = kModeRecycle;
+        r.enableMask = 0x7FFu;
+        ModeListData ro = {};
+        CHECK(RemapUnitModeListToBz2(r, ro));
+        CHECK(ro.modes[1] == kModeGoTo);
+        CHECK(ro.modes[3] == role);
+        CHECK(ro.modes[7] == kModeFollowMe);
+        CHECK(ro.modes[8] == kModeNone);
+        CHECK(ro.modes[10] == kModeRecycle);
+    }
 }
 
 static void TestProducerBuildMenuUntouched()
@@ -175,13 +234,89 @@ static void TestGroupToggleAndMove()
     CHECK(baseSel.count == 2 && baseSel.Contains(101) && !baseSel.Contains(999));
 }
 
+static int CountOccurrences(const std::string& hay, const std::string& needle)
+{
+    int n = 0;
+    for (size_t pos = hay.find(needle); pos != std::string::npos; pos = hay.find(needle, pos + 1))
+        ++n;
+    return n;
+}
+
+static void TestBuildBz2InputMap()
+{
+    // Mixed EOLs like the shipped input.map.
+    const std::string in =
+        "# BATTLEZONE\r\n"
+        "cmd_multi {\r\n\t+ keyboard\tControl\r\n\t- program\tEditMode\r\n}\r\n"
+        "\n"
+        "center_recycler {\n\t+ keyboard\tR\n\t+ program\tControlMode\n}\n"
+        "menu_cycle {\n\t+ keyboard\tLeftShift\n\t- program\tEditMode\n}\n"
+        "group_select_6 {\n\t+ keyboard\tF7\n\t- keyboard\tLeftShift\n}\n"
+        "pitch_up {\n\t+ keyboard C\n\t- program\tEditMode\n}\n"
+        "weapon_link {\n\t+ keyboard\tL\n\t- program\tEditMode\n}\n"
+        "weapon_select_0 {\n\t+ keyboard\tF8\n\t- keyboard\tLeftShift\n}\n"
+        "weapon_select_3 {\n\t+ keyboard\tF11\n\t- keyboard\tLeftShift\n}\n"
+        "deploy {\n\t+ keyboard\tK\n\t- program\tEditMode\n}\n"
+        "deploy {\n\t+ joystick\tButton5\n}\n"
+        "drop_beacon {\n\t+ keyboard\tP\n\t- program\tEditMode\n}\n"
+        "cycle_beacon {\n\t+ keyboard\tN\n\t- program\tEditMode\n}\n";
+
+    const std::string out = BuildBz2InputMapText(in);
+
+    CHECK(out.compare(0, 9, "# Generat") == 0);
+    CHECK(out.find("\r\n# BATTLEZONE\r\n") != std::string::npos);
+    // Untouched blocks stay byte-identical.
+    CHECK(out.find("center_recycler {\n\t+ keyboard\tR\n\t+ program\tControlMode\n}\n") != std::string::npos);
+    CHECK(out.find("weapon_select_3 {\n\t+ keyboard\tF11\n") != std::string::npos);
+    CHECK(out.find("group_select_6 {\n\t+ keyboard\tF7\n") != std::string::npos);
+
+    CHECK(out.find("cmd_multi {\r\n\t+ keyboard\tLeftShift\r\n\t- program\tEditMode\r\n}") != std::string::npos);
+    CHECK(out.find("Control\r\n") == std::string::npos);
+    CHECK(out.find("menu_cycle") == std::string::npos);
+    CHECK(out.find("weapon_select_0") == std::string::npos);
+    CHECK(out.find("pitch_up {\r\n\t+ keyboard\tUpArrow\r\n") != std::string::npos);
+    CHECK(out.find("weapon_link {\r\n\t+ keyboard\tK\r\n") != std::string::npos);
+    CHECK(out.find("deploy {\r\n\t+ keyboard\tC\r\n\t- program\tControlMode\r\n") != std::string::npos);
+    CHECK(CountOccurrences(out, "deploy {") == 1); // later deploy blocks dropped
+    CHECK(out.find("Button5") == std::string::npos);
+    CHECK(out.find("drop_beacon {\n\t+ keyboard\tP\n") != std::string::npos);
+    CHECK(out.find("drop_beacon {\r\n\t+ keyboard\tN\r\n\t- keyboard\tLeftShift\r\n") != std::string::npos);
+    CHECK(out.find("cycle_beacon {\r\n\t+ keyboard\tN\r\n\t+ keyboard\tLeftShift\r\n") != std::string::npos);
+
+    // group_select_7..9 inserted right after group_select_6, in order.
+    const size_t g6 = out.find("group_select_6 {");
+    const size_t g7 = out.find("group_select_7 {\r\n\t+ keyboard\tF8\r\n\t- keyboard\tLeftShift\r\n}");
+    const size_t g8 = out.find("group_select_8 {\r\n\t+ keyboard\tF9\r\n");
+    const size_t g9 = out.find("group_select_9 {\r\n\t+ keyboard\tF10\r\n");
+    const size_t pu = out.find("pitch_up {");
+    CHECK(g6 != std::string::npos && g7 != std::string::npos && g8 != std::string::npos && g9 != std::string::npos);
+    CHECK(g6 < g7 && g7 < g8 && g8 < g9 && g9 < pu);
+
+    // Missing commands are appended; existing group_select_7 is kept as-is.
+    const std::string minimal =
+        "group_select_7 {\n\t+ keyboard\tF12\n}\n";
+    const std::string out2 = BuildBz2InputMapText(minimal);
+    CHECK(out2.find("group_select_7 {\n\t+ keyboard\tF12\n}\n") != std::string::npos);
+    CHECK(CountOccurrences(out2, "group_select_7 {") == 1);
+    CHECK(out2.find("group_select_8 {\n\t+ keyboard\tF9\n") != std::string::npos);
+    CHECK(out2.find("cmd_multi {\n\t+ keyboard\tLeftShift\n") != std::string::npos);
+    CHECK(out2.find("drop_beacon {\n\t+ keyboard\tN\n") != std::string::npos);
+
+    // Idempotent on its own output except for the header.
+    const std::string again = BuildBz2InputMapText(out);
+    CHECK(CountOccurrences(again, "group_select_7 {") == 1);
+    CHECK(CountOccurrences(again, "cmd_multi {") == 1);
+}
+
 int main()
 {
     TestRootMenuMapping();
     TestUnitModeListRemapWingman();
+    TestUnitModeListRemapHovercraftAndRoles();
     TestProducerBuildMenuUntouched();
     TestAutoGroupSlotSelection();
     TestGroupToggleAndMove();
+    TestBuildBz2InputMap();
     std::printf("bz2_control_scheme_policy_tests: PASS\n");
     return 0;
 }

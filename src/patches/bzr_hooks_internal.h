@@ -1551,6 +1551,10 @@ namespace BZROpenShim
         void TickBz2ControlScheme();
         bool IsBz2ControlSchemeActive();
         int Bz2ControlSchemeMemberGroup();
+        // Full path of the key map the engine reads while the scheme has
+        // redirected it (input_bz2.map), or empty while the stock input.map
+        // is in use.
+        std::string Bz2ActiveInputMapPath();
         void TogglePlayerHeadlightsFromHotkey();
 
         // --- RTS command extras (rts_commands.cpp) -----------------------------

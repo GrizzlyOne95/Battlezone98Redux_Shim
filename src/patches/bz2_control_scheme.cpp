@@ -5,27 +5,38 @@
 // Unit tests: tests/bz2_control_scheme_policy_tests.cpp
 //
 // Fully separated from stock BZ98 Redux: when OFF, all hooks pass straight
-// through untouched and toggling OFF restores stock menus and keybinds on the
-// very next frame without modifying input.map on disk.
+// through, the engine reads the stock input.map again and its key tables are
+// live-reloaded on the next frame. F1-F10 groups the scheme formed are kept.
+//
+// Key bindings live in input_bz2.map next to input.map. It is generated once
+// from the player's input.map (Policy::BuildBz2InputMapText) and never
+// overwritten; Options -> Controls edits it while the scheme is on.
 //
 // Engine touch points (all bound via scripts/patches.json rows, fail-closed):
+//   * Bz2InputMapName* (six imm32 operands that point at the "input.map"
+//     string 0x0088CBF0: ReadMappingTable, the temp.map copy, the
+//     WriteInputMapKey and reader paths): repointed at "input_bz2.map" while
+//     the scheme is on, restored when off; ReadMappingTable then re-runs.
 //   * ContextualHud::RegisterCommandPanelRenderScope (ControlPanel::Render 0x004A08E0):
 //     - Swaps MENU_ITEM[0..8] (0x008E7990), SAT_IDX (0x008E7BE4) and NAV_IDX
 //       (0x008E7BF4) to BZ2 layout (1 Recycler, 2 Factory, 3 Armory, 4 Satellite,
 //       5 Nav Beacons; Offense/Defense/Utility/Constructor decoupled into F1-F10)
 //       for the duration of Render only, restored unconditionally in __finally.
-//     - Intercepts group_select_0..9 (F1-F10) for BZ2 additive toggle and
-//       Ctrl+F1-F10 move / Split Group member list, plus ` (~) for Nav / Select Single.
+//     - Intercepts group_select_0..9 (F1-F10, from the key map) for BZ2 additive
+//       toggle and Ctrl+F1-F10 move / Split Group member list, plus ` (~) for
+//       Nav / Select Single.
 //   * ControlPanelUpdateMenuItems (0x004A6F70, JMP5 detour):
-//     - Remaps unit command ModeList at ControlPanel +0x113C to BZ2 slot order
-//       (1 Follow Me, 2 Go To Nav, 3 Attack/Role, 4 Defend, 5 Pick Me Up, 6 Hunt,
-//        7-9 Repair/Reload/Cloak/FollowClose, 0 Recycle). Producer/Armory/Rig
-//       build menus are untouched.
-//   * InputUpdateHook (0x006210A0, JMP5 detour):
-//     - Post-processes the per-frame action bytes at 0x00919870..0x009198F2 for
-//       BZ2 keybinds (F1-F10 groups, LeftShift cmd_multi, C deploy, K weapon_link,
-//       L headlights, N drop_beacon, R radar toggle, ` nav/select-single,
-//       Ctrl+C/Ctrl+R satellite center) without touching input.map on disk.
+//     - Remaps unit command ModeList at ControlPanel +0x113C to the BZ2 Craft
+//       list (1 Go, 2 Go To Nav, 3 class role, 4 Hold, 5 Pick Me Up, 6 Hunt,
+//       0 Recycle; BZ98-only commands in 7/8, then free slots). Producer/
+//       Armory/Rig build menus are untouched.
+//   * Frame tick: L toggles headlights and ` opens Nav / Select Single; the
+//     only keys read natively, because no input.map command exists for them.
+//
+// Multiplayer: everything here is local. Group arrays (+0x18C/+0xFC4) are read
+// and written only by ControlPanel methods and the savegame load/save; the
+// ModeList at +0x113C is rebuilt from the unit every Render; orders still go
+// out through the stock ControlPanel dispatch. Nothing is sent or CRC'd.
 #include "bz2_control_scheme_policy.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -40,6 +51,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace BZROpenShim::Hooks
 {
@@ -56,7 +68,6 @@ namespace BZROpenShim::Hooks
         using FnSetSelected = void(__thiscall*)(void* obj, bool on);
         using FnPlaySound = int(__cdecl*)(const char* filename, uint32_t, uint32_t, uint32_t);
         using FnUpdateMenuItems = void(__thiscall*)(void* panel);
-        using FnInputUpdate = void(__cdecl*)();
         using FnFontDraw = void(__cdecl*)(void* font, void* pane, int x, int y, const char* text);
         using FnTextHeight = float(__cdecl*)(void* font, const char* text);
         using FnTextMeasure = void(__cdecl*)(void* font, const char* text, float* outW, float* outH);
@@ -85,19 +96,9 @@ namespace BZROpenShim::Hooks
 
         // Offsets from HudFadeCommandInputs (0x00919870) in native-input-actions.csv.
         constexpr size_t kInpCmdMulti = 0x05;       // 0x00919875
-        constexpr size_t kInpCenterPlayer = 0x06;   // 0x00919876
-        constexpr size_t kInpCenterRecycler = 0x07; // 0x00919877
         constexpr size_t kInpMenuBack = 0x1B;       // 0x0091988B
-        constexpr size_t kInpMenuCycle = 0x1D;      // 0x0091988D
         constexpr size_t kInpGroupSelect0 = 0x20;   // 0x00919890..0x00919899
-        constexpr size_t kInpPitchUp = 0x4C;        // 0x009198BC
-        constexpr size_t kInpWeaponLink = 0x53;     // 0x009198C3
-        constexpr size_t kInpWeaponSelect0 = 0x55;  // 0x009198C5..0x009198C9
-        constexpr size_t kInpDeploy = 0x5C;         // 0x009198CC
-        constexpr size_t kInpCycleBeacon = 0x60;    // 0x009198D0
-        constexpr size_t kInpDropBeacon = 0x61;     // 0x009198D1
         constexpr size_t kInpSuppressed = 0x88;     // 0x009198F8 (chat/text input suppressed)
-        constexpr size_t kViewRecordCurrentViewOffset = 8; // 3 = Satellite / OverView
 
         constexpr ULONGLONG kAutoGroupPeriodMs = 250;
         constexpr int kMaxInstallAttempts = 40;
@@ -110,8 +111,6 @@ namespace BZROpenShim::Hooks
         uint32_t g_NavIdxAddr = 0;
         uint32_t g_InputsAddr = 0;
         uint32_t g_EditModeFlagAddr = 0;
-        uint32_t g_ViewRecordAddr = 0;
-        uint32_t g_RadarFlagAddr = 0;
         uint32_t g_GetObjAddr = 0;
         uint32_t g_GetTeamAddr = 0;
         uint32_t g_TeamGetSlotAddr = 0;
@@ -119,7 +118,6 @@ namespace BZROpenShim::Hooks
         uint32_t g_SetSelectedAddr = 0;
         uint32_t g_PlaySoundAddr = 0;
         uint32_t g_UpdateMenuItemsAddr = 0;
-        uint32_t g_InputUpdateAddr = 0;
         // Optional root-menu post-draw rows (F1-F10 list in lower half of left Command Panel).
         uint32_t g_PanelPaneAddr = 0;
         uint32_t g_PanelFontAddr = 0;
@@ -141,10 +139,8 @@ namespace BZROpenShim::Hooks
         FnSetSelected g_FnSetSelected = nullptr;
         FnPlaySound g_FnPlaySound = nullptr;
         FnUpdateMenuItems g_OrigUpdateMenuItems = nullptr;
-        FnInputUpdate g_OrigInputUpdate = nullptr;
 
         uint8_t* g_UpdateMenuItemsTrampoline = nullptr;
-        uint8_t* g_InputUpdateTrampoline = nullptr;
 
         bool g_ConfigRead = false;
         bool g_Enabled = false;
@@ -186,18 +182,41 @@ namespace BZROpenShim::Hooks
         };
         RenderScopeSave g_RenderSave;
 
-        // Edge-tracking for BZ2 keys in InputUpdateHook (game thread only).
+        // Edge tracking for the two natively read keys (frame thread only).
         struct KeyEdgeState
         {
-            bool fKey[Policy::kGroupCount] = {};
-            bool keyC = false;
-            bool keyK = false;
             bool keyL = false;
-            bool keyN = false;
-            bool keyR = false;
             bool keyGrave = false;
         };
         KeyEdgeState g_PrevKeys;
+
+        // ---- input_bz2.map redirect state -----------------------------------
+        // Six imm32 operands that hold the address of the "input.map" string.
+        constexpr int kMapNameSiteCount = 6;
+        const char* const kMapNameSiteRows[kMapNameSiteCount] = {
+            "Bz2InputMapNameReadMappingTable",
+            "Bz2InputMapNameCopyFromTemp",
+            "Bz2InputMapNameWriteKeyPrimary",
+            "Bz2InputMapNameWriteKeySecondary",
+            "Bz2InputMapNameReadKeyPrimary",
+            "Bz2InputMapNameReadKeySecondary",
+        };
+        constexpr size_t kMapNameImmOffset[kMapNameSiteCount] = { 6, 1, 1, 1, 1, 1 };
+        constexpr char kBz2InputMapFileName[] = "input_bz2.map";
+        constexpr char kStockInputMapFileName[] = "input.map";
+        // Static storage: the engine keeps reading this string while redirected.
+        char g_Bz2InputMapName[sizeof(kBz2InputMapFileName)] = "input_bz2.map";
+        uint32_t g_MapNameSites[kMapNameSiteCount] = {};
+        uint32_t g_MapDirPushPrimary = 0;   // push <config dir>, tried first
+        uint32_t g_MapDirPushSecondary = 0; // push <fallback dir>
+        uint32_t g_MapLoadedCmp = 0;        // cmp dword [loaded flag], 0
+        uint32_t g_StockMapNameImm = 0;     // original operand value ("input.map")
+        uint32_t g_MapDirPrimaryAddr = 0;
+        uint32_t g_MapDirSecondaryAddr = 0;
+        uint32_t g_MapLoadedFlagAddr = 0;
+        bool g_MapRedirected = false;
+        bool g_MapFailed = false;
+        std::string g_ActiveMapPath;
 
         void LogBudgeted(const wchar_t* fmt, ...)
         {
@@ -535,14 +554,6 @@ namespace BZROpenShim::Hooks
                     return false;
             }
             return true;
-        }
-
-        bool IsInSatelliteView()
-        {
-            if (!g_ViewRecordAddr)
-                return false;
-            int32_t view = 0;
-            return ReadBytes(g_ViewRecordAddr + kViewRecordCurrentViewOffset, &view, sizeof(view)) && view == 3;
         }
 
         bool IsGameWindowForeground()
@@ -924,11 +935,14 @@ namespace BZROpenShim::Hooks
                 uint8_t menuBack = 0;
                 ReadBytes(panelBase + kCurrentItemOffset, &curItem, sizeof(curItem));
                 ReadBytes(panelBase + kSelectNumOffset, &selNum, sizeof(selNum));
+                uint8_t multi = 0;
                 if (g_InputsAddr)
+                {
                     ReadBytes(g_InputsAddr + kInpMenuBack, &menuBack, 1);
+                    ReadBytes(g_InputsAddr + kInpCmdMulti, &multi, 1); // LeftShift in input_bz2.map
+                }
 
-                const bool leftShift = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
-                if (menuBack != 0 || curItem != 0 || (g_MemberMode == MemberMode::SelectSingle && selNum > 0 && !leftShift))
+                if (menuBack != 0 || curItem != 0 || (g_MemberMode == MemberMode::SelectSingle && selNum > 0 && multi == 0))
                 {
                     ClearMemberMode();
                 }
@@ -1054,22 +1068,17 @@ namespace BZROpenShim::Hooks
                 g_OrigUpdateMenuItems(panel);
         }
 
-        // ---- Input::Update detour (0x006210A0) ------------------------------
+        // ---- Native keys without an input.map command ----------------------
 
-        void __cdecl InputUpdateHook()
+        void TickBz2NativeKeys()
         {
-            if (g_OrigInputUpdate)
-                g_OrigInputUpdate();
-
-            if (!g_Active.load(std::memory_order_acquire) || !g_InputsAddr)
-                return;
-            if (!IsWorldInteractive() || !IsGameWindowForeground())
+            if (!g_InputsAddr || !IsWorldInteractive() || !IsGameWindowForeground())
             {
                 g_PrevKeys = {};
                 return;
             }
 
-            // Do not hijack keys while chat or text entry suppresses game input.
+            // Do not react while chat or text entry suppresses game input.
             uint32_t suppressed = 0;
             if (ReadBytes(g_InputsAddr + kInpSuppressed, &suppressed, sizeof(suppressed)) && suppressed != 0)
             {
@@ -1077,120 +1086,246 @@ namespace BZROpenShim::Hooks
                 return;
             }
 
-            const bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-            const bool lShiftDown = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
             const bool ctrlDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
             const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-            const bool inSatellite = IsInSatelliteView();
 
-            const uintptr_t inp = g_InputsAddr;
-
-            // 1. LeftShift = cmd_multi (BZ2); suppress stock LeftShift menu_cycle.
-            const uint8_t multiByte = lShiftDown ? 1 : 0;
-            const uint8_t zeroByte = 0;
-            WriteBytes(inp + kInpCmdMulti, &multiByte, 1);
-            WriteBytes(inp + kInpMenuCycle, &zeroByte, 1);
-
-            // 2. F1-F10 (without Shift/Alt) -> group_select_0..9; suppress F8-F10 weapon_select_0..2.
-            for (int g = 0; g < Policy::kGroupCount; ++g)
-            {
-                const bool down = (GetAsyncKeyState(VK_F1 + g) & 0x8000) != 0;
-                const bool rising = down && !g_PrevKeys.fKey[g];
-                g_PrevKeys.fKey[g] = down;
-
-                if (rising && !shiftDown && !altDown)
-                {
-                    const uint8_t one = 1;
-                    WriteBytes(inp + kInpGroupSelect0 + static_cast<size_t>(g), &one, 1);
-                }
-                if (g >= 7 && down && !shiftDown && !altDown)
-                {
-                    // F8..F10 must not trigger stock weapon_select_0..2.
-                    WriteBytes(inp + kInpWeaponSelect0 + static_cast<size_t>(g - 7), &zeroByte, 1);
-                }
-            }
-
-            // 3. C -> deploy (cockpit) or Ctrl+C -> center_player (satellite).
-            //    Suppress stock K->deploy and stock C->pitch_up in cockpit.
-            const bool cDown = (GetAsyncKeyState('C') & 0x8000) != 0;
-            const bool cRising = cDown && !g_PrevKeys.keyC;
-            g_PrevKeys.keyC = cDown;
-            WriteBytes(inp + kInpDeploy, &zeroByte, 1);
-            if (!inSatellite && cDown && !ctrlDown && !altDown)
-                WriteBytes(inp + kInpPitchUp, &zeroByte, 1);
-            if (cRising && !altDown)
-            {
-                const uint8_t one = 1;
-                if (!inSatellite && !ctrlDown)
-                    WriteBytes(inp + kInpDeploy, &one, 1);
-                else if (inSatellite && ctrlDown)
-                    WriteBytes(inp + kInpCenterPlayer, &one, 1);
-            }
-
-            // 4. K -> weapon_link (BZ2); suppress stock L->weapon_link.
-            const bool kDown = (GetAsyncKeyState('K') & 0x8000) != 0;
-            const bool kRising = kDown && !g_PrevKeys.keyK;
-            g_PrevKeys.keyK = kDown;
-            WriteBytes(inp + kInpWeaponLink, &zeroByte, 1);
-            if (kRising && !ctrlDown && !altDown)
-            {
-                const uint8_t one = 1;
-                WriteBytes(inp + kInpWeaponLink, &one, 1);
-            }
-
-            // 5. L -> Headlights toggle (BZ2).
+            // L -> headlights toggle (BZ2; BZ98 has no headlight command).
             const bool lDown = (GetAsyncKeyState('L') & 0x8000) != 0;
             const bool lRising = lDown && !g_PrevKeys.keyL;
             g_PrevKeys.keyL = lDown;
             if (lRising && !ctrlDown && !altDown)
-            {
                 TogglePlayerHeadlightsFromHotkey();
-            }
 
-            // 6. N -> drop_beacon (BZ2 nav_beacon); Shift+N keeps cycle_beacon.
-            const bool nDown = (GetAsyncKeyState('N') & 0x8000) != 0;
-            const bool nRising = nDown && !g_PrevKeys.keyN;
-            g_PrevKeys.keyN = nDown;
-            if (nRising && !ctrlDown && !altDown)
-            {
-                if (!shiftDown)
-                {
-                    const uint8_t one = 1;
-                    WriteBytes(inp + kInpCycleBeacon, &zeroByte, 1);
-                    WriteBytes(inp + kInpDropBeacon, &one, 1);
-                }
-            }
-
-            // 7. R -> Radar toggle (cockpit) or Ctrl+R -> center_recycler (satellite).
-            const bool rDown = (GetAsyncKeyState('R') & 0x8000) != 0;
-            const bool rRising = rDown && !g_PrevKeys.keyR;
-            g_PrevKeys.keyR = rDown;
-            if (rRising && !altDown)
-            {
-                if (inSatellite && ctrlDown)
-                {
-                    const uint8_t one = 1;
-                    WriteBytes(inp + kInpCenterRecycler, &one, 1);
-                }
-                else if (!inSatellite && !ctrlDown && g_RadarFlagAddr)
-                {
-                    uint32_t vis = 1;
-                    if (ReadBytes(g_RadarFlagAddr, &vis, sizeof(vis)))
-                    {
-                        vis = vis ? 0u : 1u;
-                        WriteBytes(g_RadarFlagAddr, &vis, sizeof(vis));
-                    }
-                }
-            }
-
-            // 8. ` (~) -> Nav Beacons (root) or Select Single (>1 unit selected).
+            // ` (~) -> Nav Beacons (root) or Select Single (>1 unit selected),
+            // handled in Bz2BeforeRender.
             const bool graveDown = (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
             const bool graveRising = graveDown && !g_PrevKeys.keyGrave;
             g_PrevKeys.keyGrave = graveDown;
             if (graveRising && !ctrlDown && !altDown)
-            {
                 g_GravePressedPending.store(true, std::memory_order_release);
+        }
+
+        // ---- input_bz2.map redirect -----------------------------------------
+
+        bool ReadCString(uintptr_t addr, char* out, size_t cap)
+        {
+            if (!ReadBytes(addr, out, cap))
+                return false;
+            out[cap - 1] = '\0';
+            return true;
+        }
+
+        // Binds the operand sites and checks every one still points at the
+        // stock "input.map" string. All or nothing.
+        bool BindInputMapRedirect()
+        {
+            const HookEngine::EngineRow rows[] = {
+                { kMapNameSiteRows[0], &g_MapNameSites[0] },
+                { kMapNameSiteRows[1], &g_MapNameSites[1] },
+                { kMapNameSiteRows[2], &g_MapNameSites[2] },
+                { kMapNameSiteRows[3], &g_MapNameSites[3] },
+                { kMapNameSiteRows[4], &g_MapNameSites[4] },
+                { kMapNameSiteRows[5], &g_MapNameSites[5] },
+                { "Bz2InputMapDirPushPrimary", &g_MapDirPushPrimary },
+                { "Bz2InputMapDirPushSecondary", &g_MapDirPushSecondary },
+                { "Bz2InputMapLoadedFlagCmp", &g_MapLoadedCmp },
+            };
+            if (!HookEngine::BindEngineRows("BZ2 control scheme (input map)", rows))
+                return false;
+
+            uint32_t stockImm = 0;
+            for (int i = 0; i < kMapNameSiteCount; ++i)
+            {
+                uint32_t imm = 0;
+                if (!ReadBytes(g_MapNameSites[i] + kMapNameImmOffset[i], &imm, sizeof(imm)) ||
+                    (i > 0 && imm != stockImm))
+                {
+                    Log(L"[BZ2CTRL] input map operand mismatch at 0x%08X\n", g_MapNameSites[i]);
+                    return false;
+                }
+                stockImm = imm;
             }
+            char name[sizeof(kStockInputMapFileName)] = {};
+            if (!ReadCString(stockImm, name, sizeof(name)) || std::strcmp(name, kStockInputMapFileName) != 0)
+            {
+                Log(L"[BZ2CTRL] input map operand 0x%08X is not \"input.map\"\n", stockImm);
+                return false;
+            }
+            if (!ReadBytes(g_MapDirPushPrimary + 1, &g_MapDirPrimaryAddr, sizeof(uint32_t)) ||
+                !ReadBytes(g_MapDirPushSecondary + 1, &g_MapDirSecondaryAddr, sizeof(uint32_t)) ||
+                !ReadBytes(g_MapLoadedCmp + 2, &g_MapLoadedFlagAddr, sizeof(uint32_t)))
+            {
+                return false;
+            }
+            g_StockMapNameImm = stockImm;
+            return true;
+        }
+
+        std::string MapDirectory(uint32_t dirAddr)
+        {
+            char dir[MAX_PATH] = {};
+            if (!dirAddr || !ReadCString(dirAddr, dir, sizeof(dir)) || dir[0] == '\0')
+                return {};
+            std::string out = dir;
+            if (out.back() != '\\' && out.back() != '/')
+                out += '\\';
+            return out;
+        }
+
+        bool FileExistsA(const std::string& path)
+        {
+            const DWORD attrs = GetFileAttributesA(path.c_str());
+            return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+        }
+
+        bool ReadWholeFile(const std::string& path, std::string& out)
+        {
+            HANDLE h = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+                return false;
+            LARGE_INTEGER size = {};
+            bool ok = GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart < (1 << 20);
+            if (ok)
+            {
+                out.resize(static_cast<size_t>(size.QuadPart));
+                DWORD read = 0;
+                ok = ReadFile(h, &out[0], static_cast<DWORD>(out.size()), &read, nullptr) && read == out.size();
+            }
+            CloseHandle(h);
+            return ok;
+        }
+
+        // Finds input_bz2.map where the engine will look (primary dir first)
+        // or creates it from the input.map the engine reads. Never replaces an
+        // existing file.
+        bool EnsureBz2InputMapFile(std::string& outPath)
+        {
+            const std::string dirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
+            for (const std::string& dir : dirs)
+            {
+                if (!dir.empty() && FileExistsA(dir + kBz2InputMapFileName))
+                {
+                    outPath = dir + kBz2InputMapFileName;
+                    return true;
+                }
+            }
+            for (const std::string& dir : dirs)
+            {
+                if (dir.empty() || !FileExistsA(dir + kStockInputMapFileName))
+                    continue;
+                std::string source;
+                if (!ReadWholeFile(dir + kStockInputMapFileName, source))
+                {
+                    Log(L"[BZ2CTRL] could not read %hs%hs\n", dir.c_str(), kStockInputMapFileName);
+                    return false;
+                }
+                const std::string text = Policy::BuildBz2InputMapText(source);
+                const std::string target = dir + kBz2InputMapFileName;
+                const std::string temp = target + ".openshim.tmp";
+                HANDLE h = CreateFileA(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (h == INVALID_HANDLE_VALUE)
+                {
+                    Log(L"[BZ2CTRL] could not create %hs (error %lu)\n", temp.c_str(), GetLastError());
+                    return false;
+                }
+                DWORD written = 0;
+                const bool wrote = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
+                                   written == text.size();
+                CloseHandle(h);
+                // No MOVEFILE_REPLACE_EXISTING: a file that appeared meanwhile wins.
+                if (!wrote || !MoveFileExA(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+                {
+                    const DWORD err = GetLastError();
+                    DeleteFileA(temp.c_str());
+                    if (!FileExistsA(target))
+                    {
+                        Log(L"[BZ2CTRL] could not write %hs (error %lu)\n", target.c_str(), err);
+                        return false;
+                    }
+                }
+                else
+                {
+                    Log(L"[BZ2CTRL] created %hs from %hs\n", target.c_str(), kStockInputMapFileName);
+                }
+                outPath = target;
+                return true;
+            }
+            Log(L"[BZ2CTRL] no input.map found to derive %hs from\n", kBz2InputMapFileName);
+            return false;
+        }
+
+        bool WriteMapNameOperands(uint32_t value)
+        {
+            for (int i = 0; i < kMapNameSiteCount; ++i)
+            {
+                if (!WritePatchBytes(g_MapNameSites[i] + kMapNameImmOffset[i],
+                                     reinterpret_cast<const uint8_t*>(&value), sizeof(value)))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool InputMapTablesLoaded()
+        {
+            uint32_t loaded = 0;
+            return g_MapLoadedFlagAddr && ReadBytes(g_MapLoadedFlagAddr, &loaded, sizeof(loaded)) && loaded != 0;
+        }
+
+        // Points the engine at input_bz2.map (on) or input.map (off) and reloads
+        // the key tables if they are already loaded. Frame thread only.
+        bool SetInputMapRedirect(bool on)
+        {
+            if (!g_StockMapNameImm)
+                return false;
+            std::string path;
+            if (on && !EnsureBz2InputMapFile(path))
+                return false;
+
+            const uint32_t value = on ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_Bz2InputMapName))
+                                      : g_StockMapNameImm;
+            if (!WriteMapNameOperands(value))
+            {
+                WriteMapNameOperands(g_StockMapNameImm);
+                g_MapRedirected = false;
+                g_ActiveMapPath.clear();
+                Log(L"[BZ2CTRL] could not patch the input map operands\n");
+                return false;
+            }
+            g_MapRedirected = on;
+            g_ActiveMapPath = on ? path : std::string();
+
+            if (InputMapTablesLoaded() && !ReloadInputMapTablesLive())
+            {
+                Log(L"[BZ2CTRL] live key map reload failed (%hs)\n", on ? kBz2InputMapFileName : kStockInputMapFileName);
+                if (on)
+                {
+                    // Tables still hold input.map bindings: do not run half on.
+                    WriteMapNameOperands(g_StockMapNameImm);
+                    g_MapRedirected = false;
+                    g_ActiveMapPath.clear();
+                    return false;
+                }
+            }
+            Log(L"[BZ2CTRL] key map now %hs\n", on ? path.c_str() : kStockInputMapFileName);
+            return true;
+        }
+
+        void SyncInputMapRedirect()
+        {
+            const bool want = g_Enabled && g_HooksReady && !g_MapFailed;
+            if (want == g_MapRedirected || !g_HooksReady)
+                return;
+            if (!SetInputMapRedirect(want) && want)
+            {
+                g_MapFailed = true;
+                MarkOptionHookFailed("Bz2ControlScheme",
+                                     "Unavailable: input_bz2.map could not be created or loaded (see openshim.log).");
+            }
+            RefreshBz2ControlSchemeState();
         }
 
         // ---- JMP5 trampoline helper (6-byte prologue, no relative ops) ------
@@ -1264,7 +1399,6 @@ namespace BZROpenShim::Hooks
                 { "ControlPanelSelectNone", &g_SelectNoneAddr },
                 { "GameObjectSetSelected", &g_SetSelectedAddr },
                 { "ControlPanelUpdateMenuItems", &g_UpdateMenuItemsAddr },
-                { "InputUpdateHook", &g_InputUpdateAddr },
             };
             if (!HookEngine::BindEngineRows("BZ2 control scheme", rows))
                 return false;
@@ -1277,27 +1411,20 @@ namespace BZROpenShim::Hooks
             // Optional rows (degrade gracefully if absent).
             const HookEngine::EngineRow optEdit[] = { { "InputEditModeFlag", &g_EditModeFlagAddr } };
             HookEngine::BindEngineRows("BZ2 control scheme (edit flag)", optEdit);
-            const HookEngine::EngineRow optView[] = { { "ViewRecord", &g_ViewRecordAddr } };
-            HookEngine::BindEngineRows("BZ2 control scheme (view record)", optView);
-            const HookEngine::EngineRow optRadar[] = { { "HudRadarVisibleFlag", &g_RadarFlagAddr } };
-            HookEngine::BindEngineRows("BZ2 control scheme (radar flag)", optRadar);
             g_PlaySoundAddr = HookEngine::ResolveNamedAddress("PlayGlobalSound");
 
             // Validate expected 6-byte prologues before detouring.
             uint8_t updatePrologue[6] = {};
-            uint8_t inputPrologue[6] = {};
             const uint8_t expectedUpdate[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
-            const uint8_t expectedInput[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28 };
             if (!ReadBytes(g_UpdateMenuItemsAddr, updatePrologue, 6) ||
                 std::memcmp(updatePrologue, expectedUpdate, 6) != 0)
             {
                 Log(L"[BZ2CTRL] ControlPanelUpdateMenuItems prologue mismatch at 0x%08X\n", g_UpdateMenuItemsAddr);
                 return false;
             }
-            if (!ReadBytes(g_InputUpdateAddr, inputPrologue, 6) ||
-                std::memcmp(inputPrologue, expectedInput, 6) != 0)
+            if (!BindInputMapRedirect())
             {
-                Log(L"[BZ2CTRL] InputUpdateHook prologue mismatch at 0x%08X\n", g_InputUpdateAddr);
+                Log(L"[BZ2CTRL] input map redirect sites did not bind\n");
                 return false;
             }
 
@@ -1313,14 +1440,6 @@ namespace BZROpenShim::Hooks
                                    reinterpret_cast<void**>(&g_OrigUpdateMenuItems)))
             {
                 Log(L"[BZ2CTRL] failed to detour ControlPanelUpdateMenuItems\n");
-                return false;
-            }
-            if (!InstallJmp5Detour(g_InputUpdateAddr, 6,
-                                   reinterpret_cast<void*>(&InputUpdateHook),
-                                   g_InputUpdateTrampoline,
-                                   reinterpret_cast<void**>(&g_OrigInputUpdate)))
-            {
-                Log(L"[BZ2CTRL] failed to detour InputUpdateHook\n");
                 return false;
             }
 
@@ -1348,8 +1467,8 @@ namespace BZROpenShim::Hooks
                 g_PostDrawPending.store(true, std::memory_order_release);
             }
 
-            Log(L"[BZ2CTRL] hooks installed (ControlPanel=0x%08X, UpdateMenuItems=0x%08X, InputUpdate=0x%08X, panelDraw=%d)\n",
-                g_ControlPanelAddr, g_UpdateMenuItemsAddr, g_InputUpdateAddr, g_PanelDrawReady ? 1 : 0);
+            Log(L"[BZ2CTRL] hooks installed (ControlPanel=0x%08X, UpdateMenuItems=0x%08X, panelDraw=%d)\n",
+                g_ControlPanelAddr, g_UpdateMenuItemsAddr, g_PanelDrawReady ? 1 : 0);
             return true;
         }
     }
@@ -1362,6 +1481,7 @@ namespace BZROpenShim::Hooks
         g_Enabled = TryGetUserConfigBool("Gameplay", "Bz2ControlScheme", val) ? val : false;
         if (g_Enabled != prev)
         {
+            g_MapFailed = false;
             g_ClearEverAvailablePending.store(true, std::memory_order_release);
             if (!g_Enabled && g_HooksReady && g_ControlPanelAddr)
             {
@@ -1371,6 +1491,8 @@ namespace BZROpenShim::Hooks
                 WriteBytes(g_ControlPanelAddr + kCurrentItemOffset, &neg1, sizeof(neg1));
                 WriteBytes(g_ControlPanelAddr + kItemSelectedOffset, &zero, sizeof(zero));
                 ClearMemberMode();
+                g_PrevKeys = {};
+                g_GravePressedPending.store(false, std::memory_order_release);
             }
             Log(L"[BZ2CTRL] Bz2ControlScheme=%d\n", g_Enabled ? 1 : 0);
         }
@@ -1397,7 +1519,8 @@ namespace BZROpenShim::Hooks
     {
         if (!g_ConfigRead)
             ReloadBz2ControlSchemeConfig();
-        const bool want = g_Enabled && g_HooksReady && g_ScopeInstalled.load(std::memory_order_acquire);
+        const bool want = g_Enabled && g_HooksReady && g_MapRedirected &&
+                          g_ScopeInstalled.load(std::memory_order_acquire);
         g_Active.store(want, std::memory_order_release);
         if (!want)
             ClearMemberMode();
@@ -1442,8 +1565,14 @@ namespace BZROpenShim::Hooks
                 Log(L"[BZ2CTRL] root panel F1-F10 post-draw unavailable\n");
         }
 
+        // Swap input.map <-> input_bz2.map when the option flips (also restores
+        // the stock map after the scheme is turned off).
+        SyncInputMapRedirect();
+
         if (!g_Active.load(std::memory_order_acquire))
             return;
+
+        TickBz2NativeKeys();
 
         const ULONGLONG now = GetTickCount64();
         if (now - g_LastAutoGroupTick >= kAutoGroupPeriodMs)
@@ -1472,5 +1601,10 @@ namespace BZROpenShim::Hooks
     int Bz2ControlSchemeMemberGroup()
     {
         return g_MemberGroup.load(std::memory_order_acquire);
+    }
+
+    std::string Bz2ActiveInputMapPath()
+    {
+        return g_MapRedirected ? g_ActiveMapPath : std::string();
     }
 }

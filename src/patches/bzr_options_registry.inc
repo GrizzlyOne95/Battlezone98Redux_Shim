@@ -794,8 +794,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Full Battlezone II / BZCC control scheme parity: 1 Recycler, 2 Factory, 3 Armory, "
       "4 Satellite, 5/` Navs; Offense/Defense/Utility/Constructor decoupled into F1-F10 "
-      "(toggle add, Ctrl+F1-F10 move/split); BZ2 unit order slots and keybinds (C deploy, "
-      "K link, L headlights, LeftShift multi-select). Switch back to Off at any time." },
+      "(toggle add, Ctrl+F1-F10 move/split); BZ2 unit order slots; BZ2 keys from "
+      "input_bz2.map (C deploy, K link, LeftShift multi-select), L headlights. "
+      "Works in multiplayer and co-op. Switch back to Off at any time." },
     // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
     { "Command Pings", "Gameplay", "RtsCommandPings", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,

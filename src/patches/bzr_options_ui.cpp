@@ -365,6 +365,9 @@ namespace BZROpenShim
         static std::filesystem::path g_InputBindingInstallDirectory = {};
         static InputBindingInventoryStats g_InputBindingInventory = {};
         static InputBindingDocument g_InputMapDocument = {};
+        // The file g_InputMapDocument was parsed from; edits go back to it only
+        // while it is still the map the engine reads.
+        static std::filesystem::path g_InputMapDocumentPath;
         static InputBindingDocument g_GameKeyMapDocument = {};
         static std::vector<InputBindingCommandBlock> g_InputBindingCommandBlocks = {};
         static std::vector<GameKeyBindingAction> g_GameKeyBindingActions = {};
@@ -709,6 +712,16 @@ namespace BZROpenShim
 
             values.push_back(value);
             return true;
+        }
+
+        // input.map, or input_bz2.map while [Gameplay] Bz2ControlScheme has
+        // redirected the engine to it.
+        static std::filesystem::path ActiveInputMapPath()
+        {
+            const std::string bz2Path = Hooks::Bz2ActiveInputMapPath();
+            if (!bz2Path.empty())
+                return std::filesystem::path(bz2Path);
+            return g_InputBindingInstallDirectory / "input.map";
         }
 
         static std::filesystem::path ResolveInputBindingInstallDirectory()
@@ -1158,10 +1171,17 @@ namespace BZROpenShim
                 edited.lines.insert(edited.lines.begin() + insertAt, "\t+ keyboard " + keyName);
             }
 
-            const std::filesystem::path inputMapPath =
-                g_InputBindingInstallDirectory / "input.map";
+            // BZ2 Control Scheme swaps the engine to input_bz2.map; never write
+            // a document into a map other than the one it was read from.
+            const std::filesystem::path inputMapPath = ActiveInputMapPath();
+            if (g_InputMapDocumentPath.empty() || inputMapPath != g_InputMapDocumentPath)
+            {
+                outError = "active key map changed; reopen Controls";
+                return false;
+            }
             // Keep the player's untouched copy once before the first edit.
-            Layout::BackupStockFileOnce(inputMapPath);
+            if (inputMapPath.filename() == "input.map")
+                Layout::BackupStockFileOnce(inputMapPath);
             return WriteInputBindingDocumentAtomic(inputMapPath, edited, outError);
         }
 
@@ -1358,8 +1378,7 @@ namespace BZROpenShim
             g_InputBindingUiScaffoldLogged = true;
 
             const std::string installPath = g_InputBindingInstallDirectory.string();
-            const std::string inputMapPath =
-                (g_InputBindingInstallDirectory / "input.map").string();
+            const std::string inputMapPath = ActiveInputMapPath().string();
             const std::string gameKeyMapPath =
                 (g_InputBindingInstallDirectory / "gamekey.map").string();
 
@@ -1524,12 +1543,14 @@ namespace BZROpenShim
         {
             g_InputBindingInventory = {};
             g_InputMapDocument = {};
+            g_InputMapDocumentPath.clear();
             g_GameKeyMapDocument = {};
             g_InputBindingCommandBlocks.clear();
             g_GameKeyBindingActions.clear();
             g_InputBindingUiRows.clear();
 
-            const std::filesystem::path inputMapPath = g_InputBindingInstallDirectory / "input.map";
+            const std::filesystem::path inputMapPath = ActiveInputMapPath();
+            g_InputMapDocumentPath = inputMapPath;
             if (!ParseInputBindingMapFile(inputMapPath,
                                           g_InputMapDocument,
                                           g_InputBindingCommandBlocks,
@@ -6725,6 +6746,11 @@ namespace BZROpenShim
     bool AreInputBindingUiHooksInstalled()
     {
         return g_InputBindingUiPopulateHookInstalled && g_InputBindingUiKeyReleasedHookInstalled;
+    }
+
+    bool ReloadInputMapTablesLive()
+    {
+        return TryLiveReloadInputMapTables();
     }
 
     // Public face of the file-local lookup above, for OpenShim's other screens.
