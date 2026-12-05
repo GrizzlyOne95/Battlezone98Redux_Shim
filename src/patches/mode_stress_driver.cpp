@@ -31,6 +31,17 @@
 // lobby Back buttons, and Stop Host. A solo launch needs Sync Join off
 // (CanLaunchGame FUN_00573d00 lines 51-56); the harness turns it off. Its
 // rows bind separately: without them only mp_host steps fail.
+//
+// ui opens an OpenShim shell screen from the main menu and clicks each
+// control its registry row lists (kUiScreens) through the stock shell mouse
+// entries the window procedure calls (FUN_005d4fe0 press, FUN_005d5030
+// release, client pixels), so the click takes the stock cUI_View hit-test
+// route; no handler is called directly. A "hit" control only proves routing:
+// every listed button's click slot is swapped for a recorder for that one
+// press/release and restored in the same frame, so destructive buttons (Erase
+// progress) never run. A "click" control runs its real handler and must open
+// the screen the row names. The step then backs out to the main menu. Its
+// rows bind only when the plan has a ui step.
 
 #include "mode_stress_driver.h"
 
@@ -116,6 +127,11 @@ namespace BZROpenShim
             MpWaitLobby,
             MpWaitRoom,
             MpWaitLaunch,
+            UiWaitMenu,
+            UiWaitScreen,
+            UiProbe,
+            UiWaitEffect,
+            UiCloseWait,
             WaitReady,
             Hold,
             Leave,
@@ -547,6 +563,422 @@ namespace BZROpenShim
 
         bool PhaseTimedOut(uint64_t limitMs) { return NowMs() - g_PhaseStartMs >= limitMs; }
 
+        // --- ui step ------------------------------------------------------------
+        // A registry row: how to reach the screen from the main menu, and the
+        // controls to click, in order, each on the screen current at that
+        // point. Only list a control as Click when its handler is harmless
+        // (navigation); everything else is Hit.
+        enum class UiProbeKind
+        {
+            Hit,    // stock routing reaches it; its handler does not run
+            Click,  // its real handler runs and must bring up `opens`
+        };
+        constexpr uint32_t kUiOpenedScreen = 0xFFFFFFFFu;  // the stock screen the step opened
+        struct UiControl
+        {
+            const char* label;  // short name for markers
+            const char* widget; // cUI_View name
+            UiProbeKind probe;
+            uint32_t opens;     // Click only: screen id, or kUiOpenedScreen
+            bool optional;      // built only in some states; skipped when absent
+        };
+        using UiOpenFn = uint32_t (*)(const char*& why);  // stock screen to request; 0 = cannot
+        struct UiScreen
+        {
+            const char* id;
+            UiOpenFn open;
+            const UiControl* controls;
+            size_t count;
+        };
+
+        const UiControl kCampaignResetControls[] = {
+            { "button", "OpenShimCampaignReset_Button", UiProbeKind::Click, ShellScreens::kCampaignResetScreenId, false },
+            // Restart is built only while the campaign is past mission 1.
+            { "restart", "OpenShimCampaignReset_Restart", UiProbeKind::Hit, 0, true },
+            { "erase", "OpenShimCampaignReset_Erase", UiProbeKind::Hit, 0, false },
+            { "back", "OpenShimCampaignReset_Back", UiProbeKind::Hit, 0, false },
+            { "cancel", "OpenShimCampaignReset_Cancel", UiProbeKind::Click, kUiOpenedScreen, false },
+        };
+        const UiControl kDatabaseControls[] = {
+            // Single Player shows no DATABASE button while it shows the training prompt.
+            { "button", "OpenShimDatabase_Button", UiProbeKind::Click, ShellScreens::kDatabaseScreenId, false },
+            { "tab0", "OpenShimDatabase_Tab0", UiProbeKind::Hit, 0, false },
+            { "row0", "OpenShimDatabase_Row0", UiProbeKind::Hit, 0, false },
+            { "back", "OpenShimDatabase_Back", UiProbeKind::Click, kUiOpenedScreen, false },
+        };
+        const UiScreen kUiScreens[] = {
+            { "campaign_reset", &Hooks::CampaignResetStressScreen, kCampaignResetControls,
+              std::size(kCampaignResetControls) },
+            { "database", &Hooks::DatabaseStressScreen, kDatabaseControls, std::size(kDatabaseControls) },
+        };
+        constexpr size_t kUiMaxControls = 8;  // recorder slots; checked at plan load
+
+        constexpr uint64_t kUiScreenTimeoutMs = 15000;  // a requested screen comes up
+        constexpr uint64_t kUiSettleMs = 1500;          // fade-in and the input time gate (FUN_007c6320)
+        constexpr uint64_t kUiRetryMs = 2000;           // between attempts on one control
+        constexpr int kUiAttempts = 3;
+        constexpr uint64_t kUiCloseRetryMs = 5000;
+        constexpr int kUiCloseBacks = 3;
+        constexpr size_t kUiChildBeginOffset = 0x12C;  // cUI_View children (campaign_reset.cpp)
+        constexpr size_t kUiChildEndOffset = 0x130;
+        constexpr size_t kUiNameOffset = 0x20;
+        constexpr size_t kUiNameMax = 0xC8;
+        constexpr size_t kUiRectOffset = 0x04;          // float x, y, w, h in client pixels (FUN_007d2810)
+        constexpr size_t kButtonClickSlotOffset = 0x154; // cUI_Button onClick (SetOnClick 0x007C23E0)
+        constexpr size_t kButtonPressedOffset = 0x14A;   // set by MousePressed 0x007C2BB0
+        constexpr int kUiMaxDepth = 8;
+        constexpr char kButtonRtti[] = ".?AVcUI_Button@@";
+        constexpr char kWrapperRtti[] = ".?AVcUI_Parent@@";
+
+        using FnShellMouse = bool(__cdecl*)(int x, int y, int button);
+        uint32_t g_ShellMousePressAddr = 0;
+        uint32_t g_ShellMouseReleaseAddr = 0;
+        bool g_UiRowsBound = false;
+
+        const UiScreen* g_UiScreen = nullptr;
+        size_t g_UiControl = 0;
+        uint32_t g_UiOpened = 0;      // stock screen requested from the menu
+        uint32_t g_UiWant = 0;        // screen the current control lives on
+        uint64_t g_UiStepStartMs = 0;
+        uint64_t g_UiSinceMs = 0;     // g_UiWant first seen current
+        uint64_t g_UiLastTryMs = 0;
+        int g_UiAttempts = 0;
+        int g_UiBacks = 0;
+        volatile uint32_t g_UiFired = 0;
+
+        template <int N>
+        void __cdecl UiRecorder()
+        {
+            g_UiFired = g_UiFired | (1u << N);
+        }
+        using FnClick = void(__cdecl*)();
+        constexpr FnClick kUiRecorders[kUiMaxControls] = {
+            &UiRecorder<0>, &UiRecorder<1>, &UiRecorder<2>, &UiRecorder<3>,
+            &UiRecorder<4>, &UiRecorder<5>, &UiRecorder<6>, &UiRecorder<7>,
+        };
+
+        const UiScreen* FindUiScreen(const std::string& id)
+        {
+            for (const UiScreen& screen : kUiScreens)
+                if (id == screen.id)
+                    return &screen;
+            return nullptr;
+        }
+
+        bool BindUiRows()
+        {
+            const HookEngine::EngineRow rows[] = {
+                { "ModeStressShellMousePress", &g_ShellMousePressAddr },
+                { "ModeStressShellMouseRelease", &g_ShellMouseReleaseAddr },
+            };
+            return HookEngine::BindEngineRows("Mode stress driver (ui)", rows);
+        }
+
+        bool UiNameEqualsSeh(void* widget, const char* name)
+        {
+            __try
+            {
+                return std::strncmp(static_cast<const char*>(widget) + kUiNameOffset, name, kUiNameMax) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool UiChildrenSeh(void* parent, void**& begin, void**& end)
+        {
+            __try
+            {
+                auto* bytes = static_cast<uint8_t*>(parent);
+                begin = *reinterpret_cast<void***>(bytes + kUiChildBeginOffset);
+                end = *reinterpret_cast<void***>(bytes + kUiChildEndOffset);
+                return begin && end && end >= begin && end - begin <= 1024;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void* UiReadChildSeh(void** slot)
+        {
+            __try
+            {
+                return *slot;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // Depth-first search of the live view tree.
+        void* FindWidget(void* parent, const char* name, int depth = 0)
+        {
+            void** begin = nullptr;
+            void** end = nullptr;
+            if (!parent || depth > kUiMaxDepth || !UiChildrenSeh(parent, begin, end))
+                return nullptr;
+            for (void** it = begin; it != end; ++it)
+            {
+                void* child = UiReadChildSeh(it);
+                if (!child)
+                    continue;
+                if (UiNameEqualsSeh(child, name))
+                    return child;
+                if (void* found = FindWidget(child, name, depth + 1))
+                    return found;
+            }
+            return nullptr;
+        }
+
+        bool VtableIsSeh(void* object, const char* rtti)
+        {
+            uintptr_t vtable = 0;
+            __try
+            {
+                vtable = *reinterpret_cast<const uintptr_t*>(object);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return vtable && Hooks::VtableTypeNameMatches(vtable, rtti);
+        }
+
+        // The centre of the widget's laid-out rectangle, in the client pixels
+        // the window procedure passes to the shell mouse entries.
+        bool WidgetCentreSeh(void* widget, int& x, int& y)
+        {
+            float r[4] = {};
+            __try
+            {
+                std::memcpy(r, static_cast<const uint8_t*>(widget) + kUiRectOffset, sizeof(r));
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            if (!(r[2] >= 1.0f && r[3] >= 1.0f && r[0] > -16384.0f && r[1] > -16384.0f && r[0] < 16384.0f &&
+                  r[1] < 16384.0f && r[2] < 16384.0f && r[3] < 16384.0f))
+                return false;
+            x = static_cast<int>(r[0] + r[2] * 0.5f);
+            y = static_cast<int>(r[1] + r[3] * 0.5f);
+            return true;
+        }
+
+        // One left click through the stock entries, as WM_LBUTTONDOWN/UP.
+        bool InjectClickSeh(int x, int y)
+        {
+            __try
+            {
+                reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMousePressAddr))(x, y, 0);
+                reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMouseReleaseAddr))(x, y, 0);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Swaps every listed button's click slot for a recorder, clicks, and
+        // puts the slots back before returning; a press flag left set by a
+        // dropped release is cleared so no later release can fire it.
+        bool HitProbeSeh(void* const* buttons, size_t count, int x, int y, uint32_t& fired)
+        {
+            void* saved[kUiMaxControls] = {};
+            bool swapped[kUiMaxControls] = {};
+            bool ok = true;
+            g_UiFired = 0;
+            __try
+            {
+                for (size_t i = 0; i < count; ++i)
+                {
+                    if (!buttons[i])
+                        continue;
+                    saved[i] = *reinterpret_cast<void* const*>(static_cast<uint8_t*>(buttons[i]) + kButtonClickSlotOffset);
+                    g_BzrFn_SetOnClick(buttons[i], reinterpret_cast<void*>(kUiRecorders[i]));
+                    swapped[i] = true;
+                }
+                reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMousePressAddr))(x, y, 0);
+                reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMouseReleaseAddr))(x, y, 0);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (!swapped[i])
+                    continue;
+                __try
+                {
+                    *(static_cast<uint8_t*>(buttons[i]) + kButtonPressedOffset) = 0;
+                    *reinterpret_cast<void**>(static_cast<uint8_t*>(buttons[i]) + kButtonClickSlotOffset) = saved[i];
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ok = false;
+                }
+            }
+            fired = g_UiFired;
+            return ok;
+        }
+
+        bool ScreenIs(const Snapshot& s, uint32_t id)
+        {
+            if (!s.screen || !s.screenOwnedByWrapper)
+                return false;
+            if (id >= ShellScreens::kCustomScreenIdBase)
+                return ShellScreens::LiveScreen(id) == s.screen;
+            return ShellScreens::BuiltScreenId(s.screen) == id;
+        }
+
+        void UiFail(const char* control, const char* stage, const Snapshot& s)
+        {
+            char reason[160];
+            std::snprintf(reason, sizeof(reason), "ui:%s:%s:%s", g_UiScreen ? g_UiScreen->id : "-", control, stage);
+            Fail(reason, s);
+        }
+
+        // The screen the current control lives on is up; wait out its fade.
+        bool UiScreenSettled(const Snapshot& s)
+        {
+            if (!ScreenIs(s, g_UiWant))
+            {
+                g_UiSinceMs = 0;
+                return false;
+            }
+            const uint64_t now = NowMs();
+            if (!g_UiSinceMs)
+                g_UiSinceMs = now;
+            return now - g_UiSinceMs >= kUiSettleMs;
+        }
+
+        void UiNextControl()
+        {
+            ++g_UiControl;
+            g_UiAttempts = 0;
+            g_UiLastTryMs = 0;
+            SetPhase(Phase::UiProbe);
+        }
+
+        void UiProbeTick(const Snapshot& s)
+        {
+            const bool done = g_UiControl >= g_UiScreen->count;
+            if (!ScreenIs(s, g_UiWant))
+                return UiFail(done ? "-" : g_UiScreen->controls[g_UiControl].label, "left-screen", s);
+            if (!UiScreenSettled(s))
+                return;
+            if (done)
+            {
+                g_UiBacks = 1;
+                g_MenuSinceMs = 0;
+                if (!ShellScreens::Back(s.screen))
+                    return UiFail("-", "close", s);
+                LogStep("closing", s);
+                SetPhase(Phase::UiCloseWait);
+                return;
+            }
+            const UiControl& c = g_UiScreen->controls[g_UiControl];
+            const uint64_t now = NowMs();
+            if (g_UiLastTryMs && now - g_UiLastTryMs < kUiRetryMs)
+                return;
+            void* widget = FindWidget(s.screen, c.widget);
+            if (!widget)
+            {
+                if (!c.optional)
+                    return UiFail(c.label, "find", s);
+                char extra[96];
+                std::snprintf(extra, sizeof(extra), "name=%s result=absent", c.label);
+                LogStep("control", s, extra);
+                return UiNextControl();
+            }
+            if (!VtableIsSeh(widget, kButtonRtti))
+                return UiFail(c.label, "type", s);
+            int x = 0;
+            int y = 0;
+            if (!WidgetCentreSeh(widget, x, y))
+                return UiFail(c.label, "rect", s);
+            g_UiLastTryMs = now;
+            ++g_UiAttempts;
+
+            if (c.probe == UiProbeKind::Click)
+            {
+                if (!InjectClickSeh(x, y))
+                    return UiFail(c.label, "inject", s);
+                char extra[96];
+                std::snprintf(extra, sizeof(extra), "name=%s probe=click attempt=%d x=%d y=%d", c.label,
+                              g_UiAttempts, x, y);
+                LogStep("click-sent", s, extra);
+                SetPhase(Phase::UiWaitEffect);
+                return;
+            }
+
+            // Hit: every listed button on this screen records instead of acting.
+            void* buttons[kUiMaxControls] = {};
+            for (size_t i = 0; i < g_UiScreen->count; ++i)
+            {
+                void* b = i == g_UiControl ? widget : FindWidget(s.screen, g_UiScreen->controls[i].widget);
+                if (b && VtableIsSeh(b, kButtonRtti))
+                    buttons[i] = b;
+            }
+            uint32_t fired = 0;
+            if (!HitProbeSeh(buttons, g_UiScreen->count, x, y, fired))
+                return UiFail(c.label, "inject", s);
+            if (fired == (1u << g_UiControl))
+            {
+                char extra[96];
+                std::snprintf(extra, sizeof(extra), "name=%s probe=hit result=ok attempt=%d x=%d y=%d", c.label,
+                              g_UiAttempts, x, y);
+                LogStep("control", s, extra);
+                return UiNextControl();
+            }
+            if (fired)
+            {
+                LogShimA(LogLevel::Error, kComponent, "[MODESTRESS] ui %s hit fired=0x%X (bit per registry row)",
+                         c.label, fired);
+                return UiFail(c.label, "wrong-control", s);
+            }
+            if (g_UiAttempts >= kUiAttempts)
+            {
+                LogShimA(LogLevel::Error, kComponent,
+                         "[MODESTRESS] ui %s: %d stock-routed clicks at x=%d y=%d did not reach the button",
+                         c.label, g_UiAttempts, x, y);
+                return UiFail(c.label, "hit", s);
+            }
+        }
+
+        void UiWaitEffectTick(const Snapshot& s)
+        {
+            const UiControl& c = g_UiScreen->controls[g_UiControl];
+            const uint32_t want = c.opens == kUiOpenedScreen ? g_UiOpened : c.opens;
+            if (ScreenIs(s, want))
+            {
+                char extra[96];
+                std::snprintf(extra, sizeof(extra), "name=%s probe=click result=ok attempt=%d", c.label,
+                              g_UiAttempts);
+                LogStep("control", s, extra);
+                g_UiWant = want;
+                g_UiSinceMs = 0;
+                return UiNextControl();
+            }
+            if (NowMs() - g_UiLastTryMs < kUiRetryMs)
+                return;
+            // Still on the screen it was clicked on: the click did not land.
+            if (ScreenIs(s, g_UiWant))
+            {
+                if (g_UiAttempts >= kUiAttempts)
+                    return UiFail(c.label, "effect", s);
+                SetPhase(Phase::UiProbe);
+                return;
+            }
+            if (PhaseTimedOut(kUiScreenTimeoutMs))
+                UiFail(c.label, "effect", s);
+        }
+
         // --- Step actions -----------------------------------------------------
         void Launch(const Step& step, const Snapshot& s)
         {
@@ -643,6 +1075,16 @@ namespace BZROpenShim
                 case StepKind::Mission:
                 case StepKind::InstantAction:
                     SetPhase(Phase::LaunchWaitMenu);
+                    break;
+                case StepKind::Ui:
+                    g_UiScreen = FindUiScreen(step.arg);  // checked at plan load
+                    g_UiControl = 0;
+                    g_UiAttempts = 0;
+                    g_UiLastTryMs = 0;
+                    g_UiStepStartMs = NowMs();
+                    if (!g_UiRowsBound || !g_BzrFn_SetOnClick)
+                        return UiFail("-", "rows", s);
+                    SetPhase(Phase::UiWaitMenu);
                     break;
                 case StepKind::MpHost:
                     if (!g_MpRowsBound)
@@ -825,6 +1267,81 @@ namespace BZROpenShim
                     Fail("mp_host:launch the game did not start 60 s after the launch button (CanLaunchGame)", s);
                 }
                 return;
+
+            case Phase::UiWaitMenu:
+            case Phase::UiWaitScreen:
+            case Phase::UiProbe:
+            case Phase::UiWaitEffect:
+            case Phase::UiCloseWait:
+                if (NowMs() - g_UiStepStartMs >= static_cast<uint64_t>(g_Steps[g_Index].seconds) * 1000)
+                {
+                    const bool probing = g_UiControl < g_UiScreen->count &&
+                                         (g_Phase == Phase::UiProbe || g_Phase == Phase::UiWaitEffect);
+                    return UiFail(probing ? g_UiScreen->controls[g_UiControl].label : "-", "timeout", s);
+                }
+                switch (g_Phase)
+                {
+                case Phase::UiWaitMenu:
+                    if (MenuSettled(s))
+                    {
+                        if (!VtableIsSeh(s.wrapper, kWrapperRtti))
+                            return UiFail("-", "wrapper", s);
+                        const char* why = nullptr;
+                        g_UiOpened = g_UiScreen->open(why);
+                        if (!g_UiOpened)
+                        {
+                            LogShimA(LogLevel::Error, kComponent, "[MODESTRESS] ui %s cannot open: %s",
+                                     g_UiScreen->id, why ? why : "-");
+                            return UiFail("-", "open", s);
+                        }
+                        if (!ShellScreens::RequestScreen(s.screen, g_UiOpened))
+                            return UiFail("-", "open", s);
+                        char extra[48];
+                        std::snprintf(extra, sizeof(extra), "requested=0x%X", g_UiOpened);
+                        LogStep("opening", s, extra);
+                        g_UiWant = g_UiOpened;
+                        g_UiSinceMs = 0;
+                        SetPhase(Phase::UiWaitScreen);
+                    }
+                    else if (PhaseTimedOut(kMenuTimeoutMs))
+                    {
+                        UiFail("-", "menu", s);
+                    }
+                    return;
+                case Phase::UiWaitScreen:
+                    if (UiScreenSettled(s))
+                    {
+                        LogStep("ready", s);
+                        g_UiLastTryMs = 0;
+                        SetPhase(Phase::UiProbe);
+                    }
+                    else if (PhaseTimedOut(kUiScreenTimeoutMs))
+                    {
+                        UiFail("-", "open", s);
+                    }
+                    return;
+                case Phase::UiProbe:
+                    return UiProbeTick(s);
+                case Phase::UiWaitEffect:
+                    return UiWaitEffectTick(s);
+                default:  // UiCloseWait
+                    if (MenuSettled(s))
+                    {
+                        LogStep("end", s);
+                        NextStep();
+                    }
+                    else if (!AtMainMenu(s) && s.screen && s.screenOwnedByWrapper && g_UiBacks < kUiCloseBacks &&
+                             PhaseTimedOut(kUiCloseRetryMs))
+                    {
+                        // A screen between the opened one and the menu: Back again.
+                        ++g_UiBacks;
+                        if (!ShellScreens::Back(s.screen))
+                            return UiFail("-", "close", s);
+                        LogStep("closing", s);
+                        SetPhase(Phase::UiCloseWait);
+                    }
+                    return;
+                }
 
             case Phase::ShellWaitMenu:
                 if (MenuSettled(s))
@@ -1033,8 +1550,28 @@ namespace BZROpenShim
             return;
         }
         bool hasMpHost = false;
+        bool hasUi = false;
         for (const Step& step : parsed.plan.steps)
+        {
             hasMpHost = hasMpHost || step.kind == StepKind::MpHost;
+            if (step.kind != StepKind::Ui)
+                continue;
+            hasUi = true;
+            const UiScreen* screen = FindUiScreen(step.arg);
+            if (!screen || screen->count == 0 || screen->count > kUiMaxControls)
+            {
+                LogShimA(LogLevel::Error, kComponent, "[MODESTRESS] FAIL plan line %d: unknown ui screen %s",
+                         step.line, step.arg.c_str());
+                return;
+            }
+        }
+        if (hasUi)
+        {
+            g_UiRowsBound = BindUiRows();
+            if (!g_UiRowsBound)
+                LogShimA(LogLevel::Error, kComponent,
+                         "[MODESTRESS] ui engine rows did not bind; ui steps will fail");
+        }
         if (hasMpHost)
         {
             g_MpRowsBound = BindMpRows();
