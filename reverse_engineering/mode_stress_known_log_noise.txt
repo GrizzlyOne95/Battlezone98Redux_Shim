@@ -128,3 +128,8 @@
 
 # The stress harness runs windowed with VSync off; D3D11 prints a generic timing advisory.
 *BZOgreLogfile.log :: D3D11: WARNING - disabling VSync in windowed mode can cause timing issues
+
+# The Ogre profiler's entry observer install could not suspend one thread (error 5, access
+# denied) and set its retry; the retry installs it moments later ("installed ... entry observer").
+# A real install failure logs "required Ogre entry observers were not installed", which stays a finding.
+*openshim.log :: \[WARN\] \[ogre-profile\] \[OgreProfile\] deferred \S+ entry observer target=0x[0-9A-Fa-f]+ suspendReady=no error=5 blockingThread=0 blockingEip=0x0+ bytesStillMatch=yes$
