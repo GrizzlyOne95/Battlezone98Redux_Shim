@@ -1841,6 +1841,8 @@ namespace BZROpenShim
         // RTS key actions: selection, target and order changes (SelectAdd
         // runs the object's OnSelect), kept out of the traversal.
         RunRtsCommandsPendingActions();
+        // Test-only satellite entry (OPENSHIM_TEST_SATELLITE_VIEW); inert unset.
+        TickTestSatelliteView();
         // Queued orders (RtsOrderQueue): issue the next entry of each idle
         // unit's queue at ~4 Hz, on this same thread.
         RunRtsOrderQueue();

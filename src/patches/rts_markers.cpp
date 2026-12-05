@@ -151,6 +151,7 @@ namespace BZROpenShim
             bool g_RadarRangeOn = false;  // [Gameplay] RtsRadarRange
             bool g_MineRangeOn = false;   // [Gameplay] RtsMineRange
             bool g_RangeLabelsOn = false;  // [Gameplay] RtsRangeLabels
+            bool g_SatelliteRangesOn = false; // [Gameplay] SatelliteAllUnitRanges
             int g_RangeLoggedState = -1;  // change-only "range rings" line
             int g_AttackLoggedState = -1; // change-only "enabled" line
             bool g_RadarPingsOn = false;
@@ -194,15 +195,18 @@ namespace BZROpenShim
                 g_MineRangeOn = TryGetUserConfigBool("Gameplay", "RtsMineRange", value) ? value : false;
                 value = false;
                 g_RangeLabelsOn = TryGetUserConfigBool("Gameplay", "RtsRangeLabels", value) ? value : false;
+                value = false;
+                g_SatelliteRangesOn = TryGetUserConfigBool("Gameplay", "SatelliteAllUnitRanges", value) ? value : false;
                 {
                     const int state = (g_WeaponOn ? 1 : 0) | (g_RadarRangeOn ? 2 : 0) | (g_MineRangeOn ? 4 : 0) |
-                                      (g_RangeLabelsOn ? 8 : 0);
+                                      (g_RangeLabelsOn ? 8 : 0) | (g_SatelliteRangesOn ? 16 : 0);
                     if (g_RangeLoggedState != state)
                     {
                         g_RangeLoggedState = state;
                         LogShimA(LogLevel::Info, kComponent,
-                                 "[RTSRANGE] config weapon=%d radar=%d mine=%d labels=%d", g_WeaponOn ? 1 : 0,
-                                 g_RadarRangeOn ? 1 : 0, g_MineRangeOn ? 1 : 0, g_RangeLabelsOn ? 1 : 0);
+                                 "[RTSRANGE] config weapon=%d radar=%d mine=%d labels=%d satellite=%d",
+                                 g_WeaponOn ? 1 : 0, g_RadarRangeOn ? 1 : 0, g_MineRangeOn ? 1 : 0,
+                                 g_RangeLabelsOn ? 1 : 0, g_SatelliteRangesOn ? 1 : 0);
                     }
                 }
                 g_ConfigLoaded = true;
@@ -223,6 +227,7 @@ namespace BZROpenShim
             using FnTerrainHeightAt = double(__cdecl*)(double x, double z);
             using FnObjectBroadcast = void(__thiscall*)(void* panel, int what, void* target);
             using FnGetTime = float(__cdecl*)(); // game-local clock (row HudFadeRadarTime), as contextual_hud.cpp
+            using FnFriendP = bool(__thiscall*)(void* obj, int team); // row HudPaletteFriendTeam, as hud_feedback.cpp
 
             struct EngineApi
             {
@@ -236,6 +241,7 @@ namespace BZROpenShim
                 bool artillery = false; // LaserArc* layout rows bound
                 FnGetTime getTime = nullptr; // null: no attack marks
                 uintptr_t objectList = 0;    // GameObject::objectList; 0: no attack marks
+                FnFriendP friendP = nullptr; // null: every other team counts as enemy (satellite rings)
                 bool attempted = false;
                 bool usable = false;
             };
@@ -304,9 +310,18 @@ namespace BZROpenShim
                     g_Api.objectList = objectList;
                 }
 
+                // Satellite rings: the engine's team relation (allies).
+                uint32_t friendP = 0;
+                const HookEngine::EngineRow friendRows[] = {
+                    {"HudPaletteFriendTeam", &friendP},
+                };
+                if (HookEngine::BindEngineRows("RTS markers satellite relation", friendRows))
+                    g_Api.friendP = reinterpret_cast<FnFriendP>(static_cast<uintptr_t>(friendP));
+
                 g_Api.usable = true;
-                LogShimA(LogLevel::Info, kComponent, "[RTSMARKERS] engine rows bound (cursor=%d artillery=%d attack=%d)",
-                         g_Api.cursor ? 1 : 0, g_Api.artillery ? 1 : 0, g_Api.getTime ? 1 : 0);
+                LogShimA(LogLevel::Info, kComponent,
+                         "[RTSMARKERS] engine rows bound (cursor=%d artillery=%d attack=%d relation=%d)",
+                         g_Api.cursor ? 1 : 0, g_Api.artillery ? 1 : 0, g_Api.getTime ? 1 : 0, g_Api.friendP ? 1 : 0);
                 return true;
             }
 
@@ -2157,6 +2172,154 @@ namespace BZROpenShim
                 }
             }
 
+            // ---- Satellite engagement rings (SatelliteAllUnitRanges) ---------
+            // Satellite view only: the direct-fire reach (as RtsWeaponRange)
+            // of every armed unit the local team may see, tinted by relation:
+            // own green, allied blue, enemy red, neutral white. Enemy and
+            // neutral units only while the local team detects them (the
+            // GameObject +0x18C bit ReadLiveObjectPosition also reads). The
+            // 100 ms scan keeps the nearest 48 to the satellite cursor (handle,
+            // radius, colour); each tick re-reads their live positions, so a
+            // ring follows its unit. Each tick also re-checks death and, for
+            // enemy and neutral units, detection, so a ring goes the frame its
+            // unit dies or drops off the local team's sensors.
+            struct SatelliteRing
+            {
+                uint32_t handle = 0;
+                float radius = 0.0f;
+                RM::Colour colour = {};
+                bool needsDetection = false; // enemy or neutral
+            };
+            SatelliteRing g_SatelliteRings[RM::kMaxSatelliteRingSlots];
+            size_t g_SatelliteRingCount = 0;
+            ULONGLONG g_SatelliteLastScan = 0;
+            int g_SatelliteLoggedCount = -1; // change-only "satellite rings" line
+
+            bool AliveSeh(void* obj)
+            {
+                __try
+                {
+                    const uint8_t* const obj76 =
+                        *reinterpret_cast<const uint8_t* const*>(static_cast<const uint8_t*>(obj) + kGameObjectObjOffset);
+                    return !obj76 || !(*reinterpret_cast<const uint32_t*>(obj76 + kObj76FlagsOffset) & kObj76DeadFlag);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // GameObject::FriendP(team) on the player; false (enemy) when the
+            // row is unbound or the call faults.
+            bool FriendSeh(void* player, int team)
+            {
+                if (!g_Api.friendP)
+                    return false;
+                __try
+                {
+                    return g_Api.friendP(player, team);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void ScanSatelliteRings(void* player)
+            {
+                g_SatelliteRingCount = 0;
+                int playerTeam = -1;
+                float centre[3] = {};
+                if (!ReadInt(reinterpret_cast<uintptr_t>(player) + kGameObjectActualTeamOffset, playerTeam) ||
+                    playerTeam < kGameTeamMin || playerTeam > kGameTeamMax ||
+                    (!ReadCursorPoint(centre) && !TryGetGameObjectWorldPosition(player, centre)))
+                    return;
+                int friendCache[kGameTeamMax + 1];
+                for (int& f : friendCache)
+                    f = -1;
+                static SatelliteRing candidates[kMaxObjects];
+                static RR::NearItem nearest[kMaxObjects];
+                size_t found = 0;
+                const size_t total = SharedSnapshot();
+                for (size_t i = 0; i < total; ++i)
+                {
+                    void* const obj = g_SharedObjects[i];
+                    int team = -1, detected = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, team) ||
+                        team < kGameTeamMin || team > kGameTeamMax ||
+                        !ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectIsVisibleOffset, detected))
+                        continue;
+                    if (team != playerTeam && team != 0 && friendCache[team] < 0)
+                        friendCache[team] = FriendSeh(player, team) ? 1 : 0;
+                    const RR::Relation relation = RR::ClassifyTeam(team, playerTeam, friendCache[team] == 1);
+                    const bool seen = ((static_cast<uint32_t>(detected) >> static_cast<uint32_t>(playerTeam)) & 1u) != 0;
+                    float range = 0.0f, pos[3] = {};
+                    if (!RR::SatelliteRingShown(relation, seen) || !AliveSeh(obj) || !ReadDirectFireSeh(obj, range) ||
+                        !RR::ValidRadius(range) || !TryGetGameObjectWorldPosition(obj, pos))
+                        continue;
+                    const uint32_t handle = SafeGetHandle(obj);
+                    if (!handle)
+                        continue;
+                    const float dx = pos[0] - centre[0], dz = pos[2] - centre[2];
+                    candidates[found] = {handle, range, RR::SatelliteRingColour(relation),
+                                         relation == RR::Relation::Enemy || relation == RR::Relation::Neutral};
+                    nearest[found].distance = std::sqrt(dx * dx + dz * dz);
+                    nearest[found].id = found;
+                    ++found;
+                }
+                const size_t kept = RR::KeepNearest(nearest, found, RM::kMaxSatelliteRingSlots);
+                for (size_t i = 0; i < kept; ++i)
+                    g_SatelliteRings[g_SatelliteRingCount++] = candidates[nearest[i].id];
+                if (g_SatelliteLoggedCount != static_cast<int>(g_SatelliteRingCount))
+                {
+                    g_SatelliteLoggedCount = static_cast<int>(g_SatelliteRingCount);
+                    if (InterlockedDecrement(&g_RangeLogBudget) >= 0)
+                        LogShimA(LogLevel::Info, kComponent, "[RTSRANGE] satellite rings shown=%d (armed visible=%d)",
+                                 g_SatelliteLoggedCount, static_cast<int>(found));
+                }
+            }
+
+            void BuildSatelliteRequests(RingRequest (&requests)[RM::kSlotCount])
+            {
+                void* const player = g_SatelliteRangesOn ? SafeGetPlayer() : nullptr;
+                if (!player || !g_Api.artillery || !g_Api.objectList || !IsSatelliteOverviewActive())
+                {
+                    g_SatelliteRingCount = 0;
+                    g_SatelliteLastScan = 0;
+                    return;
+                }
+                const ULONGLONG tick = GetTickCount64();
+                if (tick - g_SatelliteLastScan >= kAttackScanMs)
+                {
+                    g_SatelliteLastScan = tick;
+                    ScanSatelliteRings(player);
+                }
+                int playerTeam = -1;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(player) + kGameObjectActualTeamOffset, playerTeam) ||
+                    playerTeam < kGameTeamMin || playerTeam > kGameTeamMax)
+                    return;
+                for (size_t i = 0; i < g_SatelliteRingCount; ++i)
+                {
+                    void* const obj = SafeGetObj(g_SatelliteRings[i].handle);
+                    float pos[3] = {};
+                    if (!obj || !AliveSeh(obj))
+                        continue;
+                    if (g_SatelliteRings[i].needsDetection)
+                    {
+                        int detected = 0;
+                        if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectIsVisibleOffset, detected) ||
+                            ((static_cast<uint32_t>(detected) >> static_cast<uint32_t>(playerTeam)) & 1u) == 0)
+                            continue;
+                    }
+                    if (!TryGetGameObjectWorldPosition(obj, pos))
+                        continue;
+                    for (float& v : pos)
+                        v = RR::SnapSatelliteCentre(v);
+                    SetRangeRing(requests[RM::kFirstSatelliteRingSlot + i], pos, g_SatelliteRings[i].radius,
+                                 g_SatelliteRings[i].colour);
+                }
+            }
+
             // ---- Range ring labels -------------------------------------------
             struct ArcCache
             {
@@ -2320,6 +2483,116 @@ namespace BZROpenShim
                 }
             }
 
+            // Diagnostic, once per satellite entry: where the first satellite
+            // ring's node sits against its unit's own Ogre node, and the
+            // visibility flags and render queue of both, to tell why a drawn
+            // ring would not show in the satellite camera.
+            bool g_SatelliteDiagLogged = false;
+
+            using FnDiagParent = void*(__thiscall*)(void*);
+            using FnDiagDerived = const float*(__thiscall*)(void*);
+            using FnDiagFlags = uint32_t(__thiscall*)(void*);
+            using FnDiagQueue = uint8_t(__thiscall*)(void*);
+            struct DiagApi
+            {
+                FnDiagParent parent = nullptr;
+                FnDiagDerived derived = nullptr;
+                FnDiagFlags flags = nullptr;
+                FnDiagQueue queue = nullptr;
+            };
+
+            const DiagApi& GetDiagApi()
+            {
+                static DiagApi api;
+                static bool resolved = false;
+                if (!resolved)
+                {
+                    resolved = true;
+                    api.parent =
+                        ResolveOgreProc<FnDiagParent>("?getParentSceneNode@MovableObject@Ogre@@UBEPAVSceneNode@2@XZ");
+                    api.derived = ResolveOgreProc<FnDiagDerived>("?_getDerivedPosition@Node@Ogre@@UBEABVVector3@2@XZ");
+                    api.flags = ResolveOgreProc<FnDiagFlags>("?getVisibilityFlags@MovableObject@Ogre@@UBEIXZ");
+                    api.queue = ResolveOgreProc<FnDiagQueue>("?getRenderQueueGroup@MovableObject@Ogre@@UBEEXZ");
+                }
+                return api;
+            }
+
+            void LogSatelliteRingDiagSeh(const DiagApi& api, void* ringNode, void* ringManual, void* unitEntity,
+                                         const Vec3& origin, const float centre[3], float radius)
+            {
+                const FnDiagParent parent = api.parent;
+                const FnDiagDerived derived = api.derived;
+                const FnDiagFlags flags = api.flags;
+                const FnDiagQueue queue = api.queue;
+                if (!parent || !derived || !flags || !queue)
+                    return;
+                float ring[3] = {}, unit[3] = {};
+                uint32_t ringFlags = 0, unitFlags = 0;
+                int ringQueue = -1, unitQueue = -1;
+                __try
+                {
+                    const float* r = derived(ringNode);
+                    ring[0] = r[0];
+                    ring[1] = r[1];
+                    ring[2] = r[2];
+                    ringFlags = flags(ringManual);
+                    ringQueue = queue(ringManual);
+                    if (unitEntity)
+                    {
+                        if (void* node = parent(unitEntity))
+                        {
+                            const float* u = derived(node);
+                            unit[0] = u[0];
+                            unit[1] = u[1];
+                            unit[2] = u[2];
+                        }
+                        unitFlags = flags(unitEntity);
+                        unitQueue = queue(unitEntity);
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent,
+                         "[RTSRANGE] satellite diag radius=%.1f origin=(%.1f,%.1f,%.1f) centre=(%.1f,%.1f,%.1f) "
+                         "ringNode=(%.1f,%.1f,%.1f) unitNode=(%.1f,%.1f,%.1f) ringFlags=0x%08X unitFlags=0x%08X "
+                         "ringQueue=%d unitQueue=%d",
+                         radius, origin.x, origin.y, origin.z, centre[0], centre[1], centre[2], ring[0], ring[1], ring[2],
+                         unit[0], unit[1], unit[2], ringFlags, unitFlags, ringQueue, unitQueue);
+            }
+
+            void DiagnoseSatelliteRing(const RingRequest (&requests)[RM::kSlotCount], const Vec3& origin)
+            {
+                if (!IsSatelliteOverviewActive())
+                {
+                    g_SatelliteDiagLogged = false;
+                    return;
+                }
+                const RingSlot& slot = g_Slots[RM::kFirstSatelliteRingSlot];
+                if (g_SatelliteDiagLogged || !g_SatelliteRingCount || !slot.visible || !slot.node)
+                    return;
+                g_SatelliteDiagLogged = true;
+                void* entity = nullptr;
+                if (void* obj = SafeGetObj(g_SatelliteRings[0].handle))
+                {
+                    __try
+                    {
+                        const uint8_t* bridge = *reinterpret_cast<const uint8_t* const*>(
+                            static_cast<const uint8_t*>(obj) + kGameObjectRenderBridgeOffset);
+                        if (bridge)
+                            entity = *reinterpret_cast<void* const*>(bridge + kRenderBridgeWorldEntityOffset);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        entity = nullptr;
+                    }
+                }
+                LogSatelliteRingDiagSeh(GetDiagApi(), slot.node, slot.manual, entity, origin,
+                                        requests[RM::kFirstSatelliteRingSlot].centre,
+                                        requests[RM::kFirstSatelliteRingSlot].radius);
+            }
+
             void TickEnabled(float dt)
             {
                 g_Pings.Advance(dt);
@@ -2359,6 +2632,7 @@ namespace BZROpenShim
                 RingRequest requests[RM::kSlotCount];
                 BuildRequests(requests);
                 BuildRangeRequests(requests);
+                BuildSatelliteRequests(requests);
                 PublishRangeRingLabels(requests);
                 bool anyVisible = false;
                 for (size_t i = 0; i < RM::kSlotCount; ++i)
@@ -2369,6 +2643,7 @@ namespace BZROpenShim
                         HideSlot(g_Slots[i]);
                 }
                 g_AnyVisible = anyVisible;
+                DiagnoseSatelliteRing(requests, origin);
             }
 
             // Kept for the patcher (prepare) and its log.
@@ -2462,7 +2737,7 @@ namespace BZROpenShim
             if (!g_AttackOn)
                 ClearAttackMarks();
             if (!g_PingsOn && !g_RangeOn && !g_AttackOn && !g_WeaponOn && !g_RadarRangeOn && !g_MineRangeOn &&
-                !RtsPlacementAnyEnabled() && !RtsOrderQueueDrawActive())
+                !g_SatelliteRangesOn && !RtsPlacementAnyEnabled() && !RtsOrderQueueDrawActive())
             {
                 if (g_AnyVisible)
                     HideAll();
@@ -2499,6 +2774,9 @@ namespace BZROpenShim
             ClearRangeLabels();
             g_MineRingCount = 0;
             g_MineLoggedCount = -1;
+            g_SatelliteRingCount = 0;
+            g_SatelliteLastScan = 0;
+            g_SatelliteLoggedCount = -1;
             g_RadarByOdf.clear();
             g_RangeLogBudget = 64;
             g_Pings.Clear();
