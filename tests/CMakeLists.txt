@@ -122,6 +122,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME vtable_hook_audit
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/audit_vtable_hooks.py")
     set_tests_properties(vtable_hook_audit PROPERTIES SKIP_RETURN_CODE 77)
+    # Every ACTIVE_PATCHES row and patches.json patch needs a Docs/STRESS_COVERAGE.md row.
+    add_test(NAME stress_coverage_manifest_check
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_stress_coverage.py")
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
