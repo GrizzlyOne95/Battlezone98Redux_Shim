@@ -488,18 +488,21 @@ namespace BZROpenShim::BootstrapFileIo
             const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
             if (nt->Signature != IMAGE_NT_SIGNATURE)
                 return false;
+            // Scan every section so the .text bounds never depend on where
+            // .bind sits in the table.
+            bool hasBind = false;
             const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
             for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
             {
                 if (std::memcmp(section->Name, ".bind\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
-                    return true;
+                    hasBind = true;
                 if (std::memcmp(section->Name, ".text\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
                 {
                     g_TextBegin = reinterpret_cast<uintptr_t>(base) + section->VirtualAddress;
                     g_TextEnd = g_TextBegin + section->Misc.VirtualSize;
                 }
             }
-            return false;
+            return hasBind;
         }
 
         // Runs on the game's main thread. SteamStub jumps to the original
@@ -522,11 +525,16 @@ namespace BZROpenShim::BootstrapFileIo
                            "(caller=0x%08X, seam %s)",
                            applied, kLogOperandSiteCount, static_cast<unsigned>(caller),
                            restored ? "removed" : "left in place");
+                else if (applied > 0)
+                    Report("[LOGREDIRECT] partially applied post-decrypt: %d/%d log-path operands "
+                           "(caller=0x%08X, seam %s); unmatched logs stay in the game root",
+                           applied, kLogOperandSiteCount, static_cast<unsigned>(caller),
+                           restored ? "removed" : "left in place");
                 else
-                    Report("[LOGREDIRECT] skipped post-decrypt: only %d/%d log-path operands "
-                           "matched the expected bytes (unknown build); unmatched logs stay "
-                           "in the game root",
-                           applied, kLogOperandSiteCount);
+                    Report("[LOGREDIRECT] skipped post-decrypt: 0/%d log-path operands "
+                           "matched the expected bytes (unknown build); logs stay in the "
+                           "game root",
+                           kLogOperandSiteCount);
             }
             return real ? real() : static_cast<WORD>(SW_SHOWDEFAULT);
         }
