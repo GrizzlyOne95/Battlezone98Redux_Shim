@@ -202,6 +202,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # next map starting with that letter. Never touches the filter or the
     # network.
     "General/MapListLetterJump",
+    # Client-side UI only: the mouse wheel scrolls the hovered shell list
+    # through its own stock scroll routines. Never touches the network.
+    "General/MissionListWheelScroll",
     "General/MusicGlobalFocus",
     "General/OgreMaterialCollisionGuard",
     "General/EditorOverheadPlacementOrder",
@@ -628,6 +631,7 @@ $shippingPolicyChecks = @{
     "General/SettingsUi" = "1"
     "General/MapRefreshFixes" = "1"
     "General/MapListLetterJump" = "1"
+    "General/MissionListWheelScroll" = "1"
     "General/MusicGlobalFocus" = "1"
     "General/OgreMaterialCollisionGuard" = "1"
     "General/EditorOverheadPlacementOrder" = "1"

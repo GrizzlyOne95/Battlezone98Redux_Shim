@@ -168,6 +168,7 @@ namespace BZROpenShim
         static bool g_TurretAimPitchBaselineEnabled = true;
 
         bool g_ScrapPilotHudLegacyLayoutEnabled = true;
+        bool g_LegacyMissionTimerEnabled = false;
 
         ULONGLONG g_ScrapPilotHudLastRefreshTick = 0;
 
@@ -365,6 +366,12 @@ namespace BZROpenShim
                     Log(L"[HUD] Ignoring invalid ScrapPilotHud=%hs\n", layout.c_str());
                 }
             }
+
+            // Display-only: moves the mission timer to its 1.5 place, and only
+            // under the Legacy scrap/pilot layout, so no multiplayer gate.
+            g_LegacyMissionTimerEnabled = false;
+            if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value))
+                g_LegacyMissionTimerEnabled = value;
 
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;
@@ -617,8 +624,9 @@ namespace BZROpenShim
             RefreshScavengerInstantStartState();
             RefreshScrapPilotHudLayout();
 
-            Log(L"[GLOBAL] scrapPilotHud=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
+            Log(L"[GLOBAL] scrapPilotHud=%hs legacyMissionTimer=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
                 g_ScrapPilotHudLegacyLayoutEnabled ? "legacy" : "stock",
+                BoolText(g_LegacyMissionTimerEnabled),
                 BoolText(g_ShotConvergenceBaselineEnabled),
                 BoolText(g_PlayerReticleShotConvergenceBaselineEnabled),
                 static_cast<double>(g_SmartReticleRangeBaseline),
