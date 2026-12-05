@@ -801,6 +801,28 @@ namespace BZROpenShim
             g_RgbFlameVariants.clear();
         }
 
+        // The flame "texture handles" are sprite-table indices: the engine
+        // numbers bzfont.st's 256 rows first, then spritea.st's rows. The table
+        // is rebuilt from the active sheets at mission load, so a handle
+        // resolved in an earlier mission can name a different sprite once a mod
+        // sheet changes the row layout. Campaign Reimagined inserts 16
+        // cr_fx_splash rows before exhaust_r.0, which moved NSDF's cached blue
+        // handle (0x332) onto its exhaust_r.0 - orange flames on every NSDF
+        // craft. Drop the handles at the mission seam; the first flame of the
+        // new mission resolves them against that mission's sheets.
+        void ResetEngineFlameTextureVariants()
+        {
+            g_EngineFlamePrimaryBlueTexture = 0;
+            g_EngineFlamePrimaryRedTexture = 0;
+            g_EngineFlamePrimaryGreenTexture = 0;
+            g_EngineFlamePrimaryOrangeTexture = 0;
+            g_EngineFlamePrimaryBlackDogTexture = 0;
+            g_EngineFlameVariantsInitialized = false;
+            g_EngineFlameVariantsInitAttempted = false;
+            g_EngineFlameSecondaryVariantsCloned = false;
+            ResetEngineFlameOdfColors();
+        }
+
         static int ResolveOdfEngineFlameColor(const char* odf)
         {
             if (!odf || !*odf)
