@@ -17,10 +17,12 @@
 //    the bof/mod callbacks. Names are bounded to 15 characters first. Longer
 //    names never loaded reliably anyway: the file layer and the wav cache
 //    key on 15-16 characters.
-//  - a callback copied from a bad GAS_CTRL template is cleared unless it
-//    points at executable image memory, so the per-frame update (0x0043ADEE
-//    bof, 0x0043A50C mod) cannot call garbage. Stock only ever sets eof
-//    (0x00438530, 0x0043D3E0, 0x0078ED40, all in .text).
+//  - callbacks copied from a bad GAS_CTRL template are cleared, so the
+//    per-frame update (0x0043ADEE bof, 0x0043A50C mod) cannot call garbage.
+//    Stock never sets bof or mod, so any value there goes; eof (stock sets
+//    0x00438530, 0x0043D3E0, 0x0078ED40) is kept only when it points at
+//    executable image memory that opens with the 55 8B EC frame prologue
+//    every one of those starts with.
 //  - the template is copied under SEH first; an unreadable one is replaced
 //    by the defaults (NULL) instead of faulting inside the creator after the
 //    record is already on the active list.
@@ -53,6 +55,23 @@ namespace BZROpenShim::Hooks
                 return false;
             return (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
                                     PAGE_EXECUTE_WRITECOPY)) != 0;
+        }
+
+        // An eof callback must be executable image code that starts like the
+        // stock ones: push ebp; mov ebp,esp.
+        bool IsPlausibleEof(uintptr_t address)
+        {
+            if (!IsExecutableImage(address))
+                return false;
+            __try
+            {
+                const uint8_t* code = reinterpret_cast<const uint8_t*>(address);
+                return code[0] == 0x55 && code[1] == 0x8B && code[2] == 0xEC;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
         }
 
         void LogCleared(const uint8_t* record, unsigned mask, const uintptr_t (&cleared)[3], void* creatorCaller)
@@ -135,7 +154,7 @@ namespace BZROpenShim::Hooks
             {
                 uintptr_t cleared[3] = {};
                 const unsigned mask = GasRecordGuard::ClearBadCallbacks(
-                    static_cast<uint8_t*>(record), IsExecutableImage, cleared);
+                    static_cast<uint8_t*>(record), IsPlausibleEof, cleared);
                 if (mask)
                     LogCleared(static_cast<const uint8_t*>(record), mask, cleared, _ReturnAddress());
             }

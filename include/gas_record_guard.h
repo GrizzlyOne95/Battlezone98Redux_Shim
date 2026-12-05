@@ -9,7 +9,8 @@
 //
 // The record's name field (+0x04) is 16 bytes; stock copies the caller's name
 // into it with an unbounded strcpy, so a 32+ character name reaches the bof
-// (+0x24) and mod (+0x28) callbacks the per-frame sound update calls.
+// (+0x24) and mod (+0x28) callbacks the per-frame sound update calls (if the
+// sound loads), and one of 132+ characters runs past the 0x88-byte record.
 // The callbacks themselves come from the caller's GAS_CTRL template; a caller
 // that hands over a bad template (an OpenShim call with too few arguments did,
 // PR #1154) leaves garbage there and the update calls it.
@@ -47,11 +48,15 @@ namespace BZROpenShim::GasRecordGuard
         return buffer;
     }
 
-    // Clears every non-null callback slot of `record` that `isCode` rejects.
+    // Clears the callback slots of `record` that cannot be genuine. The game
+    // never sets bof or mod (no stock template writes them), so any non-null
+    // value there is cleared; a non-null eof is kept only when `isValidEof`
+    // accepts it. A plain "points at code" test is not enough: a live run saw
+    // a garbage bof that happened to land inside the exe's .text.
     // Returns the bits of the slots it cleared; `cleared[i]` receives the
     // rejected value of slot i (bof, mod, eof), 0 when kept.
-    template <typename IsCode>
-    unsigned ClearBadCallbacks(uint8_t* record, IsCode isCode, uintptr_t (&cleared)[3])
+    template <typename IsValidEof>
+    unsigned ClearBadCallbacks(uint8_t* record, IsValidEof isValidEof, uintptr_t (&cleared)[3])
     {
         const size_t offsets[3] = { kBofOffset, kModOffset, kEofOffset };
         unsigned mask = 0;
@@ -60,7 +65,7 @@ namespace BZROpenShim::GasRecordGuard
             cleared[i] = 0;
             uint32_t value = 0;
             std::memcpy(&value, record + offsets[i], sizeof(value));
-            if (value == 0 || isCode(static_cast<uintptr_t>(value)))
+            if (value == 0 || (offsets[i] == kEofOffset && isValidEof(static_cast<uintptr_t>(value))))
                 continue;
             cleared[i] = value;
             const uint32_t zero = 0;

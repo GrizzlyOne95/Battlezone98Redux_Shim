@@ -75,6 +75,32 @@ namespace
         CHECK(cleared[0] == 0 && cleared[1] == 0 && cleared[2] == 0);
     }
 
+    void TestAnyBofOrModClearedEvenIfCode()
+    {
+        // A live run saw a garbage bof that landed inside the exe's .text:
+        // bof/mod are never set by stock, so even "valid" code is cleared.
+        uint8_t record[kRecordSize] = {};
+        PutDword(record, kBofOffset, 0x007BE17Bu);
+        PutDword(record, kModOffset, 0x00438530u);
+        uintptr_t cleared[3] = {};
+        const unsigned mask = ClearBadCallbacks(record, [](uintptr_t) { return true; }, cleared);
+        CHECK(mask == (kBofBit | kModBit));
+        CHECK(GetDword(record, kBofOffset) == 0);
+        CHECK(GetDword(record, kModOffset) == 0);
+        CHECK(cleared[0] == 0x007BE17Bu && cleared[1] == 0x00438530u);
+    }
+
+    void TestRejectedEofCleared()
+    {
+        uint8_t record[kRecordSize] = {};
+        PutDword(record, kEofOffset, 0xB72CBB5Eu);
+        uintptr_t cleared[3] = {};
+        const unsigned mask = ClearBadCallbacks(record, [](uintptr_t p) { return p == 0x00438530u; }, cleared);
+        CHECK(mask == kEofBit);
+        CHECK(GetDword(record, kEofOffset) == 0);
+        CHECK(cleared[2] == 0xB72CBB5Eu);
+    }
+
     void TestGarbageCallbacksCleared()
     {
         // The crash dump's record: code bytes left in bof/mod by a bad template.
@@ -103,5 +129,7 @@ int main()
     TestNullNameKept();
     TestGoodAndNullCallbacksKept();
     TestGarbageCallbacksCleared();
+    TestAnyBofOrModClearedEvenIfCode();
+    TestRejectedEofCleared();
     return OpenShimTest::ExitCode();
 }
