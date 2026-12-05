@@ -250,8 +250,9 @@ MapRefreshFixes = 1
 ; Multiplayer Create Game map list additions:
 ;  - "Favorites" (matches openshim\map_favorites.txt or map_favorites.txt;
 ;    one "<workshop_id><TAB><map_stem_or_*>" rule per line), "5+ Players",
-;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI", and
-;    "Action MPI" in the filter list, each offered only when at least one
+;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI",
+;    "Action MPI", and "CR Co-op" (Campaign Reimagined co-op maps) in the
+;    filter list, each offered only when at least one
 ;    installed map matches it. If the filter dropdown has more entries than
 ;    rows, the rest scroll instead of being dropped.
 ;  - A search box above the list (click it, type, Enter or Escape to stop
@@ -1622,9 +1623,12 @@ TerrainHdManifest = auto
 FXAA = 1
 
 ; Screen-space refraction for two specials (Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md):
-; a faint untinted shimmer over friendly Phantom VIR (cloaked) units, and a red
-; heat-haze bubble with a ripple ring and brief static around RED Field units.
-; Never reveals an enemy cloak; enemy RED Fields show only in single player.
+; a faint untinted shimmer over Phantom VIR (cloaked) units, and a red heat-haze
+; bubble with a ripple ring and brief static around RED Field units. Your own craft
+; shows the same effect in external views and a screen-edge cue in cockpit view.
+; Shows on every unit in single player. In multiplayer only on friendly units,
+; unless every peer runs the same OpenShim build and the host lifts gates
+; ([Multiplayer] LiftGatesWhenAllOpenShim). Never through terrain.
 ; Accepted: 0/1. Default: OFF. Visual only; DX11 with the Enhanced profile only.
 ; Runs before FXAA when both are on. Restart required.
 ; Exposed on the OpenShim Settings page as "DX11 Refraction".
@@ -3229,6 +3233,14 @@ RtsMineRange = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Range Labels".
 RtsRangeLabels = 0
+;
+; SatelliteAllUnitRanges: in satellite view only, a ring at the direct-fire reach (as
+; RtsWeaponRange) of every armed unit you can see, nearest 48 to the satellite cursor:
+; green for your team, blue for allies, red for enemies, white for neutrals. Enemy and
+; neutral units only while your team detects them, so nothing hidden is revealed.
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Satellite Unit Ranges".
+SatelliteAllUnitRanges = 0
 ; RTS command extras (rts_commands.cpp; Docs/RTS_COMMANDS.md). All five rows
 ; are on the OpenShim Settings page under Controls > RTS Commands. Orders go
 ; through the stock per-unit calls the unit menu itself uses.
@@ -3675,8 +3687,8 @@ JumpSnipeCrouch = 1
 OrdnanceVelocityInheritance = 0
 
 ; SatelliteZoomOut / SatellitePanSpeed: satellite view limits as multiples of
-; the stock values (0.25 - 8.0). ZoomOut raises only the maximum zoom, so the
-; closest zoom stays stock. Both are hard-disabled in network games, because
+; the stock values (0.25 - 8.0). ZoomOut 2.0 lets '-' pull out twice as far;
+; the closest zoom stays stock. Both are hard-disabled in network games, because
 ; pulling further out than a stock peer would reveal more of the map than that
 ; peer can see.
 SatelliteZoomOut = 1.0

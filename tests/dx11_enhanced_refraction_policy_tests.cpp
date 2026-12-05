@@ -1,13 +1,14 @@
 // dx11_enhanced_refraction_policy_tests.cpp
 //
 // Pins the decisions in include/dx11_enhanced_refraction_policy.h: the
-// special flag decode, the never-reveal-enemies visibility rule, and the
+// special flag decode, the visibility rule, the own-craft cue, and the
 // screen projection/cull of a unit's bounding sphere.
 
 #include "dx11_enhanced_refraction_policy.h"
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include "test_check.h"
 
 using OpenShimTest::Check;
@@ -62,33 +63,48 @@ namespace
         Check(!IsFriendly(1, 0, true), "neutral is never friendly");
         Check(!IsFriendly(0, 1, true), "unknown local team is never friendly");
 
-        const std::uint32_t cloak = kImageRefractActiveBits;
-        const std::uint32_t red = kRadarDamperActiveBits;
-        Check(ShouldDraw(SpecialKind::Cloak, cloak, false, true, true, true), "friendly cloak, single player");
-        Check(ShouldDraw(SpecialKind::Cloak, cloak, false, true, false, true), "friendly cloak, multiplayer");
-        Check(!ShouldDraw(SpecialKind::Cloak, cloak, false, false, true, true), "enemy cloak never shows, single player");
-        Check(!ShouldDraw(SpecialKind::Cloak, cloak, false, false, false, true), "enemy cloak never shows, multiplayer");
-        Check(ShouldDraw(SpecialKind::RedField, red, false, false, true, true), "enemy RED Field shows in single player");
-        Check(!ShouldDraw(SpecialKind::RedField, red, false, false, false, true), "enemy RED Field hidden in multiplayer");
-        Check(ShouldDraw(SpecialKind::RedField, red, false, true, false, true), "friendly RED Field, multiplayer");
-        Check(!ShouldDraw(SpecialKind::Cloak, cloak, true, true, true, true), "own craft skipped (cloak)");
-        Check(!ShouldDraw(SpecialKind::RedField, red, true, true, true, true), "own craft skipped (RED Field)");
-        Check(!ShouldDraw(SpecialKind::None, 0u, false, true, true, true), "no special, nothing drawn");
+        // ShouldDraw(kind, friendly, singlePlayer, mpGateLift, depthTested)
+        const SpecialKind cloak = SpecialKind::Cloak;
+        const SpecialKind red = SpecialKind::RedField;
+        Check(ShouldDraw(cloak, true, true, false, true), "friendly cloak, single player");
+        Check(ShouldDraw(cloak, true, false, false, true), "friendly cloak, multiplayer");
+        Check(ShouldDraw(cloak, false, true, false, true), "enemy cloak shows in single player");
+        Check(ShouldDraw(red, false, true, false, true), "enemy RED Field shows in single player");
+        Check(!ShouldDraw(cloak, false, false, false, true), "enemy cloak hidden in multiplayer without the gate lift");
+        Check(!ShouldDraw(red, false, false, false, true), "enemy RED Field hidden in multiplayer without the gate lift");
+        Check(ShouldDraw(cloak, false, false, true, true), "enemy cloak shows in multiplayer with the gate lift");
+        Check(ShouldDraw(red, false, false, true, true), "enemy RED Field shows in multiplayer with the gate lift");
+        Check(ShouldDraw(red, true, false, false, true), "friendly RED Field, multiplayer");
+        Check(!ShouldDraw(SpecialKind::None, true, true, true, true), "no special, nothing drawn");
 
         // No depth test: friendly only, so nothing shows through terrain.
-        Check(!ShouldDraw(SpecialKind::RedField, red, false, false, true, false),
-              "enemy RED Field skipped without a depth test, single player");
-        Check(ShouldDraw(SpecialKind::RedField, red, false, true, true, false), "friendly RED Field without depth test");
-        Check(ShouldDraw(SpecialKind::Cloak, cloak, false, true, false, false), "friendly cloak without depth test");
+        Check(!ShouldDraw(red, false, true, false, false), "enemy RED Field skipped without a depth test, single player");
+        Check(!ShouldDraw(cloak, false, true, false, false), "enemy cloak skipped without a depth test, single player");
+        Check(!ShouldDraw(cloak, false, false, true, false), "enemy cloak skipped without a depth test, gate lift");
+        Check(ShouldDraw(red, true, true, false, false), "friendly RED Field without depth test");
+        Check(ShouldDraw(cloak, true, false, false, false), "friendly cloak without depth test");
 
-        // Any cloak bit on a non-friendly unit vetoes every kind.
-        Check(!ShouldDraw(SpecialKind::RedField, red | 0x400u, false, false, true, true),
-              "enemy RED Field with the 0x400 hide bit never shows");
-        Check(!ShouldDraw(SpecialKind::RedField, red | 0x40000000u, false, false, true, true),
-              "enemy RED Field with the cloak-active bit never shows");
-        Check(ShouldDraw(SpecialKind::RedField, red | 0x400u, false, true, true, true),
-              "friendly RED Field with a cloak bit still shows");
+        // Decode still needs both bits, so the 0x400 hide bit alone (other
+        // hide reasons, e.g. multiplayer flags) never lights a unit up.
+        Check(DecodeSpecial(0x00000400u) == SpecialKind::None, "hide bit alone decodes to nothing");
         Check(BubbleScale(SpecialKind::RedField) > BubbleScale(SpecialKind::Cloak), "RED bubble is wider");
+    }
+
+    void OwnCraft()
+    {
+        Check(OwnCraftCue(SpecialKind::Cloak, 1) == OwnCraftDraw::Edge, "own cloak, cockpit view: edge cue");
+        Check(OwnCraftCue(SpecialKind::RedField, 1) == OwnCraftDraw::Edge, "own RED Field, cockpit view: edge cue");
+        Check(OwnCraftCue(SpecialKind::Cloak, std::nullopt) == OwnCraftDraw::Edge,
+              "unreadable view mode counts as cockpit");
+        Check(OwnCraftCue(SpecialKind::Cloak, 0) == OwnCraftDraw::Normal, "own cloak, external view: ellipse");
+        Check(OwnCraftCue(SpecialKind::RedField, 2) == OwnCraftDraw::Normal, "own RED Field, other view: ellipse");
+        Check(OwnCraftCue(SpecialKind::None, 1) == OwnCraftDraw::None, "no special, no cue in cockpit");
+        Check(OwnCraftCue(SpecialKind::None, 0) == OwnCraftDraw::None, "no special, no cue outside");
+
+        Check(ShaderKind(SpecialKind::Cloak, false) == 1.0f, "cloak ellipse shader kind");
+        Check(ShaderKind(SpecialKind::RedField, false) == 2.0f, "RED ellipse shader kind");
+        Check(ShaderKind(SpecialKind::Cloak, true) == kShaderSelfCloakEdge, "own cloak edge shader kind");
+        Check(ShaderKind(SpecialKind::RedField, true) == kShaderSelfRedEdge, "own RED edge shader kind");
     }
 
     void Fade()
@@ -170,11 +186,53 @@ namespace
     }
 }
 
+namespace
+{
+    void MeshMethod()
+    {
+        Check(kSceneSeamGroup == 59 && kMeshRenderQueueGroup == 59, "mesh group sits before the screen-space groups");
+        Check(ChooseDrawMethod(SpecialKind::None, true, true, false) == DrawMethod::None, "no special, nothing");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, true, true, false) == DrawMethod::Mesh, "proven cloak uses the mesh");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, true, false) == DrawMethod::Mesh, "proven RED uses the shell");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, false, true, false) == DrawMethod::Ellipse,
+              "mesh path unavailable falls back to the ellipse");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, false, false) == DrawMethod::Ellipse,
+              "unproven Entity falls back to the ellipse");
+        Check(ChooseDrawMethod(SpecialKind::Cloak, true, true, true) == DrawMethod::Ellipse,
+              "cloak mid alpha fade keeps the ellipse (the fade edits the materials)");
+        Check(ChooseDrawMethod(SpecialKind::RedField, true, true, true) == DrawMethod::Mesh,
+              "the RED shell never touches the unit's materials, so a fade does not matter");
+
+        Check(DecideMeshRecord(true, true, true, true) == MeshRecordAction::Keep, "still wanted: keep");
+        Check(DecideMeshRecord(false, true, true, true) == MeshRecordAction::Restore, "decloak / RED off: restore");
+        Check(DecideMeshRecord(true, false, true, true) == MeshRecordAction::Forget,
+              "slot reused / Entity no longer at root+0x94: forget, never write to another unit's Entity");
+        Check(DecideMeshRecord(false, false, true, true) == MeshRecordAction::Forget,
+              "decloak seen on a different unit at the same address: forget");
+        Check(DecideMeshRecord(true, true, false, true) == MeshRecordAction::Forget,
+              "dead Entity: forget without touching");
+        Check(DecideMeshRecord(false, false, false, true) == MeshRecordAction::Forget, "death: forget");
+        Check(DecideMeshRecord(true, true, true, false) == MeshRecordAction::Forget,
+              "SceneManager changed: forget without touching");
+
+        Check(DrawEllipse(SpecialKind::Cloak, false), "uncovered cloak draws the ellipse");
+        Check(!DrawEllipse(SpecialKind::Cloak, true), "mesh-covered cloak draws no ellipse");
+        Check(!DrawEllipse(SpecialKind::RedField, true), "mesh-covered RED draws no ellipse");
+        Check(!DrawEllipse(SpecialKind::None, false), "no special, no ellipse");
+
+        Check(NextGameGroup(0, 0) == 0, "cloaked unit: the game's group 0");
+        Check(NextGameGroup(0, 7) == 7, "forced unit: the game's group 7");
+        Check(NextGameGroup(7, kMeshRenderQueueGroup) == 7, "a frame without a sim tick keeps the remembered group");
+    }
+}
+
 int main()
 {
     Decode();
     Visibility();
+    OwnCraft();
     Fade();
     Projection();
+    MeshMethod();
     return OpenShimTest::ExitCode();
 }

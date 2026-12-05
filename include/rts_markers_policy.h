@@ -69,7 +69,11 @@ namespace BZROpenShim
         constexpr size_t kFirstRadarRingSlot = kFirstWeaponRingSlot + kMaxWeaponRingSlots;
         constexpr size_t kMaxMineRingSlots = 24;
         constexpr size_t kFirstMineRingSlot = kFirstRadarRingSlot + kMaxRadarRingSlots;
-        constexpr size_t kSlotCount = kFirstMineRingSlot + kMaxMineRingSlots;
+        // Then the satellite engagement rings (SatelliteAllUnitRanges): every
+        // armed unit the player may see, nearest the satellite cursor first.
+        constexpr size_t kMaxSatelliteRingSlots = 48;
+        constexpr size_t kFirstSatelliteRingSlot = kFirstMineRingSlot + kMaxMineRingSlots;
+        constexpr size_t kSlotCount = kFirstSatelliteRingSlot + kMaxSatelliteRingSlots;
 
         // ---- Ring geometry ---------------------------------------------------
         constexpr unsigned kMinSegments = 48;

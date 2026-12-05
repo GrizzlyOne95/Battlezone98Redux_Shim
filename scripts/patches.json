@@ -2927,7 +2927,7 @@
       "fallback": "0x004376C0",
       "prefer": "scan",
       "require_unique": true,
-      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos), __cdecl (FUN_004376c0) on exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
+      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos, GAS_CTRL* ctrl), __cdecl (FUN_004376c0); ctrl goes straight to PlayGlobalSound 0x0043AA30 (mov edx,[ebp+0x10]; push edx at 0x004376FF), stock callers push 0. Exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
     },
     {
       "name": "GameObject::FindByHandle",
@@ -5825,10 +5825,10 @@
       "identity": "DayWrecker::DayWrecker(this, a, b), thiscall, RET 8, returns this: calls PowerUp::PowerUp 0x005A79F0 (which stores the PowerUp state block at +0x228), installs the DayWrecker vtables at +0 and +0x18, clears the consumed byte +0x230"
     },
     {
-      "name": "SatelliteMaxZoomCompare",
-      "address": "0x00587E68",
-      "expected": "0F 2F 05 F4 23 87 00 76 10 8B 4D EC",
-      "identity": "comiss xmm0,[max zoom] in the satellite zoom clamp; operand at +3 is the .rdata maximum"
+      "name": "SatelliteMinZoomLoad",
+      "address": "0x00587EBA",
+      "expected": "F3 0F 10 05 00 24 87 00 0F 2F 40 40 76 10",
+      "identity": "movss xmm0,[min zoom]; comiss xmm0,[OverView+0x40] in the satellite zoom clamp (zoom step 0x00587B90); operand at +4 is the .rdata minimum 2.0. A smaller OverView+0x40 is a WIDER view (stock 2.0-8.0, default 4.0), so this floor is the furthest zoom-out"
     },
     {
       "name": "SatellitePanSpeedLoad",
@@ -5895,6 +5895,18 @@
       "address": "0x008EAAD0",
       "kind": "data",
       "identity": "preset view record written by the satellite view setter (0x0061BD20): +0 Update_Camera, +4 previous view, +8 Current_View"
+    },
+    {
+      "name": "ViewPlayerGetter",
+      "address": "0x0062C840",
+      "expected": "55 8B EC A1 78 0C 92 00 5D C3",
+      "identity": "cdecl getter returning the global [0x00920C78]: the object the game-key handler 0x0061DC10 passes to SetViewMode (called at 0x0061DC16, stored at [ebp-4]). The satellite setter keeps this pointer and dereferences it each frame (+0 is the entity, resolved by 0x00479F30 through [entity+0x8C]), so a caller must pass this long-lived object, never a stack copy. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "PlayerProfilePtr",
+      "address": "0x0094672C",
+      "kind": "data",
+      "identity": "BZPLYR.DEF player-profile pointer; +0x30 flags. The satellite gate 0x0049F500 (called by 0x0061BD20 at 0x0061BD80) passes offline when bit 0x100 (the bzview cheat, toggled by 0x0061D2D0) or bit 1 (dev mode) is set; the profile reload 0x008205E0 clears them. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (static GOG 2.2.301 decompile 2026-12-05)."
     },
     {
       "name": "HudDisplayInterfaceFlag",
