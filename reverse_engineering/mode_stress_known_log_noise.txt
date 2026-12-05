@@ -135,5 +135,5 @@
 *openshim.log :: \[WARN\] \[ogre-profile\] \[OgreProfile\] deferred \S+ entry observer target=0x[0-9A-Fa-f]+ suspendReady=no error=5 blockingThread=0 blockingEip=0x0+ bytesStillMatch=yes$
 # The engine-flame patch looks up CR's Black Dog and orange flame sprites at every mission load.
 # Stock missions don't ship them, so the lookup fails and the stock flame stays (an [INFO] line).
-# A wrong flame on a mod unit is caught by the [FLAMECHECK] assert (FAIL-FLAME), not by this line.
+# A wrong flame on a mod unit is caught by the [FLAME-CHECK] assert (FAIL-FLAME), not by this line.
 *openshim.log :: \[INFO\] \[patcher\] \[FLAME\] Failed to resolve any (Black Dog blood-red|orange) engine flame texture candidate$

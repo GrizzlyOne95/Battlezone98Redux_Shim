@@ -161,7 +161,7 @@ function Test-ModeStressMapPresent([string]$Root, [string]$Name) {
         $script:MapIndex = $set
     }
     if ($script:MapIndex.Contains($Name)) { return $true }
-    foreach ($n in $script:MapIndex) { if ($n.EndsWith($Name, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    foreach ($n in $script:MapIndex) { if ($n.EndsWith('' + $Name, [StringComparison]::OrdinalIgnoreCase) -or $n.EndsWith('/' + $Name, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
     return $false
 }
 
