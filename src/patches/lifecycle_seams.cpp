@@ -218,6 +218,9 @@ namespace BZROpenShim
                 // destroyAllLights follows in the same call and frees the light.
                 PilotFlashlightNotifySceneEntitiesDestroyed();
                 NotifyFracturePrewarmSceneEntitiesDestroyed();
+                // Refraction RED Field shells share a unit's skeleton: gone
+                // before the units' Entities are.
+                Dx11EnhancedRefractionNotifySceneEntitiesDestroying(sceneManager);
             }
             DestroySkinnedGibSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyShellCasingSceneObjects(sceneManager, L"destroyAllEntities");
@@ -633,9 +636,11 @@ namespace BZROpenShim
                 PilotFlashlightNotifyMissionRunStateChanged(false);
                 FogWakeNotifyMissionRunStateChanged(false);
                 GpuInstancingNotifyMissionRunStateChanged(false);
+                // Refraction first: it puts back the material names GPU
+                // skinning's clones carry before skinning releases them.
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
-                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
                 NotifyExuMissionSimulationState(false);
                 NativeHud::Runtime::ResetMission();

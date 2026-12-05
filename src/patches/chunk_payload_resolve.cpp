@@ -20,6 +20,7 @@
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
 #include "x86_length.h"
+#include "dx11_enhanced_refraction.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
 #include "render_effect_intent.h"
@@ -187,6 +188,8 @@ namespace BZROpenShim
                 EnsureLaserSightAssets(nativeRoot, g_ChunkPayloadResourceDirectories);
                 // RtsMarkers' ring shader and material.
                 EnsureRtsMarkerAssets(nativeRoot, g_ChunkPayloadResourceDirectories);
+                // DX11 Enhanced refraction mesh method: shader and materials.
+                BZROpenShim::EnsureDx11EnhancedRefractionMeshAssets(nativeRoot, g_ChunkPayloadResourceDirectories);
             }
         }
 

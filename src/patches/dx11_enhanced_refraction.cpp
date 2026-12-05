@@ -10,7 +10,9 @@
 // player may see (include/dx11_enhanced_refraction_policy.h), copies the
 // bound scene target once, and draws one screen-aligned quad per unit that
 // samples the copy at a displaced UV (shaders/dx11_enhanced_refraction.hlsl).
-// No copy and no draw happen on frames without a qualifying unit on screen.
+// The player's own craft draws that ellipse in external views and a
+// full-screen edge cue in cockpit view. No copy and no draw happen on frames
+// without a qualifying unit on screen or an own-craft cue.
 //
 // Order with FXAA: the FXAA scene listener calls
 // RunDx11EnhancedRefractionAtSceneBoundary before its own pass, and the
@@ -25,8 +27,12 @@
 #include "engine_globals.h"
 #include "frame_bridge_camera_observer.h"
 #include "hook_engine.h"
+#include "os_version_handshake.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
+// After bzr_hooks_internal.h: d3d11.h pulls in rpcndr.h, whose `small`
+// macro breaks bzr_string.h.
+#include "dx11_enhanced_refraction_mesh.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -43,6 +49,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 namespace BZROpenShim
 {
@@ -58,8 +65,11 @@ namespace BZROpenShim
         constexpr char kFlagTraceSwitch[] = "OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE";
         constexpr UINT kMaxShaderClassInstances = 256;
         constexpr size_t kMaxUnits = 32;
-        // Groups 60 and up are screen-space (see dx11_enhanced_fxaa.cpp).
-        constexpr unsigned kFirstScreenSpaceGroup = 60;
+        // Groups 60 and up are screen-space (see dx11_enhanced_fxaa.cpp). The
+        // pass runs at the first group >= kSceneSeamGroup (59): the mesh
+        // group when a refraction mesh is queued, else 60 as before
+        // (RefractionPolicy::kSceneSeamGroup).
+        constexpr unsigned kSceneSeamGroup = RefractionPolicy::kSceneSeamGroup;
         // Used when GameObject::GetSphere cannot be read.
         constexpr float kFallbackRadius = 4.0f;
 
@@ -82,7 +92,11 @@ namespace BZROpenShim
         bool g_FlagTraceRequested = false;
         // OPENSHIM_DX11_ENHANCED_REFRACTION_DEBUG_FORCE = cloak | red (env only):
         // live-capture aid that draws every non-player unit as that kind.
+        // The player's own craft keeps its real flags (OwnCraftCue).
         SpecialKind g_DebugForceKind = SpecialKind::None;
+        // DEBUG_FORCE = selfcloak | selfred: the player's own craft only, as
+        // if that special were active (own-craft cue capture aid).
+        SpecialKind g_DebugForceSelfKind = SpecialKind::None;
         int g_ModuleAnchor = 0;
         std::mutex g_RuntimeMutex;
 
@@ -185,6 +199,19 @@ namespace BZROpenShim
             }
         }
 
+        // CurrentViewMode (1 = cockpit), the global EXU GetCameraView reads.
+        // Nothing when the row is missing or the read faults.
+        std::optional<int> ReadViewMode()
+        {
+            const uint32_t address = HookEngine::EngineAddress("CurrentViewMode");
+            if (!address)
+                return std::nullopt;
+            uint32_t value = 0;
+            if (!ReadU32Guarded(reinterpret_cast<const void*>(static_cast<uintptr_t>(address)), value))
+                return std::nullopt;
+            return static_cast<int>(value);
+        }
+
         // Sim world -> Ogre render space (render = x-o.x, y-o.y, -z-o.z).
         bool ToRenderSpace(float (&position)[3])
         {
@@ -211,15 +238,40 @@ namespace BZROpenShim
             SpecialKind kind = SpecialKind::None;
             float seed = 0.0f;
             // Re-checked once the depth target is known (DrawUnits).
-            uint32_t flags = 0;
             bool friendly = false;
             bool singlePlayer = false;
+            bool mpGateLift = false;
             bool forced = false; // DEBUG_FORCE: no visibility rule
         };
 
-        // Walks the arena and fills `out` with the units to draw this frame.
-        size_t GatherUnits(const FrameBridge::CameraSnapshot& camera, UnitDraw* out, size_t capacity)
+        // A unit with a special that passed the visibility rule (depth
+        // assumed; DrawUnits re-asks for ellipses without it).
+        struct ClassifiedUnit
         {
+            void* object = nullptr;
+            SpecialKind kind = SpecialKind::None;
+            bool friendly = false;
+            float seed = 0.0f;
+        };
+
+        struct ClassifyContext
+        {
+            bool singlePlayer = false;
+            bool mpGateLift = false;
+            bool forced = false;
+        };
+
+        constexpr size_t kMaxClassifiedUnits = 128;
+
+        // Walks the arena once and keeps the units whose special the local
+        // player may see. `selfEdge` gets the special of the player's own
+        // craft when it is drawn as the cockpit screen-edge cue instead of an
+        // ellipse or mesh. Shared by the seam pass (ellipses) and frameStarted
+        // (mesh method), so both apply the same rules and DEBUG_FORCE.
+        size_t ClassifyUnits(ClassifiedUnit* out, size_t capacity, SpecialKind& selfEdge, ClassifyContext& context)
+        {
+            selfEdge = SpecialKind::None;
+            context = ClassifyContext{};
             if (!EngineRowsBound())
                 return 0;
             static void* s_objects[Hooks::kHeadlightObjectSlotCount];
@@ -231,7 +283,9 @@ namespace BZROpenShim
             if (localObject && !Hooks::IsLiveHeadlightObjectSlot(localObject))
                 localObject = nullptr;
             const int localTeam = localObject ? Hooks::GetGameObjectTeamForLog(localObject) : 0;
-            const bool singlePlayer = Hooks::IsSinglePlayerSession();
+            context.singlePlayer = Hooks::IsSinglePlayerSession();
+            context.mpGateLift = !context.singlePlayer && OsVersionHandshake::MpGateLiftActive();
+            context.forced = g_DebugForceKind != SpecialKind::None;
             const uintptr_t arena = EngineGlobals::GameObjectArena();
 
             size_t count = 0;
@@ -239,47 +293,83 @@ namespace BZROpenShim
             {
                 void* object = s_objects[i];
                 const bool isLocal = object == localObject;
-                SpecialKind kind = g_DebugForceKind;
+                // Debug force: every non-player unit, flags and visibility
+                // ignored. The own craft keeps its real flags.
+                SpecialKind kind = isLocal ? SpecialKind::None : g_DebugForceKind;
                 uint32_t flags = 0;
                 bool friendly = false;
-                if (kind != SpecialKind::None)
+                if (kind == SpecialKind::None)
                 {
-                    // Debug force: every non-player unit, flags and visibility ignored.
-                    if (isLocal)
+                    if (isLocal && g_DebugForceSelfKind != SpecialKind::None)
+                        kind = g_DebugForceSelfKind;
+                    else if (!ReadSpecialFlags(object, flags))
                         continue;
-                }
-                else
-                {
-                    if (!ReadSpecialFlags(object, flags))
-                        continue;
-                    kind = RefractionPolicy::DecodeSpecial(flags);
+                    else
+                        kind = RefractionPolicy::DecodeSpecial(flags);
                     if (kind == SpecialKind::None)
                         continue;
-                    const int team = Hooks::GetGameObjectTeamForLog(object);
-                    friendly = RefractionPolicy::IsFriendly(
-                        localTeam, team, team != localTeam && IsAllyGuarded(localObject, object));
-                    // Depth is assumed here; DrawUnits re-asks without it.
-                    if (!RefractionPolicy::ShouldDraw(kind, flags, isLocal, friendly, singlePlayer, true))
-                        continue;
+                    if (isLocal)
+                    {
+                        const RefractionPolicy::OwnCraftDraw cue =
+                            RefractionPolicy::OwnCraftCue(kind, ReadViewMode());
+                        if (cue == RefractionPolicy::OwnCraftDraw::Edge)
+                            selfEdge = kind;
+                        if (cue != RefractionPolicy::OwnCraftDraw::Normal)
+                            continue;
+                        friendly = true;
+                    }
+                    else
+                    {
+                        const int team = Hooks::GetGameObjectTeamForLog(object);
+                        friendly = RefractionPolicy::IsFriendly(
+                            localTeam, team, team != localTeam && IsAllyGuarded(localObject, object));
+                        // Depth is assumed here; DrawUnits re-asks without it.
+                        if (!RefractionPolicy::ShouldDraw(kind, friendly, context.singlePlayer, context.mpGateLift,
+                                                          true))
+                            continue;
+                    }
                 }
+                ClassifiedUnit& unit = out[count++];
+                unit.object = object;
+                unit.kind = kind;
+                unit.friendly = friendly;
+                const uintptr_t slot =
+                    arena ? (reinterpret_cast<uintptr_t>(object) - arena) / Hooks::kHeadlightObjectSlotSize : i;
+                unit.seed = std::fmod(static_cast<float>(slot) * 0.618034f, 1.0f);
+            }
+            return count;
+        }
 
-                float position[3] = {};
-                if (!Hooks::TryGetGameObjectWorldPosition(object, position) || !ToRenderSpace(position))
+        // The units drawn as ellipses this frame: every classified unit the
+        // mesh method does not cover (RefractionPolicy::DrawEllipse).
+        size_t GatherUnits(const FrameBridge::CameraSnapshot& camera, UnitDraw* out, size_t capacity,
+                           SpecialKind& selfEdge)
+        {
+            static ClassifiedUnit s_units[kMaxClassifiedUnits];
+            ClassifyContext context;
+            const size_t classified = ClassifyUnits(s_units, kMaxClassifiedUnits, selfEdge, context);
+            size_t count = 0;
+            for (size_t i = 0; i < classified && count < capacity; ++i)
+            {
+                const ClassifiedUnit& unit = s_units[i];
+                if (!RefractionPolicy::DrawEllipse(unit.kind, RefractionMesh::Covers(unit.object)))
                     continue;
-                const float radius = ReadRadiusGuarded(object) * RefractionPolicy::BubbleScale(kind);
+                float position[3] = {};
+                if (!Hooks::TryGetGameObjectWorldPosition(unit.object, position) || !ToRenderSpace(position))
+                    continue;
+                const float radius = ReadRadiusGuarded(unit.object) * RefractionPolicy::BubbleScale(unit.kind);
                 UnitDraw& draw = out[count];
                 if (!RefractionPolicy::ProjectSphere(camera.view, camera.projection, position, radius,
                                                      RefractionPolicy::kMaxDistance,
                                                      static_cast<float>(camera.width),
                                                      static_cast<float>(camera.height), draw.ellipse))
                     continue;
-                draw.kind = kind;
-                draw.flags = flags;
-                draw.friendly = friendly;
-                draw.singlePlayer = singlePlayer;
-                draw.forced = g_DebugForceKind != SpecialKind::None;
-                const uintptr_t slot = arena ? (reinterpret_cast<uintptr_t>(object) - arena) / Hooks::kHeadlightObjectSlotSize : i;
-                draw.seed = std::fmod(static_cast<float>(slot) * 0.618034f, 1.0f);
+                draw.kind = unit.kind;
+                draw.friendly = unit.friendly;
+                draw.singlePlayer = context.singlePlayer;
+                draw.mpGateLift = context.mpGateLift;
+                draw.forced = context.forced;
+                draw.seed = unit.seed;
                 ++count;
             }
             return count;
@@ -770,9 +860,14 @@ namespace BZROpenShim
             return static_cast<float>(std::fmod(seconds, 3600.0));
         }
 
-        // Copies/resolves the bound scene target and draws the quads. The
-        // caller holds g_RuntimeMutex and has made the device resources ready.
-        void DrawUnits(const UnitDraw* draws, size_t count)
+        // Copies/resolves the bound scene target and draws the quads, then
+        // the own-craft edge cue (selfEdge != None) as one full-screen quad.
+        // With `meshCopy` it also copies the target into the Ogre texture the
+        // mesh method's materials sample (RefractionMesh::CopyScene); the
+        // meshes themselves draw after this, in the same group.
+        // The caller holds g_RuntimeMutex and has made the device resources
+        // ready.
+        void DrawUnits(const UnitDraw* draws, size_t count, SpecialKind selfEdge, bool meshCopy)
         {
             ID3D11DeviceContext* context = g_Runtime.context;
             ID3D11RenderTargetView* rtv = nullptr;
@@ -808,6 +903,8 @@ namespace BZROpenShim
                         static_cast<unsigned>(rtvDesc.Format), static_cast<unsigned>(rtvDesc.ViewDimension),
                         desc.Width, desc.Height);
                 }
+                if (meshCopy)
+                    RefractionMesh::NotifySceneTargetUnsupported();
                 SafeRelease(texture);
                 SafeRelease(dsv);
                 SafeRelease(rtv);
@@ -834,11 +931,22 @@ namespace BZROpenShim
                 SafeRelease(depthTexture);
             }
 
-            if (EnsureCopy(desc.Width, desc.Height, rtvDesc.Format))
+            const bool ellipses = count > 0 || selfEdge != SpecialKind::None;
+            const bool ellipseCopy = ellipses && EnsureCopy(desc.Width, desc.Height, rtvDesc.Format);
+            if (meshCopy && !ellipseCopy)
             {
                 SavedContextState saved(context);
                 context->SetPredication(nullptr, FALSE);
                 context->OMSetRenderTargets(0, nullptr, nullptr);
+                RefractionMesh::CopyScene(context, texture, desc, rtvDesc.Format);
+            }
+            if (ellipseCopy)
+            {
+                SavedContextState saved(context);
+                context->SetPredication(nullptr, FALSE);
+                context->OMSetRenderTargets(0, nullptr, nullptr);
+                if (meshCopy)
+                    RefractionMesh::CopyScene(context, texture, desc, rtvDesc.Format);
                 if (desc.SampleDesc.Count > 1)
                     context->ResolveSubresource(g_Runtime.copyTexture, 0, texture, 0, rtvDesc.Format);
                 else
@@ -863,28 +971,42 @@ namespace BZROpenShim
                 context->PSSetSamplers(0, 1, &g_Runtime.sampler);
 
                 const float time = SecondsNow();
-                for (size_t i = 0; i < count; ++i)
-                {
-                    const UnitDraw& draw = draws[i];
-                    if (!draw.forced && !RefractionPolicy::ShouldDraw(draw.kind, draw.flags, false, draw.friendly,
-                                                                      draw.singlePlayer, useDepth))
-                        continue;
+                auto drawQuad = [&](const ScreenEllipse& ellipse, float shaderKind, float seed) {
                     DrawConstants constants = {};
-                    constants.ellipse[0] = draw.ellipse.centerX;
-                    constants.ellipse[1] = draw.ellipse.centerY;
-                    constants.ellipse[2] = draw.ellipse.radiusX;
-                    constants.ellipse[3] = draw.ellipse.radiusY;
-                    constants.params[0] = static_cast<float>(static_cast<uint32_t>(draw.kind));
-                    constants.params[1] = draw.ellipse.strength;
+                    constants.ellipse[0] = ellipse.centerX;
+                    constants.ellipse[1] = ellipse.centerY;
+                    constants.ellipse[2] = ellipse.radiusX;
+                    constants.ellipse[3] = ellipse.radiusY;
+                    constants.params[0] = shaderKind;
+                    constants.params[1] = ellipse.strength;
                     constants.params[2] = time;
-                    constants.params[3] = draw.ellipse.depth;
+                    constants.params[3] = ellipse.depth;
                     constants.target[0] = 1.0f / static_cast<float>(desc.Width);
                     constants.target[1] = 1.0f / static_cast<float>(desc.Height);
                     constants.target[2] = static_cast<float>(desc.Width);
                     constants.target[3] = static_cast<float>(desc.Height);
-                    constants.seed[0] = draw.seed;
+                    constants.seed[0] = seed;
                     context->UpdateSubresource(g_Runtime.constants, 0, nullptr, &constants, 0, 0);
                     context->Draw(6, 0);
+                };
+                for (size_t i = 0; i < count; ++i)
+                {
+                    const UnitDraw& draw = draws[i];
+                    if (!draw.forced && !RefractionPolicy::ShouldDraw(draw.kind, draw.friendly, draw.singlePlayer,
+                                                                      draw.mpGateLift, useDepth))
+                        continue;
+                    drawQuad(draw.ellipse, RefractionPolicy::ShaderKind(draw.kind, false), draw.seed);
+                }
+                if (selfEdge != SpecialKind::None)
+                {
+                    // Whole viewport, no depth test: the cue sits on the
+                    // screen edges and the shader leaves the centre alone.
+                    ScreenEllipse screen;
+                    screen.radiusX = 1.0f;
+                    screen.radiusY = 1.0f;
+                    screen.strength = 1.0f;
+                    context->OMSetDepthStencilState(g_Runtime.depthOff, 0);
+                    drawQuad(screen, RefractionPolicy::ShaderKind(selfEdge, true), 0.0f);
                 }
 
                 // Unbind the copy before the game's state comes back, so the
@@ -897,9 +1019,10 @@ namespace BZROpenShim
                 {
                     ++s_passLogs;
                     LogShimA(LogLevel::Info, kComponent,
-                        "[DX11 Enhanced refraction] pass drew %u unit(s) %ux%u format=%u samples=%u depthTest=%u",
-                        static_cast<unsigned>(count), desc.Width, desc.Height, static_cast<unsigned>(rtvDesc.Format),
-                        desc.SampleDesc.Count, useDepth ? 1u : 0u);
+                        "[DX11 Enhanced refraction] pass drew %u unit(s) selfEdge=%u meshCopy=%u %ux%u format=%u samples=%u depthTest=%u",
+                        static_cast<unsigned>(count), static_cast<unsigned>(selfEdge), meshCopy ? 1u : 0u,
+                        desc.Width, desc.Height, static_cast<unsigned>(rtvDesc.Format), desc.SampleDesc.Count,
+                        useDepth ? 1u : 0u);
                 }
             }
 
@@ -916,6 +1039,7 @@ namespace BZROpenShim
         using FnRenderSystemGetDevice = void*(__thiscall*)(void*);
         using FnDeviceGetImmediateContext = ID3D11DeviceContext*(__thiscall*)(void*);
         using FnAddRenderQueueListener = void(__thiscall*)(void*, void*);
+        using FnAddFrameListener = void(__thiscall*)(void*, void*);
 
         struct OgreApi
         {
@@ -926,6 +1050,7 @@ namespace BZROpenShim
             FnDeviceGetImmediateContext getContext = nullptr;
             FnAddRenderQueueListener addListener = nullptr;
             FnAddRenderQueueListener removeListener = nullptr; // same signature
+            FnAddFrameListener addFrameListener = nullptr;
         };
         OgreApi g_Ogre;
         uintptr_t g_RenderGlobalsSlot = 0;
@@ -951,6 +1076,8 @@ namespace BZROpenShim
                 GetProcAddress(ogre, "?addRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.removeListener = reinterpret_cast<FnAddRenderQueueListener>(
                 GetProcAddress(ogre, "?removeRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
+            g_Ogre.addFrameListener = reinterpret_cast<FnAddFrameListener>(
+                GetProcAddress(ogre, "?addFrameListener@Root@Ogre@@QAEXPAVFrameListener@2@@Z"));
             g_Ogre.getDevice = reinterpret_cast<FnRenderSystemGetDevice>(
                 GetProcAddress(renderer, "?_getDevice@D3D11RenderSystem@Ogre@@QAEAAVD3D11Device@2@XZ"));
             g_Ogre.getContext = reinterpret_cast<FnDeviceGetImmediateContext>(
@@ -1113,7 +1240,7 @@ namespace BZROpenShim
             g_PassDoneThisFrame = false;
             LogShimA(LogLevel::Info, kComponent,
                 "[DX11 Enhanced refraction] armed on SceneManager=0x%p: runs before render queue group %u on the main viewport, before FXAA",
-                sceneManager, kFirstScreenSpaceGroup);
+                sceneManager, kSceneSeamGroup);
         }
 
         bool PassAllowed()
@@ -1122,11 +1249,145 @@ namespace BZROpenShim
                    !g_ShutdownRequested.load(std::memory_order_acquire) &&
                    !g_PermanentFault.load(std::memory_order_acquire);
         }
+
+        // ---- mesh method driver ---------------------------------------------
+
+        // Set at the mission run-state edges; the mesh method only runs while
+        // a mission is started.
+        bool g_MissionRunning = false;
+        void* g_MeshListenerRoot = nullptr;
+
+        // frameStarted runs after the sim frame (FUN_004db100 -> bridge update
+        // FUN_00680bd0 re-sets each Entity's render queue group) and before
+        // Ogre walks the scene, so the mesh group set here is the one the
+        // frame renders with. Scene objects may be created and destroyed here
+        // (the scene mutation drain uses the same point).
+        // The lifecycle seam flips g_MissionRunning on the run-state edge to
+        // Started; a launch that is already Started when the seam starts
+        // watching (a direct .bzn launch) never sees that edge, so the live
+        // run state counts too (gpu_skinning.cpp starts the same way).
+        bool MissionRunningNow()
+        {
+            if (g_MissionRunning)
+                return true;
+            int state = 0;
+            if (!Hooks::TryReadBzrRunState(state) || state != Hooks::kBzrRunStateStarted)
+                return false;
+            g_MissionRunning = true;
+            LogShimA(LogLevel::Info, kComponent,
+                "[DX11 Enhanced refraction] mission already running without a start edge; mesh method follows the run state");
+            return true;
+        }
+
+        void MeshFrameStarted()
+        {
+            if (g_ShutdownRequested.load(std::memory_order_acquire))
+                return;
+            std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+            const bool enabled = PassAllowed() && MissionRunningNow() && g_RegisteredSceneManager && ProfileAllowsPass();
+            if (!enabled)
+            {
+                RefractionMesh::Update(nullptr, 0, false);
+                return;
+            }
+            static ClassifiedUnit s_units[kMaxClassifiedUnits];
+            static RefractionMesh::Candidate s_candidates[kMaxClassifiedUnits];
+            SpecialKind selfEdge = SpecialKind::None;
+            ClassifyContext context;
+            const size_t count = ClassifyUnits(s_units, kMaxClassifiedUnits, selfEdge, context);
+            for (size_t i = 0; i < count; ++i)
+            {
+                s_candidates[i].object = s_units[i].object;
+                s_candidates[i].kind = s_units[i].kind;
+                s_candidates[i].seed = s_units[i].seed;
+            }
+            RefractionMesh::Update(s_candidates, count, true);
+            // One line per run if units qualify but none took the mesh path,
+            // so a silent ellipse fallback shows up in the log.
+            static bool s_fallbackLogged = false;
+            if (count > 0 && !RefractionMesh::WantsSceneCopy() && !s_fallbackLogged)
+            {
+                s_fallbackLogged = true;
+                LogShimA(LogLevel::Info, kComponent,
+                    "[DX11 Enhanced refraction] %u unit(s) qualify but none is on the mesh method; ellipse fallback",
+                    static_cast<unsigned>(count));
+            }
+        }
+
+        void MeshFrameEnded()
+        {
+            if (g_ShutdownRequested.load(std::memory_order_acquire))
+                return;
+            std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+            RefractionMesh::FrameEnded();
+        }
+
+        // Ogre::FrameListener, laid out to its vtable: frameStarted,
+        // frameRenderingQueued, frameEnded, virtual destructor (as
+        // local_damage.cpp).
+        class MeshFrameListener
+        {
+        public:
+            virtual bool frameStarted(const void*)
+            {
+                MeshFrameStarted();
+                return true;
+            }
+            virtual bool frameRenderingQueued(const void*) { return true; }
+            virtual bool frameEnded(const void*)
+            {
+                MeshFrameEnded();
+                return true;
+            }
+            virtual ~MeshFrameListener() = default;
+        };
+        MeshFrameListener g_MeshListener;
+
+        bool AddFrameListenerGuarded(void* root)
+        {
+            __try
+            {
+                g_Ogre.addFrameListener(root, &g_MeshListener);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void* RootGuarded()
+        {
+            __try
+            {
+                return g_Ogre.root ? g_Ogre.root() : nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // Once per Ogre Root, after the seam listener is armed.
+        void EnsureMeshFrameListener()
+        {
+            if (!g_RegisteredSceneManager || !g_Ogre.addFrameListener)
+                return;
+            void* root = RootGuarded();
+            if (!root || root == g_MeshListenerRoot)
+                return;
+            if (!AddFrameListenerGuarded(root))
+                return;
+            g_MeshListenerRoot = root;
+            LogShimA(LogLevel::Info, kComponent,
+                "[DX11 Enhanced refraction] mesh method armed: frameStarted listener on Root=0x%p, mesh group %u",
+                root, RefractionPolicy::kMeshRenderQueueGroup);
+        }
     }
 
     void RunDx11EnhancedRefractionAtSceneBoundary(unsigned queueGroup)
     {
-        if (queueGroup < kFirstScreenSpaceGroup || g_PassDoneThisFrame || !g_RegisteredSceneManager ||
+        if (queueGroup < kSceneSeamGroup || g_PassDoneThisFrame || !g_RegisteredSceneManager ||
             !PassAllowed() || !IsMainViewportRendering())
             return;
         g_PassDoneThisFrame = true;
@@ -1136,23 +1397,40 @@ namespace BZROpenShim
         FrameBridge::CameraSnapshot camera{};
         if (!FrameBridge::ObserveViewportCamera(camera))
             return;
-        UnitDraw draws[kMaxUnits];
-        const size_t count = GatherUnits(camera, draws, kMaxUnits);
-        if (count == 0)
-            return;
-
         std::lock_guard<std::mutex> lock(g_RuntimeMutex);
         if (!PassAllowed())
             return;
+        UnitDraw draws[kMaxUnits];
+        SpecialKind selfEdge = SpecialKind::None;
+        const size_t count = GatherUnits(camera, draws, kMaxUnits, selfEdge);
+        const bool meshCopy = RefractionMesh::WantsSceneCopy();
+        if (count == 0 && selfEdge == SpecialKind::None && !meshCopy)
+            return;
+
         ID3D11DeviceContext* context = QueryContextGuarded();
         if (!context || !EnsureDeviceResources(context))
             return;
-        DrawUnits(draws, count);
+        DrawUnits(draws, count, selfEdge, meshCopy);
     }
 
-    void Dx11EnhancedRefractionNotifyMissionRunStateChanged(bool)
+    void Dx11EnhancedRefractionNotifyMissionRunStateChanged(bool running)
     {
         g_WorldChanged.store(true, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+        g_MissionRunning = running;
+        // Mission end: the debrief still renders this world, so the units get
+        // their materials back and the shells go. Mission start: whatever the
+        // last world left is forgotten untouched.
+        if (running)
+            RefractionMesh::ForgetAll("mission start");
+        else
+            RefractionMesh::RestoreAll("mission end");
+    }
+
+    void Dx11EnhancedRefractionNotifySceneEntitiesDestroying(void* sceneManager)
+    {
+        std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+        RefractionMesh::SceneTeardown(sceneManager);
     }
 
     void Dx11EnhancedRefractionRenderFrameTick()
@@ -1160,7 +1438,10 @@ namespace BZROpenShim
         if (g_FlagTraceRequested)
             TraceSpecialFlags();
         if (PassAllowed())
+        {
             EnsureListener();
+            EnsureMeshFrameListener();
+        }
     }
 
     void InitializeDx11EnhancedRefraction()
@@ -1176,9 +1457,16 @@ namespace BZROpenShim
         g_DebugForceKind = _stricmp(forceValue, "cloak") == 0 ? SpecialKind::Cloak
                          : _stricmp(forceValue, "red") == 0   ? SpecialKind::RedField
                                                               : SpecialKind::None;
+        g_DebugForceSelfKind = _stricmp(forceValue, "selfcloak") == 0 ? SpecialKind::Cloak
+                             : _stricmp(forceValue, "selfred") == 0   ? SpecialKind::RedField
+                                                                      : SpecialKind::None;
+        if (requested && g_DebugForceSelfKind != SpecialKind::None)
+            LogShimA(LogLevel::Warn, kComponent,
+                "[DX11 Enhanced refraction] DEBUG_FORCE=%s: own craft drawn as if that special were active",
+                forceValue);
         if (requested && g_DebugForceKind != SpecialKind::None)
             LogShimA(LogLevel::Warn, kComponent,
-                "[DX11 Enhanced refraction] DEBUG_FORCE=%s: every non-player unit drawn as that kind; flags and visibility rule ignored",
+                "[DX11 Enhanced refraction] DEBUG_FORCE=%s: every non-player unit drawn as that kind; flags and visibility rule ignored (own craft keeps its real flags)",
                 forceValue);
         if (requested)
             LogShimA(LogLevel::Info, kComponent,
@@ -1195,6 +1483,9 @@ namespace BZROpenShim
         g_Requested.store(false, std::memory_order_release);
         g_ShutdownRequested.store(true, std::memory_order_release);
         std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+        // Forget only: Ogre may already be gone. The scene teardown hook
+        // destroyed the shells before the world's Entities were freed.
+        RefractionMesh::Shutdown();
         g_Runtime.Reset();
         if (g_D3DCompilerModule)
         {
