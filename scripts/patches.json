@@ -5040,6 +5040,48 @@
       "identity": "Released GOG 2.2.301 Powerup DamageAlloc distributedObject entry, this=complete+0x18, two stack args; RET 8 at 0x005AA639. Calls SetDamageFlags, applies health loss and flags depletion. Live PID50980 bytes matched."
     },
     {
+      "name": "CareerAccuracyOrdnanceFactory",
+      "address": "0x00586FF0",
+      "expected": "55 8B EC 83 EC 10 89 4D FC 8B 45 FC 8B 48 38",
+      "identity": "OrdnanceClass factory (same function as resolve WeaponPresentation::OrdnanceFactory): __thiscall ECX=class, Matrix* and owner OBJ76* on the stack, RET 8, EAX=Ordnance*. All 14 ordnance builds go through it (weapon fire sites, network Receive, Popper/Quake children, SprayBuilding payload, FlareMine). Career accuracy inline-detours the 6-byte prologue to record the local player's rounds. Bytes read from GOG 2.2.301 in Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracySimulateCall",
+      "address": "0x0058416C",
+      "expected": "8B 42 10 FF D0 8B 4D FC 51 E8",
+      "identity": "Ordnance::SimulateAll 0x005840E0 per-round virtual call: mov eax,[edx+10h]; call eax with ECX=ordnance, one float dt on the stack (movss [esp],xmm0 at 0x00584160), callee RET 4; resumes at 0x00584171. Bullet::Hit and its ExplosionClass::Build splash run inside this call. Career accuracy rewrites the 5 bytes to E8 thunk that names the simulating ordnance. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracyFlareMineBuild",
+      "address": "0x004D308E",
+      "expected": "E8 5D 3F 0B 00",
+      "identity": "FlareMine (FUN_004D2E90) call to the ordnance factory 0x00586FF0. A mine's round is not a weapon shot; career accuracy excludes this return address. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracyReceiveBuild",
+      "address": "0x00584950",
+      "expected": "E8 9B 26 00 00",
+      "identity": "Ordnance::Receive 0x00584620 call to the ordnance factory 0x00586FF0: a network peer's round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracyPopperChildBuild",
+      "address": "0x005A69BA",
+      "expected": "E8 31 06 FE FF",
+      "identity": "Popper::Control 0x005A6460 call to the ordnance factory 0x00586FF0: a popper's child round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracyQuakeChildBuild",
+      "address": "0x005B1897",
+      "expected": "E8 54 57 FD FF",
+      "identity": "QuakeBlast::Init 0x005B17B0 call to the ordnance factory 0x00586FF0: a child round. Excluded from career accuracy. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
+      "name": "CareerAccuracySprayPayloadBuild",
+      "address": "0x005DAB73",
+      "expected": "E8 78 C4 FA FF",
+      "identity": "SprayBuilding::Simulate FUN_005DA6E0 payload call to the ordnance factory 0x00586FF0 (same site as patch Splinter payload kept local). Optional for career accuracy: excluded by return address while stock; once splinter_payload_local.cpp redirects it the row stops matching and that bridge opens CareerAccuracy::ChildOrdnanceScope instead. GOG 2.2.301 Ghidra 2026-12-05."
+    },
+    {
       "name": "LocalDamageBulletHitCall",
       "address": "0x0048085F",
       "expected": "8B 50 18 8B 42 38 FF D0",

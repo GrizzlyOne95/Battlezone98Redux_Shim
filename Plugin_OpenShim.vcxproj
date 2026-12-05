@@ -180,6 +180,7 @@
     <ClCompile Include="src\patches\bzrnet_settings.cpp" />
     <ClCompile Include="src\patches\community_key_auth.cpp" />
     <ClCompile Include="src\patches\community_key_secret.cpp" />
+    <ClCompile Include="src\patches\career_accuracy.cpp" />
     <ClCompile Include="src\patches\career_stats.cpp" />
     <ClCompile Include="src\patches\career_screen.cpp" />
     <ClCompile Include="src\patches\bans_screen.cpp" />
