@@ -61,14 +61,30 @@ the same shift bit for bit; any other value is `round(value * m)`, half away
 from zero, keeping the sign (stock `shl` doubles a negative amount too) and
 saturated to int32. Team::AddScrap is not hooked.
 
-Damage. Stock's x7/6 is narrower than "all MP damage": inside Craft::DamageAlloc
-it runs only when the target is owned on this machine and the DAMAGE flags
-(bit 5 of DAMAGE+8, set in Ordnance::Init from the shooter's ownership) mark a
-remote shooter. In the live test every hit from a guest's tank on the host's
-tank arrived without that bit (flags 0x0001 direct, 0x0002 splash), so those
-hits were stock x1. Hooking only the 7/6 therefore changed nothing.
+Damage. Stock's x7/6 (Ghidra on GOG 2.2.301, confirmed by a live trace):
 
-So a host-picked value is applied to **every hit**:
+- It lives only in Craft::DamageAlloc (0x004AA630), so only vehicles get it.
+  A remote victim applies no damage at all (0x004AAD07); a local victim
+  (DistributedObject state 1) gets x7/6 when DAMAGE+8 bit 0x20 is set
+  (0x004AAD1D).
+- Bit 0x20 is set once, in Ordnance::Init (0x00584FE0) and the matching
+  explosion builder (0x004C9AB0): "the shell's owner is a remote object on
+  this peer". A replayed shell gets its owner from the network handle the
+  shooter's peer sent (send 0x005841B0, lookup 0x004B9AB0 on receive).
+- So it applies when a unit owned by another machine hits a vehicle this
+  machine owns: other players' craft and pilots, their factory/recycler,
+  ejected, APC and hop-in units. Never in single player, never for your own
+  units' hits, never for a victim or shooter that is not networked (state 0).
+- Lua `BuildObject` networks the new object only on the session host
+  (0x005C82B0 calls MakeLocal only when the host flag 0x00917F78 is set). A
+  unit a guest's script builds is state 0 with handle 0: its shells reach the
+  other peers with no owner, so they never get the x7/6. `SetLocal(h)` after
+  `BuildObject` networks it without that check.
+- Live (two clients): a guest-script tank's hits on the host's tank were 94.4
+  (80 direct + 14.4 splash, no bonus, owner handle 0); with `SetLocal` the
+  same hits carried bit 0x20 and did about 110 (93.3 + 16.8).
+
+A host-picked value is applied to **every hit**, whatever the ownership:
 
 - `hud_feedback.cpp`'s four DamageAlloc entry adapters (Building 0x0047EF10,
   Craft 0x004AA630, Person 0x005A0C90, Powerup 0x005AA330; rows

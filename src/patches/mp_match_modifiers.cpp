@@ -30,9 +30,9 @@
 // latched; the divss keeps reading the stock 6.0f. A change is one aligned
 // 4-byte store, so the site never sees a factor other than the old or the new
 // one. That 7/6 only runs for a locally owned target whose DAMAGE flags mark
-// a remote shooter (bit 5 of DAMAGE+8); live hits from a guest's tank on the
-// host's tank never carried it. So a picked value is applied to every hit
-// instead: hud_feedback.cpp's four DamageAlloc entry adapters (Building,
+// a remote shooter (bit 5 of DAMAGE+8), i.e. only vehicles hit by units another
+// machine owns (Docs/MP_MATCH_MODIFIERS.md). A picked value is meant for every
+// hit, so it is applied at the entry instead: hud_feedback.cpp's four DamageAlloc entry adapters (Building,
 // Craft, Person, Powerup) multiply DAMAGE::value (+0x0C) by DamageEntryScale
 // for the outermost call and restore it after. Every peer runs the same
 // replicated hit and only the owner applies health, so all peers agree. A
