@@ -28,6 +28,8 @@ Key = first cell of the row up to its first ` (`.
 | OpenShim UI images in `openshim\ui` | smoke:shell |
 | IPv4-only matchmaking lookup | manual:Multiplayer |
 | Perceived-team targeting | smoke:mission |
+| Mouse wheel scrolls mission lists | none:needs a wheel scroll over a shell mission list; the ui step clicks but never scrolls |
+| Legacy | none:LegacyMissionTimer defaults off and needs ScrapPilotHud = Legacy; the plan sets neither |
 | ASCII save float precision | none:the plan never saves a game |
 | Lua callback alert deferral | smoke:mission |
 | CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
