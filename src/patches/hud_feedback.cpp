@@ -2,6 +2,7 @@
 #include "hud_feedback_policy.h"
 #include "hud_color_policy.h"
 #include "bzr_hooks.h"
+#include "career_accuracy.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_object_layout.h"
 #include "bzr_options_ui.h"
@@ -346,6 +347,19 @@ namespace BZROpenShim::HudFeedback
             __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
         }
 
+        // Career accuracy: is this team friendly to the local player? Asked
+        // only for a recorded shot; no relation row means same-team only.
+        bool AccuracyTeamAllied(int team) noexcept
+        {
+            if (!g_relationReady || !g_BzrFn_GetPlayerHandle) return false;
+            __try
+            {
+                void* const player = GameObjectFromHandleGog(g_BzrFn_GetPlayerHandle());
+                return player && reinterpret_cast<TeamRelation>(g_friendTeam)(player, team);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
         DamageContext BeforeDamage(void* receiver, void* damage, KillTicker::DamageKind kind) noexcept
         {
             DamageContext context;
@@ -493,6 +507,9 @@ namespace BZROpenShim::HudFeedback
             // Command-fade wake on producer damage; receiver is the
             // distributedObject subobject, complete object at -0x18.
             if (receiver) ContextualHud::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18);
+            // Career accuracy: powerups are not targets.
+            if constexpr (Index != 3)
+                if (receiver) CareerAccuracy::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18, damage);
             const DamageContext context = BeforeDamage(receiver, damage, static_cast<KillTicker::DamageKind>(Index));
             if constexpr (Index == 1)
             {
@@ -532,6 +549,7 @@ namespace BZROpenShim::HudFeedback
                 };
                 g_relationReady = HookEngine::BindEngineRows("Kill ticker team filter", relationRows);
             }
+            CareerAccuracy::SetTeamRelation(AccuracyTeamAllied);
             void* const hooks[] = {reinterpret_cast<void*>(DamageHook<0>), reinterpret_cast<void*>(DamageHook<1>),
                 reinterpret_cast<void*>(DamageHook<2>), reinterpret_cast<void*>(DamageHook<3>)};
             static const uint8_t expected[4][9] = {
@@ -656,7 +674,9 @@ namespace BZROpenShim::HudFeedback
         // scorch need the damage adapters alone (no event subscription, no
         // reticle draw).
         const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage() ||
-            MatchModifiers::WantsDamageEntry();
+            CareerAccuracy::WantsDamage() || MatchModifiers::WantsDamageEntry();
+        // Shots count only once the damage adapters can credit their hits.
+        if (g_damageReady.load(std::memory_order_acquire)) CareerAccuracy::Tick();
         if (!needsReticle && !kills && !production) return;
         const Settings settings = ReadSettings();
         if (!IsCompatibleGameVersion()) return;
@@ -690,6 +710,7 @@ namespace BZROpenShim::HudFeedback
     {
         StockReticleFx::Invalidate();
         KillTicker::ResetMission();
+        CareerAccuracy::ResetMission();
         AcquireSRWLockExclusive(&g_stateLock);
         g_pulse.Reset();
         g_incoming.Reset();

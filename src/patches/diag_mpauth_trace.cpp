@@ -458,7 +458,7 @@ namespace BZROpenShim
                     const char* foundStr = (rxFound == 1 ? "existing" : (rxFound == 0 ? "new" : "unknown"));
                     Log(L"[MPAUTH_SPL_RX] peer=%hs netId=0x%04X sender=0x%04X packet=0x%08X len=%u inRecv=1 found=%hs\n",
                         role, netId, (unsigned)c, (uint32_t)(uintptr_t)a, (unsigned)b, foundStr);
-                    Log(L"MPAUTH_SPL_RX peer=%hs source=0x%04X ordid=0xFFFF ptr=0x%08X flags=0x%X dt=0.0 found=%hs\n",
+                    Log(L"MPAUTH_SPL_RX peer=%hs source=0x%04X ordid=0xFFFF ptr=0x%08X dt=0.0 found=%hs\n",
                         role, (unsigned)c, (uint32_t)(uintptr_t)a, foundStr);
                 }
                 else

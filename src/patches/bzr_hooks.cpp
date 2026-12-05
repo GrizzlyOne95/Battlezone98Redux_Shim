@@ -27,6 +27,7 @@
 #include "gpu_instancing.h"
 #include "gpu_skinning.h"
 #include "local_damage.h"
+#include "dx11_enhanced_refraction.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
@@ -1018,6 +1019,7 @@ namespace BZROpenShim
             {"PinDirect3DModulesForShutdown", &PinDirect3DModulesForShutdown},
             {"InstallMultiplayerFlagRenderHookIfPossible", &InstallMultiplayerFlagRenderHookIfPossible},
             {"InstallNicknameTextEntryInputHookIfPossible", &InstallNicknameTextEntryInputHookIfPossible},
+            {"InstallStagingChatCommandHookIfPossible", &InstallStagingChatCommandHookIfPossible},
             {"StartCareerStatsMpSessionWorker", &StartCareerStatsMpSessionWorker},
             {"InstallShieldTowerTeamFilterHookIfPossible", &InstallShieldTowerTeamFilterHookIfPossible},
             {"InstallMineTeamFilterHooksIfPossible", &InstallMineTeamFilterHooksIfPossible},
@@ -1774,6 +1776,8 @@ namespace BZROpenShim
         PinDirect3DModulesForShutdown();
         InstallMultiplayerFlagRenderHookIfPossible();
         InstallNicknameTextEntryInputHookIfPossible();
+        InstallStagingChatCommandHookIfPossible();
+        InstallLobbyShowTeamsIfPossible();
         InstallMultiCreatePreviewFixIfPossible();
         InstallShieldTowerTeamFilterHookIfPossible();
         InstallMineTeamFilterHooksIfPossible();
@@ -1990,6 +1994,9 @@ namespace BZROpenShim
         SpPlayerPaintRenderFrameTick();
         GpuInstancingRenderFrameTick();
         PlanetEnvironmentRenderFrameTick();
+        // Arms the opt-in special refraction scene listener once per
+        // SceneManager; one branch when [DX11Enhanced] SpecialRefraction is off.
+        Dx11EnhancedRefractionRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
         // double-driving a no-op.

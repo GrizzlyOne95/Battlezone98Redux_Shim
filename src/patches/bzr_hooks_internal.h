@@ -1001,6 +1001,18 @@ namespace BZROpenShim
         extern BzrNetNicknameResult g_PendingNicknameConfirmationResult;
         extern bool g_ReplaceNicknameOnNextInput;
         std::filesystem::path GetGeneratedFlagsDirectoryPath();
+        // High-resolution flags: the network payload stays the legacy 64x32
+        // mask. A client that has the same larger-than-64x32 source image in
+        // its flags folder (matched by the hash of the mask it converts to)
+        // renders that source as a 2:1 power-of-two coverage texture instead.
+        inline constexpr int kHighResFlagMaxWidth = 512;
+        uint64_t HashMultiplayerFlagPayload(const uint8_t* data, size_t size);
+        // Coverage is top-down rows of width*height bytes (0 = transparent).
+        bool TryBuildHighResFlagCoverageForPayloadHash(
+            uint64_t payloadHash,
+            std::vector<uint8_t>& outCoverage,
+            int& outWidth,
+            int& outHeight);
         bool TryGetLocalPlayerForFlags(void*& outPlayer);
         bool TryApplySelectedFlagThroughEngine(const char* source);
         bool TryApplyCachedFlagPayload(const char* source);
@@ -1847,6 +1859,8 @@ namespace BZROpenShim
 
         // --- Lobby screen hooks (lobby_screen_hooks.cpp) -----------------------
         void InstallNicknameTextEntryInputHookIfPossible();
+        void InstallStagingChatCommandHookIfPossible();
+        void InstallLobbyShowTeamsIfPossible();
         void InstallMultiCreatePreviewFixIfPossible();
 
         // --- Craft bounds and frustum cull (ogre_entity_frustum_cull.cpp) ------

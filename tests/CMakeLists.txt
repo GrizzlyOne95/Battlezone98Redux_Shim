@@ -192,6 +192,7 @@ openshim_add_test(coop_production_sharing_policy_tests STD 17 SOURCES coop_produ
 openshim_add_test(pool_draw_distance_policy_tests STD 17 SOURCES pool_draw_distance_policy_tests.cpp)
 openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_entity_leak_policy_tests.cpp)
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
+openshim_add_test(dx11_enhanced_refraction_policy_tests STD 17 SOURCES dx11_enhanced_refraction_policy_tests.cpp)
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
 openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
@@ -937,6 +938,8 @@ openshim_add_test(machinegun_cannon_params_policy_tests STD 17 SOURCES
 openshim_add_test(autosave_notice_layout_tests STD 20 SOURCES
     autosave_notice_layout_tests.cpp
 )
+
+openshim_add_test(career_accuracy_policy_tests STD 17 SOURCES career_accuracy_policy_tests.cpp)
 
 openshim_add_test(career_kill_class_tests STD 17 SOURCES
     career_kill_class_tests.cpp

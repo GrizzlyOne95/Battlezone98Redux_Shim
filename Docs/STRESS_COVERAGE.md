@@ -5,7 +5,7 @@ Every `Docs/ACTIVE_PATCHES.md` row and every `scripts/patches.json` `patches[]` 
 Coverage values:
 
 - `assert:<check>`: the stress run checks this feature's result and fails when it is wrong. Checks: `flame-check` (per-ODF `[FLAME-CHECK]` lines: the sprite each faction flame draws, with faction jet flames turned on; it does not cover the construction blobs, which nothing exercises yet), `patch-status` (per-patch applied/failed `[PATCH-STATUS]` lines), `ui-click` (stock-routed click-through of an OpenShim shell screen, plan step `ui`).
-- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
+- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`, `qsave`, `qload`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
 - `manual:<section>`: covered by a manual step under that heading of `Docs/RELEASE_QUALIFICATION.md`.
 - `none:<reason>`: nothing exercises it today; say why.
 
@@ -62,6 +62,7 @@ Key = first cell of the row up to its first ` (`.
 | Database screen | assert:ui-click |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
 | Render-sync vtable guard | smoke:mission |
+| Loading picture fallback | smoke:mission |
 
 ## patches.json patches
 

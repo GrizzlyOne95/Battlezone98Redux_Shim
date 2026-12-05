@@ -81,7 +81,7 @@ The core patch layer and most player-facing features are implemented. Some are c
 | --- | --- |
 | **Engine and gameplay** | AI/build-state fixes (APC, tug, constructor, howitzer, etc.); mission load/restart and briefing fixes; resource/material collision guards; DX11 device-loss recovery; sound-channel capacity; Battlezone 1.5 jump-sniping restoration |
 | **Player options** | Native OpenShim Options/keybinding screens; raw mouse input; headlights; smart reticles and targeted/targetless weapon convergence; optional HUD, voice, turbo, and turret behavior |
-| **Multiplayer** | Map-list preservation; host controls and persistent bans; vehicle flags and lobby selection; nickname/network preferences; socket/buffer tuning; guarded reliable-send backlog fix and route diagnostics |
+| **Multiplayer** | Map-list preservation; host controls and persistent bans; vehicle flags (with optional high-res local art) and lobby selection; nickname/network preferences; socket/buffer tuning; guarded reliable-send backlog fix and route diagnostics |
 | **Modding** | Lua/ExtraUtilities bridge; gameplay-state and music controls; mission briefing media overrides; Ogre integration; native death-chunk generation; experimental producer build-menu extensions |
 
 An optional `ChunkMeshes` feature can generate destruction pieces directly from the source model and skeleton; **it does not require a separate chunk asset pack**. Existing authored assets remain fallback inputs for unsupported models. See [Native chunk meshes](Docs/NATIVE_CHUNK_MESHES.md).

@@ -697,6 +697,7 @@ $shippingPolicyChecks = @{
 
     "DX11Enhanced/FXAA" = "0"
     "DX11Enhanced/EnhancedLightSelectionV2" = "0"
+    "DX11Enhanced/SpecialRefraction" = "0"
     "Display/MultiplayerFlags" = "0"
     "Network/NetImprovements" = "1"
     "Network/GovernorTuning" = "OpenShim"
@@ -710,6 +711,8 @@ $shippingPolicyChecks = @{
     "Graphics/RenderProfile" = "Enhanced"
     "Network/LobbyReadouts" = "1"
     "Network/LobbyBanButton" = "0"
+    "Network/LobbyTeamButtons" = "0"
+    "Network/LobbyShowTeams" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
     "Career/StatsTracking" = "0"
