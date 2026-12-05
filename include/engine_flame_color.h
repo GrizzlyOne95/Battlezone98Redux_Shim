@@ -197,4 +197,15 @@ namespace BZROpenShim::EngineFlameColor
             return check.usedStockManager;
         return check.sprite && Equal(check.sprite, check.expected);
     }
+
+    // Draw-time validate-on-use of a cached flame handle. `live` is the live
+    // sprite-table name at the handle (null when the handle is outside the
+    // table); `recorded` is the candidate it was resolved from. An unreadable
+    // table is never stale: keep drawing rather than fall back spuriously.
+    inline bool FlameHandleStale(bool tableReadable, const char* live, const char* recorded)
+    {
+        if (!tableReadable || !recorded)
+            return false;
+        return !live || !Equal(live, recorded);
+    }
 }

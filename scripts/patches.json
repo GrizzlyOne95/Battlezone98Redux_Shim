@@ -7205,6 +7205,18 @@
       "identity": "cdecl int(std::string* campaign): pushes 0x00915540 (launch mission name), loops FUN_004880E0(campaign, i) over FUN_004885D0(campaign) records and returns the first index whose filename equals it, else -1. Stock callers: mission end 0x005D439F and save load 0x004FCB49, both storing the result in 0x0091831C."
     },
     {
+      "name": "LoadingScreenBackgroundCompareCall",
+      "address": "0x0078BCD5",
+      "expected": "E8 56 FA CF FF 83 C4 08 0F B6 C0 85 C0 74 3A",
+      "identity": "cUI_Loading ctor 0x0078BBA0: call 0x0048B730(&record+0xB0 loadingBG, \"\" at 0x008A1AD8) / add esp,8 / movzx eax,al / test eax,eax / je 0x0078BD1E (stock picture by campaign name). The loading picture fallback redirects this call so a loadingBG no Ogre resource group has takes the stock path."
+    },
+    {
+      "name": "EngineStringNotEqualCStr",
+      "address": "0x0048B730",
+      "expected": "55 8B EC 51 8B 45 0C 50 8B 4D 08 51 E8",
+      "identity": "cdecl bool operator!=(const std::string*, const char*): calls the == helper 0x00427270 and returns its inverse."
+    },
+    {
       "name": "ShieldTowerSimulate",
       "address": "0x005D0D80",
       "expected": "55 8B EC 81 EC EC 01 00 00 A1 00 70 8E 00",
