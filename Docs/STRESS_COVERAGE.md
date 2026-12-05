@@ -18,7 +18,7 @@ Key = first cell of the row up to its first ` (`.
 | --- | --- |
 | ASCII BZN comma-decimal reader | smoke:mission |
 | Multiplayer OpenShim version handshake | manual:Multiplayer |
-| Per-faction construction blobs and faction engine flames | smoke:mission |
+| Per-faction construction blobs and faction engine flames | none:FactionVfx defaults off and the stress config does not enable it |
 | Ally lock survives UI rebuild | smoke:mp_host |
 | AI stranded credit | smoke:mission |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |

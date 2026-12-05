@@ -60,6 +60,10 @@ def main():
     rows = manifest_rows(manifest)
     errs = []
     for hdr, keys in expected.items():
+        if not keys:
+            errs.append(f"read no entries from {source[hdr]}; was its table format changed?")
+        for key in sorted({k for k in keys if keys.count(k) > 1}):
+            errs.append(f"{source[hdr]}: two entries share the key '{key}'; reword one so the text before ' (' differs")
         have = {}
         for n, key, cov in rows[hdr]:
             if key in have:
