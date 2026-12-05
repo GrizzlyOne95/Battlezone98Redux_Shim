@@ -734,6 +734,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsRadarRange" = "0"
     "Gameplay/RtsMineRange" = "0"
     "Gameplay/RtsRangeLabels" = "0"
+    "Gameplay/SatelliteAllUnitRanges" = "0"
     "Gameplay/RtsRemoteTarget" = "0"
     "Gameplay/RtsSmartCommandMenu" = "0"
     "Gameplay/RtsSmartRepairReload" = "0"
