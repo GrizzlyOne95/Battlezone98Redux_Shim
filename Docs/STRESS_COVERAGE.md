@@ -4,11 +4,11 @@ Every `Docs/ACTIVE_PATCHES.md` row and every `scripts/patches.json` `patches[]` 
 
 Coverage values:
 
-- `stress:<kind>`: exercised by the default plan (`reverse_engineering/mode_stress_default.plan`) or `Run-BZRModeStress.ps1`. Kinds: `patch-status` (per-patch applied/failed `[PATCH-STATUS]` check), `mission`, `ia`, `mp_host`, `shell` (plan step kinds), `ui-click` (click-through of an OpenShim shell UI screen).
+- `assert:<check>`: the stress run checks this feature's result and fails when it is wrong. Checks: `patch-status` (per-patch applied/failed `[PATCH-STATUS]` lines), `ui-click` (stock-routed click-through of an OpenShim shell screen, plan step `ui`).
+- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
 - `manual:<section>`: covered by a manual step under that heading of `Docs/RELEASE_QUALIFICATION.md`.
 - `none:<reason>`: nothing exercises it today; say why.
 
-A `stress:mission`/`mp_host` claim means the feature's code path runs on a default-on load or session in that step, not that the step asserts its result. `ui-click` and `patch-status` rows describe checks being added by separate PRs.
 
 ## ACTIVE_PATCHES rows
 
@@ -16,20 +16,20 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
-| ASCII BZN comma-decimal reader | stress:mission |
+| ASCII BZN comma-decimal reader | smoke:mission |
 | Multiplayer OpenShim version handshake | manual:Multiplayer |
-| Per-faction construction blobs and faction engine flames | stress:mission |
-| Ally lock survives UI rebuild | stress:mp_host |
-| AI stranded credit | stress:mission |
+| Per-faction construction blobs and faction engine flames | smoke:mission |
+| Ally lock survives UI rebuild | smoke:mp_host |
+| AI stranded credit | smoke:mission |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
-| Handle sequence check | stress:mission |
-| OpenShim UI images in `openshim\ui` | stress:shell |
+| Handle sequence check | smoke:mission |
+| OpenShim UI images in `openshim\ui` | smoke:shell |
 | IPv4-only matchmaking lookup | manual:Multiplayer |
-| Perceived-team targeting | stress:mission |
+| Perceived-team targeting | smoke:mission |
 | ASCII save float precision | none:the plan never saves a game |
-| Lua callback alert deferral | stress:mission |
+| Lua callback alert deferral | smoke:mission |
 | CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
 | Unit loadouts M1 | none:default off and the stress config does not enable it |
 | Producer rally points | none:needs a player issuing a rally command; plan has no input |
@@ -54,98 +54,98 @@ Key = first cell of the row up to its first ` (`.
 | Walker free-turning head | none:needs the player in a walker; plan has no input |
 | Mobile repair unit class | none:default off; needs an MRU ODF in a loaded mission |
 | Remote pose hold | manual:Multiplayer |
-| Lobby briefing overlay | stress:mp_host |
-| Stock campaign reset | stress:ui-click |
-| Database screen | stress:ui-click |
+| Lobby briefing overlay | smoke:mp_host |
+| Stock campaign reset | assert:ui-click |
+| Database screen | none:the ui stress step registers only the campaign reset dialog so far |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
-| Render-sync vtable guard | stress:mission |
+| Render-sync vtable guard | smoke:mission |
 
 ## patches.json patches
 
 | Key | Coverage |
 | --- | --- |
-| Campaign Manifest ID | stress:patch-status |
-| Map Description Bounds Guard | stress:patch-status |
-| Custom Planet Video Playback | stress:patch-status |
-| P2P Reliable Send Backlog | stress:patch-status |
-| Sync Join Default On | stress:patch-status |
-| P2P Reliable First Retry | stress:patch-status |
-| P2P Reliable Retry Interval | stress:patch-status |
-| P2P Early Unreliable Drop Log | stress:patch-status |
-| P2P Early NAK Accept | stress:patch-status |
-| P2P Early Unreliable Deliver | stress:patch-status |
-| World Builder Save Destination Dialog | stress:patch-status |
-| HUD 2D Depth Floor Margin | stress:patch-status |
-| ASCII Save Float Precision | stress:patch-status |
-| ASCII Save Double Precision | stress:patch-status |
-| SinglePlayerUI Load Button Stray SetLayer | stress:patch-status |
-| Fullscreen Video Overlay Layer MainScreen | stress:patch-status |
-| Fullscreen Video Overlay Layer MissionSuccess | stress:patch-status |
-| Fullscreen Video Overlay Layer SinglePlayer | stress:patch-status |
-| Fullscreen Video Layer MainScreen Intro | stress:patch-status |
-| Fullscreen Video Layer MainScreen Credits | stress:patch-status |
-| Fullscreen Video Layer SinglePlayer TRO Intro | stress:patch-status |
-| Fullscreen Video Layer MissionSuccess Credits | stress:patch-status |
-| Fullscreen Video Layer MissionSuccess Outro 1 | stress:patch-status |
-| Fullscreen Video Layer MissionSuccess Outro 2 | stress:patch-status |
-| Fullscreen Video Layer MissionSuccess Outro 3 | stress:patch-status |
-| GameObject Handle Stale Slot Guard | stress:patch-status |
-| ODF UseItem Hook | stress:patch-status |
-| ODF GetItemSize Hook | stress:patch-status |
-| ODF UnlockItem Hook | stress:patch-status |
-| Editor World Map Resource Lifetime Guard | stress:patch-status |
-| Map List Rewrite for Hop-Fix 1/3 | stress:patch-status |
-| Map List Rewrite for Hop-Fix 2/3 | stress:patch-status |
-| Map List Rewrite for Hop-Fix 3/3 | stress:patch-status |
-| HoverCraft Engine Flame Emit Hook 1/2 | stress:patch-status |
-| HoverCraft Engine Flame Emit Hook 2/2 | stress:patch-status |
-| Redux Numeric Locale Compatibility Call | stress:patch-status |
-| Redux TRN Binary Writer Mode | stress:patch-status |
-| Redux TRN Canonical Fwrite Hook | stress:patch-status |
-| Redux BZN Comma Decimal Float Read | stress:patch-status |
-| Redux BZN Comma Decimal Double Read | stress:patch-status |
-| Pilot Carrier Null Guard | stress:patch-status |
-| Pilot Carrier Weapon Null Guard | stress:patch-status |
-| LensFlare MaterialManager Guard 1/2 | stress:patch-status |
-| LensFlare MaterialManager Guard 2/2 | stress:patch-status |
-| LensFlare Exit Destructor Skip | stress:patch-status |
-| Person Sniper Scan Weapon Null Guard | stress:patch-status |
-| Scavenger Process Scrap Position Guard | stress:patch-status |
-| Shell Casings Cannon Shot Call | stress:patch-status |
-| Shell Casings MachineGun Shot Call | stress:patch-status |
-| Path Block Faces BlockCells Hook | stress:patch-status |
-| Producer Rally Ground Command Hook | stress:patch-status |
-| Producer Rally Object Command Hook | stress:patch-status |
-| Co-op Production Team AddScrap Hook | stress:patch-status |
-| Co-op Production Team SetScrap Hook | stress:patch-status |
-| Co-op Production Team AddMaxScrap Hook | stress:patch-status |
-| Co-op Production Team AddPilot Hook | stress:patch-status |
-| Co-op Production Team AddMaxPilot Hook | stress:patch-status |
-| Producer Rally Broadcast Command Hook | stress:patch-status |
-| RTS Markers Object Command Hook | stress:patch-status |
-| Deferred Modable Rebuild Main Store | stress:patch-status |
-| Deferred Modable Rebuild Main Gate | stress:patch-status |
-| Deferred Modable Rebuild IA Store | stress:patch-status |
-| Deferred Modable Rebuild IA Gate | stress:patch-status |
-| Deferred Modable Rebuild MP Store | stress:patch-status |
-| Deferred Modable Rebuild MP Gate | stress:patch-status |
-| Deferred Modable Rebuild List Store | stress:patch-status |
-| Deferred Modable Rebuild List Gate | stress:patch-status |
-| Deferred Modable Rebuild Campaign Store | stress:patch-status |
-| Deferred Modable Rebuild Campaign Gate | stress:patch-status |
-| Deferred Modable Rebuild Mission Mount Call | stress:patch-status |
-| Deferred Modable Rebuild MP Room Mount Call | stress:patch-status |
-| HoverCraft Turbo Sound Stop Guard | stress:patch-status |
-| HoverCraft Nacelle Array Cap | stress:patch-status |
-| Neutral Attack Order Target Hook | stress:patch-status |
-| AIP Prereq Name Resolve Probe | stress:patch-status |
-| AIP Prereq Name Resolve Probe Force Matching | stress:patch-status |
-| AIP Prereq Name Resolve Probe Building Matching | stress:patch-status |
-| AI Multi Producer Maker Collect | stress:patch-status |
-| AI Multi Producer Maker Apply | stress:patch-status |
-| Lobby Drop Keeps Match Local | stress:patch-status |
-| Lobby Drop Keeps Match Remote | stress:patch-status |
-| Lobby Drop Keeps Match Ping | stress:patch-status |
-| Ally Lock Survives UI Rebuild | stress:patch-status |
-| TRO Banner Mode Refresh 1/2 | stress:patch-status |
-| TRO Banner Mode Refresh 2/2 | stress:patch-status |
+| Campaign Manifest ID | assert:patch-status |
+| Map Description Bounds Guard | assert:patch-status |
+| Custom Planet Video Playback | assert:patch-status |
+| P2P Reliable Send Backlog | assert:patch-status |
+| Sync Join Default On | assert:patch-status |
+| P2P Reliable First Retry | assert:patch-status |
+| P2P Reliable Retry Interval | assert:patch-status |
+| P2P Early Unreliable Drop Log | assert:patch-status |
+| P2P Early NAK Accept | assert:patch-status |
+| P2P Early Unreliable Deliver | assert:patch-status |
+| World Builder Save Destination Dialog | assert:patch-status |
+| HUD 2D Depth Floor Margin | assert:patch-status |
+| ASCII Save Float Precision | assert:patch-status |
+| ASCII Save Double Precision | assert:patch-status |
+| SinglePlayerUI Load Button Stray SetLayer | assert:patch-status |
+| Fullscreen Video Overlay Layer MainScreen | assert:patch-status |
+| Fullscreen Video Overlay Layer MissionSuccess | assert:patch-status |
+| Fullscreen Video Overlay Layer SinglePlayer | assert:patch-status |
+| Fullscreen Video Layer MainScreen Intro | assert:patch-status |
+| Fullscreen Video Layer MainScreen Credits | assert:patch-status |
+| Fullscreen Video Layer SinglePlayer TRO Intro | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Credits | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 1 | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 2 | assert:patch-status |
+| Fullscreen Video Layer MissionSuccess Outro 3 | assert:patch-status |
+| GameObject Handle Stale Slot Guard | assert:patch-status |
+| ODF UseItem Hook | assert:patch-status |
+| ODF GetItemSize Hook | assert:patch-status |
+| ODF UnlockItem Hook | assert:patch-status |
+| Editor World Map Resource Lifetime Guard | assert:patch-status |
+| Map List Rewrite for Hop-Fix 1/3 | assert:patch-status |
+| Map List Rewrite for Hop-Fix 2/3 | assert:patch-status |
+| Map List Rewrite for Hop-Fix 3/3 | assert:patch-status |
+| HoverCraft Engine Flame Emit Hook 1/2 | assert:patch-status |
+| HoverCraft Engine Flame Emit Hook 2/2 | assert:patch-status |
+| Redux Numeric Locale Compatibility Call | assert:patch-status |
+| Redux TRN Binary Writer Mode | assert:patch-status |
+| Redux TRN Canonical Fwrite Hook | assert:patch-status |
+| Redux BZN Comma Decimal Float Read | assert:patch-status |
+| Redux BZN Comma Decimal Double Read | assert:patch-status |
+| Pilot Carrier Null Guard | assert:patch-status |
+| Pilot Carrier Weapon Null Guard | assert:patch-status |
+| LensFlare MaterialManager Guard 1/2 | assert:patch-status |
+| LensFlare MaterialManager Guard 2/2 | assert:patch-status |
+| LensFlare Exit Destructor Skip | assert:patch-status |
+| Person Sniper Scan Weapon Null Guard | assert:patch-status |
+| Scavenger Process Scrap Position Guard | assert:patch-status |
+| Shell Casings Cannon Shot Call | assert:patch-status |
+| Shell Casings MachineGun Shot Call | assert:patch-status |
+| Path Block Faces BlockCells Hook | assert:patch-status |
+| Producer Rally Ground Command Hook | assert:patch-status |
+| Producer Rally Object Command Hook | assert:patch-status |
+| Co-op Production Team AddScrap Hook | assert:patch-status |
+| Co-op Production Team SetScrap Hook | assert:patch-status |
+| Co-op Production Team AddMaxScrap Hook | assert:patch-status |
+| Co-op Production Team AddPilot Hook | assert:patch-status |
+| Co-op Production Team AddMaxPilot Hook | assert:patch-status |
+| Producer Rally Broadcast Command Hook | assert:patch-status |
+| RTS Markers Object Command Hook | assert:patch-status |
+| Deferred Modable Rebuild Main Store | assert:patch-status |
+| Deferred Modable Rebuild Main Gate | assert:patch-status |
+| Deferred Modable Rebuild IA Store | assert:patch-status |
+| Deferred Modable Rebuild IA Gate | assert:patch-status |
+| Deferred Modable Rebuild MP Store | assert:patch-status |
+| Deferred Modable Rebuild MP Gate | assert:patch-status |
+| Deferred Modable Rebuild List Store | assert:patch-status |
+| Deferred Modable Rebuild List Gate | assert:patch-status |
+| Deferred Modable Rebuild Campaign Store | assert:patch-status |
+| Deferred Modable Rebuild Campaign Gate | assert:patch-status |
+| Deferred Modable Rebuild Mission Mount Call | assert:patch-status |
+| Deferred Modable Rebuild MP Room Mount Call | assert:patch-status |
+| HoverCraft Turbo Sound Stop Guard | assert:patch-status |
+| HoverCraft Nacelle Array Cap | assert:patch-status |
+| Neutral Attack Order Target Hook | assert:patch-status |
+| AIP Prereq Name Resolve Probe | assert:patch-status |
+| AIP Prereq Name Resolve Probe Force Matching | assert:patch-status |
+| AIP Prereq Name Resolve Probe Building Matching | assert:patch-status |
+| AI Multi Producer Maker Collect | assert:patch-status |
+| AI Multi Producer Maker Apply | assert:patch-status |
+| Lobby Drop Keeps Match Local | assert:patch-status |
+| Lobby Drop Keeps Match Remote | assert:patch-status |
+| Lobby Drop Keeps Match Ping | assert:patch-status |
+| Ally Lock Survives UI Rebuild | assert:patch-status |
+| TRO Banner Mode Refresh 1/2 | assert:patch-status |
+| TRO Banner Mode Refresh 2/2 | assert:patch-status |

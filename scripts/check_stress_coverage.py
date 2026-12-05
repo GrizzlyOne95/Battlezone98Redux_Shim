@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-STRESS_KINDS = {"patch-status", "mission", "ia", "mp_host", "shell", "ui-click"}
+KINDS = {"assert": {"patch-status", "ui-click"}, "smoke": {"mission", "ia", "mp_host", "shell"}}
 ACTIVE_HDR = "## ACTIVE_PATCHES rows"
 JSON_HDR = "## patches.json patches"
 
@@ -62,11 +62,11 @@ def main():
             have[key] = cov
             if key not in keys:
                 errs.append(f"{manifest.name}:{n}: stale row '{key}' is no longer in {source[hdr]}; remove it from '{hdr}'")
-            m = re.fullmatch(r"(stress|manual|none):(.*)", cov)
+            m = re.fullmatch(r"(assert|smoke|manual|none):(.*)", cov)
             if not m:
-                errs.append(f"{manifest.name}:{n}: '{key}' coverage '{cov}' must be stress:<kind>, manual:<RELEASE_QUALIFICATION section> or none:<reason>")
-            elif m.group(1) == "stress" and m.group(2) not in STRESS_KINDS:
-                errs.append(f"{manifest.name}:{n}: '{key}' unknown stress kind '{m.group(2)}' (allowed: {', '.join(sorted(STRESS_KINDS))})")
+                errs.append(f"{manifest.name}:{n}: '{key}' coverage '{cov}' must be assert:<check>, smoke:<plan step kind>, manual:<RELEASE_QUALIFICATION section> or none:<reason>")
+            elif m.group(1) in KINDS and m.group(2) not in KINDS[m.group(1)]:
+                errs.append(f"{manifest.name}:{n}: '{key}' unknown {m.group(1)} kind '{m.group(2)}' (allowed: {', '.join(sorted(KINDS[m.group(1)]))})")
             elif m.group(1) == "manual" and m.group(2).strip() not in sections_rq:
                 errs.append(f"{manifest.name}:{n}: '{key}' manual section '{m.group(2)}' is not a heading in Docs/RELEASE_QUALIFICATION.md")
             elif m.group(1) == "none" and not m.group(2).strip():
