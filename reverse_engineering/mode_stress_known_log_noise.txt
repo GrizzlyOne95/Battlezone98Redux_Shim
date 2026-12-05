@@ -142,3 +142,13 @@
 # offline run never connected to a lobby. Logged once between "matchmaking shutting down" and
 # "P2P Listener Shutting Down", and only on some runs (it depends on websocket retry timing).
 *BZLogger.txt :: BZRNet P2P Network Server IP Data Error, no local endpoint$
+
+# QuickLoad (plan step qload) tears the world down without leaving to the
+# menu. FogWake's end-of-world INFO summary then reports that its player
+# fallback was never placed; nothing failed (the word "failed" is in the
+# summary's fixed wording).
+logs_openshim.log :: \[INFO\] \[fogwake\] \[FOGWAKE\] player-fallback placement: declined \(stopped since start, or place failed\)
+
+# Same teardown: EXU's flash pool prints its shutdown totals, including a
+# failed= counter. Only the zero count is benign.
+logs_exu.log :: \[EXU::Flash\] shutdown: destroyed \d+ live; totals .* failed=0 
