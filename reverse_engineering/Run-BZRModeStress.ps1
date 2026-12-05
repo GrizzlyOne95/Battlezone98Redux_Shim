@@ -19,8 +19,9 @@
 # The script turns faction jet flames on for the game it launches
 # (OPENSHIM_FACTION_JET_FLAMES=1); the shim asserts whenever
 # OPENSHIM_MODE_STRESS_PLAN is set. It fails as FAIL-DLL when
-# plugins\openshim.dll changed between launch and exit (CR's bundled
-# mods\3686673790\openshim.dll can replace it) or openshim.log has no
+# plugins\openshim.dll changed while the game ran (sampled every 10 s;
+# CR's suite updater copying its bundled DLL over it a second after exit is
+# not counted, and the cleanup restore undoes it) or openshim.log has no
 # "[BUILD] OpenShim version=" line (a DLL older than this check ran).
 #
 # It fails as FAIL-FIXTURE when the test content is broken: before launch, a
@@ -714,6 +715,11 @@ try {
     while (-not $process.HasExited) {
         Start-Sleep -Seconds 2
         $samples++
+        # Hash while the game is alive: CR's suite updater replaces the DLL a
+        # second after exit, which is not the DLL this process ran.
+        if (($samples % 5) -eq 1 -and (Test-Path -LiteralPath $dll)) {
+            try { $meta.shimSha256After = (Get-FileHash -LiteralPath $dll -Algorithm SHA256 -ErrorAction Stop).Hash } catch { }
+        }
         if (@(Get-Process -Name 'LogonUI' -ErrorAction SilentlyContinue).Count) { $lockedSamples++ }
         foreach ($tl in $tails) {
             if (-not (Test-Path -LiteralPath $tl.path)) { continue }
@@ -754,7 +760,7 @@ try {
         if ((Get-Date) -ge $deadline) { $meta.timedOut = $true; break }
     }
     $process.Refresh()
-    if ($process.HasExited -and (Test-Path -LiteralPath $dll)) { $meta.shimSha256After = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash }
+    if ($process.HasExited -and -not $meta.shimSha256After -and (Test-Path -LiteralPath $dll)) { $meta.shimSha256After = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash }
     $meta.locked = if ($samples -eq 0) { 'unknown' } elseif ($lockedSamples -eq $samples) { 'all' } elseif ($lockedSamples) { 'partly' } else { 'never' }
     if (-not $process.HasExited) {
         Stop-BZRGame -Id $process.Id -ErrorAction Continue
