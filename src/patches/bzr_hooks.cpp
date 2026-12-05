@@ -2092,6 +2092,8 @@ namespace BZROpenShim
         TickProducerRallyMeshes();
         // RTS markers (order pings, artillery range), same thread and point.
         TickRtsMarkers(dt);
+        // Test-only satellite entry (OPENSHIM_TEST_SATELLITE_VIEW); inert unset.
+        TickTestSatelliteView();
     }
 
 }

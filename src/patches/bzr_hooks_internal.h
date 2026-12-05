@@ -809,6 +809,9 @@ namespace BZROpenShim
         extern uint32_t g_SatelliteVisibilityObjectLimit;
         extern bool g_TraceSatelliteVisibility;
         bool IsSatelliteOverviewActive();
+        // test_satellite_view.cpp: OPENSHIM_TEST_SATELLITE_VIEW=1 enters
+        // satellite view without input for background live tests.
+        void TickTestSatelliteView();
         void InitializeHopOutAttackAlertConfig();
         void RefreshSatelliteVisibilityFixState();
         void InitializeSatelliteVisibilityFixConfig(bool resetTracking);
