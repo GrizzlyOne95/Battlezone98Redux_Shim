@@ -902,6 +902,8 @@ namespace BZROpenShim
         void ResetEngineFlameOdfColors();
         // Re-resolve the flame sprite handles for the new mission's sheets.
         void ResetEngineFlameTextureVariants();
+        // Re-arm the once-per-ODF [FLAME-CHECK] assertion for a new mission.
+        void ResetEngineFlameRouteChecks();
 
         // --- AI and unit fixes (ai_unit_fixes.cpp) -----------------------------
         inline constexpr size_t kPersonCarrierOffset = 0x1A0;      // PDB 0x198

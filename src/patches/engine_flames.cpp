@@ -486,59 +486,19 @@ namespace BZROpenShim
             // WITHOUT the ".0" suffix that "exhaust_r.0" has. Blue used to be
             // aliased to "leave the stock manager alone", which is why NSDF
             // craft kept the orange stock flame instead of a faction colour.
-            static const char* const kBlueTextureCandidates[] =
+            // The candidate lists live in engine_flame_color.h, shared with
+            // the [FLAME-CHECK] assertion.
+            const auto resolveColor = [](int color, const wchar_t* name)
             {
-                "exhaust_b.0",
-                "exhaust_b",
-                "bflame.0",
-                "bflame",
+                size_t count = 0;
+                const char* const* candidates = EngineFlameColor::CandidateNames(color, count);
+                return ResolveEngineFlameTextureHandle(candidates, count, name);
             };
-            static const char* const kRedTextureCandidates[] =
-            {
-                "exhaust_r.0",
-                "exhaust_r",
-                "rflame.0",
-                "rflame",
-            };
-            static const char* const kGreenTextureCandidates[] =
-            {
-                "exhaust_g.0",
-                "exhaust_g",
-                "gflame.0",
-                "gflame",
-            };
-            // Campaign Reimagined supplies two palette-separated variants:
-            // burnt orange keeps CCA distinct from Black Dog's blood red. The
-            // generic aliases remain as fallbacks for compatible add-ons.
-            static const char* const kOrangeTextureCandidates[] =
-            {
-                "cr_exhaust_cca.0",
-                "cr_exhaust_cca",
-                "exhaust_o.0",
-                "exhaust_o",
-                "oflame.0",
-                "oflame",
-            };
-            static const char* const kBlackDogTextureCandidates[] =
-            {
-                "cr_exhaust_blackdog.0",
-                "cr_exhaust_blackdog",
-                "exhaust_bd.0",
-                "exhaust_bd",
-                "bdflame.0",
-                "bdflame",
-            };
-
-            g_EngineFlamePrimaryBlueTexture =
-                ResolveEngineFlameTextureHandle(kBlueTextureCandidates, _countof(kBlueTextureCandidates), L"blue");
-            g_EngineFlamePrimaryRedTexture =
-                ResolveEngineFlameTextureHandle(kRedTextureCandidates, _countof(kRedTextureCandidates), L"red");
-            g_EngineFlamePrimaryGreenTexture =
-                ResolveEngineFlameTextureHandle(kGreenTextureCandidates, _countof(kGreenTextureCandidates), L"green");
-            g_EngineFlamePrimaryOrangeTexture =
-                ResolveEngineFlameTextureHandle(kOrangeTextureCandidates, _countof(kOrangeTextureCandidates), L"orange");
-            g_EngineFlamePrimaryBlackDogTexture =
-                ResolveEngineFlameTextureHandle(kBlackDogTextureCandidates, _countof(kBlackDogTextureCandidates), L"Black Dog blood-red");
+            g_EngineFlamePrimaryBlueTexture = resolveColor(kEngineFlameColorBlue, L"blue");
+            g_EngineFlamePrimaryRedTexture = resolveColor(kEngineFlameColorRed, L"red");
+            g_EngineFlamePrimaryGreenTexture = resolveColor(kEngineFlameColorGreen, L"green");
+            g_EngineFlamePrimaryOrangeTexture = resolveColor(kEngineFlameColorOrange, L"orange");
+            g_EngineFlamePrimaryBlackDogTexture = resolveColor(kEngineFlameColorBlackDog, L"Black Dog blood-red");
 
             void* primary = GetEngineFlamePrimary();
             if (g_EngineFlamePrimaryRedTexture != 0)
@@ -894,7 +854,20 @@ namespace BZROpenShim
                 reinterpret_cast<void*>(g_BzrFn_GetTeamNum));
         }
 
-        static void* SelectEngineFlameManager(void* originalManager, void* craftPtr, void* (&extra)[2])
+        // What SelectEngineFlameManager decided, for the [FLAME-CHECK]
+        // assertion; `valid` stays false on every early bail.
+        struct EngineFlameRoute
+        {
+            bool valid = false;
+            int exuColor = 0;
+            int odfColor = EngineFlameColor::Unspecified;
+            int color = 0;
+            char faction = 0;
+            char odf[16] = {};
+        };
+
+        static void* SelectEngineFlameManager(void* originalManager, void* craftPtr, void* (&extra)[2],
+            EngineFlameRoute& route)
         {
             if (!originalManager || !craftPtr)
             {
@@ -936,6 +909,12 @@ namespace BZROpenShim
             const int odfColor = exuColor == kEngineFlameColorDefault
                 ? ResolveOdfEngineFlameColor(odf) : EngineFlameColor::Unspecified;
             const int color = EngineFlameColor::Select(exuColor, odfColor, g_JetFlamesEnabled, faction);
+            route.valid = true;
+            route.exuColor = exuColor;
+            route.odfColor = odfColor;
+            route.color = color;
+            route.faction = haveFaction ? faction : 0;
+            strncpy_s(route.odf, odf, _TRUNCATE);
 
             // Diagnostics (opt-in via OPENSHIM_TRACE_JET_FLAMES): log the first
             // several routing decisions so a stock mission shows how the unit's
@@ -1035,6 +1014,148 @@ namespace BZROpenShim
 
             return originalManager;
         }
+
+        // ---- [FLAME-CHECK] assertion (mode stress / OPENSHIM_ASSERT_JET_FLAMES) ----
+        // Once per ODF per mission, compare the sprite the routed manager
+        // actually draws (its texture handle read back from the manager, named
+        // from the engine's live sprite table) with the first flame candidate
+        // present in that table now. A colour-id check alone passed #1124,
+        // where a stale handle named exhaust_r.0. Off: nothing below runs.
+        static bool ShouldAssertJetFlames()
+        {
+            static int s_cached = -1;
+            if (s_cached < 0)
+            {
+                char plan[8] = {};
+                const DWORD planLength =
+                    GetEnvironmentVariableA("OPENSHIM_MODE_STRESS_PLAN", plan, sizeof(plan));
+                s_cached = (planLength > 0 || EnvFlagEnabled("OPENSHIM_ASSERT_JET_FLAMES")) ? 1 : 0;
+            }
+            return s_cached != 0;
+        }
+
+        constexpr int kFlameCheckMaxPerMission = 24;
+        static char s_FlameCheckSeenOdf[kFlameCheckMaxPerMission][16] = {};
+        static int s_FlameCheckSeenCount = 0;
+
+        void ResetEngineFlameRouteChecks()
+        {
+            s_FlameCheckSeenCount = 0;
+        }
+
+        static bool TryReadManagerTextureHandle(const void* manager, int& out)
+        {
+            out = 0;
+            if (!manager)
+                return false;
+            __try
+            {
+                out = *reinterpret_cast<const int*>(
+                    reinterpret_cast<const uint8_t*>(manager) + kEngineFlameFlameTextureOffset);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Live name of sprite `handle`: HudSpriteNameTable + handle*0x20,
+        // bounded by HudSpriteNameCount. These are the table and count
+        // EngineFlame::ResolveTexture (0x0068BED0) walks: its body reads the
+        // count from 0x00920F00 and indexes 0x00920F08 + index*0x20.
+        static bool TryReadLiveSpriteName(int handle, char (&out)[33], bool& outInRange)
+        {
+            out[0] = '\0';
+            outInRange = false;
+            const uint32_t countAddress = HookEngine::EngineAddress("HudSpriteNameCount");
+            const uint32_t tableAddress = HookEngine::EngineAddress("HudSpriteNameTable");
+            if (!countAddress || !tableAddress)
+                return false;
+            __try
+            {
+                const uint32_t count = *reinterpret_cast<const uint32_t*>(countAddress);
+                if (count == 0 || count > 4096)
+                    return false;
+                if (handle <= 0 || static_cast<uint32_t>(handle) >= count)
+                    return true;
+                std::memcpy(out, reinterpret_cast<const char*>(tableAddress) + handle * 0x20, 0x20);
+                out[32] = '\0';
+                outInRange = true;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                out[0] = '\0';
+                return false;
+            }
+        }
+
+        static int QuietResolveSpriteHandle(const char* name)
+        {
+            BzrString textureName = {};
+            BzrStringInitEmpty(&textureName);
+            BzrStringAssign(&textureName, name, std::strlen(name));
+            const int handle = g_BzrFn_EngineFlameResolveTexture(&textureName);
+            BzrStringFree(&textureName);
+            return handle;
+        }
+
+        static void CheckEngineFlameRoute(const EngineFlameRoute& route, void* originalManager,
+            void* selectedManager)
+        {
+            if (!route.valid || !ShouldAssertJetFlames())
+                return;
+            for (int i = 0; i < s_FlameCheckSeenCount; ++i)
+                if (strcmp(s_FlameCheckSeenOdf[i], route.odf) == 0)
+                    return;
+            if (s_FlameCheckSeenCount >= kFlameCheckMaxPerMission)
+                return;
+            strncpy_s(s_FlameCheckSeenOdf[s_FlameCheckSeenCount], route.odf, _TRUNCATE);
+            ++s_FlameCheckSeenCount;
+
+            const char* odfText = route.odf[0] ? route.odf : "<none>";
+            const char factionText = route.faction ? route.faction : '?';
+            int handle = 0;
+            char sprite[33] = {};
+            bool inRange = false;
+            const char* unavailable = nullptr;
+            if (!g_BzrFn_EngineFlameResolveTexture)
+                unavailable = "resolve-texture-unbound";
+            else if (!TryReadManagerTextureHandle(selectedManager, handle))
+                unavailable = "manager-unreadable";
+            else if (!TryReadLiveSpriteName(handle, sprite, inRange))
+                unavailable = "sprite-table-unbound-or-unreadable";
+            if (unavailable)
+            {
+                Log(L"[FLAME-CHECK] unavailable odf=%hs faction=%c final=%d reason=%hs result=FAIL\n",
+                    odfText, factionText, route.color, unavailable);
+                return;
+            }
+
+            EngineFlameColor::FlameCheck check;
+            check.finalColor = route.color;
+            check.exuColor = route.exuColor;
+            check.odfColor = route.odfColor;
+            check.factionEnabled = g_JetFlamesEnabled;
+            check.faction = route.faction;
+            check.usedStockManager = selectedManager == originalManager;
+            check.sprite = inRange ? sprite : nullptr;
+            if (route.color != kEngineFlameColorDefault)
+            {
+                size_t count = 0;
+                const char* const* candidates = EngineFlameColor::CandidateNames(route.color, count);
+                for (size_t i = 0; i < count && !check.expected; ++i)
+                    if (QuietResolveSpriteHandle(candidates[i]) != 0)
+                        check.expected = candidates[i];
+            }
+            const bool ok = EngineFlameColor::FlameCheckPasses(check);
+            Log(L"[FLAME-CHECK] odf=%hs faction=%c final=%d handle=0x%08X sprite=%hs expected=%hs result=%hs\n",
+                odfText, factionText, route.color, static_cast<uint32_t>(handle),
+                inRange ? sprite : "<out-of-range>",
+                check.expected ? check.expected : "stock",
+                ok ? "ok" : "FAIL");
+        }
     }
 
     using namespace Hooks;
@@ -1079,7 +1200,9 @@ namespace BZROpenShim
 
         const float scale = *reinterpret_cast<const float*>(&scaleBits);
         void* extra[2] = {};
-        void* selectedManager = SelectEngineFlameManager(managerPtr, craftPtr, extra);
+        EngineFlameRoute route;
+        void* selectedManager = SelectEngineFlameManager(managerPtr, craftPtr, extra, route);
+        CheckEngineFlameRoute(route, managerPtr, selectedManager);
         g_BzrFn_EngineFlameAddFlame(selectedManager, transform, scale);
         for (void* manager : extra)
             if (manager)

@@ -133,3 +133,12 @@
 # denied) and set its retry; the retry installs it moments later ("installed ... entry observer").
 # A real install failure logs "required Ogre entry observers were not installed", which stays a finding.
 *openshim.log :: \[WARN\] \[ogre-profile\] \[OgreProfile\] deferred \S+ entry observer target=0x[0-9A-Fa-f]+ suspendReady=no error=5 blockingThread=0 blockingEip=0x0+ bytesStillMatch=yes$
+# The engine-flame patch looks up CR's Black Dog and orange flame sprites at every mission load.
+# Stock missions don't ship them, so the lookup fails and the stock flame stays (an [INFO] line).
+# A wrong flame on a mod unit is caught by the [FLAME-CHECK] assert (FAIL-FLAME), not by this line.
+*openshim.log :: \[INFO\] \[patcher\] \[FLAME\] Failed to resolve any (Black Dog blood-red|orange) engine flame texture candidate$
+
+# Stock exit teardown: the P2P listener shuts down without ever having a local endpoint, because the
+# offline run never connected to a lobby. Logged once between "matchmaking shutting down" and
+# "P2P Listener Shutting Down", and only on some runs (it depends on websocket retry timing).
+*BZLogger.txt :: BZRNet P2P Network Server IP Data Error, no local endpoint$

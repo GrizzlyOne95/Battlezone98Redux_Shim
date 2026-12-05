@@ -669,6 +669,9 @@ namespace BZROpenShim
                 // while this mission loads; handles resolved for the previous
                 // mission's table would name other sprites.
                 ResetEngineFlameTextureVariants();
+                // Separate from the handle reset so the check still re-runs
+                // per mission when that reset regresses.
+                ResetEngineFlameRouteChecks();
                 WeaponPresentationMissionRunStateChanged(true);
                 HudVisibility::ResetMission();
                 FogWakeNotifyMissionRunStateChanged(true);
