@@ -3009,6 +3009,19 @@ StockFactionSet = as
 ; keeps stock.
 RemoteSmoothingMs = 50
 
+; Multiplayer match modifiers (host only; Docs/MP_MATCH_MODIFIERS.md). The
+; host's default scrap and damage multipliers for the lobbies it creates. Stock
+; network games give x2 scrap and x7/6 damage. The host can also cycle them
+; with the "Scrap xN" / "Damage xN" lobby buttons, which save the choice here.
+; Guests see the host's values; their own keys are ignored. A value other than
+; stock only takes effect while every player in the match runs this OpenShim
+; build; with any stock or different-build peer the match runs stock.
+; Accepted: number 0.25..500 (clamped; hundredths). 1.17 means the stock 7/6.
+; Default when absent: stock (2 and 1.17). Read each time a lobby is built.
+; Kill switch: OPENSHIM_DISABLE_MP_MATCH_MODIFIERS=1 (restart required).
+; MpScrapMultiplier = 2
+; MpDamageMultiplier = 1.17
+
 
 [Mods]
 ; Also mount every subfolder of an addon/mods/packaged_mods/Workshop mod folder,

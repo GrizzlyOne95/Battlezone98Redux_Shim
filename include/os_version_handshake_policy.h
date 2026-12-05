@@ -15,6 +15,18 @@
 // match" means a network game in which every remote player now in the engine's
 // player list has announced our own hash. Mixed lobbies never match, so every
 // all-OpenShim feature stays off there. No engine dependencies; unit tested.
+//
+// Optional trailing field (13 bytes in all), the match-modifier state of the
+// sender (mp_match_modifiers.cpp):
+//
+//   ... u8 modsFlags (bit 0 = installed and active)  u16 scrapCenti (LE)
+//       u16 damageCenti (LE)
+//
+// This build decodes 8 bytes (no field) or 13 or more (field; anything after
+// it is ignored for later extensions). Builds before the field accepted only
+// exactly 8 bytes, so they drop the 13-byte message and see this peer as not
+// announced; that changes nothing in practice because two builds only ever
+// match when their version strings hash alike.
 
 #pragma once
 
@@ -31,6 +43,9 @@ namespace BZROpenShim
         constexpr uint8_t kProto = 1;
         constexpr unsigned kPacketLen = 2 + 1 + 4 + 1; // 8
         constexpr uint8_t kFlagHostLiftsGates = 0x01;
+        constexpr unsigned kModsFieldLen = 1 + 2 + 2;
+        constexpr unsigned kPacketLenWithMods = kPacketLen + kModsFieldLen; // 13
+        constexpr uint8_t kModsActive = 0x01;
 
         // Re-send cadence after any change in the session's player count
         // (including the session starting): every 2 s for 30 s, then silence.
@@ -61,6 +76,10 @@ namespace BZROpenShim
         {
             uint32_t versionHash = 0;
             uint8_t flags = 0;
+            bool hasMods = false;     // the trailing field was present
+            uint8_t modsFlags = 0;
+            uint16_t modsScrap = 0;   // hundredths
+            uint16_t modsDamage = 0;  // hundredths
         };
 
         inline void EncodePacket(uint32_t versionHash, uint8_t flags, uint8_t (&out)[kPacketLen])
@@ -75,16 +94,80 @@ namespace BZROpenShim
             out[7] = flags;
         }
 
-        // False for anything that is not exactly a proto-1 'OV' message.
+        // The base message plus the match-modifier field.
+        inline void EncodePacketWithMods(uint32_t versionHash, uint8_t flags, bool modsActive, uint16_t scrapCenti,
+                                         uint16_t damageCenti, uint8_t (&out)[kPacketLenWithMods])
+        {
+            uint8_t base[kPacketLen] = {};
+            EncodePacket(versionHash, flags, base);
+            for (unsigned i = 0; i < kPacketLen; ++i)
+                out[i] = base[i];
+            out[8] = modsActive ? kModsActive : 0;
+            out[9] = static_cast<uint8_t>(scrapCenti & 0xFF);
+            out[10] = static_cast<uint8_t>(scrapCenti >> 8);
+            out[11] = static_cast<uint8_t>(damageCenti & 0xFF);
+            out[12] = static_cast<uint8_t>(damageCenti >> 8);
+        }
+
+        // False for anything that is not a proto-1 'OV' message of 8 bytes
+        // (no mods field) or of 13 bytes or more (mods field; the rest is
+        // ignored).
         inline bool DecodePacket(const unsigned char* buf, unsigned len, Announcement& out)
         {
-            if (!buf || len != kPacketLen || buf[0] != kTag0 || buf[1] != kTag1 || buf[2] != kProto)
+            if (!buf || (len != kPacketLen && len < kPacketLenWithMods) || buf[0] != kTag0 || buf[1] != kTag1 ||
+                buf[2] != kProto)
                 return false;
-            out.versionHash = static_cast<uint32_t>(buf[3]) | (static_cast<uint32_t>(buf[4]) << 8) |
-                              (static_cast<uint32_t>(buf[5]) << 16) | (static_cast<uint32_t>(buf[6]) << 24);
-            out.flags = buf[7];
+            Announcement a;
+            a.versionHash = static_cast<uint32_t>(buf[3]) | (static_cast<uint32_t>(buf[4]) << 8) |
+                            (static_cast<uint32_t>(buf[5]) << 16) | (static_cast<uint32_t>(buf[6]) << 24);
+            a.flags = buf[7];
+            if (len >= kPacketLenWithMods)
+            {
+                a.hasMods = true;
+                a.modsFlags = buf[8];
+                a.modsScrap = static_cast<uint16_t>(buf[9] | (buf[10] << 8));
+                a.modsDamage = static_cast<uint16_t>(buf[11] | (buf[12] << 8));
+            }
+            out = a;
             return true;
         }
+
+        // Why the match modifiers cannot use the lobby's values (the first
+        // remote player that fails, in player-list order).
+        enum class ModsReason : uint8_t
+        {
+            Agree,          // every remote player confirmed our values
+            NotNetGame,
+            NoPeers,        // network game with no remote player
+            NoAnnouncement, // stock peer, kill switch, or not heard yet
+            OtherBuild,     // announced another OpenShim build
+            NoModsField,    // same build string but no mods field (older)
+            Inactive,       // match modifiers stood down on that peer
+            OtherValues,    // active with different values
+        };
+
+        inline const char* ModsReasonText(ModsReason r)
+        {
+            switch (r)
+            {
+            case ModsReason::Agree: return "every peer confirmed the same values";
+            case ModsReason::NotNetGame: return "not a network game";
+            case ModsReason::NoPeers: return "no remote players";
+            case ModsReason::NoAnnouncement: return "no OpenShim announcement (stock, handshake off, or not heard yet)";
+            case ModsReason::OtherBuild: return "different OpenShim build";
+            case ModsReason::NoModsField: return "build announces no match-modifier state";
+            case ModsReason::Inactive: return "match modifiers not active there";
+            case ModsReason::OtherValues: return "different values";
+            }
+            return "?";
+        }
+
+        struct ModsAgreement
+        {
+            bool all = false;
+            ModsReason reason = ModsReason::NotNetGame;
+            uint16_t peer = 0; // the remote that failed, 0 when none
+        };
 
         struct MatchResult
         {
@@ -163,6 +246,45 @@ namespace BZROpenShim
                 return r;
             }
 
+            // Every remote player now in the session announced our build with
+            // the match modifiers active and exactly these values.
+            ModsAgreement EvaluateMods(bool netGame, uint32_t localHash, const uint16_t* remoteIds, std::size_t n,
+                                       uint16_t scrapCenti, uint16_t damageCenti) const
+            {
+                ModsAgreement r;
+                if (!netGame)
+                    return r;
+                if (n == 0)
+                {
+                    r.reason = ModsReason::NoPeers;
+                    return r;
+                }
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    const Announcement* a = Find(remoteIds[i]);
+                    ModsReason why = ModsReason::Agree;
+                    if (!a)
+                        why = ModsReason::NoAnnouncement;
+                    else if (a->versionHash != localHash)
+                        why = ModsReason::OtherBuild;
+                    else if (!a->hasMods)
+                        why = ModsReason::NoModsField;
+                    else if (!(a->modsFlags & kModsActive))
+                        why = ModsReason::Inactive;
+                    else if (a->modsScrap != scrapCenti || a->modsDamage != damageCenti)
+                        why = ModsReason::OtherValues;
+                    if (why != ModsReason::Agree)
+                    {
+                        r.reason = why;
+                        r.peer = remoteIds[i];
+                        return r;
+                    }
+                }
+                r.all = true;
+                r.reason = ModsReason::Agree;
+                return r;
+            }
+
         private:
             struct Entry
             {
@@ -234,6 +356,10 @@ namespace BZROpenShim
                 }
                 return false;
             }
+
+            // The announced content changed: the next Tick in a network game
+            // opens a new window and sends at once.
+            void Restart() { m_lastCount = -1; m_active = false; }
 
         private:
             int m_lastCount = -1;
