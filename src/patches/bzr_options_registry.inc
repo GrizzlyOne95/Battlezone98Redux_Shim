@@ -267,6 +267,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Shows a short line such as -Tank or -Scout above your weapons when your hit is the one that "
       "destroys a non-allied unit or building. Visual only; all content and multiplayer. Applies live." },
+    { "Offline Messages", "Display", "OfflineDisplayMessage", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      "Show Lua DisplayMessage() calls on the HUD in Instant Action and single-player offline mode, "
+      "where the stock multiplayer message box does not exist. Visual only. Applies live." },
     { "FPS Overlay", "Display", "FpsOverlay", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::RestartRequired,
       "Shows a small line in the top-right corner of the in-game HUD with the current and average "
@@ -1317,7 +1321,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RadarHudFade", "0" }, { "HullHudFade", "0" }, { "AmmoHudFade", "0" },
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
-    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "FpsOverlay", "0" },
+    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "OfflineDisplayMessage", "0" }, { "FpsOverlay", "0" },
     { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },
