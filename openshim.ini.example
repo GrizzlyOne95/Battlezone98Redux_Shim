@@ -3087,11 +3087,14 @@ GroupStrip = 1
 ;     4 Hold, 5 Pick Me Up, 6 Hunt, 0 Recycle. BZ98-only orders (Follow Me,
 ;     Get Repair, Get Reload, Cloak, Follow Close) go to 7 and 8, then any free
 ;     slot; build menus are unchanged.
-;   * Keys come from input_bz2.map next to input.map. It is made once from
-;     your input.map with the BZ2 changes (LeftShift multi-select, C deploy,
-;     K weapon link, UpArrow pitch up, N drop nav beacon, Shift+N cycle navs,
-;     F8-F10 groups 8-10) and never overwritten; Options > Controls edits it
-;     while this is on. Delete it to regenerate. L toggles headlights.
+;   * Keys come from input_bz2.map next to input.map and gamekey_bz2.map next
+;     to gamekey.map. They are made once from your input.map/gamekey.map with
+;     the BZ2 changes (LeftShift multi-select, C deploy, K weapon link, UpArrow
+;     pitch up, N drop nav beacon, Shift+N cycle navs, F8-F10 groups 8-10,
+;     R radar toggle with Caps kept, Repeat Audio on J, Center Recycler on X,
+;     chat-to-all on Enter only so ` is just Select Single) and never
+;     overwritten; Options > Controls edits them while this is on, and its
+;     Reset rebuilds both. Delete them to regenerate. L toggles headlights.
 ; Local UI/input only; orders use the stock commands, so it works in single
 ; player, multiplayer and co-op.
 ;

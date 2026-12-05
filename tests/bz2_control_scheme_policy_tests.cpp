@@ -265,8 +265,11 @@ static void TestBuildBz2InputMap()
 
     CHECK(out.compare(0, 9, "# Generat") == 0);
     CHECK(out.find("\r\n# BATTLEZONE\r\n") != std::string::npos);
+    // R is the BZ2 radar key (gamekey_bz2.map); Center Recycler moves to X.
+    CHECK(out.find("center_recycler {\r\n\t+ keyboard\tX\r\n\t+ program\tControlMode\r\n\t- program\tEditMode\r\n}") !=
+          std::string::npos);
+    CHECK(CountOccurrences(out, "center_recycler {") == 1);
     // Untouched blocks stay byte-identical.
-    CHECK(out.find("center_recycler {\n\t+ keyboard\tR\n\t+ program\tControlMode\n}\n") != std::string::npos);
     CHECK(out.find("weapon_select_3 {\n\t+ keyboard\tF11\n") != std::string::npos);
     CHECK(out.find("group_select_6 {\n\t+ keyboard\tF7\n") != std::string::npos);
 
@@ -308,6 +311,46 @@ static void TestBuildBz2InputMap()
     CHECK(CountOccurrences(again, "cmd_multi {") == 1);
 }
 
+static void TestBuildBz2GameKeyMap()
+{
+    // Shape of the shipped gamekey.map: CRLF, tabs, no EOL on the last line.
+    const std::string in =
+        "#  BattleZone 98 Redux Keyboard Mapping File\r\n"
+        "CHAT_SENDTOALL\t\t\t\tENTER\r\n"
+        "CHAT_SENDTOALL\t\t\t\t`\r\n"
+        "CHAT_SENDTOALL\t\t\t\tCTRL+C\r\n"
+        "RADAR_TOGGLE\t\t\t\tCAPS\r\n"
+        "TOGGLE_FPS\t\t\t\t\tCTRL+R\r\n"
+        "REPEAT_AUDIO\t\t\t\tR\r\n"
+        "UNALLIE_TOGGLE\t\t\t\tU";
+
+    const std::string out = BuildBz2GameKeyMapText(in);
+    CHECK(out.compare(0, 9, "# Generat") == 0);
+    CHECK(out.find("\r\n#  BattleZone 98 Redux Keyboard Mapping File\r\n") != std::string::npos);
+    CHECK(out.find("CHAT_SENDTOALL\t\t\t\tENTER\r\n") != std::string::npos);
+    CHECK(out.find("CHAT_SENDTOALL\t\t\t\tCTRL+C\r\n") != std::string::npos);
+    CHECK(out.find("`") == std::string::npos);
+    CHECK(out.find("RADAR_TOGGLE\t\t\t\tCAPS\r\nRADAR_TOGGLE\t\t\t\tR\r\n") != std::string::npos);
+    CHECK(out.find("TOGGLE_FPS\t\t\t\t\tCTRL+R\r\n") != std::string::npos);
+    CHECK(out.find("REPEAT_AUDIO\t\t\t\tJ\r\n") != std::string::npos);
+    CHECK(out.find("REPEAT_AUDIO\t\t\t\tR") == std::string::npos);
+    const std::string tail = "\r\nUNALLIE_TOGGLE\t\t\t\tU"; // last line kept verbatim, no EOL added
+    CHECK(out.size() > tail.size() && out.compare(out.size() - tail.size(), tail.size(), tail) == 0);
+
+    // Player already uses J and R elsewhere: neither rule fires.
+    const std::string custom =
+        "RADAR_TOGGLE CAPS\n"
+        "REPEAT_AUDIO R\n"
+        "SCORE_TOGGLE J\n";
+    const std::string out2 = BuildBz2GameKeyMapText(custom);
+    CHECK(out2.find("REPEAT_AUDIO R\n") != std::string::npos);
+    CHECK(out2.find("RADAR_TOGGLE\t\t\t\tR") == std::string::npos);
+
+    // No RADAR_TOGGLE line at all: appended, with an EOL fixed up first.
+    const std::string out3 = BuildBz2GameKeyMapText("SCORE_TOGGLE M");
+    CHECK(out3.find("SCORE_TOGGLE M\r\nRADAR_TOGGLE\t\t\t\tR\r\n") != std::string::npos);
+}
+
 int main()
 {
     TestRootMenuMapping();
@@ -317,6 +360,7 @@ int main()
     TestAutoGroupSlotSelection();
     TestGroupToggleAndMove();
     TestBuildBz2InputMap();
+    TestBuildBz2GameKeyMap();
     std::printf("bz2_control_scheme_policy_tests: PASS\n");
     return 0;
 }

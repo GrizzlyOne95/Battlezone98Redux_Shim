@@ -1555,6 +1555,12 @@ namespace BZROpenShim
         // redirected it (input_bz2.map), or empty while the stock input.map
         // is in use.
         std::string Bz2ActiveInputMapPath();
+        // Same for gamekey_bz2.map / gamekey.map.
+        std::string Bz2ActiveGameKeyMapPath();
+        // Options -> Controls Reset while the scheme is on: rebuilds both BZ2
+        // maps from the stock maps and reloads them. False if the scheme is
+        // off or a write/reload failed.
+        bool RebuildBz2KeyMapDefaults();
         void TogglePlayerHeadlightsFromHotkey();
 
         // --- RTS command extras (rts_commands.cpp) -----------------------------

@@ -4056,6 +4056,24 @@
       "identity": "ReadMappingTable 0x00620010: `cmp dword [0x0091A448],0`, the flag that is nonzero once the key tables are loaded (the reload path frees them first). Read only: Bz2ControlScheme reads the flag address from the operand and re-runs ReadMappingTable after a map swap only when it is set. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
     },
     {
+      "name": "Bz2GameKeyMapName",
+      "address": "0x006209A6",
+      "expected": "68 A0 D1 88 00",
+      "identity": "ReloadGameKeyMap 0x00620980: `push 0x0088D1A0`, the file name it formats as \"%s%s%s\" with the directory buffer. The imm32 is the address of the only \"gamekey.map\" string; a whole-.text imm32 scan finds this single reference. Bz2ControlScheme repoints the operand at its own \"gamekey_bz2.map\" string while [Gameplay] Bz2ControlScheme is on (together with the six Bz2InputMapName* operands, all or none) and writes the original value back when off. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2GameKeyMapDirPush",
+      "address": "0x006209B0",
+      "expected": "68 00 00 CF 02",
+      "identity": "ReloadGameKeyMap 0x00620980: `push 0x02CF0000`, the directory buffer it reads gamekey.map from. Read only: Bz2ControlScheme takes the buffer address from the operand to find or create gamekey_bz2.map where the engine will look. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "Bz2GameKeyTableInit",
+      "address": "0x0062099F",
+      "expected": "C6 81 50 88 91 00 0B",
+      "identity": "ReloadGameKeyMap 0x00620980: `mov byte [ecx+0x00918850],0x0B`, the hardcoded Esc entry of the 0x1000-byte key+modifier action table that the loader fills (read only by the lookup at 0x006217F0). The loader never clears the table and refuses a slot already set to another action, so Bz2ControlScheme reads the table address from this operand and zeroes the table before re-running the loader on a map swap. Read only. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
       "name": "InputEditModeFlag",
       "address": "0x009181B8",
       "kind": "data",

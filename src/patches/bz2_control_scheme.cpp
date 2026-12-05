@@ -8,15 +8,21 @@
 // through, the engine reads the stock input.map again and its key tables are
 // live-reloaded on the next frame. F1-F10 groups the scheme formed are kept.
 //
-// Key bindings live in input_bz2.map next to input.map. It is generated once
-// from the player's input.map (Policy::BuildBz2InputMapText) and never
-// overwritten; Options -> Controls edits it while the scheme is on.
+// Key bindings live in input_bz2.map next to input.map and gamekey_bz2.map
+// next to gamekey.map. Each is generated once from the player's stock map
+// (Policy::BuildBz2InputMapText / BuildBz2GameKeyMapText: R = radar, Enter-only
+// chat-to-all) and never overwritten, except by Options -> Controls Reset,
+// which rebuilds both; Options -> Controls edits them while the scheme is on.
 //
 // Engine touch points (all bound via scripts/patches.json rows, fail-closed):
 //   * Bz2InputMapName* (six imm32 operands that point at the "input.map"
 //     string 0x0088CBF0: ReadMappingTable, the temp.map copy, the
 //     WriteInputMapKey and reader paths): repointed at "input_bz2.map" while
 //     the scheme is on, restored when off; ReadMappingTable then re-runs.
+//   * Bz2GameKeyMapName / DirPush / TableInit + ReloadGameKeyMap (0x00620980):
+//     the "gamekey.map" push is repointed the same way; the 0x1000-byte table
+//     is cleared before the loader re-runs. Both maps switch together or not
+//     at all.
 //   * ContextualHud::RegisterCommandPanelRenderScope (ControlPanel::Render 0x004A08E0):
 //     - Swaps MENU_ITEM[0..8] (0x008E7990), SAT_IDX (0x008E7BE4) and NAV_IDX
 //       (0x008E7BF4) to BZ2 layout (1 Recycler, 2 Factory, 3 Armory, 4 Satellite,
@@ -218,6 +224,22 @@ namespace BZROpenShim::Hooks
         bool g_MapFailed = false;
         std::string g_ActiveMapPath;
 
+        // gamekey.map has one name operand; its loader (ReloadGameKeyMap,
+        // 0x00620980) reads only the fallback dir and fills a 0x1000-byte
+        // key -> action table it never clears, so a live swap clears it first.
+        constexpr char kBz2GameKeyMapFileName[] = "gamekey_bz2.map";
+        constexpr char kStockGameKeyMapFileName[] = "gamekey.map";
+        constexpr size_t kGameKeyTableBytes = 0x1000;
+        char g_Bz2GameKeyMapName[sizeof(kBz2GameKeyMapFileName)] = "gamekey_bz2.map";
+        uint32_t g_GameKeyNameSite = 0;       // push "gamekey.map"
+        uint32_t g_GameKeyDirPush = 0;        // push <fallback dir>
+        uint32_t g_GameKeyTableInit = 0;      // mov byte [ecx+table], 0x0B
+        uint32_t g_GameKeyLoaderAddr = 0;     // ReloadGameKeyMap
+        uint32_t g_StockGameKeyNameImm = 0;
+        uint32_t g_GameKeyDirAddr = 0;
+        uint32_t g_GameKeyTableAddr = 0;
+        std::string g_ActiveGameKeyMapPath;
+
         void LogBudgeted(const wchar_t* fmt, ...)
         {
             if (InterlockedDecrement(&g_LogBudget) < 0)
@@ -297,6 +319,20 @@ namespace BZROpenShim::Hooks
                 return;
             __try { g_FnSelectNone(panel); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+
+        // Clears the game-key table and re-runs the stock gamekey loader (which
+        // re-adds the hardcoded Esc entry). False on a fault or a missing file.
+        bool SafeReloadGameKeyTable()
+        {
+            if (!g_GameKeyLoaderAddr || g_GameKeyTableAddr < 0x10000)
+                return false;
+            __try
+            {
+                std::memset(reinterpret_cast<void*>(g_GameKeyTableAddr), 0, kGameKeyTableBytes);
+                return reinterpret_cast<int(__cdecl*)()>(g_GameKeyLoaderAddr)() != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
         }
 
         void SafePlaySound(const char* wav)
@@ -1129,8 +1165,12 @@ namespace BZROpenShim::Hooks
                 { "Bz2InputMapDirPushPrimary", &g_MapDirPushPrimary },
                 { "Bz2InputMapDirPushSecondary", &g_MapDirPushSecondary },
                 { "Bz2InputMapLoadedFlagCmp", &g_MapLoadedCmp },
+                { "Bz2GameKeyMapName", &g_GameKeyNameSite },
+                { "Bz2GameKeyMapDirPush", &g_GameKeyDirPush },
+                { "Bz2GameKeyTableInit", &g_GameKeyTableInit },
+                { "ReloadGameKeyMap", &g_GameKeyLoaderAddr },
             };
-            if (!HookEngine::BindEngineRows("BZ2 control scheme (input map)", rows))
+            if (!HookEngine::BindEngineRows("BZ2 control scheme (key maps)", rows))
                 return false;
 
             uint32_t stockImm = 0;
@@ -1157,6 +1197,22 @@ namespace BZROpenShim::Hooks
             {
                 return false;
             }
+
+            uint32_t gameKeyImm = 0;
+            char gameKeyName[sizeof(kStockGameKeyMapFileName)] = {};
+            if (!ReadBytes(g_GameKeyNameSite + 1, &gameKeyImm, sizeof(gameKeyImm)) ||
+                !ReadCString(gameKeyImm, gameKeyName, sizeof(gameKeyName)) ||
+                std::strcmp(gameKeyName, kStockGameKeyMapFileName) != 0)
+            {
+                Log(L"[BZ2CTRL] gamekey map operand 0x%08X is not \"gamekey.map\"\n", gameKeyImm);
+                return false;
+            }
+            if (!ReadBytes(g_GameKeyDirPush + 1, &g_GameKeyDirAddr, sizeof(uint32_t)) ||
+                !ReadBytes(g_GameKeyTableInit + 2, &g_GameKeyTableAddr, sizeof(uint32_t)))
+            {
+                return false;
+            }
+            g_StockGameKeyNameImm = gameKeyImm;
             g_StockMapNameImm = stockImm;
             return true;
         }
@@ -1196,77 +1252,113 @@ namespace BZROpenShim::Hooks
             return ok;
         }
 
-        // Finds input_bz2.map where the engine will look (primary dir first)
-        // or creates it from the input.map the engine reads. Never replaces an
-        // existing file.
-        bool EnsureBz2InputMapFile(std::string& outPath)
+        using MapTransform = std::string (*)(const std::string&);
+
+        // Writes `target` from `source` through `transform` via a temp file.
+        // Without `replace` an existing target wins, also one that appears
+        // meanwhile.
+        bool WriteDerivedMapFile(const std::string& source, const std::string& target,
+                                 MapTransform transform, bool replace)
         {
-            const std::string dirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
-            for (const std::string& dir : dirs)
+            std::string text;
+            if (!ReadWholeFile(source, text))
             {
-                if (!dir.empty() && FileExistsA(dir + kBz2InputMapFileName))
+                Log(L"[BZ2CTRL] could not read %hs\n", source.c_str());
+                return false;
+            }
+            text = transform(text);
+            const std::string temp = target + ".openshim.tmp";
+            HANDLE h = CreateFileA(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+            {
+                Log(L"[BZ2CTRL] could not create %hs (error %lu)\n", temp.c_str(), GetLastError());
+                return false;
+            }
+            DWORD written = 0;
+            const bool wrote = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
+                               written == text.size();
+            CloseHandle(h);
+            const DWORD moveFlags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+            if (!wrote || !MoveFileExA(temp.c_str(), target.c_str(), moveFlags))
+            {
+                const DWORD err = GetLastError();
+                DeleteFileA(temp.c_str());
+                if (!replace && FileExistsA(target))
+                    return true;
+                Log(L"[BZ2CTRL] could not write %hs (error %lu)\n", target.c_str(), err);
+                return false;
+            }
+            Log(L"[BZ2CTRL] %hs %hs from %hs\n", replace ? "rebuilt" : "created", target.c_str(), source.c_str());
+            return true;
+        }
+
+        // Finds `bz2Name` in the first of `dirs` that has it (the engine's
+        // search order) or creates it next to the first `stockName` found.
+        // Never replaces an existing file.
+        bool EnsureDerivedMapFile(const std::string* dirs, size_t dirCount, const char* stockName,
+                                  const char* bz2Name, MapTransform transform, std::string& outPath)
+        {
+            for (size_t i = 0; i < dirCount; ++i)
+            {
+                if (!dirs[i].empty() && FileExistsA(dirs[i] + bz2Name))
                 {
-                    outPath = dir + kBz2InputMapFileName;
+                    outPath = dirs[i] + bz2Name;
                     return true;
                 }
             }
-            for (const std::string& dir : dirs)
+            for (size_t i = 0; i < dirCount; ++i)
             {
-                if (dir.empty() || !FileExistsA(dir + kStockInputMapFileName))
+                if (dirs[i].empty() || !FileExistsA(dirs[i] + stockName))
                     continue;
-                std::string source;
-                if (!ReadWholeFile(dir + kStockInputMapFileName, source))
-                {
-                    Log(L"[BZ2CTRL] could not read %hs%hs\n", dir.c_str(), kStockInputMapFileName);
+                if (!WriteDerivedMapFile(dirs[i] + stockName, dirs[i] + bz2Name, transform, false))
                     return false;
-                }
-                const std::string text = Policy::BuildBz2InputMapText(source);
-                const std::string target = dir + kBz2InputMapFileName;
-                const std::string temp = target + ".openshim.tmp";
-                HANDLE h = CreateFileA(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                                       FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (h == INVALID_HANDLE_VALUE)
-                {
-                    Log(L"[BZ2CTRL] could not create %hs (error %lu)\n", temp.c_str(), GetLastError());
-                    return false;
-                }
-                DWORD written = 0;
-                const bool wrote = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) &&
-                                   written == text.size();
-                CloseHandle(h);
-                // No MOVEFILE_REPLACE_EXISTING: a file that appeared meanwhile wins.
-                if (!wrote || !MoveFileExA(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
-                {
-                    const DWORD err = GetLastError();
-                    DeleteFileA(temp.c_str());
-                    if (!FileExistsA(target))
-                    {
-                        Log(L"[BZ2CTRL] could not write %hs (error %lu)\n", target.c_str(), err);
-                        return false;
-                    }
-                }
-                else
-                {
-                    Log(L"[BZ2CTRL] created %hs from %hs\n", target.c_str(), kStockInputMapFileName);
-                }
-                outPath = target;
+                outPath = dirs[i] + bz2Name;
                 return true;
             }
-            Log(L"[BZ2CTRL] no input.map found to derive %hs from\n", kBz2InputMapFileName);
+            Log(L"[BZ2CTRL] no %hs found to derive %hs from\n", stockName, bz2Name);
             return false;
         }
 
-        bool WriteMapNameOperands(uint32_t value)
+        // First stock map in the engine's search order, or empty.
+        std::string FindStockMap(const std::string* dirs, size_t dirCount, const char* stockName)
         {
+            for (size_t i = 0; i < dirCount; ++i)
+            {
+                if (!dirs[i].empty() && FileExistsA(dirs[i] + stockName))
+                    return dirs[i] + stockName;
+            }
+            return {};
+        }
+
+        bool EnsureBz2MapFiles(std::string& inputPath, std::string& gameKeyPath)
+        {
+            const std::string inputDirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
+            const std::string gameKeyDirs[1] = { MapDirectory(g_GameKeyDirAddr) };
+            return EnsureDerivedMapFile(inputDirs, 2, kStockInputMapFileName, kBz2InputMapFileName,
+                                        &Policy::BuildBz2InputMapText, inputPath) &&
+                   EnsureDerivedMapFile(gameKeyDirs, 1, kStockGameKeyMapFileName, kBz2GameKeyMapFileName,
+                                        &Policy::BuildBz2GameKeyMapText, gameKeyPath);
+        }
+
+        // Points both map-name operand sets at the BZ2 names (on) or the stock
+        // strings (off).
+        bool WriteMapNameOperands(bool bz2)
+        {
+            const uint32_t inputValue = bz2 ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_Bz2InputMapName))
+                                            : g_StockMapNameImm;
+            const uint32_t gameKeyValue = bz2 ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_Bz2GameKeyMapName))
+                                              : g_StockGameKeyNameImm;
             for (int i = 0; i < kMapNameSiteCount; ++i)
             {
                 if (!WritePatchBytes(g_MapNameSites[i] + kMapNameImmOffset[i],
-                                     reinterpret_cast<const uint8_t*>(&value), sizeof(value)))
+                                     reinterpret_cast<const uint8_t*>(&inputValue), sizeof(inputValue)))
                 {
                     return false;
                 }
             }
-            return true;
+            return WritePatchBytes(g_GameKeyNameSite + 1, reinterpret_cast<const uint8_t*>(&gameKeyValue),
+                                   sizeof(gameKeyValue));
         }
 
         bool InputMapTablesLoaded()
@@ -1275,42 +1367,70 @@ namespace BZROpenShim::Hooks
             return g_MapLoadedFlagAddr && ReadBytes(g_MapLoadedFlagAddr, &loaded, sizeof(loaded)) && loaded != 0;
         }
 
-        // Points the engine at input_bz2.map (on) or input.map (off) and reloads
-        // the key tables if they are already loaded. Frame thread only.
-        bool SetInputMapRedirect(bool on)
+        // Re-reads both maps into the live tables (both are loaded together at
+        // startup, after which the input loaded flag is set). Tries both even
+        // if the first fails.
+        bool ReloadKeyMapsLive()
         {
-            if (!g_StockMapNameImm)
+            if (!InputMapTablesLoaded())
+                return true; // startup will read whichever name is patched in
+            const bool input = ReloadInputMapTablesLive();
+            const bool gameKey = SafeReloadGameKeyTable();
+            if (!input || !gameKey)
+                Log(L"[BZ2CTRL] live key map reload failed (input %hs, gamekey %hs)\n",
+                    input ? "ok" : "FAILED", gameKey ? "ok" : "FAILED");
+            return input && gameKey;
+        }
+
+        void SetRedirectState(bool on, const std::string& inputPath, const std::string& gameKeyPath)
+        {
+            g_MapRedirected = on;
+            g_ActiveMapPath = on ? inputPath : std::string();
+            g_ActiveGameKeyMapPath = on ? gameKeyPath : std::string();
+        }
+
+        bool g_KeyMapsNeedRestart = false;
+
+        // Points the engine at the BZ2 maps (on) or the stock maps (off) and
+        // reloads the live tables. Turning on is all or nothing: if either map
+        // fails to load, both go back to stock. Frame thread only.
+        bool SetKeyMapRedirect(bool on)
+        {
+            if (!g_StockMapNameImm || !g_StockGameKeyNameImm)
                 return false;
-            std::string path;
-            if (on && !EnsureBz2InputMapFile(path))
+            std::string inputPath;
+            std::string gameKeyPath;
+            if (on && !EnsureBz2MapFiles(inputPath, gameKeyPath))
                 return false;
 
-            const uint32_t value = on ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_Bz2InputMapName))
-                                      : g_StockMapNameImm;
-            if (!WriteMapNameOperands(value))
+            if (!WriteMapNameOperands(on))
             {
-                WriteMapNameOperands(g_StockMapNameImm);
-                g_MapRedirected = false;
-                g_ActiveMapPath.clear();
-                Log(L"[BZ2CTRL] could not patch the input map operands\n");
+                WriteMapNameOperands(false);
+                SetRedirectState(false, {}, {});
+                Log(L"[BZ2CTRL] could not patch the key map operands\n");
                 return false;
             }
-            g_MapRedirected = on;
-            g_ActiveMapPath = on ? path : std::string();
+            SetRedirectState(on, inputPath, gameKeyPath);
 
-            if (InputMapTablesLoaded() && !ReloadInputMapTablesLive())
+            if (!ReloadKeyMapsLive())
             {
-                Log(L"[BZ2CTRL] live key map reload failed (%hs)\n", on ? kBz2InputMapFileName : kStockInputMapFileName);
                 if (on)
                 {
-                    // Tables still hold input.map bindings: do not run half on.
-                    WriteMapNameOperands(g_StockMapNameImm);
-                    g_MapRedirected = false;
-                    g_ActiveMapPath.clear();
-                    return false;
+                    // Never run half on: back to both stock maps.
+                    WriteMapNameOperands(false);
+                    SetRedirectState(false, {}, {});
+                    if (!ReloadKeyMapsLive())
+                        g_KeyMapsNeedRestart = true;
                 }
+                else
+                {
+                    g_KeyMapsNeedRestart = true;
+                }
+                return false;
             }
-            Log(L"[BZ2CTRL] key map now %hs\n", on ? path.c_str() : kStockInputMapFileName);
+            Log(L"[BZ2CTRL] key maps now %hs + %hs\n",
+                on ? inputPath.c_str() : kStockInputMapFileName,
+                on ? gameKeyPath.c_str() : kStockGameKeyMapFileName);
             return true;
         }
 
@@ -1319,11 +1439,21 @@ namespace BZROpenShim::Hooks
             const bool want = g_Enabled && g_HooksReady && !g_MapFailed;
             if (want == g_MapRedirected || !g_HooksReady)
                 return;
-            if (!SetInputMapRedirect(want) && want)
+            if (!SetKeyMapRedirect(want))
             {
-                g_MapFailed = true;
-                MarkOptionHookFailed("Bz2ControlScheme",
-                                     "Unavailable: input_bz2.map could not be created or loaded (see openshim.log).");
+                if (want)
+                    g_MapFailed = true;
+                if (g_KeyMapsNeedRestart)
+                {
+                    // Tables may still hold the other scheme's keys.
+                    MarkOptionHookFailed("Bz2ControlScheme",
+                                         "Restart Battlezone: the key maps could not be reloaded (see openshim.log).");
+                }
+                else if (want)
+                {
+                    MarkOptionHookFailed("Bz2ControlScheme",
+                                         "Unavailable: input_bz2.map/gamekey_bz2.map could not be created or loaded (see openshim.log).");
+                }
             }
             RefreshBz2ControlSchemeState();
         }
@@ -1606,5 +1736,30 @@ namespace BZROpenShim::Hooks
     std::string Bz2ActiveInputMapPath()
     {
         return g_MapRedirected ? g_ActiveMapPath : std::string();
+    }
+
+    std::string Bz2ActiveGameKeyMapPath()
+    {
+        return g_MapRedirected ? g_ActiveGameKeyMapPath : std::string();
+    }
+
+    // Options -> Controls Reset while the scheme is on: rebuilds both BZ2 maps
+    // from the stock maps (BZ2 defaults on top of the player's BZ98 keys)
+    // instead of writing stock defaults into them. Frame thread only.
+    bool RebuildBz2KeyMapDefaults()
+    {
+        if (!g_MapRedirected)
+            return false;
+        const std::string inputDirs[2] = { MapDirectory(g_MapDirPrimaryAddr), MapDirectory(g_MapDirSecondaryAddr) };
+        const std::string gameKeyDirs[1] = { MapDirectory(g_GameKeyDirAddr) };
+        const std::string inputSource = FindStockMap(inputDirs, 2, kStockInputMapFileName);
+        const std::string gameKeySource = FindStockMap(gameKeyDirs, 1, kStockGameKeyMapFileName);
+        bool wrote = !inputSource.empty() && !gameKeySource.empty();
+        if (!wrote)
+            Log(L"[BZ2CTRL] reset: stock input.map/gamekey.map not found\n");
+        wrote = wrote && WriteDerivedMapFile(inputSource, g_ActiveMapPath, &Policy::BuildBz2InputMapText, true);
+        wrote = wrote && WriteDerivedMapFile(gameKeySource, g_ActiveGameKeyMapPath, &Policy::BuildBz2GameKeyMapText, true);
+        const bool reloaded = ReloadKeyMapsLive();
+        return wrote && reloaded;
     }
 }
