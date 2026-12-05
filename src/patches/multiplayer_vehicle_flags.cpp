@@ -198,7 +198,7 @@ namespace BZROpenShim
 
         constexpr ULONGLONG kMultiplayerFlagApplyRetryMs = 500;
 
-        static uint64_t HashMultiplayerFlagPayload(const uint8_t* data, size_t size)
+        uint64_t HashMultiplayerFlagPayload(const uint8_t* data, size_t size)
         {
             uint64_t hash = 1469598103934665603ull;
             for (size_t i = 0; i < size; ++i)
@@ -287,6 +287,50 @@ namespace BZROpenShim
             return ok;
         }
 
+        // White texels whose alpha is the high-res coverage, same bottom-left
+        // origin as the legacy TGA (coverage rows are top-down).
+        static bool WriteHighResMultiplayerFlagTga(
+            const std::filesystem::path& path,
+            const std::vector<uint8_t>& coverage,
+            int width,
+            int height)
+        {
+            if (width <= 0 || height <= 0 ||
+                coverage.size() != static_cast<size_t>(width) * static_cast<size_t>(height))
+            {
+                return false;
+            }
+            FILE* file = nullptr;
+            if (fopen_s(&file, path.string().c_str(), "wb") != 0 || !file)
+                return false;
+
+            uint8_t header[18] = {};
+            header[2] = 2;
+            header[12] = static_cast<uint8_t>(width & 0xFF);
+            header[13] = static_cast<uint8_t>((width >> 8) & 0xFF);
+            header[14] = static_cast<uint8_t>(height & 0xFF);
+            header[15] = static_cast<uint8_t>((height >> 8) & 0xFF);
+            header[16] = 32;
+            header[17] = 8;
+
+            std::vector<uint8_t> row(static_cast<size_t>(width) * 4u);
+            bool ok = std::fwrite(header, 1, sizeof(header), file) == sizeof(header);
+            for (int y = height - 1; ok && y >= 0; --y)
+            {
+                const uint8_t* src = coverage.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
+                for (int x = 0; x < width; ++x)
+                {
+                    row[static_cast<size_t>(x) * 4u + 0] = 0xFF;
+                    row[static_cast<size_t>(x) * 4u + 1] = 0xFF;
+                    row[static_cast<size_t>(x) * 4u + 2] = 0xFF;
+                    row[static_cast<size_t>(x) * 4u + 3] = src[x];
+                }
+                ok = std::fwrite(row.data(), 1, row.size(), file) == row.size();
+            }
+            std::fclose(file);
+            return ok;
+        }
+
         // POD-only SEH boundary for Ogre calls. Keep this separate from the
         // filesystem/string-owning caller so MSVC can unwind that caller.
         static bool InitialiseMultiplayerFlagResourceGroupSafe(
@@ -322,9 +366,26 @@ namespace BZROpenShim
             if (renderSet.resourcesReady)
                 return true;
 
-            char suffix[32] = {};
-            std::snprintf(suffix, sizeof(suffix), "%016llx",
-                static_cast<unsigned long long>(renderSet.payloadHash));
+            // A local larger source for this mask wins; otherwise the legacy
+            // 64x32 mask renders exactly as before. Separate names keep the
+            // two variants from sharing a cached directory or Ogre group.
+            std::vector<uint8_t> highResCoverage;
+            int highResWidth = 0;
+            int highResHeight = 0;
+            const bool highRes = TryBuildHighResFlagCoverageForPayloadHash(
+                renderSet.payloadHash, highResCoverage, highResWidth, highResHeight);
+
+            char suffix[48] = {};
+            if (highRes)
+            {
+                std::snprintf(suffix, sizeof(suffix), "%016llx_hd%d",
+                    static_cast<unsigned long long>(renderSet.payloadHash), highResWidth);
+            }
+            else
+            {
+                std::snprintf(suffix, sizeof(suffix), "%016llx",
+                    static_cast<unsigned long long>(renderSet.payloadHash));
+            }
             renderSet.materialName = std::string("OpenShimFlag_") + suffix;
             renderSet.resourceGroup = std::string("OpenShimFlagGroup_") + suffix;
             renderSet.resourceDirectory =
@@ -337,13 +398,15 @@ namespace BZROpenShim
 
             const auto texturePath = renderSet.resourceDirectory / "flag.tga";
             const auto materialPath = renderSet.resourceDirectory / "flag.material";
-            if (!std::filesystem::exists(texturePath, ec) &&
-                !WriteMultiplayerFlagTga(texturePath, payload))
-            {
+            // Rewritten every session (once per hash): the high-res texture
+            // follows the local source file, and older builds left materials
+            // without mipmapped filtering in these directories.
+            const bool textureWritten = highRes
+                ? WriteHighResMultiplayerFlagTga(texturePath, highResCoverage, highResWidth, highResHeight)
+                : WriteMultiplayerFlagTga(texturePath, payload);
+            if (!textureWritten)
                 return false;
-            }
 
-            if (!std::filesystem::exists(materialPath, ec))
             {
                 FILE* material = nullptr;
                 if (fopen_s(&material, materialPath.string().c_str(), "w") != 0 || !material)
@@ -363,13 +426,20 @@ namespace BZROpenShim
                     "      cull_software none\n"
                     "      texture_unit\n"
                     "      {\n"
-                    "        texture flag.tga\n"
-                    "        filtering none\n"
+                    "        texture flag.tga 2d unlimited\n"
+                    "        tex_address_mode clamp\n"
+                    "%s"
                     "      }\n"
                     "    }\n"
                     "  }\n"
                     "}\n",
-                    renderSet.materialName.c_str());
+                    renderSet.materialName.c_str(),
+                    // Mipmapped minification stops distance shimmer. Legacy
+                    // masks keep point magnification, so up close they look
+                    // exactly as before; high-res art filters smoothly.
+                    highRes
+                        ? "        filtering anisotropic\n        max_anisotropy 8\n"
+                        : "        filtering linear point linear\n");
                 std::fclose(material);
             }
 

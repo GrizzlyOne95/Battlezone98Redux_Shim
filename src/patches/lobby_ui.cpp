@@ -496,6 +496,90 @@ namespace BZROpenShim
             return true;
         }
 
+        // A source is high-res when it is larger than the legacy 64x32 mask in
+        // either dimension. Legacy-size sources keep the exact stretch-to-64x32
+        // conversion, so every existing flag's payload is unchanged.
+        static bool IsHighResFlagSourceSize(UINT width, UINT height)
+        {
+            return width > static_cast<UINT>(kLegacyFlagWidth) ||
+                   height > static_cast<UINT>(kLegacyFlagHeight);
+        }
+
+        // High-res sources keep their aspect ratio inside the 2:1 flag quad
+        // (centred, transparent margins) instead of being stretched, so a
+        // 256x256 emblem stays square. Near-2:1 sources fill the quad.
+        static Gdiplus::Rect ComputeFlagSourceDestRect(UINT srcWidth, UINT srcHeight, int dstWidth, int dstHeight)
+        {
+            const Gdiplus::Rect full(0, 0, dstWidth, dstHeight);
+            if (srcWidth == 0 || srcHeight == 0 || !IsHighResFlagSourceSize(srcWidth, srcHeight))
+                return full;
+            const double srcAspect = static_cast<double>(srcWidth) / static_cast<double>(srcHeight);
+            const double dstAspect = static_cast<double>(dstWidth) / static_cast<double>(dstHeight);
+            if (std::fabs(srcAspect - dstAspect) <= dstAspect * 0.02)
+                return full;
+            if (srcAspect > dstAspect)
+            {
+                const int h = (std::max)(1, static_cast<int>(std::lround(dstWidth / srcAspect)));
+                return Gdiplus::Rect(0, (dstHeight - h) / 2, dstWidth, h);
+            }
+            const int w = (std::max)(1, static_cast<int>(std::lround(dstHeight * srcAspect)));
+            return Gdiplus::Rect((dstWidth - w) / 2, 0, w, dstHeight);
+        }
+
+        // Header-only size probe (PNG/BMP/TGA) so indexing a large flags
+        // folder of legacy BMPs never decodes them; other formats fall back
+        // to a GDI+ load.
+        static bool TryReadFlagSourceSize(const std::filesystem::path& path, UINT& outWidth, UINT& outHeight)
+        {
+            outWidth = outHeight = 0;
+            uint8_t head[32] = {};
+            size_t got = 0;
+            FILE* file = nullptr;
+            if (_wfopen_s(&file, path.wstring().c_str(), L"rb") == 0 && file)
+            {
+                got = std::fread(head, 1, sizeof(head), file);
+                std::fclose(file);
+            }
+            auto le32 = [&head](size_t o) {
+                return static_cast<int32_t>(head[o] | (head[o + 1] << 8) | (head[o + 2] << 16) |
+                                            (static_cast<uint32_t>(head[o + 3]) << 24));
+            };
+            auto be32 = [&head](size_t o) {
+                return (static_cast<uint32_t>(head[o]) << 24) | (head[o + 1] << 16) | (head[o + 2] << 8) | head[o + 3];
+            };
+            const std::string ext = ToLowerAscii(path.extension().string());
+            if (got >= 24 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G')
+            {
+                outWidth = be32(16);
+                outHeight = be32(20);
+                return outWidth && outHeight;
+            }
+            if (got >= 26 && head[0] == 'B' && head[1] == 'M')
+            {
+                const int64_t w = le32(18);
+                const int64_t h = le32(22);
+                outWidth = static_cast<UINT>(w < 0 ? -w : w);
+                outHeight = static_cast<UINT>(h < 0 ? -h : h);
+                return outWidth && outHeight;
+            }
+            if (got >= 18 && ext == ".tga")
+            {
+                outWidth = static_cast<UINT>(head[12] | (head[13] << 8));
+                outHeight = static_cast<UINT>(head[14] | (head[15] << 8));
+                return outWidth && outHeight;
+            }
+
+            std::string gdiplusError;
+            if (!EnsureGdiplusInitialized(gdiplusError))
+                return false;
+            Gdiplus::Image image(path.wstring().c_str(), FALSE);
+            if (image.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            outWidth = image.GetWidth();
+            outHeight = image.GetHeight();
+            return outWidth && outHeight;
+        }
+
         static bool TryBuildLegacyFlagPayloadFromSource(
             const std::filesystem::path& sourcePath,
             std::array<uint8_t, kLegacyFlagPayloadBytes>& outPayload,
@@ -549,7 +633,8 @@ namespace BZROpenShim
                 graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
                 graphics.DrawImage(
                     &original,
-                    Gdiplus::Rect(0, 0, kLegacyFlagWidth, kLegacyFlagHeight),
+                    ComputeFlagSourceDestRect(
+                        original.GetWidth(), original.GetHeight(), kLegacyFlagWidth, kLegacyFlagHeight),
                     0,
                     0,
                     static_cast<INT>(original.GetWidth()),
@@ -620,6 +705,99 @@ namespace BZROpenShim
             }
 
             return true;
+        }
+
+        // Smooth counterpart of the legacy mask rule (alpha >= 64, and dark
+        // pixels unless the art is light-on-transparent), sampled at any size.
+        // Rows are top-down; 0 = transparent, 255 = fully on.
+        static bool TryBuildFlagCoverageFromSource(
+            const std::filesystem::path& sourcePath,
+            int width,
+            int height,
+            std::vector<uint8_t>& outCoverage)
+        {
+            outCoverage.clear();
+            std::string gdiplusError;
+            if (width <= 0 || height <= 0 || !EnsureGdiplusInitialized(gdiplusError))
+                return false;
+
+            Gdiplus::Bitmap original(sourcePath.wstring().c_str(), FALSE);
+            if (original.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            Gdiplus::Bitmap scaled(width, height, PixelFormat32bppARGB);
+            if (scaled.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            {
+                Gdiplus::Graphics graphics(&scaled);
+                if (graphics.GetLastStatus() != Gdiplus::Ok)
+                    return false;
+                graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+                graphics.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+                graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+                graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+                graphics.DrawImage(
+                    &original,
+                    ComputeFlagSourceDestRect(original.GetWidth(), original.GetHeight(), width, height),
+                    0,
+                    0,
+                    static_cast<INT>(original.GetWidth()),
+                    static_cast<INT>(original.GetHeight()),
+                    Gdiplus::UnitPixel);
+            }
+
+            Gdiplus::BitmapData data = {};
+            const Gdiplus::Rect lockRect(0, 0, width, height);
+            if (scaled.LockBits(&lockRect, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok)
+                return false;
+
+            const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+            std::vector<uint8_t> alpha(count);
+            std::vector<uint8_t> luminance(count);
+            int opaqueCount = 0;
+            int darkCount = 0;
+            for (int y = 0; y < height; ++y)
+            {
+                const auto* row = static_cast<const uint8_t*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride;
+                for (int x = 0; x < width; ++x)
+                {
+                    const uint8_t* px = row + static_cast<size_t>(x) * 4u; // B, G, R, A
+                    const size_t i = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+                    alpha[i] = px[3];
+                    luminance[i] = static_cast<uint8_t>((299u * px[2] + 587u * px[1] + 114u * px[0]) / 1000u);
+                    if (alpha[i] >= 64)
+                    {
+                        ++opaqueCount;
+                        if (luminance[i] < 200)
+                            ++darkCount;
+                    }
+                }
+            }
+            scaled.UnlockBits(&data);
+
+            const bool useAlphaOnly = (opaqueCount > 0) && (darkCount == 0);
+            outCoverage.resize(count);
+            bool any = false;
+            for (size_t i = 0; i < count; ++i)
+            {
+                // Luminance ramps over 170..230 around the legacy 200 cut-off.
+                const int lumWeight = useAlphaOnly
+                    ? 255
+                    : (std::max)(0, (std::min)(255, (230 - static_cast<int>(luminance[i])) * 255 / 60));
+                outCoverage[i] = static_cast<uint8_t>(alpha[i] * lumWeight / 255);
+                any = any || outCoverage[i] != 0;
+            }
+            return any;
+        }
+
+        // 2:1 power-of-two texture size for a high-res source: 256x128 up to
+        // a 256-wide equivalent source, else 512x256.
+        static void ChooseHighResFlagTextureSize(UINT srcWidth, UINT srcHeight, int& outWidth, int& outHeight)
+        {
+            const uint64_t wideEquivalent = (std::max)(
+                static_cast<uint64_t>(srcWidth), static_cast<uint64_t>(srcHeight) * 2u);
+            outWidth = wideEquivalent > 256u ? kHighResFlagMaxWidth : 256;
+            outHeight = outWidth / 2;
         }
 
         static bool WriteLegacyFlagBitmap(
@@ -757,6 +935,8 @@ namespace BZROpenShim
             outPlayer = nullptr;
             return false;
         }
+
+        static void EnsureHighResFlagIndexBuilt();
 
         static void SortFlagCatalog()
         {
@@ -952,6 +1132,7 @@ namespace BZROpenShim
                 static_cast<unsigned>(g_FlagCatalog.size()),
                 g_SelectedFlagFileName.c_str(),
                 g_ConfigRequestedFlagsDirectory.empty() ? "" : g_ConfigRequestedFlagsDirectory.string().c_str());
+            EnsureHighResFlagIndexBuilt();
         }
 
         static const FlagCatalogEntry* GetSelectedFlagEntry()
@@ -963,6 +1144,98 @@ namespace BZROpenShim
                 return nullptr;
             }
             return &g_FlagCatalog[static_cast<size_t>(g_SelectedFlagIndex)];
+        }
+
+        // Payload hash -> local high-res source. Built once per session with
+        // the flag catalogue (lobby time); only high-res sources are decoded.
+        // The first catalogue entry (sorted) wins a shared mask. The built
+        // coverage, or a failed build, is cached so the render path's retries
+        // never redo the GDI+ work.
+        struct HighResFlagSource
+        {
+            std::filesystem::path path;
+            UINT width = 0;
+            UINT height = 0;
+            bool built = false;
+            bool ok = false;
+            std::vector<uint8_t> coverage;
+            int textureWidth = 0;
+            int textureHeight = 0;
+        };
+        static std::unordered_map<uint64_t, HighResFlagSource> g_HighResFlagSourcesByHash;
+        static bool g_HighResFlagIndexBuilt = false;
+
+        static void EnsureHighResFlagIndexBuilt()
+        {
+            if (g_HighResFlagIndexBuilt)
+                return;
+            g_HighResFlagIndexBuilt = true;
+            EnsureFlagCatalogLoaded();
+            unsigned scanned = 0;
+            for (const FlagCatalogEntry& entry : g_FlagCatalog)
+            {
+                UINT width = 0;
+                UINT height = 0;
+                if (!TryReadFlagSourceSize(entry.sourcePath, width, height) ||
+                    !IsHighResFlagSourceSize(width, height))
+                {
+                    continue;
+                }
+                ++scanned;
+                std::array<uint8_t, kLegacyFlagPayloadBytes> payload = {};
+                std::string error;
+                if (!TryBuildLegacyFlagPayloadFromSource(entry.sourcePath, payload, error))
+                    continue;
+                const uint64_t hash = HashMultiplayerFlagPayload(payload.data(), payload.size());
+                HighResFlagSource source = {};
+                source.path = entry.sourcePath;
+                source.width = width;
+                source.height = height;
+                g_HighResFlagSourcesByHash.emplace(hash, std::move(source));
+            }
+            Log(L"[FLAG] high-res flag index: %u high-res source(s), %u indexed, catalogue=%u\n",
+                scanned,
+                static_cast<unsigned>(g_HighResFlagSourcesByHash.size()),
+                static_cast<unsigned>(g_FlagCatalog.size()));
+        }
+
+        bool TryBuildHighResFlagCoverageForPayloadHash(
+            uint64_t payloadHash,
+            std::vector<uint8_t>& outCoverage,
+            int& outWidth,
+            int& outHeight)
+        {
+            outCoverage.clear();
+            outWidth = outHeight = 0;
+            EnsureHighResFlagIndexBuilt();
+            const auto found = g_HighResFlagSourcesByHash.find(payloadHash);
+            if (found == g_HighResFlagSourcesByHash.end())
+                return false;
+            HighResFlagSource& source = found->second;
+            if (!source.built)
+            {
+                source.built = true;
+                ChooseHighResFlagTextureSize(source.width, source.height, source.textureWidth, source.textureHeight);
+                source.ok = TryBuildFlagCoverageFromSource(
+                    source.path, source.textureWidth, source.textureHeight, source.coverage);
+                if (source.ok)
+                {
+                    Log(L"[FLAG] high-res flag %dx%d for hash=%016llx path=%hs\n",
+                        source.textureWidth, source.textureHeight,
+                        static_cast<unsigned long long>(payloadHash), source.path.string().c_str());
+                }
+                else
+                {
+                    source.coverage.clear();
+                    Log(L"[FLAG] high-res flag build failed path=%hs\n", source.path.string().c_str());
+                }
+            }
+            if (!source.ok)
+                return false;
+            outCoverage = source.coverage;
+            outWidth = source.textureWidth;
+            outHeight = source.textureHeight;
+            return true;
         }
 
         static bool TryGenerateSelectedFlagArtifacts(const char* source)
@@ -2116,6 +2389,7 @@ namespace BZROpenShim
         // GPU, which would filter the 1-bpp mask into mush.
         static bool WriteFlagPreviewPng(
             const std::array<uint8_t, kLegacyFlagPayloadBytes>& payload,
+            const std::vector<uint8_t>& highResCoverage,
             const std::filesystem::path& outPath)
         {
             std::string gdiplusError;
@@ -2161,7 +2435,28 @@ namespace BZROpenShim
                 gfx.FillRectangle(&edgeDark, kFlagPanelBorder, 47, inner, 2);
             }
 
-            for (int y = 0; y < kFlagPreviewHeight; ++y)
+            const Gdiplus::Color fieldOn(255, 0, 0, 0);
+            const Gdiplus::Color fieldOff(255, 232, 31, 18);
+            if (!highResCoverage.empty())
+            {
+                for (int y = 0; y < kFlagPanelFieldHeight; ++y)
+                {
+                    for (int x = 0; x < kFlagPanelFieldWidth; ++x)
+                    {
+                        const int c = highResCoverage[
+                            static_cast<size_t>(y) * kFlagPanelFieldWidth + static_cast<size_t>(x)];
+                        auto mix = [c](int on, int off) { return static_cast<BYTE>((on * c + off * (255 - c)) / 255); };
+                        bitmap.SetPixel(
+                            kFlagPanelFieldX + x,
+                            kFlagPanelFieldY + y,
+                            Gdiplus::Color(255,
+                                mix(fieldOn.GetR(), fieldOff.GetR()),
+                                mix(fieldOn.GetG(), fieldOff.GetG()),
+                                mix(fieldOn.GetB(), fieldOff.GetB())));
+                    }
+                }
+            }
+            for (int y = 0; highResCoverage.empty() && y < kFlagPreviewHeight; ++y)
             {
                 const int payloadRow = (kLegacyFlagHeight - 1) - y;
                 for (int x = 0; x < kFlagPreviewWidth; ++x)
@@ -2284,7 +2579,22 @@ namespace BZROpenShim
             if (name == s_LastPreviewName && std::filesystem::exists(outPath, ec))
                 return name;
 
-            if (!WriteFlagPreviewPng(g_SelectedFlagPayload, outPath))
+            // A high-res source previews at the field's full 192x96 instead
+            // of the 3x-blown-up legacy mask.
+            std::vector<uint8_t> highResCoverage;
+            if (const FlagCatalogEntry* entry = GetSelectedFlagEntry())
+            {
+                UINT width = 0;
+                UINT height = 0;
+                if (TryReadFlagSourceSize(entry->sourcePath, width, height) &&
+                    IsHighResFlagSourceSize(width, height) &&
+                    !TryBuildFlagCoverageFromSource(
+                        entry->sourcePath, kFlagPanelFieldWidth, kFlagPanelFieldHeight, highResCoverage))
+                {
+                    highResCoverage.clear();
+                }
+            }
+            if (!WriteFlagPreviewPng(g_SelectedFlagPayload, highResCoverage, outPath))
                 return std::string();
             s_LastPreviewName = name;
             Log(L"[FLAG] wrote lobby preview name=%hs path=%hs\n",
