@@ -109,6 +109,10 @@ HOOKS = [
     ("WalkerSimulate", "WalkerSimulate", [VT("WalkerVtable", 15)]),
     ("CraftPostSimulate", "CraftPostSimulate", [VT("WalkerVtable", 16)],
      "WalkerFreeHead wraps only the Walker copy; the other Craft classes keep the stock PostSimulate"),
+    ("TurretCraftCanCommand (RtsGunTowerOrders)", ("slot", "TurretCraftVtable", 14), [VT("TurretCraftVtable", 14)],
+     "shared GameObject CanCommand 0x004DBC80; RtsGunTowerOrders widens only TurretCraft (gun towers)"),
+    ("TurretCraftGetCommand (RtsGunTowerOrders)", ("slot", "TurretCraftVtable", 13), [VT("TurretCraftVtable", 13)],
+     "shared return-0 stub 0x00435A40; only TurretCraft (gun towers) answers Attack"),
 ]
 
 

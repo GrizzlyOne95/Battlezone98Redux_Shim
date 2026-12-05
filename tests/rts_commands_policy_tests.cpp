@@ -232,6 +232,28 @@ namespace
         Check(PersonReticleCommand(0, true, 0, 0, true, true, true) == 0, "the player's own pilot");
         Check(PersonReticleCommand(4, true, 0, 0, true, true, false) == 4, "a stock answer is kept");
 
+        Check(GunTowerOrdersAvailable(true, true, true), "towers on in single player");
+        Check(!GunTowerOrdersAvailable(true, true, false), "towers off online");
+        Check(!GunTowerOrdersAvailable(true, false, true), "towers off without hooks");
+        Check(!GunTowerOrdersAvailable(false, true, true), "towers off by option");
+
+        Check(GunTowerCanCommand(true, false, false, false, false, false, 0, 0), "stock true stays true");
+        Check(GunTowerCanCommand(false, true, true, false, false, true, 1, 0xF), "own tower on its ctor record");
+        Check(!GunTowerCanCommand(false, false, true, false, false, true, 1, 0xF), "inactive: stock");
+        Check(!GunTowerCanCommand(false, true, false, false, false, true, 1, 0xF), "other team: stock");
+        Check(!GunTowerCanCommand(false, true, true, true, false, true, 1, 0xF), "the user: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, true, true, 1, 0xF), "flag 0x200: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, false, 1, 0xF), "no AI process: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, true, 2, 0xF), "other record word: stock");
+        Check(!GunTowerCanCommand(false, true, true, false, false, true, 1, 4), "other current command: stock");
+
+        Check(GunTowerTargetCommand(0, true, 4) == 4, "tower offers Attack on an enemy");
+        Check(GunTowerTargetCommand(0, false, 4) == 0, "inactive tower: stock");
+        Check(GunTowerTargetCommand(0, true, 5) == 0, "Follow is not offered");
+        Check(GunTowerTargetCommand(0, true, 0xF) == 0, "Defend is not offered");
+        Check(GunTowerTargetCommand(0, true, 0) == 0, "nothing stays nothing");
+        Check(GunTowerTargetCommand(3, true, 4) == 3, "a stock answer is kept");
+
         Check(SuppressPersonGetIn(true, true, false, true, 3, 0), "Go To in progress skips the seat search");
         Check(SuppressPersonGetIn(true, true, false, true, 0, 5), "pending Follow skips the seat search");
         Check(!SuppressPersonGetIn(true, true, false, true, 0, 0), "no order: stock seat search");

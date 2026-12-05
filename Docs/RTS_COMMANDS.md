@@ -14,7 +14,8 @@ RTS Commands. Keys: Options > Input > RTS Actions (written to
 | Area select | `RtsAreaSelect` (off) | `RtsAreaSelectKey` (X), Shift+X wide | Runs (UNVERIFIED live) |
 | Hold | `RtsHold` (0) | `RtsHoldKey` (Z); Shift on the Defend entry | Off (single player only) |
 | Quick commands | `RtsQuickCommands` (off) | `RtsQuickFollowKey` (Numpad1), `RtsQuickDefendKey` (Numpad2), `RtsQuickAttackKey` (Numpad3), `RtsQuickStopKey` (Numpad5) | Off (single player only) |
-| Person orders | `RtsPersonOrders` (off) | smart reticle select, X and J; stock menu keys | Off (single player only) |
+| Person orders | `RtsPersonOrders` (off) | smart reticle and satellite select, X and J; stock menu keys | Off (single player only) |
+| Gun tower orders | `RtsGunTowerOrders` (off) | smart reticle and satellite select; Attack over an enemy | Off (single player only) |
 | Select next idle unit | none (always on) | `RtsIdleUnitKey` (J), Shift+J all | Runs (UNVERIFIED live) |
 | Idle unit alert | `RtsIdleUnitAlert` (off) | none (a sound) | Runs (live 2026-11-17: alert, 5 s limit, no start-up alerts) |
 | Ammo-out and scrap-full alerts | `RtsAmmoAlert` (off), `RtsScrapFullAlert` (off) | none (a voice line) | Runs (UNVERIFIED live) |
@@ -333,8 +334,14 @@ category or command-bar slot (their team slot stays -1).
   panel mode (+0x1170) is 0 and the object is an own commandable person
   that is not the player, the answer is CMD_SELECT (1)
   (`PersonReticleCommand`). The stock click then runs SelectOne/SelectAdd,
-  which only test vtable +0x38 (CanCommand). OverView's two callers stay
-  stock. Area select (X) and idle select (J) treat persons as their own
+  which only test vtable +0x38 (CanCommand). The satellite click has the
+  same contract: row `PersonOrdersOverViewGetCommandCall` (OverView
+  FUN_00587EF0, `push ecx; mov ecx,0x0091553F; call 0x0045BBE0` at
+  0x00588574, result to OverView +0x14, then SelectOne 0x004A6CD0 /
+  SelectAdd 0x004A6C70 on CMD_SELECT) goes to the same hook
+  (`SelectGetCommandHook`), so own persons are click-selectable in the
+  satellite view too. OverView's other caller (0x005DEC4C) stays stock.
+  Area select (X) and idle select (J) treat persons as their own
   family (`ClassifyFamilyWithPersons`, family "person"); the idle alert
   skips them (`IdleAlertTracksFamily`), the ammo alert already did.
 - **Menu.** Person's vtable slot 23 (UpdateModeList, 0x0088562C + 0x5C) holds
@@ -358,8 +365,9 @@ category or command-bar slot (their team slot stays -1).
   on arrival, so the stock search then seats a pilot sent to an empty
   craft. DoUState1's call (0x005A471C) stays stock.
 - **Log.** `[RTS] person orders enabled=%d sp=%d hooks=%d active=%d` on
-  every change, the slot install line, and (own budget of 64 per mission)
-  `reticle offers select`, `seat search skipped` and `gets in craft` lines.
+  every change, the slot install line, and (own budget of 64 per mission,
+  shared with gun tower orders) `person orders: select offered`,
+  `seat search skipped` and `gets in craft` lines.
 - **Live (2026-12-01, background, Lua `Goto`/`Follow` on lcbench).** Slot
   hook and `active=1` logged; a soldier's Go To moved it 55 m; a pilot
   140 m from the player's empty craft (outside the 100 m stock search) was
@@ -367,7 +375,59 @@ category or command-bar slot (their team slot stays -1).
   following a soldier 21 m from the craft stayed out for 60 s, but no
   `seat search skipped` line was logged (its Follow never reached DoWait),
   so the suppression path is UNVERIFIED live. Reticle Select, the menu and
-  X/J need input and are UNVERIFIED live.
+  X/J need input and are UNVERIFIED live. Satellite select is UNVERIFIED
+  live.
+
+## Gun tower orders (class "turret")
+
+`[Gameplay] RtsGunTowerOrders` (default off, single player only:
+`GunTowerOrdersAvailable` needs `IsSinglePlayerSession()`). Own gun towers
+(TurretCraft, RTTI `.?AVTurretCraft@@`, ODF classLabel "turret") become
+selectable and take Attack orders. Turret tanks (TurretTank, e.g. avturr)
+use their own vtable (0x00889498) and are not touched; they were already
+selectable (`TurretAttackOrders`, Docs/TURRET_ATTACK_ORDERS.md, covers
+their attack).
+
+- **Why stock refuses.** CanCommand 0x004DBC80 (vtable +0x38, shared by
+  Craft, Person, TurretTank and the buildings) is false for the user
+  ([0x00917AFC]), when [[obj+0xF4]+0x14] has 0x200, when the AI process
+  [obj+0xFC] is null, or when the current command record's first word
+  [obj+0xA8] is non-zero (bytes 0x004DBC8A-0x004DBCC7). The TurretCraft
+  ctor 0x005F02F0 writes that record as {1, CMD_DEFEND (0x0F)} at
+  0x005F05A6/0x005F05B6, so a tower is never commandable: GetCommand,
+  SelectOne/SelectAdd and BroadcastCommand 0x004A7050 all skip it.
+- **CanCommand.** Row `TurretCraftCanCommandSlot` (vtable entry 0x008893B8,
+  guard `80 BC 4D 00 90 0D 5F 00`, slots 14-15) gets `TowerCanCommandHook`: the stock answer, or,
+  while active, for a player-team tower that is not the user, has the 0x200
+  flag clear and an AI process, and still holds the ctor record (+0xA8 == 1,
+  +0xAC == 0x0F), true (`GunTowerCanCommand`). Any unreadable field keeps
+  the stock answer. The record itself is not changed.
+- **Select.** Stock GetCommand also needs a team slot >= 0 and byte
+  [obj+0x9C]; the shared select hook (reticle 0x005BA9F3 and satellite
+  0x00588574, see Person orders) answers CMD_SELECT for an own commandable
+  tower when stock answers 0 with nothing selected. X and J do not take
+  towers (`ClassifyFamily` has no tower family).
+- **Attack.** With a tower first in the selection, stock GetCommand asks
+  its vtable +0x34. TurretCraft holds the shared return-0 stub 0x00435A40
+  there. Row `TurretCraftGetCommandSlot` (entry 0x008893B4, guard
+  `40 5A 43 00 80 BC 4D 00`, slots 13-14) gets `TowerGetCommandHook`: while active it returns
+  CMD_ATTACK (4) when Craft::GetCommand 0x004AE110 (row `CraftGetCommand`,
+  the Wingman/HoverCraft slot 13 the reticle asks for a selected wingman)
+  does, so an enemy under the reticle offers Attack; every other answer
+  stays 0. GunTowerProcess has its own InitAttack (0x004E8AB0, a
+  GunTowerAttack task on the process target).
+- **Audit.** Both slots are in `scripts/audit_vtable_hooks.py` with a
+  reason: the functions are shared and only TurretCraft's copies change.
+- **Log.** `[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d` on
+  every change, the two slot install lines, and `gun tower orders: select
+  offered` (person budget).
+- **Unverified.** All of it live. After a player order the tower's
+  current record becomes {0, what} (pending records carry 0, SetCommand
+  0x004DBD60), so stock CanCommand then accepts it on its own and the
+  tower stays commandable; whether GunTowerProcess returns to its own
+  target picking once the order ends is unverified. The tower's stock
+  menu (UpdateModeList 0x005F0CB0: Go To in slot 0 enabled) shows when
+  selected; picking it is untested.
 
 ## Build at Nav
 
@@ -619,6 +679,17 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
     soldiers; J picks idle ones; no idle alert plays for them. Option off or
     multiplayer: persons are not selectable. `openshim.log` shows the
     `person orders enabled=` line.
+
+11f. Gun tower orders (`RtsGunTowerOrders = 1`, single player): aim at an
+    own gun tower: the reticle offers Select; click: it is selected. Aim at
+    an enemy in range: the reticle offers Attack; click: the tower fires on
+    it. Repeat in the satellite view (click a tower, then right-click or
+    click an enemy). After the target dies, does the tower pick its own
+    targets again? A turret tank (avturr) still selects and attacks as
+    before. Option off or multiplayer: towers are not selectable.
+    `openshim.log` shows `gun tower orders enabled=` and two
+    `TurretCraft ... slot ... hooked` lines. Person orders: click an own
+    soldier in the satellite view: it is selected.
 
 11b. Satellite follow (`RtsFollowCamera = 1`): enter satellite, select a
     moving unit, Shift+C: the view stays on it. Select another unit and

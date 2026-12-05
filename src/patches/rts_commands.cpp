@@ -138,6 +138,9 @@ namespace BZROpenShim::Hooks
         // GameObject +0x1A4: its ModeList (FUN_0049f430, GameObjectGetModeList row).
         constexpr size_t kModeListOffset = 0x1A4;
         constexpr size_t kCanCommandSlot = 14;  // vtable +0x38 (FUN_004a7140 line 13)
+        // vtable +0x34: GetCommand(target) on the first selected unit (GetCommand
+        // 0x0045BBE0 at 0x0045BC19).
+        constexpr size_t kObjectGetCommandSlot = 13;
         constexpr size_t kExecuteModeSlot = 11; // vtable +0x2C (FUN_004a7140 line 15)
         constexpr size_t kPositionSlot = 3;     // Entity at +0x18, vtable +0xC
         constexpr size_t kEntityOffset = 0x18;
@@ -163,6 +166,17 @@ namespace BZROpenShim::Hooks
         constexpr uint32_t kNavPickSelectNoneOffset = 0x1C; // SelectNone, 0x004A4A80
         constexpr uint32_t kPersonReticleCallOffset = 0xC;  // object-aim GetCommand, 0x005BA9F3
         constexpr uint32_t kPersonDoWaitCallOffset = 0xC;   // GetEmptyVehicle, 0x005A4559
+        constexpr uint32_t kOverViewSelectCallOffset = 0x6; // OverView click GetCommand, 0x00588574
+        // GameObject fields CanCommand 0x004DBC80 tests (bytes 0x004DBC8A-
+        // 0x004DBCC7): [obj+0xF4]+0x14 flags (0x200 refuses), +0xFC the AI
+        // process (null refuses), +0xA8 the current command record's first
+        // word (non-zero refuses; RtsPlacement::kCurrentRecordOffset), and
+        // the record's what at +0xAC.
+        constexpr size_t kCanCommandFlagsPtrOffset = 0xF4;
+        constexpr size_t kCanCommandFlagsOffset = 0x14;
+        constexpr int kCanCommandRefuseFlag = 0x200;
+        // GameObject::aiProcess (GameObject +0xFC, GetAIProcess 0x0045BDF0).
+        constexpr uintptr_t kAiProcessOffset = 0xFC;
         // Person vtable slot 23 (+0x5C, 0x00885688): UpdateModeList, the
         // shared empty method 0x00417C60 on Person (mru_class.cpp uses the
         // same slot on HoverCraft).
@@ -245,6 +259,12 @@ namespace BZROpenShim::Hooks
         uint32_t g_PersonEmptyFnAddr = 0; // GameObjectDeselect: the shared empty method
         uint32_t g_PersonReticleRowAddr = 0;
         uint32_t g_PersonDoWaitRowAddr = 0;
+        uint32_t g_OverViewSelectRowAddr = 0; // OverView click GetCommand (persons and gun towers)
+        // Gun tower orders.
+        uint32_t g_TowerVtableAddr = 0;
+        uint32_t g_TowerGetCommandSlotAddr = 0;
+        uint32_t g_TowerCanCommandSlotAddr = 0;
+        uint32_t g_TowerCraftGetCommandAddr = 0;
 
         FnGetObj g_FnGetObj = nullptr;
         FnIntersect g_FnIntersect = nullptr;
@@ -272,6 +292,9 @@ namespace BZROpenShim::Hooks
         FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
+        FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
+        FnObjectAimGetCommand g_FnTowerGetCommand = nullptr;  // stock TurretCraft slot 13, 0x00435A40
+        FnObjectAimGetCommand g_FnCraftGetCommand = nullptr;  // Craft::GetCommand 0x004AE110
 
         // Config ([Gameplay]); main thread.
         bool g_ConfigRead = false;
@@ -287,6 +310,7 @@ namespace BZROpenShim::Hooks
         bool g_FollowEnabled = false;
         bool g_QuickEnabled = false;
         bool g_PersonOrdersEnabled = false;
+        bool g_GunTowerOrdersEnabled = false;
 
         // Part readiness (patch thread, then read-only).
         bool g_SharedReady = false;
@@ -306,6 +330,9 @@ namespace BZROpenShim::Hooks
         bool g_PersonMenuReady = false;    // Person slot 23
         bool g_PersonReticleReady = false; // reticle GetCommand call
         bool g_PersonDoWaitReady = false;  // DoWait GetEmptyVehicle call
+        bool g_OverViewSelectReady = false; // OverView click GetCommand call (persons and gun towers)
+        bool g_TowerCanCommandReady = false; // TurretCraft slot 14
+        bool g_TowerGetCommandReady = false; // TurretCraft slot 13
 
         // Live state.
         std::atomic<unsigned> g_SmartMask{ 0 }; // Policy::SmartSet bits in force
@@ -321,6 +348,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_ScrapAlertActive{ false };
         std::atomic<bool> g_FollowActive{ false };
         std::atomic<bool> g_PersonOrdersActive{ false };
+        std::atomic<bool> g_GunTowerOrdersActive{ false };
         std::atomic<bool> g_IdleResetPending{ false };
         std::atomic<bool> g_AmmoResetPending{ false };
         std::atomic<bool> g_ScrapResetPending{ false };
@@ -1330,7 +1358,23 @@ namespace BZROpenShim::Hooks
 
         bool PersonHooksReady()
         {
-            return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_PersonDoWaitReady;
+            return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_OverViewSelectReady &&
+                   g_PersonDoWaitReady;
+        }
+
+        bool TowerHooksReady()
+        {
+            return g_SharedReady && g_PersonReticleReady && g_OverViewSelectReady && g_TowerCanCommandReady &&
+                   g_TowerGetCommandReady;
+        }
+
+        // A gun tower (class "turret", RTTI .?AVTurretCraft@@): its primary
+        // vtable is TurretCraftVtable, which no other class shares
+        // (TurretTank has its own, 0x00889498).
+        bool IsGunTowerObject(void* obj)
+        {
+            return obj && g_TowerVtableAddr != 0 &&
+                   reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(obj))) == g_TowerVtableAddr;
         }
 
         bool IsPersonObject(void* obj)
@@ -1419,11 +1463,15 @@ namespace BZROpenShim::Hooks
         }
 
         // Entered in place of `call 0x0045BBE0` at 0x005BA9F3 (Reticle::Simulate,
-        // every frame, game thread).
-        int __fastcall PersonReticleGetCommandHook(void* self, void* /*edx*/, void* target)
+        // every frame) and at 0x00588574 (the OverView satellite click path),
+        // game thread. Offers CMD_SELECT for an own person (RtsPersonOrders)
+        // or gun tower (RtsGunTowerOrders) that stock GetCommand refuses.
+        int __fastcall SelectGetCommandHook(void* self, void* /*edx*/, void* target)
         {
             const int stock = g_FnObjectAimGetCommand(self, target);
-            if (stock != 0 || !target || !g_PersonOrdersActive.load(std::memory_order_acquire))
+            const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
+            const bool towers = g_GunTowerOrdersActive.load(std::memory_order_acquire);
+            if (stock != 0 || !target || (!persons && !towers))
                 return stock;
             // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
             // GetCommand delegates to the first selected unit's vtable+0x34
@@ -1435,21 +1483,62 @@ namespace BZROpenShim::Hooks
             if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) ||
                 !ReadInt(g_ControlPanelAddr + kPanelModeOffset, panelMode))
                 return stock;
-            const bool ownPerson = IsPersonObject(target) && IsPlayerTeam(target);
-            const bool commandable = ownPerson && SafeCanCommand(target);
-            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson, commandable,
-                                                            target == UserObject());
+            const bool playerTeam = IsPlayerTeam(target);
+            const bool ownPerson = persons && playerTeam && IsPersonObject(target);
+            const bool ownTower = !ownPerson && towers && playerTeam && IsGunTowerObject(target);
+            const bool commandable = (ownPerson || ownTower) && SafeCanCommand(target);
+            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
+                                                            commandable, target == UserObject());
             static void* s_lastLogged = nullptr;
             if (result != stock)
             {
-                FillPersonModeList(target);
-                MarkPersonTouched(target);
+                if (ownPerson)
+                {
+                    FillPersonModeList(target);
+                    MarkPersonTouched(target);
+                }
                 if (target != s_lastLogged)
-                    PersonLog(L"[RTS] person orders: reticle offers select for person handle=0x%08X\n",
-                                SafeGetHandle(target));
+                    PersonLog(L"[RTS] %hs orders: select offered for handle=0x%08X\n", ownPerson ? "person" : "gun tower",
+                              SafeGetHandle(target));
             }
             s_lastLogged = result != stock ? target : nullptr;
             return result;
+        }
+
+        // TurretCraft vtable slot 14 (CanCommand, +0x38), game thread: every
+        // vtable+0x38 caller on a gun tower (GetCommand, SelectOne/SelectAdd,
+        // BroadcastCommand). Stock first; the widened answer only while
+        // RtsGunTowerOrders is active. Fails closed on any unreadable field.
+        bool __fastcall TowerCanCommandHook(void* self, void* /*edx*/)
+        {
+            const bool stock = g_FnTowerCanCommand(self);
+            if (stock || !self || !g_GunTowerOrdersActive.load(std::memory_order_acquire))
+                return stock;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(self);
+            const uintptr_t flagsBlock = reinterpret_cast<uintptr_t>(ReadPtr(base + kCanCommandFlagsPtrOffset));
+            int flags = 0;
+            int first = 0;
+            int what = 0;
+            if (!flagsBlock || !ReadInt(flagsBlock + kCanCommandFlagsOffset, flags) ||
+                !ReadInt(base + RtsPlacement::kCurrentRecordOffset, first) ||
+                !ReadInt(base + RtsPlacement::kCurrentRecordOffset + RtsPlacement::kRecordWhatOffset, what))
+                return stock;
+            return Policy::GunTowerCanCommand(stock, true, IsPlayerTeam(self), self == UserObject(),
+                                              (flags & kCanCommandRefuseFlag) != 0,
+                                              ReadPtr(base + kAiProcessOffset) != nullptr, first, what);
+        }
+
+        // TurretCraft vtable slot 13 (GetCommand(target), +0x34), game thread:
+        // stock GetCommand 0x0045BBE0 asks the first selected unit what a
+        // click on the target means. Stock is 0x00435A40 (always 0); while
+        // active a tower takes Craft::GetCommand's CMD_ATTACK answer, the
+        // one a selected wingman gives over an enemy.
+        int __fastcall TowerGetCommandHook(void* self, void* /*edx*/, void* target)
+        {
+            const int stock = g_FnTowerGetCommand(self, target);
+            if (stock != 0 || !self || !target || !g_GunTowerOrdersActive.load(std::memory_order_acquire))
+                return stock;
+            return Policy::GunTowerTargetCommand(stock, true, g_FnCraftGetCommand(self, target));
         }
 
         // Entered in place of `call GetEmptyVehicle` at 0x005A4559
@@ -1956,10 +2045,9 @@ namespace BZROpenShim::Hooks
 
         // ---- idle units --------------------------------------------------------
 
-        // GameObject::aiProcess (GameObject +0xFC, GetAIProcess 0x0045BDF0);
+        // GameObject::aiProcess is kAiProcessOffset (above);
         // ScavengerProcess curState +0x1C and task +0x58; RecycleTask curState
         // +0x48 (SCAVENGER_RETARGET_RE_20261117.md sections 1 and 5).
-        constexpr uintptr_t kAiProcessOffset = 0xFC;
         constexpr uintptr_t kScavProcessStateOffset = 0x1C;
         constexpr uintptr_t kScavProcessTaskOffset = 0x58;
         constexpr uintptr_t kRecycleTaskStateOffset = 0x48;
@@ -2480,6 +2568,39 @@ namespace BZROpenShim::Hooks
         // kMaxInstallAttempts times, so they share a small budget of their own.
         volatile long g_InstallLogBudget = 12;
 
+        // The target of the E8 call at `site`, 0 when there is none.
+        uint32_t CallTarget(uint32_t site)
+        {
+            uint8_t call[5] = {};
+            int32_t rel = 0;
+            if (!ReadBytes(site, call, sizeof(call)) || call[0] != 0xE8)
+                return 0;
+            std::memcpy(&rel, call + 1, sizeof(rel));
+            return site + 5 + static_cast<uint32_t>(rel);
+        }
+
+        // Writes `hook` into the vtable entry at `slotAddr` when it still holds
+        // `stock` (the row's guard bytes pinned that value at bind). True once
+        // the entry holds the hook.
+        bool InstallVtableSlot(uintptr_t slotAddr, void* stock, void* hook, const wchar_t* label)
+        {
+            void* const current = ReadPtr(slotAddr);
+            if (current == hook)
+                return true;
+            if (current != stock)
+            {
+                if (InterlockedDecrement(&g_InstallLogBudget) >= 0)
+                    Log(L"[RTS] %ls slot 0x%08X holds 0x%08X, not 0x%08X; left stock\n", label,
+                        static_cast<uint32_t>(slotAddr), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)),
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(stock)));
+                return false;
+            }
+            const bool ok = WritePointerValue(slotAddr, hook);
+            Log(L"[RTS] %ls slot 0x%08X %hs (was 0x%08X)\n", label, static_cast<uint32_t>(slotAddr),
+                ok ? "hooked" : "write refused", static_cast<uint32_t>(reinterpret_cast<uintptr_t>(stock)));
+            return ok;
+        }
+
         uint32_t RedirectCall(uint32_t site, const void* target, uint32_t expectedCallee, const char* name)
         {
             uint8_t original[5] = {};
@@ -2559,6 +2680,8 @@ namespace BZROpenShim::Hooks
             static bool s_holdMenuBound = false;
             static bool s_buildNavBound = false;
             static bool s_personBound = false;
+            static bool s_selectBound = false;
+            static bool s_towerBound = false;
             if (!s_mergeBound)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -2762,12 +2885,46 @@ namespace BZROpenShim::Hooks
                     }
                 }
             }
+            // The two object-click GetCommand calls (reticle and satellite),
+            // shared by person and gun tower orders.
+            if (!s_selectBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "PersonOrdersReticleGetCommandCall", &g_PersonReticleRowAddr },
+                    { "PersonOrdersOverViewGetCommandCall", &g_OverViewSelectRowAddr },
+                };
+                s_selectBound = HookEngine::BindEngineRows("RTS select calls", rows);
+            }
+            if (s_selectBound)
+            {
+                // The callees come from the call bytes the rows just guarded.
+                if (!g_PersonReticleReady)
+                {
+                    const uint32_t site = g_PersonReticleRowAddr + kPersonReticleCallOffset;
+                    const uint32_t callee = CallTarget(site);
+                    if (callee != 0)
+                    {
+                        g_FnObjectAimGetCommand = reinterpret_cast<FnObjectAimGetCommand>(callee);
+                        g_PersonReticleReady =
+                            RedirectCall(site, reinterpret_cast<const void*>(&SelectGetCommandHook), callee,
+                                         "Reticle::Simulate/GetCommand (rts select)") != 0;
+                    }
+                }
+                // Same callee as the reticle call, so one original serves both.
+                if (g_PersonReticleReady && !g_OverViewSelectReady)
+                {
+                    const uint32_t site = g_OverViewSelectRowAddr + kOverViewSelectCallOffset;
+                    const uint32_t callee = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_FnObjectAimGetCommand));
+                    g_OverViewSelectReady =
+                        RedirectCall(site, reinterpret_cast<const void*>(&SelectGetCommandHook), callee,
+                                     "OverView click/GetCommand (rts select)") != 0;
+                }
+            }
             if (!s_personBound)
             {
                 const HookEngine::EngineRow rows[] = {
                     { "PersonVtable", &g_PersonVtableAddr },
                     { "GameObjectDeselect", &g_PersonEmptyFnAddr },
-                    { "PersonOrdersReticleGetCommandCall", &g_PersonReticleRowAddr },
                     { "PersonOrdersDoWaitGetEmptyVehicleCall", &g_PersonDoWaitRowAddr },
                 };
                 if (HookEngine::BindEngineRows("RTS person orders", rows))
@@ -2785,31 +2942,10 @@ namespace BZROpenShim::Hooks
             }
             if (s_personBound)
             {
-                // The callees come from the call bytes the rows just guarded.
-                auto calleeOf = [](uint32_t site) -> uint32_t {
-                    uint8_t call[5] = {};
-                    int32_t rel = 0;
-                    if (!ReadBytes(site, call, sizeof(call)) || call[0] != 0xE8)
-                        return 0;
-                    std::memcpy(&rel, call + 1, sizeof(rel));
-                    return site + 5 + static_cast<uint32_t>(rel);
-                };
-                if (!g_PersonReticleReady)
-                {
-                    const uint32_t site = g_PersonReticleRowAddr + kPersonReticleCallOffset;
-                    const uint32_t callee = calleeOf(site);
-                    if (callee != 0)
-                    {
-                        g_FnObjectAimGetCommand = reinterpret_cast<FnObjectAimGetCommand>(callee);
-                        g_PersonReticleReady =
-                            RedirectCall(site, reinterpret_cast<const void*>(&PersonReticleGetCommandHook), callee,
-                                         "Reticle::Simulate/GetCommand (rts person orders)") != 0;
-                    }
-                }
                 if (!g_PersonDoWaitReady)
                 {
                     const uint32_t site = g_PersonDoWaitRowAddr + kPersonDoWaitCallOffset;
-                    const uint32_t callee = calleeOf(site);
+                    const uint32_t callee = CallTarget(site);
                     if (callee != 0)
                     {
                         g_FnGetEmptyVehicle = reinterpret_cast<FnGetEmptyVehicle>(callee);
@@ -2838,6 +2974,51 @@ namespace BZROpenShim::Hooks
                             static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)), g_PersonEmptyFnAddr);
                     }
                 }
+            }
+            if (!s_towerBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "TurretCraftVtable", &g_TowerVtableAddr },
+                    { "TurretCraftGetCommandSlot", &g_TowerGetCommandSlotAddr },
+                    { "TurretCraftCanCommandSlot", &g_TowerCanCommandSlotAddr },
+                    { "CraftGetCommand", &g_TowerCraftGetCommandAddr },
+                };
+                if (HookEngine::BindEngineRows("RTS gun tower orders", rows))
+                {
+                    // The slot rows must be the vtable's slots 13 and 14.
+                    const bool slotsMatch =
+                        g_TowerGetCommandSlotAddr == g_TowerVtableAddr + kObjectGetCommandSlot * sizeof(void*) &&
+                        g_TowerCanCommandSlotAddr == g_TowerVtableAddr + kCanCommandSlot * sizeof(void*);
+                    if (slotsMatch && VtableTypeNameMatches(g_TowerVtableAddr, ".?AVTurretCraft@@"))
+                    {
+                        s_towerBound = true;
+                        g_FnCraftGetCommand = reinterpret_cast<FnObjectAimGetCommand>(g_TowerCraftGetCommandAddr);
+                        // The guard bytes pinned the stock entries; keep them as the originals.
+                        g_FnTowerGetCommand =
+                            reinterpret_cast<FnObjectAimGetCommand>(ReadPtr(g_TowerGetCommandSlotAddr));
+                        g_FnTowerCanCommand = reinterpret_cast<FnCanCommand>(ReadPtr(g_TowerCanCommandSlotAddr));
+                        if (!g_FnTowerGetCommand || !g_FnTowerCanCommand)
+                            s_towerBound = false;
+                    }
+                    else
+                    {
+                        g_TowerVtableAddr = 0;
+                        LogBudgeted(L"[RTS] TurretCraftVtable RTTI or slot mismatch; gun tower orders not installed\n");
+                    }
+                }
+            }
+            if (s_towerBound)
+            {
+                if (!g_TowerCanCommandReady)
+                    g_TowerCanCommandReady =
+                        InstallVtableSlot(g_TowerCanCommandSlotAddr, reinterpret_cast<void*>(g_FnTowerCanCommand),
+                                          reinterpret_cast<void*>(&TowerCanCommandHook),
+                                          L"gun tower orders: TurretCraft CanCommand");
+                if (!g_TowerGetCommandReady)
+                    g_TowerGetCommandReady =
+                        InstallVtableSlot(g_TowerGetCommandSlotAddr, reinterpret_cast<void*>(g_FnTowerGetCommand),
+                                          reinterpret_cast<void*>(&TowerGetCommandHook),
+                                          L"gun tower orders: TurretCraft GetCommand");
             }
             if (!g_IdleReady)
             {
@@ -2936,6 +3117,8 @@ namespace BZROpenShim::Hooks
                   "Unavailable: Quick Commands did not hook on this game build (see openshim.log)." },
                 { "RtsPersonOrders", PersonHooksReady(),
                   "Unavailable: Person Orders did not hook on this game build (see openshim.log)." },
+                { "RtsGunTowerOrders", TowerHooksReady(),
+                  "Unavailable: Gun Tower Orders did not hook on this game build (see openshim.log)." },
             };
             for (const Mark& m : marks)
             {
@@ -2966,6 +3149,7 @@ namespace BZROpenShim::Hooks
         g_FollowEnabled = ReadBoolOption("RtsFollowCamera", false);
         g_QuickEnabled = ReadBoolOption("RtsQuickCommands", false);
         g_PersonOrdersEnabled = ReadBoolOption("RtsPersonOrders", false);
+        g_GunTowerOrdersEnabled = ReadBoolOption("RtsGunTowerOrders", false);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -2974,12 +3158,12 @@ namespace BZROpenShim::Hooks
         if (!g_ConfigRead)
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
-                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs RtsPersonOrders=%hs\n",
+                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
                 g_ScrapAlertEnabled ? "yes" : "no", g_FollowEnabled ? "yes" : "no",
-                g_PersonOrdersEnabled ? "yes" : "no");
+                g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -3006,20 +3190,25 @@ namespace BZROpenShim::Hooks
             s_done = true;
             Log(L"[RTS] install %hs after %d attempt(s): merge %hs, dispatch %hs, Defend target %hs, target %hs, "
                 L"area %hs, hold %hs, Shift+Defend click %hs, label %hs, Build at Nav %hs, idle %hs, ammo/scrap alerts %hs, "
-                L"follow %hs, person orders %hs\n",
+                L"follow %hs, person orders %hs, gun tower orders %hs\n",
                 all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
                 g_BroadcastReady ? "yes" : "no", g_TargetReady ? "yes" : "no", g_AreaReady ? "yes" : "no",
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",
-                g_FollowReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no");
-            // Person orders are optional and off by default, so they are not
-            // part of `all`: a build whose Person rows fail does not hold the
-            // other parts in retries.
+                g_FollowReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no", TowerHooksReady() ? "yes" : "no");
+            // Person and gun tower orders are optional and off by default, so
+            // they are not part of `all`: a build whose rows fail does not
+            // hold the other parts in retries.
             if (!PersonHooksReady())
-                Log(L"[RTS] person orders: hooks did not bind (menu %hs, reticle %hs, seat search %hs); "
+                Log(L"[RTS] person orders: hooks did not bind (menu %hs, reticle %hs, satellite %hs, seat search %hs); "
                     L"RtsPersonOrders stays off\n",
                     g_PersonMenuReady ? "yes" : "no", g_PersonReticleReady ? "yes" : "no",
-                    g_PersonDoWaitReady ? "yes" : "no");
+                    g_OverViewSelectReady ? "yes" : "no", g_PersonDoWaitReady ? "yes" : "no");
+            if (!TowerHooksReady())
+                Log(L"[RTS] gun tower orders: hooks did not bind (reticle %hs, satellite %hs, CanCommand %hs, "
+                    L"GetCommand %hs); RtsGunTowerOrders stays off\n",
+                    g_PersonReticleReady ? "yes" : "no", g_OverViewSelectReady ? "yes" : "no",
+                    g_TowerCanCommandReady ? "yes" : "no", g_TowerGetCommandReady ? "yes" : "no");
         }
         RefreshRtsCommandsState();
     }
@@ -3071,6 +3260,13 @@ namespace BZROpenShim::Hooks
         if (InterlockedExchange(&s_personState, personState) != personState)
             Log(L"[RTS] person orders enabled=%d sp=%d hooks=%d active=%d\n", g_PersonOrdersEnabled ? 1 : 0,
                 sp ? 1 : 0, PersonHooksReady() ? 1 : 0, personOrders ? 1 : 0);
+        const bool towerOrders = Policy::GunTowerOrdersAvailable(g_GunTowerOrdersEnabled, TowerHooksReady(), sp);
+        g_GunTowerOrdersActive.store(towerOrders, std::memory_order_release);
+        static volatile long s_towerState = -1;
+        const long towerState = (g_GunTowerOrdersEnabled ? 1 : 0) | (sp ? 2 : 0) | (TowerHooksReady() ? 4 : 0);
+        if (InterlockedExchange(&s_towerState, towerState) != towerState)
+            Log(L"[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d\n", g_GunTowerOrdersEnabled ? 1 : 0,
+                sp ? 1 : 0, TowerHooksReady() ? 1 : 0, towerOrders ? 1 : 0);
         g_HoldMenuActive.store(holdKey && g_HoldMode == Policy::kHoldKeyAndShiftMenu && g_HoldClickReady &&
                                    g_LabelReady,
                                std::memory_order_release);

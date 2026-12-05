@@ -3317,6 +3317,15 @@ RtsQuickCommands = 0
 ; Exposed on the OpenShim Settings page as "Person Orders".
 RtsPersonOrders = 0
 
+; Gun tower orders. Your gun towers (class "turret") can be selected: the
+; smart reticle and the satellite view offer Select over one. With a tower
+; selected, aim at an enemy: the reticle offers Attack. X and J do not take
+; towers. Single player only.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Gun Tower Orders".
+RtsGunTowerOrders = 0
+
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
 ; spot with the rig's own placement test (slope, overlap, power for guns
