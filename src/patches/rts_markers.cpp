@@ -2483,6 +2483,115 @@ namespace BZROpenShim
                 }
             }
 
+            // Diagnostic, once per satellite entry: where the first satellite
+            // ring's node sits against its unit's own Ogre node, and the
+            // visibility flags and render queue of both, to tell why a drawn
+            // ring would not show in the satellite camera.
+            bool g_SatelliteDiagLogged = false;
+
+            using FnDiagParent = void*(__thiscall*)(void*);
+            using FnDiagDerived = const float*(__thiscall*)(void*);
+            using FnDiagFlags = uint32_t(__thiscall*)(void*);
+            using FnDiagQueue = uint8_t(__thiscall*)(void*);
+            struct DiagApi
+            {
+                FnDiagParent parent = nullptr;
+                FnDiagDerived derived = nullptr;
+                FnDiagFlags flags = nullptr;
+                FnDiagQueue queue = nullptr;
+            };
+
+            const DiagApi& GetDiagApi()
+            {
+                static DiagApi api;
+                static bool resolved = false;
+                if (!resolved)
+                {
+                    resolved = true;
+                    api.parent =
+                        ResolveOgreProc<FnDiagParent>("?getParentSceneNode@MovableObject@Ogre@@UBEPAVSceneNode@2@XZ");
+                    api.derived = ResolveOgreProc<FnDiagDerived>("?_getDerivedPosition@Node@Ogre@@UBEABVVector3@2@XZ");
+                    api.flags = ResolveOgreProc<FnDiagFlags>("?getVisibilityFlags@MovableObject@Ogre@@UBEIXZ");
+                    api.queue = ResolveOgreProc<FnDiagQueue>("?getRenderQueueGroup@MovableObject@Ogre@@UBEEXZ");
+                }
+                return api;
+            }
+
+            void LogSatelliteRingDiagSeh(const DiagApi& api, void* ringNode, void* ringManual, void* unitEntity,
+                                         const Vec3& origin, const float centre[3])
+            {
+                const FnDiagParent parent = api.parent;
+                const FnDiagDerived derived = api.derived;
+                const FnDiagFlags flags = api.flags;
+                const FnDiagQueue queue = api.queue;
+                if (!parent || !derived || !flags || !queue)
+                    return;
+                float ring[3] = {}, unit[3] = {};
+                uint32_t ringFlags = 0, unitFlags = 0;
+                int ringQueue = -1, unitQueue = -1;
+                __try
+                {
+                    const float* r = derived(ringNode);
+                    ring[0] = r[0];
+                    ring[1] = r[1];
+                    ring[2] = r[2];
+                    ringFlags = flags(ringManual);
+                    ringQueue = queue(ringManual);
+                    if (unitEntity)
+                    {
+                        if (void* node = parent(unitEntity))
+                        {
+                            const float* u = derived(node);
+                            unit[0] = u[0];
+                            unit[1] = u[1];
+                            unit[2] = u[2];
+                        }
+                        unitFlags = flags(unitEntity);
+                        unitQueue = queue(unitEntity);
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent,
+                         "[RTSRANGE] satellite diag origin=(%.1f,%.1f,%.1f) centre=(%.1f,%.1f,%.1f) "
+                         "ringNode=(%.1f,%.1f,%.1f) unitNode=(%.1f,%.1f,%.1f) ringFlags=0x%08X unitFlags=0x%08X "
+                         "ringQueue=%d unitQueue=%d",
+                         origin.x, origin.y, origin.z, centre[0], centre[1], centre[2], ring[0], ring[1], ring[2],
+                         unit[0], unit[1], unit[2], ringFlags, unitFlags, ringQueue, unitQueue);
+            }
+
+            void DiagnoseSatelliteRing(const RingRequest (&requests)[RM::kSlotCount], const Vec3& origin)
+            {
+                if (!IsSatelliteOverviewActive())
+                {
+                    g_SatelliteDiagLogged = false;
+                    return;
+                }
+                const RingSlot& slot = g_Slots[RM::kFirstSatelliteRingSlot];
+                if (g_SatelliteDiagLogged || !g_SatelliteRingCount || !slot.visible || !slot.node)
+                    return;
+                g_SatelliteDiagLogged = true;
+                void* entity = nullptr;
+                if (void* obj = SafeGetObj(g_SatelliteRings[0].handle))
+                {
+                    __try
+                    {
+                        const uint8_t* bridge = *reinterpret_cast<const uint8_t* const*>(
+                            static_cast<const uint8_t*>(obj) + kGameObjectRenderBridgeOffset);
+                        if (bridge)
+                            entity = *reinterpret_cast<void* const*>(bridge + kRenderBridgeWorldEntityOffset);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        entity = nullptr;
+                    }
+                }
+                LogSatelliteRingDiagSeh(GetDiagApi(), slot.node, slot.manual, entity, origin,
+                                        requests[RM::kFirstSatelliteRingSlot].centre);
+            }
+
             void TickEnabled(float dt)
             {
                 g_Pings.Advance(dt);
@@ -2533,6 +2642,7 @@ namespace BZROpenShim
                         HideSlot(g_Slots[i]);
                 }
                 g_AnyVisible = anyVisible;
+                DiagnoseSatelliteRing(requests, origin);
             }
 
             // Kept for the patcher (prepare) and its log.
