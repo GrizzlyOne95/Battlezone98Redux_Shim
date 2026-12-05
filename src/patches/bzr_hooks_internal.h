@@ -899,6 +899,8 @@ namespace BZROpenShim
         bool TryGetCraftClassLabel(void* craftPtr, char* out, size_t outSize);
         void InitializeJetFlamesConfig();
         void ResetEngineFlameOdfColors();
+        // Re-resolve the flame sprite handles for the new mission's sheets.
+        void ResetEngineFlameTextureVariants();
 
         // --- AI and unit fixes (ai_unit_fixes.cpp) -----------------------------
         inline constexpr size_t kPersonCarrierOffset = 0x1A0;      // PDB 0x198

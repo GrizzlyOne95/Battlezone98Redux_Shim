@@ -665,6 +665,10 @@ namespace BZROpenShim
             else if (previous != kBzrRunStateStarted && current == kBzrRunStateStarted)
             {
                 HeadlightNotifyMissionRunStateChanged(true);
+                // The engine rebuilds its sprite table from the active sheets
+                // while this mission loads; handles resolved for the previous
+                // mission's table would name other sprites.
+                ResetEngineFlameTextureVariants();
                 WeaponPresentationMissionRunStateChanged(true);
                 HudVisibility::ResetMission();
                 FogWakeNotifyMissionRunStateChanged(true);
