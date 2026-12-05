@@ -2180,12 +2180,15 @@ namespace BZROpenShim
             // GameObject +0x18C bit ReadLiveObjectPosition also reads). The
             // 100 ms scan keeps the nearest 48 to the satellite cursor (handle,
             // radius, colour); each tick re-reads their live positions, so a
-            // ring follows its unit and a destroyed unit's ring goes at once.
+            // ring follows its unit. Each tick also re-checks death and, for
+            // enemy and neutral units, detection, so a ring goes the frame its
+            // unit dies or drops off the local team's sensors.
             struct SatelliteRing
             {
                 uint32_t handle = 0;
                 float radius = 0.0f;
                 RM::Colour colour = {};
+                bool needsDetection = false; // enemy or neutral
             };
             SatelliteRing g_SatelliteRings[RM::kMaxSatelliteRingSlots];
             size_t g_SatelliteRingCount = 0;
@@ -2258,7 +2261,8 @@ namespace BZROpenShim
                     if (!handle)
                         continue;
                     const float dx = pos[0] - centre[0], dz = pos[2] - centre[2];
-                    candidates[found] = {handle, range, RR::SatelliteRingColour(relation)};
+                    candidates[found] = {handle, range, RR::SatelliteRingColour(relation),
+                                         relation == RR::Relation::Enemy || relation == RR::Relation::Neutral};
                     nearest[found].distance = std::sqrt(dx * dx + dz * dz);
                     nearest[found].id = found;
                     ++found;
@@ -2290,11 +2294,24 @@ namespace BZROpenShim
                     g_SatelliteLastScan = tick;
                     ScanSatelliteRings(player);
                 }
+                int playerTeam = -1;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(player) + kGameObjectActualTeamOffset, playerTeam) ||
+                    playerTeam < kGameTeamMin || playerTeam > kGameTeamMax)
+                    return;
                 for (size_t i = 0; i < g_SatelliteRingCount; ++i)
                 {
                     void* const obj = SafeGetObj(g_SatelliteRings[i].handle);
                     float pos[3] = {};
-                    if (!obj || !TryGetGameObjectWorldPosition(obj, pos))
+                    if (!obj || !AliveSeh(obj))
+                        continue;
+                    if (g_SatelliteRings[i].needsDetection)
+                    {
+                        int detected = 0;
+                        if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectIsVisibleOffset, detected) ||
+                            ((static_cast<uint32_t>(detected) >> static_cast<uint32_t>(playerTeam)) & 1u) == 0)
+                            continue;
+                    }
+                    if (!TryGetGameObjectWorldPosition(obj, pos))
                         continue;
                     for (float& v : pos)
                         v = RR::SnapSatelliteCentre(v);
@@ -2646,6 +2663,9 @@ namespace BZROpenShim
             ClearRangeLabels();
             g_MineRingCount = 0;
             g_MineLoggedCount = -1;
+            g_SatelliteRingCount = 0;
+            g_SatelliteLastScan = 0;
+            g_SatelliteLoggedCount = -1;
             g_RadarByOdf.clear();
             g_RangeLogBudget = 64;
             g_Pings.Clear();

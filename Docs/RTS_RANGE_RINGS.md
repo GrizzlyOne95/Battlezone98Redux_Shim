@@ -26,7 +26,7 @@ Multiplayer: local draw only. No game object is created, no network message is s
 
 ## Satellite unit ranges (`SatelliteAllUnitRanges`)
 
-Issue #1106, phase 1. `[Gameplay] SatelliteAllUnitRanges` (Options > Controls > RTS Commands, "Satellite Unit Ranges", off by default, applies live). In satellite view only, a ring at the direct-fire reach (the same `ReadDirectFireSeh` read as `RtsWeaponRange`: Cannon-class weapons, non-ballistic ordnance) of every armed unit the local player may see, selected or not, including gun towers, persons and the piloted vehicle:
+Issue #1106, phase 1. `[Gameplay] SatelliteAllUnitRanges` (Options > Controls > RTS Commands > RTS Overlays, "Satellite Unit Ranges", off by default, applies live). In satellite view only, a ring at the direct-fire reach (the same `ReadDirectFireSeh` read as `RtsWeaponRange`: Cannon-class weapons, non-ballistic ordnance) of every armed unit the local player may see, selected or not, including gun towers, persons and the piloted vehicle:
 
 | Relation | Colour (r, g, b, a) |
 |---|---|
@@ -36,7 +36,7 @@ Issue #1106, phase 1. `[Gameplay] SatelliteAllUnitRanges` (Options > Controls > 
 | Neutral (team 0) | 1.0, 1.0, 1.0, 0.35 |
 
 - **No leak:** enemy and neutral units are ringed only while the local team's bit is set in `GameObject +0x18C` (the detection mask the order lines already use), so a ring never shows a unit the satellite view would hide. Own and allied units are always ringed. Without the relation row every other team counts as enemy (detection still applies).
-- **Cap:** a 100 ms scan of the object list keeps the 48 nearest to the satellite cursor point (the player's position when there is none) in slots `kFirstSatelliteRingSlot`.. (223-270, `kSlotCount` 223 -> 271). Each tick re-reads the kept units' live positions; a dead or removed unit's ring goes at once.
+- **Cap:** a 100 ms scan of the object list keeps the 48 nearest to the satellite cursor point (the player's position when there is none) in slots `kFirstSatelliteRingSlot`.. (223-270, `kSlotCount` 223 -> 271). Each tick re-reads the kept units' live positions and re-checks death and (enemy, neutral) detection, so a ring goes the frame its unit dies or leaves detection.
 - **Cost:** ring centres snap to a 2 m grid (`SnapSatelliteCentre`), so a moving or hovering unit rebuilds its ring (two terrain reads per vertex) only when it crosses a cell.
 - No labels. Hidden with the HUD and outside satellite view. Local draw only, as the other rings: it shows only what the player already detects, so it is not gated in multiplayer.
 - Log: `[RTSRANGE] satellite rings shown=N (armed visible=M)` on change; the config line gains `satellite=0/1`; the bind line gains `relation=0/1`.
