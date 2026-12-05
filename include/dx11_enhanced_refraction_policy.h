@@ -315,19 +315,22 @@ namespace BZROpenShim
         // at every lifecycle edge (decloak, RED off, death or slot reuse,
         // option or profile off, mission end):
         //  - the SceneManager it was made in is gone or replaced, or its
-        //    Entity is no longer proven live: Forget (never write to an
-        //    Entity the scene does not own);
-        //  - still wanted and the arena slot holds the same object
-        //    (sequence +0x15C unchanged): Keep;
-        //  - otherwise Restore, which is only reached with a live Entity.
+        //    Entity is no longer proven live, or it is no longer the same
+        //    unit: Forget (never write to an Entity the scene does not own,
+        //    nor to another unit's Entity that reuses the address and name
+        //    space, e.g. a wreck: putting group 0 back on it would hide it);
+        //  - still wanted: Keep;
+        //  - otherwise Restore.
+        // sameObject: the arena sequence (+0x15C) is unchanged, root+0x94 is
+        // still the recorded Entity and its parent node is still root+0x98.
         // The shell itself is shim-owned: it is destroyed whenever the
         // record ends and the shell is proven live, whatever this returns.
         inline MeshRecordAction DecideMeshRecord(bool stillWanted, bool sameObject, bool entityProven,
                                                  bool sameSceneManager)
         {
-            if (!sameSceneManager || !entityProven)
+            if (!sameSceneManager || !entityProven || !sameObject)
                 return MeshRecordAction::Forget;
-            if (stillWanted && sameObject)
+            if (stillWanted)
                 return MeshRecordAction::Keep;
             return MeshRecordAction::Restore;
         }

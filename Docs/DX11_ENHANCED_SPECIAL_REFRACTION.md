@@ -82,9 +82,12 @@ The unit is resolved fresh every frame: root[0] must be the GameObject's obj76, 
 
 1. Records each SubEntity's material name, `getCastShadows()` and the group the game set this frame.
 2. Assigns `OpenShim/Refraction/Cloak` to every SubEntity, `setCastShadows(false)`, and `setRenderQueueGroup(59)`.
-3. Every following frame: the group is forced back to 59 (the sim re-set it to 0), shadows stay off, and a SubEntity the game re-assigned is recorded as its new original and swapped again.
+3. Every following frame: the group is forced back to 59 (the sim re-set it to 0), shadows stay off, and a SubEntity the game re-assigned is recorded as its new original and swapped again (a name with the `OpenShim/Refraction/` prefix is never recorded as an original).
+4. At Ogre `frameEnded`, every SubEntity still on a refraction material is set back to its original, so the sim frame between two renders sees stock material names; step 3 swaps again at the next `frameStarted`. A record whose unit is no longer provably the same (arena sequence, root+0x94 Entity, root+0x98 node, Entity's parent node) is forgotten instead.
 
-A cloak whose alpha-fade wrapper (root+0x9C) exists keeps the ellipse: the wrapper is editing those materials.
+A cloak whose alpha-fade wrapper (root+0x9C) exists keeps the ellipse: the wrapper is editing those materials. Step 4 is what makes this safe. The wrapper (`FUN_006616a0`, built by the bridge update on a fade) makes one part per SubEntity (`FUN_00662210` -> `FUN_006623e0`) that captures `getByName(getMaterialName(sub))`, clones it once (`FUN_00661f20`, `Material::clone`) to edit alpha, diffuse, ambient, blend and depth write, and sets the clone or, at alpha <= 0.001 (`FUN_00662340`) and in its destructor (`FUN_006622b0`), the captured name back. Had it been built while our material was on, it would have faded a clone of ours and put ours back at the end of the fade.
+
+Ending a record restores only when the unit is the same one (above); otherwise it forgets the record and leaves the Entity alone. Mission end runs the refraction restore before GPU skinning releases its clones.
 
 ### RED Field: a shim-owned shell
 
@@ -92,7 +95,7 @@ A cloak whose alpha-fade wrapper (root+0x9C) exists keeps the ellipse: the wrapp
 
 ### Render queue group 59
 
-Stock uses nothing between 50 (world sprites) and 60 (screen-space cUI widgets and text, `reverse_engineering/notes/redux_scene_ui_boundary_20260921.md` section 3), so group 59 exists only while a refraction mesh is queued. The seam pass now runs at the first group >= 59 (`RefractionPolicy::kSceneSeamGroup`): with a mesh queued that is 59, and the scene copy happens at the start of 59, before the meshes in it draw; without one it is still 60, as before. Group 59 is after every world group except 95 (transparent and fading world meshes, which draw over the refraction and are not in the copy) and before every screen-space group, so the mesh never draws over UI text (a group above 60 would have overwritten group-60 text with the pre-text copy). FXAA still runs at 60, after the meshes, and anti-aliases them. 59 lies inside the Glow mask's `render_scene 10..90`, so both materials carry a `scheme glow` technique with `colour_write off`: a cloaked unit adds nothing to the Glow mask, as stock (group 0) did.
+Stock uses nothing between 50 (world sprites) and 60 (screen-space cUI widgets and text, `reverse_engineering/notes/redux_scene_ui_boundary_20260921.md` section 3), so group 59 holds only refraction meshes. The seam pass now runs at the first group >= 59 (`RefractionPolicy::kSceneSeamGroup`). Ogre keeps a render queue group once it has been created, so after the first refraction mesh of the session group 59 exists (empty or not) and the seam is 59 every frame; before that it is 60, as before. Seaming at an empty 59 instead of 60 is harmless: nothing draws between them. With a mesh queued, the scene copy happens at the start of 59, before the meshes in it draw. Group 59 is after every world group except 95 (transparent and fading world meshes, which draw over the refraction and are not in the copy) and before every screen-space group, so the mesh never draws over UI text (a group above 60 would have overwritten group-60 text with the pre-text copy). FXAA still runs at 60, after the meshes, and anti-aliases them. 59 lies inside the Glow mask's `render_scene 10..90`, so both materials carry a `scheme glow` technique with `colour_write off`: a cloaked unit adds nothing to the Glow mask, as stock (group 0) did.
 
 ### Scene texture and materials
 
@@ -106,8 +109,8 @@ The material script and SM4 shader (`include/dx11_enhanced_refraction_mesh_asset
 
 `RefractionPolicy::DecideMeshRecord` decides, for each record that is not drawn this frame (decloak, RED off, view change to cockpit, slot reused, now mid-fade, option or profile off):
 
-- the SceneManager is gone or another, or the Entity no longer passes the liveness proof: **forget** (nothing is written);
-- otherwise **restore**: the original material names go back on every SubEntity still on a refraction material, cast-shadows goes back, and the group goes back to the value the game last set (`NextGameGroup`). A shell is destroyed whenever its record ends and the shell itself still passes the proof.
+- the SceneManager is gone or another, the Entity no longer passes the liveness proof, or the unit is not the same one (arena sequence changed, root+0x94/+0x98 no longer the recorded Entity/node, or the Entity's parent node is another): **forget** (nothing is written);
+- otherwise **restore**: the original material names go back on every SubEntity still on a refraction material, cast-shadows goes back, and the group goes back to the value the game last set (`NextGameGroup`). A shell is destroyed whenever its record ends and the shell itself still passes the proof and still has the name Ogre gave it at creation.
 
 | Edge | What happens |
 | --- | --- |

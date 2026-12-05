@@ -205,8 +205,10 @@ namespace
 
         Check(DecideMeshRecord(true, true, true, true) == MeshRecordAction::Keep, "still wanted: keep");
         Check(DecideMeshRecord(false, true, true, true) == MeshRecordAction::Restore, "decloak / RED off: restore");
-        Check(DecideMeshRecord(true, false, true, true) == MeshRecordAction::Restore,
-              "slot reused but the old Entity still lives: restore it");
+        Check(DecideMeshRecord(true, false, true, true) == MeshRecordAction::Forget,
+              "slot reused / Entity no longer at root+0x94: forget, never write to another unit's Entity");
+        Check(DecideMeshRecord(false, false, true, true) == MeshRecordAction::Forget,
+              "decloak seen on a different unit at the same address: forget");
         Check(DecideMeshRecord(true, true, false, true) == MeshRecordAction::Forget,
               "dead Entity: forget without touching");
         Check(DecideMeshRecord(false, false, false, true) == MeshRecordAction::Forget, "death: forget");

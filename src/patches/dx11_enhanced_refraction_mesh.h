@@ -25,6 +25,12 @@ namespace BZROpenShim::RefractionMesh
     // `candidates` are the units that passed the visibility rule this frame.
     void Update(const Candidate* candidates, size_t count, bool enabled);
 
+    // Ogre frameEnded: puts the stock materials back on cloaked Entities for
+    // the sim frame (Update swaps again at frameStarted), so game code that
+    // captures SubEntity materials (the fade wrapper FUN_006616a0) never
+    // captures ours. A unit that is no longer provably the same is forgotten.
+    void FrameEnded();
+
     // Drawn with the mesh this frame (no ellipse for it).
     bool Covers(const void* object);
 

@@ -1287,6 +1287,14 @@ namespace BZROpenShim
             RefractionMesh::Update(s_candidates, count, true);
         }
 
+        void MeshFrameEnded()
+        {
+            if (g_ShutdownRequested.load(std::memory_order_acquire))
+                return;
+            std::lock_guard<std::mutex> lock(g_RuntimeMutex);
+            RefractionMesh::FrameEnded();
+        }
+
         // Ogre::FrameListener, laid out to its vtable: frameStarted,
         // frameRenderingQueued, frameEnded, virtual destructor (as
         // local_damage.cpp).
@@ -1299,7 +1307,11 @@ namespace BZROpenShim
                 return true;
             }
             virtual bool frameRenderingQueued(const void*) { return true; }
-            virtual bool frameEnded(const void*) { return true; }
+            virtual bool frameEnded(const void*)
+            {
+                MeshFrameEnded();
+                return true;
+            }
             virtual ~MeshFrameListener() = default;
         };
         MeshFrameListener g_MeshListener;

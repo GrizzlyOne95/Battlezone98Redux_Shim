@@ -154,6 +154,7 @@ namespace BZROpenShim::RefractionMesh
             FnGetSrv getSrv = nullptr;
             FnVertexDataAt vertexDataByTrackHandle = nullptr;
             FnFindElement findElementBySemantic = nullptr;
+            FnStringRef movableName = nullptr;
         };
         OgreApi g_ogre;
         bool g_apiResolved = false;
@@ -174,6 +175,7 @@ namespace BZROpenShim::RefractionMesh
             unsigned gameGroup = 0;
             // RED Field: the shim-owned shell.
             void* shell = nullptr;
+            std::string shellName; // checked again before destroyEntity
             bool seen = false;
             bool ended = false;
         };
@@ -276,6 +278,8 @@ namespace BZROpenShim::RefractionMesh
             o.vertexDataByTrackHandle = Resolve<FnVertexDataAt>("?getVertexDataByTrackHandle@Mesh@Ogre@@QAEPAVVertexData@2@G@Z");
             o.findElementBySemantic = Resolve<FnFindElement>(
                 "?findElementBySemantic@VertexDeclaration@Ogre@@UBEPBVVertexElement@2@W4VertexElementSemantic@2@G@Z");
+            o.movableName = Resolve<FnStringRef>(
+                "?getName@MovableObject@Ogre@@UBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
             HMODULE renderer = GetModuleHandleW(L"RenderSystem_Direct3D11.dll");
             if (renderer)
             {
@@ -292,7 +296,7 @@ namespace BZROpenShim::RefractionMesh
                              o.materialManager && o.getMaterial && o.loadResource && o.supportedTechniques &&
                              o.techniqueAt && o.passAt && o.textureUnitByName && o.setTexture && o.texturePtr &&
                              o.textureManager && o.createManual && o.removeResource && o.getTex2D && o.getSrv &&
-                             o.vertexDataByTrackHandle && o.findElementBySemantic &&
+                             o.vertexDataByTrackHandle && o.findElementBySemantic && o.movableName &&
                              OgreEntityLiveness::Available();
             return g_apiAvailable;
         }
@@ -385,6 +389,31 @@ namespace BZROpenShim::RefractionMesh
         {
             return sceneManager && entity && OgreEntityLiveness::IsOgreEntityObject(entity) &&
                    OgreEntityLiveness::EntityProvenLive(sceneManager, entity);
+        }
+
+        // Still the unit the record was made for: same arena sequence,
+        // root+0x94 still the recorded Entity, root+0x98 still its node and
+        // the Entity's parent. An address and name proof alone would accept
+        // another unit's Entity (a wreck) created at the freed address.
+        bool SameUnit(const Record& record)
+        {
+            UnitView view;
+            void* obj76 = nullptr;
+            if (!Hooks::TryGetGameObjectObj76(record.object, obj76) || !obj76)
+                return false;
+            auto* base = static_cast<uint8_t*>(record.object);
+            void* root = nullptr;
+            void* rootObj76 = nullptr;
+            if (!ReadPointerSeh(base + kGameObjectRootOffset, root) || !IsPointerShaped(root) ||
+                !ReadPointerSeh(static_cast<uint8_t*>(root) + kRootObj76Offset, rootObj76) || rootObj76 != obj76 ||
+                !ReadPointerSeh(static_cast<uint8_t*>(root) + kRootEntityOffset, view.entity) ||
+                !ReadPointerSeh(static_cast<uint8_t*>(root) + kRootNodeOffset, view.node) ||
+                !ReadU32Seh(base + LiveObjectGate::kGameObjectSequenceOffset, view.sequence))
+                return false;
+            if (view.sequence != record.sequence || view.entity != record.entity || view.node != record.node)
+                return false;
+            g_stage = "same-unit-node";
+            return g_ogre.parentSceneNode(record.entity) == record.node;
         }
 
         // ---- materials and scene texture ---------------------------------
@@ -624,7 +653,8 @@ namespace BZROpenShim::RefractionMesh
             {
                 void* sub = g_ogre.subEntityAt(record.entity, i);
                 const std::string* name = sub ? g_ogre.subEntityMaterialName(sub) : nullptr;
-                if (!name || name->empty())
+                // No stock name to restore (a clone of ours left on it).
+                if (!name || name->empty() || Assets::IsRefractionMaterialName(*name))
                     return false;
                 record.originals[i] = *name;
             }
@@ -659,7 +689,10 @@ namespace BZROpenShim::RefractionMesh
                     return false;
                 if (*name == material)
                     continue;
-                record.originals[i] = *name;
+                // A clone of ours (a fade wrapper built while ours was on) is
+                // never a stock material; keep the recorded original.
+                if (!Assets::IsRefractionMaterialName(*name))
+                    record.originals[i] = *name;
                 g_ogre.subEntitySetMaterialName(sub, material, group);
                 reassigned = true;
             }
@@ -706,6 +739,8 @@ namespace BZROpenShim::RefractionMesh
             record.shell = g_ogre.createEntity(record.sceneManager, *mesh);
             if (!record.shell)
                 return false;
+            if (const std::string* name = g_ogre.movableName(record.shell))
+                record.shellName = *name;
             g_stage = "share-skeleton";
             if (g_ogre.hasSkeleton(record.entity) && g_ogre.hasSkeleton(record.shell))
                 g_ogre.shareSkeleton(record.shell, record.entity);
@@ -748,10 +783,17 @@ namespace BZROpenShim::RefractionMesh
         void DestroyShell(Record& record, void* sceneManager)
         {
             g_stage = "destroy-shell";
-            if (record.shell && sceneManager && record.sceneManager == sceneManager &&
+            if (record.shell && sceneManager && record.sceneManager == sceneManager && !record.shellName.empty() &&
                 EntityProven(sceneManager, record.shell))
-                g_ogre.destroyEntity(sceneManager, record.shell);
+            {
+                // The proof maps the live name back to the pointer; the name
+                // must also still be the one Ogre gave our shell.
+                const std::string* name = g_ogre.movableName(record.shell);
+                if (name && *name == record.shellName)
+                    g_ogre.destroyEntity(sceneManager, record.shell);
+            }
             record.shell = nullptr;
+            record.shellName.clear();
         }
 
         // Ends a record: restore (proven Entity) or forget, per
@@ -764,8 +806,9 @@ namespace BZROpenShim::RefractionMesh
             const bool sameSceneManager = sceneManager && record.sceneManager == sceneManager;
             g_stage = "end-proof";
             const bool proven = sameSceneManager && EntityProven(sceneManager, record.entity);
+            const bool sameObject = proven && SameUnit(record);
             const RefractionPolicy::MeshRecordAction action =
-                RefractionPolicy::DecideMeshRecord(false, true, proven, sameSceneManager);
+                RefractionPolicy::DecideMeshRecord(false, sameObject, proven, sameSceneManager);
             if (record.kind == SpecialKind::Cloak && action == RefractionPolicy::MeshRecordAction::Restore)
                 RestoreCloak(record);
             if (record.kind == SpecialKind::RedField)
@@ -894,6 +937,43 @@ namespace BZROpenShim::RefractionMesh
             g_stage = "idle";
         }
 
+        // frameEnded: the cloak material is only worn while Ogre renders.
+        // The sim frame between two renders sees the stock (or GPU-skinning
+        // clone) names, so the alpha-fade wrapper FUN_006616a0 that the
+        // bridge update builds on decloak captures those, never ours: its
+        // per-SubEntity part (FUN_00662210 -> FUN_006623e0) stores
+        // getByName(getMaterialName(sub)) at +0x04, FUN_00661f20 clones it
+        // once into +0x0C, and its destructor (FUN_006622b0) and the
+        // alpha <= 0.001 branch of FUN_00662340 setMaterialName the +0x04
+        // name back. frameStarted swaps again (MaintainCloak).
+        void FrameEndBody()
+        {
+            void* const sceneManager = Hooks::GetOgreSceneManagerRuntime();
+            const std::string group(kAutodetectGroup);
+            for (Record& record : g_records)
+            {
+                if (record.ended || record.kind != SpecialKind::Cloak)
+                    continue;
+                g_stage = "frame-end-proof";
+                if (!sceneManager || record.sceneManager != sceneManager ||
+                    !EntityProven(sceneManager, record.entity) || !SameUnit(record))
+                {
+                    record.ended = true; // forget: next frameStarted drops it
+                    continue;
+                }
+                g_stage = "frame-end-names";
+                const unsigned count = g_ogre.subEntityCount(record.entity);
+                for (unsigned i = 0; i < count && i < record.originals.size(); ++i)
+                {
+                    void* sub = g_ogre.subEntityAt(record.entity, i);
+                    const std::string* name = sub ? g_ogre.subEntityMaterialName(sub) : nullptr;
+                    if (name && Assets::IsRefractionMaterialName(*name) && !record.originals[i].empty())
+                        g_ogre.subEntitySetMaterialName(sub, record.originals[i], group);
+                }
+            }
+            g_stage = "idle";
+        }
+
         void RestoreBody()
         {
             void* const sceneManager = Hooks::GetOgreSceneManagerRuntime();
@@ -999,6 +1079,13 @@ namespace BZROpenShim::RefractionMesh
         g_candidateCount = 0;
         if (g_latchedOff && !g_records.empty())
             Guarded(RestoreBody, "restore");
+    }
+
+    void FrameEnded()
+    {
+        if (g_latchedOff || g_records.empty() || !g_apiAvailable)
+            return;
+        Guarded(FrameEndBody, "frame end");
     }
 
     bool Covers(const void* object)

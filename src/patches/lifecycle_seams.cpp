@@ -636,9 +636,11 @@ namespace BZROpenShim
                 PilotFlashlightNotifyMissionRunStateChanged(false);
                 FogWakeNotifyMissionRunStateChanged(false);
                 GpuInstancingNotifyMissionRunStateChanged(false);
+                // Refraction first: it puts back the material names GPU
+                // skinning's clones carry before skinning releases them.
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
-                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
                 NotifyExuMissionSimulationState(false);
                 NativeHud::Runtime::ResetMission();
