@@ -6,6 +6,7 @@
 #include "patcher.h"
 #include <Windows.h>
 #include <atomic>
+#include <intrin.h>
 #include <cstdint>
 
 // Wraps the GAS sound record creator 0x0043AF00, the only place a sound record
@@ -51,20 +52,22 @@ namespace BZROpenShim::Hooks
                                     PAGE_EXECUTE_WRITECOPY)) != 0;
         }
 
-        void LogCleared(const uint8_t* record, unsigned mask, const uintptr_t (&cleared)[3])
+        void LogCleared(const uint8_t* record, unsigned mask, const uintptr_t (&cleared)[3], void* creatorCaller)
         {
             const int count = g_ClearedLogged.fetch_add(1) + 1;
             if (count > kLogLimit)
                 return;
-            // Who started the sound: the creator's caller and the one above it.
+            // Who started the sound: the creator's exact caller, then a
+            // best-effort frame walk (frame pointers may be omitted).
             void* frames[3] = {};
             const USHORT captured = RtlCaptureStackBackTrace(1, 3, frames, nullptr);
             char name[GasRecordGuard::kNameFieldSize] = {};
             std::memcpy(name, record + 4, sizeof(name) - 1);
             Log(L"[SOUND] record guard: cleared bad callback(s) mask=0x%X bof=0x%08X mod=0x%08X eof=0x%08X "
-                L"sound=\"%S\" callers=0x%08X,0x%08X,0x%08X%s\n",
+                L"sound=\"%S\" caller=0x%08X walk=0x%08X,0x%08X,0x%08X%s\n",
                 mask, static_cast<unsigned>(cleared[0]), static_cast<unsigned>(cleared[1]),
                 static_cast<unsigned>(cleared[2]), name,
+                static_cast<unsigned>(reinterpret_cast<uintptr_t>(creatorCaller)),
                 captured > 0 ? static_cast<unsigned>(reinterpret_cast<uintptr_t>(frames[0])) : 0u,
                 captured > 1 ? static_cast<unsigned>(reinterpret_cast<uintptr_t>(frames[1])) : 0u,
                 captured > 2 ? static_cast<unsigned>(reinterpret_cast<uintptr_t>(frames[2])) : 0u,
@@ -100,7 +103,7 @@ namespace BZROpenShim::Hooks
                 const unsigned mask = GasRecordGuard::ClearBadCallbacks(
                     static_cast<uint8_t*>(record), IsExecutableImage, cleared);
                 if (mask)
-                    LogCleared(static_cast<const uint8_t*>(record), mask, cleared);
+                    LogCleared(static_cast<const uint8_t*>(record), mask, cleared, _ReturnAddress());
             }
             return record;
         }
