@@ -11,6 +11,7 @@
 #include "hud_visibility.h"
 #include "kill_ticker.h"
 #include "local_damage.h"
+#include "mp_match_modifiers.h"
 #include "openshim_events.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -450,12 +451,45 @@ namespace BZROpenShim::HudFeedback
             }
         }
 
+        // MP match modifiers (#1107): DAMAGE::value (+0x0C, pinned by the
+        // MpModsDamageValueRead row) is scaled for the outermost DamageAlloc
+        // call only (Building forwards through slot 0x38 and re-enters) and
+        // restored afterwards, since the caller may reuse the DAMAGE for the
+        // next splash receiver. Game thread only.
+        int g_damageDepth = 0;
+        class MatchDamageScale
+        {
+        public:
+            explicit MatchDamageScale(void* damage)
+            {
+                if (g_damageDepth++ != 0 || !damage) return;
+                const float k = MatchModifiers::DamageEntryScale();
+                if (k == 1.0f) return;
+                m_value = reinterpret_cast<float*>(static_cast<uint8_t*>(damage) + 0x0C);
+                m_before = *m_value;
+                *m_value = m_before * k;
+            }
+            ~MatchDamageScale()
+            {
+                --g_damageDepth;
+                if (m_value) *m_value = m_before;
+            }
+            MatchDamageScale(const MatchDamageScale&) = delete;
+            MatchDamageScale& operator=(const MatchDamageScale&) = delete;
+        private:
+            float* m_value = nullptr;
+            float m_before = 0.0f;
+        };
+
         template<size_t Index>
         uint32_t __fastcall DamageHook(void* receiver, void*, void* damage, uint32_t argument)
         {
             auto address = g_originalDamage[Index].load(std::memory_order_acquire);
             while (!address) { YieldProcessor(); address = g_originalDamage[Index].load(std::memory_order_acquire); }
             const auto original = reinterpret_cast<Damage>(address);
+            // Scaled before the HUD's before-sample so its confirmation sees
+            // the value the engine applies.
+            const MatchDamageScale matchScale(damage);
             // Command-fade wake on producer damage; receiver is the
             // distributedObject subobject, complete object at -0x18.
             if (receiver) ContextualHud::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18);
@@ -599,6 +633,11 @@ namespace BZROpenShim::HudFeedback
         return ok && (!kills || killsReady);
     }
 
+    bool DamageEntryReady()
+    {
+        return g_damageReady.load(std::memory_order_acquire);
+    }
+
     const char* UnavailableReason()
     {
         return !IsCompatibleGameVersion()
@@ -616,7 +655,8 @@ namespace BZROpenShim::HudFeedback
         // The command fade's producer-damage wake and the localized damage
         // scorch need the damage adapters alone (no event subscription, no
         // reticle draw).
-        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage();
+        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage() ||
+            MatchModifiers::WantsDamageEntry();
         if (!needsReticle && !kills && !production) return;
         const Settings settings = ReadSettings();
         if (!IsCompatibleGameVersion()) return;

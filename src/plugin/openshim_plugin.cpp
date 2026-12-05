@@ -96,6 +96,7 @@
 #include "lua_handle_sync_install.h"
 #include "mp_faction_restrict.h"
 #include "mp_any_nation.h"
+#include "mp_match_modifiers.h"
 #include "mp_ready_diagnostic.h"
 #include "BZROpenShim.h"
 #include "openshim_sdk_provider.h"
@@ -197,6 +198,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // host button, a separate "anyNation" lobby key, client-side list rebuild.
     // [Fixes] AnyNationToggle = 0 installs nothing.
     PATCH_STAGE(BZROpenShim::AnyNation::InstallAnyNationToggleIfPossible());
+
+    // Host-set MP scrap / damage multipliers (#1107): four scrap sites and the
+    // damage scale, synced through the same lobby-data hooks as Any Nation.
+    // Stock unless the host picks other values and every peer runs this build.
+    PATCH_STAGE(BZROpenShim::MatchModifiers::InstallMatchModifiersIfPossible());
 
     // Shorter options-screen resolution list. Needs the patches.json
     // resolves, so it runs after the patcher; the options screen is built

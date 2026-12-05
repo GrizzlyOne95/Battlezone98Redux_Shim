@@ -3476,6 +3476,12 @@
       "identity": "GOG Redux 2.2.301 two `push 0x00795D70` immediates (click callbacks) passed to the AnyNationButton widget constructor 0x007C3E30 at 0x00797B26; 0x00795D70 is the nullsub thunk (cmp [0x0094555C],0 / call 0x00417C60 = push ebp,mov ebp,esp,push ecx,mov [ebp-4],ecx,mov esp,ebp,pop ebp,ret). mp_any_nation.cpp rewrites both imm32 to its own cdecl handler, exactly as the sniper button passes 0x00795ED0. Bytes read from the shipped image 2026-11-09."
     },
     {
+      "name": "LobbyScreenSlotRead",
+      "address": "0x00795D70",
+      "expected": "55 8B EC 83 3D 5C 55 94 00 00 74 0B 8B 0D 5C 55 94 00 E8 D9 1E C8 FF 5D C3",
+      "identity": "GOG Redux 2.2.301 FUN_00795D70, the cUI_Multiplayer_Create button nullsub thunk (whole body, bytes read from the shipped image 2026-12-05): `push ebp / mov ebp,esp / cmp dword [0x0094555C],0 / je +0x0B / mov ecx,[0x0094555C] / call 0x00417C60 / pop ebp / ret`. 0x0094555C is the live staging-screen singleton (MultiCreateScreenSlot); the sibling button thunks 0x00795BF0 (Back) and 0x00795C10 (Launch) test the same slot. The guard pins both abs32 operands; LobbyData::EnsureHooks (mp_any_nation.cpp) takes the slot address from the cmp operand at +5, so LobbyData::LiveScreen and Any Nation stand down on any other layout instead of reading a hard-coded address."
+    },
+    {
       "name": "AnyNationLobbyRecord",
       "address": "0x0056F900",
       "expected": "55 8B EC 51 89 4D FC 6A 00 8B 45 FC 83 C0 28",
@@ -3486,6 +3492,42 @@
       "address": "0x007C44A0",
       "expected": "55 8B EC 6A FF 68 A8 8F 84 00 64 A1 00 00 00 00",
       "identity": "GOG Redux 2.2.301 FUN_007C44A0, __thiscall(widget, std::string text by value) ret 0x18: forwards the text to the widget's child via vtable +0x3C. The sniper toggle labels itself with it at 0x0079BA34. Bytes read from the shipped image 2026-11-09."
+    },
+    {
+      "name": "MpModsScrapScavengerA",
+      "address": "0x005C295D",
+      "expected": "E8 3E 27 FF FF E8 09 01 FB FF 85 C0 74 08 8B 4D F4 D1 E1 89 4D F4 8B 55 F4",
+      "identity": "GOG Redux 2.2.301 FUN_005C2720 Scavenger::Simulate, first unload (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `call UnloadScrap 0x005B50A0 / call Net_IsNetGame 0x00572A70 / test eax,eax / je +8 / mov ecx,[ebp-0x0C] / shl ecx,1 / mov [ebp-0x0C],ecx / mov edx,[ebp-0x0C]`, then push edx ... Team::AddScrap 0x005E1010. One of the only four UnloadScrap callers. mp_match_modifiers.cpp replaces the 8-byte mov/shl/mov at +14 (0x005C296B, the stock MP scrap x2) with a call to its stub + 3 NOPs; the je lands right after it."
+    },
+    {
+      "name": "MpModsScrapScavengerB",
+      "address": "0x005C2A92",
+      "expected": "E8 09 26 FF FF E8 D4 FF FA FF 85 C0 74 08 8B 4D F0 D1 E1 89 4D F0 8B 55 F0",
+      "identity": "GOG Redux 2.2.301 FUN_005C2720 Scavenger::Simulate, second unload (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `call UnloadScrap 0x005B50A0 / call Net_IsNetGame 0x00572A70 / test eax,eax / je +8 / mov ecx,[ebp-0x10] / shl ecx,1 / mov [ebp-0x10],ecx / mov edx,[ebp-0x10]`, then push edx ... Team::AddScrap 0x005E1010. One of the only four UnloadScrap callers. mp_match_modifiers.cpp replaces the 8-byte mov/shl/mov at +14 (0x005C2AA0, the stock MP scrap x2) with a call to its stub + 3 NOPs; the je lands right after it."
+    },
+    {
+      "name": "MpModsScrapGotoDrop",
+      "address": "0x005B8315",
+      "expected": "E8 86 CD FF FF E8 51 A7 FB FF 85 C0 74 08 8B 4D F8 D1 E1 89 4D F8 8B 55 F8",
+      "identity": "GOG Redux 2.2.301 FUN_005B8280 ScavGotoDrop::DoNear (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `call UnloadScrap 0x005B50A0 / call Net_IsNetGame 0x00572A70 / test eax,eax / je +8 / mov ecx,[ebp-0x08] / shl ecx,1 / mov [ebp-0x08],ecx / mov edx,[ebp-0x08]`, then push edx ... Team::AddScrap 0x005E1010. One of the only four UnloadScrap callers. mp_match_modifiers.cpp replaces the 8-byte mov/shl/mov at +14 (0x005B8323, the stock MP scrap x2) with a call to its stub + 3 NOPs; the je lands right after it."
+    },
+    {
+      "name": "MpModsScrapDropoff",
+      "address": "0x005C64C9",
+      "expected": "E8 D2 EB FE FF E8 9D C5 FA FF 85 C0 74 08 8B 4D FC D1 E1 89 4D FC 8B 55 FC",
+      "identity": "GOG Redux 2.2.301 FUN_005C6490 ScrapDropoff::GivePower (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `call UnloadScrap 0x005B50A0 / call Net_IsNetGame 0x00572A70 / test eax,eax / je +8 / mov ecx,[ebp-0x04] / shl ecx,1 / mov [ebp-0x04],ecx / mov edx,[ebp-0x04]`, then push edx ... Team::AddScrap 0x005E1010. One of the only four UnloadScrap callers. mp_match_modifiers.cpp replaces the 8-byte mov/shl/mov at +14 (0x005C64D7, the stock MP scrap x2) with a call to its stub + 3 NOPs; the je lands right after it."
+    },
+    {
+      "name": "MpModsDamageScale",
+      "address": "0x004AAD3F",
+      "expected": "F3 0F 10 85 04 FF FF FF F3 0F 59 05 70 28 8A 00 F3 0F 5E 05 64 28 8A 00 F3 0F 11 85 04 FF FF FF",
+      "identity": "GOG Redux 2.2.301 FUN_004AA630 Craft::DamageAlloc (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `movss xmm0,[ebp-0xFC] / mulss xmm0,[0x008A2870] (7.0f) / divss xmm0,[0x008A2864] (6.0f) / movss [ebp-0xFC],xmm0`, the stock MP damage x7/6. Both constants are shared with many other sites and stay untouched; mp_match_modifiers.cpp rewrites only the mulss disp32 at +0x0C (0x004AAD4B) to a float in openshim.dll (7.0f for the stock value; 6.0f, i.e. x1, while a host-picked value is latched, because that value is applied to every hit at the DamageAlloc entry instead); the divss keeps the stock 6.0f. Clear of unit_damage.cpp's 8-byte detour at 0x004AA6A0."
+    },
+    {
+      "name": "MpModsDamageValueRead",
+      "address": "0x0047E990",
+      "expected": "55 8B EC 8B 45 08 D9 40 0C 5D C3",
+      "identity": "GOG Redux 2.2.301 DAMAGE value getter (bytes read from the shipped image 2026-12-05): `push ebp / mov ebp,esp / mov eax,[ebp+8] / fld dword [eax+0x0C] / pop ebp / ret`. Craft::DamageAlloc loads its working damage through it (call at 0x004AA692, fstp [ebp-0xFC]). Pins DAMAGE::value at +0x0C, which hud_feedback.cpp's DamageAlloc entry adapters scale for the MP match damage multiplier (mp_match_modifiers.cpp). Not patched."
     },
     {
       "name": "AutoLoadShellGame",

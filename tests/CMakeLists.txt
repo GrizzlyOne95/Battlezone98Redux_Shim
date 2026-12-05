@@ -194,6 +194,7 @@ openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_enti
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
+openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
 openshim_add_test(save_label_policy_tests STD 17 SOURCES save_label_policy_tests.cpp)
 openshim_add_test(database_policy_tests STD 17 SOURCES database_policy_tests.cpp)
 openshim_add_test(campaign_reset_policy_tests STD 14 SOURCES campaign_reset_policy_tests.cpp)

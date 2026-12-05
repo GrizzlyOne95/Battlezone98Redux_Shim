@@ -49,6 +49,7 @@ Native `winmm.dll` shim for Battlezone 98 Redux. This repository owns low-level 
 
 - New gameplay options ship off by default; the player opts in.
 - Balance-changing features run in a network game only when the mission script opts in (an SDK/EXU call), or when the host sets `[Multiplayer] LiftGatesWhenAllOpenShim = 1` and the version handshake reports every peer on the same OpenShim build (`MpGateLiftActive()`, host-authoritative so all peers agree). No other ini setting enables them there. Without either, they stay gated to single player via `IsSinglePlayerSession()`.
+  Exception: the MP match modifiers (scrap/damage, `Docs/MP_MATCH_MODIFIERS.md`) are multiplayer-only by design; the host's explicit pick (lobby button or `[Network]` ini) is their opt-in, applied only when every peer confirms the same active values through the handshake, never via `MpGateLiftActive()`.
 - Campaign Reimagined does not force OpenShim options from Lua; the ini owns them. Exception: gameplay fixes that are gated in multiplayer expose a mission opt-in (e.g. `exu.AllowAiStrandedCredit`), and CR's shared co-op code turns them on globally, because CR always ships OpenShim. Once a mission opts in, the network game ignores the per-player ini value so peers stay in step.
 
 ## Publication routing
