@@ -1815,6 +1815,7 @@ namespace BZROpenShim
             const char* missing = FindUnboundEngineHelperForPatch(patch.name.c_str());
             if (!missing) return false;
             Log(L"[ADDR] %hs stands down: engine helper %hs is unbound\n", patch.name.c_str(), missing);
+            Log(L"[PATCH-STATUS] name=%hs state=failed reason=engine helper %hs unbound\n", patch.name.c_str(), missing);
             MarkPatchOptionFailed(patch.name.c_str());
             return true;
         }), patches.end());
@@ -1858,9 +1859,14 @@ namespace BZROpenShim
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)
                     ScreenFlash::SetPatchInstalled(static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str())));
                 Log(L"[OK]   %hs wrote %u bytes to 0x%08X\n", p.name.c_str(), static_cast<unsigned>(p.payload.size()), p.address);
+                Log(L"[PATCH-STATUS] name=%hs state=applied reason=-\n", p.name.c_str());
             } else {
                 Log(L"[SKIP] %hs address=0x%08X verified=%hs payload=%u\n", p.name.c_str(), p.address, p.verified ? "yes" : "no", static_cast<unsigned>(p.payload.size()));
                 MarkPatchOptionFailed(p.name.c_str());
+                // Feature-gated patches were erased from the list above, so
+                // anything still here that did not write is a real failure.
+                Log(L"[PATCH-STATUS] name=%hs state=failed reason=%hs\n", p.name.c_str(),
+                    p.address == 0 ? "address unresolved" : p.payload.empty() ? "no payload" : !p.verified ? "bytes unverified" : "write rejected");
             }
         }
         // Shared firing sites must be committed before the ODF/presentation

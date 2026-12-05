@@ -8,6 +8,10 @@
 # only watches: no SendInput, no focus changes, no clicks, so it runs with
 # Windows locked. It records whether the workstation was locked (LogonUI.exe).
 #
+# The run as a whole also fails as FAIL-PATCH when the patcher logged a
+# [PATCH-STATUS] state=failed line (an expected patch site did not apply) or
+# logged none at all (fail closed).
+#
 # Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CRASH (new crash dump or
 # the process died), FAIL-STALL (a main-loop stall of -StallFailSeconds or
 # more) or FAIL-LOG. FAIL-LOG means a line in ANY log the run wrote (OpenShim,
@@ -72,8 +76,8 @@ $script:FlagPattern = [regex]::new(
     'attempt to (index|call|compare|perform|concatenate|arith)|\bunhandled\b|\babort|DXGI_ERROR|' +
     'device (removed|hung|reset)|-200527052[0-9]|out of memory|\[WARN\]|\[GPUWATCH\] stall|\bwarning\b',
     'IgnoreCase, Compiled')
-# Handled as markers or stall episodes, not as log findings.
-$script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop)', 'Compiled')
+# Handled as markers, stall episodes or the patchSites section, not as log findings.
+$script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop)|\[PATCH-STATUS\]', 'Compiled')
 $script:TsIso = [regex]::new('(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z', 'Compiled')
 $script:TsLocal = [regex]::new('^\[?(?:[A-Z-]+\] )?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)', 'Compiled')
 $script:TsClock = [regex]::new('^(\d\d):(\d\d):(\d\d):', 'Compiled')
@@ -373,6 +377,23 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         $outside += [pscustomobject]@{ phase = $name; nonAllowlisted = $hits.Count; crashes = $cr.Count }
     }
     $globalReasons = @()
+    # One [PATCH-STATUS] line per patch per apply pass; the last line per name wins.
+    $patchState = [ordered]@{}
+    foreach ($l in $shimLines) {
+        if ($l -match '\[PATCH-STATUS\] name=(.+?) state=(applied|skipped|failed) reason=(.*)$') {
+            $patchState[$Matches[1]] = [pscustomobject]@{ name = $Matches[1]; state = $Matches[2]; reason = $Matches[3].Trim() }
+        }
+    }
+    $patchRows = @($patchState.Values)
+    $patchFailed = @($patchRows | Where-Object { $_.state -eq 'failed' })
+    $patchSites = [ordered]@{
+        applied = @($patchRows | Where-Object { $_.state -eq 'applied' }).Count
+        skipped = @($patchRows | Where-Object { $_.state -eq 'skipped' }).Count
+        failed = $patchFailed.Count
+        failedNames = @($patchFailed | ForEach-Object { "$($_.name) ($($_.reason))" })
+    }
+    if (-not $patchRows.Count) { $globalReasons += 'FAIL-PATCH no patch status lines' }
+    elseif ($patchFailed.Count) { $globalReasons += "FAIL-PATCH $($patchFailed.Count) patch site(s) did not apply: $($patchSites.failedNames -join '; ')" }
     if (-not $tl.planLoaded) { $globalReasons += 'driver never logged "plan loaded" (env var not seen, plan rejected or rows did not bind)' }
     if (@($tl.fails | Where-Object { $_.step -eq 0 }).Count) { $globalReasons += @($tl.fails | Where-Object { $_.step -eq 0 } | ForEach-Object { "FAIL $($_.reason)" }) }
     if (-not $tl.done) { $globalReasons += 'no "[MODESTRESS] done"' }
@@ -397,6 +418,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         exeSha256 = $meta.exeSha256
         shimSha256 = $meta.shimSha256
         allowlist = $NoisePath
+        patchSites = $patchSites
         steps = $results
         logFindings = @($findings | ForEach-Object {
             [pscustomobject]@{ phase = (Get-StepName $_.step $steps); log = $_.log; count = $_.count
