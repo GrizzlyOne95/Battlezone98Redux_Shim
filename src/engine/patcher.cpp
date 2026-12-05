@@ -1626,6 +1626,7 @@ namespace BZROpenShim
         g_CampaignManifestIdEarlyPayload = site.payload;
         g_CampaignManifestIdEarlyAddress = site.address;
         Log(L"[OK]   Campaign Manifest ID wrote 4 bytes to 0x%08X (early, before the campaign INI scan)\n", site.address);
+        Log(L"[PATCH-STATUS] name=Campaign Manifest ID state=applied reason=-\n");
         patches.erase(it);
     }
 
@@ -1830,6 +1831,14 @@ namespace BZROpenShim
         // not yet installed.
         TestInitDelayPoint("ApplyPatches");
         int app = ApplyReduxCompatibilityPatches(patches, compatibilityGate);
+        for (const auto& patch : patches) {
+            if (!IsReduxCompatibilityPatchName(patch.name.c_str())) continue;
+            if (ReduxCompatibilityPatchApplied(patch.name.c_str()))
+                Log(L"[PATCH-STATUS] name=%hs state=applied reason=-\n", patch.name.c_str());
+            else
+                Log(L"[PATCH-STATUS] name=%hs state=failed reason=compatibility guard; see [COMPAT]/[LOCALE]/[BZN]/[TRN] lines\n",
+                    patch.name.c_str());
+        }
         patches.erase(std::remove_if(patches.begin(), patches.end(), [](const HookEngine::PatchDef& patch) {
             return IsReduxCompatibilityPatchName(patch.name.c_str());
         }), patches.end());

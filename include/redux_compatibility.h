@@ -22,6 +22,8 @@ namespace BZROpenShim
     };
 
     bool IsReduxCompatibilityPatchName(const char* name);
+    // True once ApplyReduxCompatibilityPatches has written the named site.
+    bool ReduxCompatibilityPatchApplied(const char* name);
     ReduxCompatibilityGate PrepareReduxCompatibilityGate(bool steam);
 
     // Applies the locale call site on its own, the two ASCII BZN comma-decimal
