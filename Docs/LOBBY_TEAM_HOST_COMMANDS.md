@@ -64,7 +64,7 @@ chat box draws. Kill switch: `OPENSHIM_DISABLE_STAGING_CHAT_COMMANDS=1`.
 
 ## Lobby buttons
 
-`[Network] LobbyTeamButtons = 1` (default off; env `OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS`
+`[Network] LobbyTeamButtons = 1` (default on; 0 turns them off; env `OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS`
 / `OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS`, `BZR_` aliases) adds two buttons.
 Like stock K they are built on every client (ownership is not known yet when
 the screen is built, and `/host` can move it); a click from anyone but the

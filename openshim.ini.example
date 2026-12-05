@@ -2825,8 +2825,8 @@ LobbyBanButton = 1
 ; Host-only "^" / "v" buttons beside the lobby player list: move the
 ; highlighted player one team up or down, swapping with whoever holds that
 ; team (same engine path as /swap; see Docs/LOBBY_TEAM_HOST_COMMANDS.md).
-; Accepted: boolean. Default: OFF. Restart required. Independent of
-; LobbyBanButton; /team and /swap work with this off.
+; Accepted: boolean. Default: ON (0 turns it off). Restart required.
+; Independent of LobbyBanButton; /team and /swap work with this off.
 ; Legacy env aliases: OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS,
 ;                     OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS (inverted),
 ;                     BZR_ENABLE_LOBBY_TEAM_BUTTONS, BZR_DISABLE_LOBBY_TEAM_BUTTONS
@@ -3019,6 +3019,13 @@ RemoteSmoothingMs = 50
 ; Accepted: number 0.25..500 (clamped; hundredths). 1.17 means the stock 7/6.
 ; Default when absent: stock (2 and 1.17). Read each time a lobby is built.
 ; Kill switch: OPENSHIM_DISABLE_MP_MATCH_MODIFIERS=1 (restart required).
+;
+; MpMatchModifiers: host toggle for all of the above (the lobby buttons and the
+; two keys). Accepted: 0/1. Default: 0 (OFF). Read each lobby, no restart.
+; Off: this machine as host builds no Scrap/Damage buttons and publishes
+; nothing; as a guest it still follows and confirms the host's values.
+; Env alias: OPENSHIM_ENABLE_MP_MATCH_MODIFIERS, BZR_ENABLE_MP_MATCH_MODIFIERS.
+MpMatchModifiers = 0
 ; MpScrapMultiplier = 2
 ; MpDamageMultiplier = 1.17
 

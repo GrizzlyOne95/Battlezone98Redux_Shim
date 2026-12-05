@@ -14,7 +14,16 @@ Code: `src/patches/mp_match_modifiers.cpp`; pure logic in
 
 ## Settings
 
-- Lobby buttons "Scrap xN" and "Damage xN" (host clicks cycle; guests see the
+- `[Network] MpMatchModifiers` (default 0 / absent = off; env
+  `OPENSHIM_ENABLE_MP_MATCH_MODIFIERS`, `BZR_` alias): host toggle, read each
+  time a lobby screen is built, no restart. Off: this machine as host builds no
+  Scrap/Damage buttons and publishes nothing (its ini multipliers are ignored);
+  the code sites and handshake still install, so as a guest it follows and
+  confirms the host's values. A guest without the buttons gets one local
+  line in the staging chat when the host's values are not stock, for example
+  `Host match modifiers: Scrap x5, Damage x3`.
+- Lobby UI: two buttons on the host's create-game screen, only when
+  `MpMatchModifiers = 1`. Lobby buttons "Scrap xN" and "Damage xN" (host clicks cycle; guests see the
   host's value and their clicks do nothing). Scrap presets 0.5, 1, 2 (stock),
   3, 5, 10; damage presets 1, 1.17 (stock 7/6), 1.5, 2, 3. A click saves the
   value to the host's `openshim.ini`.

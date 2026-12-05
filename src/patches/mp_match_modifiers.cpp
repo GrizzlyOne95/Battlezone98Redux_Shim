@@ -62,6 +62,7 @@
 #include "mp_match_modifiers_policy.h"
 #include "mp_lobby_data.h"
 
+#include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
@@ -88,6 +89,7 @@ constexpr char kKey[] = "osMatchMods";
 constexpr char kIniSection[] = "Network";
 constexpr char kIniScrap[] = "MpScrapMultiplier";
 constexpr char kIniDamage[] = "MpDamageMultiplier";
+constexpr char kIniEnable[] = "MpMatchModifiers";
 
 // engine_addresses rows: each scrap row starts at the UnloadScrap call; the
 // 8-byte mov/shl/mov sits 14 bytes in.
@@ -160,10 +162,28 @@ int LoadIniCenti(const char* key, int stockCenti)
     return centi;
 }
 
+// Host toggle: [Network] MpMatchModifiers (default 0). Off = this machine as
+// host builds no buttons and publishes nothing; the code sites and handshake
+// stay installed so it can still confirm a host's pick as a guest. Read each
+// time a lobby is built or a button is clicked, so no restart is needed.
+bool HostModifiersEnabled()
+{
+    // OPENSHIM_DISABLE_MP_MATCH_MODIFIERS is the kill switch (nothing installs),
+    // so it is not a spelling of this toggle.
+    if (EnvFlagEnabled("OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") || EnvFlagEnabled("BZR_ENABLE_MP_MATCH_MODIFIERS"))
+        return true;
+    bool enabled = false;
+    if (TryGetUserConfigBool(kIniSection, kIniEnable, enabled))
+        return enabled;
+    return false;
+}
+
+// With the toggle off the host's own picks are stock whatever the ini holds.
 void LoadLocal()
 {
-    g_LocalScrap.store(LoadIniCenti(kIniScrap, Policy::kScrapStock));
-    g_LocalDamage.store(LoadIniCenti(kIniDamage, Policy::kDamageStock));
+    const bool on = HostModifiersEnabled();
+    g_LocalScrap.store(on ? LoadIniCenti(kIniScrap, Policy::kScrapStock) : Policy::kScrapStock);
+    g_LocalDamage.store(on ? LoadIniCenti(kIniDamage, Policy::kDamageStock) : Policy::kDamageStock);
 }
 
 void SaveLocal(const char* key, int centi)
@@ -320,7 +340,7 @@ void HostClick(bool scrap)
 {
     void* svc = nullptr;
     void* screen = LobbyData::LiveScreen(&svc);
-    if (!screen || !svc || !LobbyData::IsHost(svc))
+    if (!screen || !svc || !LobbyData::IsHost(svc) || !HostModifiersEnabled())
         return; // guests see the host's value read-only
     if (scrap)
     {
@@ -362,6 +382,8 @@ void OnCreateScreenBuilt(void* screen)
         LogShimA(LogLevel::Warn, kComponent, "[MPMODS] lobby screen has no Middle_Overlay; no buttons");
         return;
     }
+    if (!HostModifiersEnabled())
+        return; // host toggle off: no buttons (they double as the guest readout)
     char scrapText[48] = {}, damageText[48] = {};
     FormatLabel("Scrap", g_LobbyScrap.load(), scrapText, sizeof(scrapText));
     FormatLabel("Damage", g_LobbyDamage.load(), damageText, sizeof(damageText));
@@ -413,6 +435,30 @@ void OnLobbyPublish(void* svc)
              present ? cur : "<absent>", ok ? "ok" : "FAILED");
 }
 
+// A guest without the Scrap/Damage buttons (MpMatchModifiers = 0 there)
+// still sees the host's non-stock values: one local line in the staging
+// chat. Game thread (lobby read hook). Retried on later reads until the
+// staging chat accepts it.
+static bool g_NoticePending = false;
+
+static void NoticeHostValues(int s, int d)
+{
+    // Buttons on the live lobby screen already show the values.
+    void* const buttons = g_ButtonScreen;
+    const bool labelled = buttons && LobbyData::LiveScreen(nullptr) == buttons;
+    if (labelled || (s == Policy::kScrapStock && d == Policy::kDamageStock))
+    {
+        g_NoticePending = false;
+        return;
+    }
+    char scrap[48] = {}, damage[48] = {}, line[128] = {};
+    FormatLabel("Scrap", s, scrap, sizeof(scrap));
+    FormatLabel("Damage", d, damage, sizeof(damage));
+    std::snprintf(line, sizeof(line), "Host match modifiers: %s, %s", scrap, damage);
+    LobbyChatEchoScope echo;
+    g_NoticePending = !LobbyChatEchoLine(line);
+}
+
 void OnLobbyRead(void* svc, void* info)
 {
     if (!g_CodeInstalled.load())
@@ -460,7 +506,10 @@ void OnLobbyRead(void* svc, void* info)
         LogShimA(LogLevel::Info, kComponent, "[MPMODS] read scrap=%d damage=%d (key %s)", s, d,
                  present ? "present" : "absent");
         RefreshLabels();
+        g_NoticePending = true;
     }
+    if (g_NoticePending)
+        NoticeHostValues(s, d);
 }
 
 // ---- per-frame ----------------------------------------------------------------
