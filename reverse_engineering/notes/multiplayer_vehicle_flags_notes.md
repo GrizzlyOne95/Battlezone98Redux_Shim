@@ -483,14 +483,16 @@ and legacy clients read nothing else, so it stays as is. There is no network
 transfer of source art; flags are matched locally.
 
 - Any flag source larger than 64x32 in either dimension is "high-res". Its
-  legacy mask is still sent as before (aspect-fit into 2:1 instead of
-  stretched; legacy-size sources keep the exact stretch, so every existing
-  payload is byte-identical).
+  legacy mask is still sent exactly as before (stretched to 64x32), so every
+  existing payload is byte-identical. HD art renders the same way as legacy
+  art, only sharper: stretched to the 2:1 flag, set (dark) pixels drawn in
+  the relation colour, the rest transparent. For a rectangular flag, author
+  the art as a filled rectangle, like the legacy flags with a black field.
 - When the flag catalogue loads (lobby), `lobby_ui.cpp` indexes the local flags folder: header
   size probe for every source, legacy mask + FNV hash only for high-res ones.
   A received payload whose hash matches renders that local source as a
   256x128 (sources up to 256 wide-equivalent) or 512x256 smooth-coverage TGA,
-  still white with alpha, on the same 2x1 m quad (built once per hash and cached). Players without the file,
+  on the same 2x1 m quad (built once per hash and cached). Players without the file,
   or on older OpenShim builds, see the 64x32 mask.
 - Materials now use mipmaps (`texture flag.tga 2d unlimited`, clamp).
   Legacy masks: `filtering linear point linear` (unchanged up close, no

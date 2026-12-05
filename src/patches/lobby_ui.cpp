@@ -497,33 +497,12 @@ namespace BZROpenShim
         }
 
         // A source is high-res when it is larger than the legacy 64x32 mask in
-        // either dimension. Legacy-size sources keep the exact stretch-to-64x32
-        // conversion, so every existing flag's payload is unchanged.
+        // either dimension. Every source still converts to its 64x32 network
+        // mask exactly as before, so no existing flag's payload changes.
         static bool IsHighResFlagSourceSize(UINT width, UINT height)
         {
             return width > static_cast<UINT>(kLegacyFlagWidth) ||
                    height > static_cast<UINT>(kLegacyFlagHeight);
-        }
-
-        // High-res sources keep their aspect ratio inside the 2:1 flag quad
-        // (centred, transparent margins) instead of being stretched, so a
-        // 256x256 emblem stays square. Near-2:1 sources fill the quad.
-        static Gdiplus::Rect ComputeFlagSourceDestRect(UINT srcWidth, UINT srcHeight, int dstWidth, int dstHeight)
-        {
-            const Gdiplus::Rect full(0, 0, dstWidth, dstHeight);
-            if (srcWidth == 0 || srcHeight == 0 || !IsHighResFlagSourceSize(srcWidth, srcHeight))
-                return full;
-            const double srcAspect = static_cast<double>(srcWidth) / static_cast<double>(srcHeight);
-            const double dstAspect = static_cast<double>(dstWidth) / static_cast<double>(dstHeight);
-            if (std::fabs(srcAspect - dstAspect) <= dstAspect * 0.02)
-                return full;
-            if (srcAspect > dstAspect)
-            {
-                const int h = (std::max)(1, static_cast<int>(std::lround(dstWidth / srcAspect)));
-                return Gdiplus::Rect(0, (dstHeight - h) / 2, dstWidth, h);
-            }
-            const int w = (std::max)(1, static_cast<int>(std::lround(dstHeight * srcAspect)));
-            return Gdiplus::Rect((dstWidth - w) / 2, 0, w, dstHeight);
         }
 
         // Header-only size probe (PNG/BMP/TGA) so indexing a large flags
@@ -633,8 +612,7 @@ namespace BZROpenShim
                 graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
                 graphics.DrawImage(
                     &original,
-                    ComputeFlagSourceDestRect(
-                        original.GetWidth(), original.GetHeight(), kLegacyFlagWidth, kLegacyFlagHeight),
+                    Gdiplus::Rect(0, 0, kLegacyFlagWidth, kLegacyFlagHeight),
                     0,
                     0,
                     static_cast<INT>(original.GetWidth()),
@@ -738,7 +716,9 @@ namespace BZROpenShim
                 graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
                 graphics.DrawImage(
                     &original,
-                    ComputeFlagSourceDestRect(original.GetWidth(), original.GetHeight(), width, height),
+                    // Stretched to the full 2:1 flag, exactly like the
+                    // legacy conversion, so HD and legacy share one shape.
+                    Gdiplus::Rect(0, 0, width, height),
                     0,
                     0,
                     static_cast<INT>(original.GetWidth()),

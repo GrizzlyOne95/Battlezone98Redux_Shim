@@ -287,7 +287,8 @@ namespace BZROpenShim
             return ok;
         }
 
-        // White texels whose alpha is the high-res coverage, same bottom-left
+        // White texels whose alpha is the high-res coverage, like the legacy
+        // mask (set pixels drawn, the rest transparent). Same bottom-left
         // origin as the legacy TGA (coverage rows are top-down).
         static bool WriteHighResMultiplayerFlagTga(
             const std::filesystem::path& path,
