@@ -473,6 +473,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsScrapHudValues, kShimSettingsScrapHudValues, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD." },
+    { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Show the mission timer at the top center of the screen, where Battlezone 1.5 had it. "
+      "Needs the Legacy Scrap/Pilot HUD, which frees that spot." },
     // Local HUD geometry, so this one is not single-player only.
     { "Radar Size", "Display", "RadarSizeScale", nullptr, 0,
       kShimSettingsRadarScaleValues, kShimSettingsRadarScaleLabels, 5, 0,
@@ -1183,6 +1188,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "In the multiplayer map list, Ctrl+letter jumps to the next map starting with that "
       "letter. Restart required." },
+    // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
+    { "List Wheel Scroll", "General", "MissionListWheelScroll", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "The mouse wheel scrolls the list under the cursor in Instant Action, custom "
+      "campaign and other mission lists. Restart required." },
     { "Net Tuning", "Network", "GovernorTuning", nullptr, 0,
       kShimSettingsGovernorTuningValues, kShimSettingsGovernorTuningValues, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1321,7 +1332,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
-    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "RadarSizeScale", "1.0" },
+    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
@@ -1340,7 +1351,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
-    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
+    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },
     { "D3D11PrimaryMonitor", "0" }, { "ResolutionListFilter", "0" }, { "ResolutionDropdown", "0" },
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },

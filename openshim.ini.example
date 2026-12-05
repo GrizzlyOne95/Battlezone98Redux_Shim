@@ -281,6 +281,15 @@ MapListModeColors = 0
 ; Env override to disable: OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP
 MapListLetterJump = 1
 
+; Mouse wheel scrolls the shell list under the cursor (Instant Action, custom
+; campaign, load/save and other mission lists). Stock only scrolls the Create
+; Game map list; every other list ignores the wheel. Reuses the lists' own
+; scroll routines. Identity-checked; a mismatch stands it down.
+; Accepted: boolean. Default: ON. Restart required.
+; Exposed on the OpenShim Settings page as "List Wheel Scroll".
+; Env override to disable: OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL
+MissionListWheelScroll = 1
+
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
 ; Redux creates its streaming music buffer without DirectSound's GLOBALFOCUS
@@ -1893,6 +1902,14 @@ MultiplayerFlags = 1
 ;   Stock  : Default, 0, Off, False
 ; Default: Legacy.
 ScrapPilotHud = Legacy
+
+; LegacyMissionTimer: draw the mission/cockpit timer at the top center of the
+; screen, where BZ 1.5 drew it, instead of Redux's bottom center. Takes effect
+; only with ScrapPilotHud = Legacy, which moves the scrap/pilot gauge to the top
+; left and frees that spot. Display only, so it applies in network games too.
+; VR keeps its own placement. Toggling either key reverts at runtime.
+; Default: 0.
+LegacyMissionTimer = 0
 
 ; RadarSizeScale: cockpit radar size as a multiple of stock (0.25 - 4.0).
 ; The projection is re-anchored to the backdrop at any scale so the radar mesh
