@@ -5825,10 +5825,10 @@
       "identity": "DayWrecker::DayWrecker(this, a, b), thiscall, RET 8, returns this: calls PowerUp::PowerUp 0x005A79F0 (which stores the PowerUp state block at +0x228), installs the DayWrecker vtables at +0 and +0x18, clears the consumed byte +0x230"
     },
     {
-      "name": "SatelliteMaxZoomCompare",
-      "address": "0x00587E68",
-      "expected": "0F 2F 05 F4 23 87 00 76 10 8B 4D EC",
-      "identity": "comiss xmm0,[max zoom] in the satellite zoom clamp; operand at +3 is the .rdata maximum"
+      "name": "SatelliteMinZoomLoad",
+      "address": "0x00587EBA",
+      "expected": "F3 0F 10 05 00 24 87 00 0F 2F 40 40 76 10",
+      "identity": "movss xmm0,[min zoom]; comiss xmm0,[OverView+0x40] in the satellite zoom clamp (zoom step 0x00587B90); operand at +4 is the .rdata minimum 2.0. A smaller OverView+0x40 is a WIDER view (stock 2.0-8.0, default 4.0), so this floor is the furthest zoom-out"
     },
     {
       "name": "SatellitePanSpeedLoad",
@@ -6735,6 +6735,12 @@
       "address": "0x0043C1C0",
       "expected": "55 8B EC 83 EC 08 C7 45 F8 00 00 00 00 C7 45 FC E8 C2 60 02 EB 12 8B 45 F8 83 C0 01 89 45 F8 8B 4D FC 83 C1 10 89 4D FC 83 7D F8 64 73 17 8B 55 FC 83 7A 0C 00 75 02 EB DD 8B 45 FC C7 40 08 00 00 00 00 EB D1 8B E5 5D C3",
       "identity": "GAS per-frame copy counter reset (called from 0x0043A170): clears the counter of every in-use entry of the 100. Whole function pinned; OpenShim's sound copy pool replaces it"
+    },
+    {
+      "name": "GasCreateRecord",
+      "address": "0x0043AF00",
+      "expected": "55 8B EC 83 EC 1C 56 57 E8 B3 0C 00 00 89 45 14 8B 45 14 50",
+      "identity": "GAS sound record creator, GAS_OBJECT* __cdecl (const char* name, OBJ76* owner, const GAS_CTRL* ctrl, int scratch); both callers (PlayGlobalSound 0x0043AA4F, ShellStartGASEvent 0x0043AB14) push four args and it stores the record in the fourth slot. Allocs (0x0043BBC0), copies the 11-dword template to +0x04 (bof/mod/eof callbacks at +0x24/+0x28/+0x2C), then strcpy's the name unbounded into the 16-byte field at +0x04. No branch lands in the first 16 bytes. OpenShim's sound record guard detours the first 6 bytes (three whole instructions)"
     },
     {
       "name": "LinkCopyPoolBaseA",

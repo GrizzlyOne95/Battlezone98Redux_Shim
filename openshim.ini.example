@@ -3689,8 +3689,8 @@ JumpSnipeCrouch = 1
 OrdnanceVelocityInheritance = 0
 
 ; SatelliteZoomOut / SatellitePanSpeed: satellite view limits as multiples of
-; the stock values (0.25 - 8.0). ZoomOut raises only the maximum zoom, so the
-; closest zoom stays stock. Both are hard-disabled in network games, because
+; the stock values (0.25 - 8.0). ZoomOut 2.0 lets '-' pull out twice as far;
+; the closest zoom stays stock. Both are hard-disabled in network games, because
 ; pulling further out than a stock peer would reveal more of the map than that
 ; peer can see.
 SatelliteZoomOut = 1.0
