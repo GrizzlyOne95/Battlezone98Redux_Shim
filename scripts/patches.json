@@ -5028,6 +5028,12 @@
       "identity": "push 1 alignment for the pilot value string."
     },
     {
+      "name": "CockpitTimerNormalAnchorYLoad",
+      "address": "0x0049A76C",
+      "expected": "8B 85 78 FF FF FF 89 45 B0 EB 58",
+      "identity": "CockpitTimer render (0x0049A3B0) non-VR branch: mov eax,[ebp-0x88] loads the bottom-anchored y (H - 30*sy - digitH), stored to the anchor at [ebp-0x50], then jmp past the VR branch. LegacyMissionTimer rewrites the load to xor eax,eax so the anchor is 0, BZ 1.5 CockpitTimer::Render placement."
+    },
+    {
       "name": "ScriptCanBuild",
       "address": "0x005CB4E0",
       "expected": "55 8B EC 83 EC 08 8B 45 08",
