@@ -152,7 +152,8 @@ entries the window procedure calls (`FUN_005d4fe0` press, `FUN_005d5030` release
 `ModeStressShellMousePress`/`Release`), so they take the stock `cUI_View` hit-test route; no handler is called
 directly. A "hit" control only proves the route: every listed button's click slot is swapped for a recorder
 for that one press and release and put back in the same frame, so a destructive button never runs. A "click"
-control runs its real handler, which must open the screen the row names. The step then backs out to the main
+control runs its real handler, clicked once while every other listed button records, and must open the
+screen the row names. The step then backs out to the main
 menu; `<seconds>` is its time limit. `ui campaign_reset` opens the first stock campaign that has progress
 (the profile needs one), clicks RESET PROGRESS, hit-tests Restart (when built), Erase and Back, and clicks
 Cancel; progress is never reset. Failures log `[MODESTRESS] FAIL ui:<screen>:<control>:<stage>`, with

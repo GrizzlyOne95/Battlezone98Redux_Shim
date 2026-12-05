@@ -39,8 +39,9 @@
 // route; no handler is called directly. A "hit" control only proves routing:
 // every listed button's click slot is swapped for a recorder for that one
 // press/release and restored in the same frame, so destructive buttons (Erase
-// progress) never run. A "click" control runs its real handler and must open
-// the screen the row names. The step then backs out to the main menu. Its
+// progress) never run. A "click" control runs its real handler, once, while
+// the other listed buttons record, and must open the screen the row names.
+// The step then backs out to the main menu. Its
 // rows bind only when the plan has a ui step.
 
 #include "mode_stress_driver.h"
@@ -905,10 +906,34 @@ namespace BZROpenShim
             g_UiLastTryMs = now;
             ++g_UiAttempts;
 
-            if (c.probe == UiProbeKind::Click)
+            // Every other listed button on this screen records instead of
+            // acting, so a misrouted click can never run Erase or Restart.
+            // A Hit target records too; a Click target stays live. Screen
+            // changes are deferred (ShellRequestScreen/ShellBackScreen only
+            // set the manager's transition byte), so the swapped buttons
+            // are still alive when HitProbeSeh restores them.
+            const bool click = c.probe == UiProbeKind::Click;
+            void* buttons[kUiMaxControls] = {};
+            for (size_t i = 0; i < g_UiScreen->count; ++i)
             {
-                if (!InjectClickSeh(x, y))
-                    return UiFail(c.label, "inject", s);
+                if (click && i == g_UiControl)
+                    continue;
+                void* b = i == g_UiControl ? widget : FindWidget(s.screen, g_UiScreen->controls[i].widget);
+                if (b && VtableIsSeh(b, kButtonRtti))
+                    buttons[i] = b;
+            }
+            uint32_t fired = 0;
+            if (!HitProbeSeh(buttons, g_UiScreen->count, x, y, fired))
+                return UiFail(c.label, "inject", s);
+
+            if (click)
+            {
+                if (fired)
+                {
+                    LogShimA(LogLevel::Error, kComponent,
+                             "[MODESTRESS] ui %s click fired=0x%X (bit per registry row)", c.label, fired);
+                    return UiFail(c.label, "wrong-control", s);
+                }
                 char extra[96];
                 std::snprintf(extra, sizeof(extra), "name=%s probe=click attempt=%d x=%d y=%d", c.label,
                               g_UiAttempts, x, y);
@@ -917,17 +942,6 @@ namespace BZROpenShim
                 return;
             }
 
-            // Hit: every listed button on this screen records instead of acting.
-            void* buttons[kUiMaxControls] = {};
-            for (size_t i = 0; i < g_UiScreen->count; ++i)
-            {
-                void* b = i == g_UiControl ? widget : FindWidget(s.screen, g_UiScreen->controls[i].widget);
-                if (b && VtableIsSeh(b, kButtonRtti))
-                    buttons[i] = b;
-            }
-            uint32_t fired = 0;
-            if (!HitProbeSeh(buttons, g_UiScreen->count, x, y, fired))
-                return UiFail(c.label, "inject", s);
             if (fired == (1u << g_UiControl))
             {
                 char extra[96];
@@ -965,16 +979,9 @@ namespace BZROpenShim
                 g_UiSinceMs = 0;
                 return UiNextControl();
             }
-            if (NowMs() - g_UiLastTryMs < kUiRetryMs)
-                return;
-            // Still on the screen it was clicked on: the click did not land.
-            if (ScreenIs(s, g_UiWant))
-            {
-                if (g_UiAttempts >= kUiAttempts)
-                    return UiFail(c.label, "effect", s);
-                SetPhase(Phase::UiProbe);
-                return;
-            }
+            // One click only: its handler ran (or not) through the real route,
+            // and a second click during a slow transition could land on the
+            // next screen.
             if (PhaseTimedOut(kUiScreenTimeoutMs))
                 UiFail(c.label, "effect", s);
         }
@@ -1558,10 +1565,18 @@ namespace BZROpenShim
                 continue;
             hasUi = true;
             const UiScreen* screen = FindUiScreen(step.arg);
-            if (!screen || screen->count == 0 || screen->count > kUiMaxControls)
+            if (!screen)
             {
                 LogShimA(LogLevel::Error, kComponent, "[MODESTRESS] FAIL plan line %d: unknown ui screen %s",
                          step.line, step.arg.c_str());
+                return;
+            }
+            if (screen->count == 0 || screen->count > kUiMaxControls)
+            {
+                LogShimA(LogLevel::Error, kComponent,
+                         "[MODESTRESS] FAIL plan line %d: ui screen %s registers %u controls (need 1 to %u)",
+                         step.line, step.arg.c_str(), static_cast<unsigned>(screen->count),
+                         static_cast<unsigned>(kUiMaxControls));
                 return;
             }
         }
