@@ -88,6 +88,9 @@ namespace BZROpenShim
         // live-capture aid that draws every non-player unit as that kind.
         // The player's own craft keeps its real flags (OwnCraftCue).
         SpecialKind g_DebugForceKind = SpecialKind::None;
+        // DEBUG_FORCE = selfcloak | selfred: the player's own craft only, as
+        // if that special were active (own-craft cue capture aid).
+        SpecialKind g_DebugForceSelfKind = SpecialKind::None;
         int g_ModuleAnchor = 0;
         std::mutex g_RuntimeMutex;
 
@@ -269,9 +272,12 @@ namespace BZROpenShim
                 bool friendly = false;
                 if (kind == SpecialKind::None)
                 {
-                    if (!ReadSpecialFlags(object, flags))
+                    if (isLocal && g_DebugForceSelfKind != SpecialKind::None)
+                        kind = g_DebugForceSelfKind;
+                    else if (!ReadSpecialFlags(object, flags))
                         continue;
-                    kind = RefractionPolicy::DecodeSpecial(flags);
+                    else
+                        kind = RefractionPolicy::DecodeSpecial(flags);
                     if (kind == SpecialKind::None)
                         continue;
                     if (isLocal)
@@ -1225,6 +1231,13 @@ namespace BZROpenShim
         g_DebugForceKind = _stricmp(forceValue, "cloak") == 0 ? SpecialKind::Cloak
                          : _stricmp(forceValue, "red") == 0   ? SpecialKind::RedField
                                                               : SpecialKind::None;
+        g_DebugForceSelfKind = _stricmp(forceValue, "selfcloak") == 0 ? SpecialKind::Cloak
+                             : _stricmp(forceValue, "selfred") == 0   ? SpecialKind::RedField
+                                                                      : SpecialKind::None;
+        if (requested && g_DebugForceSelfKind != SpecialKind::None)
+            LogShimA(LogLevel::Warn, kComponent,
+                "[DX11 Enhanced refraction] DEBUG_FORCE=%s: own craft drawn as if that special were active",
+                forceValue);
         if (requested && g_DebugForceKind != SpecialKind::None)
             LogShimA(LogLevel::Warn, kComponent,
                 "[DX11 Enhanced refraction] DEBUG_FORCE=%s: every non-player unit drawn as that kind; flags and visibility rule ignored (own craft keeps its real flags)",

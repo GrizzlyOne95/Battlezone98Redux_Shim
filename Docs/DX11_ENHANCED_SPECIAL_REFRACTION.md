@@ -41,7 +41,7 @@ The point is that players learn what the effects look like, so they are not limi
 - "Ally" means same team, or `GameObject::IsAlly(localPlayer, unit)` (engine row `RtsPowerIsAlly`, 0x004DB510). Team 0 is never friendly.
 - A non-friendly unit is drawn only when the scene depth test is available (a depth target matching the colour target). Without that test, an enemy bubble would show through terrain.
 - The decoder still needs both bits of a pair, so the 0x400 hide bit on its own (set for other reasons, e.g. multiplayer flags) never lights a unit up.
-- Debug aid: the environment variable `OPENSHIM_DX11_ENHANCED_REFRACTION_DEBUG_FORCE=cloak|red` (no ini key) draws every non-player unit as that kind and ignores the flags and all of these rules (the own craft keeps its real flags and its cue). It only takes effect when the option is on, and it logs one warning at startup. Use it for frame captures only.
+- Debug aid: the environment variable `OPENSHIM_DX11_ENHANCED_REFRACTION_DEBUG_FORCE=cloak|red` (no ini key) draws every non-player unit as that kind and ignores the flags and all of these rules (the own craft keeps its real flags and its cue). `selfcloak|selfred` instead forces only the own craft, to capture its cue in cockpit and external views. It only takes effect when the option is on, and it logs one warning at startup. Use it for frame captures only.
 
 ## Own craft
 
