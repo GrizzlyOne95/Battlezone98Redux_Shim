@@ -635,6 +635,21 @@ extern "C" BZLOADER_API int32_t BZLOADER_CALL BZPlugin_Load(const BZHostApi* hos
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
                           "OpenShim runtime loaded by BZLoader (game=%u)",
                           host->gameId);
+    // Names the binary that actually loaded: dev builds often share the
+    // release FileVersion, so Run-BZRModeStress.ps1 pairs this line with a
+    // hash of plugins\openshim.dll (CR can ship its own copy).
+    {
+        char modulePath[MAX_PATH] = {};
+        HMODULE self = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(&BZPlugin_Load), &self) && self)
+            GetModuleFileNameA(self, modulePath, MAX_PATH);
+        BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
+                              "[BUILD] OpenShim version=\"%s\" module=%s",
+                              BZROpenShim::GetOpenShimBuildVersionTag(),
+                              modulePath[0] ? modulePath : "<unknown>");
+    }
 
     // Create the worker before anything is installed into winmm.dll, but do
     // not let it run yet. The provider tables below hand winmm.dll function

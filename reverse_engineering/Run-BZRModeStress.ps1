@@ -12,6 +12,17 @@
 # [PATCH-STATUS] state=failed line (an expected patch site did not apply) or
 # logged none at all (fail closed).
 #
+# It fails as FAIL-FLAME when an engine-flame [FLAME-CHECK] line reports
+# result=FAIL (a faction flame drew a sprite other than its colour's, e.g. a
+# stale sprite-table handle, #1120/#1124) or the check was unavailable, and
+# fails closed when mission/ia steps ran but no [FLAME-CHECK] line appeared.
+# The script turns faction jet flames on for the game it launches
+# (OPENSHIM_FACTION_JET_FLAMES=1); the shim asserts whenever
+# OPENSHIM_MODE_STRESS_PLAN is set. It fails as FAIL-DLL when
+# plugins\openshim.dll changed between launch and exit (CR's bundled
+# mods\3686673790\openshim.dll can replace it) or openshim.log has no
+# "[BUILD] OpenShim version=" line (a DLL older than this check ran).
+#
 # Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CRASH (new crash dump or
 # the process died), FAIL-STALL (a main-loop stall of -StallFailSeconds or
 # more) or FAIL-LOG. FAIL-LOG means a line in ANY log the run wrote (OpenShim,
@@ -77,7 +88,7 @@ $script:FlagPattern = [regex]::new(
     'device (removed|hung|reset)|-200527052[0-9]|out of memory|\[WARN\]|\[GPUWATCH\] stall|\bwarning\b',
     'IgnoreCase, Compiled')
 # Handled as markers, stall episodes or the patchSites section, not as log findings.
-$script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop)|\[PATCH-STATUS\]', 'Compiled')
+$script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop)|\[PATCH-STATUS\]|\[FLAME-CHECK\]', 'Compiled')
 $script:TsIso = [regex]::new('(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z', 'Compiled')
 $script:TsLocal = [regex]::new('^\[?(?:[A-Z-]+\] )?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)', 'Compiled')
 $script:TsClock = [regex]::new('^(\d\d):(\d\d):(\d\d):', 'Compiled')
@@ -335,6 +346,18 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     $stalls = @($tl.stalls | ForEach-Object {
         [pscustomobject]@{ step = (Get-StepForTime $tl $steps.Count $_.start); ms = $_.ms; resolved = $_.resolved } })
 
+    # [FLAME-CHECK]: once per ODF per mission. "unavailable" lines count as failures.
+    $flameLines = @()
+    foreach ($l in $shimLines) {
+        if ($l -notmatch '\[FLAME-CHECK\]') { continue }
+        $tsm = $script:TsIso.Match($l)
+        $ft = if ($tsm.Success) { [datetime]::Parse($tsm.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]'AdjustToUniversal, AssumeUniversal') } else { $null }
+        $fs = Get-StepForTime $tl $steps.Count $ft
+        $flameLines += [pscustomobject]@{ step = $(if ($null -eq $fs) { 0 } else { $fs })
+            ok = ($l -match 'result=ok\b'); line = ($l -replace '^.*\[FLAME-CHECK\]', '[FLAME-CHECK]').Trim() }
+    }
+
     $results = @()
     for ($i = 1; $i -le $steps.Count; $i++) {
         $s = $steps[$i - 1]
@@ -357,6 +380,12 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         $logHits = @($findings | Where-Object { $_.step -eq $i -and -not $_.allowlisted })
         if ($logHits.Count -and $status -eq 'PASS') { $status = 'FAIL-LOG' }
         if ($logHits.Count) { $reasons += "$($logHits.Count) non-allowlisted log line kind(s)" }
+        $stepFlames = @($flameLines | Where-Object { $_.step -eq $i })
+        $flameFails = @($stepFlames | Where-Object { -not $_.ok })
+        if ($flameFails.Count -and $status -eq 'PASS') { $status = 'FAIL-FLAME' }
+        if ($flameFails.Count) { $reasons += "FAIL-FLAME $($flameFails.Count) flame check(s) failed" }
+        $flames = [ordered]@{ ok = ($stepFlames.Count - $flameFails.Count); fail = $flameFails.Count
+            failing = @($flameFails | ForEach-Object { $_.line }) }
         $holdSeconds = $null
         if ($ev.Contains('ready') -and $ev.Contains('end')) { $holdSeconds = [Math]::Round(($ev['end'] - $ev['ready']).TotalSeconds, 1) }
         $loadSeconds = $null
@@ -364,6 +393,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         $results += [pscustomobject]@{
             index = $i; kind = $s.kind; arg = $s.arg; seconds = $s.seconds; status = $status
             loadSeconds = $loadSeconds; readyToEndSeconds = $holdSeconds; earlyEnd = $ev.Contains('early-end')
+            flames = $flames
             markers = @($ev.Keys | ForEach-Object { "$_@$($ev[$_].ToString('HH:mm:ss.fff'))Z" })
             reasons = $reasons
         }
@@ -394,6 +424,17 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     }
     if (-not $patchRows.Count) { $globalReasons += 'FAIL-PATCH no patch status lines' }
     elseif ($patchFailed.Count) { $globalReasons += "FAIL-PATCH $($patchFailed.Count) patch site(s) did not apply: $($patchSites.failedNames -join '; ')" }
+    $flameOutside = @($flameLines | Where-Object { $_.step -le 0 -and -not $_.ok })
+    if ($flameOutside.Count) { $globalReasons += "FAIL-FLAME $($flameOutside.Count) flame check(s) failed outside the steps" }
+    $loadStepsRan = @($results | Where-Object { $_.kind -in @('mission', 'ia') -and $_.markers -match '^ready@' }).Count
+    if ($loadStepsRan -and -not $flameLines.Count) { $globalReasons += "FAIL-FLAME $loadStepsRan mission/ia step(s) reached ready but no [FLAME-CHECK] line appeared" }
+    # The DLL that ran: hashed before launch and after exit, plus the shim's own startup line.
+    $buildLine = @($shimLines | Where-Object { $_ -match '\[BUILD\] OpenShim version=' } | Select-Object -First 1)
+    $shimBuild = if ($buildLine.Count) { ($buildLine[0] -replace '^.*\[BUILD\] ', '').Trim() } else { $null }
+    $shimAfter = if ($meta.PSObject.Properties['shimSha256After']) { $meta.shimSha256After } else { $null }
+    if (-not $meta.shimSha256 -or -not $shimAfter) { $globalReasons += 'FAIL-DLL plugins\openshim.dll hash not recorded before launch and after exit' }
+    elseif ($meta.shimSha256 -ne $shimAfter) { $globalReasons += "FAIL-DLL plugins\openshim.dll changed during the run ($($meta.shimSha256) -> $shimAfter)" }
+    if (-not $shimBuild) { $globalReasons += 'FAIL-DLL openshim.log has no "[BUILD] OpenShim version=" line (the DLL that ran predates this check)' }
     if (-not $tl.planLoaded) { $globalReasons += 'driver never logged "plan loaded" (env var not seen, plan rejected or rows did not bind)' }
     if (@($tl.fails | Where-Object { $_.step -eq 0 }).Count) { $globalReasons += @($tl.fails | Where-Object { $_.step -eq 0 } | ForEach-Object { "FAIL $($_.reason)" }) }
     if (-not $tl.done) { $globalReasons += 'no "[MODESTRESS] done"' }
@@ -417,6 +458,9 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         workstationLocked = $meta.locked
         exeSha256 = $meta.exeSha256
         shimSha256 = $meta.shimSha256
+        shimSha256After = $shimAfter
+        shimBuild = $shimBuild
+        flames = [ordered]@{ ok = @($flameLines | Where-Object { $_.ok }).Count; fail = @($flameLines | Where-Object { -not $_.ok }).Count }
         allowlist = $NoisePath
         patchSites = $patchSites
         steps = $results
@@ -437,7 +481,10 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     foreach ($r in $results) {
         $extra = if ($r.reasons.Count) { ' - ' + ($r.reasons -join '; ') } else { '' }
         Write-Host ('{0,-10} step {1}/{2} {3} {4}{5}' -f $r.status, $r.index, $results.Count, $r.kind, $r.arg, $extra)
+        if ($r.flames.ok -or $r.flames.fail) { Write-Host ('           flames ok={0} fail={1}' -f $r.flames.ok, $r.flames.fail) }
+        foreach ($fl in $r.flames.failing) { Write-Host "             $fl" }
     }
+    Write-Host "DLL: $(if ($shimBuild) { $shimBuild } else { '<no [BUILD] line>' }) sha256 $($meta.shimSha256) -> $shimAfter"
     foreach ($g in $globalReasons) { Write-Host "FAIL       run: $g" }
     $bad = @($findings | Where-Object { -not $_.allowlisted })
     if ($bad.Count) {
@@ -523,7 +570,7 @@ if ($HeldLockToken) {
 
 $meta = [ordered]@{
     planPath = $PlanPath; renderer = $Renderer; startedLocal = $null; locked = 'unknown'
-    exeSha256 = $null; shimSha256 = $null; timedOut = $false; leftRunning = $false
+    exeSha256 = $null; shimSha256 = $null; shimSha256After = $null; timedOut = $false; leftRunning = $false
     exitedUnexpectedly = $false; exitCode = $null; segments = @(); crashDumps = @(); frameCaptures = @()
 }
 $ogreTouched = $false
@@ -564,6 +611,8 @@ try {
 
     $env:OPENSHIM_MODE_STRESS_PLAN = $PlanPath
     $env:OPENSHIM_SOAK_TELEMETRY = '1'
+    # Faction jet flames on, so every faction route is coloured and checked.
+    $env:OPENSHIM_FACTION_JET_FLAMES = '1'
     if ($FrameCapture) { $env:OPENSHIM_FRAME_CAPTURE = $FrameCapture } else { $env:OPENSHIM_FRAME_CAPTURE = $null }
 
     $meta.exeSha256 = (Get-FileHash -LiteralPath $gameExe -Algorithm SHA256).Hash
@@ -615,6 +664,8 @@ try {
         if ($sawExit -and ((Get-Date) - $exitSince).TotalSeconds -ge 120) { break }
         if ((Get-Date) -ge $deadline) { $meta.timedOut = $true; break }
     }
+    $process.Refresh()
+    if ($process.HasExited -and (Test-Path -LiteralPath $dll)) { $meta.shimSha256After = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash }
     $meta.locked = if ($samples -eq 0) { 'unknown' } elseif ($lockedSamples -eq $samples) { 'all' } elseif ($lockedSamples) { 'partly' } else { 'never' }
     if (-not $process.HasExited) {
         Stop-BZRGame -Id $process.Id -ErrorAction Continue
@@ -660,7 +711,11 @@ try {
         Stop-BZRGame -Id $process.Id -Force -ErrorAction Continue
         $process.Refresh()
     }
-    foreach ($v in @('OPENSHIM_MODE_STRESS_PLAN', 'OPENSHIM_FRAME_CAPTURE', 'OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON')) { Set-Item -Path "env:$v" -Value $null -ErrorAction SilentlyContinue }
+    foreach ($v in @('OPENSHIM_MODE_STRESS_PLAN', 'OPENSHIM_FRAME_CAPTURE', 'OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON', 'OPENSHIM_FACTION_JET_FLAMES')) { Set-Item -Path "env:$v" -Value $null -ErrorAction SilentlyContinue }
+    if ($process -and $process.HasExited -and -not $meta.shimSha256After) {
+        $dllAfter = Join-Path $GameRoot 'plugins\openshim.dll'
+        if (Test-Path -LiteralPath $dllAfter) { $meta.shimSha256After = (Get-FileHash -LiteralPath $dllAfter -Algorithm SHA256).Hash }
+    }
     if ($process -and -not $process.HasExited) {
         # Even -Force failed. Restoring configs under a live game would
         # let its exit save write the test settings back, and dropping the lock

@@ -51,5 +51,59 @@ int main()
           Select(0, Unspecified, true, 'b') == 5, "faction mapping is preserved");
     Check(Select(0, Unspecified, false, 'a') == 0 &&
           Select(0, Unspecified, true, 'x') == 0, "stock fallbacks");
+
+    size_t count = 0;
+    const char* const* names = CandidateNames(1, count);
+    Check(count == 4 && std::string_view(names[0]) == "exhaust_b.0" &&
+          std::string_view(names[1]) == "exhaust_b", "blue tries the stock exhaust_b sprites first");
+    names = CandidateNames(4, count);
+    Check(count == 6 && std::string_view(names[0]) == "cr_exhaust_cca.0", "orange prefers CR's CCA sheet");
+    names = CandidateNames(5, count);
+    Check(count == 6 && std::string_view(names[0]) == "cr_exhaust_blackdog.0", "Black Dog prefers CR's sheet");
+    names = CandidateNames(pink, count);
+    Check(count == 4 && std::string_view(names[0]) == "exhaust_r.0", "RGB's first pass is the red manager");
+    Check(CandidateNames(0, count) == nullptr && count == 0 &&
+          CandidateNames(Unspecified, count) == nullptr, "stock has no candidates");
+
+    FlameCheck nsdf;
+    nsdf.finalColor = 1;
+    nsdf.odfColor = Unspecified;
+    nsdf.factionEnabled = true;
+    nsdf.faction = 'a';
+    nsdf.sprite = "exhaust_b.0";
+    nsdf.expected = "exhaust_b.0";
+    Check(FlameCheckPasses(nsdf), "handle naming the expected sprite passes");
+    nsdf.sprite = "EXHAUST_B.0";
+    Check(FlameCheckPasses(nsdf), "sprite names compare without case");
+    nsdf.sprite = "exhaust_r.0";
+    Check(!FlameCheckPasses(nsdf), "#1124: right colour id, stale handle naming exhaust_r.0 fails");
+    nsdf.sprite = nullptr;
+    Check(!FlameCheckPasses(nsdf), "handle outside the live table fails");
+    nsdf.expected = nullptr;
+    nsdf.usedStockManager = true;
+    Check(FlameCheckPasses(nsdf), "no candidate in the table: designed stock fallback passes");
+    nsdf.usedStockManager = false;
+    Check(!FlameCheckPasses(nsdf), "no candidate in the table but a variant manager drew: fails");
+
+    FlameCheck stock;
+    stock.finalColor = 0;
+    stock.factionEnabled = true;
+    for (char faction : {'a', 'c', 'b'})
+    {
+        stock.faction = faction;
+        Check(!FlameCheckPasses(stock), "faction VFX on, no override, a/c/b on stock fails");
+    }
+    stock.faction = 'a';
+    stock.odfColor = 0;
+    Check(FlameCheckPasses(stock), "explicit ODF default keeps stock");
+    stock.odfColor = Unspecified;
+    stock.exuColor = 2;
+    Check(FlameCheckPasses(stock), "an EXU colour counts as an override");
+    stock.exuColor = 0;
+    stock.factionEnabled = false;
+    Check(FlameCheckPasses(stock), "faction VFX off keeps stock");
+    stock.factionEnabled = true;
+    stock.faction = 'x';
+    Check(FlameCheckPasses(stock), "unknown prefixes stay stock");
     return OpenShimTest::ExitCode();
 }
