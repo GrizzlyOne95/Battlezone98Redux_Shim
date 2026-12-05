@@ -43,6 +43,12 @@
 // the other listed buttons record, and must open the screen the row names.
 // The step then backs out to the main menu. Its
 // rows bind only when the plan has a ui step.
+//
+// qsave / qload run inside the mission the step before left running: they
+// queue the same request as the QuickSave / QuickLoad keys
+// (QuickSave::Request), so the shipped gates apply. qsave waits for
+// Save\quick.sav's write time to change; qload waits for the sim loop to stop
+// and run again. The last step of the chain leaves the mission.
 
 #include "mode_stress_driver.h"
 
@@ -53,6 +59,7 @@
 #include "lan_no_auth.h"
 #include "lan_session.h"
 #include "mode_stress_plan.h"
+#include "quicksave.h"
 #include "shell_screens.h"
 #include "shim_log.h"
 #include "ui_performance.h"
@@ -134,6 +141,9 @@ namespace BZROpenShim
             UiWaitEffect,
             UiCloseWait,
             WaitReady,
+            QSaveWait,
+            QLoadWaitStop,
+            QLoadWaitReady,
             Hold,
             Leave,
             LeaveWaitMenu,
@@ -173,6 +183,12 @@ namespace BZROpenShim
         bool g_MpMapSelected = false;
         uint64_t g_MpSinceMs = 0;    // the current screen/condition first seen
         uint64_t g_MpLastNavMs = 0;  // last map attempt or Back press (throttle)
+
+        // qsave / qload
+        constexpr uint64_t kQuickSaveTimeoutMs = 15000;  // request to quick.sav written
+        constexpr uint64_t kQuickLoadStopTimeoutMs = 15000;  // request to the sim loop stopping
+        bool g_QuickSaveHadFile = false;
+        std::filesystem::file_time_type g_QuickSaveBaseline{};
 
         std::atomic<bool> g_Enabled{false};
         std::atomic<bool> g_Shutdown{false};
@@ -496,6 +512,24 @@ namespace BZROpenShim
             const DWORD size = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
             return size && size < std::size(path) ? std::filesystem::path(path).parent_path().wstring() : L"";
         }
+
+        // Save\quick.sav's last-write time (quicksave.cpp QuickSavePath); false
+        // when it is missing or unreadable.
+        bool QuickSaveWriteTime(std::filesystem::file_time_type& out)
+        {
+            const std::wstring root = GameRoot();
+            if (root.empty())
+                return false;
+            std::error_code error;
+            const auto time = std::filesystem::last_write_time(
+                std::filesystem::path(root) / "Save" / (std::string(QuickSave::kSlotStem) + ".sav"), error);
+            if (error)
+                return false;
+            out = time;
+            return true;
+        }
+
+        bool MissionLive(const Snapshot& s) { return s.runState == Hooks::kBzrRunStateStarted && s.simLoop == 1; }
 
         // What the stock readiness gate (0x00764870) answers. With NoAuthLan on,
         // LAN no-auth detours that gate (lan_no_auth.cpp LocalReady), so the
@@ -1103,9 +1137,76 @@ namespace BZROpenShim
                     g_MpSinceMs = 0;
                     SetPhase(Phase::MpWaitMenu);
                     break;
+                case StepKind::QuickSave:
+                    if (!QuickSave::IsEnabled())
+                        return Fail("qsave: QuickSave disabled", s);
+                    if (!MissionLive(s))
+                        return Fail("qsave: no running mission", s);
+                    g_QuickSaveHadFile = QuickSaveWriteTime(g_QuickSaveBaseline);
+                    QuickSave::Request(true);
+                    SetPhase(Phase::QSaveWait);
+                    break;
+                case StepKind::QuickLoad:
+                {
+                    if (!QuickSave::IsEnabled())
+                        return Fail("qload: QuickSave disabled", s);
+                    if (!MissionLive(s))
+                        return Fail("qload: no running mission", s);
+                    std::filesystem::file_time_type unused{};
+                    if (!QuickSaveWriteTime(unused))
+                        return Fail("qload: no quick.sav", s);
+                    QuickSave::Request(false);
+                    LogStep("load-requested", s);
+                    SetPhase(Phase::QLoadWaitStop);
+                    break;
+                }
                 }
                 return;
             }
+
+            case Phase::QSaveWait:
+            {
+                std::filesystem::file_time_type written{};
+                if (QuickSaveWriteTime(written) && (!g_QuickSaveHadFile || written > g_QuickSaveBaseline))
+                {
+                    g_ReadyMs = NowMs();
+                    LogStep("saved", s);
+                    SetPhase(Phase::Hold);
+                }
+                else if (PhaseTimedOut(kQuickSaveTimeoutMs))
+                {
+                    Fail("qsave: no quick.sav written", s);
+                }
+                return;
+            }
+
+            case Phase::QLoadWaitStop:
+                // QuickLoad sets shell state 8 (quicksave.cpp), which ends the
+                // sim loop before the save loads.
+                if (!MissionLive(s))
+                    SetPhase(Phase::QLoadWaitReady);
+                else if (PhaseTimedOut(kQuickLoadStopTimeoutMs))
+                    Fail("qload: mission did not stop (QuickLoad refused?)", s);
+                return;
+
+            case Phase::QLoadWaitReady:
+                // As WaitReady, but the run state is the load state (8) rather
+                // than STARTED until the save has loaded.
+                if (MissionLive(s))
+                {
+                    g_ReadyMs = NowMs();
+                    LogStep("reloaded", s);
+                    SetPhase(Phase::Hold);
+                }
+                else if (AtMainMenu(s))
+                {
+                    Fail("qload: fell back to the main menu", s);
+                }
+                else if (PhaseTimedOut(kLoadTimeoutMs))
+                {
+                    Fail("qload: sim loop not running after the load timeout", s);
+                }
+                return;
 
             case Phase::MpWaitMenu:
                 if (MenuSettled(s))
@@ -1404,7 +1505,21 @@ namespace BZROpenShim
                     return;
                 }
                 if (NowMs() - g_ReadyMs >= static_cast<uint64_t>(g_Steps[g_Index].seconds) * 1000)
-                    SetPhase(Phase::Leave);
+                {
+                    // A following qsave/qload runs in this mission: no leave.
+                    const bool nextQuick = g_Index + 1 < g_Steps.size() &&
+                                           (g_Steps[g_Index + 1].kind == StepKind::QuickSave ||
+                                            g_Steps[g_Index + 1].kind == StepKind::QuickLoad);
+                    if (nextQuick)
+                    {
+                        LogStep("end", s);
+                        NextStep();
+                    }
+                    else
+                    {
+                        SetPhase(Phase::Leave);
+                    }
+                }
                 return;
 
             case Phase::Leave:
