@@ -398,8 +398,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "DX11 Refraction", "DX11Enhanced", "SpecialRefraction", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Shimmer over friendly cloaked (Phantom VIR) units and a red haze bubble around RED Field units. "
-      "Enemy cloaks never show. DX11 Enhanced only. Restart required." },
+      "Shimmer over cloaked (Phantom VIR) units and a red haze bubble around RED Field units, "
+      "and a screen-edge cue in the cockpit when your own craft runs one. "
+      "DX11 Enhanced only. Restart required." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Flip Model", "Graphics", "DxgiFlipModel", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,

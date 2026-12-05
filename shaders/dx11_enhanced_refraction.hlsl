@@ -11,6 +11,11 @@
 //   1 = Phantom VIR cloak: faint untinted shimmer, strongest at the rim.
 //   2 = RED Field: heat haze, warm red rim, outward ripple ring and brief
 //       scanline/static flicker.
+//   3 = own craft, Phantom VIR, cockpit view: full-screen quad, faint
+//       untinted shimmer on the outer screen edges only.
+//   4 = own craft, RED Field, cockpit view: as 3, plus a faint red edge tint
+//       and the same occasional scanline flicker.
+// Kinds 3/4 are zero over the middle half of the screen (reticle, centre).
 
 cbuffer RefractionDraw : register(b0)
 {
@@ -113,14 +118,55 @@ float4 RedFieldBubble(float2 local, float r, float2 pixel, float strength, float
     return float4(colour, saturate(body) * strength);
 }
 
+// 0 over the middle half of the screen, rising to 1 at the edges (a soft
+// rounded-rectangle vignette; local is -1..1 across the viewport).
+float EdgeMask(float2 local)
+{
+    const float2 a = abs(local);
+    const float2 a2 = a * a;
+    const float box = sqrt(sqrt(a2.x * a2.x + a2.y * a2.y));
+    return smoothstep(0.5, 1.0, box);
+}
+
+float4 SelfEdgeCue(float2 local, float2 pixel, float t, bool red)
+{
+    const float edge = EdgeMask(local);
+    if (edge <= 0.0)
+        discard;
+    const float aspect = gTarget.z / max(gTarget.w, 1.0);
+    float2 offsetPx = Flow(float2(local.x * aspect, local.y) * 3.0, t * 0.8) * edge * 4.0;
+
+    float glitch = 0.0;
+    if (red)
+    {
+        const float slot = floor(t * 10.0);
+        glitch = step(0.94, Hash21(float2(slot, 7.0)));
+        offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 8.0 * edge;
+    }
+
+    float3 colour = SampleScene(pixel + offsetPx);
+    float alpha = edge * 0.6;
+    if (red)
+    {
+        const float3 tint = float3(1.0, 0.18, 0.1);
+        colour = lerp(colour, colour * 0.6 + tint * 0.4, edge * 0.3);
+        const float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));
+        colour *= 1.0 - 0.2 * scan * edge;
+        alpha = edge * 0.75;
+    }
+    return float4(colour, saturate(alpha));
+}
+
 float4 PSMain(VSOut input) : SV_Target
 {
+    const float2 pixel = input.position.xy;
+    const float t = gParams.z;
+    if (gParams.x > 2.5)
+        return SelfEdgeCue(input.local, pixel, t, gParams.x > 3.5);
     const float r = length(input.local);
     if (r >= 1.0)
         discard;
-    const float2 pixel = input.position.xy;
     const float strength = saturate(gParams.y);
-    const float t = gParams.z;
     const float seed = gSeed.x;
     if (gParams.x < 1.5)
         return CloakShimmer(input.local, r, pixel, strength, t, seed);

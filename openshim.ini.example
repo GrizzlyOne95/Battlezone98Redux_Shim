@@ -1622,9 +1622,12 @@ TerrainHdManifest = auto
 FXAA = 1
 
 ; Screen-space refraction for two specials (Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md):
-; a faint untinted shimmer over friendly Phantom VIR (cloaked) units, and a red
-; heat-haze bubble with a ripple ring and brief static around RED Field units.
-; Never reveals an enemy cloak; enemy RED Fields show only in single player.
+; a faint untinted shimmer over Phantom VIR (cloaked) units, and a red heat-haze
+; bubble with a ripple ring and brief static around RED Field units. Your own craft
+; shows the same effect in external views and a screen-edge cue in cockpit view.
+; Shows on every unit in single player. In multiplayer only on friendly units,
+; unless every peer runs the same OpenShim build and the host lifts gates
+; ([Multiplayer] LiftGatesWhenAllOpenShim). Never through terrain.
 ; Accepted: 0/1. Default: OFF. Visual only; DX11 with the Enhanced profile only.
 ; Runs before FXAA when both are on. Restart required.
 ; Exposed on the OpenShim Settings page as "DX11 Refraction".

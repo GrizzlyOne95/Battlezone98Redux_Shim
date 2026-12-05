@@ -5,9 +5,9 @@
 // Pure decisions for the DX11 Enhanced special refraction pass
 // ([DX11Enhanced] SpecialRefraction, src/patches/dx11_enhanced_refraction.cpp,
 // Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md): which special a unit is running,
-// whether the local player may see its effect, and where on screen the effect
-// goes. No Windows, D3D or engine types; host-tested in
-// tests/dx11_enhanced_refraction_policy_tests.cpp.
+// whether the local player may see its effect, how the player's own craft
+// shows it, and where on screen the effect goes. No Windows, D3D or engine
+// types; host-tested in tests/dx11_enhanced_refraction_policy_tests.cpp.
 //
 // Flag bits, GOG Redux 2.2.301 (owner = *(special+0x18), the unit's obj76;
 // the word is obj76+0x14, ObjectLayout kObjStateFlagsOffset):
@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace BZROpenShim
 {
@@ -52,36 +53,62 @@ namespace BZROpenShim
             return unitTeam == localTeam || engineSaysAlly;
         }
 
-        // Either cloak bit alone (0x40000000 ImageRefract active, 0x400 the
-        // hide bit multiplayer flags also honour) marks a hidden unit.
-        constexpr std::uint32_t kAnyCloakBits = 0x40000000u | 0x00000400u;
-
-        // Never reveal what a stock player could not know:
-        //  - the player's own craft is skipped (cockpit view would be a
-        //    full-screen smear, and the view mode is not read);
-        //  - a non-friendly unit with either cloak bit set never draws, of
-        //    any kind;
+        // Who sees an effect (the player is meant to learn what the effects
+        // look like, so they are not limited to friendly units):
+        //  - a friendly unit always draws;
+        //  - a non-friendly unit draws in single player, and in multiplayer
+        //    only while MpGateLiftActive() (every peer on the same OpenShim
+        //    build, host-authoritative so all peers agree);
         //  - a non-friendly unit never draws without a depth test, which is
-        //    what keeps it from showing through terrain;
-        //  - a cloak shows only on friendly units, single or multiplayer;
-        //  - a RED Field (the unit is visible anyway) shows on every unit in
-        //    single player and on friendly units in multiplayer.
-        inline bool ShouldDraw(SpecialKind kind, std::uint32_t stateFlags, bool isLocalPlayerObject, bool friendly,
-                               bool singlePlayer, bool depthTested)
+        //    what keeps it from showing through terrain.
+        // The local player's own craft goes through OwnCraftCue instead.
+        inline bool ShouldDraw(SpecialKind kind, bool friendly, bool singlePlayer, bool mpGateLift,
+                               bool depthTested)
         {
-            if (isLocalPlayerObject)
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
                 return false;
-            if (!friendly && ((stateFlags & kAnyCloakBits) != 0 || !depthTested))
+            if (friendly)
+                return true;
+            if (!depthTested)
                 return false;
-            switch (kind)
-            {
-            case SpecialKind::Cloak:
-                return friendly;
-            case SpecialKind::RedField:
-                return singlePlayer || friendly;
-            default:
-                return false;
-            }
+            return singlePlayer || mpGateLift;
+        }
+
+        // View mode 1 is the cockpit view (the CurrentViewMode global; EXU
+        // GetCameraView reads the same int), as in
+        // weapon_presentation_native_policy.h.
+        constexpr int kCockpitViewMode = 1;
+
+        enum class OwnCraftDraw : std::uint32_t
+        {
+            None = 0,
+            Normal = 1, // external view: the same ellipse as any other unit
+            Edge = 2,   // cockpit view: screen-edge vignette, centre untouched
+        };
+
+        // The local player's own craft with a special active. In cockpit view
+        // the camera sits inside the bubble, so the ellipse would smear the
+        // whole screen; a screen-edge cue replaces it. An unreadable view
+        // mode counts as cockpit, the view where the ellipse would hurt.
+        inline OwnCraftDraw OwnCraftCue(SpecialKind kind, std::optional<int> viewMode)
+        {
+            if (kind != SpecialKind::Cloak && kind != SpecialKind::RedField)
+                return OwnCraftDraw::None;
+            if (!viewMode || *viewMode == kCockpitViewMode)
+                return OwnCraftDraw::Edge;
+            return OwnCraftDraw::Normal;
+        }
+
+        // Shader kind (gParams.x in shaders/dx11_enhanced_refraction.hlsl):
+        // 1/2 the unit ellipses, 3/4 the own-craft screen-edge cues.
+        constexpr float kShaderSelfCloakEdge = 3.0f;
+        constexpr float kShaderSelfRedEdge = 4.0f;
+
+        inline float ShaderKind(SpecialKind kind, bool edge)
+        {
+            if (edge)
+                return kind == SpecialKind::RedField ? kShaderSelfRedEdge : kShaderSelfCloakEdge;
+            return static_cast<float>(static_cast<std::uint32_t>(kind));
         }
 
         // The RED Field bubble is wider than the hull; the cloak hugs it.

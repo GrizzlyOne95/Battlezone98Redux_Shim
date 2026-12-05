@@ -2,8 +2,9 @@
 
 Issue #1111. A render-only, screen-space effect for two specials on the DX11 Enhanced pipeline:
 
-- **Phantom VIR** (ODF class `imagerefract`). Stock hides the unit with no effect at all. With this option, a friendly cloaked unit gets a faint, untinted "predator" shimmer: a soft ellipse over its bounding sphere where the scene behind is pushed around by scrolling noise. The shimmer is strongest just inside the rim and almost zero in the middle.
+- **Phantom VIR** (ODF class `imagerefract`). Stock hides the unit with no effect at all. With this option, a cloaked unit gets a faint, untinted "predator" shimmer: a soft ellipse over its bounding sphere where the scene behind is pushed around by scrolling noise. The shimmer is strongest just inside the rim and almost zero in the middle.
 - **RED Field** (class `radardamper`, radar jamming; the unit stays visible). A wider bubble (1.6x the bounding radius) with rising heat haze, a warm red rim, a ring that ripples outward, and a short scanline/static tear about once every 1.6 s on average.
+- **Own craft.** When the player's own unit runs either special, external views draw the same ellipse as on any other unit; cockpit view draws a screen-edge cue instead (see "Own craft" below).
 
 Nothing in the simulation, network or save state is read for writing or changed.
 
@@ -29,17 +30,34 @@ FXAA only checks the switch and the D3D11 renderer. The profile check here is st
 
 All of these rules are in `include/dx11_enhanced_refraction_policy.h` and tested in `tests/dx11_enhanced_refraction_policy_tests.cpp`.
 
-| Special | Single player | Multiplayer |
-| --- | --- | --- |
-| Phantom VIR | own team and allies only | own team and allies only |
-| RED Field | every unit | own team and allies only |
+The point is that players learn what the effects look like, so they are not limited to friendly units.
 
+| Unit | Single player | Multiplayer, gates lifted | Multiplayer otherwise |
+| --- | --- | --- | --- |
+| Own team and allies | yes | yes | yes |
+| Everyone else | yes | yes | no |
+
+- "Gates lifted" is `OsVersionHandshake::MpGateLiftActive()`: every peer announced the same OpenShim build and the host set `[Multiplayer] LiftGatesWhenAllOpenShim = 1`. It is host-authoritative, so all peers agree. Without it, non-friendly units show no effect, as in stock.
 - "Ally" means same team, or `GameObject::IsAlly(localPlayer, unit)` (engine row `RtsPowerIsAlly`, 0x004DB510). Team 0 is never friendly.
-- The effect never shows on the local player's own craft. Nothing reads the view mode, and in cockpit view the camera is inside the bubble, so drawing it would smear the whole screen.
-- An enemy cloak never shows, so a player can't spot an enemy VIR that stock hides.
-- A non-friendly unit with either cloak bit set (0x40000000 or 0x400) never shows, whatever its kind.
-- A non-friendly unit is drawn only when the scene depth test is available (a depth target matching the colour target). Without that test, an enemy RED Field bubble would show through terrain.
-- Debug aid: the environment variable `OPENSHIM_DX11_ENHANCED_REFRACTION_DEBUG_FORCE=cloak|red` (no ini key) draws every non-player unit as that kind and ignores the flags and all of these rules. It only takes effect when the option is on, and it logs one warning at startup. Use it for frame captures only.
+- A non-friendly unit is drawn only when the scene depth test is available (a depth target matching the colour target). Without that test, an enemy bubble would show through terrain.
+- The decoder still needs both bits of a pair, so the 0x400 hide bit on its own (set for other reasons, e.g. multiplayer flags) never lights a unit up.
+- Debug aid: the environment variable `OPENSHIM_DX11_ENHANCED_REFRACTION_DEBUG_FORCE=cloak|red` (no ini key) draws every non-player unit as that kind and ignores the flags and all of these rules (the own craft keeps its real flags and its cue). It only takes effect when the option is on, and it logs one warning at startup. Use it for frame captures only.
+
+## Own craft
+
+`RefractionPolicy::OwnCraftCue` decides how the local player's own unit shows an active special, using `CurrentViewMode` (engine row; the same int EXU `GetCameraView` reads):
+
+| View | Cue |
+| --- | --- |
+| Cockpit (view mode 1), or the view mode can't be read | screen-edge cue |
+| Any other view (external/third person) | the normal ellipse, like any other unit |
+
+The screen-edge cue is one full-screen quad (shader kinds 3 and 4), drawn after the unit ellipses with no depth test. Its strength is zero over the middle half of the screen and rises along a soft rounded-rectangle vignette to the edges (`EdgeMask` in the shader), so the reticle and the centre are never touched. HUD and cockpit draw after the pass.
+
+- Phantom VIR (kind 3): a subtle untinted shimmer at the edges.
+- RED Field (kind 4): the same, plus a faint red tint at the edges and the occasional scanline flicker of the unit bubble.
+
+In an external view the camera can sit inside or within 0.5 m of a RED Field bubble (1.6x the radius); the projection culls it then, and nothing is drawn for that frame.
 
 ## Where it runs
 
@@ -91,7 +109,7 @@ Set `OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE=1`. It works on its own and do
 
 ## Validation
 
-- `tests/dx11_enhanced_refraction_policy_tests.cpp` (CTest `dx11_enhanced_refraction_policy_tests`) covers the flag decode, the visibility rule and the projection/cull.
+- `tests/dx11_enhanced_refraction_policy_tests.cpp` (CTest `dx11_enhanced_refraction_policy_tests`) covers the flag decode, the visibility rule, the own-craft cue and the projection/cull.
 - `fxc /T vs_5_0 /E VSMain` and `/T ps_5_0 /E PSMain` of `shaders/dx11_enhanced_refraction.hlsl` run in `.github/actions/build-win32/action.yml`.
 - `scripts/run_ini_tests.ps1` pins `DX11Enhanced/SpecialRefraction = 0` in the shipped `openshim.ini`.
-- Live checks, still open: the flag trace, a friendly VIR (shimmer visible, centre almost clean, no tint), an enemy VIR (nothing), a RED Field in SP and MP, cockpit view, FXAA on and off, MSAA on and off.
+- Live checks, still open: the flag trace, a friendly and an enemy VIR in single player (shimmer visible, centre almost clean, no tint), an enemy VIR in multiplayer without the gate lift (nothing), a RED Field in SP and MP, the own-craft cue in cockpit view (edges only, reticle clean) and in an external view, FXAA on and off, MSAA on and off.
