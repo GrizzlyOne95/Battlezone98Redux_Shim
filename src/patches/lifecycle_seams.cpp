@@ -11,6 +11,7 @@
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "mru_class.h"
+#include "techbuilding.h"
 #include "remote_object_smoothing.h"
 #include "scene_mutation_drain.h"
 #include "engine_globals.h"
@@ -654,6 +655,8 @@ namespace BZROpenShim
                 ResetCoopProductionSharing();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
+                // Techbuilding team state, caches and network opt-in too.
+                ResetTechBuildings();
                 // Remote pose holds are mission-scoped too.
                 ResetRemotePoseHolds();
                 // The AIStrandedCredit co-op opt-in is mission scoped too.

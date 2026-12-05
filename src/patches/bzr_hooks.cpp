@@ -72,6 +72,7 @@
 #include "convoy_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "techbuilding.h"
 #include "global_cr_assets.h"
 #include "handle_sequence_check_install.h"
 
@@ -1752,6 +1753,7 @@ namespace BZROpenShim
         InstallMruClassIfPossible();
         InstallConvoyClassIfPossible();
         InstallServiceDepotSupportIfPossible();
+        InstallTechBuildingSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallD3DCompileCacheIfPossible();

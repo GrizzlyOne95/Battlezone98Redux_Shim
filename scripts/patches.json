@@ -6137,6 +6137,84 @@
       "identity": "Producer::StartBuild(typeInfo) thiscall (FUN_005aecb0): returns 0 when the producer is busy (+0x300) or scrap/pilots are short. TraceAIBuildLedger logs failures called from Build_ConstructUnit/Build; first 6 bytes relocated."
     },
     {
+      "name": "BuildingVtable",
+      "address": "0x00876630",
+      "kind": "data",
+      "identity": "RTTI .?AVBuilding@@ primary vtable (plain i76building objects). Slot 15 (+0x3C, 0x0087666C) holds Building::Simulate 0x0047FCB0; the same function sits in slot 15 of the Artifact, Scrap and ScrapSilo vtables, which TechBuilding leaves stock (a techbuilding is a plain Building). TechBuilding wraps slot 15 after checking the RTTI name and the stock pointer."
+    },
+    {
+      "name": "ArmoryUpdateModeList",
+      "address": "0x00472780",
+      "expected": "55 8B EC 83 EC 34 89 4D F4 8B 45 F4",
+      "identity": "Armory::UpdateModeList, thiscall(this), the only copy is Armory vtable slot 23 (0x00875D0C, ArmoryVtable + 0x5C); reads the page arrays at class+0x608/0x660/0x684/0x6A8/0x6CC and fills ModeList obj+0x1A4 (enable mask +0x2C) through ModeList::SetMode. TechBuilding wraps the slot to grey prerequisite-gated entries after the stock code. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "ClosestPower",
+      "address": "0x005CA740",
+      "expected": "55 8B EC 83 EC 2C 83 7D 0C 00 7D 07",
+      "identity": "Shared power-source query, cdecl(const float* pos, int team, uint32 prevSourceHandle) -> handle or 0, plain ret: for team >= 0 keeps prevSource while it lives and Dist3D_Squared(pos, plant) < powerRadius^2 (PowerPlantClass +0x160), else walks the plant vector 0x025CCE7C for a live allied plant in range. Called by CommTower (0x0049BB26, args this+0x108, this+0x174, this+0x238), ShieldTower and TurretCraft (row RtsPowerRuntimePoint). TechBuilding calls it for requirePower. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "ScriptAddPilot",
+      "address": "0x005CAC80",
+      "expected": "55 8B EC 51 8B 45 08 50 E8 33 5F 01",
+      "identity": "ScriptUtils AddPilot(team, n), cdecl, plain ret: Team::GetTeam 0x005E0BC0, Team::AddPilot 0x005E11B0 (clamps to the team maximum), returns Team::GetPilots 0x005E1220. TechBuilding's pilot trickle calls it, so the coop_production_sharing Team::AddPilot detour still sees the change. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "AiPrereqRecompute",
+      "address": "0x0069FEB0",
+      "expected": "55 8B EC 83 EC 0C 0F B6 05 9A 0C 92 00",
+      "identity": "AI prereq availability recompute, cdecl(char team), plain ret 0x0069FFE2: for each prereq id 1..[0x02CEB7FC)-1 clears then sets the bytes at [AiPrereqTable] + id*0x9C + 0x5C/0x6C + team (0x6C = buildable now, read by the planner through 0x006A01F0). Called on every per-team count change. TechBuilding detours it (first 6 bytes relocated, nothing branches into them) and clears +0x6C for prerequisite-gated types after the original. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "LuaBuild",
+      "address": "0x005CC660",
+      "expected": "55 8B EC 83 EC 28 8B 45 08 50 E8 C1",
+      "identity": "ScriptUtils Build(handle, odf, priority), cdecl, plain ret 0x005CC6D0: GameObjectClassFindByName(odf), then SetCommand(AiCmdInfo{priority, 0x15 CMD_BUILD, 0, 0, class}) 0x004DBAF0 (EXU ProducerScrap.cpp notes the same). TechBuilding detours it (first 6 bytes relocated) to let a mission script's build order skip prerequisites. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "LuaBuildAt",
+      "address": "0x005CC6E0",
+      "expected": "55 8B EC 6A FF 68 7C C8 84 00 64 A1",
+      "identity": "ScriptUtils BuildAt(handle, odf, target, priority), cdecl, plain ret 0x005CC7FF: GameObjectClassFindByName(odf), then a CMD_BUILD command with a new anonymous AiPath (a ConstructionRig gets 0x0049CF90 instead). TechBuilding detours it (first 5 bytes relocated) for the same script bypass as LuaBuild. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "GameObjectClassBuild",
+      "address": "0x004E1190",
+      "expected": "55 8B EC 81 EC 18 01 00 00 A1 00 70",
+      "identity": "GameObjectClass::Build, thiscall(ecx = class; transform*, team, independent, sequence, existing), ret 0x14 (0x004E1779); returns the new GameObject. Same function as the GameObjectClass::Build resolve. TechBuilding's production swap forwards to it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TechBuildFinishBuildStructureCall",
+      "address": "0x005AF1FA",
+      "expected": "8B 95 A4 FE FF FF 8B 8A 00 03 00 00 E8 85 1F F3 FF",
+      "identity": "Producer::FinishBuild 0x005AF160, building/turret branch: edx = this ([ebp-0x15C]), ecx = build class [this+0x300], call GameObjectClass::Build at +0x0C (0x005AF206) after pushing 0, -1, 0, team [this+0x174], &transform. TechBuilding redirects the call to its swap thunk. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TechBuildFinishBuildUnitCall",
+      "address": "0x005AF6A9",
+      "expected": "8B 8D A4 FE FF FF 8B 89 00 03 00 00 E8 D6 1A F3 FF",
+      "identity": "Producer::FinishBuild 0x005AF160, unit branch: ecx = this ([ebp-0x15C]), ecx = build class [this+0x300], call GameObjectClass::Build at +0x0C (0x005AF6B5) after pushing 0, -1, 0, team [this+0x174], &transform. TechBuilding redirects the call to its swap thunk. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TechBuildApcSoldierCall",
+      "address": "0x004707B1",
+      "expected": "8B 8D 34 FF FF FF E8 D4 09 07 00",
+      "identity": "APC Simulate 0x0046FFC0 soldier deploy: ecx = [ebp-0xCC] (the APCClass soldierType class), call GameObjectClass::Build at +0x06 (0x004707B7) after pushing 0, -1, 0, the APC's team (interface GetTeam) and &transform. TechBuilding redirects the call to its swap thunk. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "AiUnitTypeAt",
+      "address": "0x006A4040",
+      "expected": "55 8B EC 8B 45 08 50 B9 90 AF 60 02 E8",
+      "identity": "AI unit type i -> record, cdecl(int i): ecx = the class vector at 0x0260AF90 (operand at +8), element i is a pointer whose first dword is the GameObjectClass*, passed to the UnitTypeAttachment lookup 0x006A0A20. Build_ConstructUnit 0x006A4230 reads the class to build the same way (0x006A429E). Count is AiCountsTableSizeB (0x02C00ABC). Read only: TechBuilding maps unit classes to prereq ids for the AI gate. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "AiBuildingTypeLoop",
+      "address": "0x0069F44C",
+      "expected": "8B 4D A4 C1 E1 07 03 0D 1C 10 93 00",
+      "identity": "AI prereq table builder 0x0069F030, building-type loop: record = [0x0093101C] + i*0x80 (operand at +8) for i < [0x009310C4] (AiCountsTableSizeA); the record's ushort at +0 is the prereq id and the ODF name is copied to +0x40 (0x006A12B0; Build_ConstructBuild 0x006A4380 logs +0x40 as the name and passes +0 to ConstructionEnd). Read only: TechBuilding maps building records to prereq ids for the AI gate. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
       "name": "AiFacilitiesUnderConstruction",
       "address": "0x02BFDFB0",
       "kind": "data",

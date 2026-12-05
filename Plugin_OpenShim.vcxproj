@@ -433,6 +433,8 @@
     <ClCompile Include="src\patches\mru_class.cpp" />
     <ClCompile Include="src\patches\convoy_class.cpp" />
     <ClCompile Include="src\patches\service_depot.cpp" />
+    <ClCompile Include="src\patches\techbuilding.cpp" />
+    <ClCompile Include="src\patches\producer_start_build_hook.cpp" />
     <ClCompile Include="src\patches\tracked_vehicle_class.cpp" />
     <ClCompile Include="src\patches\walker_free_head.cpp" />
     <ClCompile Include="src\patches\redux_compatibility.cpp" />
@@ -534,6 +536,9 @@
     <ClInclude Include="include\convoy_class_policy.h" />
     <ClInclude Include="include\service_depot.h" />
     <ClInclude Include="include\service_depot_policy.h" />
+    <ClInclude Include="include\techbuilding.h" />
+    <ClInclude Include="include\techbuilding_policy.h" />
+    <ClInclude Include="include\producer_start_build_hook.h" />
     <ClInclude Include="include\global_cr_assets.h" />
     <ClInclude Include="include\global_cr_assets_policy.h" />
     <ClInclude Include="include\tracked_vehicle_class.h" />
