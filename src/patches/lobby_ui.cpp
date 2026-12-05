@@ -11,6 +11,7 @@
 #include "bzrnet_nickname_policy.h"
 #include "engine_globals.h"
 #include "game_state.h"
+#include "lobby_team_commands.h"
 #include "openshim_ini.h"
 #include "openshim_preset_migration.h"
 #include "openshim_assets.h"
@@ -132,6 +133,12 @@ namespace BZROpenShim
     float g_BanX = 0.0f;
 
     float g_BanY = 0.0f;
+
+    // Host-only team step buttons ("^" / "v") and their hover labels.
+    void* g_TeamUpButtonHost = nullptr;
+    void* g_TeamDownButtonHost = nullptr;
+    void* g_TeamUpLabelHost = nullptr;
+    void* g_TeamDownLabelHost = nullptr;
 
     namespace Hooks
     {
@@ -1485,6 +1492,10 @@ namespace BZROpenShim
                 g_PendingNicknameConfirmationEntry = nullptr;
             g_BanButtonHost = nullptr;
             g_BanLabelHost = nullptr;
+            g_TeamUpButtonHost = nullptr;
+            g_TeamDownButtonHost = nullptr;
+            g_TeamUpLabelHost = nullptr;
+            g_TeamDownLabelHost = nullptr;
             g_FlagButtonHost = nullptr;
             g_FlagButtonHostRight = nullptr;
             g_FlagLabelHost = nullptr;
@@ -2531,6 +2542,26 @@ namespace BZROpenShim
             return false;
         }
 
+        // Host-only ^ / v buttons that step the highlighted player's lobby team.
+        //   openshim.ini  [Network] LobbyTeamButtons = 0   (default OFF)
+        static bool ShouldEnableLobbyTeamButtons()
+        {
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS") ||
+                EnvFlagEnabled("BZR_DISABLE_LOBBY_TEAM_BUTTONS"))
+            {
+                return false;
+            }
+            if (EnvFlagEnabled("OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") ||
+                EnvFlagEnabled("BZR_ENABLE_LOBBY_TEAM_BUTTONS"))
+            {
+                return true;
+            }
+            bool enabled = false;
+            if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyTeamButtons", enabled))
+                return enabled;
+            return false;
+        }
+
         // A plain cUI_View eats every click that lands on it. cUI_View::
         // MousePressed (0x007D2570) walks the parent's children in insertion
         // order, stops at the first one that reports the press as handled, and
@@ -3080,6 +3111,7 @@ namespace BZROpenShim
 
     void __cdecl BanButtonOnClickHost()
     {
+        Log(L"[BAN] Host ban button clicked\n");
         if (!g_BzrPtr_9456D0 || !g_BzrFn_GetSelected)
             return;
         if (g_BzrFn_IsHost && g_BzrFn_IsHost() == 0)
@@ -3115,6 +3147,122 @@ namespace BZROpenShim
         AddBanConfigEntry(idbuf, &name, "host_button");
         KickBannedPlayers("host_button", 0, 0, 0);
         BzrStringFree(&name);
+    }
+
+    namespace
+    {
+        // ^ and v sit in the free column left of the stock W/M/K buttons, on
+        // the Whisper and Mute rows (W/M/K are 48x48 at x, y / y+48 / y+96 in
+        // FUN_007D0770, static analysis); the Ban button keeps the Kick row.
+        constexpr float kTeamButtonX = -48.0f;
+        constexpr float kTeamUpButtonY = 0.0f;
+        constexpr float kTeamDownButtonY = 48.0f;
+
+        // First hover per created button, so a live run shows whether the
+        // mouse reaches the button at all (reset when the buttons are built).
+        bool g_TeamUpHoverLogged = false;
+        bool g_TeamDownHoverLogged = false;
+
+        void TeamStepClickHost(int delta)
+        {
+            Log(L"[LOBBY] Team step button clicked delta=%d\n", delta);
+            LobbyChatEchoScope echo;
+            uint16_t id = 0;
+            if (!ReadLobbySelectedMiniId(id))
+            {
+                LobbyTeamStepSelected(0, delta);  // reports "select a player"
+                return;
+            }
+            LobbyTeamStepSelected(id, delta);
+        }
+    }
+
+    namespace
+    {
+        // 0 = no selection, 1 = player row read, 2 = non-player row, -1 = faulted.
+        // No C++ objects here so the raw reads can sit under SEH.
+        int ReadSelectedRowRaw(uint16_t& outId, int& outType, char* name, size_t nameSize)
+        {
+            __try
+            {
+                void* root = *g_BzrPtr_9456D0;
+                if (!root)
+                    return 0;
+                // GetSelected (0x007CB1A0) is the stock K path: index at list+0x14C,
+                // row 0x0066B170(index), user at row+0x18 (static analysis).
+                void* listObj = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + 0x0C);
+                void* selected = listObj ? g_BzrFn_GetSelected(listObj) : nullptr;
+                if (!selected)
+                    return 0;
+                // Same row filter as the host Ban button: only Steam/GOG user rows.
+                outType = *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(selected) + 0x08);
+                if (outType != 1 && outType != 2)
+                    return 2;
+                // The row is a cUser (miniid +0x28, name std::string +0x2C).
+                outId = *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(selected) + 0x28);
+                const BzrString* s = reinterpret_cast<const BzrString*>(reinterpret_cast<uint8_t*>(selected) + 0x2C);
+                const char* data = BzrStringData(s);
+                size_t n = s->size < nameSize - 1 ? s->size : nameSize - 1;
+                for (size_t k = 0; k < n; ++k)
+                    name[k] = data[k];
+                name[n] = '\0';
+                return 1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+    }
+
+    bool ReadLobbySelectedMiniId(uint16_t& outId)
+    {
+        outId = 0;
+        // 0x009456D0 is written by the W/M/K ctor and never cleared, so it
+        // dangles once the staging screen is gone.
+        if (!g_BzrPtr_9456D0 || !g_BzrFn_GetSelected || !LobbyStagingScreenLive())
+            return false;
+        int type = 0;
+        char name[64] = {};
+        const int r = ReadSelectedRowRaw(outId, type, name, sizeof(name));
+        if (r == 1)
+        {
+            Log(L"[LOBBY] Selected player miniid=%u name=%hs\n", outId, name);
+            return true;
+        }
+        if (r == 2)
+            Log(L"[LOBBY] Selected row type=%d is not a player\n", type);
+        else if (r == -1)
+            Log(L"[LOBBY] Selected row read faulted; ignoring the selection\n");
+        else
+            Log(L"[LOBBY] Selected player: none\n");
+        outId = 0;
+        return false;
+    }
+
+    void __cdecl TeamUpButtonOnClickHost() { TeamStepClickHost(-1); }
+    void __cdecl TeamDownButtonOnClickHost() { TeamStepClickHost(+1); }
+
+    void __cdecl TeamUpButtonOnHoverHost(void* param)
+    {
+        if (!g_TeamUpHoverLogged)
+        {
+            g_TeamUpHoverLogged = true;
+            Log(L"[LOBBY] Team up button: first hover\n");
+        }
+        if (g_BzrFn_LabelState && g_TeamUpLabelHost)
+            g_BzrFn_LabelState(g_TeamUpLabelHost, param);
+    }
+
+    void __cdecl TeamDownButtonOnHoverHost(void* param)
+    {
+        if (!g_TeamDownHoverLogged)
+        {
+            g_TeamDownHoverLogged = true;
+            Log(L"[LOBBY] Team down button: first hover\n");
+        }
+        if (g_BzrFn_LabelState && g_TeamDownLabelHost)
+            g_BzrFn_LabelState(g_TeamDownLabelHost, param);
     }
 
     void __cdecl BanButtonOnClickClient()
@@ -3257,6 +3405,81 @@ namespace BZROpenShim
                     if (g_BzrFn_SetTooltip) g_BzrFn_SetTooltip(g_BanLabelHost, "Ban highlighted player");
                     if (g_BzrFn_LabelState) g_BzrFn_LabelState(g_BanLabelHost, nullptr);
                     g_BzrFn_AddChild(parent, g_BanLabelHost, 0);
+                }
+            }
+        }
+
+        // Every client builds W/M/K (FUN_007D0770), so this hook runs for
+        // guests too; stock K is owner-only through CNetGameLobby::IsOwner
+        // (0x00742CF0) at click time. Ownership is not known yet when this
+        // screen is built (live: owner=0 on the real host), and it can move
+        // with /host, so the ^/v buttons are built like K and the click
+        // handler refuses non-owners.
+        const bool teamButtonsEnabled = ShouldEnableLobbyTeamButtons();
+        if (teamButtonsEnabled)
+            Log(L"[LOBBY] Team step buttons created (owner now=%d) at x=%.0f y=%.0f/%.0f\n",
+                LobbyLocalIsOwner() ? 1 : 0,
+                g_BanX + kTeamButtonX, g_BanY + kTeamUpButtonY, g_BanY + kTeamDownButtonY);
+        if (teamButtonsEnabled)
+        {
+            g_TeamUpHoverLogged = false;
+            g_TeamDownHoverLogged = false;
+            struct TeamButtonSpec
+            {
+                void** button;
+                void** label;
+                const char* text;
+                const char* tooltip;
+                float y;
+                void* onClick;
+                void* onHover;
+            };
+            const TeamButtonSpec specs[] = {
+                { &g_TeamUpButtonHost, &g_TeamUpLabelHost, "^",
+                  "Move highlighted player up one team (swaps if taken)", kTeamUpButtonY,
+                  reinterpret_cast<void*>(TeamUpButtonOnClickHost),
+                  reinterpret_cast<void*>(TeamUpButtonOnHoverHost) },
+                { &g_TeamDownButtonHost, &g_TeamDownLabelHost, "v",
+                  "Move highlighted player down one team (swaps if taken)", kTeamDownButtonY,
+                  reinterpret_cast<void*>(TeamDownButtonOnClickHost),
+                  reinterpret_cast<void*>(TeamDownButtonOnHoverHost) },
+            };
+            for (const TeamButtonSpec& spec : specs)
+            {
+                void* buttonMem = ::operator new(0x1EC, std::nothrow);
+                if (buttonMem)
+                {
+                    std::memset(buttonMem, 0, 0x1EC);
+                    *spec.button = g_BzrFn_ButtonCtor(buttonMem, spec.text,
+                        g_BanX + kTeamButtonX, g_BanY + spec.y, 48.0f, 48.0f, 0x20, parent, 0, 0);
+                    if (*spec.button)
+                    {
+                        if (g_BzrFn_SetTextureOff) g_BzrFn_SetTextureOff(*spec.button, "MultiplayerModeButton_off.png");
+                        if (g_BzrFn_SetTextureOver) g_BzrFn_SetTextureOver(*spec.button, "MultiplayerModeButton_over.png");
+                        if (g_BzrFn_SetTextureOn) g_BzrFn_SetTextureOn(*spec.button, "MultiplayerModeButton_on.png");
+                        if (g_BzrFn_SetButtonLabel) g_BzrFn_SetButtonLabel(*spec.button, spec.text);
+                        g_BzrFn_SetOnClick(*spec.button, spec.onClick);
+                        g_BzrFn_SetOnHover(*spec.button, spec.onHover);
+                        g_BzrFn_AddChild(parent, *spec.button, 0);
+                    }
+                }
+
+                void* labelMem = ::operator new(0x930, std::nothrow);
+                if (labelMem)
+                {
+                    std::memset(labelMem, 0, 0x930);
+                    *spec.label = g_BzrFn_LabelCtor(labelMem, "Lobby", 270.0f, 980.0f, 338.0f, 43.0f,
+                                                    0x8020, parent, 0);
+                    if (*spec.label)
+                    {
+                        if (g_BzrFn_SetTooltip) g_BzrFn_SetTooltip(*spec.label, spec.tooltip);
+                        if (g_BzrFn_LabelState) g_BzrFn_LabelState(*spec.label, nullptr);
+                        // LabelState (0x007CC5C0) only fades the colour at
+                        // +0x91C; the hidden label stays a live 338x43 view
+                        // that would swallow presses under it.
+                        MakeViewInputTransparent(*spec.label);
+                        g_BzrFn_AddChild(parent, *spec.label, 0);
+                    }
                 }
             }
         }

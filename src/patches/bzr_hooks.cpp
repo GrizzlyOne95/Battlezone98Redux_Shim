@@ -1017,6 +1017,7 @@ namespace BZROpenShim
             {"PinDirect3DModulesForShutdown", &PinDirect3DModulesForShutdown},
             {"InstallMultiplayerFlagRenderHookIfPossible", &InstallMultiplayerFlagRenderHookIfPossible},
             {"InstallNicknameTextEntryInputHookIfPossible", &InstallNicknameTextEntryInputHookIfPossible},
+            {"InstallStagingChatCommandHookIfPossible", &InstallStagingChatCommandHookIfPossible},
             {"StartCareerStatsMpSessionWorker", &StartCareerStatsMpSessionWorker},
             {"InstallShieldTowerTeamFilterHookIfPossible", &InstallShieldTowerTeamFilterHookIfPossible},
             {"InstallMineTeamFilterHooksIfPossible", &InstallMineTeamFilterHooksIfPossible},
@@ -1773,6 +1774,8 @@ namespace BZROpenShim
         PinDirect3DModulesForShutdown();
         InstallMultiplayerFlagRenderHookIfPossible();
         InstallNicknameTextEntryInputHookIfPossible();
+        InstallStagingChatCommandHookIfPossible();
+        InstallLobbyShowTeamsIfPossible();
         InstallMultiCreatePreviewFixIfPossible();
         InstallShieldTowerTeamFilterHookIfPossible();
         InstallMineTeamFilterHooksIfPossible();
