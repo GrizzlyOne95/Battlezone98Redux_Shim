@@ -199,6 +199,9 @@ Acceptance:
 - no FAIL-FLAME: every `[FLAME-CHECK]` line is `result=ok`, and the run has at least one when a mission or
   Instant Action step reached ready
 - no FAIL-DLL: `shimSha256` equals `shimSha256After`, and `shimBuild` names the DLL you deployed
+- no FAIL-FIXTURE: every plan map resolves in the target install before launch (loose, Workshop or `.zfs`),
+  and no log has `Could not load` / `No Lua script`. The harness stops the run at the first such line instead
+  of waiting for the load timeout; fix the plan or the install, never the allowlist
 - no FAIL-LOG: every flagged line is either fixed or added to the allowlist with a written reason, never a
   blanket pattern; review any change in allowlisted counts against the previous candidate
 
