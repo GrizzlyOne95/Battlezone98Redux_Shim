@@ -144,8 +144,6 @@ src/patches/shadow_far_distance_hook.cpp:bytes:0x0094EC81
 src/patches/sniper_eject_aim_fix.cpp:0x0094672C
 src/patches/steam_tunnel_join.cpp:bytes:0x0085C683
 src/patches/terrain_zone_guard.cpp:0x008A285C
-src/patches/ui_camera_fixes.cpp:0x008A09B4
-src/patches/ui_camera_fixes.cpp:0x008A09B8
 src/patches/ui_camera_fixes.cpp:bytes:0x008626F8
 src/patches/ui_camera_fixes.cpp:bytes:0x0090EC81
 src/patches/ui_camera_fixes.cpp:bytes:0x0108828B
