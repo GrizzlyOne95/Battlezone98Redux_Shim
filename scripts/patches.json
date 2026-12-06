@@ -2927,7 +2927,7 @@
       "fallback": "0x004376C0",
       "prefer": "scan",
       "require_unique": true,
-      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos), __cdecl (FUN_004376c0) on exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
+      "identity": "PlaySound3D(const char* name, const VECTOR_3D* pos, GAS_CTRL* ctrl), __cdecl (FUN_004376c0); ctrl goes straight to PlayGlobalSound 0x0043AA30 (mov edx,[ebp+0x10]; push edx at 0x004376FF), stock callers push 0. Exact GOG Redux 2.2.301. Called by RepairDepot::Simulate (0x005B980B) and SupplyDepot::Simulate (0x005DD81C) to play repairSound/supplySound at the serviced unit's position. service_depot.cpp plays it once per service tick at the closest serviced unit."
     },
     {
       "name": "GameObject::FindByHandle",
@@ -5825,10 +5825,10 @@
       "identity": "DayWrecker::DayWrecker(this, a, b), thiscall, RET 8, returns this: calls PowerUp::PowerUp 0x005A79F0 (which stores the PowerUp state block at +0x228), installs the DayWrecker vtables at +0 and +0x18, clears the consumed byte +0x230"
     },
     {
-      "name": "SatelliteMaxZoomCompare",
-      "address": "0x00587E68",
-      "expected": "0F 2F 05 F4 23 87 00 76 10 8B 4D EC",
-      "identity": "comiss xmm0,[max zoom] in the satellite zoom clamp; operand at +3 is the .rdata maximum"
+      "name": "SatelliteMinZoomLoad",
+      "address": "0x00587EBA",
+      "expected": "F3 0F 10 05 00 24 87 00 0F 2F 40 40 76 10",
+      "identity": "movss xmm0,[min zoom]; comiss xmm0,[OverView+0x40] in the satellite zoom clamp (zoom step 0x00587B90); operand at +4 is the .rdata minimum 2.0. A smaller OverView+0x40 is a WIDER view (stock 2.0-8.0, default 4.0), so this floor is the furthest zoom-out"
     },
     {
       "name": "SatellitePanSpeedLoad",
@@ -5895,6 +5895,18 @@
       "address": "0x008EAAD0",
       "kind": "data",
       "identity": "preset view record written by the satellite view setter (0x0061BD20): +0 Update_Camera, +4 previous view, +8 Current_View"
+    },
+    {
+      "name": "ViewPlayerGetter",
+      "address": "0x0062C840",
+      "expected": "55 8B EC A1 78 0C 92 00 5D C3",
+      "identity": "cdecl getter returning the global [0x00920C78]: the object the game-key handler 0x0061DC10 passes to SetViewMode (called at 0x0061DC16, stored at [ebp-4]). The satellite setter keeps this pointer and dereferences it each frame (+0 is the entity, resolved by 0x00479F30 through [entity+0x8C]), so a caller must pass this long-lived object, never a stack copy. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "PlayerProfilePtr",
+      "address": "0x0094672C",
+      "kind": "data",
+      "identity": "BZPLYR.DEF player-profile pointer; +0x30 flags. The satellite gate 0x0049F500 (called by 0x0061BD20 at 0x0061BD80) passes offline when bit 0x100 (the bzview cheat, toggled by 0x0061D2D0) or bit 1 (dev mode) is set; the profile reload 0x008205E0 clears them. Used only by the test-only OPENSHIM_TEST_SATELLITE_VIEW hook (static GOG 2.2.301 decompile 2026-12-05)."
     },
     {
       "name": "HudDisplayInterfaceFlag",
@@ -6723,6 +6735,12 @@
       "address": "0x0043C1C0",
       "expected": "55 8B EC 83 EC 08 C7 45 F8 00 00 00 00 C7 45 FC E8 C2 60 02 EB 12 8B 45 F8 83 C0 01 89 45 F8 8B 4D FC 83 C1 10 89 4D FC 83 7D F8 64 73 17 8B 55 FC 83 7A 0C 00 75 02 EB DD 8B 45 FC C7 40 08 00 00 00 00 EB D1 8B E5 5D C3",
       "identity": "GAS per-frame copy counter reset (called from 0x0043A170): clears the counter of every in-use entry of the 100. Whole function pinned; OpenShim's sound copy pool replaces it"
+    },
+    {
+      "name": "GasCreateRecord",
+      "address": "0x0043AF00",
+      "expected": "55 8B EC 83 EC 1C 56 57 E8 B3 0C 00 00 89 45 14 8B 45 14 50",
+      "identity": "GAS sound record creator, GAS_OBJECT* __cdecl (const char* name, OBJ76* owner, const GAS_CTRL* ctrl, int scratch); both callers (PlayGlobalSound 0x0043AA4F, ShellStartGASEvent 0x0043AB14) push four args and it stores the record in the fourth slot. Allocs (0x0043BBC0), copies the 11-dword template to +0x04 (bof/mod/eof callbacks at +0x24/+0x28/+0x2C), then strcpy's the name unbounded into the 16-byte field at +0x04. No branch lands in the first 16 bytes. OpenShim's sound record guard detours the first 6 bytes (three whole instructions)"
     },
     {
       "name": "LinkCopyPoolBaseA",
@@ -7797,6 +7815,30 @@
       "address": "0x005A454D",
       "expected": "50 8D 4D F0 51 8B 55 FC 8B 42 34 50 E8 62 FC EB FF 83 C4 0C",
       "identity": "PersonProcess::DoWait 0x005A4500, the empty-craft search (FUN_005a4500.c lines 14-18): push exclude (GetObj of owner +0x22C), push &range (10000.0f, 100 m squared), push owner [process+0x34], `call 0x004641C0` (GetEmptyVehicle, cdecl, 3 args) at +0xC = 0x005A4559, add esp,0xC. A non-null answer sets getIn (+0x7C) and starts the GetIn task. RtsPersonOrders redirects it (REL32) to answer null while a player-team person has an order that is not idle. The second caller in DoUState1 0x005A471C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-01."
+    },
+    {
+      "name": "PersonOrdersOverViewGetCommandCall",
+      "address": "0x0058856E",
+      "expected": "51 B9 3F 55 91 00 E8 67 36 ED FF 8B 55 84 89 42 14",
+      "identity": "OverView (satellite) object-click path in FUN_00587EF0: push ecx ([[ebp-0x7C]+0x30], the object under the cursor), mov ecx,0x0091553F, `call 0x0045BBE0` at +0x6 = 0x00588574 (thiscall ret 4), then mov edx,[ebp-0x7C]; mov [edx+0x14],eax (the satellite command) and ControlPanel 0x004A7230(cmd, obj); the click then runs SelectOne 0x004A6CD0 / SelectAdd 0x004A6C70 when the command is CMD_SELECT (1). Same contract as PersonOrdersReticleGetCommandCall; RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to the same hook so satellite clicks select own persons and gun towers. The third caller 0x005DEC4C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TurretCraftGetCommandSlot",
+      "address": "0x008893B4",
+      "expected": "40 5A 43 00 80 BC 4D 00",
+      "identity": "TurretCraftVtable 0x00889380 slot 13 (+0x34), the GetCommand(GameObject* target) responder stock GetCommand 0x0045BBE0 calls on the first selected unit (FUN_0045bbe0.c lines 10-13). Holds 0x00435A40 (push ebp; ...; xor eax,eax; ret 4: always 0), so a selected gun tower never offers Attack (the guard also covers slot 14, CanCommand 0x004DBC80). RtsGunTowerOrders writes its wrapper here; it answers CMD_ATTACK (4) when Craft::GetCommand 0x004AE110 (CraftGetCommand, the Wingman/HoverCraft slot 13) does. TurretTank uses its own vtable 0x00889498 (slot 13 0x005F5D10) and is not touched. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TurretCraftSimulatePowerTest",
+      "address": "0x005F0DBC",
+      "expected": "83 B8 C0 02 00 00 00 74 17",
+      "identity": "TurretCraft::Simulate 0x005F0D90, the power test right after the power refresh call 0x005F0750 (call at 0x005F0DB1): cmp dword [eax+0x2C0],0; je 0x005F0DDC (skips the powered-only ammo refill 0x0046D060/0x004A7700); 0x005F0DE2 repeats the test with the AI process +0xFC before 0x005F07F0/0x005F08C0. +0x2C0 is the tower's power source (the plant from ClosestPower 0x005CA740, stored at 0x005F078D; null when unpowered). Read only: RtsGunTowerOrders binds it with the tower rows as the guard for reading +0x2C0 and refuses an own unpowered tower in CanCommand. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "TurretCraftCanCommandSlot",
+      "address": "0x008893B8",
+      "expected": "80 BC 4D 00 90 0D 5F 00",
+      "identity": "TurretCraftVtable 0x00889380 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with Craft, Person, TurretTank, so the function itself is never patched): false for the user [0x00917AFC], when [[obj+0xF4]+0x14] & 0x200, when the AI process [obj+0xFC] is null, or when the current command record's first field [obj+0xA8] is non-zero. The TurretCraft ctor 0x005F02F0 sets [obj+0xA8]=1 and [obj+0xAC]=0x0F (CMD_DEFEND) at 0x005F05A6/0x005F05B6, so a gun tower is never commandable and SelectOne/SelectAdd/BroadcastCommand skip it. The guard also covers slot 15 (TurretCraft::Simulate 0x005F0D90). Both slot rows bind before either slot is written. RtsGunTowerOrders writes its wrapper here (stock result, or the same tests with [obj+0xA8]==1 and [obj+0xAC]==0x0F for a player-team tower). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
     },
     {
       "name": "RocketTankProcessVtable",

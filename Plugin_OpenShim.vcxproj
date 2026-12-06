@@ -203,6 +203,7 @@
     <ClCompile Include="src\patches\shell_casings.cpp" />
     <ClCompile Include="src\patches\laser_sight.cpp" />
     <ClCompile Include="src\patches\rts_markers.cpp" />
+    <ClCompile Include="src\patches\test_satellite_view.cpp" />
     <ClCompile Include="src\patches\rts_range_labels.cpp" />
     <ClCompile Include="src\patches\rts_placement.cpp" />
     <ClCompile Include="src\patches\rts_build_queue.cpp" />
@@ -248,6 +249,7 @@
     <ClCompile Include="src\patches\odf_helpers.cpp" />
     <ClCompile Include="src\patches\stock_log_throttle.cpp" />
     <ClCompile Include="src\patches\gas_copy_pool.cpp" />
+    <ClCompile Include="src\patches\gas_record_guard.cpp" />
     <ClCompile Include="src\patches\ogre_dedupe_crash_fixes.cpp" />
     <ClCompile Include="src\patches\ogre_script_import_cache.cpp" />
     <ClCompile Include="src\patches\resource_walk_stat_cache.cpp" />
@@ -566,6 +568,7 @@
     <ClInclude Include="include\crash_logger.h" />
     <ClInclude Include="include\troubleshooting_bundle.h" />
     <ClInclude Include="include\gas_copy_pool.h" />
+    <ClInclude Include="include\gas_record_guard.h" />
     <ClInclude Include="include\bzr_string.h" />
     <ClInclude Include="include\d3d_startup_hooks.h" />
     <ClInclude Include="include\dx11_colorspace_diagnostic.h" />

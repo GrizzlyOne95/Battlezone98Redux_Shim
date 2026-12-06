@@ -105,8 +105,8 @@ namespace BZROpenShim
 
         // Stock applies its x7/6 only inside Craft::DamageAlloc and only for a
         // locally owned target hit by a shell whose DAMAGE flags say the
-        // shooter was remote; live 2.2.301 hits from a guest's tank on the
-        // host's tank never carried that flag, so most hits are stock x1.
+        // shooter is owned by another machine; every other hit (own units,
+        // non-networked units, buildings, pilots) is stock x1.
         // A host-picked value therefore scales every hit at the DamageAlloc
         // entry (DamageEntryScale) and neutralises the 7/6 site (6/6) so it
         // is not applied twice. 117 keeps both stock: entry x1, site 7.0f

@@ -496,6 +496,8 @@ namespace BZROpenShim
                     return ShimText("openshim_ui:mapfilter_mission_mpi", "Mission MPI");
                 case Extra::ActionMpi:
                     return ShimText("openshim_ui:mapfilter_action_mpi", "Action MPI");
+                case Extra::CrCoop:
+                    return ShimText("openshim_ui:mapfilter_cr_coop", "CR Co-op");
                 default:
                     return info.label;
                 }
@@ -1340,7 +1342,7 @@ namespace BZROpenShim
                 // before the Create Game screen can exist to reach the stub.
                 g_KeysBuiltTrampoline = g_KeysBuiltDetour.trampoline;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[MAPFILTER] extra filters installed (Favorites, 5+ Players, Stock Maps, Stock BZ98/TRO, Mission/Action MPI)");
+                         "[MAPFILTER] extra filters installed (Favorites, 5+ Players, Stock Maps, Stock BZ98/TRO, Mission/Action MPI, CR Co-op)");
                 return FiltersInstall::Done;
             }
 

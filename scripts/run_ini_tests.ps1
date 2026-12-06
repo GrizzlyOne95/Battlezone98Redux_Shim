@@ -169,6 +169,7 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # room, not on BZP's faction picker. Ban/Flags stay off for that reason;
     # the name field is the one lobby chrome that is allowed on.
     "Network/LobbyReadouts",
+    "Network/LobbyTeamButtons",
 
     # Client-local anti-scouting: ignores the free camera key (GK 9) while in a
     # network game. Ships ON by request; set to 0 for stock behaviour.
@@ -711,8 +712,9 @@ $shippingPolicyChecks = @{
     "Graphics/RenderProfile" = "Enhanced"
     "Network/LobbyReadouts" = "1"
     "Network/LobbyBanButton" = "0"
-    "Network/LobbyTeamButtons" = "0"
+    "Network/LobbyTeamButtons" = "1"
     "Network/LobbyShowTeams" = "0"
+    "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
     "Career/StatsTracking" = "0"
@@ -736,6 +738,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsRadarRange" = "0"
     "Gameplay/RtsMineRange" = "0"
     "Gameplay/RtsRangeLabels" = "0"
+    "Gameplay/SatelliteAllUnitRanges" = "0"
     "Gameplay/RtsRemoteTarget" = "0"
     "Gameplay/RtsSmartCommandMenu" = "0"
     "Gameplay/RtsSmartRepairReload" = "0"
@@ -743,6 +746,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsHold" = "0"
     "Gameplay/RtsQuickCommands" = "0"
     "Gameplay/RtsPersonOrders" = "0"
+    "Gameplay/RtsGunTowerOrders" = "0"
     "Gameplay/RtsAmmoAlert" = "0"
     "Gameplay/RtsScrapFullAlert" = "0"
     "Gameplay/RtsBuildAtNav" = "0"

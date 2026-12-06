@@ -169,6 +169,10 @@ namespace
         ini.Set("Network", "LobbyTeamButtons", "yes");
         Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") == "1", "team buttons ENABLE_ reads as written");
         Check(Mapped(ini, "BZR_DISABLE_LOBBY_TEAM_BUTTONS") == "0", "team buttons DISABLE_ reads inverted");
+        ini.Set("Network", "MpMatchModifiers", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") == "1", "match modifiers ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_ENABLE_MP_MATCH_MODIFIERS") == "1", "match modifiers BZR_ alias reads as written");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MP_MATCH_MODIFIERS") == "<none>", "match modifiers kill switch is not mapped");
         ini.Set("Network", "LobbyShowTeams", "yes");
         Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") == "1", "show teams ENABLE_ reads as written");
         Check(Mapped(ini, "BZR_DISABLE_LOBBY_SHOW_TEAMS") == "0", "show teams DISABLE_ reads inverted");
