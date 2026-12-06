@@ -65,6 +65,12 @@ namespace BZROpenShim::TerrainPaint
         // mask and the refracted ground under the surface. All 0 is off.
         std::array<float, 8> iceLayers = {};
         bool Ice() const { return iceLayers != std::array<float, 8>{}; }
+        // Player settings, not pack data ([Terrain] TerrainPaintSelfShadow and
+        // TerrainPaintCavity): sun self-shadow marched over the fine height and
+        // cavity shading from the height below a coarser mip, both near range
+        // only. Material form and the lit triplanar pass only.
+        bool selfShadow = false;
+        bool cavity = false;
         // Animated liquid layers (lava, sulphur): per layer 0 solid, else glow
         // strength 0..4. liquidFlow: churn metres 0..8, loop period seconds
         // (4000 / period a whole number, so the time wrap is seamless), bubble
@@ -485,6 +491,14 @@ float OpenShimPaintDot(OpenShimPaintMix m, float v[OPENSHIM_PAINT_LAYERS])
 #define OPENSHIM_PAINT_GEO_BASE OpenShimPaintGeometryAt(openShimHdUV, 0.0, float3(0, 1, 0), OPENSHIM_PAINT_VIEW_DEPTH)
 #define OPENSHIM_PAINT_TBN(n) cotangent_frame(n, vViewPosition.xyz, openShimHdUV)
 #endif
+// Self-shadow and cavity need the height (material form), view depth for the
+// near fade, and the lit triplanar pass, which also has the inverse view.
+#if !(OPENSHIM_PAINT_TRIPLANAR && OPENSHIM_PAINT_MATERIAL)
+#undef OPENSHIM_PAINT_SELF_SHADOW
+#define OPENSHIM_PAINT_SELF_SHADOW 0
+#undef OPENSHIM_PAINT_CAVITY
+#define OPENSHIM_PAINT_CAVITY 0
+#endif
 // Liquid animation time: Specialize adds its own entry-point parameter for
 // liquid (most terrain programs have no surfaceRainTime); the HD bind feeds it
 // time_0_x. A global uniform would open $Globals beside the program's $Param
@@ -502,7 +516,8 @@ float OpenShimPaintDot(OpenShimPaintMix m, float v[OPENSHIM_PAINT_LAYERS])
 #define OPENSHIM_PAINT_DDY(v) ddy(v)
 #endif
 // farMix is the share of the larger copy; foot is metres per pixel.
-struct OpenShimPaintGeo { float3 pos; float3 n; float3 blend; float3 flip; float3 dpdx; float3 dpdy; float farMix; float foot; float time; };
+// depth is view depth in metres (0 in passes without it).
+struct OpenShimPaintGeo { float3 pos; float3 n; float3 blend; float3 flip; float3 dpdx; float3 dpdy; float farMix; float foot; float time; float depth; };
 OpenShimPaintGeo OpenShimPaintAtTime(OpenShimPaintGeo g, float time)
 {
     g.time = time;
@@ -520,6 +535,7 @@ OpenShimPaintGeo OpenShimPaintGeometryAt(float2 worldXZ, float worldY, float3 wo
     g.farMix = openShimPaintFar.x > 0 ?
         saturate((viewDepth - openShimPaintFar.y) / (openShimPaintFar.z - openShimPaintFar.y)) * openShimPaintFar.w : 0.0;
     g.time = 0.0;
+    g.depth = viewDepth;
     g.n = normalize(worldNormal);
     // Sharp blend: ground under about 30 degrees keeps the single top tap and
     // only real slopes pay for side projections.
@@ -667,6 +683,79 @@ OpenShimPaintMix OpenShimPaintWeights(Texture2DArray tex, SamplerState sam, Open
     }
     return openShimPaintWeightsCache;
 }
+#if OPENSHIM_PAINT_SELF_SHADOW || OPENSHIM_PAINT_CAVITY
+// Both fade from full at 20 m view depth to nothing at 30 m, and on walls.
+static const float2 openShimPaintNearFade = float2(20.0, 30.0);
+float OpenShimPaintNearFade(OpenShimPaintGeo g)
+{
+    return (1.0 - smoothstep(openShimPaintNearFade.x, openShimPaintNearFade.y, g.depth)) * g.blend.y;
+}
+// Fine height minus the height at the mip of baseMeters, in metres, over every
+// present layer (unlike the parallax march, which may be ice-only). Top
+// projection, at the pixel's own gradients. [loop]: called three times, and
+// unrolled each call copies every layer's tap chain (+50 % shader, +2.5 s cold
+// compile on an eight-layer pack).
+float OpenShimPaintRelief(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g, OpenShimPaintMix m, float2 xz, float baseMeters)
+{
+    float sum = 0;
+    [loop] for (int i = 0; i < OPENSHIM_PAINT_LAYERS; ++i)
+        [branch] if (OpenShimPaintPresent(m, i) && openShimPaintHeightMeters[i] > 0)
+        {
+            float s = 1.0 / openShimPaintRepeats[i];
+            float2 uv = OPENSHIM_PAINT_UV_Y(float3(xz.x, 0, xz.y), g) * s, coarse = float2(baseMeters * s, 0);
+            bool detile = openShimPaintDetile[i] > 0;
+            float fine = OpenShimPaintProjected(tex, sam, uv, OPENSHIM_PAINT_UV_Y(g.dpdx, g) * s,
+                OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile).a;
+            float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile).a;
+            sum += m.w[i] * (fine - base) * openShimPaintHeightMeters[i];
+        }
+    return sum;
+}
+#endif
+#if OPENSHIM_PAINT_SELF_SHADOW
+// Sun self-shadow from the paint relief, 1 lit to 0 shadowed. From the
+// (parallax-moved) pixel the ray climbs toward the sun over 1 m of ground in 8
+// steps bunched near the start; the relief is the fine height minus the 1.25 m
+// mip the displaced vertices already carry, as in the parallax march. That
+// relief is only a few centimetres (Ganymede ice: 1.4 cm std), which shades
+// about 1 % of the ground under a 35-degree sun, so the march sees it 4x
+// taller (15 %). Soft edge from the narrowest clearance angle (Quilez, k 6).
+// sunWorld points at the sun.
+static const float openShimPaintShadowRelief = 4.0;
+float OpenShimPaintSunShadow(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g, float3 sunWorld)
+{
+    float fade = OpenShimPaintNearFade(g);
+    float along = length(sunWorld.xz);
+    [branch] if (!(fade > 0.001 && sunWorld.y > 0.02 && along > 0.001)) return 1.0;
+    OpenShimPaintMix m = OpenShimPaintWeights(tex, sam, g);
+    float2 dir = sunWorld.xz / along;
+    float rise = sunWorld.y / (along * openShimPaintShadowRelief);
+    float start = OpenShimPaintRelief(tex, sam, g, m, g.pos.xz, 1.25);
+    float lit = 1.0;
+    [loop] for (int k = 1; k <= 8; ++k)
+    {
+        float t = k * k / 64.0;
+        float clearance = start + rise * t - OpenShimPaintRelief(tex, sam, g, m, g.pos.xz + dir * t, 1.25);
+        lit = min(lit, 6.0 * openShimPaintShadowRelief * clearance / t);
+    }
+    return lerp(1.0, saturate(lit), fade);
+}
+#endif
+#if OPENSHIM_PAINT_CAVITY
+// Cavity: ground below its own 0.5 m mip darkens the colour, by up to 30 %
+// where it sits 6 % of the layer height down (that relief is about 2 % of it
+// at the 5th percentile, so most hollows take a few percent and the deepest
+// tenth over 10 %).
+float OpenShimPaintCavity(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g)
+{
+    float fade = OpenShimPaintNearFade(g);
+    [branch] if (!(fade > 0.001)) return 1.0;
+    OpenShimPaintMix m = OpenShimPaintWeights(tex, sam, g);
+    float meters = OpenShimPaintDot(m, openShimPaintHeightMeters);
+    float below = -OpenShimPaintRelief(tex, sam, g, m, g.pos.xz, 0.5) / max(0.06 * meters, 1e-3);
+    return 1.0 - 0.3 * fade * saturate(below);
+}
+#endif
 )HLSL" R"HLSL(
 #if OPENSHIM_PAINT_MATERIAL && OPENSHIM_PAINT_PARALLAX
 // Close-up parallax. The domain shader displaces each layer's height at the
@@ -848,6 +937,9 @@ float4 OpenShimSampleTerrainPaint(Texture2DArray tex, SamplerState sam, OpenShim
             colour = max(y + float3(0.956 * iq.x + 0.621 * iq.y, -0.272 * iq.x - 0.647 * iq.y, -1.106 * iq.x + 1.703 * iq.y), 0.0);
         }
     }
+#if OPENSHIM_PAINT_CAVITY
+    colour *= OpenShimPaintCavity(tex, sam, g);
+#endif
 #if OPENSHIM_PAINT_LIQUID
     float liquid = OpenShimPaintDot(OpenShimPaintWeights(tex, sam, g), openShimPaintLiquid);
     [branch] if (liquid > 0)
@@ -1045,6 +1137,10 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
                 source.find("in float vDepth") != std::string::npos;
             constants << "#define OPENSHIM_PAINT_PARALLAX " << (parallax ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_ICE " << (config.Ice() ? 1 : 0) << "\n";
+            // Self-shadow and cavity fade by view depth: a pass without it skips them.
+            const bool nearShade = config.Material() && source.find("in float vDepth") != std::string::npos;
+            constants << "#define OPENSHIM_PAINT_SELF_SHADOW " << (nearShade && config.selfShadow ? 1 : 0) << "\n";
+            constants << "#define OPENSHIM_PAINT_CAVITY " << (nearShade && config.cavity ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_ONE_GEO " << (OneGeometry(source) ? 1 : 0) << "\n";
             // Glow rides the enhanced emissive sum just before final lighting,
             // or, in stock BZR programs, the colour just before fog. A pass

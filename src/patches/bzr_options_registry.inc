@@ -447,6 +447,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Parallax depth on HD terrain ice layers only, with the ground seen through clear ice. Needs HD Terrain "
       "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only. Single player only. Restart required." },
+    { "Terrain Self-Shadow", "Terrain", "TerrainPaintSelfShadow", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Sun shadows cast by the small rocks and ridges of HD terrain paint, within about 30 m. Needs HD "
+      "Terrain Tiles and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
+    { "Terrain Cavity Shading", "Terrain", "TerrainPaintCavity", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Darkens the hollows between rocks on HD terrain paint, within about 30 m. Needs HD Terrain Tiles "
+      "and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
     { "Hull Scorch", "LocalDamage", "HullScorch", kShimSettingsHullScorchAltKeys, 1,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -1355,7 +1365,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitEmptyColor", "Default" },
     { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
-    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "HullScorch", "0" },
+    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },

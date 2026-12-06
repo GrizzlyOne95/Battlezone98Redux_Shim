@@ -1598,6 +1598,19 @@ TerrainPaintLive = 0
 ; Restart required. Env: OPENSHIM_TERRAIN_ICE_PARALLAX, when set, wins over this key.
 TerrainIceParallax = 1
 
+; Terrain Self-Shadow (Options > OpenShim > Visual Effects). Sun shadows cast by the fine
+; height of HD terrain paint (pebbles, rock edges), marched per pixel within about 30 m
+; of the camera and faded out by 30 m. Needs TerrainHdEnabled and a pack with height
+; (the full material form). DX11 Enhanced only; visual only. Accepted: integer flag 0/1.
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_SELF_SHADOW, when set, wins.
+TerrainPaintSelfShadow = 0
+
+; Terrain Cavity Shading (Options > OpenShim > Visual Effects). Darkens HD paint ground
+; that sits below its own coarser height, within about 30 m. Needs TerrainHdEnabled and a
+; pack with height. DX11 Enhanced only; visual only. Accepted: integer flag 0/1.
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_CAVITY, when set, wins.
+TerrainPaintCavity = 0
+
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the
 ; game folder, then addon\, mods\, packaged_mods\ and Steam Workshop item
