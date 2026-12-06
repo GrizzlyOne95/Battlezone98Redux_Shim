@@ -282,17 +282,24 @@ int main()
         // magpfxA/magpfxB are default-only.
         const uint16_t def = 0;
         const uint16_t glow = 3;
-        const SchemeSetMismatch m = FindSchemeSetMismatch({ { glow }, { def, glow }, { def }, { def } });
+        const uint16_t enHigh = 5;
+        const SchemeSetMismatch m = FindSchemeSetMismatch({ { glow }, { def, glow }, { def }, { def } }, glow);
         Check(m.found && m.scheme == glow && m.having == 0 && m.missing == 2,
-              "a glow-only sub-entity beside a default-only one is a mismatch");
-        Check(!FindSchemeSetMismatch({ { def, glow }, { glow, def }, { def, glow, glow } }).found,
+              "magpush: glow-only magpFX beside default-only magpfxA is a mismatch");
+        // avtank00: BZBase body has default, glow and en-high-pssm; CR's
+        // CRWX_CockpitGlass has default and glow but no en-high-pssm.
+        Check(!FindSchemeSetMismatch({ { def, glow, enHigh }, { def, glow } }, glow).found,
+              "a missing en-* scheme is not compared when both have glow");
+        Check(FindSchemeSetMismatch({ { def, glow, enHigh }, { def, glow } }, enHigh).found,
+              "the same craft would mismatch on en-high-pssm if that were compared");
+        Check(!FindSchemeSetMismatch({ { def, glow }, { glow, def }, { def, glow, glow } }, glow).found,
               "agreeing sets in any order pass");
-        Check(!FindSchemeSetMismatch({ { def }, { def } }).found, "default-only craft pass");
-        Check(!FindSchemeSetMismatch({}).found && !FindSchemeSetMismatch({ { def } }).found,
+        Check(!FindSchemeSetMismatch({ { def }, { def } }, glow).found, "no sub-entity with glow passes");
+        Check(!FindSchemeSetMismatch({}, glow).found && !FindSchemeSetMismatch({ { glow } }, glow).found,
               "zero or one sub-entity cannot disagree");
-        const SchemeSetMismatch sub = FindSchemeSetMismatch({ { def }, { def, glow } });
+        const SchemeSetMismatch sub = FindSchemeSetMismatch({ { def }, { def, glow } }, glow);
         Check(sub.found && sub.scheme == glow && sub.having == 1 && sub.missing == 0,
-              "a superset is caught from the side that has the extra scheme");
+              "the glow side is reported as having, the other as missing");
     }
     return OpenShimTest::ExitCode();
 }

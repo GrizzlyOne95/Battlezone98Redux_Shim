@@ -1036,29 +1036,29 @@ namespace BZROpenShim
             return result;
         }
 
-        SchemeSetMismatch FindSchemeSetMismatch(const std::vector<std::vector<uint16_t>>& schemesPerSubEntity)
+        SchemeSetMismatch FindSchemeSetMismatch(
+            const std::vector<std::vector<uint16_t>>& schemesPerSubEntity, uint16_t scheme)
         {
             SchemeSetMismatch result;
-            for (size_t having = 0; having < schemesPerSubEntity.size(); ++having)
+            const size_t count = schemesPerSubEntity.size();
+            size_t having = count;
+            size_t missing = count;
+            for (size_t i = 0; i < count; ++i)
             {
-                for (const uint16_t scheme : schemesPerSubEntity[having])
-                {
-                    for (size_t missing = 0; missing < schemesPerSubEntity.size(); ++missing)
-                    {
-                        const std::vector<uint16_t>& other = schemesPerSubEntity[missing];
-                        bool present = false;
-                        for (const uint16_t candidate : other)
-                            present = present || candidate == scheme;
-                        if (!present)
-                        {
-                            result.found = true;
-                            result.scheme = scheme;
-                            result.having = having;
-                            result.missing = missing;
-                            return result;
-                        }
-                    }
-                }
+                bool present = false;
+                for (const uint16_t candidate : schemesPerSubEntity[i])
+                    present = present || candidate == scheme;
+                if (present && having == count)
+                    having = i;
+                if (!present && missing == count)
+                    missing = i;
+            }
+            if (having < count && missing < count)
+            {
+                result.found = true;
+                result.scheme = scheme;
+                result.having = having;
+                result.missing = missing;
             }
             return result;
         }

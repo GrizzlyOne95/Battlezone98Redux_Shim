@@ -87,9 +87,12 @@ namespace BZROpenShim
         // (e.g. no glow technique, so the glow listener answers unskinned)
         // puts every sub-entity on CPU-blended vertex data there, and a
         // sibling's skinned technique in that scheme then draws without
-        // BLENDINDICES/BLENDWEIGHT and throws per draw. Each entry is one
-        // sub-entity's scheme indices with a supported technique; found is
-        // set for the first scheme in `having`'s set that `missing` lacks.
+        // BLENDINDICES/BLENDWEIGHT and throws per draw. Only `scheme` is
+        // compared: the caller passes the glow scheme, the one whose miss
+        // handler (the game's glow listener -> Glow/Null) is unskinned;
+        // OpenShim's own en-* fallbacks keep a miss skinned. Each entry is
+        // one sub-entity's scheme indices with a supported technique; found
+        // is set when `having` has `scheme` and `missing` lacks it.
         struct SchemeSetMismatch
         {
             bool found = false;
@@ -97,6 +100,7 @@ namespace BZROpenShim
             size_t having = 0;
             size_t missing = 0;
         };
-        SchemeSetMismatch FindSchemeSetMismatch(const std::vector<std::vector<uint16_t>>& schemesPerSubEntity);
+        SchemeSetMismatch FindSchemeSetMismatch(
+            const std::vector<std::vector<uint16_t>>& schemesPerSubEntity, uint16_t scheme);
     }
 }

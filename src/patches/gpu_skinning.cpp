@@ -1657,20 +1657,30 @@ namespace BZROpenShim
             return schemes;
         }
 
-        std::string SchemeName(void* material, uint16_t scheme)
+        // Index of the scheme named `name` among the materials' supported
+        // techniques, by Technique::getSchemeName; false when no technique
+        // carries it or the export is missing (the check then stands down).
+        bool FindSchemeIndex(const std::vector<void*>& materials, const char* name, uint16_t& index)
         {
-            const uint16_t techniques = g_ogre.techniqueSchemeName ? g_ogre.getNumTechniques(material) : 0;
-            for (uint16_t t = 0; t < techniques; ++t)
+            if (!g_ogre.techniqueSchemeName)
+                return false;
+            for (void* material : materials)
             {
-                void* technique = g_ogre.getTechnique(material, t);
-                if (technique && g_ogre.techniqueSchemeIndex(technique) == scheme)
+                const uint16_t techniques = g_ogre.getNumTechniques(material);
+                for (uint16_t t = 0; t < techniques; ++t)
                 {
-                    const std::string* name = g_ogre.techniqueSchemeName(technique);
-                    if (name)
-                        return *name;
+                    void* technique = g_ogre.getTechnique(material, t);
+                    if (!technique || !g_ogre.techniqueSupported(technique))
+                        continue;
+                    const std::string* scheme = g_ogre.techniqueSchemeName(technique);
+                    if (scheme && *scheme == name)
+                    {
+                        index = g_ogre.techniqueSchemeIndex(technique);
+                        return true;
+                    }
                 }
             }
-            return "#" + std::to_string(scheme);
+            return false;
         }
 
         bool EntityEligible(void* entity, ConversionError& error)
@@ -1794,18 +1804,24 @@ namespace BZROpenShim
             }
 
             // Ogre's hardware answer is per scheme (see the file header): a
-            // scheme one sub-entity draws skinned and another has no
-            // technique for would draw the skinned one on blend-less data.
-            std::vector<std::vector<uint16_t>> schemes(count);
-            for (uint32_t i = 0; i < count; ++i)
-                schemes[i] = SupportedSchemes(skinnedMaterials[i]);
-            const GpuSkinning::SchemeSetMismatch mismatch = GpuSkinning::FindSchemeSetMismatch(schemes);
-            if (mismatch.found)
+            // glow technique on one sub-entity while another has none puts
+            // the entity on blend-less data in glow (the game's listener
+            // answers the miss with unskinned Glow/Null), and the skinned
+            // glow pass then throws per draw. en-* misses stay skinned
+            // through OpenShim's fallback, so only glow is compared.
+            uint16_t glow = 0;
+            if (FindSchemeIndex(skinnedMaterials, "glow", glow))
             {
-                error = { Reject::SchemeSetMismatch,
-                    "scheme " + SchemeName(skinnedMaterials[mismatch.having], mismatch.scheme) +
-                    " on " + sourceNames[mismatch.having] + " missing on " + sourceNames[mismatch.missing] };
-                return false;
+                std::vector<std::vector<uint16_t>> schemes(count);
+                for (uint32_t i = 0; i < count; ++i)
+                    schemes[i] = SupportedSchemes(skinnedMaterials[i]);
+                const GpuSkinning::SchemeSetMismatch mismatch = GpuSkinning::FindSchemeSetMismatch(schemes, glow);
+                if (mismatch.found)
+                {
+                    error = { Reject::SchemeSetMismatch,
+                        "scheme glow on " + sourceNames[mismatch.having] + " missing on " + sourceNames[mismatch.missing] };
+                    return false;
+                }
             }
 
             for (const Pending& item : pending)
