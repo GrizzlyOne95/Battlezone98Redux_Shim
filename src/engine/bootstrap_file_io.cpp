@@ -6,13 +6,19 @@
 // SPDX-License-Identifier: MIT
 
 #include "bootstrap_file_io.h"
+#include "early_addresses.h"
 #include "game_log_path.h"
+#include "reference_build.h"
 
 #include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <cwctype>
 #include <filesystem>
 #include <string>
+
+#include <intrin.h>
 
 namespace BZROpenShim::BootstrapFileIo
 {
@@ -156,9 +162,8 @@ namespace BZROpenShim::BootstrapFileIo
             g_ProviderExceptions.fetch_add(1, std::memory_order_relaxed);
         }
 
-        bool PatchPushStringOperand(uintptr_t instructionAddress,
-                                    uintptr_t expectedStringAddress,
-                                    const char* replacement)
+        // The caller has matched the whole `68 <string VA> ...` guard first.
+        bool PatchPushStringOperand(uintptr_t instructionAddress, const char* replacement)
         {
             if (!replacement)
                 return false;
@@ -167,8 +172,6 @@ namespace BZROpenShim::BootstrapFileIo
             {
                 auto* instruction = reinterpret_cast<uint8_t*>(instructionAddress);
                 auto* operand = reinterpret_cast<uint32_t*>(instruction + 1);
-                if (*instruction != 0x68 || *operand != expectedStringAddress)
-                    return false;
 
                 DWORD oldProtect = 0;
                 if (!VirtualProtect(operand, sizeof(*operand), PAGE_EXECUTE_READWRITE, &oldProtect))
@@ -412,11 +415,150 @@ namespace BZROpenShim::BootstrapFileIo
         return patched;
     }
 
-    void ApplyEarlyGameLogHooks()
+    namespace
+    {
+        struct LogOperandSite
+        {
+            const char* row;         // early_addresses.ini row: the `68 <string VA> ...` guard
+            const char* replacement;
+            EarlyAddresses::Entry entry;
+        };
+
+        // Push sites of the stock log names in battlezone98redux.exe (GOG
+        // and the decrypted Steam image share them): BZOgreLogfile.log,
+        // BZLogger.txt, crc32host.log (x2), crc32mission.log. Each write is
+        // guarded by the row's whole guard, which starts with the full
+        // `68 <expected string VA>` instruction.
+        LogOperandSite g_LogOperandSites[] = {
+            {"EarlyLogSiteBzOgreLog", g_BzOgreLogPath, {}},
+            {"EarlyLogSiteBzLogger", g_BzLoggerPath, {}},
+            {"EarlyLogSiteCrc32Host1", g_Crc32HostLogPath, {}},
+            {"EarlyLogSiteCrc32Host2", g_Crc32HostLogPath, {}},
+            {"EarlyLogSiteCrc32Mission", g_Crc32MissionLogPath, {}},
+        };
+        constexpr int kLogOperandSiteCount =
+            static_cast<int>(sizeof(g_LogOperandSites) / sizeof(g_LogOperandSites[0]));
+        bool g_LogOperandApplied[kLogOperandSiteCount] = {};
+
+        // All or nothing: a missing row stands the whole redirect down.
+        bool LookupLogOperandSites()
+        {
+            for (LogOperandSite& site : g_LogOperandSites)
+            {
+                if (!EarlyAddresses::Lookup(site.row, site.entry) ||
+                    site.entry.pattern.size() < 5 || site.entry.pattern[0] != 0x68)
+                    return false;
+            }
+            return true;
+        }
+
+        // Imported by the exe from MSVCR120 and called exactly once, by the
+        // CRT startup (GOG 0x0083EE7C, `call [0x008696EC]`), right after
+        // __security_init_cookie and before _initterm_e/_initterm/WinMain.
+        constexpr char kPostDecryptSeamImport[] = "__crtGetShowWindowMode";
+        using PFN_CrtGetShowWindowMode = WORD(__cdecl*)();
+        PFN_CrtGetShowWindowMode g_RealCrtGetShowWindowMode = nullptr;
+        std::atomic<bool> g_PostDecryptSeamArmed{false};
+        uintptr_t g_TextBegin = 0;
+        uintptr_t g_TextEnd = 0;
+        RedirectReporter g_RedirectReporter = nullptr;
+
+        void Report(const char* format, ...)
+        {
+            if (!g_RedirectReporter)
+                return;
+            char line[256] = {};
+            va_list args;
+            va_start(args, format);
+            _vsnprintf_s(line, sizeof(line), _TRUNCATE, format, args);
+            va_end(args);
+            g_RedirectReporter(line);
+        }
+
+        int ApplyPendingLogOperands()
+        {
+            int applied = 0;
+            for (int i = 0; i < kLogOperandSiteCount; ++i)
+            {
+                if (!g_LogOperandApplied[i])
+                {
+                    const LogOperandSite& site = g_LogOperandSites[i];
+                    g_LogOperandApplied[i] =
+                        EarlyAddresses::MatchesAt(site.entry) &&
+                        PatchPushStringOperand(site.entry.address, site.replacement);
+                }
+                applied += g_LogOperandApplied[i] ? 1 : 0;
+            }
+            return applied;
+        }
+
+        bool HasSteamStubSection(HMODULE module)
+        {
+            const auto* base = reinterpret_cast<const uint8_t*>(module);
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+                return false;
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+            if (nt->Signature != IMAGE_NT_SIGNATURE)
+                return false;
+            // Scan every section so the .text bounds never depend on where
+            // .bind sits in the table.
+            bool hasBind = false;
+            const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+            for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+            {
+                if (std::memcmp(section->Name, ".bind\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
+                    hasBind = true;
+                if (std::memcmp(section->Name, ".text\0\0\0", IMAGE_SIZEOF_SHORT_NAME) == 0)
+                {
+                    g_TextBegin = reinterpret_cast<uintptr_t>(base) + section->VirtualAddress;
+                    g_TextEnd = g_TextBegin + section->Misc.VirtualSize;
+                }
+            }
+            return hasBind;
+        }
+
+        // Runs on the game's main thread. SteamStub jumps to the original
+        // entry only after decrypting .text, so a call whose return address
+        // lies in .text proves the plaintext is in place; a call from
+        // anywhere else (the stub) is forwarded and the seam stays armed.
+        WORD __cdecl CrtGetShowWindowModeSeam()
+        {
+            const PFN_CrtGetShowWindowMode real = g_RealCrtGetShowWindowMode;
+            const auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+            if (caller >= g_TextBegin && caller < g_TextEnd &&
+                g_PostDecryptSeamArmed.exchange(false, std::memory_order_acq_rel))
+            {
+                const int applied = ApplyPendingLogOperands();
+                const bool restored = PatchIATByFuncName(
+                    GetModuleHandleW(nullptr), kPostDecryptSeamImport,
+                    reinterpret_cast<void*>(real), nullptr);
+                if (applied == kLogOperandSiteCount)
+                    Report("[LOGREDIRECT] applied post-decrypt: %d/%d log-path operands "
+                           "(caller=0x%08X, seam %s)",
+                           applied, kLogOperandSiteCount, static_cast<unsigned>(caller),
+                           restored ? "removed" : "left in place");
+                else if (applied > 0)
+                    Report("[LOGREDIRECT] partially applied post-decrypt: %d/%d log-path operands "
+                           "(caller=0x%08X, seam %s); unmatched logs stay in the game root",
+                           applied, kLogOperandSiteCount, static_cast<unsigned>(caller),
+                           restored ? "removed" : "left in place");
+                else
+                    Report("[LOGREDIRECT] skipped post-decrypt: 0/%d log-path operands "
+                           "matched the expected bytes (unknown build); logs stay in the "
+                           "game root",
+                           kLogOperandSiteCount);
+            }
+            return real ? real() : static_cast<WORD>(SW_SHOWDEFAULT);
+        }
+    }
+
+    void ApplyEarlyGameLogHooks(RedirectReporter reporter)
     {
         HMODULE mainModule = GetModuleHandleW(nullptr);
         if (!mainModule)
             return;
+        g_RedirectReporter = reporter;
 
         PatchCreateFileHooksForModule(mainModule);
 
@@ -432,13 +574,56 @@ namespace BZROpenShim::BootstrapFileIo
                         MOVEFILE_REPLACE_EXISTING);
 
         // These logger paths are passed as immediate string pointers inside
-        // the executable and bypass the Win32 imports above through the
-        // statically linked runtime. Redirect the operands before the entry
-        // point runs. GOG and Steam currently share these settled bytes.
-        PatchPushStringOperand(0x00663FF6u, 0x00892050u, g_BzOgreLogPath);
-        PatchPushStringOperand(0x0081E864u, 0x008A1EE0u, g_BzLoggerPath);
-        PatchPushStringOperand(0x00743E55u, 0x0089A794u, g_Crc32HostLogPath);
-        PatchPushStringOperand(0x0079631Fu, 0x0089A794u, g_Crc32HostLogPath);
-        PatchPushStringOperand(0x00743109u, 0x0089A760u, g_Crc32MissionLogPath);
+        // the executable and opened through MSVCR120/MSVCP120's own kernel32
+        // imports, so the executable's CreateFile wrappers above never see
+        // them. Redirect the operands before the game's entry code runs.
+        // GOG's .text is plaintext here. Steam's decrypted .text has the same
+        // bytes at the same addresses, but at process attach it is still
+        // SteamStub ciphertext, so every guarded write misses and is retried
+        // from the post-decrypt CRT-startup seam below.
+        // The operand sites are early_addresses.ini rows for this exe's link stamp.
+        if (!LookupLogOperandSites())
+        {
+            Report("[BUILD] Log path redirect (exe operands) stands down: early_addresses.ini has "
+                   "no complete set of log-site rows for the exe linked 0x%08X",
+                   static_cast<unsigned>(ReferenceBuild::RunningExeStamp()));
+            return;
+        }
+        const int applied = ApplyPendingLogOperands();
+        if (applied == kLogOperandSiteCount)
+        {
+            Report("[LOGREDIRECT] applied early: %d/%d log-path operands at attach",
+                   applied, kLogOperandSiteCount);
+            return;
+        }
+
+        if (!HasSteamStubSection(mainModule))
+        {
+            Report("[LOGREDIRECT] skipped: only %d/%d log-path operands matched at attach "
+                   "and the executable is not SteamStub-packed (unknown build)",
+                   applied, kLogOperandSiteCount);
+            return;
+        }
+        if (g_TextBegin == 0 || g_TextEnd <= g_TextBegin)
+        {
+            Report("[LOGREDIRECT] skipped: SteamStub executable without a .text section");
+            return;
+        }
+
+        g_PostDecryptSeamArmed.store(true, std::memory_order_release);
+        if (!PatchIATByFuncName(mainModule, kPostDecryptSeamImport,
+                                reinterpret_cast<void*>(CrtGetShowWindowModeSeam),
+                                reinterpret_cast<void**>(&g_RealCrtGetShowWindowMode)) ||
+            g_RealCrtGetShowWindowMode == nullptr)
+        {
+            g_PostDecryptSeamArmed.store(false, std::memory_order_release);
+            Report("[LOGREDIRECT] skipped: %d/%d log-path operands at attach (SteamStub .text "
+                   "still encrypted) and the %s import slot was not found",
+                   applied, kLogOperandSiteCount, kPostDecryptSeamImport);
+            return;
+        }
+        Report("[LOGREDIRECT] deferred: %d/%d log-path operands at attach (SteamStub .text "
+               "still encrypted); retrying from the %s post-decrypt seam",
+               applied, kLogOperandSiteCount, kPostDecryptSeamImport);
     }
 }

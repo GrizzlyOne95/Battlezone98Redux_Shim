@@ -52,6 +52,7 @@
 
 #include "editor_view_order.h"
 #include "bool_token.h"
+#include "early_addresses.h"
 #include "openshim_layout.h"
 #include "shim_log.h"
 
@@ -70,39 +71,35 @@ namespace BZROpenShim
     namespace
     {
         // Each site is `push <priority> ; push 3 ; mov ecx,[ebp-0x10] ; call AddView`.
-        // The guard spans the whole sequence including the call displacement to
-        // DisplayInterface::AddView (0x004B6940), so a build whose layout moved
-        // cannot land this on some unrelated push.
-        constexpr size_t kSiteGuardLength = 12;
+        // The guard (the early_addresses.ini row's bytes) spans the whole sequence
+        // including the call displacement to DisplayInterface::AddView, so a
+        // build whose layout moved cannot land this on some unrelated push.
         constexpr size_t kPriorityOperandOffset = 1;
 
-        // OverView::OverView -> AddView(view 3, priority 1). 1.5 uses 0.
-        constexpr uintptr_t kOverViewRegisterAddr = 0x0058755Eu;
-        constexpr uint8_t kOverViewExpected[kSiteGuardLength] = {
-            0x6A, 0x01, 0x6A, 0x03, 0x8B, 0x4D, 0xF0, 0xE8, 0xD6, 0xF3, 0xF2, 0xFF
-        };
+        // EarlyEditorOverViewRegister: OverView::OverView -> AddView(view 3,
+        // priority 1). 1.5 uses 0.
         constexpr uint8_t kOverViewLegacyPriority = 0x00;
 
-        // ControlPanel ctor -> AddView(view 3, priority 0). 1.5 uses 1.
-        constexpr uintptr_t kControlPanelRegisterAddr = 0x0049F95Cu;
-        constexpr uint8_t kControlPanelExpected[kSiteGuardLength] = {
-            0x6A, 0x00, 0x6A, 0x03, 0x8B, 0x4D, 0xF0, 0xE8, 0xD8, 0x6F, 0x01, 0x00
-        };
+        // EarlyEditorControlPanelRegister: ControlPanel ctor -> AddView(view 3,
+        // priority 0). 1.5 uses 1.
         constexpr uint8_t kControlPanelLegacyPriority = 0x01;
 
-        constexpr bool kEditorPlacementOrderEnabledDefault = true;
+        // Written once at attach (DllMain), read by the deferred _initterm apply.
+        EarlyAddresses::Entry g_overView;
+        EarlyAddresses::Entry g_controlPanel;
 
-        bool GuardMatches(uintptr_t address, const uint8_t* expected)
+        // All or nothing: both rows, with a priority operand to rewrite.
+        bool LookupSites()
         {
-            __try
-            {
-                return std::memcmp(reinterpret_cast<const void*>(address), expected, kSiteGuardLength) == 0;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
+            return EarlyAddresses::Lookup("EarlyEditorOverViewRegister", g_overView) &&
+                   EarlyAddresses::Lookup("EarlyEditorControlPanelRegister", g_controlPanel) &&
+                   g_overView.pattern.size() > kPriorityOperandOffset &&
+                   g_controlPanel.pattern.size() > kPriorityOperandOffset &&
+                   g_overView.pattern[kPriorityOperandOffset] != EarlyAddresses::kWildcard &&
+                   g_controlPanel.pattern[kPriorityOperandOffset] != EarlyAddresses::kWildcard;
         }
+
+        constexpr bool kEditorPlacementOrderEnabledDefault = true;
 
         bool WritePriorityByte(uintptr_t address, uint8_t value)
         {
@@ -158,8 +155,8 @@ namespace BZROpenShim
 
         void ApplyGuardedPriorityWrites()
         {
-            const bool overViewOk = GuardMatches(kOverViewRegisterAddr, kOverViewExpected);
-            const bool controlPanelOk = GuardMatches(kControlPanelRegisterAddr, kControlPanelExpected);
+            const bool overViewOk = EarlyAddresses::MatchesAt(g_overView);
+            const bool controlPanelOk = EarlyAddresses::MatchesAt(g_controlPanel);
 
             // Fail closed as a pair. A half-applied swap ties the two priorities,
             // and the tie resolves by constructor order, which is neither the stock
@@ -173,22 +170,23 @@ namespace BZROpenShim
                 return;
             }
 
-            if (!WritePriorityByte(kOverViewRegisterAddr, kOverViewLegacyPriority))
+            if (!WritePriorityByte(g_overView.address, kOverViewLegacyPriority))
             {
                 LogShimA(LogLevel::Error, "editorview",
                          "Overhead placement order not applied: write failed at 0x%08X",
-                         static_cast<unsigned>(kOverViewRegisterAddr));
+                         static_cast<unsigned>(g_overView.address));
                 return;
             }
 
-            if (!WritePriorityByte(kControlPanelRegisterAddr, kControlPanelLegacyPriority))
+            if (!WritePriorityByte(g_controlPanel.address, kControlPanelLegacyPriority))
             {
                 // Put the first site back so the pair stays consistent rather than
                 // leaving both interfaces on priority 0.
-                WritePriorityByte(kOverViewRegisterAddr, kOverViewExpected[kPriorityOperandOffset]);
+                WritePriorityByte(g_overView.address,
+                                  static_cast<uint8_t>(g_overView.pattern[kPriorityOperandOffset]));
                 LogShimA(LogLevel::Error, "editorview",
                          "Overhead placement order not applied: write failed at 0x%08X (reverted first site)",
-                         static_cast<unsigned>(kControlPanelRegisterAddr));
+                         static_cast<unsigned>(g_controlPanel.address));
                 return;
             }
 
@@ -281,10 +279,18 @@ namespace BZROpenShim
     {
         if (!ReadEnabledFromUserConfig())
             return;
+        // Both registration sites are early_addresses.ini rows for this exe's
+        // link stamp; a build without them stands down silently (loader lock).
+        if (!LookupSites())
+        {
+            LogShimA(LogLevel::Warn, "editorview",
+                     "stands down: openshim\\early_addresses.ini has no complete set of Editor rows for this exe build");
+            return;
+        }
 
         // Both guards plaintext: the image is already decrypted (GOG).
-        if (GuardMatches(kOverViewRegisterAddr, kOverViewExpected) &&
-            GuardMatches(kControlPanelRegisterAddr, kControlPanelExpected))
+        if (EarlyAddresses::MatchesAt(g_overView) &&
+            EarlyAddresses::MatchesAt(g_controlPanel))
         {
             ApplyGuardedPriorityWrites();
             return;

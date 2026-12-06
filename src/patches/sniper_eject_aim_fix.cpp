@@ -62,7 +62,7 @@ namespace BZROpenShim
             using FnMatrixMul = float*(__cdecl*)(float* out, const float* a, const float* b);
             FnUpdateWeaponAim g_UpdateWeaponAimOriginal = nullptr;
 
-            constexpr uint32_t kProfileGlobal = 0x0094672C; // FUN_004e96a0: [0x94672C]+0x30 & 0x10
+            uint32_t g_ProfileGlobalAddr = 0; // PlayerProfilePtr: FUN_004e96a0: [profile]+0x30 & 0x10
 
             template <typename T>
             bool ReadAt(uintptr_t address, T& out)
@@ -88,7 +88,7 @@ namespace BZROpenShim
                 if ((entityFlags & 0x10u) != 0)
                 {
                     uint32_t profile = 0, profileFlags = 0;
-                    if (ReadAt<uint32_t>(kProfileGlobal, profile) && profile != 0 &&
+                    if (g_ProfileGlobalAddr != 0 && ReadAt<uint32_t>(g_ProfileGlobalAddr, profile) && profile != 0 &&
                         ReadAt<uint32_t>(profile + 0x30, profileFlags) && (profileFlags & 0x10u) != 0)
                         return true;
                 }
@@ -260,6 +260,7 @@ namespace BZROpenShim
                     { "PersonUpdateWeaponAim", &g_UpdateWeaponAimAddr },
                     { "PersonAimMatrixMulCall", &g_AimMatrixMulCallAddr },
                     { "PersonAimMatrixMul", &g_AimMatrixMulAddr },
+                    { "PlayerProfilePtr", &g_ProfileGlobalAddr },
                 };
                 s_bound = HookEngine::BindEngineRows("Sniper eject aim fix", rows) ? 1 : -1;
                 if (s_bound < 0)

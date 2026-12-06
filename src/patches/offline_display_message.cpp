@@ -127,7 +127,8 @@ namespace BZROpenShim::OfflineDisplayMessage
                 return true;
 
             const int leftX = std::max(12, frame.viewW / 64);
-            int curY = std::max(110, (frame.viewH * 28) / 100);
+            // Below the stock command menu (it ends near 39% of the view height).
+            int curY = std::max(110, (frame.viewH * 41) / 100);
             const int padX = 5;
             const int padY = 2;
             const int gapY = 3;

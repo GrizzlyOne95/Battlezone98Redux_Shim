@@ -59,6 +59,7 @@ namespace BZROpenShim
         constexpr size_t kLobbyIdOffset = 0x28;      // lobby interface: current lobby id
         constexpr size_t kRecordIdOffset = 0x10;     // lobby record: its id
         constexpr size_t kRecordMembersOffset = 0xB8;
+        constexpr size_t kRecordPrivateOffset = 0x148;  // byte: 1 = Private (game-room refresh 0x00799D70)
         constexpr size_t kListNodeValueOffset = 8;
         constexpr size_t kUserIdOffset = 0x08;
         constexpr size_t kUserMiniIdOffset = 0x28;
@@ -203,10 +204,18 @@ namespace BZROpenShim
             return "the lobby could not be read";
         }
 
+        // Stock AssignTeam (0x007468B0) writes the host's own cUser team
+        // (+0x80) only for a user with no miniid yet; for anyone already
+        // placed it just sends ~AT~. The lobby screen's 15 s check (0x0073D860
+        // -> 0x007467B0) then sees the guest's published "team" disagree with
+        // the stale +0x80 and re-sends the old team (live: 3 reverted to 2).
+        // The owner's +0x80 is the authority, so set it first (static
+        // analysis; offset guarded by NetGameLobbyMemberTeamRead).
         bool CallAssignTeam(const Bindings& b, void* lobby, void* user, int team)
         {
             __try
             {
+                *reinterpret_cast<int*>(static_cast<uint8_t*>(user) + kUserTeamOffset) = team;
                 b.assignTeam(lobby, user, team);
                 return true;
             }
@@ -243,7 +252,16 @@ namespace BZROpenShim
                 g_BzrFn_HelpLog(helpObj, line);
             if (g_BzrFn_HelpUi)
                 g_BzrFn_HelpUi(0, line);
+            LobbyChatEchoLine(line);
             Log(L"[LOBBY] %hs\n", line);
+        }
+
+        // The staging lobby (screen global 0x0094555C, set by its ctor at
+        // 0x00796953 and cleared at 0x007995A8; static analysis) is the
+        // screen these commands are for.
+        bool StagingScreenLive()
+        {
+            return g_BzrPtr_94555C && *g_BzrPtr_94555C;
         }
 
         const Member* FindByMiniId(const Roster& roster, uint16_t id)
@@ -332,6 +350,224 @@ namespace BZROpenShim
         }
     }
 
+    namespace
+    {
+        // Shared by /swap and the lobby step buttons. Swaps the holders of
+        // two teams (an empty side is a plain move) and reports the result.
+        void SwapTeams(const Bindings& b, const Roster& roster, int teamA, int teamB, const char* label)
+        {
+            char message[256] = {};
+            const Member* first = FindByTeam(roster, teamA);
+            const Member* second = FindByTeam(roster, teamB);
+            if (!first && !second)
+            {
+                std::snprintf(message, sizeof(message), "%s: nobody is on team %d or %d", label, teamA, teamB);
+                Report(message);
+                return;
+            }
+            const bool ok = (!first || Assign(b, roster, *first, teamB)) &&
+                            (!second || Assign(b, roster, *second, teamA));
+            if (!ok)
+            {
+                std::snprintf(message, sizeof(message), "%s: the engine rejected the request", label);
+                Report(message);
+                return;
+            }
+            if (first && second)
+                std::snprintf(message, sizeof(message), "Swapped %s (now team %d) and %s (now team %d)",
+                              first->name, teamB, second->name, teamA);
+            else
+                std::snprintf(message, sizeof(message), "Moved %s to team %d",
+                              first ? first->name : second->name, first ? teamB : teamA);
+            Report(message);
+        }
+
+        // The guards every lobby team operation shares. Returns false (after
+        // reporting) when the operation must not run.
+        bool PrepareRoster(const char* label, Bindings& b, Roster& roster)
+        {
+            char message[256] = {};
+            const ShellUiState shell = ReadShellUiState();
+            if (!shell.readable || !(shell.wrapperActive || StagingScreenLive()) ||
+                shell.screenType == kScreenTypePause)
+            {
+                std::snprintf(message, sizeof(message), "%s works only in the pre-game lobby", label);
+                Report(message);
+                return false;
+            }
+            if (!Bind(b))
+            {
+                std::snprintf(message, sizeof(message), "%s is unavailable on this game build", label);
+                Report(message);
+                return false;
+            }
+            roster = Roster{};
+            if (const char* why = ReadRoster(b, roster))
+            {
+                std::snprintf(message, sizeof(message), "%s: %s", label, why);
+                Report(message);
+                return false;
+            }
+            if (!roster.owner)
+            {
+                std::snprintf(message, sizeof(message), "%s: only the lobby host can do that", label);
+                Report(message);
+                return false;
+            }
+            return true;
+        }
+    }
+
+    bool LobbyLocalIsOwner()
+    {
+        Bindings b;
+        if (!Bind(b))
+            return false;
+        __try
+        {
+            void* const lobby = *reinterpret_cast<void* const*>(static_cast<uintptr_t>(b.lobbyGlobal));
+            if (!lobby)
+                return false;
+            const uint32_t* const vptr = *reinterpret_cast<const uint32_t* const*>(lobby);
+            if (reinterpret_cast<uintptr_t>(vptr) != b.lobbyVtable)
+                return false;
+            return b.isOwner(lobby);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        return false;
+    }
+
+    bool LobbyIsPrivate(bool& isPrivate)
+    {
+        // Change-only decision log: which step decided, and the value on success.
+        static int lastStep = -1;
+        auto note = [](int step, const wchar_t* what, unsigned value) {
+            if (step == lastStep)
+                return;
+            lastStep = step;
+            Log(L"[LOBBY] PrivateFlag %ls value=%u\n", what, value);
+        };
+        Bindings b;
+        if (!Bind(b))
+        {
+            note(1, L"fail: Bind (lobby bindings)", 0);
+            return false;
+        }
+        // Own row: a build without it only loses the Game line.
+        static uint32_t flagRead = 0;
+        static bool flagBound = false;
+        static bool flagBindFailed = false;  // tried once; this build lacks the row
+        if (flagBindFailed)
+            return false;
+        if (!flagBound)
+        {
+            const HookEngine::EngineRow rows[] = { { "NetGameLobbyRecordPrivateRead", &flagRead } };
+            if (!HookEngine::BindEngineRows("Lobby private flag", rows))
+            {
+                flagBindFailed = true;
+                note(2, L"fail: row NetGameLobbyRecordPrivateRead not bound", 0);
+                return false;
+            }
+            flagBound = true;
+        }
+        __try
+        {
+            void* const lobby = *reinterpret_cast<void* const*>(static_cast<uintptr_t>(b.lobbyGlobal));
+            if (!lobby)
+            {
+                note(3, L"fail: lobby global null", 0);
+                return false;
+            }
+            const uint32_t* const vptr = *reinterpret_cast<const uint32_t* const*>(lobby);
+            if (reinterpret_cast<uintptr_t>(vptr) != b.lobbyVtable)
+            {
+                note(4, L"fail: lobby vtable mismatch", static_cast<unsigned>(reinterpret_cast<uintptr_t>(vptr)));
+                return false;
+            }
+            const uintptr_t lobbyId = reinterpret_cast<uintptr_t>(lobby) + kLobbyIdOffset;
+            void* const record = b.findRecord(lobby, reinterpret_cast<const void*>(lobbyId), 0);
+            if (!record)
+            {
+                note(5, L"fail: FindRecord returned null", 0);
+                return false;
+            }
+            const unsigned raw = *(static_cast<const uint8_t*>(record) + kRecordPrivateOffset);
+            isPrivate = raw != 0;
+            note(6 + static_cast<int>(raw), L"ok: record private byte", raw);
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            note(100, L"fail: SEH fault", 0);
+        }
+        return false;
+    }
+
+    bool LobbyNameForMiniId(uint16_t miniId, char* out, size_t capacity)
+    {
+        if (!out || capacity == 0)
+            return false;
+        out[0] = '\0';
+        Bindings b;
+        if (!Bind(b))
+            return false;
+        Roster roster{};
+        if (ReadRoster(b, roster))
+            return false;
+        for (int i = 0; i < roster.count; ++i)
+        {
+            if (roster.members[i].miniId == miniId)
+            {
+                std::snprintf(out, capacity, "%s", roster.members[i].name);
+                return out[0] != '\0';
+            }
+        }
+        return false;
+    }
+
+    bool LobbyStagingScreenLive()
+    {
+        return StagingScreenLive();
+    }
+
+    bool LobbyTeamStepSelected(uint16_t selectedMiniId, int delta)
+    {
+        Bindings b;
+        static Roster roster;  // UI thread only
+        const char* const label = delta < 0 ? "Move up" : "Move down";
+        if (!PrepareRoster(label, b, roster))
+            return false;
+
+        const Member* member = FindByMiniId(roster, selectedMiniId);
+        if (!member)
+        {
+            char message[192] = {};
+            std::snprintf(message, sizeof(message), "%s: select a player in the list", label);
+            Report(message);
+            return false;
+        }
+        const int current = member->team;
+        const int target = LobbyTeamStepTarget(current, delta);
+        Log(L"[LOBBY] Step name=%hs miniid=%u team %d delta %d -> target %d\n",
+            member->name, member->miniId, current, delta, target);
+        if (target == 0)
+        {
+            char message[192] = {};
+            if (current < 1 || current > 15)
+                std::snprintf(message, sizeof(message), "%s: %s is not on a playable team yet",
+                              label, member->name);
+            else
+                std::snprintf(message, sizeof(message), "%s is already on team %d - cannot move %s",
+                              member->name, current, delta < 0 ? "up" : "down");
+            Report(message);
+            return false;
+        }
+        SwapTeams(b, roster, current, target, label);
+        return true;
+    }
+
     bool HandleLobbyTeamCommand(uint16_t selectedId, const char* cmd)
     {
         const LobbyCommandRequest request = ParseLobbyTeamCommand(cmd);
@@ -344,36 +580,10 @@ namespace BZROpenShim
         }
 
         char message[256] = {};
-        const ShellUiState shell = ReadShellUiState();
-        if (!shell.readable || !shell.wrapperActive || shell.screenType == kScreenTypePause)
-        {
-            std::snprintf(message, sizeof(message), "%s works only in the pre-game lobby", request.command);
-            Report(message);
-            return true;
-        }
-
         Bindings b;
-        if (!Bind(b))
-        {
-            std::snprintf(message, sizeof(message), "%s is unavailable on this game build", request.command);
-            Report(message);
-            return true;
-        }
-
         static Roster roster;  // ~9 KB; commands run on the UI thread only
-        roster = Roster{};
-        if (const char* why = ReadRoster(b, roster))
-        {
-            std::snprintf(message, sizeof(message), "%s: %s", request.command, why);
-            Report(message);
+        if (!PrepareRoster(request.command, b, roster))
             return true;
-        }
-        if (!roster.owner)
-        {
-            std::snprintf(message, sizeof(message), "%s: only the lobby host can do that", request.command);
-            Report(message);
-            return true;
-        }
 
         if (request.kind == LobbyCommandKind::Team)
         {
@@ -406,29 +616,7 @@ namespace BZROpenShim
 
         if (request.kind == LobbyCommandKind::Swap)
         {
-            const Member* first = FindByTeam(roster, request.teamA);
-            const Member* second = FindByTeam(roster, request.teamB);
-            if (!first && !second)
-            {
-                std::snprintf(message, sizeof(message), "/swap: nobody is on team %d or %d",
-                              request.teamA, request.teamB);
-                Report(message);
-                return true;
-            }
-            const bool ok = (!first || Assign(b, roster, *first, request.teamB)) &&
-                            (!second || Assign(b, roster, *second, request.teamA));
-            if (!ok)
-            {
-                Report("/swap: the engine rejected the request");
-                return true;
-            }
-            if (first && second)
-                std::snprintf(message, sizeof(message), "Swapped %s (now team %d) and %s (now team %d)",
-                              first->name, request.teamB, second->name, request.teamA);
-            else
-                std::snprintf(message, sizeof(message), "Moved %s to team %d",
-                              first ? first->name : second->name, first ? request.teamB : request.teamA);
-            Report(message);
+            SwapTeams(b, roster, request.teamA, request.teamB, "/swap");
             return true;
         }
 

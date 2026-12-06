@@ -1,0 +1,18 @@
+[GameObjectClass]
+baseName = "abcafe"
+classLabel = "techbuilding"
+scrapCost = 0
+scrapValue = 0
+maxHealth = 7000
+maxAmmo = 0
+unitName = "Cafeteria"
+heatSignature = 0.8
+imageSignature = 8.0
+radarSignature = 1.0
+
+[BuildingClass]
+soundAmbient = "abcafee0.wav"
+
+[TechBuildingClass]
+upgradeFrom1 = "avfigh"
+upgradeTo1 = "avtank"

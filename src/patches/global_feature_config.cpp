@@ -23,6 +23,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "service_depot.h"
+#include "techbuilding.h"
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
 #include "x86_length.h"
@@ -37,10 +38,13 @@
 #include "weapon_convergence.h"
 #include "headlight_falloff.h"
 #include "shadow_far_distance.h"
+#include "satellite_terrain_style.h"
 #include "sun_flash.h"
 #include "screen_flash.h"
 #include "local_damage.h"
 #include "sp_player_paint.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "chunk_batch_invalidation.h"
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
@@ -168,6 +172,7 @@ namespace BZROpenShim
         static bool g_TurretAimPitchBaselineEnabled = true;
 
         bool g_ScrapPilotHudLegacyLayoutEnabled = true;
+        bool g_LegacyMissionTimerEnabled = false;
 
         ULONGLONG g_ScrapPilotHudLastRefreshTick = 0;
 
@@ -366,6 +371,14 @@ namespace BZROpenShim
                 }
             }
 
+            // Display-only: moves the mission timer to its 1.5 place, and only
+            // under the Legacy scrap/pilot layout, so no multiplayer gate.
+            g_LegacyMissionTimerEnabled = false;
+            if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value))
+                g_LegacyMissionTimerEnabled = value;
+            if (g_LegacyMissionTimerEnabled && !g_ScrapPilotHudLegacyLayoutEnabled)
+                Log(L"[HUD] LegacyMissionTimer needs ScrapPilotHud=Legacy; timer left at stock position\n");
+
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;
             if (TryGetUserConfigBool(kUserConfigSinglePlayerSection, "WeaponConvergence", value))
@@ -498,6 +511,8 @@ namespace BZROpenShim
             ReloadAutoGroupNewUnitsConfig();
             // [Gameplay] ExtendedUnitCap and GroupMemberMenu, likewise.
             ReloadOffenseOverflowConfig();
+            // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
+            ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
             ReloadRtsCommandsConfig();
             // [Gameplay] GroupStrip, likewise.
@@ -617,8 +632,9 @@ namespace BZROpenShim
             RefreshScavengerInstantStartState();
             RefreshScrapPilotHudLayout();
 
-            Log(L"[GLOBAL] scrapPilotHud=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
+            Log(L"[GLOBAL] scrapPilotHud=%hs legacyMissionTimer=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
                 g_ScrapPilotHudLegacyLayoutEnabled ? "legacy" : "stock",
+                BoolText(g_LegacyMissionTimerEnabled),
                 BoolText(g_ShotConvergenceBaselineEnabled),
                 BoolText(g_PlayerReticleShotConvergenceBaselineEnabled),
                 static_cast<double>(g_SmartReticleRangeBaseline),
@@ -737,6 +753,11 @@ namespace BZROpenShim
             // MpGateLiftActive().
             { "DepotMultiUnitService", FeatureTier::SinglePlayer,
               &ResetDepotMultiUnitService, &RefreshDepotMultiUnitServiceState },
+            // classLabel = techbuilding: no ini option (the ODF opts in).
+            // Network games need the mission opt-in or MpGateLiftActive(),
+            // checked live. Revert drops per-mission state and the opt-in.
+            { "TechBuilding", FeatureTier::SinglePlayer,
+              &ResetTechBuildings, nullptr },
             // [Gameplay] ProducerRallyPoints: V/Shift+V rally points for
             // Recycler/Factory. Revert drops the rally table at mission end.
             // SinglePlayer tier, but a co-op mission can opt in (EXU
@@ -753,6 +774,13 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
+            // changes). Group arrays, the order-menu remap and auto-grouping
+            // live in the local ControlPanel; orders go out through the stock
+            // ControlPanel dispatch; input_bz2.map is a local file. Nothing is
+            // networked or CRC'd, so it stays on in multiplayer and co-op.
+            { "Bz2ControlScheme", FeatureTier::Display,
+              &ResetBz2ControlScheme, &RefreshBz2ControlSchemeState },
             // [Gameplay] Rts*: the menu, target and area parts pick which
             // selected units get a stock order and run online too; the refresh
             // stands Hold (native hold, single player only) down online.
@@ -823,7 +851,9 @@ namespace BZROpenShim
             { "ConstructorRemoteBuild", FeatureTier::SinglePlayer,
               nullptr, &RefreshConstructorRemoteBuildFixState },
             // Rewrites the float sim step every frame (precise_timestep.cpp);
-            // peers integrate the stock step, so it stands down online.
+            // peers integrate the stock step, so it stands down online. The
+            // same refresh gates [SinglePlayer] GameSpeed, which shares the
+            // wrapper.
             { "PreciseTimestep", FeatureTier::SinglePlayer,
               nullptr, &RefreshPreciseTimestepState },
             // Defers AttackTask's NearestVehicle scan to its readers. Shown
@@ -978,9 +1008,13 @@ namespace BZROpenShim
             InitializeSatelliteVisibilityFixConfig(false);
             SunFlash::ReloadConfig();
             ScreenFlash::ReloadConfig();
+            SatelliteTerrain::ReloadConfig();
             ReloadLaserSightConfig();
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();
+            ReloadGameSpeedConfig();
+            ReloadDx11SsaoConfig();
+            ReloadDx11CinematicLookConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();

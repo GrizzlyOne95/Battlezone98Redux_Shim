@@ -53,6 +53,78 @@ int main()
         EncodePacket(1, 0, bad);
         bad[1] = 'X';
         check(!DecodePacket(bad, kPacketLen, a), "wrong tag rejected");
+        check(DecodePacket(pkt, kPacketLen, a) && !a.hasMods, "8-byte packet has no mods field");
+    }
+
+    {
+        // Trailing match-modifier field.
+        uint8_t pkt[kPacketLenWithMods] = {};
+        EncodePacketWithMods(0x11223344u, kFlagHostLiftsGates, true, 50000, 117, pkt);
+        Announcement a;
+        check(DecodePacket(pkt, kPacketLenWithMods, a), "13-byte packet decodes");
+        check(a.versionHash == 0x11223344u && a.flags == kFlagHostLiftsGates, "base fields with mods");
+        check(a.hasMods && (a.modsFlags & kModsActive) && a.modsScrap == 50000 && a.modsDamage == 117,
+              "mods fields round-trip");
+        check(DecodePacket(pkt, kPacketLenWithMods + 4, a) && a.hasMods, "longer packet: extra bytes ignored");
+        check(!DecodePacket(pkt, kPacketLenWithMods - 1, a), "truncated mods field rejected");
+        EncodePacketWithMods(1, 0, false, 200, 117, pkt);
+        check(DecodePacket(pkt, kPacketLenWithMods, a) && a.hasMods && !(a.modsFlags & kModsActive),
+              "inactive flag round-trips");
+        // A pre-field 8-byte decode of the same buffer still reads the base.
+        check(DecodePacket(pkt, kPacketLen, a) && !a.hasMods && a.versionHash == 1, "base prefix decodes alone");
+    }
+
+    {
+        // Match-modifier agreement.
+        auto Mods = [](uint32_t hash, bool active, uint16_t s, uint16_t d) {
+            Announcement a;
+            a.versionHash = hash;
+            a.hasMods = true;
+            a.modsFlags = active ? kModsActive : 0;
+            a.modsScrap = s;
+            a.modsDamage = d;
+            return a;
+        };
+        PeerTable t;
+        const uint16_t ids[] = { 2, 3 };
+        ModsAgreement m = t.EvaluateMods(false, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::NotNetGame, "not a network game");
+        m = t.EvaluateMods(true, mine, ids, 0, 500, 300);
+        check(!m.all && m.reason == ModsReason::NoPeers, "no remote players");
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::NoAnnouncement && m.peer == 2, "nobody announced");
+        t.Record(2, Mods(mine, true, 500, 300));
+        t.Record(3, Mods(other, true, 500, 300));
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::OtherBuild && m.peer == 3, "other build");
+        t.Record(3, Ann(mine));
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::NoModsField && m.peer == 3, "same build string, no field");
+        t.Record(3, Mods(mine, false, 200, 117));
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::Inactive && m.peer == 3, "stood down on the peer");
+        t.Record(3, Mods(mine, true, 200, 117));
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(!m.all && m.reason == ModsReason::OtherValues && m.peer == 3, "different values (missed lobby read)");
+        t.Record(3, Mods(mine, true, 500, 300));
+        m = t.EvaluateMods(true, mine, ids, 2, 500, 300);
+        check(m.all && m.reason == ModsReason::Agree && m.peer == 0, "every peer confirmed");
+        const uint16_t three[] = { 2, 3, 4 };
+        m = t.EvaluateMods(true, mine, three, 3, 500, 300);
+        check(!m.all && m.reason == ModsReason::NoAnnouncement && m.peer == 4, "silent newcomer breaks agreement");
+        check(ModsReasonText(ModsReason::Inactive)[0] != '\0', "reason text");
+    }
+
+    {
+        // Content change restarts the resend window.
+        ResendSchedule s;
+        check(s.Tick(1, 0), "first send");
+        for (uint64_t t = 100; t <= 40000; t += 100)
+            s.Tick(1, t);
+        check(!s.Tick(1, 41000), "window over");
+        s.Restart();
+        check(s.Tick(1, 41100), "restart sends at once");
+        check(!s.Tick(-1, 41200), "outside a game: nothing");
     }
 
     {

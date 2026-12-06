@@ -69,7 +69,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <new>
+#include <string>
 
 using BZROpenShim::L10n::ShimText;
 
@@ -99,13 +101,27 @@ namespace BZROpenShim
             using FnSelectlistSelectedText = const char*(__thiscall*)(void* list);
             // Map component: the selected MapEntry, or null (bounds-checked).
             using FnComponentSelectedEntry = const uint8_t*(__thiscall*)(void* component);
+            // Engine std::string::append(const std::string&), returns `this`.
+            using FnBzrStringAppendString = BzrString*(__thiscall*)(BzrString* self, const BzrString* other);
+            // Map component void thiscall methods (populate list / refresh visible rows).
+            using FnMapComponentVoid = void(__thiscall*)(void* component);
+            // cUI_StaticText text-geometry rebuild after color update.
+            using FnStaticTextRebuild = void(__thiscall*)(void* textWidget);
 
             // MapEntry (0xB4 bytes, confirmed from its copy constructor 0x00753550).
             constexpr uint32_t kMapEntryFileName = 0x00;
             constexpr uint32_t kMapEntryMinPlayers = 0x18;
             constexpr uint32_t kMapEntryMaxPlayers = 0x1C;
             constexpr uint32_t kMapEntryTitle = 0x20;
+            constexpr uint32_t kMapEntryModeChar = 0x38;
             constexpr uint32_t kMapEntryWorkshopId = 0x3C;
+            // Lobby record offsets (FUN_007A1720 / lobby_briefing.cpp).
+            constexpr uint32_t kLobbyRecordMapFile = 0xDC;
+            constexpr uint32_t kLobbyRecordWorkshopId = 0xFC;
+            // cUI_Selectlist & cUI_StaticText offsets for row coloring.
+            constexpr uint32_t kComponentSelectlist = 0x2C;
+            constexpr uint32_t kSelectlistScrollOffset = 0x150;
+            constexpr uint32_t kStaticTextColorRgb = 0x91C;
             // The map manager's full list is a deque<MapEntry> at +0x18 with
             // one element per block: +4 block map, +8 map size (a power of
             // two), +0xC first offset, +0x10 count. The filtered list is the
@@ -147,9 +163,13 @@ namespace BZROpenShim
 
             constexpr uint8_t kPredicatePrologue[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF };
             constexpr uint8_t kKeysBuiltBytes[] = { 0x8B, 0x85, 0x3C, 0xFE, 0xFF, 0xFF };
+            constexpr uint8_t kPopulateListPrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+            constexpr uint8_t kRefreshVisiblePrologue[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF };
 
             InlineDetour32 g_PredicateDetour = {};
             InlineDetour32 g_KeysBuiltDetour = {};
+            InlineDetour32 g_PopulateListDetour = {};
+            InlineDetour32 g_RefreshVisibleDetour = {};
             void* g_KeysBuiltTrampoline = nullptr;
             FnMapDequePushBack g_MapDequePushBack = nullptr;
             FnVectorStringPushBack g_VectorStringPushBack = nullptr;
@@ -157,9 +177,14 @@ namespace BZROpenShim
             FnMapFilterRefresh g_MapFilterRefresh = nullptr;
             FnSelectlistSelectedText g_SelectlistSelectedText = nullptr;
             FnComponentSelectedEntry g_ComponentSelectedEntry = nullptr;
+            FnBzrStringAppendString g_BzrStringAppendString = nullptr;
+            FnStaticTextRebuild g_StaticTextRebuild = nullptr;
             uint32_t g_MapManagerSlot = 0;
             uint32_t g_CreateScreenSlot = 0;
             bool g_MapFilterExtrasInstalled = false;
+            bool g_LobbyUnknownMapInstalled = false;
+            bool g_MapListModeColorsInstalled = false;
+            MapFilterExtras::FavoritesList g_Favorites;
             // The screen ctor redirect is installed, and what it should do:
             // build the search box and top up the dropdown (MapFilterExtras)
             // and/or capture the screen for letter jump.
@@ -217,6 +242,57 @@ namespace BZROpenShim
                 return TryGetUserConfigBool("General", "MapFilterExtras", enabled) && enabled;
             }
 
+            bool ShouldEnableMapListModeColors()
+            {
+                if (EnvFlagEnabled("OPENSHIM_MAP_LIST_MODE_COLORS"))
+                    return true;
+                bool enabled = false;
+                return TryGetUserConfigBool("General", "MapListModeColors", enabled) && enabled;
+            }
+
+            bool ReadTextFileWide(const std::filesystem::path& path, std::string& out)
+            {
+                out.clear();
+                FILE* file = nullptr;
+                if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || !file)
+                    return false;
+                char buf[4096];
+                size_t n = 0;
+                while ((n = std::fread(buf, 1, sizeof(buf), file)) > 0)
+                {
+                    out.append(buf, n);
+                    if (out.size() > 1024 * 1024)
+                        break;
+                }
+                std::fclose(file);
+                return true;
+            }
+
+            void ReloadFavoritesList()
+            {
+                g_Favorites.Clear();
+                const std::filesystem::path baseDir = GetConfigModuleDirectory();
+                std::string text;
+                std::filesystem::path loadedPath;
+                const std::filesystem::path primary = baseDir / L"openshim" / L"map_favorites.txt";
+                const std::filesystem::path fallback = baseDir / L"map_favorites.txt";
+                if (ReadTextFileWide(primary, text))
+                {
+                    loadedPath = primary;
+                }
+                else if (ReadTextFileWide(fallback, text))
+                {
+                    loadedPath = fallback;
+                }
+                else
+                {
+                    return;
+                }
+                g_Favorites.ParseText(text.c_str());
+                LogShimA(LogLevel::Info, kComponent, "[MAPFILTER] loaded %u favorite rule(s) from %ls",
+                         static_cast<unsigned>(g_Favorites.Size()), loadedPath.c_str());
+            }
+
             // Truncating copy. POD-only: called from inside __try.
             void CopyText(char* out, size_t outSize, const char* text)
             {
@@ -234,13 +310,16 @@ namespace BZROpenShim
             // Reads the fields the extra filters use. POD-only: called from
             // inside __try.
             bool TryReadEntry(const uint8_t* entry, int& minPlayers, int& maxPlayers,
-                              char* workshopId, size_t workshopIdSize)
+                              char* workshopId, size_t workshopIdSize,
+                              char* fileName, size_t fileNameSize, char& modeChar)
             {
                 __try
                 {
                     minPlayers = *reinterpret_cast<const int*>(entry + kMapEntryMinPlayers);
                     maxPlayers = *reinterpret_cast<const int*>(entry + kMapEntryMaxPlayers);
+                    modeChar = *reinterpret_cast<const char*>(entry + kMapEntryModeChar);
                     CopyEngineString(entry + kMapEntryWorkshopId, workshopId, workshopIdSize);
+                    CopyEngineString(entry + kMapEntryFileName, fileName, fileNameSize);
                     return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -271,14 +350,18 @@ namespace BZROpenShim
                 int minPlayers = 0;
                 int maxPlayers = 0;
                 char workshopId[64] = {};
+                char fileName[128] = {};
+                char modeChar = '\0';
                 // An unreadable entry is shown rather than hidden: the extra
                 // filter narrows "All Maps", so failing open is what stock does.
                 if (!entry || !TryReadEntry(static_cast<const uint8_t*>(entry), minPlayers,
-                                            maxPlayers, workshopId, sizeof(workshopId)))
+                                            maxPlayers, workshopId, sizeof(workshopId),
+                                            fileName, sizeof(fileName), modeChar))
                 {
                     return true;
                 }
-                return MapFilterExtras::MatchesExtra(extra, minPlayers, maxPlayers, workshopId);
+                return MapFilterExtras::MatchesExtra(extra, minPlayers, maxPlayers,
+                                                     workshopId, fileName, modeChar, &g_Favorites);
             }
 
             bool EntryMatchesSearch(const void* entry)
@@ -399,10 +482,22 @@ namespace BZROpenShim
             {
                 switch (info.extra)
                 {
+                case Extra::Favorites:
+                    return ShimText("openshim_ui:mapfilter_favorites", "Favorites");
                 case Extra::FivePlusPlayers:
                     return ShimText("openshim_ui:mapfilter_5plus_players", "5+ Players");
                 case Extra::StockOnly:
                     return ShimText("openshim_ui:mapfilter_stock_maps", "Stock Maps");
+                case Extra::StockBz98:
+                    return ShimText("openshim_ui:mapfilter_stock_bz98", "Stock (BZ98)");
+                case Extra::StockTro:
+                    return ShimText("openshim_ui:mapfilter_stock_tro", "Stock (TRO)");
+                case Extra::MissionMpi:
+                    return ShimText("openshim_ui:mapfilter_mission_mpi", "Mission MPI");
+                case Extra::ActionMpi:
+                    return ShimText("openshim_ui:mapfilter_action_mpi", "Action MPI");
+                case Extra::CrCoop:
+                    return ShimText("openshim_ui:mapfilter_cr_coop", "CR Co-op");
                 default:
                     return info.label;
                 }
@@ -415,6 +510,7 @@ namespace BZROpenShim
                 {
                     return;
                 }
+                ReloadFavoritesList();
                 for (const ExtraFilterInfo& info : kExtraFilters)
                 {
                     const unsigned matches = CountMatchingMaps(info.extra);
@@ -1245,8 +1341,250 @@ namespace BZROpenShim
                 // written. That is safe here because this runs in late init, long
                 // before the Create Game screen can exist to reach the stub.
                 g_KeysBuiltTrampoline = g_KeysBuiltDetour.trampoline;
-                LogShimA(LogLevel::Info, kComponent, "[MAPFILTER] extra filters installed (5+ Players, Stock Maps)");
+                LogShimA(LogLevel::Info, kComponent,
+                         "[MAPFILTER] extra filters installed (Favorites, 5+ Players, Stock Maps, Stock BZ98/TRO, Mission/Action MPI, CR Co-op)");
                 return FiltersInstall::Done;
+            }
+
+            // Reads lobbyRecord's Workshop ID (+0xFC) and map file (+0xDC).
+            // POD-only: called from inside __try.
+            bool TryReadLobbyRecordMapFields(const uint8_t* lobbyRecord,
+                                             char* workshopId, size_t workshopIdSize,
+                                             char* mapFile, size_t mapFileSize)
+            {
+                __try
+                {
+                    if (!lobbyRecord)
+                        return false;
+                    CopyEngineString(lobbyRecord + kLobbyRecordWorkshopId, workshopId, workshopIdSize);
+                    CopyEngineString(lobbyRecord + kLobbyRecordMapFile, mapFile, mapFileSize);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool TryReadStringSize(const BzrString* s, uint32_t& outSize)
+            {
+                __try
+                {
+                    if (!s)
+                        return false;
+                    outSize = s->size;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool TryAppendEngineCStr(BzrString* dest, const char* text, BzrString*& outResult)
+            {
+                __try
+                {
+                    BzrString temp;
+                    g_BzrFn_BzrStringCtorFromCStr(&temp, text);
+                    outResult = g_BzrStringAppendString(dest, &temp);
+                    g_BzrFn_BzrStringDtor(&temp);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // Called from LobbyMapTitleAppendStub when the lobby UI appends the
+            // local map's title into the display string [ebp-0x28]. When the
+            // local map is missing (title empty), falls back to "<modId>/<map>"
+            // or "<map>" using the engine's own MSVC120 string helpers.
+            BzrString* __cdecl HandleLobbyMapTitleAppend(BzrString* dest,
+                                                         const BzrString* mapTitle,
+                                                         const uint8_t* lobbyRecord)
+            {
+                if (!g_BzrStringAppendString)
+                    return dest;
+                uint32_t titleSize = 0;
+                if (!TryReadStringSize(mapTitle, titleSize) || titleSize > 0 ||
+                    !lobbyRecord || !g_BzrFn_BzrStringCtorFromCStr || !g_BzrFn_BzrStringDtor)
+                {
+                    return g_BzrStringAppendString(dest, mapTitle);
+                }
+
+                char workshopId[64] = {};
+                char mapFile[128] = {};
+                char formatted[224] = {};
+                if (TryReadLobbyRecordMapFields(lobbyRecord, workshopId, sizeof(workshopId),
+                                                mapFile, sizeof(mapFile)) &&
+                    MapFilterExtras::FormatUnknownLobbyMapName(workshopId, mapFile,
+                                                               formatted, sizeof(formatted)))
+                {
+                    BzrString* result = dest;
+                    if (TryAppendEngineCStr(dest, formatted, result))
+                        return result;
+                }
+                return g_BzrStringAppendString(dest, mapTitle);
+            }
+
+            // Entry contract (RedirectCallTarget at 0x007A1902, CALL 0x00449810):
+            //   ecx       = BzrString* dest ([ebp-0x28])
+            //   [esp + 0] = return address (0x007A1907)
+            //   [esp + 4] = const BzrString* mapTitle ([ebp-0x11C])
+            //   ebp       = caller's frame pointer ([ebp-0x144] = lobbyRecord)
+            // Callee pops 4 bytes (ret 4) and returns `dest` in eax.
+            __declspec(naked) void LobbyMapTitleAppendStub()
+            {
+                __asm
+                {
+                    mov  eax, dword ptr [ebp - 0x144]
+                    push eax
+                    push dword ptr [esp + 8]
+                    push ecx
+                    call HandleLobbyMapTitleAppend
+                    add  esp, 12
+                    ret  4
+                }
+            }
+
+            void InstallLobbyUnknownMapNameFix()
+            {
+                if (g_LobbyUnknownMapInstalled)
+                    return;
+                uint32_t appendCall = 0;
+                uint32_t appendFn = 0;
+                if (!ResolveCode("LobbyMapTitleAppendCall", appendCall) ||
+                    !ResolveCode("BzrStringAppendString", appendFn) ||
+                    !g_BzrFn_BzrStringCtorFromCStr || !g_BzrFn_BzrStringDtor)
+                {
+                    return;
+                }
+                g_BzrStringAppendString = reinterpret_cast<FnBzrStringAppendString>(appendFn);
+                if (!RedirectCallTarget(appendCall, appendFn,
+                                        reinterpret_cast<uintptr_t>(&LobbyMapTitleAppendStub)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] lobby unknown map name hook stood down: call site did not match");
+                    g_LobbyUnknownMapInstalled = true;
+                    return;
+                }
+                g_LobbyUnknownMapInstalled = true;
+                LogShimA(LogLevel::Info, kComponent,
+                         "[MAPFILTER] lobby unknown map name fallback installed");
+            }
+
+            // Applies game-mode RGB colors to every currently visible row of
+            // the Create Game map list, with strict bounds checks on both the
+            // visible row vector and the filtered deque.
+            void ApplyMapListRowColors(uint8_t* component)
+            {
+                if (!component || !g_StaticTextRebuild)
+                    return;
+                __try
+                {
+                    uint8_t* selectlist = *reinterpret_cast<uint8_t**>(component + kComponentSelectlist);
+                    const uint8_t* deque = *reinterpret_cast<const uint8_t* const*>(component + kComponentFilteredDeque);
+                    if (!selectlist || !deque)
+                        return;
+
+                    const int32_t scrollOffset = *reinterpret_cast<const int32_t*>(selectlist + kSelectlistScrollOffset);
+                    uint8_t* const* rowsBegin = *reinterpret_cast<uint8_t* const* const*>(selectlist + kSelectlistRowsBegin);
+                    uint8_t* const* rowsEnd = *reinterpret_cast<uint8_t* const* const*>(selectlist + kSelectlistRowsEnd);
+                    if (!rowsBegin || !rowsEnd || rowsEnd <= rowsBegin)
+                        return;
+                    const size_t rawRows = static_cast<size_t>(rowsEnd - rowsBegin);
+                    const size_t rowCount = rawRows > 256 ? 256 : rawRows;
+
+                    const uint8_t* const* blocks = *reinterpret_cast<const uint8_t* const* const*>(deque + 0x4);
+                    const uint32_t mapSize = *reinterpret_cast<const uint32_t*>(deque + 0x8);
+                    const uint32_t first = *reinterpret_cast<const uint32_t*>(deque + 0xC);
+                    const uint32_t count = *reinterpret_cast<const uint32_t*>(deque + kDequeCount);
+                    if (!blocks || mapSize == 0 || (mapSize & (mapSize - 1)) != 0 || count == 0)
+                        return;
+
+                    for (size_t i = 0; i < rowCount; ++i)
+                    {
+                        const int64_t entryIndex = static_cast<int64_t>(scrollOffset) + static_cast<int64_t>(i);
+                        if (entryIndex < 0 || static_cast<uint64_t>(entryIndex) >= count)
+                            continue;
+                        const uint8_t* entry = blocks[(first + static_cast<uint32_t>(entryIndex)) & (mapSize - 1)];
+                        if (!entry)
+                            continue;
+                        const char modeChar = *reinterpret_cast<const char*>(entry + kMapEntryModeChar);
+                        const uint32_t rgb = MapFilterExtras::MapListModeColorRgb(modeChar);
+                        if (rgb == 0)
+                            continue;
+                        uint8_t* row = rowsBegin[i];
+                        if (!row)
+                            continue;
+                        uint32_t* colorSlot = reinterpret_cast<uint32_t*>(row + kStaticTextColorRgb);
+                        const uint32_t desired = (*colorSlot & 0xFF000000u) | (rgb & 0x00FFFFFFu);
+                        if (*colorSlot != desired)
+                        {
+                            *colorSlot = desired;
+                            g_StaticTextRebuild(row);
+                        }
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            void __fastcall MapComponentPopulateListHook(void* component, void* /*edx*/)
+            {
+                const auto orig = reinterpret_cast<FnMapComponentVoid>(g_PopulateListDetour.trampoline);
+                if (orig)
+                    orig(component);
+                ApplyMapListRowColors(static_cast<uint8_t*>(component));
+            }
+
+            void __fastcall MapComponentRefreshVisibleHook(void* component, void* /*edx*/)
+            {
+                const auto orig = reinterpret_cast<FnMapComponentVoid>(g_RefreshVisibleDetour.trampoline);
+                if (orig)
+                    orig(component);
+                ApplyMapListRowColors(static_cast<uint8_t*>(component));
+            }
+
+            void InstallMapListModeColorsIfEnabled()
+            {
+                if (g_MapListModeColorsInstalled || !ShouldEnableMapListModeColors())
+                    return;
+                uint32_t populateAddr = 0;
+                uint32_t refreshAddr = 0;
+                uint32_t rebuildAddr = 0;
+                if (!ResolveCode("MapComponentPopulateList", populateAddr) ||
+                    !ResolveCode("MapComponentRefreshVisible", refreshAddr) ||
+                    !ResolveCode("StaticTextRebuild", rebuildAddr))
+                {
+                    return;
+                }
+                g_StaticTextRebuild = reinterpret_cast<FnStaticTextRebuild>(rebuildAddr);
+                const bool okPop = InstallInlineDetour32(
+                    g_PopulateListDetour, populateAddr,
+                    reinterpret_cast<void*>(&MapComponentPopulateListHook),
+                    sizeof(kPopulateListPrologue), kPopulateListPrologue,
+                    sizeof(kPopulateListPrologue));
+                const bool okRef = InstallInlineDetour32(
+                    g_RefreshVisibleDetour, refreshAddr,
+                    reinterpret_cast<void*>(&MapComponentRefreshVisibleHook),
+                    sizeof(kRefreshVisiblePrologue), kRefreshVisiblePrologue,
+                    sizeof(kRefreshVisiblePrologue));
+                g_MapListModeColorsInstalled = true;
+                if (okPop || okRef)
+                {
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[MAPFILTER] map list mode colors installed (populate=%s, refresh=%s)",
+                             okPop ? "on" : "off", okRef ? "on" : "off");
+                }
+                else
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] map list mode colors stood down: detours refused");
+                }
             }
 
             // The screen hook (dropdown top-up, search box and letter jump) is
@@ -1289,6 +1627,9 @@ namespace BZROpenShim
 
         void InstallMapFilterExtrasIfEnabled()
         {
+            InstallLobbyUnknownMapNameFix();
+            InstallMapListModeColorsIfEnabled();
+
             if (g_MapFilterExtrasInstalled)
                 return;
             const bool extras = ShouldEnableMapFilterExtras();

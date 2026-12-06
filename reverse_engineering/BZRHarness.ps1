@@ -539,7 +539,27 @@ namespace BZRAudio
         // intervalMs until the game exits. Logs the first success per pid.
         public static bool Start(string gameName, int waitForGameMs, int intervalMs)
         {
+            return Start(gameName, waitForGameMs, intervalMs, null);
+        }
+
+        // gameRoots limits the mute to games whose image path is under one of the
+        // roots, so a run never mutes a game from the other install (Steam/GOG).
+        // With no roots every process of that name is muted.
+        static string[] Roots = null;
+
+        public static bool Start(string gameName, int waitForGameMs, int intervalMs, string[] gameRoots)
+        {
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0) return false;
+            List<string> roots = new List<string>();
+            if (gameRoots != null)
+                foreach (string r in gameRoots)
+                {
+                    if (string.IsNullOrWhiteSpace(r)) continue;
+                    string f;
+                    try { f = Path.GetFullPath(r.Trim()); } catch { f = r.Trim(); }
+                    roots.Add(f.TrimEnd('\\', '/') + "\\");
+                }
+            Roots = roots.Count == 0 ? null : roots.ToArray();
             Thread t = new Thread(delegate() {
                 try { Run(gameName, waitForGameMs, intervalMs); }
                 catch (Exception ex) { Note("audio mute error: " + ex.Message); }
@@ -559,7 +579,7 @@ namespace BZRAudio
             bool seen = false;
             while (true)
             {
-                Process[] procs = Process.GetProcessesByName(gameName);
+                Process[] procs = Array.FindAll(Process.GetProcessesByName(gameName), InScope);
                 if (procs.Length == 0)
                 {
                     if (seen) { Note("audio mute: game exited"); return; }
@@ -577,6 +597,19 @@ namespace BZRAudio
                 }
                 Thread.Sleep(intervalMs);
             }
+        }
+
+        // A process whose image path can't be read is not ours (never mute it).
+        static bool InScope(Process p)
+        {
+            string[] roots = Roots;
+            if (roots == null) return true;
+            string path = null;
+            try { path = p.MainModule.FileName; } catch { }
+            if (string.IsNullOrEmpty(path)) return false;
+            foreach (string r in roots)
+                if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
     }
 }
@@ -598,7 +631,12 @@ function Start-BZRGameAudioMute {
     [CmdletBinding()]
     param([int]$WaitForGameSeconds = 60, [int]$PollMilliseconds = 250)
     if ($env:BZR_GAME_AUDIO -eq '1') { return $false }
-    [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds)
+    $roots = @(@($script:BZRGameRoot) + @($env:BZR_GAME_ROOT -split ';') | Where-Object { $_ })
+    if ($roots.Count -gt 0 -and [BZRAudio.GameMute].GetMethod('Start', [type[]]@([string], [int], [int], [string[]]))) {
+        [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds, [string[]]$roots)
+    } else {
+        [BZRAudio.GameMute]::Start($script:BZRGameProcessName, $WaitForGameSeconds * 1000, $PollMilliseconds)
+    }
 }
 
 function Set-BZRProcessAudioMute {
@@ -843,25 +881,53 @@ function Stop-BZRGame {
     }
 }
 
+function Get-BZRLaunchLockName {
+    # One lock per install: Steam and GOG are separate folders, logs and ogre.cfg,
+    # so a run in one never waits on a run in the other (standing rule). With no
+    # game root the old machine-wide name is kept. tools\frame_bridge\Game-Smoke-Test.ps1
+    # builds the same name inline; keep the two in step.
+    param([string]$GameRoot)
+    if (-not $GameRoot) { return 'Local\BZROpenShimGameLaunch' }
+    'Local\BZROpenShimGameLaunch:' + ([IO.Path]::GetFullPath($GameRoot).TrimEnd('\').ToLowerInvariant() -replace '\\', '/')
+}
+
 function Enter-BZRLaunchLock {
     <#
     .SYNOPSIS
-        Serializes game launches across every harness process on this machine.
+        Serializes game launches into one install across every harness process.
     .DESCRIPTION
-        Two agents starting the game at once means two concurrent mode-sets
-        against one adapter, which is the worst case for the deadlock above.
+        Two agents starting the same install at once would share its ogre.cfg,
+        logs and deployed DLL. Steam and GOG runs do not wait on each other.
         Returns a mutex; pass it to Exit-BZRLaunchLock in a finally block.
+        Sets BZR_LAUNCH_LOCK_NAME so child processes can verify the same lock.
 
         Local\ (not Global\) is deliberate: every harness process runs as the
         same user in the same session, and Global\ needs SeCreateGlobalPrivilege.
     #>
     [CmdletBinding()]
-    param([int]$TimeoutSeconds = 1800)
+    param([int]$TimeoutSeconds = 1800, [string]$GameRoot = $script:BZRGameRoot)
 
     Assert-BZRSafeToLaunch -AllowRunning
 
-    $mutex = New-Object System.Threading.Mutex($false, 'Local\BZROpenShimGameLaunch')
+    $name = Get-BZRLaunchLockName $GameRoot
+    $env:BZR_LAUNCH_LOCK_NAME = $name
+    $mutex = New-Object System.Threading.Mutex($false, $name)
     try {
+        # Say what we wait on: a silent WaitOne reads as a hung run for up to
+        # $TimeoutSeconds. The holder is usually named by a live-test lock file.
+        if ($mutex.WaitOne(0)) { return $mutex }
+        $roots = if ($GameRoot) { @($GameRoot) } else {
+            @('C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
+              'C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux')
+        }
+        $holders = @(foreach ($root in $roots) {
+            $lockFile = Join-Path $root 'bzr_livetest.lock'
+            if (Test-Path -LiteralPath $lockFile) {
+                try { (Get-Content -LiteralPath $lockFile -Raw -ErrorAction Stop).Trim() } catch { }
+            }
+        })
+        $who = if ($holders.Count) { $holders -join ' || ' } else { 'no live-test lock file names the holder' }
+        Write-Host ("[BZRHarness] waiting up to {0}s for the launch lock {1} held by another harness run: {2}" -f $TimeoutSeconds, $name, $who)
         if (-not $mutex.WaitOne([TimeSpan]::FromSeconds($TimeoutSeconds))) {
             $mutex.Dispose()
             throw ("Timed out after {0}s waiting for the game-launch lock. " -f $TimeoutSeconds) +
@@ -881,6 +947,7 @@ function Exit-BZRLaunchLock {
     param([Parameter(Mandatory)][AllowNull()]$Mutex)
 
     if ($null -eq $Mutex) { return }
+    Remove-Item Env:BZR_LAUNCH_LOCK_NAME -ErrorAction SilentlyContinue
     try { $Mutex.ReleaseMutex() } catch { }
     try { $Mutex.Dispose() } catch { }
 }
@@ -952,6 +1019,12 @@ function Restore-BZROgreConfig {
 #
 # BZR_LAUNCH_LOCK_TIMEOUT_SECONDS lets a long batch queue behind another one
 # instead of failing after the default 30 minutes.
+#
+# The lock is per install (Get-BZRLaunchLockName), so the caller's $GameRoot is
+# read here, before the lock, as well as below.
+$script:BZRGameRoot = if (Get-Variable -Name GameRoot -ErrorAction SilentlyContinue) {
+    (Get-Variable -Name GameRoot).Value
+} else { $null }
 if (-not $env:BZR_LAUNCH_LOCK_HELD) {
     $lockTimeout = 1800
     if ($env:BZR_LAUNCH_LOCK_TIMEOUT_SECONDS -match '^\d+$') { $lockTimeout = [int]$env:BZR_LAUNCH_LOCK_TIMEOUT_SECONDS }

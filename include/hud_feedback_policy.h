@@ -28,7 +28,9 @@ namespace BZROpenShim::HudFeedback
         // Stock-style reticle effects through the runtime shader material;
         // off falls back to the sprite-only ripple.
         bool stockShader = true;
-        bool NeedsDraw() const { return style != Style::Stock || reactive || hits; }
+        // Optional small active direct-fire weapon range readout near the reticle.
+        bool weaponRange = false;
+        bool NeedsDraw() const { return style != Style::Stock || reactive || hits || weaponRange; }
     };
 
     inline bool TokenEquals(std::string_view a, std::string_view b)
@@ -302,5 +304,133 @@ namespace BZROpenShim::HudFeedback
         }
         plan.replacesStock = settings.style != Style::Stock && plan.count != 0;
         return plan;
+    }
+
+    // ---- Active weapon range widget near the reticle ------------------------
+    // Direct-fire weapon range readout (e.g. "300m" for Blast Cannon, "200m"
+    // for SP-Stabber, "90m" for Flash Cannon, or "90-200m" when multiple
+    // linked direct-fire weapons have different ranges). Indirect/ballistic
+    // ordnance (mortars/grenades), dispensers (mines), and specials are
+    // omitted so the readout stays trustworthy.
+    inline constexpr uint32_t kWeaponSigCannon = 0x43414E4Eu;   // 'CANN'
+    inline constexpr uint32_t kWeaponSigMachineGun = 0x4D414348u; // 'MACH'
+    inline constexpr uint32_t kWeaponSigLauncher = 0x4C41554Eu; // 'LAUN'
+    inline constexpr uint32_t kWeaponSigMortar = 0x4D4F5254u;   // 'MORT'
+    inline constexpr uint32_t kWeaponSigDispenser = 0x44495350u; // 'DISP'
+    inline constexpr uint32_t kOrdnanceSigGrenade = 0x4752454Eu;   // 'GREN'
+    inline constexpr uint32_t kOrdnanceSigSprayBomb = 0x5350424Du; // 'SPBM'
+    inline constexpr uint32_t kOrdnanceSigBounceBomb = 0x424F4D42u; // 'BOMB'
+    inline constexpr uint32_t kOrdnanceSigPopper = 0x504F5052u;    // 'POPR'
+
+    inline bool IsDirectFireRangeWeapon(uint32_t weaponSig, uint32_t ordnanceSig) noexcept
+    {
+        if (ordnanceSig == 0)
+            return false;
+        if (weaponSig != kWeaponSigCannon && weaponSig != kWeaponSigMachineGun && weaponSig != kWeaponSigLauncher)
+            return false;
+        if (ordnanceSig == kOrdnanceSigGrenade || ordnanceSig == kOrdnanceSigSprayBomb ||
+            ordnanceSig == kOrdnanceSigBounceBomb || ordnanceSig == kOrdnanceSigPopper)
+            return false;
+        return true;
+    }
+
+    inline int ComputeDirectFireMeters(float shotSpeed, float lifeSpan) noexcept
+    {
+        if (!std::isfinite(shotSpeed) || !std::isfinite(lifeSpan) || !(shotSpeed > 0.0f) || !(lifeSpan > 0.0f))
+            return 0;
+        const double raw = static_cast<double>(shotSpeed) * static_cast<double>(lifeSpan);
+        if (!std::isfinite(raw) || raw < 5.0 || raw > 2000.0)
+            return 0;
+        return static_cast<int>(std::lround(raw));
+    }
+
+    struct ActiveWeaponRangeSummary
+    {
+        int minMeters = 0;
+        int maxMeters = 0;
+        int count = 0;
+
+        void Add(int meters) noexcept
+        {
+            if (meters <= 0)
+                return;
+            if (count == 0)
+            {
+                minMeters = meters;
+                maxMeters = meters;
+            }
+            else
+            {
+                if (meters < minMeters) minMeters = meters;
+                if (meters > maxMeters) maxMeters = meters;
+            }
+            ++count;
+        }
+    };
+
+    inline bool FormatWeaponRangeLabel(const ActiveWeaponRangeSummary& summary, char* out, size_t outSize) noexcept
+    {
+        if (!out || outSize < 2)
+            return false;
+        out[0] = '\0';
+        if (summary.count <= 0 || summary.minMeters <= 0 || summary.maxMeters < summary.minMeters)
+            return false;
+
+        auto appendUint = [](char* dst, size_t cap, size_t& pos, int value) {
+            char digits[16];
+            size_t len = 0;
+            unsigned v = static_cast<unsigned>(value);
+            do { digits[len++] = static_cast<char>('0' + (v % 10u)); v /= 10u; } while (v > 0 && len < sizeof(digits));
+            while (len > 0 && pos + 1 < cap) dst[pos++] = digits[--len];
+        };
+
+        size_t pos = 0;
+        appendUint(out, outSize, pos, summary.minMeters);
+        if (summary.maxMeters != summary.minMeters && pos + 1 < outSize)
+        {
+            out[pos++] = '-';
+            appendUint(out, outSize, pos, summary.maxMeters);
+        }
+        if (pos + 1 < outSize)
+            out[pos++] = 'm';
+        out[pos] = '\0';
+        return pos > 1;
+    }
+
+    struct WeaponRangeBox
+    {
+        int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+        int textX = 0, textY = 0;
+    };
+
+    inline WeaponRangeBox ComputeWeaponRangeBox(
+        int reticleX, int reticleY, float sx, float sy,
+        float textW, float textH, int viewW, int viewH) noexcept
+    {
+        const float ux = std::isfinite(sx) && sx > 0.25f ? sx : 1.0f;
+        const float uy = std::isfinite(sy) && sy > 0.25f ? sy : 1.0f;
+        const int w = std::max(1, static_cast<int>(std::ceil(std::isfinite(textW) && textW > 0.0f ? textW : 28.0f * ux)));
+        const int h = std::max(1, static_cast<int>(std::ceil(std::isfinite(textH) && textH > 0.0f ? textH : 11.0f * uy)));
+        const int padX = std::max(2, static_cast<int>(std::lround(3.0f * ux)));
+        const int padY = std::max(1, static_cast<int>(std::lround(2.0f * uy)));
+        const int boxW = w + padX * 2;
+        const int boxH = h + padY * 2;
+
+        int x1 = reticleX + static_cast<int>(std::lround(18.0f * ux));
+        int y1 = reticleY + static_cast<int>(std::lround(14.0f * uy));
+        const int margin = 4;
+        if (viewW > boxW + margin * 2)
+            x1 = std::clamp(x1, margin, viewW - boxW - margin);
+        if (viewH > boxH + margin * 2)
+            y1 = std::clamp(y1, margin, viewH - boxH - margin);
+
+        WeaponRangeBox box;
+        box.x1 = x1;
+        box.y1 = y1;
+        box.x2 = x1 + boxW;
+        box.y2 = y1 + boxH;
+        box.textX = x1 + padX;
+        box.textY = y1 + padY;
+        return box;
     }
 }

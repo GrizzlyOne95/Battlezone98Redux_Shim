@@ -51,7 +51,7 @@ The C++ code names every string; translators never invent keys.
 | `openshim_cat:<Name>:name` / `:title` / `:blurb` | A category tile name, its page title and its hub description. |
 | `openshim_ui:row:<Label>:label` / `:desc` | Rows that open a sub-page, such as Key Bindings or HUD Colors. |
 | `openshim_ui:<name>` | Every other string on the options screens: Back, status messages, preview captions and the OpenShim Options button. |
-| `openshim_ui:<screen>_<name>` | The other screens' text, with the prefixes `career_`, `prelobby_`, `bans_`, `lan_` and `mapfilter_`. |
+| `openshim_ui:<screen>_<name>` | The other screens' text, with the prefixes `career_`, `prelobby_`, `bans_`, `lan_`, `mapfilter_` and `lobby_` (the lobby Player Status header). |
 
 ## For developers
 

@@ -38,9 +38,13 @@
 #include "d3d11_primary_monitor.h"
 #include "resolution_list_filter.h"
 #include "resolution_dropdown.h"
+#include "selectlist_wheel.h"
 #include "fullscreen_mode_choice.h"
 #include "dxgi_flip_model.h"
 #include "dx11_enhanced_fxaa.h"
+#include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -58,6 +62,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
 #include "armory_repair_pick.h"
+#include "satellite_terrain_style.h"
 #include "remote_object_smoothing.h"
 #include "mouse_every_frame.h"
 #include "thread_scheduling.h"
@@ -78,6 +83,7 @@
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
 #include "render_sync_guard_install.h"
+#include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
@@ -95,6 +101,7 @@
 #include "lua_handle_sync_install.h"
 #include "mp_faction_restrict.h"
 #include "mp_any_nation.h"
+#include "mp_match_modifiers.h"
 #include "mp_ready_diagnostic.h"
 #include "BZROpenShim.h"
 #include "openshim_sdk_provider.h"
@@ -170,6 +177,15 @@ static unsigned __stdcall PatchThreadProc(void*)
     // render window, so it must arm here rather than wait for the renderer.
     PATCH_STAGE(BZROpenShim::InitializeDxgiFlipModel());
     PATCH_STAGE(BZROpenShim::InitializeDx11EnhancedFxaa());
+    // Opt-in; reads its switch only. Its scene listener arms later from the
+    // world render-queue hook on the render thread.
+    PATCH_STAGE(BZROpenShim::InitializeDx11EnhancedRefraction());
+    // Opt-in last-frame SSAO; reads its settings only. Its scene listener
+    // arms later from the world render-queue hook on the render thread.
+    PATCH_STAGE(BZROpenShim::InitializeDx11Ssao());
+    // Opt-in cinematic look post pass; reads its settings only. Its scene
+    // listener arms later from the world render-queue hook.
+    PATCH_STAGE(BZROpenShim::InitializeDx11CinematicLook());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
     // creation-hook chain runs FXAA first, mirroring the shutdown order.
@@ -197,6 +213,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // [Fixes] AnyNationToggle = 0 installs nothing.
     PATCH_STAGE(BZROpenShim::AnyNation::InstallAnyNationToggleIfPossible());
 
+    // Host-set MP scrap / damage multipliers (#1107): four scrap sites and the
+    // damage scale, synced through the same lobby-data hooks as Any Nation.
+    // Stock unless the host picks other values and every peer runs this build.
+    PATCH_STAGE(BZROpenShim::MatchModifiers::InstallMatchModifiersIfPossible());
+
     // Shorter options-screen resolution list. Needs the patches.json
     // resolves, so it runs after the patcher; the options screen is built
     // long after this.
@@ -205,6 +226,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Dropdown for the options-screen resolution row; hooks the same screen
     // ctor after the filter above has trimmed the list it reads.
     PATCH_STAGE(BZROpenShim::InitializeResolutionDropdown());
+
+    // Mouse wheel scrolls the hovered shell list (IA, custom campaign...).
+    // Writes one cUI_Selectlist vtable slot; needs the patches.json resolves.
+    PATCH_STAGE(BZROpenShim::InitializeSelectlistWheel());
 
     // Full Screen row: Windowed / Fullscreen / Borderless on DX11. Redirects
     // two call sites on the same options screen (not the ctor entry).
@@ -406,6 +431,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializePreciseTimestep());
     // Guest RKIT repair pick of allied damaged buildings (always on, fail closed).
     PATCH_STAGE(BZROpenShim::InitializeArmoryRepairPick());
+    // Satellite terrain look ([Display] SatelliteTerrainStyle, default stock;
+    // installs only when asked, fail closed).
+    PATCH_STAGE(BZROpenShim::SatelliteTerrain::Initialize());
     PATCH_STAGE(BZROpenShim::InitializeRemoteObjectSmoothing());
 
     // Repairs a NaN/infinite object transform or motion at GameObject::Simulate.
@@ -418,6 +446,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // through its dead vtable. Byte-guarded and fail-closed; [Fixes]
     // RenderSyncVtableGuard = 0 leaves the call untouched.
     PATCH_STAGE(BZROpenShim::RenderSyncGuard::InstallRenderSyncGuardIfPossible());
+    // Retries a mesh that failed to load (call 0x00680C3E in the render-node
+    // sync -> FUN_0067F480) at most every 5 s instead of every frame.
+    // Byte-guarded and fail-closed; [Fixes] FailedMeshRetryLimit = 0 leaves
+    // the call untouched.
+    PATCH_STAGE(BZROpenShim::FailedMeshRetry::InstallFailedMeshRetryLimitIfPossible());
     // Scores a snipe on a craft this machine owns (SniperShell::Hit IsLocal
     // call redirect, network games only). Byte-guarded and fail-closed;
     // [Fixes] SniperKillCredit = 0 leaves the engine untouched.
@@ -532,6 +565,9 @@ namespace BZROpenShim
         // Stop the mutating presentation experiment before the read-only DX11
         // observer it can chain with, then release its private D3D resources.
         BZROpenShim::ShutdownDx11SceneDepth();
+        BZROpenShim::ShutdownDx11EnhancedRefraction();
+        BZROpenShim::ShutdownDx11Ssao();
+        BZROpenShim::ShutdownDx11CinematicLook();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();
@@ -635,6 +671,21 @@ extern "C" BZLOADER_API int32_t BZLOADER_CALL BZPlugin_Load(const BZHostApi* hos
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
                           "OpenShim runtime loaded by BZLoader (game=%u)",
                           host->gameId);
+    // Names the binary that actually loaded: dev builds often share the
+    // release FileVersion, so Run-BZRModeStress.ps1 pairs this line with a
+    // hash of plugins\openshim.dll (CR can ship its own copy).
+    {
+        char modulePath[MAX_PATH] = {};
+        HMODULE self = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(&BZPlugin_Load), &self) && self)
+            GetModuleFileNameA(self, modulePath, MAX_PATH);
+        BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
+                              "[BUILD] OpenShim version=\"%s\" module=%s",
+                              BZROpenShim::GetOpenShimBuildVersionTag(),
+                              modulePath[0] ? modulePath : "<unknown>");
+    }
 
     // Create the worker before anything is installed into winmm.dll, but do
     // not let it run yet. The provider tables below hand winmm.dll function

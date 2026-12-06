@@ -2,15 +2,18 @@
 #include "hud_feedback_policy.h"
 #include "hud_color_policy.h"
 #include "bzr_hooks.h"
+#include "career_accuracy.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_object_layout.h"
 #include "bzr_options_ui.h"
 #include "contextual_hud.h"
 #include "game_state.h"
 #include "hook_engine.h"
+#include "hud_gauge_overlay.h"
 #include "hud_visibility.h"
 #include "kill_ticker.h"
 #include "local_damage.h"
+#include "mp_match_modifiers.h"
 #include "offline_display_message.h"
 #include "openshim_events.h"
 #include "patcher.h"
@@ -36,12 +39,36 @@ namespace BZROpenShim::HudFeedback
         using Damage = uint32_t(__thiscall*)(void*, void*, uint32_t);
         using GetHandle = int(__thiscall*)(void*);
         using TeamRelation = bool(__thiscall*)(void*, int);
+        using GetPlayerObj = void*(__cdecl*)();
+        using GetCarrierFn = void*(__thiscall*)(void*);
+        using GetWeaponFn = void*(__thiscall*)(void*, int);
+
+        struct ReticleAnchor
+        {
+            int x = 0;
+            int y = 0;
+            float sx = 1.0f;
+            float sy = 1.0f;
+            uint64_t tickMs = 0;
+            bool valid = false;
+        };
+
+        constexpr size_t kCarrierHardpointMaskOffset = 0x2C;
+        constexpr size_t kCarrierSelectedMaskOffset = 0x30;
+        constexpr size_t kWeaponClassOffset = 0x08;
+        constexpr size_t kWeaponOrdnanceClassOffset = 0x0C;
+        constexpr size_t kClassSigOffset = 0x0C;
+        constexpr size_t kOrdnanceLifeSpanOffset = 0x50;
+        constexpr size_t kOrdnanceShotSpeedOffset = 0x54;
+        constexpr int kWeaponSlotCount = 5;
+        constexpr uint64_t kReticleAnchorMaxAgeMs = 150;
 
         SRWLOCK g_stateLock = SRWLOCK_INIT;
         Settings g_settings;
         Pulse g_pulse;
         DamageIndicatorSettings g_incomingSettings;
         IncomingPulses g_incoming;
+        ReticleAnchor g_reticleAnchor;
         bool g_configRead = false; // game/UI thread only
         bool g_subscribed = false;
         bool g_drawReady = false;
@@ -49,9 +76,14 @@ namespace BZROpenShim::HudFeedback
         std::atomic<bool> g_hitsEnabled{false};
         std::atomic<bool> g_incomingEnabled{false};
         std::atomic<bool> g_killsEnabled{false};
+        std::atomic<bool> g_weaponRangeEnabled{false};
         std::atomic<bool> g_needsDraw{false};
         std::atomic<bool> g_damageReady{false};
         uint32_t g_sprite = 0, g_fill = 0, g_scale = 0, g_drawCall = 0, g_reticle = 0;
+        uint32_t g_weaponGetPlayer = 0, g_weaponGetCarrier = 0, g_weaponGetWeapon = 0;
+        bool g_weaponRangeReady = false;
+        bool g_weaponRangeAttempted = false;
+        bool g_weaponRangePainterSet = false;
         uint32_t g_cameraRecord = 0, g_viewRecord = 0;
         bool g_cameraReady = false;
         uint32_t g_friendTeam = 0, g_enemyTeam = 0;
@@ -219,9 +251,15 @@ namespace BZROpenShim::HudFeedback
             }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
 
-            // Display only (contact tint, hit markers), so it runs online too.
+            // Display only (contact tint, hit markers, weapon range), so it runs online too.
             const Settings& effective = settings;
             const uint64_t frameNow = GetTickCount64();
+            if (valid && settings.weaponRange)
+            {
+                AcquireSRWLockExclusive(&g_stateLock);
+                g_reticleAnchor = {x, y, sx, sy, frameNow, true};
+                ReleaseSRWLockExclusive(&g_stateLock);
+            }
             const bool hitsOn = settings.hits;
             const float strength = hitsOn ? pulse.Strength(frameNow, settings.hitDurationMs) : 0.0f;
             const float kick = hitsOn ? pulse.Kick(frameNow, settings.hitDurationMs) : 0.0f;
@@ -291,6 +329,106 @@ namespace BZROpenShim::HudFeedback
                     x, y, sx, sy, plan.count);
         }
 
+        bool InstallWeaponRange()
+        {
+            if (g_weaponRangeReady) return true;
+            if (g_weaponRangeAttempted) return false;
+            g_weaponRangeAttempted = true;
+            const HookEngine::EngineRow rows[] = {
+                {"HudFadeGetPlayer", &g_weaponGetPlayer},
+                {"HudFadeGetCarrier", &g_weaponGetCarrier},
+            };
+            const uint32_t weaponAddr = HookEngine::ResolveNamedAddress("Carrier::GetWeapon");
+            if (!HookEngine::BindEngineRows("HUD weapon range", rows) || !weaponAddr || !HudGaugeOverlay::Ensure())
+                return false;
+            g_weaponGetWeapon = weaponAddr;
+            g_weaponRangeReady = true;
+            Log(L"[HUDFEEDBACK] Active weapon range reticle widget ready\n");
+            return true;
+        }
+
+        bool ReadActiveWeaponRangeSeh(ActiveWeaponRangeSummary& out) noexcept
+        {
+            out = ActiveWeaponRangeSummary{};
+            __try
+            {
+                void* player = reinterpret_cast<GetPlayerObj>(static_cast<uintptr_t>(g_weaponGetPlayer))();
+                if (!player) return true;
+                void* carrier = reinterpret_cast<GetCarrierFn>(static_cast<uintptr_t>(g_weaponGetCarrier))(player);
+                if (!carrier) return true;
+                const auto* carrierBytes = static_cast<const uint8_t*>(carrier);
+                const uint32_t hardpoints = *reinterpret_cast<const uint32_t*>(carrierBytes + kCarrierHardpointMaskOffset);
+                const uint32_t selected = *reinterpret_cast<const uint32_t*>(carrierBytes + kCarrierSelectedMaskOffset);
+                const uint32_t activeMask = hardpoints & selected;
+                if (activeMask == 0) return true;
+                const auto getWeapon = reinterpret_cast<GetWeaponFn>(static_cast<uintptr_t>(g_weaponGetWeapon));
+                for (int slot = 0; slot < kWeaponSlotCount; ++slot)
+                {
+                    if ((activeMask & (1u << slot)) == 0) continue;
+                    const auto* weapon = static_cast<const uint8_t*>(getWeapon(carrier, slot));
+                    if (!weapon) continue;
+                    const auto* weaponClass = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponClassOffset);
+                    const auto* ordnance = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponOrdnanceClassOffset);
+                    if (!weaponClass || !ordnance) continue;
+                    const uint32_t weaponSig = *reinterpret_cast<const uint32_t*>(weaponClass + kClassSigOffset);
+                    const uint32_t ordnanceSig = *reinterpret_cast<const uint32_t*>(ordnance + kClassSigOffset);
+                    if (!IsDirectFireRangeWeapon(weaponSig, ordnanceSig)) continue;
+                    const float lifeSpan = *reinterpret_cast<const float*>(ordnance + kOrdnanceLifeSpanOffset);
+                    const float shotSpeed = *reinterpret_cast<const float*>(ordnance + kOrdnanceShotSpeedOffset);
+                    out.Add(ComputeDirectFireMeters(shotSpeed, lifeSpan));
+                }
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                out = ActiveWeaponRangeSummary{};
+                return false;
+            }
+        }
+
+        bool PaintWeaponRange(const HudGaugeOverlay::Frame& frame) noexcept
+        {
+            if (!g_weaponRangeEnabled.load(std::memory_order_relaxed) || !g_weaponRangeReady)
+                return true;
+            const ShellUiState ui = ReadShellUiState();
+            if (!ui.readable || ui.wrapperActive || ui.screenPresent)
+                return true;
+
+            ReticleAnchor anchor;
+            uint32_t textRgb = 0xFFFFFFu;
+            int opacity = 100;
+            AcquireSRWLockShared(&g_stateLock);
+            anchor = g_reticleAnchor;
+            textRgb = g_settings.color & 0xFFFFFFu;
+            opacity = g_settings.opacity;
+            ReleaseSRWLockShared(&g_stateLock);
+
+            const uint64_t now = GetTickCount64();
+            if (!anchor.valid || now < anchor.tickMs || now - anchor.tickMs > kReticleAnchorMaxAgeMs)
+                return true;
+
+            ActiveWeaponRangeSummary summary;
+            if (!ReadActiveWeaponRangeSeh(summary))
+                return false;
+            char label[32] = {};
+            if (!FormatWeaponRangeLabel(summary, label, sizeof(label)))
+                return true;
+
+            float textW = 0.0f, textH = 0.0f;
+            __try { frame.measure(frame.style, label, &textW, &textH); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+
+            const WeaponRangeBox box = ComputeWeaponRangeBox(
+                anchor.x, anchor.y, anchor.sx, anchor.sy, textW, textH, frame.viewW, frame.viewH);
+            const uint32_t alpha = static_cast<uint32_t>(std::clamp(opacity, 25, 100) * 255 / 100);
+            const uint32_t textArgb = (alpha << 24) | textRgb;
+            const uint32_t panelAlpha = (alpha * 140u) / 255u;
+            const uint32_t panelArgb = (panelAlpha << 24) | 0x000000u;
+            return HudGaugeOverlay::DrawPanelText(
+                frame, box.x1, box.y1, box.x2, box.y2, panelArgb,
+                box.textX, box.textY, label, textArgb, 0);
+        }
+
         bool InstallDraw()
         {
             if (g_drawReady) return true;
@@ -344,6 +482,19 @@ namespace BZROpenShim::HudFeedback
                 return g_relationReady && reinterpret_cast<TeamRelation>(g_friendTeam)(player, victimTeam);
             }
             __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+        }
+
+        // Career accuracy: is this team friendly to the local player? Asked
+        // only for a recorded shot; no relation row means same-team only.
+        bool AccuracyTeamAllied(int team) noexcept
+        {
+            if (!g_relationReady || !g_BzrFn_GetPlayerHandle) return false;
+            __try
+            {
+                void* const player = GameObjectFromHandleGog(g_BzrFn_GetPlayerHandle());
+                return player && reinterpret_cast<TeamRelation>(g_friendTeam)(player, team);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
         }
 
         DamageContext BeforeDamage(void* receiver, void* damage, KillTicker::DamageKind kind) noexcept
@@ -451,15 +602,60 @@ namespace BZROpenShim::HudFeedback
             }
         }
 
+        // MP match modifiers (#1107): DAMAGE::value (+0x0C, pinned by the
+        // MpModsDamageValueRead row) is scaled once per DAMAGE while it is in
+        // flight and restored afterwards, since the caller may reuse it for
+        // the next splash receiver. A nested call with the same DAMAGE
+        // (Building forwards through slot 0x38) is not scaled again; a nested
+        // call with another DAMAGE (a chain explosion) is. Game thread only;
+        // ResetMission clears the list in case an SEH unwind skipped a
+        // destructor.
+        constexpr int kMaxScaledDamage = 8;
+        void* g_scaledDamage[kMaxScaledDamage] = {};
+        int g_scaledDamageCount = 0;
+        class MatchDamageScale
+        {
+        public:
+            explicit MatchDamageScale(void* damage)
+            {
+                if (!damage || g_scaledDamageCount >= kMaxScaledDamage) return;
+                for (int i = 0; i < g_scaledDamageCount; ++i)
+                    if (g_scaledDamage[i] == damage) return;
+                const float k = MatchModifiers::DamageEntryScale();
+                if (k == 1.0f) return;
+                g_scaledDamage[g_scaledDamageCount++] = damage;
+                m_value = reinterpret_cast<float*>(static_cast<uint8_t*>(damage) + 0x0C);
+                m_before = *m_value;
+                *m_value = m_before * k;
+            }
+            ~MatchDamageScale()
+            {
+                if (!m_value) return;
+                *m_value = m_before;
+                if (g_scaledDamageCount > 0) --g_scaledDamageCount;
+            }
+            MatchDamageScale(const MatchDamageScale&) = delete;
+            MatchDamageScale& operator=(const MatchDamageScale&) = delete;
+        private:
+            float* m_value = nullptr;
+            float m_before = 0.0f;
+        };
+
         template<size_t Index>
         uint32_t __fastcall DamageHook(void* receiver, void*, void* damage, uint32_t argument)
         {
             auto address = g_originalDamage[Index].load(std::memory_order_acquire);
             while (!address) { YieldProcessor(); address = g_originalDamage[Index].load(std::memory_order_acquire); }
             const auto original = reinterpret_cast<Damage>(address);
+            // Scaled before the HUD's before-sample so its confirmation sees
+            // the value the engine applies.
+            const MatchDamageScale matchScale(damage);
             // Command-fade wake on producer damage; receiver is the
             // distributedObject subobject, complete object at -0x18.
             if (receiver) ContextualHud::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18);
+            // Career accuracy: powerups are not targets.
+            if constexpr (Index != 3)
+                if (receiver) CareerAccuracy::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18, damage);
             const DamageContext context = BeforeDamage(receiver, damage, static_cast<KillTicker::DamageKind>(Index));
             if constexpr (Index == 1)
             {
@@ -499,6 +695,7 @@ namespace BZROpenShim::HudFeedback
                 };
                 g_relationReady = HookEngine::BindEngineRows("Kill ticker team filter", relationRows);
             }
+            CareerAccuracy::SetTeamRelation(AccuracyTeamAllied);
             void* const hooks[] = {reinterpret_cast<void*>(DamageHook<0>), reinterpret_cast<void*>(DamageHook<1>),
                 reinterpret_cast<void*>(DamageHook<2>), reinterpret_cast<void*>(DamageHook<3>)};
             static const uint8_t expected[4][9] = {
@@ -563,6 +760,7 @@ namespace BZROpenShim::HudFeedback
         settings.hitDurationMs = ReadInteger("HitMarkerDuration", 120, 60, 400);
         TryGetUserConfigBool("Display", "ReticleOutline", settings.outline);
         TryGetUserConfigBool("Display", "ReactiveReticle", settings.reactive);
+        TryGetUserConfigBool("Display", "ReticleWeaponRange", settings.weaponRange);
         TryGetUserConfigBool("Display", "HitMarkers", settings.hits);
         TryGetUserConfigBool("Display", "StockReticleShader", settings.stockShader);
         DamageIndicatorSettings incoming;
@@ -581,9 +779,11 @@ namespace BZROpenShim::HudFeedback
         g_pulse.Reset();
         g_incomingSettings = incoming;
         g_incoming.Reset();
+        g_reticleAnchor = ReticleAnchor{};
         ReleaseSRWLockExclusive(&g_stateLock);
         g_hitsEnabled.store(settings.hits, std::memory_order_relaxed);
         g_incomingEnabled.store(incoming.enabled, std::memory_order_relaxed);
+        g_weaponRangeEnabled.store(settings.weaponRange, std::memory_order_relaxed);
         g_needsDraw.store(settings.NeedsDraw() || incoming.enabled, std::memory_order_relaxed);
         g_configRead = true;
         InterlockedExchange(&g_drawLog, 1);
@@ -593,6 +793,19 @@ namespace BZROpenShim::HudFeedback
         const bool killsReady = KillTicker::Configure(kills && compatible);
         g_killsEnabled.store(kills && killsReady, std::memory_order_relaxed);
         const bool offlineReady = OfflineDisplayMessage::Configure(offlineMessages && compatible);
+        if (settings.weaponRange && compatible)
+        {
+            if (InstallWeaponRange() && !g_weaponRangePainterSet)
+            {
+                HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::WeaponRange, &PaintWeaponRange);
+                g_weaponRangePainterSet = true;
+            }
+        }
+        else if (g_weaponRangePainterSet)
+        {
+            HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::WeaponRange, nullptr);
+            g_weaponRangePainterSet = false;
+        }
         if (NeedsDamage(settings) && !g_subscribed) g_subscribed = SubscribeEvents(EventSink, nullptr);
         if (!NeedsDamage(settings) && g_subscribed) { UnsubscribeEvents(EventSink, nullptr); g_subscribed = false; }
         const bool needsReticle = settings.NeedsDraw() || incoming.enabled;
@@ -601,6 +814,11 @@ namespace BZROpenShim::HudFeedback
         bool ok = !needsReticle || ((!incoming.enabled || InstallCamera()) && InstallDraw());
         ok = ok && (!NeedsDamage(settings) || (g_subscribed && InstallDamage()));
         return ok && (!kills || killsReady) && (!offlineMessages || offlineReady);
+    }
+
+    bool DamageEntryReady()
+    {
+        return g_damageReady.load(std::memory_order_acquire);
     }
 
     const char* UnavailableReason()
@@ -620,7 +838,10 @@ namespace BZROpenShim::HudFeedback
         // The command fade's producer-damage wake and the localized damage
         // scorch need the damage adapters alone (no event subscription, no
         // reticle draw).
-        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage();
+        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage() ||
+            CareerAccuracy::WantsDamage() || MatchModifiers::WantsDamageEntry();
+        // Shots count only once the damage adapters can credit their hits.
+        if (g_damageReady.load(std::memory_order_acquire)) CareerAccuracy::Tick();
         if (!needsReticle && !kills && !production) return;
         const Settings settings = ReadSettings();
         if (!IsCompatibleGameVersion()) return;
@@ -652,12 +873,15 @@ namespace BZROpenShim::HudFeedback
 
     void ResetMission() noexcept
     {
+        g_scaledDamageCount = 0;
         StockReticleFx::Invalidate();
         KillTicker::ResetMission();
+        CareerAccuracy::ResetMission();
         OfflineDisplayMessage::ResetMission();
         AcquireSRWLockExclusive(&g_stateLock);
         g_pulse.Reset();
         g_incoming.Reset();
+        g_reticleAnchor = ReticleAnchor{};
         ReleaseSRWLockExclusive(&g_stateLock);
         InterlockedExchange(&g_hitLogBudget, 8);
         InterlockedExchange(&g_incomingLogBudget, 8);

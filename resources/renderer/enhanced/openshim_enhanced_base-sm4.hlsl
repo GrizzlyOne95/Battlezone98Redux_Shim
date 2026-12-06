@@ -917,6 +917,89 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 }
 #endif
 
+// OSE_SSAO_BLOCK_BEGIN (kept identical in the base and terrain SM4 shaders;
+// tests/dx11_ssao_tests.cpp checks both copies against the native side)
+// ---------------------------------------------------------------------------
+// Last-frame screen-space AO ([DX11Enhanced] ScreenSpaceAO, dx11_ssao.cpp).
+// DX11 Enhanced only. At the world/HUD seam the shim turns the main scene
+// depth into a half-resolution AO texture and binds it here for the NEXT
+// frame:
+//   Texture2D oseSsaoTexture : register(t34)  R16G16F, r = AO, g = clip w
+//   Texture2D oseSsaoParams  : register(t35)  7x1 RGBA32F
+//     texel 0 = (magic, strength, debug, depth tolerance)
+//     texels 1-4 = rows of current view space -> previous clip space
+//     texel 5 = (AO width, AO height, full width, full height)
+//     texel 6 = (direct fraction, 0, 0, 0)
+// Each pixel reprojects its view position into last frame and keeps the AO
+// texels whose stored clip w matches its own within the relative tolerance,
+// so disoccluded, moving or off-screen pixels get no AO instead of a ghost.
+// Ogre binds pixel shader resources only from slot 0 up to the pass's texture
+// count; an unbound slot reads zero, so without the magic the AO is exactly 1.
+// Returns x = AO for indirect light (strength applied), y = debug mode,
+// z = raw AO, w = 1 when the history matched.
+// ---------------------------------------------------------------------------
+#if defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING)
+#define OSE_SSAO_DECLARED 1
+#define OSE_SSAO_MAGIC 2048.5
+Texture2D<float2> oseSsaoTexture : register(t34);
+Texture2D<float4> oseSsaoParams : register(t35);
+
+float4 ose_ssao(float3 viewPos)
+{
+    float4 p0 = oseSsaoParams.Load(int3(0, 0, 0));
+    if (abs(p0.x - OSE_SSAO_MAGIC) > 0.01)
+        return float4(1.0, 0.0, 1.0, 0.0);
+    float4 position = float4(viewPos, 1.0);
+    float4 clip = float4(dot(oseSsaoParams.Load(int3(1, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(2, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(3, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(4, 0, 0)), position));
+    float4 size = oseSsaoParams.Load(int3(5, 0, 0));
+    if (clip.w <= 1.0e-4)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    float2 ndc = clip.xy / clip.w;
+    if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    // AO texel i holds full-resolution pixel 2i, centred at 2i + 0.5.
+    float2 texel = (float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size.zw - 0.5) * 0.5;
+    float2 base = floor(texel);
+    float2 f = texel - base;
+    int2 maxTexel = int2(size.xy) - 1;
+    float sum = 0.0;
+    float weight = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i)
+    {
+        float2 offset = float2(i & 1, i >> 1);
+        int2 at = clamp(int2(base + offset), int2(0, 0), maxTexel);
+        float2 history = oseSsaoTexture.Load(int3(at, 0));
+        float2 axis = lerp(1.0 - f, f, offset);
+        float match = (history.y > 0.0 && abs(history.y - clip.w) <= p0.w * clip.w) ? 1.0 : 0.0;
+        float w = (axis.x * axis.y + 1.0e-3) * match;
+        sum += history.x * w;
+        weight += w;
+    }
+    if (weight <= 0.0)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    float raw = saturate(sum / weight);
+    return float4(saturate(lerp(1.0, raw, p0.y)), p0.z, raw, 1.0);
+}
+
+// Factor for the sun's direct diffuse ([DX11Enhanced] ScreenSpaceAODirect):
+// lerp(1, AO, fraction). Unbound or rejected AO is 1, so this is 1 too.
+float ose_ssao_direct(float4 ssao)
+{
+    return lerp(1.0, ssao.x, saturate(oseSsaoParams.Load(int3(6, 0, 0)).x));
+}
+
+// Debug view (OPENSHIM_SSAO_DEBUG=1): raw AO in grey; pixels whose history
+// was rejected (disocclusion, off screen, no AO yet) in pale blue.
+float3 ose_ssao_debug(float4 ssao)
+{
+    return ssao.w > 0.5 ? ssao.zzz : float3(0.55, 0.75, 1.0);
+}
+#endif
+// OSE_SSAO_BLOCK_END
+
 // Legacy Blinn-Phong exponent n maps to GGX alpha = sqrt(2 / (n + 2)) (Walter et al.;
 // BZCC's object shaders use exactly this). distribution_ggx squares its roughness
 // input into alpha, so return perceptual roughness = sqrt(alpha).
@@ -1561,6 +1644,15 @@ void base_fragment(
     float actConvex = 0.0;
     float actExposure = 1.0;
 #endif
+#if defined(OSE_SSAO_DECLARED)
+    // Last-frame screen-space AO: ambient/IBL diffuse, specular occlusion and a
+    // ScreenSpaceAODirect share of the sun's direct diffuse.
+    float4 oseSsao = ose_ssao(viewPos);
+    float oseSsaoDirect = ose_ssao_direct(oseSsao);
+#else
+    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);
+    float oseSsaoDirect = 1.0;
+#endif
 
 #if defined(ENHANCED_MODE) && OSE_ENHANCED_LOD_TIER == 0
     viewNormal = ose_water_normal(viewPos, viewNormal, saturate(surfaceState.x) * actExposure,
@@ -1637,9 +1729,9 @@ void base_fragment(
 #elif defined(IBL_ENABLED)
     // Keep a small amount of the legacy flat ambient as a safety floor while the
     // directional irradiance cubemap becomes the primary ambient source.
-    float3 lightResult = sceneAmbient.xyz * OSE_IBL_LEGACY_AMBIENT_RETAIN * bakedAO;
+    float3 lightResult = sceneAmbient.xyz * OSE_IBL_LEGACY_AMBIENT_RETAIN * bakedAO * oseSsao.x;
 #else
-    float3 lightResult = sceneAmbient.xyz;
+    float3 lightResult = sceneAmbient.xyz * oseSsao.x;
 #endif
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float3 specularResult = float3(0.0, 0.0, 0.0);
@@ -1723,7 +1815,9 @@ void base_fragment(
             specularBRDF,
             NdotL);
 
-        lightResult.xyz += lightDiffuse[i].xyz * attenuation * NdotL * diffuseWeight;
+        // Light 0 when directional is the sun: ScreenSpaceAODirect darkens its diffuse only.
+        lightResult.xyz += lightDiffuse[i].xyz * attenuation * NdotL * diffuseWeight
+                         * (i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0);
         specularResult.xyz += lightSpecular[i].xyz
                             * specularAttenuation
                             * NdotL
@@ -1736,7 +1830,8 @@ void base_fragment(
         lightResult.xyz += lightDiffuse[i].xyz
                          * attenuation
                          * NdotL
-                         * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI);
+                         * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI)
+                         * (i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0);
 #else
         float diffuseTerm = max(dot(viewNormal, pixelToLight), 0.0);
         attenuation *= diffuseTerm;
@@ -1797,7 +1892,7 @@ void base_fragment(
 
     float3 environmentTint = ibl_scene_tint(sceneAmbient.xyz, fogColour.xyz);
     float3 irradiance = irradianceMap.Sample(irradianceSam, worldNormal).xyz * environmentTint;
-    lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * bakedAO;
+    lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * bakedAO * oseSsao.x;
 
     float specularMip = saturate(surfaceRoughness) * OSE_IBL_MAX_SPECULAR_MIP;
     float3 prefilteredEnvironment = prefilteredEnvMap.SampleLevel(
@@ -1809,7 +1904,8 @@ void base_fragment(
         float2(NdotVForIBL, saturate(surfaceRoughness))).rg;
 
     // Lagarde specular occlusion: crevices stop reflecting the open sky.
-    float specularAO = saturate(pow(max(NdotVForIBL + bakedAO, 1e-4), exp2(-16.0 * surfaceRoughness - 1.0)) - 1.0 + bakedAO);
+    float indirectAO = bakedAO * oseSsao.x;
+    float specularAO = saturate(pow(max(NdotVForIBL + indirectAO, 1e-4), exp2(-16.0 * surfaceRoughness - 1.0)) - 1.0 + indirectAO);
     specularResult.xyz += prefilteredEnvironment
                         * (surfaceF0 * environmentBRDF.x + environmentBRDF.y)
                         * OSE_IBL_SPECULAR_INTENSITY * specularAO;
@@ -1842,15 +1938,15 @@ void base_fragment(
 #if OSE_LINEAR_LIGHT_ACTIVE
     skyLinear = srgb_to_linear(skyLinear);
 #endif
-    lightResult.xyz -= sceneAmbient.xyz * envBRDF;
+    lightResult.xyz -= sceneAmbient.xyz * envBRDF * oseSsao.x;
     specularResult.xyz += hemisphere_environment(
-        safe_normalize(fillReflection).y, skyLinear, sceneAmbient.xyz, envGloss) * envBRDF;
+        safe_normalize(fillReflection).y, skyLinear, sceneAmbient.xyz, envGloss) * envBRDF * oseSsao.x;
 #if OSE_ENHANCED_LOD_TIER == 0
     specularResult.xyz += sceneAmbient.xyz * reactiveWater.w *
         (0.08 + reactiveWater.y * 0.80 + reactiveWater.z * 0.65);
 #endif
 #else
-    lightResult.xyz += sceneAmbient.xyz * pow(1.0 - NdotVForFill, 4.0) * 0.15;
+    lightResult.xyz += sceneAmbient.xyz * pow(1.0 - NdotVForFill, 4.0) * 0.15 * oseSsao.x;
 #endif
 #endif
 #endif
@@ -2003,6 +2099,10 @@ void base_fragment(
     // ordinary non-sRGB UNORM surface that will not do it for us.
     // Alpha is not a display-encoded quantity and is written untouched below.
     oColor.rgb = linear_to_srgb(oColor.rgb);
+#endif
+#if defined(OSE_SSAO_DECLARED)
+    if (oseSsao.y > 0.5)
+        oColor.xyz = ose_ssao_debug(oseSsao);
 #endif
 
     oColor.a = saturate(transparency);

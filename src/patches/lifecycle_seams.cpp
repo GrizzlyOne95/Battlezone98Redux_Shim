@@ -11,6 +11,7 @@
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "mru_class.h"
+#include "techbuilding.h"
 #include "remote_object_smoothing.h"
 #include "scene_mutation_drain.h"
 #include "engine_globals.h"
@@ -31,9 +32,14 @@
 #include "gpu_instancing.h"
 #include "gpu_skinning.h"
 #include "local_damage.h"
+#include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
+#include "failed_mesh_retry_install.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -200,10 +206,16 @@ namespace BZROpenShim
             const bool planeCleared =
                 g_SkyPlaneEnabledOffset && TryClearSceneFlagSeh(sceneManager, g_SkyPlaneEnabledOffset);
             // Once per mission end, so a quiet teardown still shows it ran.
-            Log(L"[SCENE] destroyAllEntities sm=0x%08X: disabled sky dome=%d plane=%d before its entities are freed\n",
-                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sceneManager)),
-                domeCleared ? 1 : 0,
-                planeCleared ? 1 : 0);
+            // The MP lobby preview rebuilds its scene many times a second, so
+            // a burst logs once per 5 s with the count dropped.
+            static LogRateLimit s_DestroyAllLog;
+            unsigned dropped = 0;
+            if (s_DestroyAllLog.Allow(GetTickCount64(), 5000, dropped))
+                Log(L"[SCENE] destroyAllEntities sm=0x%08X: disabled sky dome=%d plane=%d before its entities are freed (%u repeats suppressed)\n",
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sceneManager)),
+                    domeCleared ? 1 : 0,
+                    planeCleared ? 1 : 0,
+                    dropped);
             // Only the world's scene ends a mission.
             void* const worldScene = GetOgreSceneManagerRuntime();
             const bool worldEnds = !worldScene || worldScene == sceneManager;
@@ -217,6 +229,9 @@ namespace BZROpenShim
                 // destroyAllLights follows in the same call and frees the light.
                 PilotFlashlightNotifySceneEntitiesDestroyed();
                 NotifyFracturePrewarmSceneEntitiesDestroyed();
+                // Refraction RED Field shells share a unit's skeleton: gone
+                // before the units' Entities are.
+                Dx11EnhancedRefractionNotifySceneEntitiesDestroying(sceneManager);
             }
             DestroySkinnedGibSceneObjects(sceneManager, L"destroyAllEntities");
             DestroyShellCasingSceneObjects(sceneManager, L"destroyAllEntities");
@@ -632,6 +647,11 @@ namespace BZROpenShim
                 PilotFlashlightNotifyMissionRunStateChanged(false);
                 FogWakeNotifyMissionRunStateChanged(false);
                 GpuInstancingNotifyMissionRunStateChanged(false);
+                // Refraction first: it puts back the material names GPU
+                // skinning's clones carry before skinning releases them.
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
+                Dx11SsaoNotifyMissionRunStateChanged(false);
+                Dx11CinematicLookNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
@@ -647,6 +667,8 @@ namespace BZROpenShim
                 ResetCoopProductionSharing();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
+                // Techbuilding team state, caches and network opt-in too.
+                ResetTechBuildings();
                 // Remote pose holds are mission-scoped too.
                 ResetRemotePoseHolds();
                 // The AIStrandedCredit co-op opt-in is mission scoped too.
@@ -661,10 +683,26 @@ namespace BZROpenShim
                 RevertPerceivedTeamTargetingFixToBaseline();
                 ResetUnderAttackAlertCooldown();
                 ResetHopOutAttackAlertTracking();
+                // A mesh that failed in this mission gets a fresh try in the next.
+                FailedMeshRetry::ResetMission();
             }
             else if (previous != kBzrRunStateStarted && current == kBzrRunStateStarted)
             {
                 HeadlightNotifyMissionRunStateChanged(true);
+                Dx11EnhancedRefractionNotifyMissionRunStateChanged(true);
+                Dx11SsaoNotifyMissionRunStateChanged(true);
+                Dx11CinematicLookNotifyMissionRunStateChanged(true);
+                // Also on entry: a load from inside a mission can flip back to
+                // RUN_STARTED without this branch's counterpart having cleared
+                // the previous world's names.
+                FailedMeshRetry::ResetMission();
+                // The engine rebuilds its sprite table from the active sheets
+                // while this mission loads; handles resolved for the previous
+                // mission's table would name other sprites.
+                ResetEngineFlameTextureVariants();
+                // Separate from the handle reset so the check still re-runs
+                // per mission when that reset regresses.
+                ResetEngineFlameRouteChecks();
                 WeaponPresentationMissionRunStateChanged(true);
                 HudVisibility::ResetMission();
                 FogWakeNotifyMissionRunStateChanged(true);

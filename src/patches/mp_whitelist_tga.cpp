@@ -40,10 +40,11 @@ namespace BZROpenShim
             using FnWhitelistMatch = unsigned char(__cdecl*)(const void* name, const void* pattern);
 
             // push ebp / mov ebp,esp / push -1 / push <SEH handler>: 10 bytes,
-            // whole instructions only.
+            // whole instructions only; the handler address (bytes 6-9) is not compared.
             constexpr size_t kMatcherPatchLen = 10;
             constexpr uint8_t kMatcherStock[kMatcherPatchLen] =
-                { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x18, 0x52, 0x84, 0x00 };
+                { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kMatcherSkip = { 6, 4 };
 
             InlineDetour32 g_MatcherDetour = {};
             FnWhitelistMatch g_OrigMatcher = nullptr;
@@ -110,14 +111,14 @@ namespace BZROpenShim
                     Log(L"[MPTGA] MpWhitelistMatch did not resolve; leaving the stock whitelist\n");
                     return;
                 }
-                if (!ExpectedBytesMatchAt(addr, kMatcherStock, sizeof(kMatcherStock)))
+                if (!ExpectedBytesMatchAt(addr, kMatcherStock, sizeof(kMatcherStock), kMatcherSkip))
                 {
                     Log(L"[MPTGA] Matcher bytes at 0x%08X are not stock; standing down\n",
                         static_cast<uint32_t>(addr));
                     return;
                 }
                 if (!InstallInlineDetour32(g_MatcherDetour, addr, reinterpret_cast<void*>(MatcherHook),
-                                           kMatcherPatchLen, kMatcherStock, sizeof(kMatcherStock)))
+                                           kMatcherPatchLen, kMatcherStock, sizeof(kMatcherStock), nullptr, kMatcherSkip))
                 {
                     Log(L"[MPTGA] Detour install failed at 0x%08X\n", static_cast<uint32_t>(addr));
                     return;

@@ -461,7 +461,7 @@ namespace
               "the queued-order lines then rings follow the attack rings");
         Check(kSlotCount == kPoolSize + kMaxPowerRings + 3 * kMaxWaypointUnits + kMaxAttackRingSlots +
                                 kMaxQueueLineSlots + kMaxQueueRingSlots + kMaxWeaponRingSlots + kMaxRadarRingSlots +
-                                kMaxMineRingSlots,
+                                kMaxMineRingSlots + kMaxSatelliteRingSlots,
               "pool holds everything at once");
         Check(2u * (kMaxLineSegments + 1u) <= 2u * (kMaxSegments + 1u), "a line fits the ring strip budget");
     }

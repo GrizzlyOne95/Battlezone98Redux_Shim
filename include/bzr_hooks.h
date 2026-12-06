@@ -54,6 +54,9 @@ namespace BZROpenShim
     // or REL32 hook replaces a stock call it cannot forward.
     const char* FindUnboundEngineHelperForPatch(const char* patchName);
     bool AreInputBindingUiHooksInstalled();
+    // Re-runs the stock ReadMappingTable so the active key map takes effect
+    // now. False when the reload is unavailable or faulted.
+    bool ReloadInputMapTablesLive();
     bool AreRequiredDeferredRuntimeHooksInstalled();
     void InitBzrHookStrings();
     // Exact-call-site guards installed by the generic patch registry.
@@ -187,6 +190,9 @@ namespace BZROpenShim
     void __cdecl FlagButtonOnHoverClient(void* param);
     void __cdecl NetRouteRefreshHost();
     void __cdecl NetRouteRefreshClient();
+    // Re-reads the lobby Game line (Public/Private) and refreshes the net
+    // panel only when it changed; safe to call from the lobby's row writes.
+    void PollNetInfoGameLine();
     void __cdecl AutoSaveButtonOnClickLoad();
     void AutoSaveLoadButtonCreateFromFrame(void* frameBase);
     void __fastcall RestartMissionPauseHook(void* thisPtr);
@@ -292,6 +298,26 @@ namespace BZROpenShim
 
     // Custom /help + /ban command intercept.
     bool __cdecl HandleCommandHelpBan(uint16_t id, const char* cmd);
+
+    // Staging-lobby chat (lobby_screen_hooks.cpp). The staging chat box shows
+    // the lobby's own chat history, not the deque HelpUi feeds, so command
+    // and button feedback is echoed there too. LobbyChatEchoLine adds `line`
+    // as a local line only while a LobbyChatEchoScope is open and the staging
+    // screen is live; it returns whether it did.
+    void BeginLobbyChatEcho();
+    void EndLobbyChatEcho();
+    bool LobbyChatEchoLine(const char* line);
+    struct LobbyChatEchoScope
+    {
+        LobbyChatEchoScope() { BeginLobbyChatEcho(); }
+        ~LobbyChatEchoScope() { EndLobbyChatEcho(); }
+        LobbyChatEchoScope(const LobbyChatEchoScope&) = delete;
+        LobbyChatEchoScope& operator=(const LobbyChatEchoScope&) = delete;
+    };
+    // miniid (cUser +0x28) of the row selected in the lobby player list, read
+    // the way stock K does (helper [0x009456D0] +0x0C, GetSelected 0x007CB1A0).
+    // False when nothing usable is selected.
+    bool ReadLobbySelectedMiniId(uint16_t& outId);
     void __cdecl HandleJoinerEvent(uint32_t lobby, uint32_t member, int changes);
 
     uint32_t __cdecl ChunkRenderResolveHook(void* objectPtr, uint32_t variant);

@@ -419,6 +419,59 @@ No effect should remain enabled by default until the cost is known at 1080p, 144
 - **EXU PR #24 / Kenshi-inspired weather:** baseline weather remains EXU/Ogre ParticleFX. The only dependency on this work is optional renderer-level soft-particle/depth-aware enhancement.
 - **DX11 Enhanced HDR roadmap:** scene depth may be qualified earlier, but release integration of world post effects should follow the controlled scene-color/HUD ordering established by the renderer roadmap.
 
+## Last-frame AO (implemented, off by default)
+
+`[DX11Enhanced] ScreenSpaceAO = 1` (`src/patches/dx11_ssao.cpp`) is the first
+depth consumer. It sidesteps the Phase F ordering problem by never compositing
+AO into a finished frame:
+
+0. **Scene pass.** The world is drawn by the first pass of a frame that
+   renders the main viewport's camera. With the compositor chain (bloom/glow)
+   that is an RTT viewport and the main viewport only composites a quad
+   (measured 2026-12-06: 2.7 M pixel-shader invocations in the RTT pass, 3
+   primitives in the main one), so keying on the main viewport binds AO to
+   the composite and reads a cleared depth buffer. Without the chain the main
+   viewport is the scene pass.
+1. **Capture (frame N).** At the first render queue group >= 60 of the scene
+   pass (its `postRenderQueues` if no such group is queued) the bound DSV texture is
+   copied into an owned typeless twin with an SRV. D24S8/D32 at 1/2/4/8
+   samples are accepted; MSAA is read as sample 0 (no depth resolve exists).
+   The main camera's absolute view and `WithRSDepth` projection are read with
+   `FrameBridge::ObserveViewportCamera`, the frame bridge's source.
+2. **AO.** Compute only: half-resolution, 8 directions x 3 steps, normals from
+   the smaller-step neighbour per axis, 2.5 m radius, a ~27 degree horizon bias (shallow creases between terrain triangles do not occlude), fades out by 400 m, then a
+   separable depth-aware 9-tap blur. Output is R16G16F: AO and clip w.
+3. **Apply (frame N+1).** The scene pass's `preRenderQueues` binds the AO
+   to PS t34 and a 7-texel parameter texture to t35 (magic, strength, debug,
+   tolerance, current-view -> frame-N-clip matrix, AO and full size). The Enhanced SM4
+   base and terrain shaders (`OSE_SSAO_BLOCK`, gated on `ENHANCED_MODE &&
+   !VERTEX_LIGHTING`) reproject `vViewPosition`, keep AO texels whose stored
+   clip w is within 2% of the pixel's, and multiply ambient, IBL diffuse and
+   specular occlusion, plus `lerp(1, AO, ScreenSpaceAODirect)` (default 0.3,
+   texel 6) on the sun's (light 0, directional) direct diffuse. Direct specular and local
+   lights are untouched. The direct share exists because on sunlit maps with
+   `Ambient=0` (the Mars test map) ambient/IBL is so small that AO on it alone
+   changed AO < 0.8 pixels by 0.3% (measured 2026-12-06). Other viewports, the seam itself, a moved render
+   origin, a mission change or a device change unbind the slots (AO = 1).
+
+GPU cost is measured with timestamp queries and logged as
+`[SSAO] gpu avg over N frames: depth copy X ms + AO/blur Y ms`. A missing
+prerequisite logs one `[SSAO] ScreenSpaceAO requested but does nothing: <why>`.
+`OPENSHIM_SSAO_DEBUG=1` shows raw AO (grey) and rejected history (pale blue).
+
+Known limits, to qualify live: the depth bound at the seam is assumed to be
+the world depth (cockpit/HUD depth or a cockpit depth clear before the seam
+would show in the debug view); particles that write depth occlude AO; moving
+units lose AO where they moved (rejected, not ghosted); an 8x MSAA depth copy
+at 4K moves about 265 MB per frame and dominates the cost.
+
+## Cinematic look (implemented, off by default)
+
+`[DX11Enhanced] CinematicLook = 1` (env `OPENSHIM_DX11_CINEMATIC_LOOK`) adds one LDR grade at the same world/HUD seam FXAA uses: the first render queue group >= 60 on the main viewport, or that viewport's `postRenderQueues` when no screen-space group is queued. When the FXAA scene pass is armed, the FXAA listener calls it right after FXAA; otherwise its own listener does. UI, text and the HUD are drawn afterwards and are not graded.
+
+Per frame: copy (or resolve) the bound 8-bit UNORM target, an 8x8-block scene-luminance downsample to 1/8 size (R16F), a separable Gaussian blur (sigma 1.2% of the width) for the clarity mean, then one full-resolution draw: CAS (sharpness `CinematicSharpen`, default 0.35) on the five source taps, inverse tonemap `l/(1-0.7l)`, exposure 0.82, midtone clarity (0.28), ACES (Narkowicz), a shadow toe that blends back toward the original below mid grey (strength 0.6, so blacks keep about 2/3 of their value instead of under 1/4), the world grade, and a lerp toward the original by `CinematicLookStrength` (default 1.0).
+
+The world grade is a table in `include/dx11_cinematic_look_policy.h`, keyed by the terrain atlas prefix (`LastTerrainWorldCode()`, as the planet environment swap uses): Moon `mn`, Mars `ma`, Venus `ve`, Europa `eu`. Every other world gets the neutral grade (curve, clarity and sharpen only). Other target formats (sRGB views, 10-bit, float) fail closed with one log line. All touched D3D state is saved and restored; size resources follow resize, and a new or removed device drops everything. GPU cost: `[CinematicLook] gpu avg ...` in openshim.log. Test aid: `OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1` grades every other frame, so two consecutive `OPENSHIM_FRAME_CAPTURE` frames make an off/on pair.
 ## Initial implementation checklist
 
 - [ ] Add read-only D3D11 depth-resource diagnostics; identify main FSAA=8 DSV.

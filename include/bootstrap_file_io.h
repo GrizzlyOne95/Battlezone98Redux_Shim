@@ -92,11 +92,21 @@ namespace BZROpenShim::BootstrapFileIo
     bool PatchIATByFuncName(
         HMODULE targetModule, const char* funcName, void* newFunc, void** oldFunc);
 
+    // Receives the one-line outcome of the log-path operand redirect (applied
+    // at attach, applied post-decrypt, or skipped and why). Called at most
+    // twice per process: once from ApplyEarlyGameLogHooks, and once more from
+    // the post-SteamStub seam on the game's main thread when it was armed.
+    using RedirectReporter = void (*)(const char* line);
+
     // Installs the main-executable CreateFile wrappers and rewrites the five
-    // immediate log-path operands the statically linked runtime uses to
-    // bypass the imports. Safe during process attach, before the game opens
-    // its stock logger files.
-    void ApplyEarlyGameLogHooks();
+    // immediate log-path operands. The game opens those logs through
+    // MSVCR120/MSVCP120's own imports, so only the operand rewrite moves
+    // them. Safe during process attach. On GOG .text is plaintext at attach
+    // and the rewrite lands there; on Steam .text is still SteamStub
+    // ciphertext, so the rewrite is retried from the first CRT-startup
+    // import call the decrypted game code makes (before any static
+    // constructor or WinMain, hence before the logs open).
+    void ApplyEarlyGameLogHooks(RedirectReporter reporter = nullptr);
 
     // The stock-log test the wrappers run on every open: allocation-free and
     // unable to throw. A bare file name (no directory, no drive) whose

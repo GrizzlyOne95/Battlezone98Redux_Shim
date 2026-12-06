@@ -42,6 +42,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "techbuilding.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -1093,6 +1094,8 @@ namespace BZROpenShim
         RunProducerMenuUpdateModeList(self, kProducerFamilyLayout, g_BzrFn_ProducerUpdateModeList,
             reinterpret_cast<const void*>(&ProducerSetActiveModeHook));
         RtsBuildQueueAfterUpdateModeList(self);
+        // Last: grey entries whose techbuilding prerequisites are unmet.
+        TechBuildingAfterUpdateModeList(self);
     }
 
     bool Hooks::IsProducerMenuStubMode(uint32_t mode)
@@ -1164,6 +1167,7 @@ namespace BZROpenShim
     {
         RunProducerMenuUpdateModeList(self, kConstructionRigLayout, g_BzrFn_ConstructionRigUpdateModeList,
             reinterpret_cast<const void*>(&ConstructionRigSetActiveModeHook));
+        TechBuildingAfterUpdateModeList(self);
     }
 
     bool __fastcall ConstructionRigSetActiveModeHook(void* self, void* /*edx*/, int mode)

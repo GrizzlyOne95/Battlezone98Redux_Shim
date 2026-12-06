@@ -150,6 +150,9 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimMpGateLiftActive, OpenShimImpl_
 // Mission-scoped network-game (co-op) opt-in for multi-unit Hangar/Supply/ServiceDepot servicing.
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetDepotMultiUnitServiceNetworkEnabled, OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled, (BOOL enabled), (enabled), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in for classLabel = "techbuilding" (Docs/TECHBUILDING.md).
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetTechBuildingNetworkEnabled, OpenShimImpl_SetTechBuildingNetworkEnabled, (BOOL enabled), (enabled), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED

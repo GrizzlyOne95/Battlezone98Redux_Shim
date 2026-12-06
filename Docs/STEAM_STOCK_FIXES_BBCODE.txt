@@ -112,6 +112,9 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed DX11 trying to render on a side monitor instead of the primary monitor
 [*] Fixed music stuttering or looping on non-48 kHz audio devices (such as 44.1 kHz) and stopping for the rest of the session after a stale notification or transient lock error. OpenShim now refills the music buffer from DirectSound's play cursor, polls the decoder and keeps the decoder thread alive.
 [*] Fixed custom campaign loading screens displaying the wrong mission title instead of the mission being launched.
+[*] Fixed loading screens cycling through random textures when a mission's custom loading picture can't be found. Stock draws whatever texture is bound when the [code]loadingBG[/code] image is missing; the stock loading picture is now shown instead.
+[*] Fixed the mouse wheel doing nothing in the Instant Action, custom campaign and other mission lists. Stock only wires the wheel to the multiplayer map list; every other list ignores it.
+[*] Fixed sound names longer than 15 characters (e.g. from a mission script's StartSound) overrunning their 16-byte field. Stock copies the name without a limit, which can overwrite the sound's callbacks (a crash if the file loads) and, past about 130 characters, memory beyond the sound. Names are now cut to 15 characters; longer names never loaded reliably anyway.
 [/list]
 
 [h2] Other/Misc [/h2]

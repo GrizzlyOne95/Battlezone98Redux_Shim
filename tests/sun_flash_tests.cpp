@@ -99,21 +99,17 @@ namespace
 
     void TestPatchTargetsAreTheOnesDocumented()
     {
-        Check(SunFlash::kAddFlashCallOperandAddr == SunFlash::kAddFlashCallOpcodeAddr + 1,
-              "the rel32 operand must sit immediately after the CALL opcode");
-        Check(SunFlash::kAddFlashCallOpcodeAddr == 0x004F9FD3ul,
-              "call site moved without the header being updated");
-        Check(SunFlash::kScreenFlashAddFlashAddr == 0x0049B4C0ul,
-              "ScreenFlash::AddFlash moved without the header being updated");
-        Check(SunFlash::kScreenFlashInstanceAddr == 0x0097838Cul,
-              "the global ScreenFlash moved without the header being updated");
+        // Reference-build (2.2.301) VAs: the patches.json globals operand and
+        // the ScreenFlashAddFlash engine_addresses row.
+        constexpr unsigned long kOperand = 0x004F9FD4ul;
+        constexpr unsigned long kAddFlash = 0x0049B4C0ul;
 
         // The stock operand bytes E8 14 FA FF are the little-endian encoding of
         // that call's displacement.
         const long long rel = static_cast<long long>(0xFFFA14E8u) - 0x100000000LL;
         const long long resolved =
-            static_cast<long long>(SunFlash::kAddFlashCallOperandAddr) + 4 + rel;
-        Check(resolved == static_cast<long long>(SunFlash::kScreenFlashAddFlashAddr),
+            static_cast<long long>(kOperand) + 4 + rel;
+        Check(resolved == static_cast<long long>(kAddFlash),
               "the guard bytes in scripts/patches.json must encode the stock target");
     }
 }

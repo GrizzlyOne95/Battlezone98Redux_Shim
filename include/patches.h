@@ -142,6 +142,7 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Rewrite for Hop-Fix 3/3", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Fix Support 1/3", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "Main Menu Version Text OpenShim", false, {} },
+            { 0, HookEngine::PatchType::DWORD, {}, "Startup Log Version Text OpenShim", false, {} },
             // View setup stores the screen-space 2D depth floor as
             // near * 1.0000001, one float ULP in front of the near plane. HUD
             // text, gauges, weapon icons and the reticle all sit on that floor,
@@ -162,6 +163,30 @@ namespace BZROpenShim
             // [Fixes] AsciiSavePrecision.
             { 0, HookEngine::PatchType::DWORD, {}, "ASCII Save Float Precision", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "ASCII Save Double Precision", false, {} },
+            // cUI_SinglePlayer sets LoadMission_SinglePlayer to layer 10, sets
+            // its text (creating the rendered text slot at layer 12), and then
+            // erroneously calls SetLayer(3) after SetText. Because cUI_Text
+            // only writes its slot layer byte during SetText/SetColor/SetVisible,
+            // the button drops to layer 3 while its text stays at layer 12.
+            // NOP the stray 19-byte SetLayer(3) call so it stays at layer 10
+            // like trainingMission_SinglePlayer.
+            { 0, HookEngine::PatchType::BYTES, { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 }, "SinglePlayerUI Load Button Stray SetLayer", false, {} },
+            // Full-screen video backdrops use layer 9 (Ogre queue 69) and
+            // full-screen movies use layer 10 (queue 70), while button text on
+            // layer-10 buttons renders at layer 12 (queue 73, layer+61 in
+            // FUN_00686520/FUN_00686590), letting text draw over full-screen
+            // video. Raise backdrop layers to 14 (queue 74) and full-screen
+            // video layers to 15 (queue 75).
+            { 0, HookEngine::PatchType::BYTE1, { 0x0E }, "Fullscreen Video Overlay Layer MainScreen", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0E }, "Fullscreen Video Overlay Layer MissionSuccess", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0E }, "Fullscreen Video Overlay Layer SinglePlayer", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MainScreen Intro", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MainScreen Credits", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer SinglePlayer TRO Intro", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MissionSuccess Credits", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MissionSuccess Outro 1", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MissionSuccess Outro 2", false, {} },
+            { 0, HookEngine::PatchType::BYTE1, { 0x0F }, "Fullscreen Video Layer MissionSuccess Outro 3", false, {} },
             { 0, HookEngine::PatchType::BYTE1, { 0xEB }, "Vehicle List Mod Fix 3/4 (Always Update Vehicle Control)", false, {} },
             // The UI render-frame catch (0x007C7340) runs the quality ladder, which
             // quits the application once exhausted and otherwise repopulates the options
@@ -181,8 +206,10 @@ namespace BZROpenShim
             // (0x009198F4) as 1 only for the iOS platform and 0 otherwise.
             // Rewriting the whole else-branch `mov dword [0x9198F4], 0` to store
             // 1 makes every call leave UserProcess's steer/pitch/throttle/strafe
-            // low-pass off -- BZCC's "Control Smoothing: Off". Opt-in.
-            { 0, HookEngine::PatchType::BYTES, { 0xC7, 0x05, 0xF4, 0x98, 0x91, 0x00, 0x01, 0x00, 0x00, 0x00 }, "Disable Control Smoothing", false, {} },
+            // low-pass off -- BZCC's "Control Smoothing: Off". Opt-in. The payload is
+            // empty here: FillControlSmoothingPayload builds it from the flag address
+            // the matched site spells, so no build's address lives in this table.
+            { 0, HookEngine::PatchType::BYTES, {}, "Disable Control Smoothing", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Chunk Render Resolve Hook", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Target Reticle Popup Recent-Hit Getter Hook", false, {} },
             // Person::Simulate selected-mask call: substitute only the carrier

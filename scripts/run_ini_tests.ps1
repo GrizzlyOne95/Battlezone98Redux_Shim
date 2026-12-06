@@ -169,6 +169,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # room, not on BZP's faction picker. Ban/Flags stay off for that reason;
     # the name field is the one lobby chrome that is allowed on.
     "Network/LobbyReadouts",
+    "Network/LobbyTeamButtons",
+    "Network/LobbyShowTeams",
 
     # Client-local anti-scouting: ignores the free camera key (GK 9) while in a
     # network game. Ships ON by request; set to 0 for stock behaviour.
@@ -202,6 +204,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # next map starting with that letter. Never touches the filter or the
     # network.
     "General/MapListLetterJump",
+    # Client-side UI only: the mouse wheel scrolls the hovered shell list
+    # through its own stock scroll routines. Never touches the network.
+    "General/MissionListWheelScroll",
     "General/MusicGlobalFocus",
     "General/OgreMaterialCollisionGuard",
     "General/EditorOverheadPlacementOrder",
@@ -247,6 +252,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/MusicSingleFill",
     # Refills every music chunk playback has passed; audio only.
     "Fixes/MusicRefillCatchUp",
+    # Rate-limits identical repeated BZLogger.txt lines; log output only.
+    "Fixes/StockLogThrottle",
     "Fixes/MagnetZeroRangeGuard",
     # Client-local text-block scroll stride repair (briefing/archive/chat).
     "Fixes/BriefingPageStride",
@@ -286,6 +293,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # The render-node sync is skipped only for an object whose Ogre Entity or
     # SceneNode vtable is not Ogre's; live objects take the stock path.
     "Fixes/RenderSyncVtableGuard",
+    # Retries of a mesh that failed to load wait 5 s; rendering only.
+    "Fixes/FailedMeshRetryLimit",
     # GiveWeapon(nil) also clears the emptied slot's selected bit, and slots
     # outside 0..4 are refused; valid calls keep the stock path.
     "Fixes/GiveWeaponNilClearsSelected",
@@ -624,10 +633,12 @@ $shippingPolicyChecks = @{
     "Display/MeshAccurateImpacts" = "0"
     "Display/FactionConstructionBlobs" = "0"
     "Display/FactionVfx" = "0"
+    "Display/SatelliteTerrainStyle" = "0"
     "General/CustomBindsUi" = "1"
     "General/SettingsUi" = "1"
     "General/MapRefreshFixes" = "1"
     "General/MapListLetterJump" = "1"
+    "General/MissionListWheelScroll" = "1"
     "General/MusicGlobalFocus" = "1"
     "General/OgreMaterialCollisionGuard" = "1"
     "General/EditorOverheadPlacementOrder" = "1"
@@ -647,6 +658,7 @@ $shippingPolicyChecks = @{
     "Fixes/PreciseTimestep" = "1"
     "Fixes/MusicSingleFill" = "1"
     "Fixes/MusicRefillCatchUp" = "1"
+    "Fixes/StockLogThrottle" = "1"
     "Fixes/MagnetZeroRangeGuard" = "1"
     "Fixes/BriefingPageStride" = "1"
     "Features/BriefingPages" = "1"
@@ -662,6 +674,7 @@ $shippingPolicyChecks = @{
     "Fixes/TerrainHeightSampleGuard" = "1"
     "Fixes/NaNTransformGuard" = "1"
     "Fixes/RenderSyncVtableGuard" = "1"
+    "Fixes/FailedMeshRetryLimit" = "1"
     "Fixes/GiveWeaponNilClearsSelected" = "1"
     "Fixes/BuildMenuTeamColorClamp" = "1"
     "Fixes/SniperKillCredit" = "1"
@@ -693,6 +706,13 @@ $shippingPolicyChecks = @{
 
     "DX11Enhanced/FXAA" = "0"
     "DX11Enhanced/EnhancedLightSelectionV2" = "0"
+    "DX11Enhanced/SpecialRefraction" = "0"
+    "DX11Enhanced/ScreenSpaceAO" = "0"
+    "DX11Enhanced/ScreenSpaceAOStrength" = "1.0"
+    "DX11Enhanced/ScreenSpaceAODirect" = "0.3"
+    "DX11Enhanced/CinematicLook" = "0"
+    "DX11Enhanced/CinematicLookStrength" = "1.0"
+    "DX11Enhanced/CinematicSharpen" = "0.35"
     "Display/MultiplayerFlags" = "0"
     "Network/NetImprovements" = "1"
     "Network/GovernorTuning" = "OpenShim"
@@ -706,6 +726,9 @@ $shippingPolicyChecks = @{
     "Graphics/RenderProfile" = "Enhanced"
     "Network/LobbyReadouts" = "1"
     "Network/LobbyBanButton" = "0"
+    "Network/LobbyTeamButtons" = "1"
+    "Network/LobbyShowTeams" = "1"
+    "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
     "Career/StatsTracking" = "0"
@@ -729,6 +752,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsRadarRange" = "0"
     "Gameplay/RtsMineRange" = "0"
     "Gameplay/RtsRangeLabels" = "0"
+    "Gameplay/SatelliteAllUnitRanges" = "0"
     "Gameplay/RtsRemoteTarget" = "0"
     "Gameplay/RtsSmartCommandMenu" = "0"
     "Gameplay/RtsSmartRepairReload" = "0"
@@ -736,6 +760,7 @@ $shippingPolicyChecks = @{
     "Gameplay/RtsHold" = "0"
     "Gameplay/RtsQuickCommands" = "0"
     "Gameplay/RtsPersonOrders" = "0"
+    "Gameplay/RtsGunTowerOrders" = "0"
     "Gameplay/RtsAmmoAlert" = "0"
     "Gameplay/RtsScrapFullAlert" = "0"
     "Gameplay/RtsBuildAtNav" = "0"

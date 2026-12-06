@@ -33,7 +33,6 @@ namespace BZROpenShim
         namespace
         {
             constexpr const char* kComponent = "LUAINDEPENDENCE";
-            constexpr uint32_t kGetIndependenceNameString = 0x0087CC24; // "GetIndependence"
             constexpr uint32_t kProcessFieldOffset = 0xFC;              // GameObject::aiProcess
 
             std::atomic<bool> g_Done{ false };
@@ -199,6 +198,10 @@ namespace BZROpenShim
 
             bool DoInstall()
             {
+                // The "GetIndependence" name string it checks is a patches.json data row.
+                const uint32_t getIndependenceNameString = HookEngine::EngineAddress("LuaGetIndependenceNameString");
+                if (getIndependenceNameString == 0)
+                    return Fail("the GetIndependence name string is not pinned for this build");
                 uint32_t binding = 0, getHandle = 0, pushInteger = 0, getIndependence = 0, getObject = 0,
                          slotRow = 0;
                 if (!Bind("LuaGetIndependenceBinding", binding) || !Bind("LuaGetHandle", getHandle) ||
@@ -219,7 +222,7 @@ namespace BZROpenShim
                 if (!HookEngine::ReadMemory(slotRow, row, sizeof(row)) ||
                     !HookEngine::ReadMemory(row[0], name, sizeof(name) - 1))
                     return Fail("the registration row is unreadable");
-                if (row[0] != kGetIndependenceNameString || std::strcmp(name, "GetIndependence") != 0)
+                if (row[0] != getIndependenceNameString || std::strcmp(name, "GetIndependence") != 0)
                     return Fail("the registration row does not name \"GetIndependence\"");
                 if (row[1] != binding)
                     return Fail("the registration row does not hold the stock binding");

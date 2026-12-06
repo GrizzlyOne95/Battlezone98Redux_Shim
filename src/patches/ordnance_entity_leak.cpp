@@ -364,9 +364,12 @@ namespace BZROpenShim
 
             // The creation detour goes first: without it nothing is tracked,
             // so the teardown detour is not installed and the fix does nothing.
+            // push ebp / mov ebp,esp / push -1 / push <SEH handler>; the handler
+            // address (bytes 6-9) is not compared.
             static const uint8_t kCreateExpectedBytes[] = {
-                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xE0, 0xF6, 0x84, 0x00,
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC,
             };
+            constexpr GuardSkip kCreateSkip = { 6, 4 };
             static_assert(sizeof(kCreateExpectedBytes) == kCreatePatchLen,
                           "creation patch must cover exactly the verified prologue instructions");
             if (!g_CreateInstalled)
@@ -377,7 +380,9 @@ namespace BZROpenShim
                         reinterpret_cast<void*>(OrdnanceCreateHook),
                         kCreatePatchLen,
                         kCreateExpectedBytes,
-                        sizeof(kCreateExpectedBytes)))
+                        sizeof(kCreateExpectedBytes),
+                        nullptr,
+                        kCreateSkip))
                 {
                     if (!g_MismatchLogged)
                     {

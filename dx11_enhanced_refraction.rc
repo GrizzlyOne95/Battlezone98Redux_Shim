@@ -1,0 +1,7 @@
+#include "include/dx11_enhanced_refraction_resources.h"
+#include <windows.h>
+
+// The special refraction shader ships inside the plugin and is compiled at
+// runtime with D3DCompile, like the FXAA pass; no loose shader file is
+// needed in the game directory. Forward slashes avoid RC escape sequences.
+IDR_DX11_ENHANCED_REFRACTION_HLSL RCDATA "shaders/dx11_enhanced_refraction.hlsl"

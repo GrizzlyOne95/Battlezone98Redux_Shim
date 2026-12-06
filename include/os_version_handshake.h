@@ -5,6 +5,10 @@
 // announces its build; all-OpenShim features may turn on only while every
 // remote player in the session announced the same build as this one.
 
+#include "os_version_handshake_policy.h"
+
+#include <cstdint>
+
 namespace BZROpenShim
 {
     namespace OsVersionHandshake
@@ -25,5 +29,21 @@ namespace BZROpenShim
         bool MpGateLiftActive();
         // This machine hosts the current network game.
         bool LocalIsSessionHost();
+
+        // Match-modifier state this machine announces (mp_match_modifiers.cpp)
+        // in the trailing field of its 'OV' message. Until called, it announces
+        // "not active". A change re-opens the resend window. Any thread.
+        void SetLocalMatchMods(bool active, int scrapCenti, int damageCenti);
+
+        struct MatchModsView
+        {
+            bool netGame = false;     // in a network game (as of the last Tick)
+            uint32_t peerSetGen = 0;  // changes whenever a remote player joins or leaves
+            ModsAgreement agreement;
+        };
+        // Game thread. Whether every remote player now in the session
+        // announced this build with the match modifiers active and exactly
+        // these values (os_version_handshake_policy.h EvaluateMods).
+        MatchModsView QueryMatchMods(int scrapCenti, int damageCenti);
     }
 }
