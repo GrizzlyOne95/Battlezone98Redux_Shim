@@ -6011,6 +6011,42 @@
       "identity": "byte, non-zero in a network game; AutoSave gate input"
     },
     {
+      "name": "AppActiveFlag",
+      "address": "0x008EAAA4",
+      "kind": "data",
+      "identity": "int app-active flag the main WndProc tests on WM_ACTIVATEAPP (operand of BgRunActivateBranch/BgRunDeactivateBranch/BgRunDeactivateClear); background_run.cpp holds it at 1"
+    },
+    {
+      "name": "FullscreenFlag",
+      "address": "0x009183B8",
+      "kind": "data",
+      "identity": "int, non-zero in exclusive fullscreen; background_run.cpp stays off when set"
+    },
+    {
+      "name": "BgRunWndProc",
+      "address": "0x00619340",
+      "expected": "55 8B EC 81 EC 88 00 00 00",
+      "identity": "main game WndProc prologue (handles WM_ACTIVATEAPP); background_run.cpp checks it before subclassing the window"
+    },
+    {
+      "name": "BgRunActivateBranch",
+      "address": "0x0061992C",
+      "expected": "83 3D A4 AA 8E 00 00 75",
+      "identity": "WndProc WM_ACTIVATEAPP activate branch: cmp [AppActiveFlag],0 / jne"
+    },
+    {
+      "name": "BgRunDeactivateBranch",
+      "address": "0x0061998E",
+      "expected": "83 3D A4 AA 8E 00 00 74",
+      "identity": "WndProc WM_ACTIVATEAPP deactivate branch: cmp [AppActiveFlag],0 / je"
+    },
+    {
+      "name": "BgRunDeactivateClear",
+      "address": "0x00619997",
+      "expected": "C7 05 A4 AA 8E 00 00 00 00 00",
+      "identity": "WndProc deactivate path: mov [AppActiveFlag],0"
+    },
+    {
       "name": "TerrainMasterLight",
       "address": "0x00920CA0",
       "kind": "data",

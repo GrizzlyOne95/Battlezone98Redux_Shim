@@ -31,7 +31,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
-#include "reference_build.h"
+#include "hook_engine.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -42,15 +42,16 @@ namespace BZROpenShim
     {
         namespace
         {
-            // GOG 2.2.301, image base 0x00400000.
-            constexpr uintptr_t kWndProcAddr = 0x00619340;           // main WndProc
-            constexpr uintptr_t kActivateBranchAddr = 0x0061992C;    // cmp [flag],0 / jne
-            constexpr uintptr_t kDeactivateBranchAddr = 0x0061998E;  // cmp [flag],0 / je
-            constexpr uintptr_t kDeactivateClearAddr = 0x00619997;   // mov [flag],0
-            constexpr uintptr_t kMultiplayerGetterAddr = 0x00571C40; // FUN_00571c40
-            constexpr uintptr_t kAppActiveFlagAddr = 0x008EAAA4;
-            constexpr uintptr_t kFullscreenFlagAddr = 0x009183B8;
-            constexpr uintptr_t kMultiplayerByteAddr = 0x00917F7B;
+            // patches.json engine_addresses rows, bound all or nothing in
+            // BindAddresses(). The code rows carry their guard bytes there.
+            uint32_t g_WndProcAddr = 0;          // BgRunWndProc: main WndProc
+            uint32_t g_ActivateBranchAddr = 0;   // BgRunActivateBranch: cmp [flag],0 / jne
+            uint32_t g_DeactivateBranchAddr = 0; // BgRunDeactivateBranch: cmp [flag],0 / je
+            uint32_t g_DeactivateClearAddr = 0;  // BgRunDeactivateClear: mov [flag],0
+            uint32_t g_MultiplayerGetterAddr = 0; // ProximityMineNetFlag: mov al,[IsNetGameFlag]
+            uint32_t g_AppActiveFlagAddr = 0;    // AppActiveFlag
+            uint32_t g_FullscreenFlagAddr = 0;   // FullscreenFlag
+            uint32_t g_MultiplayerByteAddr = 0;  // IsNetGameFlag
 
             std::atomic<bool> g_Enabled{ false };
             std::atomic<HWND> g_Window{ nullptr };
@@ -87,7 +88,7 @@ namespace BZROpenShim
             bool IsMultiplayerSession()
             {
                 uint8_t mpByte = 1;
-                if (!ReadGameValue(kMultiplayerByteAddr, mpByte))
+                if (!ReadGameValue(g_MultiplayerByteAddr, mpByte))
                     return true; // fail closed
                 const uint16_t netId = ReadLocalPlayerNetIdValue();
                 return mpByte != 0 || netId != 0;
@@ -96,7 +97,7 @@ namespace BZROpenShim
             bool IsFullscreen()
             {
                 int fullscreen = 1;
-                if (!ReadGameValue(kFullscreenFlagAddr, fullscreen))
+                if (!ReadGameValue(g_FullscreenFlagAddr, fullscreen))
                     return true; // fail closed
                 return fullscreen != 0;
             }
@@ -112,14 +113,14 @@ namespace BZROpenShim
             void EnforceActiveFlag(HWND window)
             {
                 int flag = 1;
-                if (!ReadGameValue(kAppActiveFlagAddr, flag))
+                if (!ReadGameValue(g_AppActiveFlagAddr, flag))
                     return;
                 if (!BackgroundRunPolicy::ShouldForceActiveFlag(
                         PolicyActive(), flag, IsIconic(window) != FALSE))
                     return;
                 __try
                 {
-                    *reinterpret_cast<volatile int*>(kAppActiveFlagAddr) = 1;
+                    *reinterpret_cast<volatile int*>(g_AppActiveFlagAddr) = 1;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -240,44 +241,48 @@ namespace BZROpenShim
                        IatPatch::Result::Patched;
             }
 
-            bool SignaturesMatch()
+            bool BindAddresses()
             {
                 if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != 0x00400000)
                 {
                     Log(L"[BGRUN] Executable relocated; RunInBackground unavailable\n");
                     return false;
                 }
-                static const uint8_t kWndProc[] =
-                { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x88, 0x00, 0x00, 0x00 };
-                static const uint8_t kActivateBranch[] =
-                { 0x83, 0x3D, 0xA4, 0xAA, 0x8E, 0x00, 0x00, 0x75 };
-                static const uint8_t kDeactivateBranch[] =
-                { 0x83, 0x3D, 0xA4, 0xAA, 0x8E, 0x00, 0x00, 0x74 };
-                static const uint8_t kDeactivateClear[] =
-                { 0xC7, 0x05, 0xA4, 0xAA, 0x8E, 0x00, 0x00, 0x00, 0x00, 0x00 };
-                static const uint8_t kMpGetter[] =
-                { 0x55, 0x8B, 0xEC, 0xA0, 0x7B, 0x7F, 0x91, 0x00 };
-                struct Site
+                // Code rows verify their guard bytes (patches.json "expected").
+                const HookEngine::EngineRow rows[] = {
+                    { "BgRunWndProc", &g_WndProcAddr },
+                    { "BgRunActivateBranch", &g_ActivateBranchAddr },
+                    { "BgRunDeactivateBranch", &g_DeactivateBranchAddr },
+                    { "BgRunDeactivateClear", &g_DeactivateClearAddr },
+                    { "ProximityMineNetFlag", &g_MultiplayerGetterAddr },
+                    { "AppActiveFlag", &g_AppActiveFlagAddr },
+                    { "FullscreenFlag", &g_FullscreenFlagAddr },
+                    { "IsNetGameFlag", &g_MultiplayerByteAddr },
+                };
+                if (!HookEngine::BindEngineRows("Background run", rows))
+                    return false;
+                // The guard bytes spell the flags as operands; the bound data
+                // rows must be the same flags, so a ported build cannot hold
+                // one flag while the WndProc tests another.
+                struct Operand
                 {
-                    uintptr_t address;
-                    const uint8_t* bytes;
-                    size_t length;
+                    uint32_t at;
+                    uint32_t want;
                     const char* name;
                 };
-                const Site sites[] =
-                {
-                    { kWndProcAddr, kWndProc, sizeof(kWndProc), "main WndProc prologue" },
-                    { kActivateBranchAddr, kActivateBranch, sizeof(kActivateBranch), "WM_ACTIVATEAPP activate branch" },
-                    { kDeactivateBranchAddr, kDeactivateBranch, sizeof(kDeactivateBranch), "WM_ACTIVATEAPP deactivate branch" },
-                    { kDeactivateClearAddr, kDeactivateClear, sizeof(kDeactivateClear), "app-active flag clear" },
-                    { kMultiplayerGetterAddr, kMpGetter, sizeof(kMpGetter), "multiplayer getter" },
+                const Operand operands[] = {
+                    { g_ActivateBranchAddr + 2, g_AppActiveFlagAddr, "activate branch" },
+                    { g_DeactivateBranchAddr + 2, g_AppActiveFlagAddr, "deactivate branch" },
+                    { g_DeactivateClearAddr + 2, g_AppActiveFlagAddr, "app-active flag clear" },
+                    { g_MultiplayerGetterAddr + 4, g_MultiplayerByteAddr, "multiplayer getter" },
                 };
-                for (const Site& site : sites)
+                for (const Operand& op : operands)
                 {
-                    if (!ExpectedBytesMatchAt(site.address, site.bytes, site.length))
+                    uint32_t value = 0;
+                    if (!ReadGameValue(op.at, value) || value != op.want)
                     {
-                        Log(L"[BGRUN] Signature mismatch at 0x%08X (%hs); RunInBackground stays off\n",
-                            static_cast<uint32_t>(site.address), site.name);
+                        Log(L"[BGRUN] %hs operand 0x%08X is not the bound flag 0x%08X; RunInBackground stays off\n",
+                            op.name, value, op.want);
                         return false;
                     }
                 }
@@ -299,10 +304,7 @@ namespace BZROpenShim
                 return;
             attempted = true;
 
-            // WndProc branches and flags are literal addresses.
-            if (!ReferenceBuild::LiteralAddressesApply("Background run"))
-                return;
-            if (!SignaturesMatch())
+            if (!BindAddresses())
                 return;
 
             // Cursor guards first so they are in place before the flag can rise.
