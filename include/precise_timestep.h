@@ -32,4 +32,7 @@ namespace BZROpenShim
         bool precise;          // this frame's step was written by the wrapper
     };
     bool ReadTimestepSample(TimestepSample& out);
+
+    // [SinglePlayer] GameSpeed as configured, in thousandths (1000 = 1.0x).
+    uint32_t GameSpeedMilli();
 }

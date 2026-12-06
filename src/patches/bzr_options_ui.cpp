@@ -10,6 +10,7 @@
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "bool_token.h"
+#include "game_speed_policy.h"
 #include "hud_feedback.h"
 #include "contextual_hud.h"
 #include "hud_color_policy.h"

@@ -187,7 +187,8 @@ namespace BZROpenShim
             uint32_t flags;
             // The simulation step this frame's sim tick ran with, sampled at
             // renderOneFrame. SetLoopTimes measured it as the previous loop
-            // period, so it pairs with the previous record's interval.
+            // period, so it pairs with the previous record's interval. It is
+            // game time: [SinglePlayer] GameSpeed other than 1.0 scales it.
             uint32_t rawStepMs;
             float stepSeconds;
         };
@@ -446,7 +447,11 @@ namespace BZROpenShim
             DWORD written = 0;
             WriteFile(g_FrameFile, header, sizeof(header), &written, nullptr);
             g_FrameBytesWritten = written;
-            LogShimA(LogLevel::Info, kComponent, "Frame records -> '%s'", path.c_str());
+            // Step fields are game time, which [SinglePlayer] GameSpeed scales.
+            LogShimA(LogLevel::Info, kComponent,
+                     "Frame records -> '%s' (step fields are game time: keep [SinglePlayer] GameSpeed = 1.0 "
+                     "for timing runs; now %.2fx)",
+                     path.c_str(), GameSpeedMilli() / 1000.0);
         }
 
         void FlushFramesLocked(bool force)

@@ -81,13 +81,17 @@ namespace BZROpenShim
             return result;
         }
 
-        // The engine can read its clock a millisecond after the wrapper did,
-        // so its dt comes out as gameMs + 1. Charge that extra time against
-        // the remainder so the total stays exact.
-        inline void ChargeOvershoot(uint32_t requestedMs, uint32_t engineMs, double& remainder)
+        // The engine can read its clock a millisecond (late) after the wrapper
+        // did: its dt comes out as gameMs + late, and it stores that later
+        // reading as the previous clock, so those real milliseconds belong to
+        // this frame and the next interval excludes them. They passed as 1x
+        // game time but were owed at `speed`: credit (speed - 1) * late.
+        inline void ChargeOvershoot(uint32_t requestedMs, uint32_t engineMs, uint32_t speedMilli,
+                                    double& remainder)
         {
             if (engineMs > requestedMs && engineMs < kEngineClampMs)
-                remainder -= static_cast<double>(engineMs - requestedMs);
+                remainder += (static_cast<double>(speedMilli) / kUnity - 1.0) *
+                             static_cast<double>(engineMs - requestedMs);
         }
     }
 }

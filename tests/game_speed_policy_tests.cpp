@@ -81,20 +81,70 @@ namespace
     void TestOvershoot()
     {
         double remainder = 0.25;
-        ChargeOvershoot(10, 11, remainder);
-        Check(remainder == -0.75, "engine read one ms late: charged to the remainder");
+        ChargeOvershoot(10, 11, 2000, remainder);
+        Check(remainder == 1.25, "2x, engine read one ms late: one more game ms owed");
         remainder = 0.25;
-        ChargeOvershoot(10, 10, remainder);
+        ChargeOvershoot(10, 11, 1000, remainder);
+        Check(remainder == 0.25, "1x, engine read one ms late: nothing owed");
+        remainder = 0.25;
+        ChargeOvershoot(10, 11, 500, remainder);
+        Check(remainder == -0.25, "0.5x, engine read one ms late: half a ms overpaid");
+        remainder = 0.25;
+        ChargeOvershoot(10, 10, 2000, remainder);
         Check(remainder == 0.25, "no overshoot: unchanged");
-        ChargeOvershoot(10, 0, remainder);
+        ChargeOvershoot(10, 0, 2000, remainder);
         Check(remainder == 0.25, "paused (engine dt 0): unchanged");
-        ChargeOvershoot(199, kEngineClampMs, remainder);
+        ChargeOvershoot(199, kEngineClampMs, 2000, remainder);
         Check(remainder == 0.25, "clamped engine dt: not charged");
 
         // A negative remainder is repaid by the following frames.
         remainder = -0.75;
         const StepResult step = Step(10, 2000, remainder);
         Check(step.gameMs == 19 && remainder > 0.24 && remainder < 0.26, "negative remainder repaid next frame");
+    }
+
+    // Mirrors precise_timestep.cpp RunScaledFrame against a simulated engine
+    // whose clock read sometimes lands a millisecond after the wrapper's and
+    // which stores that later reading as its previous clock. Total game ms
+    // must equal total real ms * speed.
+    void SimulateLateTicks(uint32_t speed, const char* label)
+    {
+        uint64_t clock = 100000;
+        const uint64_t start = clock;
+        uint64_t engineLast = clock;
+        uint64_t game = 0;
+        double remainder = 0.0;
+        for (int frame = 0; frame < 3000; ++frame)
+        {
+            clock += 5 + static_cast<uint64_t>(frame % 13);  // 5..17 ms frames
+            uint64_t now = clock;
+            StepResult step = Step(static_cast<uint32_t>(now - engineLast), speed, remainder);
+            while (step.gameMs == 0)
+            {
+                now = ++clock;
+                step = Step(static_cast<uint32_t>(now - engineLast), speed, remainder);
+            }
+            const uint64_t wrapperLast = now - step.gameMs;
+            if (frame % 3 == 0)
+                ++clock;  // the engine reads its clock one ms later
+            const uint32_t engineMs = static_cast<uint32_t>(clock - wrapperLast);
+            ChargeOvershoot(step.gameMs, engineMs, speed, remainder);
+            game += engineMs;
+            engineLast = clock;
+        }
+        const double expected = static_cast<double>(clock - start) * speed / kUnity;
+        const double error = static_cast<double>(game) + remainder - expected;
+        Check(error > -1e-6 && error < 1e-6, label);
+        Check(remainder > -2.0 && remainder < 2.0, label);
+    }
+
+    void TestLateTicksStayExact()
+    {
+        SimulateLateTicks(1000, "1x with late engine ticks: game == real");
+        SimulateLateTicks(1500, "1.5x with late engine ticks: game == real * 1.5");
+        SimulateLateTicks(2000, "2x with late engine ticks: game == real * 2");
+        SimulateLateTicks(4000, "4x with late engine ticks: game == real * 4");
+        SimulateLateTicks(500, "0.5x with late engine ticks: game == real * 0.5");
     }
 }
 
@@ -105,6 +155,7 @@ int main()
     TestSlowMotionWaits();
     TestClamp();
     TestOvershoot();
+    TestLateTicksStayExact();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::fprintf(stderr, "game_speed_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());

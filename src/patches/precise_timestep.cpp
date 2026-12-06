@@ -113,7 +113,10 @@ namespace BZROpenShim
         bool g_SpeedClockBound = false;
         // Main thread only.
         double g_SpeedRemainder = 0.0;
-        uint32_t g_AppliedSpeedMilli = GameSpeedPolicy::kUnity;  // last frame's
+        // The configured speed the wrapper last saw, and whether the last
+        // frame was scaled.
+        uint32_t g_SeenSpeedMilli = GameSpeedPolicy::kUnity;
+        bool g_LastFrameScaled = false;
         double g_StatRealMs = 0.0;
         uint64_t g_StatGameMs = 0;
         uint32_t g_StatClampedFrames = 0;
@@ -165,10 +168,10 @@ namespace BZROpenShim
 
         void FlushSpeedStats()
         {
-            if (g_StatRealMs > 0.0 && g_AppliedSpeedMilli != GameSpeedPolicy::kUnity)
+            if (g_StatRealMs > 0.0 && g_SeenSpeedMilli != GameSpeedPolicy::kUnity)
                 LogShimA(LogLevel::Info, kComponent,
                          "[GameSpeed] %.2fx: %llu game ms in %.0f real ms = %.3fx (%u frames capped at %u ms)",
-                         g_AppliedSpeedMilli / 1000.0, static_cast<unsigned long long>(g_StatGameMs),
+                         g_SeenSpeedMilli / 1000.0, static_cast<unsigned long long>(g_StatGameMs),
                          g_StatRealMs, static_cast<double>(g_StatGameMs) / g_StatRealMs,
                          g_StatClampedFrames, GameSpeedPolicy::kEngineClampMs);
             g_StatRealMs = 0.0;
@@ -176,20 +179,19 @@ namespace BZROpenShim
             g_StatClampedFrames = 0;
         }
 
-        // Logs each change of the speed actually applied (mission start/end,
-        // a menu change, a network game) and restarts the carried fraction.
-        void NoteAppliedSpeed(uint32_t speed)
+        // A change of the configured speed (the options menu) flushes the rate
+        // log and restarts the carried fraction. A frame that merely is not
+        // scaled (player object briefly absent at death or respawn, shell,
+        // loading) holds both.
+        void NoteConfiguredSpeed(uint32_t speed)
         {
-            if (speed == g_AppliedSpeedMilli)
+            if (speed == g_SeenSpeedMilli)
                 return;
             FlushSpeedStats();
-            LogShimA(LogLevel::Info, kComponent, "[GameSpeed] applied %.2fx -> %.2fx",
-                     g_AppliedSpeedMilli / 1000.0, speed / 1000.0);
-            g_AppliedSpeedMilli = speed;
+            LogShimA(LogLevel::Info, kComponent, "[GameSpeed] wrapper now %.2fx (was %.2fx)",
+                     speed / 1000.0, g_SeenSpeedMilli / 1000.0);
+            g_SeenSpeedMilli = speed;
             g_SpeedRemainder = 0.0;
-            // The last QPC stamp can be from before a load; drop it so neither
-            // the rate log nor PreciseTimestep measures across the gap.
-            g_LastQpc = 0;
         }
 
         // One frame at `speed`: SetLoopTimes measures (clock now - previous
@@ -217,7 +219,7 @@ namespace BZROpenShim
             lastClock = now - step.gameMs;
             g_RealSetLoopTimes();
             const uint32_t engineMs = At<uint32_t>(g_Globals.clampedMs);
-            GameSpeedPolicy::ChargeOvershoot(step.gameMs, engineMs, g_SpeedRemainder);
+            GameSpeedPolicy::ChargeOvershoot(step.gameMs, engineMs, speed, g_SpeedRemainder);
 
             // PreciseTimestep restarts from a clean interval when 1x returns.
             const uint64_t qpc = ReadQpc();
@@ -250,7 +252,12 @@ namespace BZROpenShim
             const bool scaled = speed != GameSpeedPolicy::kUnity && g_SpeedClockBound &&
                                 g_SpeedAllowed.load(std::memory_order_relaxed) &&
                                 At<uint8_t>(g_Globals.isNetGame) == 0 && Hooks::SatelliteWorldIsLive();
-            NoteAppliedSpeed(scaled ? speed : GameSpeedPolicy::kUnity);
+            NoteConfiguredSpeed(speed);
+            // The last QPC stamp can be from before a load; drop it on entry so
+            // neither the rate log nor PreciseTimestep measures across the gap.
+            if (scaled != g_LastFrameScaled)
+                g_LastQpc = 0;
+            g_LastFrameScaled = scaled;
             if (scaled)
             {
                 RunScaledFrame(speed);
@@ -464,6 +471,11 @@ namespace BZROpenShim
         if (precise)
             LogShimA(LogLevel::Info, kComponent,
                      "[PreciseTimestep] enabled: frame call 0x%08X -> wrapper (single player only)", callSite);
+    }
+
+    uint32_t GameSpeedMilli()
+    {
+        return g_SpeedMilli.load(std::memory_order_relaxed);
     }
 
     bool ReadTimestepSample(TimestepSample& out)
