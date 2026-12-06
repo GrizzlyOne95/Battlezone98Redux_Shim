@@ -214,6 +214,37 @@ namespace BZROpenShim
                     g_Config.drawDistance,
                     g_Config.trace ? 1u : 0u,
                     g_Config.profile ? 1u : 0u);
+                if (g_Config.enabled && g_Config.goreEnabled)
+                {
+                    // Suppress the generic secondary fire explosion (xsecxpla) in
+                    // Person::Damage when a Person ODF has no custom explosionName.
+                    // Custom ODF explosions and pilot death screams remain intact.
+                    const uintptr_t branchAddr = static_cast<uintptr_t>(
+                        HookEngine::ResolveNamedAddress("Person::DefaultDeathExplosionBranch"));
+                    if (branchAddr)
+                    {
+                        auto* bytes = reinterpret_cast<uint8_t*>(branchAddr);
+                        DWORD oldProtect = 0;
+                        if (bytes[0] == 0x74 && bytes[1] == 0x14 &&
+                            VirtualProtect(bytes, 2, PAGE_EXECUTE_READWRITE, &oldProtect))
+                        {
+                            bytes[0] = 0xEB;
+                            FlushInstructionCache(GetCurrentProcess(), bytes, 2);
+                            VirtualProtect(bytes, 2, oldProtect, &oldProtect);
+                            LogChunkDiagnostic(
+                                "skinnedgibs",
+                                L"[SKINNEDGIBS] suppressed stock Person::Damage default fire explosion (xsecxpla) at 0x%08X\n",
+                                static_cast<uint32_t>(branchAddr));
+                        }
+                        else if (bytes[0] != 0xEB || bytes[1] != 0x14)
+                        {
+                            LogChunkDiagnostic(
+                                "skinnedgibs",
+                                L"[SKINNEDGIBS] skipped Person::Damage fire explosion suppress at 0x%08X (bytes=%02X %02X)\n",
+                                static_cast<uint32_t>(branchAddr), bytes[0], bytes[1]);
+                        }
+                    }
+                }
             }
 
             using GibProfileClock = std::chrono::steady_clock;
@@ -3574,6 +3605,22 @@ namespace BZROpenShim
             return true;
         }
 
+        namespace
+        {
+            void ZeroChunkExplosionRadiusSafe(const uint8_t* objectBytes)
+            {
+                if (!objectBytes)
+                    return;
+                __try
+                {
+                    *reinterpret_cast<float*>(const_cast<uint8_t*>(objectBytes) + 0xAC) = 0.0f;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+        }
+
         void SkinnedGibsEndFullFragment(void* chunkEffect)
         {
             DeathCapture& capture = g_Capture;
@@ -3603,6 +3650,13 @@ namespace BZROpenShim
                         continue;
                     const void* geom = nullptr;
                     TryReadChunkGeomIdentity(entry.objectBytes, geom, nullptr, 0);
+                    if (!capture.fracture && g_Config.goreEnabled)
+                    {
+                        // Suppressed legacy person chunks still simulate until they settle,
+                        // where ChunkEffect::Simulate spawns xsecxpla if radius (+0xAC) > 0.5.
+                        // Zeroing radius on these invisible chunks prevents phantom fireballs.
+                        ZeroChunkExplosionRadiusSafe(entry.objectBytes);
+                    }
                     if (g_Suppressed.size() < kMaxSuppressedChunks)
                     {
                         g_Suppressed.push_back({entry.objectBytes, geom});
