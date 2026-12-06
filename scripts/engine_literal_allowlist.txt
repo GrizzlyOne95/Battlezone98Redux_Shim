@@ -84,17 +84,6 @@ src/patches/ai_odf_tuning.cpp:0x008A2584
 src/patches/ai_odf_tuning.cpp:0x008A285C
 src/patches/autosave.cpp:bytes:0x0094EC81
 src/patches/autosave.cpp:bytes:0x01FF45C6
-src/patches/background_run.cpp:0x00571C40
-src/patches/background_run.cpp:0x00619340
-src/patches/background_run.cpp:0x0061992C
-src/patches/background_run.cpp:0x0061998E
-src/patches/background_run.cpp:0x00619997
-src/patches/background_run.cpp:0x008EAAA4
-src/patches/background_run.cpp:0x00917F7B
-src/patches/background_run.cpp:0x009183B8
-src/patches/background_run.cpp:bytes:0x0088EC81
-src/patches/background_run.cpp:bytes:0x008EAAA4
-src/patches/background_run.cpp:bytes:0x00917F7B
 src/patches/briefing_pages.cpp:bytes:0x00849051
 src/patches/briefing_pages.cpp:bytes:0x0085ED53
 src/patches/bzr_options_ui.cpp:bytes:0x0154EC81
