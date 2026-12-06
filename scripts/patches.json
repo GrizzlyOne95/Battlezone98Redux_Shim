@@ -4772,6 +4772,18 @@
       "identity": "Pointer to the HUD 2D draw buffer (DAT_00917580). FUN_005c6f70 passes its value as the first argument of FUN_004c0100 and FUN_0068ca30; HudFillRect takes the same pointer."
     },
     {
+      "name": "DisplayMessageEntry",
+      "address": "0x00624550",
+      "expected": "55 8B EC 83 EC 08 56 83 3D 68 01 92 00 00 0F 84 EF 00 00 00",
+      "identity": "Stock DisplayMessage(short sender, const char* text) entry FUN_00624550 on GOG Redux 2.2.301. Starts with 6-byte prologue (55 8B EC 83 EC 08) followed by push esi and cmp dword ptr [0x00920168], 0; je +0xEF. Whole-image exact 20-byte scan verified unique (1 match). Detoured by offline_display_message.cpp when [Display] OfflineDisplayMessage = 1 to display messages via HudGaugeOverlay when the native MP message box is absent."
+    },
+    {
+      "name": "DisplayMessageBoxPointer",
+      "address": "0x00920168",
+      "kind": "data",
+      "identity": "DAT_00920168: pointer to the native MP chat/message box object tested at FUN_00624550+7 (cmp dword ptr [0x00920168], 0). Non-null in multiplayer, null in Instant Action / single-player offline mode."
+    },
+    {
       "name": "HudFadeRadarRender",
       "address": "0x00493EC0",
       "expected": "55 8B EC 81 EC 48 03 00 00 A1 00 70 8E 00 33 C5 89 45 FC 56",

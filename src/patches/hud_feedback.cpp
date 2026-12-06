@@ -14,6 +14,7 @@
 #include "kill_ticker.h"
 #include "local_damage.h"
 #include "mp_match_modifiers.h"
+#include "offline_display_message.h"
 #include "openshim_events.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -771,6 +772,8 @@ namespace BZROpenShim::HudFeedback
         incoming.durationMs = ReadInteger("DamageIndicatorDuration", 600, 150, 2000);
         bool kills = false;
         TryGetUserConfigBool("Display", "KillTicker", kills);
+        bool offlineMessages = false;
+        TryGetUserConfigBool("Display", "OfflineDisplayMessage", offlineMessages);
         AcquireSRWLockExclusive(&g_stateLock);
         g_settings = settings;
         g_pulse.Reset();
@@ -789,6 +792,7 @@ namespace BZROpenShim::HudFeedback
         const bool compatible = IsCompatibleGameVersion();
         const bool killsReady = KillTicker::Configure(kills && compatible);
         g_killsEnabled.store(kills && killsReady, std::memory_order_relaxed);
+        const bool offlineReady = OfflineDisplayMessage::Configure(offlineMessages && compatible);
         if (settings.weaponRange && compatible)
         {
             if (InstallWeaponRange() && !g_weaponRangePainterSet)
@@ -805,11 +809,11 @@ namespace BZROpenShim::HudFeedback
         if (NeedsDamage(settings) && !g_subscribed) g_subscribed = SubscribeEvents(EventSink, nullptr);
         if (!NeedsDamage(settings) && g_subscribed) { UnsubscribeEvents(EventSink, nullptr); g_subscribed = false; }
         const bool needsReticle = settings.NeedsDraw() || incoming.enabled;
-        if (!needsReticle && !kills) return true;
+        if (!needsReticle && !kills) return !offlineMessages || offlineReady;
         if (!compatible) return false;
         bool ok = !needsReticle || ((!incoming.enabled || InstallCamera()) && InstallDraw());
         ok = ok && (!NeedsDamage(settings) || (g_subscribed && InstallDamage()));
-        return ok && (!kills || killsReady);
+        return ok && (!kills || killsReady) && (!offlineMessages || offlineReady);
     }
 
     bool DamageEntryReady()
@@ -873,6 +877,7 @@ namespace BZROpenShim::HudFeedback
         StockReticleFx::Invalidate();
         KillTicker::ResetMission();
         CareerAccuracy::ResetMission();
+        OfflineDisplayMessage::ResetMission();
         AcquireSRWLockExclusive(&g_stateLock);
         g_pulse.Reset();
         g_incoming.Reset();
