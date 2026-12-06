@@ -29,6 +29,12 @@
 # reason when the connect attempt times out instead of being refused.
 *BZLogger.txt :: BZRNetInterface reset active_con due to websocket connection setup failure: Timer Expired
 
+# Stock matchmaking websocket dropped by OpenShim's RecycleBzrNetWebSocket
+# (shutdown(SD_BOTH)) when an mp_host step selects the in-process LAN host
+# while a previous websocket attempt just completed its handshake. Stock
+# cleanly closes the recycled socket and reconnects.
+*BZLogger.txt :: BZRNetInterface reset active_con due to websocket connection close, remote 1006 , local 1006 Underlying Transport Error, reset Yes
+
 # Stock log line written when a mission is left through the pause-menu abort
 # path. The driver's leave step uses exactly that path, so one is expected per
 # load step. A missing or extra one is visible in the per-step counts.
