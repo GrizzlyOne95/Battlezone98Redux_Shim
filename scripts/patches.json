@@ -5861,6 +5861,18 @@
       "identity": "Full-density grid 0x007829B0: imul ecx,eax,3; add ecx,0x02CD9140 (operand at +5: the 256-entry r,g,b byte table, filled by 0x0077EA10); load the cell colour. Index from 0x00780DC0 (terrain material). SatelliteTerrainStyle 1 swaps that table for one dull green around its call (GOG 2.2.301 bytes 2026-12-05)."
     },
     {
+      "name": "SatelliteTerrainSiteBoundsCall",
+      "address": "0x007829D9",
+      "expected": "8D 4D D8 51 8D 55 E8 52 8D 45 E4 50 8D 4D EC 51 8B 55 08 52 E8 FE E5 FF FF 83 C4 14",
+      "identity": "Full-density grid 0x007829B0: push &z1,&x1,&z0,&x0,camera; call 0x00780FF0 at +0x14 (cdecl, the grid-cell range: in mode 3 the camera's ground footprint clamped to +/- [0x02CE99C8] x cells/metre around the camera; no map clamp). The grid then writes (x1-x0+1)*(z1-z0+1) 12-byte points. SatelliteTerrainStyle 1 calls it first and falls back to the stock grid when they would not fit the scratch (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "SatelliteTerrainScratchAlloc",
+      "address": "0x00618D96",
+      "expected": "68 00 00 40 00 FF 15 AC 94 86 00 83 C4 04 A3 70 CF CE 02",
+      "identity": "Startup 0x00618C10: push 0x400000; call [malloc]; mov [0x02CECF70],eax: the only allocation of the terrain-line vertex scratch every grid builder writes through 0x007825E0 unchecked. SatelliteTerrainStyle reads the size immediate at +1 (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
       "name": "OverViewSetObjectByHandle",
       "address": "0x00588BA0",
       "expected": "55 8B EC 8B 45 08 50 E8 84 13 EF FF 83 C4 04 50 B9 70 91 9C 00 E8 B6 FD FF FF",

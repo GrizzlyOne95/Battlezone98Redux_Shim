@@ -505,8 +505,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Satellite Terrain", "Display", "SatelliteTerrainStyle", nullptr, 0,
       kShimSettingsSatelliteTerrainValues, kShimSettingsSatelliteTerrainLabels, 3, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
-      "Satellite view terrain: the stock line grid, a denser dull-green grid, or the "
-      "shaded terrain as in Battlezone II. Applies live." },
+      "Satellite view terrain: the stock line grid, a denser grid in one dull green (no "
+      "height or material shading), or the shaded terrain as in Battlezone II. Applies live." },
     { "Faction-Specific VFX", "Display", "FactionVfx", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::JetFlames,

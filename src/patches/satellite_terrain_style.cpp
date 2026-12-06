@@ -20,11 +20,20 @@
 // Styles (display only: terrain the player already sees, so no MP gate):
 //  0 stock: untouched (the redirect, if installed, calls the stock grid).
 //  1 dense: the SITE grid with one dull-green colour (the table is swapped
-//    for the call and put back), so every grid vertex is drawn.
+//    for the call and put back), so every grid vertex is drawn. Single
+//    colour: no brightness shading and no alternate palette, unlike stock.
+//    Capacity: both grids write one 12-byte vertex per grid point into the
+//    scratch malloc(0x400000) at [0x02CECF70] (0x00618D96) with no bounds
+//    check. In mode 3 the cell range (0x00780FF0) is the camera's ground
+//    footprint clamped to +/- [0x02CE99C8] (3000 m in satellite, from
+//    0x008F05F0) x cells/metre, so the dense count can pass ~349k points at
+//    wide zoom. The thunk asks 0x00780FF0 for the same range first and draws
+//    the stock grid instead when (x1-x0+1)*(z1-z0+1)*12 would not fit.
 //  2 shaded: the render compare's `3` becomes a mode that never exists, so
 //    satellite takes the shaded-terrain branch, and the redirect draws no
-//    lines. It also clears [0x02CD9980] (as the stock grid 0x00782EE0 does)
-//    so a SITE frame just before cannot leave the Ogre terrain hidden.
+//    lines. It also clears [0x02CD9980] (as Submit_Terrain_Mesh's normal
+//    camera path 0x00780D8B -> 0x00782EE0 does) so a SITE frame just before
+//    cannot leave the Ogre terrain hidden.
 #include "satellite_terrain_style.h"
 
 #include "bzr_hooks_internal.h"
@@ -55,7 +64,18 @@ namespace BZROpenShim::SatelliteTerrain
         // Dull green, like an old vector display at low brightness.
         constexpr uint8_t kDenseRgb[3] = { 0x2E, 0x66, 0x34 };
 
+        constexpr size_t kBoundsCallOffset = 0x14;   // E8 rel32 -> 0x00780FF0
+        constexpr size_t kScratchSizeOffset = 1;     // push 0x400000 immediate
+        constexpr uint32_t kVertexBytes = 12;        // x, height, z floats (0x007825E0)
+
         using FnBuilder = void(__cdecl*)(void* camera);
+        // cdecl(camera, &x0, &z0, &x1, &z1): the grid-cell range both builders loop.
+        using FnBounds = void(__cdecl*)(void* camera, int* x0, int* z0, int* x1, int* z1);
+
+        FnBounds g_Bounds = nullptr;
+        uint64_t g_ScratchBytes = 0;
+        uint64_t g_PeakDense = 0;  // largest dense point count seen (for the log)
+        bool g_OverflowLogged = false;
 
         int g_Style = 0;
         int g_LoggedStyle = -1;
@@ -68,11 +88,45 @@ namespace BZROpenShim::SatelliteTerrain
         uint8_t g_SavedColors[kColorEntries * 3];
         uint8_t g_DenseColors[kColorEntries * 3];
 
+        // Same cell range the SITE grid loops (0x007829B0: z0..z1 by x0..x1,
+        // one vertex each, written from index 0 since Submit_Terrain_Mesh
+        // zeroes the counter first). False: the scratch would overflow.
+        bool DenseFits(void* camera)
+        {
+            int x0 = 0, z0 = 0, x1 = -1, z1 = -1;
+            g_Bounds(camera, &x0, &z0, &x1, &z1);
+            const int64_t w = static_cast<int64_t>(x1) - x0 + 1;
+            const int64_t h = static_cast<int64_t>(z1) - z0 + 1;
+            const uint64_t points = (w > 0 && h > 0) ? static_cast<uint64_t>(w * h) : 0;
+            const bool fits = points * kVertexBytes <= g_ScratchBytes;
+            if (points > g_PeakDense + g_PeakDense / 8)
+            {
+                g_PeakDense = points;
+                LogShimA(LogLevel::Info, kComponent,
+                         "[SATTERRAIN] dense peak %llu points (%llu bytes of %llu)",
+                         points, points * kVertexBytes, g_ScratchBytes);
+            }
+            if (!fits && !g_OverflowLogged)
+            {
+                g_OverflowLogged = true;
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[SATTERRAIN] dense grid needs %llu points, over the %llu-byte scratch; "
+                         "drawing the stock grid while that lasts",
+                         points, g_ScratchBytes);
+            }
+            return fits;
+        }
+
         void __cdecl TerrainGridThunk(void* camera)
         {
             switch (g_Style)
             {
             case 1:
+                if (!DenseFits(camera))
+                {
+                    g_SatelliteGrid(camera);
+                    return;
+                }
                 std::memcpy(g_SavedColors, g_ColorTable, sizeof(g_SavedColors));
                 std::memcpy(g_ColorTable, g_DenseColors, sizeof(g_DenseColors));
                 g_SiteGrid(camera);
@@ -111,12 +165,14 @@ namespace BZROpenShim::SatelliteTerrain
             if (g_BindState != 0)
                 return g_BindState > 0;
             g_BindState = -1;
-            uint32_t grid = 0, site = 0, render = 0, color = 0;
+            uint32_t grid = 0, site = 0, render = 0, color = 0, bounds = 0, scratch = 0;
             const HookEngine::EngineRow rows[] = {
                 { "SatelliteTerrainGridCall", &grid },
                 { "SatelliteTerrainSiteBranch", &site },
                 { "SatelliteTerrainRenderModeCmp", &render },
                 { "SatelliteTerrainSiteColorLoad", &color },
+                { "SatelliteTerrainSiteBoundsCall", &bounds },
+                { "SatelliteTerrainScratchAlloc", &scratch },
             };
             if (!HookEngine::BindEngineRows("Satellite terrain style", rows))
             {
@@ -132,6 +188,8 @@ namespace BZROpenShim::SatelliteTerrain
             g_RenderModeImm = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(render) + kRenderModeImmOffset);
             g_ColorTable = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(
                 *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(color) + kColorTableOffset)));
+            g_Bounds = reinterpret_cast<FnBounds>(static_cast<uintptr_t>(Rel32Target(bounds + kBoundsCallOffset)));
+            g_ScratchBytes = *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(scratch) + kScratchSizeOffset);
             for (size_t i = 0; i < kColorEntries; ++i)
                 std::memcpy(g_DenseColors + i * 3, kDenseRgb, 3);
             if (!Hooks::RedirectCallTarget(gridCall, reinterpret_cast<uintptr_t>(g_SatelliteGrid),
@@ -145,9 +203,11 @@ namespace BZROpenShim::SatelliteTerrain
             }
             g_BindState = 1;
             LogShimA(LogLevel::Info, kComponent,
-                     "[SATTERRAIN] installed: grid call 0x%08X, SITE grid 0x%08X, render cmp 0x%08X",
+                     "[SATTERRAIN] installed: grid call 0x%08X, SITE grid 0x%08X, render cmp 0x%08X, "
+                     "bounds 0x%08X, scratch %llu bytes",
                      gridCall, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_SiteGrid)),
-                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_RenderModeImm)));
+                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_RenderModeImm)),
+                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_Bounds)), g_ScratchBytes);
             return true;
         }
 
@@ -169,10 +229,15 @@ namespace BZROpenShim::SatelliteTerrain
             if (style != 0 && !Bind())
                 style = 0;
             if (g_BindState > 0 &&
-                !WriteCodeByte(g_RenderModeImm, style == 2 ? kNoSuchMode : kStockSatelliteMode) &&
-                style == 2)
+                !WriteCodeByte(g_RenderModeImm, style == 2 ? kNoSuchMode : kStockSatelliteMode))
             {
-                style = 0;
+                // Keep the style in step with the byte that is really there:
+                // shaded while it still reads kNoSuchMode, else not shaded.
+                const int kept = *g_RenderModeImm == kNoSuchMode ? 2 : (style == 2 ? 0 : style);
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[SATTERRAIN] could not write the render compare at 0x%08X; style %d kept as %d",
+                         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_RenderModeImm)), style, kept);
+                style = kept;
             }
             g_Style = style;
             if (style != g_LoggedStyle)

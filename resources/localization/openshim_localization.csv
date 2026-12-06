@@ -183,7 +183,7 @@ openshim_opt:SatelliteZoomOut:desc~How much further than stock the satellite vie
 openshim_opt:SatellitePanSpeed:label~Satellite Pan~Défil. satellite~Satelliten-Schwenk~Despl. satélite~Scorr. Satellite~Ñäâèã ñïóòíèêà~Pan Satélite
 openshim_opt:SatellitePanSpeed:desc~Satellite view pan speed, as a multiple of stock. Single player only.~Vitesse de défilement de la vue satellite, en multiple de l'origine. Solo uniquement.~Schwenkgeschwindigkeit der Satellitenansicht als Vielfaches des Standards. Nur Einzelspieler.~Velocidad de desplazamiento de la vista de satélite, como múltiplo del original. Solo un jugador.~Velocità di scorrimento della vista satellite, come multiplo dell'originale. Solo giocatore singolo.~Ñêîğîñòü ñäâèãà ñïóòíèêîâîãî âèäà â äîëÿõ øòàòíîé. Òîëüêî îäèíî÷íàÿ èãğà.~Velocidade de pan da visão de satélite, como múltiplo do original. Somente um jogador.
 openshim_opt:SatelliteTerrainStyle:label~Satellite Terrain~~~~~~
-openshim_opt:SatelliteTerrainStyle:desc~Satellite view terrain: the stock line grid, a denser dull-green grid, or the shaded terrain as in Battlezone II. Applies live.~~~~~~
+openshim_opt:SatelliteTerrainStyle:desc~Satellite view terrain: the stock line grid, a denser grid in one dull green (no height or material shading), or the shaded terrain as in Battlezone II. Applies live.~~~~~~
 openshim_opt:FactionVfx:label~Faction-Specific VFX~~~~~~
 openshim_opt:FactionVfx:desc~Faction-colored engine flames, and per-faction construction and portal blobs. Flames apply now; blobs need a restart.~~~~~~
 openshim_opt:UnitVoFeedback:label~Unit Voices~Voix des unités~Einheitenstimmen~Voces unidades~Voci Unità~Ãîëîñà şíèòîâ~Vozes Unidades
