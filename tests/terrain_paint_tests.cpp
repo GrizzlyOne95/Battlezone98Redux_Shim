@@ -201,6 +201,14 @@ int main(int argc, char** argv)
                 has(diffuseOnly, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(diffuseOnly, "#define OPENSHIM_PAINT_CAVITY 0") &&
                 has(off, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(off, "#define OPENSHIM_PAINT_CAVITY 0"),
                 "near shading ran without view depth, without height, or while off");
+            // The far path fades by view depth too; any pack form may take it.
+            TerrainPaint::Config far = config;
+            far.farPath = true;
+            std::string farLit = withDepth, farNoDepth = pixelSource, farOff = withDepth;
+            check(TerrainPaint::Specialize(farLit, true, far) && TerrainPaint::Specialize(farNoDepth, true, far) &&
+                TerrainPaint::Specialize(farOff, true, config), "far path PS specialization failed");
+            check(has(farLit, "#define OPENSHIM_PAINT_FAR_PATH 1") && has(farNoDepth, "#define OPENSHIM_PAINT_FAR_PATH 0") &&
+                has(farOff, "#define OPENSHIM_PAINT_FAR_PATH 0"), "far path ran without view depth or while off");
         }
         std::string plain = pixelSource, full = pixelSource;
         check(TerrainPaint::Specialize(plain, true, config) && TerrainPaint::Specialize(full, true, material), "paint PS specialization failed");
@@ -273,13 +281,14 @@ int main(int argc, char** argv)
         rewrite("in float2 vTexCoord : TEXCOORD0,",
             "in float2 vTexCoord : TEXCOORD0,\n in float2 openShimHdUV : TEXCOORD9,\n in float openShimTileSlice : TEXCOORD10,");
         rewrite("diffuseMap.Sample(diffuseSam, vTexCoord)", "diffuseMap.Sample(diffuseSam, float3(openShimHdUV, openShimTileSlice))");
-        // Export with both player effects on so the fxc step compiles their code too.
+        // Export with the player effects on so the fxc step compiles their code too.
         TerrainPaint::Config shading = material;
-        shading.selfShadow = shading.cavity = true;
+        shading.selfShadow = shading.cavity = shading.farPath = true;
         check(TerrainPaint::Specialize(shipping, true, shading), "shipping terrain PS rejected the material form");
         check(shipping.find("#define OPENSHIM_PAINT_SELF_SHADOW 1") != std::string::npos &&
-              shipping.find("#define OPENSHIM_PAINT_CAVITY 1") != std::string::npos,
-            "shipping terrain PS dropped self-shadow or cavity");
+              shipping.find("#define OPENSHIM_PAINT_CAVITY 1") != std::string::npos &&
+              shipping.find("#define OPENSHIM_PAINT_FAR_PATH 1") != std::string::npos,
+            "shipping terrain PS dropped self-shadow, cavity or the far path");
         check(shipping.find("#define OPENSHIM_PAINT_TRIPLANAR_SOURCE 1") != std::string::npos,
             "shipping terrain PS lost the view normal or inverse view triplanar needs");
         check(shipping.find("#define OPENSHIM_PAINT_ONE_GEO 1") != std::string::npos,

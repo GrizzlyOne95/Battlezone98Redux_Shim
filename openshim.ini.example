@@ -1611,6 +1611,14 @@ TerrainPaintSelfShadow = 0
 ; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_CAVITY, when set, wins.
 TerrainPaintCavity = 0
 
+; Terrain Far Path (Options > OpenShim > Visual Effects). Cheaper HD terrain paint past
+; about 60 m of view depth, fully from 90 m: the detile cross-fade becomes one plain tap and
+; the layer blend skips the per-layer height taps (control weights only). Cross-fades over
+; 60-90 m, so no line shows. Needs TerrainHdEnabled. DX11 Enhanced only; visual only.
+; Accepted: integer flag 0/1. Default: 0. Restart required.
+; Env: OPENSHIM_TERRAIN_PAINT_FAR_PATH, when set, wins.
+TerrainPaintFarPath = 0
+
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the
 ; game folder, then addon\, mods\, packaged_mods\ and Steam Workshop item

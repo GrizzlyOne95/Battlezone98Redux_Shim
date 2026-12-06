@@ -71,6 +71,10 @@ namespace BZROpenShim::TerrainPaint
         // only. Material form and the lit triplanar pass only.
         bool selfShadow = false;
         bool cavity = false;
+        // Player setting ([Terrain] TerrainPaintFarPath): past 60-90 m view
+        // depth the pixel shader drops detile's second tap and the per-layer
+        // height taps (control weights only). Needs view depth.
+        bool farPath = false;
         // Animated liquid layers (lava, sulphur): per layer 0 solid, else glow
         // strength 0..4. liquidFlow: churn metres 0..8, loop period seconds
         // (4000 / period a whole number, so the time wrap is seamless), bubble
@@ -516,8 +520,17 @@ float OpenShimPaintDot(OpenShimPaintMix m, float v[OPENSHIM_PAINT_LAYERS])
 #define OPENSHIM_PAINT_DDY(v) ddy(v)
 #endif
 // farMix is the share of the larger copy; foot is metres per pixel.
-// depth is view depth in metres (0 in passes without it).
-struct OpenShimPaintGeo { float3 pos; float3 n; float3 blend; float3 flip; float3 dpdx; float3 dpdy; float farMix; float foot; float time; float depth; };
+// depth is view depth in metres (0 in passes without it). lod is the share
+// of the cheap far path (OPENSHIM_PAINT_FAR_PATH), 0 when it is off.
+struct OpenShimPaintGeo { float3 pos; float3 n; float3 blend; float3 flip; float3 dpdx; float3 dpdy; float farMix; float foot; float time; float depth; float lod; };
+#ifndef OPENSHIM_PAINT_FAR_PATH
+#define OPENSHIM_PAINT_FAR_PATH 0
+#endif
+// Far path ([Terrain] TerrainPaintFarPath): cross-fades in over this view-depth
+// band, so no line shows where it starts. Past it, detile takes one plain tap
+// and the layer weights skip the height taps (control weights, still pruned to
+// the layers within 0.2 of the strongest).
+static const float2 openShimPaintFarPathBand = float2(60.0, 90.0);
 OpenShimPaintGeo OpenShimPaintAtTime(OpenShimPaintGeo g, float time)
 {
     g.time = time;
@@ -536,11 +549,13 @@ OpenShimPaintGeo OpenShimPaintGeometryAt(float2 worldXZ, float worldY, float3 wo
         saturate((viewDepth - openShimPaintFar.y) / (openShimPaintFar.z - openShimPaintFar.y)) * openShimPaintFar.w : 0.0;
     g.time = 0.0;
     g.depth = viewDepth;
+    g.lod = OPENSHIM_PAINT_FAR_PATH ? smoothstep(openShimPaintFarPathBand.x, openShimPaintFarPathBand.y, viewDepth) : 0.0;
     g.n = normalize(worldNormal);
     // Sharp blend: ground under about 30 degrees keeps the single top tap and
-    // only real slopes pay for side projections.
+    // only real slopes pay for side projections. The far path drops wider
+    // slivers, so fewer slope pixels pay for two projections.
     float3 b = pow(abs(g.n), 4.0);
-    b = max(b / dot(b, 1.0) - 0.03, 0.0);
+    b = max(b / dot(b, 1.0) - (0.03 + 0.12 * g.lod), 0.0);
     g.blend = b / max(dot(b, 1.0), 1e-5);
     // Mirror u on far faces so no face shows the texture mirrored.
     g.flip = float3(g.n.x < 0 ? -1 : 1, g.n.y < 0 ? -1 : 1, g.n.z < 0 ? 1 : -1);
@@ -556,20 +571,27 @@ OpenShimPaintGeo OpenShimPaintGeometry(float2 worldXZ, float worldY, float3 worl
 #define OPENSHIM_PAINT_UV_Y(v, g) float2((v).x * (g).flip.y, (v).z)
 #define OPENSHIM_PAINT_UV_Z(v, g) float2((v).x * (g).flip.z, (v).y)
 // detile is a compile-time constant per layer, so plain layers keep one tap.
-float4 OpenShimPaintProjected(Texture2DArray tex, SamplerState sam, float2 uv, float2 gx, float2 gy, float slice, bool detile)
+// lod (the far path's share) fades detile out to one plain, unoffset tap.
+float4 OpenShimPaintProjected(Texture2DArray tex, SamplerState sam, float2 uv, float2 gx, float2 gy, float slice, bool detile, float lod)
 {
     if (detile)
     {
-        OpenShimDetile d = OpenShimDetileAt(uv);
-        float4 a = 0, b = 0;
-        [branch] if (d.t < 1) a = OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv + d.a, slice), gx, gy);
-        [branch] if (d.t > 0) b = OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv + d.b, slice), gx, gy);
-        return lerp(a, b, d.t);
+        float4 r = 0;
+        [branch] if (lod < 1)
+        {
+            OpenShimDetile d = OpenShimDetileAt(uv);
+            float4 a = 0, b = 0;
+            [branch] if (d.t < 1) a = OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv + d.a, slice), gx, gy);
+            [branch] if (d.t > 0) b = OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv + d.b, slice), gx, gy);
+            r = lerp(a, b, d.t);
+        }
+        [branch] if (lod > 0) r = lerp(r, OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv, slice), gx, gy), lod);
+        return r;
     }
     return OPENSHIM_PAINT_SAMPLE(tex, sam, float3(uv, slice), gx, gy);
 }
 #define OPENSHIM_PAINT_TAP(tex, sam, g, axis, s, slice, detile) OpenShimPaintProjected(tex, sam, \
-    axis((g).pos, g) * (s), axis((g).dpdx, g) * (s), axis((g).dpdy, g) * (s), slice, detile)
+    axis((g).pos, g) * (s), axis((g).dpdx, g) * (s), axis((g).dpdy, g) * (s), slice, detile, (g).lod)
 struct OpenShimPaintTaps { float4 x, y, z; };
 OpenShimPaintTaps OpenShimPaintSampleScale(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo g, float s, float slice, bool detile)
 {
@@ -631,19 +653,20 @@ OpenShimPaintMix OpenShimPaintWeightsAt(Texture2DArray tex, SamplerState sam, Op
     OpenShimPaintMix m = OpenShimPaintControl(tex, sam, g.pos.xz);
 #if OPENSHIM_PAINT_MATERIAL
     // Heights stay at the near scale, as in the domain shader, so
-    // displacement agrees.
+    // displacement agrees. The far path fades them out and past its band
+    // skips the taps: zero heights still prune to the strongest layers.
     float heights[OPENSHIM_PAINT_LAYERS];
     [loop] for (int i = 0; i < OPENSHIM_PAINT_LAYERS; ++i)
     {
         heights[i] = 0;
-        openShimPaintNearValid[i] = OpenShimPaintPresent(m, i);
+        openShimPaintNearValid[i] = OpenShimPaintPresent(m, i) && g.lod < 1;
         openShimPaintNearTop[i] = 0;
         [branch] if (openShimPaintNearValid[i])
         {
             OpenShimPaintTaps t = OpenShimPaintSampleScale(tex, sam, g, 1.0 / openShimPaintRepeats[i],
                 OpenShimPaintSlice(i, 5), openShimPaintDetile[i] > 0);
             openShimPaintNearTop[i] = t.y;
-            heights[i] = (t.x * g.blend.x + t.y * g.blend.y + t.z * g.blend.z).a;
+            heights[i] = (t.x * g.blend.x + t.y * g.blend.y + t.z * g.blend.z).a * (1.0 - g.lod);
         }
     }
     m = OpenShimPaintSelect(m, heights);
@@ -704,9 +727,10 @@ float OpenShimPaintRelief(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo
             float s = 1.0 / openShimPaintRepeats[i];
             float2 uv = OPENSHIM_PAINT_UV_Y(float3(xz.x, 0, xz.y), g) * s, coarse = float2(baseMeters * s, 0);
             bool detile = openShimPaintDetile[i] > 0;
+            // Near only (gone by 30 m), well inside the far path's band: full detile.
             float fine = OpenShimPaintProjected(tex, sam, uv, OPENSHIM_PAINT_UV_Y(g.dpdx, g) * s,
-                OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile).a;
-            float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile).a;
+                OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile, 0.0).a;
+            float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile, 0.0).a;
             sum += m.w[i] * (fine - base) * openShimPaintHeightMeters[i];
         }
     return sum;
@@ -771,9 +795,12 @@ float OpenShimPaintFineHeight(Texture2DArray tex, SamplerState sam, OpenShimPain
             float s = 1.0 / openShimPaintRepeats[i];
             float2 uv = OPENSHIM_PAINT_UV_Y(float3(xz.x, 0, xz.y), g) * s, coarse = float2(1.25 * s, 0);
             bool detile = openShimPaintDetile[i] > 0;
+            // Full detile: unrolled, a far-path branch would copy into every
+            // march step, and the shipped packs fade parallax out by 30 m,
+            // before the far path's band.
             float fine = OpenShimPaintProjected(tex, sam, uv, OPENSHIM_PAINT_UV_Y(g.dpdx, g) * s,
-                OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile).a;
-            float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile).a;
+                OPENSHIM_PAINT_UV_Y(g.dpdy, g) * s, OpenShimPaintSlice(i, 5), detile, 0.0).a;
+            float base = OpenShimPaintProjected(tex, sam, uv, coarse, coarse.yx, OpenShimPaintSlice(i, 5), detile, 0.0).a;
             sum += m.w[i] * (fine - base) * openShimPaintParallaxMeters[i];
         }
     return sum * openShimPaintParallax.x;
@@ -1141,6 +1168,9 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             const bool nearShade = config.Material() && source.find("in float vDepth") != std::string::npos;
             constants << "#define OPENSHIM_PAINT_SELF_SHADOW " << (nearShade && config.selfShadow ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_CAVITY " << (nearShade && config.cavity ? 1 : 0) << "\n";
+            // The far path fades in by view depth: a pass without it keeps the full path.
+            constants << "#define OPENSHIM_PAINT_FAR_PATH " <<
+                (config.farPath && source.find("in float vDepth") != std::string::npos ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_ONE_GEO " << (OneGeometry(source) ? 1 : 0) << "\n";
             // Glow rides the enhanced emissive sum just before final lighting,
             // or, in stock BZR programs, the colour just before fog. A pass

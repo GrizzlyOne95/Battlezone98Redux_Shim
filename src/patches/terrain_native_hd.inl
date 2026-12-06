@@ -466,13 +466,15 @@ void GatePaintShading(TerrainPaint::Config& paint)
     static int s_logged = -1;
     paint.selfShadow = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_SELF_SHADOW");
     paint.cavity = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_CAVITY");
-    const int state = (paint.selfShadow ? 1 : 0) | (paint.cavity ? 2 : 0) | (paint.Material() ? 0 : 4);
+    // Far path ([Terrain] TerrainPaintFarPath): cheaper paint past 60-90 m.
+    paint.farPath = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_FAR_PATH");
+    const int state = (paint.selfShadow ? 1 : 0) | (paint.cavity ? 2 : 0) | (paint.Material() ? 0 : 4) | (paint.farPath ? 8 : 0);
     if (s_logged != state)
     {
         s_logged = state;
-        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] near shading self-shadow=%s cavity=%s%s",
+        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] near shading self-shadow=%s cavity=%s%s far-path=%s",
             paint.selfShadow ? "on" : "off", paint.cavity ? "on" : "off",
-            paint.Material() ? "" : " (pack has no height: inactive)");
+            paint.Material() ? "" : " (pack has no height: inactive)", paint.farPath ? "on" : "off");
     }
 }
 

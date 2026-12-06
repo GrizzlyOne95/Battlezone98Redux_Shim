@@ -457,6 +457,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Darkens the hollows between rocks on HD terrain paint, within about 30 m. Needs HD Terrain Tiles "
       "and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
+    { "Terrain Far Path", "Terrain", "TerrainPaintFarPath", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Cheaper HD terrain paint beyond about 60 m: less tile variation and simpler layer edges in the "
+      "distance, for a faster frame. Needs HD Terrain Tiles. DX11 Enhanced only. Visual only. Restart required." },
     { "Hull Scorch", "LocalDamage", "HullScorch", kShimSettingsHullScorchAltKeys, 1,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -1365,7 +1370,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitEmptyColor", "Default" },
     { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
-    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
+    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "TerrainPaintFarPath", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },

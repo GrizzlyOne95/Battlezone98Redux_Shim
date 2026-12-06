@@ -610,6 +610,8 @@ namespace
             return TryReadMappedBool(ini, "Terrain", "TerrainPaintSelfShadow", false, out);
         if (Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY"))
             return TryReadMappedBool(ini, "Terrain", "TerrainPaintCavity", false, out);
+        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_FAR_PATH"))
+            return TryReadMappedBool(ini, "Terrain", "TerrainPaintFarPath", false, out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_LIFECYCLE_LOG"))
             return ini(IniFile::Main, "Terrain", "TerrainSemanticLifecycleLog", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_DEBUG"))
@@ -812,10 +814,12 @@ namespace EnvConfig
                // saved [Terrain] TerrainPaintLive choice applies when unset.
                Equals(name, "OPENSHIM_TERRAIN_PAINT_LIVE") ||
                // Same for ice-only paint parallax ([Terrain] TerrainIceParallax)
-               // and paint near shading (TerrainPaintSelfShadow, TerrainPaintCavity).
+               // and paint near shading (TerrainPaintSelfShadow, TerrainPaintCavity)
+               // and the far path (TerrainPaintFarPath).
                Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX") ||
                Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW") ||
-               Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY");
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY") ||
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_FAR_PATH");
     }
 
     bool TryReadFromIni(const char* name, const IniReader& ini, std::string& out)

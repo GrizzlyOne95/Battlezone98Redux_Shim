@@ -340,6 +340,32 @@ The log says `[TERRAIN-PAINT] near shading self-shadow=on|off cavity=on|off`.
 `OPENSHIM_TERRAIN_PAINT_SELF_SHADOW` and `OPENSHIM_TERRAIN_PAINT_CAVITY`, when
 set, override the keys.
 
+### Far path
+
+`TerrainPaintFarPath` (Terrain Far Path; `[Terrain]`, off by default, restart
+required) makes distant paint cheaper. It fades in by view depth from 60 m and
+is complete at 90 m (`openShimPaintFarPathBand`), so no line shows where it
+starts. Past the band:
+
+- detile takes one plain, unoffset tap instead of the two-tap cross-fade (the
+  noise is not evaluated either);
+- the layer weights skip the per-layer height taps: the height-aware blend runs
+  on zero heights, which still keeps only the layers within 0.2 of the
+  strongest, so fewer layers pay for colour and normal taps than with plain
+  control weights;
+- triplanar drops projection slivers under 15 % instead of 3 %, so fewer slope
+  pixels pay for two projections. Flat ground was already top-only.
+
+Inside the band the full and cheap results cross-fade (detile taps both ways,
+heights scaled by the remaining share), so the band pays a little more than
+either side. Self-shadow, cavity and parallax are near-only (gone by 30 m) and
+unchanged. The domain shader still displaces with detile and the height-aware
+blend, so with Micro Detail on, far displacement and far shading can disagree
+slightly; at that range the displacement reads coarse mips. Passes without view
+depth keep the full path. The log line `[TERRAIN-PAINT] near shading ...` ends
+with `far-path=on|off`; `OPENSHIM_TERRAIN_PAINT_FAR_PATH`, when set, overrides
+the key.
+
 ### Erosion masks
 
 A recipe's `erosion` block routes water and sediment over the HG2 cell grid,

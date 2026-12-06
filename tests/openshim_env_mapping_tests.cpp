@@ -550,7 +550,8 @@ namespace
     void TestTerrainPaintShadingPrecedence()
     {
         for (const auto& [name, key] : {std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_SELF_SHADOW", "TerrainPaintSelfShadow"},
-                                        std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_CAVITY", "TerrainPaintCavity"}})
+                                        std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_CAVITY", "TerrainPaintCavity"},
+                                        std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_FAR_PATH", "TerrainPaintFarPath"}})
         {
             FakeIni ini;
             FakeEnv env;
