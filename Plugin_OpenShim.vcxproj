@@ -379,6 +379,7 @@
     <ClCompile Include="src\patches\music_rate_match.cpp" />
     <ClCompile Include="src\patches\precise_timestep.cpp" />
     <ClCompile Include="src\patches\armory_repair_pick.cpp" />
+    <ClCompile Include="src\patches\satellite_terrain_style.cpp" />
     <ClCompile Include="src\patches\remote_object_smoothing.cpp" />
     <ClCompile Include="src\patches\mouse_every_frame.cpp" />
     <ClCompile Include="src\patches\thread_scheduling.cpp" />
@@ -656,6 +657,7 @@
     <ClInclude Include="include\startup_preflight_policy.h" />
     <ClInclude Include="include\precise_timestep.h" />
     <ClInclude Include="include\armory_repair_pick.h" />
+    <ClInclude Include="include\satellite_terrain_style.h" />
     <ClInclude Include="include\armory_repair_pick_policy.h" />
     <ClInclude Include="include\remote_object_smoothing.h" />
     <ClInclude Include="include\remote_pose_hold_policy.h" />

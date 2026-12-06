@@ -71,6 +71,12 @@ namespace BZROpenShim
             float g_ZoomBefore = 0.0f;
             float g_Zoom = 2.0f;          // the stock widest view
             constexpr size_t kOverViewZoomOffset = 0x40;
+            // OPENSHIM_TEST_SATELLITE_LEAVE_MS (default 0 = stay): this long
+            // after satellite turns on, SetViewMode(1) (cockpit, view table
+            // 0x008EAD18 entry 1) leaves it, once.
+            constexpr int kCockpitMode = 1;
+            ULONGLONG g_LeaveMs = 0;
+            ULONGLONG g_LeaveAt = 0;
             ULONGLONG g_PlayerSeenAt = 0;
             ULONGLONG g_LastAttempt = 0;
             int g_Attempts = 0;
@@ -92,6 +98,10 @@ namespace BZROpenShim
                     GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_VIEW_DELAY_MS", delay, sizeof(delay));
                 if (d > 0 && d < sizeof(delay))
                     g_DelayMs = static_cast<ULONGLONG>(std::strtoul(delay, nullptr, 10));
+                const DWORD l =
+                    GetEnvironmentVariableA("OPENSHIM_TEST_SATELLITE_LEAVE_MS", delay, sizeof(delay));
+                if (l > 0 && l < sizeof(delay))
+                    g_LeaveMs = static_cast<ULONGLONG>(std::strtoul(delay, nullptr, 10));
                 uint32_t getPlayer = 0, setViewMode = 0, profile = 0, viewPlayer = 0;
                 const HookEngine::EngineRow rows[] = {
                     {"HudFadeGetPlayer", &getPlayer},
@@ -259,6 +269,14 @@ namespace BZROpenShim
                 g_Attempts = 0;
                 g_Done = false;
                 g_ZoomUntil = 0;
+                g_LeaveAt = 0;
+            }
+            if (g_LeaveAt && now >= g_LeaveAt)
+            {
+                g_LeaveAt = 0;
+                const bool left = SafeSetViewMode(kCockpitMode);
+                LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] leave SetViewMode(1) ok=%d satellite=%d",
+                         left ? 1 : 0, IsSatelliteOverviewActive() ? 1 : 0);
             }
             if (g_ZoomUntil)
             {
@@ -280,6 +298,8 @@ namespace BZROpenShim
                 g_ZoomBefore = ReadZoomSeh();
                 LogShimA(LogLevel::Info, kComponent, "[TESTSATVIEW] satellite active after %d attempt(s) zoom=%.2f",
                          g_Attempts, g_ZoomBefore);
+                if (g_LeaveMs > 0)
+                    g_LeaveAt = now + g_LeaveMs;
                 if (g_ZoomHoldMs > 0 && WriteZoomSeh())
                     g_ZoomUntil = now + g_ZoomHoldMs;
                 return;

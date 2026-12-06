@@ -629,6 +629,7 @@ $shippingPolicyChecks = @{
     "Display/MeshAccurateImpacts" = "0"
     "Display/FactionConstructionBlobs" = "0"
     "Display/FactionVfx" = "0"
+    "Display/SatelliteTerrainStyle" = "0"
     "General/CustomBindsUi" = "1"
     "General/SettingsUi" = "1"
     "General/MapRefreshFixes" = "1"
