@@ -409,7 +409,11 @@ their attack).
   unpowered. Any other unreadable field keeps the stock answer. The
   record itself is not changed. A tower already selected when it loses
   power stays selected; new orders skip it (BroadcastCommand re-tests
-  CanCommand).
+  CanCommand). An order rewrites the record to {0, command}, which stock
+  CanCommand accepts by itself, so a tower once ordered stays commandable
+  if the option is later turned off, and in its save game. A script order
+  at priority 1 (Lua `Attack(me, him)` without a priority) makes the tower
+  uncommandable again, as for any unit.
 - **Select.** Stock GetCommand also needs a team slot >= 0 and byte
   [obj+0x9C]; the shared select hook (reticle 0x005BA9F3 and satellite
   0x00588574, see Person orders) answers CMD_SELECT for an own commandable

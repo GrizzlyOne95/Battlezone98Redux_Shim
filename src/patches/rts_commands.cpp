@@ -1364,14 +1364,15 @@ namespace BZROpenShim::Hooks
 
         bool PersonHooksReady()
         {
-            return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_OverViewSelectReady &&
-                   g_PersonDoWaitReady;
+            // The satellite click (g_OverViewSelectReady) is an optional extra
+            // for both features: without it, selection still works from the
+            // reticle, only not by clicking in satellite view.
+            return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_PersonDoWaitReady;
         }
 
         bool TowerHooksReady()
         {
-            return g_SharedReady && g_PersonReticleReady && g_OverViewSelectReady && g_TowerCanCommandReady &&
-                   g_TowerGetCommandReady;
+            return g_SharedReady && g_PersonReticleReady && g_TowerCanCommandReady && g_TowerGetCommandReady;
         }
 
         // A gun tower (class "turret", RTTI .?AVTurretCraft@@): its primary
@@ -2897,13 +2898,22 @@ namespace BZROpenShim::Hooks
             }
             // The two object-click GetCommand calls (reticle and satellite),
             // shared by person and gun tower orders.
+            // The satellite row binds on its own: it is an optional extra, so a
+            // mismatch there never takes the reticle (and person orders) down.
+            static bool s_overViewBound = false;
             if (!s_selectBound)
             {
                 const HookEngine::EngineRow rows[] = {
                     { "PersonOrdersReticleGetCommandCall", &g_PersonReticleRowAddr },
+                };
+                s_selectBound = HookEngine::BindEngineRows("RTS reticle select call", rows);
+            }
+            if (s_selectBound && !s_overViewBound)
+            {
+                const HookEngine::EngineRow rows[] = {
                     { "PersonOrdersOverViewGetCommandCall", &g_OverViewSelectRowAddr },
                 };
-                s_selectBound = HookEngine::BindEngineRows("RTS select calls", rows);
+                s_overViewBound = HookEngine::BindEngineRows("RTS satellite select call", rows);
             }
             if (s_selectBound)
             {
@@ -2921,7 +2931,7 @@ namespace BZROpenShim::Hooks
                     }
                 }
                 // Same callee as the reticle call, so one original serves both.
-                if (g_PersonReticleReady && !g_OverViewSelectReady)
+                if (g_PersonReticleReady && s_overViewBound && !g_OverViewSelectReady)
                 {
                     const uint32_t site = g_OverViewSelectRowAddr + kOverViewSelectCallOffset;
                     const uint32_t callee = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_FnObjectAimGetCommand));
@@ -3215,6 +3225,8 @@ namespace BZROpenShim::Hooks
                     L"RtsPersonOrders stays off\n",
                     g_PersonMenuReady ? "yes" : "no", g_PersonReticleReady ? "yes" : "no",
                     g_OverViewSelectReady ? "yes" : "no", g_PersonDoWaitReady ? "yes" : "no");
+            if (!g_OverViewSelectReady)
+                Log(L"[RTS] satellite select click did not hook; persons and gun towers select from the reticle only\n");
             if (!TowerHooksReady())
                 Log(L"[RTS] gun tower orders: hooks did not bind (reticle %hs, satellite %hs, CanCommand %hs, "
                     L"GetCommand %hs); RtsGunTowerOrders stays off\n",
