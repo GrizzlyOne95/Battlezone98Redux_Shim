@@ -184,6 +184,9 @@ namespace BZROpenShim::RefractionMesh
             // trace: 0x7 -> 0 at cloak). Ours are worn only while Ogre renders.
             uint32_t gameVisibility = 0;
             uint32_t drawVisibility = kVisibleFlagsFallback;
+            // True from our write until the game's value is put back: only a
+            // value read while not holding is the game's.
+            bool holdingVisibility = false;
             // RED Field: the shim-owned shell.
             void* shell = nullptr;
             std::string shellName; // checked again before destroyEntity
@@ -689,28 +692,34 @@ namespace BZROpenShim::RefractionMesh
             g_ogre.setCastShadows(record.entity, false);
             g_ogre.setRenderQueueGroup(record.entity, static_cast<uint8_t>(RefractionPolicy::kMeshRenderQueueGroup));
             g_ogre.setVisibilityFlags(record.entity, record.drawVisibility);
+            record.holdingVisibility = true;
             return true;
         }
 
-        // A value other than ours is the game's latest write; a non-zero one
-        // is also what the unit wears when shown.
+        // frameStarted: the flags read while not holding are the game's
+        // latest value (it runs between frameEnded and frameStarted); a
+        // non-zero one is also what the unit wears when shown.
         void KeepDrawVisibility(Record& record)
         {
-            const uint32_t observed = g_ogre.getVisibilityFlags(record.entity);
-            if (observed == record.drawVisibility)
-                return;
-            record.gameVisibility = observed;
-            if (observed != 0)
-                record.drawVisibility = observed;
+            if (!record.holdingVisibility)
+            {
+                record.gameVisibility = g_ogre.getVisibilityFlags(record.entity);
+                if (record.gameVisibility != 0)
+                    record.drawVisibility = record.gameVisibility;
+            }
             g_ogre.setVisibilityFlags(record.entity, record.drawVisibility);
+            record.holdingVisibility = true;
         }
 
+        // frameEnded and restore: give the game its value back, only if ours
+        // is on (a swap that failed before writing never touches the flags).
+        // Ogre renders between frameStarted and frameEnded; the sim does not.
         void PutGameVisibilityBack(Record& record)
         {
-            const uint32_t observed = g_ogre.getVisibilityFlags(record.entity);
-            if (observed != record.drawVisibility)
-                record.gameVisibility = observed;
+            if (!record.holdingVisibility)
+                return;
             g_ogre.setVisibilityFlags(record.entity, record.gameVisibility);
+            record.holdingVisibility = false;
         }
 
         // Every frame: the game may re-assign a material (it becomes the new

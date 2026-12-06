@@ -29,7 +29,9 @@ local STATIONS = {
     { "vir", 1400, 300, 1300, "vir side close" },
     { "red", -500, 200, 1000, "red close" },
     { "red", -1400, 300, 1300, "red side close" },
+    { "vir", 500, 200, 1000, "vir off (decloak restore)" },
 }
+local DECLOAK_PHASE = 6
 
 local function SpecialOn(h)
     if exu == nil or h == nil or not IsValid(h) then return false end
@@ -73,9 +75,11 @@ function Update(dt)
         return
     end
     if not ready then return end
-    -- Switch each special on, and again if the AI drops it.
+    -- Switch each special on, and again if the AI drops it; in the last
+    -- phase switch VIR off so the decloak restore is on camera.
     for _, h in ipairs({ vir, red }) do
-        if exu ~= nil and IsValid(h) and not SpecialOn(h) then
+        local wantOn = not (h == vir and phase == DECLOAK_PHASE)
+        if exu ~= nil and IsValid(h) and SpecialOn(h) ~= wantOn then
             pcall(exu.FireSpecialWeapon, h)
         end
     end
