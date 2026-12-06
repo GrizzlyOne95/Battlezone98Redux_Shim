@@ -183,7 +183,23 @@ def read_allowlist(path):
     return entries
 
 
+def read_allowlist_comments(path):
+    """Map each allowlist entry to its trailing `# comment` (entries without one are absent)."""
+    comments = {}
+    if not path.exists():
+        return comments
+    for raw in path.read_text(encoding="utf8").splitlines():
+        line, hash_, comment = raw.partition("#")
+        line = line.strip()
+        if not line or not hash_ or not comment.strip():
+            continue
+        rel, _, lit = line.rpartition(":")
+        comments[(rel, int(lit, 16))] = comment.strip()
+    return comments
+
+
 def write_allowlist(path, entries):
+    comments = read_allowlist_comments(path)
     header = (
         "# Bare engine-address literals allowed in src/ and include/ (one file:literal per line).\n"
         "# Checked by scripts/check_engine_literals.py (CTest engine_literal_ratchet).\n"
@@ -193,8 +209,11 @@ def write_allowlist(path, entries):
         "# file:bytes:0xVALUE = 4 bytes of a byte-literal initializer that spell an in-image\n"
         "# value (a push imm32/disp32 in a guard or signature, or a coincidental byte run).\n"
         "# file:rva:0xVALUE = an offset added to a module/image base (an RVA).\n"
+        "# A trailing `# comment` on an entry says why it stays; --write keeps it.\n"
     )
-    body = "".join(f"{rel}:0x{value:08X}\n" for rel, value in sorted(entries))
+    body = "".join(
+        f"{rel}:0x{value:08X}" + (f"  # {comments[(rel, value)]}" if (rel, value) in comments else "") + "\n"
+        for rel, value in sorted(entries))
     path.write_text(header + body, encoding="utf8", newline="\n")
 
 

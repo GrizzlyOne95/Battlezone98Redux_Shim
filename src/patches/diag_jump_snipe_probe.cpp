@@ -374,16 +374,19 @@ namespace BZROpenShim
             if (personSimulateAddr == 0)
                 return;
 
-            // push ebp; mov ebp,esp; push -1; push 0x84C1D6; (SEH frame setup).
-            // 10 bytes lands on the instruction boundary after the push imm32.
+            // push ebp; mov ebp,esp; push -1; push <SEH handler> (SEH frame setup).
+            // 10 bytes lands on the instruction boundary after the push imm32;
+            // the handler address (bytes 6-9) is not compared.
             static const uint8_t kExpectedPersonSimulateBytes[kPersonSimulateDetourLen] =
             {
-                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xD6, 0xC1, 0x84, 0x00
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC
             };
+            constexpr GuardSkip kHandlerSkip = { 6, 4 };
 
             if (!ExpectedBytesMatchAt(personSimulateAddr,
                                       kExpectedPersonSimulateBytes,
-                                      sizeof(kExpectedPersonSimulateBytes)))
+                                      sizeof(kExpectedPersonSimulateBytes),
+                                      kHandlerSkip))
             {
                 // Called every sim tick until the probe installs, so say it once.
                 if (!g_JumpSnipeProbeMismatchLogged)
@@ -411,7 +414,9 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(PersonSimulateJumpSnipeProbeHook),
                                        kPersonSimulateDetourLen,
                                        kExpectedPersonSimulateBytes,
-                                       sizeof(kExpectedPersonSimulateBytes)))
+                                       sizeof(kExpectedPersonSimulateBytes),
+                                       nullptr,
+                                       kHandlerSkip))
             {
                 Log(L"[JUMPSNIPE] Failed to install Person::Simulate probe at 0x%08X\n",
                     static_cast<uint32_t>(personSimulateAddr));

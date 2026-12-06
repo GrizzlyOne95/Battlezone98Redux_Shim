@@ -5502,16 +5502,19 @@ namespace BZROpenShim
             if (!s_createBound)
                 return;
 
+            // sub esp,N / mov eax,[/GS cookie] / xor eax,ebp: the cookie address
+            // (bytes 10-13) is not compared.
             static const uint8_t kExpectedCreateChunkletBytes[kChunkEffectCreateExpectedLen] =
             {
                 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB8, 0x00, 0x00,
-                0x00, 0xA1, 0x00, 0x70, 0x8E, 0x00, 0x33, 0xC5
+                0x00, 0xA1, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC5
             };
             static const uint8_t kExpectedCreateChunkBytes[kChunkEffectCreateExpectedLen] =
             {
                 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xA8, 0x00, 0x00,
-                0x00, 0xA1, 0x00, 0x70, 0x8E, 0x00, 0x33, 0xC5
+                0x00, 0xA1, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC5
             };
+            constexpr GuardSkip kCookieSkip = { 10, 4 };
 
             if (g_IsSteamExe && !g_AllowUnsafeSteamChunkCreateHooks)
             {
@@ -5533,12 +5536,14 @@ namespace BZROpenShim
                     ExpectedBytesMatchAt(
                         g_ChunkEffectCreateChunkAddr,
                         kExpectedCreateChunkBytes,
-                        sizeof(kExpectedCreateChunkBytes));
+                        sizeof(kExpectedCreateChunkBytes),
+                        kCookieSkip);
                 const bool createChunkletBytesMatch =
                     ExpectedBytesMatchAt(
                         g_ChunkEffectCreateChunkletAddr,
                         kExpectedCreateChunkletBytes,
-                        sizeof(kExpectedCreateChunkletBytes));
+                        sizeof(kExpectedCreateChunkletBytes),
+                        kCookieSkip);
                 if (!createChunkBytesMatch || !createChunkletBytesMatch)
                 {
                     if (!g_ChunkEffectCreateHooksMismatchLogged)
