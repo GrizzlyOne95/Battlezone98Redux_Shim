@@ -30,6 +30,7 @@
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_hdr_pipeline.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
@@ -2012,6 +2013,7 @@ namespace BZROpenShim
         // Arms the opt-in cinematic look scene listener and picks the world
         // grade; one branch when [DX11Enhanced] CinematicLook is off.
         Dx11CinematicLookRenderFrameTick();
+        Dx11HdrPipelineRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
         // double-driving a no-op.

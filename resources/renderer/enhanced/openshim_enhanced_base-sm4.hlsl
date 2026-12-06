@@ -369,6 +369,12 @@ float3 og15_object_light(float3 ambient, float sunTerm)
 #endif
 
 #if OSE_LINEAR_LIGHT_ACTIVE
+// When [DX11Enhanced] HdrPipeline is active, OpenShim redirects the world pass
+// to an FP16 HDR target and binds 8193.5 at t30 so shaders stay in linear HDR
+// for Dual-Kawase bloom + unified ACES tonemapping at the world/HUD seam.
+#define OSE_HDR_LINEAR_MAGIC 8193.5
+Texture2D<float> oseHdrLinearFlag : register(t30);
+
 // Piecewise IEC 61966-2-1 sRGB transfer functions. These are deliberately the
 // real piecewise curves, not pow(x, 2.2) / pow(x, 1/2.2) approximations, so the
 // A/B experiment measures a correct decode rather than an approximation error.
@@ -2098,7 +2104,8 @@ void base_fragment(
     // opaque pixel pipeline allows, because the bound render target is an
     // ordinary non-sRGB UNORM surface that will not do it for us.
     // Alpha is not a display-encoded quantity and is written untouched below.
-    oColor.rgb = linear_to_srgb(oColor.rgb);
+    if (abs(oseHdrLinearFlag.Load(int3(0, 0, 0)) - OSE_HDR_LINEAR_MAGIC) > 0.01)
+        oColor.rgb = linear_to_srgb(oColor.rgb);
 #endif
 #if defined(OSE_SSAO_DECLARED)
     if (oseSsao.y > 0.5)

@@ -45,6 +45,7 @@
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_hdr_pipeline.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -186,6 +187,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Opt-in cinematic look post pass; reads its settings only. Its scene
     // listener arms later from the world render-queue hook.
     PATCH_STAGE(BZROpenShim::InitializeDx11CinematicLook());
+    PATCH_STAGE(BZROpenShim::InitializeDx11HdrPipeline());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
     // creation-hook chain runs FXAA first, mirroring the shutdown order.
@@ -568,6 +570,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11EnhancedRefraction();
         BZROpenShim::ShutdownDx11Ssao();
         BZROpenShim::ShutdownDx11CinematicLook();
+        BZROpenShim::ShutdownDx11HdrPipeline();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();
