@@ -446,8 +446,12 @@ AO into a finished frame:
    tolerance, current-view -> frame-N-clip matrix, AO and full size). The Enhanced SM4
    base and terrain shaders (`OSE_SSAO_BLOCK`, gated on `ENHANCED_MODE &&
    !VERTEX_LIGHTING`) reproject `vViewPosition`, keep AO texels whose stored
-   clip w is within 2% of the pixel's, and multiply only ambient, IBL diffuse
-   and specular occlusion. Other viewports, the seam itself, a moved render
+   clip w is within 2% of the pixel's, and multiply ambient, IBL diffuse and
+   specular occlusion, plus `lerp(1, AO, ScreenSpaceAODirect)` (default 0.3,
+   texel 6) on the sun's (light 0) direct diffuse. Direct specular and local
+   lights are untouched. The direct share exists because on sunlit maps with
+   `Ambient=0` (the Mars test map) ambient/IBL is so small that AO on it alone
+   changed AO < 0.8 pixels by 0.3% (measured 2026-12-06). Other viewports, the seam itself, a moved render
    origin, a mission change or a device change unbind the slots (AO = 1).
 
 GPU cost is measured with timestamp queries and logged as

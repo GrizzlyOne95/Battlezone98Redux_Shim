@@ -68,6 +68,8 @@ namespace BZROpenShim
         constexpr char kIniSection[] = "DX11Enhanced";
         constexpr char kIniKey[] = "ScreenSpaceAO";
         constexpr char kIniStrengthKey[] = "ScreenSpaceAOStrength";
+        constexpr char kIniDirectKey[] = "ScreenSpaceAODirect";
+        constexpr char kDirectSwitch[] = "OPENSHIM_DX11_ENHANCED_SSAO_DIRECT";
         constexpr char kDebugSwitch[] = "OPENSHIM_SSAO_DEBUG";
         // Groups 60 and up are screen-space (dx11_enhanced_fxaa.cpp).
         constexpr unsigned kFirstScreenSpaceGroup = 60;
@@ -299,6 +301,7 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         std::atomic<bool> g_ShutdownRequested{ false };
         std::atomic<bool> g_WorldChanged{ false };
         float g_Strength = Ssao::kDefaultStrength;
+        float g_Direct = Ssao::kDefaultDirect;
         int g_DebugMode = 0;
         std::mutex g_Mutex;
         Runtime g_Runtime;
@@ -958,6 +961,7 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             texels[21] = static_cast<float>(g_Runtime.aoHeight);
             texels[22] = static_cast<float>(g_Runtime.depthFullWidth);
             texels[23] = static_cast<float>(g_Runtime.depthFullHeight);
+            texels[24] = g_Direct;
             std::memcpy(mapped.pData, texels, sizeof(texels));
             context->Unmap(g_Runtime.paramsTexture.Get(), 0);
             ID3D11ShaderResourceView* views[2] = { g_Runtime.aoASrv.Get(), g_Runtime.paramsSrv.Get() };
@@ -967,8 +971,8 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             {
                 g_LoggedBound = true;
                 LogShimA(LogLevel::Info, kComponent,
-                    "[SSAO] active: last-frame AO bound to t34/t35 for the Enhanced shaders, strength=%.2f debug=%d",
-                    g_Strength, g_DebugMode);
+                    "[SSAO] active: last-frame AO bound to t34/t35 for the Enhanced shaders, strength=%.2f direct=%.2f debug=%d",
+                    g_Strength, g_Direct, g_DebugMode);
             }
         }
 
@@ -1167,14 +1171,20 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
         GetPrivateProfileStringA(kIniSection, kIniStrengthKey, "", value, sizeof(value), iniPath.c_str());
         g_Strength = Ssao::ParseStrength(value);
+        // The environment wins over the ini, as for ScreenSpaceAO itself.
+        char direct[64] = {};
+        const DWORD directLength = GetEnvironmentVariableA(kDirectSwitch, direct, sizeof(direct));
+        if (directLength == 0 || directLength >= sizeof(direct))
+            GetPrivateProfileStringA(kIniSection, kIniDirectKey, "", direct, sizeof(direct), iniPath.c_str());
+        g_Direct = Ssao::ParseDirect(direct);
         char debug[8] = {};
         const DWORD debugLength = GetEnvironmentVariableA(kDebugSwitch, debug, sizeof(debug));
         g_DebugMode = debugLength > 0 && debugLength < sizeof(debug) ? Ssao::ParseDebugMode(debug) : 0;
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
             LogShimA(LogLevel::Info, kComponent,
-                "[SSAO] ScreenSpaceAO requested (strength=%.2f, debug=%d); waits for Direct3D 11 with the Enhanced profile",
-                g_Strength, g_DebugMode);
+                "[SSAO] ScreenSpaceAO requested (strength=%.2f, direct=%.2f, debug=%d); waits for Direct3D 11 with the Enhanced profile",
+                g_Strength, g_Direct, g_DebugMode);
     }
 
     void ShutdownDx11Ssao()

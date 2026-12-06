@@ -1,7 +1,7 @@
 // dx11_ssao_tests.cpp
 //
 // Pins the pure parts of the last-frame SSAO (include/dx11_ssao_policy.h):
-// the ScreenSpaceAOStrength/debug parsing, the reprojection matrix and the
+// the ScreenSpaceAOStrength/ScreenSpaceAODirect/debug parsing, the reprojection matrix and the
 // clip-w history test the Enhanced shaders apply, the depth -> clip w formula
 // of the AO compute pass, and the shader-side define gate and slot/magic
 // contract (both OSE_SSAO blocks, read from the shipped SM4 shaders).
@@ -78,6 +78,15 @@ namespace
         CHECK(ParseStrength("0") == 0.0f);
         CHECK(ParseStrength("-3") == 0.0f);
         CHECK(ParseStrength("7") == kMaxStrength);
+
+        // ScreenSpaceAODirect: absent/invalid -> 0.3, clamped to [0, 1].
+        CHECK(ParseDirect(nullptr) == kDefaultDirect);
+        CHECK(ParseDirect("") == kDefaultDirect);
+        CHECK(ParseDirect("x") == kDefaultDirect);
+        CHECK(Near(ParseDirect(" 0.6 "), 0.6f));
+        CHECK(ParseDirect("0") == 0.0f);
+        CHECK(ParseDirect("-1") == 0.0f);
+        CHECK(ParseDirect("4") == 1.0f);
         CHECK(ParseStrength("nan") == kDefaultStrength);
         CHECK(ParseDebugMode("1") == 1);
         CHECK(ParseDebugMode("0") == 0);
@@ -224,8 +233,16 @@ namespace
         // Every use outside the block is either guarded or the constant 1.
         for (const std::string* source : { &base, &terrain })
         {
-            CHECK(source->find("    float4 oseSsao = ose_ssao(viewPos);\n#else\n    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);\n") !=
+            CHECK(source->find("    float4 oseSsao = ose_ssao(viewPos);\n    float oseSsaoDirect = ose_ssao_direct(oseSsao);\n"
+                               "#else\n    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);\n    float oseSsaoDirect = 1.0;\n") !=
                   std::string::npos);
+            // ScreenSpaceAODirect reaches the sun's diffuse in both Enhanced
+            // loop branches (PBR and no-specular), and nothing else.
+            std::size_t uses = 0;
+            for (std::size_t at = source->find("(i == 0 ? oseSsaoDirect : 1.0)"); at != std::string::npos;
+                 at = source->find("(i == 0 ? oseSsaoDirect : 1.0)", at + 1))
+                ++uses;
+            CHECK(uses == 2);
             CHECK(source->find("#if defined(OSE_SSAO_DECLARED)\n    if (oseSsao.y > 0.5)\n        oColor.xyz = ose_ssao_debug(oseSsao);\n#endif\n") !=
                   std::string::npos);
         }

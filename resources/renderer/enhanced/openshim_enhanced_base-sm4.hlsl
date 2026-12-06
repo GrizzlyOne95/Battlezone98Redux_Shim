@@ -925,10 +925,11 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 // depth into a half-resolution AO texture and binds it here for the NEXT
 // frame:
 //   Texture2D oseSsaoTexture : register(t34)  R16G16F, r = AO, g = clip w
-//   Texture2D oseSsaoParams  : register(t35)  6x1 RGBA32F
+//   Texture2D oseSsaoParams  : register(t35)  7x1 RGBA32F
 //     texel 0 = (magic, strength, debug, depth tolerance)
 //     texels 1-4 = rows of current view space -> previous clip space
 //     texel 5 = (AO width, AO height, full width, full height)
+//     texel 6 = (direct fraction, 0, 0, 0)
 // Each pixel reprojects its view position into last frame and keeps the AO
 // texels whose stored clip w matches its own within the relative tolerance,
 // so disoccluded, moving or off-screen pixels get no AO instead of a ghost.
@@ -981,6 +982,13 @@ float4 ose_ssao(float3 viewPos)
         return float4(1.0, p0.z, 1.0, 0.0);
     float raw = saturate(sum / weight);
     return float4(saturate(lerp(1.0, raw, p0.y)), p0.z, raw, 1.0);
+}
+
+// Factor for the sun's direct diffuse ([DX11Enhanced] ScreenSpaceAODirect):
+// lerp(1, AO, fraction). Unbound or rejected AO is 1, so this is 1 too.
+float ose_ssao_direct(float4 ssao)
+{
+    return lerp(1.0, ssao.x, saturate(oseSsaoParams.Load(int3(6, 0, 0)).x));
 }
 
 // Debug view (OPENSHIM_SSAO_DEBUG=1): raw AO in grey; pixels whose history
@@ -1637,10 +1645,13 @@ void base_fragment(
     float actExposure = 1.0;
 #endif
 #if defined(OSE_SSAO_DECLARED)
-    // Last-frame screen-space AO: ambient/IBL diffuse and specular occlusion only.
+    // Last-frame screen-space AO: ambient/IBL diffuse, specular occlusion and a
+    // ScreenSpaceAODirect share of the sun's direct diffuse.
     float4 oseSsao = ose_ssao(viewPos);
+    float oseSsaoDirect = ose_ssao_direct(oseSsao);
 #else
     float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);
+    float oseSsaoDirect = 1.0;
 #endif
 
 #if defined(ENHANCED_MODE) && OSE_ENHANCED_LOD_TIER == 0
@@ -1804,7 +1815,9 @@ void base_fragment(
             specularBRDF,
             NdotL);
 
-        lightResult.xyz += lightDiffuse[i].xyz * attenuation * NdotL * diffuseWeight;
+        // Light 0 is the sun: ScreenSpaceAODirect darkens its diffuse only.
+        lightResult.xyz += lightDiffuse[i].xyz * attenuation * NdotL * diffuseWeight
+                         * (i == 0 ? oseSsaoDirect : 1.0);
         specularResult.xyz += lightSpecular[i].xyz
                             * specularAttenuation
                             * NdotL
@@ -1817,7 +1830,8 @@ void base_fragment(
         lightResult.xyz += lightDiffuse[i].xyz
                          * attenuation
                          * NdotL
-                         * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI);
+                         * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI)
+                         * (i == 0 ? oseSsaoDirect : 1.0);
 #else
         float diffuseTerm = max(dot(viewNormal, pixelToLight), 0.0);
         attenuation *= diffuseTerm;

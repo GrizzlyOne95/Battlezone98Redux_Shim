@@ -1663,7 +1663,8 @@ SpecialRefraction = 0
 ; turned into half-resolution AO; the next frame's Enhanced object and terrain
 ; shaders reproject each pixel into that frame and use the AO where the stored
 ; depth still matches (no ghosting on disocclusion). It darkens ambient/IBL
-; diffuse and IBL reflections only, never direct sun/local light or the HUD.
+; diffuse and IBL reflections, plus ScreenSpaceAODirect of the sun's direct
+; diffuse light; never specular highlights, local lights or the HUD.
 ; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
 ; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
 ; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Restart required.
@@ -1673,6 +1674,11 @@ SpecialRefraction = 0
 ScreenSpaceAO = 0
 ; How strongly the AO darkens that light. Accepted: 0.0 - 2.0. Default: 1.0.
 ScreenSpaceAOStrength = 1.0
+; Fraction of the AO applied to the sun's direct diffuse light, so contact
+; shadow still reads on brightly sunlit maps with little ambient light
+; (0 = ambient/IBL only). Accepted: 0.0 - 1.0. Default: 0.3.
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO_DIRECT
+ScreenSpaceAODirect = 0.3
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing

@@ -2,7 +2,8 @@
 
 // Last-frame screen-space ambient occlusion for the DX11 Enhanced renderer
 // ([DX11Enhanced] ScreenSpaceAO, default off; ScreenSpaceAOStrength, default
-// 1.0). Render-only, so no multiplayer gate.
+// 1.0; ScreenSpaceAODirect, default 0.3 of the AO on the sun's diffuse).
+// Render-only, so no multiplayer gate.
 //
 // At the world/HUD seam of the main viewport (the first render queue group
 // >= 60, the boundary FXAA and special refraction use) it copies the bound

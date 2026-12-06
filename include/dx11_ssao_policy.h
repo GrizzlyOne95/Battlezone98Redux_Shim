@@ -20,38 +20,53 @@ namespace BZROpenShim::Ssao
     constexpr float kParamsMagic = 2048.5f;
     constexpr unsigned kAoSlot = 34;
     constexpr unsigned kParamsSlot = 35;
-    constexpr unsigned kParamsTexels = 6;
+    constexpr unsigned kParamsTexels = 7;
 
     constexpr float kDefaultStrength = 1.0f;
     constexpr float kMaxStrength = 2.0f;
+    // ScreenSpaceAODirect: the fraction of the AO applied to the sun's
+    // direct diffuse light (0 = ambient/IBL only, 1 = full).
+    constexpr float kDefaultDirect = 0.3f;
     // Relative clip-w difference above which a history texel is rejected.
     // Tight, so contact AO does not trail a moving unit onto the ground it
     // uncovers; the depth reconstruction is good to ~4e-4 at the 400 m fade.
     constexpr float kDepthTolerance = 0.02f;
 
-    // ScreenSpaceAOStrength: absent, blank or unparsable reads as the
-    // default; values are clamped to [0, kMaxStrength].
-    inline float ParseStrength(const char* text)
+    // Absent, blank or unparsable reads as the default; values are clamped
+    // to [0, maximum].
+    inline float ParseClamped(const char* text, float fallback, float maximum)
     {
         if (!text)
-            return kDefaultStrength;
+            return fallback;
         while (*text == ' ' || *text == '\t')
             ++text;
         if (!*text)
-            return kDefaultStrength;
+            return fallback;
         char* end = nullptr;
         const double value = std::strtod(text, &end);
         if (end == text || !std::isfinite(value))
-            return kDefaultStrength;
+            return fallback;
         while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')
             ++end;
         if (*end)
-            return kDefaultStrength;
+            return fallback;
         if (value < 0.0)
             return 0.0f;
-        if (value > kMaxStrength)
-            return kMaxStrength;
+        if (value > maximum)
+            return maximum;
         return static_cast<float>(value);
+    }
+
+    // ScreenSpaceAOStrength, clamped to [0, kMaxStrength].
+    inline float ParseStrength(const char* text)
+    {
+        return ParseClamped(text, kDefaultStrength, kMaxStrength);
+    }
+
+    // ScreenSpaceAODirect, clamped to [0, 1].
+    inline float ParseDirect(const char* text)
+    {
+        return ParseClamped(text, kDefaultDirect, 1.0f);
     }
 
     // OPENSHIM_SSAO_DEBUG: "1" shows the raw AO; anything else is off.

@@ -703,6 +703,7 @@ $shippingPolicyChecks = @{
     "DX11Enhanced/SpecialRefraction" = "0"
     "DX11Enhanced/ScreenSpaceAO" = "0"
     "DX11Enhanced/ScreenSpaceAOStrength" = "1.0"
+    "DX11Enhanced/ScreenSpaceAODirect" = "0.3"
     "Display/MultiplayerFlags" = "0"
     "Network/NetImprovements" = "1"
     "Network/GovernorTuning" = "OpenShim"
