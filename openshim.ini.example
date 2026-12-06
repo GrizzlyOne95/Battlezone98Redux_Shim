@@ -130,6 +130,12 @@ ChunkCacheMaxAgeDays = 30
 ; and 0 restores exactly the previous behaviour. GOG build only.
 ; Legacy env alias: OPENSHIM_DISABLE_SKINNED_GIBS
 SkinnedGibs = 1
+; Adds 3D micro-giblets, arterial mist, blood trails, directional ground
+; splatters, and coagulating blood pools to Person Gibs deaths, while
+; suppressing the generic secondary fire explosion (xsecxpla) and vehicle
+; smoke on person chunks (visual only). Defaults ON when SkinnedGibs is ON.
+; Legacy env alias: OPENSHIM_DISABLE_SKINNED_GIBS_GORE
+SkinnedGibsGore = 1
 ; Most gibs alive at once (12..1024). When full, the oldest gib already at
 ; rest is recycled first, then the oldest. Default: 96 (160 before preset
 ; revision 13).
