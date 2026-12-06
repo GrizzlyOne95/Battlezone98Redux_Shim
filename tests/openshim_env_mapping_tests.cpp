@@ -568,22 +568,19 @@ namespace
         }
     }
 
-    // Numeric keys pass through verbatim; the reader in terrain_native_hd.inl
-    // parses and range-checks them.
-    void TestTerrainFilteringNumbers()
+    // The number passes through verbatim; the reader in terrain_native_hd.inl
+    // parses and range-checks it.
+    void TestTerrainAnisotropyPrecedence()
     {
-        for (const auto& [name, key, value] : {std::tuple<const char*, const char*, const char*>{"OPENSHIM_TERRAIN_ANISOTROPY", "TerrainAnisotropy", "16"},
-                                               std::tuple<const char*, const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS", "TerrainPaintMinRoughness", "0.45"}})
-        {
-            FakeIni ini;
-            FakeEnv env;
-            Check(IsCaptureOverrideName(name), "terrain filtering env is a capture override");
-            Check(Lookup(name, &ini, env) == "<unset>", "absent terrain filtering key is not mapped");
-            ini.Set("Terrain", key, value);
-            Check(Lookup(name, &ini, env) == value, "saved terrain filtering value passes through");
-            env.values[name] = "0";
-            Check(Lookup(name, &ini, env) == "0", "env overrides saved terrain filtering value");
-        }
+        const char* name = "OPENSHIM_TERRAIN_ANISOTROPY";
+        FakeIni ini;
+        FakeEnv env;
+        Check(IsCaptureOverrideName(name), "terrain anisotropy env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent terrain anisotropy key is not mapped");
+        ini.Set("Terrain", "TerrainAnisotropy", "16");
+        Check(Lookup(name, &ini, env) == "16", "saved terrain anisotropy passes through");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env overrides saved terrain anisotropy");
     }
 
     void TestEmptyNamesPassThrough()
@@ -642,7 +639,7 @@ int main()
     TestTerrainPaintLivePrecedence();
     TestTerrainIceParallaxPrecedence();
     TestTerrainPaintShadingPrecedence();
-    TestTerrainFilteringNumbers();
+    TestTerrainAnisotropyPrecedence();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 

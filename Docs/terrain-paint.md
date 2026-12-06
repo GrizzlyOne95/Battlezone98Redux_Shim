@@ -340,31 +340,19 @@ The log says `[TERRAIN-PAINT] near shading self-shadow=on|off cavity=on|off`.
 `OPENSHIM_TERRAIN_PAINT_SELF_SHADOW` and `OPENSHIM_TERRAIN_PAINT_CAVITY`, when
 set, override the keys.
 
-### Filtering and roughness floor
+### Anisotropic filtering
 
-Two more `[Terrain]` keys (ini only, restart required, visual only):
-
-- `TerrainAnisotropy` (default 0): 0 leaves terrain on the global filtering the
-  video option picks (16x only at the top setting, trilinear otherwise).
-  2..16 sets anisotropic min/mag filtering with that max anisotropy on the HD
-  pass units 0..3 (diffuse, detail, normal, specular) and the appended paint
-  control unit, never the shadow units. It is applied where the HD material is
-  bound, so it needs HD Terrain Tiles; restore copies the backup material's
-  filtering back. The log says `[TERRAIN-HD] anisotropy N`.
-- `TerrainPaintMinRoughness` (default 0.70, accepted 0.05..1.0): the enhanced
-  terrain shader's dry-ground roughness floor (`OSE_TERRAIN_PBR_MIN_ROUGHNESS`)
-  while HD paint is bound, emitted as `OPENSHIM_PAINT_MIN_ROUGHNESS` only for a
-  non-default value. The log says `[TERRAIN-PAINT] roughness floor X`.
-  Live stills (2026-12-06, Moon misn02 and Ganymede bdmisn01, 0.70 against
-  0.45) show no visible change: the paint's smoothness reaches roughness only
-  through `derive_legacy_roughness`, which moves it ±10 %
-  (`OSE_PBR_SPECULAR_ROUGHNESS_INFLUENCE`) around the shininess curve (about
-  0.4), and the normal-variance filter then widens most HD ground past 0.45.
-  Anisotropy 16 against 0 sharpens the far ground band at grazing views
-  (about 7 % of those pixels change visibly on misn02).
-
-`OPENSHIM_TERRAIN_ANISOTROPY` and `OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS`, when
-set, override the keys.
+`[Terrain] TerrainAnisotropy` (ini only, default 0, restart required, visual
+only): 0 leaves terrain on the global filtering the video option picks (16x
+only at the top setting, trilinear otherwise). 2..16 sets anisotropic min/mag
+filtering with that max anisotropy on the HD pass units 0..3 (diffuse, detail,
+normal, specular) and the appended paint control unit, never the shadow units.
+It is applied where the HD material is bound, so it needs HD Terrain Tiles;
+restore copies the backup material's filtering back. The log says
+`[TERRAIN-HD] anisotropy N`. Live stills (2026-12-06, Moon misn02, 16 against
+0) show the far ground band sharper at grazing views (about 7 % of those
+pixels change visibly). `OPENSHIM_TERRAIN_ANISOTROPY`, when set, overrides
+the key.
 
 ### Erosion masks
 

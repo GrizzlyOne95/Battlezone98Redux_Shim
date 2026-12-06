@@ -527,30 +527,8 @@ bool PaintShadeRequested(const char* name)
     return length == 1 && value[0] == '1';
 }
 
-// [Terrain] TerrainPaintMinRoughness (or OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS):
-// the dry-terrain roughness floor while HD paint is bound. Absent or outside
-// 0.05..1.0 keeps the shader's 0.70.
-float PaintMinRoughnessRequested()
-{
-    char value[32] = {};
-    const DWORD length = GetEnvironmentVariableA("OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS", value, sizeof(value));
-    if (length == 0 || length >= sizeof(value)) return TerrainPaint::Config::kDefaultMinRoughness;
-    char* end = nullptr;
-    const float floor = std::strtof(value, &end);
-    if (end == value || *end != '\0' || !(floor >= 0.05f && floor <= 1.0f)) return TerrainPaint::Config::kDefaultMinRoughness;
-    return floor;
-}
-
 void GatePaintShading(TerrainPaint::Config& paint)
 {
-    static float s_loggedFloor = -1.0f;
-    paint.minRoughness = PaintMinRoughnessRequested();
-    if (s_loggedFloor != paint.minRoughness)
-    {
-        s_loggedFloor = paint.minRoughness;
-        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] roughness floor %.3f%s", paint.minRoughness,
-            paint.minRoughness == TerrainPaint::Config::kDefaultMinRoughness ? " (default)" : "");
-    }
     static int s_logged = -1;
     paint.selfShadow = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_SELF_SHADOW");
     paint.cavity = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_CAVITY");

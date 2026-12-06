@@ -71,11 +71,6 @@ namespace BZROpenShim::TerrainPaint
         // only. Material form and the lit triplanar pass only.
         bool selfShadow = false;
         bool cavity = false;
-        // Dry-terrain roughness floor ([Terrain] TerrainPaintMinRoughness): the
-        // enhanced terrain shader's OSE_TERRAIN_PBR_MIN_ROUGHNESS while HD paint is
-        // bound. The shader's own 0.70 is the default; only another value is emitted.
-        static constexpr float kDefaultMinRoughness = 0.70f;
-        float minRoughness = kDefaultMinRoughness;
         // Animated liquid layers (lava, sulphur): per layer 0 solid, else glow
         // strength 0..4. liquidFlow: churn metres 0..8, loop period seconds
         // (4000 / period a whole number, so the time wrap is seamless), bubble
@@ -1146,8 +1141,6 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             const bool nearShade = config.Material() && source.find("in float vDepth") != std::string::npos;
             constants << "#define OPENSHIM_PAINT_SELF_SHADOW " << (nearShade && config.selfShadow ? 1 : 0) << "\n";
             constants << "#define OPENSHIM_PAINT_CAVITY " << (nearShade && config.cavity ? 1 : 0) << "\n";
-            if (config.minRoughness != Config::kDefaultMinRoughness)
-                constants << "#define OPENSHIM_PAINT_MIN_ROUGHNESS " << config.minRoughness << "\n";
             constants << "#define OPENSHIM_PAINT_ONE_GEO " << (OneGeometry(source) ? 1 : 0) << "\n";
             // Glow rides the enhanced emissive sum just before final lighting,
             // or, in stock BZR programs, the colour just before fog. A pass

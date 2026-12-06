@@ -1619,13 +1619,6 @@ TerrainPaintCavity = 0
 ; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_ANISOTROPY, when set, wins.
 TerrainAnisotropy = 0
 
-; HD paint roughness floor: the enhanced terrain shader's dry-ground minimum roughness
-; while HD paint is bound. Lower lets the paint's smoothness read (wet or polished rock);
-; too low looks plastic. DX11 Enhanced only; visual only. Accepted: 0.05..1.0 (else 0.70).
-; Default: 0.70. Restart required.
-; Env: OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS, when set, wins.
-TerrainPaintMinRoughness = 0.70
-
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the
 ; game folder, then addon\, mods\, packaged_mods\ and Steam Workshop item

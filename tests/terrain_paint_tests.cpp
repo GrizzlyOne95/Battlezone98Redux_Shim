@@ -273,20 +273,10 @@ int main(int argc, char** argv)
         rewrite("in float2 vTexCoord : TEXCOORD0,",
             "in float2 vTexCoord : TEXCOORD0,\n in float2 openShimHdUV : TEXCOORD9,\n in float openShimTileSlice : TEXCOORD10,");
         rewrite("diffuseMap.Sample(diffuseSam, vTexCoord)", "diffuseMap.Sample(diffuseSam, float3(openShimHdUV, openShimTileSlice))");
-        // Export with the player effects on (and a non-default roughness floor)
-        // so the fxc step compiles their code too.
+        // Export with both player effects on so the fxc step compiles their code too.
         TerrainPaint::Config shading = material;
         shading.selfShadow = shading.cavity = true;
-        shading.minRoughness = 0.45f;
-        {
-            std::string untouched = shipping;
-            check(TerrainPaint::Specialize(untouched, true, material) &&
-                untouched.find("#define OPENSHIM_PAINT_MIN_ROUGHNESS") == std::string::npos,
-                "default roughness floor emitted a define");
-        }
         check(TerrainPaint::Specialize(shipping, true, shading), "shipping terrain PS rejected the material form");
-        check(shipping.find("#define OPENSHIM_PAINT_MIN_ROUGHNESS 4.4999") != std::string::npos,
-            "roughness floor did not reach the shipping terrain PS");
         check(shipping.find("#define OPENSHIM_PAINT_SELF_SHADOW 1") != std::string::npos &&
               shipping.find("#define OPENSHIM_PAINT_CAVITY 1") != std::string::npos,
             "shipping terrain PS dropped self-shadow or cavity");

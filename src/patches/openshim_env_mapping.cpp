@@ -610,12 +610,9 @@ namespace
             return TryReadMappedBool(ini, "Terrain", "TerrainPaintSelfShadow", false, out);
         if (Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY"))
             return TryReadMappedBool(ini, "Terrain", "TerrainPaintCavity", false, out);
-        // Numbers, read by terrain_native_hd.inl, which treats absent or invalid as
-        // off (anisotropy) or the shader default 0.70 (roughness floor).
+        // A number, read by terrain_native_hd.inl, which treats absent or invalid as off.
         if (Equals(name, "OPENSHIM_TERRAIN_ANISOTROPY"))
             return ini(IniFile::Main, "Terrain", "TerrainAnisotropy", out);
-        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS"))
-            return ini(IniFile::Main, "Terrain", "TerrainPaintMinRoughness", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_LIFECYCLE_LOG"))
             return ini(IniFile::Main, "Terrain", "TerrainSemanticLifecycleLog", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_DEBUG"))
@@ -822,9 +819,8 @@ namespace EnvConfig
                Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX") ||
                Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW") ||
                Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY") ||
-               // And terrain anisotropy and the paint roughness floor.
-               Equals(name, "OPENSHIM_TERRAIN_ANISOTROPY") ||
-               Equals(name, "OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS");
+               // And terrain anisotropy ([Terrain] TerrainAnisotropy).
+               Equals(name, "OPENSHIM_TERRAIN_ANISOTROPY");
     }
 
     bool TryReadFromIni(const char* name, const IniReader& ini, std::string& out)

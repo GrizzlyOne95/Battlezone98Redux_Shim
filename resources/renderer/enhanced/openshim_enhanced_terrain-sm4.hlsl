@@ -955,13 +955,7 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 // Terrain-specific legacy calibration. Vehicle/building materials keep the
 // broader object ranges in openshim_enhanced_base-sm4.hlsl; terrain is predominantly dusty
 // rock/soil and should remain a rough dielectric rather than reading as wet.
-// HD paint may lower the floor ([Terrain] TerrainPaintMinRoughness): its
-// constants block defines OPENSHIM_PAINT_MIN_ROUGHNESS only for a non-default value.
-#if defined(OPENSHIM_PAINT_MIN_ROUGHNESS)
-static const float OSE_TERRAIN_PBR_MIN_ROUGHNESS = OPENSHIM_PAINT_MIN_ROUGHNESS;
-#else
 static const float OSE_TERRAIN_PBR_MIN_ROUGHNESS = 0.70;
-#endif
 static const float OSE_TERRAIN_PBR_MAX_F0 = 0.04;
 static const float OSE_TERRAIN_IBL_SPECULAR_SCALE = 0.72;
 
