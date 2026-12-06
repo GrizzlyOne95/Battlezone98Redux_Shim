@@ -64,8 +64,6 @@ src/engine/patcher.cpp:0x0094555C
 src/engine/startup_backend_seam.cpp:0x006640E4
 src/engine/startup_backend_seam.cpp:0x00869D08
 src/engine/startup_backend_seam.cpp:0x00892030
-src/patches/ai_build_ledger_trace.cpp:0x006A4230
-src/patches/ai_build_ledger_trace.cpp:0x006A4500
 src/patches/ai_native_orders.cpp:bytes:0x008A2498
 src/patches/ai_native_orders.cpp:bytes:0x008A2E20
 src/patches/autosave.cpp:bytes:0x0094EC81
@@ -86,10 +84,8 @@ src/patches/cli_multiparam_parser.cpp:bytes:0x006A008F
 src/patches/cli_multiparam_parser.cpp:bytes:0x008694CC
 src/patches/cli_multiparam_parser.cpp:bytes:0x008A0E80
 src/patches/cli_multiparam_parser.cpp:bytes:0x008F068C
-src/patches/community_key_auth.cpp:0x007D7970
 src/patches/daywrecker_defence.cpp:bytes:0x0198EC81
 src/patches/deferred_modable_rebuild.cpp:bytes:0x008C81C7
-src/patches/diag_jump_snipe_probe.cpp:0x0059D340
 src/patches/diag_jump_snipe_probe.cpp:bytes:0x0084C1D6
 src/patches/diag_mpauth_trace.cpp:bytes:0x0150EC81
 src/patches/diag_mpauth_trace.cpp:bytes:0x0160EC81
@@ -121,7 +117,6 @@ src/patches/ogre_entity_reload.cpp:bytes:0x01C0BF80
 src/patches/ordnance_entity_leak.cpp:bytes:0x0084F6E0
 src/patches/ordnance_velocity.cpp:bytes:0x01F0860F
 src/patches/p2p_reliable_send_fix.cpp:bytes:0x00441F0F
-src/patches/prelobby_screen.cpp:0x0078EB50
 src/patches/prelobby_screen.cpp:bytes:0x0085EAF3
 src/patches/redux_compatibility.cpp:0x0041DF00
 src/patches/redux_compatibility.cpp:0x00469484

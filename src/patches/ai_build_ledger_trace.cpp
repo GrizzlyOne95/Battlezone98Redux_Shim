@@ -33,7 +33,6 @@
 #include "shim_log.h"
 
 #include <windows.h>
-#include "reference_build.h"
 #include <intrin.h>
 #include <cstdint>
 
@@ -49,8 +48,9 @@ namespace BZROpenShim
             constexpr int kReservedSlotsPerTeam = 0x20;    // FUN_00690870 pool
             constexpr unsigned kMaxLogLines = 20000;
             constexpr ULONGLONG kDumpIntervalMs = 10000;
-            constexpr uintptr_t kBuildCallerLo = 0x006A4230; // Build_ConstructUnit .. Build_ConstructBuild
-            constexpr uintptr_t kBuildCallerHi = 0x006A4500;
+            // Build_ConstructUnit .. end of Build_ConstructBuild; bound in InstallHooks.
+            uint32_t g_BuildCallerLo = 0xFFFFFFFF;
+            uint32_t g_BuildCallerHi = 0;
 
             using FnConstruction = void(__cdecl*)(int team, int prereq);
             using FnCostOfObject = unsigned(__cdecl*)(unsigned type);
@@ -190,7 +190,7 @@ namespace BZROpenShim
             {
                 if (!g_Installed)
                     return;
-                if ((result & 0xFF) == 0 && c >= kBuildCallerLo && c < kBuildCallerHi && LineBudget())
+                if ((result & 0xFF) == 0 && c >= g_BuildCallerLo && c < g_BuildCallerHi && LineBudget())
                 {
                     // +0x300 = producer's current build (non-zero means already busy).
                     const uint32_t busy = self ? *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(self) + 0x300) : 0;
@@ -304,10 +304,13 @@ namespace BZROpenShim
 
             bool InstallHooks()
             {
-                // The Build_* caller range it filters on is a literal address range.
-                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("AI build ledger trace"))
+                const HookEngine::EngineRow rangeRows[] = {
+                    { "AiBuildConstructUnit", &g_BuildCallerLo },
+                    { "AiBuildConstructBuildEnd", &g_BuildCallerHi },
+                };
+                if (!HookEngine::BindEngineRows("AI build ledger trace", rangeRows))
                     return false;
-                                uint32_t fnBegin = 0, fnEnd = 0;
+                uint32_t fnBegin = 0, fnEnd = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AIBuildConstructionBegin", &fnBegin },
                     { "AIBuildConstructionEnd", &fnEnd },
