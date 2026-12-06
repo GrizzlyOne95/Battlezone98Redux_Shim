@@ -6215,6 +6215,12 @@
       "identity": "Build_ConstructBuild(record, typeInfo) cdecl (FUN_006a4380): sibling of AiBuildConstructUnit for non-unit prereqs; the prereq id is the ushort at typeInfo+0. AIConstructionCounterRepair hook."
     },
     {
+      "name": "AiBuildConstructBuildEnd",
+      "address": "0x006A44D0",
+      "expected": "55 8B EC 83 EC 5C A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Function after Build_ConstructBuild (which ends in int3 padding at 0x006A44CC); exclusive end of the [AiBuildConstructUnit, here) return-address range the AI build ledger trace attributes to the two Build_Construct* callers."
+    },
+    {
       "name": "AiBuildCnstDoneCCAddCall",
       "address": "0x006A35E0",
       "expected": "8B 55 A8 52 8B 45 A8 0F BE 48 10 8B 15 04 0F 92 00 8B 04 8A 50 E8",
@@ -7047,6 +7053,12 @@
       "address": "0x006DC070",
       "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 E8 00 B7 D3 FF",
       "identity": "json value assign from std::string: __thiscall(this=value slot, const std::string* value), ret 4"
+    },
+    {
+      "name": "BzrJsonSerialize",
+      "address": "0x007D7970",
+      "expected": "55 8B EC 6A FF 68 FB 2E 86 00 64 A1 00 00 00 00",
+      "identity": "JSON serialize routine the BzrNetAuthContentSerializeCall call targets; community_key_auth checks the call resolves here."
     },
     {
       "name": "BzrNetGetLobby",
@@ -8307,6 +8319,12 @@
       "address": "0x0078EB50",
       "expected": "55 8B EC 83 EC 1C 89 4D FC 8B 45 FC 83 B8 70 01 00 00 00",
       "identity": "per-frame main-menu refresh that writes the multiplayer caption"
+    },
+    {
+      "name": "PersonSimulate",
+      "address": "0x0059D340",
+      "expected": "55 8B EC 6A FF 68 D6 C1 84 00 64 A1 00 00 00 00",
+      "identity": "Person::Simulate entry (SEH prologue); detoured by the env-gated jump-snipe probe."
     },
     {
       "name": "MainScreenNoInetMessageCall",

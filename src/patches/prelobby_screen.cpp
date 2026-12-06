@@ -31,7 +31,6 @@
 #include "shell_screens.h"
 
 #include <windows.h>
-#include "reference_build.h"
 
 #include <cstdio>
 #include <cstring>
@@ -125,7 +124,7 @@ namespace BZROpenShim
         // before trusting a non-zero isNetworkInit.
         constexpr ULONGLONG kDropGraceMs = 2000;
 
-        constexpr uintptr_t kMainScreenMpStatusRefreshAddr = 0x0078EB50;
+        uint32_t g_MainScreenMpStatusRefreshAddr = 0; // bound before the call redirect
         constexpr size_t kMainScreenMpButtonOffset = 0x170;
         constexpr size_t kUiButtonEnabledOffset = 0x148;
 
@@ -742,18 +741,19 @@ namespace BZROpenShim
             // Ready". The pre-lobby has to open in exactly that state, so the
             // refresh's one call site is redirected to re-enable the button
             // after the stock refresh has run.
-            // The stock refresh it chains to is a literal address.
-            if (!g_MpStatusHookInstalled && BZROpenShim::ReferenceBuild::LiteralAddressesApply("Pre-lobby MP status refresh"))
+            if (!g_MpStatusHookInstalled)
             {
                 uint32_t callSite = 0;
-                if (HookEngine::ResolveEngineAddress("MainScreenMpStatusRefreshCall", callSite) !=
+                g_MainScreenMpStatusRefreshAddr = HookEngine::EngineAddress("MainScreenMpStatusRefresh");
+                if (g_MainScreenMpStatusRefreshAddr == 0 ||
+                    HookEngine::ResolveEngineAddress("MainScreenMpStatusRefreshCall", callSite) !=
                     HookEngine::EngineAddressStatus::Bound)
                 {
                     Log(L"[PRELOBBY] MP status refresh call is not bound; the screen opens only "
                         L"once the network is ready\n");
                 }
                 else if (Hooks::RedirectCallTarget(
-                             callSite, kMainScreenMpStatusRefreshAddr,
+                             callSite, g_MainScreenMpStatusRefreshAddr,
                              reinterpret_cast<uintptr_t>(&PreLobbyMpStatusRefreshHook)))
                 {
                     g_MpStatusHookInstalled = true;
@@ -830,7 +830,7 @@ namespace BZROpenShim
     void __fastcall PreLobbyMpStatusRefreshHook(void* thisPtr, void* /*edx*/)
     {
         using FnRefresh = void(__thiscall*)(void*);
-        reinterpret_cast<FnRefresh>(kMainScreenMpStatusRefreshAddr)(thisPtr);
+        reinterpret_cast<FnRefresh>(g_MainScreenMpStatusRefreshAddr)(thisPtr);
 
         // Not ready = the screen is the only way to switch server or watch a
         // retry, so it opens then even with [Network] PreLobby off.
