@@ -20,19 +20,31 @@
 //     the map list (0x007682A0), then always rechecks the lobby (0x00743CB0).
 //   * The tracked item's ISteamUGC::GetItemState and GetItemDownloadInfo (25% steps).
 //
-// Read-only. Every hook forwards to the original with the same arguments and logs after.
+// Fix (stock bug, local only): DownloadItemResult_t reports success as k_EResultOK (1),
+// so a finished download set +0x7C = 1 and the tick rechecked the lobby without
+// rescanning the map list; the new map stayed unknown until the player pressed Refresh.
+// A successful result now leaves +0x7C = 2 (rescan + recheck), the value ItemInstalled_t
+// uses. Nothing is sent: the recheck is the engine's own and runs on this machine only.
+//
+// Display aid: the guest's lobby net-info panel gets a "Map:" line (Ready,
+// Downloading N%, Missing) refreshed when it changes.
 #include "bzr_hooks.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "openshim_l10n_text.h"
 
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+
+using BZROpenShim::L10n::ShimFormat;
+using BZROpenShim::L10n::ShimText;
 
 namespace BZROpenShim
 {
@@ -42,6 +54,8 @@ namespace BZROpenShim
         {
             constexpr const char* kComponent = "lobby";
             constexpr uint32_t kSteamAppId = 301650;
+            constexpr int kEResultOK = 1;
+            constexpr int kPendingRescanAndRecheck = 2;
             constexpr uintptr_t kWorkshopPendingFlag = 0x7C;
             constexpr uintptr_t kRecordMapOk = 0x48;
             constexpr uintptr_t kRecordLocalCrc = 0x4C;
@@ -102,6 +116,13 @@ namespace BZROpenShim
             uint32_t g_LastState = 0xFFFFFFFFu;
             int g_LastProgressStep = -1;
             ULONGLONG g_LastPollMs = 0;
+
+            // What the guest's "Map:" line is built from.
+            bool g_HaveMapCheck = false;
+            bool g_MapReady = false;      // map OK flag set and local CRC == host CRC
+            bool g_ItemBusy = false;      // Steam reports downloading or download pending
+            int g_DownloadPercent = -1;   // -1 = unknown
+            std::string g_MapLineShown;
 
             bool LineBudget()
             {
@@ -271,11 +292,15 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu (%s) Steam state %s -> %s",
                                  static_cast<unsigned long long>(item), g_TrackedMap, before, after);
                 }
-                if (state & (kItemStateDownloading | kItemStateDownloadPending))
+                g_ItemBusy = (state & (kItemStateDownloading | kItemStateDownloadPending)) != 0;
+                if (!g_ItemBusy)
+                    g_DownloadPercent = -1;
+                if (g_ItemBusy)
                 {
                     uint64_t done = 0, total = 0;
                     if (QueryDownloadInfo(item, done, total) && total > 0)
                     {
+                        g_DownloadPercent = static_cast<int>((done * 100) / total);
                         const int step = static_cast<int>((done * 4) / total); // 0..4
                         if (step != g_LastProgressStep)
                         {
@@ -289,6 +314,28 @@ namespace BZROpenShim
                         }
                     }
                 }
+            }
+
+            std::string BuildMapLine()
+            {
+                if (!g_HaveMapCheck)
+                    return ShimText("openshim_ui:net_map_unknown", "Map: -");
+                if (g_ItemBusy && g_DownloadPercent >= 0)
+                    return ShimFormat("openshim_ui:net_map_downloading", "Map: Downloading %s", std::to_string(g_DownloadPercent) + "%");
+                if (g_ItemBusy)
+                    return ShimFormat("openshim_ui:net_map_downloading", "Map: Downloading %s", "...");
+                if (g_MapReady)
+                    return ShimText("openshim_ui:net_map_ready", "Map: Ready");
+                return ShimText("openshim_ui:net_map_missing", "Map: Missing");
+            }
+
+            // Repaints the guest's net-info panel when its Map line would change.
+            // The panel's own refresh records what it drew (FormatLobbyWorkshopMapLine).
+            void RefreshMapLineIfChanged()
+            {
+                if (BuildMapLine() == g_MapLineShown)
+                    return;
+                NetRouteRefreshClient();
             }
 
             void __fastcall PopulateMapHook(void* lobby, void* edx, uint8_t* record, uint32_t flag)
@@ -314,7 +361,11 @@ namespace BZROpenShim
                     g_LastState = 0xFFFFFFFFu;
                     g_LastProgressStep = -1;
                     g_LastPollMs = 0;
+                    g_ItemBusy = false;
+                    g_DownloadPercent = -1;
                 }
+                g_HaveMapCheck = record != nullptr;
+                g_MapReady = ok == 1 && localCrc == hostCrc;
                 std::snprintf(g_TrackedMap, sizeof(g_TrackedMap), "%s", mapFile[0] ? mapFile : "-");
 
                 char line[256] = {};
@@ -330,6 +381,7 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] lobby map check: %s", line);
                 }
                 PollTrackedItem();
+                RefreshMapLineIfChanged();
             }
 
             bool __fastcall EnsureItemHook(void* workshop, void* edx, const void* idString, uint32_t download)
@@ -405,11 +457,36 @@ namespace BZROpenShim
                 LogCallback("ItemInstalled", workshop, payload, before, false);
             }
 
+            // The stock handler sets +0x7C = 2 only for m_eResult == 0 (no such result), so a
+            // successful download asked for a recheck without the map rescan it needs.
+            void ForceRescanAfterSuccess(uint8_t* workshop, const uint8_t* payload)
+            {
+                __try
+                {
+                    if (!workshop || !payload ||
+                        *reinterpret_cast<const uint32_t*>(payload) != kSteamAppId ||
+                        *reinterpret_cast<const int*>(payload + 0x10) != kEResultOK)
+                        return;
+                    volatile int* pending = reinterpret_cast<volatile int*>(workshop + kWorkshopPendingFlag);
+                    if (*pending >= kPendingRescanAndRecheck)
+                        return;
+                    *pending = kPendingRescanAndRecheck;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return;
+                }
+                if (LineBudget())
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[WSDL] download OK: pending set to 2 so the next tick rescans the map list before the lobby recheck");
+            }
+
             void __fastcall DownloadResultHook(uint8_t* workshop, void* edx, const uint8_t* payload)
             {
                 const int before = ReadPendingFlag(workshop);
                 g_OrigDownloadResult(workshop, edx, payload);
                 LogCallback("DownloadItemResult", workshop, payload, before, true);
+                ForceRescanAfterSuccess(workshop, payload);
             }
 
             void __fastcall TickHook(uint8_t* workshop, void* edx)
@@ -436,6 +513,7 @@ namespace BZROpenShim
                     }
                 }
                 PollTrackedItem();
+                RefreshMapLineIfChanged();
             }
 
             bool InstallHooks()
@@ -475,6 +553,12 @@ namespace BZROpenShim
                 }
                 return true;
             }
+        }
+
+        std::string FormatLobbyWorkshopMapLine()
+        {
+            g_MapLineShown = BuildMapLine();
+            return g_MapLineShown;
         }
 
         void InstallLobbyWorkshopDownloadIfPossible()
