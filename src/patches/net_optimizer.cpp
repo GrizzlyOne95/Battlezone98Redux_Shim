@@ -336,6 +336,7 @@ namespace
         int type = 0;
         int protocol = 0;
         bool optimized = false;
+        bool recycled = false;
         std::string localAddress;
         std::string remoteAddress;
         uint64_t bytesSent = 0;
@@ -376,6 +377,7 @@ namespace
     using ConnectFn = int (WSAAPI*)(SOCKET, const sockaddr*, int);
     using WSAConnectFn = int (WSAAPI*)(SOCKET, const sockaddr*, int, LPWSABUF, LPWSABUF, LPQOS, LPQOS);
     using CloseSocketFn = int (WSAAPI*)(SOCKET);
+    using ShutdownFn = int (WSAAPI*)(SOCKET, int);
     using SetSockOptFn = int (WSAAPI*)(SOCKET, int, int, const char*, int);
     using GetSockOptFn = int (WSAAPI*)(SOCKET, int, int, char*, int*);
     using GetSockNameFn = int (WSAAPI*)(SOCKET, sockaddr*, int*);
@@ -416,6 +418,7 @@ namespace
     ConnectFn g_RealConnect = nullptr;
     WSAConnectFn g_RealWSAConnect = nullptr;
     CloseSocketFn g_RealCloseSocket = nullptr;
+    ShutdownFn g_RealShutdown = nullptr;
     SetSockOptFn g_RealSetSockOpt = nullptr;
     GetSockOptFn g_RealGetSockOpt = nullptr;
     GetSockNameFn g_RealGetSockName = nullptr;
@@ -1483,6 +1486,7 @@ namespace
         g_RealConnect = reinterpret_cast<ConnectFn>(GetProcAddress(g_Ws2Module, "connect"));
         g_RealWSAConnect = reinterpret_cast<WSAConnectFn>(GetProcAddress(g_Ws2Module, "WSAConnect"));
         g_RealCloseSocket = reinterpret_cast<CloseSocketFn>(GetProcAddress(g_Ws2Module, "closesocket"));
+        g_RealShutdown = reinterpret_cast<ShutdownFn>(GetProcAddress(g_Ws2Module, "shutdown"));
         g_RealSetSockOpt = reinterpret_cast<SetSockOptFn>(GetProcAddress(g_Ws2Module, "setsockopt"));
         g_RealGetSockOpt = reinterpret_cast<GetSockOptFn>(GetProcAddress(g_Ws2Module, "getsockopt"));
         g_RealGetSockName = reinterpret_cast<GetSockNameFn>(GetProcAddress(g_Ws2Module, "getsockname"));
@@ -1515,6 +1519,7 @@ namespace
             g_RealConnect &&
             g_RealWSAConnect &&
             g_RealCloseSocket &&
+            g_RealShutdown &&
             g_RealSetSockOpt &&
             g_RealGetSockOpt &&
             g_RealGetSockName &&
@@ -3981,7 +3986,12 @@ namespace
 
         AcquireSRWLockExclusive(&g_SocketLock);
         SocketState& state = g_Sockets[s];
-        if (state.*lastErrorField == err)
+        // RecycleBzrNetWebSocket() intentionally calls shutdown(SD_BOTH) on
+        // the BZRNet socket so Boost.Asio closes it cleanly; WSAESHUTDOWN on
+        // that socket is the expected recycle signal, not an error.
+        if (state.recycled && err == WSAESHUTDOWN)
+            shouldLog = false;
+        else if (state.*lastErrorField == err)
             shouldLog = false;
         else
             state.*lastErrorField = err;
@@ -6134,7 +6144,7 @@ namespace
 
     bool RecycleBzrNetWebSocket()
     {
-        if (!g_RealCloseSocket || !g_RealGetPeerName)
+        if (!g_RealShutdown || !g_RealGetPeerName)
             return false;
 
         struct RecycleCandidate
@@ -6151,12 +6161,16 @@ namespace
             // BZRNet control traffic is TCP. Requiring the tracked socket type
             // prevents an unrelated socket using remote port 1337 from being
             // selected solely by its endpoint.
-            if (entry.second.socketId != 0 && entry.second.type == SOCK_STREAM)
+            if (entry.second.socketId != 0 &&
+                entry.second.type == SOCK_STREAM &&
+                !entry.second.recycled)
+            {
                 candidates.push_back({ entry.first, entry.second.socketId });
+            }
         }
         ReleaseSRWLockShared(&g_SocketLock);
 
-        uint32_t closed = 0;
+        uint32_t recycled = 0;
         for (const RecycleCandidate& candidate : candidates)
         {
             const SOCKET s = candidate.socket;
@@ -6179,31 +6193,39 @@ namespace
                 continue;
             }
 
-            SocketState closedState = {};
             bool identityMatched = false;
-            int closeResult = SOCKET_ERROR;
-            int closeError = 0;
+            int shutdownResult = SOCKET_ERROR;
+            int shutdownError = 0;
 
-            // SOCKET values can be reused. Re-check the monotonic identity and
-            // type immediately before closing, and keep the table locked until
-            // the old entry is erased so a newly created same-value handle
-            // cannot be mistaken for the connection we just closed.
+            // Never call closesocket() behind Boost.Asio / websocketpp's back:
+            // destroying the OS handle while an HTTP 101 handshake WSARecv
+            // completion is already queued in IOCP makes BZRNetInterface's
+            // on_open handler call remote_endpoint() -> getpeername() on a
+            // closed handle (WSAENOTSOCK / 10038), throwing an uncaught
+            // boost::system::system_error on the main thread -> std::terminate
+            // (and risks handle reuse before Boost.Asio closes its socket).
+            // shutdown(SD_BOTH) keeps the handle valid so getpeername() still
+            // succeeds if on_open fires, sends TCP FIN to the peer, and forces
+            // websocketpp's next send/recv to fail with WSAESHUTDOWN / EOF so
+            // Boost.Asio closes the socket cleanly through Hook_closesocket().
+            // Re-check the monotonic identity and type under the table lock
+            // immediately before calling shutdown().
             AcquireSRWLockExclusive(&g_SocketLock);
             const auto it = g_Sockets.find(s);
             if (it != g_Sockets.end() &&
                 it->second.socketId == candidate.socketId &&
-                it->second.type == SOCK_STREAM)
+                it->second.type == SOCK_STREAM &&
+                !it->second.recycled)
             {
                 identityMatched = true;
-                closeResult = g_RealCloseSocket(s);
-                if (closeResult == 0)
+                shutdownResult = g_RealShutdown(s, SD_BOTH);
+                if (shutdownResult == 0)
                 {
-                    closedState = it->second;
-                    g_Sockets.erase(it);
+                    it->second.recycled = true;
                 }
                 else
                 {
-                    closeError = g_RealWSAGetLastError ? g_RealWSAGetLastError() : -1;
+                    shutdownError = g_RealWSAGetLastError ? g_RealWSAGetLastError() : -1;
                 }
             }
             ReleaseSRWLockExclusive(&g_SocketLock);
@@ -6215,27 +6237,22 @@ namespace
                 continue;
             }
 
-            if (closeResult != 0)
+            if (shutdownResult != 0)
             {
-                Logf("[OpenShimNet] recycle closesocket failed sock=0x%08X err=%d",
-                    static_cast<unsigned>(s), closeError);
+                Logf("[OpenShimNet] recycle shutdown failed sock=0x%08X err=%d",
+                    static_cast<unsigned>(s), shutdownError);
                 continue;
             }
 
-            Logf("[OpenShimNet] recycling bzrnet_ws sock=0x%08X sid=%u peer=%s",
+            Logf("[OpenShimNet] recycling bzrnet_ws sock=0x%08X sid=%u peer=%s (shutdown)",
                 static_cast<unsigned>(s),
                 candidate.socketId,
                 FormatSockaddr(reinterpret_cast<const sockaddr*>(&peer), peerLen).c_str());
-            PurgeWebSocketCaptureForSocket(s);
-            ForgetWithholdSocket(s);
-            ClearReorderStateForSocket(s);
-            DupPurgeSocket(s);
-            LogSocketSummary(s, closedState);
-            ++closed;
+            ++recycled;
         }
 
-        Logf("[OpenShimNet] RecycleBzrNetWebSocket closed=%u candidates=%u",
-            closed, static_cast<unsigned>(candidates.size()));
-        return closed > 0;
+        Logf("[OpenShimNet] RecycleBzrNetWebSocket recycled=%u candidates=%u",
+            recycled, static_cast<unsigned>(candidates.size()));
+        return recycled > 0;
     }
 }
