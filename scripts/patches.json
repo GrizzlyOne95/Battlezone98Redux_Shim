@@ -6011,6 +6011,18 @@
       "identity": "byte, non-zero in a network game; AutoSave gate input"
     },
     {
+      "name": "ReduxLanguageInitializer",
+      "address": "0x0081DF00",
+      "expected": "55 8B EC 83 EC 0C 68 5C 1E 8A 00 6A 00 FF 15 44 95 86 00",
+      "identity": "language/locale initializer called right before the Redux numeric locale patch site; calls setlocale(LC_ALL, ...) through the CRT IAT"
+    },
+    {
+      "name": "CrtSetLocaleIat",
+      "address": "0x00869544",
+      "kind": "data",
+      "identity": "msvcr120 setlocale import slot (the language initializer's call [0x00869544]); the Redux locale hook reads the function pointer from it and checks it belongs to msvcr120"
+    },
+    {
       "name": "LuaFormationNameString",
       "address": "0x0087CF64",
       "expected": "46 6F 72 6D 61 74 69 6F 6E 00",
