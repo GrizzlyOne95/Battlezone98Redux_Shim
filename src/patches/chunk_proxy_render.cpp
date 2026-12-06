@@ -21,6 +21,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "native_chunk_prune.h"
 #include "chunk_bridge_probe.h"
 #include "x86_length.h"
@@ -2715,10 +2716,15 @@ namespace BZROpenShim
             g_GenericChunkBatchSceneManager = nullptr;
             g_GenericChunkBatchSectionCreated = false;
 
-            Log(L"[CHUNKPROXY] scene teardown (%ls): destroyed %zu slot proxy(s), batch=%ls\n",
-                reason ? reason : L"<none>",
-                destroyedSlots,
-                !hadBatch ? L"none" : (batchDestroyed ? L"destroyed" : L"forgotten"));
+            // Lobby-preview teardown bursts log once per 5 s with the count dropped.
+            static LogRateLimit s_TeardownLog;
+            unsigned dropped = 0;
+            if (destroyedSlots || hadBatch || s_TeardownLog.Allow(GetTickCount64(), 5000, dropped))
+                Log(L"[CHUNKPROXY] scene teardown (%ls): destroyed %zu slot proxy(s), batch=%ls (%u empty repeats suppressed)\n",
+                    reason ? reason : L"<none>",
+                    destroyedSlots,
+                    !hadBatch ? L"none" : (batchDestroyed ? L"destroyed" : L"forgotten"),
+                    dropped);
         }
 
         static bool TryCreateDetachedShimEntitySeh(

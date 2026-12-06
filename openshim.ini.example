@@ -1933,6 +1933,16 @@ LegacyMissionTimer = 0
 ; network games too. 1.0 leaves the engine layout completely untouched.
 RadarSizeScale = 1.0
 
+; SatelliteTerrainStyle: how the satellite view draws the terrain.
+;   0 = stock line grid (every second terrain vertex, shaded palette)
+;   1 = dense grid: every terrain vertex, one dull-green colour, no height or
+;       material shading (the SITE camera's full-density grid). Falls back to
+;       the stock grid at zooms too wide for the engine's line buffer
+;   2 = shaded: the normal shaded terrain, no lines, as in Battlezone II
+; Display only (it shows terrain you already see), so it applies in network
+; games too. Applies live. Default: 0.
+SatelliteTerrainStyle = 0
+
 ; Keep emissive/running-light channels active on unpiloted craft.
 ; Accepted: boolean. Default: OFF.
 EmptyCraftLights = 0

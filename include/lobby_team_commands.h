@@ -220,6 +220,10 @@ namespace BZROpenShim
     // then untouched.
     bool LobbyIsPrivate(bool& isPrivate);
 
+    // Display name of the lobby member whose miniid (the in-game short net id) is
+    // miniId. False when unbound, unreadable or not in the roster (log use only).
+    bool LobbyNameForMiniId(uint16_t miniId, char* out, size_t capacity);
+
     // Handles /team, /swap and /host from the multiplayer command hook.
     // Returns true when the command was one of these (handled or refused,
     // with a chat-log line either way); false lets the next handler run.

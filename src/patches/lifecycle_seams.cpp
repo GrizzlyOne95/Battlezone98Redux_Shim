@@ -36,6 +36,7 @@
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -202,10 +203,16 @@ namespace BZROpenShim
             const bool planeCleared =
                 g_SkyPlaneEnabledOffset && TryClearSceneFlagSeh(sceneManager, g_SkyPlaneEnabledOffset);
             // Once per mission end, so a quiet teardown still shows it ran.
-            Log(L"[SCENE] destroyAllEntities sm=0x%08X: disabled sky dome=%d plane=%d before its entities are freed\n",
-                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sceneManager)),
-                domeCleared ? 1 : 0,
-                planeCleared ? 1 : 0);
+            // The MP lobby preview rebuilds its scene many times a second, so
+            // a burst logs once per 5 s with the count dropped.
+            static LogRateLimit s_DestroyAllLog;
+            unsigned dropped = 0;
+            if (s_DestroyAllLog.Allow(GetTickCount64(), 5000, dropped))
+                Log(L"[SCENE] destroyAllEntities sm=0x%08X: disabled sky dome=%d plane=%d before its entities are freed (%u repeats suppressed)\n",
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sceneManager)),
+                    domeCleared ? 1 : 0,
+                    planeCleared ? 1 : 0,
+                    dropped);
             // Only the world's scene ends a mission.
             void* const worldScene = GetOgreSceneManagerRuntime();
             const bool worldEnds = !worldScene || worldScene == sceneManager;

@@ -64,6 +64,7 @@ Key = first cell of the row up to its first ` (`.
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
 | Render-sync vtable guard | smoke:mission |
 | Loading picture fallback | smoke:mission |
+| Satellite terrain style | none:default off, and the plan never enters satellite view |
 
 ## patches.json patches
 

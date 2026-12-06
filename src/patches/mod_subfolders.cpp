@@ -43,7 +43,6 @@
 #include "shim_log.h"
 
 #include <Windows.h>
-#include "reference_build.h"
 #include <intrin.h>
 
 #include <algorithm>
@@ -68,10 +67,20 @@ namespace BZROpenShim
             constexpr uint8_t kRegisterStock[kRegisterPatchLen] =
                 { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0xC7, 0x45, 0xFC, 0x00, 0x00, 0x00, 0x00 };
 
-            // The MP mount builders: FUN_0076A240 (buildMPResources, up to
-            // 0x0076A430) and FUN_0076B350 (buildSingleMPResource, up to 0x0076B7A0).
-            constexpr uintptr_t kMpBuilderRanges[2][2] = {
-                { 0x0076A240, 0x0076A430 }, { 0x0076B350, 0x0076B7A0 } };
+            // The MP mount builders, as [start, next function) ranges bound from
+            // patches.json (MpBuildResources/-End, MpBuildSingleResource/-End).
+            uint32_t g_MpBuilderRanges[2][2] = {};
+
+            bool BindMpBuilderRanges(const char* feature)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "MpBuildResources", &g_MpBuilderRanges[0][0] },
+                    { "MpBuildResourcesEnd", &g_MpBuilderRanges[0][1] },
+                    { "MpBuildSingleResource", &g_MpBuilderRanges[1][0] },
+                    { "MpBuildSingleResourceEnd", &g_MpBuilderRanges[1][1] },
+                };
+                return HookEngine::BindEngineRows(feature, rows);
+            }
 
             constexpr size_t kEnginePathLimit = 0xFF;   // strncpy(…, 0xFF)
             constexpr size_t kEngineNameKey = 16;       // FUN_00827640
@@ -132,7 +141,7 @@ namespace BZROpenShim
 
             bool CallerIsMpBuilder(uintptr_t ret)
             {
-                for (const auto& r : kMpBuilderRanges)
+                for (const auto& r : g_MpBuilderRanges)
                     if (ret >= r[0] && ret < r[1])
                         return true;
                 return false;
@@ -297,8 +306,8 @@ namespace BZROpenShim
             {
                 if (g_OrigRegister)
                     return;
-                // The MP-builder ranges that keep MP mounts flat are literal addresses.
-                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Mod subfolders"))
+                // The MP-builder ranges keep MP mounts flat; without them, stand down.
+                if (!BindMpBuilderRanges("Mod subfolders"))
                     return;
                 const uintptr_t addr = HookEngine::EngineAddress("ModSourceRegister");
                 if (addr == 0)

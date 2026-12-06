@@ -23,6 +23,8 @@
 #include <cstdio>
 #include <string>
 
+#include "ogre_program_tag.h"
+
 namespace BZROpenShim
 {
     namespace RtsMarkers
@@ -65,6 +67,8 @@ namespace BZROpenShim
 
         inline std::string MaterialScript()
         {
+            const std::string vs_rtsmarker = OgreProgramName("openshim_rtsmarker_vs", ShaderSource());
+            const std::string ps_rtsmarker = OgreProgramName("openshim_rtsmarker_ps", ShaderSource());
             const std::string states =
                 "            lighting off\n"
                 "            scene_blend alpha_blend\n"
@@ -73,7 +77,7 @@ namespace BZROpenShim
                 "            cull_hardware none\n"
                 "            cull_software none\n";
             return std::string(kAssetMarker) + " v1: RTS marker ring material (generated; do not edit).\n"
-                "vertex_program openshim_rtsmarker_vs hlsl\n"
+                "vertex_program " + vs_rtsmarker + " hlsl\n"
                 "{\n"
                 "    source " + kShaderFile + "\n"
                 "    target vs_4_0\n"
@@ -84,7 +88,7 @@ namespace BZROpenShim
                 "    }\n"
                 "}\n"
                 "\n"
-                "fragment_program openshim_rtsmarker_ps hlsl\n"
+                "fragment_program " + ps_rtsmarker + " hlsl\n"
                 "{\n"
                 "    source " + kShaderFile + "\n"
                 "    target ps_4_0\n"
@@ -99,10 +103,10 @@ namespace BZROpenShim
                 "    {\n"
                 "        pass\n"
                 "        {\n" + states +
-                "            vertex_program_ref openshim_rtsmarker_vs\n"
+                "            vertex_program_ref " + vs_rtsmarker + "\n"
                 "            {\n"
                 "            }\n"
-                "            fragment_program_ref openshim_rtsmarker_ps\n"
+                "            fragment_program_ref " + ps_rtsmarker + "\n"
                 "            {\n"
                 "            }\n"
                 "        }\n"
@@ -180,6 +184,8 @@ namespace BZROpenShim
 
         inline std::string GhostMaterialScript()
         {
+            const std::string vs_rtsghost = OgreProgramName("openshim_rtsghost_vs", GhostShaderSource());
+            const std::string ps_rtsghost = OgreProgramName("openshim_rtsghost_ps", GhostShaderSource());
             const auto number = [](float value) {
                 char buffer[32] = {};
                 std::snprintf(buffer, sizeof(buffer), "%.3f", value);
@@ -190,7 +196,7 @@ namespace BZROpenShim
                 "            depth_write off\n"
                 "            depth_check on\n";
             std::string out = std::string(kAssetMarker) + " v1: RTS build ghost materials (generated; do not edit).\n"
-                "vertex_program openshim_rtsghost_vs hlsl\n"
+                "vertex_program " + vs_rtsghost + " hlsl\n"
                 "{\n"
                 "    source " + kGhostShaderFile + "\n"
                 "    target vs_4_0\n"
@@ -201,7 +207,7 @@ namespace BZROpenShim
                 "    }\n"
                 "}\n"
                 "\n"
-                "fragment_program openshim_rtsghost_ps hlsl\n"
+                "fragment_program " + ps_rtsghost + " hlsl\n"
                 "{\n"
                 "    source " + kGhostShaderFile + "\n"
                 "    target ps_4_0\n"
@@ -223,10 +229,10 @@ namespace BZROpenShim
                     "        pass\n"
                     "        {\n"
                     "            lighting off\n" + states +
-                    "            vertex_program_ref openshim_rtsghost_vs\n"
+                    "            vertex_program_ref " + vs_rtsghost + "\n"
                     "            {\n"
                     "            }\n"
-                    "            fragment_program_ref openshim_rtsghost_ps\n"
+                    "            fragment_program_ref " + ps_rtsghost + "\n"
                     "            {\n"
                     "                param_named tint float4 " + rgba + "\n"
                     "            }\n"

@@ -8,6 +8,13 @@ built on one stands down unless ReferenceBuild::LiteralAddressesApply() says the
 running exe is the reference build. This check keeps the count from growing:
 every (file, literal) pair must be listed in scripts/engine_literal_allowlist.txt.
 
+Byte arrays are scanned too: in a brace initializer of byte literals ({0x68, 0x18,
+0x3C, 0x87, 0x00}), every 4 consecutive bytes are decoded little-endian, and an
+in-image value counts as an address spelled as bytes (a push imm32 or disp32 in
+a guard or signature). Those are keyed `file:bytes:0xVALUE` in the same allowlist.
+Some windows are coincidental byte runs; the existing ones are allowlisted, and
+a new one should be checked by hand (build guard bytes from a bound address).
+
 Comments and string/char literals are not scanned. Values that are masks or
 round bounds rather than addresses (NON_ADDRESS below, reviewed by hand) are
 skipped. Stdlib only.
@@ -24,10 +31,16 @@ IMAGE_LO = 0x00401000  # first byte of .text
 IMAGE_HI = 0x0290F000  # SizeOfImage end (.rsrc)
 EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc"}
 SCAN_DIRS = ("src", "include")
+EXCLUDE_DIRS = ("include/nlohmann/",)  # vendored third-party code
+BYTES_TAG = ":bytes"
 HINT = ("add a patches.json engine_addresses/resolves row and use BindEngineRows "
         "(or ResolveNamedAddress) instead of a literal")
+BYTES_HINT = ("build these guard/signature bytes from a bound address at runtime "
+              "instead of spelling the address as bytes")
 
 HEX = re.compile(r"(?<![\w.])0[xX]([0-9A-Fa-f]{6,8})(?:[uUlL]{0,3})(?![\w.])")
+BYTE = re.compile(r"0[xX]([0-9A-Fa-f]{1,2})[uU]?")
+BRACES = re.compile(r"\{([^{}]*)\}")
 
 
 # In-range values that are not engine addresses, each reviewed by hand.
@@ -112,13 +125,33 @@ def scan(repo):
             if path.suffix.lower() not in EXTENSIONS or not path.is_file():
                 continue
             rel = path.relative_to(repo).as_posix()
+            if rel.startswith(EXCLUDE_DIRS):
+                continue
             code = strip_comments_and_strings(path.read_text(encoding="utf8", errors="replace"))
             for lineno, line in enumerate(code.splitlines(), 1):
                 for m in HEX.finditer(line):
                     value = int(m.group(1), 16)
                     if IMAGE_LO <= value < IMAGE_HI and not is_non_address(value):
                         found.setdefault((rel, value), lineno)
+            for value, lineno in scan_byte_arrays(code):
+                found.setdefault((rel + BYTES_TAG, value), lineno)
     return found
+
+
+def scan_byte_arrays(code):
+    """Yield (value, line) for 4-byte little-endian windows of byte-literal
+    initializers that decode to an in-image, non-mask value."""
+    for block in BRACES.finditer(code):
+        items = [item.strip() for item in block.group(1).split(",") if item.strip()]
+        values = [int(m.group(1), 16) if (m := BYTE.fullmatch(item)) else None for item in items]
+        line = code.count("\n", 0, block.start()) + 1
+        for i in range(len(values) - 3):
+            window = values[i:i + 4]
+            if None in window:
+                continue
+            value = window[0] | window[1] << 8 | window[2] << 16 | window[3] << 24
+            if IMAGE_LO <= value < IMAGE_HI and not is_non_address(value):
+                yield value, line
 
 
 def read_allowlist(path):
@@ -139,6 +172,8 @@ def write_allowlist(path, entries):
         "# Do not add entries: move the address into scripts/patches.json and bind it with\n"
         "# HookEngine::BindEngineRows / ResolveNamedAddress. Remove entries as literals go\n"
         "# (python -I scripts/check_engine_literals.py --write).\n"
+        "# file:bytes:0xVALUE = 4 bytes of a byte-literal initializer that spell an in-image\n"
+        "# value (a push imm32/disp32 in a guard or signature, or a coincidental byte run).\n"
     )
     body = "".join(f"{rel}:0x{value:08X}\n" for rel, value in sorted(entries))
     path.write_text(header + body, encoding="utf8", newline="\n")
@@ -161,7 +196,12 @@ def main():
     new = sorted(k for k in found if k not in allowed)
     stale = sorted(k for k in allowed if k not in found)
     for rel, value in new:
-        print(f"{rel}:{found[(rel, value)]}: new engine-address literal 0x{value:08X}: {HINT}")
+        line = found[(rel, value)]
+        if rel.endswith(BYTES_TAG):
+            print(f"{rel[:-len(BYTES_TAG)]}:{line}: byte-array initializer spells engine address "
+                  f"0x{value:08X}: {BYTES_HINT}")
+        else:
+            print(f"{rel}:{line}: new engine-address literal 0x{value:08X}: {HINT}")
     for rel, value in stale:
         print(f"{rel}: allowlist entry 0x{value:08X} no longer appears; remove it "
               f"(python -I scripts/check_engine_literals.py --write)")
