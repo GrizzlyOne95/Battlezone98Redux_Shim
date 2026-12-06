@@ -40,6 +40,7 @@
 #include "ogre_entity_liveness.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "tracked_vehicle_class.h"
 
 #include <Windows.h>
@@ -2259,7 +2260,12 @@ namespace BZROpenShim
         g_loggedRejects.clear();
         g_frame = 0;
         g_active.store(true, std::memory_order_release);
-        LogShimA(LogLevel::Info, kComponent, "[GPUSKIN] enabled for mission generation %u", g_generation);
+        // Lobby-preview scene rebuilds re-enable this many times a second.
+        static LogRateLimit s_EnableLog;
+        unsigned dropped = 0;
+        if (s_EnableLog.Allow(GetTickCount64(), 5000, dropped))
+            LogShimA(LogLevel::Info, kComponent, "[GPUSKIN] enabled for mission generation %u (%u earlier generations not logged)",
+                     g_generation, dropped);
     }
 
     // A material owner may clone an already-skinned material to change only
