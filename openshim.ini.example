@@ -3868,6 +3868,17 @@ TurboTolerance = 0.9
 ; Accepted: boolean. Default: OFF.
 NoDamageSlowdown = 0
 
+; Game speed: how fast game time runs against real time in single-player
+; missions (Options > Gameplay > Game Speed). Each frame's real interval is
+; scaled before the engine measures it, so timers, physics and AI all follow.
+; The engine caps one frame at 200 ms of game time, so at 4x the frame rate
+; must stay above 20 fps (above 10 fps at 2x) to reach the full speed; below
+; that the game runs slower than chosen. The shell, loading screens and network
+; games always run at 1.0. Changes apply live. Single player only.
+; Accepted: 0.25 to 4 (the menu offers 0.5, 1.0, 1.5, 2.0, 3.0, 4.0).
+; Default: 1.0 (stock).
+GameSpeed = 1.0
+
 ; Native stock headlight control. These change only local Ogre lights, so they
 ; also run in network games.
 ; Kept under [SinglePlayer] so existing openshim.ini files keep their values.

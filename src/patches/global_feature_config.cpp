@@ -849,7 +849,9 @@ namespace BZROpenShim
             { "ConstructorRemoteBuild", FeatureTier::SinglePlayer,
               nullptr, &RefreshConstructorRemoteBuildFixState },
             // Rewrites the float sim step every frame (precise_timestep.cpp);
-            // peers integrate the stock step, so it stands down online.
+            // peers integrate the stock step, so it stands down online. The
+            // same refresh gates [SinglePlayer] GameSpeed, which shares the
+            // wrapper.
             { "PreciseTimestep", FeatureTier::SinglePlayer,
               nullptr, &RefreshPreciseTimestepState },
             // Defers AttackTask's NearestVehicle scan to its readers. Shown
@@ -1008,6 +1010,7 @@ namespace BZROpenShim
             ReloadLaserSightConfig();
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();
+            ReloadGameSpeedConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();

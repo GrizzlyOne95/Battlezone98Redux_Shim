@@ -1943,6 +1943,8 @@ namespace BZROpenShim
         void RefreshTugCargoPostLoadFixState();
         void RefreshConstructorRecycleStaleTargetFixState();
         void RefreshPreciseTimestepState();
+        // Re-reads [SinglePlayer] GameSpeed (precise_timestep.cpp); main thread.
+        void ReloadGameSpeedConfig();
         void RefreshAttackTaskLazyNearestState();
         void RefreshHowitzerUndeployedRetaliationFixState();
         void RefreshConstructorRemoteBuildFixState();

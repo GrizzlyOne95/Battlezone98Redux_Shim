@@ -16,6 +16,7 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
 | ASCII BZN comma-decimal reader | smoke:mission |
 | Multiplayer OpenShim version handshake | manual:Multiplayer |
 | Per-faction construction blobs and faction engine flames | assert:flame-check |

@@ -3,6 +3,7 @@
 // matches the compiled text, and lookups fall back to English instead of
 // blank. Docs/OPTIONS_UI_LOCALIZATION.md.
 #include "bool_token.h"
+#include "game_speed_policy.h"
 #include "options_ui_l10n.h"
 #include "test_check.h"
 
@@ -282,6 +283,18 @@ static void CheckTweakedRows()
     OpenShimTest::Require(raw != nullptr, "Raw Mouse Input row exists");
     Check(Registry::ShimSettingIndexFromText(*raw, "true") == 0, "on/off true reads On");
     Check(Registry::ShimSettingIndexFromText(*raw, "off") == 1, "on/off off reads Off");
+
+    // Game Speed matches numerically: 0.5 / 1.0 / 1.5 / 2.0 / 3.0 / 4.0.
+    const auto* speed = FindRow("Game Speed");
+    OpenShimTest::Require(speed != nullptr, "Game Speed row exists");
+    Check(Registry::ShimSettingIndexFromText(*speed, "2") == 3, "GameSpeed 2 reads 2x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "1.50") == 2, "GameSpeed 1.50 reads 1.5x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "1") == 1, "GameSpeed 1 reads 1x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "4x") == 5, "GameSpeed 4x reads 4x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "0.25") == 0, "GameSpeed 0.25 shows nearest 0.5x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "2.6") == 4, "GameSpeed 2.6 shows nearest 3x");
+    Check(Registry::ShimSettingIndexFromText(*speed, "9") == 1, "out-of-range GameSpeed shows 1x (the feature runs 1x)");
+    Check(Registry::ShimSettingIndexFromText(*speed, "fast") == 1, "invalid GameSpeed shows 1x");
 
     // Destruction Chunks: one row drives FractureOnePiece, ChunkMeshes and
     // FracturePerPart. Off / Stock / Whole Hull / Per Part, default Whole Hull.
