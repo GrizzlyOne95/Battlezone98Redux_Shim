@@ -84,6 +84,16 @@ try {
         $missionNames += $i.Name
     }
     Write-Host "[meshretry] copied $(($observerFiles | ForEach-Object Name) -join ', ') into $missionRoot (removed after the run)"
+    # The flood needs the engine's mesh preload to fail first (it leaves a
+    # placeholder material that every later build throws on). The preload only
+    # covers classes loaded with the mission, so the deployed copy of the map
+    # makes the player craft an "observer", as when an MP player runs out of
+    # lives. A Lua BuildObject at Start() runs after the preload and is too late.
+    $bznLive = Join-Path $missionRoot 'lcbench.bzn'
+    $bznText = [IO.File]::ReadAllText($bznLive)
+    $bznNew = [regex]::Replace($bznText, '(PrjID \[1\] =\r?\n)player(\r?\n)', '${1}observer${2}', 1)
+    if ($bznNew -eq $bznText) { throw 'could not make the lcbench.bzn player an observer' }
+    [IO.File]::WriteAllText($bznLive, $bznNew)
 
     $t0 = Get-Date
     $p = Start-BZRGameProcess -FilePath $gameExe -ArgumentList 'lcbench.bzn' -WorkingDirectory $GameRoot -PassThru

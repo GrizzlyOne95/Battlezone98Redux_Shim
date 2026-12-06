@@ -18,12 +18,20 @@ local done = false
 
 function Start()
     print("[LCMESH] START")
+    -- The engine preloads the mesh of every class whose ODF loads between
+    -- mission setup and the mesh preload. The failed preload is what leaves
+    -- later builds throwing (community night 2026-12-05); without it Ogre falls
+    -- back to its default material and the build succeeds. Loading the class
+    -- here (build + remove) gets "observer" into that preload.
+    local h = BuildObject("observer", 1, SetVector(0, 0, 0))
+    if h then RemoveObject(h) end
+    print("[LCMESH] observer class loaded in Start: " .. tostring(h))
 end
 
 function Update()
     if done then return end
     frames = frames + 1
-    if not built then
+    if not built and GetTime() >= 3 then
         built = true
         local player = GetPlayerHandle()
         local pos = player and GetPosition(player) or SetVector(0, 0, 0)
