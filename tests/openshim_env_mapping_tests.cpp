@@ -568,6 +568,24 @@ namespace
         }
     }
 
+    // Numeric keys pass through verbatim; the reader in terrain_native_hd.inl
+    // parses and range-checks them.
+    void TestTerrainFilteringNumbers()
+    {
+        for (const auto& [name, key, value] : {std::tuple<const char*, const char*, const char*>{"OPENSHIM_TERRAIN_ANISOTROPY", "TerrainAnisotropy", "16"},
+                                               std::tuple<const char*, const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_MIN_ROUGHNESS", "TerrainPaintMinRoughness", "0.45"}})
+        {
+            FakeIni ini;
+            FakeEnv env;
+            Check(IsCaptureOverrideName(name), "terrain filtering env is a capture override");
+            Check(Lookup(name, &ini, env) == "<unset>", "absent terrain filtering key is not mapped");
+            ini.Set("Terrain", key, value);
+            Check(Lookup(name, &ini, env) == value, "saved terrain filtering value passes through");
+            env.values[name] = "0";
+            Check(Lookup(name, &ini, env) == "0", "env overrides saved terrain filtering value");
+        }
+    }
+
     void TestEmptyNamesPassThrough()
     {
         FakeIni ini;
@@ -624,6 +642,7 @@ int main()
     TestTerrainPaintLivePrecedence();
     TestTerrainIceParallaxPrecedence();
     TestTerrainPaintShadingPrecedence();
+    TestTerrainFilteringNumbers();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 
