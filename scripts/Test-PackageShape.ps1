@@ -183,6 +183,7 @@ if ($Layout -eq 'Suite') {
     # install_linux.sh -- those refuse a bundle that fails any of these.
     $companions = [ordered]@{
         'scripts\patches.json'                        = 'the patch address table'
+        'scripts\early_addresses.ini'                 = 'the early (DllMain) address table'
         'openshim.ini'                                = 'the shipped player config'
         'openshim.ini.example'                        = 'the documented config'
         'net.ini'                                     = 'the network config'

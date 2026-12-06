@@ -44,7 +44,8 @@ $pairs = @(
     @{ Source = Join-Path $repoRoot "bin\$Configuration\winmm.dll";            Target = Join-Path $GameDir 'winmm.dll';            Project = 'BZROpenShim.vcxproj' },
     @{ Source = Join-Path $repoRoot "bin\$Configuration\bzloader.dll";         Target = Join-Path $GameDir 'bzloader.dll';         Project = 'BZLoader.vcxproj' },
     @{ Source = Join-Path $repoRoot "bin\$Configuration\plugins\openshim.dll"; Target = Join-Path $GameDir 'plugins\openshim.dll'; Project = 'Plugin_OpenShim.vcxproj' },
-    @{ Source = Join-Path $repoRoot 'scripts\patches.json';                     Target = Join-Path $GameDir 'openshim\patches.json' }
+    @{ Source = Join-Path $repoRoot 'scripts\patches.json';                     Target = Join-Path $GameDir 'openshim\patches.json' },
+    @{ Source = Join-Path $repoRoot 'scripts\early_addresses.ini';              Target = Join-Path $GameDir 'openshim\early_addresses.ini' }
 )
 
 # Renderer resources move with the DLL by the same rule as patches.json: a new
@@ -150,6 +151,14 @@ foreach ($group in 'patches', 'globals', 'static_pointers') {
 
 if ($missing.Count -gt 0) {
     throw "Deployed patches.json is missing: $($missing -join ', ')"
+}
+
+# The early-address INI is generated from patches.json; the DLL reads it before
+# patches.json loads, so a stale copy must fail loudly too.
+$repoEarly = Join-Path $repoRoot 'scripts\early_addresses.ini'
+$gameEarly = Join-Path $GameDir 'openshim\early_addresses.ini'
+if ((Get-FileHash -LiteralPath $repoEarly -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $gameEarly -Algorithm SHA256).Hash) {
+    throw "Deployed early_addresses.ini differs from the repo copy: $gameEarly"
 }
 
 # Deploy the OpenShim-owned Enhanced renderer resources (winmm.dll and these

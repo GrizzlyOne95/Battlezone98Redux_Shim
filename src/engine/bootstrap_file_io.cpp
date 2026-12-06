@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "bootstrap_file_io.h"
+#include "early_addresses.h"
 #include "game_log_path.h"
 #include "reference_build.h"
 
@@ -161,9 +162,8 @@ namespace BZROpenShim::BootstrapFileIo
             g_ProviderExceptions.fetch_add(1, std::memory_order_relaxed);
         }
 
-        bool PatchPushStringOperand(uintptr_t instructionAddress,
-                                    uintptr_t expectedStringAddress,
-                                    const char* replacement)
+        // The caller has matched the whole `68 <string VA> ...` guard first.
+        bool PatchPushStringOperand(uintptr_t instructionAddress, const char* replacement)
         {
             if (!replacement)
                 return false;
@@ -172,8 +172,6 @@ namespace BZROpenShim::BootstrapFileIo
             {
                 auto* instruction = reinterpret_cast<uint8_t*>(instructionAddress);
                 auto* operand = reinterpret_cast<uint32_t*>(instruction + 1);
-                if (*instruction != 0x68 || *operand != expectedStringAddress)
-                    return false;
 
                 DWORD oldProtect = 0;
                 if (!VirtualProtect(operand, sizeof(*operand), PAGE_EXECUTE_READWRITE, &oldProtect))
@@ -421,25 +419,38 @@ namespace BZROpenShim::BootstrapFileIo
     {
         struct LogOperandSite
         {
-            uintptr_t instruction;
-            uintptr_t expectedString;
+            const char* row;         // early_addresses.ini row: the `68 <string VA> ...` guard
             const char* replacement;
+            EarlyAddresses::Entry entry;
         };
 
         // Push sites of the stock log names in battlezone98redux.exe (GOG
         // and the decrypted Steam image share them): BZOgreLogfile.log,
         // BZLogger.txt, crc32host.log (x2), crc32mission.log. Each write is
-        // guarded by the full `68 <expected string VA>` instruction.
-        const LogOperandSite kLogOperandSites[] = {
-            {0x00663FF6u, 0x00892050u, g_BzOgreLogPath},
-            {0x0081E864u, 0x008A1EE0u, g_BzLoggerPath},
-            {0x00743E55u, 0x0089A794u, g_Crc32HostLogPath},
-            {0x0079631Fu, 0x0089A794u, g_Crc32HostLogPath},
-            {0x00743109u, 0x0089A760u, g_Crc32MissionLogPath},
+        // guarded by the row's whole guard, which starts with the full
+        // `68 <expected string VA>` instruction.
+        LogOperandSite g_LogOperandSites[] = {
+            {"EarlyLogSiteBzOgreLog", g_BzOgreLogPath, {}},
+            {"EarlyLogSiteBzLogger", g_BzLoggerPath, {}},
+            {"EarlyLogSiteCrc32Host1", g_Crc32HostLogPath, {}},
+            {"EarlyLogSiteCrc32Host2", g_Crc32HostLogPath, {}},
+            {"EarlyLogSiteCrc32Mission", g_Crc32MissionLogPath, {}},
         };
         constexpr int kLogOperandSiteCount =
-            static_cast<int>(sizeof(kLogOperandSites) / sizeof(kLogOperandSites[0]));
+            static_cast<int>(sizeof(g_LogOperandSites) / sizeof(g_LogOperandSites[0]));
         bool g_LogOperandApplied[kLogOperandSiteCount] = {};
+
+        // All or nothing: a missing row stands the whole redirect down.
+        bool LookupLogOperandSites()
+        {
+            for (LogOperandSite& site : g_LogOperandSites)
+            {
+                if (!EarlyAddresses::Lookup(site.row, site.entry) ||
+                    site.entry.pattern.size() < 5 || site.entry.pattern[0] != 0x68)
+                    return false;
+            }
+            return true;
+        }
 
         // Imported by the exe from MSVCR120 and called exactly once, by the
         // CRT startup (GOG 0x0083EE7C, `call [0x008696EC]`), right after
@@ -471,9 +482,10 @@ namespace BZROpenShim::BootstrapFileIo
             {
                 if (!g_LogOperandApplied[i])
                 {
-                    const LogOperandSite& site = kLogOperandSites[i];
-                    g_LogOperandApplied[i] = PatchPushStringOperand(
-                        site.instruction, site.expectedString, site.replacement);
+                    const LogOperandSite& site = g_LogOperandSites[i];
+                    g_LogOperandApplied[i] =
+                        EarlyAddresses::MatchesAt(site.entry) &&
+                        PatchPushStringOperand(site.entry.address, site.replacement);
                 }
                 applied += g_LogOperandApplied[i] ? 1 : 0;
             }
@@ -569,12 +581,12 @@ namespace BZROpenShim::BootstrapFileIo
         // bytes at the same addresses, but at process attach it is still
         // SteamStub ciphertext, so every guarded write misses and is retried
         // from the post-decrypt CRT-startup seam below.
-        // The operand sites are literal addresses of the reference build.
-        if (!ReferenceBuild::LiteralAddressesApply())
+        // The operand sites are early_addresses.ini rows for this exe's link stamp.
+        if (!LookupLogOperandSites())
         {
-            Report("[BUILD] Log path redirect (exe operands) stands down: its addresses are written "
-                   "into OpenShim's code for Redux %s and this exe is linked 0x%08X",
-                   ReferenceBuild::kLabel, static_cast<unsigned>(ReferenceBuild::RunningExeStamp()));
+            Report("[BUILD] Log path redirect (exe operands) stands down: early_addresses.ini has "
+                   "no complete set of log-site rows for the exe linked 0x%08X",
+                   static_cast<unsigned>(ReferenceBuild::RunningExeStamp()));
             return;
         }
         const int applied = ApplyPendingLogOperands();

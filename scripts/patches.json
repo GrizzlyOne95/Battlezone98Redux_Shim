@@ -9218,6 +9218,111 @@
       "address": "0x008ED0DC",
       "kind": "data",
       "identity": "float preview camera z distance: FUN_0067d4d3 line 31 sets it to boundingRadius*2, FUN_0067ccf0 line 19 places the camera at (0, 1, it); operand at 0x0067D5D5."
+    },
+    {
+      "name": "EarlyCliDelimiter",
+      "address": "0x008F068C",
+      "kind": "data",
+      "early": true,
+      "identity": "ProcessCommandLine's private strtok delimiter set \" ,\t\" (20 2C 09 00) in .data, which SteamStub never encrypts. cli_multiparam_parser.cpp rewrites it to \" \t\" so a comma no longer ends a token. Early row: read from DllMain before patches.json loads, through early_addresses.ini."
+    },
+    {
+      "name": "EarlyCliFirstTokenSite",
+      "address": "0x007D5156",
+      "expected": "68 8C 06 8F 00 8B 4D 08 51 FF 15 CC 94 86 00",
+      "early": true,
+      "identity": "ProcessCommandLine first strtok(cmdline, delims): push offset delimiters, mov ecx,[ebp+8], push ecx, call ds:[strtok IAT]. The guard spans the push and the IAT displacement so it cannot land on an unrelated push of the same constant. Best-effort corroboration only: SteamStub ciphertext at DllMain reads as unverified. Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyCliNextTokenSite",
+      "address": "0x007D5FD1",
+      "expected": "68 8C 06 8F 00 6A 00 FF 15 CC 94 86 00",
+      "early": true,
+      "identity": "ProcessCommandLine loop strtok(NULL, delims): push offset delimiters, push 0, call ds:[strtok IAT]. Best-effort corroboration like EarlyCliFirstTokenSite. Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyCliShellmapFormatSite",
+      "address": "0x007D5600",
+      "expected": "68 80 0E 8A 00 B9 01 00 00 00",
+      "early": true,
+      "identity": "The -shellmap handler's push offset of the comma-bearing \":%d,%d\" sscanf format, which contradicts the strtok delimiter set. Best-effort corroboration (proves the grammar is still present). Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyCliShellmapFormat",
+      "address": "0x008A0E80",
+      "kind": "data",
+      "early": true,
+      "identity": "The \":%d,%d\" sscanf format string the -shellmap handler pushes (EarlyCliShellmapFormatSite). Read-only corroboration. Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyLogSiteBzOgreLog",
+      "address": "0x00663FF6",
+      "expected": "68 50 20 89 00 8D 4D D4",
+      "early": true,
+      "identity": "Push of the \"BZOgreLogfile.log\" name (string at 0x00892050); bootstrap_file_io.cpp rewrites the push operand to the redirected log path. Rewritten at runtime, so never compare this row's bytes against live memory after attach. Early row (DllMain / CRT seam, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyLogSiteBzLogger",
+      "address": "0x0081E864",
+      "expected": "68 E0 1E 8A 00 B9 ?? ?? ?? ??",
+      "early": true,
+      "identity": "Push of the \"BZLogger.txt\" name (string at 0x008A1EE0); operand rewritten by bootstrap_file_io.cpp to the redirected path. Early row, rewritten at runtime."
+    },
+    {
+      "name": "EarlyLogSiteCrc32Host1",
+      "address": "0x00743E55",
+      "expected": "68 94 A7 89 00 E8 ?? ?? ?? ?? 83 C4 04",
+      "early": true,
+      "identity": "First push of the \"crc32host.log\" name (string at 0x0089A794); operand rewritten by bootstrap_file_io.cpp. Early row, rewritten at runtime."
+    },
+    {
+      "name": "EarlyLogSiteCrc32Host2",
+      "address": "0x0079631F",
+      "expected": "68 94 A7 89 00 E8 ?? ?? ?? ?? 83 C4 04",
+      "early": true,
+      "identity": "Second push of the \"crc32host.log\" name (string at 0x0089A794); operand rewritten by bootstrap_file_io.cpp. Early row, rewritten at runtime."
+    },
+    {
+      "name": "EarlyLogSiteCrc32Mission",
+      "address": "0x00743109",
+      "expected": "68 60 A7 89 00 E8 ?? ?? ?? ?? 83 C4 04",
+      "early": true,
+      "identity": "Push of the \"crc32mission.log\" name (string at 0x0089A760); operand rewritten by bootstrap_file_io.cpp. Early row, rewritten at runtime."
+    },
+    {
+      "name": "EarlyBackendConfigFileLoadIat",
+      "address": "0x00869D08",
+      "kind": "data",
+      "early": true,
+      "identity": "IAT slot of Ogre::ConfigFile::load in the exe's OgreMain import. startup_backend_seam.cpp checks it still binds OgreMain's export, then repoints it at the transport hook. Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyBackendStartupCfgLoadCall",
+      "address": "0x006640E4",
+      "expected": "FF 15 08 9D 86 00 C6 45 FC 0B",
+      "early": true,
+      "identity": "The one startup call through the ConfigFile::load IAT slot (call ds:[EarlyBackendConfigFileLoadIat]); its return address (+6) is the only caller the backend transport gate acts on. Early row (read through early_addresses.ini)."
+    },
+    {
+      "name": "EarlyBackendOgreCfgMarker",
+      "address": "0x00892030",
+      "kind": "data",
+      "early": true,
+      "identity": "\"Ogre.cfg\" string in .rdata, a plaintext layout anchor for the backend seam (SteamStub never encrypts .rdata). Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyEditorOverViewRegister",
+      "address": "0x0058755E",
+      "expected": "6A 01 6A 03 8B 4D F0 E8 D6 F3 F2 FF",
+      "early": true,
+      "identity": "OverView::OverView -> AddView(view 3, priority 1): push 1, push 3, mov ecx,[ebp-0x10], call DisplayInterface::AddView. editor_view_order.cpp rewrites the priority byte (offset 1) to 0, so never compare this row's bytes against live memory after attach. Early row (DllMain, early_addresses.ini)."
+    },
+    {
+      "name": "EarlyEditorControlPanelRegister",
+      "address": "0x0049F95C",
+      "expected": "6A 00 6A 03 8B 4D F0 E8 D8 6F 01 00",
+      "early": true,
+      "identity": "ControlPanel ctor -> AddView(view 3, priority 0): same sequence as EarlyEditorOverViewRegister. editor_view_order.cpp rewrites the priority byte (offset 1) to 1. Early row, rewritten at runtime."
     }
   ],
   "module_addresses": [

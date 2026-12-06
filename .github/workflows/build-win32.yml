@@ -60,6 +60,7 @@ jobs:
             bin/Release/plugins/openshim.dll
             bin/Release/plugins/openshim.pdb
             scripts/patches.json
+            scripts/early_addresses.ini
             openshim.ini
             openshim.ini.example
             net.ini
