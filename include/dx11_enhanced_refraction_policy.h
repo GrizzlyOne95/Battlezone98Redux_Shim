@@ -267,7 +267,7 @@ namespace BZROpenShim
 
         // RED Field shell: vertices pushed out along the normal by this
         // fraction of the mesh bounding radius.
-        constexpr float kShellInflateFraction = 0.12f;
+        constexpr float kShellInflateFraction = 0.03f;
 
         // Renderable custom parameter the mesh shaders read (inflate, strength,
         // seed, 0). LocalDamage owns 1400..1410.

@@ -54,9 +54,9 @@ namespace BZROpenShim::RefractionMeshAssets
         using namespace RefractionPolicy;
         const std::string maxDistance = std::to_string(kMaxDistance);
         const std::string fadeStart = std::to_string(kMaxDistance * kFadeStartFraction);
-        return std::string(kAssetMarker) + " v2: refraction mesh, SM4 (generated; do not edit).\n" +
+        return std::string(kAssetMarker) + " v3: refraction mesh, SM4 (generated; do not edit).\n" +
 R"HLSL(// unitParams (Renderable custom parameter): x inflate along the normal
-// (mesh units), y strength 0..1, z seed 0..1.
+// (mesh units), y strength 0..1, z seed 0..1, w bounding radius (mesh units).
 void refract_mesh_vertex(
     in float4 iPosition : POSITION,
     in float3 iNormal : NORMAL,
@@ -171,8 +171,8 @@ void refract_cloak_fragment(
     float2 pixel = iPosition.xy;
     float t = timeValue;
     float seed = unitParams.z;
-    float2 hull = HullPlane(vObjPos, vObjNormal);
-    float2 flow = Flow(hull * 0.9 + seed * 31.0, t * 1.1);
+    float2 hull = HullPlane(vObjPos, vObjNormal) * (8.0 / max(unitParams.w, 0.5));
+    float2 flow = Flow(hull * 0.6 + seed * 31.0, t * 1.1);
     float2 bend = n.xy * float2(1.0, -1.0) * (4.0 + 8.0 * rim);
     float2 offsetPx = (bend + flow * (3.0 + 4.0 * rim)) * strength;
     float2 split = normalize(offsetPx + float2(1e-3, 0.0)) * (1.5 + 2.5 * rim) * strength;
@@ -187,7 +187,7 @@ void refract_cloak_fragment(
     waver *= 1.0 - 0.6 * step(0.9, Hash21(float2(slot, seed * 7.0)));
 
     // Scan bands climbing the hull.
-    float band = frac(vObjPos.y * 0.6 - t * 0.9 + seed);
+    float band = frac(vObjPos.y * (3.0 / max(unitParams.w, 0.5)) - t * 0.9 + seed);
     band = smoothstep(0.0, 0.08, band) * (1.0 - smoothstep(0.08, 0.3, band));
     float fine = 0.5 + 0.5 * sin(pixel.y * 1.6 + t * 20.0);
 
@@ -222,20 +222,20 @@ void refract_red_fragment(
     float2 pixel = iPosition.xy;
     float t = timeValue;
     float seed = unitParams.z;
-    float2 hull = HullPlane(vObjPos, vObjNormal);
+    float2 hull = HullPlane(vObjPos, vObjNormal) * (8.0 / max(unitParams.w, 0.5));
 
-    float2 haze = Flow(hull * 0.7 + float2(0.0, -t * 1.2) + seed * 17.0, t * 1.3);
-    float2 offsetPx = (haze * 3.0 + n.xy * float2(1.0, -1.0) * rim * 6.0) * strength;
+    float2 haze = Flow(hull * 0.4 + float2(0.0, -t * 1.2) + seed * 17.0, t * 1.3);
+    float2 offsetPx = (haze * 2.0 + n.xy * float2(1.0, -1.0) * rim * 4.0) * strength;
     float slot = floor(t * 10.0);
     float glitch = step(0.94, Hash21(float2(slot, seed * 13.0)));
     offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength;
     float3 scene = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).rgb;
 
     float pulse = 0.8 + 0.2 * sin(t * 2.6 + seed * 6.28);
-    float3 hex = Hex(hull * 1.3);
+    float3 hex = Hex(hull);
     float lattice = smoothstep(0.40, 0.48, hex.x);
     float cell = step(0.82, Hash21(hex.yz + floor(t * 2.0 + seed * 5.0)));
-    float sweep = frac(vObjPos.y * 0.25 - t * 0.5 + seed);
+    float sweep = frac(vObjPos.y * (1.0 / max(unitParams.w, 0.5)) - t * 0.5 + seed);
     sweep = exp(-pow((sweep - 0.5) / 0.06, 2.0));
 
     float3 deep = float3(0.85, 0.08, 0.04);
@@ -251,10 +251,30 @@ void refract_red_fragment(
 )HLSL";
     }
 
+    // Ogre's microcode cache is keyed by program name, and its fingerprint
+    // covers only the mod's shader files, not these generated ones: a program
+    // that keeps its name keeps its old bytecode after a shader edit. The
+    // names therefore carry a hash of the shader text.
+    inline std::string ProgramTag()
+    {
+        std::uint32_t hash = 2166136261u;
+        for (const unsigned char c : ShaderSource())
+            hash = (hash ^ c) * 16777619u;
+        static const char kHex[] = "0123456789abcdef";
+        char text[8] = {};
+        for (int i = 7; i >= 0; --i, hash >>= 4)
+            text[i] = kHex[hash & 0xFu];
+        return std::string(text, 8);
+    }
+
     inline std::string MaterialScript()
     {
         const std::string custom = std::to_string(RefractionPolicy::kMeshCustomParameter);
-        const auto fragmentProgram = [&](const char* name, const char* entry) {
+        const std::string tag = ProgramTag();
+        const std::string vertexName = "OpenShim/Refraction/MeshVP_" + tag;
+        const std::string cloakName = "OpenShim/Refraction/CloakFP_" + tag;
+        const std::string redName = "OpenShim/Refraction/RedFieldFP_" + tag;
+        const auto fragmentProgram = [&](const std::string& name, const char* entry) {
             return std::string("fragment_program ") + name + " hlsl\n"
                 "{\n"
                 "    source " + kShaderFile + "\n"
@@ -269,12 +289,11 @@ void refract_red_fragment(
                 "}\n"
                 "\n";
         };
-        const auto material = [&](const char* name, const char* fragment) {
-            const std::string programs = std::string(
-                "            vertex_program_ref OpenShim/Refraction/MeshVP\n"
+        const auto material = [&](const char* name, const std::string& fragment) {
+            const std::string programs = "            vertex_program_ref " + vertexName + "\n"
                 "            {\n"
                 "            }\n"
-                "            fragment_program_ref ") + fragment + "\n"
+                "            fragment_program_ref " + fragment + "\n"
                 "            {\n"
                 "            }\n";
             return std::string("material ") + name + "\n"
@@ -310,8 +329,8 @@ void refract_red_fragment(
                 "}\n"
                 "\n";
         };
-        return std::string(kAssetMarker) + " v2: refraction mesh materials (generated; do not edit).\n"
-            "vertex_program OpenShim/Refraction/MeshVP hlsl\n"
+        return std::string(kAssetMarker) + " v3: refraction mesh materials (generated; do not edit).\n"
+            "vertex_program " + vertexName + " hlsl\n"
             "{\n"
             "    source " + kShaderFile + "\n"
             "    target vs_4_0\n"
@@ -324,9 +343,9 @@ void refract_red_fragment(
             "    }\n"
             "}\n"
             "\n" +
-            fragmentProgram("OpenShim/Refraction/CloakFP", "refract_cloak_fragment") +
-            fragmentProgram("OpenShim/Refraction/RedFieldFP", "refract_red_fragment") +
-            material(kCloakMaterial, "OpenShim/Refraction/CloakFP") +
-            material(kRedFieldMaterial, "OpenShim/Refraction/RedFieldFP");
+            fragmentProgram(cloakName, "refract_cloak_fragment") +
+            fragmentProgram(redName, "refract_red_fragment") +
+            material(kCloakMaterial, cloakName) +
+            material(kRedFieldMaterial, redName);
     }
 }

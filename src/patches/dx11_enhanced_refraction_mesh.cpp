@@ -55,6 +55,9 @@ namespace BZROpenShim::RefractionMesh
         constexpr char kAutodetectGroup[] = "Autodetect";
         constexpr char kTextureGroup[] = "General";
         constexpr char kTextureNamePrefix[] = "OpenShim/Refraction/SceneCopy/";
+        // Visibility flags every unit carried in the live trace; used only
+        // when a unit is first seen already hidden (flags 0).
+        constexpr uint32_t kVisibleFlagsFallback = 0x7;
 
         // Bridge root = *(GameObject+0xF0); see the policy header for the
         // proving addresses (FUN_004db100 0x004DB498 -> FUN_00680bd0).
@@ -92,6 +95,8 @@ namespace BZROpenShim::RefractionMesh
         using FnGetBool = bool(__thiscall*)(void*);
         using FnSetGroup = void(__thiscall*)(void*, uint8_t);
         using FnGetGroup = uint8_t(__thiscall*)(void*);
+        using FnSetFlags = void(__thiscall*)(void*, uint32_t);
+        using FnGetFlags = uint32_t(__thiscall*)(void*);
         using FnPointer = void*(__thiscall*)(void*);
         using FnSharedRef = const SharedPtr*(__thiscall*)(void*);
         using FnFloat = float(__thiscall*)(void*);
@@ -130,6 +135,8 @@ namespace BZROpenShim::RefractionMesh
             FnGetGroup getRenderQueueGroup = nullptr;
             FnSetBool setVisible = nullptr;
             FnGetBool getVisible = nullptr;
+            FnSetFlags setVisibilityFlags = nullptr;
+            FnGetFlags getVisibilityFlags = nullptr;
             FnPointer parentSceneNode = nullptr;
             FnSharedRef entityMesh = nullptr;
             FnFloat boundingRadius = nullptr;
@@ -173,6 +180,10 @@ namespace BZROpenShim::RefractionMesh
             std::vector<std::string> originals;
             bool castShadows = true;
             unsigned gameGroup = 0;
+            // The game hides a cloaked unit with visibility flags 0 (live
+            // trace: 0x7 -> 0 at cloak). Ours are worn only while Ogre renders.
+            uint32_t gameVisibility = 0;
+            uint32_t drawVisibility = kVisibleFlagsFallback;
             // RED Field: the shim-owned shell.
             void* shell = nullptr;
             std::string shellName; // checked again before destroyEntity
@@ -250,6 +261,8 @@ namespace BZROpenShim::RefractionMesh
             o.getRenderQueueGroup = Resolve<FnGetGroup>("?getRenderQueueGroup@MovableObject@Ogre@@UBEEXZ");
             o.setVisible = Resolve<FnSetBool>("?setVisible@MovableObject@Ogre@@UAEX_N@Z");
             o.getVisible = Resolve<FnGetBool>("?getVisible@MovableObject@Ogre@@UBE_NXZ");
+            o.setVisibilityFlags = Resolve<FnSetFlags>("?setVisibilityFlags@MovableObject@Ogre@@UAEXI@Z");
+            o.getVisibilityFlags = Resolve<FnGetFlags>("?getVisibilityFlags@MovableObject@Ogre@@UBEIXZ");
             o.parentSceneNode = Resolve<FnPointer>("?getParentSceneNode@MovableObject@Ogre@@UBEPAVSceneNode@2@XZ");
             o.entityMesh = Resolve<FnSharedRef>("?getMesh@Entity@Ogre@@QBEABV?$SharedPtr@VMesh@Ogre@@@2@XZ");
             o.boundingRadius = Resolve<FnFloat>("?getBoundingRadius@Entity@Ogre@@UBEMXZ");
@@ -291,7 +304,7 @@ namespace BZROpenShim::RefractionMesh
             g_apiAvailable = o.subEntityCount && o.subEntityAt && o.subEntityMaterialName &&
                              o.subEntitySetMaterialName && o.setCustomParameter && o.setCastShadows &&
                              o.getCastShadows && o.setRenderQueueGroup && o.getRenderQueueGroup && o.setVisible &&
-                             o.getVisible && o.parentSceneNode && o.entityMesh && o.boundingRadius && o.hasSkeleton &&
+                             o.getVisible && o.setVisibilityFlags && o.getVisibilityFlags && o.parentSceneNode && o.entityMesh && o.boundingRadius && o.hasSkeleton &&
                              o.shareSkeleton && o.createEntity && o.destroyEntity && o.attachObject &&
                              o.materialManager && o.getMaterial && o.loadResource && o.supportedTechniques &&
                              o.techniqueAt && o.passAt && o.textureUnitByName && o.setTexture && o.texturePtr &&
@@ -609,9 +622,14 @@ namespace BZROpenShim::RefractionMesh
 
         // ---- per-unit work -----------------------------------------------
 
+        // w: the Entity's bounding radius (mesh units), which sizes the
+        // shaders' hull-fixed patterns to the unit.
         void WriteUnitParameters(void* entity, float inflate, float seed)
         {
-            const float values[4] = { inflate, 1.0f, seed, 0.0f };
+            float radius = g_ogre.boundingRadius(entity);
+            if (!(radius > 0.0f) || radius > 1.0e4f)
+                radius = 0.0f;
+            const float values[4] = { inflate, 1.0f, seed, radius };
             const unsigned count = g_ogre.subEntityCount(entity);
             for (unsigned i = 0; i < count && i < kMaxSubEntities; ++i)
                 if (void* sub = g_ogre.subEntityAt(entity, i))
@@ -660,6 +678,9 @@ namespace BZROpenShim::RefractionMesh
             }
             record.castShadows = g_ogre.getCastShadows(record.entity);
             record.gameGroup = g_ogre.getRenderQueueGroup(record.entity);
+            record.gameVisibility = g_ogre.getVisibilityFlags(record.entity);
+            if (record.gameVisibility != 0)
+                record.drawVisibility = record.gameVisibility;
             const std::string material(Assets::kCloakMaterial);
             const std::string group(kAutodetectGroup);
             for (unsigned i = 0; i < count; ++i)
@@ -667,7 +688,29 @@ namespace BZROpenShim::RefractionMesh
             WriteUnitParameters(record.entity, 0.0f, record.seed);
             g_ogre.setCastShadows(record.entity, false);
             g_ogre.setRenderQueueGroup(record.entity, static_cast<uint8_t>(RefractionPolicy::kMeshRenderQueueGroup));
+            g_ogre.setVisibilityFlags(record.entity, record.drawVisibility);
             return true;
+        }
+
+        // A value other than ours is the game's latest write; a non-zero one
+        // is also what the unit wears when shown.
+        void KeepDrawVisibility(Record& record)
+        {
+            const uint32_t observed = g_ogre.getVisibilityFlags(record.entity);
+            if (observed == record.drawVisibility)
+                return;
+            record.gameVisibility = observed;
+            if (observed != 0)
+                record.drawVisibility = observed;
+            g_ogre.setVisibilityFlags(record.entity, record.drawVisibility);
+        }
+
+        void PutGameVisibilityBack(Record& record)
+        {
+            const uint32_t observed = g_ogre.getVisibilityFlags(record.entity);
+            if (observed != record.drawVisibility)
+                record.gameVisibility = observed;
+            g_ogre.setVisibilityFlags(record.entity, record.gameVisibility);
         }
 
         // Every frame: the game may re-assign a material (it becomes the new
@@ -704,6 +747,7 @@ namespace BZROpenShim::RefractionMesh
                 g_ogre.setRenderQueueGroup(record.entity, static_cast<uint8_t>(RefractionPolicy::kMeshRenderQueueGroup));
             if (g_ogre.getCastShadows(record.entity))
                 g_ogre.setCastShadows(record.entity, false);
+            KeepDrawVisibility(record);
             return true;
         }
 
@@ -726,6 +770,7 @@ namespace BZROpenShim::RefractionMesh
             const unsigned observed = g_ogre.getRenderQueueGroup(record.entity);
             record.gameGroup = RefractionPolicy::NextGameGroup(record.gameGroup, observed);
             g_ogre.setRenderQueueGroup(record.entity, static_cast<uint8_t>(record.gameGroup));
+            PutGameVisibilityBack(record);
         }
 
         bool CreateShell(Record& record)
@@ -970,6 +1015,7 @@ namespace BZROpenShim::RefractionMesh
                     if (name && Assets::IsRefractionMaterialName(*name) && !record.originals[i].empty())
                         g_ogre.subEntitySetMaterialName(sub, record.originals[i], group);
                 }
+                PutGameVisibilityBack(record);
             }
             g_stage = "idle";
         }
