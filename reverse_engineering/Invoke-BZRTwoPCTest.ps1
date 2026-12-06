@@ -403,12 +403,22 @@ try {
                 $end = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $end -and -not (Find 'fully entered lobby')) { Start-Sleep -Milliseconds 400 }
                 if (-not (Find 'fully entered lobby')) { Say 're-click Continue'; Click @(640, 619, 'C') }
             }
-            $null = WaitFor 'lounge' 'fully entered lobby' 60
+            $null = WaitFor 'lounge' 'fully entered lobby' 150   # the lobby list took >60 s on PC 1 too (2026-12-05)
             Start-Sleep -Seconds 2
             Click $UI.LoungeCreate; Start-Sleep -Milliseconds 800; Click $UI.LoungeCreate; Start-Sleep -Milliseconds 500
             Click $UI.CreateNameField; Start-Sleep -Milliseconds 300
             Send-BZRClientText $gamePid "TwoPC$Run"; Start-Sleep -Milliseconds 400
             Click $UI.CreateOkay
+            # The create clicks sometimes land while the lobby list is still streaming in and do nothing
+            # (2026-12-05, run wsdl-before8): run the create sequence once more before giving up.
+            $end = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $end -and -not (Find 'OnLobbyCreated, joined (B\d+)')) { Start-Sleep -Milliseconds 500 }
+            if (-not (Find 'OnLobbyCreated, joined (B\d+)')) {
+                Say 're-run lobby create'
+                Click $UI.LoungeCreate; Start-Sleep -Milliseconds 1200
+                Click $UI.CreateNameField; Start-Sleep -Milliseconds 300
+                Send-BZRClientText $gamePid "TwoPC$Run"; Start-Sleep -Milliseconds 400
+                Click $UI.CreateOkay
+            }
             $created = WaitFor 'created' 'OnLobbyCreated, joined (B\d+)' 45
             $lobby = $created.Groups[1].Value
             Say "LOBBY $lobby"
@@ -432,7 +442,7 @@ try {
             $null = Pc2Click '845,163,C'
             Start-Sleep -Seconds 4
             if (-not $stock) { $null = Pc2Click '640,619,C' }
-            $end = (Get-Date).AddSeconds(150); $lounge = $false   # PC 2 took 55-60 s from websocket to lobby list (2026-12-05)
+            $end = (Get-Date).AddSeconds(300); $lounge = $false   # PC 2 took 55 s to 2m51s from websocket to lobby list (2026-12-05)
             while ((Get-Date) -lt $end -and -not $lounge) {
                 $r = Get-Pc2LogHits $pc2Pid @('fully entered lobby') 0 'pc2-lounge'
                 if ($r.Hits.ContainsKey(0)) { $lounge = $true } else { Start-Sleep -Seconds 3 }
