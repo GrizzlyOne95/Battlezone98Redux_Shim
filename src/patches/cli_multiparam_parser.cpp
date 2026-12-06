@@ -88,6 +88,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <cctype>
 #include <cstdint>
@@ -259,6 +260,9 @@ namespace BZROpenShim
     void ApplyCliMultiParameterOptionFix()
     {
         if (!ReadEnabledFromUserConfig())
+            return;
+        // The delimiter and token sites are literal addresses.
+        if (!ReferenceBuild::LiteralAddressesApply("CLI multi-parameter fix"))
             return;
 
         const uint32_t version = GetGameFileVersion();

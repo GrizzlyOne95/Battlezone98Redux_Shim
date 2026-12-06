@@ -31,6 +31,7 @@
 #include "shell_screens.h"
 
 #include <windows.h>
+#include "reference_build.h"
 
 #include <cstdio>
 #include <cstring>
@@ -741,7 +742,8 @@ namespace BZROpenShim
             // Ready". The pre-lobby has to open in exactly that state, so the
             // refresh's one call site is redirected to re-enable the button
             // after the stock refresh has run.
-            if (!g_MpStatusHookInstalled)
+            // The stock refresh it chains to is a literal address.
+            if (!g_MpStatusHookInstalled && BZROpenShim::ReferenceBuild::LiteralAddressesApply("Pre-lobby MP status refresh"))
             {
                 uint32_t callSite = 0;
                 if (HookEngine::ResolveEngineAddress("MainScreenMpStatusRefreshCall", callSite) !=

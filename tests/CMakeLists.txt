@@ -125,6 +125,9 @@ if(Python3_Interpreter_FOUND)
     # Every ACTIVE_PATCHES row and patches.json patch needs a Docs/STRESS_COVERAGE.md row.
     add_test(NAME stress_coverage_manifest_check
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_stress_coverage.py")
+    # Ratchet: no new bare engine-address literals (scripts/engine_literal_allowlist.txt).
+    add_test(NAME engine_literal_ratchet
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_engine_literals.py")
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
@@ -754,6 +757,23 @@ else()
     target_compile_options(build_overlay_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 add_test(NAME build_overlay_tests COMMAND build_overlay_tests)
+
+# The one "may literal-address code run" query (reference_build.h): base,
+# overlay and unknown builds, and the single SHA-256 definition.
+add_executable(reference_build_tests
+    reference_build_tests.cpp
+    ../src/engine/build_overlay.cpp
+)
+target_include_directories(reference_build_tests PRIVATE ../include ../third_party)
+target_compile_definitions(reference_build_tests PRIVATE
+    BZR_PATCHES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches.json")
+target_compile_features(reference_build_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(reference_build_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(reference_build_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME reference_build_tests COMMAND reference_build_tests)
 
 add_executable(resolve_table_tests
     resolve_table_tests.cpp

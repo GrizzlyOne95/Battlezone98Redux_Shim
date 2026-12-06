@@ -43,6 +43,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 #include <intrin.h>
 
 #include <algorithm>
@@ -295,6 +296,9 @@ namespace BZROpenShim
             void InstallRegisterDetour()
             {
                 if (g_OrigRegister)
+                    return;
+                // The MP-builder ranges that keep MP mounts flat are literal addresses.
+                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Mod subfolders"))
                     return;
                 const uintptr_t addr = HookEngine::EngineAddress("ModSourceRegister");
                 if (addr == 0)

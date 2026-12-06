@@ -22,6 +22,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -199,6 +200,9 @@ namespace BZROpenShim
 
             bool DoInstall()
             {
+                // The "GetIndependence" name string it checks is a literal address.
+                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Lua GetIndependence guard"))
+                    return false;
                 uint32_t binding = 0, getHandle = 0, pushInteger = 0, getIndependence = 0, getObject = 0,
                          slotRow = 0;
                 if (!Bind("LuaGetIndependenceBinding", binding) || !Bind("LuaGetHandle", getHandle) ||

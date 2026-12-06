@@ -7,6 +7,7 @@
 
 #include "bootstrap_file_io.h"
 #include "game_log_path.h"
+#include "reference_build.h"
 
 #include <atomic>
 #include <cstdarg>
@@ -568,6 +569,14 @@ namespace BZROpenShim::BootstrapFileIo
         // bytes at the same addresses, but at process attach it is still
         // SteamStub ciphertext, so every guarded write misses and is retried
         // from the post-decrypt CRT-startup seam below.
+        // The operand sites are literal addresses of the reference build.
+        if (!ReferenceBuild::LiteralAddressesApply())
+        {
+            Report("[BUILD] Log path redirect (exe operands) stands down: its addresses are written "
+                   "into OpenShim's code for Redux %s and this exe is linked 0x%08X",
+                   ReferenceBuild::kLabel, static_cast<unsigned>(ReferenceBuild::RunningExeStamp()));
+            return;
+        }
         const int applied = ApplyPendingLogOperands();
         if (applied == kLogOperandSiteCount)
         {

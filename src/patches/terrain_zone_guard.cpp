@@ -39,6 +39,7 @@
 #include "shim_log.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -247,6 +248,9 @@ namespace BZROpenShim
 
             bool InstallBuild()
             {
+                // The bounds-scale constant it checks is a literal address.
+                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Terrain zone table guard"))
+                    return false;
                 uint32_t build = 0, heightZone = 0, materialZone = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "TerrainBuildZoneTables", &build },

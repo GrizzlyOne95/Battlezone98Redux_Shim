@@ -45,6 +45,7 @@
 #include "rts_placement.h"
 #include <iterator>
 #include <Windows.h>
+#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -2902,6 +2903,12 @@ namespace BZROpenShim
             static int s_bound = 0;
             if (g_ScavengerWaitFloorInstalled || s_bound < 0)
                 return;
+            // The 5.0f/0.5f constants it swaps the operand between are literal addresses.
+            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Scavenger wait floor"))
+            {
+                s_bound = -1;
+                return;
+            }
 
             if (s_bound == 0)
             {

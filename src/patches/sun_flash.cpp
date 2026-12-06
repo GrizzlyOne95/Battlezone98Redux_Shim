@@ -21,6 +21,7 @@
 #include "patcher.h"
 
 #include <Windows.h>
+#include "reference_build.h"
 
 #include <cmath>
 #include <cstdint>
@@ -227,6 +228,9 @@ namespace BZROpenShim::SunFlash
     // moved fails closed.
     bool VerifyCallSite(int maxAttempts, unsigned delayMs)
     {
+        // The call site and callee are literal addresses (sun_flash.h).
+        if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Sun flash"))
+            return false;
         if (maxAttempts < 1)
             maxAttempts = 1;
 
