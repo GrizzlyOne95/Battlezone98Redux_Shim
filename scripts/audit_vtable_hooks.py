@@ -107,8 +107,15 @@ HOOKS = [
      "HowitzerAttackApproach covers player-team howitzers only; ArtilleryProcess and ArtilleryEnemy stay stock"),
     ("ConstructionRigGetCommand", "ConstructionRigGetCommandPos", [VT("ConstructionRigVtable", 12)]),
     ("WalkerSimulate", "WalkerSimulate", [VT("WalkerVtable", 15)]),
+    ("BuildingSimulate (TechBuilding)", "BuildingSimulate", [VT("BuildingVtable", 15)],
+     "TechBuilding wraps only the plain Building copy; a techbuilding is a plain Building, and Artifact, Scrap and ScrapSilo keep the stock Simulate"),
+    ("ArmoryUpdateModeList (TechBuilding)", "ArmoryUpdateModeList", [VT("ArmoryVtable", 23)]),
     ("CraftPostSimulate", "CraftPostSimulate", [VT("WalkerVtable", 16)],
      "WalkerFreeHead wraps only the Walker copy; the other Craft classes keep the stock PostSimulate"),
+    ("TurretCraftCanCommand (RtsGunTowerOrders)", ("slot", "TurretCraftVtable", 14), [VT("TurretCraftVtable", 14)],
+     "shared GameObject CanCommand 0x004DBC80; RtsGunTowerOrders widens only TurretCraft (gun towers)"),
+    ("TurretCraftGetCommand (RtsGunTowerOrders)", ("slot", "TurretCraftVtable", 13), [VT("TurretCraftVtable", 13)],
+     "shared return-0 stub 0x00435A40; only TurretCraft (gun towers) answers Attack"),
 ]
 
 

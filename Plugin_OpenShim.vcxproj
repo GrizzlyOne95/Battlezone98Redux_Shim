@@ -249,6 +249,7 @@
     <ClCompile Include="src\patches\odf_helpers.cpp" />
     <ClCompile Include="src\patches\stock_log_throttle.cpp" />
     <ClCompile Include="src\patches\gas_copy_pool.cpp" />
+    <ClCompile Include="src\patches\gas_record_guard.cpp" />
     <ClCompile Include="src\patches\ogre_dedupe_crash_fixes.cpp" />
     <ClCompile Include="src\patches\ogre_script_import_cache.cpp" />
     <ClCompile Include="src\patches\resource_walk_stat_cache.cpp" />
@@ -433,6 +434,8 @@
     <ClCompile Include="src\patches\mru_class.cpp" />
     <ClCompile Include="src\patches\convoy_class.cpp" />
     <ClCompile Include="src\patches\service_depot.cpp" />
+    <ClCompile Include="src\patches\techbuilding.cpp" />
+    <ClCompile Include="src\patches\producer_start_build_hook.cpp" />
     <ClCompile Include="src\patches\tracked_vehicle_class.cpp" />
     <ClCompile Include="src\patches\walker_free_head.cpp" />
     <ClCompile Include="src\patches\redux_compatibility.cpp" />
@@ -534,6 +537,9 @@
     <ClInclude Include="include\convoy_class_policy.h" />
     <ClInclude Include="include\service_depot.h" />
     <ClInclude Include="include\service_depot_policy.h" />
+    <ClInclude Include="include\techbuilding.h" />
+    <ClInclude Include="include\techbuilding_policy.h" />
+    <ClInclude Include="include\producer_start_build_hook.h" />
     <ClInclude Include="include\global_cr_assets.h" />
     <ClInclude Include="include\global_cr_assets_policy.h" />
     <ClInclude Include="include\tracked_vehicle_class.h" />
@@ -567,6 +573,7 @@
     <ClInclude Include="include\crash_logger.h" />
     <ClInclude Include="include\troubleshooting_bundle.h" />
     <ClInclude Include="include\gas_copy_pool.h" />
+    <ClInclude Include="include\gas_record_guard.h" />
     <ClInclude Include="include\bzr_string.h" />
     <ClInclude Include="include\d3d_startup_hooks.h" />
     <ClInclude Include="include\dx11_colorspace_diagnostic.h" />

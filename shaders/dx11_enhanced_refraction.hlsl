@@ -8,9 +8,10 @@
 // undisplaced scene, which makes the ellipse edge soft.
 //
 // Kinds (gParams.x):
-//   1 = Phantom VIR cloak: faint untinted shimmer, strongest at the rim.
-//   2 = RED Field: heat haze, warm red rim, outward ripple ring and brief
-//       scanline/static flicker.
+//   1 = Phantom VIR ghost: refracted, pale cool fill, flickering rim, scan
+//       bands, wavering.
+//   2 = RED Field shield: red tinted body, hot rim, pulse, sweep band
+//       and brief scanline/static flicker.
 //   3 = own craft, Phantom VIR, cockpit view: full-screen quad, faint
 //       untinted shimmer on the outer screen edges only.
 //   4 = own craft, RED Field, cockpit view: as 3, plus a faint red edge tint
@@ -80,42 +81,71 @@ float3 SampleScene(float2 pixel)
     return gScene.SampleLevel(gLinear, pixel * gTarget.xy, 0).rgb;
 }
 
-float4 CloakShimmer(float2 local, float r, float2 pixel, float strength, float t, float seed)
+// The ellipse as a sphere: rim is the Fresnel term of its normal.
+float SphereRim(float r)
 {
-    // Fresnel-like: almost nothing in the middle, peak just inside the rim.
-    const float rim = smoothstep(0.35, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
-    const float2 offsetPx = Flow(local * 3.0 + seed * 31.0, t * 0.8) * rim * strength * 6.0;
-    const float3 colour = SampleScene(pixel + offsetPx);
-    return float4(colour, saturate(rim * 1.5) * strength);
+    const float ndv = sqrt(saturate(1.0 - r * r));
+    return (1.0 - ndv) * (1.0 - ndv);
 }
 
+// Phantom VIR ghost, as the mesh path: refraction with a red/blue fringe,
+// pale cool fill, flickering rim, climbing scan bands, wavering.
+float4 CloakShimmer(float2 local, float r, float2 pixel, float strength, float t, float seed)
+{
+    const float edge = 1.0 - smoothstep(0.9, 1.0, r);
+    const float rim = SphereRim(min(r, 0.97));
+    const float2 flow = Flow(local * 3.0 + seed * 31.0, t * 1.1);
+    const float2 offsetPx = (local * rim * 10.0 + flow * (3.0 + 4.0 * rim)) * strength;
+    const float2 split = normalize(offsetPx + float2(1e-3, 0.0)) * (1.5 + 2.5 * rim) * strength;
+    float3 colour;
+    colour.r = SampleScene(pixel + offsetPx + split).r;
+    colour.g = SampleScene(pixel + offsetPx).g;
+    colour.b = SampleScene(pixel + offsetPx - split).b;
+
+    float waver = 0.75 + 0.25 * sin(t * 3.1 + seed * 6.28) * sin(t * 1.7 + seed * 2.0);
+    const float slot = floor(t * 8.0);
+    waver *= 1.0 - 0.6 * step(0.9, Hash21(float2(slot, seed * 7.0)));
+
+    float band = frac(-local.y * 1.5 - t * 0.9 + seed);
+    band = smoothstep(0.0, 0.08, band) * (1.0 - smoothstep(0.08, 0.3, band));
+    const float fine = 0.5 + 0.5 * sin(pixel.y * 1.6 + t * 20.0);
+
+    const float3 ghost = float3(0.62, 0.82, 1.0);
+    const float luma = dot(colour, float3(0.299, 0.587, 0.114));
+    colour = lerp(colour, ghost * (0.35 + 0.8 * luma), 0.35);
+    const float flicker = 0.7 + 0.3 * ValueNoise(float2(t * 9.0, seed * 50.0));
+    colour += ghost * (rim * 0.9 * flicker + band * 0.35 + fine * 0.05) * waver;
+    const float alpha = (0.32 + rim * 0.6 + band * 0.25) * waver * edge;
+    return float4(saturate(colour), saturate(alpha) * strength);
+}
+
+// RED Field shield, as the mesh shell: tinted refracted body, hot Fresnel
+// rim, pulse, rising sweep band, and jamming scanline tears.
 float4 RedFieldBubble(float2 local, float r, float2 pixel, float strength, float t, float seed)
 {
-    const float body = 1.0 - smoothstep(0.85, 1.0, r);
-    const float rim = smoothstep(0.55, 0.97, r) * (1.0 - smoothstep(0.97, 1.0, r));
+    const float edge = 1.0 - smoothstep(0.93, 1.0, r);
+    const float rim = SphereRim(min(r, 0.985));
 
-    // Rising heat haze over the whole bubble.
     const float2 haze = Flow(local * 2.0 + float2(0.0, -t * 1.2) + seed * 17.0, t * 1.3);
-
-    // A ring that leaves the centre and fades as it reaches the rim.
-    const float ringRadius = frac(t * 0.45 + seed);
-    const float ringOffset = (r - ringRadius) / 0.06;
-    const float ring = exp(-ringOffset * ringOffset) * (1.0 - ringRadius);
-    const float2 outward = r > 1e-3 ? local / r : float2(0.0, 0.0);
-
-    float2 offsetPx = (haze * 3.0 * body + outward * ring * 5.0) * strength;
-
-    // Jamming: about one 0.1 s slot in sixteen tears into scanlines.
+    float2 offsetPx = (haze * 3.0 + local * rim * 6.0) * strength;
     const float slot = floor(t * 10.0);
     const float glitch = step(0.94, Hash21(float2(slot, seed * 13.0)));
-    offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength * body;
+    offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength;
+    const float3 scene = SampleScene(pixel + float2(offsetPx.x, -offsetPx.y));
 
-    float3 colour = SampleScene(pixel + float2(offsetPx.x, -offsetPx.y));
-    const float3 tint = float3(1.0, 0.18, 0.1);
-    colour = lerp(colour, colour * 0.6 + tint * 0.4, saturate(rim * 0.6 + ring * 0.25) * strength);
+    const float pulse = 0.8 + 0.2 * sin(t * 2.6 + seed * 6.28);
+    float sweep = frac(-local.y * 0.5 - t * 0.5 + seed);
+    sweep = exp(-pow((sweep - 0.5) / 0.06, 2.0));
+
+    const float3 deep = float3(0.85, 0.08, 0.04);
+    const float3 hot = float3(1.0, 0.45, 0.15);
+    float3 colour = lerp(scene, scene * 0.45 + deep * 0.55, 0.55 * pulse);
+    colour += hot * sweep * 0.35 * pulse;
+    colour += hot * rim * 1.1 * pulse;
     const float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));
-    colour *= 1.0 - 0.25 * scan * body * strength;
-    return float4(colour, saturate(body) * strength);
+    colour *= 1.0 - 0.3 * scan;
+    const float alpha = 0.38 + rim * 0.55 + sweep * 0.1;
+    return float4(saturate(colour), saturate(alpha) * edge * strength);
 }
 
 // 0 over the middle half of the screen, rising to 1 at the edges (a soft

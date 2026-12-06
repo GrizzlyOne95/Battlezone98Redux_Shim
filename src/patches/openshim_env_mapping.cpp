@@ -696,6 +696,14 @@ namespace
         {
             return TryReadMappedBool(ini, "Network", "LobbyTeamButtons", false, out);
         }
+        // Host toggle for the MP match modifiers (default off). Only the ENABLE_
+        // spelling maps: OPENSHIM_DISABLE_MP_MATCH_MODIFIERS is the install kill
+        // switch and must not follow this key.
+        if (Equals(name, "OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") ||
+            Equals(name, "BZR_ENABLE_MP_MATCH_MODIFIERS"))
+        {
+            return TryReadMappedBool(ini, "Network", "MpMatchModifiers", false, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS") ||
             Equals(name, "BZR_DISABLE_LOBBY_SHOW_TEAMS"))
         {

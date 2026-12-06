@@ -1759,6 +1759,7 @@ namespace BZROpenShim
         StartSoundChannelOverride(isSteam);
         // Before FirstGAS runs: the pool can only move while it is empty.
         Hooks::InstallGasCopyPoolIfPossible();
+        Hooks::InstallGasRecordGuardIfPossible();
         g_Config.Load(); auto patches = BuildPatchList(); FilterPatchesForDistribution(patches, distribution); FilterPatchesForRuntime(patches, distribution);
         // On Steam a first-pass miss is not yet a verdict: the retry loop below
         // follows. Report it as pending rather than failed.
