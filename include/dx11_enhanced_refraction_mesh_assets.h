@@ -22,6 +22,7 @@
 #pragma once
 
 #include "dx11_enhanced_refraction_policy.h"
+#include "ogre_program_tag.h"
 
 #include <string>
 #include <string_view>
@@ -235,29 +236,14 @@ void refract_red_fragment(
 )HLSL";
     }
 
-    // Ogre's microcode cache is keyed by program name, and its fingerprint
-    // covers only the mod's shader files, not these generated ones: a program
-    // that keeps its name keeps its old bytecode after a shader edit. The
-    // names therefore carry a hash of the shader text.
-    inline std::string ProgramTag()
-    {
-        std::uint32_t hash = 2166136261u;
-        for (const unsigned char c : ShaderSource())
-            hash = (hash ^ c) * 16777619u;
-        static const char kHex[] = "0123456789abcdef";
-        char text[8] = {};
-        for (int i = 7; i >= 0; --i, hash >>= 4)
-            text[i] = kHex[hash & 0xFu];
-        return std::string(text, 8);
-    }
-
     inline std::string MaterialScript()
     {
         const std::string custom = std::to_string(RefractionPolicy::kMeshCustomParameter);
-        const std::string tag = ProgramTag();
-        const std::string vertexName = "OpenShim/Refraction/MeshVP_" + tag;
-        const std::string cloakName = "OpenShim/Refraction/CloakFP_" + tag;
-        const std::string redName = "OpenShim/Refraction/RedFieldFP_" + tag;
+        // Hash-tagged program names: ogre_program_tag.h.
+        const std::string source = ShaderSource();
+        const std::string vertexName = OgreProgramName("OpenShim/Refraction/MeshVP", source);
+        const std::string cloakName = OgreProgramName("OpenShim/Refraction/CloakFP", source);
+        const std::string redName = OgreProgramName("OpenShim/Refraction/RedFieldFP", source);
         const auto fragmentProgram = [&](const std::string& name, const char* entry) {
             return std::string("fragment_program ") + name + " hlsl\n"
                 "{\n"
