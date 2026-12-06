@@ -839,7 +839,8 @@ namespace BZROpenShim
         // The class to build for `team` instead of `cls`, or `cls`.
         void* SwapClass(void* cls, int team)
         {
-            if (!cls || !Active() || team < 0 || team >= kTeamCount || g_TeamActive[team].empty() ||
+            // A partial install (an early redirect patched, a later one failed) forwards only.
+            if (!cls || !g_SwapInstalled || !Active() || team < 0 || team >= kTeamCount || g_TeamActive[team].empty() ||
                 IsAiTeam(team))
                 return cls;
             uint64_t raw = 0, from = 0;
@@ -1058,7 +1059,8 @@ namespace BZROpenShim
                 g_Build = reinterpret_cast<FnBuild>(static_cast<uintptr_t>(build));
                 const uintptr_t thunk = reinterpret_cast<uintptr_t>(&BuildSwapThunk);
                 // Each row ends in the 5-byte call; patch the call, in order,
-                // and stop at the first failure (the patched ones only forward).
+                // and stop at the first failure (SwapClass checks g_SwapInstalled,
+                // so the patched ones only forward).
                 g_SwapInstalled =
                     Hooks::RedirectCallTarget(structureCall + 12, build, thunk) &&
                     Hooks::RedirectCallTarget(unitCall + 12, build, thunk) &&
@@ -1164,11 +1166,10 @@ namespace BZROpenShim
             return false;
         const uint32_t handle = SafeGetHandle(producer);
         const auto order = g_ScriptOrders.find(handle);
+        // Spent only once stock StartBuild succeeds (TechBuildingOnStartBuildResult):
+        // a rig's BuildGoto retries after a scrap/pilot failure and must still pass.
         if (order != g_ScriptOrders.end() && order->second == buildClass)
-        {
-            g_ScriptOrders.erase(order);
             return false;
-        }
         RefreshTeamsIfDue();
         const int unmet = FirstUnmetFor(team, buildClass);
         if (unmet < 0)
@@ -1184,6 +1185,13 @@ namespace BZROpenShim
                 req->text[unmet][0] ? " - " : "", req->text[unmet]);
         }
         return true;
+    }
+
+    void TechBuildingOnStartBuildResult(void* producer, unsigned result)
+    {
+        if (!producer || (result & 0xFF) == 0 || g_ScriptOrders.empty())
+            return;
+        g_ScriptOrders.erase(SafeGetHandle(producer));
     }
 
     void ResetTechBuildings()

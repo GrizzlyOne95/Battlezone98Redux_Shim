@@ -97,7 +97,7 @@ pilotInterval = 20
 `openshim.log`, component `TECHBLDG`:
 
 - `installed classLabel techbuilding: power=1 armoryMenu=1 aiGate=1 scriptBypass=1 swap=1 pilots=1 ...`: which parts are live (a 0 is a part whose addresses did not match this build; it stays stock).
-- `StartBuild prerequisite gate installed`: logged when the first ODF with `requireName` is read. `unavailable` means another hook (for example EXU's opt-in build events) already holds Producer::StartBuild; entries are then only greyed, and a hotkey or queued order could still start them.
+- `StartBuild prerequisite gate installed`: logged when the first ODF with `requireName` is read. `unavailable` means another hook (for example EXU's opt-in build events) already holds Producer::StartBuild; entries are then only greyed, and a hotkey or queued order could still start them. The reverse also holds: once this gate is installed, a later `exu.SetBuildEventsEnabled(true)` fails closed and returns false.
 - `built ODF abhqcp as techbuilding ...`: the ODF keys as read.
 - `team N now has M active techbuilding type(s)`: a team's tech state changed.
 - `team N cannot build X: needs Y - text`: a refused order (at most one line every 2 s).

@@ -43,6 +43,7 @@ namespace BZROpenShim
                     return 0;
                 }
                 const unsigned result = g_Original(self, edx, buildClass);
+                TechBuildingOnStartBuildResult(self, result);
                 if (g_Observer)
                     g_Observer(self, buildClass, caller, result);
                 return result;
@@ -53,14 +54,15 @@ namespace BZROpenShim
         {
             if (g_Installed || g_Attempted)
                 return g_Installed;
-            g_Attempted = true;
 
             uint32_t startBuild = 0;
             const HookEngine::EngineRow rows[] = {
                 { "ProducerStartBuild", &startBuild },
             };
+            // Rows that do not resolve yet (SteamStub still settling) leave a later caller free to retry.
             if (!HookEngine::BindEngineRows("Producer::StartBuild shared detour", rows))
                 return false;
+            g_Attempted = true;
             g_Installed = InstallInlineDetour32(g_Detour, startBuild, reinterpret_cast<void*>(&StartBuildHook),
                                                 sizeof(kStartBuildPrologue), kStartBuildPrologue,
                                                 sizeof(kStartBuildPrologue),

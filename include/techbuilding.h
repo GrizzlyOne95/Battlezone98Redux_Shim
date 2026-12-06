@@ -36,6 +36,9 @@ namespace BZROpenShim
     // Producer::StartBuild gate (shared detour, producer_start_build_hook.cpp):
     // true when the order must be refused for unmet prerequisites.
     bool TechBuildingRejectsStartBuild(void* producer, void* buildClass);
+    // After stock StartBuild: a started build ends any pending script order on
+    // that producer (its one-time prerequisite bypass is spent).
+    void TechBuildingOnStartBuildResult(void* producer, unsigned result);
 
     // Mission lifecycle: drops per-mission state and the network opt-in.
     void ResetTechBuildings();
