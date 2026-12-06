@@ -8,6 +8,8 @@
 #include "stock_log_repeat_policy.h"
 #include <Windows.h>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 // The stock BZLogger.txt stream is unitbuf and every line also calls
 // ostream::flush, so each line is one synchronous WriteFile on the game
@@ -29,7 +31,9 @@
 // (StockLogWriteLine, which all stock log text goes through): mods that miss
 // an asset or a sound repeat one line several times a second. The first copy
 // is written, identical repeats within 5 s are counted, and the next copy
-// after that writes a "<line> xN in the last Ss" summary first (rules in
+// after that writes a "<line> xN in the last Ss" summary first. Any written
+// line also writes the summaries of other lines whose window has expired, so
+// a burst that never returns is still counted (rules in
 // include/stock_log_repeat_policy.h).
 //
 // [Fixes] StockLogThrottle = 0 or OPENSHIM_STOCK_LOG_UNTHROTTLED=1 leaves the
@@ -66,7 +70,9 @@ namespace BZROpenShim::Hooks
         void* volatile g_WriteLineTrampoline = nullptr;
         SRWLOCK g_RepeatLock = SRWLOCK_INIT;
         StockLogRepeatPolicy::RepeatTable g_RepeatTable;
-        bool g_AtLineStart = true; // guarded by g_RepeatLock
+        // Per thread, so another thread's fragment cannot make this thread's
+        // closing "...\n" look like a whole line.
+        thread_local bool t_AtLineStart = true;
 
         bool g_Installed = false;
 
@@ -142,23 +148,30 @@ namespace BZROpenShim::Hooks
                 return;
             }
             namespace Policy = StockLogRepeatPolicy;
-            const bool endsLine = Policy::EndsWithNewline(text);
+            if (!Policy::IsWholeLine(text, t_AtLineStart))
+            {
+                t_AtLineStart = Policy::EndsWithNewline(text);
+                original(text);
+                return;
+            }
+            // Summaries are formatted under the lock and written after it,
+            // before the line: other lines' expired counts, then this one's.
             Policy::Decision decision;
+            std::vector<std::string> summaries;
             AcquireSRWLockExclusive(&g_RepeatLock);
-            if (Policy::IsWholeLine(text, g_AtLineStart))
-                decision = g_RepeatTable.Observe(Policy::HashText(text), GetTickCount64());
+            const ULONGLONG now = GetTickCount64();
+            decision = g_RepeatTable.Observe(text, now);
             if (decision.write)
-                g_AtLineStart = endsLine;
+                g_RepeatTable.CollectExpired(now, summaries);
             ReleaseSRWLockExclusive(&g_RepeatLock);
 
+            if (!decision.write)
+                return;
+            for (const std::string& summary : summaries)
+                original(summary.c_str());
             if (decision.summary)
-            {
-                char summary[1280];
-                if (Policy::FormatSummary(summary, sizeof(summary), text, decision.count, decision.elapsedMs) > 0)
-                    original(summary);
-            }
-            if (decision.write)
-                original(text);
+                original(Policy::FormatSummaryString(text, decision.count, decision.elapsedMs).c_str());
+            original(text);
         }
 
         bool InstallRepeatLimiter()

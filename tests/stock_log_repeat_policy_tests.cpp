@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 #include "test_check.h"
 
 using OpenShimTest::Check;
@@ -14,7 +15,7 @@ namespace
     void TestFirstAndRepeats()
     {
         auto table = std::make_unique<RepeatTable>();
-        const uint64_t key = HashText("OggManager::Play index 0 Play() failed\n");
+        const char* key = "OggManager::Play index 0 Play() failed\n";
         Decision d = table->Observe(key, 1000);
         Check(d.write && !d.summary, "first occurrence is written");
         d = table->Observe(key, 1100);
@@ -34,7 +35,7 @@ namespace
     void TestQuietLineHasNoSummary()
     {
         auto table = std::make_unique<RepeatTable>();
-        const uint64_t key = HashText("Couldn't find file \"x.sdf\"\n");
+        const char* key = "Couldn't find file \"x.sdf\"\n";
         table->Observe(key, 0);
         const Decision d = table->Observe(key, 9000);
         Check(d.write && !d.summary, "a repeat after a quiet window writes no summary");
@@ -43,9 +44,9 @@ namespace
     void TestDifferentLinesNeverMerge()
     {
         auto table = std::make_unique<RepeatTable>();
-        const uint64_t a = HashText("ERROR: could not preload observer.mesh\n");
-        const uint64_t b = HashText("ERROR: could not preload observer2.mesh\n");
-        Check(a != b, "different text hashes differently");
+        const char* a = "ERROR: could not preload observer.mesh\n";
+        const char* b = "ERROR: could not preload observer2.mesh\n";
+        Check(HashText(a) != HashText(b), "different text hashes differently");
         Check(table->Observe(a, 10).write, "line a written");
         Check(table->Observe(b, 20).write, "line b written despite a's window");
         Check(!table->Observe(a, 30).write, "a repeat held");
@@ -59,15 +60,68 @@ namespace
         for (size_t i = 0; i < kMaxKeys; ++i)
         {
             std::snprintf(line, sizeof(line), "line %zu\n", i);
-            table->Observe(HashText(line), 100 + i);
+            table->Observe(line, 100 + i);
         }
         Check(table->Size() == kMaxKeys, "table fills to its bound");
         // Touch line 0 so line 1 is now the least recently seen.
-        table->Observe(HashText("line 0\n"), 1000);
-        Check(table->Observe(HashText("new line\n"), 1001).write, "a new key is written when full");
+        table->Observe("line 0\n", 1000);
+        Check(table->Observe("new line\n", 1001).write, "a new key is written when full");
         Check(table->Size() == kMaxKeys, "table stays bounded");
-        Check(!table->Observe(HashText("line 0\n"), 1002).write, "recently seen key survived");
-        Check(table->Observe(HashText("line 1\n"), 1003).write, "least recently seen key was evicted");
+        Check(!table->Observe("line 0\n", 1002).write, "recently seen key survived");
+        Check(table->Observe("line 1\n", 1003).write, "least recently seen key was evicted");
+    }
+
+    void TestOtherLinesExpiredCountsAreFlushed()
+    {
+        auto table = std::make_unique<RepeatTable>();
+        const char* burst = "ERROR: could not preload observer.mesh\n";
+        table->Observe(burst, 0);
+        for (int i = 1; i <= 400; ++i)
+            table->Observe(burst, static_cast<uint64_t>(i) * 7);
+        std::vector<std::string> out;
+        table->CollectExpired(4000, out);
+        Check(out.empty(), "nothing is flushed before the window expires");
+        const Decision d = table->Observe("a different line\n", 6000);
+        Check(d.write && !d.summary, "the different line is written");
+        table->CollectExpired(6000, out);
+        Check(out.size() == 1, "the burst's summary is flushed by another written line");
+        Check(!out.empty() &&
+                  out[0] == "ERROR: could not preload observer.mesh x400 in the last 6s (OpenShim rate-limits repeats)\n",
+              "flushed summary text");
+        out.clear();
+        table->CollectExpired(20000, out);
+        Check(out.empty(), "a flushed count is not reported twice");
+        Check(table->Observe(burst, 20001).write, "the burst line is written again after its flush");
+    }
+
+    void TestNoSummaryWithoutHeldRepeats()
+    {
+        auto table = std::make_unique<RepeatTable>();
+        table->Observe("seen once\n", 0);
+        std::vector<std::string> out;
+        table->CollectExpired(60000, out);
+        Check(out.empty(), "an expired entry with nothing held back writes no summary");
+    }
+
+    // Documented loss: a count held by an entry that is evicted from the
+    // full table is dropped, never summarised.
+    void TestEvictionDropsHeldCount()
+    {
+        auto table = std::make_unique<RepeatTable>();
+        table->Observe("victim\n", 0);
+        table->Observe("victim\n", 1);
+        char line[32];
+        for (size_t i = 1; i < kMaxKeys; ++i)
+        {
+            std::snprintf(line, sizeof(line), "filler %zu\n", i);
+            table->Observe(line, 10 + i);
+        }
+        Check(table->Observe("newcomer\n", 1000).write, "a new key evicts the least recently seen one");
+        std::vector<std::string> out;
+        table->CollectExpired(60000, out);
+        for (const std::string& summary : out)
+            Check(summary.find("victim") == std::string::npos, "the evicted entry's count is dropped");
+        Check(table->Observe("victim\n", 60001).write, "the evicted line is new again");
     }
 
     void TestWholeLine()
@@ -105,6 +159,9 @@ int main()
     TestQuietLineHasNoSummary();
     TestDifferentLinesNeverMerge();
     TestEviction();
+    TestOtherLinesExpiredCountsAreFlushed();
+    TestNoSummaryWithoutHeldRepeats();
+    TestEvictionDropsHeldCount();
     TestWholeLine();
     TestSummaryText();
     if (OpenShimTest::FailureCount() != 0)
