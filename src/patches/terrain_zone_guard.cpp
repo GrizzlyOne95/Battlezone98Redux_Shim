@@ -39,7 +39,6 @@
 #include "shim_log.h"
 
 #include <Windows.h>
-#include "reference_build.h"
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -65,7 +64,6 @@ namespace BZROpenShim
             constexpr uintptr_t kDefaultZone = 0x02C119D0;
             constexpr uintptr_t kHg2Pointer = 0x02C319D8;
             constexpr uintptr_t kHg2Size = 0x02C319DC;
-            constexpr uintptr_t kBoundsScale = 0x008A285C;  // 5.0f
 
             constexpr uintptr_t kMinXUnits = 0x02CE99C0;
             constexpr uintptr_t kMaxXUnits = 0x02CE99A0;
@@ -248,20 +246,18 @@ namespace BZROpenShim
 
             bool InstallBuild()
             {
-                // The bounds-scale constant it checks is a literal address.
-                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Terrain zone table guard"))
-                    return false;
-                uint32_t build = 0, heightZone = 0, materialZone = 0;
+                uint32_t build = 0, heightZone = 0, materialZone = 0, boundsScale = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "TerrainBuildZoneTables", &build },
                     { "TerrainZoneHeightPointer", &heightZone },
                     { "TerrainZoneMaterialPointer", &materialZone },
+                    { "FloatConst5", &boundsScale }, // 5.0f bounds scale
                 };
                 if (!HookEngine::BindEngineRows("Terrain zone table guard", rows))
                     return Fail("an engine function failed its byte guard", "zone-table build");
 
                 float scale = 0.0f;
-                if (!HookEngine::ReadMemory(static_cast<uint32_t>(kBoundsScale), &scale, sizeof(scale)) ||
+                if (!HookEngine::ReadMemory(boundsScale, &scale, sizeof(scale)) ||
                     scale != 5.0f)
                     return Fail("the bounds scale constant is not 5.0f", "zone-table build");
                 g_Scale = scale;

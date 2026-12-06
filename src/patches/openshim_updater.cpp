@@ -18,7 +18,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
-#include "reference_build.h"
 #include <process.h>
 #include <wincrypt.h>
 
@@ -1082,21 +1081,27 @@ namespace BZROpenShim
         // Same sources the rest of the shim treats as "a multiplayer session":
         // the local player's net id and the engine's multiplayer byte. An
         // unreadable value counts as in-session so the check fails closed.
-        bool InNetworkSession()
+        bool ReadNetGameByte(uint32_t address)
         {
-            if (Hooks::ReadLocalPlayerNetIdValue() != 0)
-                return true;
-            // The multiplayer byte is a literal address; without it, fail closed.
-            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Updater auto-stage MP check"))
-                return true;
             __try
             {
-                return *reinterpret_cast<volatile const uint8_t*>(0x00917F7B) != 0;
+                return *reinterpret_cast<volatile const uint8_t*>(address) != 0;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
                 return true;
             }
+        }
+
+        bool InNetworkSession()
+        {
+            if (Hooks::ReadLocalPlayerNetIdValue() != 0)
+                return true;
+            // The multiplayer byte is a patches.json data row; without it, fail closed.
+            const uint32_t netGameFlag = HookEngine::EngineAddress("IsNetGameFlag");
+            if (netGameFlag == 0)
+                return true;
+            return ReadNetGameByte(netGameFlag);
         }
 
         void CALLBACK AutoStageTimerProc(HWND, UINT, UINT_PTR, DWORD)
