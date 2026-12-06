@@ -51,7 +51,6 @@
 #include "shim_log.h"
 
 #include <Windows.h>
-#include "reference_build.h"
 #include <intrin.h>
 
 #include <cstdint>
@@ -73,12 +72,20 @@ namespace BZROpenShim
             constexpr wchar_t kCrWorkshopIdW[] = L"3686673790";
             constexpr size_t kEnginePathLimit = 0xFF;
 
-            // MP mount builders (same ranges as mod_subfolders.cpp):
-            // FUN_0076A240 (buildMPResources) and FUN_0076B350 (buildSingleMPResource).
-            constexpr uintptr_t kMpBuilderRanges[2][2] = {
-                { 0x0076A240, 0x0076A430 },
-                { 0x0076B350, 0x0076B7A0 }
-            };
+            // The MP mount builders (same rows as mod_subfolders.cpp), as [start, next function) ranges bound from
+            // patches.json (MpBuildResources/-End, MpBuildSingleResource/-End).
+            uint32_t g_MpBuilderRanges[2][2] = {};
+
+            bool BindMpBuilderRanges(const char* feature)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "MpBuildResources", &g_MpBuilderRanges[0][0] },
+                    { "MpBuildResourcesEnd", &g_MpBuilderRanges[0][1] },
+                    { "MpBuildSingleResource", &g_MpBuilderRanges[1][0] },
+                    { "MpBuildSingleResourceEnd", &g_MpBuilderRanges[1][1] },
+                };
+                return HookEngine::BindEngineRows(feature, rows);
+            }
 
             // MSVC120 (VS2013) std::string ABI: 16-byte SSO buffer or const char*
             // pointer at +0x00, size at +0x10, capacity at +0x14 (24 bytes total).
@@ -186,7 +193,7 @@ namespace BZROpenShim
 
             bool CallerIsMpBuilder(uintptr_t retAddr) noexcept
             {
-                for (const auto& range : kMpBuilderRanges)
+                for (const auto& range : g_MpBuilderRanges)
                 {
                     if (retAddr >= range[0] && retAddr < range[1])
                         return true;
@@ -388,8 +395,8 @@ namespace BZROpenShim
             {
                 if (g_HooksInstalled)
                     return true;
-                // The MP-builder ranges that keep CR assets out of MP are literal addresses.
-                if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Global CR assets"))
+                // The MP-builder ranges keep CR assets out of MP; without them, stand down.
+                if (!BindMpBuilderRanges("Global CR assets"))
                     return false;
 
                 const uintptr_t clearAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveClearOverlays");

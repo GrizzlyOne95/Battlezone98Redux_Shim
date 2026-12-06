@@ -6383,6 +6383,30 @@
       "identity": "Engine VFS source-table registration, cdecl bool(const char* path): case-insensitive de-dup then strncpy(0xFF) into a 0x800 x 0x100 table (DAT_02C41B08/DAT_00946730). Called with each mod folder from the mount builders FUN_0076A030..FUN_0076B7A0 (e.g. 0x0076A130, 0x0076B46A). RecurseModSubfolders detours it to also register descendant folders."
     },
     {
+      "name": "MpBuildResources",
+      "address": "0x0076A240",
+      "expected": "55 8B EC 6A FF 68 A0 D5 85 00 64 A1 00 00 00 00",
+      "identity": "buildMPResources (FUN_0076A240): mounts every MP mod folder through ModSourceRegister. Start of the return-address range mod_subfolders/global_cr_assets treat as an MP mount."
+    },
+    {
+      "name": "MpBuildResourcesEnd",
+      "address": "0x0076A430",
+      "expected": "55 8B EC 6A FF 68 F0 D5 85 00 64 A1 00 00 00 00",
+      "identity": "The function after buildMPResources (its ret is at 0x0076A426, then int3 padding); exclusive end of the MpBuildResources range."
+    },
+    {
+      "name": "MpBuildSingleResource",
+      "address": "0x0076B350",
+      "expected": "55 8B EC 6A FF 68 A7 D7 85 00 64 A1 00 00 00 00",
+      "identity": "buildSingleMPResource (FUN_0076B350): mounts one MP mod folder through ModSourceRegister (call at 0x0076B46A). Start of the second MP-mount return-address range."
+    },
+    {
+      "name": "MpBuildSingleResourceEnd",
+      "address": "0x0076B7A0",
+      "expected": "55 8B EC 6A FF 68 0B D8 85 00 64 A1 00 00 00 00",
+      "identity": "The function after buildSingleMPResource (its ret 4 is at 0x0076B790, then int3 padding); exclusive end of the MpBuildSingleResource range."
+    },
+    {
       "name": "MpWhitelistMatch",
       "address": "0x0076DDF0",
       "expected": "55 8B EC 6A FF 68 18 52 84 00",
