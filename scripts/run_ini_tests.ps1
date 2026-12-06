@@ -170,6 +170,7 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # the name field is the one lobby chrome that is allowed on.
     "Network/LobbyReadouts",
     "Network/LobbyTeamButtons",
+    "Network/LobbyShowTeams",
 
     # Client-local anti-scouting: ignores the free camera key (GK 9) while in a
     # network game. Ships ON by request; set to 0 for stock behaviour.
@@ -713,7 +714,7 @@ $shippingPolicyChecks = @{
     "Network/LobbyReadouts" = "1"
     "Network/LobbyBanButton" = "0"
     "Network/LobbyTeamButtons" = "1"
-    "Network/LobbyShowTeams" = "0"
+    "Network/LobbyShowTeams" = "1"
     "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"

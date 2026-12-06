@@ -2839,7 +2839,7 @@ LobbyTeamButtons = 1
 ; Lobby "Player Status" list shows each player's team number in front of the
 ; name (header "Team  Player"); updates as teams change. Display only: every
 ; player already has this information, so it works for guests too.
-; Accepted: boolean. Default: OFF. Restart required.
+; Accepted: boolean. Default: ON. Restart required.
 ; Legacy env aliases: OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS,
 ;                     OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS (inverted),
 ;                     BZR_ENABLE_LOBBY_SHOW_TEAMS, BZR_DISABLE_LOBBY_SHOW_TEAMS
