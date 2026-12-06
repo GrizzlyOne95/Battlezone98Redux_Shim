@@ -283,7 +283,7 @@ float PCF_Filter(
             [unroll] for (int x = 0; x < PCF_SIZE; ++x)
             {
                 int i = y * PCF_SIZE + x;
-                kernel[i] = step(uv.z, map.Sample(sam, (c + float2(x, y)) * invMapSize).x);
+                kernel[i] = step(uv.z, map.SampleLevel(sam, (c + float2(x, y)) * invMapSize, 0).x);
             }
         }
     }
@@ -303,7 +303,7 @@ float PCF_Filter(
     return lerp(lerp(sum.x, sum.y, f.x), lerp(sum.z, sum.w, f.x), f.y)
         / float((PCF_SIZE - 1) * (PCF_SIZE - 1));
 #else
-    return step(uv.z, map.Sample(sam, uv.xy).x);
+    return step(uv.z, map.SampleLevel(sam, uv.xy, 0).x);
 #endif
 }
 #endif
