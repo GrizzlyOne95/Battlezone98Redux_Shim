@@ -1680,7 +1680,10 @@ namespace BZROpenShim
 
     bool Dx11EnhancedFxaaScenePassArmed()
     {
-        return PassAllowed() && g_RegisteredSceneManager && !g_SceneListenerFailed;
+        // Registered on the SceneManager that is rendering now: after a world
+        // change the old one can linger until the next Present re-arms.
+        return PassAllowed() && g_RegisteredSceneManager && !g_SceneListenerFailed &&
+               ReadSceneManagerGuarded() == g_RegisteredSceneManager;
     }
 
     void ReassertFrameBridgeDepthHook(ID3D11DeviceContext* context)

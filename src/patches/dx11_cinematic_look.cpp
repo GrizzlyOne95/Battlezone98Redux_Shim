@@ -180,7 +180,8 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
             float mixing[4];
             float padding[4];
         };
-        static_assert(sizeof(LookConstants) % 16 == 0, "constant buffer layout");
+        // Field order matches the HLSL cbuffer Look (seven float4s, then padding).
+        static_assert(sizeof(LookConstants) == 128, "constant buffer layout");
 
         struct Timing
         {
