@@ -159,6 +159,8 @@ namespace BZROpenShim
             FnPtrAt16 getTechnique = nullptr;
             FnBool techniqueSupported = nullptr;
             FnU16 techniqueSchemeIndex = nullptr;
+            // Optional: only names the scheme in a reject message.
+            FnStringRef techniqueSchemeName = nullptr;
             FnU16 techniqueLodIndex = nullptr;
             FnU16 getNumPasses = nullptr;
             FnPtrAt16 getPass = nullptr;
@@ -252,6 +254,7 @@ namespace BZROpenShim
             BonesUniformMissing,
             TechniqueLostSupport,
             HardwareNotEnabled,
+            SchemeSetMismatch,
             Count,
         };
 
@@ -280,6 +283,7 @@ namespace BZROpenShim
             case Reject::BonesUniformMissing: return "bones-uniform-missing";
             case Reject::TechniqueLostSupport: return "technique-lost-support";
             case Reject::HardwareNotEnabled: return "hardware-not-enabled";
+            case Reject::SchemeSetMismatch: return "scheme-set-mismatch";
             default: return "?";
             }
         }
@@ -509,6 +513,7 @@ namespace BZROpenShim
             o.getTechnique = ResolveOgreProc<FnPtrAt16>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
             o.techniqueSupported = ResolveOgreProc<FnBool>("?isSupported@Technique@Ogre@@QBE_NXZ");
             o.techniqueSchemeIndex = ResolveOgreProc<FnU16>("?_getSchemeIndex@Technique@Ogre@@QBEGXZ");
+            o.techniqueSchemeName = ResolveOgreProc<FnStringRef>("?getSchemeName@Technique@Ogre@@QBEABV" OS_STR "XZ");
             o.techniqueLodIndex = ResolveOgreProc<FnU16>("?getLodIndex@Technique@Ogre@@QBEGXZ");
             o.getNumPasses = ResolveOgreProc<FnU16>("?getNumPasses@Technique@Ogre@@QBEGXZ");
             o.getPass = ResolveOgreProc<FnPtrAt16>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
@@ -1632,6 +1637,42 @@ namespace BZROpenShim
             return weightType - kVetFloat1 + 1;
         }
 
+        // Scheme indices of a material's supported techniques, deduplicated.
+        std::vector<uint16_t> SupportedSchemes(void* material)
+        {
+            std::vector<uint16_t> schemes;
+            const uint16_t techniques = g_ogre.getNumTechniques(material);
+            for (uint16_t t = 0; t < techniques; ++t)
+            {
+                void* technique = g_ogre.getTechnique(material, t);
+                if (!technique || !g_ogre.techniqueSupported(technique))
+                    continue;
+                const uint16_t scheme = g_ogre.techniqueSchemeIndex(technique);
+                bool seen = false;
+                for (const uint16_t known : schemes)
+                    seen = seen || known == scheme;
+                if (!seen)
+                    schemes.push_back(scheme);
+            }
+            return schemes;
+        }
+
+        std::string SchemeName(void* material, uint16_t scheme)
+        {
+            const uint16_t techniques = g_ogre.techniqueSchemeName ? g_ogre.getNumTechniques(material) : 0;
+            for (uint16_t t = 0; t < techniques; ++t)
+            {
+                void* technique = g_ogre.getTechnique(material, t);
+                if (technique && g_ogre.techniqueSchemeIndex(technique) == scheme)
+                {
+                    const std::string* name = g_ogre.techniqueSchemeName(technique);
+                    if (name)
+                        return *name;
+                }
+            }
+            return "#" + std::to_string(scheme);
+        }
+
         bool EntityEligible(void* entity, ConversionError& error)
         {
             if (!g_ogre.entityInitialised(entity))
@@ -1708,6 +1749,10 @@ namespace BZROpenShim
                 const CloneRecord* clone;
             };
             std::vector<Pending> pending;
+            // The skinned material each sub-entity will draw with, and the
+            // stock name it came from, for the per-scheme agreement check.
+            std::vector<void*> skinnedMaterials(count, nullptr);
+            std::vector<std::string> sourceNames(count);
             for (uint32_t i = 0; i < count; ++i)
             {
                 void* sub = g_ogre.entitySubEntity(entity, i);
@@ -1719,7 +1764,11 @@ namespace BZROpenShim
                 }
                 const std::string currentName = NameOf(current->rep);
                 if (!record.clones[i].empty() && currentName == record.clones[i])
+                {
+                    skinnedMaterials[i] = current->rep;
+                    sourceNames[i] = record.originals[i];
                     continue;
+                }
                 if (StartsWith(currentName, kCloneRoot))
                 {
                     // Another entity's clone, or one from an earlier mission.
@@ -1740,6 +1789,23 @@ namespace BZROpenShim
                 record.surfaceBases[i] = clone->cloneName;
                 record.weights[i] = weights;
                 pending.push_back({ sub, clone });
+                skinnedMaterials[i] = clone->clone.rep;
+                sourceNames[i] = currentName;
+            }
+
+            // Ogre's hardware answer is per scheme (see the file header): a
+            // scheme one sub-entity draws skinned and another has no
+            // technique for would draw the skinned one on blend-less data.
+            std::vector<std::vector<uint16_t>> schemes(count);
+            for (uint32_t i = 0; i < count; ++i)
+                schemes[i] = SupportedSchemes(skinnedMaterials[i]);
+            const GpuSkinning::SchemeSetMismatch mismatch = GpuSkinning::FindSchemeSetMismatch(schemes);
+            if (mismatch.found)
+            {
+                error = { Reject::SchemeSetMismatch,
+                    "scheme " + SchemeName(skinnedMaterials[mismatch.having], mismatch.scheme) +
+                    " on " + sourceNames[mismatch.having] + " missing on " + sourceNames[mismatch.missing] };
+                return false;
             }
 
             for (const Pending& item : pending)

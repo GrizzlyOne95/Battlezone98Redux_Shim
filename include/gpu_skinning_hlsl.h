@@ -4,7 +4,10 @@
 // without shipping copies of them. Kept C++14 for the Ogre-header TU.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace BZROpenShim
 {
@@ -78,5 +81,22 @@ namespace BZROpenShim
         // FNV-1a over the text, for program names: Ogre's microcode cache is
         // keyed by program name, so a name must change when its source does.
         unsigned long long HashText(const std::string& text);
+
+        // Ogre decides hardware skinning per material scheme, for the whole
+        // Entity: one sub-entity without a skinned technique in a scheme
+        // (e.g. no glow technique, so the glow listener answers unskinned)
+        // puts every sub-entity on CPU-blended vertex data there, and a
+        // sibling's skinned technique in that scheme then draws without
+        // BLENDINDICES/BLENDWEIGHT and throws per draw. Each entry is one
+        // sub-entity's scheme indices with a supported technique; found is
+        // set for the first scheme in `having`'s set that `missing` lacks.
+        struct SchemeSetMismatch
+        {
+            bool found = false;
+            uint16_t scheme = 0;
+            size_t having = 0;
+            size_t missing = 0;
+        };
+        SchemeSetMismatch FindSchemeSetMismatch(const std::vector<std::vector<uint16_t>>& schemesPerSubEntity);
     }
 }

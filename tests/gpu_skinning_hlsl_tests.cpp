@@ -276,5 +276,23 @@ int main()
 
     Check(HashText("abc") == HashText("abc") && HashText("abc") != HashText("abd"), "hash is stable and source-sensitive");
     Check(HashText("") == 1469598103934665603ULL, "hash is FNV-1a 64");
+
+    {
+        // magpush.mesh: magpFX is glow-only, magpush (BZBase) has both,
+        // magpfxA/magpfxB are default-only.
+        const uint16_t def = 0;
+        const uint16_t glow = 3;
+        const SchemeSetMismatch m = FindSchemeSetMismatch({ { glow }, { def, glow }, { def }, { def } });
+        Check(m.found && m.scheme == glow && m.having == 0 && m.missing == 2,
+              "a glow-only sub-entity beside a default-only one is a mismatch");
+        Check(!FindSchemeSetMismatch({ { def, glow }, { glow, def }, { def, glow, glow } }).found,
+              "agreeing sets in any order pass");
+        Check(!FindSchemeSetMismatch({ { def }, { def } }).found, "default-only craft pass");
+        Check(!FindSchemeSetMismatch({}).found && !FindSchemeSetMismatch({ { def } }).found,
+              "zero or one sub-entity cannot disagree");
+        const SchemeSetMismatch sub = FindSchemeSetMismatch({ { def }, { def, glow } });
+        Check(sub.found && sub.scheme == glow && sub.having == 1 && sub.missing == 0,
+              "a superset is caught from the side that has the extra scheme");
+    }
     return OpenShimTest::ExitCode();
 }
