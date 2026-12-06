@@ -947,6 +947,7 @@ function Exit-BZRLaunchLock {
     param([Parameter(Mandatory)][AllowNull()]$Mutex)
 
     if ($null -eq $Mutex) { return }
+    Remove-Item Env:BZR_LAUNCH_LOCK_NAME -ErrorAction SilentlyContinue
     try { $Mutex.ReleaseMutex() } catch { }
     try { $Mutex.Dispose() } catch { }
 }
