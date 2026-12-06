@@ -256,9 +256,6 @@ namespace BZROpenShim
             return state > 0;
         }
 
-        // Reads the `68 imm32` push at `site` and, only if its operand still
-        // equals `expected`, rewrites it to `replacement`. Returns false and
-        // leaves the code untouched on any mismatch.
         // The operand of the push imm32 at `site`, when it names `text`
         // (including its terminator) in engine memory.
         static bool ReadPushedLiteral(uint32_t site, const char* text, size_t size, uint32_t& outVa)
@@ -281,6 +278,9 @@ namespace BZROpenShim
             return true;
         }
 
+        // Reads the `68 imm32` push at `site` and, only if its operand still
+        // equals `expected`, rewrites it to `replacement`. Returns false and
+        // leaves the code untouched on any mismatch.
         static bool RetargetPushImm32(uint32_t site, uint32_t expected, uint32_t replacement)
         {
             uint8_t cur[5] = {};
