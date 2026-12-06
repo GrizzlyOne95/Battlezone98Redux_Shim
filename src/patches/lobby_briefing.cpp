@@ -736,16 +736,13 @@ namespace BZROpenShim
             // Stock arrows attach a hover handler (briefing_pages.cpp MakeArrow).
             void __cdecl ArrowHoverNoop(void*) {}
 
+            // A map without a briefing hides the button instead of greying it.
             void SetButtonEnabled(bool enabled)
             {
                 State& s = g_State;
                 if (!s.button)
                     return;
-                reinterpret_cast<FnSetByte>(static_cast<uintptr_t>(g_SetEnabledAddr))(s.button, enabled ? 1 : 0);
-                if (g_BzrFn_SetButtonLabel)
-                    g_BzrFn_SetButtonLabel(s.button, enabled
-                        ? ShimText("openshim_ui:lobbybrief_button", "Briefing")
-                        : ShimText("openshim_ui:lobbybrief_none", "No Briefing"));
+                VirtualSetActive(s.button, enabled);
             }
 
             // ---- per-frame tick (overlay view slot 13) ----
@@ -784,7 +781,7 @@ namespace BZROpenShim
                 s.hasBriefing = Policy::HasBriefing(s.stem, ResourceExists);
                 SetButtonEnabled(s.hasBriefing);
                 Log(L"[LOBBYBRIEF] map '%hs': %ls\n", map,
-                    s.hasBriefing ? L"briefing available" : (map[0] ? L"no .des, button greyed" : L"no map yet, button greyed"));
+                    s.hasBriefing ? L"briefing available" : (map[0] ? L"no .des, button hidden" : L"no map yet, button hidden"));
 
                 if (s.open && (s.stem != s.shownStem || !s.hasBriefing))
                 {
