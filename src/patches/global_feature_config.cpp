@@ -23,6 +23,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "service_depot.h"
+#include "techbuilding.h"
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
 #include "x86_length.h"
@@ -749,6 +750,11 @@ namespace BZROpenShim
             // MpGateLiftActive().
             { "DepotMultiUnitService", FeatureTier::SinglePlayer,
               &ResetDepotMultiUnitService, &RefreshDepotMultiUnitServiceState },
+            // classLabel = techbuilding: no ini option (the ODF opts in).
+            // Network games need the mission opt-in or MpGateLiftActive(),
+            // checked live. Revert drops per-mission state and the opt-in.
+            { "TechBuilding", FeatureTier::SinglePlayer,
+              &ResetTechBuildings, nullptr },
             // [Gameplay] ProducerRallyPoints: V/Shift+V rally points for
             // Recycler/Factory. Revert drops the rally table at mission end.
             // SinglePlayer tier, but a co-op mission can opt in (EXU

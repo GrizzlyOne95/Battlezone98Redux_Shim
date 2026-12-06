@@ -18,6 +18,7 @@
 #include "hook_engine.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "techbuilding.h"
 #include "os_version_handshake.h"
 #include "remote_object_smoothing.h"
 #include <cstdio>
@@ -197,6 +198,11 @@ extern "C" BOOL WINAPI OpenShimImpl_MpGateLiftActive(void)
 extern "C" BOOL WINAPI OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled(BOOL enabled)
 {
     return BZROpenShim::SetDepotMultiUnitServiceNetworkEnabled(enabled != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_SetTechBuildingNetworkEnabled(BOOL enabled)
+{
+    return BZROpenShim::SetTechBuildingNetworkEnabled(enabled != FALSE) ? TRUE : FALSE;
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_SetMruNetworkEnabled(BOOL enabled)
@@ -934,6 +940,7 @@ namespace
         .OpenShimImpl_AllPeersMatch = OpenShimImpl_AllPeersMatch,
         .OpenShimImpl_MpGateLiftActive = OpenShimImpl_MpGateLiftActive,
         .OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled = OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled,
+        .OpenShimImpl_SetTechBuildingNetworkEnabled = OpenShimImpl_SetTechBuildingNetworkEnabled,
     };
 
     // Designated initializers enforce order but not completeness: a slot left
