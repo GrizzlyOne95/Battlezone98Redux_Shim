@@ -6047,6 +6047,24 @@
       "identity": "WndProc deactivate path: mov [AppActiveFlag],0"
     },
     {
+      "name": "ScreenFlashInstance",
+      "address": "0x0097838C",
+      "kind": "data",
+      "identity": "global ScreenFlash object; every explosion/damage flash site loads it with mov ecx,imm32 before calling AddFlash/AddColorFlash (screen_flash.cpp checks that operand)"
+    },
+    {
+      "name": "ScreenFlashAddFlash",
+      "address": "0x0049B4C0",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 40 28 F3",
+      "identity": "ScreenFlash::AddFlash, thiscall(float); accumulates into this+0x28. Callee of the explosion and sun flash call sites (the globals rel32 operands resolve here)"
+    },
+    {
+      "name": "ScreenFlashAddColorFlash",
+      "address": "0x0049B430",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 40 2C F3",
+      "identity": "ScreenFlash::AddColorFlash; callee of the three damage flash call sites (the globals rel32 operands resolve here)"
+    },
+    {
       "name": "TerrainMasterLight",
       "address": "0x00920CA0",
       "kind": "data",
