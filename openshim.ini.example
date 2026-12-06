@@ -1697,7 +1697,8 @@ SpecialRefraction = 0
 ; diffuse light; never specular highlights, local lights or the HUD.
 ; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
 ; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
-; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Restart required.
+; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Changes apply live
+; (Options > Video: DX11 SSAO, SSAO Strength, SSAO Sunlight).
 ; Environment override: OPENSHIM_DX11_ENHANCED_SSAO
 ; Live-test aid: OPENSHIM_SSAO_DEBUG=1 makes those shaders output the raw AO
 ; (grey; pale blue where the history was rejected).
@@ -1717,7 +1718,8 @@ ScreenSpaceAODirect = 0.3
 ; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
 ; DX11 with the Enhanced profile and an 8-bit scene target only; elsewhere it
 ; logs one line saying why it does nothing. GPU cost is logged as
-; "[CinematicLook] gpu avg ...". Restart required.
+; "[CinematicLook] gpu avg ...". Changes apply live
+; (Options > Video: DX11 Cinematic Look, Look Strength, Look Sharpen).
 ; Environment override: OPENSHIM_DX11_CINEMATIC_LOOK
 ; Live-test aid: OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1 grades every other
 ; frame, so two consecutive frame captures make an off/on pair.

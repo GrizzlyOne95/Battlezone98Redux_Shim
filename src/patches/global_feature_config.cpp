@@ -43,6 +43,8 @@
 #include "screen_flash.h"
 #include "local_damage.h"
 #include "sp_player_paint.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "chunk_batch_invalidation.h"
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
@@ -1011,6 +1013,8 @@ namespace BZROpenShim
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();
             ReloadGameSpeedConfig();
+            ReloadDx11SsaoConfig();
+            ReloadDx11CinematicLookConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();

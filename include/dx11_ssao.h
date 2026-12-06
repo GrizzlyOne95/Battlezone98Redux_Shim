@@ -23,6 +23,9 @@ namespace BZROpenShim
     // Reads the settings once and logs the request. Plugin startup.
     void InitializeDx11Ssao();
 
+    // Re-reads the switch, strength and sun share (options apply, live).
+    void ReloadDx11SsaoConfig();
+
     // Releases the private D3D resources. Plugin shutdown.
     void ShutdownDx11Ssao();
 

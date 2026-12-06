@@ -21,6 +21,7 @@ constexpr const char* kShimRowRtsOverlays = "RTS Overlays";
 constexpr const char* kShimRowExperimental = "Experimental";
 constexpr const char* kShimRowPerformance = "Performance";
 constexpr const char* kShimRowAiBehavior = "AI Behavior";
+constexpr const char* kShimRowScreenFx = "Screen FX";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
@@ -30,7 +31,10 @@ static const char* const kShimCategoryVideo[] = {
 static const char* const kShimCategoryEffects[] = {
     "Faction-Specific VFX", "Destruction Chunks",
     "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading", "Mesh-Accurate Impacts",
-    "Satellite Terrain" };
+    "Satellite Terrain", kShimRowScreenFx };
+static const char* const kShimCategoryScreenFx[] = {
+    "DX11 SSAO", "SSAO Strength", "SSAO Sunlight",
+    "DX11 Cinematic Look", "Look Strength", "Look Sharpen" };
 static const char* const kShimCategoryLighting[] = {
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
     "AI Headlights", "Pilot Flashlight", "Pilot Light Color", "Pilot Light Beam",
@@ -171,5 +175,9 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("AI Behavior", "AI BEHAVIOR",
         "Single-player scavenger, turret, tank and artillery AI behaviour.",
         kShimCategoryAiBehavior),
+    // Subpage reached from Effects.
+    BZR_SHIM_CATEGORY("Screen FX", "SCREEN EFFECTS",
+        "Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.",
+        kShimCategoryScreenFx),
 };
 #undef BZR_SHIM_CATEGORY
