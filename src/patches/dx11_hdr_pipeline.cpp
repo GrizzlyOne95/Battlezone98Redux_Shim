@@ -62,6 +62,7 @@ namespace BZROpenShim
         constexpr char kIniBloomKey[] = "HdrBloomStrength";
         constexpr char kIniExposureKey[] = "HdrExposure";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
+        constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
         constexpr float kHdrLinearMagic = 8193.5f;
@@ -71,7 +72,7 @@ namespace BZROpenShim
         constexpr float kDefaultBloomStrength = 0.35f;
         constexpr float kDefaultExposure = 1.00f;
         constexpr float kBloomThreshold = 1.00f;
-        constexpr float kBloomKnee = 0.50f;
+        constexpr float kBloomKnee = 0.25f;
 
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
@@ -191,6 +192,38 @@ float3 LinearToSrgb(float3 c)
     return lerp(low, high, step(0.0031308, c));
 }
 
+float3 SrgbToLinear(float3 s)
+{
+    s = saturate(s);
+    float3 low = s / 12.92;
+    float3 high = pow(max((s + 0.055) / 1.055, 1.0e-8), 2.4);
+    return lerp(low, high, step(0.04045, s));
+}
+
+// Analytical inverse of Narkowicz ACES + shadow toe so the UNORM skybox
+// (rendered in RENDER_QUEUE_SKIES_EARLY) round-trips faithfully through
+// PSTonemapComposite without double-gamma washout or negative FP16 clouds.
+float3 InverseAcesWithToe(float3 y)
+{
+    y = clamp(y, 0.0, 0.88);
+    float3 a = max(2.51 - 2.43 * y, 1.0e-4);
+    float3 b = 0.03 - 0.59 * y;
+    float3 c = -0.14 * y;
+    float3 disc = max(b * b - 4.0 * a * c, 0.0);
+    float3 inv = (-b + sqrt(disc)) / (2.0 * a);
+    float3 toe = 1.0 - saturate(y / 0.14);
+    return lerp(inv, y, 0.45 * toe * toe);
+}
+
+// Seeds the FP16 HDR target from the already-rendered sRGB skybox.
+float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
+{
+    float3 srgb = saturate(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb);
+    float3 lin = SrgbToLinear(srgb);
+    float3 hdr = InverseAcesWithToe(lin) / max(bloomParams.w, 0.01);
+    return float4(min(hdr, bloomParams.x), 1.0);
+}
+
 // Final composite: linear HDR scene + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
 float4 PSTonemapComposite(VSOut i) : SV_Target
 {
@@ -263,7 +296,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11Device> device;
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
-            ComPtr<ID3D11PixelShader> psPrefilter, psDownsample, psUpsample, psTonemap;
+            ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -273,9 +306,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11ShaderResourceView> flagSrv;
 
             UINT width = 0, height = 0, sampleCount = 0, sampleQuality = 0;
-            ComPtr<ID3D11Texture2D> hdrColor, hdrResolved;
+            DXGI_FORMAT skyFormat = DXGI_FORMAT_UNKNOWN;
+            ComPtr<ID3D11Texture2D> hdrColor, hdrResolved, skyCopy;
             ComPtr<ID3D11RenderTargetView> hdrRtv;
-            ComPtr<ID3D11ShaderResourceView> hdrSrv;
+            ComPtr<ID3D11ShaderResourceView> hdrSrv, skyCopySrv;
             BloomLevel bloom[kBloomMips];
             bool failed = false;
             bool sizedFailed = false;
@@ -283,6 +317,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             void ReleaseSized()
             {
                 width = height = sampleCount = sampleQuality = 0;
+                skyFormat = DXGI_FORMAT_UNKNOWN;
+                skyCopySrv.Reset();
+                skyCopy.Reset();
                 hdrSrv.Reset();
                 hdrRtv.Reset();
                 hdrResolved.Reset();
@@ -307,6 +344,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 psUpsample.Reset();
                 psDownsample.Reset();
                 psPrefilter.Reset();
+                psSeedSky.Reset();
                 vs.Reset();
                 context.Reset();
                 device.Reset();
@@ -333,6 +371,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         // Per-pass active redirection state.
         bool g_PassStack[kMaxPassDepth] = {};
         unsigned g_PassDepth = 0;
+        bool g_MainSceneActive = false;
+        bool g_HdrEnteredThisFrame = false;
         bool g_InHdrPass = false;
         bool g_ResolvedThisFrame = false;
         unsigned long g_SceneFrame = ~0ul;
@@ -490,7 +530,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ok = Compile("VSMain", "vs_5_0", vsBlob) &&
                      SUCCEEDED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &g_Runtime.vs));
             }
-            ok = ok && CreatePS("PSPrefilterDownsample", g_Runtime.psPrefilter) &&
+            ok = ok && CreatePS("PSSeedSkyFromSrgb", g_Runtime.psSeedSky) &&
+                 CreatePS("PSPrefilterDownsample", g_Runtime.psPrefilter) &&
                  CreatePS("PSDownsample", g_Runtime.psDownsample) &&
                  CreatePS("PSUpsample", g_Runtime.psUpsample) &&
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap);
@@ -570,13 +611,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             return ok;
         }
 
-        bool EnsureSized(UINT width, UINT height, UINT sampleCount, UINT sampleQuality)
+        bool EnsureSized(UINT width, UINT height, UINT sampleCount, UINT sampleQuality, DXGI_FORMAT skyFormat)
         {
             if (g_Runtime.hdrColor && g_Runtime.width == width && g_Runtime.height == height &&
-                g_Runtime.sampleCount == sampleCount && g_Runtime.sampleQuality == sampleQuality)
+                g_Runtime.sampleCount == sampleCount && g_Runtime.sampleQuality == sampleQuality &&
+                g_Runtime.skyFormat == skyFormat)
                 return true;
             if (g_Runtime.sizedFailed && g_Runtime.width == width && g_Runtime.height == height &&
-                g_Runtime.sampleCount == sampleCount)
+                g_Runtime.sampleCount == sampleCount && g_Runtime.skyFormat == skyFormat)
                 return false;
 
             g_Runtime.ReleaseSized();
@@ -613,6 +655,22 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 {
                     hr = device->CreateShaderResourceView(g_Runtime.hdrColor.Get(), nullptr, &g_Runtime.hdrSrv);
                 }
+            }
+
+            if (SUCCEEDED(hr))
+            {
+                D3D11_TEXTURE2D_DESC sky{};
+                sky.Width = width;
+                sky.Height = height;
+                sky.MipLevels = 1;
+                sky.ArraySize = 1;
+                sky.Format = skyFormat;
+                sky.SampleDesc.Count = 1;
+                sky.Usage = D3D11_USAGE_DEFAULT;
+                sky.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                hr = device->CreateTexture2D(&sky, nullptr, &g_Runtime.skyCopy);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateShaderResourceView(g_Runtime.skyCopy.Get(), nullptr, &g_Runtime.skyCopySrv);
             }
 
             UINT bw = (std::max)(width / 2, 1u);
@@ -655,6 +713,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_Runtime.height = height;
             g_Runtime.sampleCount = sampleCount;
             g_Runtime.sampleQuality = sampleQuality;
+            g_Runtime.skyFormat = skyFormat;
             LogShimA(LogLevel::Info, kComponent,
                 "[HDR] FP16 target ready %ux%u samples=%u R16G16B16A16F + %u-mip Dual-Kawase bloom R11G11B10F",
                 width, height, sampleCount, kBloomMips);
@@ -795,13 +854,30 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM &&
                 desc.Format != DXGI_FORMAT_B8G8R8X8_UNORM)
                 return;
-            if (!EnsureSized(desc.Width, desc.Height, desc.SampleDesc.Count, desc.SampleDesc.Quality))
+            if (!EnsureSized(desc.Width, desc.Height, desc.SampleDesc.Count, desc.SampleDesc.Quality, desc.Format))
                 return;
 
             g_OrigRtv = rtv;
             g_OrigDsv = dsv;
-            const FLOAT clearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-            ctx->ClearRenderTargetView(g_Runtime.hdrRtv.Get(), clearColor);
+
+            // Seed hdrRtv from the already-rendered UNORM skybox (RENDER_QUEUE_SKIES_EARLY)
+            // so sky shaders keep stock UNORM clamping and sRGB colors without double-gamma.
+            if (desc.SampleDesc.Count > 1)
+            {
+                ctx->ResolveSubresource(g_Runtime.skyCopy.Get(), 0, tex.Get(), 0, desc.Format);
+            }
+            else
+            {
+                ctx->CopyResource(g_Runtime.skyCopy.Get(), tex.Get());
+            }
+            {
+                DrawStateGuard guard(ctx);
+                DrawFullscreen(ctx, g_Runtime.psSeedSky.Get(), g_Runtime.hdrRtv.Get(),
+                    g_Runtime.width, g_Runtime.height,
+                    g_Runtime.skyCopySrv.Get(), nullptr,
+                    g_Runtime.width, g_Runtime.height, false);
+            }
+
             ID3D11RenderTargetView* hdrRtv = g_Runtime.hdrRtv.Get();
             ctx->OMSetRenderTargets(1, &hdrRtv, g_OrigDsv.Get());
             ID3D11ShaderResourceView* flagSrv = g_Runtime.flagSrv.Get();
@@ -894,27 +970,41 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ++g_PassDepth;
                 if (g_PassDepth == 1)
                 {
+                    g_MainSceneActive = false;
+                    g_HdrEnteredThisFrame = false;
                     unsigned long frame = 0;
                     if (IsMainScenePassGuarded(frame) && frame != g_SceneFrame)
                     {
                         g_SceneFrame = frame;
-                        BeginHdrScenePass();
+                        g_MainSceneActive = true;
                     }
                 }
             }
             virtual void postRenderQueues()
             {
                 std::lock_guard<std::mutex> lock(g_Mutex);
-                if (g_PassDepth == 1 && g_InHdrPass)
-                    ResolveAndTonemapHdr();
+                if (g_PassDepth == 1)
+                {
+                    if (g_InHdrPass)
+                        ResolveAndTonemapHdr();
+                    g_MainSceneActive = false;
+                }
                 if (g_PassDepth > 0)
                     --g_PassDepth;
             }
             virtual void renderQueueStarted(std::uint8_t queueGroupId, const std::string&, bool&)
             {
                 std::lock_guard<std::mutex> lock(g_Mutex);
-                if (g_PassDepth == 1 && g_InHdrPass && queueGroupId >= kFirstScreenSpaceGroup)
+                if (g_PassDepth == 1 && g_MainSceneActive && !g_HdrEnteredThisFrame &&
+                    queueGroupId >= kFirstHdrWorldGroup && queueGroupId < kFirstScreenSpaceGroup)
+                {
+                    g_HdrEnteredThisFrame = true;
+                    BeginHdrScenePass();
+                }
+                else if (g_PassDepth == 1 && g_InHdrPass && queueGroupId >= kFirstScreenSpaceGroup)
+                {
                     ResolveAndTonemapHdr();
+                }
             }
             virtual void renderQueueEnded(std::uint8_t, const std::string&, bool&) {}
         };
