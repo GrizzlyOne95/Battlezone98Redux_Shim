@@ -31,6 +31,7 @@
 // logs one line naming the reason.
 #include "dx11_ssao.h"
 #include "dx11_ssao_policy.h"
+#include "ogre_enhanced_light_selection.h"
 
 #include "bzr_hooks_internal.h"
 #include "diagnostic_switch.h"
@@ -91,17 +92,20 @@ float LoadDepth(int2 p) { return depthInput.Load(p, 0); }
 Texture2D<float> depthInput : register(t0);
 float LoadDepth(int2 p) { return depthInput.Load(int3(p, 0)); }
 #endif
-Texture2D<float2> blurInput : register(t1);
+Texture2D<float4> blurInput : register(t1);
 Texture2D<float> linearDepthHalf : register(t2);
 Texture2D<float> linearDepthQuarter : register(t3);
-RWTexture2D<float2> output : register(u0);
+Texture2D<float> contactInput : register(t4);
+RWTexture2D<float4> output : register(u0);
 RWTexture2D<float> depthOutput : register(u1);
+RWTexture2D<unorm float> contactOutput : register(u2);
 cbuffer Parameters : register(b0)
 {
     float4 projection;  // P00, P11, P22, P23
     float4 projection2; // P32, clear depth, full width, full height
     float4 aoParams;    // world radius, intensity, max screen radius (full px), max distance
     uint4 dims;         // AO width, AO height, quarter width | (quarter height << 16), blur axis (0 = x, 1 = y)
+    float4 sunViewDir;  // xyz = normalized view-space direction toward sun, w = 1 if valid else 0
 };
 
 static const float kPi = 3.14159265;
@@ -109,6 +113,28 @@ static const float kHalfPi = 1.57079633;
 // Small tangent-plane angle bias (~11.5 deg) so shallow creases between
 // low-poly terrain triangles do not read as facet lines.
 static const float kHorizonAngleBias = 0.20;
+// Octahedral unit-vector encoding/decoding for compact view-space bent normals.
+float2 EncodeOct(float3 n)
+{
+    float invL1 = 1.0 / max(abs(n.x) + abs(n.y) + abs(n.z), 1.0e-6);
+    float2 p = n.xy * invL1;
+    if (n.z < 0.0)
+    {
+        float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+        p = (1.0 - abs(p.yx)) * s;
+    }
+    return p;
+}
+float3 DecodeOct(float2 e)
+{
+    float3 v = float3(e.xy, 1.0 - abs(e.x) - abs(e.y));
+    if (v.z < 0.0)
+    {
+        float2 s = float2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+        v.xy = (1.0 - abs(v.yx)) * s;
+    }
+    return normalize(v);
+}
 bool ValidDepth(float d) { return abs(d - projection2.y) > 1.0e-7; }
 float ClipW(float d) { return projection2.x * (projection.w / (d * projection2.x - projection.z)); }
 float3 ViewPositionFromFullPx(float2 pixel, float w)
@@ -203,13 +229,15 @@ void AoMain(uint3 id : SV_DispatchThreadID)
     float w;
     if (!ViewAtHalf(c, p, w))
     {
-        output[id.xy] = float2(1.0, 0.0);
+        output[id.xy] = float4(1.0, 0.0, 0.0, 0.0);
+        contactOutput[id.xy] = 1.0;
         return;
     }
     float radiusPx = min(aoParams.x * projection.x * 0.5 * projection2.z / w, aoParams.z);
     if (w >= aoParams.w || radiusPx < 2.0)
     {
-        output[id.xy] = float2(1.0, w);
+        output[id.xy] = float4(1.0, w, 0.0, 0.0);
+        contactOutput[id.xy] = 1.0;
         return;
     }
     float3 n = NormalHalf(c, p, halfLimit);
@@ -224,6 +252,7 @@ void AoMain(uint3 id : SV_DispatchThreadID)
 
     float visibilitySum = 0.0;
     float weightSum = 0.0;
+    float3 bentNormalSum = float3(0.0, 0.0, 0.0);
 
     [unroll] for (int slice = 0; slice < 3; ++slice)
     {
@@ -307,12 +336,63 @@ void AoMain(uint3 id : SV_DispatchThreadID)
 
         visibilitySum += sliceVis * projNLen;
         weightSum += projNLen;
+        // Average unoccluded direction in the slice plane (GTAO bent normal).
+        float bentAngle = 0.5 * (h1 - h2);
+        float3 bentSlice = cos(bentAngle) * V + sin(bentAngle) * T;
+        bentNormalSum += bentSlice * projNLen;
     }
 
     float ao = weightSum > 1.0e-5 ? saturate(visibilitySum / weightSum) : 1.0;
     ao = pow(max(ao, 1.0e-4), aoParams.y);
     ao = lerp(ao, 1.0, saturate((w - aoParams.w * 0.75) / (aoParams.w * 0.25)));
-    output[id.xy] = float2(ao, w);
+    float bentLen = length(bentNormalSum);
+    float3 bentNormal = bentLen > 1.0e-5 ? (bentNormalSum / bentLen) : n;
+    // Ensure the bent normal stays in the visible hemisphere.
+    if (dot(bentNormal, n) < 0.0)
+        bentNormal = n;
+    float2 bentOct = EncodeOct(bentNormal);
+    output[id.xy] = float4(ao, w, bentOct.x, bentOct.y);
+
+    // Screen-space contact shadow: short 5-step raymarch toward the directional
+    // sun in linear half-res depth (near/mid range < 120 m) to catch fine
+    // contact shadows under hover-skirts, treads, and walker feet where PSSM's
+    // normal-offset bias detaches shadows.
+    float contactShadow = 1.0;
+    if (sunViewDir.w > 0.5 && w < 120.0 && dot(n, sunViewDir.xyz) > 0.05)
+    {
+        float rayLen = clamp(1.2 + w * 0.015, 1.2, 2.5);
+        float maxThickness = clamp(0.35 + w * 0.005, 0.35, 0.85);
+        float minThickness = 0.04 + w * 0.001;
+        float occluded = 0.0;
+        [unroll] for (int cs = 0; cs < 5; ++cs)
+        {
+            float t = (float(cs) + 0.35 + 0.5 * noiseStep) / 5.0;
+            float3 rayPos = p + sunViewDir.xyz * (t * rayLen);
+            float rayW = projection2.x * rayPos.z;
+            if (rayW <= 0.1)
+                break;
+            float2 rayNdc = float2(rayPos.x * projection.x / rayW, rayPos.y * projection.y / rayW);
+            if (abs(rayNdc.x) >= 1.0 || abs(rayNdc.y) >= 1.0)
+                break;
+            float2 fullPx = float2((rayNdc.x * 0.5 + 0.5) * projection2.z - 0.5,
+                                   (0.5 - rayNdc.y * 0.5) * projection2.w - 0.5);
+            int2 q = clamp(int2(round(fullPx * 0.5)), int2(0, 0), halfLimit);
+            float sampleW = linearDepthHalf.Load(int3(q, 0));
+            if (sampleW > 0.0)
+            {
+                float delta = rayW - sampleW;
+                if (delta > minThickness && delta < maxThickness)
+                {
+                    float hit = smoothstep(minThickness, minThickness * 2.5, delta)
+                              * (1.0 - smoothstep(maxThickness * 0.65, maxThickness, delta));
+                    occluded = max(occluded, hit * (1.0 - t * 0.35));
+                }
+            }
+        }
+        float distFade = 1.0 - smoothstep(90.0, 120.0, w);
+        contactShadow = 1.0 - occluded * distFade * 0.85;
+    }
+    contactOutput[id.xy] = contactShadow;
 }
 
 [numthreads(8, 8, 1)]
@@ -321,27 +401,46 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
     if (id.x >= dims.x || id.y >= dims.y)
         return;
     int2 c = int2(id.xy);
-    float2 center = blurInput.Load(int3(c, 0));
+    float4 center = blurInput.Load(int3(c, 0));
+    float centerContact = contactInput.Load(int3(c, 0));
     if (center.y <= 0.0)
     {
         output[c] = center;
+        contactOutput[c] = centerContact;
         return;
     }
     int2 axis = dims.w == 0 ? int2(1, 0) : int2(0, 1);
     int2 limit = int2(dims.xy) - 1;
-    float sum = center.x;
-    float weight = 1.0;
+    float sumAo = center.x;
+    float3 sumBent = DecodeOct(center.zw);
+    float weightAo = 1.0;
+    float sumContact = centerContact;
+    float weightContact = 1.0;
     [unroll] for (int i = -4; i <= 4; ++i)
     {
         if (i == 0)
             continue;
-        float2 s = blurInput.Load(int3(clamp(c + axis * i, int2(0, 0), limit), 0));
+        int2 tapCoord = clamp(c + axis * i, int2(0, 0), limit);
+        float4 s = blurInput.Load(int3(tapCoord, 0));
         float gaussian = exp(-(i * i) / 12.5);
         float depth = s.y > 0.0 ? saturate(1.0 - abs(s.y - center.y) / (0.04 * center.y)) : 0.0;
-        sum += s.x * gaussian * depth;
-        weight += gaussian * depth;
+        float wTap = gaussian * depth;
+        sumAo += s.x * wTap;
+        sumBent += DecodeOct(s.zw) * wTap;
+        weightAo += wTap;
+        // Keep contact shadows crisp: only blend immediate +/-1 bilateral neighbours.
+        if (abs(i) <= 1)
+        {
+            float cTap = contactInput.Load(int3(tapCoord, 0));
+            float wc = 0.5 * depth;
+            sumContact += cTap * wc;
+            weightContact += wc;
+        }
     }
-    output[c] = float2(sum / weight, center.y);
+    float bentLen = length(sumBent);
+    float2 outBent = bentLen > 1.0e-5 ? EncodeOct(sumBent / bentLen) : center.zw;
+    output[c] = float4(sumAo / weightAo, center.y, outBent.x, outBent.y);
+    contactOutput[c] = sumContact / weightContact;
 }
 )";
 
@@ -351,8 +450,9 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             float projection2[4];
             float aoParams[4];
             std::uint32_t dims[4];
+            float sunViewDir[4];
         };
-        static_assert(sizeof(ComputeConstants) == 64, "constant buffer layout");
+        static_assert(sizeof(ComputeConstants) == 80, "constant buffer layout");
 
         struct Timing
         {
@@ -378,12 +478,16 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             ComPtr<ID3D11Texture2D> depthHalf, depthQuarter;
             ComPtr<ID3D11ShaderResourceView> depthHalfSrv, depthQuarterSrv;
             ComPtr<ID3D11UnorderedAccessView> depthHalfUav, depthQuarterUav;
-            // aoA holds the result that t34 reads; aoB is the blur's middle.
+            // aoA holds the result that t34 reads (R16G16B16A16F: ao, clipW, bentOct.xy);
+            // contactA holds the crisp contact shadow that t36 reads (R8_UNORM).
             UINT aoWidth = 0, aoHeight = 0;
             UINT depthFullWidth = 0, depthFullHeight = 0; // camera size the AO was computed for
             ComPtr<ID3D11Texture2D> aoA, aoB;
             ComPtr<ID3D11ShaderResourceView> aoASrv, aoBSrv;
             ComPtr<ID3D11UnorderedAccessView> aoAUav, aoBUav;
+            ComPtr<ID3D11Texture2D> contactA, contactB;
+            ComPtr<ID3D11ShaderResourceView> contactASrv, contactBSrv;
+            ComPtr<ID3D11UnorderedAccessView> contactAUav, contactBUav;
             Timing timing[kTimingRing];
             unsigned timingNext = 0;
             bool failed = false;
@@ -404,6 +508,9 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 aoWidth = aoHeight = 0;
                 depthFullWidth = depthFullHeight = 0;
                 aoA.Reset(); aoB.Reset(); aoASrv.Reset(); aoBSrv.Reset(); aoAUav.Reset(); aoBUav.Reset();
+                contactA.Reset(); contactB.Reset();
+                contactASrv.Reset(); contactBSrv.Reset();
+                contactAUav.Reset(); contactBUav.Reset();
             }
 
             void Reset()
@@ -720,8 +827,8 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         {
             if (!g_Bound || !context)
                 return;
-            ID3D11ShaderResourceView* nulls[2] = {};
-            context->PSSetShaderResources(Ssao::kAoSlot, 2, nulls);
+            ID3D11ShaderResourceView* nulls[3] = {};
+            context->PSSetShaderResources(Ssao::kAoSlot, 3, nulls);
             g_Bound = false;
         }
 
@@ -879,7 +986,7 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             ao.Height = aoHeight;
             ao.MipLevels = 1;
             ao.ArraySize = 1;
-            ao.Format = DXGI_FORMAT_R16G16_FLOAT;
+            ao.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             ao.SampleDesc.Count = 1;
             ao.Usage = D3D11_USAGE_DEFAULT;
             ao.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
@@ -889,6 +996,15 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.aoB.Get(), nullptr, &g_Runtime.aoBSrv);
             if (SUCCEEDED(hr)) hr = device->CreateUnorderedAccessView(g_Runtime.aoA.Get(), nullptr, &g_Runtime.aoAUav);
             if (SUCCEEDED(hr)) hr = device->CreateUnorderedAccessView(g_Runtime.aoB.Get(), nullptr, &g_Runtime.aoBUav);
+
+            D3D11_TEXTURE2D_DESC contact = ao;
+            contact.Format = DXGI_FORMAT_R8_UNORM;
+            if (SUCCEEDED(hr)) hr = device->CreateTexture2D(&contact, nullptr, &g_Runtime.contactA);
+            if (SUCCEEDED(hr)) hr = device->CreateTexture2D(&contact, nullptr, &g_Runtime.contactB);
+            if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.contactA.Get(), nullptr, &g_Runtime.contactASrv);
+            if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.contactB.Get(), nullptr, &g_Runtime.contactBSrv);
+            if (SUCCEEDED(hr)) hr = device->CreateUnorderedAccessView(g_Runtime.contactA.Get(), nullptr, &g_Runtime.contactAUav);
+            if (SUCCEEDED(hr)) hr = device->CreateUnorderedAccessView(g_Runtime.contactB.Get(), nullptr, &g_Runtime.contactBUav);
             const bool multisampled = source.SampleDesc.Count > 1;
             if (SUCCEEDED(hr) && (!g_Runtime.depthHalfShader || g_Runtime.aoShaderSamples != source.SampleDesc.Count))
             {
@@ -931,18 +1047,18 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             explicit ComputeState(ID3D11DeviceContext* value) : context(value)
             {
                 context->CSGetShader(&shader, instances, &instanceCount);
-                context->CSGetShaderResources(0, 4, views);
-                context->CSGetUnorderedAccessViews(0, 2, targets);
+                context->CSGetShaderResources(0, 5, views);
+                context->CSGetUnorderedAccessViews(0, 3, targets);
                 context->CSGetConstantBuffers(0, 1, &constants);
             }
             ~ComputeState()
             {
-                ID3D11ShaderResourceView* noViews[4] = {};
-                ID3D11UnorderedAccessView* noTargets[2] = {};
-                context->CSSetShaderResources(0, 4, noViews);
-                context->CSSetUnorderedAccessViews(0, 2, noTargets, nullptr);
-                context->CSSetShaderResources(0, 4, views);
-                context->CSSetUnorderedAccessViews(0, 2, targets, nullptr);
+                ID3D11ShaderResourceView* noViews[5] = {};
+                ID3D11UnorderedAccessView* noTargets[3] = {};
+                context->CSSetShaderResources(0, 5, noViews);
+                context->CSSetUnorderedAccessViews(0, 3, noTargets, nullptr);
+                context->CSSetShaderResources(0, 5, views);
+                context->CSSetUnorderedAccessViews(0, 3, targets, nullptr);
                 context->CSSetConstantBuffers(0, 1, &constants);
                 context->CSSetShader(shader, instances, instanceCount);
                 if (shader) shader->Release();
@@ -955,8 +1071,8 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             ComputeState& operator=(const ComputeState&) = delete;
             ID3D11DeviceContext* context;
             ID3D11ComputeShader* shader = nullptr;
-            ID3D11ShaderResourceView* views[4] = {};
-            ID3D11UnorderedAccessView* targets[2] = {};
+            ID3D11ShaderResourceView* views[5] = {};
+            ID3D11UnorderedAccessView* targets[3] = {};
             ID3D11Buffer* constants = nullptr;
             ID3D11ClassInstance* instances[D3D11_SHADER_MAX_INTERFACES] = {};
             UINT instanceCount = D3D11_SHADER_MAX_INTERFACES;
@@ -1003,19 +1119,21 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         void Dispatch(ID3D11DeviceContext* context, ID3D11ComputeShader* shader,
                       ID3D11ShaderResourceView* srv0, ID3D11ShaderResourceView* srv1,
                       ID3D11ShaderResourceView* srv2, ID3D11ShaderResourceView* srv3,
+                      ID3D11ShaderResourceView* srv4,
                       ID3D11UnorderedAccessView* uav0, ID3D11UnorderedAccessView* uav1,
+                      ID3D11UnorderedAccessView* uav2,
                       ComputeConstants& constants, UINT dispatchWidth, UINT dispatchHeight, std::uint32_t axis)
         {
             constants.dims[3] = axis;
             context->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &constants, 0, 0);
-            ID3D11ShaderResourceView* noViews[4] = {};
-            ID3D11UnorderedAccessView* noTargets[2] = {};
-            context->CSSetShaderResources(0, 4, noViews);
-            context->CSSetUnorderedAccessViews(0, 2, noTargets, nullptr);
-            ID3D11ShaderResourceView* views[4] = { srv0, srv1, srv2, srv3 };
-            ID3D11UnorderedAccessView* targets[2] = { uav0, uav1 };
-            context->CSSetShaderResources(0, 4, views);
-            context->CSSetUnorderedAccessViews(0, 2, targets, nullptr);
+            ID3D11ShaderResourceView* noViews[5] = {};
+            ID3D11UnorderedAccessView* noTargets[3] = {};
+            context->CSSetShaderResources(0, 5, noViews);
+            context->CSSetUnorderedAccessViews(0, 3, noTargets, nullptr);
+            ID3D11ShaderResourceView* views[5] = { srv0, srv1, srv2, srv3, srv4 };
+            ID3D11UnorderedAccessView* targets[3] = { uav0, uav1, uav2 };
+            context->CSSetShaderResources(0, 5, views);
+            context->CSSetUnorderedAccessViews(0, 3, targets, nullptr);
             ID3D11Buffer* constantBuffer = g_Runtime.constants.Get();
             context->CSSetConstantBuffers(0, 1, &constantBuffer);
             context->CSSetShader(shader, nullptr, 0);
@@ -1097,6 +1215,23 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             constants.dims[0] = g_Runtime.aoWidth;
             constants.dims[1] = g_Runtime.aoHeight;
             constants.dims[2] = (g_Runtime.quarterWidth & 0xFFFFu) | ((g_Runtime.quarterHeight & 0xFFFFu) << 16);
+            float sunWorld[3] = {};
+            if (TryGetPrimarySunWorldDirection(sunWorld))
+            {
+                const float* v = camera.view;
+                const float vx = v[0] * sunWorld[0] + v[1] * sunWorld[1] + v[2] * sunWorld[2];
+                const float vy = v[4] * sunWorld[0] + v[5] * sunWorld[1] + v[6] * sunWorld[2];
+                const float vz = v[8] * sunWorld[0] + v[9] * sunWorld[1] + v[10] * sunWorld[2];
+                const float lenSq = vx * vx + vy * vy + vz * vz;
+                if (lenSq > 1.0e-8f && std::isfinite(lenSq))
+                {
+                    const float invLen = 1.0f / std::sqrt(lenSq);
+                    constants.sunViewDir[0] = vx * invLen;
+                    constants.sunViewDir[1] = vy * invLen;
+                    constants.sunViewDir[2] = vz * invLen;
+                    constants.sunViewDir[3] = 1.0f;
+                }
+            }
 
             ReadTimings(context);
             Timing& timing = g_Runtime.timing[g_Runtime.timingNext];
@@ -1113,27 +1248,27 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 ComputeState saved(context);
                 // 1. Linearize depth to half-res R32F.
                 Dispatch(context, g_Runtime.depthHalfShader.Get(),
-                    g_Runtime.depthSrv.Get(), nullptr, nullptr, nullptr,
-                    nullptr, g_Runtime.depthHalfUav.Get(),
+                    g_Runtime.depthSrv.Get(), nullptr, nullptr, nullptr, nullptr,
+                    nullptr, g_Runtime.depthHalfUav.Get(), nullptr,
                     constants, g_Runtime.aoWidth, g_Runtime.aoHeight, 0);
                 // 2. Min-downsample to quarter-res R32F for wide GTAO taps.
                 Dispatch(context, g_Runtime.depthQuarterShader.Get(),
-                    nullptr, nullptr, g_Runtime.depthHalfSrv.Get(), nullptr,
-                    nullptr, g_Runtime.depthQuarterUav.Get(),
+                    nullptr, nullptr, g_Runtime.depthHalfSrv.Get(), nullptr, nullptr,
+                    nullptr, g_Runtime.depthQuarterUav.Get(), nullptr,
                     constants, g_Runtime.quarterWidth, g_Runtime.quarterHeight, 0);
-                // 3. Half-res GTAO (3 slices x 3 steps per side).
+                // 3. Half-res GTAO + bent normal + screen-space contact shadow.
                 Dispatch(context, g_Runtime.aoShader.Get(),
-                    nullptr, nullptr, g_Runtime.depthHalfSrv.Get(), g_Runtime.depthQuarterSrv.Get(),
-                    g_Runtime.aoBUav.Get(), nullptr,
+                    nullptr, nullptr, g_Runtime.depthHalfSrv.Get(), g_Runtime.depthQuarterSrv.Get(), nullptr,
+                    g_Runtime.aoBUav.Get(), nullptr, g_Runtime.contactBUav.Get(),
                     constants, g_Runtime.aoWidth, g_Runtime.aoHeight, 0);
                 // 4-5. Separable bilateral blur (X then Y).
                 Dispatch(context, g_Runtime.blurShader.Get(),
-                    nullptr, g_Runtime.aoBSrv.Get(), nullptr, nullptr,
-                    g_Runtime.aoAUav.Get(), nullptr,
+                    nullptr, g_Runtime.aoBSrv.Get(), nullptr, nullptr, g_Runtime.contactBSrv.Get(),
+                    g_Runtime.aoAUav.Get(), nullptr, g_Runtime.contactAUav.Get(),
                     constants, g_Runtime.aoWidth, g_Runtime.aoHeight, 0);
                 Dispatch(context, g_Runtime.blurShader.Get(),
-                    nullptr, g_Runtime.aoASrv.Get(), nullptr, nullptr,
-                    g_Runtime.aoBUav.Get(), nullptr,
+                    nullptr, g_Runtime.aoASrv.Get(), nullptr, nullptr, g_Runtime.contactASrv.Get(),
+                    g_Runtime.aoBUav.Get(), nullptr, g_Runtime.contactBUav.Get(),
                     constants, g_Runtime.aoWidth, g_Runtime.aoHeight, 1);
             }
             if (timed)
@@ -1146,10 +1281,13 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 g_TimingHeight = height;
                 g_TimingSampleCount = desc.SampleDesc.Count;
             }
-            // The vertical blur wrote aoB: swap so t34 always reads aoA.
+            // The vertical blur wrote aoB/contactB: swap so t34/t36 always read A.
             g_Runtime.aoA.Swap(g_Runtime.aoB);
             g_Runtime.aoASrv.Swap(g_Runtime.aoBSrv);
             g_Runtime.aoAUav.Swap(g_Runtime.aoBUav);
+            g_Runtime.contactA.Swap(g_Runtime.contactB);
+            g_Runtime.contactASrv.Swap(g_Runtime.contactBSrv);
+            g_Runtime.contactAUav.Swap(g_Runtime.contactBUav);
 
             std::memcpy(g_History.view, camera.view, sizeof(g_History.view));
             std::memcpy(g_History.projection, camera.projection, sizeof(g_History.projection));
@@ -1205,8 +1343,8 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             texels[24] = g_Direct;
             std::memcpy(mapped.pData, texels, sizeof(texels));
             context->Unmap(g_Runtime.paramsTexture.Get(), 0);
-            ID3D11ShaderResourceView* views[2] = { g_Runtime.aoASrv.Get(), g_Runtime.paramsSrv.Get() };
-            context->PSSetShaderResources(Ssao::kAoSlot, 2, views);
+            ID3D11ShaderResourceView* views[3] = { g_Runtime.aoASrv.Get(), g_Runtime.paramsSrv.Get(), g_Runtime.contactASrv.Get() };
+            context->PSSetShaderResources(Ssao::kAoSlot, 3, views);
             g_Bound = true;
             if (!g_LoggedBound)
             {
