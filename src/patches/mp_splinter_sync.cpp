@@ -64,6 +64,7 @@
 #include "hook_engine.h"
 #include "net_tag_dispatch.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -380,9 +381,14 @@ namespace BZROpenShim
                 std::memcpy(packet + 6, &ordId, 2);
                 std::memcpy(packet + 8, pos, sizeof(pos));
                 const bool ok = SafeBroadcast(packet, kDeployLen);
-                LogShimA(LogLevel::Info, kComponent,
-                         "sent deploy: key %u/%u pos (%.1f, %.1f, %.1f)%s", source, ordId,
-                         pos[0], pos[1], pos[2], ok ? "" : " [send faulted]");
+                // First deploy and any faulted send always log; a burst of
+                // healthy ones logs once per 10 s with the count dropped.
+                static LogRateLimit s_SentDeployLog;
+                unsigned dropped = 0;
+                if (!ok || s_SentDeployLog.Allow(GetTickCount64(), 10000, dropped))
+                    LogShimA(LogLevel::Info, kComponent,
+                             "sent deploy: key %u/%u pos (%.1f, %.1f, %.1f)%s [%u similar suppressed]", source, ordId,
+                             pos[0], pos[1], pos[2], ok ? "" : " [send faulted]", dropped);
             }
 
             void BroadcastKill(uint16_t source, uint16_t ordId)
@@ -433,8 +439,12 @@ namespace BZROpenShim
                 }
                 if (!building)
                 {
-                    LogShimA(LogLevel::Info, kComponent,
-                             "deploy %u/%u from player %u held for our own Hit", source, ordId, senderId & 0xFFFF);
+                    static LogRateLimit s_HeldDeployLog;
+                    unsigned dropped = 0;
+                    if (s_HeldDeployLog.Allow(GetTickCount64(), 10000, dropped))
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "deploy %u/%u from player %u held for our own Hit [%u similar suppressed]", source,
+                                 ordId, senderId & 0xFFFF, dropped);
                     return true;
                 }
 
@@ -485,8 +495,12 @@ namespace BZROpenShim
                 }
                 if (!building)
                 {
-                    LogShimA(LogLevel::Info, kComponent, "kill %u/%u from player %u held for our own Hit",
-                             source, ordId, senderId & 0xFFFF);
+                    static LogRateLimit s_HeldKillLog;
+                    unsigned dropped = 0;
+                    if (s_HeldKillLog.Allow(GetTickCount64(), 10000, dropped))
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "kill %u/%u from player %u held for our own Hit [%u similar suppressed]", source,
+                                 ordId, senderId & 0xFFFF, dropped);
                     return true;
                 }
                 uintptr_t obj76 = 0;

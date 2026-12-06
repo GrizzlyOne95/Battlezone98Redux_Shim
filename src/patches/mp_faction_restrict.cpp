@@ -535,9 +535,30 @@ void __fastcall LoadVehicleListIntercept(void* self, void* unusedEdx, void* pool
         int c[Nation_Count] = {};
         int total = 0;
         for (int n = 0; n < Nation_Count; ++n) { c[n] = BucketCount(self, n); total += c[n] > 0 ? c[n] : 0; }
-        LogShimA(LogLevel::Info, kComponent,
-                 "[ANYNATION] vehicle pool after load: total=%d (a=%d s=%d b=%d c=%d other=%d) anyNationRestrict=%u",
-                 total, c[0], c[1], c[2], c[3], c[4], anyOff ? 1u : 0u);
+        // The MP lobby reloads this list many times a second (engine-driven,
+        // see the report on mp-log-hygiene); log only when the resulting pool
+        // or mask changes and say how many identical reloads were folded in.
+        static int s_Last[Nation_Count + 3];
+        static bool s_Have = false;
+        static unsigned s_Suppressed = 0;
+        int now[Nation_Count + 3] = {};
+        for (int n = 0; n < Nation_Count; ++n) now[n] = c[n];
+        now[Nation_Count] = anyOff ? 1 : 0;
+        now[Nation_Count + 1] = static_cast<int>(mask);
+        now[Nation_Count + 2] = total;
+        if (s_Have && std::memcmp(now, s_Last, sizeof(now)) == 0)
+        {
+            ++s_Suppressed;
+        }
+        else
+        {
+            std::memcpy(s_Last, now, sizeof(now));
+            s_Have = true;
+            LogShimA(LogLevel::Info, kComponent,
+                     "[ANYNATION] vehicle pool after load: total=%d (a=%d s=%d b=%d c=%d other=%d) anyNationRestrict=%u mask=0x%X (%u identical reloads folded since the last pool change)",
+                     total, c[0], c[1], c[2], c[3], c[4], anyOff ? 1u : 0u, mask, s_Suppressed);
+            s_Suppressed = 0;
+        }
     }
 
     g_LastAppliedMask = mask;

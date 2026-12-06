@@ -150,6 +150,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -1615,8 +1616,12 @@ static void ReportFrustumCullIntervalIfDue()
         return;
     }
     const DWORD windowMs = static_cast<DWORD>(now - g_FrustumCullLogTick);
-    if (windowMs < 1000)
+    // First summary after 1 s proves the culler is live; later ones every
+    // 30 s (each reports its own windowMs and per-window deltas).
+    static bool s_FirstSummaryLogged = false;
+    if (windowMs < (s_FirstSummaryLogged ? 30000u : 1000u))
         return;
+    s_FirstSummaryLogged = true;
 
     const uint64_t tested = g_FrustumCullTested - g_FrustumCullTestedAtLastLog;
     const uint64_t culled = g_FrustumCullCulled - g_FrustumCullCulledAtLastLog;

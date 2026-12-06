@@ -34,6 +34,7 @@
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
 #include "hook_engine.h"
+#include "lobby_team_commands.h"
 #include "net_tag_dispatch.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -41,6 +42,7 @@
 #include <Windows.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 namespace BZROpenShim
@@ -199,6 +201,51 @@ namespace BZROpenShim
                 }
             }
 
+            // Per-peer status for the log. state: 0 no OpenShim message,
+            // 1 other build (hash kept), 2 matched.
+            struct PeerStatus
+            {
+                uint16_t id = 0;
+                uint8_t state = 0;
+                uint32_t hash = 0;
+            };
+            PeerStatus g_LoggedStatus[kMaxPeers];
+            std::size_t g_LoggedStatusCount = 0;
+            bool g_LoggedStatusValid = false;
+
+            // Game thread, after Publish. Logs one line per remote peer, only
+            // when any peer's id/status changed since the last such log.
+            void LogPeerStatuses(const PeerStatus* st, std::size_t n)
+            {
+                bool same = g_LoggedStatusValid && n == g_LoggedStatusCount;
+                for (std::size_t i = 0; same && i < n; ++i)
+                    same = st[i].id == g_LoggedStatus[i].id && st[i].state == g_LoggedStatus[i].state &&
+                           st[i].hash == g_LoggedStatus[i].hash;
+                if (same)
+                    return;
+                g_LoggedStatusValid = true;
+                g_LoggedStatusCount = n;
+                for (std::size_t i = 0; i < n; ++i)
+                    g_LoggedStatus[i] = st[i];
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    char name[64] = {};
+                    if (!LobbyNameForMiniId(st[i].id, name, sizeof(name)))
+                        std::snprintf(name, sizeof(name), "?");
+                    if (st[i].state == 2)
+                        LogShimA(LogLevel::Info, kComponent, "peer id=%u name=\"%s\": matched (build %08X)",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash);
+                    else if (st[i].state == 1)
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "peer id=%u name=\"%s\": OpenShim build %08X (mismatch, ours %08X)",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash, g_LocalHash);
+                    else
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "peer id=%u name=\"%s\": no OpenShim message received (stock game or older OpenShim)",
+                                 static_cast<unsigned>(st[i].id), name);
+                }
+            }
+
             bool SameIdSet(const uint16_t* a, std::size_t na, const uint16_t* b, std::size_t nb)
             {
                 if (na != nb)
@@ -321,6 +368,7 @@ namespace BZROpenShim
                     StoreIds(false, nullptr, 0);
                     ReleaseSRWLockExclusive(&g_Lock);
                     g_HaveLastSent = false;
+                    g_LoggedStatusValid = false;
                 }
                 Publish(MatchResult{}, false, false);
                 return;
@@ -360,9 +408,18 @@ namespace BZROpenShim
             g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
             StoreIds(true, ids, static_cast<std::size_t>(n));
             const MatchResult r = g_Table.Evaluate(true, g_LocalHash, ids, static_cast<std::size_t>(n), hostId);
+            PeerStatus status[kMaxPeers];
+            for (int i = 0; i < n; ++i)
+            {
+                const Announcement* a = g_Table.Find(ids[i]);
+                status[i].id = ids[i];
+                status[i].hash = a ? a->versionHash : 0;
+                status[i].state = !a ? 0 : (a->versionHash == g_LocalHash ? 2 : 1);
+            }
             ReleaseSRWLockExclusive(&g_Lock);
 
             Publish(r, isHost, GateLiftActive(r.all, isHost, g_IniLift, r.hostLift));
+            LogPeerStatuses(status, static_cast<std::size_t>(n));
         }
 
         bool AllPeersMatchOpenShim()

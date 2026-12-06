@@ -438,6 +438,28 @@ namespace BZROpenShim
         return false;
     }
 
+    bool LobbyNameForMiniId(uint16_t miniId, char* out, size_t capacity)
+    {
+        if (!out || capacity == 0)
+            return false;
+        out[0] = '\0';
+        Bindings b;
+        if (!Bind(b))
+            return false;
+        Roster roster{};
+        if (ReadRoster(b, roster))
+            return false;
+        for (int i = 0; i < roster.count; ++i)
+        {
+            if (roster.members[i].miniId == miniId)
+            {
+                std::snprintf(out, capacity, "%s", roster.members[i].name);
+                return out[0] != '\0';
+            }
+        }
+        return false;
+    }
+
     bool LobbyStagingScreenLive()
     {
         return StagingScreenLive();
