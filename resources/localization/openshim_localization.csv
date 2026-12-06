@@ -859,6 +859,8 @@ openshim_ui:lobbybrief_page~Page %s~~~~~~
 openshim_ui:lobbybrief_button~Briefing~~~~~~
 openshim_ui:lobby_team_header~Team~~~~~~
 openshim_ui:net_route_idle~idle~~~~~~
+openshim_ui:net_game_private~Game: Private~~~~~~
+openshim_ui:net_game_public~Game: Public~~~~~~
 openshim_ui:net_port~Port: %s~~~~~~
 openshim_ui:net_route~Route: %s~~~~~~
 openshim_ui:net_relay_forced~Relay: forced~~~~~~

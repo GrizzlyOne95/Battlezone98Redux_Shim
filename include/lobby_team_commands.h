@@ -214,6 +214,12 @@ namespace BZROpenShim
     // or unreadable (fail closed).
     bool LobbyLocalIsOwner();
 
+    // The stock room's public/private flag (record +0x148, the byte the
+    // game-room refresh 0x00799D70 shows as "Private"/"Public"). False when
+    // the row is unbound, no lobby is open or the read faults; `isPrivate` is
+    // then untouched.
+    bool LobbyIsPrivate(bool& isPrivate);
+
     // Handles /team, /swap and /host from the multiplayer command hook.
     // Returns true when the command was one of these (handled or refused,
     // with a chat-log line either way); false lets the next handler run.

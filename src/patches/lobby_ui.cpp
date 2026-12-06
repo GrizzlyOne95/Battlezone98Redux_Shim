@@ -130,8 +130,8 @@ namespace BZROpenShim
 
     void* g_NetRouteLabelClient = nullptr;
 
-    // Extra info lines under the route label (Route, Relay); the label itself is Port.
-    constexpr int kNetInfoExtraLines = 2;
+    // Extra info lines under the first one (Port, Route, Relay); the label itself is Game.
+    constexpr int kNetInfoExtraLines = 3;
     void* g_NetInfoExtraHost[kNetInfoExtraLines] = {};
     void* g_NetInfoExtraClient[kNetInfoExtraLines] = {};
 
@@ -1638,11 +1638,11 @@ namespace BZROpenShim
 
         // Info lines under the lobby sidebar: bound UDP port, per-peer route
         // summary ("WAN 5, Relay 1") and the force-relay state. Peer names stay
-        // out: they made the old one-line caption unreadable. The stock
-        // public/private flag is not located, so no Game line is shown.
-        static void FormatBzrNetInfoLines(char (&out)[3][96])
+        // out: they made the old one-line caption unreadable. The Game line is
+        // the stock room's public/private flag; "Game: -" when unreadable.
+        static void FormatBzrNetInfoLines(char (&out)[4][96])
         {
-            std::string lines[3];
+            std::string lines[4];
             int counts[4] = {};
             static const char* const kNames[4] = { "LAN", "WAN", "Relay", "?" };
             int total = 0;
@@ -1671,11 +1671,15 @@ namespace BZROpenShim
                 summary = ShimText("openshim_ui:net_route_idle", "idle");
 
             const int port = GetBzrNetUdpPort();
-            lines[0] = ShimFormat("openshim_ui:net_port", "Port: %s", port > 0 ? std::to_string(port) : "-");
-            lines[1] = ShimFormat("openshim_ui:net_route", "Route: %s", summary);
-            lines[2] = IsBzrNetForceRelayActive() ? ShimText("openshim_ui:net_relay_forced", "Relay: forced")
+            bool isPrivate = false;
+            lines[0] = !LobbyIsPrivate(isPrivate) ? std::string("Game: -")
+                : isPrivate ? ShimText("openshim_ui:net_game_private", "Game: Private")
+                            : ShimText("openshim_ui:net_game_public", "Game: Public");
+            lines[1] = ShimFormat("openshim_ui:net_port", "Port: %s", port > 0 ? std::to_string(port) : "-");
+            lines[2] = ShimFormat("openshim_ui:net_route", "Route: %s", summary);
+            lines[3] = IsBzrNetForceRelayActive() ? ShimText("openshim_ui:net_relay_forced", "Relay: forced")
                                                   : ShimText("openshim_ui:net_relay_auto", "Relay: auto");
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < 4; ++i)
                 std::snprintf(out[i], sizeof(out[i]), "%s", lines[i].c_str());
         }
 
@@ -3006,7 +3010,7 @@ namespace BZROpenShim
             {
                 return;
             }
-            char lines[3][96] = {};
+            char lines[4][96] = {};
             FormatBzrNetInfoLines(lines);
             void* const* extras = readout == g_NetRouteLabelHost ? g_NetInfoExtraHost : g_NetInfoExtraClient;
             __try
@@ -3365,14 +3369,15 @@ namespace BZROpenShim
                 }
             }
 
-            // Three stacked, equally sized lines (Port, Route, Relay). Each is a
+            // Four stacked, equally sized lines (Game, Port, Route, Relay). Each is a
             // clickable plate that refreshes the readout; the first is the one
             // the callers track for liveness.
             if (outRouteLabel && g_BzrFn_ButtonCtor)
             {
                 void** const slots[1 + kNetInfoExtraLines] = {
                     outRouteLabel, outInfoExtra ? &outInfoExtra[0] : nullptr,
-                    outInfoExtra ? &outInfoExtra[1] : nullptr };
+                    outInfoExtra ? &outInfoExtra[1] : nullptr,
+                    outInfoExtra ? &outInfoExtra[2] : nullptr };
                 for (int line = 0; line < 1 + kNetInfoExtraLines; ++line)
                 {
                     if (!slots[line])
@@ -3384,7 +3389,7 @@ namespace BZROpenShim
                     // Ogre keys each ManualObject by widget name; a repeated
                     // name throws ItemIdentityException when the lobby opens.
                     static const char* const kLineNames[1 + kNetInfoExtraLines] = {
-                        "Net Route", "Net Route 2", "Net Route 3" };
+                        "Net Route", "Net Route 2", "Net Route 3", "Net Route 4" };
                     void* const widget = g_BzrFn_ButtonCtor(
                         readoutMem,
                         kLineNames[line],
