@@ -92,7 +92,7 @@ The Ban button's label is left as it was.
 
 ## Team column
 
-`[Network] LobbyShowTeams = 1` (default off; env `OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS`
+`[Network] LobbyShowTeams` (default on, `= 0` turns it off; env `OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS`
 / `OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS`, `BZR_` aliases; restart required) puts
 each player's team number in front of the name in the "Player Status" list
 and retitles the header "Team  Player" (the word comes from

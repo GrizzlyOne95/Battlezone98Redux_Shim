@@ -515,7 +515,7 @@ namespace BZROpenShim
             bool enabled = false;
             if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyShowTeams", enabled))
                 return enabled;
-            return false;
+            return true;  // default on (display only); LobbyShowTeams = 0 turns it off
         }
 
         static int ReadLobbyUserTeam(const void* user)
