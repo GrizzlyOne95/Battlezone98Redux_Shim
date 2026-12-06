@@ -130,8 +130,9 @@ namespace BZROpenShim
 
     void* g_NetRouteLabelClient = nullptr;
 
-    // Extra info lines under the first one (Port, Route, Relay); the label itself is Game.
-    constexpr int kNetInfoExtraLines = 3;
+    // Extra info lines under the first one (Port, Route, Relay, Map); the label itself is Game.
+    constexpr int kNetInfoExtraLines = 4;
+    constexpr int kNetInfoLines = 1 + kNetInfoExtraLines;
     void* g_NetInfoExtraHost[kNetInfoExtraLines] = {};
     void* g_NetInfoExtraClient[kNetInfoExtraLines] = {};
 
@@ -1646,9 +1647,9 @@ namespace BZROpenShim
         // own row writes (live 2026-12-05: it stayed "Game: -").
         static int g_NetInfoGameShown = -2;
 
-        static void FormatBzrNetInfoLines(char (&out)[4][96])
+        static void FormatBzrNetInfoLines(char (&out)[kNetInfoLines][96], bool host)
         {
-            std::string lines[4];
+            std::string lines[kNetInfoLines];
             int counts[4] = {};
             static const char* const kNames[4] = { "LAN", "WAN", "Relay", "?" };
             int total = 0;
@@ -1686,7 +1687,9 @@ namespace BZROpenShim
             lines[2] = ShimFormat("openshim_ui:net_route", "Route: %s", summary);
             lines[3] = IsBzrNetForceRelayActive() ? ShimText("openshim_ui:net_relay_forced", "Relay: forced")
                                                   : ShimText("openshim_ui:net_relay_auto", "Relay: auto");
-            for (int i = 0; i < 4; ++i)
+            // The host already has the map it picked; a guest sees the Workshop download.
+            lines[4] = host ? ShimText("openshim_ui:net_map_ready", "Map: Ready") : FormatLobbyWorkshopMapLine();
+            for (int i = 0; i < kNetInfoLines; ++i)
                 std::snprintf(out[i], sizeof(out[i]), "%s", lines[i].c_str());
         }
 
@@ -3017,9 +3020,10 @@ namespace BZROpenShim
             {
                 return;
             }
-            char lines[4][96] = {};
-            FormatBzrNetInfoLines(lines);
-            void* const* extras = readout == g_NetRouteLabelHost ? g_NetInfoExtraHost : g_NetInfoExtraClient;
+            const bool host = readout == g_NetRouteLabelHost;
+            char lines[kNetInfoLines][96] = {};
+            FormatBzrNetInfoLines(lines, host);
+            void* const* extras = host ? g_NetInfoExtraHost : g_NetInfoExtraClient;
             __try
             {
                 g_BzrFn_SetButtonLabel(readout, lines[0]);
@@ -3376,16 +3380,15 @@ namespace BZROpenShim
                 }
             }
 
-            // Four stacked, equally sized lines (Game, Port, Route, Relay). Each is a
+            // Five stacked, equally sized lines (Game, Port, Route, Relay, Map). Each is a
             // clickable plate that refreshes the readout; the first is the one
             // the callers track for liveness.
             if (outRouteLabel && g_BzrFn_ButtonCtor)
             {
-                void** const slots[1 + kNetInfoExtraLines] = {
-                    outRouteLabel, outInfoExtra ? &outInfoExtra[0] : nullptr,
-                    outInfoExtra ? &outInfoExtra[1] : nullptr,
-                    outInfoExtra ? &outInfoExtra[2] : nullptr };
-                for (int line = 0; line < 1 + kNetInfoExtraLines; ++line)
+                void** slots[kNetInfoLines] = { outRouteLabel };
+                for (int i = 0; i < kNetInfoExtraLines; ++i)
+                    slots[1 + i] = outInfoExtra ? &outInfoExtra[i] : nullptr;
+                for (int line = 0; line < kNetInfoLines; ++line)
                 {
                     if (!slots[line])
                         continue;
@@ -3395,8 +3398,8 @@ namespace BZROpenShim
                     std::memset(readoutMem, 0, kUiButtonSize);
                     // Ogre keys each ManualObject by widget name; a repeated
                     // name throws ItemIdentityException when the lobby opens.
-                    static const char* const kLineNames[1 + kNetInfoExtraLines] = {
-                        "Net Route", "Net Route 2", "Net Route 3", "Net Route 4" };
+                    static const char* const kLineNames[kNetInfoLines] = {
+                        "Net Route", "Net Route 2", "Net Route 3", "Net Route 4", "Net Route 5" };
                     void* const widget = g_BzrFn_ButtonCtor(
                         readoutMem,
                         kLineNames[line],

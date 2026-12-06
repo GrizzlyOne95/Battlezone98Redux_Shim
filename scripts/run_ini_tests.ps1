@@ -252,6 +252,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/MusicSingleFill",
     # Refills every music chunk playback has passed; audio only.
     "Fixes/MusicRefillCatchUp",
+    # Rate-limits identical repeated BZLogger.txt lines; log output only.
+    "Fixes/StockLogThrottle",
     "Fixes/MagnetZeroRangeGuard",
     # Client-local text-block scroll stride repair (briefing/archive/chat).
     "Fixes/BriefingPageStride",
@@ -291,6 +293,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # The render-node sync is skipped only for an object whose Ogre Entity or
     # SceneNode vtable is not Ogre's; live objects take the stock path.
     "Fixes/RenderSyncVtableGuard",
+    # Retries of a mesh that failed to load wait 5 s; rendering only.
+    "Fixes/FailedMeshRetryLimit",
     # GiveWeapon(nil) also clears the emptied slot's selected bit, and slots
     # outside 0..4 are refused; valid calls keep the stock path.
     "Fixes/GiveWeaponNilClearsSelected",
@@ -654,6 +658,7 @@ $shippingPolicyChecks = @{
     "Fixes/PreciseTimestep" = "1"
     "Fixes/MusicSingleFill" = "1"
     "Fixes/MusicRefillCatchUp" = "1"
+    "Fixes/StockLogThrottle" = "1"
     "Fixes/MagnetZeroRangeGuard" = "1"
     "Fixes/BriefingPageStride" = "1"
     "Features/BriefingPages" = "1"
@@ -669,6 +674,7 @@ $shippingPolicyChecks = @{
     "Fixes/TerrainHeightSampleGuard" = "1"
     "Fixes/NaNTransformGuard" = "1"
     "Fixes/RenderSyncVtableGuard" = "1"
+    "Fixes/FailedMeshRetryLimit" = "1"
     "Fixes/GiveWeaponNilClearsSelected" = "1"
     "Fixes/BuildMenuTeamColorClamp" = "1"
     "Fixes/SniperKillCredit" = "1"

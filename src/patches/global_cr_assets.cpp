@@ -150,11 +150,13 @@ namespace BZROpenShim
             };
 
             // VfsScanSources (0x008279C0):
-            //   push ebp / mov ebp,esp / push -1 / push 0x00865162 (10 bytes)
+            //   push ebp / mov ebp,esp / push -1 / push <SEH handler> (10 bytes;
+            //   the handler address, bytes 6-9, is not compared)
             constexpr size_t kVfsScanPatchLen = 10;
             constexpr uint8_t kVfsScanStock[kVfsScanPatchLen] = {
-                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x51, 0x86, 0x00
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC
             };
+            constexpr GuardSkip kVfsScanSkip = { 6, 4 };
 
             using FnClearOverlays = void(__thiscall*)(void* archiveThis);
             using FnAddOverlay = void(__thiscall*)(void* archiveThis, int priority, const Msvc120StdString* path);
@@ -421,7 +423,7 @@ namespace BZROpenShim
 
                 if (!ExpectedBytesMatchAt(clearAddr, kClearOverlaysStock, sizeof(kClearOverlaysStock)) ||
                     !ExpectedBytesMatchAt(rebuildAddr, kVfsRebuildStock, sizeof(kVfsRebuildStock)) ||
-                    !ExpectedBytesMatchAt(scanAddr, kVfsScanStock, sizeof(kVfsScanStock)))
+                    !ExpectedBytesMatchAt(scanAddr, kVfsScanStock, sizeof(kVfsScanStock), kVfsScanSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent,
                              "Prologue byte verification failed; standing down");
@@ -455,7 +457,7 @@ namespace BZROpenShim
                 if (!InstallInlineDetour32(
                         g_VfsScanDetour, scanAddr,
                         reinterpret_cast<void*>(&Detour_VfsScanSources),
-                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock)))
+                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock), nullptr, kVfsScanSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsScanSources");
                     return false;

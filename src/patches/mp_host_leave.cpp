@@ -90,8 +90,13 @@ namespace BZROpenShim
             using FnLocalPlayerId = uint16_t(__cdecl*)();
 
             // Whole instructions; the push imm32 / cmp operands are absolute.
-            constexpr uint8_t kDtorStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x26, 0xB9, 0x84, 0x00 };
-            constexpr uint8_t kNotifyStolen[11] = { 0x55, 0x8B, 0xEC, 0x56, 0x83, 0x3D, 0x48, 0x7F, 0x91, 0x00, 0x00 };
+            // The SEH handler address (bytes 6-9) is not compared. The NotifyNowHost
+            // cmp operand is the session pointer (Net::Session); its bytes are built
+            // from that address in DoInstall.
+            constexpr uint8_t kDtorStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kDtorSkip = { 6, 4 };
+            constexpr size_t kNotifyCmpOperandOffset = 6;
+            uint8_t g_NotifyStolen[11] = { 0x55, 0x8B, 0xEC, 0x56, 0x83, 0x3D, 0, 0, 0, 0, 0x00 };
 
             bool g_Done = false;
             InlineDetour32 g_DtorDetour = {};
@@ -432,16 +437,18 @@ namespace BZROpenShim
                 g_OnePlayerLeft = reinterpret_cast<FnOnePlayerLeft>(oneLeftAddr);
                 g_LocalPlayerId = reinterpret_cast<FnLocalPlayerId>(localIdAddr);
                 g_SessionPtrAddr = sessionAddr;
+                std::memcpy(g_NotifyStolen + kNotifyCmpOperandOffset, &sessionAddr, sizeof(sessionAddr));
 
                 if (!InstallInlineDetour32(g_DtorDetour, dtorAddr, reinterpret_cast<void*>(DtorHook),
-                                           sizeof(kDtorStolen), kDtorStolen, sizeof(kDtorStolen), &g_DtorOriginal))
+                                           sizeof(kDtorStolen), kDtorStolen, sizeof(kDtorStolen), &g_DtorOriginal,
+                                           kDtorSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "NetPlayer destructor failed its byte guard; not installed");
                     g_DtorDetour = {};
                     return false;
                 }
                 if (!InstallInlineDetour32(g_NotifyDetour, notifyAddr, reinterpret_cast<void*>(NotifyHook),
-                                           sizeof(kNotifyStolen), kNotifyStolen, sizeof(kNotifyStolen),
+                                           sizeof(g_NotifyStolen), g_NotifyStolen, sizeof(g_NotifyStolen),
                                            &g_NotifyOriginal))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "NotifyNowHost failed its byte guard; not installed");
