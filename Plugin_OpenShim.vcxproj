@@ -476,6 +476,7 @@
     <ClInclude Include="include\deferred_modable_policy.h" />
     <ClInclude Include="include\modable_rebuild_phases.h" />
     <ClInclude Include="include\background_run_policy.h" />
+    <ClInclude Include="include\stock_log_repeat_policy.h" />
     <ClInclude Include="include\producer_rally_policy.h" />
     <ClInclude Include="include\auto_group_policy.h" />
     <ClInclude Include="include\group_strip_policy.h" />

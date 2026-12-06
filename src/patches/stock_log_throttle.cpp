@@ -5,6 +5,7 @@
 #include "openshim_env_config.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "stock_log_repeat_policy.h"
 #include <Windows.h>
 #include <cstdint>
 
@@ -23,7 +24,16 @@
 // and 170 ms of a 250 ms Mars 2 autosave, each going through
 // OutputDebugStringA, the console and BZLogger. During an OpenShim autosave or
 // QuickSave those calls are skipped; menu and mission saves still log.
-// OPENSHIM_STOCK_LOG_UNTHROTTLED=1 leaves the stock behaviour alone.
+//
+// Every other repeated line is limited at the line writer itself
+// (StockLogWriteLine, which all stock log text goes through): mods that miss
+// an asset or a sound repeat one line several times a second. The first copy
+// is written, identical repeats within 5 s are counted, and the next copy
+// after that writes a "<line> xN in the last Ss" summary first (rules in
+// include/stock_log_repeat_policy.h).
+//
+// [Fixes] StockLogThrottle = 0 or OPENSHIM_STOCK_LOG_UNTHROTTLED=1 leaves the
+// stock behaviour alone.
 namespace BZROpenShim::Hooks
 {
     namespace
@@ -47,6 +57,16 @@ namespace BZROpenShim::Hooks
         constexpr uint16_t kLuaSaveWriterLogCalls[] = { 0x119, 0x15C };
 
         volatile LONG g_QuietedLuaSaveLines = 0;
+
+        // void __cdecl StockLogWriteLine(const char* text): writes the
+        // timestamp, then the text, then flushes (see its patches.json row).
+        using FnWriteLine = void(__cdecl*)(const char* text);
+        uint32_t g_WriteLineAddr = 0;
+        InlineDetour32 g_WriteLineDetour = {};
+        void* volatile g_WriteLineTrampoline = nullptr;
+        SRWLOCK g_RepeatLock = SRWLOCK_INIT;
+        StockLogRepeatPolicy::RepeatTable g_RepeatTable;
+        bool g_AtLineStart = true; // guarded by g_RepeatLock
 
         bool g_Installed = false;
 
@@ -110,6 +130,63 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // Entry contract (detour at the function start, before its prologue):
+        // [esp] = caller's return address, [esp+4] = const char* text. cdecl,
+        // caller cleans; eax/ecx/edx are scratch.
+        void __cdecl WriteLineHook(const char* text)
+        {
+            const FnWriteLine original = reinterpret_cast<FnWriteLine>(g_WriteLineTrampoline);
+            if (!text)
+            {
+                original(text);
+                return;
+            }
+            namespace Policy = StockLogRepeatPolicy;
+            const bool endsLine = Policy::EndsWithNewline(text);
+            Policy::Decision decision;
+            AcquireSRWLockExclusive(&g_RepeatLock);
+            if (Policy::IsWholeLine(text, g_AtLineStart))
+                decision = g_RepeatTable.Observe(Policy::HashText(text), GetTickCount64());
+            if (decision.write)
+                g_AtLineStart = endsLine;
+            ReleaseSRWLockExclusive(&g_RepeatLock);
+
+            if (decision.summary)
+            {
+                char summary[1280];
+                if (Policy::FormatSummary(summary, sizeof(summary), text, decision.count, decision.elapsedMs) > 0)
+                    original(summary);
+            }
+            if (decision.write)
+                original(text);
+        }
+
+        bool InstallRepeatLimiter()
+        {
+            const HookEngine::EngineRow rows[] = {
+                { "StockLogWriteLine", &g_WriteLineAddr },
+            };
+            if (!HookEngine::BindEngineRows("Stock log repeat limiter", rows))
+            {
+                Log(L"[STOCKLOG] Repeat limiter not installed: StockLogWriteLine did not bind\n");
+                return false;
+            }
+            // push ebp; mov ebp,esp; sub esp,8. The function has no internal
+            // branches and is only ever called, so nothing lands inside them.
+            static const uint8_t kStolen[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+            if (!InstallInlineDetour32(g_WriteLineDetour, g_WriteLineAddr, reinterpret_cast<void*>(&WriteLineHook),
+                                       sizeof(kStolen), kStolen, sizeof(kStolen), &g_WriteLineTrampoline))
+            {
+                Log(L"[STOCKLOG] Repeat limiter not installed: StockLogWriteLine 0x%08X failed its byte guard\n",
+                    g_WriteLineAddr);
+                return false;
+            }
+            Log(L"[STOCKLOG] Repeat limiter installed at StockLogWriteLine 0x%08X (window %llu ms, %u keys)\n",
+                g_WriteLineAddr, static_cast<unsigned long long>(StockLogRepeatPolicy::kWindowMs),
+                static_cast<unsigned>(StockLogRepeatPolicy::kMaxKeys));
+            return true;
+        }
+
         struct LogCallSites
         {
             uint32_t function;
@@ -153,9 +230,11 @@ namespace BZROpenShim::Hooks
         if (EnvFlagEnabled("OPENSHIM_STOCK_LOG_UNTHROTTLED"))
         {
             g_Installed = true;
-            Log(L"[STOCKLOG] Stock log throttle disabled by OPENSHIM_STOCK_LOG_UNTHROTTLED\n");
+            Log(L"[STOCKLOG] Stock log throttle disabled ([Fixes] StockLogThrottle = 0 or OPENSHIM_STOCK_LOG_UNTHROTTLED)\n");
             return;
         }
+        // Independent of the rows below: either half installs without the other.
+        static const bool s_repeats = InstallRepeatLimiter();
         static const bool s_bound = [] {
             const HookEngine::EngineRow rows[] = {
                 { "BzrNetLogger", &g_LoggerAddr },
@@ -177,9 +256,9 @@ namespace BZROpenShim::Hooks
             g_NullGoCallAddr, g_LoggerAddr,
             reinterpret_cast<uintptr_t>(&LinkCopyNullGoLogHook));
         const bool luaSave = RedirectLuaSaveLogCalls();
-        Log(L"[STOCKLOG] Stock log throttle: linkcopy=%hs/%hs luasave=%hs\n",
+        Log(L"[STOCKLOG] Stock log throttle: linkcopy=%hs/%hs luasave=%hs repeats=%hs\n",
             outOfCopies ? "ok" : "mismatch", nullGo ? "ok" : "mismatch",
-            luaSave ? "ok" : "mismatch");
+            luaSave ? "ok" : "mismatch", s_repeats ? "ok" : "mismatch");
     }
 
     long TakeQuietedLuaSaveLogLines()

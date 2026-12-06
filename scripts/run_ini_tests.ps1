@@ -252,6 +252,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/MusicSingleFill",
     # Refills every music chunk playback has passed; audio only.
     "Fixes/MusicRefillCatchUp",
+    # Rate-limits identical repeated BZLogger.txt lines; log output only.
+    "Fixes/StockLogThrottle",
     "Fixes/MagnetZeroRangeGuard",
     # Client-local text-block scroll stride repair (briefing/archive/chat).
     "Fixes/BriefingPageStride",
@@ -654,6 +656,7 @@ $shippingPolicyChecks = @{
     "Fixes/PreciseTimestep" = "1"
     "Fixes/MusicSingleFill" = "1"
     "Fixes/MusicRefillCatchUp" = "1"
+    "Fixes/StockLogThrottle" = "1"
     "Fixes/MagnetZeroRangeGuard" = "1"
     "Fixes/BriefingPageStride" = "1"
     "Features/BriefingPages" = "1"

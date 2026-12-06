@@ -172,6 +172,8 @@ namespace
             return TryReadMappedBool(ini, "Fixes", "ThreadScheduling", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_SINGLE_FILL"))
             return TryReadMappedBool(ini, "Fixes", "MusicSingleFill", true, out);
+        if (Equals(name, "OPENSHIM_STOCK_LOG_UNTHROTTLED"))
+            return TryReadMappedBool(ini, "Fixes", "StockLogThrottle", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP"))
             return TryReadMappedBool(ini, "Fixes", "MusicRefillCatchUp", true, out);
 
@@ -808,6 +810,9 @@ namespace EnvConfig
                // turn dumps off.
                Equals(name, "OPENSHIM_DISABLE_CRASH_DUMP") ||
                Equals(name, "BZR_DISABLE_CRASH_DUMP") ||
+               // Same for the stock log throttle kill switch, which predates
+               // [Fixes] StockLogThrottle (ships as 1).
+               Equals(name, "OPENSHIM_STOCK_LOG_UNTHROTTLED") ||
                // Keep relief harness On/Off controls independent of the saved
                // UI choice, including a flat control with a saved On value.
                Equals(name, "OPENSHIM_TERRAIN_MICRO_RELIEF_TEST") ||
