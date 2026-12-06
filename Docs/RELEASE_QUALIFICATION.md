@@ -122,8 +122,10 @@ main menu between loads, to catch stale pointers and use-after-free across mode 
 
 ```powershell
 powershell -File reverse_engineering\Run-BZRModeStress.ps1 -Renderer DX11
-powershell -File reverse_engineering\Run-BZRModeStress.ps1 -Renderer DX9 -FrameCapture
+powershell -File reverse_engineering\Run-BZRModeStress.ps1 -Renderer DX9
 ```
+
+`-FrameCapture "<frame>,<frame>"` takes a frame list (passed through as `OPENSHIM_FRAME_CAPTURE`); captures work on DX11 only.
 
 The script takes `bzr_livetest.lock` (it refuses if the lock exists), runs `Assert-BZRSafeToLaunch`, and
 launches the game windowed with `OPENSHIM_MODE_STRESS_PLAN`, `OPENSHIM_NEVER_ACTIVATE=1` and
