@@ -900,6 +900,18 @@ function Enter-BZRLaunchLock {
 
     $mutex = New-Object System.Threading.Mutex($false, 'Local\BZROpenShimGameLaunch')
     try {
+        # Say what we wait on: a silent WaitOne reads as a hung run for up to
+        # $TimeoutSeconds. The holder is usually named by a live-test lock file.
+        if ($mutex.WaitOne(0)) { return $mutex }
+        $holders = @(foreach ($root in @('C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
+                                         'C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux')) {
+            $lockFile = Join-Path $root 'bzr_livetest.lock'
+            if (Test-Path -LiteralPath $lockFile) {
+                try { (Get-Content -LiteralPath $lockFile -Raw -ErrorAction Stop).Trim() } catch { }
+            }
+        })
+        $who = if ($holders.Count) { $holders -join ' || ' } else { 'no live-test lock file names the holder' }
+        Write-Host ("[BZRHarness] waiting up to {0}s for the game-launch lock held by another harness run: {1}" -f $TimeoutSeconds, $who)
         if (-not $mutex.WaitOne([TimeSpan]::FromSeconds($TimeoutSeconds))) {
             $mutex.Dispose()
             throw ("Timed out after {0}s waiting for the game-launch lock. " -f $TimeoutSeconds) +
