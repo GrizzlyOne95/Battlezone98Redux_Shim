@@ -60,6 +60,19 @@ using HdGetSubMesh = void* (__thiscall*)(void*, uint16_t);
 using HdMeshOperation = void (__thiscall*)(void*, RenderOperation&, uint16_t);
 HdGetSubMesh g_hdGetSubMesh = nullptr;
 HdMeshOperation g_hdMeshOperation = nullptr;
+// Terrain anisotropic filtering ([Terrain] TerrainAnisotropy). Optional: a
+// missing export leaves the filtering alone and HD still installs.
+using HdSetFiltering = void (__thiscall*)(void*, int, int, int);
+using HdGetFiltering = int (__thiscall*)(const void*, int);
+using HdSetAnisotropy = void (__thiscall*)(void*, unsigned);
+using HdGetAnisotropy = unsigned (__thiscall*)(const void*);
+HdSetFiltering g_hdSetFiltering = nullptr;
+HdGetFiltering g_hdGetFiltering = nullptr;
+HdSetAnisotropy g_hdSetAnisotropy = nullptr;
+HdGetAnisotropy g_hdGetAnisotropy = nullptr;
+// True while the installed passes carry our filtering, so restore copies the
+// original units' filtering back.
+bool g_HdAnisotropyApplied = false;
 
 void ResolveNativeHdApi()
 {
@@ -75,6 +88,10 @@ void ResolveNativeHdApi()
     g_hdGetMesh = Resolve<FnGetMaterialByName>(ogre, "?getByName@MeshManager@Ogre@@QAE?AV?$SharedPtr@VMesh@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
     g_hdGetSubMesh = Resolve<HdGetSubMesh>(ogre, "?getSubMesh@Mesh@Ogre@@QBEPAVSubMesh@2@G@Z");
     g_hdMeshOperation = Resolve<HdMeshOperation>(ogre, "?_getRenderOperation@SubMesh@Ogre@@QAEXAAVRenderOperation@2@G@Z");
+    g_hdSetFiltering = Resolve<HdSetFiltering>(ogre, "?setTextureFiltering@TextureUnitState@Ogre@@QAEXW4FilterOptions@2@00@Z");
+    g_hdGetFiltering = Resolve<HdGetFiltering>(ogre, "?getTextureFiltering@TextureUnitState@Ogre@@QBE?AW4FilterOptions@2@W4FilterType@2@@Z");
+    g_hdSetAnisotropy = Resolve<HdSetAnisotropy>(ogre, "?setTextureAnisotropy@TextureUnitState@Ogre@@QAEXI@Z");
+    g_hdGetAnisotropy = Resolve<HdGetAnisotropy>(ogre, "?getTextureAnisotropy@TextureUnitState@Ogre@@QBEIXZ");
     if (!g_hdGetSubMesh || !g_hdMeshOperation || !g_hdCreateBinding || !g_hdDestroyBinding || !g_hdCopyBinding || !g_hdRemoveElement ||
         !g_hdGetTexture || !g_hdGetTextureName || !g_hdBindingCount || !g_hdGetMesh || !g_ogre.isBufferBound ||
         !g_ogre.findElementBySemantic || !g_ogre.programSupported ||
@@ -83,6 +100,54 @@ void ResolveNativeHdApi()
         !g_ogre.findNamedConstant || !g_ogre.setNamedAutoConstantReal || !g_ogre.copyMatchingNamedConstants ||
         !TerrainHdApiAvailable())
         throw std::runtime_error("native HD APIs/restoration unavailable");
+}
+
+// [Terrain] TerrainAnisotropy (or OPENSHIM_TERRAIN_ANISOTROPY): 0 or absent is
+// off, so the terrain keeps the video option's global filtering; 2..16 is the
+// max anisotropy (above 16 clamps, 1 and invalid read as off). Visual only.
+unsigned TerrainAnisotropyRequested()
+{
+    char value[16] = {};
+    const DWORD length = GetEnvironmentVariableA("OPENSHIM_TERRAIN_ANISOTROPY", value, sizeof(value));
+    if (length == 0 || length >= sizeof(value)) return 0;
+    char* end = nullptr;
+    const long level = std::strtol(value, &end, 10);
+    if (end == value || *end != '\0' || level < 2) return 0;
+    return unsigned((std::min)(level, 16L));
+}
+
+// BZTerrainBase passes order their units diffuse, detail, normal, specular,
+// emissive, then shadow maps; the HD bind audits units 0 and 2..4. Filter the
+// colour units 0..3 and the appended paint control unit, never shadow units.
+constexpr uint16_t kHdFilteredUnits = 4;
+// Ogre FilterOptions / FilterType (OgreCommon.h).
+constexpr int kFoLinear = 2, kFoAnisotropic = 3;
+
+void ApplyHdAnisotropy(void* pass, int controlUnit, unsigned level)
+{
+    const uint16_t units = g_ogre.getNumTextureUnitStates(pass);
+    const auto apply = [&](uint16_t index) {
+        void* unit = g_ogre.getTextureUnitState(pass, index);
+        if (!unit) return;
+        g_hdSetFiltering(unit, kFoAnisotropic, kFoAnisotropic, kFoLinear);
+        g_hdSetAnisotropy(unit, level);
+    };
+    for (uint16_t i = 0; i < kHdFilteredUnits && i < units; ++i) apply(i);
+    if (controlUnit >= kHdFilteredUnits && controlUnit < int(units)) apply(uint16_t(controlUnit));
+}
+
+// The backup clone still holds the original filtering.
+void RestoreHdFiltering(void* pass, void* original)
+{
+    const uint16_t units = (std::min)(g_ogre.getNumTextureUnitStates(pass), g_ogre.getNumTextureUnitStates(original));
+    for (uint16_t i = 0; i < kHdFilteredUnits && i < units; ++i)
+    {
+        void* unit = g_ogre.getTextureUnitState(pass, i);
+        const void* from = g_ogre.getTextureUnitState(original, i);
+        if (!unit || !from) continue;
+        g_hdSetFiltering(unit, g_hdGetFiltering(from, 0), g_hdGetFiltering(from, 1), g_hdGetFiltering(from, 2));
+        g_hdSetAnisotropy(unit, g_hdGetAnisotropy(from));
+    }
 }
 
 // GpuProgramParameters::ACT_TIME_0_X (enum order in OgreGpuProgramParams.h).
@@ -166,6 +231,7 @@ void RestoreNativeTerrainHd()
                     if (!originalTexture || !originalTexture->rep) throw std::runtime_error("HD original material channel unavailable");
                     g_ogre.setTexture(g_ogre.getTextureUnitState(pass, uint16_t(c + 2)), *originalTexture);
                 }
+                if (g_HdAnisotropyApplied) RestoreHdFiltering(pass, original);
                 // A failed install may stop before this pass got its unit.
                 if (saved.controlUnit >= 0)
                 {
@@ -234,7 +300,7 @@ void RestoreNativeTerrainHd()
     }
     if (!g_HdStreams.empty()) LogShimA(LogLevel::Info, "terrain-hd",
         "[TERRAIN-HD] native streams restored meshes=%u tracked=%zu sharedRefsBefore=%d..%d", restored, g_HdStreams.size(), minReferences, maxReferences);
-    g_HdStreams.clear(); g_HdPasses.clear(); g_HdSourceMaterial.clear();
+    g_HdStreams.clear(); g_HdPasses.clear(); g_HdSourceMaterial.clear(); g_HdAnisotropyApplied = false;
     g_HdSliceRemap = TerrainHdMaterial::IdentityRemap(); g_HdChannelEnabled = {};
     if (!g_HdBackupMaterial.empty())
     {
@@ -962,6 +1028,11 @@ bool InstallNativeTerrainHd()
         for (const auto& zone : g_zoneOrdinals) UpdateNativeHdZone(zone.first, false);
         if (g_HdStreams.empty()) throw std::runtime_error("native HD compatible clusters unavailable");
         g_HdSourceMaterial = g_proxy.materialName; // rollback before first write
+        const unsigned anisotropy = TerrainAnisotropyRequested();
+        const bool anisotropyBound = g_hdSetFiltering && g_hdGetFiltering && g_hdSetAnisotropy && g_hdGetAnisotropy;
+        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-HD] anisotropy %u%s", anisotropy && anisotropyBound ? anisotropy : 0u,
+            !anisotropy ? " (TerrainAnisotropy off: global filtering)" : anisotropyBound ? "" : " (Ogre filtering exports missing: global filtering)");
+        g_HdAnisotropyApplied = anisotropy && anisotropyBound;
         for (const auto& saved : g_HdPasses)
         {
             void* pass = g_ogre.getPass(g_ogre.getTechnique(source.rep, saved.technique), saved.pass);
@@ -979,6 +1050,7 @@ bool InstallNativeTerrainHd()
                     throw std::runtime_error("HD paint control unit creation failed");
                 g_ogre.setTexture(unit, controlArray);
             }
+            if (g_HdAnisotropyApplied) ApplyHdAnisotropy(pass, saved.controlUnit, anisotropy);
         }
         g_HdActive = true;
         LogShimA(LogLevel::Info, "terrain-hd",

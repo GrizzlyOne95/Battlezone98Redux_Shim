@@ -340,6 +340,20 @@ The log says `[TERRAIN-PAINT] near shading self-shadow=on|off cavity=on|off`.
 `OPENSHIM_TERRAIN_PAINT_SELF_SHADOW` and `OPENSHIM_TERRAIN_PAINT_CAVITY`, when
 set, override the keys.
 
+### Anisotropic filtering
+
+`[Terrain] TerrainAnisotropy` (ini only, default 0, restart required, visual
+only): 0 leaves terrain on the global filtering the video option picks (16x
+only at the top setting, trilinear otherwise). 2..16 sets anisotropic min/mag
+filtering with that max anisotropy on the HD pass units 0..3 (diffuse, detail,
+normal, specular) and the appended paint control unit, never the shadow units.
+It is applied where the HD material is bound, so it needs HD Terrain Tiles;
+restore copies the backup material's filtering back. The log says
+`[TERRAIN-HD] anisotropy N`. Live stills (2026-12-06, Moon misn02, 16 against
+0) show the far ground band sharper at grazing views (about 7 % of those
+pixels change visibly). `OPENSHIM_TERRAIN_ANISOTROPY`, when set, overrides
+the key.
+
 ### Erosion masks
 
 A recipe's `erosion` block routes water and sediment over the HG2 cell grid,

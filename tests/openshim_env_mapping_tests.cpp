@@ -568,6 +568,21 @@ namespace
         }
     }
 
+    // The number passes through verbatim; the reader in terrain_native_hd.inl
+    // parses and range-checks it.
+    void TestTerrainAnisotropyPrecedence()
+    {
+        const char* name = "OPENSHIM_TERRAIN_ANISOTROPY";
+        FakeIni ini;
+        FakeEnv env;
+        Check(IsCaptureOverrideName(name), "terrain anisotropy env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent terrain anisotropy key is not mapped");
+        ini.Set("Terrain", "TerrainAnisotropy", "16");
+        Check(Lookup(name, &ini, env) == "16", "saved terrain anisotropy passes through");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env overrides saved terrain anisotropy");
+    }
+
     void TestEmptyNamesPassThrough()
     {
         FakeIni ini;
@@ -624,6 +639,7 @@ int main()
     TestTerrainPaintLivePrecedence();
     TestTerrainIceParallaxPrecedence();
     TestTerrainPaintShadingPrecedence();
+    TestTerrainAnisotropyPrecedence();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 

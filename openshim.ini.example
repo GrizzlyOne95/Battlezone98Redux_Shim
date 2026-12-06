@@ -1611,6 +1611,14 @@ TerrainPaintSelfShadow = 0
 ; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_CAVITY, when set, wins.
 TerrainPaintCavity = 0
 
+; Terrain anisotropic filtering. 0 leaves terrain on the global filtering the video
+; option picks (16x only at the top setting, trilinear otherwise); 2..16 sets that max
+; anisotropy on the HD terrain tile and paint units (diffuse, detail, normal, specular,
+; paint control), never shadow maps. Needs TerrainHdEnabled and an installed pack.
+; DX11 Enhanced only; visual only. Accepted: integer 0, 2..16 (above 16 clamps).
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_ANISOTROPY, when set, wins.
+TerrainAnisotropy = 0
+
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the
 ; game folder, then addon\, mods\, packaged_mods\ and Steam Workshop item
