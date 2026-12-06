@@ -10,9 +10,8 @@ unitName = "Command"
 heatSignature = 0.8
 imageSignature = 8.0
 radarSignature = 1.0
-
 [BuildingClass]
 soundAmbient = "abhqcpe0.wav"
-
 [TechBuildingClass]
 requirePower = 1
+techGroup = "tbgrp"

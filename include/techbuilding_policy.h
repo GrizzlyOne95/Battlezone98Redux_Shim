@@ -179,6 +179,7 @@ namespace BZROpenShim
             char upgradeTo[kMaxUpgrades][kRawLen] = {};
             char pilotRate[kRawLen] = {};
             char pilotInterval[kRawLen] = {};
+            char techGroup[kRawLen] = {};
         };
 
         struct Upgrade
@@ -194,6 +195,7 @@ namespace BZROpenShim
             Upgrade upgrades[kMaxUpgrades] = {};
             int pilotRate = 0;
             float pilotInterval = kDefaultPilotInterval;
+            uint64_t group = 0;   // optional extra requireName this building satisfies
         };
 
         inline TechConfig ParseTechConfig(const RawTechKeys& raw)
@@ -219,6 +221,7 @@ namespace BZROpenShim
             float interval = 0.0f;
             if (ParseFloat(raw.pilotInterval, interval) && interval > 0.0f)
                 cfg.pilotInterval = interval < kMinPilotInterval ? kMinPilotInterval : interval;
+            cfg.group = PackOdfName(raw.techGroup);
             return cfg;
         }
 

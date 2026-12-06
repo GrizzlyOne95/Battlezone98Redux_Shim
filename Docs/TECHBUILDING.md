@@ -18,6 +18,7 @@ upgradeFrom1 = "assold" // newly produced upgradeFrom units spawn as upgradeTo
 upgradeTo1 = "asheav"   // pairs 1..8; a pair with an empty side is ignored
 pilotRate = 0           // pilots added per interval (0 = off, at most 100)
 pilotInterval = 10      // seconds of game time (at least 0.5)
+techGroup = "hq"        // optional: also satisfies requireName = "hq" (one name, 8-char ODF-name rules)
 ```
 
 All `[BuildingClass]` keys still work.
@@ -29,13 +30,13 @@ Any buildable ODF (unit, building, Armory powerup) can require tech buildings. T
 ```ini
 [GameObjectClass]
 requireCount = 1
-requireName1 = "abhqcp"           // ODF name of a tech building
+requireName1 = "abhqcp"           // ODF name or techGroup of a tech building
 requireText1 = "Requires an HQ"   // optional; shown in openshim.log when an order is refused
 ```
 
 - Every listed name is needed (all of them, as in BZ2), up to 16.
 - Without `requireCount`, names are read from 1 until the first empty one.
-- The name must be a `techbuilding` ODF; any other building never satisfies it.
+- The name must be a `techbuilding` ODF name or a `techGroup`; any other building never satisfies it. An active tech building satisfies a requirement equal to its own ODF name or its `techGroup` (packed to 8 characters like ODF names). Several buildings sharing a group do not count twice.
 
 While a team lacks a prerequisite:
 
@@ -79,6 +80,22 @@ requirePower = 1
 requireCount = 1
 requireName1 = "abhqcp"
 requireText1 = "Requires a powered HQ"
+```
+
+Four faction HQs sharing one group, gating a shared Armory item:
+
+```ini
+// abhqcp.odf, sbhqcp.odf, cbhqcp.odf, bbhqcp.odf (same key in each)
+[GameObjectClass]
+classLabel = "techbuilding"
+[TechBuildingClass]
+techGroup = "hq"
+
+// apwrck.odf (Armory powerup)
+[GameObjectClass]
+requireCount = 1
+requireName1 = "hq"
+requireText1 = "Requires an HQ"
 ```
 
 American Launch Pad (two more pilots every 20 s once a barracks stands):

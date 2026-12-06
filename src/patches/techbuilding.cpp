@@ -444,6 +444,7 @@ namespace BZROpenShim
             CopyRaw(g_RawGet(scope, kSection, TrackedPhysics::OdfHash("requirePower")), raw->requirePower);
             CopyRaw(g_RawGet(scope, kSection, TrackedPhysics::OdfHash("pilotRate")), raw->pilotRate);
             CopyRaw(g_RawGet(scope, kSection, TrackedPhysics::OdfHash("pilotInterval")), raw->pilotInterval);
+            CopyRaw(g_RawGet(scope, kSection, TrackedPhysics::OdfHash("techGroup")), raw->techGroup);
             for (int i = 0; i < Policy::kMaxUpgrades; ++i)
             {
                 CopyRaw(g_RawGet(scope, kSection, KeyHash("upgradeFrom", i + 1)), raw->upgradeFrom[i]);
@@ -603,7 +604,11 @@ namespace BZROpenShim
                 }
                 state.active = Policy::IsProviderActive(alive, cfg.requirePower, powered);
                 if (state.active)
+                {
                     next[team].push_back(name);
+                    if (cfg.group != 0)
+                        next[team].push_back(cfg.group);
+                }
             }
 
             for (auto it = g_Objects.begin(); it != g_Objects.end();)

@@ -75,6 +75,22 @@ int main()
         Check(cfg.pilotInterval == kMinPilotInterval, "pilotInterval clamped to the minimum");
     }
 
+    // techGroup: parsed, and satisfies a requireName equal to the group.
+    {
+        RawTechKeys raw;
+        Check(ParseTechConfig(raw).group == 0, "no techGroup by default");
+        Set(raw.techGroup, "\"HQ\"");
+        const TechConfig cfg = ParseTechConfig(raw);
+        Check(cfg.group == PackOdfName("hq"), "techGroup parsed and normalized");
+        RawRequireKeys rk;
+        Set(rk.requireName[0], "hq");
+        const Requirements req = ParseRequirements(rk);
+        const uint64_t withGroup[] = {PackOdfName("abhqcp"), cfg.group};
+        const uint64_t without[] = {PackOdfName("abhqcp")};
+        Check(RequirementsMet(req, withGroup, 2), "requirement met by techGroup");
+        Check(!RequirementsMet(req, without, 1), "requirement not met without the group");
+    }
+
     {
         RawTechKeys raw;
         Set(raw.requirePower, "true");
