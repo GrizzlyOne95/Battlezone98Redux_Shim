@@ -22,16 +22,21 @@ constexpr const char* kShimRowExperimental = "Experimental";
 constexpr const char* kShimRowPerformance = "Performance";
 constexpr const char* kShimRowAiBehavior = "AI Behavior";
 constexpr const char* kShimRowScreenFx = "Screen FX";
+constexpr const char* kShimRowDebrisGibs = "Debris & Gibs";
+constexpr const char* kShimRowRanges = "Ranges";
+constexpr const char* kShimRowLobby = "Lobby";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
-    "Shadow Distance", "HD Terrain Tiles", "Global CR Assets", "Hull Scorch",
+    "Shadow Distance", "HD Terrain Tiles",
     "Primary Monitor Fix", "Resolution Filter", "Resolution List",
     kShimRowEffects, kShimRowMenuTheme, kShimRowPerformance };
 static const char* const kShimCategoryEffects[] = {
-    "Faction-Specific VFX", "Destruction Chunks",
-    "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading", "Mesh-Accurate Impacts",
-    "Satellite Terrain", kShimRowScreenFx };
+    "Faction-Specific VFX",
+    "Muzzle Flashes", "Muzzle Recoil", "Laser Sight", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading",
+    "Satellite Terrain", "Global CR Assets", "Hull Scorch", kShimRowDebrisGibs, kShimRowScreenFx };
+static const char* const kShimCategoryDebrisGibs[] = {
+    "Destruction Chunks", "Shell Casings", "Person Gibs", "Person Gore", "Mesh-Accurate Impacts" };
 static const char* const kShimCategoryScreenFx[] = {
     "DX11 SSAO", "SSAO Strength", "SSAO Sunlight",
     "DX11 Cinematic Look", "Look Strength", "Look Sharpen" };
@@ -44,13 +49,13 @@ static const char* const kShimCategoryAudio[] = {
     "Sound Channels", "Background Music", "Unit Voices", "Attack Alert", "Hop-Out Alert Fix", "Music Refill" };
 static const char* const kShimCategoryHud[] = {
     "Scrap/Pilot HUD", "Scrap Color", "Pilot Color", "Radar Size", "Target Popup",
-    "MP Vehicle Flags", "Kill Ticker", "Command Pings", "Radar Pings", "Artillery Range", kShimRowReticle, kShimRowPalette, kShimRowDamage, kShimRowFading, kShimRowMeters, kShimRowRadar };
+    "MP Vehicle Flags", "Kill Ticker", "Weapon Range HUD", kShimRowReticle, kShimRowPalette, kShimRowDamage, kShimRowFading, kShimRowMeters, kShimRowRadar };
 static const char* const kShimCategoryRadar[] = {
     "Radar Fade", "Radar Idle", "Radar Delay", "Radar Speed", "Keep Compass" };
 static const char* const kShimCategoryMeters[] = {
     "Hull Fade", "Hull Idle", "Hull Delay", "Hull Speed",
     "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed",
-    "Legacy Mission Timer", "Weapon Range HUD" };
+    "Legacy Mission Timer" };
 static const char* const kShimCategoryFading[] = {
     "Weapon Fade", "Weapon Idle", "Weapon Delay", "Weapon Speed",
     "Scrap Fade", "Scrap Idle", "Scrap Delay", "Scrap Speed",
@@ -79,7 +84,10 @@ static const char* const kShimCategoryRtsCommands[] = {
 static const char* const kShimCategoryRtsOverlays[] = {
     "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",
     "Idle Unit Alert", "Ammo Alert", "Scrap Full Alert", "Satellite Follow", "Attack Marks",
-    "Weapon Range", "Radar Range", "Mine Range", "Range Labels", "Satellite Unit Ranges" };
+    kShimRowRanges };
+static const char* const kShimCategoryRanges[] = {
+    "Weapon Range", "Radar Range", "Mine Range", "Range Labels", "Satellite Unit Ranges",
+    "Command Pings", "Radar Pings", "Artillery Range" };
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
     "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Game Speed", "Satellite Fog", "Attack Neutrals",
@@ -95,15 +103,17 @@ static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "Craft Culling", "Effect Batching", "Effect Sort", "FPS Overlay" };
 static const char* const kShimCategoryNetwork[] = {
     "Net Route", "UDP Port", "Net Improvements", "Net Tuning", "Remote Smoothing", "Ping-Aware Retry", "Stock Factions",
+    "Map Letter Jump", "Block Free Camera", kShimRowLobby, kShimRowBans };
+static const char* const kShimCategoryLobby[] = {
     "Map Filters+", "Lobby Ban Button", "Lobby Readouts", "Lobby Briefing", "Persistent Mutes",
-    "MP Setup Screen", "Map Letter Jump", "Block Free Camera", kShimRowBans };
+    "MP Setup Screen" };
 static const char* const kShimCategorySystem[] = {
     kShimRowUpdateCheck, "Auto-Install", "Skip Launcher", "Career Stats", "Reset Career", "Reset to Stock",
     "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Map Mode Colors", "Briefing Pages", "Database",
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
-    "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip", "Person Gore" };
+    "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 
 struct ShimSettingsCategory
 {
@@ -179,5 +189,16 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("Screen FX", "SCREEN EFFECTS",
         "Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.",
         kShimCategoryScreenFx),
+    BZR_SHIM_CATEGORY("Debris & Gibs", "DEBRIS & GIBS",
+        "Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.",
+        kShimCategoryDebrisGibs),
+    // Subpage reached from RTS Overlays.
+    BZR_SHIM_CATEGORY("Ranges", "RANGES & PINGS",
+        "Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.",
+        kShimCategoryRanges),
+    // Subpage reached from Network.
+    BZR_SHIM_CATEGORY("Lobby", "LOBBY",
+        "Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.",
+        kShimCategoryLobby),
 };
 #undef BZR_SHIM_CATEGORY

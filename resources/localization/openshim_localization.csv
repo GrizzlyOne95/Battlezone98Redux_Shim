@@ -658,6 +658,9 @@ openshim_ui:row:Experimental:label~Experimental~~~~~~
 openshim_ui:row:Performance:label~Performance~~~~~~
 openshim_ui:row:AIBehavior:label~AI Behavior~~~~~~
 openshim_ui:row:ScreenFX:label~Screen FX~~~~~~
+openshim_ui:row:DebrisGibs:label~Debris & Gibs~~~~~~
+openshim_ui:row:Ranges:label~Ranges~~~~~~
+openshim_ui:row:Lobby:label~Lobby~~~~~~
 openshim_cat:Video:name~Video~Vidйo~Video~Vнdeo~Video~Видео~Vнdeo
 openshim_cat:Video:title~VIDEO~VIDЙO~VIDEO~VНDEO~VIDEO~ВИДЕО~VНDEO
 openshim_cat:Video:blurb~Renderer, render profile, the DX11 Enhanced passes, shadows and terrain; visual effects open from here.~Moteur de rendu, profil de rendu, passes DX11 Enhanced, ombres et terrain ; les effets visuels s'ouvrent d'ici.~Renderer, Render-Profil, die DX11-Enhanced-Durchgдnge, Schatten und Gelдnde; visuelle Effekte цffnen sich von hier.~Renderizador, perfil grбfico, las pasadas DX11 Mejorado, sombras y terreno; desde aquн se abren los efectos visuales.~Renderer, profilo grafico, passaggi DX11 Enhanced, ombre e terreno; da qui si aprono gli effetti visivi.~Рендерер, профиль графики, проходы DX11 Enhanced, тени и местность; отсюда открываются визуальные эффекты.~Renderizador, perfil grбfico, os passes DX11 Enhanced, sombras e terreno; os efeitos visuais abrem a partir daqui.
@@ -724,6 +727,15 @@ openshim_cat:AIBehavior:blurb~Single-player scavenger, turret, tank and artiller
 openshim_cat:ScreenFX:name~Screen FX~~~~~~
 openshim_cat:ScreenFX:title~SCREEN EFFECTS~~~~~~
 openshim_cat:ScreenFX:blurb~Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.~~~~~~
+openshim_cat:DebrisGibs:name~Debris & Gibs~~~~~~
+openshim_cat:DebrisGibs:title~DEBRIS & GIBS~~~~~~
+openshim_cat:DebrisGibs:blurb~Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.~~~~~~
+openshim_cat:Ranges:name~Ranges~~~~~~
+openshim_cat:Ranges:title~RANGES & PINGS~~~~~~
+openshim_cat:Ranges:blurb~Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.~~~~~~
+openshim_cat:Lobby:name~Lobby~~~~~~
+openshim_cat:Lobby:title~LOBBY~~~~~~
+openshim_cat:Lobby:blurb~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
 ~~~~~~~
 openshim_ui:bans_unnamed~(unnamed)~(sans nom)~(unbenannt)~(sin nombre)~(senza nome)~(без имени)~(sem nome)
 openshim_ui:bans_confirm~Confirm~Confirmer~Bestдtigen~Confirmar~Conferma~Подтвердить~Confirmar
@@ -764,6 +776,9 @@ openshim_ui:row:Experimental:desc~Features still being tested, plus crash dumps 
 openshim_ui:row:Performance:desc~CPU and scheduling tunables for busy scenes. Rendering and timing only.~~~~~~
 openshim_ui:row:AIBehavior:desc~Single-player scavenger, turret, tank and artillery AI behaviour.~~~~~~
 openshim_ui:row:ScreenFX:desc~Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.~~~~~~
+openshim_ui:row:DebrisGibs:desc~Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.~~~~~~
+openshim_ui:row:Ranges:desc~Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.~~~~~~
+openshim_ui:row:Lobby:desc~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
 openshim_ui:render_profile_dx9_desc~Enhanced requires DX11; on DX9 it falls back to Redux (Stock). Retro and Redux work on both. Your choice is kept for DX11.~Enhanced nйcessite DX11 ; sous DX9 il revient а Redux (Stock). Retro et Redux fonctionnent sur les deux. Votre choix est conservй pour DX11.~Enhanced benцtigt DX11; unter DX9 fдllt es auf Redux (Standard) zurьck. Retro und Redux laufen auf beiden. Ihre Wahl bleibt fьr DX11 erhalten.~Mejorado requiere DX11; en DX9 recurre a Redux (Original). Retro y Redux funcionan en ambos. Tu elecciуn se conserva para DX11.~Enhanced richiede DX11; su DX9 ripiega su Redux (Originale). Retro e Redux funzionano su entrambi. La tua scelta resta per DX11.~Enhanced требует DX11; на DX9 он переключается на Redux (Stock). Retro и Redux работают на обоих. Ваш выбор сохраняется для DX11.~Enhanced exige DX11; no DX9 volta para Redux (Original). Retro e Redux funcionam nos dois. Sua escolha й mantida para o DX11.
 openshim_ui:category_hint~Click a value to change it. Point at a setting to read what it does.~Cliquez sur une valeur pour la changer. Pointez un rйglage pour lire son effet.~Klicken Sie auf einen Wert, um ihn zu дndern. Zeigen Sie auf eine Einstellung, um ihre Wirkung zu lesen.~Haz clic en un valor para cambiarlo. Apunta a un ajuste para leer quй hace.~Clicca un valore per cambiarlo. Punta un'impostazione per leggere cosa fa.~Нажмите на значение, чтобы изменить его. Наведите на параметр, чтобы прочитать, что он делает.~Clique em um valor para alterб-lo. Aponte para uma opзгo para ver o que ela faz.
 openshim_ui:restart_note~* Takes effect after restarting Battlezone.~* Prend effet aprиs le redйmarrage de Battlezone.~* Wirkt nach einem Neustart von Battlezone.~* Surte efecto tras reiniciar Battlezone.~* Ha effetto dopo il riavvio di Battlezone.~* Вступает в силу после перезапуска Battlezone.~* Vale apуs reiniciar o Battlezone.
