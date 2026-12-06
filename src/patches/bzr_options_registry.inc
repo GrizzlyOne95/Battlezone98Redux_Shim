@@ -49,6 +49,16 @@ static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Ene
 // Index 1 (1.0) is stock and leaves the wrapper inert.
 static const char* const kShimSettingsGameSpeedValues[] = { "0.5", "1.0", "1.5", "2.0", "3.0", "4.0" };
 static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x", "2x", "3x", "4x" };
+// Screen-space AO and Cinematic Look ([DX11Enhanced]). The strings match the
+// ini defaults, and ShimSettingIndexFromText reads them numerically.
+static const char* const kShimSettingsSsaoStrengthValues[] = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
+static const char* const kShimSettingsSsaoStrengthLabels[] = { "50%", "75%", "100%", "125%", "150%", "200%" };
+static const char* const kShimSettingsSsaoSunValues[] = { "0.0", "0.15", "0.3", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsSsaoSunLabels[] = { "0%", "15%", "30%", "50%", "75%", "100%" };
+static const char* const kShimSettingsLookStrengthValues[] = { "0.25", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsLookStrengthLabels[] = { "25%", "50%", "75%", "100%" };
+static const char* const kShimSettingsLookSharpenValues[] = { "0.0", "0.2", "0.35", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsLookSharpenLabels[] = { "Off", "20%", "35%", "50%", "75%", "100%" };
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
 // Destruction Chunks: one row over three keys. Each index is a combination
@@ -272,6 +282,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Shows a short line such as -Tank or -Scout above your weapons when your hit is the one that "
       "destroys a non-allied unit or building. Visual only; all content and multiplayer. Applies live." },
+    { "Offline Messages", "Display", "OfflineDisplayMessage", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      "Show Lua DisplayMessage() calls on the HUD in Instant Action and single-player offline mode, "
+      "where the stock multiplayer message box does not exist. Visual only. Applies live." },
     { "FPS Overlay", "Display", "FpsOverlay", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::RestartRequired,
       "Shows a small line in the top-right corner of the in-game HUD with the current and average "
@@ -301,6 +315,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Over a target, add brackets and contract a custom cross; tint red for enemies, green for "
       "allies. Neutral or disguised units keep your color. Visual only." },
+    { "Weapon Range HUD", "Display", "ReticleWeaponRange", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      "Show the active direct-fire weapon range in meters near the reticle (omits mortars and mines). Visual only." },
     { "Hit Markers", "Display", "HitMarkers", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Ticks pop out when your weapon actually lowers health, larger when one shot hits several targets. "
@@ -406,6 +423,34 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Shimmer over cloaked (Phantom VIR) units and a red haze bubble around RED Field units, "
       "and a screen-edge cue in the cockpit when your own craft runs one. "
       "DX11 Enhanced only. Restart required." },
+    // Absent key = off. Read per frame; the options apply re-reads them live.
+    { "DX11 SSAO", "DX11Enhanced", "ScreenSpaceAO", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Screen-space ambient occlusion: darkens creases and contact points in ambient light. "
+      "DX11 Enhanced only. Applies live." },
+    { "SSAO Strength", "DX11Enhanced", "ScreenSpaceAOStrength", nullptr, 0,
+      kShimSettingsSsaoStrengthValues, kShimSettingsSsaoStrengthLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "How strongly ambient occlusion darkens ambient light. DX11 Enhanced only. Applies live." },
+    { "SSAO Sunlight", "DX11Enhanced", "ScreenSpaceAODirect", nullptr, 0,
+      kShimSettingsSsaoSunValues, kShimSettingsSsaoSunLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Share of the occlusion applied to direct sunlight, so contact shadows still read on bright maps. "
+      "0% darkens ambient light only. DX11 Enhanced only. Applies live." },
+    { "DX11 Cinematic Look", "DX11Enhanced", "CinematicLook", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Filmic tone curve, per-world colour grade, local contrast and sharpening on the 3D scene. "
+      "The HUD is not graded. DX11 Enhanced only. Applies live." },
+    { "Look Strength", "DX11Enhanced", "CinematicLookStrength", nullptr, 0,
+      kShimSettingsLookStrengthValues, kShimSettingsLookStrengthLabels, 4, 3,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Blend from the original image (0%) to the full Cinematic Look. DX11 Enhanced only. Applies live." },
+    { "Look Sharpen", "DX11Enhanced", "CinematicSharpen", nullptr, 0,
+      kShimSettingsLookSharpenValues, kShimSettingsLookSharpenLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Sharpening applied with the Cinematic Look. DX11 Enhanced only. Applies live." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Flip Model", "Graphics", "DxgiFlipModel", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
@@ -646,12 +691,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "When a pilot or soldier is fully fragmented, replace the body chunks with limb gibs cut from "
       "the posed model (visual only). Restart required." },
-    // Absent key = on (inverted env mapping OPENSHIM_DISABLE_SKINNED_GIBS_GORE), so defaultIndex 0 selects "1" (On).
+    // Absent key = off (env mapping OPENSHIM_SKINNED_GIBS_GORE), so defaultIndex 1 selects "0" (Off).
     { "Person Gore", "General", "SkinnedGibsGore", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Adds micro-giblets, arterial mist, blood trails, and terrain-conforming blood splats/pools to "
-      "Person Gibs deaths, and suppresses the generic secondary fire explosion (visual only). Restart required." },
+      "Person Gibs deaths (visual only). Restart required." },
     // One row for three keys (see kShimChunkModePairedKeys). Absent keys read as
     // FractureOnePiece = 1, FracturePerPart = 0 and ChunkMeshes = any, which is
     // Whole Hull, so defaultIndex is 2. A mix no index matches shows Off.
@@ -1369,7 +1414,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RadarHudFade", "0" }, { "HullHudFade", "0" }, { "AmmoHudFade", "0" },
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
-    { "ReactiveReticle", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "FpsOverlay", "0" },
+    { "ReactiveReticle", "0" }, { "ReticleWeaponRange", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "OfflineDisplayMessage", "0" }, { "FpsOverlay", "0" },
     { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },
@@ -1398,7 +1443,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },

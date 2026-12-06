@@ -43,6 +43,8 @@
 #include "dxgi_flip_model.h"
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -81,6 +83,7 @@
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
 #include "render_sync_guard_install.h"
+#include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
@@ -177,6 +180,12 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Opt-in; reads its switch only. Its scene listener arms later from the
     // world render-queue hook on the render thread.
     PATCH_STAGE(BZROpenShim::InitializeDx11EnhancedRefraction());
+    // Opt-in last-frame SSAO; reads its settings only. Its scene listener
+    // arms later from the world render-queue hook on the render thread.
+    PATCH_STAGE(BZROpenShim::InitializeDx11Ssao());
+    // Opt-in cinematic look post pass; reads its settings only. Its scene
+    // listener arms later from the world render-queue hook.
+    PATCH_STAGE(BZROpenShim::InitializeDx11CinematicLook());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
     // creation-hook chain runs FXAA first, mirroring the shutdown order.
@@ -437,6 +446,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // through its dead vtable. Byte-guarded and fail-closed; [Fixes]
     // RenderSyncVtableGuard = 0 leaves the call untouched.
     PATCH_STAGE(BZROpenShim::RenderSyncGuard::InstallRenderSyncGuardIfPossible());
+    // Retries a mesh that failed to load (call 0x00680C3E in the render-node
+    // sync -> FUN_0067F480) at most every 5 s instead of every frame.
+    // Byte-guarded and fail-closed; [Fixes] FailedMeshRetryLimit = 0 leaves
+    // the call untouched.
+    PATCH_STAGE(BZROpenShim::FailedMeshRetry::InstallFailedMeshRetryLimitIfPossible());
     // Scores a snipe on a craft this machine owns (SniperShell::Hit IsLocal
     // call redirect, network games only). Byte-guarded and fail-closed;
     // [Fixes] SniperKillCredit = 0 leaves the engine untouched.
@@ -552,6 +566,8 @@ namespace BZROpenShim
         // observer it can chain with, then release its private D3D resources.
         BZROpenShim::ShutdownDx11SceneDepth();
         BZROpenShim::ShutdownDx11EnhancedRefraction();
+        BZROpenShim::ShutdownDx11Ssao();
+        BZROpenShim::ShutdownDx11CinematicLook();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();

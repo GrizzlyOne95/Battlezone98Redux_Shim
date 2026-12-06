@@ -67,6 +67,8 @@ NON_ADDRESS_VALUES = {
     0x00FFD25A: "map filter colour (RGB)",
     0x0064CCFF: "map filter colour (RGB)",
     0x00D88CFF: "map filter colour (RGB)",
+    0x00FFF0C0: "offline message colour (RGB)",
+    0x00A0E8FF: "offline message colour (RGB)",
 }
 
 

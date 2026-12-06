@@ -200,6 +200,13 @@ openshim_add_test(pool_draw_distance_policy_tests STD 17 SOURCES pool_draw_dista
 openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_entity_leak_policy_tests.cpp)
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
 openshim_add_test(dx11_enhanced_refraction_policy_tests STD 17 SOURCES dx11_enhanced_refraction_policy_tests.cpp)
+openshim_add_test(dx11_ssao_tests STD 17 SOURCES dx11_ssao_tests.cpp)
+openshim_add_test(dx11_cinematic_look_tests STD 17 SOURCES dx11_cinematic_look_tests.cpp)
+target_compile_definitions(dx11_cinematic_look_tests PRIVATE
+    OPENSHIM_CINEMATIC_LOOK_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../src/patches/dx11_cinematic_look.cpp")
+target_compile_definitions(dx11_ssao_tests PRIVATE
+    OPENSHIM_ENHANCED_BASE_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_base-sm4.hlsl"
+    OPENSHIM_ENHANCED_TERRAIN_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_terrain-sm4.hlsl")
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
 openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
@@ -521,6 +528,7 @@ openshim_add_test(mru_class_policy_tests STD 14 SOURCES mru_class_policy_tests.c
 openshim_add_test(convoy_class_policy_tests STD 17 SOURCES convoy_class_policy_tests.cpp)
 openshim_add_test(service_depot_policy_tests STD 17 SOURCES service_depot_policy_tests.cpp)
 openshim_add_test(techbuilding_policy_tests STD 17 SOURCES techbuilding_policy_tests.cpp)
+openshim_add_test(service_pod_policy_tests STD 17 SOURCES service_pod_policy_tests.cpp)
 openshim_add_test(global_cr_assets_policy_tests STD 17 SOURCES global_cr_assets_policy_tests.cpp)
 
 openshim_add_test(headlight_falloff_tests STD 20 SOURCES
@@ -674,6 +682,10 @@ openshim_add_test(nan_transform_guard_tests STD 14 SOURCES
 
 openshim_add_test(render_sync_guard_tests STD 14 SOURCES
     render_sync_guard_tests.cpp
+)
+
+openshim_add_test(failed_mesh_retry_policy_tests STD 17 SOURCES
+    failed_mesh_retry_policy_tests.cpp
 )
 
 openshim_add_test(give_weapon_selected_guard_tests STD 14 SOURCES
@@ -1002,6 +1014,10 @@ openshim_add_test(career_kill_class_tests STD 17 SOURCES
 
 openshim_add_test(kill_ticker_policy_tests STD 17 SOURCES
     kill_ticker_policy_tests.cpp
+)
+
+openshim_add_test(offline_display_message_tests STD 17 SOURCES
+    offline_display_message_tests.cpp
 )
 
 openshim_add_test(fps_overlay_policy_tests STD 17 SOURCES

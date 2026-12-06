@@ -175,6 +175,7 @@
     <ClCompile Include="src\patches\hud_gauge_overlay.cpp" />
     <ClCompile Include="src\patches\hud_visibility.cpp" />
     <ClCompile Include="src\patches\kill_ticker.cpp" />
+    <ClCompile Include="src\patches\offline_display_message.cpp" />
     <ClCompile Include="src\patches\autosave_restart.cpp" />
     <ClCompile Include="src\patches\quicksave.cpp" />
     <ClCompile Include="src\patches\bzrnet_settings.cpp" />
@@ -318,6 +319,8 @@
     <ClCompile Include="src\patches\dx11_enhanced_fxaa.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
+    <ClCompile Include="src\patches\dx11_ssao.cpp" />
+    <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
     <ClCompile Include="src\patches\frame_bridge_camera_observer.cpp" />
@@ -340,6 +343,7 @@
     <ClCompile Include="src\patches\terrain_zone_guard.cpp" />
     <ClCompile Include="src\patches\nan_transform_guard.cpp" />
     <ClCompile Include="src\patches\render_sync_guard.cpp" />
+    <ClCompile Include="src\patches\failed_mesh_retry.cpp" />
     <ClCompile Include="src\patches\give_weapon_selected_guard.cpp" />
     <ClCompile Include="src\patches\build_menu_team_color.cpp" />
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
@@ -438,6 +442,7 @@
     <ClCompile Include="src\patches\service_depot.cpp" />
     <ClCompile Include="src\patches\techbuilding.cpp" />
     <ClCompile Include="src\patches\producer_start_build_hook.cpp" />
+    <ClCompile Include="src\patches\service_pod.cpp" />
     <ClCompile Include="src\patches\tracked_vehicle_class.cpp" />
     <ClCompile Include="src\patches\walker_free_head.cpp" />
     <ClCompile Include="src\patches\redux_compatibility.cpp" />
@@ -524,6 +529,8 @@
     <ClInclude Include="include\kill_ticker.h" />
     <ClInclude Include="include\fps_overlay_policy.h" />
     <ClInclude Include="include\kill_ticker_policy.h" />
+    <ClInclude Include="include\offline_display_message.h" />
+    <ClInclude Include="include\offline_display_message_policy.h" />
     <ClInclude Include="include\bzr_hooks.h" />
     <ClInclude Include="include\unit_damage.h" />
     <ClInclude Include="include\unit_damage_policy.h" />
@@ -544,6 +551,8 @@
     <ClInclude Include="include\techbuilding.h" />
     <ClInclude Include="include\techbuilding_policy.h" />
     <ClInclude Include="include\producer_start_build_hook.h" />
+    <ClInclude Include="include\service_pod.h" />
+    <ClInclude Include="include\service_pod_policy.h" />
     <ClInclude Include="include\global_cr_assets.h" />
     <ClInclude Include="include\global_cr_assets_policy.h" />
     <ClInclude Include="include\tracked_vehicle_class.h" />
@@ -610,6 +619,10 @@
     <ClInclude Include="include\dx11_enhanced_refraction_mesh_assets.h" />
     <ClInclude Include="src\patches\dx11_enhanced_refraction_mesh.h" />
     <ClInclude Include="include\dx11_enhanced_refraction_resources.h" />
+    <ClInclude Include="include\dx11_ssao.h" />
+    <ClInclude Include="include\dx11_ssao_policy.h" />
+    <ClInclude Include="include\dx11_cinematic_look.h" />
+    <ClInclude Include="include\dx11_cinematic_look_policy.h" />
     <ClInclude Include="include\options_ui_l10n.h" />
     <ClInclude Include="include\options_ui_l10n_resources.h" />
     <ClInclude Include="include\fracture_interior_resources.h" />
@@ -700,6 +713,8 @@
     <ClInclude Include="include\nan_transform_guard_install.h" />
     <ClInclude Include="include\render_sync_guard_install.h" />
     <ClInclude Include="include\render_sync_guard_policy.h" />
+    <ClInclude Include="include\failed_mesh_retry_install.h" />
+    <ClInclude Include="include\failed_mesh_retry_policy.h" />
     <ClInclude Include="include\give_weapon_selected_guard.h" />
     <ClInclude Include="include\give_weapon_selected_guard_install.h" />
     <ClInclude Include="include\build_menu_team_color.h" />

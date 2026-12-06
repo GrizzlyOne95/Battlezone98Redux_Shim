@@ -21,6 +21,7 @@ constexpr const char* kShimRowRtsOverlays = "RTS Overlays";
 constexpr const char* kShimRowExperimental = "Experimental";
 constexpr const char* kShimRowPerformance = "Performance";
 constexpr const char* kShimRowAiBehavior = "AI Behavior";
+constexpr const char* kShimRowScreenFx = "Screen FX";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
@@ -30,7 +31,10 @@ static const char* const kShimCategoryVideo[] = {
 static const char* const kShimCategoryEffects[] = {
     "Faction-Specific VFX", "Destruction Chunks",
     "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading", "Mesh-Accurate Impacts",
-    "Satellite Terrain" };
+    "Satellite Terrain", kShimRowScreenFx };
+static const char* const kShimCategoryScreenFx[] = {
+    "DX11 SSAO", "SSAO Strength", "SSAO Sunlight",
+    "DX11 Cinematic Look", "Look Strength", "Look Sharpen" };
 static const char* const kShimCategoryLighting[] = {
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
     "AI Headlights", "Pilot Flashlight", "Pilot Light Color", "Pilot Light Beam",
@@ -46,7 +50,7 @@ static const char* const kShimCategoryRadar[] = {
 static const char* const kShimCategoryMeters[] = {
     "Hull Fade", "Hull Idle", "Hull Delay", "Hull Speed",
     "Ammo Fade", "Ammo Idle", "Ammo Delay", "Ammo Speed",
-    "Legacy Mission Timer" };
+    "Legacy Mission Timer", "Weapon Range HUD" };
 static const char* const kShimCategoryFading[] = {
     "Weapon Fade", "Weapon Idle", "Weapon Delay", "Weapon Speed",
     "Scrap Fade", "Scrap Idle", "Scrap Delay", "Scrap Speed",
@@ -86,7 +90,7 @@ static const char* const kShimCategoryAiBehavior[] = {
 static const char* const kShimCategoryFixes[] = {
     "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
-    "Precise Timestep", "Music Track Start", "Map List Fixes" };
+    "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages" };
 static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "Craft Culling", "Effect Batching", "Effect Sort", "FPS Overlay" };
 static const char* const kShimCategoryNetwork[] = {
@@ -99,7 +103,7 @@ static const char* const kShimCategorySystem[] = {
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
-    "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
+    "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip", "Person Gore" };
 
 struct ShimSettingsCategory
 {
@@ -171,5 +175,9 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("AI Behavior", "AI BEHAVIOR",
         "Single-player scavenger, turret, tank and artillery AI behaviour.",
         kShimCategoryAiBehavior),
+    // Subpage reached from Effects.
+    BZR_SHIM_CATEGORY("Screen FX", "SCREEN EFFECTS",
+        "Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.",
+        kShimCategoryScreenFx),
 };
 #undef BZR_SHIM_CATEGORY

@@ -131,11 +131,10 @@ ChunkCacheMaxAgeDays = 30
 ; Legacy env alias: OPENSHIM_DISABLE_SKINNED_GIBS
 SkinnedGibs = 1
 ; Adds 3D micro-giblets, arterial mist, blood trails, directional ground
-; splatters, and coagulating blood pools to Person Gibs deaths, while
-; suppressing the generic secondary fire explosion (xsecxpla) and vehicle
-; smoke on person chunks (visual only). Defaults ON when SkinnedGibs is ON.
-; Legacy env alias: OPENSHIM_DISABLE_SKINNED_GIBS_GORE
-SkinnedGibsGore = 1
+; splatters, and coagulating blood pools to Person Gibs deaths (visual
+; only). Off by default; needs SkinnedGibs.
+; Env: OPENSHIM_SKINNED_GIBS_GORE
+SkinnedGibsGore = 0
 ; Most gibs alive at once (12..1024). When full, the oldest gib already at
 ; rest is recycled first, then the oldest. Default: 96 (160 before preset
 ; revision 13).
@@ -887,6 +886,20 @@ NaNTransformGuard = 1
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_RENDER_SYNC_GUARD
 RenderSyncVtableGuard = 1
+; Retry a mesh that failed to load at most every 5 s instead of every frame.
+; When an object's mesh cannot load (a map pack's .mesh names a material that
+; does not exist), the stock render update tries to build it again about three
+; times a frame for the rest of the match, each try a C++ exception through
+; Ogre plus an "ERROR: could not load <name>.mesh" line in BZLogger.txt and
+; another in the Ogre log (84,524 tries in an 8-minute community game). With
+; this on, each object still gets its first build and log line as before;
+; after a failed retry, retries of the same mesh name are skipped for 5 s, and
+; a success forgets the name. The names are forgotten at every mission start
+; and end. Rendering only: the object is invisible either way. Stands down on
+; any build where a byte guard does not match.
+; Accepted: boolean. Default: ON. Client-local; also runs in network games.
+; Env override to disable (beats this key): OPENSHIM_DISABLE_MESH_RETRY_LIMIT=1
+FailedMeshRetryLimit = 1
 ; Clear the selected-weapon bit when Lua GiveWeapon(h, nil, slot) empties a
 ; slot. Stock clears the weapon, hardpoint and enabled bits but keeps the
 ; selected bit on every craft except the player's, so code that walks the
@@ -1680,6 +1693,48 @@ FXAA = 1
 ; lines when a unit gains or loses the special state bits.
 SpecialRefraction = 0
 
+; Last-frame screen-space ambient occlusion (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Last-frame AO"). At the world/HUD boundary the main scene depth is copied and
+; turned into half-resolution AO; the next frame's Enhanced object and terrain
+; shaders reproject each pixel into that frame and use the AO where the stored
+; depth still matches (no ghosting on disocclusion). It darkens ambient/IBL
+; diffuse and IBL reflections, plus ScreenSpaceAODirect of the sun's direct
+; diffuse light; never specular highlights, local lights or the HUD.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
+; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Changes apply live
+; (Options > Video: DX11 SSAO, SSAO Strength, SSAO Sunlight).
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO
+; Live-test aid: OPENSHIM_SSAO_DEBUG=1 makes those shaders output the raw AO
+; (grey; pale blue where the history was rejected).
+ScreenSpaceAO = 0
+; How strongly the AO darkens that light. Accepted: 0.0 - 2.0. Default: 1.0.
+ScreenSpaceAOStrength = 1.0
+; Fraction of the AO applied to the sun's direct diffuse light, so contact
+; shadow still reads on brightly sunlit maps with little ambient light
+; (0 = ambient/IBL only). Accepted: 0.0 - 1.0. Default: 0.3.
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO_DIRECT
+ScreenSpaceAODirect = 0.3
+; Cinematic look post pass (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Cinematic look"). At the world/HUD boundary, after FXAA, the 3D scene gets a
+; filmic tone curve with a shadow toe, a per-world colour grade (Moon, Mars,
+; Venus and Europa are tuned; every other world gets the neutral grade), midtone
+; local contrast and CAS sharpening. UI, text and the HUD are not graded.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile and an 8-bit scene target only; elsewhere it
+; logs one line saying why it does nothing. GPU cost is logged as
+; "[CinematicLook] gpu avg ...". Changes apply live
+; (Options > Video: DX11 Cinematic Look, Look Strength, Look Sharpen).
+; Environment override: OPENSHIM_DX11_CINEMATIC_LOOK
+; Live-test aid: OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1 grades every other
+; frame, so two consecutive frame captures make an off/on pair.
+CinematicLook = 0
+; Blend toward the original image (0 = original, 1 = full look).
+; Accepted: 0.0 - 1.0. Default: 1.0.
+CinematicLookStrength = 1.0
+; CAS sharpening amount (0 = off). Accepted: 0.0 - 1.0. Default: 0.35.
+CinematicSharpen = 0.35
+
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
 ; 24-slot budget; directional lights retain producer order so the PSSM sun is
@@ -1851,6 +1906,10 @@ ReticleOutline = 0
 ; It tints red over enemies and green over allies (neutral/disguised: ReticleColor).
 ; Also runs in network games.
 ReactiveReticle = 0
+; Show the active direct-fire weapon range in meters near the reticle (omits
+; indirect/ballistic weapons such as mortars, and mines). Visual only; also runs
+; in network games. Applies live.
+ReticleWeaponRange = 0
 ; Confirmed health loss from the local player's weapon, not attempted damage.
 ; Hit markers and damage indicators also run in network games.
 HitMarkers = 0
@@ -1876,6 +1935,10 @@ DamageIndicatorDuration = 600
 ; hit is the one that destroys a non-allied unit or building. Visual only;
 ; runs in all content and in network games. Applies live.
 KillTicker = 0
+; Show Lua DisplayMessage() calls on the HUD in Instant Action and single-player
+; offline mode, where the stock multiplayer message box does not exist. Visual
+; only; leaves multiplayer untouched. Applies live.
+OfflineDisplayMessage = 0
 ; FPS overlay: a small top-right HUD line, refreshed twice a second, e.g.
 ; "FPS 56  avg 54  1% low 31  worst 44 ms  hitches 12/min". avg, 1% low (fps of
 ; the 99th-percentile frame), worst and hitches/min cover the last 10 seconds.

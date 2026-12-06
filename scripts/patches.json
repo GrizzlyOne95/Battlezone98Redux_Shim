@@ -1515,16 +1515,6 @@
       "identity": "Released terrain height sampler, double __cdecl(double x, double z), at 0x007855E0 on GOG Redux 2.2.301. Stock ProximityMine::Simulate's detonation block (FUN_005B0E40, call at 0x005B1189) stores its return into obj+0x50 (the y of the posit triple at obj+0x48/+0x50/+0x58) before building the explosion, as team_filter_mines.cpp reproduces; it has 50+ callers, including the Person ground-follow code at 0x005A05BE-0x005A071C. The body scales both world coordinates by the float at 0x02CC50E4, floors them through 0x0046EAF0 and bilinearly blends four grid heights fetched through 0x00784100. The pattern (entry, both coordinate scalings, first floor call) matches once in the GOG image. Used by SkinnedGibs for gib ground contact only; it reads terrain and writes nothing."
     },
     {
-      "name": "Person::DefaultDeathExplosionBranch",
-      "pattern": "83 B8 44 01 00 00 00 74 1F 6A 00 8D 4D BC 51 8B 55 B8 8B 82 E0 00 00 00 8B 88 44 01 00 00 E8 ?? ?? ?? ?? 89 45 B0 EB 1D 83 3D ?? ?? ?? ?? 00 74 14 6A 00 8D 4D BC 51",
-      "offset": 47,
-      "mode": "address",
-      "fallback": "0x005A0E58",
-      "prefer": "scan",
-      "require_unique": true,
-      "identity": "Conditional branch (je +0x14, bytes 74 14) at 0x005A0E58 inside Person::Damage (FUN_005A0C90) on GOG Redux 2.2.301. When a Person dies with no custom ODF explosionName (*(personClass+0x144) == 0), this branch tests DAT_00917A4C (xsecxpla, the generic secondary fire explosion) before calling ExplosionClass::Build (FUN_004CB7B0). Changing 74 14 to EB 14 skips the generic fire explosion while leaving local_54 = 0 (the death-scream audio block at 0x005A0E6E falls back to the Person's own _OBJ76*) and leaving custom ODF explosions at 0x005A0E32 untouched. Unique by whole-image scan on GOG 2.2.301. Used by SkinnedGibsGore."
-    },
-    {
       "name": "Terrain::FloorQuery",
       "pattern": "55 8B EC 83 EC 7C A1 ?? ?? ?? ?? 33 C5 89 45 FC F2 0F 5A 45 0C F3 0F 11 45 94 F2 0F 5A 45 1C F3 0F 11 45 98 8D 45 F0 50 8D 4D B8 51 83 EC 08 F2 0F 10 45 1C F2 0F 11 04 24 83 EC 08 F2 0F 10 45 0C F2 0F 11 04 24 E8 ?? ?? ?? ?? 83 C4 18 C7 45 AC 00 00 00 00 8B 15",
       "offset": 0,
@@ -2948,6 +2938,56 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "GameObject::FindByHandle(uint32 handle), __cdecl (FUN_00462630) on exact GOG Redux 2.2.301. Calls GetObj (0x004DA060) and filters out dead/flagged-0x200 objects. Called by ReloadProcess::Execute (0x005FC68A) and ReloadProcess::SelectTarget (0x005FC3C1); service_depot.cpp uses it to validate servicedepot reload targets."
+    },
+    {
+      "name": "HealthPowerupClass::BuildClass",
+      "pattern": "55 8B EC 6A FF 68 6C 5F 84 00 64 A1 00 00 00 00 50 83 EC 10 A1 00 70 8E 00 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 4D E8 68 78 01 00 00 FF 15 28 94 86 00 83 C4 04 89 45 F0 C7 45 FC 00 00 00 00 83 7D F0 00 74 19 8B 45 0C 50 8B 4D 08 51 8B 55 E8 52 8B 4D F0 E8 36 FE",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E94F0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerupClass::BuildClass(uint32 lo, uint32 hi), __thiscall ret 8 (FUN_004e94f0) on exact GOG Redux 2.2.301. Allocates 0x178 bytes and constructs HealthPowerupClass (FUN_004e9380). service_pod.cpp inline-detours the 5-byte prologue to stamp classLabel=\"servicepod\" and parse [AmmoPowerupClass]/[ServicePowerup] keys."
+    },
+    {
+      "name": "HealthPowerup::ctor",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 0C 50 8B 4D 08 51 8B 4D FC E8 59 E8 0B 00 8B 55 FC C7 02 E0 AA 87 00 8B 45 FC C7 40 18 88 AA 87 00 8B 45 FC 8B E5 5D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E9180",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::HealthPowerup(proto, HealthPowerupClass*), __thiscall ret 8 (FUN_004e9180) on exact GOG Redux 2.2.301. Sets main vftable 0x0087AAE0 and interface vftable 0x0087AA88. service_pod.cpp inline-detours the 7-byte prologue to swap servicepod instances onto its 26-slot vtable copy."
+    },
+    {
+      "name": "HealthPowerup::vftable",
+      "pattern": "55 8B EC 51 89 4D FC 8B 45 0C 50 8B 4D 08 51 8B 4D FC E8 59 E8 0B 00 8B 55 FC C7 02 E0 AA 87 00 8B 45 FC C7 40 18 88 AA 87 00 8B 45 FC 8B E5 5D",
+      "offset": 28,
+      "mode": "abs32_operand",
+      "fallback": "0x0087AAE0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::vftable (0x0087AAE0) read from the mov dword ptr [edx], 0x0087AAE0 immediate at HealthPowerup::ctor+28 (0x004E919C) on exact GOG Redux 2.2.301. 26-slot vtable with CanGivePower in slot 24 and GivePower in slot 25."
+    },
+    {
+      "name": "HealthPowerup::CanGivePower",
+      "pattern": "55 8B EC 83 EC 14 89 4D EC 8B 4D 08 E8 FF 69 F8 FF D9 5D F8 F3 0F 10 45 F8 8B 4D 08 F3 0F 11 45 F0 E8 0A 93 F7 FF D9 5D",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004E91C0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "HealthPowerup::CanGivePower(GameObject* target), HealthPowerup::vftable slot 24 (+0x60) (FUN_004e91c0) on exact GOG Redux 2.2.301. Used by service_pod.cpp to verify HealthPowerup::vftable slot 24 before copying the vtable."
+    },
+    {
+      "name": "Obj76::SetFlags",
+      "pattern": "55 8B EC 83 7D 08 00 74 31 8B 45 08 8B 48 14 0B 4D 0C 8B 55 08 89 4A 14 8B 45 08 83 B8 80 00 00",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x0062DE40",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Obj76::SetFlags(_OBJ76* obj, uint32 flags), __cdecl (FUN_0062de40) on exact GOG Redux 2.2.301. Called by HealthPowerup::GivePower (0x004E9220) and AmmoPowerup::GivePower (0x0046D1C0) with flag 0x200 to mark a consumed powerup pod for removal."
     },
     {
       "name": "Ogre76ArchiveClearOverlays",
@@ -4732,6 +4772,18 @@
       "identity": "Pointer to the HUD 2D draw buffer (DAT_00917580). FUN_005c6f70 passes its value as the first argument of FUN_004c0100 and FUN_0068ca30; HudFillRect takes the same pointer."
     },
     {
+      "name": "DisplayMessageEntry",
+      "address": "0x00624550",
+      "expected": "55 8B EC 83 EC 08 56 83 3D 68 01 92 00 00 0F 84 EF 00 00 00",
+      "identity": "Stock DisplayMessage(short sender, const char* text) entry FUN_00624550 on GOG Redux 2.2.301. Starts with 6-byte prologue (55 8B EC 83 EC 08) followed by push esi and cmp dword ptr [0x00920168], 0; je +0xEF. Whole-image exact 20-byte scan verified unique (1 match). Detoured by offline_display_message.cpp when [Display] OfflineDisplayMessage = 1 to display messages via HudGaugeOverlay when the native MP message box is absent."
+    },
+    {
+      "name": "DisplayMessageBoxPointer",
+      "address": "0x00920168",
+      "kind": "data",
+      "identity": "DAT_00920168: pointer to the native MP chat/message box object tested at FUN_00624550+7 (cmp dword ptr [0x00920168], 0). Non-null in multiplayer, null in Instant Action / single-player offline mode."
+    },
+    {
       "name": "HudFadeRadarRender",
       "address": "0x00493EC0",
       "expected": "55 8B EC 81 EC 48 03 00 00 A1 00 70 8E 00 33 C5 89 45 FC 56",
@@ -5318,6 +5370,18 @@
       "address": "0x00680BD0",
       "expected": "55 8B EC 81 EC 98 00 00 00 A1 00 70 8E 00 33 C5 89 45 FC 56 6A 00 E8 ?? ?? ?? ?? 83 C4 04 85 C0 75 05 E9 ?? ?? ?? ?? 8B 45 08 8B 88 98 00 00 00",
       "identity": "Render-node sync FUN_00680BD0 on exact GOG Redux 2.2.301, void __cdecl(renderData*): node = renderData+0x98, entity = renderData+0x94; with a node it calls node vtbl+0x24 (setOrientation) and +0x2C (setPosition) and then entity vtbl+0xC8 (Ogre::MovableObject::setVisibilityFlags, call at 0x00680DC0) unchecked; with no node and renderData+0x74 set it builds them via FUN_0067F480 (createEntity vtbl+0x17C, createChildSceneNode +0x180, attachObject +0x124). Only caller 0x004DB498. Bytes read from the shipped image in Ghidra 2026-11-21."
+    },
+    {
+      "name": "RenderNodeSyncCreateCall",
+      "address": "0x00680C3E",
+      "expected": "E8 3D E8 FF FF 83 C4 04 8B 55 94 52 E8 61 F6 FF FF 83 C4 04",
+      "identity": "Inside the render-node sync FUN_00680BD0 on exact GOG Redux 2.2.301: with renderData+0x98 (SceneNode) null and the name byte renderData+0x74 set, `push ecx(renderData); call rel32; add esp,4` at 0x00680C3D..0x00680C45 calls FUN_0067F480 (0x00680C43 + 0xFFFFE83D) to rebuild the entity, then FUN_006802B0(owner) and re-reads +0x98/+0x94. One of exactly two E8 calls to FUN_0067F480 in the image (the other is the first build at 0x004E16FD in FUN_004E1190); FUN_00680BD0's only caller is 0x004DB498. failed_mesh_retry.cpp redirects this rel32 to retry a mesh that failed to load at most every 5 s. Bytes read from the shipped image 2026-12-06."
+    },
+    {
+      "name": "RenderObjectCreate",
+      "address": "0x0067F480",
+      "expected": "55 8B EC 6A FF 68 D1 F7 84 00 64 A1 00 00 00 00 50 51 81 EC DC 01 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Object render build FUN_0067F480 on exact GOG Redux 2.2.301, void __cdecl(renderData*) (callers `add esp,4`): sprintf \"%.*s.mesh\" (fmt 0x008929D0, precision 10) from renderData+0x74, then SceneManager vtbl+0x17C createEntity under a try; the catch at 0x0067F582 logs \"ERROR: could not load %s\" (0x008929DC) through BzrNetLogger and leaves renderData+0x98 null; on success it builds and stores the SceneNode. Callers: 0x004E16FD (first build, FUN_004E1190) and 0x00680C3E (retry in the render-node sync). Bytes read from the shipped image 2026-12-06."
     },
     {
       "name": "GameObjectSimulate",

@@ -112,7 +112,7 @@ static void CheckShippedTable()
         Registry::kShimRowPalette, Registry::kShimRowDamage, Registry::kShimRowFading,
         Registry::kShimRowMeters, Registry::kShimRowRadar, Registry::kShimRowMenuTheme, Registry::kShimRowEffects,
         Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
-        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior,
+        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
     };
     for (const char* row : pseudoRows)
     {
@@ -223,7 +223,7 @@ static void CheckCategoryCoverage()
         Registry::kShimRowPalette, Registry::kShimRowDamage, Registry::kShimRowFading,
         Registry::kShimRowMeters, Registry::kShimRowRadar, Registry::kShimRowMenuTheme, Registry::kShimRowEffects,
         Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
-        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior,
+        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
     };
     std::set<std::string> registryLabels;
     for (const auto& setting : Registry::g_ShimSettingsRegistry)
@@ -295,6 +295,35 @@ static void CheckTweakedRows()
     Check(Registry::ShimSettingIndexFromText(*speed, "2.6") == 4, "GameSpeed 2.6 shows nearest 3x");
     Check(Registry::ShimSettingIndexFromText(*speed, "9") == 1, "out-of-range GameSpeed shows 1x (the feature runs 1x)");
     Check(Registry::ShimSettingIndexFromText(*speed, "fast") == 1, "invalid GameSpeed shows 1x");
+
+    // DX11 SSAO / Cinematic Look rows: numeric match, default row when absent,
+    // shipped defaults select the default rows, live-apply group.
+    struct FxCase { const char* label; const char* key; const char* text; size_t expect; };
+    const FxCase fx[] = {
+        { "SSAO Strength", "ScreenSpaceAOStrength", "1.0", 2 }, { "SSAO Strength", "ScreenSpaceAOStrength", "1", 2 },
+        { "SSAO Strength", "ScreenSpaceAOStrength", "1.6", 4 }, { "SSAO Strength", "ScreenSpaceAOStrength", "x", 2 },
+        { "SSAO Sunlight", "ScreenSpaceAODirect", "0.3", 2 }, { "SSAO Sunlight", "ScreenSpaceAODirect", "0.30", 2 },
+        { "SSAO Sunlight", "ScreenSpaceAODirect", "0", 0 },
+        { "Look Strength", "CinematicLookStrength", "1.0", 3 }, { "Look Strength", "CinematicLookStrength", "0.6", 1 },
+        { "Look Sharpen", "CinematicSharpen", "0.35", 2 }, { "Look Sharpen", "CinematicSharpen", "0", 0 },
+        { "Look Sharpen", "CinematicSharpen", "", 2 },
+    };
+    for (const FxCase& c : fx)
+    {
+        const auto* row = FindRow(c.label);
+        OpenShimTest::Require(row != nullptr, "DX11 fx row exists");
+        Check(std::strcmp(row->key, c.key) == 0 && std::strcmp(row->section, "DX11Enhanced") == 0, "fx row writes its [DX11Enhanced] key");
+        Check(Registry::ShimSettingIndexFromText(*row, c.text) == c.expect, "fx numeric value selects its row");
+        Check(row->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle, "fx row applies live");
+    }
+    for (const char* toggle : { "DX11 SSAO", "DX11 Cinematic Look" })
+    {
+        const auto* row = FindRow(toggle);
+        OpenShimTest::Require(row != nullptr, "DX11 fx toggle exists");
+        Check(Registry::ShimSettingIndexFromText(*row, "1") == 0, "fx toggle 1 reads On");
+        Check(Registry::ShimSettingIndexFromText(*row, "0") == 1, "fx toggle 0 reads Off");
+        Check(std::strcmp(row->values[row->defaultIndex], "0") == 0, "fx toggle defaults Off");
+    }
 
     // Destruction Chunks: one row drives FractureOnePiece, ChunkMeshes and
     // FracturePerPart. Off / Stock / Whole Hull / Per Part, default Whole Hull.

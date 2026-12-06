@@ -136,9 +136,9 @@ namespace BZROpenShim
             {
                 bool initialized = false;
                 bool enabled = true;
-                // [General] SkinnedGibsGore (default ON when SkinnedGibs is ON):
+                // [General] SkinnedGibsGore (default OFF; needs SkinnedGibs):
                 // micro-giblets, arterial mist, blood trails, and ground splats/pools.
-                bool goreEnabled = true;
+                bool goreEnabled = false;
                 bool fractureEnabled = true;
                 // [General] FracturePerPart (default OFF, forced off in MP):
                 // a stock partial-fragment chunk is replaced by that part cut
@@ -186,7 +186,7 @@ namespace BZROpenShim
                 // [General] SkinnedGibs (default ON) arrives inverted through
                 // the env mapping, like ChunkMeshes.
                 g_Config.enabled = !EnvFlagEnabled("OPENSHIM_DISABLE_SKINNED_GIBS");
-                g_Config.goreEnabled = !EnvFlagEnabled("OPENSHIM_DISABLE_SKINNED_GIBS_GORE");
+                g_Config.goreEnabled = EnvFlagEnabled("OPENSHIM_SKINNED_GIBS_GORE");
                 // [General] FractureOnePiece (default ON), inverted the same way.
                 g_Config.fractureEnabled = !EnvFlagEnabled("OPENSHIM_DISABLE_FRACTURE");
                 g_Config.perPart = EnvFlagEnabled("OPENSHIM_FRACTURE_PER_PART");
@@ -214,37 +214,6 @@ namespace BZROpenShim
                     g_Config.drawDistance,
                     g_Config.trace ? 1u : 0u,
                     g_Config.profile ? 1u : 0u);
-                if (g_Config.enabled && g_Config.goreEnabled)
-                {
-                    // Suppress the generic secondary fire explosion (xsecxpla) in
-                    // Person::Damage when a Person ODF has no custom explosionName.
-                    // Custom ODF explosions and pilot death screams remain intact.
-                    const uintptr_t branchAddr = static_cast<uintptr_t>(
-                        HookEngine::ResolveNamedAddress("Person::DefaultDeathExplosionBranch"));
-                    if (branchAddr)
-                    {
-                        auto* bytes = reinterpret_cast<uint8_t*>(branchAddr);
-                        DWORD oldProtect = 0;
-                        if (bytes[0] == 0x74 && bytes[1] == 0x14 &&
-                            VirtualProtect(bytes, 2, PAGE_EXECUTE_READWRITE, &oldProtect))
-                        {
-                            bytes[0] = 0xEB;
-                            FlushInstructionCache(GetCurrentProcess(), bytes, 2);
-                            VirtualProtect(bytes, 2, oldProtect, &oldProtect);
-                            LogChunkDiagnostic(
-                                "skinnedgibs",
-                                L"[SKINNEDGIBS] suppressed stock Person::Damage default fire explosion (xsecxpla) at 0x%08X\n",
-                                static_cast<uint32_t>(branchAddr));
-                        }
-                        else if (bytes[0] != 0xEB || bytes[1] != 0x14)
-                        {
-                            LogChunkDiagnostic(
-                                "skinnedgibs",
-                                L"[SKINNEDGIBS] skipped Person::Damage fire explosion suppress at 0x%08X (bytes=%02X %02X)\n",
-                                static_cast<uint32_t>(branchAddr), bytes[0], bytes[1]);
-                        }
-                    }
-                }
             }
 
             using GibProfileClock = std::chrono::steady_clock;
@@ -1456,8 +1425,8 @@ namespace BZROpenShim
                 float sinkElapsed = 0.0f;
                 float sinkStartY = 0.0f;
                 float trailClock = 0.0f;
-                uint8_t shape = 0; // 0..2 meat/viscera, 3 bone shard
-                bool bone = false;
+                uint8_t shape = 0; // 0=meat lump, 1=viscera lobe, 2=muscle shred, 3=knobby bone
+                uint8_t materialKind = 0; // 0=flesh, 1=clot/viscera, 2=bone
                 bool impacted = false;
                 bool settled = false;
                 bool sinking = false;
@@ -1828,7 +1797,7 @@ namespace BZROpenShim
                     --g_Gore.poolCount;
             }
 
-            void EmitMicroGiblet(const Vec3& pos, const Vec3& vel, float radius, bool bone)
+            void EmitMicroGiblet(const Vec3& pos, const Vec3& vel, float radius, uint8_t materialKind)
             {
                 if (!g_Config.goreEnabled || g_Gore.gibletsDisabled)
                     return;
@@ -1848,7 +1817,7 @@ namespace BZROpenShim
                 }
                 g->position = pos;
                 g->velocity = vel;
-                g->omega = {GoreRange(-16.0f, 16.0f), GoreRange(-16.0f, 16.0f), GoreRange(-16.0f, 16.0f)};
+                g->omega = {GoreRange(-14.0f, 14.0f), GoreRange(-14.0f, 14.0f), GoreRange(-14.0f, 14.0f)};
                 g->orientation = QNormalize({GoreRange(-1.0f, 1.0f), GoreRange(-1.0f, 1.0f), GoreRange(-1.0f, 1.0f),
                                              GoreRange(-1.0f, 1.0f)});
                 g->radius = radius;
@@ -1857,8 +1826,8 @@ namespace BZROpenShim
                 g->sinkElapsed = 0.0f;
                 g->sinkStartY = 0.0f;
                 g->trailClock = GoreRange(0.0f, kGoreTuning.gibletTrailInterval);
-                g->bone = bone;
-                g->shape = bone ? 3u : static_cast<uint8_t>(g_Gore.seed % 3u);
+                g->materialKind = materialKind;
+                g->shape = (materialKind == 2u) ? 3u : static_cast<uint8_t>(g_Gore.seed % 3u);
                 g->impacted = false;
                 g->settled = false;
                 g->sinking = false;
@@ -1908,19 +1877,19 @@ namespace BZROpenShim
                     EmitBloodDrop(pos, vel, GoreRange(0.11f, 0.24f), (i % 3) == 0);
                 }
 
-                // 4. 3D Micro-giblets: ragged meat chunks, viscera, and bone splinters.
+                // 4. 3D Micro-giblets: smooth organic meat chunks, dark clotted viscera, and bone fragments.
                 const int gibletCount = 28;
                 for (int i = 0; i < gibletCount; ++i)
                 {
-                    const bool bone = (i % 4) == 0;
+                    const uint8_t matKind = (i % 7 == 0) ? 2u : ((i % 2 == 0) ? 0u : 1u);
                     const float a = GoreRange(0.0f, 6.2831853f);
                     const float spd = GoreRange(2.8f, 11.0f) * force;
                     const Vec3 pos = {torso.x + GoreRange(-0.32f, 0.32f), torso.y + GoreRange(-0.45f, 0.65f),
                                       torso.z + GoreRange(-0.32f, 0.32f)};
                     const Vec3 vel = Add(bodyVelocity, {std::cos(a) * spd, GoreRange(2.5f, 9.5f) * force,
                                                         std::sin(a) * spd});
-                    const float radius = bone ? GoreRange(0.06f, 0.115f) : GoreRange(0.08f, 0.165f);
-                    EmitMicroGiblet(pos, vel, radius, bone);
+                    const float radius = (matKind == 2u) ? GoreRange(0.055f, 0.105f) : GoreRange(0.075f, 0.155f);
+                    EmitMicroGiblet(pos, vel, radius, matKind);
                 }
             }
 
@@ -2120,8 +2089,8 @@ namespace BZROpenShim
                                                 g.orientation.y + 0.5f * dt * delta.y,
                                                 g.orientation.z + 0.5f * dt * delta.z});
 
-                    // Occasional blood trail drop from flying meat micro-giblets.
-                    if (!g.bone)
+                    // Occasional blood trail drop from flying meat/viscera micro-giblets.
+                    if (g.materialKind != 2u)
                     {
                         g.trailClock += dt;
                         if (g.trailClock >= kGoreTuning.gibletTrailInterval)
@@ -2283,47 +2252,162 @@ namespace BZROpenShim
                 }
             }
 
-            // Four organic jagged 3D chunk templates (6 vertices, 8 triangles each).
-            // Faceted outward normals give sharp wet specular highlights under BZBase.
-            struct GibletTemplate
+            // Four smooth-shaded organic 3D micro-giblet templates (20 indexed
+            // vertices, 36 triangles each: 3 latitude rings x 6 longitude segments
+            // + 2 poles). Smooth averaged vertex normals and continuous UVs make
+            // BZBase's wet specular roll across curved fleshy contours instead of
+            // flat crystal-like scrap facets.
+            struct OrganicGibletMesh
             {
-                Vec3 verts[6];
+                static constexpr int kRings = 3;
+                static constexpr int kSegs = 6;
+                static constexpr int kVertCount = 2 + kRings * kSegs;       // 20
+                static constexpr int kTriCount = kSegs * 2 + (kRings - 1) * kSegs * 2; // 36
+                Vec3 pos[kVertCount];
+                Vec3 norm[kVertCount];
+                float u[kVertCount];
+                float v[kVertCount];
+                uint8_t idx[kTriCount * 3];
             };
-            constexpr GibletTemplate kGibletTemplates[4] = {
-                // 0: ragged meat lump
-                {{{1.15f, 0.10f, 0.05f}, {-1.05f, -0.15f, 0.12f}, {0.10f, 0.78f, -0.15f},
-                  {-0.08f, -0.72f, 0.10f}, {0.15f, -0.05f, 0.92f}, {-0.12f, 0.12f, -0.88f}}},
-                // 1: torn muscle strip
-                {{{1.75f, 0.08f, -0.10f}, {-1.60f, -0.12f, 0.08f}, {0.12f, 0.55f, 0.15f},
-                  {-0.15f, -0.52f, -0.12f}, {0.05f, 0.10f, 0.72f}, {-0.10f, -0.08f, -0.68f}}},
-                // 2: plump viscera chunk
-                {{{0.95f, 0.25f, 0.18f}, {-1.08f, -0.20f, -0.10f}, {-0.12f, 0.92f, 0.12f},
-                  {0.18f, -0.85f, -0.15f}, {0.10f, -0.12f, 1.05f}, {-0.15f, 0.15f, -0.95f}}},
-                // 3: sharp bone splinter
-                {{{2.15f, 0.04f, 0.03f}, {-2.05f, -0.05f, -0.04f}, {0.08f, 0.34f, 0.05f},
-                  {-0.10f, -0.32f, -0.06f}, {0.04f, -0.03f, 0.38f}, {-0.05f, 0.04f, -0.36f}}}};
-            constexpr uint8_t kGibletFaces[8][3] = {
-                {0, 2, 4}, {0, 4, 3}, {0, 3, 5}, {0, 5, 2},
-                {1, 4, 2}, {1, 3, 4}, {1, 5, 3}, {1, 2, 5}};
+
+            const OrganicGibletMesh& GetOrganicGibletMesh(uint8_t shape)
+            {
+                static OrganicGibletMesh meshes[4];
+                static bool built = false;
+                if (!built)
+                {
+                    built = true;
+                    constexpr float kPi = 3.14159265f;
+                    constexpr float kTwoPi = 6.2831853f;
+                    constexpr int R = OrganicGibletMesh::kRings;
+                    constexpr int S = OrganicGibletMesh::kSegs;
+                    constexpr int V = OrganicGibletMesh::kVertCount;
+                    for (int sIdx = 0; sIdx < 4; ++sIdx)
+                    {
+                        OrganicGibletMesh& m = meshes[sIdx];
+                        auto evalPoint = [sIdx](float theta, float phi) -> Vec3 {
+                            const float st = std::sin(theta), ct = std::cos(theta);
+                            const float cp = std::cos(phi), sp = std::sin(phi);
+                            // Unit sphere direction (elongated along X by swapping axes).
+                            float x = ct;
+                            float y = st * sp;
+                            float z = st * cp;
+                            if (sIdx == 0)
+                            {
+                                // 0: plump lumpy meat chunk with soft organic lobes
+                                const float bump = 1.0f + 0.24f * std::sin(phi * 2.0f + theta * 2.5f) +
+                                                   0.16f * std::cos(phi * 3.0f - theta * 1.8f);
+                                return {x * 1.18f * bump, y * 0.86f * bump, z * 0.94f * bump};
+                            }
+                            if (sIdx == 1)
+                            {
+                                // 1: curved kidney/viscera lobe
+                                const float bump = 1.0f + 0.16f * std::sin(phi * 2.0f - theta * 2.0f);
+                                const float bend = 0.34f * (1.0f - x * x);
+                                return {x * 1.45f * bump, (y * 0.72f + bend) * bump, z * 0.78f * bump};
+                            }
+                            if (sIdx == 2)
+                            {
+                                // 2: torn, undulating muscle strip (flattened, wavy)
+                                const float wave = 0.22f * std::sin(x * 3.1f + phi);
+                                const float bump = 1.0f + 0.20f * std::cos(phi * 3.0f + x * 2.4f);
+                                return {x * 1.65f * bump, (y * 0.42f + wave) * bump, z * 0.88f * bump};
+                            }
+                            // 3: knobby broken bone shaft (slender waist, flared rounded ends)
+                            const float flare = 0.30f + 0.28f * (x * x);
+                            const float curve = 0.12f * (1.0f - x * x);
+                            return {x * 1.85f, y * flare + curve, z * flare * 0.92f};
+                        };
+
+                        // Poles + rings
+                        m.pos[0] = evalPoint(0.0f, 0.0f);
+                        m.u[0] = 0.5f;
+                        m.v[0] = 0.0f;
+                        m.pos[V - 1] = evalPoint(kPi, 0.0f);
+                        m.u[V - 1] = 0.5f;
+                        m.v[V - 1] = 1.0f;
+                        for (int r = 0; r < R; ++r)
+                        {
+                            const float theta = kPi * static_cast<float>(r + 1) / static_cast<float>(R + 1);
+                            for (int s = 0; s < S; ++s)
+                            {
+                                const float phi = kTwoPi * static_cast<float>(s) / static_cast<float>(S);
+                                const int vi = 1 + r * S + s;
+                                m.pos[vi] = evalPoint(theta, phi);
+                                m.u[vi] = static_cast<float>(s) / static_cast<float>(S);
+                                m.v[vi] = static_cast<float>(r + 1) / static_cast<float>(R + 1);
+                            }
+                        }
+
+                        // Build triangle indices
+                        int ti = 0;
+                        auto addTri = [&](int a, int b, int c) {
+                            m.idx[ti++] = static_cast<uint8_t>(a);
+                            m.idx[ti++] = static_cast<uint8_t>(b);
+                            m.idx[ti++] = static_cast<uint8_t>(c);
+                        };
+                        for (int s = 0; s < S; ++s)
+                        {
+                            const int sNext = (s + 1) % S;
+                            addTri(0, 1 + s, 1 + sNext);
+                            addTri(V - 1, 1 + (R - 1) * S + sNext, 1 + (R - 1) * S + s);
+                        }
+                        for (int r = 0; r < R - 1; ++r)
+                        {
+                            for (int s = 0; s < S; ++s)
+                            {
+                                const int sNext = (s + 1) % S;
+                                const int a = 1 + r * S + s;
+                                const int b = 1 + r * S + sNext;
+                                const int c = 1 + (r + 1) * S + s;
+                                const int d = 1 + (r + 1) * S + sNext;
+                                addTri(a, c, d);
+                                addTri(a, d, b);
+                            }
+                        }
+
+                        // Smooth averaged vertex normals
+                        for (int i = 0; i < V; ++i)
+                            m.norm[i] = {0, 0, 0};
+                        for (int t = 0; t < OrganicGibletMesh::kTriCount; ++t)
+                        {
+                            const int i0 = m.idx[t * 3 + 0];
+                            const int i1 = m.idx[t * 3 + 1];
+                            const int i2 = m.idx[t * 3 + 2];
+                            const Vec3 fn = Cross(Sub(m.pos[i1], m.pos[i0]), Sub(m.pos[i2], m.pos[i0]));
+                            m.norm[i0] = Add(m.norm[i0], fn);
+                            m.norm[i1] = Add(m.norm[i1], fn);
+                            m.norm[i2] = Add(m.norm[i2], fn);
+                        }
+                        for (int i = 0; i < V; ++i)
+                        {
+                            const float len = Length(m.norm[i]);
+                            m.norm[i] = len > 1e-6f ? Scale(m.norm[i], 1.0f / len) : Vec3{0, 1, 0};
+                        }
+                    }
+                }
+                return meshes[shape & 3u];
+            }
 
             bool PushMicroGibletsSeh(const GoreOgreApi& api, void* obj, bool& built, const std::string* fleshMat,
-                                     const std::string* boneMat, const std::string* group, const GoreCullContext& cull)
+                                     const std::string* clotMat, const std::string* boneMat, const std::string* group,
+                                     const GoreCullContext& cull)
             {
                 __try
                 {
                     return DustCatchThrow([&] {
                         const Vec3 fallbackPos = g_Gore.gibletCount ? g_Gore.giblets[0].position : Vec3{0, 0, 0};
-                        const auto emitSection = [&](uint32_t sectionIdx, const std::string* mat, bool wantBone) {
+                        const auto emitSection = [&](uint32_t sectionIdx, const std::string* mat, uint8_t wantKind) {
                             constexpr uint32_t kTriangleList = 4;
                             if (!built)
                                 api.begin(obj, *mat, kTriangleList, *group);
                             else
                                 api.beginUpdate(obj, sectionIdx);
-                            uint32_t vIndex = 0;
+                            uint32_t baseVert = 0;
                             for (size_t i = 0; i < g_Gore.gibletCount; ++i)
                             {
                                 const MicroGiblet& g = g_Gore.giblets[i];
-                                if (g.bone != wantBone || cull.Outside(g.position.x, g.position.y, g.position.z))
+                                if (g.materialKind != wantKind || cull.Outside(g.position.x, g.position.y, g.position.z))
                                     continue;
                                 float shrink = 1.0f;
                                 if (g.sinking)
@@ -2332,34 +2416,20 @@ namespace BZROpenShim
                                     shrink = 1.0f - t * 0.92f;
                                 }
                                 const float s = g.radius * shrink;
-                                const GibletTemplate& tmpl = kGibletTemplates[g.shape & 3u];
-                                Vec3 wp[6];
-                                for (int v = 0; v < 6; ++v)
-                                    wp[v] = Add(g.position, Rotate(g.orientation, Scale(tmpl.verts[v], s)));
-                                for (int f = 0; f < 8; ++f)
+                                const OrganicGibletMesh& mesh = GetOrganicGibletMesh(g.shape);
+                                for (int v = 0; v < OrganicGibletMesh::kVertCount; ++v)
                                 {
-                                    const Vec3& p0 = wp[kGibletFaces[f][0]];
-                                    const Vec3& p1 = wp[kGibletFaces[f][1]];
-                                    const Vec3& p2 = wp[kGibletFaces[f][2]];
-                                    Vec3 n = Cross(Sub(p1, p0), Sub(p2, p0));
-                                    const float len = Length(n);
-                                    n = len > 1e-6f ? Scale(n, 1.0f / len) : Vec3{0, 1, 0};
-                                    api.position(obj, p0.x, p0.y, p0.z);
-                                    api.normal(obj, n.x, n.y, n.z);
-                                    api.textureCoord(obj, 0.1f, 0.1f);
-                                    api.position(obj, p1.x, p1.y, p1.z);
-                                    api.normal(obj, n.x, n.y, n.z);
-                                    api.textureCoord(obj, 0.9f, 0.1f);
-                                    api.position(obj, p2.x, p2.y, p2.z);
-                                    api.normal(obj, n.x, n.y, n.z);
-                                    api.textureCoord(obj, 0.5f, 0.9f);
-                                    api.index(obj, vIndex);
-                                    api.index(obj, vIndex + 1);
-                                    api.index(obj, vIndex + 2);
-                                    vIndex += 3;
+                                    const Vec3 wp = Add(g.position, Rotate(g.orientation, Scale(mesh.pos[v], s)));
+                                    const Vec3 wn = Rotate(g.orientation, mesh.norm[v]);
+                                    api.position(obj, wp.x, wp.y, wp.z);
+                                    api.normal(obj, wn.x, wn.y, wn.z);
+                                    api.textureCoord(obj, mesh.u[v], mesh.v[v]);
                                 }
+                                for (int k = 0; k < OrganicGibletMesh::kTriCount * 3; ++k)
+                                    api.index(obj, baseVert + mesh.idx[k]);
+                                baseVert += OrganicGibletMesh::kVertCount;
                             }
-                            if (vIndex == 0)
+                            if (baseVert == 0)
                             {
                                 // Keep every ManualObject section non-empty for DX11.
                                 for (int k = 0; k < 3; ++k)
@@ -2374,8 +2444,9 @@ namespace BZROpenShim
                             }
                             api.end(obj);
                         };
-                        emitSection(0, fleshMat, false);
-                        emitSection(1, boneMat, true);
+                        emitSection(0, fleshMat, 0u);
+                        emitSection(1, clotMat, 1u);
+                        emitSection(2, boneMat, 2u);
                         built = true;
                         api.setVisible(obj, true);
                     });
@@ -2564,14 +2635,16 @@ namespace BZROpenShim
                     else
                     {
                         const std::string fleshMat = NativeChunks::kGibFleshMaterialName;
+                        const std::string clotMat = "openshim_gib_flesh_clot";
                         const std::string boneMat = "openshim_gib_flesh_bone";
                         if (!g_Gore.gibletsObj)
                         {
                             if (!DustMaterialExistsSeh(dustApi, &fleshMat) ||
+                                !DustMaterialExistsSeh(dustApi, &clotMat) ||
                                 !DustMaterialExistsSeh(dustApi, &boneMat) ||
                                 !CreateGoreManualObjectSeh(dustApi, goreApi, sceneManager,
-                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * 24),
-                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * 24),
+                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * OrganicGibletMesh::kVertCount),
+                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * OrganicGibletMesh::kTriCount * 3),
                                                            g_Gore.gibletsObj))
                             {
                                 g_Gore.gibletsDisabled = true;
@@ -2581,7 +2654,7 @@ namespace BZROpenShim
                         if (g_Gore.gibletsObj)
                         {
                             if (PushMicroGibletsSeh(goreApi, g_Gore.gibletsObj, g_Gore.gibletsBuilt, &fleshMat,
-                                                    &boneMat, &group, cull))
+                                                    &clotMat, &boneMat, &group, cull))
                             {
                                 g_Gore.gibletsVisible = true;
                             }
@@ -2794,7 +2867,13 @@ namespace BZROpenShim
                 if (!sceneManager)
                     return 0;
                 if (!g_Slots.empty() && g_Slots.front().sceneManager && g_Slots.front().sceneManager != sceneManager)
+                {
+                    // Gore objects may already live in the current scene manager
+                    // even though the gib slots belong to the old one: destroy
+                    // those instead of only forgetting them.
+                    DestroyGoreSceneObjects(sceneManager);
                     ForgetAll(L"scene manager changed");
+                }
 
                 GibRandom random;
                 random.state = static_cast<uint32_t>(GetTickCount()) ^
@@ -3740,28 +3819,6 @@ namespace BZROpenShim
             return true;
         }
 
-        namespace
-        {
-            void SilenceSuppressedPersonChunkSafe(const uint8_t* objectBytes)
-            {
-                if (!objectBytes)
-                    return;
-                __try
-                {
-                    auto* mutableBytes = const_cast<uint8_t*>(objectBytes);
-                    // Clear smoke-trail flag (+0x14 bit 0x08) so invisible person chunks
-                    // do not emit grey/black vehicle smoke puffs while flying.
-                    *reinterpret_cast<uint32_t*>(mutableBytes + 0x14) &= ~0x08u;
-                    // Zero radius (+0xAC) so ChunkEffect::Simulate does not spawn a
-                    // phantom xsecxpla fireball when the invisible chunk settles.
-                    *reinterpret_cast<float*>(mutableBytes + 0xAC) = 0.0f;
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                }
-            }
-        }
-
         void SkinnedGibsEndFullFragment(void* chunkEffect)
         {
             DeathCapture& capture = g_Capture;
@@ -3791,11 +3848,6 @@ namespace BZROpenShim
                         continue;
                     const void* geom = nullptr;
                     TryReadChunkGeomIdentity(entry.objectBytes, geom, nullptr, 0);
-                    if (!capture.fracture && g_Config.goreEnabled)
-                    {
-                        // Silence smoke trails and landing fireballs on invisible legacy person chunks.
-                        SilenceSuppressedPersonChunkSafe(entry.objectBytes);
-                    }
                     if (g_Suppressed.size() < kMaxSuppressedChunks)
                     {
                         g_Suppressed.push_back({entry.objectBytes, geom});

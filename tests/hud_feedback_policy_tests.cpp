@@ -229,5 +229,46 @@ int main()
         Check((MakeGhostPlan(0.1f, 0, 1, kKillColor, 100).rings[0].argb & 0xFFFFFFu) == 0xFF3228u,
               "ghost ripple takes the kill colour");
     }
+    {
+        // Active weapon range near the reticle.
+        Settings wr;
+        Check(!wr.NeedsDraw(), "default settings do not need reticle hook");
+        wr.weaponRange = true;
+        Check(wr.NeedsDraw(), "ReticleWeaponRange enables reticle hook");
+
+        Check(IsDirectFireRangeWeapon(kWeaponSigCannon, 0x42554C4Cu), "cannon + bullet is direct fire");
+        Check(IsDirectFireRangeWeapon(kWeaponSigMachineGun, 0x42554C4Cu), "machinegun + bullet is direct fire");
+        Check(IsDirectFireRangeWeapon(kWeaponSigLauncher, 0x524F434Bu), "launcher + rocket is direct fire");
+        Check(!IsDirectFireRangeWeapon(kWeaponSigMortar, 0x4752454Eu), "mortar is omitted");
+        Check(!IsDirectFireRangeWeapon(kWeaponSigCannon, kOrdnanceSigGrenade), "ballistic grenade on cannon is omitted");
+        Check(!IsDirectFireRangeWeapon(kWeaponSigDispenser, 0x4D494E45u), "mine dispenser is omitted");
+        Check(!IsDirectFireRangeWeapon(kWeaponSigCannon, 0), "missing ordnance is omitted");
+
+        Check(ComputeDirectFireMeters(100.0f, 3.0f) == 300, "Blast Cannon 300m");
+        Check(ComputeDirectFireMeters(100.0f, 2.0f) == 200, "SP-Stabber 200m");
+        Check(ComputeDirectFireMeters(150.0f, 0.6f) == 90, "Flash Cannon 90m");
+        Check(ComputeDirectFireMeters(0.0f, 2.0f) == 0 && ComputeDirectFireMeters(100.0f, -1.0f) == 0,
+              "non-positive speed/lifespan ignored");
+        Check(ComputeDirectFireMeters(std::numeric_limits<float>::quiet_NaN(), 2.0f) == 0, "NaN ignored");
+
+        ActiveWeaponRangeSummary s;
+        char buf[32] = {};
+        Check(!FormatWeaponRangeLabel(s, buf, sizeof(buf)), "empty summary formats nothing");
+        s.Add(200);
+        Check(FormatWeaponRangeLabel(s, buf, sizeof(buf)) && std::string_view(buf) == "200m",
+              "single active weapon formats as 200m");
+        s.Add(200);
+        Check(FormatWeaponRangeLabel(s, buf, sizeof(buf)) && std::string_view(buf) == "200m",
+              "matching linked weapons collapse to 200m");
+        s.Add(90);
+        Check(FormatWeaponRangeLabel(s, buf, sizeof(buf)) && std::string_view(buf) == "90-200m",
+              "mixed linked weapons format as min-max");
+
+        const WeaponRangeBox box = ComputeWeaponRangeBox(640, 360, 1.0f, 1.0f, 32.0f, 12.0f, 1280, 720);
+        Check(box.x1 > 640 && box.y1 > 360 && box.x2 < 1280 && box.y2 < 720,
+              "range box sits neatly below-right of reticle inside viewport");
+        const WeaponRangeBox clamped = ComputeWeaponRangeBox(1275, 715, 1.0f, 1.0f, 40.0f, 12.0f, 1280, 720);
+        Check(clamped.x2 <= 1276 && clamped.y2 <= 716, "range box clamps inside screen edges");
+    }
     return OpenShimTest::ExitCode();
 }

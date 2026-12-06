@@ -28,6 +28,8 @@
 #include "gpu_skinning.h"
 #include "local_damage.h"
 #include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
@@ -73,6 +75,7 @@
 #include "mru_class.h"
 #include "service_depot.h"
 #include "techbuilding.h"
+#include "service_pod.h"
 #include "global_cr_assets.h"
 #include "handle_sequence_check_install.h"
 
@@ -1755,6 +1758,7 @@ namespace BZROpenShim
         InstallConvoyClassIfPossible();
         InstallServiceDepotSupportIfPossible();
         InstallTechBuildingSupportIfPossible();
+        InstallServicePodSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallD3DCompileCacheIfPossible();
@@ -2002,6 +2006,12 @@ namespace BZROpenShim
         // Arms the opt-in special refraction scene listener once per
         // SceneManager; one branch when [DX11Enhanced] SpecialRefraction is off.
         Dx11EnhancedRefractionRenderFrameTick();
+        // Arms the opt-in last-frame SSAO scene listener once per SceneManager;
+        // one branch when [DX11Enhanced] ScreenSpaceAO is off.
+        Dx11SsaoRenderFrameTick();
+        // Arms the opt-in cinematic look scene listener and picks the world
+        // grade; one branch when [DX11Enhanced] CinematicLook is off.
+        Dx11CinematicLookRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
         // double-driving a no-op.
