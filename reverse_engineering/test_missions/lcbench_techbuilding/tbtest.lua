@@ -582,7 +582,7 @@ local function UpdateArmory()
         Supply(H_TEAM)
         ArmoryKeyReq(1, armPath)
         Go(21)
-    elseif stage == 21 then            -- 5a: no HQ, path must be refused
+    elseif stage == 21 then            -- 5a: no HQ, path must be refused (evidence only if 5b PASSes)
         if elapsed - stageT >= 8.0 then
             local spent = scrap0 - GetScrap(H_TEAM)
             local refused = spent == 0 and not ArmoryBuilt()

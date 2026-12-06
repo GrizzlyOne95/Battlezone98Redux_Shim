@@ -10,7 +10,8 @@ param(
     [string]$OutputRoot = "",
     # human case only: exu.dll (exu.SelectOne) copied into the mission folder.
     [string]$ExuDll = "",
-    # armory case: comma-separated key path to apwrck ("" = discovery, one key per request).
+    # armory case: comma-separated DIGIT key path to apwrck ("" = focus-free select probe).
+    [ValidatePattern('^([0-9](,[0-9])*)?$')]
     [string]$ArmoryPath = "",
     # Key presses call SetForegroundWindow and pull the game over the user's desktop.
     # Only with the user's OK in this session (BZ_LIVETEST_RULES.md).
@@ -27,7 +28,6 @@ $GameRoot = $GameRoot   # must be set before the harness is dot-sourced
 . "$PSScriptRoot\BZRHarness.ps1"
 if ($Cases -contains "human" -or $ArmoryPath) {
     if (-not $AllowFocusedInput) { throw "human case / -ArmoryPath send focused keys that take the user's foreground: pass -AllowFocusedInput only with their OK" }
-    if (-not $ExuDll) { $ExuDll = Join-Path (Split-Path $repo -Parent) "ExtraUtilities\Release\exu.dll" }
 }
 if ($Cases -contains "human" -or $Cases -contains "armory") {
     if (-not $ExuDll) { $ExuDll = Join-Path (Split-Path $repo -Parent) "ExtraUtilities\Release\exu.dll" }
