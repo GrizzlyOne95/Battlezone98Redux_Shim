@@ -441,9 +441,20 @@ namespace BZROpenShim
 
     bool LobbyIsPrivate(bool& isPrivate)
     {
+        // Change-only decision log: which step decided, and the value on success.
+        static int lastStep = -1;
+        auto note = [](int step, const wchar_t* what, unsigned value) {
+            if (step == lastStep)
+                return;
+            lastStep = step;
+            Log(L"[LOBBY] PrivateFlag %ls value=%u\n", what, value);
+        };
         Bindings b;
         if (!Bind(b))
+        {
+            note(1, L"fail: Bind (lobby bindings)", 0);
             return false;
+        }
         // Own row: a build without it only loses the Game line.
         static uint32_t flagRead = 0;
         static bool flagBound = false;
@@ -451,26 +462,41 @@ namespace BZROpenShim
         {
             const HookEngine::EngineRow rows[] = { { "NetGameLobbyRecordPrivateRead", &flagRead } };
             if (!HookEngine::BindEngineRows("Lobby private flag", rows))
+            {
+                note(2, L"fail: row NetGameLobbyRecordPrivateRead not bound", 0);
                 return false;
+            }
             flagBound = true;
         }
         __try
         {
             void* const lobby = *reinterpret_cast<void* const*>(static_cast<uintptr_t>(b.lobbyGlobal));
             if (!lobby)
+            {
+                note(3, L"fail: lobby global null", 0);
                 return false;
+            }
             const uint32_t* const vptr = *reinterpret_cast<const uint32_t* const*>(lobby);
             if (reinterpret_cast<uintptr_t>(vptr) != b.lobbyVtable)
+            {
+                note(4, L"fail: lobby vtable mismatch", static_cast<unsigned>(reinterpret_cast<uintptr_t>(vptr)));
                 return false;
+            }
             const uintptr_t lobbyId = reinterpret_cast<uintptr_t>(lobby) + kLobbyIdOffset;
             void* const record = b.findRecord(lobby, reinterpret_cast<const void*>(lobbyId), 0);
             if (!record)
+            {
+                note(5, L"fail: FindRecord returned null", 0);
                 return false;
-            isPrivate = *(static_cast<const uint8_t*>(record) + kRecordPrivateOffset) != 0;
+            }
+            const unsigned raw = *(static_cast<const uint8_t*>(record) + kRecordPrivateOffset);
+            isPrivate = raw != 0;
+            note(6 + static_cast<int>(raw), L"ok: record private byte", raw);
             return true;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
+            note(100, L"fail: SEH fault", 0);
         }
         return false;
     }
