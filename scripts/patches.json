@@ -5837,6 +5837,30 @@
       "identity": "movss xmm0,[pan speed] in the satellite pan step; operand at +4 is the .data pan speed"
     },
     {
+      "name": "SatelliteTerrainGridCall",
+      "address": "0x00780D25",
+      "expected": "83 3D D8 AA 8E 00 03 75 0E 8B 4D 08 51 E8 E9 1E 00 00 83 C4 04 EB 57",
+      "identity": "Submit_Terrain_Mesh 0x00780C70 (cdecl CAMERA*): cmp [view mode 0x008EAAD8],3; jne; push [ebp+8]; call 0x00782C20 at +0xD = 0x00780D32 (the satellite line grid, every 2nd vertex, cdecl CAMERA*); add esp,4; jmp. SatelliteTerrainStyle redirects that call (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "SatelliteTerrainSiteBranch",
+      "address": "0x00780D53",
+      "expected": "81 7D 08 E0 AA 8E 00 75 2B 83 3D BC 54 94 00 00 74 22 8B 45 08 50 E8 42 1C 00 00 83 C4 04 C7 05 BC 54 94 00 00 00 00 00 C7 05 80 99 CD 02 01 00 00 00",
+      "identity": "Submit_Terrain_Mesh 0x00780C70, SITE-camera branch: camera == main camera 0x008EAAE0 and [0x009454BC] (set by TerrainExpose) -> call 0x007829B0 at +0x16 (full-density line grid, cdecl CAMERA*), clear 0x009454BC, mov [0x02CD9980],1 (operand at +0x2A: the flag that makes the frame render 0x00682540 hide the Ogre terrain). SatelliteTerrainStyle calls the grid and clears the flag; patches nothing here (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "SatelliteTerrainRenderModeCmp",
+      "address": "0x006831D3",
+      "expected": "83 3D D8 AA 8E 00 03 74 1B 83 3D D8 AA 8E 00 09 74 12 83 3D 80 99 CD 02 00 75 09 83 3D AC 54 94 00 00 74 16 6A 06",
+      "identity": "Frame render 0x00682540: mode == 3 || mode == 9 || [0x02CD9980] || [0x009454AC] -> push 6; call 0x0077C5F0; push 0; call 0x006864F0 (Ogre terrain hidden), else 7 / 1 (shown). SatelliteTerrainStyle 2 rewrites the cmp immediate at +6 (3) to a mode that never occurs so satellite draws the shaded terrain, and writes 3 back for the other styles (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
+      "name": "SatelliteTerrainSiteColorLoad",
+      "address": "0x00782AF8",
+      "expected": "6B C8 03 81 C1 40 91 CD 02 66 8B 11 66 89 55 FC 8A 41 02",
+      "identity": "Full-density grid 0x007829B0: imul ecx,eax,3; add ecx,0x02CD9140 (operand at +5: the 256-entry r,g,b byte table, filled by 0x0077EA10); load the cell colour. Index from 0x00780DC0 (terrain material). SatelliteTerrainStyle 1 swaps that table for one dull green around its call (GOG 2.2.301 bytes 2026-12-05)."
+    },
+    {
       "name": "OverViewSetObjectByHandle",
       "address": "0x00588BA0",
       "expected": "55 8B EC 8B 45 08 50 E8 84 13 EF FF 83 C4 04 50 B9 70 91 9C 00 E8 B6 FD FF FF",

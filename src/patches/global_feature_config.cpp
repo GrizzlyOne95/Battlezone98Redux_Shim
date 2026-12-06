@@ -38,6 +38,7 @@
 #include "weapon_convergence.h"
 #include "headlight_falloff.h"
 #include "shadow_far_distance.h"
+#include "satellite_terrain_style.h"
 #include "sun_flash.h"
 #include "screen_flash.h"
 #include "local_damage.h"
@@ -1003,6 +1004,7 @@ namespace BZROpenShim
             InitializeSatelliteVisibilityFixConfig(false);
             SunFlash::ReloadConfig();
             ScreenFlash::ReloadConfig();
+            SatelliteTerrain::ReloadConfig();
             ReloadLaserSightConfig();
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();

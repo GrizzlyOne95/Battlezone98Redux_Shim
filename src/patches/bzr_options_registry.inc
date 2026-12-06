@@ -77,6 +77,8 @@ static const char* const kShimSettingsSatelliteValues[] =
     { "1.0", "1.5", "2.0", "3.0" };
 static const char* const kShimSettingsSatelliteLabels[] =
     { "Stock", "1.5x", "2x", "3x" };
+static const char* const kShimSettingsSatelliteTerrainValues[] = { "0", "1", "2" };
+static const char* const kShimSettingsSatelliteTerrainLabels[] = { "Stock", "Dense Grid", "Shaded" };
 static const char* const kShimSettingsHeadlightColorValues[] =
 {
     "Stock", "White", "Red", "Green", "Blue", "Yellow",
@@ -499,6 +501,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsSatelliteValues, kShimSettingsSatelliteLabels, 4, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Satellite view pan speed, as a multiple of stock. Single player only." },
+    // Display only: draws terrain the player already sees, so not gated online.
+    { "Satellite Terrain", "Display", "SatelliteTerrainStyle", nullptr, 0,
+      kShimSettingsSatelliteTerrainValues, kShimSettingsSatelliteTerrainLabels, 3, 0,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Satellite view terrain: the stock line grid, a denser dull-green grid, or the "
+      "shaded terrain as in Battlezone II. Applies live." },
     { "Faction-Specific VFX", "Display", "FactionVfx", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::JetFlames,
@@ -1352,7 +1360,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
-    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "FactionVfx", "0" },
+    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
 

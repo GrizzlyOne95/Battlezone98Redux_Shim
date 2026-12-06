@@ -182,6 +182,8 @@ openshim_opt:SatelliteZoomOut:label~Satellite Zoom~Zoom satellite~Satelliten-Zoo
 openshim_opt:SatelliteZoomOut:desc~How much further than stock the satellite view can pull out. Single player only.~De combien la vue satellite peut reculer par rapport а l'origine. Solo uniquement.~Wie viel weiter als im Standard die Satellitenansicht herauszoomen kann. Nur Einzelspieler.~Cuбnto mбs lejos que el original puede alejarse la vista de satйlite. Solo un jugador.~Quanto piщ in lа rispetto all'originale puт allontanarsi la vista satellite. Solo giocatore singolo.~Насколько дальше штатного можно отдалить спутниковый вид. Только одиночная игра.~Quanto alйm do original a visгo de satйlite pode se afastar. Somente um jogador.
 openshim_opt:SatellitePanSpeed:label~Satellite Pan~Dйfil. satellite~Satelliten-Schwenk~Despl. satйlite~Scorr. Satellite~Сдвиг спутника~Pan Satйlite
 openshim_opt:SatellitePanSpeed:desc~Satellite view pan speed, as a multiple of stock. Single player only.~Vitesse de dйfilement de la vue satellite, en multiple de l'origine. Solo uniquement.~Schwenkgeschwindigkeit der Satellitenansicht als Vielfaches des Standards. Nur Einzelspieler.~Velocidad de desplazamiento de la vista de satйlite, como mъltiplo del original. Solo un jugador.~Velocitа di scorrimento della vista satellite, come multiplo dell'originale. Solo giocatore singolo.~Скорость сдвига спутникового вида в долях штатной. Только одиночная игра.~Velocidade de pan da visгo de satйlite, como mъltiplo do original. Somente um jogador.
+openshim_opt:SatelliteTerrainStyle:label~Satellite Terrain~~~~~~
+openshim_opt:SatelliteTerrainStyle:desc~Satellite view terrain: the stock line grid, a denser dull-green grid, or the shaded terrain as in Battlezone II. Applies live.~~~~~~
 openshim_opt:FactionVfx:label~Faction-Specific VFX~~~~~~
 openshim_opt:FactionVfx:desc~Faction-colored engine flames, and per-faction construction and portal blobs. Flames apply now; blobs need a restart.~~~~~~
 openshim_opt:UnitVoFeedback:label~Unit Voices~Voix des unitйs~Einheitenstimmen~Voces unidades~Voci Unitа~Голоса юнитов~Vozes Unidades
@@ -549,6 +551,8 @@ openshim_value:200%~200%~200%~200%~200%~200%~200%~200%
 openshim_value:1.5x~1.5x~1,5x~1.5x~1.5x~1.5x~1.5x~1.5x
 openshim_value:2x~2x~2x~2x~2x~2x~2x~2x
 openshim_value:3x~3x~3x~3x~3x~3x~3x~3x
+openshim_value:Dense Grid~Dense Grid~~~~~~
+openshim_value:Shaded~Shaded~~~~~~
 openshim_value:Reduced~Reduced~Rйduit~Reduziert~Reducida~Ridotto~Меньше~Reduzida
 openshim_value:64~64~64~64~64~64~64~64
 openshim_value:128~128~128~128~128~128~128~128

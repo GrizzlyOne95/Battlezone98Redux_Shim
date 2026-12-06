@@ -60,6 +60,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
 #include "armory_repair_pick.h"
+#include "satellite_terrain_style.h"
 #include "remote_object_smoothing.h"
 #include "mouse_every_frame.h"
 #include "thread_scheduling.h"
@@ -421,6 +422,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializePreciseTimestep());
     // Guest RKIT repair pick of allied damaged buildings (always on, fail closed).
     PATCH_STAGE(BZROpenShim::InitializeArmoryRepairPick());
+    // Satellite terrain look ([Display] SatelliteTerrainStyle, default stock;
+    // installs only when asked, fail closed).
+    PATCH_STAGE(BZROpenShim::SatelliteTerrain::Initialize());
     PATCH_STAGE(BZROpenShim::InitializeRemoteObjectSmoothing());
 
     // Repairs a NaN/infinite object transform or motion at GameObject::Simulate.
