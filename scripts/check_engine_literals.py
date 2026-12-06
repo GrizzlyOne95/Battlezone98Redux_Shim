@@ -15,6 +15,10 @@ a guard or signature). Those are keyed `file:bytes:0xVALUE` in the same allowlis
 Some windows are coincidental byte runs; the existing ones are allowlisted, and
 a new one should be checked by hand (build guard bytes from a bound address).
 
+Image-relative offsets are scanned too: a hex literal added to a module or
+image base (moduleBase + 0x00469544) is an RVA, just as build-specific as an
+absolute address. Those are keyed `file:rva:0xVALUE`.
+
 Comments and string/char literals are not scanned. Values that are masks or
 round bounds rather than addresses (NON_ADDRESS below, reviewed by hand) are
 skipped. Stdlib only.
@@ -33,14 +37,20 @@ EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc"}
 SCAN_DIRS = ("src", "include")
 EXCLUDE_DIRS = ("include/nlohmann/",)  # vendored third-party code
 BYTES_TAG = ":bytes"
+RVA_TAG = ":rva"
 HINT = ("add a patches.json engine_addresses/resolves row and use BindEngineRows "
         "(or ResolveNamedAddress) instead of a literal")
+RVA_HINT = ("add a patches.json engine_addresses row and bind the absolute address "
+            "instead of adding an RVA to the module base")
 BYTES_HINT = ("build these guard/signature bytes from a bound address at runtime "
               "instead of spelling the address as bytes")
 
 HEX = re.compile(r"(?<![\w.])0[xX]([0-9A-Fa-f]{6,8})(?:[uUlL]{0,3})(?![\w.])")
 BYTE = re.compile(r"0[xX]([0-9A-Fa-f]{1,2})[uU]?")
 BRACES = re.compile(r"\{([^{}]*)\}")
+# <name ending in module/image base> + 0x...: an image-relative offset.
+RVA = re.compile(r"(?i:(?:module|image)_?base)\s*\+\s*0[xX]([0-9A-Fa-f]{4,8})(?:[uUlL]{0,3})(?![\w.])")
+RVA_MIN = 0x1000  # first section; smaller offsets are header fields, not code or data
 
 
 # In-range values that are not engine addresses, each reviewed by hand.
@@ -129,7 +139,15 @@ def scan(repo):
                 continue
             code = strip_comments_and_strings(path.read_text(encoding="utf8", errors="replace"))
             for lineno, line in enumerate(code.splitlines(), 1):
+                rva_starts = set()
+                for m in RVA.finditer(line):
+                    value = int(m.group(1), 16)
+                    if RVA_MIN <= value < IMAGE_HI - 0x00400000:
+                        found.setdefault((rel + RVA_TAG, value), lineno)
+                        rva_starts.add(m.start(1) - 2)  # the literal's "0x"
                 for m in HEX.finditer(line):
+                    if m.start() in rva_starts:
+                        continue  # counted once, as an RVA
                     value = int(m.group(1), 16)
                     if IMAGE_LO <= value < IMAGE_HI and not is_non_address(value):
                         found.setdefault((rel, value), lineno)
@@ -174,6 +192,7 @@ def write_allowlist(path, entries):
         "# (python -I scripts/check_engine_literals.py --write).\n"
         "# file:bytes:0xVALUE = 4 bytes of a byte-literal initializer that spell an in-image\n"
         "# value (a push imm32/disp32 in a guard or signature, or a coincidental byte run).\n"
+        "# file:rva:0xVALUE = an offset added to a module/image base (an RVA).\n"
     )
     body = "".join(f"{rel}:0x{value:08X}\n" for rel, value in sorted(entries))
     path.write_text(header + body, encoding="utf8", newline="\n")
@@ -197,7 +216,9 @@ def main():
     stale = sorted(k for k in allowed if k not in found)
     for rel, value in new:
         line = found[(rel, value)]
-        if rel.endswith(BYTES_TAG):
+        if rel.endswith(RVA_TAG):
+            print(f"{rel[:-len(RVA_TAG)]}:{line}: image-relative offset 0x{value:08X}: {RVA_HINT}")
+        elif rel.endswith(BYTES_TAG):
             print(f"{rel[:-len(BYTES_TAG)]}:{line}: byte-array initializer spells engine address "
                   f"0x{value:08X}: {BYTES_HINT}")
         else:
