@@ -404,13 +404,27 @@ namespace BZROpenShim
             static_cast<unsigned>(plan.boundary), static_cast<unsigned>(plan.instructionCount), hex);
     }
 
+    // memcmp over [0, len) that ignores the skipped span.
+    static bool GuardBytesEqual(const uint8_t* actual, const uint8_t* expected, size_t len, GuardSkip skip)
+    {
+        for (size_t i = 0; i < len; ++i)
+        {
+            if (i >= skip.offset && i - skip.offset < skip.len)
+                continue;
+            if (actual[i] != expected[i])
+                return false;
+        }
+        return true;
+    }
+
     bool InstallInlineDetour32(InlineDetour32& detour,
                                       uintptr_t target,
                                       void* hook,
                                       size_t patchLen,
                                       const uint8_t* expectedBytes,
                                       size_t expectedLen,
-                                      void* volatile* publishedTrampoline)
+                                      void* volatile* publishedTrampoline,
+                                      GuardSkip skip)
     {
         if (!target || !hook || patchLen < 5 || patchLen > detour.original.size())
             return false;
@@ -431,7 +445,7 @@ namespace BZROpenShim
         auto* targetBytes = reinterpret_cast<uint8_t*>(target);
         if (expectedBytes && expectedLen > 0)
         {
-            if (expectedLen > patchLen || memcmp(targetBytes, expectedBytes, expectedLen) != 0)
+            if (expectedLen > patchLen || !GuardBytesEqual(targetBytes, expectedBytes, expectedLen, skip))
                 return false;
         }
 
@@ -515,7 +529,8 @@ namespace BZROpenShim
 
     bool ExpectedBytesMatchAt(uintptr_t address,
                                      const uint8_t* expectedBytes,
-                                     size_t expectedLen)
+                                     size_t expectedLen,
+                                     GuardSkip skip)
     {
         if (!address || !expectedBytes || expectedLen == 0 || expectedLen > kInlineDetourMaxPatchLen)
             return false;
@@ -532,6 +547,6 @@ namespace BZROpenShim
             return false;
         }
 
-        return memcmp(current, expectedBytes, expectedLen) == 0;
+        return GuardBytesEqual(current, expectedBytes, expectedLen, skip);
     }
 }

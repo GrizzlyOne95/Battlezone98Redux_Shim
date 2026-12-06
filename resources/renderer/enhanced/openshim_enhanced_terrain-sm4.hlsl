@@ -2085,9 +2085,9 @@ void terrain_fragment(
             specularBRDF,
             NdotL);
 
-        // Light 0 is the sun: ScreenSpaceAODirect darkens its diffuse only.
+        // Light 0 when directional is the sun: ScreenSpaceAODirect darkens its diffuse only.
         lightResult.xyz += lightDiffuse[i].xyz * attenuation * NdotL * diffuseWeight
-                         * (i == 0 ? oseSsaoDirect : 1.0);
+                         * (i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0);
         specularResult.xyz += lightSpecular[i].xyz
                             * specularAttenuation
                             * NdotL
@@ -2099,7 +2099,7 @@ void terrain_fragment(
                          * attenuation
                          * NdotL
                          * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI)
-                         * (i == 0 ? oseSsaoDirect : 1.0);
+                         * (i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0);
 #else
         float diffuseTerm = max(dot(viewNormal, pixelToLight), 0.0);
         attenuation *= diffuseTerm;

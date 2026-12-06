@@ -5,13 +5,16 @@
 // 1.0; ScreenSpaceAODirect, default 0.3 of the AO on the sun's diffuse).
 // Render-only, so no multiplayer gate.
 //
-// At the world/HUD seam of the main viewport (the first render queue group
-// >= 60, the boundary FXAA and special refraction use) it copies the bound
+// The scene pass is the first pass of a frame that renders the main camera
+// (not reflected): a compositor RTT viewport when the bloom/glow chain is on,
+// else the main viewport. At its
+// world/HUD seam (the first render queue group >= 60) it copies the bound
 // scene depth, computes half-resolution AO with a depth-aware blur, and
-// keeps the camera that drew it. On the next frame's main-viewport render it
-// binds that AO (t34) and a current-view -> previous-clip matrix (t35) for
-// the Enhanced base and terrain SM4 shaders, which apply it to ambient/IBL
-// diffuse and specular occlusion only. Everything else unbinds the slots.
+// keeps the camera that drew it. On the next frame's scene pass it binds
+// that AO (t34) and a current-view -> previous-clip matrix (t35) for the
+// Enhanced base and terrain SM4 shaders, which apply it to ambient/IBL
+// diffuse, specular occlusion and a ScreenSpaceAODirect share of the
+// directional sun's diffuse. Every other pass unbinds the slots.
 //
 // OPENSHIM_SSAO_DEBUG=1 makes those shaders output the raw AO.
 // OPENSHIM_DX11_ENHANCED_SSAO overrides the ini switch.

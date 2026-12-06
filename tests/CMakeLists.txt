@@ -683,6 +683,10 @@ openshim_add_test(render_sync_guard_tests STD 14 SOURCES
     render_sync_guard_tests.cpp
 )
 
+openshim_add_test(failed_mesh_retry_policy_tests STD 17 SOURCES
+    failed_mesh_retry_policy_tests.cpp
+)
+
 openshim_add_test(give_weapon_selected_guard_tests STD 14 SOURCES
     give_weapon_selected_guard_tests.cpp
 )
@@ -885,6 +889,10 @@ target_compile_definitions(patch_config_parse_tests PRIVATE
 
 openshim_add_test(background_run_policy_tests STD 20 SOURCES
     background_run_policy_tests.cpp
+)
+
+openshim_add_test(stock_log_repeat_policy_tests STD 17 SOURCES
+    stock_log_repeat_policy_tests.cpp
 )
 
 openshim_add_test(soak_telemetry_policy_tests STD 17 SOURCES

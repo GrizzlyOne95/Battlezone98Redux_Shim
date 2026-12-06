@@ -111,7 +111,6 @@ constexpr uint32_t kScreenAnyNationWidget = 0x1A0; // param_1[0x68] (FUN_0079688
 constexpr uint32_t kScreenSlotOperand = 5;
 std::atomic<uint32_t> g_ScreenSlot{0};
 
-constexpr uint8_t kCallbackStock[10] = { 0x68, 0x70, 0x5D, 0x79, 0x00, 0x68, 0x70, 0x5D, 0x79, 0x00 };
 constexpr uint8_t kPrologue[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68 /* + imm32 */ };
 
 std::atomic<bool> g_Installed{false};
@@ -121,7 +120,7 @@ std::atomic<int>  g_LastRead{-1};      // last value read from the lobby (-1 = n
 std::atomic<void*> g_HostScreen{nullptr}; // screen HostSync has already finished
 
 uint32_t g_AddrRecord = 0, g_AddrSetText = 0, g_AddrPublish = 0;
-uint32_t g_AddrRead = 0, g_AddrCtor = 0, g_AddrCallbacks = 0;
+uint32_t g_AddrRead = 0, g_AddrCtor = 0, g_AddrCallbacks = 0, g_AddrNullsub = 0;
 
 InlineDetour32 g_PublishDetour, g_ReadDetour, g_CtorDetour;
 void* volatile g_PublishTramp = nullptr;
@@ -469,12 +468,17 @@ void InstallAnyNationToggleIfPossible()
     const HookEngine::EngineRow rows[] = {
         { "AnyNationWidgetSetText", &g_AddrSetText },
         { "AnyNationButtonCallbacks", &g_AddrCallbacks },
+        { "LobbyScreenSlotRead", &g_AddrNullsub },
     };
     if (!HookEngine::BindEngineRows("AnyNation", rows))
         return;
 
-    // The callback site must still be the two nullsub pushes.
-    if (!ExpectedBytesMatchAt(g_AddrCallbacks, kCallbackStock, sizeof(kCallbackStock)))
+    // The callback site must still be the two nullsub pushes (push imm32 of the
+    // LobbyScreenSlotRead thunk, twice).
+    uint8_t callbackStock[10] = { 0x68, 0, 0, 0, 0, 0x68, 0, 0, 0, 0 };
+    std::memcpy(callbackStock + 1, &g_AddrNullsub, 4);
+    std::memcpy(callbackStock + 6, &g_AddrNullsub, 4);
+    if (!ExpectedBytesMatchAt(g_AddrCallbacks, callbackStock, sizeof(callbackStock)))
     {
         LogShimA(LogLevel::Warn, kComponent, "[ANYNATION] button callback bytes not stock at 0x%08X; standing down",
                  g_AddrCallbacks);

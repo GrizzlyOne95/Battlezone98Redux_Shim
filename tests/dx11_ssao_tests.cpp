@@ -239,8 +239,8 @@ namespace
             // ScreenSpaceAODirect reaches the sun's diffuse in both Enhanced
             // loop branches (PBR and no-specular), and nothing else.
             std::size_t uses = 0;
-            for (std::size_t at = source->find("(i == 0 ? oseSsaoDirect : 1.0)"); at != std::string::npos;
-                 at = source->find("(i == 0 ? oseSsaoDirect : 1.0)", at + 1))
+            for (std::size_t at = source->find("(i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0)"); at != std::string::npos;
+                 at = source->find("(i == 0 && lightPosition[i].w == 0.0 ? oseSsaoDirect : 1.0)", at + 1))
                 ++uses;
             CHECK(uses == 2);
             CHECK(source->find("#if defined(OSE_SSAO_DECLARED)\n    if (oseSsao.y > 0.5)\n        oColor.xyz = ose_ssao_debug(oseSsao);\n#endif\n") !=

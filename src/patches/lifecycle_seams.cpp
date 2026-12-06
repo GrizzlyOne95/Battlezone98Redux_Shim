@@ -37,6 +37,7 @@
 #include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
+#include "failed_mesh_retry_install.h"
 #include "shim_log.h"
 #include "log_rate_limit.h"
 #include "x86_length.h"
@@ -682,6 +683,8 @@ namespace BZROpenShim
                 RevertPerceivedTeamTargetingFixToBaseline();
                 ResetUnderAttackAlertCooldown();
                 ResetHopOutAttackAlertTracking();
+                // A mesh that failed in this mission gets a fresh try in the next.
+                FailedMeshRetry::ResetMission();
             }
             else if (previous != kBzrRunStateStarted && current == kBzrRunStateStarted)
             {
@@ -689,6 +692,10 @@ namespace BZROpenShim
                 Dx11EnhancedRefractionNotifyMissionRunStateChanged(true);
                 Dx11SsaoNotifyMissionRunStateChanged(true);
                 Dx11CinematicLookNotifyMissionRunStateChanged(true);
+                // Also on entry: a load from inside a mission can flip back to
+                // RUN_STARTED without this branch's counterpart having cleared
+                // the previous world's names.
+                FailedMeshRetry::ResetMission();
                 // The engine rebuilds its sprite table from the active sheets
                 // while this mission loads; handles resolved for the previous
                 // mission's table would name other sprites.

@@ -10,7 +10,9 @@ function Assert-BZRCoopInheritedLaunchLock([int]$Owner) {
         if ($ancestor -eq $Owner) { $found = $true; break }
     }
     if (-not $found -or -not (Get-Process -Id $Owner -ErrorAction SilentlyContinue)) { throw 'Inherited launch lock owner is not a live ancestor of this process.' }
-    $mutex = [Threading.Mutex]::OpenExisting('Local\BZROpenShimGameLaunch')
+    # Enter-BZRLaunchLock exports the per-install lock name it took.
+    $name = if ($env:BZR_LAUNCH_LOCK_NAME) { $env:BZR_LAUNCH_LOCK_NAME } else { 'Local\BZROpenShimGameLaunch' }
+    $mutex = [Threading.Mutex]::OpenExisting($name)
     $acquired = $false
     try {
         try { $acquired = $mutex.WaitOne(0) }

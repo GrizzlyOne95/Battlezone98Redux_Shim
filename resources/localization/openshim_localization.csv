@@ -879,6 +879,10 @@ openshim_ui:net_port~Port: %s~~~~~~
 openshim_ui:net_route~Route: %s~~~~~~
 openshim_ui:net_relay_forced~Relay: forced~~~~~~
 openshim_ui:net_relay_auto~Relay: auto~~~~~~
+openshim_ui:net_map_ready~Map: Ready~~~~~~
+openshim_ui:net_map_unknown~Map: -~~~~~~
+openshim_ui:net_map_downloading~Map: Downloading %s~~~~~~
+openshim_ui:net_map_missing~Map: Missing~~~~~~
 openshim_ui:mapfilter_favorites~Favorites~~~~~~
 openshim_ui:mapfilter_5plus_players~5+ Players~5+ joueurs~5+ Spieler~5+ jugadores~5+ giocatori~5+ игроков~5+ jogadores
 openshim_ui:mapfilter_stock_maps~Stock Maps~Cartes d'origine~Standardkarten~Mapas originales~Mappe originali~Стандартные карты~Mapas originais

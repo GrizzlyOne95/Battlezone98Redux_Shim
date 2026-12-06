@@ -229,6 +229,7 @@
     <ClCompile Include="src\patches\mod_subfolders.cpp" />
     <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
+    <ClCompile Include="src\patches\lobby_workshop_download.cpp" />
     <ClCompile Include="src\patches\no_damage_slowdown.cpp" />
     <ClCompile Include="src\patches\mp_block_freecam.cpp" />
     <ClCompile Include="src\patches\seismic_walker_velocity_scale.cpp" />
@@ -341,6 +342,7 @@
     <ClCompile Include="src\patches\terrain_zone_guard.cpp" />
     <ClCompile Include="src\patches\nan_transform_guard.cpp" />
     <ClCompile Include="src\patches\render_sync_guard.cpp" />
+    <ClCompile Include="src\patches\failed_mesh_retry.cpp" />
     <ClCompile Include="src\patches\give_weapon_selected_guard.cpp" />
     <ClCompile Include="src\patches\build_menu_team_color.cpp" />
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
@@ -477,6 +479,7 @@
     <ClInclude Include="include\deferred_modable_policy.h" />
     <ClInclude Include="include\modable_rebuild_phases.h" />
     <ClInclude Include="include\background_run_policy.h" />
+    <ClInclude Include="include\stock_log_repeat_policy.h" />
     <ClInclude Include="include\producer_rally_policy.h" />
     <ClInclude Include="include\auto_group_policy.h" />
     <ClInclude Include="include\group_strip_policy.h" />
@@ -704,6 +707,8 @@
     <ClInclude Include="include\nan_transform_guard_install.h" />
     <ClInclude Include="include\render_sync_guard_install.h" />
     <ClInclude Include="include\render_sync_guard_policy.h" />
+    <ClInclude Include="include\failed_mesh_retry_install.h" />
+    <ClInclude Include="include\failed_mesh_retry_policy.h" />
     <ClInclude Include="include\give_weapon_selected_guard.h" />
     <ClInclude Include="include\give_weapon_selected_guard_install.h" />
     <ClInclude Include="include\build_menu_team_color.h" />
