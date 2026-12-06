@@ -253,6 +253,8 @@ ScrapSite g_ScrapSites[] = {
     { "MpModsScrapDropoff", 0x04, &ScrapStubDropoff, 0 },
 };
 uint32_t g_DamageSite = 0;
+// Address of the 7.0f constant the stock mulss reads (row MpModsDamageMulConstant).
+uint32_t g_DamageMulConst = 0;
 // DAMAGE::value getter (fld [arg+0x0C]); bound only to pin the offset the
 // entry scale writes.
 uint32_t g_DamageValueGetter = 0;
@@ -276,7 +278,8 @@ bool PatchScrapSite(const ScrapSite& site)
 bool PatchDamageSite()
 {
     const uint32_t mulAt = g_DamageSite + kDamageMulDispOffset;
-    const uint8_t stockMul[4] = { 0x70, 0x28, 0x8A, 0x00 };
+    uint8_t stockMul[4] = {};
+    std::memcpy(stockMul, &g_DamageMulConst, sizeof(stockMul));
     if (!ExpectedBytesMatchAt(mulAt, stockMul, 4))
         return false;
     // g_DamageMul holds 7.0f here, so the site reads the stock 7/6 either way.
@@ -640,6 +643,7 @@ void InstallMatchModifiersIfPossible()
         { "MpModsScrapGotoDrop", &g_ScrapSites[2].addr },
         { "MpModsScrapDropoff", &g_ScrapSites[3].addr },
         { "MpModsDamageScale", &g_DamageSite },
+        { "MpModsDamageMulConstant", &g_DamageMulConst },
         { "MpModsDamageValueRead", &g_DamageValueGetter },
         { "MultiplayerCreateVtable", &g_CreateVtable },
     };

@@ -364,10 +364,12 @@ namespace BZROpenShim
                 s_state = -1;
                 return;
             }
-            static const uint8_t kCtorBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xF8, 0x26, 0x86, 0x00 };
+            // push -1 / push <SEH handler>: the handler address (bytes 6-9) is not compared.
+            static const uint8_t kCtorBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kCtorSkip = { 6, 4 };
             if (!InstallInlineDetour32(g_ScrollTextCtorDetour, g_ScrollTextCtorAddr,
                                        reinterpret_cast<void*>(&ScrollTextCtorHook), sizeof(kCtorBytes),
-                                       kCtorBytes, sizeof(kCtorBytes), &g_ScrollTextCtorOriginal))
+                                       kCtorBytes, sizeof(kCtorBytes), &g_ScrollTextCtorOriginal, kCtorSkip))
             {
                 s_state = -1;
                 Log(L"[BRIEFSTRIDE] scrolling text block ctor detour failed at 0x%08X; default scale stays 0.75\n",

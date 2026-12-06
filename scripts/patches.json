@@ -3524,6 +3524,12 @@
       "identity": "GOG Redux 2.2.301 FUN_004AA630 Craft::DamageAlloc (static analysis, Ghidra; bytes read from the shipped image 2026-12-05): `movss xmm0,[ebp-0xFC] / mulss xmm0,[0x008A2870] (7.0f) / divss xmm0,[0x008A2864] (6.0f) / movss [ebp-0xFC],xmm0`, the stock MP damage x7/6. Both constants are shared with many other sites and stay untouched; mp_match_modifiers.cpp rewrites only the mulss disp32 at +0x0C (0x004AAD4B) to a float in openshim.dll (7.0f for the stock value; 6.0f, i.e. x1, while a host-picked value is latched, because that value is applied to every hit at the DamageAlloc entry instead); the divss keeps the stock 6.0f. Clear of unit_damage.cpp's 8-byte detour at 0x004AA6A0."
     },
     {
+      "name": "MpModsDamageMulConstant",
+      "address": "0x008A2870",
+      "kind": "data",
+      "identity": "Released GOG 2.2.301 (SHA256 8D71F56C...3377413) float 7.0f, the operand of the mulss at MpModsDamageScale + 0x0C (0x004AAD4B) in Craft::DamageAlloc (the stock MP damage x7/6, with the divss constant 6.0f). mp_match_modifiers.cpp builds the stock operand bytes from this address to check the site before it repoints the mulss at its own float."
+    },
+    {
       "name": "MpModsDamageValueRead",
       "address": "0x0047E990",
       "expected": "55 8B EC 8B 45 08 D9 40 0C 5D C3",
@@ -8912,6 +8918,18 @@
       "address": "0x005833CA",
       "expected": "F3 0F 10 05 20 2E 8A 00 F3 0F 11 41 6C",
       "identity": "Released GOG 2.2.301 (SHA256 8D71F56C...3377413) movss xmm0,[0x008A2E20] at 0x005833CA in OffensiveProcess::ChangesState (0x005833A0), followed by movss [ecx+0x6C],xmm0; its 4-byte absolute operand at 0x005833CE loads [0x008A2E20] = 15625.0 (125^2) and stores it to followRange [process+0x6C] for CMD_FOLLOW. The opt-in Follow-as-Formation toggle repoints the operand at [0x008A2498] (0.0) and restores it."
+    },
+    {
+      "name": "AiFollowStockConstant",
+      "address": "0x008A2E20",
+      "kind": "data",
+      "identity": "Released GOG 2.2.301 (SHA256 8D71F56C...3377413) float 15625.0 (125^2) read by the movss at AiFollowRangeConstantSite (0x005833CA, operand at +4) and stored to followRange [process+0x6C] for CMD_FOLLOW. ai_native_orders.cpp builds the site's stock operand bytes from this address, to check the site before the Follow-as-Formation toggle repoints it and to restore it."
+    },
+    {
+      "name": "AiFollowFormationConstant",
+      "address": "0x008A2498",
+      "kind": "data",
+      "identity": "Released GOG 2.2.301 (SHA256 8D71F56C...3377413) float 0.0 in .rdata, the value the opt-in Follow-as-Formation toggle points the movss operand at AiFollowRangeConstantSite (0x005833CA +4) to, so a followed craft gets followRange 0 and holds formation. ai_native_orders.cpp builds the replacement operand bytes from this address."
     },
     {
       "name": "FollowTaskDoState",

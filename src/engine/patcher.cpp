@@ -1565,6 +1565,20 @@ namespace BZROpenShim
     // separate HUD layers, so layer order is unchanged.
     static const float kHud2DDepthFloorScale = 1.0001f;
 
+    // Disable Control Smoothing rewrites `mov dword [flag],0` (C7 05 <flag> 00 00 00 00)
+    // to store 1. The flag address is the operand of the site the row matched, so the
+    // payload is built from the observed guard bytes; a patch whose guard does not
+    // have that shape keeps its empty payload and is skipped.
+    static void FillControlSmoothingPayload(std::vector<HookEngine::PatchDef>& patches) {
+        for (auto& p : patches) {
+            if (!IsDisableControlSmoothingPatchName(p.name.c_str())) continue;
+            const auto& g = p.expected_original;
+            if (!p.verified || g.size() != 10 || g[0] != 0xC7 || g[1] != 0x05) continue;
+            p.payload = g;
+            p.payload[6] = 0x01;
+        }
+    }
+
     static void FillDwordPayloads(std::vector<HookEngine::PatchDef>& patches) {
         const uint32_t tag = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GetOpenShimVersionTag()));
         const uint32_t depthFloorScale = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&kHud2DDepthFloorScale));
@@ -1821,7 +1835,7 @@ namespace BZROpenShim
             MarkPatchOptionFailed(patch.name.c_str());
             return true;
         }), patches.end());
-        FillJmp5Payloads(patches); FillDwordPayloads(patches); FillRel32Payloads(patches, isSteam); ArmInfiniteLives(patches, isSteam); FillArtilleryVolleyPayloads(patches); WaitForExpectedBytes(patches, isSteam);
+        FillJmp5Payloads(patches); FillDwordPayloads(patches); FillControlSmoothingPayload(patches); FillRel32Payloads(patches, isSteam); ArmInfiniteLives(patches, isSteam); FillArtilleryVolleyPayloads(patches); WaitForExpectedBytes(patches, isSteam);
         Hooks::ConfigureP2PReliablePatches(patches);
         Hooks::ConfigureP2PEarlyUnreliablePatches(patches);
         Hooks::ConfigureSyncJoinDefaultPatch(patches);

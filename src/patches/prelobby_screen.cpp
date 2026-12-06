@@ -705,9 +705,11 @@ namespace BZROpenShim
         // a failed request, is the stock call.
         void InstallEntryHooks()
         {
+            // push -1 / push <SEH handler>: the handler address (bytes 6-9) is not compared.
             static constexpr uint8_t kExpectedClickBytes[] = {
-                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xF3, 0xEA, 0x85, 0x00
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC
             };
+            static constexpr GuardSkip kClickSkip = { 6, 4 };
 
             if (!g_ClickHookInstalled)
             {
@@ -722,7 +724,7 @@ namespace BZROpenShim
                 else if (InstallInlineDetour32(g_ClickDetour, address,
                                                reinterpret_cast<void*>(PreLobbyClickMultiPlayerHook),
                                                sizeof(kExpectedClickBytes), kExpectedClickBytes,
-                                               sizeof(kExpectedClickBytes)))
+                                               sizeof(kExpectedClickBytes), nullptr, kClickSkip))
                 {
                     g_ClickOriginal = reinterpret_cast<FnClickMultiPlayer>(g_ClickDetour.trampoline);
                     g_ClickHookInstalled = g_ClickOriginal != nullptr;

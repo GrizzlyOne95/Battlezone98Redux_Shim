@@ -132,16 +132,29 @@ namespace BZROpenShim
         std::array<uint8_t, kInlineDetourMaxPatchLen> original = {};
     };
 
+    // A span of the expected guard bytes that is not compared: a build-specific
+    // operand (an SEH handler address after `push -1`, a /GS cookie address) that
+    // a patches.json overlay would otherwise have to restate in C++. Fill the span
+    // with 0xCC in the expected array: zeros after `push -1` would still decode as
+    // an in-image address to scripts/check_engine_literals.py.
+    struct GuardSkip
+    {
+        size_t offset = 0;
+        size_t len = 0;
+    };
+
     bool InstallInlineDetour32(InlineDetour32& detour,
                                uintptr_t target,
                                void* hook,
                                size_t patchLen,
                                const uint8_t* expectedBytes,
                                size_t expectedLen,
-                               void* volatile* publishedTrampoline = nullptr);
+                               void* volatile* publishedTrampoline = nullptr,
+                               GuardSkip skip = {});
     bool ExpectedBytesMatchAt(uintptr_t address,
                               const uint8_t* expectedBytes,
-                              size_t expectedLen);
+                              size_t expectedLen,
+                              GuardSkip skip = {});
 
     // --- openshim.ini / environment helpers (implemented in config_helpers.cpp) ---
     inline constexpr char kUserConfigFileName[] = "openshim.ini";

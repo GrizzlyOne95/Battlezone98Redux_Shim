@@ -84,9 +84,10 @@ namespace BZROpenShim
             // __thiscall(dst, const string* src); called as fastcall with edx unused.
             using FnStringAssign = void*(__fastcall*)(void* dst, void* edx, const void* src);
 
-            // push ebp / mov ebp,esp / push -1 / push 0x0084FCAB (SEH handler).
-            // Identical in CreateGame and CreateLobby.
-            constexpr uint8_t kCreateLobbyStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xAB, 0xFC, 0x84, 0x00 };
+            // push ebp / mov ebp,esp / push -1 / push <SEH handler>. Identical in
+            // CreateGame and CreateLobby; the handler address (bytes 6-9) is not compared.
+            constexpr uint8_t kCreateLobbyStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kCreateLobbySkip = { 6, 4 };
 
             bool g_Done = false;
             InlineDetour32 g_CreateGameDetour = {};
@@ -188,7 +189,7 @@ namespace BZROpenShim
                 // leaves the other creator fixed.
                 const bool game = InstallInlineDetour32(
                     g_CreateGameDetour, gameAddr, reinterpret_cast<void*>(CreateGameHook), sizeof(kCreateLobbyStolen),
-                    kCreateLobbyStolen, sizeof(kCreateLobbyStolen), &g_CreateGameOriginal);
+                    kCreateLobbyStolen, sizeof(kCreateLobbyStolen), &g_CreateGameOriginal, kCreateLobbySkip);
                 if (!game)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "CreateGame failed its byte guard; not hooked");
@@ -196,7 +197,7 @@ namespace BZROpenShim
                 }
                 const bool lobby = InstallInlineDetour32(
                     g_CreateLobbyDetour, createAddr, reinterpret_cast<void*>(CreateLobbyHook), sizeof(kCreateLobbyStolen),
-                    kCreateLobbyStolen, sizeof(kCreateLobbyStolen), &g_CreateLobbyOriginal);
+                    kCreateLobbyStolen, sizeof(kCreateLobbyStolen), &g_CreateLobbyOriginal, kCreateLobbySkip);
                 if (!lobby)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "CreateLobby failed its byte guard; not hooked");

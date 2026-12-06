@@ -51,8 +51,10 @@ namespace BZROpenShim
             constexpr uintptr_t kCallbackConnectOffset = 8;
             constexpr size_t kConnectBytes = 256;
 
-            // push ebp / mov ebp,esp / push -1 / push imm32 (absolute SEH handler).
-            constexpr uint8_t kJoinRequestedStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x83, 0xC6, 0x85, 0x00 };
+            // push ebp / mov ebp,esp / push -1 / push imm32 (absolute SEH handler,
+            // bytes 6-9, not compared).
+            constexpr uint8_t kJoinRequestedStolen[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kJoinRequestedSkip = { 6, 4 };
             using FnJoinRequested = void(__fastcall*)(void* self, void* edx, const void* callback);
 
             using FnHandle = int(__cdecl*)();
@@ -291,7 +293,7 @@ namespace BZROpenShim
                 }
                 if (!InstallInlineDetour32(g_Detour, address, reinterpret_cast<void*>(JoinRequestedHook),
                                            sizeof(kJoinRequestedStolen), kJoinRequestedStolen,
-                                           sizeof(kJoinRequestedStolen), &g_Original))
+                                           sizeof(kJoinRequestedStolen), &g_Original, kJoinRequestedSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "join handler failed its byte guard; not installed");
                     g_Detour = {};
