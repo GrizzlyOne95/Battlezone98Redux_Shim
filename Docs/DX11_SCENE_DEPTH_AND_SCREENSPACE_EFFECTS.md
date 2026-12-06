@@ -419,6 +419,42 @@ No effect should remain enabled by default until the cost is known at 1080p, 144
 - **EXU PR #24 / Kenshi-inspired weather:** baseline weather remains EXU/Ogre ParticleFX. The only dependency on this work is optional renderer-level soft-particle/depth-aware enhancement.
 - **DX11 Enhanced HDR roadmap:** scene depth may be qualified earlier, but release integration of world post effects should follow the controlled scene-color/HUD ordering established by the renderer roadmap.
 
+## Last-frame AO (implemented, off by default)
+
+`[DX11Enhanced] ScreenSpaceAO = 1` (`src/patches/dx11_ssao.cpp`) is the first
+depth consumer. It sidesteps the Phase F ordering problem by never compositing
+AO into a finished frame:
+
+1. **Capture (frame N).** At the first render queue group >= 60 of the main
+   viewport (the seam FXAA and special refraction use; the main viewport's
+   `postRenderQueues` if no such group is queued) the bound DSV texture is
+   copied into an owned typeless twin with an SRV. D24S8/D32 at 1/2/4/8
+   samples are accepted; MSAA is read as sample 0 (no depth resolve exists).
+   The main camera's absolute view and `WithRSDepth` projection are read with
+   `FrameBridge::ObserveViewportCamera`, the frame bridge's source.
+2. **AO.** Compute only: half-resolution, 8 directions x 3 steps, normals from
+   the smaller-step neighbour per axis, 2 m radius, fades out by 400 m, then a
+   separable depth-aware 9-tap blur. Output is R16G16F: AO and clip w.
+3. **Apply (frame N+1).** The main viewport's `preRenderQueues` binds the AO
+   to PS t34 and a 6-texel parameter texture to t35 (magic, strength, debug,
+   tolerance, current-view -> frame-N-clip matrix, AO size). The Enhanced SM4
+   base and terrain shaders (`OSE_SSAO_BLOCK`, gated on `ENHANCED_MODE &&
+   !VERTEX_LIGHTING`) reproject `vViewPosition`, keep AO texels whose stored
+   clip w is within 6% of the pixel's, and multiply only ambient, IBL diffuse
+   and specular occlusion. Other viewports, the seam itself, a moved render
+   origin, a mission change or a device change unbind the slots (AO = 1).
+
+GPU cost is measured with timestamp queries and logged as
+`[SSAO] gpu avg over N frames: depth copy X ms + AO/blur Y ms`. A missing
+prerequisite logs one `[SSAO] ScreenSpaceAO requested but does nothing: <why>`.
+`OPENSHIM_SSAO_DEBUG=1` shows raw AO (grey) and rejected history (pale blue).
+
+Known limits, to qualify live: the depth bound at the seam is assumed to be
+the world depth (cockpit/HUD depth or a cockpit depth clear before the seam
+would show in the debug view); particles that write depth occlude AO; moving
+units lose AO where they moved (rejected, not ghosted); an 8x MSAA depth copy
+at 4K moves about 265 MB per frame and dominates the cost.
+
 ## Initial implementation checklist
 
 - [ ] Add read-only D3D11 depth-resource diagnostics; identify main FSAA=8 DSV.

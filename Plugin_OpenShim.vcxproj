@@ -317,6 +317,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_fxaa.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
+    <ClCompile Include="src\patches\dx11_ssao.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
     <ClCompile Include="src\patches\frame_bridge_camera_observer.cpp" />
@@ -608,6 +609,8 @@
     <ClInclude Include="include\dx11_enhanced_refraction_mesh_assets.h" />
     <ClInclude Include="src\patches\dx11_enhanced_refraction_mesh.h" />
     <ClInclude Include="include\dx11_enhanced_refraction_resources.h" />
+    <ClInclude Include="include\dx11_ssao.h" />
+    <ClInclude Include="include\dx11_ssao_policy.h" />
     <ClInclude Include="include\options_ui_l10n.h" />
     <ClInclude Include="include\options_ui_l10n_resources.h" />
     <ClInclude Include="include\fracture_interior_resources.h" />

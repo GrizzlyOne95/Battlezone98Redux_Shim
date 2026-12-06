@@ -43,6 +43,7 @@
 #include "dxgi_flip_model.h"
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -177,6 +178,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Opt-in; reads its switch only. Its scene listener arms later from the
     // world render-queue hook on the render thread.
     PATCH_STAGE(BZROpenShim::InitializeDx11EnhancedRefraction());
+    // Opt-in last-frame SSAO; reads its settings only. Its scene listener
+    // arms later from the world render-queue hook on the render thread.
+    PATCH_STAGE(BZROpenShim::InitializeDx11Ssao());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
     // creation-hook chain runs FXAA first, mirroring the shutdown order.
@@ -552,6 +556,7 @@ namespace BZROpenShim
         // observer it can chain with, then release its private D3D resources.
         BZROpenShim::ShutdownDx11SceneDepth();
         BZROpenShim::ShutdownDx11EnhancedRefraction();
+        BZROpenShim::ShutdownDx11Ssao();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();

@@ -952,6 +952,80 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 }
 #endif
 
+// OSE_SSAO_BLOCK_BEGIN (kept identical in the base and terrain SM4 shaders;
+// tests/dx11_ssao_tests.cpp checks both copies against the native side)
+// ---------------------------------------------------------------------------
+// Last-frame screen-space AO ([DX11Enhanced] ScreenSpaceAO, dx11_ssao.cpp).
+// DX11 Enhanced only. At the world/HUD seam the shim turns the main scene
+// depth into a half-resolution AO texture and binds it here for the NEXT
+// frame:
+//   Texture2D oseSsaoTexture : register(t34)  R16G16F, r = AO, g = clip w
+//   Texture2D oseSsaoParams  : register(t35)  6x1 RGBA32F
+//     texel 0 = (magic, strength, debug, depth tolerance)
+//     texels 1-4 = rows of current view space -> previous clip space
+//     texel 5 = (AO width, AO height, 0, 0)
+// Each pixel reprojects its view position into last frame and keeps the AO
+// texels whose stored clip w matches its own within the relative tolerance,
+// so disoccluded, moving or off-screen pixels get no AO instead of a ghost.
+// Ogre binds pixel shader resources only from slot 0 up to the pass's texture
+// count; an unbound slot reads zero, so without the magic the AO is exactly 1.
+// Returns x = AO for indirect light (strength applied), y = debug mode,
+// z = raw AO, w = 1 when the history matched.
+// ---------------------------------------------------------------------------
+#if defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING)
+#define OSE_SSAO_DECLARED 1
+#define OSE_SSAO_MAGIC 2048.5
+Texture2D<float2> oseSsaoTexture : register(t34);
+Texture2D<float4> oseSsaoParams : register(t35);
+
+float4 ose_ssao(float3 viewPos)
+{
+    float4 p0 = oseSsaoParams.Load(int3(0, 0, 0));
+    if (abs(p0.x - OSE_SSAO_MAGIC) > 0.01)
+        return float4(1.0, 0.0, 1.0, 0.0);
+    float4 position = float4(viewPos, 1.0);
+    float4 clip = float4(dot(oseSsaoParams.Load(int3(1, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(2, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(3, 0, 0)), position),
+                         dot(oseSsaoParams.Load(int3(4, 0, 0)), position));
+    float4 size = oseSsaoParams.Load(int3(5, 0, 0));
+    if (clip.w <= 1.0e-4)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    float2 ndc = clip.xy / clip.w;
+    if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    float2 texel = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size.xy - 0.5;
+    float2 base = floor(texel);
+    float2 f = texel - base;
+    int2 maxTexel = int2(size.xy) - 1;
+    float sum = 0.0;
+    float weight = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i)
+    {
+        float2 offset = float2(i & 1, i >> 1);
+        int2 at = clamp(int2(base + offset), int2(0, 0), maxTexel);
+        float2 history = oseSsaoTexture.Load(int3(at, 0));
+        float2 axis = lerp(1.0 - f, f, offset);
+        float match = (history.y > 0.0 && abs(history.y - clip.w) <= p0.w * clip.w) ? 1.0 : 0.0;
+        float w = (axis.x * axis.y + 1.0e-3) * match;
+        sum += history.x * w;
+        weight += w;
+    }
+    if (weight <= 0.0)
+        return float4(1.0, p0.z, 1.0, 0.0);
+    float raw = saturate(sum / weight);
+    return float4(saturate(lerp(1.0, raw, p0.y)), p0.z, raw, 1.0);
+}
+
+// Debug view (OPENSHIM_SSAO_DEBUG=1): raw AO in grey; pixels whose history
+// was rejected (disocclusion, off screen, no AO yet) in pale blue.
+float3 ose_ssao_debug(float4 ssao)
+{
+    return ssao.w > 0.5 ? ssao.zzz : float3(0.55, 0.75, 1.0);
+}
+#endif
+// OSE_SSAO_BLOCK_END
+
 // Terrain-specific legacy calibration. Vehicle/building materials keep the
 // broader object ranges in openshim_enhanced_base-sm4.hlsl; terrain is predominantly dusty
 // rock/soil and should remain a rough dielectric rather than reading as wet.
@@ -1587,6 +1661,12 @@ void terrain_fragment(
 #else
 
     float3 viewPos = vViewPosition;
+#if defined(OSE_SSAO_DECLARED)
+    // Last-frame screen-space AO: ambient/IBL diffuse and specular occlusion only.
+    float4 oseSsao = ose_ssao(viewPos);
+#else
+    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);
+#endif
 #if defined(ENHANCED_MODE)
     float snowCover = 0.0;
     float iceMask = 0.0;
@@ -1900,9 +1980,9 @@ void terrain_fragment(
     }
     float3 lightResult = og15_terrain_light(sceneAmbient.xyz, og15SunColour, og15Ndl, og15CastShadow);
 #elif defined(IBL_ENABLED)
-    float3 lightResult = sceneAmbient.xyz * OSE_IBL_LEGACY_AMBIENT_RETAIN;
+    float3 lightResult = sceneAmbient.xyz * OSE_IBL_LEGACY_AMBIENT_RETAIN * oseSsao.x;
 #else
-    float3 lightResult = sceneAmbient.xyz;
+    float3 lightResult = sceneAmbient.xyz * oseSsao.x;
 #endif
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float3 specularResult = float3(0.0, 0.0, 0.0);
@@ -2055,7 +2135,7 @@ void terrain_fragment(
     float3 environmentTint = ibl_scene_tint(sceneAmbient.xyz, fogColour.xyz);
     float3 irradiance = irradianceMap.Sample(irradianceSam, worldNormal).xyz * environmentTint;
     float terrainDiffuseIblStrength = terrain_ibl_diffuse_strength(fogParams);
-    lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * terrainDiffuseIblStrength;
+    lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * terrainDiffuseIblStrength * oseSsao.x;
 
     float specularMip = saturate(surfaceRoughness) * OSE_IBL_MAX_SPECULAR_MIP;
     float3 prefilteredEnvironment = prefilteredEnvMap.SampleLevel(
@@ -2066,17 +2146,20 @@ void terrain_fragment(
         brdfLutSam,
         float2(NdotVForIBL, saturate(surfaceRoughness))).rg;
 
+    // Lagarde specular occlusion from the screen-space AO (1 when it is off).
+    float specularAO = saturate(pow(max(NdotVForIBL + oseSsao.x, 1e-4), exp2(-16.0 * surfaceRoughness - 1.0)) - 1.0 + oseSsao.x);
     specularResult.xyz += prefilteredEnvironment
                         * (surfaceF0 * environmentBRDF.x + environmentBRDF.y)
                         * OSE_IBL_SPECULAR_INTENSITY
-                        * OSE_TERRAIN_IBL_SPECULAR_SCALE;
+                        * OSE_TERRAIN_IBL_SPECULAR_SCALE
+                        * specularAO;
 #elif defined(ENHANCED_MODE)
     float NdotVForFill = saturate(dot(viewNormal, eyeDir));
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float3 grazingFresnel = fresnel_schlick(NdotVForFill, surfaceF0);
-    lightResult.xyz += sceneAmbient.xyz * grazingFresnel * (1.0 - surfaceRoughness) * 0.15;
+    lightResult.xyz += sceneAmbient.xyz * grazingFresnel * (1.0 - surfaceRoughness) * 0.15 * oseSsao.x;
 #else
-    lightResult.xyz += sceneAmbient.xyz * pow(1.0 - NdotVForFill, 4.0) * 0.10;
+    lightResult.xyz += sceneAmbient.xyz * pow(1.0 - NdotVForFill, 4.0) * 0.10 * oseSsao.x;
 #endif
 #endif
 #if defined(ENHANCED_MODE) && (defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED))
@@ -2320,6 +2403,10 @@ void terrain_fragment(
     // render target is an ordinary non-sRGB UNORM surface that will not do it
     // for us. Alpha is not a display-encoded quantity and is written untouched.
     oColor.rgb = linear_to_srgb(oColor.rgb);
+#endif
+#if defined(OSE_SSAO_DECLARED)
+    if (oseSsao.y > 0.5)
+        oColor.xyz = ose_ssao_debug(oseSsao);
 #endif
 
 #if defined(OG_RETRO_MODE)

@@ -1658,6 +1658,22 @@ FXAA = 1
 ; lines when a unit gains or loses the special state bits.
 SpecialRefraction = 0
 
+; Last-frame screen-space ambient occlusion (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Last-frame AO"). At the world/HUD boundary the main scene depth is copied and
+; turned into half-resolution AO; the next frame's Enhanced object and terrain
+; shaders reproject each pixel into that frame and use the AO where the stored
+; depth still matches (no ghosting on disocclusion). It darkens ambient/IBL
+; diffuse and IBL reflections only, never direct sun/local light or the HUD.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
+; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Restart required.
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO
+; Live-test aid: OPENSHIM_SSAO_DEBUG=1 makes those shaders output the raw AO
+; (grey; pale blue where the history was rejected).
+ScreenSpaceAO = 0
+; How strongly the AO darkens that light. Accepted: 0.0 - 2.0. Default: 1.0.
+ScreenSpaceAOStrength = 1.0
+
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
 ; 24-slot budget; directional lights retain producer order so the PSSM sun is
