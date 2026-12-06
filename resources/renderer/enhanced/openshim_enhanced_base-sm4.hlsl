@@ -569,6 +569,19 @@ float3 ose_team_paint(float3 albedo, float4 mask, float4 tint)
 #ifndef OSE_ACT_CAVITY
 #define OSE_ACT_CAVITY 0.35
 #endif
+// Baked per-texel perceptual roughness in ACT alpha ([DX11Enhanced]
+// ActRoughness: OpenShim adds OSE_ACT_ROUGHNESS=1 at compile time). Stored
+// values stay inside OSE_PBR_MIN/MAX_ROUGHNESS (0.12..0.92); alpha 1.0 -
+// DXT1 ACT maps and the neutral default - is outside it and means "no
+// data", so those materials keep the legacy value. Bilinear/mip filtering
+// of data texels never leaves that range.
+#ifndef OSE_ACT_ROUGHNESS
+#define OSE_ACT_ROUGHNESS 0
+#endif
+#ifndef OSE_ACT_ROUGHNESS_STRENGTH
+#define OSE_ACT_ROUGHNESS_STRENGTH 1.0
+#endif
+static const float OSE_ACT_ROUGHNESS_NO_DATA = 0.96;
 
 // -----------------------------------------------------------------------------
 // DX11 Enhanced Atmospheric Calibration
@@ -1545,7 +1558,9 @@ void base_fragment(
     // b = thickness. Materials without one bind a neutral (1, 0.5, 1) texture.
     // AO fully darkens indirect light and, by OSE_ACT_DIRECT_AO, direct light;
     // curvature adds a cavity term on top.
-    float3 actSample = actMap.Sample(actSam, vTexCoord).rgb;
+    float4 actTexel = actMap.Sample(actSam, vTexCoord);
+    float3 actSample = actTexel.rgb;
+    float actRoughness = actTexel.a;
     float bakedAO = lerp(1.0, actSample.r, OSE_ACT_AO_STRENGTH);
     float directAO = lerp(1.0, bakedAO, OSE_ACT_DIRECT_AO);
     float actConcave = saturate((0.5 - actSample.g) * 4.0);
@@ -1560,6 +1575,7 @@ void base_fragment(
     float actConcave = 0.0;
     float actConvex = 0.0;
     float actExposure = 1.0;
+    float actRoughness = 1.0;
 #endif
 
 #if defined(ENHANCED_MODE) && OSE_ENHANCED_LOD_TIER == 0
@@ -1611,6 +1627,10 @@ void base_fragment(
     surfaceF0 = lerp(surfaceF0, float3(0.03, 0.03, 0.03), dustCover);
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float surfaceRoughness = derive_legacy_roughness(materialShininess, specularMask);
+#if OSE_ACT_ROUGHNESS
+    surfaceRoughness = lerp(surfaceRoughness, clamp(actRoughness, OSE_PBR_MIN_ROUGHNESS, OSE_PBR_MAX_ROUGHNESS),
+                            OSE_ACT_ROUGHNESS_STRENGTH * step(actRoughness, OSE_ACT_ROUGHNESS_NO_DATA));
+#endif
     surfaceRoughness = lerp(surfaceRoughness, max(0.13, surfaceRoughness * 0.48),
                             saturate(surfaceState.x * (actExposure + actConcave)));
     surfaceRoughness = lerp(surfaceRoughness, 0.75, snowCover);

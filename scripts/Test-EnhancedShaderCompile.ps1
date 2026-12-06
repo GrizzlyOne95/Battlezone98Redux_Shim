@@ -222,6 +222,21 @@ $hdTwins = @($variants | Where-Object {
 })
 $variants += $hdTwins
 
+# [DX11Enhanced] ActRoughness: the D3DCompile hook (src/patches/d3d_compile_cache.cpp)
+# adds OSE_ACT_ROUGHNESS=1 at runtime, and only mod wrappers (Campaign Reimagined's
+# CR_static_ibl.program) set ACT_MAP_ENABLED, so no .program here declares that
+# pair. Compile it on every IBL base fragment so a break fails here.
+$actRoughnessTwins = @($variants | Where-Object {
+    $_.Source -eq 'openshim_enhanced_base-sm4.hlsl' -and $_.Target -like 'ps_4*' -and
+    $_.Entry -eq 'base_fragment' -and ($_.Defines -contains 'IBL_ENABLED') -and -not $_.Hd
+} | ForEach-Object {
+    [pscustomobject]@{
+        Name = "$($_.Name) [ACT roughness]"; Source = $_.Source; Target = $_.Target
+        Entry = $_.Entry; Defines = @($_.Defines) + 'ACT_MAP_ENABLED' + 'OSE_ACT_ROUGHNESS=1'
+    }
+})
+$variants += $actRoughnessTwins
+
 # Mirrors BuildSemanticFragmentSource's hdDiffuse rewrite. A missing token means
 # the runtime rewrite fails too and HD terrain silently stays stock.
 function Convert-ToHdTerrainSource {

@@ -38,7 +38,14 @@
 // cache). A fresh install or a cleared cache then serves those programs
 // instead of compiling them (the cold MP game room spent ~19 s compiling 188).
 // A seed hit is copied into openshim/cache/shaders/dxbc. Stale seed entries simply miss.
+//
+// [DX11Enhanced] ActRoughness = 1 also adds OSE_ACT_ROUGHNESS=1 to the defines
+// of any source that mentions it (act_roughness_define.h) before preprocessing,
+// so the cache key follows the define. Without this hook (kill switch, failed
+// install) the define is never added and the shader keeps its legacy roughness.
 #include "d3d_compile_cache.h"
+#include "act_roughness_define.h"
+#include "bzr_options_ui.h"
 #include "dxbc_cache_policy.h"
 #include "iat_patch.h"
 #include "ogre_shader_cache.h"
@@ -95,6 +102,8 @@ namespace BZROpenShim
         std::atomic<bool> g_CacheOff{ false };   // a cache write failed: pass straight through
         std::atomic<bool> g_WorkerFaultLogged{ false };
         std::atomic<bool> g_InstallDone{ false };
+        bool g_ActRoughness = false;             // set once before the IAT patch exists
+        std::atomic<bool> g_ActRoughnessLogged{ false };
 
         bool EnvFlagSet(const char* name)
         {
@@ -335,6 +344,19 @@ namespace BZROpenShim
             LPCSTR pEntrypoint, LPCSTR pTarget, UINT Flags1, UINT Flags2,
             ID3DBlob** ppCode, ID3DBlob** ppErrorMsgs)
         {
+            std::vector<D3D_SHADER_MACRO> actDefines;
+            if (g_ActRoughness)
+            {
+                const D3D_SHADER_MACRO* withAct =
+                    ActRoughnessDefine::WithMacro(pDefines, pSrcData, SrcDataSize, actDefines);
+                if (withAct != pDefines && !g_ActRoughnessLogged.exchange(true))
+                {
+                    LogShimA(LogLevel::Info, kComponent,
+                        "[ACTROUGH] OSE_ACT_ROUGHNESS=1 added (first: entry=%s target=%s)",
+                        pEntrypoint ? pEntrypoint : "", pTarget ? pTarget : "");
+                }
+                pDefines = withAct;
+            }
             const auto passthrough = [&]() {
                 ++g_Passthrough;
                 return g_RealD3DCompile(pSrcData, SrcDataSize, pSourceName, pDefines, pInclude,
@@ -483,7 +505,8 @@ namespace BZROpenShim
                 EnvFlagSet("BZR_DISABLE_SHADER_CACHE"))
             {
                 finish();
-                LogShimA(LogLevel::Info, kComponent, "[DXBC] disabled by environment kill switch");
+                LogShimA(LogLevel::Info, kComponent, "[DXBC] disabled by environment kill switch%s",
+                         ActRoughnessConfigured() ? "; ActRoughness needs this hook and stays off" : "");
                 return;
             }
 
@@ -529,6 +552,7 @@ namespace BZROpenShim
             g_Preprocess = preprocess;
             g_CreateBlob = createBlob;
             g_RealD3DCompile = reinterpret_cast<FnD3DCompile>(original);
+            g_ActRoughness = ActRoughnessConfigured();
             prepared = true;
         }
 
@@ -548,7 +572,16 @@ namespace BZROpenShim
             return;
         }
         LogShimA(LogLevel::Info, kComponent,
-            "[DXBC] installed: D3DCompile cached under %s",
-            std::filesystem::path(g_CacheDir).string().c_str());
+            "[DXBC] installed: D3DCompile cached under %s; ActRoughness=%d",
+            std::filesystem::path(g_CacheDir).string().c_str(), g_ActRoughness ? 1 : 0);
+    }
+
+    bool ActRoughnessConfigured()
+    {
+        static const bool enabled = [] {
+            bool value = false;
+            return TryGetUserConfigBool("DX11Enhanced", "ActRoughness", value) && value;
+        }();
+        return enabled;
     }
 }

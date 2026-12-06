@@ -7,4 +7,8 @@ namespace BZROpenShim
     // slow compiles. Safe to call repeatedly; does nothing until the renderer
     // is loaded.
     void InstallD3DCompileCacheIfPossible();
+
+    // [DX11Enhanced] ActRoughness (read once; restart required). When on, the
+    // D3DCompile hook adds OSE_ACT_ROUGHNESS=1 to shaders that mention it.
+    bool ActRoughnessConfigured();
 }

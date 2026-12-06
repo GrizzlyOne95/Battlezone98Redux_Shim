@@ -701,6 +701,7 @@ $shippingPolicyChecks = @{
     "DX11Enhanced/FXAA" = "0"
     "DX11Enhanced/EnhancedLightSelectionV2" = "0"
     "DX11Enhanced/SpecialRefraction" = "0"
+    "DX11Enhanced/ActRoughness" = "0"
     "Display/MultiplayerFlags" = "0"
     "Network/NetImprovements" = "1"
     "Network/GovernorTuning" = "OpenShim"

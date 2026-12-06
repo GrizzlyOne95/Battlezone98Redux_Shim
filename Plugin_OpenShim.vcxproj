@@ -582,6 +582,7 @@
     <ClInclude Include="include\d3d11_buffer_mirror_policy.h" />
     <ClInclude Include="include\d3d11_buffer_restore.h" />
     <ClInclude Include="include\d3d11_constant_lookup_cache.h" />
+    <ClInclude Include="include\act_roughness_define.h" />
     <ClInclude Include="include\d3d_compile_cache.h" />
     <ClInclude Include="include\dxbc_cache_policy.h" />
     <ClInclude Include="include\d3d11_device_loss_recovery.h" />

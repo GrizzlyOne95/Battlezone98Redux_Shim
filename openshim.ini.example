@@ -1658,6 +1658,16 @@ FXAA = 1
 ; lines when a unit gains or loses the special state bits.
 SpecialRefraction = 0
 
+; Unit Surface Roughness: when a unit material's baked ACT map (AO / curvature /
+; thickness, bound by Campaign Reimagined's CR_BZBase wrappers) carries perceptual
+; roughness in alpha, the Enhanced unit shader uses it per texel instead of the one
+; value per material derived from shininess. Alpha 1.0 (DXT1 maps, the neutral
+; default) means no data, so those materials render exactly as with 0.
+; OpenShim adds OSE_ACT_ROUGHNESS=1 to shaders that mention it at compile time.
+; Accepted: 0/1. Default: OFF. Visual only; DX11 with the Enhanced profile only.
+; Restart required.
+ActRoughness = 0
+
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
 ; 24-slot budget; directional lights retain producer order so the PSSM sun is

@@ -146,8 +146,11 @@ namespace BZROpenShim
         {
             BZROpenShim::UiFileScan::SetSuppress(true);
             struct SuppressReset { ~SuppressReset() { BZROpenShim::UiFileScan::SetSuppress(false); } } _reset;
-            return BZROpenShim::ShaderSourceFingerprint::Compute(
+            const uint64_t sources = BZROpenShim::ShaderSourceFingerprint::Compute(
                 BZROpenShim::ShaderSourceFingerprint::ScanRoots(GetGameRootDirectory()));
+            // ActRoughness changes the defines the D3DCompile hook adds, not the
+            // source; Ogre keys microcode by program name, so it must key the file.
+            return BZROpenShim::ActRoughnessConfigured() ? sources ^ 0x9E3779B97F4A7C15ull : sources;
         }
 
         static bool ReadStoredFingerprint(uint64_t& outFingerprint)
