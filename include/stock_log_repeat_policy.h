@@ -16,6 +16,11 @@
 // too (CollectExpired), so a burst that never comes back is still counted.
 // Counts are lost in two cases: an entry evicted from the full table, and the
 // last count still held when the game exits or crashes.
+//
+// Only text that starts a line on its thread is limited (ProcessCall): a
+// whole line, or a fragment that a bare newline completes (Lua print()). The
+// tail of an unfinished line always passes, so a limited copy does not cut a
+// line apart unless two threads interleave their pieces of a line.
 
 #include <array>
 #include <cstddef>
@@ -47,16 +52,6 @@ namespace BZROpenShim
         {
             const size_t len = std::strlen(text);
             return len > 0 && text[len - 1] == '\n';
-        }
-
-        // Only whole lines are limited: text that ends in a newline and was
-        // not written, on the same thread, as the tail of an unfinished line.
-        // A fragment (a token of a line built from several calls) always
-        // passes, so a limited copy does not cut a line apart unless two
-        // threads interleave their pieces of a line.
-        inline bool IsWholeLine(const char* text, bool atLineStart)
-        {
-            return atLineStart && EndsWithNewline(text);
         }
 
         struct Decision
@@ -188,5 +183,88 @@ namespace BZROpenShim
             };
             std::array<Entry, kMaxKeys> m_entries = {};
         };
+
+        // Lua print() writes a line as two calls on one thread: the text with
+        // no newline, then a bare "\n". A fragment that starts a line is keyed
+        // like a whole line. When its copy is held back, it is kept here
+        // instead of written; a bare newline next swallows both (the repeat
+        // was counted once, at the fragment), and anything else writes the
+        // kept fragment first, then goes on as normal. A fragment longer than
+        // kMaxDeferredFragment is always written. A kept fragment is lost only
+        // if its thread never logs again. One kept copy that is later written
+        // (no newline followed) still counts in the next summary.
+        constexpr size_t kMaxDeferredFragment = 1024;
+
+        struct ThreadLineState
+        {
+            bool atLineStart = true;
+            bool hasPending = false;
+            char pending[kMaxDeferredFragment + 1] = {};
+        };
+
+        inline bool IsBareNewline(const char* text)
+        {
+            return text && (std::strcmp(text, "\n") == 0 || std::strcmp(text, "\r\n") == 0);
+        }
+
+        // One logger call on one thread. `decide(text, summaries)` observes
+        // the text in the shared table (under the caller's lock) and, when the
+        // copy is written, collects other lines' expired summaries into
+        // `summaries`; it returns the Decision. `write(text)` calls the stock
+        // writer (text may be null).
+        template <typename Decide, typename Write>
+        void ProcessCall(ThreadLineState& st, const char* text, Decide&& decide, Write&& write)
+        {
+            if (st.hasPending)
+            {
+                st.hasPending = false;
+                if (IsBareNewline(text))
+                {
+                    st.atLineStart = true;
+                    return;
+                }
+                write(static_cast<const char*>(st.pending));
+                st.atLineStart = false;
+            }
+            if (!text)
+            {
+                write(text);
+                return;
+            }
+            const size_t len = std::strlen(text);
+            if (len == 0)
+            {
+                write(text);
+                return;
+            }
+            const bool endsLine = text[len - 1] == '\n';
+            if (!st.atLineStart || (!endsLine && len > kMaxDeferredFragment))
+            {
+                write(text);
+                st.atLineStart = endsLine;
+                return;
+            }
+
+            std::vector<std::string> summaries;
+            const Decision d = decide(text, summaries);
+            if (!d.write)
+            {
+                if (!endsLine)
+                {
+                    std::memcpy(st.pending, text, len + 1);
+                    st.hasPending = true;
+                }
+                return;
+            }
+            for (const std::string& summary : summaries)
+                write(summary.c_str());
+            if (d.summary)
+            {
+                const std::string own = FormatSummaryString(text, d.count, d.elapsedMs);
+                write(own.c_str());
+            }
+            write(text);
+            st.atLineStart = endsLine;
+        }
     }
 }

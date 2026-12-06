@@ -124,12 +124,89 @@ namespace
         Check(table->Observe("victim\n", 60001).write, "the evicted line is new again");
     }
 
-    void TestWholeLine()
+    // One thread's logger calls through ProcessCall, recording what reaches
+    // the stock writer.
+    struct CallHarness
     {
-        Check(IsWholeLine("abc\n", true), "a line at line start is whole");
-        Check(!IsWholeLine("abc\n", false), "the tail of an unfinished line is not");
-        Check(!IsWholeLine("]=", true), "a fragment without newline is not");
-        Check(!IsWholeLine("", true), "empty text is not");
+        std::unique_ptr<RepeatTable> table = std::make_unique<RepeatTable>();
+        std::unique_ptr<ThreadLineState> state = std::make_unique<ThreadLineState>();
+        std::vector<std::string> written;
+        uint64_t now = 0;
+
+        void Call(const char* text)
+        {
+            ProcessCall(
+                *state, text,
+                [this](const char* line, std::vector<std::string>& summaries) {
+                    const Decision d = table->Observe(line, now);
+                    if (d.write)
+                        table->CollectExpired(now, summaries);
+                    return d;
+                },
+                [this](const char* out) { written.push_back(out ? out : "<null>"); });
+        }
+
+        bool Wrote(const std::vector<std::string>& expected) const { return written == expected; }
+    };
+
+    void TestPrintPairs()
+    {
+        CallHarness h;
+        h.Call("[LOGSPAM] identical spam line");
+        h.Call("\n");
+        Check(h.Wrote({ "[LOGSPAM] identical spam line", "\n" }), "first print pair is written unchanged");
+
+        for (int i = 1; i <= 3; ++i)
+        {
+            h.now = static_cast<uint64_t>(i) * 100;
+            h.Call("[LOGSPAM] identical spam line");
+            h.Call(i == 2 ? "\r\n" : "\n");
+        }
+        Check(h.written.size() == 2, "repeat pairs inside the window are swallowed (\\n and \\r\\n)");
+
+        h.now = 6000;
+        h.Call("[LOGSPAM] identical spam line");
+        h.Call("\n");
+        Check(h.Wrote({ "[LOGSPAM] identical spam line", "\n",
+                        "[LOGSPAM] identical spam line x3 in the last 6s (OpenShim rate-limits repeats)\n",
+                        "[LOGSPAM] identical spam line", "\n" }),
+              "expired-window pair writes the summary (each pair counted once), then the pair");
+    }
+
+    void TestHeldFragmentThenContinuation()
+    {
+        CallHarness h;
+        h.Call("value=");
+        h.Call("\n");
+        h.now = 100;
+        h.Call("value=");
+        Check(h.written.size() == 2, "a held fragment is not written yet");
+        h.Call("42\n");
+        Check(h.Wrote({ "value=", "\n", "value=", "42\n" }), "held fragment then its continuation, in order");
+
+        h.Call("value=");
+        h.Call(nullptr);
+        Check(h.written.size() == 6 && h.written[4] == "value=" && h.written[5] == "<null>",
+              "a null call writes the held fragment first");
+    }
+
+    void TestLineStartRules()
+    {
+        CallHarness h;
+        h.Call("abc\n");
+        h.Call("abc\n");
+        Check(h.written.size() == 1, "a repeated whole line is held");
+        h.Call("prefix ");
+        h.Call("abc\n");
+        Check(h.Wrote({ "abc\n", "prefix ", "abc\n" }), "the tail of an unfinished line always passes");
+        h.Call("");
+        Check(h.written.size() == 4, "empty text passes");
+
+        std::string longFragment(kMaxDeferredFragment + 1, 'x');
+        h.Call(longFragment.c_str());
+        h.Call("\n");
+        h.Call(longFragment.c_str());
+        Check(h.written.size() == 7 && h.written.back() == longFragment, "an over-long fragment is never held");
         Check(EndsWithNewline("x\n") && !EndsWithNewline("x"), "newline detection");
     }
 
@@ -162,7 +239,9 @@ int main()
     TestOtherLinesExpiredCountsAreFlushed();
     TestNoSummaryWithoutHeldRepeats();
     TestEvictionDropsHeldCount();
-    TestWholeLine();
+    TestPrintPairs();
+    TestHeldFragmentThenContinuation();
+    TestLineStartRules();
     TestSummaryText();
     if (OpenShimTest::FailureCount() != 0)
     {
