@@ -4,10 +4,10 @@
 // ([DX11Enhanced] ScreenSpaceAO, include/dx11_ssao.h). Render-only.
 //
 // The scene pass is the first pass of a frame that renders the main
-// viewport's camera (not reflected) with the main viewport's material
-// scheme (Root::getNextFrameNumber marks frames). With the compositor chain on (bloom/glow) that is an RTT
-// viewport, and the main viewport itself only composites a quad; without it,
-// it is the main viewport. Shadow cascades, the glow pass and the composite
+// viewport's camera, not reflected (Root::getNextFrameNumber marks
+// frames). With the compositor chain on (bloom/glow) that is an RTT
+// viewport, and the main viewport itself only composites a quad; without
+// it, it is the main viewport. Shadow cascades, the glow pass and the composite
 // never see the AO.
 //
 // Frame N, world/HUD seam of the scene pass (first render queue group >= 60;
@@ -434,22 +434,43 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         struct PassFacts
         {
             bool mainCamera = false;    // renders the main viewport's camera, not reflected
-            bool sameScheme = false;    // with the main viewport's material scheme
             bool mainViewport = false;  // is the main viewport itself
             unsigned long frame = 0;    // Root::getNextFrameNumber
         };
 
-        bool SameSchemeGuarded(void* a, void* b)
+        void CopySchemeGuarded(void* viewport, char (&out)[48])
         {
             __try
             {
-                const std::string* x = g_Ogre.materialScheme(a);
-                const std::string* y = g_Ogre.materialScheme(b);
-                return x && y && x->size() == y->size() && std::memcmp(x->data(), y->data(), x->size()) == 0;
+                const std::string* scheme = g_Ogre.materialScheme(viewport);
+                if (!scheme)
+                    return;
+                const size_t length = (std::min)(scheme->size(), sizeof(out) - 1);
+                std::memcpy(out, scheme->data(), length);
+                out[length] = 0;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                return false;
+                out[0] = 0;
+            }
+        }
+
+        void LogSchemesGuarded(char (&scheme)[48], char (&mainScheme)[48])
+        {
+            __try
+            {
+                const uintptr_t record = *reinterpret_cast<const uintptr_t*>(g_RenderGlobalsSlot);
+                void* root = g_Ogre.root();
+                void* renderSystem = root ? g_Ogre.renderSystem(root) : nullptr;
+                void* current = renderSystem ? g_Ogre.currentViewport(renderSystem) : nullptr;
+                void* mainViewport = record ? *reinterpret_cast<void* const*>(record + 0x1C) : nullptr;
+                if (current)
+                    CopySchemeGuarded(current, scheme);
+                if (mainViewport)
+                    CopySchemeGuarded(mainViewport, mainScheme);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
             }
         }
 
@@ -471,7 +492,6 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 void* mainCamera = g_Ogre.viewportCamera(mainViewport);
                 void* camera = g_Ogre.viewportCamera(current);
                 out.mainCamera = mainCamera && camera == mainCamera && !g_Ogre.isReflected(camera);
-                out.sameScheme = out.mainViewport || SameSchemeGuarded(current, mainViewport);
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -1062,10 +1082,13 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             if (!PassAllowed())
                 return;
             // The scene is the first pass of the frame that renders the main
-            // camera (not reflected) with the main viewport's scheme: an RTT
-            // viewport when the compositor chain is on, else the main viewport.
-            // Later passes - glow, composite, screenshots - never claim it.
-            const bool scene = known && pass.mainCamera && pass.sameScheme && pass.frame != g_SceneFrame;
+            // camera (not reflected): an RTT viewport when the compositor chain
+            // is on, else the main viewport. Later passes - glow, composite,
+            // screenshots - never claim it. A material-scheme match is not
+            // required: live, the scene RTT's scheme differs from the main
+            // viewport's (the render profile rewrites the main viewport's), so
+            // such a check handed the scene slot to the composite.
+            const bool scene = known && pass.mainCamera && pass.frame != g_SceneFrame;
             if (scene)
                 g_SceneFrame = pass.frame;
             g_InScenePass = scene;
@@ -1079,8 +1102,11 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             if (!g_LoggedScene)
             {
                 g_LoggedScene = true;
-                LogShimA(LogLevel::Info, kComponent, "[SSAO] scene pass found: %s",
-                    pass.mainViewport ? "the main viewport" : "a main-camera RTT viewport (compositor chain)");
+                char scheme[48] = {}, mainScheme[48] = {};
+                LogSchemesGuarded(scheme, mainScheme);
+                LogShimA(LogLevel::Info, kComponent, "[SSAO] scene pass found: %s (scheme '%s', main viewport '%s')",
+                    pass.mainViewport ? "the main viewport" : "a main-camera RTT viewport (compositor chain)",
+                    scheme, mainScheme);
             }
             g_PassDoneThisFrame = false;
             if (ProfileIsEnhanced())

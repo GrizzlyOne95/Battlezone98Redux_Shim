@@ -6,8 +6,8 @@
 // Render-only, so no multiplayer gate.
 //
 // The scene pass is the first pass of a frame that renders the main camera
-// (not reflected) with the main viewport's material scheme: a compositor RTT
-// viewport when the bloom/glow chain is on, else the main viewport. At its
+// (not reflected): a compositor RTT viewport when the bloom/glow chain is on,
+// else the main viewport. At its
 // world/HUD seam (the first render queue group >= 60) it copies the bound
 // scene depth, computes half-resolution AO with a depth-aware blur, and
 // keeps the camera that drew it. On the next frame's scene pass it binds
