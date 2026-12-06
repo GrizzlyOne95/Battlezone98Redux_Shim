@@ -282,7 +282,11 @@ namespace BZROpenShim
         // Both registration sites are early_addresses.ini rows for this exe's
         // link stamp; a build without them stands down silently (loader lock).
         if (!LookupSites())
+        {
+            LogShimA(LogLevel::Warn, "editorview",
+                     "stands down: openshim\\early_addresses.ini has no complete set of Editor rows for this exe build");
             return;
+        }
 
         // Both guards plaintext: the image is already decrypted (GOG).
         if (EarlyAddresses::MatchesAt(g_overView) &&

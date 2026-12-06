@@ -219,7 +219,11 @@ namespace BZROpenShim
         // The delimiter and token sites are early_addresses.ini rows for this
         // exe's link stamp; a build without them stands down silently (loader lock).
         if (!LookupAddresses())
+        {
+            LogShimA(LogLevel::Warn, kLogTag,
+                     "stands down: openshim\\early_addresses.ini has no complete set of Cli rows for this exe build");
             return;
+        }
 
         // Idempotence: a second attach, or a build that already ships without
         // the comma, is a no-op rather than a warning.
