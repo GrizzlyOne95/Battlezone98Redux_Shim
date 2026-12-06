@@ -136,7 +136,7 @@ try {
 
     # Snapshot the whole deployment surface, including existing configs and UI
     # assets. Deploy-OpenShim's binary backups alone do not cover resource edits.
-    $targets = @('winmm.dll', 'bzloader.dll', 'plugins/openshim.dll', 'scripts/patches.json', 'openshim/patches.json', 'openshim/openshim.ini', 'openshim/OpenShimAssets.ini')
+    $targets = @('winmm.dll', 'bzloader.dll', 'plugins/openshim.dll', 'scripts/patches.json', 'openshim/patches.json', 'openshim/early_addresses.ini', 'openshim/openshim.ini', 'openshim/OpenShimAssets.ini')
     $targets += Get-ChildItem -LiteralPath (Join-Path $repoRoot 'resources/renderer/enhanced') -File |
         ForEach-Object { 'openshim/renderer/enhanced/' + $_.Name }
     # Deploy writes openshim/ui and removes OpenShim's copies from the legacy

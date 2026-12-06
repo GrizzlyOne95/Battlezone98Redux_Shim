@@ -29,7 +29,7 @@ static const char* const kShimCategoryVideo[] = {
     kShimRowEffects, kShimRowMenuTheme, kShimRowPerformance };
 static const char* const kShimCategoryEffects[] = {
     "Faction-Specific VFX", "Destruction Chunks",
-    "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Mesh-Accurate Impacts",
+    "Muzzle Flashes", "Muzzle Recoil", "Shell Casings", "Laser Sight", "Person Gibs", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading", "Mesh-Accurate Impacts",
     "Satellite Terrain" };
 static const char* const kShimCategoryLighting[] = {
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",

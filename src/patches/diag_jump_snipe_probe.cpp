@@ -43,7 +43,6 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include <Windows.h>
-#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -80,7 +79,6 @@ namespace BZROpenShim
         // Real GOG Person::Simulate. The old 0x004F4370 was a version/string
         // builder (advisory-PDB drift); relocated by content (SNIP sig compare
         // + anim FSM). Prologue: 55 8B EC 6A FF 68 D6 C1 84 00.
-        constexpr uintptr_t kGogPersonSimulateEntryAddr = 0x0059D340;
 
         constexpr size_t kPersonSimulateDetourLen = 10;
 
@@ -366,15 +364,15 @@ namespace BZROpenShim
             HookEngine::FrameThreadSitesScope frameSites;
             if (!ShouldEnableJumpSnipingProbe() || g_JumpSnipeProbeInstalled)
                 return;
-            // Person::Simulate is a literal address.
-            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Jump-snipe probe"))
-                return;
-
             if (g_PersonSimulateDetour.trampoline && g_BzrFn_PersonSimulate)
             {
                 g_JumpSnipeProbeInstalled = true;
                 return;
             }
+
+            const uintptr_t personSimulateAddr = HookEngine::EngineAddress("PersonSimulate");
+            if (personSimulateAddr == 0)
+                return;
 
             // push ebp; mov ebp,esp; push -1; push 0x84C1D6; (SEH frame setup).
             // 10 bytes lands on the instruction boundary after the push imm32.
@@ -383,7 +381,7 @@ namespace BZROpenShim
                 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xD6, 0xC1, 0x84, 0x00
             };
 
-            if (!ExpectedBytesMatchAt(kGogPersonSimulateEntryAddr,
+            if (!ExpectedBytesMatchAt(personSimulateAddr,
                                       kExpectedPersonSimulateBytes,
                                       sizeof(kExpectedPersonSimulateBytes)))
             {
@@ -392,7 +390,7 @@ namespace BZROpenShim
                 {
                     g_JumpSnipeProbeMismatchLogged = true;
                     Log(L"[JUMPSNIPE] Person::Simulate entry at 0x%08X does not match; probe and player-handle lookup stand down\n",
-                        static_cast<uint32_t>(kGogPersonSimulateEntryAddr));
+                        static_cast<uint32_t>(personSimulateAddr));
                 }
                 return;
             }
@@ -409,14 +407,14 @@ namespace BZROpenShim
                 &GameObjectFromHandleGog; // was 0x0046B160 (wrong fn; crashed)
 
             if (!InstallInlineDetour32(g_PersonSimulateDetour,
-                                       kGogPersonSimulateEntryAddr,
+                                       personSimulateAddr,
                                        reinterpret_cast<void*>(PersonSimulateJumpSnipeProbeHook),
                                        kPersonSimulateDetourLen,
                                        kExpectedPersonSimulateBytes,
                                        sizeof(kExpectedPersonSimulateBytes)))
             {
                 Log(L"[JUMPSNIPE] Failed to install Person::Simulate probe at 0x%08X\n",
-                    static_cast<uint32_t>(kGogPersonSimulateEntryAddr));
+                    static_cast<uint32_t>(personSimulateAddr));
                 return;
             }
 
@@ -427,7 +425,7 @@ namespace BZROpenShim
             {
                 Log(L"[JUMPSNIPE] Installed %hs player Person::Simulate probe entry=0x%08X trampoline=0x%08X env=OPENSHIM_TRACE_JUMP_SNIPING\n",
                     g_IsSteamExe ? "Steam" : "GOG",
-                    static_cast<uint32_t>(kGogPersonSimulateEntryAddr),
+                    static_cast<uint32_t>(personSimulateAddr),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_PersonSimulateDetour.trampoline)));
             }
         }

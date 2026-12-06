@@ -11,8 +11,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
-#include "reference_build.h"
-#include "startup_file_sha256.h"
 
 #include <array>
 #include <atomic>
@@ -45,45 +43,15 @@ namespace BZROpenShim
         ReduxSscanf g_ReduxSscanf = nullptr;
         std::atomic<unsigned> g_BznCommaRepairs { 0 };
         char g_TrnBinaryMode[] = "wb";
+        // Bound by PrepareReduxCompatibilityGate (engine_addresses rows).
+        uint32_t g_LanguageInitializerRow = 0;
+        uint32_t g_SetLocaleIatRow = 0;
 
         bool BytesEqual(uint32_t address, const uint8_t* expected, size_t size)
         {
             std::vector<uint8_t> current(size);
             return HookEngine::ReadMemory(address, current.data(), current.size()) &&
                 std::memcmp(current.data(), expected, size) == 0;
-        }
-
-        bool WaitForSettledCompatibilityBytes(uint32_t moduleBase, bool steam)
-        {
-            static constexpr uint8_t kLocaleContext[] = {
-                0x00, 0x83, 0xC4, 0x04, 0xE8, 0x7F, 0x80, 0x20, 0x00, 0xE8,
-                0xBA, 0x50, 0x20, 0x00, 0xE8, 0x95, 0x22, 0x07, 0x00, 0x68,
-                0x18, 0x3C, 0x87, 0x00,
-            };
-            static constexpr uint8_t kTrnWriterContext[] = {
-                0x68, 0x5C, 0x67, 0x87, 0x00, 0x8D, 0x85, 0x7C, 0xEF, 0xFF,
-                0xFF, 0x50, 0xFF, 0x15, 0xE0, 0x94, 0x86, 0x00, 0x83, 0xC4,
-                0x08, 0x89, 0x85, 0x70, 0xDF, 0xFF, 0xFF, 0x83, 0xBD, 0x70,
-                0xDF, 0xFF, 0xFF, 0x00, 0x74, 0x4E, 0x8B, 0x8D, 0x70, 0xDF,
-                0xFF, 0xFF, 0x51, 0x8B, 0x95, 0x3C, 0xDF, 0xFF, 0xFF, 0x52,
-                0x6A, 0x01, 0x8B, 0x85, 0x44, 0xDF, 0xFF, 0xFF, 0x50, 0xFF,
-                0x15, 0x84, 0x94, 0x86, 0x00,
-            };
-
-            const uint32_t localeAddress = moduleBase + 0x00218E38u;
-            const uint32_t trnAddress = moduleBase + 0x00386E5Fu;
-            const int attempts = steam ? 3000 : 1;
-            for (int attempt = 0; attempt < attempts; ++attempt)
-            {
-                if (BytesEqual(localeAddress, kLocaleContext, sizeof(kLocaleContext)) &&
-                    BytesEqual(trnAddress, kTrnWriterContext, sizeof(kTrnWriterContext)))
-                {
-                    return true;
-                }
-                if (attempt + 1 < attempts)
-                    Sleep(10);
-            }
-            return false;
         }
 
         HookEngine::PatchDef* FindPatch(std::vector<HookEngine::PatchDef>& patches, const char* name)
@@ -96,12 +64,37 @@ namespace BZROpenShim
             return nullptr;
         }
 
-        bool PatchHasExpectedBytes(const HookEngine::PatchDef* patch, const uint8_t* expected, size_t size)
+        // The live bytes must still equal the patch's own expected_original
+        // (the pattern-located site, already settled past SteamStub).
+        bool PatchHasLiveBytes(const HookEngine::PatchDef* patch, size_t size)
         {
             return patch && patch->verified && patch->address != 0 &&
                 patch->expected_original.size() == size &&
-                std::memcmp(patch->expected_original.data(), expected, size) == 0 &&
-                BytesEqual(patch->address, expected, size);
+                BytesEqual(patch->address, patch->expected_original.data(), size);
+        }
+
+        bool ReadU32At(uint32_t address, uint32_t& value)
+        {
+            return HookEngine::ReadMemory(address, &value, sizeof(value));
+        }
+
+        // A site that is exactly "call [IAT slot]" (FF 15 disp32): the IAT
+        // slot address, or 0 when the site has another shape.
+        uint32_t CallThroughIatSlot(const HookEngine::PatchDef* patch)
+        {
+            if (!PatchHasLiveBytes(patch, 6) ||
+                patch->expected_original[0] != 0xFF || patch->expected_original[1] != 0x15)
+                return 0;
+            uint32_t slot = 0;
+            std::memcpy(&slot, patch->expected_original.data() + 2, sizeof(slot));
+            return slot;
+        }
+
+        template <typename T>
+        T ReadIatTarget(uint32_t slot)
+        {
+            uint32_t target = 0;
+            return slot && ReadU32At(slot, target) ? reinterpret_cast<T>(static_cast<uintptr_t>(target)) : nullptr;
         }
 
         bool AddressBelongsToModule(const void* address, HMODULE expectedModule)
@@ -151,8 +144,8 @@ namespace BZROpenShim
         // disassembly of 0x00786E38-0x00786EF1 (GOG 8D71F56C, 2026-09-25)
         // shows loader call, fopen, this fwrite, a return check against the
         // size, fclose, free -- no loop, no second write. The patch entry's
-        // identity text records the same proof, and the exact-hash build gate
-        // in PrepareReduxCompatibilityGate is what keeps it true. A writer
+        // identity text records the same proof, and the byte patterns of the
+        // two TRN patch entries are what keep it true. A writer
         // that split a file across calls would get blank records or split
         // keys at the boundaries (trn_codec_tests pins that the codec is not
         // chunk-safe), so a build with a different writer needs the
@@ -258,12 +251,13 @@ namespace BZROpenShim
         // the other would be worse than stock.
         int ApplyBznCommaDecimalReaders(std::vector<HookEngine::PatchDef>& patches, HMODULE msvcr120)
         {
-            static constexpr uint8_t kSscanfCallExpected[] = { 0xFF, 0x15, 0x0C, 0x95, 0x86, 0x00 };
             auto* floatPatch = FindPatch(patches, kBznFloatPatchName);
             auto* doublePatch = FindPatch(patches, kBznDoublePatchName);
-            const bool ready =
-                PatchHasExpectedBytes(floatPatch, kSscanfCallExpected, sizeof(kSscanfCallExpected)) &&
-                PatchHasExpectedBytes(doublePatch, kSscanfCallExpected, sizeof(kSscanfCallExpected)) &&
+            const uint32_t floatSlot = CallThroughIatSlot(floatPatch);
+            const uint32_t doubleSlot = CallThroughIatSlot(doublePatch);
+            g_ReduxSscanf = floatSlot && floatSlot == doubleSlot
+                ? ReadIatTarget<ReduxSscanf>(floatSlot) : nullptr;
+            const bool ready = g_ReduxSscanf &&
                 AddressBelongsToModule(reinterpret_cast<void*>(g_ReduxSscanf), msvcr120);
             if (!ready)
             {
@@ -284,7 +278,8 @@ namespace BZROpenShim
             if (!HookEngine::ApplyPatch(*doublePatch))
             {
                 const bool rolledBack = HookEngine::WriteMemory(
-                    floatPatch->address, kSscanfCallExpected, sizeof(kSscanfCallExpected));
+                    floatPatch->address, floatPatch->expected_original.data(),
+                    floatPatch->expected_original.size());
                 Log(L"[BZN] Comma-decimal reader not applied: double site write failed; float rollback=%hs\n",
                     rolledBack ? "ok" : "failed");
                 return 0;
@@ -320,41 +315,17 @@ namespace BZROpenShim
     ReduxCompatibilityGate PrepareReduxCompatibilityGate(bool steam)
     {
         ReduxCompatibilityGate gate;
-        gate.steam = steam;
-        // The sites below are RVAs of the reference build and the hash names
-        // its exact files; on any other build neither can be right.
-        if (!ReferenceBuild::LiteralAddressesApply("Redux compatibility (locale/TRN/BZN)"))
-            return gate;
-        HMODULE module = GetModuleHandleW(nullptr);
-        gate.moduleBase = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(module));
-        if (module)
-        {
-            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
-            if (dos->e_magic == IMAGE_DOS_SIGNATURE)
-            {
-                const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(
-                    reinterpret_cast<const uint8_t*>(module) + dos->e_lfanew);
-                if (nt->Signature == IMAGE_NT_SIGNATURE)
-                    gate.imageSize = nt->OptionalHeader.SizeOfImage;
-            }
-        }
-
-        wchar_t path[MAX_PATH] = {};
-        const DWORD pathLength = GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (pathLength > 0 && pathLength < MAX_PATH)
-            TryHashStartupFile(path, gate.sha256, gate.fileSize);
-        gate.supportedHash = !gate.sha256.empty() && ReferenceBuild::IsReferenceSha256(gate.sha256, steam);
-        gate.settledBytes = gate.supportedHash &&
-            WaitForSettledCompatibilityBytes(gate.moduleBase, steam);
-
-        Log(L"[COMPAT] build=%hs sha256=%hs fileSize=%llu base=0x%08X imageSize=%u hashGate=%hs settledBytes=%hs\n",
-            steam ? "Steam-2.2.301" : "GOG-2.2.301",
-            gate.sha256.empty() ? "<unavailable>" : gate.sha256.c_str(),
-            static_cast<unsigned long long>(gate.fileSize),
-            gate.moduleBase,
-            gate.imageSize,
-            gate.supportedHash ? "pass" : "fail",
-            gate.settledBytes ? "pass" : "fail");
+        // The patch sites are pattern-located and re-verified in Apply; only
+        // the language initializer and the setlocale IAT slot are fixed rows.
+        const HookEngine::EngineRow rows[] = {
+            { "ReduxLanguageInitializer", &g_LanguageInitializerRow },
+            { "CrtSetLocaleIat", &g_SetLocaleIatRow },
+        };
+        gate.bound = HookEngine::BindEngineRows("Redux compatibility (locale/TRN/BZN)", rows);
+        Log(L"[COMPAT] build=%hs languageInitializer=0x%08X setLocaleIat=0x%08X rows=%hs\n",
+            steam ? "Steam" : "GOG",
+            g_LanguageInitializerRow, g_SetLocaleIatRow,
+            gate.bound ? "bound" : "failed");
         return gate;
     }
 
@@ -362,34 +333,27 @@ namespace BZROpenShim
         std::vector<HookEngine::PatchDef>& patches,
         const ReduxCompatibilityGate& gate)
     {
-        if (!gate.supportedHash || !gate.settledBytes)
-        {
-            Log(L"[COMPAT] Locale/TRN patches not applied: build gate failed closed\n");
-            return 0;
-        }
-
+        // Only the locale hook needs the two rows; the BZN and TRN groups are
+        // proven by their own pattern-located sites and IAT slots.
         auto* localePatch = FindPatch(patches, kLocalePatchName);
         auto* modePatch = FindPatch(patches, kTrnModePatchName);
         auto* writePatch = FindPatch(patches, kTrnWritePatchName);
-        static constexpr uint8_t kLocaleExpected[] = { 0xE8, 0xBA, 0x50, 0x20, 0x00 };
-        static constexpr uint8_t kModeExpected[] = { 0x68, 0x5C, 0x67, 0x87, 0x00 };
-        static constexpr uint8_t kWriteExpected[] = { 0xFF, 0x15, 0x84, 0x94, 0x86, 0x00 };
 
         HMODULE msvcr120 = GetModuleHandleW(L"msvcr120.dll");
-        auto* setLocaleIat = reinterpret_cast<SetLocaleFunction*>(gate.moduleBase + 0x00469544u);
-        auto* fwriteIat = reinterpret_cast<ReduxFwrite*>(gate.moduleBase + 0x00469484u);
-        g_ReduxSetLocale = setLocaleIat ? *setLocaleIat : nullptr;
-        g_ReduxFwrite = fwriteIat ? *fwriteIat : nullptr;
-        auto* sscanfIat = reinterpret_cast<ReduxSscanf*>(gate.moduleBase + 0x0046950Cu);
-        g_ReduxSscanf = sscanfIat ? *sscanfIat : nullptr;
+        g_ReduxSetLocale = ReadIatTarget<SetLocaleFunction>(g_SetLocaleIatRow);
+        g_ReduxFwrite = nullptr;
 
         int applied = 0;
-        if (PatchHasExpectedBytes(localePatch, kLocaleExpected, sizeof(kLocaleExpected)))
+        if (!gate.bound)
+        {
+            Log(L"[LOCALE] Not applied: engine rows failed closed\n");
+        }
+        else if (PatchHasLiveBytes(localePatch, 5) && localePatch->expected_original[0] == 0xE8)
         {
             g_OriginalLanguageInitializer = reinterpret_cast<LanguageInitializer>(
                 HookEngine::ResolveRelCallTarget(localePatch->address));
             if (g_OriginalLanguageInitializer &&
-                reinterpret_cast<uintptr_t>(g_OriginalLanguageInitializer) == gate.moduleBase + 0x0041DF00u &&
+                reinterpret_cast<uintptr_t>(g_OriginalLanguageInitializer) == g_LanguageInitializerRow &&
                 AddressBelongsToModule(reinterpret_cast<void*>(g_ReduxSetLocale), msvcr120))
             {
                 localePatch->payload = MakeCallPayload(
@@ -418,9 +382,19 @@ namespace BZROpenShim
 
         applied += ApplyBznCommaDecimalReaders(patches, msvcr120);
 
-        const bool trnReady =
-            PatchHasExpectedBytes(modePatch, kModeExpected, sizeof(kModeExpected)) &&
-            PatchHasExpectedBytes(writePatch, kWriteExpected, sizeof(kWriteExpected)) &&
+        // Mode site: push imm32 where imm32 points at the string "w".
+        bool modeShape = false;
+        uint32_t modeString = 0;
+        if (PatchHasLiveBytes(modePatch, 5) && modePatch->expected_original[0] == 0x68)
+        {
+            std::memcpy(&modeString, modePatch->expected_original.data() + 1, sizeof(modeString));
+            static constexpr char kWriteText[2] = { 'w', '\0' };
+            char text[2] = {};
+            modeShape = HookEngine::ReadMemory(modeString, text, sizeof(text)) &&
+                std::memcmp(text, kWriteText, sizeof(text)) == 0;
+        }
+        g_ReduxFwrite = ReadIatTarget<ReduxFwrite>(CallThroughIatSlot(writePatch));
+        const bool trnReady = modeShape && g_ReduxFwrite &&
             AddressBelongsToModule(reinterpret_cast<void*>(g_ReduxFwrite), msvcr120);
         if (!trnReady)
         {
@@ -428,7 +402,7 @@ namespace BZROpenShim
             return applied;
         }
 
-        modePatch->payload.assign(std::begin(kModeExpected), std::end(kModeExpected));
+        modePatch->payload = modePatch->expected_original;
         const uint32_t binaryModeAddress = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_TrnBinaryMode));
         std::memcpy(modePatch->payload.data() + 1, &binaryModeAddress, sizeof(binaryModeAddress));
         writePatch->payload = MakeCallPayload(
@@ -442,7 +416,8 @@ namespace BZROpenShim
         if (!HookEngine::ApplyPatch(*writePatch))
         {
             const bool rolledBack = HookEngine::WriteMemory(
-                modePatch->address, kModeExpected, sizeof(kModeExpected));
+                modePatch->address, modePatch->expected_original.data(),
+                modePatch->expected_original.size());
             Log(L"[TRN] Producer correction not applied: serializer hook failed; mode rollback=%hs\n",
                 rolledBack ? "ok" : "failed");
             return applied;

@@ -128,6 +128,9 @@ if(Python3_Interpreter_FOUND)
     # Ratchet: no new bare engine-address literals (scripts/engine_literal_allowlist.txt).
     add_test(NAME engine_literal_ratchet
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_engine_literals.py")
+    # scripts/early_addresses.ini must be what gen_early_addresses.py makes from patches.json.
+    add_test(NAME early_addresses_ini_check
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/gen_early_addresses.py" --check)
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
@@ -439,7 +442,8 @@ if(WIN32 AND MSVC)
         editor_save_dialog_win32_tests.cpp
         ../src/patches/trn_codec.cpp
         ../src/patches/terrain_atlas_rect_repair.cpp
-        ../src/engine/bootstrap_file_io.cpp)
+        ../src/engine/bootstrap_file_io.cpp
+        ../src/engine/early_addresses.cpp)
     target_include_directories(editor_save_dialog_win32_tests PRIVATE ../include)
     target_compile_features(editor_save_dialog_win32_tests PRIVATE cxx_std_20)
     target_compile_definitions(editor_save_dialog_win32_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -774,6 +778,23 @@ else()
     target_compile_options(reference_build_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 add_test(NAME reference_build_tests COMMAND reference_build_tests)
+
+# Early-address INI: parsing and guard matching (pure half of early_addresses.h),
+# and the shipped scripts/early_addresses.ini against patches.json's early rows.
+add_executable(early_addresses_tests
+    early_addresses_tests.cpp
+)
+target_include_directories(early_addresses_tests PRIVATE ../include ../third_party)
+target_compile_definitions(early_addresses_tests PRIVATE
+    BZR_PATCHES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches.json"
+    BZR_EARLY_INI="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/early_addresses.ini")
+target_compile_features(early_addresses_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(early_addresses_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(early_addresses_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME early_addresses_tests COMMAND early_addresses_tests)
 
 add_executable(resolve_table_tests
     resolve_table_tests.cpp
@@ -1225,6 +1246,7 @@ if(WIN32 AND MSVC)
     add_executable(bootstrap_file_io_tests
         bootstrap_file_io_tests.cpp
         ../src/engine/bootstrap_file_io.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/game_log_path.cpp)
     target_include_directories(bootstrap_file_io_tests PRIVATE ../include)
     target_compile_features(bootstrap_file_io_tests PRIVATE cxx_std_20)
@@ -1251,6 +1273,7 @@ if(WIN32 AND MSVC)
     add_executable(startup_backend_seam_tests
         startup_backend_seam_tests.cpp
         ../src/engine/startup_backend_seam.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/startup_seam_wire.cpp
         ../src/engine/backend_selection.cpp
         ../src/engine/render_profile.cpp
@@ -1271,6 +1294,7 @@ if(WIN32 AND MSVC)
         openshim_bootstrap_api_tests.cpp
         ../src/engine/openshim_bootstrap_api.cpp
         ../src/engine/startup_backend_seam.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/startup_seam_wire.cpp
         ../src/engine/bootstrap_file_io.cpp
         ../src/engine/openshim_sdk_bridge.cpp

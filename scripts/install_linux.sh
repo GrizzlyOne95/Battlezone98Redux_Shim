@@ -50,6 +50,7 @@ esac
 # One matched artifact set, resolved once and deployed to every game directory.
 DLL=""
 PATCHES=""
+EARLY_INI=""
 OPENSHIM_INI=""
 NET_INI=""
 RENDER_SRC=""
@@ -207,6 +208,7 @@ find_artifact_set() {
     LOADER_DLL=""
     PLUGIN_DLL=""
     PATCHES=""
+    EARLY_INI=""
     OPENSHIM_INI=""
     NET_INI=""
     RENDER_SRC=""
@@ -261,6 +263,12 @@ find_artifact_set() {
         PATCHES="$root/scripts/patches.json"
     elif [[ -f "$root/patches.json" ]]; then
         PATCHES="$root/patches.json"
+    fi
+
+    if [[ -f "$root/scripts/early_addresses.ini" ]]; then
+        EARLY_INI="$root/scripts/early_addresses.ini"
+    elif [[ -f "$root/early_addresses.ini" ]]; then
+        EARLY_INI="$root/early_addresses.ini"
     fi
 
     if [[ -f "$root/openshim.ini" ]]; then
@@ -473,6 +481,10 @@ deploy_matched() {
         deploy_file "$PLUGIN_DLL" "$game_dir/plugins/openshim.dll" "$stamp"
     fi
     deploy_file "$PATCHES" "$game_dir/openshim/patches.json" "$stamp"
+    # Optional: bundles older than early_addresses.ini do not read it.
+    if [[ -n "$EARLY_INI" ]]; then
+        deploy_file "$EARLY_INI" "$game_dir/openshim/early_addresses.ini" "$stamp"
+    fi
     deploy_player_ini "$OPENSHIM_INI" "$game_dir" "$stamp"
     save_stock_backup "$game_dir/net.ini" "$NET_INI"
     deploy_file "$NET_INI" "$game_dir/net.ini" "$stamp"
