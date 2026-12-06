@@ -5310,6 +5310,18 @@
       "identity": "Render-node sync FUN_00680BD0 on exact GOG Redux 2.2.301, void __cdecl(renderData*): node = renderData+0x98, entity = renderData+0x94; with a node it calls node vtbl+0x24 (setOrientation) and +0x2C (setPosition) and then entity vtbl+0xC8 (Ogre::MovableObject::setVisibilityFlags, call at 0x00680DC0) unchecked; with no node and renderData+0x74 set it builds them via FUN_0067F480 (createEntity vtbl+0x17C, createChildSceneNode +0x180, attachObject +0x124). Only caller 0x004DB498. Bytes read from the shipped image in Ghidra 2026-11-21."
     },
     {
+      "name": "RenderNodeSyncCreateCall",
+      "address": "0x00680C3E",
+      "expected": "E8 3D E8 FF FF 83 C4 04 8B 55 94 52 E8 61 F6 FF FF 83 C4 04",
+      "identity": "Inside the render-node sync FUN_00680BD0 on exact GOG Redux 2.2.301: with renderData+0x98 (SceneNode) null and the name byte renderData+0x74 set, `push ecx(renderData); call rel32; add esp,4` at 0x00680C3D..0x00680C45 calls FUN_0067F480 (0x00680C43 + 0xFFFFE83D) to rebuild the entity, then FUN_006802B0(owner) and re-reads +0x98/+0x94. One of exactly two E8 calls to FUN_0067F480 in the image (the other is the first build at 0x004E16FD in FUN_004E1190); FUN_00680BD0's only caller is 0x004DB498. failed_mesh_retry.cpp redirects this rel32 to retry a mesh that failed to load at most every 5 s. Bytes read from the shipped image 2026-12-06."
+    },
+    {
+      "name": "RenderObjectCreate",
+      "address": "0x0067F480",
+      "expected": "55 8B EC 6A FF 68 D1 F7 84 00 64 A1 00 00 00 00 50 51 81 EC DC 01 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Object render build FUN_0067F480 on exact GOG Redux 2.2.301, void __cdecl(renderData*) (callers `add esp,4`): sprintf \"%.*s.mesh\" (fmt 0x008929D0, precision 10) from renderData+0x74, then SceneManager vtbl+0x17C createEntity under a try; the catch at 0x0067F582 logs \"ERROR: could not load %s\" (0x008929DC) through BzrNetLogger and leaves renderData+0x98 null; on success it builds and stores the SceneNode. Callers: 0x004E16FD (first build, FUN_004E1190) and 0x00680C3E (retry in the render-node sync). Bytes read from the shipped image 2026-12-06."
+    },
+    {
       "name": "GameObjectSimulate",
       "address": "0x004DEEC0",
       "expected": "55 8B EC 81 EC A8 01 00 00 A1 00 70 8E 00 33 C5 89 45 FC 56 57 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 04 89 85 08 FF FF FF 83 BD 08 FF FF FF 00 75 05 E9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 0F 84 ?? ?? ?? ??",

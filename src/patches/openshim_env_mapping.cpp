@@ -427,6 +427,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "RenderSyncVtableGuard", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_MESH_RETRY_LIMIT") ||
+            Equals(name, "BZR_DISABLE_MESH_RETRY_LIMIT"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "FailedMeshRetryLimit", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_GIVE_WEAPON_NIL_CLEARS_SELECTED") ||
             Equals(name, "BZR_DISABLE_GIVE_WEAPON_NIL_CLEARS_SELECTED"))
         {
@@ -813,6 +818,10 @@ namespace EnvConfig
                // Same for the stock log throttle kill switch, which predates
                // [Fixes] StockLogThrottle (ships as 1).
                Equals(name, "OPENSHIM_STOCK_LOG_UNTHROTTLED") ||
+               // And the failed-mesh retry limit ([Fixes] FailedMeshRetryLimit
+               // ships as 1), so an A/B run can turn it off without the ini.
+               Equals(name, "OPENSHIM_DISABLE_MESH_RETRY_LIMIT") ||
+               Equals(name, "BZR_DISABLE_MESH_RETRY_LIMIT") ||
                // Keep relief harness On/Off controls independent of the saved
                // UI choice, including a flat control with a saved On value.
                Equals(name, "OPENSHIM_TERRAIN_MICRO_RELIEF_TEST") ||

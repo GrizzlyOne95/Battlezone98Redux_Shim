@@ -881,6 +881,20 @@ NaNTransformGuard = 1
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_RENDER_SYNC_GUARD
 RenderSyncVtableGuard = 1
+; Retry a mesh that failed to load at most every 5 s instead of every frame.
+; When an object's mesh cannot load (a map pack's .mesh names a material that
+; does not exist), the stock render update tries to build it again about three
+; times a frame for the rest of the match, each try a C++ exception through
+; Ogre plus an "ERROR: could not load <name>.mesh" line in BZLogger.txt and
+; another in the Ogre log (84,524 tries in an 8-minute community game). With
+; this on, each object still gets its first build and log line as before;
+; after a failed retry, retries of the same mesh name are skipped for 5 s, and
+; a success forgets the name. The names are forgotten at every mission start
+; and end. Rendering only: the object is invisible either way. Stands down on
+; any build where a byte guard does not match.
+; Accepted: boolean. Default: ON. Client-local; also runs in network games.
+; Env override to disable (beats this key): OPENSHIM_DISABLE_MESH_RETRY_LIMIT=1
+FailedMeshRetryLimit = 1
 ; Clear the selected-weapon bit when Lua GiveWeapon(h, nil, slot) empties a
 ; slot. Stock clears the weapon, hardpoint and enabled bits but keeps the
 ; selected bit on every craft except the player's, so code that walks the
