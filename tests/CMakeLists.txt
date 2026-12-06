@@ -201,6 +201,9 @@ openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_enti
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
 openshim_add_test(dx11_enhanced_refraction_policy_tests STD 17 SOURCES dx11_enhanced_refraction_policy_tests.cpp)
 openshim_add_test(dx11_ssao_tests STD 17 SOURCES dx11_ssao_tests.cpp)
+openshim_add_test(dx11_cinematic_look_tests STD 17 SOURCES dx11_cinematic_look_tests.cpp)
+target_compile_definitions(dx11_cinematic_look_tests PRIVATE
+    OPENSHIM_CINEMATIC_LOOK_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../src/patches/dx11_cinematic_look.cpp")
 target_compile_definitions(dx11_ssao_tests PRIVATE
     OPENSHIM_ENHANCED_BASE_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_base-sm4.hlsl"
     OPENSHIM_ENHANCED_TERRAIN_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_terrain-sm4.hlsl")

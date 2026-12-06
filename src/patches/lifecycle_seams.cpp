@@ -34,6 +34,7 @@
 #include "local_damage.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
@@ -649,6 +650,7 @@ namespace BZROpenShim
                 // skinning's clones carry before skinning releases them.
                 Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 Dx11SsaoNotifyMissionRunStateChanged(false);
+                Dx11CinematicLookNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
@@ -686,6 +688,7 @@ namespace BZROpenShim
                 HeadlightNotifyMissionRunStateChanged(true);
                 Dx11EnhancedRefractionNotifyMissionRunStateChanged(true);
                 Dx11SsaoNotifyMissionRunStateChanged(true);
+                Dx11CinematicLookNotifyMissionRunStateChanged(true);
                 // The engine rebuilds its sprite table from the active sheets
                 // while this mission loads; handles resolved for the previous
                 // mission's table would name other sprites.

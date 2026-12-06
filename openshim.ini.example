@@ -1679,6 +1679,24 @@ ScreenSpaceAOStrength = 1.0
 ; (0 = ambient/IBL only). Accepted: 0.0 - 1.0. Default: 0.3.
 ; Environment override: OPENSHIM_DX11_ENHANCED_SSAO_DIRECT
 ScreenSpaceAODirect = 0.3
+; Cinematic look post pass (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Cinematic look"). At the world/HUD boundary, after FXAA, the 3D scene gets a
+; filmic tone curve with a shadow toe, a per-world colour grade (Moon, Mars,
+; Venus and Europa are tuned; every other world gets the neutral grade), midtone
+; local contrast and CAS sharpening. UI, text and the HUD are not graded.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile and an 8-bit scene target only; elsewhere it
+; logs one line saying why it does nothing. GPU cost is logged as
+; "[CinematicLook] gpu avg ...". Restart required.
+; Environment override: OPENSHIM_DX11_CINEMATIC_LOOK
+; Live-test aid: OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1 grades every other
+; frame, so two consecutive frame captures make an off/on pair.
+CinematicLook = 0
+; Blend toward the original image (0 = original, 1 = full look).
+; Accepted: 0.0 - 1.0. Default: 1.0.
+CinematicLookStrength = 1.0
+; CAS sharpening amount (0 = off). Accepted: 0.0 - 1.0. Default: 0.35.
+CinematicSharpen = 0.35
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing

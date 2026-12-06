@@ -1,5 +1,6 @@
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
+#include "dx11_cinematic_look.h"
 #include "iat_patch.h"
 #include "com_vtable_patch.h"
 #include "diagnostic_switch.h"
@@ -1006,6 +1007,9 @@ namespace BZROpenShim
             // it; a no-op when that pass is off or already ran this frame.
             RunDx11EnhancedRefractionAtSceneBoundary(queueGroup);
             ApplyFxaaToBoundTarget(queueGroup);
+            // The cinematic grade goes after FXAA (FXAA expects the game's
+            // own encoded colour); a no-op when that pass is off.
+            RunDx11CinematicLookAtSceneBoundary(queueGroup);
         }
 
         bool ResolveSceneListenerApis()
@@ -1672,6 +1676,11 @@ namespace BZROpenShim
             }
             return 0;
         }
+    }
+
+    bool Dx11EnhancedFxaaScenePassArmed()
+    {
+        return PassAllowed() && g_RegisteredSceneManager && !g_SceneListenerFailed;
     }
 
     void ReassertFrameBridgeDepthHook(ID3D11DeviceContext* context)
