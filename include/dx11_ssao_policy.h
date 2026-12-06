@@ -25,7 +25,9 @@ namespace BZROpenShim::Ssao
     constexpr float kDefaultStrength = 1.0f;
     constexpr float kMaxStrength = 2.0f;
     // Relative clip-w difference above which a history texel is rejected.
-    constexpr float kDepthTolerance = 0.06f;
+    // Tight, so contact AO does not trail a moving unit onto the ground it
+    // uncovers; the depth reconstruction is good to ~4e-4 at the 400 m fade.
+    constexpr float kDepthTolerance = 0.02f;
 
     // ScreenSpaceAOStrength: absent, blank or unparsable reads as the
     // default; values are clamped to [0, kMaxStrength].

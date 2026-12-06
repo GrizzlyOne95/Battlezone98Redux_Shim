@@ -963,7 +963,7 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 //   Texture2D oseSsaoParams  : register(t35)  6x1 RGBA32F
 //     texel 0 = (magic, strength, debug, depth tolerance)
 //     texels 1-4 = rows of current view space -> previous clip space
-//     texel 5 = (AO width, AO height, 0, 0)
+//     texel 5 = (AO width, AO height, full width, full height)
 // Each pixel reprojects its view position into last frame and keeps the AO
 // texels whose stored clip w matches its own within the relative tolerance,
 // so disoccluded, moving or off-screen pixels get no AO instead of a ghost.
@@ -994,7 +994,8 @@ float4 ose_ssao(float3 viewPos)
     float2 ndc = clip.xy / clip.w;
     if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0)
         return float4(1.0, p0.z, 1.0, 0.0);
-    float2 texel = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size.xy - 0.5;
+    // AO texel i holds full-resolution pixel 2i, centred at 2i + 0.5.
+    float2 texel = (float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * size.zw - 0.5) * 0.5;
     float2 base = floor(texel);
     float2 f = texel - base;
     int2 maxTexel = int2(size.xy) - 1;

@@ -149,8 +149,8 @@ namespace
     void TestHistoryAndDepth()
     {
         CHECK(AcceptHistory(100.0f, 100.0f));
-        CHECK(AcceptHistory(100.0f, 105.9f));
-        CHECK(!AcceptHistory(100.0f, 106.5f)); // disocclusion: a nearer/farther surface
+        CHECK(AcceptHistory(100.0f, 101.9f));
+        CHECK(!AcceptHistory(100.0f, 102.5f)); // disocclusion: a nearer/farther surface
         CHECK(!AcceptHistory(100.0f, 0.0f));   // sky or cleared depth stores 0
         CHECK(!AcceptHistory(0.0f, 1.0f));
 

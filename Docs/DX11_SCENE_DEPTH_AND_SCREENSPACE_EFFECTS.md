@@ -425,9 +425,15 @@ No effect should remain enabled by default until the cost is known at 1080p, 144
 depth consumer. It sidesteps the Phase F ordering problem by never compositing
 AO into a finished frame:
 
-1. **Capture (frame N).** At the first render queue group >= 60 of the main
-   viewport (the seam FXAA and special refraction use; the main viewport's
-   `postRenderQueues` if no such group is queued) the bound DSV texture is
+0. **Scene pass.** The world is drawn by the first pass of a frame that
+   renders the main viewport's camera. With the compositor chain (bloom/glow)
+   that is an RTT viewport and the main viewport only composites a quad
+   (measured 2026-12-06: 2.7 M pixel-shader invocations in the RTT pass, 3
+   primitives in the main one), so keying on the main viewport binds AO to
+   the composite and reads a cleared depth buffer. Without the chain the main
+   viewport is the scene pass.
+1. **Capture (frame N).** At the first render queue group >= 60 of the scene
+   pass (its `postRenderQueues` if no such group is queued) the bound DSV texture is
    copied into an owned typeless twin with an SRV. D24S8/D32 at 1/2/4/8
    samples are accepted; MSAA is read as sample 0 (no depth resolve exists).
    The main camera's absolute view and `WithRSDepth` projection are read with
@@ -435,12 +441,12 @@ AO into a finished frame:
 2. **AO.** Compute only: half-resolution, 8 directions x 3 steps, normals from
    the smaller-step neighbour per axis, 2 m radius, fades out by 400 m, then a
    separable depth-aware 9-tap blur. Output is R16G16F: AO and clip w.
-3. **Apply (frame N+1).** The main viewport's `preRenderQueues` binds the AO
+3. **Apply (frame N+1).** The scene pass's `preRenderQueues` binds the AO
    to PS t34 and a 6-texel parameter texture to t35 (magic, strength, debug,
-   tolerance, current-view -> frame-N-clip matrix, AO size). The Enhanced SM4
+   tolerance, current-view -> frame-N-clip matrix, AO and full size). The Enhanced SM4
    base and terrain shaders (`OSE_SSAO_BLOCK`, gated on `ENHANCED_MODE &&
    !VERTEX_LIGHTING`) reproject `vViewPosition`, keep AO texels whose stored
-   clip w is within 6% of the pixel's, and multiply only ambient, IBL diffuse
+   clip w is within 2% of the pixel's, and multiply only ambient, IBL diffuse
    and specular occlusion. Other viewports, the seam itself, a moved render
    origin, a mission change or a device change unbind the slots (AO = 1).
 
