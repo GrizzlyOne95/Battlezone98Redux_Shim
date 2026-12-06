@@ -34,6 +34,7 @@
 #include "local_damage.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
 #include "failed_mesh_retry_install.h"
@@ -650,6 +651,7 @@ namespace BZROpenShim
                 // skinning's clones carry before skinning releases them.
                 Dx11EnhancedRefractionNotifyMissionRunStateChanged(false);
                 Dx11SsaoNotifyMissionRunStateChanged(false);
+                Dx11CinematicLookNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
@@ -689,6 +691,7 @@ namespace BZROpenShim
                 HeadlightNotifyMissionRunStateChanged(true);
                 Dx11EnhancedRefractionNotifyMissionRunStateChanged(true);
                 Dx11SsaoNotifyMissionRunStateChanged(true);
+                Dx11CinematicLookNotifyMissionRunStateChanged(true);
                 // Also on entry: a load from inside a mission can flip back to
                 // RUN_STARTED without this branch's counterpart having cleared
                 // the previous world's names.

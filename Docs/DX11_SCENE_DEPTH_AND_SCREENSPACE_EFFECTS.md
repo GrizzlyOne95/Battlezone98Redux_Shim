@@ -465,6 +465,13 @@ would show in the debug view); particles that write depth occlude AO; moving
 units lose AO where they moved (rejected, not ghosted); an 8x MSAA depth copy
 at 4K moves about 265 MB per frame and dominates the cost.
 
+## Cinematic look (implemented, off by default)
+
+`[DX11Enhanced] CinematicLook = 1` (env `OPENSHIM_DX11_CINEMATIC_LOOK`) adds one LDR grade at the same world/HUD seam FXAA uses: the first render queue group >= 60 on the main viewport, or that viewport's `postRenderQueues` when no screen-space group is queued. When the FXAA scene pass is armed, the FXAA listener calls it right after FXAA; otherwise its own listener does. UI, text and the HUD are drawn afterwards and are not graded.
+
+Per frame: copy (or resolve) the bound 8-bit UNORM target, an 8x8-block scene-luminance downsample to 1/8 size (R16F), a separable Gaussian blur (sigma 1.2% of the width) for the clarity mean, then one full-resolution draw: CAS (sharpness `CinematicSharpen`, default 0.35) on the five source taps, inverse tonemap `l/(1-0.7l)`, exposure 0.82, midtone clarity (0.28), ACES (Narkowicz), a shadow toe that blends back toward the original below mid grey (strength 0.6, so blacks keep about 2/3 of their value instead of under 1/4), the world grade, and a lerp toward the original by `CinematicLookStrength` (default 1.0).
+
+The world grade is a table in `include/dx11_cinematic_look_policy.h`, keyed by the terrain atlas prefix (`LastTerrainWorldCode()`, as the planet environment swap uses): Moon `mn`, Mars `ma`, Venus `ve`, Europa `eu`. Every other world gets the neutral grade (curve, clarity and sharpen only). Other target formats (sRGB views, 10-bit, float) fail closed with one log line. All touched D3D state is saved and restored; size resources follow resize, and a new or removed device drops everything. GPU cost: `[CinematicLook] gpu avg ...` in openshim.log. Test aid: `OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1` grades every other frame, so two consecutive `OPENSHIM_FRAME_CAPTURE` frames make an off/on pair.
 ## Initial implementation checklist
 
 - [ ] Add read-only D3D11 depth-resource diagnostics; identify main FSAA=8 DSV.
