@@ -6863,6 +6863,12 @@
       "identity": "shared cdecl BZRNet logger (fmt, ...); 272 call sites"
     },
     {
+      "name": "StockLogWriteLine",
+      "address": "0x0081E1E0",
+      "expected": "55 8B EC 83 EC 08 E8 ?? ?? ?? ?? 89 45 F8 8B 4D F8 E8 ?? ?? ?? ?? 89 45 FC 8B 45 08 50 8B 4D FC 51 E8 ?? ?? ?? ?? 83 C4 08 8B 4D FC FF 15 ?? ?? ?? ?? 8B E5 5D C3",
+      "identity": "GOG Redux 2.2.301 BZLogger.txt line writer, void __cdecl(const char* text) (body to 0x0081E215, no internal branches): logger singleton 0x0081E820, stream getter 0x0081E660 (logger+0x10, and writes the localtime timestamp through manipulator 0x006B2190, so `text` carries no timestamp), operator<<(ostream&, const char*) 0x004BC590, then call [0x008692C0] ostream::flush. 11 E8 callers and no pointer references: 0x00439F18 (\"FirstGAS Called\"), 0x0043E98A, 0x0043EACB, 0x0043EC79, 0x00619272, 0x00619877, 0x006198AF, 0x007C735D, and the three vsnprintf loggers 0x007D6B53 (BzrNetLogger), 0x007D6C53, 0x007D6D53. The stock log throttle detours its first 6 bytes to rate-limit identical repeated lines"
+    },
+    {
       "name": "LuaCheckStatus",
       "address": "0x004FF600",
       "expected": "55 8B EC 51 83 7D 08 00 74 27 6A 00 6A FF 8B 45 0C 50 E8 60 DD 32 00 83 C4 0C 89 45 FC 8B 4D FC 51 8B 55 10 52 E8 06 72 2D 00 83 C4 08 32 C0 EB 02 B0 01",

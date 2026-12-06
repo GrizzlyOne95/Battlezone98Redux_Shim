@@ -486,6 +486,19 @@ namespace
         dumpEnv.values["OPENSHIM_DISABLE_CRASH_DUMP"] = "";
         dumpEnv.values["BZR_DISABLE_CRASH_DUMP"] = "1";
         Check(Lookup("BZR_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "1", "the BZR_ alias wins too");
+
+        // Stock log throttle: [Fixes] StockLogThrottle ships on; the old env
+        // kill switch still wins, and an absent key leaves the throttle on.
+        FakeIni logIni;
+        FakeEnv logEnv;
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "<unset>", "absent StockLogThrottle leaves it on");
+        logIni.Set("Fixes", "StockLogThrottle", "1");
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "0", "StockLogThrottle = 1 keeps it on");
+        logIni.Set("Fixes", "StockLogThrottle", "0");
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "1", "StockLogThrottle = 0 turns it off");
+        logIni.Set("Fixes", "StockLogThrottle", "1");
+        logEnv.values["OPENSHIM_STOCK_LOG_UNTHROTTLED"] = "1";
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "1", "the env kill switch beats StockLogThrottle = 1");
         Check(!IsCaptureOverrideName("OPENSHIM_TRACE_HITS"), "trace flags are not capture names");
         Check(!IsCaptureOverrideName(nullptr), "null is not a capture name");
     }

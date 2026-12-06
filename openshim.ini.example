@@ -705,6 +705,22 @@ MusicSingleFill = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP
 MusicRefillCatchUp = 1
 
+; The stock BZLogger.txt writes and flushes every line with a synchronous
+; WriteFile on the calling thread, so a mod that repeats one line (a missing
+; mesh, .sdf or sound, several times a second) costs frame time; a 36k-line
+; storm measured 46-69 ms frames. This writes the first copy of a line as
+; before, counts identical repeats for 5 s instead of writing them, and the
+; next copy after that writes "<line> xN in the last Ss (OpenShim rate-limits
+; repeats)" first; any other line written later also writes the counts of
+; repeats whose 5 s have passed. Lines that differ are never merged. The last
+; count held before the game exits or crashes can be lost, as can the count
+; of a line pushed out of the 256-line table. It also covers the
+; LinkCopy "out of copies" throttle (one count every 10 s) and skips the Lua
+; Save() state dump during an OpenShim autosave/QuickSave. Log output only.
+; Accepted: boolean. Default: ON. Client-local; also runs in network games.
+; Env override to disable (beats this key): OPENSHIM_STOCK_LOG_UNTHROTTLED=1
+StockLogThrottle = 1
+
 ; The soundtrack is 48 kHz Ogg Vorbis, and the game creates its DirectSound
 ; buffer at the file's rate. When Windows output runs at another rate (44.1 kHz
 ; is common) DirectSound resamples the stream, and players hear the music
