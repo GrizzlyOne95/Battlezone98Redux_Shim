@@ -105,14 +105,9 @@
 
 namespace BZROpenShim::SunFlash
 {
-    // Call instruction: E8 E8 14 FA FF at 0x004F9FD3.
-    inline constexpr unsigned long kAddFlashCallOpcodeAddr = 0x004F9FD3ul;
-    // The rel32 operand the patch rewrites.
-    inline constexpr unsigned long kAddFlashCallOperandAddr = 0x004F9FD4ul;
-    // ScreenFlash::AddFlash, the stock callee the operand currently selects.
-    inline constexpr unsigned long kScreenFlashAddFlashAddr = 0x0049B4C0ul;
-    // The global ScreenFlash instance the call site loads into ECX.
-    inline constexpr unsigned long kScreenFlashInstanceAddr = 0x0097838Cul;
+    // The call site's rel32 operand (0x004F9FD4 on 2.2.301) is the
+    // "Sun Screen Flash Contribution Hook" patches.json globals entry; the stock callee is the
+    // engine_addresses row ScreenFlashAddFlash.
 
     // Frame offsets inside LensFlare::Render. The thunk is entered before any
     // prologue of ours runs, so EBP still addresses that frame and the
@@ -165,13 +160,13 @@ namespace BZROpenShim::SunFlash
     // on every flash, so a settings-page write takes effect on the next frame.
     void ReloadConfig();
 
-    // Instruction-anchored check that the CALL at kAddFlashCallOpcodeAddr is
-    // still a CALL rel32 resolving to ScreenFlash::AddFlash. Must return true
+    // Instruction-anchored check that the CALL whose rel32 operand sits at
+    // operandAddr is still a CALL rel32 resolving to ScreenFlash::AddFlash. Must return true
     // before the REL32 payload is built; it also captures the stock callee the
     // thunk tail-jumps to. SteamStub decrypts .text in stages, so a Steam
     // install needs the same settle window the other rel32 hooks use; on GOG
     // one attempt is enough.
-    bool VerifyCallSite(int maxAttempts, unsigned delayMs);
+    bool VerifyCallSite(unsigned long operandAddr, int maxAttempts, unsigned delayMs);
     void* ThunkAddress();
 
     // Logs the installed state and the arm the thunk will take.

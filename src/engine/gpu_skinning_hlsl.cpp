@@ -1035,5 +1035,32 @@ namespace BZROpenShim
             result.ok = true;
             return result;
         }
+
+        SchemeSetMismatch FindSchemeSetMismatch(
+            const std::vector<std::vector<uint16_t>>& schemesPerSubEntity, uint16_t scheme)
+        {
+            SchemeSetMismatch result;
+            const size_t count = schemesPerSubEntity.size();
+            size_t having = count;
+            size_t missing = count;
+            for (size_t i = 0; i < count; ++i)
+            {
+                bool present = false;
+                for (const uint16_t candidate : schemesPerSubEntity[i])
+                    present = present || candidate == scheme;
+                if (present && having == count)
+                    having = i;
+                if (!present && missing == count)
+                    missing = i;
+            }
+            if (having < count && missing < count)
+            {
+                result.found = true;
+                result.scheme = scheme;
+                result.having = having;
+                result.missing = missing;
+            }
+            return result;
+        }
     }
 }

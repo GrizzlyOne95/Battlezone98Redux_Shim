@@ -71,9 +71,11 @@ namespace
         Check(RM::kFirstWeaponRingSlot == RM::kFirstQueueRingSlot + RM::kMaxQueueRingSlots &&
                   RM::kFirstRadarRingSlot == RM::kFirstWeaponRingSlot + RM::kMaxWeaponRingSlots &&
                   RM::kFirstMineRingSlot == RM::kFirstRadarRingSlot + RM::kMaxRadarRingSlots &&
-                  RM::kSlotCount == RM::kFirstMineRingSlot + RM::kMaxMineRingSlots,
+                  RM::kFirstSatelliteRingSlot == RM::kFirstMineRingSlot + RM::kMaxMineRingSlots &&
+                  RM::kSlotCount == RM::kFirstSatelliteRingSlot + RM::kMaxSatelliteRingSlots,
               "the range slot ranges follow the queue rings and are disjoint");
-        Check(RM::kSlotCount == 167 + 56, "pool grew by 56 slots (167 with the queue slots, 223 now)");
+        Check(RM::kFirstSatelliteRingSlot == 223 && RM::kMaxSatelliteRingSlots == 48 && RM::kSlotCount == 271,
+              "satellite rings take slots 223-270 (pool 223 -> 271)");
         Check(RM::kMaxArtilleryRings + RM::kMaxWeaponRingSlots + RM::kMaxRadarRingSlots + RM::kMaxMineRingSlots ==
                   kMaxLabelRings,
               "one label ring per ring that can carry a label");
@@ -87,6 +89,33 @@ namespace
                   differs(RM::kMineColour, RM::kRadarColour) && differs(RM::kMineColour, RM::kGoColour) &&
                   differs(RM::kRadarColour, RM::kGoColour) && differs(RM::kDirectFireColour, RM::kRangeColour),
               "the new colours differ from their neighbours");
+    }
+
+    void SatelliteTests()
+    {
+        Check(ClassifyTeam(2, 2, false) == Relation::Own && ClassifyTeam(2, 2, true) == Relation::Own,
+              "the player's team is own whatever FriendP says");
+        Check(ClassifyTeam(0, 1, true) == Relation::Neutral, "team 0 is neutral");
+        Check(ClassifyTeam(3, 1, true) == Relation::Ally && ClassifyTeam(3, 1, false) == Relation::Enemy,
+              "other teams follow FriendP");
+        Check(SatelliteRingShown(Relation::Own, false) && SatelliteRingShown(Relation::Ally, false),
+              "own and allied rings need no detection");
+        Check(!SatelliteRingShown(Relation::Enemy, false) && !SatelliteRingShown(Relation::Neutral, false),
+              "an undetected enemy or neutral is never ringed");
+        Check(SatelliteRingShown(Relation::Enemy, true) && SatelliteRingShown(Relation::Neutral, true),
+              "detected enemies and neutrals are ringed");
+        const Colour own = SatelliteRingColour(Relation::Own), ally = SatelliteRingColour(Relation::Ally),
+                     enemy = SatelliteRingColour(Relation::Enemy), neutral = SatelliteRingColour(Relation::Neutral);
+        Check(own.g > own.r && own.g > own.b, "own is green");
+        Check(ally.b > ally.r && ally.b > ally.g, "allies are blue");
+        Check(enemy.r > enemy.g && enemy.r > enemy.b, "enemies are red");
+        Check(neutral.r == 1.0f && neutral.g == 1.0f && neutral.b == 1.0f, "neutrals are white");
+        for (const Colour& c : {own, ally, enemy, neutral})
+            Check(c.a > 0.0f && c.a < 0.5f, "satellite rings are translucent");
+        Check(Near(SnapSatelliteCentre(3.1f), 4.0f) && Near(SnapSatelliteCentre(-0.9f), 0.0f) &&
+                  Near(SnapSatelliteCentre(100.0f), 100.0f),
+              "centres snap to the 2 m grid");
+        Check(std::isnan(SnapSatelliteCentre(std::nanf(""))), "a NaN centre stays NaN");
     }
 
     void GatingTests()
@@ -233,6 +262,7 @@ int main()
     RadiusTests();
     MineTests();
     LayoutTests();
+    SatelliteTests();
     GatingTests();
     LabelTests();
     return OpenShimTest::ExitCode();

@@ -136,4 +136,76 @@ namespace BZROpenShim::EngineFlameColor
         }
         return 0;
     }
+
+    // Sprite-table names tried, in order, for each texture colour (1..5). The
+    // flame code resolves the first one present; the stress check expects the
+    // handle it uses to name that same first-present candidate. RGB colours
+    // render their first pass through the red manager. Stock (0) and invalid
+    // colours have none.
+    inline const char* const* CandidateNames(int color, size_t& count)
+    {
+        static const char* const blue[] = { "exhaust_b.0", "exhaust_b", "bflame.0", "bflame" };
+        static const char* const red[] = { "exhaust_r.0", "exhaust_r", "rflame.0", "rflame" };
+        static const char* const green[] = { "exhaust_g.0", "exhaust_g", "gflame.0", "gflame" };
+        // Campaign Reimagined's palette-separated variants first; the generic
+        // aliases remain as fallbacks for compatible add-ons.
+        static const char* const orange[] = {
+            "cr_exhaust_cca.0", "cr_exhaust_cca", "exhaust_o.0", "exhaust_o", "oflame.0", "oflame" };
+        static const char* const blackDog[] = {
+            "cr_exhaust_blackdog.0", "cr_exhaust_blackdog", "exhaust_bd.0", "exhaust_bd", "bdflame.0", "bdflame" };
+        if (IsRgb(color))
+            color = 2;
+        switch (color)
+        {
+        case 1: count = sizeof(blue) / sizeof(blue[0]); return blue;
+        case 2: count = sizeof(red) / sizeof(red[0]); return red;
+        case 3: count = sizeof(green) / sizeof(green[0]); return green;
+        case 4: count = sizeof(orange) / sizeof(orange[0]); return orange;
+        case 5: count = sizeof(blackDog) / sizeof(blackDog[0]); return blackDog;
+        }
+        count = 0;
+        return nullptr;
+    }
+
+    // Verdict of one [FLAME-CHECK] line (mode stress / OPENSHIM_ASSERT_JET_FLAMES).
+    // `sprite` is the live sprite-table name at the handle the routed manager
+    // draws with; `expected` is the first candidate present in the live table
+    // (null when none is, where the designed fallback is the stock manager).
+    // A colour-id check alone passed #1124, whose stale blue handle named
+    // exhaust_r.0, so a coloured route passes only when the names agree.
+    struct FlameCheck
+    {
+        int finalColor = 0;
+        int exuColor = 0;
+        int odfColor = Unspecified;
+        bool factionEnabled = false;
+        char faction = 0;
+        bool usedStockManager = false;
+        const char* sprite = nullptr;
+        const char* expected = nullptr;
+    };
+
+    inline bool FlameCheckPasses(const FlameCheck& check)
+    {
+        if (check.finalColor == 0)
+        {
+            const bool overridden = check.exuColor > 0 || check.odfColor != Unspecified;
+            const bool tinted = check.faction == 'a' || check.faction == 'c' || check.faction == 'b';
+            return !(check.factionEnabled && !overridden && tinted);
+        }
+        if (!check.expected)
+            return check.usedStockManager;
+        return check.sprite && Equal(check.sprite, check.expected);
+    }
+
+    // Draw-time validate-on-use of a cached flame handle. `live` is the live
+    // sprite-table name at the handle (null when the handle is outside the
+    // table); `recorded` is the candidate it was resolved from. An unreadable
+    // table is never stale: keep drawing rather than fall back spuriously.
+    inline bool FlameHandleStale(bool tableReadable, const char* live, const char* recorded)
+    {
+        if (!tableReadable || !recorded)
+            return false;
+        return !live || !Equal(live, recorded);
+    }
 }

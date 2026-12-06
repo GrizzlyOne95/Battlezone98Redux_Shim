@@ -172,6 +172,8 @@ namespace
             return TryReadMappedBool(ini, "Fixes", "ThreadScheduling", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_SINGLE_FILL"))
             return TryReadMappedBool(ini, "Fixes", "MusicSingleFill", true, out);
+        if (Equals(name, "OPENSHIM_STOCK_LOG_UNTHROTTLED"))
+            return TryReadMappedBool(ini, "Fixes", "StockLogThrottle", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP"))
             return TryReadMappedBool(ini, "Fixes", "MusicRefillCatchUp", true, out);
 
@@ -258,6 +260,8 @@ namespace
         }
         if (Equals(name, "OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP"))
             return TryReadMappedBool(ini, "General", "MapListLetterJump", true, out);
+        if (Equals(name, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL"))
+            return TryReadMappedBool(ini, "General", "MissionListWheelScroll", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_GLOBAL_FOCUS"))
             return TryReadMappedBool(ini, "General", "MusicGlobalFocus", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROL_SMOOTHING") ||
@@ -422,6 +426,11 @@ namespace
             Equals(name, "BZR_DISABLE_RENDER_SYNC_GUARD"))
         {
             return TryReadMappedBool(ini, "Fixes", "RenderSyncVtableGuard", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_MESH_RETRY_LIMIT") ||
+            Equals(name, "BZR_DISABLE_MESH_RETRY_LIMIT"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "FailedMeshRetryLimit", true, out);
         }
         if (Equals(name, "OPENSHIM_DISABLE_GIVE_WEAPON_NIL_CLEARS_SELECTED") ||
             Equals(name, "BZR_DISABLE_GIVE_WEAPON_NIL_CLEARS_SELECTED"))
@@ -604,6 +613,13 @@ namespace
         // an unset variable (absent key) as on; only a saved 0 turns it off.
         if (Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX"))
             return TryReadMappedBool(ini, "Terrain", "TerrainIceParallax", false, out);
+        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW"))
+            return TryReadMappedBool(ini, "Terrain", "TerrainPaintSelfShadow", false, out);
+        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY"))
+            return TryReadMappedBool(ini, "Terrain", "TerrainPaintCavity", false, out);
+        // A number, read by terrain_native_hd.inl, which treats absent or invalid as off.
+        if (Equals(name, "OPENSHIM_TERRAIN_ANISOTROPY"))
+            return ini(IniFile::Main, "Terrain", "TerrainAnisotropy", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_LIFECYCLE_LOG"))
             return ini(IniFile::Main, "Terrain", "TerrainSemanticLifecycleLog", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_DEBUG"))
@@ -683,6 +699,34 @@ namespace
             Equals(name, "BZR_ENABLE_LOBBY_BAN_BUTTON"))
         {
             return TryReadMappedBool(ini, "Network", "LobbyBanButton", false, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS") ||
+            Equals(name, "BZR_DISABLE_LOBBY_TEAM_BUTTONS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyTeamButtons", true, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") ||
+            Equals(name, "BZR_ENABLE_LOBBY_TEAM_BUTTONS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyTeamButtons", false, out);
+        }
+        // Host toggle for the MP match modifiers (default off). Only the ENABLE_
+        // spelling maps: OPENSHIM_DISABLE_MP_MATCH_MODIFIERS is the install kill
+        // switch and must not follow this key.
+        if (Equals(name, "OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") ||
+            Equals(name, "BZR_ENABLE_MP_MATCH_MODIFIERS"))
+        {
+            return TryReadMappedBool(ini, "Network", "MpMatchModifiers", false, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS") ||
+            Equals(name, "BZR_DISABLE_LOBBY_SHOW_TEAMS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyShowTeams", true, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") ||
+            Equals(name, "BZR_ENABLE_LOBBY_SHOW_TEAMS"))
+        {
+            return TryReadMappedBool(ini, "Network", "LobbyShowTeams", false, out);
         }
         // Persistent per-player mute. Positive key, default ON, so absence keeps
         // the shipped behaviour: a mute is written to mutes.cfg and reapplied on
@@ -771,14 +815,26 @@ namespace EnvConfig
                // turn dumps off.
                Equals(name, "OPENSHIM_DISABLE_CRASH_DUMP") ||
                Equals(name, "BZR_DISABLE_CRASH_DUMP") ||
+               // Same for the stock log throttle kill switch, which predates
+               // [Fixes] StockLogThrottle (ships as 1).
+               Equals(name, "OPENSHIM_STOCK_LOG_UNTHROTTLED") ||
+               // And the failed-mesh retry limit ([Fixes] FailedMeshRetryLimit
+               // ships as 1), so an A/B run can turn it off without the ini.
+               Equals(name, "OPENSHIM_DISABLE_MESH_RETRY_LIMIT") ||
+               Equals(name, "BZR_DISABLE_MESH_RETRY_LIMIT") ||
                // Keep relief harness On/Off controls independent of the saved
                // UI choice, including a flat control with a saved On value.
                Equals(name, "OPENSHIM_TERRAIN_MICRO_RELIEF_TEST") ||
                // A set variable decides live terrain paint either way; the
                // saved [Terrain] TerrainPaintLive choice applies when unset.
                Equals(name, "OPENSHIM_TERRAIN_PAINT_LIVE") ||
-               // Same for ice-only paint parallax ([Terrain] TerrainIceParallax).
-               Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX");
+               // Same for ice-only paint parallax ([Terrain] TerrainIceParallax)
+               // and paint near shading (TerrainPaintSelfShadow, TerrainPaintCavity).
+               Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX") ||
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW") ||
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY") ||
+               // And terrain anisotropy ([Terrain] TerrainAnisotropy).
+               Equals(name, "OPENSHIM_TERRAIN_ANISOTROPY");
     }
 
     bool TryReadFromIni(const char* name, const IniReader& ini, std::string& out)

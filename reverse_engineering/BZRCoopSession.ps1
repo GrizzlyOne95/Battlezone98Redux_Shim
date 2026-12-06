@@ -262,7 +262,10 @@ function New-BZRCoopInstance {
         [IO.File]::WriteAllText($shimIni, $ini)
         # BZRCOOP_INI_SET="Section.Key=Value;..." sets keys in this instance's
         # copy only, for A/B runs on a setting; the install's file is untouched.
-        foreach ($pair in @(($env:BZRCOOP_INI_SET -split ';') | Where-Object { $_ -match '^\s*([^.=]+)\.([^=]+)=(.*)$' })) {
+        # BZRCOOP_INI_SET_C<n> (same format) then applies to client n only
+        # (C0 = host), e.g. a host-only toggle.
+        $perClient = [Environment]::GetEnvironmentVariable("BZRCOOP_INI_SET_C$Index")
+        foreach ($pair in @((@($env:BZRCOOP_INI_SET, $perClient) -join ';' -split ';') | Where-Object { $_ -match '^\s*([^.=]+)\.([^=]+)=(.*)$' })) {
             $null = $pair -match '^\s*([^.=]+)\.([^=]+)=(.*)$'
             Set-BZRCoopIniValue $shimIni $Matches[1].Trim() $Matches[2].Trim() $Matches[3].Trim()
         }

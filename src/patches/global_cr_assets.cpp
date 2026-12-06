@@ -72,12 +72,20 @@ namespace BZROpenShim
             constexpr wchar_t kCrWorkshopIdW[] = L"3686673790";
             constexpr size_t kEnginePathLimit = 0xFF;
 
-            // MP mount builders (same ranges as mod_subfolders.cpp):
-            // FUN_0076A240 (buildMPResources) and FUN_0076B350 (buildSingleMPResource).
-            constexpr uintptr_t kMpBuilderRanges[2][2] = {
-                { 0x0076A240, 0x0076A430 },
-                { 0x0076B350, 0x0076B7A0 }
-            };
+            // The MP mount builders (same rows as mod_subfolders.cpp), as [start, next function) ranges bound from
+            // patches.json (MpBuildResources/-End, MpBuildSingleResource/-End).
+            uint32_t g_MpBuilderRanges[2][2] = {};
+
+            bool BindMpBuilderRanges(const char* feature)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "MpBuildResources", &g_MpBuilderRanges[0][0] },
+                    { "MpBuildResourcesEnd", &g_MpBuilderRanges[0][1] },
+                    { "MpBuildSingleResource", &g_MpBuilderRanges[1][0] },
+                    { "MpBuildSingleResourceEnd", &g_MpBuilderRanges[1][1] },
+                };
+                return HookEngine::BindEngineRows(feature, rows);
+            }
 
             // MSVC120 (VS2013) std::string ABI: 16-byte SSO buffer or const char*
             // pointer at +0x00, size at +0x10, capacity at +0x14 (24 bytes total).
@@ -142,11 +150,13 @@ namespace BZROpenShim
             };
 
             // VfsScanSources (0x008279C0):
-            //   push ebp / mov ebp,esp / push -1 / push 0x00865162 (10 bytes)
+            //   push ebp / mov ebp,esp / push -1 / push <SEH handler> (10 bytes;
+            //   the handler address, bytes 6-9, is not compared)
             constexpr size_t kVfsScanPatchLen = 10;
             constexpr uint8_t kVfsScanStock[kVfsScanPatchLen] = {
-                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x62, 0x51, 0x86, 0x00
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC
             };
+            constexpr GuardSkip kVfsScanSkip = { 6, 4 };
 
             using FnClearOverlays = void(__thiscall*)(void* archiveThis);
             using FnAddOverlay = void(__thiscall*)(void* archiveThis, int priority, const Msvc120StdString* path);
@@ -185,7 +195,7 @@ namespace BZROpenShim
 
             bool CallerIsMpBuilder(uintptr_t retAddr) noexcept
             {
-                for (const auto& range : kMpBuilderRanges)
+                for (const auto& range : g_MpBuilderRanges)
                 {
                     if (retAddr >= range[0] && retAddr < range[1])
                         return true;
@@ -387,6 +397,9 @@ namespace BZROpenShim
             {
                 if (g_HooksInstalled)
                     return true;
+                // The MP-builder ranges keep CR assets out of MP; without them, stand down.
+                if (!BindMpBuilderRanges("Global CR assets"))
+                    return false;
 
                 const uintptr_t clearAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveClearOverlays");
                 const uintptr_t addAddr = HookEngine::ResolveNamedAddress("Ogre76ArchiveAddOverlay");
@@ -410,7 +423,7 @@ namespace BZROpenShim
 
                 if (!ExpectedBytesMatchAt(clearAddr, kClearOverlaysStock, sizeof(kClearOverlaysStock)) ||
                     !ExpectedBytesMatchAt(rebuildAddr, kVfsRebuildStock, sizeof(kVfsRebuildStock)) ||
-                    !ExpectedBytesMatchAt(scanAddr, kVfsScanStock, sizeof(kVfsScanStock)))
+                    !ExpectedBytesMatchAt(scanAddr, kVfsScanStock, sizeof(kVfsScanStock), kVfsScanSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent,
                              "Prologue byte verification failed; standing down");
@@ -444,7 +457,7 @@ namespace BZROpenShim
                 if (!InstallInlineDetour32(
                         g_VfsScanDetour, scanAddr,
                         reinterpret_cast<void*>(&Detour_VfsScanSources),
-                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock)))
+                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock), nullptr, kVfsScanSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsScanSources");
                     return false;

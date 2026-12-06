@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include "test_check.h"
 
@@ -166,6 +167,17 @@ namespace
         Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_BAN_BUTTON") == "1", "ENABLE_ name reads the key as written");
         Check(Mapped(ini, "OPENSHIM_DISABLE_LOBBY_BAN_BUTTON") == "0", "DISABLE_ name reads it inverted");
 
+        ini.Set("Network", "LobbyTeamButtons", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS") == "1", "team buttons ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_DISABLE_LOBBY_TEAM_BUTTONS") == "0", "team buttons DISABLE_ reads inverted");
+        ini.Set("Network", "MpMatchModifiers", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") == "1", "match modifiers ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_ENABLE_MP_MATCH_MODIFIERS") == "1", "match modifiers BZR_ alias reads as written");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MP_MATCH_MODIFIERS") == "<none>", "match modifiers kill switch is not mapped");
+        ini.Set("Network", "LobbyShowTeams", "yes");
+        Check(Mapped(ini, "OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") == "1", "show teams ENABLE_ reads as written");
+        Check(Mapped(ini, "BZR_DISABLE_LOBBY_SHOW_TEAMS") == "0", "show teams DISABLE_ reads inverted");
+
         // A missing ChunkMeshes key means off, not "unmapped" (which read as on).
         Check(Mapped(ini, "OPENSHIM_DISABLE_CHUNK_MESH_PROXY") == "1", "missing ChunkMeshes key disables chunk meshes");
 
@@ -250,6 +262,16 @@ namespace
         Check(Mapped(ini, "OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP") == "1", "MapListLetterJump = 0 reads as DISABLE=1");
         ini.Set("General", "MapListLetterJump", "1");
         Check(Mapped(ini, "OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP") == "0", "MapListLetterJump = 1 reads as DISABLE=0");
+
+        // MissionListWheelScroll: inverted switch.
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "<none>",
+              "unset MissionListWheelScroll keeps the code default");
+        ini.Set("General", "MissionListWheelScroll", "0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "1",
+              "MissionListWheelScroll = 0 reads as DISABLE=1");
+        ini.Set("General", "MissionListWheelScroll", "1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "0",
+              "MissionListWheelScroll = 1 reads as DISABLE=0");
 
         // PathBlockFaces: inverted switch, trace from [Diagnostics].
         Check(Mapped(ini, "OPENSHIM_DISABLE_PATH_BLOCK_FACES") == "<none>", "unset PathBlockFaces keeps the code default");
@@ -464,6 +486,33 @@ namespace
         dumpEnv.values["OPENSHIM_DISABLE_CRASH_DUMP"] = "";
         dumpEnv.values["BZR_DISABLE_CRASH_DUMP"] = "1";
         Check(Lookup("BZR_DISABLE_CRASH_DUMP", &dumpIni, dumpEnv) == "1", "the BZR_ alias wins too");
+
+        // Stock log throttle: [Fixes] StockLogThrottle ships on; the old env
+        // kill switch still wins, and an absent key leaves the throttle on.
+        FakeIni logIni;
+        FakeEnv logEnv;
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "<unset>", "absent StockLogThrottle leaves it on");
+        logIni.Set("Fixes", "StockLogThrottle", "1");
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "0", "StockLogThrottle = 1 keeps it on");
+        logIni.Set("Fixes", "StockLogThrottle", "0");
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "1", "StockLogThrottle = 0 turns it off");
+        logIni.Set("Fixes", "StockLogThrottle", "1");
+        logEnv.values["OPENSHIM_STOCK_LOG_UNTHROTTLED"] = "1";
+        Check(Lookup("OPENSHIM_STOCK_LOG_UNTHROTTLED", &logIni, logEnv) == "1", "the env kill switch beats StockLogThrottle = 1");
+
+        // Failed-mesh retry limit: [Fixes] FailedMeshRetryLimit ships on; the
+        // env kill switch (either name) beats the ini.
+        FakeIni meshIni;
+        FakeEnv meshEnv;
+        Check(Lookup("OPENSHIM_DISABLE_MESH_RETRY_LIMIT", &meshIni, meshEnv) == "<unset>", "absent FailedMeshRetryLimit leaves it on");
+        meshIni.Set("Fixes", "FailedMeshRetryLimit", "1");
+        Check(Lookup("OPENSHIM_DISABLE_MESH_RETRY_LIMIT", &meshIni, meshEnv) == "0", "FailedMeshRetryLimit = 1 keeps it on");
+        meshIni.Set("Fixes", "FailedMeshRetryLimit", "0");
+        Check(Lookup("OPENSHIM_DISABLE_MESH_RETRY_LIMIT", &meshIni, meshEnv) == "1", "FailedMeshRetryLimit = 0 turns it off");
+        Check(Lookup("BZR_DISABLE_MESH_RETRY_LIMIT", &meshIni, meshEnv) == "1", "the BZR_ name reads the same key");
+        meshIni.Set("Fixes", "FailedMeshRetryLimit", "1");
+        meshEnv.values["OPENSHIM_DISABLE_MESH_RETRY_LIMIT"] = "1";
+        Check(Lookup("OPENSHIM_DISABLE_MESH_RETRY_LIMIT", &meshIni, meshEnv) == "1", "the env kill switch beats FailedMeshRetryLimit = 1");
         Check(!IsCaptureOverrideName("OPENSHIM_TRACE_HITS"), "trace flags are not capture names");
         Check(!IsCaptureOverrideName(nullptr), "null is not a capture name");
     }
@@ -525,6 +574,42 @@ namespace
         Check(Lookup(name, &ini, env) == "<unset>", "invalid ice value is not mapped (reader defaults on)");
     }
 
+    void TestTerrainPaintShadingPrecedence()
+    {
+        for (const auto& [name, key] : {std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_SELF_SHADOW", "TerrainPaintSelfShadow"},
+                                        std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_CAVITY", "TerrainPaintCavity"}})
+        {
+            FakeIni ini;
+            FakeEnv env;
+            Check(IsCaptureOverrideName(name), "paint shading env is a capture override");
+            Check(Lookup(name, &ini, env) == "<unset>", "absent paint shading key is not mapped (off)");
+            ini.Set("Terrain", key, "1");
+            Check(Lookup(name, &ini, env) == "1", "saved On enables paint shading");
+            env.values[name] = "0";
+            Check(Lookup(name, &ini, env) == "0", "env 0 overrides saved On");
+            env.values.clear();
+            ini.Set("Terrain", key, "0");
+            Check(Lookup(name, &ini, env) == "0", "saved Off disables paint shading");
+            ini.Set("Terrain", key, "invalid");
+            Check(Lookup(name, &ini, env) == "<unset>", "invalid paint shading value does not opt in");
+        }
+    }
+
+    // The number passes through verbatim; the reader in terrain_native_hd.inl
+    // parses and range-checks it.
+    void TestTerrainAnisotropyPrecedence()
+    {
+        const char* name = "OPENSHIM_TERRAIN_ANISOTROPY";
+        FakeIni ini;
+        FakeEnv env;
+        Check(IsCaptureOverrideName(name), "terrain anisotropy env is a capture override");
+        Check(Lookup(name, &ini, env) == "<unset>", "absent terrain anisotropy key is not mapped");
+        ini.Set("Terrain", "TerrainAnisotropy", "16");
+        Check(Lookup(name, &ini, env) == "16", "saved terrain anisotropy passes through");
+        env.values[name] = "0";
+        Check(Lookup(name, &ini, env) == "0", "env overrides saved terrain anisotropy");
+    }
+
     void TestEmptyNamesPassThrough()
     {
         FakeIni ini;
@@ -580,6 +665,8 @@ int main()
     TestTerrainReliefUiAndHarnessPrecedence();
     TestTerrainPaintLivePrecedence();
     TestTerrainIceParallaxPrecedence();
+    TestTerrainPaintShadingPrecedence();
+    TestTerrainAnisotropyPrecedence();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 

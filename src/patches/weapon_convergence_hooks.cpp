@@ -10,6 +10,7 @@
 #include "memory_access.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "weapon_convergence.h"
 
 #include <Windows.h>
@@ -1309,9 +1310,13 @@ namespace BZROpenShim
         g_SmartReticleRangeOwnedByBridge = true;
         g_SmartReticleRange = clamped;
         RefreshSmartReticleRangeState();
-        Log(L"[MISSIONHOOK] smart-reticle range requested=%.3f applied=%.3f (exu/lua, mp-honored)\n",
-            static_cast<double>(range),
-            static_cast<double>(clamped));
+        static LogRateLimit s_RangeLog;
+        unsigned dropped = 0;
+        if (s_RangeLog.Allow(GetTickCount64(), 10000, dropped))
+            Log(L"[MISSIONHOOK] smart-reticle range requested=%.3f applied=%.3f (exu/lua, mp-honored) (%u repeats suppressed)\n",
+                static_cast<double>(range),
+                static_cast<double>(clamped),
+                dropped);
         float effective = 0.0f;
         return TryReadSmartReticleRange(effective) && effective == clamped;
     }

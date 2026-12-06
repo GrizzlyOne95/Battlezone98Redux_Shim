@@ -295,7 +295,9 @@ Three recipe-level settings vary the ground past what one tile can show:
   floor under the surface slides against it. Needs the full material form.
   A pack with ice layers is gated by the `TerrainIceParallax` setting (Visual Effects,
   "Ice Depth", on by default) and is always off in multiplayer; when gated off
-  it loses all parallax, not just the ice part. Packs without `iceLayers` keep
+  it loses all parallax, not just the ice part (the pixel shader is built from
+  the gated pack since the near-shading change; before it, only the domain
+  shader saw the gate). Packs without `iceLayers` keep
   the old behaviour. The log says `[TERRAIN-PAINT] ice parallax on|off reason=`.
   Written as `paint.iceLayers`; in a live recipe each layer sets it with `ice` (0..1).
   Europa A/B (setting off left, on right; CR misn12, `iceLayers` 1,0,0,1,0,0.5,0,0):
@@ -304,6 +306,53 @@ Three recipe-level settings vary the ground past what one tile can show:
 
 The baked per-layer `craters` above repeat with the tile; the procedural field
 replaces them where detile is wanted (the Moon dust layers).
+
+### Near shading
+
+Two player settings (Options > OpenShim > Visual Effects; `[Terrain]`, off by
+default, restart required) shade the paint's fine relief close to the camera.
+They are not pack data: any full-material pack gets them, from the same
+per-layer height and `heightMeters`. Both run in the lit triplanar pass only, on
+the top projection, at full strength to 20 m view depth and gone by 30 m.
+
+- `TerrainPaintSelfShadow` (Terrain Self-Shadow): from the pixel (after
+  parallax) a ray climbs toward light 0 when it is directional (the sun) over
+  1 m of ground in 8 steps bunched near the start. It reads every present
+  layer's fine height minus its 1.25 m mip, the part the displaced vertices do
+  not carry, and the narrowest clearance angle gives a soft factor on the sun's
+  diffuse and specular (`OpenShimPaintSunShadow`). Unlike parallax it is never
+  ice-only. That relief is only centimetres (Ganymede's ice layer: 1.4 cm
+  standard deviation at `heightMeters` 0.5), which shades about 1 % of the
+  ground under a 35-degree sun, so the march sees it 4x taller: about 15 % at
+  35 degrees and 6 % at 50 (offline, on the pack's own height).
+- `TerrainPaintCavity` (Terrain Cavity Shading): ground below its own 0.5 m mip
+  darkens the paint colour by up to 30 %, reached 6 % of the layer height down,
+  so most hollows take a few percent and the deepest tenth over 10 %
+  (`OpenShimPaintCavity`).
+
+Cost (RTX-class GPU, 3840x2160, Ganymede cockpit view, VSync off): both on
+adds about 0.2-0.3 ms per frame (4.3-4.5 ms to 4.4-4.8 ms), up to about 1 ms
+with the camera low over the ground. The 8-layer terrain pixel shader grows from
+156 KB to 175 KB and compiles about 0.6 s slower cold; the relief sum is a
+`[loop]` because unrolling it cost another 2.5 s.
+
+The log says `[TERRAIN-PAINT] near shading self-shadow=on|off cavity=on|off`.
+`OPENSHIM_TERRAIN_PAINT_SELF_SHADOW` and `OPENSHIM_TERRAIN_PAINT_CAVITY`, when
+set, override the keys.
+
+### Anisotropic filtering
+
+`[Terrain] TerrainAnisotropy` (ini only, default 0, restart required, visual
+only): 0 leaves terrain on the global filtering the video option picks (16x
+only at the top setting, trilinear otherwise). 2..16 sets anisotropic min/mag
+filtering with that max anisotropy on the HD pass units 0..3 (diffuse, detail,
+normal, specular) and the appended paint control unit, never the shadow units.
+It is applied where the HD material is bound, so it needs HD Terrain Tiles;
+restore copies the backup material's filtering back. The log says
+`[TERRAIN-HD] anisotropy N`. Live stills (2026-12-06, Moon misn02, 16 against
+0) show the far ground band sharper at grazing views (about 7 % of those
+pixels change visibly). `OPENSHIM_TERRAIN_ANISOTROPY`, when set, overrides
+the key.
 
 ### Erosion masks
 

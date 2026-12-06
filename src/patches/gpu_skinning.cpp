@@ -33,12 +33,14 @@
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "dx11_enhanced_refraction_mesh_assets.h"
 #include "gpu_skinning_hlsl.h"
 #include "live_object_gate.h"
 #include "memory_access.h"
 #include "ogre_entity_liveness.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "tracked_vehicle_class.h"
 
 #include <Windows.h>
@@ -158,6 +160,8 @@ namespace BZROpenShim
             FnPtrAt16 getTechnique = nullptr;
             FnBool techniqueSupported = nullptr;
             FnU16 techniqueSchemeIndex = nullptr;
+            // Optional: only names the scheme in a reject message.
+            FnStringRef techniqueSchemeName = nullptr;
             FnU16 techniqueLodIndex = nullptr;
             FnU16 getNumPasses = nullptr;
             FnPtrAt16 getPass = nullptr;
@@ -251,6 +255,7 @@ namespace BZROpenShim
             BonesUniformMissing,
             TechniqueLostSupport,
             HardwareNotEnabled,
+            SchemeSetMismatch,
             Count,
         };
 
@@ -279,6 +284,7 @@ namespace BZROpenShim
             case Reject::BonesUniformMissing: return "bones-uniform-missing";
             case Reject::TechniqueLostSupport: return "technique-lost-support";
             case Reject::HardwareNotEnabled: return "hardware-not-enabled";
+            case Reject::SchemeSetMismatch: return "scheme-set-mismatch";
             default: return "?";
             }
         }
@@ -508,6 +514,7 @@ namespace BZROpenShim
             o.getTechnique = ResolveOgreProc<FnPtrAt16>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
             o.techniqueSupported = ResolveOgreProc<FnBool>("?isSupported@Technique@Ogre@@QBE_NXZ");
             o.techniqueSchemeIndex = ResolveOgreProc<FnU16>("?_getSchemeIndex@Technique@Ogre@@QBEGXZ");
+            o.techniqueSchemeName = ResolveOgreProc<FnStringRef>("?getSchemeName@Technique@Ogre@@QBEABV" OS_STR "XZ");
             o.techniqueLodIndex = ResolveOgreProc<FnU16>("?getLodIndex@Technique@Ogre@@QBEGXZ");
             o.getNumPasses = ResolveOgreProc<FnU16>("?getNumPasses@Technique@Ogre@@QBEGXZ");
             o.getPass = ResolveOgreProc<FnPtrAt16>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
@@ -1631,6 +1638,52 @@ namespace BZROpenShim
             return weightType - kVetFloat1 + 1;
         }
 
+        // Scheme indices of a material's supported techniques, deduplicated.
+        std::vector<uint16_t> SupportedSchemes(void* material)
+        {
+            std::vector<uint16_t> schemes;
+            const uint16_t techniques = g_ogre.getNumTechniques(material);
+            for (uint16_t t = 0; t < techniques; ++t)
+            {
+                void* technique = g_ogre.getTechnique(material, t);
+                if (!technique || !g_ogre.techniqueSupported(technique))
+                    continue;
+                const uint16_t scheme = g_ogre.techniqueSchemeIndex(technique);
+                bool seen = false;
+                for (const uint16_t known : schemes)
+                    seen = seen || known == scheme;
+                if (!seen)
+                    schemes.push_back(scheme);
+            }
+            return schemes;
+        }
+
+        // Index of the scheme named `name` among the materials' supported
+        // techniques, by Technique::getSchemeName; false when no technique
+        // carries it or the export is missing (the check then stands down).
+        bool FindSchemeIndex(const std::vector<void*>& materials, const char* name, uint16_t& index)
+        {
+            if (!g_ogre.techniqueSchemeName)
+                return false;
+            for (void* material : materials)
+            {
+                const uint16_t techniques = g_ogre.getNumTechniques(material);
+                for (uint16_t t = 0; t < techniques; ++t)
+                {
+                    void* technique = g_ogre.getTechnique(material, t);
+                    if (!technique || !g_ogre.techniqueSupported(technique))
+                        continue;
+                    const std::string* scheme = g_ogre.techniqueSchemeName(technique);
+                    if (scheme && *scheme == name)
+                    {
+                        index = g_ogre.techniqueSchemeIndex(technique);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         bool EntityEligible(void* entity, ConversionError& error)
         {
             if (!g_ogre.entityInitialised(entity))
@@ -1707,6 +1760,10 @@ namespace BZROpenShim
                 const CloneRecord* clone;
             };
             std::vector<Pending> pending;
+            // The skinned material each sub-entity will draw with, and the
+            // stock name it came from, for the per-scheme agreement check.
+            std::vector<void*> skinnedMaterials(count, nullptr);
+            std::vector<std::string> sourceNames(count);
             for (uint32_t i = 0; i < count; ++i)
             {
                 void* sub = g_ogre.entitySubEntity(entity, i);
@@ -1718,7 +1775,11 @@ namespace BZROpenShim
                 }
                 const std::string currentName = NameOf(current->rep);
                 if (!record.clones[i].empty() && currentName == record.clones[i])
+                {
+                    skinnedMaterials[i] = current->rep;
+                    sourceNames[i] = record.originals[i];
                     continue;
+                }
                 if (StartsWith(currentName, kCloneRoot))
                 {
                     // Another entity's clone, or one from an earlier mission.
@@ -1739,6 +1800,29 @@ namespace BZROpenShim
                 record.surfaceBases[i] = clone->cloneName;
                 record.weights[i] = weights;
                 pending.push_back({ sub, clone });
+                skinnedMaterials[i] = clone->clone.rep;
+                sourceNames[i] = currentName;
+            }
+
+            // Ogre's hardware answer is per scheme (see the file header): a
+            // glow technique on one sub-entity while another has none puts
+            // the entity on blend-less data in glow (the game's listener
+            // answers the miss with unskinned Glow/Null), and the skinned
+            // glow pass then throws per draw. en-* misses stay skinned
+            // through OpenShim's fallback, so only glow is compared.
+            uint16_t glow = 0;
+            if (FindSchemeIndex(skinnedMaterials, "glow", glow))
+            {
+                std::vector<std::vector<uint16_t>> schemes(count);
+                for (uint32_t i = 0; i < count; ++i)
+                    schemes[i] = SupportedSchemes(skinnedMaterials[i]);
+                const GpuSkinning::SchemeSetMismatch mismatch = GpuSkinning::FindSchemeSetMismatch(schemes, glow);
+                if (mismatch.found)
+                {
+                    error = { Reject::SchemeSetMismatch,
+                        "scheme glow on " + sourceNames[mismatch.having] + " missing on " + sourceNames[mismatch.missing] };
+                    return false;
+                }
             }
 
             for (const Pending& item : pending)
@@ -1768,6 +1852,23 @@ namespace BZROpenShim
                     return false;
             }
             return true;
+        }
+
+        // The DX11 Enhanced refraction mesh method has this Entity on its
+        // cloak material for now and restores the recorded names (these
+        // clones, if converted) itself; converting or reverting it here
+        // would fight that swap every frame.
+        bool EntityOnRefractionMaterial(void* entity)
+        {
+            const uint32_t count = g_ogre.entitySubEntityCount(entity);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                void* sub = g_ogre.entitySubEntity(entity, i);
+                const SharedPtr* current = sub ? g_ogre.subEntityMaterial(sub) : nullptr;
+                if (current && current->rep && RefractionMeshAssets::IsRefractionMaterialName(NameOf(current->rep)))
+                    return true;
+            }
+            return false;
         }
 
         void CountReject(void* entity, const ConversionError& error)
@@ -1870,7 +1971,7 @@ namespace BZROpenShim
                                 AdoptSurfaceVariantNow(entity,change.index,change.before.c_str(),change.after.c_str());
                         }
                         g_scanStage = "on-clones";
-                        if (EntityOnClones(entity, converted->second))
+                        if (EntityOnClones(entity, converted->second) || EntityOnRefractionMaterial(entity))
                             continue;
                         g_scanStage = "reconvert";
                         // The game re-assigned a material since last frame:
@@ -1906,6 +2007,9 @@ namespace BZROpenShim
                     }
 
                     g_scanStage = "convert";
+                    // Not rejected: converted once the refraction swap ends.
+                    if (EntityOnRefractionMaterial(entity))
+                        continue;
                     EntityRecord record;
                     ConversionError error;
                     if (ConvertEntity(entity, record, error))
@@ -2238,7 +2342,12 @@ namespace BZROpenShim
         g_loggedRejects.clear();
         g_frame = 0;
         g_active.store(true, std::memory_order_release);
-        LogShimA(LogLevel::Info, kComponent, "[GPUSKIN] enabled for mission generation %u", g_generation);
+        // Lobby-preview scene rebuilds re-enable this many times a second.
+        static LogRateLimit s_EnableLog;
+        unsigned dropped = 0;
+        if (s_EnableLog.Allow(GetTickCount64(), 5000, dropped))
+            LogShimA(LogLevel::Info, kComponent, "[GPUSKIN] enabled for mission generation %u (%u earlier generations not logged)",
+                     g_generation, dropped);
     }
 
     // A material owner may clone an already-skinned material to change only

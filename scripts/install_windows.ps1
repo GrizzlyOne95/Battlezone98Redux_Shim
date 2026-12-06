@@ -447,6 +447,16 @@ function Get-ArtifactSet {
     if (-not (Test-Path -LiteralPath $patches)) {
         $patches = Join-Path $Root "patches.json"
     }
+    # Optional: bundles released before early_addresses.ini existed carry DLLs
+    # that do not read it, and the one-liner pairs this script from main with
+    # the latest release.
+    $early = Join-Path $Root "scripts\early_addresses.ini"
+    if (-not (Test-Path -LiteralPath $early)) {
+        $early = Join-Path $Root "early_addresses.ini"
+    }
+    if (-not (Test-Path -LiteralPath $early)) {
+        $early = $null
+    }
     $ini = Join-Path $Root "openshim.ini"
     $net = Join-Path $Root "net.ini"
 
@@ -481,6 +491,7 @@ function Get-ArtifactSet {
         Loader = $loader
         Plugin = $plugin
         Patches = $patches
+        EarlyAddresses = $early
         Ini = $ini
         Net = $net
         RenderSource = $render
@@ -949,6 +960,7 @@ try {
     $loaderDll = $artifacts.Loader
     $pluginDll = $artifacts.Plugin
     $patches = $artifacts.Patches
+    $earlyAddresses = $artifacts.EarlyAddresses
     $openshimIni = $artifacts.Ini
     $netIni = $artifacts.Net
 
@@ -956,6 +968,7 @@ try {
     if ($loaderDll) { Assert-Hash -FilePath $loaderDll -Expected $hashes["bzloader.dll"] }
     if ($pluginDll) { Assert-Hash -FilePath $pluginDll -Expected $hashes["openshim.dll"] }
     Assert-Hash -FilePath $patches -Expected $hashes["patches.json"]
+    if ($earlyAddresses) { Assert-Hash -FilePath $earlyAddresses -Expected $hashes["early_addresses.ini"] }
     Assert-Hash -FilePath $openshimIni -Expected $hashes["openshim.ini"]
     Assert-Hash -FilePath $netIni -Expected $hashes["net.ini"]
 
@@ -1035,6 +1048,7 @@ try {
             Backup-ThenCopy -Source $pluginDll -Dest (Join-Path $gameDir "plugins\openshim.dll") -Stamp $stamp -OnlyIfDifferent:$onlyChanged
         }
         Backup-ThenCopy -Source $patches -Dest (Join-Path $gameDir "openshim\patches.json") -Stamp $stamp -OnlyIfDifferent:$onlyChanged
+        if ($earlyAddresses) { Backup-ThenCopy -Source $earlyAddresses -Dest (Join-Path $gameDir "openshim\early_addresses.ini") -Stamp $stamp -OnlyIfDifferent:$onlyChanged }
         Deploy-PlayerIni -Source $openshimIni -GameDir $gameDir -Stamp $stamp -Reset $resetIni
         $netTarget = Join-Path $gameDir "net.ini"
         if ($onlyChanged -and (Test-Path -LiteralPath $netTarget -PathType Leaf)) {

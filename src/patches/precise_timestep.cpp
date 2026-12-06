@@ -21,10 +21,24 @@
 // own dt comes out as N (N+1 if the millisecond ticks in between). Frame
 // captures that take seconds to write then still play back smoothly.
 // See reverse_engineering/notes/frame_hitch_va_measurement_20261020.md.
+//
+// [SinglePlayer] GameSpeed (0.25..4, default 1.0 = inert) scales game time
+// through the same previous-clock global: each frame the real interval
+// (clock now - previous clock) times the speed, plus the carried fraction
+// (GameSpeedPolicy::Step), becomes the dt SetLoopTimes measures, so the
+// integer game clocks and the float steps agree. A step that would pass the
+// engine's 200 ms clamp is capped there and the excess dropped, so below
+// 5*speed fps (20 fps at 4x, 10 fps at 2x) the game simply runs slower
+// than asked rather than taking longer steps or catching up later. Slow
+// motion at a very high frame rate waits for a whole game millisecond.
+// Single player only, in a live mission (the shell and loading keep real
+// time); the capture step wins over it, and PreciseTimestep's float rewrite
+// stands aside while it runs. Pause is the engine's: it zeroes dt itself.
 
 #include "precise_timestep.h"
 
 #include "bzr_hooks_internal.h"
+#include "game_speed_policy.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "shim_log.h"
@@ -35,6 +49,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 
 namespace BZROpenShim
 {
@@ -90,6 +105,23 @@ namespace BZROpenShim
         bool g_Enabled = false;
         std::atomic<bool> g_Active{false};
 
+        // [SinglePlayer] GameSpeed in thousandths (GameSpeedPolicy::kUnity =
+        // 1.0x, inert), and the single-player half of its gate.
+        std::atomic<uint32_t> g_SpeedMilli{GameSpeedPolicy::kUnity};
+        std::atomic<bool> g_SpeedAllowed{false};
+        bool g_HookInstalled = false;
+        bool g_SpeedClockBound = false;
+        // Main thread only.
+        double g_SpeedRemainder = 0.0;
+        // The configured speed the wrapper last saw, and whether the last
+        // frame was scaled.
+        uint32_t g_SeenSpeedMilli = GameSpeedPolicy::kUnity;
+        bool g_LastFrameScaled = false;
+        double g_StatRealMs = 0.0;
+        uint64_t g_StatGameMs = 0;
+        uint32_t g_StatClampedFrames = 0;
+        constexpr double kSpeedLogIntervalMs = 5000.0;
+
         uint64_t ReadQpc()
         {
             LARGE_INTEGER value{};
@@ -134,14 +166,101 @@ namespace BZROpenShim
             return *reinterpret_cast<T*>(static_cast<uintptr_t>(address));
         }
 
+        void FlushSpeedStats()
+        {
+            if (g_StatRealMs > 0.0 && g_SeenSpeedMilli != GameSpeedPolicy::kUnity)
+                LogShimA(LogLevel::Info, kComponent,
+                         "[GameSpeed] %.2fx: %llu game ms in %.0f real ms = %.3fx (%u frames capped at %u ms)",
+                         g_SeenSpeedMilli / 1000.0, static_cast<unsigned long long>(g_StatGameMs),
+                         g_StatRealMs, static_cast<double>(g_StatGameMs) / g_StatRealMs,
+                         g_StatClampedFrames, GameSpeedPolicy::kEngineClampMs);
+            g_StatRealMs = 0.0;
+            g_StatGameMs = 0;
+            g_StatClampedFrames = 0;
+        }
+
+        // A change of the configured speed (the options menu) flushes the rate
+        // log and restarts the carried fraction. A frame that merely is not
+        // scaled (player object briefly absent at death or respawn, shell,
+        // loading) holds both.
+        void NoteConfiguredSpeed(uint32_t speed)
+        {
+            if (speed == g_SeenSpeedMilli)
+                return;
+            FlushSpeedStats();
+            LogShimA(LogLevel::Info, kComponent, "[GameSpeed] wrapper now %.2fx (was %.2fx)",
+                     speed / 1000.0, g_SeenSpeedMilli / 1000.0);
+            g_SeenSpeedMilli = speed;
+            g_SpeedRemainder = 0.0;
+        }
+
+        // One frame at `speed`: SetLoopTimes measures (clock now - previous
+        // clock), so setting the previous clock to (now - game ms) makes its
+        // own integer dt, game clocks and float steps all come out scaled.
+        void RunScaledFrame(uint32_t speed)
+        {
+            auto& lastClock = At<uint32_t>(g_LastClockMs);
+            const uint32_t previous = lastClock;
+            uint32_t now = g_ClockMs();
+            GameSpeedPolicy::StepResult step = GameSpeedPolicy::Step(now - previous, speed, g_SpeedRemainder);
+            // Under a game millisecond so far: wait as the engine's own spin
+            // does. Bounded in case the clock stops.
+            for (int spins = 0; step.gameMs == 0; ++spins)
+            {
+                if (spins >= 1000)
+                {
+                    step.gameMs = 1;
+                    break;
+                }
+                Sleep(1);
+                now = g_ClockMs();
+                step = GameSpeedPolicy::Step(now - previous, speed, g_SpeedRemainder);
+            }
+            lastClock = now - step.gameMs;
+            g_RealSetLoopTimes();
+            const uint32_t engineMs = At<uint32_t>(g_Globals.clampedMs);
+            GameSpeedPolicy::ChargeOvershoot(step.gameMs, engineMs, speed, g_SpeedRemainder);
+
+            // PreciseTimestep restarts from a clean interval when 1x returns.
+            const uint64_t qpc = ReadQpc();
+            if (g_LastQpc != 0)
+                g_StatRealMs += static_cast<double>(qpc - g_LastQpc) * g_QpcToMs;
+            g_LastQpc = qpc;
+            g_DebtMs = 0.0;
+            g_LastPrecise = false;
+
+            g_StatGameMs += engineMs;
+            if (step.clamped)
+                ++g_StatClampedFrames;
+            if (g_StatRealMs >= kSpeedLogIntervalMs)
+                FlushSpeedStats();
+        }
+
         void __cdecl SetLoopTimesHook()
         {
             if (g_CaptureStepMs != 0)
             {
+                // The test-only capture step wins over GameSpeed.
                 if (Hooks::IsSinglePlayerSession() && At<uint8_t>(g_Globals.isNetGame) == 0)
                     At<uint32_t>(g_LastClockMs) = g_ClockMs() - g_CaptureStepMs;
                 g_RealSetLoopTimes();
                 g_LastPrecise = false;
+                return;
+            }
+
+            const uint32_t speed = g_SpeedMilli.load(std::memory_order_relaxed);
+            const bool scaled = speed != GameSpeedPolicy::kUnity && g_SpeedClockBound &&
+                                g_SpeedAllowed.load(std::memory_order_relaxed) &&
+                                At<uint8_t>(g_Globals.isNetGame) == 0 && Hooks::SatelliteWorldIsLive();
+            NoteConfiguredSpeed(speed);
+            // The last QPC stamp can be from before a load; drop it on entry so
+            // neither the rate log nor PreciseTimestep measures across the gap.
+            if (scaled != g_LastFrameScaled)
+                g_LastQpc = 0;
+            g_LastFrameScaled = scaled;
+            if (scaled)
+            {
+                RunScaledFrame(speed);
                 return;
             }
 
@@ -213,6 +332,22 @@ namespace BZROpenShim
             return static_cast<uint32_t>(value);
         }
 
+        // [SinglePlayer] GameSpeed in thousandths; absent or invalid = 1.0x.
+        uint32_t ReadGameSpeedSetting()
+        {
+            uint32_t speed = GameSpeedPolicy::kUnity;
+            std::string text;
+            if (TryGetUserConfigString(Hooks::kUserConfigSinglePlayerSection, "GameSpeed", text) &&
+                !GameSpeedPolicy::ParseSpeed(text.c_str(), speed))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[GameSpeed] [SinglePlayer] GameSpeed=\"%s\" ignored (accepted 0.25 to 4); using 1.0",
+                         text.c_str());
+                speed = GameSpeedPolicy::kUnity;
+            }
+            return speed;
+        }
+
         bool BindCaptureClock()
         {
             g_ClockMs = reinterpret_cast<FnClockMs>(static_cast<uintptr_t>(
@@ -240,7 +375,31 @@ namespace BZROpenShim
     {
         void RefreshPreciseTimestepState()
         {
-            g_Active.store(g_Enabled && IsSinglePlayerSession(), std::memory_order_relaxed);
+            const bool singlePlayer = IsSinglePlayerSession();
+            g_Active.store(g_Enabled && singlePlayer, std::memory_order_relaxed);
+            g_SpeedAllowed.store(singlePlayer, std::memory_order_relaxed);
+        }
+
+        void ReloadGameSpeedConfig()
+        {
+            const uint32_t speed = ReadGameSpeedSetting();
+            const uint32_t previous = g_SpeedMilli.exchange(speed, std::memory_order_relaxed);
+            if (speed == GameSpeedPolicy::kUnity)
+            {
+                if (previous != speed)
+                    LogShimA(LogLevel::Info, kComponent, "[GameSpeed] set to 1.0x (inert)");
+                return;
+            }
+            if (!g_HookInstalled)
+                LogShimA(LogLevel::Info, kComponent,
+                         "[GameSpeed] %.2fx takes effect after a restart (the frame wrapper is not installed)",
+                         speed / 1000.0);
+            else if (!g_SpeedClockBound)
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[GameSpeed] %.2fx unavailable: the SetLoopTimes clock did not bind", speed / 1000.0);
+            else if (previous != speed)
+                LogShimA(LogLevel::Info, kComponent,
+                         "[GameSpeed] set to %.2fx (single-player missions only)", speed / 1000.0);
         }
     }
 
@@ -248,19 +407,24 @@ namespace BZROpenShim
     {
         const bool precise = ReadEnabledSetting();
         uint32_t captureStepMs = ReadCaptureStepMs();
+        g_SpeedMilli.store(ReadGameSpeedSetting(), std::memory_order_relaxed);
+        const bool speedSet = g_SpeedMilli.load(std::memory_order_relaxed) != GameSpeedPolicy::kUnity;
         if (!precise)
             LogShimA(LogLevel::Info, kComponent, "[PreciseTimestep] disabled by [Fixes] PreciseTimestep = 0");
-        if (!precise && captureStepMs == 0)
+        if (!precise && captureStepMs == 0 && !speedSet)
             return;
         if (!BindGlobals())
         {
             LogShimA(LogLevel::Warn, kComponent, "[PreciseTimestep] stands down: globals unresolved");
             return;
         }
-        if (captureStepMs != 0 && !BindCaptureClock())
+        // GameSpeed can be switched on later from the options menu, so the
+        // clock is bound whenever the wrapper goes in.
+        const bool clockBound = BindCaptureClock();
+        if (!clockBound)
         {
             LogShimA(LogLevel::Warn, kComponent,
-                     "[CaptureStep] stands down: clock 0x%08X or last-clock global 0x%08X unresolved",
+                     "[CaptureStep/GameSpeed] stand down: clock 0x%08X or last-clock global 0x%08X unresolved",
                      static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_ClockMs)), g_LastClockMs);
             captureStepMs = 0;
             if (!precise)
@@ -281,6 +445,7 @@ namespace BZROpenShim
         g_QpcToMs = 1000.0 / static_cast<double>(frequency.QuadPart);
         g_RealSetLoopTimes = reinterpret_cast<FnSetLoopTimes>(static_cast<uintptr_t>(target));
         g_CaptureStepMs = captureStepMs;
+        g_SpeedClockBound = clockBound;
         g_Enabled = precise;
         Hooks::RefreshPreciseTimestepState();
         if (!Hooks::RedirectCallTarget(callSite, target, reinterpret_cast<uintptr_t>(&SetLoopTimesHook)))
@@ -290,9 +455,15 @@ namespace BZROpenShim
                      callSite, target);
             g_Enabled = false;
             g_CaptureStepMs = 0;
+            g_SpeedClockBound = false;
             Hooks::RefreshPreciseTimestepState();
             return;
         }
+        g_HookInstalled = true;
+        if (g_SpeedMilli.load(std::memory_order_relaxed) != GameSpeedPolicy::kUnity)
+            LogShimA(LogLevel::Info, kComponent, "[GameSpeed] %.2fx in single-player missions%s",
+                     g_SpeedMilli.load(std::memory_order_relaxed) / 1000.0,
+                     g_CaptureStepMs != 0 ? " (the capture step wins while it runs)" : "");
         if (g_CaptureStepMs != 0)
             LogShimA(LogLevel::Info, kComponent,
                      "[CaptureStep] enabled: every frame advances game time by %u ms (single player; "
@@ -300,6 +471,11 @@ namespace BZROpenShim
         if (precise)
             LogShimA(LogLevel::Info, kComponent,
                      "[PreciseTimestep] enabled: frame call 0x%08X -> wrapper (single player only)", callSite);
+    }
+
+    uint32_t GameSpeedMilli()
+    {
+        return g_SpeedMilli.load(std::memory_order_relaxed);
     }
 
     bool ReadTimestepSample(TimestepSample& out)

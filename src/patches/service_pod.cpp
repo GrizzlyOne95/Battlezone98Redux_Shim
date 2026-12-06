@@ -3,6 +3,7 @@
 #include "bzr_hooks_internal.h"
 #include "bzr_object_layout.h"
 #include "hook_engine.h"
+#include "os_version_handshake.h"
 #include "service_pod_policy.h"
 #include "shim_log.h"
 #include "tracked_vehicle_physics.h"
@@ -86,6 +87,17 @@ namespace BZROpenShim
         uintptr_t g_HealthPowerupVtable = 0;
         uint8_t* g_Thunks = nullptr;
         void* g_ServicePodVtable[kHealthPowerupVtableSlots + 1] = {};
+        // Stock HealthPowerup CanGivePower/GivePower (__thiscall, ret 4). In a
+        // multiplayer session without the OpenShim MP gate lift, a servicepod
+        // behaves exactly like a stock repairkit.
+        using FnPowerSlot = bool(__thiscall*)(void*, void*);
+        FnPowerSlot g_StockCanGivePower = nullptr;
+        FnPowerSlot g_StockGivePower = nullptr;
+
+        bool ServicePodActiveInSession()
+        {
+            return Hooks::IsSinglePlayerSession() || OsVersionHandshake::MpGateLiftActive();
+        }
 
         bool g_Installed = false;
         bool g_InstallAttempted = false;
@@ -324,6 +336,8 @@ namespace BZROpenShim
 
         bool __fastcall ServicePodCanGivePowerHook(void* thisPtr, void* /*edx*/, void* target)
         {
+            if (!ServicePodActiveInSession())
+                return g_StockCanGivePower(thisPtr, target);
             bool needsHealth = false;
             bool needsAmmo = false;
             float healthUp = 0.0f;
@@ -333,6 +347,8 @@ namespace BZROpenShim
 
         bool __fastcall ServicePodGivePowerHook(void* thisPtr, void* /*edx*/, void* target)
         {
+            if (!ServicePodActiveInSession())
+                return g_StockGivePower(thisPtr, target);
             bool needsHealth = false;
             bool needsAmmo = false;
             float healthUp = 0.0f;
@@ -513,6 +529,8 @@ namespace BZROpenShim
                 FlushInstructionCache(GetCurrentProcess(), g_Thunks, kHealthPowerupVtableSlots * kThunkStride);
             }
 
+            g_StockCanGivePower = reinterpret_cast<FnPowerSlot>(stock[1 + kCanGivePowerSlot]);
+            g_StockGivePower = reinterpret_cast<FnPowerSlot>(stock[1 + kGivePowerSlot]);
             g_ServicePodVtable[0] = stock[0];
             for (size_t i = 0; i < kHealthPowerupVtableSlots; ++i)
                 g_ServicePodVtable[1 + i] = g_Thunks + i * kThunkStride;
@@ -583,7 +601,8 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_BuildClassDetour, buildClassAddr,
                 reinterpret_cast<void*>(&HealthPowerupClassBuildClassHook),
-                sizeof(kBuildClassPrologue), kBuildClassPrologue, sizeof(kBuildClassPrologue)))
+                sizeof(kBuildClassPrologue), kBuildClassPrologue, sizeof(kBuildClassPrologue),
+                reinterpret_cast<void* volatile*>(&g_OriginalBuildClass)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour HealthPowerupClass::BuildClass at 0x%08X",
                 static_cast<unsigned>(buildClassAddr));
@@ -593,7 +612,8 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_CtorDetour, ctorAddr,
                 reinterpret_cast<void*>(&HealthPowerupCtorHook),
-                sizeof(kCtorPrologue), kCtorPrologue, sizeof(kCtorPrologue)))
+                sizeof(kCtorPrologue), kCtorPrologue, sizeof(kCtorPrologue),
+                reinterpret_cast<void* volatile*>(&g_OriginalCtor)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour HealthPowerup::ctor at 0x%08X",
                 static_cast<unsigned>(ctorAddr));

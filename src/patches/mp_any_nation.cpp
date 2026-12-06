@@ -31,9 +31,17 @@
 //
 // Host only: the button is shown only for the lobby owner (record+0xB0) and the click
 // handler re-checks it. Clients take the host's value from the lobby.
+//
+// The three detours are shared (include/mp_lobby_data.h): the match modifiers
+// (mp_match_modifiers.cpp) publish and read their own key through the same
+// hooks, so they are installed by LobbyData::EnsureHooks whether or not the
+// Any Nation toggle itself is on. The Any Nation logic in them runs only once
+// the toggle is installed.
 
 #include "mp_any_nation.h"
 #include "mp_faction_restrict.h"
+#include "mp_lobby_data.h"
+#include "mp_match_modifiers.h"
 #include "bool_token.h"
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
@@ -97,9 +105,12 @@ constexpr uint32_t kWidgetLabelCell = 0x14C;  // SettingButton left text label (
 constexpr uint32_t kLobbyIdOffset   = 0x10;   // record+0x10 (FUN_0073D020:46)
 constexpr uint32_t kScreenSvcOffset = 0x1BC;  // cUI_Multiplayer_Create+0x1BC (FUN_0079B880 disasm 0x79b8b8)
 constexpr uint32_t kScreenAnyNationWidget = 0x1A0; // param_1[0x68] (FUN_00796880:308)
-constexpr uint32_t kScreenSingleton = 0x0094555C;  // what the callback thunks load (0x795D70)
+// The staging-screen singleton slot (0x0094555C on 2.2.301), taken from the
+// cmp operand of the button thunk 0x00795D70 (row LobbyScreenSlotRead, bound
+// by LobbyData::EnsureHooks). 0 until then: every screen read returns null.
+constexpr uint32_t kScreenSlotOperand = 5;
+std::atomic<uint32_t> g_ScreenSlot{0};
 
-constexpr uint8_t kCallbackStock[10] = { 0x68, 0x70, 0x5D, 0x79, 0x00, 0x68, 0x70, 0x5D, 0x79, 0x00 };
 constexpr uint8_t kPrologue[10] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68 /* + imm32 */ };
 
 std::atomic<bool> g_Installed{false};
@@ -109,7 +120,7 @@ std::atomic<int>  g_LastRead{-1};      // last value read from the lobby (-1 = n
 std::atomic<void*> g_HostScreen{nullptr}; // screen HostSync has already finished
 
 uint32_t g_AddrRecord = 0, g_AddrSetText = 0, g_AddrPublish = 0;
-uint32_t g_AddrRead = 0, g_AddrCtor = 0, g_AddrCallbacks = 0;
+uint32_t g_AddrRead = 0, g_AddrCtor = 0, g_AddrCallbacks = 0, g_AddrNullsub = 0;
 
 InlineDetour32 g_PublishDetour, g_ReadDetour, g_CtorDetour;
 void* volatile g_PublishTramp = nullptr;
@@ -289,14 +300,18 @@ void ReadAfter(void* svc, void* info);
 uintptr_t __fastcall PublishDetour(void* svc, void* edx)
 {
     const uintptr_t r = g_PublishTramp ? reinterpret_cast<FnVoidSvc>(g_PublishTramp)(svc, edx) : 0;
-    PublishFor(svc);
+    if (g_Installed.load())
+        PublishFor(svc);
+    MatchModifiers::OnLobbyPublish(svc);
     return r;
 }
 
 uintptr_t __fastcall ReadDetour(void* svc, void* edx, void* info, void* arg2)
 {
     const uintptr_t r = g_ReadTramp ? reinterpret_cast<FnReadDetour>(g_ReadTramp)(svc, edx, info, arg2) : 0;
-    ReadAfter(svc, info);
+    if (g_Installed.load())
+        ReadAfter(svc, info);
+    MatchModifiers::OnLobbyRead(svc, info);
     return r;
 }
 
@@ -319,7 +334,10 @@ void* SafeScreenField(void** outSvc, uint32_t widgetOffset, void** outWidget)
 {
     __try
     {
-        void* screen = *reinterpret_cast<void**>(kScreenSingleton);
+        const uint32_t slot = g_ScreenSlot.load(std::memory_order_acquire);
+        if (!slot)
+            return nullptr;
+        void* screen = *reinterpret_cast<void**>(static_cast<uintptr_t>(slot));
         if (screen)
         {
             *outSvc = *reinterpret_cast<void**>(static_cast<uint8_t*>(screen) + kScreenSvcOffset);
@@ -371,6 +389,9 @@ uintptr_t __fastcall CtorDetour(void* self, void* edx, void* arg1)
     const uintptr_t r = g_CtorTramp ? reinterpret_cast<FnCtor>(g_CtorTramp)(self, edx, arg1) : 0;
     if (!self)
         return r;
+    MatchModifiers::OnLobbyScreenBuilt();
+    if (!g_Installed.load())
+        return r;
     g_LastRead.store(-1);
     g_HostScreen.store(nullptr);
     LogShimA(LogLevel::Info, kComponent, "[ANYNATION] lobby screen built (screen=%p); owner decided at first lobby data", self);
@@ -420,6 +441,8 @@ void __cdecl AnyNationClick()
     }
 }
 
+std::atomic<int> g_HooksState{0}; // 0 = not tried, 1 = installed, -1 = failed
+
 } // namespace
 
 bool IsEnabled()
@@ -443,32 +466,28 @@ void InstallAnyNationToggleIfPossible()
     }
 
     const HookEngine::EngineRow rows[] = {
-        { "AnyNationLobbyRecord", &g_AddrRecord },
         { "AnyNationWidgetSetText", &g_AddrSetText },
-        { "AnyNationLobbyPublish", &g_AddrPublish },
-        { "AnyNationLobbyRead", &g_AddrRead },
-        { "AnyNationScreenCtor", &g_AddrCtor },
         { "AnyNationButtonCallbacks", &g_AddrCallbacks },
+        { "LobbyScreenSlotRead", &g_AddrNullsub },
     };
     if (!HookEngine::BindEngineRows("AnyNation", rows))
         return;
 
-    // The callback site must still be the two nullsub pushes.
-    if (!ExpectedBytesMatchAt(g_AddrCallbacks, kCallbackStock, sizeof(kCallbackStock)))
+    // The callback site must still be the two nullsub pushes (push imm32 of the
+    // LobbyScreenSlotRead thunk, twice).
+    uint8_t callbackStock[10] = { 0x68, 0, 0, 0, 0, 0x68, 0, 0, 0, 0 };
+    std::memcpy(callbackStock + 1, &g_AddrNullsub, 4);
+    std::memcpy(callbackStock + 6, &g_AddrNullsub, 4);
+    if (!ExpectedBytesMatchAt(g_AddrCallbacks, callbackStock, sizeof(callbackStock)))
     {
         LogShimA(LogLevel::Warn, kComponent, "[ANYNATION] button callback bytes not stock at 0x%08X; standing down",
                  g_AddrCallbacks);
         return;
     }
 
-    if (!InstallInlineDetour32(g_PublishDetour, g_AddrPublish, reinterpret_cast<void*>(&PublishDetour), 5,
-                               kPrologue, 5, &g_PublishTramp) ||
-        !InstallInlineDetour32(g_ReadDetour, g_AddrRead, reinterpret_cast<void*>(&ReadDetour), 5,
-                               kPrologue, 5, &g_ReadTramp) ||
-        !InstallInlineDetour32(g_CtorDetour, g_AddrCtor, reinterpret_cast<void*>(&CtorDetour), 5,
-                               kPrologue, 5, &g_CtorTramp))
+    if (!LobbyData::EnsureHooks())
     {
-        LogShimA(LogLevel::Warn, kComponent, "[ANYNATION] a detour failed to install; toggle partly installed, publish/read may be inert");
+        LogShimA(LogLevel::Warn, kComponent, "[ANYNATION] lobby-data hooks not installed; Any Nation toggle stands down");
         return;
     }
 
@@ -490,3 +509,116 @@ void InstallAnyNationToggleIfPossible()
 }
 
 }} // namespace BZROpenShim::AnyNation
+
+namespace BZROpenShim { namespace LobbyData {
+
+using namespace BZROpenShim::AnyNation;
+
+bool EnsureHooks()
+{
+    const int state = g_HooksState.load();
+    if (state != 0)
+        return state > 0;
+    uint32_t slotRead = 0;
+    const HookEngine::EngineRow rows[] = {
+        { "AnyNationLobbyRecord", &g_AddrRecord },
+        { "AnyNationLobbyPublish", &g_AddrPublish },
+        { "AnyNationLobbyRead", &g_AddrRead },
+        { "AnyNationScreenCtor", &g_AddrCtor },
+        { "LobbyScreenSlotRead", &slotRead },
+    };
+    if (!HookEngine::BindEngineRows("LobbyData", rows))
+    {
+        g_HooksState.store(-1);
+        return false;
+    }
+    // The row's guard pinned the operand bytes; read the slot from the code.
+    g_ScreenSlot.store(*reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(slotRead + kScreenSlotOperand)),
+                       std::memory_order_release);
+    if (!InstallInlineDetour32(g_PublishDetour, g_AddrPublish, reinterpret_cast<void*>(&PublishDetour), 5,
+                               kPrologue, 5, &g_PublishTramp) ||
+        !InstallInlineDetour32(g_ReadDetour, g_AddrRead, reinterpret_cast<void*>(&ReadDetour), 5,
+                               kPrologue, 5, &g_ReadTramp) ||
+        !InstallInlineDetour32(g_CtorDetour, g_AddrCtor, reinterpret_cast<void*>(&CtorDetour), 5,
+                               kPrologue, 5, &g_CtorTramp))
+    {
+        LogShimA(LogLevel::Warn, kComponent, "[LOBBYDATA] a detour failed to install; publish/read may be inert");
+        g_HooksState.store(-1);
+        return false;
+    }
+    g_HooksState.store(1);
+    LogShimA(LogLevel::Info, kComponent, "[LOBBYDATA] hooks installed: publish=0x%08X read=0x%08X ctor=0x%08X",
+             g_AddrPublish, g_AddrRead, g_AddrCtor);
+    return true;
+}
+
+bool HooksReady()
+{
+    return g_HooksState.load() > 0;
+}
+
+bool IsHost(void* svc)
+{
+    return HooksReady() && SafeIsHost(svc);
+}
+
+void* OwnGameLobbyId(void* svc)
+{
+    if (!HooksReady() || !svc)
+        return nullptr;
+    void* record = SafeRecord(svc);
+    if (!record)
+        return nullptr;
+    void* lobbyId = static_cast<uint8_t*>(record) + kLobbyIdOffset;
+    return IsGameLobby(svc, lobbyId) ? lobbyId : nullptr;
+}
+
+void* CurrentGameLobbyId(void* svc, void* info)
+{
+    if (!HooksReady() || !svc || !info || !IsCurrentLobby(svc, info))
+        return nullptr;
+    void* lobbyId = static_cast<uint8_t*>(info) + kLobbyIdOffset;
+    return IsGameLobby(svc, lobbyId) ? lobbyId : nullptr;
+}
+
+bool ReadKey(void* svc, void* lobbyId, const char* key, char* out, unsigned outLen, bool& present)
+{
+    present = false;
+    if (!svc || !lobbyId || !key || !out || outLen == 0 || std::strlen(key) > 15)
+        return false;
+    const RawStr k = MakeRaw(key);
+    if (!SafeLobbyRead(svc, lobbyId, &k, out, outLen, &present))
+        return false;
+    if (present && out[0] == 0)
+        present = false; // an empty value is the same as no key
+    return true;
+}
+
+bool WriteKey(void* svc, void* lobbyId, const char* key, const char* value)
+{
+    if (!svc || !lobbyId || !key || !value || std::strlen(key) > 15 || std::strlen(value) > 15)
+        return false;
+    const RawStr k = MakeRaw(key);
+    const RawStr v = MakeRaw(value);
+    return SafeLobbyWrite(svc, lobbyId, &k, &v);
+}
+
+void* LiveScreen(void** svcOut)
+{
+    void* svc = nullptr;
+    void* unused = nullptr;
+    void* screen = SafeScreenField(&svc, kScreenAnyNationWidget, &unused);
+    if (svcOut)
+        *svcOut = screen ? svc : nullptr;
+    return screen;
+}
+
+void Republish(void* svc)
+{
+    if (!HooksReady() || !svc || !g_AddrPublish)
+        return;
+    __try { reinterpret_cast<FnVoidSvc>(g_AddrPublish)(svc, nullptr); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
+}} // namespace BZROpenShim::LobbyData

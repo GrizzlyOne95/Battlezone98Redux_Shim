@@ -2,6 +2,7 @@
 #include "hud_feedback_policy.h"
 #include "hud_color_policy.h"
 #include "bzr_hooks.h"
+#include "career_accuracy.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_object_layout.h"
 #include "bzr_options_ui.h"
@@ -11,6 +12,7 @@
 #include "hud_visibility.h"
 #include "kill_ticker.h"
 #include "local_damage.h"
+#include "mp_match_modifiers.h"
 #include "openshim_events.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -345,6 +347,19 @@ namespace BZROpenShim::HudFeedback
             __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
         }
 
+        // Career accuracy: is this team friendly to the local player? Asked
+        // only for a recorded shot; no relation row means same-team only.
+        bool AccuracyTeamAllied(int team) noexcept
+        {
+            if (!g_relationReady || !g_BzrFn_GetPlayerHandle) return false;
+            __try
+            {
+                void* const player = GameObjectFromHandleGog(g_BzrFn_GetPlayerHandle());
+                return player && reinterpret_cast<TeamRelation>(g_friendTeam)(player, team);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
         DamageContext BeforeDamage(void* receiver, void* damage, KillTicker::DamageKind kind) noexcept
         {
             DamageContext context;
@@ -450,15 +465,60 @@ namespace BZROpenShim::HudFeedback
             }
         }
 
+        // MP match modifiers (#1107): DAMAGE::value (+0x0C, pinned by the
+        // MpModsDamageValueRead row) is scaled once per DAMAGE while it is in
+        // flight and restored afterwards, since the caller may reuse it for
+        // the next splash receiver. A nested call with the same DAMAGE
+        // (Building forwards through slot 0x38) is not scaled again; a nested
+        // call with another DAMAGE (a chain explosion) is. Game thread only;
+        // ResetMission clears the list in case an SEH unwind skipped a
+        // destructor.
+        constexpr int kMaxScaledDamage = 8;
+        void* g_scaledDamage[kMaxScaledDamage] = {};
+        int g_scaledDamageCount = 0;
+        class MatchDamageScale
+        {
+        public:
+            explicit MatchDamageScale(void* damage)
+            {
+                if (!damage || g_scaledDamageCount >= kMaxScaledDamage) return;
+                for (int i = 0; i < g_scaledDamageCount; ++i)
+                    if (g_scaledDamage[i] == damage) return;
+                const float k = MatchModifiers::DamageEntryScale();
+                if (k == 1.0f) return;
+                g_scaledDamage[g_scaledDamageCount++] = damage;
+                m_value = reinterpret_cast<float*>(static_cast<uint8_t*>(damage) + 0x0C);
+                m_before = *m_value;
+                *m_value = m_before * k;
+            }
+            ~MatchDamageScale()
+            {
+                if (!m_value) return;
+                *m_value = m_before;
+                if (g_scaledDamageCount > 0) --g_scaledDamageCount;
+            }
+            MatchDamageScale(const MatchDamageScale&) = delete;
+            MatchDamageScale& operator=(const MatchDamageScale&) = delete;
+        private:
+            float* m_value = nullptr;
+            float m_before = 0.0f;
+        };
+
         template<size_t Index>
         uint32_t __fastcall DamageHook(void* receiver, void*, void* damage, uint32_t argument)
         {
             auto address = g_originalDamage[Index].load(std::memory_order_acquire);
             while (!address) { YieldProcessor(); address = g_originalDamage[Index].load(std::memory_order_acquire); }
             const auto original = reinterpret_cast<Damage>(address);
+            // Scaled before the HUD's before-sample so its confirmation sees
+            // the value the engine applies.
+            const MatchDamageScale matchScale(damage);
             // Command-fade wake on producer damage; receiver is the
             // distributedObject subobject, complete object at -0x18.
             if (receiver) ContextualHud::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18);
+            // Career accuracy: powerups are not targets.
+            if constexpr (Index != 3)
+                if (receiver) CareerAccuracy::NoteDamage(static_cast<const uint8_t*>(receiver) - 0x18, damage);
             const DamageContext context = BeforeDamage(receiver, damage, static_cast<KillTicker::DamageKind>(Index));
             if constexpr (Index == 1)
             {
@@ -498,6 +558,7 @@ namespace BZROpenShim::HudFeedback
                 };
                 g_relationReady = HookEngine::BindEngineRows("Kill ticker team filter", relationRows);
             }
+            CareerAccuracy::SetTeamRelation(AccuracyTeamAllied);
             void* const hooks[] = {reinterpret_cast<void*>(DamageHook<0>), reinterpret_cast<void*>(DamageHook<1>),
                 reinterpret_cast<void*>(DamageHook<2>), reinterpret_cast<void*>(DamageHook<3>)};
             static const uint8_t expected[4][9] = {
@@ -599,6 +660,11 @@ namespace BZROpenShim::HudFeedback
         return ok && (!kills || killsReady);
     }
 
+    bool DamageEntryReady()
+    {
+        return g_damageReady.load(std::memory_order_acquire);
+    }
+
     const char* UnavailableReason()
     {
         return !IsCompatibleGameVersion()
@@ -616,7 +682,10 @@ namespace BZROpenShim::HudFeedback
         // The command fade's producer-damage wake and the localized damage
         // scorch need the damage adapters alone (no event subscription, no
         // reticle draw).
-        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage();
+        const bool production = ContextualHud::WantsProductionDamage() || LocalDamage::WantsDamage() ||
+            CareerAccuracy::WantsDamage() || MatchModifiers::WantsDamageEntry();
+        // Shots count only once the damage adapters can credit their hits.
+        if (g_damageReady.load(std::memory_order_acquire)) CareerAccuracy::Tick();
         if (!needsReticle && !kills && !production) return;
         const Settings settings = ReadSettings();
         if (!IsCompatibleGameVersion()) return;
@@ -648,8 +717,10 @@ namespace BZROpenShim::HudFeedback
 
     void ResetMission() noexcept
     {
+        g_scaledDamageCount = 0;
         StockReticleFx::Invalidate();
         KillTicker::ResetMission();
+        CareerAccuracy::ResetMission();
         AcquireSRWLockExclusive(&g_stateLock);
         g_pulse.Reset();
         g_incoming.Reset();

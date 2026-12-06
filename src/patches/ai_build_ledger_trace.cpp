@@ -29,6 +29,7 @@
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "patcher.h"
+#include "producer_start_build_hook.h"
 #include "shim_log.h"
 
 #include <windows.h>
@@ -47,11 +48,11 @@ namespace BZROpenShim
             constexpr int kReservedSlotsPerTeam = 0x20;    // FUN_00690870 pool
             constexpr unsigned kMaxLogLines = 20000;
             constexpr ULONGLONG kDumpIntervalMs = 10000;
-            constexpr uintptr_t kBuildCallerLo = 0x006A4230; // Build_ConstructUnit .. Build_ConstructBuild
-            constexpr uintptr_t kBuildCallerHi = 0x006A4500;
+            // Build_ConstructUnit .. end of Build_ConstructBuild; bound in InstallHooks.
+            uint32_t g_BuildCallerLo = 0xFFFFFFFF;
+            uint32_t g_BuildCallerHi = 0;
 
             using FnConstruction = void(__cdecl*)(int team, int prereq);
-            using FnStartBuild = unsigned(__fastcall*)(void* self, void* edx, void* typeInfo);
             using FnCostOfObject = unsigned(__cdecl*)(unsigned type);
 
             // AI struct (*(AiTeamTable) + team*4) layout, from FUN_00692990 / 00692BA0 /
@@ -71,7 +72,6 @@ namespace BZROpenShim
 
             // Prologues from the shipping exe; the rows in patches.json pin the same bytes.
             const uint8_t kConstructionPrologue[6] = { 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08 };
-            const uint8_t kStartBuildPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
             const uint8_t kCostOfObjectPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
 
             bool g_ConfigRead = false;
@@ -91,10 +91,8 @@ namespace BZROpenShim
 
             InlineDetour32 g_BeginDetour;
             InlineDetour32 g_EndDetour;
-            InlineDetour32 g_StartBuildDetour;
             FnConstruction g_OrigBegin = nullptr;
             FnConstruction g_OrigEnd = nullptr;
-            FnStartBuild g_OrigStartBuild = nullptr;
 
             unsigned g_LinesLogged = 0;
             bool g_CapNoted = false;
@@ -186,12 +184,13 @@ namespace BZROpenShim
                 LogCall('E', team, prereq, caller);
             }
 
-            unsigned __fastcall StartBuildHook(void* self, void* edx, void* typeInfo)
+            // Observer on the shared Producer::StartBuild detour
+            // (producer_start_build_hook.cpp), which TechBuilding also uses.
+            void StartBuildObserved(void* self, void* typeInfo, uintptr_t c, unsigned result)
             {
-                void* const caller = _ReturnAddress();
-                const unsigned result = g_OrigStartBuild(self, edx, typeInfo);
-                const uintptr_t c = reinterpret_cast<uintptr_t>(caller);
-                if ((result & 0xFF) == 0 && c >= kBuildCallerLo && c < kBuildCallerHi && LineBudget())
+                if (!g_Installed)
+                    return;
+                if ((result & 0xFF) == 0 && c >= g_BuildCallerLo && c < g_BuildCallerHi && LineBudget())
                 {
                     // +0x300 = producer's current build (non-zero means already busy).
                     const uint32_t busy = self ? *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(self) + 0x300) : 0;
@@ -200,7 +199,6 @@ namespace BZROpenShim
                         static_cast<unsigned>(reinterpret_cast<uintptr_t>(typeInfo)),
                         busy, static_cast<unsigned>(c), ReadTick());
                 }
-                return result;
             }
 
             void DumpTeam(int team)
@@ -306,11 +304,16 @@ namespace BZROpenShim
 
             bool InstallHooks()
             {
-                uint32_t fnBegin = 0, fnEnd = 0, fnStartBuild = 0;
+                const HookEngine::EngineRow rangeRows[] = {
+                    { "AiBuildConstructUnit", &g_BuildCallerLo },
+                    { "AiBuildConstructBuildEnd", &g_BuildCallerHi },
+                };
+                if (!HookEngine::BindEngineRows("AI build ledger trace", rangeRows))
+                    return false;
+                uint32_t fnBegin = 0, fnEnd = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "AIBuildConstructionBegin", &fnBegin },
                     { "AIBuildConstructionEnd", &fnEnd },
-                    { "ProducerStartBuild", &fnStartBuild },
                     { "AiConstructionCounts", &g_CountsAddr },
                     { "AiConstructionAllocated", &g_AllocatedAddr },
                     { "AiTeamData", &g_ControlAddr },
@@ -329,8 +332,7 @@ namespace BZROpenShim
                     return false;
 
                 if (!ExpectedBytesMatchAt(fnBegin, kConstructionPrologue, sizeof(kConstructionPrologue)) ||
-                    !ExpectedBytesMatchAt(fnEnd, kConstructionPrologue, sizeof(kConstructionPrologue)) ||
-                    !ExpectedBytesMatchAt(fnStartBuild, kStartBuildPrologue, sizeof(kStartBuildPrologue)))
+                    !ExpectedBytesMatchAt(fnEnd, kConstructionPrologue, sizeof(kConstructionPrologue)))
                 {
                     Log(L"[AIBUILD] Hook site bytes do not match this build; trace stands down\n");
                     return false;
@@ -349,9 +351,11 @@ namespace BZROpenShim
                 ok = ok && InstallInlineDetour32(g_EndDetour, fnEnd, reinterpret_cast<void*>(EndHook),
                                                  sizeof(kConstructionPrologue), kConstructionPrologue, sizeof(kConstructionPrologue),
                                                  reinterpret_cast<void* volatile*>(&g_OrigEnd));
-                ok = ok && InstallInlineDetour32(g_StartBuildDetour, fnStartBuild, reinterpret_cast<void*>(StartBuildHook),
-                                                 sizeof(kStartBuildPrologue), kStartBuildPrologue, sizeof(kStartBuildPrologue),
-                                                 reinterpret_cast<void* volatile*>(&g_OrigStartBuild));
+                // StartBuild failures come from the shared detour; the
+                // observer stays quiet until g_Installed is set.
+                ok = ok && InstallProducerStartBuildHook();
+                if (ok)
+                    SetProducerStartBuildObserver(&StartBuildObserved);
                 if (!ok)
                 {
                     // Detours that did install keep forwarding to their trampolines;

@@ -88,6 +88,12 @@ namespace BZROpenShim::QuickSave
                    GetTickCount64() - g_lastTickMs.load(std::memory_order_relaxed) <= kTickFreshMs;
         }
 
+        void QueueRequest(LONG request)
+        {
+            g_requestTickMs.store(GetTickCount64(), std::memory_order_relaxed);
+            g_request.store(request, std::memory_order_release);
+        }
+
         // True when the message must be dropped.
         bool FilterKeyMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         {
@@ -110,11 +116,7 @@ namespace BZROpenShim::QuickSave
             if (action == Action::Pass)
                 return false;
             if (action == Action::SwallowRequestSave || action == Action::SwallowRequestLoad)
-            {
-                g_requestTickMs.store(GetTickCount64(), std::memory_order_relaxed);
-                g_request.store(action == Action::SwallowRequestSave ? kSave : kLoad,
-                                std::memory_order_release);
-            }
+                QueueRequest(action == Action::SwallowRequestSave ? kSave : kLoad);
             return true;
         }
 
@@ -352,6 +354,11 @@ namespace BZROpenShim::QuickSave
     bool IsEnabled()
     {
         return g_enabled.load(std::memory_order_relaxed);
+    }
+
+    void Request(bool save)
+    {
+        QueueRequest(save ? kSave : kLoad);
     }
 
     void Tick()

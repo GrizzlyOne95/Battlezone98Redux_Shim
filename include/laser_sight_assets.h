@@ -18,6 +18,8 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+
+#include "ogre_program_tag.h"
 #include <vector>
 
 namespace BZROpenShim::LaserSight
@@ -165,6 +167,8 @@ namespace BZROpenShim::LaserSight
 
     inline std::string MaterialScript()
     {
+        const std::string vs_lasersight = OgreProgramName("openshim_lasersight_vs", ShaderSource());
+        const std::string ps_lasersight = OgreProgramName("openshim_lasersight_ps", ShaderSource());
         const std::string states =
             "            lighting off\n"
             "            scene_blend add\n"
@@ -180,7 +184,7 @@ namespace BZROpenShim::LaserSight
             "                filtering trilinear\n"
             "            }\n";
         return std::string(kAssetMarker) + " v1: LaserSight beam material (generated; do not edit).\n"
-            "vertex_program openshim_lasersight_vs hlsl\n"
+            "vertex_program " + vs_lasersight + " hlsl\n"
             "{\n"
             "    source " + kShaderFile + "\n"
             "    target vs_4_0\n"
@@ -193,7 +197,7 @@ namespace BZROpenShim::LaserSight
             "    }\n"
             "}\n"
             "\n"
-            "fragment_program openshim_lasersight_ps hlsl\n"
+            "fragment_program " + ps_lasersight + " hlsl\n"
             "{\n"
             "    source " + kShaderFile + "\n"
             "    target ps_4_0\n"
@@ -212,10 +216,10 @@ namespace BZROpenShim::LaserSight
             "    {\n"
             "        pass\n"
             "        {\n" + states +
-            "            vertex_program_ref openshim_lasersight_vs\n"
+            "            vertex_program_ref " + vs_lasersight + "\n"
             "            {\n"
             "            }\n"
-            "            fragment_program_ref openshim_lasersight_ps\n"
+            "            fragment_program_ref " + ps_lasersight + "\n"
             "            {\n"
             "            }\n" + texture +
             "        }\n"

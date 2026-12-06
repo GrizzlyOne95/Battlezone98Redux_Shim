@@ -214,8 +214,9 @@ The pool grows to 103 slots with the placement aids and attack marks, 167 with t
 | 167-182 | direct-fire weapon rings (`RtsWeaponRange`) |
 | 183-198 | radar rings (`RtsRadarRange`) |
 | 199-222 | mine trigger rings (`RtsMineRange`) |
+| 223-270 | satellite engagement rings (`SatelliteAllUnitRanges`) |
 
-`kSlotCount` is 223 with the range rings. See `Docs/RTS_RANGE_RINGS.md`.
+`kSlotCount` is 223 with the range rings, 271 with the satellite rings. See `Docs/RTS_RANGE_RINGS.md`.
 
 A line is the ring strip's other shape: a triangle strip sampled every 4 m (`LineSegmentsFor`, at most 96 segments, the ring vertex budget), each pair lifted `kLift` above `Terrain::HeightAt`. It uses the ring material, `g_PoolFailed` and the rebuild key (now 10 floats: centre, radius or -1 for a line, colour, end x/z).
 

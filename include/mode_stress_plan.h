@@ -12,10 +12,25 @@
 //   mp_host <file.bzn> <seconds>             ; host a one-player LAN game in this
 //                                            ; process (OpenShim no-sign-in host)
 //   shell <seconds>                          ; idle on the main menu
+//   ui <screen> <seconds>                    ; open an OpenShim shell screen and
+//                                            ; click each registered control
+//                                            ; through the stock mouse dispatch
+//   qsave <seconds>                          ; QuickSave the running mission, then
+//                                            ; hold <seconds>
+//   qload <seconds>                          ; QuickLoad Save\quick.sav, wait for
+//                                            ; the reload, then hold <seconds>
 //   loop <n>                                 ; run the whole list n times
 //
-// <seconds> counts from "ready" (the sim loop running) for mission/ia, and
-// from the main menu for shell. Fail-closed: any bad line rejects the plan.
+// qsave and qload come only right after a mission, ia, qsave or qload step:
+// the mission step before them does not leave, and the last of the chain
+// leaves the mission as a mission step does.
+//
+// <seconds> counts from "ready" (the sim loop running) for mission/ia, from
+// "saved" for qsave and "reloaded" for qload, and from the main menu for shell. For ui it is the step's time limit, from
+// "begin" until it is back on the main menu; <screen> names a row of the
+// driver's UI registry (mode_stress_driver.cpp, e.g. campaign_reset), which
+// the driver checks when it loads the plan. Fail-closed: any bad line rejects
+// the plan.
 
 #include <cstdint>
 #include <cstdlib>
@@ -33,12 +48,15 @@ namespace ModeStress
         InstantAction,
         MpHost,
         Shell,
+        Ui,
+        QuickSave,
+        QuickLoad,
     };
 
     struct Step
     {
         StepKind kind = StepKind::Shell;
-        std::string arg;       // bzn name; empty for shell
+        std::string arg;       // bzn name or ui screen id; empty for shell
         std::string campaign;  // mission only; empty = leave the current one
         uint32_t seconds = 0;
         int line = 0;
@@ -62,6 +80,7 @@ namespace ModeStress
     // terminator (scripts/patches.json QueuedLoadNameBuffer).
     inline constexpr size_t kMaxBznChars = 15;
     inline constexpr size_t kMaxCampaignChars = 63;
+    inline constexpr size_t kMaxUiScreenChars = 31;
     inline constexpr uint32_t kMaxSeconds = 3600;
     inline constexpr uint32_t kMaxLoops = 100;
     inline constexpr size_t kMaxSteps = 64;
@@ -74,6 +93,9 @@ namespace ModeStress
         case StepKind::InstantAction: return "ia";
         case StepKind::MpHost: return "mp_host";
         case StepKind::Shell: return "shell";
+        case StepKind::Ui: return "ui";
+        case StepKind::QuickSave: return "qsave";
+        case StepKind::QuickLoad: return "qload";
         }
         return "?";
     }
@@ -227,6 +249,34 @@ namespace ModeStress
                 if (!ParseUnsigned(tok[2], 1, kMaxSeconds, step.seconds))
                     return fail("seconds must be 1-3600");
                 step.arg.assign(tok[1].data(), tok[1].size());
+            }
+            else if (kind == "ui")
+            {
+                step.kind = StepKind::Ui;
+                if (tok.size() != 3)
+                    return fail("ui takes <screen> <seconds>");
+                if (tok[1].size() > kMaxUiScreenChars || !ValidCampaign(tok[1]))
+                    return fail("bad ui screen id (letters, digits, _ or -, at most 31 chars)");
+                if (!ParseUnsigned(tok[2], 1, kMaxSeconds, step.seconds))
+                    return fail("seconds must be 1-3600");
+                step.arg.assign(tok[1].data(), tok[1].size());
+            }
+            else if (kind == "qsave" || kind == "qload")
+            {
+                const bool save = kind == "qsave";
+                step.kind = save ? StepKind::QuickSave : StepKind::QuickLoad;
+                if (tok.size() != 2 || !ParseUnsigned(tok[1], 1, kMaxSeconds, step.seconds))
+                    return fail(save ? "qsave takes <seconds> 1-3600" : "qload takes <seconds> 1-3600");
+                // Only inside a running single-player mission.
+                const bool afterMission =
+                    !result.plan.steps.empty() &&
+                    (result.plan.steps.back().kind == StepKind::Mission ||
+                     result.plan.steps.back().kind == StepKind::InstantAction ||
+                     result.plan.steps.back().kind == StepKind::QuickSave ||
+                     result.plan.steps.back().kind == StepKind::QuickLoad);
+                if (!afterMission)
+                    return fail(save ? "qsave must follow a mission, ia, qsave or qload step"
+                                     : "qload must follow a mission, ia, qsave or qload step");
             }
             else
             {

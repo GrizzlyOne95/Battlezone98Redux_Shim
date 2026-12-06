@@ -873,6 +873,79 @@ namespace BZROpenShim
                 g_ScrapPilotHudColors[1] ? "custom" : "layout palette");
         }
 
+        // Legacy (BZ 1.5) mission timer placement. Redux's CockpitTimer render
+        // (0x0049A3B0, vtable 0x008773B8 slot 6) anchors at x = W/2 and, outside
+        // VR, y = H - 20*sy - digitH - 10*sy: the bottom of the screen. Every
+        // other y it draws at derives from that anchor (title y+10*sy, digits
+        // y+20*sy, black plate y+10*sy-2 .. y+20*sy+digitH+2). BZ 1.5's
+        // CockpitTimer::Render drew the title at y=10, digits at y=20 and the
+        // plate from y=8, all centred, which is exactly Redux with y = 0.
+        //
+        // Entry contract at CockpitTimerNormalAnchorYLoad (non-VR branch only):
+        //   8B 85 78 FF FF FF   mov eax, [ebp-0x88]   ; the bottom-anchored y
+        //   89 45 B0            mov [ebp-0x50], eax   ; anchor y local
+        //   EB 58               jmp 0x0049A7CF        ; past the VR branch
+        // The first instruction becomes xor eax,eax + 4 nops, so the anchor is
+        // 0. The flags xor sets die unread: the jmp target runs mov, cdq, then
+        // sub at 0x0049A7D6, which rewrites them. Ghidra lists no reference into
+        // the rewritten six bytes. The VR
+        // branch, which already sits at the top, is untouched.
+        struct MissionTimerAddresses
+        {
+            uintptr_t anchorYLoad = 0;
+        };
+        static MissionTimerAddresses g_MissionTimer;
+        static bool g_LegacyMissionTimerActive = false;
+        static bool g_LegacyMissionTimerGuardMismatchLogged = false;
+        static bool g_LegacyMissionTimerWriteFailLogged = false;
+        constexpr uint8_t kMissionTimerStockAnchorY[] = { 0x8B, 0x85, 0x78, 0xFF, 0xFF, 0xFF };
+        constexpr uint8_t kMissionTimerTopAnchorY[] = { 0x31, 0xC0, 0x90, 0x90, 0x90, 0x90 };
+
+        // Bound separately from the scrap/pilot rows so a mismatch here leaves
+        // the rest of the legacy HUD working.
+        static bool MissionTimerAddressesBound()
+        {
+            static const bool bound = [] {
+                const HookEngine::EngineRow rows[] = {
+                    { "CockpitTimerNormalAnchorYLoad", &g_MissionTimer.anchorYLoad },
+                };
+                return HookEngine::BindEngineRows("Legacy mission timer", rows);
+            }();
+            return bound;
+        }
+
+        static void SetLegacyMissionTimerActive(bool active)
+        {
+            if (active == g_LegacyMissionTimerActive) return;
+            if (!MissionTimerAddressesBound()) return;
+            const uint8_t* expected = g_LegacyMissionTimerActive ? kMissionTimerTopAnchorY : kMissionTimerStockAnchorY;
+            const uint8_t* desired = active ? kMissionTimerTopAnchorY : kMissionTimerStockAnchorY;
+            if (!ExpectedBytesMatchAt(g_MissionTimer.anchorYLoad, expected, sizeof(kMissionTimerStockAnchorY)))
+            {
+                if (!g_LegacyMissionTimerGuardMismatchLogged)
+                {
+                    g_LegacyMissionTimerGuardMismatchLogged = true;
+                    Log(L"[HUD] Mission timer site 0x%08X does not match; leaving it as is\n",
+                        g_MissionTimer.anchorYLoad);
+                }
+                return;
+            }
+            if (!WritePatchBytes(g_MissionTimer.anchorYLoad, desired, sizeof(kMissionTimerStockAnchorY)))
+            {
+                if (!g_LegacyMissionTimerWriteFailLogged)
+                {
+                    g_LegacyMissionTimerWriteFailLogged = true;
+                    Log(L"[HUD] Mission timer write at 0x%08X failed; position unchanged\n",
+                        g_MissionTimer.anchorYLoad);
+                }
+                return;
+            }
+            g_LegacyMissionTimerActive = active;
+            g_LegacyMissionTimerGuardMismatchLogged = false;
+            g_LegacyMissionTimerWriteFailLogged = false;
+            Log(L"[HUD] Mission timer position=%hs\n", active ? "top centre (legacy 1.5)" : "stock bottom");
+        }
+
         void RefreshScrapPilotHudLayout()
         {
             if (!ScrapHudAddressesBound()) return;
@@ -883,6 +956,13 @@ namespace BZROpenShim
                 return;
             }
             g_ScrapPilotHudLastRefreshTick = now;
+
+            // Ahead of the baseline capture, which only succeeds in a mission,
+            // so turning either option off reverts the timer from the menus too.
+            // A mission override can put the gauge anywhere, top centre included,
+            // so the timer yields to stock while one is active.
+            SetLegacyMissionTimerActive(g_ScrapPilotHudLegacyLayoutEnabled && g_LegacyMissionTimerEnabled &&
+                                        !g_ScrapPilotHudMissionOverrideActive);
 
             std::array<int, kScrapPilotHudValueCount> live = {};
             if (!TryCaptureScrapPilotHudBaseline(live) && !g_ScrapPilotHudBaselineCaptured)

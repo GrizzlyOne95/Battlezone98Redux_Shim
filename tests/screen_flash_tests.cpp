@@ -52,14 +52,16 @@ int main()
     Check(ScreenFlash::kSoftDamageScale > 0.0f && ScreenFlash::kSoftDamageScale < 1.0f,
           "soft damage scale reduces without removing");
 
-    // The explosion sites call the same ScreenFlash::AddFlash the sun site does.
-    Check(ScreenFlash::kAddFlashAddr == SunFlash::kScreenFlashAddFlashAddr,
-          "explosion and sun share AddFlash");
-    Check(ScreenFlash::kInstanceAddr == SunFlash::kScreenFlashInstanceAddr,
-          "explosion and sun share the ScreenFlash instance");
+    // Reference-build (2.2.301) VAs: the patches.json engine_addresses rows
+    // ScreenFlashAddFlash / ScreenFlashAddColorFlash and each site's CALL.
+    constexpr unsigned long kAddFlash = 0x0049B4C0ul;
+    constexpr unsigned long kAddColorFlash = 0x0049B430ul;
+    const unsigned long opcodes[ScreenFlash::kCallSiteCount] = {
+        0x0047F605ul, 0x004AD2C2ul, 0x004AA6FBul, 0x004AB278ul, 0x005A0D57ul,
+    };
 
     // The rel32 operands recorded in scripts/patches.json resolve to the
-    // method each site expects.
+    // method each site's effect expects.
     const std::int32_t rels[ScreenFlash::kCallSiteCount] = {
         0x0001BEB6,                              // B6 BE 01 00
         static_cast<std::int32_t>(0xFFFEE1F9u),  // F9 E1 FE FF
@@ -70,13 +72,11 @@ int main()
     for (unsigned long i = 0; i < ScreenFlash::kCallSiteCount; ++i)
     {
         const auto& site = ScreenFlash::kCallSites[i];
-        const long long resolved = static_cast<long long>(site.opcodeAddr) + 5 + rels[i];
-        Check(resolved == static_cast<long long>(site.callee),
-              "recorded call site resolves to its ScreenFlash method");
-        Check(site.callee == (site.effect == ScreenFlash::Effect::Explosion
-                                  ? ScreenFlash::kAddFlashAddr
-                                  : ScreenFlash::kAddColorFlashAddr),
-              "each effect hooks its own ScreenFlash method");
+        const long long resolved = static_cast<long long>(opcodes[i]) + 5 + rels[i];
+        const unsigned long callee =
+            site.effect == ScreenFlash::Effect::Explosion ? kAddFlash : kAddColorFlash;
+        Check(resolved == static_cast<long long>(callee),
+              "recorded call site resolves to its effect's ScreenFlash method");
         Check(ScreenFlash::CallSiteIndex(site.patchName) == static_cast<int>(i),
               "patch name maps back to its site");
     }

@@ -21,6 +21,7 @@
 #include "patcher.h"
 
 #include <Windows.h>
+#include "hook_engine.h"
 
 #include <cmath>
 #include <cstdint>
@@ -164,17 +165,15 @@ extern "C" void __declspec(naked) SunFlashAddThunk()
 namespace
 {
     // Kept separate from the retry loop so the __try body holds no C++ objects.
-    bool CallSiteMatchesStock()
+    bool CallSiteMatchesStock(unsigned long operandAddr, std::uint32_t addFlash)
     {
-        using namespace BZROpenShim::SunFlash;
         __try
         {
-            if (*reinterpret_cast<const std::uint8_t*>(kAddFlashCallOpcodeAddr) != 0xE8)
+            if (*reinterpret_cast<const std::uint8_t*>(operandAddr - 1) != 0xE8)
                 return false;
-            const auto rel = *reinterpret_cast<const std::int32_t*>(kAddFlashCallOperandAddr);
-            const auto target =
-                static_cast<std::uintptr_t>(kAddFlashCallOperandAddr) + 4u + rel;
-            return target == kScreenFlashAddFlashAddr;
+            const auto rel = *reinterpret_cast<const std::int32_t*>(operandAddr);
+            const auto target = static_cast<std::uintptr_t>(operandAddr) + 4u + rel;
+            return target == addFlash;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -225,8 +224,10 @@ namespace BZROpenShim::SunFlash
     // read E8 14 FA FF"; this also insists the byte in front is a CALL rel32
     // and that it resolves to ScreenFlash::AddFlash, so a build whose layout
     // moved fails closed.
-    bool VerifyCallSite(int maxAttempts, unsigned delayMs)
+    bool VerifyCallSite(unsigned long operandAddr, int maxAttempts, unsigned delayMs)
     {
+        if (operandAddr < 1)
+            return false;
         if (maxAttempts < 1)
             maxAttempts = 1;
 
@@ -234,9 +235,12 @@ namespace BZROpenShim::SunFlash
         {
             if (attempt != 0)
                 ::Sleep(delayMs);
-            if (CallSiteMatchesStock())
+            // Asked each attempt: on Steam the row mismatches until SteamStub
+            // has decrypted its page.
+            const std::uint32_t addFlash = HookEngine::EngineAddress("ScreenFlashAddFlash");
+            if (addFlash != 0 && CallSiteMatchesStock(operandAddr, addFlash))
             {
-                g_SunFlashStockAddFlash = reinterpret_cast<void*>(kScreenFlashAddFlashAddr);
+                g_SunFlashStockAddFlash = reinterpret_cast<void*>(static_cast<std::uintptr_t>(addFlash));
                 return true;
             }
         }

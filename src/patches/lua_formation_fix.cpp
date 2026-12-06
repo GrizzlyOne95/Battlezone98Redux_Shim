@@ -26,7 +26,6 @@ namespace BZROpenShim
         namespace
         {
             constexpr const char* kComponent = "LUAFORMATION";
-            constexpr uint32_t kFormationNameString = 0x0087CF64; // "Formation"
             constexpr long kLogBudget = 12;
 
             std::atomic<bool> g_Installed{ false };
@@ -89,6 +88,10 @@ namespace BZROpenShim
 
             bool DoInstall()
             {
+                // The "Formation" name string it checks is a patches.json data row.
+                const uint32_t formationNameString = HookEngine::EngineAddress("LuaFormationNameString");
+                if (formationNameString == 0)
+                    return Fail("the Formation name string is not pinned for this build");
                 uint32_t binding = 0, getHandle = 0, luaType = 0, optInteger = 0, formation = 0, slotRow = 0;
                 if (!Bind("LuaFormationBinding", binding) || !Bind("LuaGetHandle", getHandle) ||
                     !Bind("LuaType", luaType) || !Bind("LuaOptInteger", optInteger) ||
@@ -107,7 +110,7 @@ namespace BZROpenShim
                 if (!HookEngine::ReadMemory(slotRow, row, sizeof(row)) ||
                     !HookEngine::ReadMemory(row[0], name, sizeof(name) - 1))
                     return Fail("the registration row is unreadable");
-                if (row[0] != kFormationNameString || std::strcmp(name, "Formation") != 0)
+                if (row[0] != formationNameString || std::strcmp(name, "Formation") != 0)
                     return Fail("the registration row does not name \"Formation\"");
                 if (row[1] != binding)
                     return Fail("the registration row does not hold the stock binding");

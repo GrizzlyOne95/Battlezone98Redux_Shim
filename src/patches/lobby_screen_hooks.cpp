@@ -42,6 +42,8 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include "text_entry_input_filter.h"
+#include "lobby_team_commands.h"
+#include "openshim_l10n_text.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -65,6 +67,8 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <vector>
+
+using BZROpenShim::L10n::ShimText;
 
 namespace BZROpenShim
 {
@@ -464,6 +468,290 @@ namespace BZROpenShim
                 }
             }
         }
+
+        // ---- Lobby Player Status team column ([Network] LobbyShowTeams) ---
+        //
+        // Static analysis (GOG 2.2.301, Ghidra + dumpbin): the staging screen's
+        // player list builds each row in FUN_007A8C60 into a stringstream
+        // (ostream at [ebp-0xB0]): the name (std::string [ebp-0x28], cut to 21
+        // chars), spaces until the measured stream text reaches 0.62 x list
+        // width (loop 0x007A8F84..0x007A90F1 measures ss.str() each pass, so a
+        // prefix keeps the vehicle column aligned), then the vehicle.
+        //
+        // Row site 0x007A8E43: `push ecx(ostream*); call 0x00574730; add esp,8`
+        // (ostream* __cdecl(ostream*, const std::string*)). The cUser* is in
+        // [ebp-0x78] here (read back at 0x007A8E59 for miniid +0x28 and team
+        // +0x80). The thunk below is entered by that call: [esp] = return,
+        // [esp+4] = ostream*, [esp+8] = name; ebp = FUN_007A8C60's frame. It
+        // writes the team prefix through 0x004BC590 (ostream& __cdecl
+        // <<(ostream&, const char*)) and tail-jumps to the stock writer with
+        // the original stack untouched. eax/ecx/edx are dead across the
+        // stock call (the caller reloads edx from [ebp-0x74] right after).
+        //
+        // Header site 0x0079821C in FUN_00796880: `call 0x0081CB40` (UiLocalize
+        // "multi_common","player"), add esp,8, result pushed to the "Player"
+        // label's SetText (vtbl+0x3C). Redirected to a wrapper that returns
+        // "Team  " + the stock text. Both calls are retargeted rel32 only.
+        using FnOstreamWriteCStr = void*(__cdecl*)(void* os, const char* text);
+        using FnUiLocalize = const char*(__cdecl*)(const char* section, const char* key);
+
+        static uint32_t g_LobbyRowNameWrite = 0;   // 0x00574730, thunk tail-jump
+        static uint32_t g_LobbyOstreamWriteCStr = 0;
+        static uint32_t g_LobbyUiLocalize = 0;
+        static bool g_LobbyShowTeamsDone = false;
+
+        static bool ShouldEnableLobbyShowTeams()
+        {
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS") ||
+                EnvFlagEnabled("BZR_DISABLE_LOBBY_SHOW_TEAMS"))
+            {
+                return false;
+            }
+            if (EnvFlagEnabled("OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS") ||
+                EnvFlagEnabled("BZR_ENABLE_LOBBY_SHOW_TEAMS"))
+            {
+                return true;
+            }
+            bool enabled = false;
+            if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyShowTeams", enabled))
+                return enabled;
+            return true;  // default on (display only); LobbyShowTeams = 0 turns it off
+        }
+
+        static int ReadLobbyUserTeam(const void* user)
+        {
+            __try
+            {
+                if (!user)
+                    return 0;
+                return *reinterpret_cast<const volatile int*>(static_cast<const uint8_t*>(user) + 0x80);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            return 0;
+        }
+
+        static void __cdecl LobbyRowWriteTeamPrefix(void* os, const void* user)
+        {
+            PollNetInfoGameLine();
+            char prefix[8];
+            FormatLobbyTeamPrefix(ReadLobbyUserTeam(user), prefix, sizeof(prefix));
+            reinterpret_cast<FnOstreamWriteCStr>(static_cast<uintptr_t>(g_LobbyOstreamWriteCStr))(os, prefix);
+        }
+
+        __declspec(naked) static void LobbyRowNameWriteThunk()
+        {
+            __asm
+            {
+                mov eax, dword ptr [ebp - 0x78]   // cUser*
+                push eax
+                push dword ptr [esp + 8]          // ostream* (caller's [esp+4])
+                call LobbyRowWriteTeamPrefix
+                add esp, 8
+                jmp dword ptr [g_LobbyRowNameWrite]
+            }
+        }
+
+        static const char* __cdecl LobbyPlayerHeaderLocalize(const char* section, const char* key)
+        {
+            const char* stock =
+                reinterpret_cast<FnUiLocalize>(static_cast<uintptr_t>(g_LobbyUiLocalize))(section, key);
+            static std::string s_header;  // main thread (screen ctor); SetText copies
+            s_header = ShimText("openshim_ui:lobby_team_header", "Team");
+            s_header += "  ";
+            s_header += stock ? stock : "";
+            return s_header.c_str();
+        }
+
+        void InstallLobbyShowTeamsIfPossible()
+        {
+            if (g_LobbyShowTeamsDone)
+                return;
+            if (!ShouldEnableLobbyShowTeams())
+            {
+                g_LobbyShowTeamsDone = true;
+                return;
+            }
+            // EngineAddress never waits and logs a miss once; a miss leaves
+            // the stock list and is asked again on the next deferred retry
+            // (SteamStub may not have settled the page yet).
+            const uint32_t rowCall = HookEngine::EngineAddress("LobbyPlayerRowNameWriteCall");
+            const uint32_t headerCall = HookEngine::EngineAddress("LobbyPlayerHeaderLocalizeCall");
+            const uint32_t rowWrite = HookEngine::EngineAddress("OstreamWriteStdString");
+            const uint32_t cstrWrite = HookEngine::EngineAddress("OstreamWriteCString");
+            const uint32_t localize = HookEngine::EngineAddress("UiLocalize");
+            if (!rowCall || !headerCall || !rowWrite || !cstrWrite || !localize)
+                return;
+            g_LobbyShowTeamsDone = true;
+            g_LobbyRowNameWrite = rowWrite;
+            g_LobbyOstreamWriteCStr = cstrWrite;
+            g_LobbyUiLocalize = localize;
+            if (!RedirectCallTarget(rowCall, rowWrite, reinterpret_cast<uintptr_t>(&LobbyRowNameWriteThunk)))
+            {
+                Log(L"[LOBBY] Team column: row call at 0x%08X no longer targets 0x%08X; stock list kept\n",
+                    rowCall, rowWrite);
+                return;
+            }
+            const bool header =
+                RedirectCallTarget(headerCall, localize, reinterpret_cast<uintptr_t>(&LobbyPlayerHeaderLocalize));
+            Log(L"[LOBBY] Installed Player Status team column (row 0x%08X, header 0x%08X %hs)\n",
+                rowCall, headerCall, header ? "retitled" : "unchanged");
+        }
+
+        // ---- Staging-lobby chat commands ----------------------------------
+        //
+        // Static analysis (GOG exe): the staging screen's chat Enter handler
+        // (FUN_00795F50 -> 0x00796000) calls FUN_00745FA0 with ecx = the
+        // screen's lobby (screen +0x1BC) and [esp+4] = const std::string* text,
+        // and it returns with ret 4; neither caller (0x0079603A, room browser
+        // 0x0079DD2A) reads eax. Stock only special-cases a '~' prefix, then
+        // broadcasts through FUN_007458A0, so a typed /help left as plain chat:
+        // the in-game command hook (0x0062480B) never runs on this screen.
+        //
+        // Entry contract at 0x00745FA0: ecx = this, [esp] = return address,
+        // [esp+4] = const std::string*. The detour steals exactly the first
+        // three whole instructions (push ebp; mov ebp,esp; push -1 = 5 bytes);
+        // it is the function entry, so nothing branches into that range.
+        //
+        // Feedback: the staging chat box (chatText, screen +0x1C0, ctor
+        // 0x007CE140) draws the deque<std::string> at GetBzrNetLobby() +0x0C
+        // (reader 0x007CE580). HelpUi feeds a different deque (0x0260B994,
+        // read only by the 0x0094557C screen), so lines are also added with
+        // the stock local-line call CNetGameLobby 0x00745770 (push to +0x0C,
+        // cap 1000, then 0x007476A0, which refreshes the staging screen).
+        using FnStagingChatSend = void(__thiscall*)(void* lobby, const BzrString* text);
+        using FnLobbyAddLocalChatLine = void(__thiscall*)(void* lobby, const BzrString* line);
+
+        static InlineDetour32 g_StagingChatSendDetour = {};
+        static FnStagingChatSend g_StagingChatSendOriginal = nullptr;
+        static bool g_StagingChatHookInstalled = false;
+        static bool g_StagingChatHookGaveUp = false;
+        static long g_LobbyChatEchoDepth = 0;  // UI thread only
+
+        static bool CopyChatText(const BzrString* text, char* out, size_t capacity)
+        {
+            out[0] = '\0';
+            __try
+            {
+                if (!text)
+                    return false;
+                const char* data = BzrStringData(text);
+                const size_t n = text->size < capacity - 1 ? text->size : capacity - 1;
+                std::memcpy(out, data, n);
+                out[n] = '\0';
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                out[0] = '\0';
+            }
+            return false;
+        }
+
+        static void __fastcall StagingChatSendHook(void* lobby, void* /*edx*/, const BzrString* text)
+        {
+            // 0x00745FA0 is also the room browser's send path (0x0079DD2A).
+            // Act only while the staging screen exists; elsewhere the player
+            // list global is stale and there is no staging chat to echo into.
+            char line[512];
+            if (LobbyStagingScreenLive() && CopyChatText(text, line, sizeof(line)) &&
+                IsStagingChatCommand(line))
+            {
+                uint16_t selected = 0;
+                ReadLobbySelectedMiniId(selected);
+                Log(L"[LOBBY] Staging chat command \"%hs\" selected=%u\n", line, selected);
+                bool handled = false;
+                {
+                    LobbyChatEchoScope echo;
+                    handled = HandleCommandHelpBan(selected, line);
+                }
+                if (handled)
+                    return;  // swallowed: not sent as chat
+            }
+            g_StagingChatSendOriginal(lobby, text);
+        }
+
+        void InstallStagingChatCommandHookIfPossible()
+        {
+            if (g_StagingChatHookInstalled || g_StagingChatHookGaveUp)
+                return;
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_STAGING_CHAT_COMMANDS"))
+            {
+                g_StagingChatHookGaveUp = true;
+                Log(L"[LOBBY] Staging chat commands disabled by OPENSHIM_DISABLE_STAGING_CHAT_COMMANDS\n");
+                return;
+            }
+            // The row's guard checks these bytes and more; asked again on a
+            // later retry while it is unbound (SteamStub may not have settled).
+            const uintptr_t target = HookEngine::EngineAddress("StagingChatSend");
+            if (target == 0)
+                return;
+            static constexpr uint8_t kExpectedBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF };
+            if (!InstallInlineDetour32(
+                    g_StagingChatSendDetour,
+                    target,
+                    reinterpret_cast<void*>(StagingChatSendHook),
+                    sizeof(kExpectedBytes),
+                    kExpectedBytes,
+                    sizeof(kExpectedBytes)))
+            {
+                g_StagingChatHookGaveUp = true;
+                Log(L"[LOBBY] Staging chat send bytes mismatch at 0x%08X; staging chat commands off\n",
+                    static_cast<uint32_t>(target));
+                return;
+            }
+            g_StagingChatSendOriginal = reinterpret_cast<FnStagingChatSend>(g_StagingChatSendDetour.trampoline);
+            g_StagingChatHookInstalled = g_StagingChatSendOriginal != nullptr;
+            if (g_StagingChatHookInstalled)
+                Log(L"[LOBBY] Installed staging chat command hook at 0x%08X\n", static_cast<uint32_t>(target));
+        }
+
+        static bool CallAddLocalChatLine(uintptr_t addLine, uintptr_t lobbyGlobal, const BzrString* line)
+        {
+            __try
+            {
+                void* const lobby = *reinterpret_cast<void* const*>(lobbyGlobal);
+                if (!lobby)
+                    return false;
+                reinterpret_cast<FnLobbyAddLocalChatLine>(addLine)(lobby, line);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            return false;
+        }
     }
 
+    void BeginLobbyChatEcho()
+    {
+        ++Hooks::g_LobbyChatEchoDepth;
+    }
+
+    void EndLobbyChatEcho()
+    {
+        if (Hooks::g_LobbyChatEchoDepth > 0)
+            --Hooks::g_LobbyChatEchoDepth;
+    }
+
+    bool LobbyChatEchoLine(const char* line)
+    {
+        if (Hooks::g_LobbyChatEchoDepth <= 0 || !line || !*line)
+            return false;
+        if (!g_BzrPtr_94555C || !*g_BzrPtr_94555C)
+            return false;  // staging screen not live
+        // BzrNetGetLobby: push ebp; mov ebp,esp; mov eax,[lobby] -- operand at +4.
+        const uintptr_t getLobby = HookEngine::EngineAddress("BzrNetGetLobby");
+        const uintptr_t addLine = HookEngine::EngineAddress("NetGameLobbyAddLocalChatLine");
+        if (!getLobby || !addLine)
+            return false;
+        const uintptr_t lobbyGlobal = *reinterpret_cast<const uint32_t*>(getLobby + 4);
+        BzrString text;
+        BzrStringInitEmpty(&text);
+        BzrStringAssign(&text, line, std::strlen(line));
+        const bool ok = Hooks::CallAddLocalChatLine(addLine, lobbyGlobal, &text);
+        BzrStringFree(&text);
+        return ok;
+    }
 }

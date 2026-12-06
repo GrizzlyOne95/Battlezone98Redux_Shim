@@ -46,6 +46,19 @@ static const char* const kShimSettingsLegacyTankAiValues[] = { "0", "1", "2" };
 static const char* const kShimSettingsLegacyTankAiLabels[] = { "Off", "All teams", "AI teams only" };
 static const char* const kShimSettingsTurboValues[] = { "0", "1", "2", "3" };
 static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Enemy teams only", "My team only" };
+// Index 1 (1.0) is stock and leaves the wrapper inert.
+static const char* const kShimSettingsGameSpeedValues[] = { "0.5", "1.0", "1.5", "2.0", "3.0", "4.0" };
+static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x", "2x", "3x", "4x" };
+// Screen-space AO and Cinematic Look ([DX11Enhanced]). The strings match the
+// ini defaults, and ShimSettingIndexFromText reads them numerically.
+static const char* const kShimSettingsSsaoStrengthValues[] = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
+static const char* const kShimSettingsSsaoStrengthLabels[] = { "50%", "75%", "100%", "125%", "150%", "200%" };
+static const char* const kShimSettingsSsaoSunValues[] = { "0.0", "0.15", "0.3", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsSsaoSunLabels[] = { "0%", "15%", "30%", "50%", "75%", "100%" };
+static const char* const kShimSettingsLookStrengthValues[] = { "0.25", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsLookStrengthLabels[] = { "25%", "50%", "75%", "100%" };
+static const char* const kShimSettingsLookSharpenValues[] = { "0.0", "0.2", "0.35", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsLookSharpenLabels[] = { "Off", "20%", "35%", "50%", "75%", "100%" };
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
 // Destruction Chunks: one row over three keys. Each index is a combination
@@ -77,6 +90,8 @@ static const char* const kShimSettingsSatelliteValues[] =
     { "1.0", "1.5", "2.0", "3.0" };
 static const char* const kShimSettingsSatelliteLabels[] =
     { "Stock", "1.5x", "2x", "3x" };
+static const char* const kShimSettingsSatelliteTerrainValues[] = { "0", "1", "2" };
+static const char* const kShimSettingsSatelliteTerrainLabels[] = { "Stock", "Dense Grid", "Shaded" };
 static const char* const kShimSettingsHeadlightColorValues[] =
 {
     "Stock", "White", "Red", "Green", "Blue", "Yellow",
@@ -395,6 +410,41 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "FXAA 3.11 anti-aliasing pass on the DX11 Enhanced pipeline. DX11 only. Restart required." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
+    { "DX11 Refraction", "DX11Enhanced", "SpecialRefraction", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Shimmer over cloaked (Phantom VIR) units and a red haze bubble around RED Field units, "
+      "and a screen-edge cue in the cockpit when your own craft runs one. "
+      "DX11 Enhanced only. Restart required." },
+    // Absent key = off. Read per frame; the options apply re-reads them live.
+    { "DX11 SSAO", "DX11Enhanced", "ScreenSpaceAO", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Screen-space ambient occlusion: darkens creases and contact points in ambient light. "
+      "DX11 Enhanced only. Applies live." },
+    { "SSAO Strength", "DX11Enhanced", "ScreenSpaceAOStrength", nullptr, 0,
+      kShimSettingsSsaoStrengthValues, kShimSettingsSsaoStrengthLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "How strongly ambient occlusion darkens ambient light. DX11 Enhanced only. Applies live." },
+    { "SSAO Sunlight", "DX11Enhanced", "ScreenSpaceAODirect", nullptr, 0,
+      kShimSettingsSsaoSunValues, kShimSettingsSsaoSunLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Share of the occlusion applied to direct sunlight, so contact shadows still read on bright maps. "
+      "0% darkens ambient light only. DX11 Enhanced only. Applies live." },
+    { "DX11 Cinematic Look", "DX11Enhanced", "CinematicLook", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Filmic tone curve, per-world colour grade, local contrast and sharpening on the 3D scene. "
+      "The HUD is not graded. DX11 Enhanced only. Applies live." },
+    { "Look Strength", "DX11Enhanced", "CinematicLookStrength", nullptr, 0,
+      kShimSettingsLookStrengthValues, kShimSettingsLookStrengthLabels, 4, 3,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Blend from the original image (0%) to the full Cinematic Look. DX11 Enhanced only. Applies live." },
+    { "Look Sharpen", "DX11Enhanced", "CinematicSharpen", nullptr, 0,
+      kShimSettingsLookSharpenValues, kShimSettingsLookSharpenLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Sharpening applied with the Cinematic Look. DX11 Enhanced only. Applies live." },
+    // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Flip Model", "Graphics", "DxgiFlipModel", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
@@ -438,6 +488,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Parallax depth on HD terrain ice layers only, with the ground seen through clear ice. Needs HD Terrain "
       "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only. Single player only. Restart required." },
+    { "Terrain Self-Shadow", "Terrain", "TerrainPaintSelfShadow", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Sun shadows cast by the small rocks and ridges of HD terrain paint, within about 30 m. Needs HD "
+      "Terrain Tiles and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
+    { "Terrain Cavity Shading", "Terrain", "TerrainPaintCavity", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Darkens the hollows between rocks on HD terrain paint, within about 30 m. Needs HD Terrain Tiles "
+      "and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
     { "Hull Scorch", "LocalDamage", "HullScorch", kShimSettingsHullScorchAltKeys, 1,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -473,6 +533,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsScrapHudValues, kShimSettingsScrapHudValues, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD." },
+    { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Show the mission timer at the top center of the screen, where Battlezone 1.5 had it. "
+      "Needs the Legacy Scrap/Pilot HUD, which frees that spot." },
     // Local HUD geometry, so this one is not single-player only.
     { "Radar Size", "Display", "RadarSizeScale", nullptr, 0,
       kShimSettingsRadarScaleValues, kShimSettingsRadarScaleLabels, 5, 0,
@@ -487,6 +552,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsSatelliteValues, kShimSettingsSatelliteLabels, 4, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Satellite view pan speed, as a multiple of stock. Single player only." },
+    // Display only: draws terrain the player already sees, so not gated online.
+    { "Satellite Terrain", "Display", "SatelliteTerrainStyle", nullptr, 0,
+      kShimSettingsSatelliteTerrainValues, kShimSettingsSatelliteTerrainLabels, 3, 0,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Satellite view terrain: the stock line grid, a denser grid in one dull green (no "
+      "height or material shading), or the shaded terrain as in Battlezone II. Applies live." },
     { "Faction-Specific VFX", "Display", "FactionVfx", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::JetFlames,
@@ -556,7 +627,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Map Filters+", "General", "MapFilterExtras", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Create Game map list: 5+ Players and Stock Maps filters, plus a search box. Restart required." },
+      "Create Game map list: Favorites, 5+ Players, Stock (BZ98/TRO), MPI, and CR Co-op filters, plus a search box. Restart required." },
+    { "Map Mode Colors", "General", "MapListModeColors", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Color Create Game map list rows by game mode (Strategy, Deathmatch, KOTH, MPI). Restart required." },
     { "Editor Placement", "General", "EditorOverheadPlacementOrder", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -785,6 +860,15 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "key, live unit count and first unit's name (+ if types are mixed). Read only, so it "
       "works in multiplayer too." },
     // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
+    { "BZ2 Control Scheme", "Gameplay", "Bz2ControlScheme", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Full Battlezone II / BZCC control scheme parity: 1 Recycler, 2 Factory, 3 Armory, "
+      "4 Satellite, 5/` Navs; Offense/Defense/Utility/Constructor decoupled into F1-F10 "
+      "(toggle add, Ctrl+F1-F10 move/split); BZ2 unit order slots; BZ2 keys from "
+      "input_bz2.map (C deploy, K link, LeftShift multi-select), L headlights. "
+      "Works in multiplayer and co-op. Switch back to Off at any time." },
+    // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
     { "Command Pings", "Gameplay", "RtsCommandPings", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -828,6 +912,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Writes the name of each range ring (Weapon Range, Radar Range, Mine Trigger) along the "
       "ring in its colour, on the side facing you. Only matters while a range ring is on." },
+    { "Satellite Unit Ranges", "Gameplay", "SatelliteAllUnitRanges", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "In satellite view, draws a ring at the direct-fire reach of every armed unit you can "
+      "see: green for yours, blue for allies, red for enemies, white for neutrals. Enemies "
+      "only while your team detects them. Only you see it." },
     // [Gameplay] RTS command extras (rts_commands.cpp), on the RTS Commands
     // subpage of Controls. All ship OFF: default "Off" (1) / Hold "Off" (2).
     { "Remote Target", "Gameplay", "RtsRemoteTarget", nullptr, 0,
@@ -868,6 +958,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Select your soldiers and pilots on foot with the reticle, X or J and order them to Go To, "
       "Follow, Attack or Defend. A pilot sent to an empty craft gets in. Single player only." },
+    // Ships OFF: new gameplay (gun towers take orders).
+    { "Gun Tower Orders", "Gameplay", "RtsGunTowerOrders", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Select your gun towers with the reticle or in the satellite view and order them to attack "
+      "an enemy. Single player only." },
     { "Build at Nav", "Gameplay", "RtsBuildAtNav", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -968,6 +1064,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::NoDamageSlowdown,
       "Damaged vehicles keep full speed, acceleration and turning, as in BZ 1.4 and earlier. "
       "Affects all units. Single player only." },
+    // Read live by precise_timestep.cpp's SetLoopTimes wrapper.
+    { "Game Speed", "SinglePlayer", "GameSpeed", nullptr, 0,
+      kShimSettingsGameSpeedValues, kShimSettingsGameSpeedLabels, 6, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Run single-player missions slower or faster than real time. Below about 20 fps at 4x "
+      "the game runs slower than chosen. Single player only." },
     { "Satellite Fog", "SinglePlayer", "SatelliteVisibilityFix", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -1170,6 +1272,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "In the multiplayer map list, Ctrl+letter jumps to the next map starting with that "
       "letter. Restart required." },
+    // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
+    { "List Wheel Scroll", "General", "MissionListWheelScroll", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "The mouse wheel scrolls the list under the cursor in Instant Action, custom "
+      "campaign and other mission lists. Restart required." },
     { "Net Tuning", "Network", "GovernorTuning", nullptr, 0,
       kShimSettingsGovernorTuningValues, kShimSettingsGovernorTuningValues, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1302,32 +1410,32 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitHealthHighColor", "Default" }, { "UnitHealthMediumColor", "Default" },
     { "UnitHealthLowColor", "Default" }, { "UnitAmmoColor", "Default" },
     { "UnitEmptyColor", "Default" },
-    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "DxgiFlipModel", "0" },
+    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
-    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "HullScorch", "0" },
+    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
-    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "RadarSizeScale", "1.0" },
-    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "FactionVfx", "0" },
+    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
+    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
 
     { "FastMenuTransitions", "0" }, { "SoundChannels", "0" }, { "CustomBindsUi", "0" },
     { "RawMouseInput", "0" }, { "DisableControlSmoothing", "0" }, { "MouseEveryFrame", "0" }, { "InteractiveFogWakes", "0" },
     { "BriefingPages", "0" }, { "Database", "0" }, { "LobbyBriefing", "0" },
-    { "MapFilterExtras", "0" }, { "Enabled", "0" }, { "QuickSaveEnabled", "0" }, { "WeaponConvergence", "0" },
+    { "MapFilterExtras", "0" }, { "MapListModeColors", "0" }, { "Enabled", "0" }, { "QuickSaveEnabled", "0" }, { "WeaponConvergence", "0" },
     { "MuzzleFlash", "0" }, { "MeshRecoil", "0" }, { "ShellCasings", "0" }, { "LaserSight", "0" },
     { "SkinnedGibs", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "GpuInstancing", "0" }, { "PlayerReticleConvergence", "0" },
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
-    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
+    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },
     { "D3D11PrimaryMonitor", "0" }, { "ResolutionListFilter", "0" }, { "ResolutionDropdown", "0" },
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },

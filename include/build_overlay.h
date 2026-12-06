@@ -27,6 +27,10 @@
 // through to the base build's value. An exe the file does not name at all gets
 // every address entry dropped. Parsed here, away from <Windows.h>, so it is
 // testable on the host.
+//
+// After adding or editing an overlay, run scripts/gen_early_addresses.py: the
+// DllMain-time code reads the "early" rows from scripts/early_addresses.ini,
+// which is generated per build from this file (CI runs it with --check).
 #include <cstdint>
 #include <string>
 #include <vector>

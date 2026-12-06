@@ -13,12 +13,20 @@ Read this document for work that changes OpenShim patch sites, named address res
 
 A unique byte sequence is not identity proof. Record independent evidence such as a call site, xref, or decompile in `identity`, then inspect the emitted `[RESOLVE]` line for match count, scanned address, fallback, selected source, and agreement. A sigmaker can produce a robust signature for the wrong function.
 
+### Literal addresses and build overlays
+
+A new exe build is supported by adding a `build_overlays` block (from `reverse_engineering/build_port/port_patches.py`); only `patches.json` addresses follow it. Code that still writes an engine address as a literal, or identifies the exe by SHA-256, must ask `ReferenceBuild::LiteralAddressesApply("Subsystem")` (`include/reference_build.h`) before it installs: true on the base build only, and on any other build it logs one `[BUILD] <Subsystem> stands down` line. Do not add timestamp or hash checks elsewhere.
+
+Do not add new literals. CTest `engine_literal_ratchet` (`scripts/check_engine_literals.py`) scans `src/` and `include/` code (not comments or strings) for hex values inside the exe image and fails on any `file:literal` missing from `scripts/engine_literal_allowlist.txt`; add a `patches.json` `engine_addresses`/`resolves` row and use `BindEngineRows` instead. When you remove literals, rerun the script with `--write` (stale entries also fail). In-range values that are not addresses (masks, colours, hashes) go in its reviewed `NON_ADDRESS_VALUES` list with a reason. Byte-literal initializers are scanned too: any 4 consecutive bytes that decode (little-endian) to an in-image value are keyed `file:bytes:0xVALUE`, so a guard or signature that spells an address as bytes (`0x68, 0x18, 0x3C, 0x87, 0x00`) fails unless allowlisted; build such bytes from a bound address at runtime instead.
+
 ## Patch registration checklist
 
 Adding a patch normally requires both:
 
 1. A `scripts/patches.json` entry: `patches` for a scanned site or `globals` for a direct address.
 2. An entry in the patch list in `include/patches.h`.
+
+Also add the patch's row to `Docs/STRESS_COVERAGE.md` in the same PR; CTest `stress_coverage_manifest_check` fails without it.
 
 If the patch needs a hook target, add its `p.name == "..."` branch in `src/engine/patcher.cpp`. Every `HookEngine::ResolveNamedAddress("Name")` call also needs a matching `resolves` entry.
 
@@ -44,6 +52,7 @@ Run the lanes touched by the change during iteration; run the complete applicabl
 | `src/patches/net_*`, `bzrnet_*`, or `netcode_*` | `./tools/validate-network-baseline.ps1` |
 | New/edited test or covered behavior | `cmake -S tests -B build/tests -A Win32`; build Release; `ctest --test-dir build/tests -C Release --output-on-failure` |
 | `shaders/dx11_enhanced_fxaa.hlsl` | Compile `VSMain` and `PSMain` with `fxc` as shown in `.github/actions/build-win32/action.yml` (shared by `build-win32.yml` and `release.yml`) |
+| `shaders/dx11_enhanced_refraction.hlsl` | Compile `VSMain` (`vs_5_0`) and `PSMain` (`ps_5_0`) with `fxc` as in the same action's special refraction step |
 
 `openshim.ini` ships conservatively. Values that read as enabled fail validation unless their `Section/Key` is in the documented allowlist in `scripts/run_ini_tests.ps1`; default new settings to disabled, or add an explained allowlist entry. Keep `openshim.ini` and `openshim.ini.example` synchronized.
 
