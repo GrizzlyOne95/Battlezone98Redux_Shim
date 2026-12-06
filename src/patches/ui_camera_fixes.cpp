@@ -45,7 +45,6 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include <Windows.h>
-#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -113,9 +112,10 @@ namespace BZROpenShim
 
         uint32_t g_TextBlockPageProbeAppendPushAddr = 0;
 
-        constexpr uint32_t kTextBlockProbeInitLiteralVa = 0x008A09B8;   // "T"
-
-        constexpr uint32_t kTextBlockProbeAppendLiteralVa = 0x008A09B4; // "\nT"
+        // Stock literals the two pushes name ("T" and "\nT"); each push's
+        // patches.json guard pins its operand, and the string is checked too.
+        constexpr char kTextBlockProbeInitLiteral[] = "T";
+        constexpr char kTextBlockProbeAppendLiteral[] = "\nT";
 
         static const char kTextBlockProbeLine[] = "T\n";
 
@@ -259,6 +259,28 @@ namespace BZROpenShim
         // Reads the `68 imm32` push at `site` and, only if its operand still
         // equals `expected`, rewrites it to `replacement`. Returns false and
         // leaves the code untouched on any mismatch.
+        // The operand of the push imm32 at `site`, when it names `text`
+        // (including its terminator) in engine memory.
+        static bool ReadPushedLiteral(uint32_t site, const char* text, size_t size, uint32_t& outVa)
+        {
+            uint8_t push[5] = {};
+            SIZE_T read = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(site),
+                                   push, sizeof(push), &read) ||
+                read != sizeof(push) || push[0] != 0x68)
+                return false;
+            uint32_t va = 0;
+            std::memcpy(&va, push + 1, sizeof(va));
+            char current[8] = {};
+            if (size > sizeof(current) ||
+                !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(va),
+                                   current, size, &read) ||
+                read != size || std::memcmp(current, text, size) != 0)
+                return false;
+            outVa = va;
+            return true;
+        }
+
         static bool RetargetPushImm32(uint32_t site, uint32_t expected, uint32_t replacement)
         {
             uint8_t cur[5] = {};
@@ -363,9 +385,6 @@ namespace BZROpenShim
             InstallScrollTextScaleFixIfPossible();
             if (g_BriefingPageStrideFixInstalled)
                 return;
-            // The pushed literal strings it retargets are literal addresses.
-            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Briefing page stride fix"))
-                return;
             static int s_bound = 0;
             const HookEngine::EngineRow rows[] = {
                 { "TextBlockPageProbeInitPush", &g_TextBlockPageProbeInitPushAddr },
@@ -374,17 +393,27 @@ namespace BZROpenShim
             if (!BindUiCameraRows("Briefing page stride fix", rows, s_bound))
                 return;
 
+            uint32_t initLiteralVa = 0;
+            uint32_t appendLiteralVa = 0;
+            if (!ReadPushedLiteral(g_TextBlockPageProbeInitPushAddr, kTextBlockProbeInitLiteral,
+                                   sizeof(kTextBlockProbeInitLiteral), initLiteralVa) ||
+                !ReadPushedLiteral(g_TextBlockPageProbeAppendPushAddr, kTextBlockProbeAppendLiteral,
+                                   sizeof(kTextBlockProbeAppendLiteral), appendLiteralVa))
+            {
+                Log(L"[BRIEFSTRIDE] probe pushes do not name the stock probe literals; standing down\n");
+                return;
+            }
+
             const uint32_t probe = reinterpret_cast<uint32_t>(&kTextBlockProbeLine[0]);
             // Both operands, or neither: a half-patched probe would count lines
             // the wrong way.
             if (!RetargetPushImm32(g_TextBlockPageProbeInitPushAddr,
-                                   kTextBlockProbeInitLiteralVa, probe))
+                                   initLiteralVa, probe))
                 return;
             if (!RetargetPushImm32(g_TextBlockPageProbeAppendPushAddr,
-                                   kTextBlockProbeAppendLiteralVa, probe))
+                                   appendLiteralVa, probe))
             {
-                RetargetPushImm32(g_TextBlockPageProbeInitPushAddr, probe,
-                                  kTextBlockProbeInitLiteralVa);
+                RetargetPushImm32(g_TextBlockPageProbeInitPushAddr, probe, initLiteralVa);
                 return;
             }
             g_BriefingPageStrideFixInstalled = true;
