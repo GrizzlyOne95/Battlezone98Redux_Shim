@@ -190,6 +190,9 @@ namespace BZROpenShim
     void __cdecl FlagButtonOnHoverClient(void* param);
     void __cdecl NetRouteRefreshHost();
     void __cdecl NetRouteRefreshClient();
+    // Re-reads the lobby Game line (Public/Private) and refreshes the net
+    // panel only when it changed; safe to call from the lobby's row writes.
+    void PollNetInfoGameLine();
     void __cdecl AutoSaveButtonOnClickLoad();
     void AutoSaveLoadButtonCreateFromFrame(void* frameBase);
     void __fastcall RestartMissionPauseHook(void* thisPtr);

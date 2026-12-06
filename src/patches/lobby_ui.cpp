@@ -1640,6 +1640,12 @@ namespace BZROpenShim
         // summary ("WAN 5, Relay 1") and the force-relay state. Peer names stay
         // out: they made the old one-line caption unreadable. The Game line is
         // the stock room's public/private flag; "Game: -" when unreadable.
+        // What the Game line last showed: -1 unreadable, 0 public, 1 private.
+        // The panel is built before the lobby record exists and refreshes only
+        // on hover/click, so PollNetInfoGameLine re-reads it from the lobby's
+        // own row writes (live 2026-12-05: it stayed "Game: -").
+        static int g_NetInfoGameShown = -2;
+
         static void FormatBzrNetInfoLines(char (&out)[4][96])
         {
             std::string lines[4];
@@ -1672,6 +1678,7 @@ namespace BZROpenShim
 
             const int port = GetBzrNetUdpPort();
             bool isPrivate = false;
+            g_NetInfoGameShown = !LobbyIsPrivate(isPrivate) ? -1 : (isPrivate ? 1 : 0);
             lines[0] = !LobbyIsPrivate(isPrivate) ? std::string("Game: -")
                 : isPrivate ? ShimText("openshim_ui:net_game_private", "Game: Private")
                             : ShimText("openshim_ui:net_game_public", "Game: Public");
@@ -3646,6 +3653,16 @@ namespace BZROpenShim
     {
         if (CachedLobbyWidgetIsLive(true, g_NetRouteLabelHost, "route_refresh"))
             UpdateNetRouteLabel(g_HostUiParent, g_NetRouteLabelHost);
+    }
+
+    void PollNetInfoGameLine()
+    {
+        bool isPrivate = false;
+        const int now = !LobbyIsPrivate(isPrivate) ? -1 : (isPrivate ? 1 : 0);
+        if (now == g_NetInfoGameShown)
+            return;
+        NetRouteRefreshHost();
+        NetRouteRefreshClient();
     }
 
     void __cdecl NetRouteRefreshClient()

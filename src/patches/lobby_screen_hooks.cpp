@@ -534,6 +534,7 @@ namespace BZROpenShim
 
         static void __cdecl LobbyRowWriteTeamPrefix(void* os, const void* user)
         {
+            PollNetInfoGameLine();
             char prefix[8];
             FormatLobbyTeamPrefix(ReadLobbyUserTeam(user), prefix, sizeof(prefix));
             reinterpret_cast<FnOstreamWriteCStr>(static_cast<uintptr_t>(g_LobbyOstreamWriteCStr))(os, prefix);
