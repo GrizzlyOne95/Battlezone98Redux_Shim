@@ -3381,9 +3381,13 @@ namespace BZROpenShim
                     if (!readoutMem)
                         continue;
                     std::memset(readoutMem, 0, kUiButtonSize);
+                    // Ogre keys each ManualObject by widget name; a repeated
+                    // name throws ItemIdentityException when the lobby opens.
+                    static const char* const kLineNames[1 + kNetInfoExtraLines] = {
+                        "Net Route", "Net Route 2", "Net Route 3" };
                     void* const widget = g_BzrFn_ButtonCtor(
                         readoutMem,
-                        "Net Route",
+                        kLineNames[line],
                         x,
                         y + static_cast<float>(kNicknamePanelHeight) + kNicknameRouteGap +
                             static_cast<float>(line) * kNetInfoLineHeight,
