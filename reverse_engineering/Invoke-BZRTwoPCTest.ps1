@@ -56,6 +56,14 @@
     line). When set, the play window lasts until it matches or -MissionSeconds passes.
 .PARAMETER Attempts
     1 or 2. A second attempt runs only after a FIXTURE result. Never more than 2.
+.PARAMETER ReadyAfterPc2Regex
+    Optional pattern for PC 2's logs\openshim.log. When set, the Ready click waits until it matches
+    (or -ReadyWaitSeconds pass), then 10 s more. Used for the Workshop map download test, where the
+    guest joins without the map and Ready must work once the download finishes.
+.PARAMETER Pc2FrameCapture
+    Optional OPENSHIM_FRAME_CAPTURE list for PC 2's game. Around the join, the download and the Ready
+    click, the newest PC 2 frame is copied back as <OutDir>\pc2_<step>.jpg. PC 2's [WSDL] lines are
+    copied to pc2_wsdl_<attempt>.txt whenever -ReadyAfterPc2Regex is set.
 .PARAMETER Plan
     Resolve and print the configuration, check PC 1 files, then exit. Touches nothing, does not
     contact PC 2, takes no lock.
@@ -77,6 +85,9 @@ param(
     [int]$JoinTimeoutSeconds = 240,
     [int]$PlaySeconds = 25,
     [int]$MissionSeconds = 330,
+    [string]$ReadyAfterPc2Regex = '',
+    [int]$ReadyWaitSeconds = 900,
+    [string]$Pc2FrameCapture = '',
     [ValidateRange(1, 2)][int]$Attempts = 1,
     [switch]$KeepPc2Staged,
     [switch]$Plan
@@ -192,6 +203,27 @@ function Stop-Pc2Game([int]$ProcId) {
     }
     Say "PC 2 game $ProcId ignored the window close; stopping that PID only"
     $null = Invoke-Pc2Do ('$p=Get-Process -Id ' + $ProcId + ' -EA 0; if($p -and $p.Name -eq "battlezone98redux"){ Stop-Process -Id ' + $ProcId + ' -Force; "PC2KILLED" }') 12 'pc2-kill'
+}
+
+# PC 2 logs\openshim.log lines matching $Pattern, written since the game process started (last $Max).
+function Get-Pc2ShimLines([int]$ProcId, [string]$Pattern, [int]$Max = 60, [string]$Label = 'shimlog') {
+    $cmd = '$f=' + (Q "$pc2G\logs\openshim.log") + '; $st=(Get-Process -Id ' + $ProcId + ' -EA 0).StartTime; ' +
+    'if(-not (Test-Path $f) -or ($st -and (Get-Item $f).LastWriteTime -lt $st)){"PC2NOSHIMLOG"}else{ $fs=[IO.File]::Open($f,"Open","Read","ReadWrite"); $t=(New-Object IO.StreamReader($fs)).ReadToEnd(); $fs.Dispose(); ' +
+    '$t -split "`n" | ? { $_ -match ' + (Q $Pattern) + ' } | select -Last ' + $Max + ' | % { "PC2L=" + $_.Trim() } }; "PC2END"'
+    $o = Invoke-Pc2Do $cmd 20 $Label ($Max + 6)
+    @([regex]::Matches($o, 'PC2L=([^\r\n]*)') | ForEach-Object { $_.Groups[1].Value })
+}
+# Newest PC 2 openshim_frame_*.png written by this game process, as a 1280-wide JPEG in <OutDir>\pc2_<Step>.jpg.
+function Save-Pc2Frame([int]$ProcId, [string]$Step) {
+    if (-not $Pc2FrameCapture -or $ProcId -le 0) { return }
+    $cmd = '$st=(Get-Process -Id ' + $ProcId + ' -EA 0).StartTime; $f=Get-ChildItem ' + (Q "$pc2G\logs") + ' -Filter openshim_frame_*.png -File -EA 0 | ? { -not $st -or $_.LastWriteTime -ge $st } | sort LastWriteTime -desc | select -First 1; ' +
+    'if(-not $f){"PC2NOFRAME"}else{ Add-Type -AssemblyName System.Drawing; $i=[Drawing.Image]::FromFile($f.FullName); $w=[Math]::Min(1280,$i.Width); $h=[int]($i.Height*$w/$i.Width); $b=New-Object Drawing.Bitmap $i,$w,$h; $i.Dispose(); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose(); ' +
+    '"PC2FRAME=" + $f.Name + " " + $f.LastWriteTime.ToString("HH:mm:ss"); $s=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $s.Length;$k+=4000){ "PC2B=" + $s.Substring($k,[Math]::Min(4000,$s.Length-$k)) } }; "PC2END"'
+    $o = Invoke-Pc2Do $cmd 40 "pc2-frame-$Step" 400
+    $name = [regex]::Match($o, 'PC2FRAME=([^\r\n]*)').Groups[1].Value
+    $b64 = -join @([regex]::Matches($o, 'PC2B=([A-Za-z0-9+/=]*)') | ForEach-Object { $_.Groups[1].Value })
+    if (-not $name -or -not $b64) { Say "PC2 frame ${Step}: none"; return }
+    try { [IO.File]::WriteAllBytes((Join-Path $OutDir "pc2_$Step.jpg"), [Convert]::FromBase64String($b64)); Say "PC2 frame ${Step}: $name -> pc2_$Step.jpg" } catch { Say "PC2 frame ${Step}: decode failed: $_" }
 }
 
 # ---------------------------------------------------------------- PC 1 preconditions and lock
@@ -366,7 +398,8 @@ try {
 
             # ---------------- PC 2: start the game, reach the lounge, join, Ready
             $pc2Started = $true
-            $null = Invoke-Pc2Do ('Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; "PC2STARTED"') 15 'pc2-start'
+            $pc2Env = if ($Pc2FrameCapture) { '$env:OPENSHIM_FRAME_CAPTURE=' + (Q $Pc2FrameCapture) + '; ' } else { '' }
+            $null = Invoke-Pc2Do ($pc2Env + 'Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; "PC2STARTED"') 15 'pc2-start'
             $end = (Get-Date).AddSeconds(30)
             while ($pc2Pid -eq 0 -and (Get-Date) -lt $end) { $ids = Get-Pc2Pid; if ($ids.Count -gt 0) { $pc2Pid = $ids[0] } else { Start-Sleep -Seconds 2 } }
             if ($pc2Pid -eq 0) { throw 'FIXTURE: PC 2 game process did not appear' }
@@ -405,9 +438,31 @@ try {
             if (-not $joined) { throw "FIXTURE: guest $GuestName never joined the lobby" }
             Say "ok joined : $($joined.Value)"
             Start-Sleep -Seconds 4
+            if ($ReadyAfterPc2Regex) {
+                Start-Sleep -Seconds 8
+                Save-Pc2Frame $pc2Pid "${ap}_joined"
+                $end = (Get-Date).AddSeconds($ReadyWaitSeconds); $seen = $null; $shot = $false
+                while ((Get-Date) -lt $end -and -not $seen) {
+                    if ((Get-Pc2Pid) -notcontains $pc2Pid) { throw 'FIXTURE: PC 2 game exited before the Ready wait ended' }
+                    $seen = @(Get-Pc2ShimLines $pc2Pid $ReadyAfterPc2Regex 1 'pc2-readywait') | Select-Object -First 1
+                    if (-not $seen) {
+                        if (-not $shot -and @(Get-Pc2ShimLines $pc2Pid 'download \d+/\d+ bytes \((25|50)%\)' 1 'pc2-progress').Count) { Save-Pc2Frame $pc2Pid "${ap}_downloading"; $shot = $true }
+                        Start-Sleep -Seconds 5
+                    }
+                }
+                if ($seen) { Say "PC2 ready-wait matched: $seen" } else { Say "PC2 ready-wait: '$ReadyAfterPc2Regex' not seen in $ReadyWaitSeconds s; clicking Ready anyway" }
+                Start-Sleep -Seconds 10
+                Save-Pc2Frame $pc2Pid "${ap}_before_ready"
+            }
             $null = Pc2Click '1138,25,R'   # Ready
             Say 'PC2 Ready clicked'
             Start-Sleep -Seconds 6
+            if ($ReadyAfterPc2Regex) {
+                Save-Pc2Frame $pc2Pid "${ap}_after_ready"
+                $wl = Get-Pc2ShimLines $pc2Pid '\[WSDL\]' 120 'pc2-wsdl'
+                Set-Content -LiteralPath (Join-Path $OutDir "pc2_wsdl_$ap.txt") -Value $wl
+                Say "PC2 [WSDL] lines: $(@($wl).Count) -> pc2_wsdl_$ap.txt"
+            }
 
             # ---------------- Launch and judge
             Click $UI.StagingLaunch

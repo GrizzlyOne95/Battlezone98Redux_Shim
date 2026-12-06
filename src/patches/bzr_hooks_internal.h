@@ -2575,6 +2575,9 @@ namespace BZROpenShim
 
         // --- MP free camera block (mp_block_freecam.cpp) ---------------------
         void InitializeMpBlockFreeCam();
+
+        // --- Workshop map download in the MP lobby (lobby_workshop_download.cpp) ---
+        void InstallLobbyWorkshopDownloadIfPossible();
         // --- SeismicWave extent clamp (seismic_wave_extent_clamp.cpp) --------
         void InitializeSeismicWaveExtentClampConfig();
         // --- SeismicWave walkerVelocityScale (seismic_walker_velocity_scale.cpp)
