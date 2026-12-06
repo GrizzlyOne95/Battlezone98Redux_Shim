@@ -499,6 +499,125 @@ local function UpdateHuman()
     end
 end
 
+-- -------------------------------------------------------------- armory case
+-- Armory menu gate (apwrck overridden: requireName1 = "tbgrp").
+-- No [TB] path: focus-free select probe (no key presses at all).
+-- With [TB] path = "a,b" (needs the driver's -AllowFocusedInput, which takes
+-- the user's foreground): 5a no HQ, path pressed -> refused; 5b CONTROL,
+-- powered HQ, same path -> apwrck build starts (scrap spent).
+local armory = nil
+local armPath = ""
+local function ArmoryKeyReq(n, keys)
+    exu.SelectOne(armory)
+    scrap0 = GetScrap(H_TEAM)
+    watchFrom = elapsed
+    created = {}
+    Say("KEYREQ %d keys=%s scrap=%d busy=%s opt=%s", n, keys, scrap0,
+        tostring(IsBusy(armory)), tostring(exu.GetSelectedBuildOption and exu.GetSelectedBuildOption(armory)))
+end
+local function ArmoryBuilt()
+    for _, h in ipairs(created) do
+        if Live(h) and IsOdf(h, "apwrck") then return true end
+    end
+    return false
+end
+
+local function StartArmory()
+    Supply(H_TEAM)
+    SetPilot(H_TEAM, 10)
+    Say("EXU loaded=%s", tostring(okExu and exu ~= nil and exu.SelectOne ~= nil))
+    -- A producer: like the Factory it needs its own geyser and a deploy.
+    geyser = BuildObject("eggeizr1", 0, Place(150, 0))
+    armory = BuildObject("avslf", H_TEAM, GetPosition(geyser))
+    Say("ARMORY valid=%s class=%s geyserDist=%.1f", tostring(Live(armory)),
+        tostring(Live(armory) and GetClassLabel(armory)), Dist(armory, geyser))
+    Deploy(armory)
+    Go(1)
+end
+
+local function UpdateArmory()
+    ShieldPlayer()
+    if stage == 1 then
+        EnsureDeployed(armory)
+        if not (okExu and exu ~= nil and exu.SelectOne ~= nil) or not Live(armory) then
+            Result("fixture", "FAIL-FIXTURE", "exu.SelectOne or armory unavailable")
+            Go(99)
+        elseif IsDeployed(armory) then
+            Go(2)
+        elseif elapsed - stageT > 45.0 then
+            Result("fixture", "FAIL-FIXTURE", "armory never deployed")
+            Go(99)
+        end
+    elseif stage == 2 then            -- PRODUCER GATE: settle after deploy
+        if elapsed - stageT >= 6.0 then
+            Go(armPath == "" and 10 or 20)
+        end
+    -- focus-free: select the armory only (no keys); openshim.log shows whether
+    -- its main-page menu holds apwrck and greys it. Then power the HQ and
+    -- reselect: the same slot must log "available".
+    elseif stage == 10 then
+        exu.SelectOne(armory)
+        Say("SELECTED armory (no HQ)")
+        Go(11)
+    elseif stage == 11 then
+        if elapsed - stageT >= 5.0 then
+            hq = BuildObject("tbhq", H_TEAM, Place(60, -100))
+            plant = BuildObject("abspow", H_TEAM, Place(60, -60))
+            Say("HQ+POWER spawned hq=%s plant=%s dist=%.1f", tostring(Live(hq)), tostring(Live(plant)), Dist(hq, plant))
+            Go(12)
+        end
+    elseif stage == 12 then
+        if elapsed - stageT >= 3.0 then
+            exu.SelectOne(armory)
+            Say("SELECTED armory (powered HQ)")
+            Go(13)
+        end
+    elseif stage == 13 then
+        if elapsed - stageT >= 5.0 then
+            Result("select-probe", "DONE", "verdict from openshim.log menu slot lines")
+            Go(99)
+        end
+    -- gate test
+    elseif stage == 20 then
+        Supply(H_TEAM)
+        ArmoryKeyReq(1, armPath)
+        Go(21)
+    elseif stage == 21 then            -- 5a: no HQ, path must be refused (evidence only if 5b PASSes)
+        if elapsed - stageT >= 8.0 then
+            local spent = scrap0 - GetScrap(H_TEAM)
+            local refused = spent == 0 and not ArmoryBuilt()
+            Say("5a after keys: spent=%d busy=%s built=%s", spent, tostring(IsBusy(armory)), tostring(ArmoryBuilt()))
+            Result("5a-armory-refused-without-hq", refused and "PASS" or "FAIL",
+                string.format("spent=%d busy=%s", spent, tostring(IsBusy(armory))))
+            hq = BuildObject("tbhq", H_TEAM, Place(60, -100))
+            plant = BuildObject("abspow", H_TEAM, Place(60, -60))
+            Say("HQ+POWER spawned hq=%s plant=%s dist=%.1f", tostring(Live(hq)), tostring(Live(plant)), Dist(hq, plant))
+            Go(22)
+        end
+    elseif stage == 22 then
+        if elapsed - stageT >= 3.0 then
+            Supply(H_TEAM)
+            ArmoryKeyReq(2, armPath)
+            Go(23)
+        end
+    elseif stage == 23 then            -- 5b: powered HQ, same path must start it
+        local spent = scrap0 - GetScrap(H_TEAM)
+        if spent > 0 or ArmoryBuilt() then
+            Result("5b-armory-control-accepted-with-hq", "PASS",
+                string.format("spent=%d busy=%s built=%s", spent, tostring(IsBusy(armory)), tostring(ArmoryBuilt())))
+            Go(99)
+        elseif elapsed - stageT >= 12.0 then
+            Result("5b-armory-control-accepted-with-hq", "FAIL-FIXTURE",
+                "key path never started a build: 5a is not evidence")
+            Go(99)
+        end
+    elseif stage == 99 then
+        Say("COMPLETE")
+        FailMission(GetTime() + 1.0)
+        stage = 100
+    end
+end
+
 -- ------------------------------------------------------------------- engine
 function Start()
     elapsed = 0.0
@@ -509,8 +628,10 @@ function Start()
     caseName = GetODFString(cfg, "TB", "case", "player")
     player = GetPlayerHandle()
     print(string.format("[TBLIVE] START case=%s player=%s", caseName, tostring(player)))
+    armPath = GetODFString(cfg, "TB", "path", "")
     if caseName == "player" then StartPlayer()
     elseif caseName == "human" then StartHuman()
+    elseif caseName == "armory" then StartArmory()
     else StartAI() end
 end
 
@@ -518,6 +639,7 @@ function Update(dt)
     elapsed = elapsed + (dt or 0.0)
     if caseName == "player" then UpdatePlayer()
     elseif caseName == "human" then UpdateHuman()
+    elseif caseName == "armory" then UpdateArmory()
     else UpdateAI() end
 end
 
