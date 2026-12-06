@@ -143,6 +143,8 @@ uint32_t g_CreateVtable = 0;
 void* volatile g_ButtonScreen = nullptr;
 void* volatile g_ScrapButton = nullptr;
 void* volatile g_DamageButton = nullptr;
+// Guest notice of the host's non-stock values still to show (game thread).
+bool g_NoticePending = false;
 
 int LoadIniCenti(const char* key, int stockCenti)
 {
@@ -301,6 +303,7 @@ uint64_t HashLobbyId(const void* lobbyId)
 void ResetLobbyValues()
 {
     LoadLocal();
+    g_NoticePending = false;
     g_LobbyScrap.store(Policy::kScrapStock);
     g_LobbyDamage.store(Policy::kDamageStock);
     g_BadLobbyLogged.store(false);
@@ -369,6 +372,12 @@ void OnCreateScreenBuilt(void* screen)
 {
     if (!g_CodeInstalled.load() || !screen)
         return;
+    // A new lobby screen: the previous screen's buttons are gone whether or
+    // not this one gets any (guest, toggle off), so nothing may compare
+    // against or relabel them.
+    g_ButtonScreen = nullptr;
+    g_ScrapButton = nullptr;
+    g_DamageButton = nullptr;
     if (*static_cast<uintptr_t*>(screen) != g_CreateVtable)
     {
         LogShimA(LogLevel::Warn, kComponent, "[MPMODS] stock screen 0xF is not cUI_Multiplayer_Create; no buttons");
@@ -440,8 +449,6 @@ void OnLobbyPublish(void* svc)
 // chat. Game thread (lobby read hook, then Tick). Retried every frame until
 // the staging chat accepts it (the first read can land before the staging
 // screen is live); dropped when the match starts.
-static bool g_NoticePending = false;
-
 static void NoticeHostValues(int s, int d)
 {
     // Buttons on the live lobby screen already show the values.
