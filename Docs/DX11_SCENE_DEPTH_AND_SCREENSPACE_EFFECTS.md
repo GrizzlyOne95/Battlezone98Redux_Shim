@@ -439,7 +439,7 @@ AO into a finished frame:
    The main camera's absolute view and `WithRSDepth` projection are read with
    `FrameBridge::ObserveViewportCamera`, the frame bridge's source.
 2. **AO.** Compute only: half-resolution, 8 directions x 3 steps, normals from
-   the smaller-step neighbour per axis, 2 m radius, fades out by 400 m, then a
+   the smaller-step neighbour per axis, 2.5 m radius, a ~27 degree horizon bias (shallow creases between terrain triangles do not occlude), fades out by 400 m, then a
    separable depth-aware 9-tap blur. Output is R16G16F: AO and clip w.
 3. **Apply (frame N+1).** The scene pass's `preRenderQueues` binds the AO
    to PS t34 and a 6-texel parameter texture to t35 (magic, strength, debug,

@@ -73,8 +73,8 @@ namespace BZROpenShim
         constexpr unsigned kFirstScreenSpaceGroup = 60;
 
         // AO tuning (world units are metres).
-        constexpr float kWorldRadius = 2.0f;
-        constexpr float kIntensity = 1.6f;
+        constexpr float kWorldRadius = 2.5f;
+        constexpr float kIntensity = 2.6f;
         constexpr float kMaxScreenRadius = 96.0f; // full-resolution pixels
         constexpr float kMaxDistance = 400.0f;    // clip w; AO fades out before it
         constexpr unsigned kTimingRing = 4;
@@ -98,6 +98,7 @@ cbuffer Parameters : register(b0)
     uint4 dims;         // AO width, AO height, unused, blur axis (0 = x, 1 = y)
 };
 
+static const float kHorizonBias = 0.45; // sin(~27 degrees)
 bool ValidDepth(float d) { return abs(d - projection2.y) > 1.0e-7; }
 float ClipW(float d) { return projection2.x * (projection.w / (d * projection2.x - projection.z)); }
 float3 ViewPosition(int2 pixel, float w)
@@ -174,7 +175,12 @@ void AoMain(uint3 id : SV_DispatchThreadID)
                 continue;
             float3 v = s - p;
             float vv = dot(v, v);
-            occlusion += saturate(dot(v, n) * rsqrt(vv + 1.0e-6) - 0.1) * saturate(1.0 - vv / radius2);
+            // Horizon bias: a sample must rise more than ~27 degrees above
+            // the tangent plane to occlude, so the shallow creases between
+            // flat terrain triangles add nothing (they read as facet lines);
+            // unit undersides, walls and real folds still do.
+            float rise = dot(v, n) * rsqrt(vv + 1.0e-6);
+            occlusion += saturate((rise - kHorizonBias) / (1.0 - kHorizonBias)) * saturate(1.0 - vv / radius2);
         }
     }
     float ao = saturate(1.0 - aoParams.y * occlusion / 24.0);
