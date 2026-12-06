@@ -7127,6 +7127,12 @@
       "identity": "in user populate 0x00744A50: pushes cUser+0x28 (miniid, word), +0x80 (team) and c_str(+0x2C name) into 'Player %s set to Team %d and Player %d' (0x0089A620)"
     },
     {
+      "name": "NetGameLobbyRecordPrivateRead",
+      "address": "0x0079A28B",
+      "expected": "0F B6 88 48 01 00 00 85 C9 74 0E",
+      "identity": "in the game-room refresh 0x00799D70: movzx ecx,byte [record+0x148]; test ecx,ecx -- the flag shown as Private/Public (record from FindRecord(lobby+0x28,0))"
+    },
+    {
       "name": "NetGameLobbyOwnerRestore",
       "address": "0x0074423B",
       "expected": "83 C0 08 50 8B 55 08 83 C2 10 52 8B 85 BC FE FF FF 8B 10 8B 8D BC FE FF FF 8B 42 6C FF D0",

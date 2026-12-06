@@ -861,8 +861,15 @@ openshim_ui:lan_address_label~Address:~Adresse :~Adresse:~Direcciуn:~Indirizzo:~
 openshim_ui:lan_use_address~Use address~Utiliser~Nutzen~Usar~Usa~Исп. адрес~Usar
 openshim_ui:lobbybrief_page~Page %s~~~~~~
 openshim_ui:lobbybrief_button~Briefing~~~~~~
-openshim_ui:lobbybrief_none~No Briefing~~~~~~
 openshim_ui:lobby_team_header~Team~~~~~~
+openshim_ui:net_route_idle~idle~~~~~~
+openshim_ui:net_game_unknown~Game: -~~~~~~
+openshim_ui:net_game_private~Game: Private~~~~~~
+openshim_ui:net_game_public~Game: Public~~~~~~
+openshim_ui:net_port~Port: %s~~~~~~
+openshim_ui:net_route~Route: %s~~~~~~
+openshim_ui:net_relay_forced~Relay: forced~~~~~~
+openshim_ui:net_relay_auto~Relay: auto~~~~~~
 openshim_ui:mapfilter_favorites~Favorites~~~~~~
 openshim_ui:mapfilter_5plus_players~5+ Players~5+ joueurs~5+ Spieler~5+ jugadores~5+ giocatori~5+ игроков~5+ jogadores
 openshim_ui:mapfilter_stock_maps~Stock Maps~Cartes d'origine~Standardkarten~Mapas originales~Mappe originali~Стандартные карты~Mapas originais

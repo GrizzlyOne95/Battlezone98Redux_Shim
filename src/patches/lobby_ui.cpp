@@ -46,6 +46,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "openshim_l10n_text.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -69,6 +70,9 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <vector>
+
+using BZROpenShim::L10n::ShimFormat;
+using BZROpenShim::L10n::ShimText;
 
 namespace BZROpenShim
 {
@@ -125,6 +129,11 @@ namespace BZROpenShim
     void* g_NetRouteLabelHost = nullptr;
 
     void* g_NetRouteLabelClient = nullptr;
+
+    // Extra info lines under the first one (Port, Route, Relay); the label itself is Game.
+    constexpr int kNetInfoExtraLines = 3;
+    void* g_NetInfoExtraHost[kNetInfoExtraLines] = {};
+    void* g_NetInfoExtraClient[kNetInfoExtraLines] = {};
 
     void* g_HostUiParent = nullptr;
 
@@ -1627,48 +1636,58 @@ namespace BZROpenShim
                 g_BzrNetPeerRoutes.end());
         }
 
-        // Compact route-only status plus the bound UDP port. Peer names made
-        // this narrow sidebar caption unreadable as soon as a platform ID or a
-        // moderately long nickname appeared.
-        static void FormatBzrNetRouteSummary(char* out, size_t outSize)
-        {
-            if (!out || outSize == 0)
-                return;
+        // Info lines under the lobby sidebar: bound UDP port, per-peer route
+        // summary ("WAN 5, Relay 1") and the force-relay state. Peer names stay
+        // out: they made the old one-line caption unreadable. The Game line is
+        // the stock room's public/private flag; "Game: -" when unreadable.
+        // What the Game line last showed: -1 unreadable, 0 public, 1 private.
+        // The panel is built before the lobby record exists and refreshes only
+        // on hover/click, so PollNetInfoGameLine re-reads it from the lobby's
+        // own row writes (live 2026-12-05: it stayed "Game: -").
+        static int g_NetInfoGameShown = -2;
 
-            std::string summary;
+        static void FormatBzrNetInfoLines(char (&out)[4][96])
+        {
+            std::string lines[4];
+            int counts[4] = {};
+            static const char* const kNames[4] = { "LAN", "WAN", "Relay", "?" };
+            int total = 0;
             {
                 std::lock_guard<std::mutex> lock(g_BzrNetRouteMutex);
                 for (const BzrNetPeerRoute& entry : g_BzrNetPeerRoutes)
                 {
-                    const std::string route = entry.route.empty() ? "?" : entry.route;
-                    const bool alreadyShown =
-                        summary == route ||
-                        summary.find(route + "/") == 0 ||
-                        summary.find("/" + route) != std::string::npos;
-                    if (!alreadyShown)
-                    {
-                        if (!summary.empty())
-                            summary.push_back('/');
-                        summary += route;
-                    }
+                    const int slot = entry.route == "LAN" ? 0 : entry.route == "WAN" ? 1 :
+                        entry.route == "RELAY" ? 2 : 3;
+                    ++counts[slot];
+                    ++total;
                 }
             }
+            std::string summary;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (!counts[i])
+                    continue;
+                if (!summary.empty())
+                    summary += ", ";
+                summary += kNames[i];
+                if (total > 1)
+                    summary += " " + std::to_string(counts[i]);
+            }
+            if (summary.empty())
+                summary = ShimText("openshim_ui:net_route_idle", "idle");
 
             const int port = GetBzrNetUdpPort();
-            char portText[32] = {};
-            if (port > 0)
-                std::snprintf(portText, sizeof(portText), " %d", port);
-
-            if (summary.empty())
-            {
-                std::snprintf(out, outSize, "Net: idle%s%s",
-                              IsBzrNetForceRelayActive() ? "/relay" : "",
-                              portText);
-                return;
-            }
-
-            std::snprintf(out, outSize, "Net: %.12s%s",
-                          summary.c_str(), portText);
+            bool isPrivate = false;
+            g_NetInfoGameShown = !LobbyIsPrivate(isPrivate) ? -1 : (isPrivate ? 1 : 0);
+            lines[0] = g_NetInfoGameShown < 0 ? ShimText("openshim_ui:net_game_unknown", "Game: -")
+                : isPrivate ? ShimText("openshim_ui:net_game_private", "Game: Private")
+                            : ShimText("openshim_ui:net_game_public", "Game: Public");
+            lines[1] = ShimFormat("openshim_ui:net_port", "Port: %s", port > 0 ? std::to_string(port) : "-");
+            lines[2] = ShimFormat("openshim_ui:net_route", "Route: %s", summary);
+            lines[3] = IsBzrNetForceRelayActive() ? ShimText("openshim_ui:net_relay_forced", "Relay: forced")
+                                                  : ShimText("openshim_ui:net_relay_auto", "Relay: auto");
+            for (int i = 0; i < 4; ++i)
+                std::snprintf(out[i], sizeof(out[i]), "%s", lines[i].c_str());
         }
 
         using FnBzrNetLogger = void(__cdecl*)(const char* fmt, ...);
@@ -1758,6 +1777,7 @@ namespace BZROpenShim
             g_NicknameEditButtonHost = nullptr;
             g_NicknameConfirmButtonHost = nullptr;
             g_NetRouteLabelHost = nullptr;
+            std::fill(std::begin(g_NetInfoExtraHost), std::end(g_NetInfoExtraHost), nullptr);
             g_ProbeTextEntry = nullptr;
             g_ProbeSelectlist = nullptr;
         }
@@ -1785,6 +1805,7 @@ namespace BZROpenShim
             g_NicknameEditButtonClient = nullptr;
             g_NicknameConfirmButtonClient = nullptr;
             g_NetRouteLabelClient = nullptr;
+            std::fill(std::begin(g_NetInfoExtraClient), std::end(g_NetInfoExtraClient), nullptr);
         }
 
         static void* CachedLobbyOwner(bool host)
@@ -2776,6 +2797,7 @@ namespace BZROpenShim
         constexpr float kNicknameControlY = 48.0f;
         constexpr float kNicknameControlHeight = 40.0f;
         constexpr float kNicknameRouteGap = 12.0f;
+        constexpr float kNetInfoLineHeight = 30.0f;
         constexpr float kNicknameConfirmGap = 8.0f;
         constexpr float kNicknameConfirmWidth = 100.0f;
         constexpr float kNicknameConfirmHeight = 36.0f;
@@ -2995,11 +3017,15 @@ namespace BZROpenShim
             {
                 return;
             }
-            char summary[256] = {};
-            FormatBzrNetRouteSummary(summary, sizeof(summary));
+            char lines[4][96] = {};
+            FormatBzrNetInfoLines(lines);
+            void* const* extras = readout == g_NetRouteLabelHost ? g_NetInfoExtraHost : g_NetInfoExtraClient;
             __try
             {
-                g_BzrFn_SetButtonLabel(readout, summary);
+                g_BzrFn_SetButtonLabel(readout, lines[0]);
+                for (int i = 0; i < kNetInfoExtraLines; ++i)
+                    if (extras[i] && IsWidgetLiveChildOfParent(owner, extras[i]))
+                        g_BzrFn_SetButtonLabel(extras[i], lines[i + 1]);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -3207,6 +3233,7 @@ namespace BZROpenShim
             void** outEditProxy,
             void** outConfirm,
             void** outRouteLabel,
+            void** outInfoExtra,
             void* onEnter,
             void* onEdit,
             void* onRefresh,
@@ -3349,36 +3376,53 @@ namespace BZROpenShim
                 }
             }
 
+            // Four stacked, equally sized lines (Game, Port, Route, Relay). Each is a
+            // clickable plate that refreshes the readout; the first is the one
+            // the callers track for liveness.
             if (outRouteLabel && g_BzrFn_ButtonCtor)
             {
-                void* readoutMem = ::operator new(kUiButtonSize, std::nothrow);
-                if (readoutMem)
+                void** const slots[1 + kNetInfoExtraLines] = {
+                    outRouteLabel, outInfoExtra ? &outInfoExtra[0] : nullptr,
+                    outInfoExtra ? &outInfoExtra[1] : nullptr,
+                    outInfoExtra ? &outInfoExtra[2] : nullptr };
+                for (int line = 0; line < 1 + kNetInfoExtraLines; ++line)
                 {
+                    if (!slots[line])
+                        continue;
+                    void* readoutMem = ::operator new(kUiButtonSize, std::nothrow);
+                    if (!readoutMem)
+                        continue;
                     std::memset(readoutMem, 0, kUiButtonSize);
-                    *outRouteLabel = g_BzrFn_ButtonCtor(
+                    // Ogre keys each ManualObject by widget name; a repeated
+                    // name throws ItemIdentityException when the lobby opens.
+                    static const char* const kLineNames[1 + kNetInfoExtraLines] = {
+                        "Net Route", "Net Route 2", "Net Route 3", "Net Route 4" };
+                    void* const widget = g_BzrFn_ButtonCtor(
                         readoutMem,
-                        "Net Route",
+                        kLineNames[line],
                         x,
-                        y + static_cast<float>(kNicknamePanelHeight) + kNicknameRouteGap,
+                        y + static_cast<float>(kNicknamePanelHeight) + kNicknameRouteGap +
+                            static_cast<float>(line) * kNetInfoLineHeight,
                         kLobbySidebarWidth,
-                        44.0f,
+                        kNetInfoLineHeight,
                         0x20,
                         parent,
                         0,
                         0);
-                    if (*outRouteLabel)
-                    {
-                        if (g_BzrFn_SetTextureOff) g_BzrFn_SetTextureOff(*outRouteLabel, "MultiplayerModeButton_off.png");
-                        if (g_BzrFn_SetTextureOver) g_BzrFn_SetTextureOver(*outRouteLabel, "MultiplayerModeButton_over.png");
-                        if (g_BzrFn_SetTextureOn) g_BzrFn_SetTextureOn(*outRouteLabel, "MultiplayerModeButton_on.png");
-                        // Both slots must stay non-null on an active dialog
-                        // child; clicking simply refreshes the readout.
-                        if (g_BzrFn_SetOnClick && onRefresh) g_BzrFn_SetOnClick(*outRouteLabel, onRefresh);
-                        if (g_BzrFn_SetOnHover && onHover) g_BzrFn_SetOnHover(*outRouteLabel, onHover);
-                        g_BzrFn_AddChild(parent, *outRouteLabel, 0);
-                        UpdateNetRouteLabel(parent, *outRouteLabel);
-                    }
+                    *slots[line] = widget;
+                    if (!widget)
+                        continue;
+                    if (g_BzrFn_SetTextureOff) g_BzrFn_SetTextureOff(widget, "MultiplayerModeButton_off.png");
+                    if (g_BzrFn_SetTextureOver) g_BzrFn_SetTextureOver(widget, "MultiplayerModeButton_over.png");
+                    if (g_BzrFn_SetTextureOn) g_BzrFn_SetTextureOn(widget, "MultiplayerModeButton_on.png");
+                    // Both slots must stay non-null on an active dialog
+                    // child; clicking simply refreshes the readout.
+                    if (g_BzrFn_SetOnClick && onRefresh) g_BzrFn_SetOnClick(widget, onRefresh);
+                    if (g_BzrFn_SetOnHover && onHover) g_BzrFn_SetOnHover(widget, onHover);
+                    g_BzrFn_AddChild(parent, widget, 0);
                 }
+                if (*outRouteLabel)
+                    UpdateNetRouteLabel(parent, *outRouteLabel);
             }
         }
 
@@ -3611,6 +3655,16 @@ namespace BZROpenShim
             UpdateNetRouteLabel(g_HostUiParent, g_NetRouteLabelHost);
     }
 
+    void PollNetInfoGameLine()
+    {
+        bool isPrivate = false;
+        const int now = !LobbyIsPrivate(isPrivate) ? -1 : (isPrivate ? 1 : 0);
+        if (now == g_NetInfoGameShown)
+            return;
+        NetRouteRefreshHost();
+        NetRouteRefreshClient();
+    }
+
     void __cdecl NetRouteRefreshClient()
     {
         if (CachedLobbyWidgetIsLive(false, g_NetRouteLabelClient, "route_refresh"))
@@ -3784,6 +3838,7 @@ namespace BZROpenShim
                 g_BanY - 360.0f,
                 nullptr, nullptr, nullptr, nullptr,
                 &g_NetRouteLabelHost,
+                g_NetInfoExtraHost,
                 nullptr,
                 nullptr,
                 reinterpret_cast<void*>(NetRouteRefreshHost),
@@ -3871,6 +3926,7 @@ namespace BZROpenShim
                 496.0f,
                 nullptr, nullptr, nullptr, nullptr,
                 &g_NetRouteLabelClient,
+                g_NetInfoExtraClient,
                 nullptr,
                 nullptr,
                 reinterpret_cast<void*>(NetRouteRefreshClient),
@@ -4025,6 +4081,7 @@ namespace BZROpenShim
                 &g_NicknamePanelPreLobby,
                 &g_NicknameEntryPreLobby,
                 &g_NicknameEditButtonPreLobby,
+                nullptr,
                 nullptr,
                 nullptr,
                 reinterpret_cast<void*>(NicknameEntryOnEnterPreLobby),

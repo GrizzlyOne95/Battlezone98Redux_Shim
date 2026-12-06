@@ -214,6 +214,12 @@ namespace BZROpenShim
     // or unreadable (fail closed).
     bool LobbyLocalIsOwner();
 
+    // The stock room's public/private flag (record +0x148, the byte the
+    // game-room refresh 0x00799D70 shows as "Private"/"Public"). False when
+    // the row is unbound, no lobby is open or the read faults; `isPrivate` is
+    // then untouched.
+    bool LobbyIsPrivate(bool& isPrivate);
+
     // Display name of the lobby member whose miniid (the in-game short net id) is
     // miniId. False when unbound, unreadable or not in the roster (log use only).
     bool LobbyNameForMiniId(uint16_t miniId, char* out, size_t capacity);
