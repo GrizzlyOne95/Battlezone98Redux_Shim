@@ -30,9 +30,9 @@
 // latched; the divss keeps reading the stock 6.0f. A change is one aligned
 // 4-byte store, so the site never sees a factor other than the old or the new
 // one. That 7/6 only runs for a locally owned target whose DAMAGE flags mark
-// a remote shooter (bit 5 of DAMAGE+8); live hits from a guest's tank on the
-// host's tank never carried it. So a picked value is applied to every hit
-// instead: hud_feedback.cpp's four DamageAlloc entry adapters (Building,
+// a remote shooter (bit 5 of DAMAGE+8), i.e. only vehicles hit by units another
+// machine owns (Docs/MP_MATCH_MODIFIERS.md). A picked value is meant for every
+// hit, so it is applied at the entry instead: hud_feedback.cpp's four DamageAlloc entry adapters (Building,
 // Craft, Person, Powerup) multiply DAMAGE::value (+0x0C) by DamageEntryScale
 // for the outermost call and restore it after. Every peer runs the same
 // replicated hit and only the owner applies health, so all peers agree. A
@@ -62,6 +62,7 @@
 #include "mp_match_modifiers_policy.h"
 #include "mp_lobby_data.h"
 
+#include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
@@ -88,6 +89,7 @@ constexpr char kKey[] = "osMatchMods";
 constexpr char kIniSection[] = "Network";
 constexpr char kIniScrap[] = "MpScrapMultiplier";
 constexpr char kIniDamage[] = "MpDamageMultiplier";
+constexpr char kIniEnable[] = "MpMatchModifiers";
 
 // engine_addresses rows: each scrap row starts at the UnloadScrap call; the
 // 8-byte mov/shl/mov sits 14 bytes in.
@@ -141,6 +143,8 @@ uint32_t g_CreateVtable = 0;
 void* volatile g_ButtonScreen = nullptr;
 void* volatile g_ScrapButton = nullptr;
 void* volatile g_DamageButton = nullptr;
+// Guest notice of the host's non-stock values still to show (game thread).
+bool g_NoticePending = false;
 
 int LoadIniCenti(const char* key, int stockCenti)
 {
@@ -160,10 +164,28 @@ int LoadIniCenti(const char* key, int stockCenti)
     return centi;
 }
 
+// Host toggle: [Network] MpMatchModifiers (default 0). Off = this machine as
+// host builds no buttons and publishes nothing; the code sites and handshake
+// stay installed so it can still confirm a host's pick as a guest. Read each
+// time a lobby is built or a button is clicked, so no restart is needed.
+bool HostModifiersEnabled()
+{
+    // OPENSHIM_DISABLE_MP_MATCH_MODIFIERS is the kill switch (nothing installs),
+    // so it is not a spelling of this toggle.
+    if (EnvFlagEnabled("OPENSHIM_ENABLE_MP_MATCH_MODIFIERS") || EnvFlagEnabled("BZR_ENABLE_MP_MATCH_MODIFIERS"))
+        return true;
+    bool enabled = false;
+    if (TryGetUserConfigBool(kIniSection, kIniEnable, enabled))
+        return enabled;
+    return false;
+}
+
+// With the toggle off the host's own picks are stock whatever the ini holds.
 void LoadLocal()
 {
-    g_LocalScrap.store(LoadIniCenti(kIniScrap, Policy::kScrapStock));
-    g_LocalDamage.store(LoadIniCenti(kIniDamage, Policy::kDamageStock));
+    const bool on = HostModifiersEnabled();
+    g_LocalScrap.store(on ? LoadIniCenti(kIniScrap, Policy::kScrapStock) : Policy::kScrapStock);
+    g_LocalDamage.store(on ? LoadIniCenti(kIniDamage, Policy::kDamageStock) : Policy::kDamageStock);
 }
 
 void SaveLocal(const char* key, int centi)
@@ -281,6 +303,7 @@ uint64_t HashLobbyId(const void* lobbyId)
 void ResetLobbyValues()
 {
     LoadLocal();
+    g_NoticePending = false;
     g_LobbyScrap.store(Policy::kScrapStock);
     g_LobbyDamage.store(Policy::kDamageStock);
     g_BadLobbyLogged.store(false);
@@ -320,7 +343,7 @@ void HostClick(bool scrap)
 {
     void* svc = nullptr;
     void* screen = LobbyData::LiveScreen(&svc);
-    if (!screen || !svc || !LobbyData::IsHost(svc))
+    if (!screen || !svc || !LobbyData::IsHost(svc) || !HostModifiersEnabled())
         return; // guests see the host's value read-only
     if (scrap)
     {
@@ -349,6 +372,12 @@ void OnCreateScreenBuilt(void* screen)
 {
     if (!g_CodeInstalled.load() || !screen)
         return;
+    // A new lobby screen: the previous screen's buttons are gone whether or
+    // not this one gets any (guest, toggle off), so nothing may compare
+    // against or relabel them.
+    g_ButtonScreen = nullptr;
+    g_ScrapButton = nullptr;
+    g_DamageButton = nullptr;
     if (*static_cast<uintptr_t*>(screen) != g_CreateVtable)
     {
         LogShimA(LogLevel::Warn, kComponent, "[MPMODS] stock screen 0xF is not cUI_Multiplayer_Create; no buttons");
@@ -362,6 +391,8 @@ void OnCreateScreenBuilt(void* screen)
         LogShimA(LogLevel::Warn, kComponent, "[MPMODS] lobby screen has no Middle_Overlay; no buttons");
         return;
     }
+    if (!HostModifiersEnabled())
+        return; // host toggle off: no buttons (they double as the guest readout)
     char scrapText[48] = {}, damageText[48] = {};
     FormatLabel("Scrap", g_LobbyScrap.load(), scrapText, sizeof(scrapText));
     FormatLabel("Damage", g_LobbyDamage.load(), damageText, sizeof(damageText));
@@ -413,6 +444,31 @@ void OnLobbyPublish(void* svc)
              present ? cur : "<absent>", ok ? "ok" : "FAILED");
 }
 
+// A guest without the Scrap/Damage buttons (MpMatchModifiers = 0 there)
+// still sees the host's non-stock values: one local line in the staging
+// chat. Game thread (lobby read hook, then Tick). Retried every frame until
+// the staging chat accepts it (the first read can land before the staging
+// screen is live); dropped when the match starts.
+static void NoticeHostValues(int s, int d)
+{
+    // Buttons on the live lobby screen already show the values.
+    void* const buttons = g_ButtonScreen;
+    const bool labelled = buttons && LobbyData::LiveScreen(nullptr) == buttons;
+    if (labelled || (s == Policy::kScrapStock && d == Policy::kDamageStock))
+    {
+        g_NoticePending = false;
+        return;
+    }
+    char scrap[48] = {}, damage[48] = {}, line[128] = {};
+    FormatLabel("Scrap", s, scrap, sizeof(scrap));
+    FormatLabel("Damage", d, damage, sizeof(damage));
+    std::snprintf(line, sizeof(line), "Host match modifiers: %s, %s", scrap, damage);
+    LobbyChatEchoScope echo;
+    g_NoticePending = !LobbyChatEchoLine(line);
+    if (!g_NoticePending)
+        LogShimA(LogLevel::Info, kComponent, "[MPMODS] guest notice shown: %s", line);
+}
+
 void OnLobbyRead(void* svc, void* info)
 {
     if (!g_CodeInstalled.load())
@@ -460,7 +516,10 @@ void OnLobbyRead(void* svc, void* info)
         LogShimA(LogLevel::Info, kComponent, "[MPMODS] read scrap=%d damage=%d (key %s)", s, d,
                  present ? "present" : "absent");
         RefreshLabels();
+        g_NoticePending = true;
     }
+    if (g_NoticePending)
+        NoticeHostValues(s, d);
 }
 
 // ---- per-frame ----------------------------------------------------------------
@@ -480,6 +539,10 @@ void Tick()
     const uint64_t now = GetTickCount64();
     const Policy::MatchLatch::Event ev = g_Latch.Tick(view.netGame, view.peerSetGen, view.agreement.all, now);
     using Event = Policy::MatchLatch::Event;
+    if (ev == Event::MatchStart)
+        g_NoticePending = false;
+    else if (g_NoticePending)
+        NoticeHostValues(lobbyScrap, lobbyDamage);
     if (ev == Event::LatchedCustom)
     {
         g_MatchScrap = lobbyScrap;

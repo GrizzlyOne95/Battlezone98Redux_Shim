@@ -169,6 +169,7 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # room, not on BZP's faction picker. Ban/Flags stay off for that reason;
     # the name field is the one lobby chrome that is allowed on.
     "Network/LobbyReadouts",
+    "Network/LobbyTeamButtons",
 
     # Client-local anti-scouting: ignores the free camera key (GK 9) while in a
     # network game. Ships ON by request; set to 0 for stock behaviour.
@@ -711,8 +712,9 @@ $shippingPolicyChecks = @{
     "Graphics/RenderProfile" = "Enhanced"
     "Network/LobbyReadouts" = "1"
     "Network/LobbyBanButton" = "0"
-    "Network/LobbyTeamButtons" = "0"
+    "Network/LobbyTeamButtons" = "1"
     "Network/LobbyShowTeams" = "0"
+    "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
     "Career/StatsTracking" = "0"

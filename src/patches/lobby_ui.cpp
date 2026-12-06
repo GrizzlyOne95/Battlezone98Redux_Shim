@@ -2833,7 +2833,7 @@ namespace BZROpenShim
         }
 
         // Host-only ^ / v buttons that step the highlighted player's lobby team.
-        //   openshim.ini  [Network] LobbyTeamButtons = 0   (default OFF)
+        //   openshim.ini  [Network] LobbyTeamButtons = 1   (default ON; 0 turns it off)
         static bool ShouldEnableLobbyTeamButtons()
         {
             if (EnvFlagEnabled("OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS") ||
@@ -2849,7 +2849,7 @@ namespace BZROpenShim
             bool enabled = false;
             if (TryGetUserConfigBool(kUserConfigNetworkSection, "LobbyTeamButtons", enabled))
                 return enabled;
-            return false;
+            return true;
         }
 
         // A plain cUI_View eats every click that lands on it. cUI_View::
