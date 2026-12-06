@@ -6257,6 +6257,42 @@
       "identity": "int [16]: 1 while the team's AiConstructionCounts table is allocated (AIBuild_ConstructionNew/Delete)."
     },
     {
+      "name": "LobbyPopulateMapCheck",
+      "address": "0x00742EE0",
+      "expected": "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC E8 05 00 00",
+      "identity": "CNetGameLobby map check thiscall(record, flag), ret 8 (FUN_00742ee0, only caller 0x00744755 in PopulateLobbyFromData 0x00743F40). Looks the record's map (+0xDC) up locally, stores the local CRC at record+0x4C and map-OK at +0x48 (cWorkshop vtable +4 result at 0x007431F0, or 1 for no Workshop id). Workshop download log hook; first 5 bytes relocated."
+    },
+    {
+      "name": "WorkshopSteamEnsureItem",
+      "address": "0x00773D80",
+      "expected": "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 83 EC 40 53 56 57",
+      "identity": "cWorkshopSteam vtable +4 thiscall(const std::string* id, bool download), ret 8 (FUN_00773d80): returns (ISteamUGC::GetItemState(+0xE8) & 0x28) == 0; with download set and the item not downloading (0x10) calls DownloadItem (+0xF4) at most once per 300 s. Workshop download log hook; first 5 bytes relocated."
+    },
+    {
+      "name": "WorkshopSteamOnItemInstalled",
+      "address": "0x00773C10",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 81 38 52 9A 04 00 74 02 EB 0A 8B 4D FC C7 41 7C 02 00 00 00",
+      "identity": "cWorkshopSteam ItemInstalled_t handler thiscall(payload), ret 4 (FUN_00773c10, registered by CCallback<cWorkshopSteam,ItemInstalled_t> in ctor 0x00773AA0): app 301650 sets this+0x7C = 2. Workshop download log hook; first 7 bytes relocated."
+    },
+    {
+      "name": "WorkshopSteamOnDownloadItemResult",
+      "address": "0x00773BD0",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 81 38 52 9A 04 00 74 02 EB 1F 8B 4D 08 83 79 10 00 74 0C",
+      "identity": "cWorkshopSteam DownloadItemResult_t handler thiscall(payload), ret 4 (FUN_00773bd0, registered by CCallback<cWorkshopSteam,DownloadItemResult_t> in ctor 0x00773AA0): app 301650 sets this+0x7C = 2 when m_eResult (+0x10) == 0, else 1. Workshop download log hook; first 7 bytes relocated."
+    },
+    {
+      "name": "WorkshopPendingTick",
+      "address": "0x0076EE40",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 83 78 7C 00 74 3A 83 3D ?? ?? ?? ?? 00 74 31",
+      "identity": "cWorkshop per-frame tick thiscall() (FUN_0076ee40, called from 0x00764A10 when the workshop global is set): while the shell UI runs, consumes this+0x7C; > 1 rescans the map list (0x007682A0), then rechecks the lobby (0x00743CB0). Workshop download log hook; first 6 bytes relocated."
+    },
+    {
+      "name": "WorkshopSteamUgc",
+      "address": "0x00773A50",
+      "expected": "55 8B EC E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ?? 5D C3",
+      "identity": "Returns the ISteamUGC interface, cdecl() (FUN_00773a50; 0x00773D80 calls it before GetItemState +0xE8 and DownloadItem +0xF4). Workshop download log only calls it."
+    },
+    {
       "name": "AIBuildConstructionBegin",
       "address": "0x00690570",
       "expected": "55 8B EC 8B 45 08 8B 0C 85 C0 0F 93 00 8B 55 0C",

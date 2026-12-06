@@ -1689,6 +1689,7 @@ namespace BZROpenShim
             {"InitializeGlobalCrAssetsConfig", &InitializeGlobalCrAssetsConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
             {"InitializeMpBlockFreeCam", &InitializeMpBlockFreeCam},
+            {"InstallLobbyWorkshopDownloadIfPossible", &InstallLobbyWorkshopDownloadIfPossible},
             {"InitializeSeismicWaveExtentClampConfig", &InitializeSeismicWaveExtentClampConfig},
             {"InitializeSeismicWalkerVelocityScale", &InitializeSeismicWalkerVelocityScale},
             {"InitializeDynamicAllocGuardConfig", &InitializeDynamicAllocGuardConfig},

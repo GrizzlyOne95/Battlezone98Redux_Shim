@@ -56,6 +56,14 @@
     line). When set, the play window lasts until it matches or -MissionSeconds passes.
 .PARAMETER Attempts
     1 or 2. A second attempt runs only after a FIXTURE result. Never more than 2.
+.PARAMETER ReadyAfterPc2Regex
+    Optional pattern for PC 2's logs\openshim.log. When set, the Ready click waits until it matches
+    (or -ReadyWaitSeconds pass), then 10 s more. Used for the Workshop map download test, where the
+    guest joins without the map and Ready must work once the download finishes.
+.PARAMETER Pc2FrameCapture
+    Optional OPENSHIM_FRAME_CAPTURE list for PC 2's game. Around the join, the download and the Ready
+    click, the newest PC 2 frame is copied back as <OutDir>\pc2_<step>.jpg. PC 2's [WSDL] lines are
+    copied to pc2_wsdl_<attempt>.txt whenever -ReadyAfterPc2Regex is set.
 .PARAMETER Plan
     Resolve and print the configuration, check PC 1 files, then exit. Touches nothing, does not
     contact PC 2, takes no lock.
@@ -77,6 +85,9 @@ param(
     [int]$JoinTimeoutSeconds = 240,
     [int]$PlaySeconds = 25,
     [int]$MissionSeconds = 330,
+    [string]$ReadyAfterPc2Regex = '',
+    [int]$ReadyWaitSeconds = 900,
+    [string]$Pc2FrameCapture = '',
     [ValidateRange(1, 2)][int]$Attempts = 1,
     [switch]$KeepPc2Staged,
     [switch]$Plan
@@ -194,8 +205,44 @@ function Stop-Pc2Game([int]$ProcId) {
     $null = Invoke-Pc2Do ('$p=Get-Process -Id ' + $ProcId + ' -EA 0; if($p -and $p.Name -eq "battlezone98redux"){ Stop-Process -Id ' + $ProcId + ' -Force; "PC2KILLED" }') 12 'pc2-kill'
 }
 
+# bzr-friend-test.ps1 -DeploySuite still copies scripts\patches.json; since the footprint move the
+# suite keeps it in openshim\. Mirror it there for the deploy (deleted again in cleanup).
+$script:pc2ScriptsPatches = ''
+function Sync-Pc2ScriptsPatches {
+    if ($stock -or $patchesRel -ne 'openshim\patches.json') { return }
+    $sp = Join-Path $Pc2Suite 'scripts\patches.json'
+    if (-not $script:pc2ScriptsPatches -and (Test-Path -LiteralPath $sp)) { return }   # a real one: leave it
+    New-Item -ItemType Directory -Force -Path (Split-Path $sp) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Pc2Suite 'openshim\patches.json') -Destination $sp -Force
+    if (-not $script:pc2ScriptsPatches) { Say "mirrored openshim\patches.json to $sp for -DeploySuite (removed in cleanup)" }
+    $script:pc2ScriptsPatches = $sp
+}
+# PC 2 logs\openshim.log lines matching $Pattern, written since the game process started (last $Max).
+function Get-Pc2ShimLines([int]$ProcId, [string]$Pattern, [int]$Max = 60, [string]$Label = 'shimlog') {
+    $cmd = '$f=' + (Q "$pc2G\logs\openshim.log") + '; $st=(Get-Process -Id ' + $ProcId + ' -EA 0).StartTime; ' +
+    'if(-not (Test-Path $f) -or ($st -and (Get-Item $f).LastWriteTime -lt $st)){"PC2NOSHIMLOG"}else{ $fs=[IO.File]::Open($f,"Open","Read","ReadWrite"); $t=(New-Object IO.StreamReader($fs)).ReadToEnd(); $fs.Dispose(); ' +
+    '$t -split "`n" | ? { $_ -match ' + (Q $Pattern) + ' } | select -Last ' + $Max + ' | % { "PC2L=" + $_.Trim() } }; "PC2END"'
+    $o = Invoke-Pc2Do $cmd 20 $Label ($Max + 6)
+    @([regex]::Matches($o, 'PC2L=([^\r\n]*)') | ForEach-Object { $_.Groups[1].Value })
+}
+# Newest PC 2 openshim_frame_*.png written by this game process, as a 1280-wide JPEG in <OutDir>\pc2_<Step>.jpg.
+function Save-Pc2Frame([int]$ProcId, [string]$Step) {
+    if (-not $Pc2FrameCapture -or $ProcId -le 0) { return }
+    $cmd = '$st=(Get-Process -Id ' + $ProcId + ' -EA 0).StartTime; $f=Get-ChildItem ' + (Q "$pc2G\logs") + ' -Filter openshim_frame_*.png -File -EA 0 | ? { -not $st -or $_.LastWriteTime -ge $st } | sort LastWriteTime -desc | select -First 1; ' +
+    'if(-not $f){"PC2NOFRAME"}else{ Add-Type -AssemblyName System.Drawing; $i=[Drawing.Image]::FromFile($f.FullName); $w=[Math]::Min(1280,$i.Width); $h=[int]($i.Height*$w/$i.Width); $b=New-Object Drawing.Bitmap $i,$w,$h; $i.Dispose(); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $b.Dispose(); ' +
+    '"PC2FRAME=" + $f.Name + " " + $f.LastWriteTime.ToString("HH:mm:ss"); $s=[Convert]::ToBase64String($m.ToArray()); for($k=0;$k -lt $s.Length;$k+=4000){ "PC2B=" + $s.Substring($k,[Math]::Min(4000,$s.Length-$k)) } }; "PC2END"'
+    $o = Invoke-Pc2Do $cmd 40 "pc2-frame-$Step" 400
+    $name = [regex]::Match($o, 'PC2FRAME=([^\r\n]*)').Groups[1].Value
+    $b64 = -join @([regex]::Matches($o, 'PC2B=([A-Za-z0-9+/=]*)') | ForEach-Object { $_.Groups[1].Value })
+    if (-not $name -or -not $b64) { Say "PC2 frame ${Step}: none"; return }
+    try { [IO.File]::WriteAllBytes((Join-Path $OutDir "pc2_$Step.jpg"), [Convert]::FromBase64String($b64)); Say "PC2 frame ${Step}: $name -> pc2_$Step.jpg" } catch { Say "PC2 frame ${Step}: decode failed: $_" }
+}
+
 # ---------------------------------------------------------------- PC 1 preconditions and lock
-if (@(Get-Process battlezone98redux -ErrorAction SilentlyContinue).Count -gt 0) { Say 'VERDICT: FIXTURE - a game is already running on PC 1'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - a game is already running on PC 1'; exit 2 }
+# Steam and GOG are separate installs: only a game from this install blocks the run.
+function Get-OwnInstallGames { @(Get-Process battlezone98redux -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) }) }
+$otherInstallRunning = @(Get-Process battlezone98redux -ErrorAction SilentlyContinue).Count -gt (Get-OwnInstallGames).Count
+if ((Get-OwnInstallGames).Count -gt 0) { Say 'VERDICT: FIXTURE - a game is already running on PC 1'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - a game is already running on PC 1'; exit 2 }
 & (Join-Path $here 'Wait-BZRLiveTestLock.ps1') -GameRoot $GameRoot -TimeoutSeconds 600 -PollSeconds 10
 if ($LASTEXITCODE -ne 0) { Say 'VERDICT: FIXTURE - live-test lock wait timed out'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - live-test lock wait timed out'; exit 2 }
 
@@ -236,7 +283,7 @@ function Pc2Click([string]$arg) { Invoke-Pc2Do ("& 'C:\BZRCoop\friend\drv_pc2.ps
 try {
     try { $lfs = [IO.File]::Open($lock, 'CreateNew', 'Write', 'None') } catch { throw "FIXTURE: live-test lock taken by another session: $(Get-Content -LiteralPath $lock -ErrorAction SilentlyContinue)" }
     $lockTaken = $true
-    try { $lb = [Text.Encoding]::UTF8.GetBytes("two-PC live test $Run (Invoke-BZRTwoPCTest) pid=$PID $(Get-Date -Format s)"); $lfs.Write($lb, 0, $lb.Length) } finally { $lfs.Dispose() }
+    try { $lb = [Text.Encoding]::UTF8.GetBytes("task: two-PC live test $Run (Invoke-BZRTwoPCTest, map=$Map) | started: $(Get-Date -Format s) | session: Invoke-BZRTwoPCTest pid=$PID"); $lfs.Write($lb, 0, $lb.Length) } finally { $lfs.Dispose() }
     $ogre0 = (Get-FileHash (Join-Path $GameRoot 'ogre.cfg') -Algorithm SHA256).Hash
 
     # back up every file the run may change, before touching anything
@@ -299,13 +346,14 @@ try {
     $crashLog = Join-Path $GameRoot 'logs\openshim_crash.log'
     $crashLen0 = if (Test-Path $crashLog) { (Get-Item $crashLog).Length } else { 0 }
     $bzd0 = @(Get-ChildItem 'C:\BZDumps' -Filter '*.dmp' -Recurse -ErrorAction SilentlyContinue | ForEach-Object FullName)
-    Assert-BZRSafeToLaunch
+    if ($otherInstallRunning) { Say 'a game from the other install is running; launching anyway (separate install)'; Assert-BZRSafeToLaunch -AllowRunning } else { Assert-BZRSafeToLaunch }
 
     # ---------------- PC 2 staging (via the allow-listed script only)
     $st = Invoke-Pc2 @{ Status = $true } 'status0'
     if ($st -match 'PC2-ERROR') { throw "FIXTURE: PC 2 driver failed: $($st.Trim())" }
     if ($st -notmatch 'task=True') { Say 'PC 2 not set up; running -Setup'; $null = Invoke-Pc2 @{ Setup = $true } 'setup'; $pc2Setup = $true }
     if (-not $stock) {
+        Sync-Pc2ScriptsPatches
         $null = Invoke-Pc2 @{ DeploySuite = $Pc2Suite } 'deploy-suite'; $pc2Deployed = $true
     }
     if ($ContentDir) { Send-Pc2Content $ContentDir }
@@ -325,6 +373,7 @@ try {
                 $bad = @(); foreach ($d in $dlls) { $want = (Get-FileHash (Join-Path $GameRoot $d)).Hash.Substring(0, 8); if ($p2[$d] -ne $want) { $bad += "$d pc1=$want pc2=$($p2[$d])" } }
                 if ($bad.Count -gt 0) {
                     Say "PC 2 suite differs ($($bad -join '; ')); redeploying once"
+                    Sync-Pc2ScriptsPatches
                     $null = Invoke-Pc2 @{ DeploySuite = $Pc2Suite } "redeploy-a$attempt"
                     $p2 = Get-Pc2Hashes (Invoke-Pc2 @{ Status = $true } "status-a$attempt-b")
                     $bad = @(); foreach ($d in $dlls) { $want = (Get-FileHash (Join-Path $GameRoot $d)).Hash.Substring(0, 8); if ($p2[$d] -ne $want) { $bad += "$d pc1=$want pc2=$($p2[$d])" } }
@@ -354,19 +403,30 @@ try {
                 $end = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $end -and -not (Find 'fully entered lobby')) { Start-Sleep -Milliseconds 400 }
                 if (-not (Find 'fully entered lobby')) { Say 're-click Continue'; Click @(640, 619, 'C') }
             }
-            $null = WaitFor 'lounge' 'fully entered lobby' 60
+            $null = WaitFor 'lounge' 'fully entered lobby' 150   # the lobby list took >60 s on PC 1 too (2026-12-05)
             Start-Sleep -Seconds 2
             Click $UI.LoungeCreate; Start-Sleep -Milliseconds 800; Click $UI.LoungeCreate; Start-Sleep -Milliseconds 500
             Click $UI.CreateNameField; Start-Sleep -Milliseconds 300
             Send-BZRClientText $gamePid "TwoPC$Run"; Start-Sleep -Milliseconds 400
             Click $UI.CreateOkay
+            # The create clicks sometimes land while the lobby list is still streaming in and do nothing
+            # (2026-12-05, run wsdl-before8): run the create sequence once more before giving up.
+            $end = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $end -and -not (Find 'OnLobbyCreated, joined (B\d+)')) { Start-Sleep -Milliseconds 500 }
+            if (-not (Find 'OnLobbyCreated, joined (B\d+)')) {
+                Say 're-run lobby create'
+                Click $UI.LoungeCreate; Start-Sleep -Milliseconds 1200
+                Click $UI.CreateNameField; Start-Sleep -Milliseconds 300
+                Send-BZRClientText $gamePid "TwoPC$Run"; Start-Sleep -Milliseconds 400
+                Click $UI.CreateOkay
+            }
             $created = WaitFor 'created' 'OnLobbyCreated, joined (B\d+)' 45
             $lobby = $created.Groups[1].Value
             Say "LOBBY $lobby"
 
             # ---------------- PC 2: start the game, reach the lounge, join, Ready
             $pc2Started = $true
-            $null = Invoke-Pc2Do ('Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; "PC2STARTED"') 15 'pc2-start'
+            $pc2Env = if ($Pc2FrameCapture) { '$env:OPENSHIM_FRAME_CAPTURE=' + (Q $Pc2FrameCapture) + '; ' } else { '' }
+            $null = Invoke-Pc2Do ($pc2Env + 'Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; "PC2STARTED"') 15 'pc2-start'
             $end = (Get-Date).AddSeconds(30)
             while ($pc2Pid -eq 0 -and (Get-Date) -lt $end) { $ids = Get-Pc2Pid; if ($ids.Count -gt 0) { $pc2Pid = $ids[0] } else { Start-Sleep -Seconds 2 } }
             if ($pc2Pid -eq 0) { throw 'FIXTURE: PC 2 game process did not appear' }
@@ -382,7 +442,7 @@ try {
             $null = Pc2Click '845,163,C'
             Start-Sleep -Seconds 4
             if (-not $stock) { $null = Pc2Click '640,619,C' }
-            $end = (Get-Date).AddSeconds(60); $lounge = $false
+            $end = (Get-Date).AddSeconds(300); $lounge = $false   # PC 2 took 55 s to 2m51s from websocket to lobby list (2026-12-05)
             while ((Get-Date) -lt $end -and -not $lounge) {
                 $r = Get-Pc2LogHits $pc2Pid @('fully entered lobby') 0 'pc2-lounge'
                 if ($r.Hits.ContainsKey(0)) { $lounge = $true } else { Start-Sleep -Seconds 3 }
@@ -405,9 +465,31 @@ try {
             if (-not $joined) { throw "FIXTURE: guest $GuestName never joined the lobby" }
             Say "ok joined : $($joined.Value)"
             Start-Sleep -Seconds 4
+            if ($ReadyAfterPc2Regex) {
+                Start-Sleep -Seconds 8
+                Save-Pc2Frame $pc2Pid "${ap}_joined"
+                $end = (Get-Date).AddSeconds($ReadyWaitSeconds); $seen = $null; $shot = $false
+                while ((Get-Date) -lt $end -and -not $seen) {
+                    if ((Get-Pc2Pid) -notcontains $pc2Pid) { throw 'FIXTURE: PC 2 game exited before the Ready wait ended' }
+                    $seen = @(Get-Pc2ShimLines $pc2Pid $ReadyAfterPc2Regex 1 'pc2-readywait') | Select-Object -First 1
+                    if (-not $seen) {
+                        if (-not $shot -and @(Get-Pc2ShimLines $pc2Pid 'download \d+/\d+ bytes \((25|50)%\)' 1 'pc2-progress').Count) { Save-Pc2Frame $pc2Pid "${ap}_downloading"; $shot = $true }
+                        Start-Sleep -Seconds 5
+                    }
+                }
+                if ($seen) { Say "PC2 ready-wait matched: $seen" } else { Say "PC2 ready-wait: '$ReadyAfterPc2Regex' not seen in $ReadyWaitSeconds s; clicking Ready anyway" }
+                Start-Sleep -Seconds 10
+                Save-Pc2Frame $pc2Pid "${ap}_before_ready"
+            }
             $null = Pc2Click '1138,25,R'   # Ready
             Say 'PC2 Ready clicked'
             Start-Sleep -Seconds 6
+            if ($ReadyAfterPc2Regex) {
+                Save-Pc2Frame $pc2Pid "${ap}_after_ready"
+                $wl = Get-Pc2ShimLines $pc2Pid '\[WSDL\]' 120 'pc2-wsdl'
+                Set-Content -LiteralPath (Join-Path $OutDir "pc2_wsdl_$ap.txt") -Value $wl
+                Say "PC2 [WSDL] lines: $(@($wl).Count) -> pc2_wsdl_$ap.txt"
+            }
 
             # ---------------- Launch and judge
             Click $UI.StagingLaunch
@@ -507,6 +589,7 @@ finally {
     # PC 1: files, content, ogre config, lock
     try { if ($contentDeployed1) { if (Test-Path -LiteralPath $content1) { Remove-Item -LiteralPath $content1 -Recurse -Force }; if ($contentBacked1 -and (Test-Path -LiteralPath $content1Bak)) { Move-Item -LiteralPath $content1Bak -Destination $content1 } } } catch { Say "PC1 content restore: $_" }
     try { if ($multiSaved) { Copy-Item -LiteralPath $multiBak -Destination $multi -Force } } catch { Say "multi restore: $_" }
+    try { if ($script:pc2ScriptsPatches -and (Test-Path -LiteralPath $script:pc2ScriptsPatches)) { Remove-Item -LiteralPath $script:pc2ScriptsPatches -Force; Say "removed mirrored $($script:pc2ScriptsPatches)" } } catch { Say "scripts\patches.json mirror removal: $_" }
     try { $off = Join-Path $GameRoot 'winmm.dll.bzrtest-off'; if ($offDone -and (Test-Path $off) -and -not (Test-Path (Join-Path $GameRoot 'winmm.dll'))) { Rename-Item -LiteralPath $off -NewName 'winmm.dll'; Say 'winmm.dll renamed back' } } catch { Say "winmm rename back: $_" }
     if ($suiteSaved) { foreach ($f in $suite) { try { if (-not $suiteHash.ContainsKey($f)) { continue }; $dst = Join-Path $GameRoot $f; if ((Get-FileHash $dst).Hash -ne $suiteHash[$f]) { Copy-Item -LiteralPath (Join-Path $suiteBak ($f -replace '\\', '_')) -Destination $dst -Force; Say "final restore $f" } } catch { Say "suite restore $f : $_" } } }
     try { Restore-BZROrphanedOgreConfig -GameRoot $GameRoot 3>$null | Out-Null } catch { Say "ogre restore: $_" }
