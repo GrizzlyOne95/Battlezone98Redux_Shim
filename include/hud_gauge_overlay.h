@@ -33,7 +33,7 @@ namespace BZROpenShim::HudGaugeOverlay
         float* spriteZ = nullptr;
     };
 
-    enum class Slot : uint32_t { AutoSaveNotice = 0, KillTicker = 1, RallyMarker = 2, GroupStrip = 3, ProducerBadges = 4, RangeLabels = 5, FpsOverlay = 6, Count = 7 };
+    enum class Slot : uint32_t { AutoSaveNotice = 0, KillTicker = 1, RallyMarker = 2, GroupStrip = 3, ProducerBadges = 4, RangeLabels = 5, FpsOverlay = 6, WeaponRange = 7, Count = 8 };
 
     // A painter returns false when it faulted; the overlay then stops calling
     // that slot for the rest of the run. Painters run on the frame thread

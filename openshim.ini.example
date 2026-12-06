@@ -1901,6 +1901,10 @@ ReticleOutline = 0
 ; It tints red over enemies and green over allies (neutral/disguised: ReticleColor).
 ; Also runs in network games.
 ReactiveReticle = 0
+; Show the active direct-fire weapon range in meters near the reticle (omits
+; indirect/ballistic weapons such as mortars, and mines). Visual only; also runs
+; in network games. Applies live.
+ReticleWeaponRange = 0
 ; Confirmed health loss from the local player's weapon, not attempted damage.
 ; Hit markers and damage indicators also run in network games.
 HitMarkers = 0
