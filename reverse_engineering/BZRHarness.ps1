@@ -881,37 +881,53 @@ function Stop-BZRGame {
     }
 }
 
+function Get-BZRLaunchLockName {
+    # One lock per install: Steam and GOG are separate folders, logs and ogre.cfg,
+    # so a run in one never waits on a run in the other (standing rule). With no
+    # game root the old machine-wide name is kept. tools\frame_bridge\Game-Smoke-Test.ps1
+    # builds the same name inline; keep the two in step.
+    param([string]$GameRoot)
+    if (-not $GameRoot) { return 'Local\BZROpenShimGameLaunch' }
+    'Local\BZROpenShimGameLaunch:' + ([IO.Path]::GetFullPath($GameRoot).TrimEnd('\').ToLowerInvariant() -replace '\\', '/')
+}
+
 function Enter-BZRLaunchLock {
     <#
     .SYNOPSIS
-        Serializes game launches across every harness process on this machine.
+        Serializes game launches into one install across every harness process.
     .DESCRIPTION
-        Two agents starting the game at once means two concurrent mode-sets
-        against one adapter, which is the worst case for the deadlock above.
+        Two agents starting the same install at once would share its ogre.cfg,
+        logs and deployed DLL. Steam and GOG runs do not wait on each other.
         Returns a mutex; pass it to Exit-BZRLaunchLock in a finally block.
+        Sets BZR_LAUNCH_LOCK_NAME so child processes can verify the same lock.
 
         Local\ (not Global\) is deliberate: every harness process runs as the
         same user in the same session, and Global\ needs SeCreateGlobalPrivilege.
     #>
     [CmdletBinding()]
-    param([int]$TimeoutSeconds = 1800)
+    param([int]$TimeoutSeconds = 1800, [string]$GameRoot = $script:BZRGameRoot)
 
     Assert-BZRSafeToLaunch -AllowRunning
 
-    $mutex = New-Object System.Threading.Mutex($false, 'Local\BZROpenShimGameLaunch')
+    $name = Get-BZRLaunchLockName $GameRoot
+    $env:BZR_LAUNCH_LOCK_NAME = $name
+    $mutex = New-Object System.Threading.Mutex($false, $name)
     try {
         # Say what we wait on: a silent WaitOne reads as a hung run for up to
         # $TimeoutSeconds. The holder is usually named by a live-test lock file.
         if ($mutex.WaitOne(0)) { return $mutex }
-        $holders = @(foreach ($root in @('C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
-                                         'C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux')) {
+        $roots = if ($GameRoot) { @($GameRoot) } else {
+            @('C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
+              'C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux')
+        }
+        $holders = @(foreach ($root in $roots) {
             $lockFile = Join-Path $root 'bzr_livetest.lock'
             if (Test-Path -LiteralPath $lockFile) {
                 try { (Get-Content -LiteralPath $lockFile -Raw -ErrorAction Stop).Trim() } catch { }
             }
         })
         $who = if ($holders.Count) { $holders -join ' || ' } else { 'no live-test lock file names the holder' }
-        Write-Host ("[BZRHarness] waiting up to {0}s for the game-launch lock held by another harness run: {1}" -f $TimeoutSeconds, $who)
+        Write-Host ("[BZRHarness] waiting up to {0}s for the launch lock {1} held by another harness run: {2}" -f $TimeoutSeconds, $name, $who)
         if (-not $mutex.WaitOne([TimeSpan]::FromSeconds($TimeoutSeconds))) {
             $mutex.Dispose()
             throw ("Timed out after {0}s waiting for the game-launch lock. " -f $TimeoutSeconds) +
@@ -931,6 +947,7 @@ function Exit-BZRLaunchLock {
     param([Parameter(Mandatory)][AllowNull()]$Mutex)
 
     if ($null -eq $Mutex) { return }
+    Remove-Item Env:BZR_LAUNCH_LOCK_NAME -ErrorAction SilentlyContinue
     try { $Mutex.ReleaseMutex() } catch { }
     try { $Mutex.Dispose() } catch { }
 }
@@ -1002,6 +1019,12 @@ function Restore-BZROgreConfig {
 #
 # BZR_LAUNCH_LOCK_TIMEOUT_SECONDS lets a long batch queue behind another one
 # instead of failing after the default 30 minutes.
+#
+# The lock is per install (Get-BZRLaunchLockName), so the caller's $GameRoot is
+# read here, before the lock, as well as below.
+$script:BZRGameRoot = if (Get-Variable -Name GameRoot -ErrorAction SilentlyContinue) {
+    (Get-Variable -Name GameRoot).Value
+} else { $null }
 if (-not $env:BZR_LAUNCH_LOCK_HELD) {
     $lockTimeout = 1800
     if ($env:BZR_LAUNCH_LOCK_TIMEOUT_SECONDS -match '^\d+$') { $lockTimeout = [int]$env:BZR_LAUNCH_LOCK_TIMEOUT_SECONDS }
