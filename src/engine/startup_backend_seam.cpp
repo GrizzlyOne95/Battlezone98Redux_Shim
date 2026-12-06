@@ -28,6 +28,7 @@
 #include "startup_backend_seam.h"
 
 #include "backend_selection.h"
+#include "early_addresses.h"
 #include "render_profile.h"
 #include "render_profile_runtime.h"
 #include "openshim_layout.h"
@@ -37,7 +38,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
-#include "reference_build.h"
 
 #include <atomic>
 #include <cstdio>
@@ -548,13 +548,17 @@ namespace BZROpenShim::RenderProfiles
         }
 
         constexpr uintptr_t kImageBaseAssumption = 0x00400000u;
-        constexpr uintptr_t kConfigFileLoadIatVa = 0x00869D08u;
-        constexpr uintptr_t kStartupCfgLoadCallSiteVa = 0x006640E4u;
-        constexpr uintptr_t kStartupCfgLoadRetVa =
-            kStartupCfgLoadCallSiteVa + 6;
-        constexpr uintptr_t kOgreCfgMarkerVa = 0x00892030u;
-        constexpr size_t kExpectedMainImageSizeGog = 0x290F000u;
-        constexpr size_t kExpectedMainImageSizeSteam = 0x292F000u;
+        // The three addresses are early_addresses.ini rows for the exe's link
+        // stamp (patches.json engine_addresses, "early": true):
+        //   EarlyBackendConfigFileLoadIat       IAT slot of Ogre::ConfigFile::load
+        //   EarlyBackendStartupCfgLoadCall      the startup `call ds:[slot]` (guarded)
+        //   EarlyBackendOgreCfgMarker           "Ogre.cfg" in .rdata
+        // Written once by InstallStartupBackendSeamImpl, read by the transport gate.
+        EarlyAddresses::Entry s_configFileLoadIat;
+        EarlyAddresses::Entry s_startupCfgLoadCall;
+        EarlyAddresses::Entry s_ogreCfgMarker;
+        // The call is `FF 15 <slot VA>`: six bytes, the return address is +6.
+        constexpr size_t kStartupCallLength = 6;
         constexpr char kConfigFileLoadImportName[] =
             "?load@ConfigFile@Ogre@@QAEXABV?$basic_string@"
             "DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0_N@Z";
@@ -599,8 +603,12 @@ namespace BZROpenShim::RenderProfiles
             BindingMismatch,
             ProtectFailed,
             SlotWriteFaulted,
-            NotReferenceBuild,
+            NotReferenceBuild, // no early_addresses.ini rows for this exe build
         };
+
+        // UnsupportedImageSize (6) is no longer reported: the SizeOfImage pins
+        // went away with the link-stamp-keyed rows. The value stays so the
+        // numbers rendered by startup_seam_wire.cpp do not shift.
 
         // startup_seam_wire.cpp renders these by number, in both modules.
         // If this enum is reordered, that table must move with it.
@@ -713,10 +721,15 @@ namespace BZROpenShim::RenderProfiles
                 return FailStartupBackendSeamArm(
                     BackendSeamArmStatus::UnsupportedExecutable);
             }
-            // The IAT slot, call site and marker below are literal addresses
-            // of the reference build. Silent form: this runs under the loader
-            // lock, and the status is rendered later by the runtime.
-            if (!ReferenceBuild::LiteralAddressesApply())
+            // The IAT slot, call site and marker are early_addresses.ini rows for
+            // this exe's link stamp. Silent: this runs under the loader lock, and
+            // the status is rendered later by the runtime. All or nothing.
+            if (!EarlyAddresses::Lookup("EarlyBackendConfigFileLoadIat", s_configFileLoadIat) ||
+                !EarlyAddresses::Lookup("EarlyBackendStartupCfgLoadCall", s_startupCfgLoadCall) ||
+                !EarlyAddresses::Lookup("EarlyBackendOgreCfgMarker", s_ogreCfgMarker) ||
+                s_configFileLoadIat.address < kImageBaseAssumption ||
+                s_ogreCfgMarker.address < kImageBaseAssumption ||
+                s_startupCfgLoadCall.pattern.size() < kStartupCallLength)
             {
                 return FailStartupBackendSeamArm(
                     BackendSeamArmStatus::NotReferenceBuild);
@@ -738,13 +751,6 @@ namespace BZROpenShim::RenderProfiles
                 return FailStartupBackendSeamArm(
                     BackendSeamArmStatus::BadNtSignature);
             }
-            const size_t imageOfImage = ntHeaders->OptionalHeader.SizeOfImage;
-            if (imageOfImage != kExpectedMainImageSizeGog &&
-                imageOfImage != kExpectedMainImageSizeSteam)
-            {
-                return FailStartupBackendSeamArm(
-                    BackendSeamArmStatus::UnsupportedImageSize);
-            }
             const uintptr_t imageBase =
                 reinterpret_cast<uintptr_t>(mainModule);
 
@@ -752,7 +758,7 @@ namespace BZROpenShim::RenderProfiles
             // the qualified build regardless of SteamStub state.
             if (!GuardedMarkerEquals(
                     reinterpret_cast<const void*>(imageBase +
-                        (kOgreCfgMarkerVa - kImageBaseAssumption)),
+                        (s_ogreCfgMarker.address - kImageBaseAssumption)),
                     "Ogre.cfg", sizeof("Ogre.cfg")))
             {
                 return FailStartupBackendSeamArm(
@@ -774,7 +780,7 @@ namespace BZROpenShim::RenderProfiles
             }
 
             void* slotAddress = reinterpret_cast<void*>(
-                imageBase + (kConfigFileLoadIatVa - kImageBaseAssumption));
+                imageBase + (s_configFileLoadIat.address - kImageBaseAssumption));
             void* currentBinding = nullptr;
             if (!GuardedReadSlotValue(slotAddress, &currentBinding) ||
                 currentBinding != reinterpret_cast<void*>(expectedTarget))
@@ -819,24 +825,21 @@ namespace BZROpenShim::RenderProfiles
 
         bool ValidateStartupCallSite()
         {
-            uint8_t bytes[6] = {};
-            SIZE_T read = 0;
-            if (!ReadProcessMemory(GetCurrentProcess(),
-                                   reinterpret_cast<const void*>(
-                                       kStartupCfgLoadCallSiteVa),
-                                   bytes, sizeof(bytes), &read) ||
-                read != sizeof(bytes))
+            // `FF 15 <slot VA>` (call ds:[slot]) plus the row's trailing bytes.
+            const auto& p = s_startupCfgLoadCall.pattern;
+            const uint32_t slotVa = s_configFileLoadIat.address;
+            if (p[0] != 0xFF || p[1] != 0x15 ||
+                p[2] != (slotVa & 0xFFu) || p[3] != ((slotVa >> 8) & 0xFFu) ||
+                p[4] != ((slotVa >> 16) & 0xFFu) || p[5] != ((slotVa >> 24) & 0xFFu))
             {
                 return false;
             }
-            return bytes[0] == 0xFF && bytes[1] == 0x15 &&
-                   bytes[2] == 0x08 && bytes[3] == 0x9D &&
-                   bytes[4] == 0x86 && bytes[5] == 0x00;
+            return EarlyAddresses::MatchesAt(s_startupCfgLoadCall);
         }
 
         void TransportGateImpl(uintptr_t returnAddress, const void* arg0)
         {
-            if (returnAddress != kStartupCfgLoadRetVa)
+            if (returnAddress != s_startupCfgLoadCall.address + kStartupCallLength)
             {
                 return; // not the proven startup call site: pass through
             }

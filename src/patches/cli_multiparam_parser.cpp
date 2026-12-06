@@ -81,6 +81,7 @@
 
 #include "cli_multiparam_parser.h"
 #include "bool_token.h"
+#include "early_addresses.h"
 #include "openshim_layout.h"
 #include "shim_log.h"
 
@@ -88,7 +89,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
-#include "reference_build.h"
 
 #include <cctype>
 #include <cstdint>
@@ -101,64 +101,49 @@ namespace BZROpenShim
     {
         constexpr const char* kLogTag = "cliparse";
 
-        // Redux 2.2.301 (GOG and Steam share the build; Steam wraps it in
-        // SteamStub). Verified against battlezone98redux.exe SHA-256
-        // 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413,
-        // 5425152 bytes, ImageBase 0x00400000.
-        constexpr uint32_t kExpectedGameVersion = 301;
-
-        // ProcessCommandLine's private strtok delimiter set, in .data.
-        constexpr uintptr_t kDelimiterAddr = 0x008F068Cu;
-        constexpr uint8_t kDelimiterStock[4] = { 0x20, 0x2C, 0x09, 0x00 };    // " ,\t"
-        constexpr uint8_t kDelimiterRepaired[4] = { 0x20, 0x09, 0x00, 0x00 }; // " \t"
-
-        // Best-effort .text corroboration: the only two instructions in the
-        // image that reference kDelimiterAddr. Each guard spans the push and
-        // the strtok call it feeds, including the IAT displacement, so it
+        // The addresses and .text guards are early_addresses.ini rows (patches.json
+        // engine_addresses, "early": true), keyed by the exe's link stamp:
+        //
+        //   EarlyCliDelimiter            ProcessCommandLine's strtok delimiter set, .data
+        //   EarlyCliFirstTokenSite       push delims ; mov ecx,[ebp+8] ; push ecx ; call strtok
+        //   EarlyCliNextTokenSite        push delims ; push 0 ; call strtok
+        //   EarlyCliShellmapFormatSite   the -shellmap handler's push of the ":%d,%d" format
+        //   EarlyCliShellmapFormat       the ":%d,%d" string itself
+        //
+        // Each .text guard spans the push and the strtok call it feeds, so it
         // cannot land on an unrelated push of the same constant.
-        //
-        //   0x007D5156  push offset 0x008F068C
-        //               mov  ecx,[ebp+8]
-        //               push ecx
-        //               call ds:[0x008694CC]        ; strtok(cmdline, delims)
-        constexpr uintptr_t kFirstTokenSiteAddr = 0x007D5156u;
-        constexpr uint8_t kFirstTokenSiteExpected[] = {
-            0x68, 0x8C, 0x06, 0x8F, 0x00,
-            0x8B, 0x4D, 0x08,
-            0x51,
-            0xFF, 0x15, 0xCC, 0x94, 0x86, 0x00
-        };
-
-        //   0x007D5FD1  push offset 0x008F068C
-        //               push 0
-        //               call ds:[0x008694CC]        ; strtok(NULL, delims)
-        constexpr uintptr_t kNextTokenSiteAddr = 0x007D5FD1u;
-        constexpr uint8_t kNextTokenSiteExpected[] = {
-            0x68, 0x8C, 0x06, 0x8F, 0x00,
-            0x6A, 0x00,
-            0xFF, 0x15, 0xCC, 0x94, 0x86, 0x00
-        };
-
-        // The handler this fix exists to unblock. Proves the comma-bearing
-        // value grammar is still present in the running build.
-        //
-        //   0x007D5600  push offset 0x008A0E80       ; ":%d,%d"
-        constexpr uintptr_t kShellmapFormatSiteAddr = 0x007D5600u;
-        constexpr uint8_t kShellmapFormatSiteExpected[] = {
-            0x68, 0x80, 0x0E, 0x8A, 0x00
-        };
-        constexpr uintptr_t kShellmapFormatAddr = 0x008A0E80u;
+        constexpr uint8_t kDelimiterStock[4] = { 0x20, 0x2C, 0x09, 0x00 };    // " ,<TAB>"
+        constexpr uint8_t kDelimiterRepaired[4] = { 0x20, 0x09, 0x00, 0x00 }; // " <TAB>"
         constexpr uint8_t kShellmapFormatExpected[] = {
             0x3A, 0x25, 0x64, 0x2C, 0x25, 0x64, 0x00   // ":%d,%d"
         };
 
-        constexpr bool kFixEnabledDefault = true;
+        struct CliAddresses
+        {
+            EarlyAddresses::Entry delimiter;
+            EarlyAddresses::Entry firstToken;
+            EarlyAddresses::Entry nextToken;
+            EarlyAddresses::Entry formatSite;
+            EarlyAddresses::Entry format;
+        };
+        // Written once at attach (DllMain, single-threaded), read on the patch thread.
+        CliAddresses s_addr;
 
-        // Static rather than a local: this runs under the loader lock, where a
-        // 64 KiB stack frame is a poor idea and a heap allocation is worse.
-        // ApplyCliMultiParameterOptionFix is called once, from DllMain, before
-        // any other shim thread exists.
-        uint8_t s_versionBuffer[0x10000];
+        // All or nothing: any missing row stands the whole fix down.
+        bool LookupAddresses()
+        {
+            return EarlyAddresses::Lookup("EarlyCliDelimiter", s_addr.delimiter) &&
+                   s_addr.delimiter.pattern.empty() &&
+                   EarlyAddresses::Lookup("EarlyCliFirstTokenSite", s_addr.firstToken) &&
+                   EarlyAddresses::Lookup("EarlyCliNextTokenSite", s_addr.nextToken) &&
+                   EarlyAddresses::Lookup("EarlyCliShellmapFormatSite", s_addr.formatSite) &&
+                   EarlyAddresses::Lookup("EarlyCliShellmapFormat", s_addr.format) &&
+                   s_addr.format.pattern.empty();
+        }
+
+        uintptr_t DelimiterAddr() { return s_addr.delimiter.address; }
+
+        constexpr bool kFixEnabledDefault = true;
 
         // Written once at attach, read once on the patch thread.
         bool s_applied = false;
@@ -177,7 +162,7 @@ namespace BZROpenShim
 
         bool WriteDelimiters(const uint8_t* bytes)
         {
-            auto* target = reinterpret_cast<uint8_t*>(kDelimiterAddr);
+            auto* target = reinterpret_cast<uint8_t*>(DelimiterAddr());
 
             DWORD oldProtect = 0;
             if (!VirtualProtect(target, sizeof(kDelimiterStock), PAGE_READWRITE, &oldProtect))
@@ -188,36 +173,6 @@ namespace BZROpenShim
             DWORD ignored = 0;
             VirtualProtect(target, sizeof(kDelimiterStock), oldProtect, &ignored);
             return true;
-        }
-
-        // The executable's file version, read from its own resource rather than
-        // from memory. SteamStub does not touch the resource directory, so this
-        // is the one identity check that is equally reliable on both stores at
-        // DLL_PROCESS_ATTACH.
-        uint32_t GetGameFileVersion()
-        {
-            char path[MAX_PATH] = {};
-            const DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
-            if (length == 0 || length >= MAX_PATH)
-                return 0xFFFFFFFFu;
-
-            DWORD handle = 0;
-            const DWORD size = GetFileVersionInfoSizeA(path, &handle);
-            if (size == 0 || size > sizeof(s_versionBuffer))
-                return 0xFFFFFFFFu;
-
-            if (!GetFileVersionInfoA(path, 0, size, s_versionBuffer))
-                return 0xFFFFFFFFu;
-
-            VS_FIXEDFILEINFO* info = nullptr;
-            UINT infoLength = 0;
-            if (!VerQueryValueA(s_versionBuffer, "\\", reinterpret_cast<LPVOID*>(&info), &infoLength) || !info)
-                return 0xFFFFFFFFu;
-
-            uint32_t version = static_cast<uint32_t>(LOWORD(info->dwFileVersionLS));
-            if (version == 0)
-                version = static_cast<uint32_t>(HIWORD(info->dwFileVersionLS));
-            return version;
         }
 
         // Deliberately self-contained, for the same reason editor_view_order.cpp
@@ -261,48 +216,37 @@ namespace BZROpenShim
     {
         if (!ReadEnabledFromUserConfig())
             return;
-        // The delimiter and token sites are literal addresses.
-        if (!ReferenceBuild::LiteralAddressesApply("CLI multi-parameter fix"))
+        // The delimiter and token sites are early_addresses.ini rows for this
+        // exe's link stamp; a build without them stands down silently (loader lock).
+        if (!LookupAddresses())
             return;
-
-        const uint32_t version = GetGameFileVersion();
-        if (version != kExpectedGameVersion)
-        {
-            LogShimA(LogLevel::Warn, kLogTag,
-                     "CLI multi-parameter fix not applied: exe version %u, expected %u",
-                     version, kExpectedGameVersion);
-            return;
-        }
 
         // Idempotence: a second attach, or a build that already ships without
         // the comma, is a no-op rather than a warning.
-        if (BytesMatch(kDelimiterAddr, kDelimiterRepaired, sizeof(kDelimiterRepaired)))
+        if (BytesMatch(DelimiterAddr(), kDelimiterRepaired, sizeof(kDelimiterRepaired)))
             return;
 
-        if (!BytesMatch(kDelimiterAddr, kDelimiterStock, sizeof(kDelimiterStock)))
+        if (!BytesMatch(DelimiterAddr(), kDelimiterStock, sizeof(kDelimiterStock)))
         {
             LogShimA(LogLevel::Warn, kLogTag,
                      "CLI multi-parameter fix not applied: delimiter guard mismatch at 0x%08X",
-                     static_cast<unsigned>(kDelimiterAddr));
+                     static_cast<unsigned>(DelimiterAddr()));
             return;
         }
 
         // Corroboration only. On Steam these read as SteamStub ciphertext at
         // DLL_PROCESS_ATTACH, which must not veto a .data-only write.
-        const bool firstSiteOk = BytesMatch(kFirstTokenSiteAddr, kFirstTokenSiteExpected,
-                                            sizeof(kFirstTokenSiteExpected));
-        const bool nextSiteOk = BytesMatch(kNextTokenSiteAddr, kNextTokenSiteExpected,
-                                           sizeof(kNextTokenSiteExpected));
-        const bool formatSiteOk = BytesMatch(kShellmapFormatSiteAddr, kShellmapFormatSiteExpected,
-                                             sizeof(kShellmapFormatSiteExpected)) &&
-                                  BytesMatch(kShellmapFormatAddr, kShellmapFormatExpected,
+        const bool firstSiteOk = EarlyAddresses::MatchesAt(s_addr.firstToken);
+        const bool nextSiteOk = EarlyAddresses::MatchesAt(s_addr.nextToken);
+        const bool formatSiteOk = EarlyAddresses::MatchesAt(s_addr.formatSite) &&
+                                  BytesMatch(s_addr.format.address, kShellmapFormatExpected,
                                              sizeof(kShellmapFormatExpected));
 
         if (!WriteDelimiters(kDelimiterRepaired))
         {
             LogShimA(LogLevel::Error, kLogTag,
                      "CLI multi-parameter fix not applied: write failed at 0x%08X",
-                     static_cast<unsigned>(kDelimiterAddr));
+                     static_cast<unsigned>(DelimiterAddr()));
             return;
         }
 
@@ -311,7 +255,7 @@ namespace BZROpenShim
         LogShimA(LogLevel::Info, kLogTag,
                  "CLI multi-parameter options repaired: strtok delimiters \" ,\\t\" -> \" \\t\" "
                  "at 0x%08X (text identity strtok1=%s strtok2=%s shellmapFormat=%s)",
-                 static_cast<unsigned>(kDelimiterAddr),
+                 static_cast<unsigned>(DelimiterAddr()),
                  firstSiteOk ? "ok" : "unverified",
                  nextSiteOk ? "ok" : "unverified",
                  formatSiteOk ? "ok" : "unverified");
@@ -325,16 +269,13 @@ namespace BZROpenShim
         // .text is readable by now on both stores, so the corroboration that
         // had to be skipped at attach can finally be settled. This is the only
         // place a Steam run proves the delimiter belongs to ProcessCommandLine.
-        const bool firstSiteOk = BytesMatch(kFirstTokenSiteAddr, kFirstTokenSiteExpected,
-                                            sizeof(kFirstTokenSiteExpected));
-        const bool nextSiteOk = BytesMatch(kNextTokenSiteAddr, kNextTokenSiteExpected,
-                                           sizeof(kNextTokenSiteExpected));
-        const bool formatSiteOk = BytesMatch(kShellmapFormatSiteAddr, kShellmapFormatSiteExpected,
-                                             sizeof(kShellmapFormatSiteExpected)) &&
-                                  BytesMatch(kShellmapFormatAddr, kShellmapFormatExpected,
+        const bool firstSiteOk = EarlyAddresses::MatchesAt(s_addr.firstToken);
+        const bool nextSiteOk = EarlyAddresses::MatchesAt(s_addr.nextToken);
+        const bool formatSiteOk = EarlyAddresses::MatchesAt(s_addr.formatSite) &&
+                                  BytesMatch(s_addr.format.address, kShellmapFormatExpected,
                                              sizeof(kShellmapFormatExpected));
 
-        if (BytesMatch(kDelimiterAddr, kDelimiterRepaired, sizeof(kDelimiterRepaired)))
+        if (BytesMatch(DelimiterAddr(), kDelimiterRepaired, sizeof(kDelimiterRepaired)))
         {
             LogShimA(LogLevel::Info, kLogTag,
                      "CLI multi-parameter repair held after image settle "
@@ -349,14 +290,14 @@ namespace BZROpenShim
         // .data over the write it must not fail silently: the command line has
         // almost certainly already been parsed by now, so re-applying only
         // helps a later re-parse. The log line is the real deliverable.
-        if (BytesMatch(kDelimiterAddr, kDelimiterStock, sizeof(kDelimiterStock)))
+        if (BytesMatch(DelimiterAddr(), kDelimiterStock, sizeof(kDelimiterStock)))
         {
             const bool rewritten = WriteDelimiters(kDelimiterRepaired);
             LogShimA(LogLevel::Error, kLogTag,
                      "CLI multi-parameter repair was REVERTED at 0x%08X after attach; "
                      "the command line was likely already parsed with stock delimiters. "
                      "Re-applied=%s (text identity strtok1=%s strtok2=%s shellmapFormat=%s)",
-                     static_cast<unsigned>(kDelimiterAddr),
+                     static_cast<unsigned>(DelimiterAddr()),
                      rewritten ? "yes" : "no",
                      firstSiteOk ? "ok" : "MISMATCH",
                      nextSiteOk ? "ok" : "MISMATCH",
@@ -367,6 +308,6 @@ namespace BZROpenShim
         LogShimA(LogLevel::Warn, kLogTag,
                  "CLI multi-parameter delimiters at 0x%08X are neither stock nor repaired "
                  "after image settle; leaving them alone",
-                 static_cast<unsigned>(kDelimiterAddr));
+                 static_cast<unsigned>(DelimiterAddr()));
     }
 }

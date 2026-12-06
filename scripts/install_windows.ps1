@@ -447,6 +447,10 @@ function Get-ArtifactSet {
     if (-not (Test-Path -LiteralPath $patches)) {
         $patches = Join-Path $Root "patches.json"
     }
+    $early = Join-Path $Root "scripts\early_addresses.ini"
+    if (-not (Test-Path -LiteralPath $early)) {
+        $early = Join-Path $Root "early_addresses.ini"
+    }
     $ini = Join-Path $Root "openshim.ini"
     $net = Join-Path $Root "net.ini"
 
@@ -456,6 +460,7 @@ function Get-ArtifactSet {
 
     if (-not $dllPath -or -not (Test-Path -LiteralPath $dllPath) -or
         -not (Test-Path -LiteralPath $patches) -or
+        -not (Test-Path -LiteralPath $early) -or
         -not (Test-Path -LiteralPath $ini) -or
         -not (Test-Path -LiteralPath $net)) {
         return $null
@@ -481,6 +486,7 @@ function Get-ArtifactSet {
         Loader = $loader
         Plugin = $plugin
         Patches = $patches
+        EarlyAddresses = $early
         Ini = $ini
         Net = $net
         RenderSource = $render
@@ -892,7 +898,7 @@ try {
         $resolvedDll = (Resolve-Path -LiteralPath $env:OPENSHIM_DLL).ProviderPath
         $artifacts = Get-ArtifactSet -Root (Split-Path -Parent $resolvedDll) -DllOverride $resolvedDll
         if (-not $artifacts) {
-            throw "OPENSHIM_DLL requires patches.json, openshim.ini, and net.ini beside the DLL (or scripts\patches.json), plus bzloader.dll and plugins\openshim.dll if that DLL is a post-split bootstrap. Refusing to mix versions."
+            throw "OPENSHIM_DLL requires patches.json, early_addresses.ini, openshim.ini, and net.ini beside the DLL (or under scripts\), plus bzloader.dll and plugins\openshim.dll if that DLL is a post-split bootstrap. Refusing to mix versions."
         }
         Write-Host "Using OPENSHIM_DLL with matched companions: $($artifacts.Dll)"
     } elseif ($localRoot -and -not $env:OPENSHIM_SUITE_ZIP) {
@@ -921,7 +927,7 @@ try {
             }
             $artifacts = Get-ArtifactSet -Root $suiteRoot
             if (-not $artifacts) {
-                throw "The release bundle is missing one of winmm.dll, bzloader.dll, plugins\openshim.dll, patches.json, openshim.ini, or net.ini."
+                throw "The release bundle is missing one of winmm.dll, bzloader.dll, plugins\openshim.dll, patches.json, early_addresses.ini, openshim.ini, or net.ini."
             }
             if (-not $artifacts.RenderSource) {
                 throw "The release bundle carries no Enhanced renderer resource set. Refusing to deploy a bundle that would leave Enhanced unavailable."
@@ -949,6 +955,7 @@ try {
     $loaderDll = $artifacts.Loader
     $pluginDll = $artifacts.Plugin
     $patches = $artifacts.Patches
+    $earlyAddresses = $artifacts.EarlyAddresses
     $openshimIni = $artifacts.Ini
     $netIni = $artifacts.Net
 
@@ -956,6 +963,7 @@ try {
     if ($loaderDll) { Assert-Hash -FilePath $loaderDll -Expected $hashes["bzloader.dll"] }
     if ($pluginDll) { Assert-Hash -FilePath $pluginDll -Expected $hashes["openshim.dll"] }
     Assert-Hash -FilePath $patches -Expected $hashes["patches.json"]
+    Assert-Hash -FilePath $earlyAddresses -Expected $hashes["early_addresses.ini"]
     Assert-Hash -FilePath $openshimIni -Expected $hashes["openshim.ini"]
     Assert-Hash -FilePath $netIni -Expected $hashes["net.ini"]
 
@@ -1035,6 +1043,7 @@ try {
             Backup-ThenCopy -Source $pluginDll -Dest (Join-Path $gameDir "plugins\openshim.dll") -Stamp $stamp -OnlyIfDifferent:$onlyChanged
         }
         Backup-ThenCopy -Source $patches -Dest (Join-Path $gameDir "openshim\patches.json") -Stamp $stamp -OnlyIfDifferent:$onlyChanged
+        Backup-ThenCopy -Source $earlyAddresses -Dest (Join-Path $gameDir "openshim\early_addresses.ini") -Stamp $stamp -OnlyIfDifferent:$onlyChanged
         Deploy-PlayerIni -Source $openshimIni -GameDir $gameDir -Stamp $stamp -Reset $resetIni
         $netTarget = Join-Path $gameDir "net.ini"
         if ($onlyChanged -and (Test-Path -LiteralPath $netTarget -PathType Leaf)) {

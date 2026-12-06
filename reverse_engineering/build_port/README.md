@@ -111,7 +111,10 @@ Re-run the evaluations after changing the porter.
 1. Unpack the new Steam exe with Steamless (GOG needs nothing), then run
    `port_patches.py OLD NEW --label <version> --out scripts/patches.json`.
    This adds a `build_overlays` entry for the new build next to the existing
-   one, so both builds work from the same file.
+   one, so both builds work from the same file. Then run
+   `python scripts/gen_early_addresses.py`: the DllMain-time subsystems read
+   `scripts/early_addresses.ini` (generated from the `"early": true` rows),
+   not patches.json, and CI fails when it is stale.
 2. Read the report. Fix the CHANGED, CONFLICT, WEAK and NOTFOUND rows that
    matter by hand (Ghidra), by editing that overlay's entries.
 3. Features whose addresses are still literals in C++ stand down on the new
