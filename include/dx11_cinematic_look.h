@@ -22,6 +22,9 @@ namespace BZROpenShim
     // Reads the settings once and logs the request. Plugin startup.
     void InitializeDx11CinematicLook();
 
+    // Re-reads the switch, strength and sharpen amount (options apply, live).
+    void ReloadDx11CinematicLookConfig();
+
     // Unregisters the listener and releases the private D3D resources.
     void ShutdownDx11CinematicLook();
 

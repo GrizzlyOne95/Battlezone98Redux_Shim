@@ -1271,6 +1271,37 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 g_Strength, g_Direct, g_DebugMode);
     }
 
+    // Options > Graphics apply (LiveEngineToggle): re-reads the on/off switch,
+    // strength and sun share. Both floats are read per frame, and a pass that
+    // turns off unbinds the AO so the world does not keep the last frame's.
+    void ReloadDx11SsaoConfig()
+    {
+        const bool requested = DiagnosticSwitch::Requested(kEnvironmentSwitch, kIniSection, kIniKey);
+        const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+        char value[64] = {};
+        GetPrivateProfileStringA(kIniSection, kIniStrengthKey, "", value, sizeof(value), iniPath.c_str());
+        const float strength = Ssao::ParseStrength(value);
+        char direct[64] = {};
+        const DWORD directLength = GetEnvironmentVariableA(kDirectSwitch, direct, sizeof(direct));
+        if (directLength == 0 || directLength >= sizeof(direct))
+            GetPrivateProfileStringA(kIniSection, kIniDirectKey, "", direct, sizeof(direct), iniPath.c_str());
+        const float directShare = Ssao::ParseDirect(direct);
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        const bool was = g_Requested.load(std::memory_order_acquire);
+        if (was == requested && strength == g_Strength && directShare == g_Direct)
+            return;
+        g_Strength = strength;
+        g_Direct = directShare;
+        g_Requested.store(requested, std::memory_order_release);
+        if (was && !requested)
+        {
+            Unbind(QueryContextGuarded());
+            g_History.valid = false;
+        }
+        LogShimA(LogLevel::Info, kComponent, "[SSAO] options: ScreenSpaceAO %s (strength=%.2f, direct=%.2f)",
+            requested ? "on" : "off", g_Strength, g_Direct);
+    }
+
     void ShutdownDx11Ssao()
     {
         g_Requested.store(false, std::memory_order_release);

@@ -1085,6 +1085,29 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
                 g_Strength, g_Sharpen, g_DebugAlternate ? ", debug every other frame" : "");
     }
 
+    // Options > Graphics apply (LiveEngineToggle): re-reads the switch,
+    // strength and sharpen amount; the pass reads them every frame.
+    void ReloadDx11CinematicLookConfig()
+    {
+        const bool requested = DiagnosticSwitch::Requested(kEnvironmentSwitch, kIniSection, kIniKey);
+        const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+        char value[64] = {};
+        GetPrivateProfileStringA(kIniSection, kIniStrengthKey, "", value, sizeof(value), iniPath.c_str());
+        const float strength = Look::ParseStrength(value);
+        char sharpenText[64] = {};
+        GetPrivateProfileStringA(kIniSection, kIniSharpenKey, "", sharpenText, sizeof(sharpenText), iniPath.c_str());
+        const float sharpen = Look::ParseSharpen(sharpenText);
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        const bool was = g_Requested.load(std::memory_order_acquire);
+        if (was == requested && strength == g_Strength && sharpen == g_Sharpen)
+            return;
+        g_Strength = strength;
+        g_Sharpen = sharpen;
+        g_Requested.store(requested, std::memory_order_release);
+        LogShimA(LogLevel::Info, kComponent, "[CinematicLook] options: CinematicLook %s (strength=%.2f, sharpen=%.2f)",
+            requested ? "on" : "off", g_Strength, g_Sharpen);
+    }
+
     void ShutdownDx11CinematicLook()
     {
         g_Requested.store(false, std::memory_order_release);

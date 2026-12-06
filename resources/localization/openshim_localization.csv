@@ -142,6 +142,18 @@ openshim_opt:FXAA:label~DX11 FXAA~FXAA DX11~DX11 FXAA~FXAA DX11~DX11 FXAA~DX11 F
 openshim_opt:FXAA:desc~FXAA 3.11 anti-aliasing pass on the DX11 Enhanced pipeline. DX11 only. Restart required.~Passe d'anti-crйnelage FXAA 3.11 sur le pipeline DX11 Enhanced. DX11 uniquement. Redйmarrage requis.~FXAA-3.11-Kantenglдttung in der DX11-Enhanced-Pipeline. Nur DX11. Neustart erforderlich.~Pasada de antialiasing FXAA 3.11 en el pipeline DX11 Mejorado. Solo DX11. Requiere reiniciar.~Passaggio di anti-aliasing FXAA 3.11 sulla pipeline DX11 Enhanced. Solo DX11. Richiede riavvio.~Проход сглаживания FXAA 3.11 в конвейере DX11 Enhanced. Только DX11. Нужен перезапуск.~Passe de anti-aliasing FXAA 3.11 no pipeline DX11 Enhanced. Somente DX11. Requer reinнcio.
 openshim_opt:SpecialRefraction:label~DX11 Refraction~~~~~~
 openshim_opt:SpecialRefraction:desc~Shimmer over cloaked (Phantom VIR) units and a red haze bubble around RED Field units, and a screen-edge cue in the cockpit when your own craft runs one. DX11 Enhanced only. Restart required.~~~~~~
+openshim_opt:ScreenSpaceAO:label~DX11 SSAO~~~~~~
+openshim_opt:ScreenSpaceAO:desc~Screen-space ambient occlusion: darkens creases and contact points in ambient light. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:ScreenSpaceAOStrength:label~SSAO Strength~~~~~~
+openshim_opt:ScreenSpaceAOStrength:desc~How strongly ambient occlusion darkens ambient light. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:ScreenSpaceAODirect:label~SSAO Sunlight~~~~~~
+openshim_opt:ScreenSpaceAODirect:desc~Share of the occlusion applied to direct sunlight, so contact shadows still read on bright maps. 0% darkens ambient light only. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:CinematicLook:label~DX11 Cinematic Look~~~~~~
+openshim_opt:CinematicLook:desc~Filmic tone curve, per-world colour grade, local contrast and sharpening on the 3D scene. The HUD is not graded. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:CinematicLookStrength:label~Look Strength~~~~~~
+openshim_opt:CinematicLookStrength:desc~Blend from the original image (0%) to the full Cinematic Look. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:CinematicSharpen:label~Look Sharpen~~~~~~
+openshim_opt:CinematicSharpen:desc~Sharpening applied with the Cinematic Look. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:DxgiFlipModel:label~DX11 Flip Model~Flip Model DX11~DX11 Flip-Modell~Flip Model DX11~DX11 Flip Model~DX11 Flip Model~Flip Model DX11
 openshim_opt:DxgiFlipModel:desc~Present through a flip-model swap chain with a frame-latency wait, to even out frame pacing. Experimental. DX11 windowed only. Restart required.~Prйsente via une chaоne d'йchange en flip model avec attente de latence d'image, pour lisser le rythme des images. Expйrimental. DX11 en fenкtrй uniquement. Redйmarrage requis.~Ausgabe ьber eine Flip-Model-Swapchain mit Frame-Latenz-Wartezeit, um den Bildtakt zu glдtten. Experimentell. Nur DX11 im Fenster. Neustart erforderlich.~Presenta mediante una cadena de intercambio flip-model con espera de latencia de fotograma, para igualar el ritmo de fotogramas. Experimental. Solo DX11 en ventana. Requiere reiniciar.~Presenta tramite una swap chain flip-model con attesa della latenza dei frame, per uniformare il ritmo dei frame. Sperimentale. Solo DX11 in finestra. Richiede riavvio.~Вывод через цепочку подкачки Flip Model с ожиданием задержки кадра для более ровного темпа кадров. Экспериментально. Только DX11 в окне. Нужен перезапуск.~Apresenta por uma swap chain flip-model com espera de latкncia de quadro, para uniformizar o ritmo dos quadros. Experimental. Somente DX11 em janela. Requer reinнcio.
 openshim_opt:ShadowFarDistance:label~Shadow Distance~Dist. ombres~Schattenweite~Dist. sombras~Distanza Ombre~Дальность теней~Dist. Sombras
@@ -542,6 +554,14 @@ openshim_value:DirectX 9~DirectX 9~DirectX 9~DirectX 9~DirectX 9~DirectX 9~Direc
 openshim_value:Retro~Retro~Rйtro~Retro~Retro~Retro~Ретро~Retro
 openshim_value:Redux~Redux~Redux~Redux~Redux~Redux~Redux~Redux
 openshim_value:Enhanced~Enhanced~Enhanced~Enhanced~Mejorado~Migliorato~Улучшенный~Aprimorado
+openshim_value:125%~125%~125%~125%~125%~125%~125%~125%
+openshim_value:150%~150%~150%~150%~150%~150%~150%~150%
+openshim_value:200%~200%~200%~200%~200%~200%~200%~200%
+openshim_value:0%~0%~~~~~~
+openshim_value:15%~15%~~~~~~
+openshim_value:30%~30%~~~~~~
+openshim_value:20%~20%~~~~~~
+openshim_value:35%~35%~~~~~~
 openshim_value:Full (256 m)~Full (256 m)~Complet (256 m)~Voll (256 m)~Total (256 m)~Piena (256 m)~Полная (256 m)~Completo (256 m)
 openshim_value:Stock (128 m)~Stock (128 m)~Origine (128 m)~Standard (128 m)~Original (128 m)~Originale (128 m)~Штатно (128 m)~Original (128 m)
 openshim_value:Soft~Soft~Doux~Sanft~Suave~Lieve~Мягко~Suave
@@ -550,10 +570,7 @@ openshim_value:None~None~Aucune~Keine~Ninguna~Nessuno~Нет~Nenhum
 openshim_value:Suppress Neutral~Suppress Neutral~Ignorer neutres~Neutrale aus~Omitir neutrales~Escludi Neutrali~Без нейтр.~Suprimir Neutro
 openshim_value:Suppress All~Suppress All~Tout ignorer~Alle aus~Omitir todo~Escludi Tutti~Без всех~Suprimir Tudo
 openshim_value:Legacy~Legacy~Ancien~Alt~Heredada~Precedente~Устаревший~Legado
-openshim_value:125%~125%~125%~125%~125%~125%~125%~125%
-openshim_value:150%~150%~150%~150%~150%~150%~150%~150%
 openshim_value:175%~175%~175%~175%~175%~175%~175%~175%
-openshim_value:200%~200%~200%~200%~200%~200%~200%~200%
 openshim_value:1.5x~1.5x~1,5x~1.5x~1.5x~1.5x~1.5x~1.5x
 openshim_value:2x~2x~2x~2x~2x~2x~2x~2x
 openshim_value:3x~3x~3x~3x~3x~3x~3x~3x
@@ -634,6 +651,7 @@ openshim_ui:row:RTSOverlays:label~RTS Overlays~~~~~~
 openshim_ui:row:Experimental:label~Experimental~~~~~~
 openshim_ui:row:Performance:label~Performance~~~~~~
 openshim_ui:row:AIBehavior:label~AI Behavior~~~~~~
+openshim_ui:row:ScreenFX:label~Screen FX~~~~~~
 openshim_cat:Video:name~Video~Vidйo~Video~Vнdeo~Video~Видео~Vнdeo
 openshim_cat:Video:title~VIDEO~VIDЙO~VIDEO~VНDEO~VIDEO~ВИДЕО~VНDEO
 openshim_cat:Video:blurb~Renderer, render profile, the DX11 Enhanced passes, shadows and terrain; visual effects open from here.~Moteur de rendu, profil de rendu, passes DX11 Enhanced, ombres et terrain ; les effets visuels s'ouvrent d'ici.~Renderer, Render-Profil, die DX11-Enhanced-Durchgдnge, Schatten und Gelдnde; visuelle Effekte цffnen sich von hier.~Renderizador, perfil grбfico, las pasadas DX11 Mejorado, sombras y terreno; desde aquн se abren los efectos visuales.~Renderer, profilo grafico, passaggi DX11 Enhanced, ombre e terreno; da qui si aprono gli effetti visivi.~Рендерер, профиль графики, проходы DX11 Enhanced, тени и местность; отсюда открываются визуальные эффекты.~Renderizador, perfil grбfico, os passes DX11 Enhanced, sombras e terreno; os efeitos visuais abrem a partir daqui.
@@ -697,6 +715,9 @@ openshim_cat:Performance:blurb~CPU and scheduling tunables for busy scenes, and 
 openshim_cat:AIBehavior:name~AI Behavior~~~~~~
 openshim_cat:AIBehavior:title~AI BEHAVIOR~~~~~~
 openshim_cat:AIBehavior:blurb~Single-player scavenger, turret, tank and artillery AI behaviour.~~~~~~
+openshim_cat:ScreenFX:name~Screen FX~~~~~~
+openshim_cat:ScreenFX:title~SCREEN EFFECTS~~~~~~
+openshim_cat:ScreenFX:blurb~Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.~~~~~~
 ~~~~~~~
 openshim_ui:bans_unnamed~(unnamed)~(sans nom)~(unbenannt)~(sin nombre)~(senza nome)~(без имени)~(sem nome)
 openshim_ui:bans_confirm~Confirm~Confirmer~Bestдtigen~Confirmar~Conferma~Подтвердить~Confirmar
@@ -736,6 +757,7 @@ openshim_ui:row:RTSOverlays:desc~Build ghosts, power range, waypoint lines, prod
 openshim_ui:row:Experimental:desc~Features still being tested, plus crash dumps and the bug report zip.~~~~~~
 openshim_ui:row:Performance:desc~CPU and scheduling tunables for busy scenes. Rendering and timing only.~~~~~~
 openshim_ui:row:AIBehavior:desc~Single-player scavenger, turret, tank and artillery AI behaviour.~~~~~~
+openshim_ui:row:ScreenFX:desc~Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.~~~~~~
 openshim_ui:render_profile_dx9_desc~Enhanced requires DX11; on DX9 it falls back to Redux (Stock). Retro and Redux work on both. Your choice is kept for DX11.~Enhanced nйcessite DX11 ; sous DX9 il revient а Redux (Stock). Retro et Redux fonctionnent sur les deux. Votre choix est conservй pour DX11.~Enhanced benцtigt DX11; unter DX9 fдllt es auf Redux (Standard) zurьck. Retro und Redux laufen auf beiden. Ihre Wahl bleibt fьr DX11 erhalten.~Mejorado requiere DX11; en DX9 recurre a Redux (Original). Retro y Redux funcionan en ambos. Tu elecciуn se conserva para DX11.~Enhanced richiede DX11; su DX9 ripiega su Redux (Originale). Retro e Redux funzionano su entrambi. La tua scelta resta per DX11.~Enhanced требует DX11; на DX9 он переключается на Redux (Stock). Retro и Redux работают на обоих. Ваш выбор сохраняется для DX11.~Enhanced exige DX11; no DX9 volta para Redux (Original). Retro e Redux funcionam nos dois. Sua escolha й mantida para o DX11.
 openshim_ui:category_hint~Click a value to change it. Point at a setting to read what it does.~Cliquez sur une valeur pour la changer. Pointez un rйglage pour lire son effet.~Klicken Sie auf einen Wert, um ihn zu дndern. Zeigen Sie auf eine Einstellung, um ihre Wirkung zu lesen.~Haz clic en un valor para cambiarlo. Apunta a un ajuste para leer quй hace.~Clicca un valore per cambiarlo. Punta un'impostazione per leggere cosa fa.~Нажмите на значение, чтобы изменить его. Наведите на параметр, чтобы прочитать, что он делает.~Clique em um valor para alterб-lo. Aponte para uma opзгo para ver o que ela faz.
 openshim_ui:restart_note~* Takes effect after restarting Battlezone.~* Prend effet aprиs le redйmarrage de Battlezone.~* Wirkt nach einem Neustart von Battlezone.~* Surte efecto tras reiniciar Battlezone.~* Ha effetto dopo il riavvio di Battlezone.~* Вступает в силу после перезапуска Battlezone.~* Vale apуs reiniciar o Battlezone.

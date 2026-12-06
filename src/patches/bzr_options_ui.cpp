@@ -3131,6 +3131,7 @@ namespace BZROpenShim
         constexpr size_t kShimPseudoRowExperimental = kShimSettingsRegistryCount + 13;
         constexpr size_t kShimPseudoRowPerformance = kShimSettingsRegistryCount + 14;
         constexpr size_t kShimPseudoRowAiBehavior = kShimSettingsRegistryCount + 15;
+        constexpr size_t kShimPseudoRowScreenFx = kShimSettingsRegistryCount + 16;
         constexpr size_t kShimNoRow = static_cast<size_t>(-1);
         // Stock cUI_OptionsInput (key bindings), as the stock Input button uses.
         constexpr uint32_t kStockOptionsInputScreenId = 0x15;
@@ -3141,7 +3142,7 @@ namespace BZROpenShim
         constexpr size_t kShimSettingsCategoryCount =
             sizeof(kShimSettingsCategories) / sizeof(kShimSettingsCategories[0]);
         // The nine hub categories come first; every subpage after them is reached from a link row.
-        constexpr size_t kShimSubpageCount = 12;
+        constexpr size_t kShimSubpageCount = 13;
         constexpr size_t kShimHubCategoryCount = kShimSettingsCategoryCount - kShimSubpageCount;
         constexpr size_t kShimReticleCategory = kShimHubCategoryCount + 0;
         constexpr size_t kShimPaletteCategory = kShimHubCategoryCount + 1;
@@ -3155,6 +3156,7 @@ namespace BZROpenShim
         constexpr size_t kShimExperimentalCategory = kShimHubCategoryCount + 9;
         constexpr size_t kShimPerformanceCategory = kShimHubCategoryCount + 10;
         constexpr size_t kShimAiBehaviorCategory = kShimHubCategoryCount + 11;
+        constexpr size_t kShimScreenFxCategory = kShimHubCategoryCount + 12;
         static_assert(kShimHubCategoryCount == 9, "the hub is a 3x3 grid of nine tiles");
         // Category screen ids are kOptionsCategoryScreenIdBase + index, and src/engine/shell_screens.cpp
         // only treats kOptionsCategoryScreenIdCount consecutive ids as category screens.
@@ -3175,6 +3177,7 @@ namespace BZROpenShim
         static_assert(std::size(kShimCategoryRadar) <= kShimCategoryMaxRows, "radar controls must fit the page");
         static_assert(std::size(kShimCategoryEffects) <= kShimCategoryMaxRows, "effects controls must fit the page");
         // The row loop stops at kShimCategoryMaxRows, so an overfull page drops its last rows silently.
+        static_assert(std::size(kShimCategoryScreenFx) <= kShimCategoryMaxRows, "screen fx rows must fit the page");
         static_assert(std::size(kShimCategoryVideo) <= kShimCategoryMaxRows, "video controls must fit the page");
         static_assert(std::size(kShimCategoryLighting) <= kShimCategoryMaxRows, "lighting controls must fit the page");
         static_assert(std::size(kShimCategoryAudio) <= kShimCategoryMaxRows, "audio controls must fit the page");
@@ -3289,6 +3292,8 @@ namespace BZROpenShim
                 return kShimPseudoRowPerformance;
             if (std::strcmp(label, kShimRowAiBehavior) == 0)
                 return kShimPseudoRowAiBehavior;
+            if (std::strcmp(label, kShimRowScreenFx) == 0)
+                return kShimPseudoRowScreenFx;
             for (size_t index = 0; index < kShimSettingsRegistryCount; ++index)
             {
                 if (std::strcmp(g_ShimSettingsRegistry[index].label, label) == 0)
@@ -3338,6 +3343,13 @@ namespace BZROpenShim
             if (setting.key)
                 if (const char* failed = Hooks::OptionHookFailureReason(setting.key))
                     return failed;
+            // The SSAO and Cinematic Look passes are DX11-only.
+            if (setting.section && setting.key && std::strcmp(setting.section, "DX11Enhanced") == 0 &&
+                (std::strcmp(setting.key, "ScreenSpaceAO") == 0 || std::strcmp(setting.key, "ScreenSpaceAOStrength") == 0 ||
+                 std::strcmp(setting.key, "ScreenSpaceAODirect") == 0 || std::strcmp(setting.key, "CinematicLook") == 0 ||
+                 std::strcmp(setting.key, "CinematicLookStrength") == 0 || std::strcmp(setting.key, "CinematicSharpen") == 0) &&
+                BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
+                return "Unavailable: needs DirectX 11 with the Enhanced render profile.";
             const auto caps = Assets::GetAssetCapabilities();
             if (caps.state == Assets::AssetPackState::Unknown || !setting.section || !setting.key)
                 return nullptr;
@@ -3551,7 +3563,7 @@ namespace BZROpenShim
                 return ShimText("openshim_ui:value_edit", "Edit");
             if (row == kShimPseudoRowReticle || row == kShimPseudoRowPalette || row == kShimPseudoRowDamage || row == kShimPseudoRowFading || row == kShimPseudoRowMeters || row == kShimPseudoRowRadar || row == kShimPseudoRowMenuTheme || row == kShimPseudoRowEffects || row == kShimPseudoRowBans ||
                 row == kShimPseudoRowRtsCommands || row == kShimPseudoRowRtsOverlays || row == kShimPseudoRowExperimental ||
-                row == kShimPseudoRowPerformance || row == kShimPseudoRowAiBehavior)
+                row == kShimPseudoRowPerformance || row == kShimPseudoRowAiBehavior || row == kShimPseudoRowScreenFx)
                 return ShimText("openshim_ui:value_open", "Open");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (ShimSettingUnavailableReason(setting))
@@ -3638,6 +3650,8 @@ namespace BZROpenShim
                 return ShimPseudoRowLabel(kShimRowPerformance);
             if (row == kShimPseudoRowAiBehavior)
                 return ShimPseudoRowLabel(kShimRowAiBehavior);
+            if (row == kShimPseudoRowScreenFx)
+                return ShimPseudoRowLabel(kShimRowScreenFx);
             return ShimSettingLabel(g_ShimSettingsRegistry[row]);
         }
 
@@ -3675,6 +3689,8 @@ namespace BZROpenShim
                 return ShimText("openshim_ui:row:Performance:desc", "CPU and scheduling tunables for busy scenes. Rendering and timing only.");
             if (row == kShimPseudoRowAiBehavior)
                 return ShimText("openshim_ui:row:AIBehavior:desc", "Single-player scavenger, turret, tank and artillery AI behaviour.");
+            if (row == kShimPseudoRowScreenFx)
+                return ShimText("openshim_ui:row:ScreenFX:desc", "Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (const char* reason = ShimSettingUnavailableReason(setting))
                 return reason;
@@ -3997,6 +4013,12 @@ namespace BZROpenShim
             {
                 DisarmShimSettingsAction();
                 Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimAiBehaviorCategory));
+                return;
+            }
+            if (row == kShimPseudoRowScreenFx)
+            {
+                DisarmShimSettingsAction();
+                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimScreenFxCategory));
                 return;
             }
             if (row == kShimPseudoRowRtsCommands)
