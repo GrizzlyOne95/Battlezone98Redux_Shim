@@ -683,7 +683,9 @@ namespace BZROpenShim
         // 0x006A01F0) skips them like any other unmet AI prerequisite.
         void ApplyAiGate(int team)
         {
-            if (!g_AiGateInstalled || !g_AnyTech || !Active() || team < 0 || team >= kTeamCount)
+            // Not gated on g_AnyTech: a requirement on a tech building that never
+            // loaded is unmet (empty team set), not waived.
+            if (!g_AiGateInstalled || !Active() || team < 0 || team >= kTeamCount)
                 return;
             uint32_t guard = 0, table = 0, count = 0;
             if (!ReadU32(g_AiRecomputeGuard, guard) || (guard & 0xFF) == 0 ||
@@ -797,7 +799,7 @@ namespace BZROpenShim
 
         void NoteScriptOrder(uint32_t handle, const char* odf)
         {
-            if (!handle || !odf || !g_FindClass || !g_AnyTech || !Active())
+            if (!handle || !odf || !g_FindClass || !Active())
                 return;
             void* cls = nullptr;
             __try
@@ -1119,12 +1121,14 @@ namespace BZROpenShim
 
     void TechBuildingAfterUpdateModeList(void* producer)
     {
-        if (!producer || !g_AnyTech || !Active())
+        // Not gated on g_AnyTech: a gated entry stays greyed even before (or
+        // without) its tech building ever loading.
+        if (!producer || !Active())
             return;
         const int team = ObjectTeam(producer);
         if (team < 0)
             return;
-        RefreshTeamsIfDue();
+        bool refreshed = false;
         const uintptr_t modeList = reinterpret_cast<uintptr_t>(producer) + kObjModeListOffset;
         uint32_t enabled = 0;
         if (!ReadU32(modeList + kModeListEnabledOffset, enabled) || enabled == 0)
@@ -1136,7 +1140,15 @@ namespace BZROpenShim
             if ((updated & (1u << slot)) == 0 || !ReadU32(modeList + static_cast<uintptr_t>(slot) * 4, mode) ||
                 mode <= kModeLastNamed || Hooks::IsProducerMenuStubMode(mode))
                 continue;
-            if (FirstUnmetFor(team, reinterpret_cast<void*>(static_cast<uintptr_t>(mode))) >= 0)
+            const void* const cls = reinterpret_cast<void*>(static_cast<uintptr_t>(mode));
+            if (!RequirementsForClass(cls))
+                continue;
+            if (!refreshed)
+            {
+                RefreshTeamsIfDue();   // only menus that hold a gated entry pay for it
+                refreshed = true;
+            }
+            if (FirstUnmetFor(team, cls) >= 0)
                 updated &= ~(1u << slot);
         }
         if (updated == enabled)
@@ -1154,7 +1166,7 @@ namespace BZROpenShim
     {
         // Without the script bypass a mission's Build() would be refused too,
         // and without AI team detection an AI order could be: stay stock.
-        if (!producer || !buildClass || !g_AnyTech || !g_StartBuildHooked || !g_AiTeamsBound || !g_ScriptBypassInstalled || !Active())
+        if (!producer || !buildClass || !g_StartBuildHooked || !g_AiTeamsBound || !g_ScriptBypassInstalled || !Active())
             return false;
         const int team = ObjectTeam(producer);
         // AI teams are gated at planning (ApplyAiGate): Build_ConstructUnit

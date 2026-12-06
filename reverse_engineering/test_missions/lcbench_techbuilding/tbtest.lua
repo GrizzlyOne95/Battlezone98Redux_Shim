@@ -7,6 +7,7 @@
 --              while the HQ is unpowered, must be built once powered; the
 --              ungated units (svscav/svcnst/sprepa/svturr) keep coming.
 --   aipowered  CONTROL for ai: HQ powered from the start, svfigh must appear.
+--   human      player gate via a real Factory key press (driver sends it; needs exu.dll).
 --
 -- Every verdict line is "[TBLIVE] RESULT <name> PASS|FAIL|FAIL-FIXTURE ...".
 
@@ -404,6 +405,100 @@ local function UpdateAI()
     end
 end
 
+-- ----------------------------------------------------------------- human case
+-- Player-team gate through the real UI path: the driver presses the Factory's
+-- slot-3 key (tbgfig, gated on tbhq) whenever a "KEYREQ <n>" line appears.
+--   4a  no HQ: key press is refused (no scrap spent, factory idle, no tbgfig)
+--   4b  CONTROL, powered HQ: the same key press starts tbgfig. Without 4b, 4a
+--       proves nothing (the key may never have reached the game).
+-- The driver copies exu.dll into addon\lcbench; the game's cwd is the game root.
+package.cpath = package.cpath .. ";.\\addon\\lcbench\\?.dll"
+local okExu, exu = pcall(require, "exu")
+if not okExu then print("[TBLIVE] EXU require failed: " .. tostring(exu)) end
+local scrap0, keyArm = 0, 0
+local function HumanBuilt()
+    for _, h in ipairs(created) do
+        if Live(h) and IsOdf(h, "tbgfig") then return true end
+    end
+    return false
+end
+local function RequestKey(n)
+    exu.SelectOne(factory)
+    scrap0 = GetScrap(H_TEAM)
+    watchFrom = elapsed
+    created = {}
+    keyArm = n
+    Say("KEYREQ %d scrap=%d busy=%s", n, scrap0, tostring(IsBusy(factory)))
+end
+
+local function StartHuman()
+    Supply(H_TEAM)
+    SetPilot(H_TEAM, 10)
+    Say("EXU loaded=%s", tostring(okExu and exu ~= nil and exu.SelectOne ~= nil))
+    geyser = BuildObject("eggeizr1", 0, Place(150, 0))
+    factory = BuildObject("tbmuf", H_TEAM, GetPosition(geyser))
+    Say("FACTORY valid=%s geyserDist=%.1f", tostring(Live(factory)), Dist(factory, geyser))
+    Deploy(factory)
+    Go(1)
+end
+
+local function UpdateHuman()
+    if stage == 1 then
+        EnsureDeployed(factory)
+        if Live(factory) and IsDeployed(factory) then
+            Go(2)
+        elseif elapsed - stageT > 45.0 then
+            Result("fixture", "FAIL-FIXTURE", "factory never deployed")
+            Go(99)
+        end
+    elseif stage == 2 then
+        if elapsed - stageT >= 6.0 then
+            if not (okExu and exu ~= nil and exu.SelectOne ~= nil) then
+                Result("fixture", "FAIL-FIXTURE", "exu.SelectOne unavailable")
+                Go(99)
+            else
+                Supply(H_TEAM)
+                RequestKey(1)
+                Go(3)
+            end
+        end
+    elseif stage == 3 then            -- 4a: no HQ, key must be refused
+        if elapsed - stageT >= 8.0 then
+            local spent = scrap0 - GetScrap(H_TEAM)
+            local refused = spent == 0 and not IsBusy(factory) and not HumanBuilt()
+            Say("4a after key: spent=%d busy=%s built=%s", spent, tostring(IsBusy(factory)), tostring(HumanBuilt()))
+            Result("4a-refused-without-hq", refused and "PASS" or "FAIL",
+                string.format("spent=%d busy=%s", spent, tostring(IsBusy(factory))))
+            hq = BuildObject("tbhq", H_TEAM, Place(60, -100))
+            plant = BuildObject("abspow", H_TEAM, Place(60, -60))
+            Say("HQ+POWER spawned hq=%s plant=%s dist=%.1f", tostring(Live(hq)), tostring(Live(plant)), Dist(hq, plant))
+            Go(4)
+        end
+    elseif stage == 4 then
+        if elapsed - stageT >= 3.0 then
+            Supply(H_TEAM)
+            RequestKey(2)
+            Go(5)
+        end
+    elseif stage == 5 then            -- 4b: powered HQ, same key must start it
+        -- Scrap spent or a tbgfig built; "busy" alone can be left over from 4a.
+        local spent = scrap0 - GetScrap(H_TEAM)
+        if spent > 0 or HumanBuilt() then
+            Result("4b-control-accepted-with-hq", "PASS",
+                string.format("spent=%d busy=%s built=%s", spent, tostring(IsBusy(factory)), tostring(HumanBuilt())))
+            Go(99)
+        elseif elapsed - stageT >= 10.0 then
+            Result("4b-control-accepted-with-hq", "FAIL-FIXTURE",
+                "key press never started a build: 4a is not evidence")
+            Go(99)
+        end
+    elseif stage == 99 then
+        Say("COMPLETE")
+        FailMission(GetTime() + 1.0)
+        stage = 100
+    end
+end
+
 -- ------------------------------------------------------------------- engine
 function Start()
     elapsed = 0.0
@@ -414,12 +509,16 @@ function Start()
     caseName = GetODFString(cfg, "TB", "case", "player")
     player = GetPlayerHandle()
     print(string.format("[TBLIVE] START case=%s player=%s", caseName, tostring(player)))
-    if caseName == "player" then StartPlayer() else StartAI() end
+    if caseName == "player" then StartPlayer()
+    elseif caseName == "human" then StartHuman()
+    else StartAI() end
 end
 
 function Update(dt)
     elapsed = elapsed + (dt or 0.0)
-    if caseName == "player" then UpdatePlayer() else UpdateAI() end
+    if caseName == "player" then UpdatePlayer()
+    elseif caseName == "human" then UpdateHuman()
+    else UpdateAI() end
 end
 
 local function Observe(h)

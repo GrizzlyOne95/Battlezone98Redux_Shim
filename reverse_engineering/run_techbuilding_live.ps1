@@ -4,10 +4,12 @@
 # file name. The caller must already hold bzr_livetest.lock in $GameRoot.
 param(
     [string]$GameRoot = "C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux",
-    [ValidateSet("player", "ai", "aipowered")]
+    [ValidateSet("player", "ai", "aipowered", "human")]
     [string[]]$Cases = @("player", "ai"),
     [int]$RunSeconds = 120,
-    [string]$OutputRoot = ""
+    [string]$OutputRoot = "",
+    # human case only: exu.dll (exu.SelectOne) copied into the mission folder.
+    [string]$ExuDll = ""
 )
 $ErrorActionPreference = "Stop"
 $env:BZR_FORCE_WINDOWED = "1"
@@ -18,6 +20,11 @@ $lockPath = Join-Path $GameRoot "bzr_livetest.lock"
 if (-not (Test-Path -LiteralPath $lockPath)) { throw "Take bzr_livetest.lock first" }
 $GameRoot = $GameRoot   # must be set before the harness is dot-sourced
 . "$PSScriptRoot\BZRHarness.ps1"
+if ($Cases -contains "human") {
+    if (-not $ExuDll) { $ExuDll = Join-Path (Split-Path $repo -Parent) "ExtraUtilities\Release\exu.dll" }
+    if (-not (Test-Path -LiteralPath $ExuDll)) { throw "human case needs -ExuDll (exu.dll with exu.SelectOne)" }
+    . "$PSScriptRoot\BZRWindowInput.ps1"
+}
 
 $exe = Join-Path $GameRoot "battlezone98redux.exe"
 $logRoot = Join-Path $GameRoot "logs"
@@ -48,6 +55,8 @@ foreach ($r in $restore) {
     }
 }
 $mission_existed = Test-Path -LiteralPath $mission
+$missionBk = Join-Path $bk "lcbench"
+if ($mission_existed) { Copy-Item -LiteralPath $mission -Destination $missionBk -Recurse -Force }
 $results = @()
 try {
     Copy-Item -LiteralPath $dllNew -Destination $dllLive -Force
@@ -58,6 +67,7 @@ try {
         if ($f.Name -eq "tbtest.lua") { Copy-Item $f.FullName (Join-Path $mission "lcbench.lua") -Force }
         else { Copy-Item $f.FullName (Join-Path $mission $f.Name) -Force }
     }
+    if ($ExuDll) { Copy-Item -LiteralPath $ExuDll -Destination (Join-Path $mission "exu.dll") -Force }
     foreach ($case in $Cases) {
         [System.IO.File]::WriteAllText((Join-Path $mission "rmtcfg.odf"), "[TB]`r`ncase = `"$case`"`r`n")
         $dllHash = (Get-FileHash -LiteralPath $dllLive).Hash
@@ -68,7 +78,30 @@ try {
         Assert-BZRSafeToLaunch -AllowRunning
         $p = Start-BZRGameProcess -FilePath $exe -ArgumentList "lcbench.bzn" -WorkingDirectory $GameRoot -PassThru
         Write-Host "[$case] launched pid $($p.Id)"
-        $ok = $p.WaitForExit($RunSeconds * 1000)
+        if ($case -eq "human") {
+            # Press the Factory's slot-3 key ('3') once per "KEYREQ <n>" the fixture logs.
+            $deadline = (Get-Date).AddSeconds($RunSeconds)
+            $sent = @{}
+            $ok = $false
+            while ((Get-Date) -lt $deadline) {
+                if ($p.WaitForExit(500)) { $ok = $true; break }
+                $bzNow = @((Join-Path $GameRoot "BZLogger.txt"), (Join-Path $logRoot "BZLogger.txt")) |
+                    Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending | Select-Object -First 1
+                if (-not $bzNow) { continue }
+                $fs = [System.IO.File]::Open($bzNow, 'Open', 'Read', 'ReadWrite')
+                try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+                foreach ($m in [regex]::Matches($text, '\[TBLIVE\] T\+[\d.]+ KEYREQ (\d+)')) {
+                    $n = $m.Groups[1].Value
+                    if ($sent.ContainsKey($n)) { continue }
+                    $sent[$n] = $true
+                    Start-Sleep -Milliseconds 700   # let the selection reach the command panel
+                    Send-BZRClientKeyFocused -ProcessId $p.Id -VirtualKey 0x33 | Out-Null
+                    Write-Host "[$case] sent key '3' for KEYREQ $n"
+                }
+            }
+        } else {
+            $ok = $p.WaitForExit($RunSeconds * 1000)
+        }
         if (-not $ok) { Stop-BZRGame -Id $p.Id }
         $run = Join-Path $OutputRoot $case
         New-Item -ItemType Directory -Force -Path $run | Out-Null
@@ -94,8 +127,9 @@ try {
         foreach ($r in $restore) {
             if (Test-Path -LiteralPath $r.Bk) { Copy-Item -LiteralPath $r.Bk -Destination $r.Live -Force }
         }
-        if (-not $mission_existed) { Remove-Item -LiteralPath $mission -Recurse -Force -ErrorAction SilentlyContinue }
-        else { Remove-Item (Join-Path $mission "rmtcfg.odf") -Force -ErrorAction SilentlyContinue }
+        # Put addon\lcbench back exactly as it was (or remove it if it did not exist).
+        Remove-Item -LiteralPath $mission -Recurse -Force -ErrorAction SilentlyContinue
+        if ($mission_existed) { Copy-Item -LiteralPath $missionBk -Destination $mission -Recurse -Force }
         foreach ($r in $restore) {
             if ($hashBefore.ContainsKey($r.Live)) {
                 $h = (Get-FileHash -LiteralPath $r.Live).Hash

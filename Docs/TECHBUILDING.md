@@ -105,7 +105,8 @@ pilotInterval = 20
 
 ## Limits
 
-- Requirements are enforced only after some `techbuilding` ODF has been loaded in the session. A mod that gates units on a tech building nobody can build or place leaves them buildable.
+- Requirements are enforced from the moment the gated ODF is read, whether or not its tech building has ever loaded: a unit gated on a tech building nobody can build or place stays unavailable.
+- The StartBuild refusal installs when the first ODF with `requireName` is read (normally when a producer's menu first lists it). Until then nothing is refused, so an order that reaches a producer before any gated entry has been listed or planned is not checked.
 - The prerequisite check does not show `requireText` in the game UI; the entry is only greyed.
 - AI teams do not get the production swap (their construction counts expect the type they ordered).
 - The tech state is refreshed four times a second, so a prerequisite can lag a building's death or a power change by up to 250 ms.
