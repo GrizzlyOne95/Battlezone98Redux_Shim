@@ -333,12 +333,8 @@ namespace BZROpenShim
         std::vector<HookEngine::PatchDef>& patches,
         const ReduxCompatibilityGate& gate)
     {
-        if (!gate.bound)
-        {
-            Log(L"[COMPAT] Locale/TRN patches not applied: engine rows failed closed\n");
-            return 0;
-        }
-
+        // Only the locale hook needs the two rows; the BZN and TRN groups are
+        // proven by their own pattern-located sites and IAT slots.
         auto* localePatch = FindPatch(patches, kLocalePatchName);
         auto* modePatch = FindPatch(patches, kTrnModePatchName);
         auto* writePatch = FindPatch(patches, kTrnWritePatchName);
@@ -348,7 +344,11 @@ namespace BZROpenShim
         g_ReduxFwrite = nullptr;
 
         int applied = 0;
-        if (PatchHasLiveBytes(localePatch, 5) && localePatch->expected_original[0] == 0xE8)
+        if (!gate.bound)
+        {
+            Log(L"[LOCALE] Not applied: engine rows failed closed\n");
+        }
+        else if (PatchHasLiveBytes(localePatch, 5) && localePatch->expected_original[0] == 0xE8)
         {
             g_OriginalLanguageInitializer = reinterpret_cast<LanguageInitializer>(
                 HookEngine::ResolveRelCallTarget(localePatch->address));
