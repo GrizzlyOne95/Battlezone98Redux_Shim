@@ -366,6 +366,15 @@ depth keep the full path. The log line `[TERRAIN-PAINT] near shading ...` ends
 with `far-path=on|off`; `OPENSHIM_TERRAIN_PAINT_FAR_PATH`, when set, overrides
 the key.
 
+Measured saving is small, because little of the ground is far. Offline GPU
+timestamps of the shipped paint shader (Moon-like eight-layer pack, BC3 2048
+slices, 3840x2160 ground plane, RTX 5080; noise about 0.05 ms): from a tank (3 m,
+5 degrees down) only about 5 % of ground pixels lie past 90 m, and the far path
+saves 0.00-0.11 ms of a 0.75 ms paint pass; 10 m up, 0.05-0.07 ms of 0.95 ms;
+60 m up (76 % of ground past 90 m), 0.36 ms of 1.44 ms. The same bench puts
+detile at about half of the paint pass even close up (0.39-0.47 ms), the far
+copy at 0.05-0.13 ms and the height-aware blend at 0.07-0.1 ms.
+
 ### Erosion masks
 
 A recipe's `erosion` block routes water and sediment over the HG2 cell grid,
