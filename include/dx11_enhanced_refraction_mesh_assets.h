@@ -54,140 +54,211 @@ namespace BZROpenShim::RefractionMeshAssets
         using namespace RefractionPolicy;
         const std::string maxDistance = std::to_string(kMaxDistance);
         const std::string fadeStart = std::to_string(kMaxDistance * kFadeStartFraction);
-        return std::string(kAssetMarker) + " v1: refraction mesh, SM4 (generated; do not edit).\n"
-            "// unitParams (Renderable custom parameter): x inflate along the normal\n"
-            "// (mesh units), y strength 0..1, z seed 0..1.\n"
-            "void refract_mesh_vertex(\n"
-            "    in float4 iPosition : POSITION,\n"
-            "    in float3 iNormal : NORMAL,\n"
-            "    uniform float4x4 wvpMat,\n"
-            "    uniform float4x4 worldViewMat,\n"
-            "    uniform float4 unitParams,\n"
-            "    out float3 vNormal : TEXCOORD0,\n"
-            "    out float3 vViewPos : TEXCOORD1,\n"
-            "    out float4 oPosition : SV_POSITION)\n"
-            "{\n"
-            "    float3 n = iNormal * rsqrt(max(dot(iNormal, iNormal), 1e-8));\n"
-            "    float4 p = float4(iPosition.xyz + n * unitParams.x, 1.0);\n"
-            "    oPosition = mul(wvpMat, p);\n"
-            "    vViewPos = mul(worldViewMat, p).xyz;\n"
-            "    vNormal = mul((float3x3)worldViewMat, n);\n"
-            "}\n"
-            "\n"
-            "float Hash21(float2 p)\n"
-            "{\n"
-            "    p = frac(p * float2(123.34, 456.21));\n"
-            "    p += dot(p, p + 45.32);\n"
-            "    return frac(p.x * p.y);\n"
-            "}\n"
-            "\n"
-            "float ValueNoise(float2 p)\n"
-            "{\n"
-            "    float2 cell = floor(p);\n"
-            "    float2 f = frac(p);\n"
-            "    float a = Hash21(cell);\n"
-            "    float b = Hash21(cell + float2(1.0, 0.0));\n"
-            "    float c = Hash21(cell + float2(0.0, 1.0));\n"
-            "    float d = Hash21(cell + float2(1.0, 1.0));\n"
-            "    float2 u = f * f * (3.0 - 2.0 * f);\n"
-            "    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);\n"
-            "}\n"
-            "\n"
-            "float2 Flow(float2 p, float t)\n"
-            "{\n"
-            "    float n1 = ValueNoise(p + float2(t * 0.7, t * 0.3));\n"
-            "    float n2 = ValueNoise(p * 1.7 + float2(-t * 0.4, t * 0.9) + 17.0);\n"
-            "    return float2(n1, n2) * 2.0 - 1.0;\n"
-            "}\n"
-            "\n"
-            "// Shared front half of both pixel shaders. False: draw nothing (the\n"
-            "// copy is missing or belongs to another viewport, or faded out).\n"
-            "bool Prepare(Texture2D sceneMap, float4 viewportSize, float4 unitParams, float3 vNormal,\n"
-            "             float3 vViewPos, out float2 texel, out float3 n, out float rim, out float ndv,\n"
-            "             out float strength)\n"
-            "{\n"
-            "    uint w = 0, h = 0;\n"
-            "    sceneMap.GetDimensions(w, h);\n"
-            "    texel = float2(1.0, 1.0) / max(float2(w, h), float2(1.0, 1.0));\n"
-            "    n = normalize(vNormal);\n"
-            "    float3 v = normalize(-vViewPos);\n"
-            "    ndv = saturate(abs(dot(n, v)));\n"
-            "    rim = pow(1.0 - ndv, 2.5);\n"
-            "    float dist = length(vViewPos);\n"
-            "    float fade = saturate((" + maxDistance + " - dist) / (" + maxDistance + " - " + fadeStart + "));\n"
-            "    strength = saturate(unitParams.y) * fade;\n"
-            "    return w > 0 && abs(float(w) - viewportSize.x) < 0.5 && abs(float(h) - viewportSize.y) < 0.5 &&\n"
-            "           strength > 0.0;\n"
-            "}\n"
-            "\n"
-            "// Phantom VIR: untinted, strongest at the rim, almost clean in the middle.\n"
-            "void refract_cloak_fragment(\n"
-            "    uniform Texture2D sceneMap : register(t0),\n"
-            "    uniform SamplerState sceneSam : register(s0),\n"
-            "    uniform float4 viewportSize,\n"
-            "    uniform float timeValue,\n"
-            "    uniform float4 unitParams,\n"
-            "    in float3 vNormal : TEXCOORD0,\n"
-            "    in float3 vViewPos : TEXCOORD1,\n"
-            "    in float4 iPosition : SV_POSITION,\n"
-            "    out float4 oColor : SV_TARGET)\n"
-            "{\n"
-            "    float2 texel; float3 n; float rim; float ndv; float strength;\n"
-            "    if (!Prepare(sceneMap, viewportSize, unitParams, vNormal, vViewPos, texel, n, rim, ndv, strength))\n"
-            "        discard;\n"
-            "    float2 pixel = iPosition.xy;\n"
-            "    float t = timeValue;\n"
-            "    float2 flow = Flow(pixel / 24.0 + unitParams.z * 31.0, t * 0.8);\n"
-            "    float2 bend = n.xy * float2(1.0, -1.0) * rim * 6.0;\n"
-            "    float2 offsetPx = (bend + flow * (1.0 + 3.0 * rim)) * strength;\n"
-            "    float3 colour = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).rgb;\n"
-            "    oColor = float4(colour, saturate(0.2 + rim * 1.2) * strength);\n"
-            "}\n"
-            "\n"
-            "// RED Field shell: heat haze, warm red rim, a ripple and the occasional\n"
-            "// scanline tear, as the ellipse bubble.\n"
-            "void refract_red_fragment(\n"
-            "    uniform Texture2D sceneMap : register(t0),\n"
-            "    uniform SamplerState sceneSam : register(s0),\n"
-            "    uniform float4 viewportSize,\n"
-            "    uniform float timeValue,\n"
-            "    uniform float4 unitParams,\n"
-            "    in float3 vNormal : TEXCOORD0,\n"
-            "    in float3 vViewPos : TEXCOORD1,\n"
-            "    in float4 iPosition : SV_POSITION,\n"
-            "    out float4 oColor : SV_TARGET)\n"
-            "{\n"
-            "    float2 texel; float3 n; float rim; float ndv; float strength;\n"
-            "    if (!Prepare(sceneMap, viewportSize, unitParams, vNormal, vViewPos, texel, n, rim, ndv, strength))\n"
-            "        discard;\n"
-            "    float2 pixel = iPosition.xy;\n"
-            "    float t = timeValue;\n"
-            "    float seed = unitParams.z;\n"
-            "    // 0 facing the camera, 1 at the silhouette: the ellipse's radius.\n"
-            "    float r = sqrt(saturate(1.0 - ndv * ndv));\n"
-            "    float2 haze = Flow(pixel / 32.0 + float2(0.0, t * 1.2) + seed * 17.0, t * 1.3);\n"
-            "    float ringRadius = frac(t * 0.45 + seed);\n"
-            "    float ringOffset = (r - ringRadius) / 0.08;\n"
-            "    float ring = exp(-ringOffset * ringOffset) * (1.0 - ringRadius);\n"
-            "    float lenXY = length(n.xy);\n"
-            "    float2 outward = lenXY > 1e-3 ? n.xy / lenXY * float2(1.0, -1.0) : float2(0.0, 0.0);\n"
-            "    float2 offsetPx = (haze * 3.0 + outward * ring * 5.0) * strength;\n"
-            "    float slot = floor(t * 10.0);\n"
-            "    float glitch = step(0.94, Hash21(float2(slot, seed * 13.0)));\n"
-            "    offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength;\n"
-            "    float3 colour = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).rgb;\n"
-            "    float3 tint = float3(1.0, 0.18, 0.1);\n"
-            "    colour = lerp(colour, colour * 0.6 + tint * 0.4, saturate(rim * 0.6 + ring * 0.25) * strength);\n"
-            "    float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));\n"
-            "    colour *= 1.0 - 0.25 * scan * strength;\n"
-            "    oColor = float4(colour, saturate(0.35 + rim * 0.65) * strength);\n"
-            "}\n";
+        return std::string(kAssetMarker) + " v3: refraction mesh, SM4 (generated; do not edit).\n" +
+R"HLSL(// unitParams (Renderable custom parameter): x inflate along the normal
+// (mesh units), y strength 0..1, z seed 0..1, w bounding radius (mesh units).
+void refract_mesh_vertex(
+    in float4 iPosition : POSITION,
+    in float3 iNormal : NORMAL,
+    uniform float4x4 wvpMat,
+    uniform float4x4 worldViewMat,
+    uniform float4 unitParams,
+    out float3 vNormal : TEXCOORD0,
+    out float3 vViewPos : TEXCOORD1,
+    out float3 vObjPos : TEXCOORD2,
+    out float3 vObjNormal : TEXCOORD3,
+    out float4 oPosition : SV_POSITION)
+{
+    float3 n = iNormal * rsqrt(max(dot(iNormal, iNormal), 1e-8));
+    float4 p = float4(iPosition.xyz + n * unitParams.x, 1.0);
+    oPosition = mul(wvpMat, p);
+    vViewPos = mul(worldViewMat, p).xyz;
+    vNormal = mul((float3x3)worldViewMat, n);
+    vObjPos = p.xyz;
+    vObjNormal = n;
+}
+
+float Hash21(float2 p)
+{
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float ValueNoise(float2 p)
+{
+    float2 cell = floor(p);
+    float2 f = frac(p);
+    float a = Hash21(cell);
+    float b = Hash21(cell + float2(1.0, 0.0));
+    float c = Hash21(cell + float2(0.0, 1.0));
+    float d = Hash21(cell + float2(1.0, 1.0));
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float2 Flow(float2 p, float t)
+{
+    float n1 = ValueNoise(p + float2(t * 0.7, t * 0.3));
+    float n2 = ValueNoise(p * 1.7 + float2(-t * 0.4, t * 0.9) + 17.0);
+    return float2(n1, n2) * 2.0 - 1.0;
+}
+
+// Hull-fixed 2D coordinates: the object position projected on the plane
+// facing the dominant axis of the object normal.
+float2 HullPlane(float3 objPos, float3 objNormal)
+{
+    float3 a = abs(objNormal);
+    if (a.x >= a.y && a.x >= a.z)
+        return objPos.zy;
+    if (a.y >= a.z)
+        return objPos.xz;
+    return objPos.xy;
+}
+
+// Shared front half of both pixel shaders. False: draw nothing (the
+// copy is missing or belongs to another viewport, or faded out).
+bool Prepare(Texture2D sceneMap, float4 viewportSize, float4 unitParams, float3 vNormal,
+             float3 vViewPos, out float2 texel, out float3 n, out float rim, out float ndv,
+             out float strength)
+{
+    uint w = 0, h = 0;
+    sceneMap.GetDimensions(w, h);
+    texel = float2(1.0, 1.0) / max(float2(w, h), float2(1.0, 1.0));
+    n = normalize(vNormal);
+    float3 v = normalize(-vViewPos);
+    ndv = saturate(abs(dot(n, v)));
+    rim = pow(1.0 - ndv, 2.0);
+    float dist = length(vViewPos);
+)HLSL"
+            "    float fade = saturate((" + maxDistance + " - dist) / (" + maxDistance + " - " + fadeStart + "));\n" +
+R"HLSL(    strength = saturate(unitParams.y) * fade;
+    return w > 0 && abs(float(w) - viewportSize.x) < 0.5 && abs(float(h) - viewportSize.y) < 0.5 &&
+           strength > 0.0;
+}
+
+// Phantom VIR ghost: the scene behind refracted through the hull with a
+// red/blue fringe, a pale cool fill, a flickering bright rim and scan bands
+// climbing the hull. The whole ghost wavers in and out.
+void refract_cloak_fragment(
+    uniform Texture2D sceneMap : register(t0),
+    uniform SamplerState sceneSam : register(s0),
+    uniform float4 viewportSize,
+    uniform float timeValue,
+    uniform float4 unitParams,
+    in float3 vNormal : TEXCOORD0,
+    in float3 vViewPos : TEXCOORD1,
+    in float3 vObjPos : TEXCOORD2,
+    in float3 vObjNormal : TEXCOORD3,
+    in float4 iPosition : SV_POSITION,
+    out float4 oColor : SV_TARGET)
+{
+    float2 texel; float3 n; float rim; float ndv; float strength;
+    if (!Prepare(sceneMap, viewportSize, unitParams, vNormal, vViewPos, texel, n, rim, ndv, strength))
+        discard;
+    float2 pixel = iPosition.xy;
+    float t = timeValue;
+    float seed = unitParams.z;
+    float2 hull = HullPlane(vObjPos, vObjNormal) * (8.0 / max(unitParams.w, 0.5));
+    float2 flow = Flow(hull * 0.6 + seed * 31.0, t * 1.1);
+    float2 bend = n.xy * float2(1.0, -1.0) * (4.0 + 8.0 * rim);
+    float2 offsetPx = (bend + flow * (3.0 + 4.0 * rim)) * strength;
+    float2 split = normalize(offsetPx + float2(1e-3, 0.0)) * (1.5 + 2.5 * rim) * strength;
+    float3 colour;
+    colour.r = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx + split) * texel, 0).r;
+    colour.g = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).g;
+    colour.b = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx - split) * texel, 0).b;
+
+    // Waver: the ghost breathes, and now and then drops out for a beat.
+    float waver = 0.75 + 0.25 * sin(t * 3.1 + seed * 6.28) * sin(t * 1.7 + seed * 2.0);
+    float slot = floor(t * 8.0);
+    waver *= 1.0 - 0.6 * step(0.9, Hash21(float2(slot, seed * 7.0)));
+
+    // Scan bands climbing the hull.
+    float band = frac(vObjPos.y * (3.0 / max(unitParams.w, 0.5)) - t * 0.9 + seed);
+    band = smoothstep(0.0, 0.08, band) * (1.0 - smoothstep(0.08, 0.3, band));
+    float fine = 0.5 + 0.5 * sin(pixel.y * 1.6 + t * 20.0);
+
+    float3 ghost = float3(0.62, 0.82, 1.0);
+    float luma = dot(colour, float3(0.299, 0.587, 0.114));
+    colour = lerp(colour, ghost * (0.35 + 0.8 * luma), 0.35);
+    float flicker = 0.7 + 0.3 * ValueNoise(float2(t * 9.0, seed * 50.0));
+    colour += ghost * (rim * 0.9 * flicker + band * 0.35 + fine * 0.05) * waver;
+    float alpha = (0.32 + rim * 0.6 + band * 0.25) * waver;
+    oColor = float4(saturate(colour), saturate(alpha) * strength);
+}
+
+// RED Field shield: a red energy shell around the hull. Refracted, tinted
+// body, a hot Fresnel rim, a slow pulse and a bright band sweeping up. Jamming tears it into scanlines.
+void refract_red_fragment(
+    uniform Texture2D sceneMap : register(t0),
+    uniform SamplerState sceneSam : register(s0),
+    uniform float4 viewportSize,
+    uniform float timeValue,
+    uniform float4 unitParams,
+    in float3 vNormal : TEXCOORD0,
+    in float3 vViewPos : TEXCOORD1,
+    in float3 vObjPos : TEXCOORD2,
+    in float3 vObjNormal : TEXCOORD3,
+    in float4 iPosition : SV_POSITION,
+    out float4 oColor : SV_TARGET)
+{
+    float2 texel; float3 n; float rim; float ndv; float strength;
+    if (!Prepare(sceneMap, viewportSize, unitParams, vNormal, vViewPos, texel, n, rim, ndv, strength))
+        discard;
+    float2 pixel = iPosition.xy;
+    float t = timeValue;
+    float seed = unitParams.z;
+    float2 hull = HullPlane(vObjPos, vObjNormal) * (8.0 / max(unitParams.w, 0.5));
+
+    float2 haze = Flow(hull * 0.4 + float2(0.0, -t * 1.2) + seed * 17.0, t * 1.3);
+    float2 offsetPx = (haze * 2.0 + n.xy * float2(1.0, -1.0) * rim * 4.0) * strength;
+    float slot = floor(t * 10.0);
+    float glitch = step(0.94, Hash21(float2(slot, seed * 13.0)));
+    offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength;
+    float3 scene = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).rgb;
+
+    float pulse = 0.8 + 0.2 * sin(t * 2.6 + seed * 6.28);
+    float sweep = frac(vObjPos.y * (1.0 / max(unitParams.w, 0.5)) - t * 0.5 + seed);
+    sweep = exp(-pow((sweep - 0.5) / 0.06, 2.0));
+
+    float3 deep = float3(0.85, 0.08, 0.04);
+    float3 hot = float3(1.0, 0.45, 0.15);
+    float3 colour = lerp(scene, scene * 0.45 + deep * 0.55, 0.55 * pulse);
+    colour += hot * sweep * 0.35 * pulse;
+    colour += hot * rim * 1.1 * pulse;
+    float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));
+    colour *= 1.0 - 0.3 * scan;
+    float alpha = 0.38 + rim * 0.55 + sweep * 0.1;
+    oColor = float4(saturate(colour), saturate(alpha) * strength);
+}
+)HLSL";
+    }
+
+    // Ogre's microcode cache is keyed by program name, and its fingerprint
+    // covers only the mod's shader files, not these generated ones: a program
+    // that keeps its name keeps its old bytecode after a shader edit. The
+    // names therefore carry a hash of the shader text.
+    inline std::string ProgramTag()
+    {
+        std::uint32_t hash = 2166136261u;
+        for (const unsigned char c : ShaderSource())
+            hash = (hash ^ c) * 16777619u;
+        static const char kHex[] = "0123456789abcdef";
+        char text[8] = {};
+        for (int i = 7; i >= 0; --i, hash >>= 4)
+            text[i] = kHex[hash & 0xFu];
+        return std::string(text, 8);
     }
 
     inline std::string MaterialScript()
     {
         const std::string custom = std::to_string(RefractionPolicy::kMeshCustomParameter);
-        const auto fragmentProgram = [&](const char* name, const char* entry) {
+        const std::string tag = ProgramTag();
+        const std::string vertexName = "OpenShim/Refraction/MeshVP_" + tag;
+        const std::string cloakName = "OpenShim/Refraction/CloakFP_" + tag;
+        const std::string redName = "OpenShim/Refraction/RedFieldFP_" + tag;
+        const auto fragmentProgram = [&](const std::string& name, const char* entry) {
             return std::string("fragment_program ") + name + " hlsl\n"
                 "{\n"
                 "    source " + kShaderFile + "\n"
@@ -202,12 +273,11 @@ namespace BZROpenShim::RefractionMeshAssets
                 "}\n"
                 "\n";
         };
-        const auto material = [&](const char* name, const char* fragment) {
-            const std::string programs = std::string(
-                "            vertex_program_ref OpenShim/Refraction/MeshVP\n"
+        const auto material = [&](const char* name, const std::string& fragment) {
+            const std::string programs = "            vertex_program_ref " + vertexName + "\n"
                 "            {\n"
                 "            }\n"
-                "            fragment_program_ref ") + fragment + "\n"
+                "            fragment_program_ref " + fragment + "\n"
                 "            {\n"
                 "            }\n";
             return std::string("material ") + name + "\n"
@@ -243,8 +313,8 @@ namespace BZROpenShim::RefractionMeshAssets
                 "}\n"
                 "\n";
         };
-        return std::string(kAssetMarker) + " v1: refraction mesh materials (generated; do not edit).\n"
-            "vertex_program OpenShim/Refraction/MeshVP hlsl\n"
+        return std::string(kAssetMarker) + " v3: refraction mesh materials (generated; do not edit).\n"
+            "vertex_program " + vertexName + " hlsl\n"
             "{\n"
             "    source " + kShaderFile + "\n"
             "    target vs_4_0\n"
@@ -257,9 +327,9 @@ namespace BZROpenShim::RefractionMeshAssets
             "    }\n"
             "}\n"
             "\n" +
-            fragmentProgram("OpenShim/Refraction/CloakFP", "refract_cloak_fragment") +
-            fragmentProgram("OpenShim/Refraction/RedFieldFP", "refract_red_fragment") +
-            material(kCloakMaterial, "OpenShim/Refraction/CloakFP") +
-            material(kRedFieldMaterial, "OpenShim/Refraction/RedFieldFP");
+            fragmentProgram(cloakName, "refract_cloak_fragment") +
+            fragmentProgram(redName, "refract_red_fragment") +
+            material(kCloakMaterial, cloakName) +
+            material(kRedFieldMaterial, redName);
     }
 }
