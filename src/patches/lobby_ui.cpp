@@ -3013,7 +3013,7 @@ namespace BZROpenShim
             {
                 g_BzrFn_SetButtonLabel(readout, lines[0]);
                 for (int i = 0; i < kNetInfoExtraLines; ++i)
-                    if (extras[i])
+                    if (extras[i] && IsWidgetLiveChildOfParent(owner, extras[i]))
                         g_BzrFn_SetButtonLabel(extras[i], lines[i + 1]);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
