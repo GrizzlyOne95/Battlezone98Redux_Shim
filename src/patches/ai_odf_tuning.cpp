@@ -45,7 +45,6 @@
 #include "rts_placement.h"
 #include <iterator>
 #include <Windows.h>
-#include "reference_build.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -2779,17 +2778,18 @@ namespace BZROpenShim
         static bool g_ScavengerWaitFloorInstalled = false;
         static bool g_ScavengerWaitFloorPatchActive = false;
         constexpr uint32_t kScavengerWaitDisp32Offset = 4;     // addss xmm0,[disp32]
-        constexpr uint32_t kScavengerWaitStockConst = 0x008A285Cu; // 5.0f
-        constexpr uint32_t kScavengerWaitFloorConst = 0x008A2584u; // 0.5f
+        static uint32_t g_ScavengerWaitStockConst = 0; // FloatConst5 (5.0f)
+        static uint32_t g_ScavengerWaitFloorConst = 0; // FloatConst0_5 (0.5f)
 
         static void RefreshScavengerWaitFloorState(bool wantActive, const char* offReason)
         {
-            if (!g_ScavengerWaitFloorInstalled ||
+            if (!g_ScavengerWaitFloorInstalled || g_ScavengerWaitStockConst == 0 ||
+                g_ScavengerWaitFloorConst == 0 ||
                 wantActive == g_ScavengerWaitFloorPatchActive)
                 return;
 
             const uint32_t operand =
-                wantActive ? kScavengerWaitFloorConst : kScavengerWaitStockConst;
+                wantActive ? g_ScavengerWaitFloorConst : g_ScavengerWaitStockConst;
             if (!WritePatchBytes(g_ScavengerWaitDelayOperandAddr + kScavengerWaitDisp32Offset,
                                  reinterpret_cast<const uint8_t*>(&operand), sizeof(operand)))
             {
@@ -2903,17 +2903,13 @@ namespace BZROpenShim
             static int s_bound = 0;
             if (g_ScavengerWaitFloorInstalled || s_bound < 0)
                 return;
-            // The 5.0f/0.5f constants it swaps the operand between are literal addresses.
-            if (!BZROpenShim::ReferenceBuild::LiteralAddressesApply("Scavenger wait floor"))
-            {
-                s_bound = -1;
-                return;
-            }
-
             if (s_bound == 0)
             {
                 const HookEngine::EngineRow rows[] = {
                     { "ScavengerInitStateWaitDelayOperand", &g_ScavengerWaitDelayOperandAddr },
+                    // The 5.0f/0.5f constants it swaps the operand between.
+                    { "FloatConst5", &g_ScavengerWaitStockConst },
+                    { "FloatConst0_5", &g_ScavengerWaitFloorConst },
                 };
                 s_bound = HookEngine::BindEngineRows("Scavenger wait floor", rows) ? 1 : -1;
                 if (s_bound < 0)
@@ -2926,7 +2922,7 @@ namespace BZROpenShim
             uint32_t current = 0;
             if (!HookEngine::ReadMemory(g_ScavengerWaitDelayOperandAddr + kScavengerWaitDisp32Offset,
                                         &current, sizeof(current)) ||
-                (current != kScavengerWaitStockConst && current != kScavengerWaitFloorConst))
+                (current != g_ScavengerWaitStockConst && current != g_ScavengerWaitFloorConst))
             {
                 s_bound = -1;
                 Log(L"[SCAVPATH] Scavenger wait floor unavailable: unexpected operand 0x%08X at 0x%08X\n",
@@ -2934,7 +2930,7 @@ namespace BZROpenShim
                 return;
             }
 
-            g_ScavengerWaitFloorPatchActive = (current == kScavengerWaitFloorConst);
+            g_ScavengerWaitFloorPatchActive = (current == g_ScavengerWaitFloorConst);
             g_ScavengerWaitFloorInstalled = true;
             Log(L"[SCAVPATH] Scavenger wait floor ready at 0x%08X (%hs)\n",
                 g_ScavengerWaitDelayOperandAddr + kScavengerWaitDisp32Offset,

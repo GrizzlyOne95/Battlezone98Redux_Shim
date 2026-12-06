@@ -6011,6 +6011,30 @@
       "identity": "byte, non-zero in a network game; AutoSave gate input"
     },
     {
+      "name": "LuaFormationNameString",
+      "address": "0x0087CF64",
+      "expected": "46 6F 72 6D 61 74 69 6F 6E 00",
+      "identity": "\"Formation\" in .rdata; the Lua global-table name key the Lua Formation fix matches against the registration row"
+    },
+    {
+      "name": "LuaGetIndependenceNameString",
+      "address": "0x0087CC24",
+      "expected": "47 65 74 49 6E 64 65 70 65 6E 64 65 6E 63 65 00",
+      "identity": "\"GetIndependence\" in .rdata; the Lua global-table name key the GetIndependence guard matches against the registration row"
+    },
+    {
+      "name": "FloatConst5",
+      "address": "0x008A285C",
+      "expected": "00 00 A0 40 7B 14 A6 40",
+      "identity": "shared .rdata 5.0f (guard includes the following 5.19f): the stock scavenger wait addss operand and the terrain zone bounds scale"
+    },
+    {
+      "name": "FloatConst0_5",
+      "address": "0x008A2584",
+      "expected": "00 00 00 3F CD CC 0C 3F",
+      "identity": "shared .rdata 0.5f (guard includes the following 0.55f); the scavenger wait floor operand"
+    },
+    {
       "name": "AppActiveFlag",
       "address": "0x008EAAA4",
       "kind": "data",

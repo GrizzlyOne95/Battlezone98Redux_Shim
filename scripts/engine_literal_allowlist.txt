@@ -68,8 +68,6 @@ src/patches/ai_build_ledger_trace.cpp:0x006A4230
 src/patches/ai_build_ledger_trace.cpp:0x006A4500
 src/patches/ai_native_orders.cpp:bytes:0x008A2498
 src/patches/ai_native_orders.cpp:bytes:0x008A2E20
-src/patches/ai_odf_tuning.cpp:0x008A2584
-src/patches/ai_odf_tuning.cpp:0x008A285C
 src/patches/autosave.cpp:bytes:0x0094EC81
 src/patches/autosave.cpp:bytes:0x01FF45C6
 src/patches/briefing_pages.cpp:bytes:0x00849051
@@ -102,8 +100,6 @@ src/patches/editor_view_order.cpp:0x0058755E
 src/patches/editor_view_order.cpp:bytes:0x016FD8E8
 src/patches/global_cr_assets.cpp:bytes:0x00865162
 src/patches/global_cr_assets.cpp:bytes:0x01F445C7
-src/patches/lua_formation_fix.cpp:0x0087CF64
-src/patches/lua_getindependence_guard.cpp:0x0087CC24
 src/patches/mesh_impact.cpp:bytes:0x00ACEC81
 src/patches/mod_subfolders.cpp:bytes:0x00FC45C7
 src/patches/mp_any_nation.cpp:bytes:0x00795D70
@@ -122,7 +118,6 @@ src/patches/ogre_entity_reload.cpp:bytes:0x0138898B
 src/patches/ogre_entity_reload.cpp:bytes:0x014C818D
 src/patches/ogre_entity_reload.cpp:bytes:0x01BC818B
 src/patches/ogre_entity_reload.cpp:bytes:0x01C0BF80
-src/patches/openshim_updater.cpp:0x00917F7B
 src/patches/ordnance_entity_leak.cpp:bytes:0x0084F6E0
 src/patches/ordnance_velocity.cpp:bytes:0x01F0860F
 src/patches/p2p_reliable_send_fix.cpp:bytes:0x00441F0F
@@ -141,9 +136,7 @@ src/patches/redux_compatibility.cpp:bytes:0x00FFFFDF
 src/patches/redux_compatibility.cpp:bytes:0x016A52FF
 src/patches/remote_object_smoothing.cpp:bytes:0x01A8EC81
 src/patches/shadow_far_distance_hook.cpp:bytes:0x0094EC81
-src/patches/sniper_eject_aim_fix.cpp:0x0094672C
 src/patches/steam_tunnel_join.cpp:bytes:0x0085C683
-src/patches/terrain_zone_guard.cpp:0x008A285C
 src/patches/ui_camera_fixes.cpp:bytes:0x008626F8
 src/patches/ui_camera_fixes.cpp:bytes:0x0090EC81
 src/patches/ui_camera_fixes.cpp:bytes:0x0108828B
