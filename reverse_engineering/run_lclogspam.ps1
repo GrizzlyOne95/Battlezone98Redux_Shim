@@ -96,11 +96,14 @@ finally {
 
 $log = Join-Path $out 'BZLogger.txt'; $shim = Join-Path $out 'openshim.log'
 if (-not (Test-Path -LiteralPath $log)) { Write-Warning 'no BZLogger.txt copied'; return }
+# Lua print writes the text and its newline as two calls, so count occurrences
+# in the raw text rather than whole lines.
+$raw = [IO.File]::ReadAllText($log)
 $t = Get-Content -LiteralPath $log
-$ident = @($t | Where-Object { $_ -match '\[LOGSPAM\] identical spam line$' }).Count
-$summ = @($t | Where-Object { $_ -match '\[LOGSPAM\] identical spam line.* x\d+ in the last' })
-$ticks = @($t | Where-Object { $_ -match '\[LOGSPAM\] tick \d+' }).Count
-$frames = ($t | Select-String '\[LOGSPAM\] FRAMES .*' | Select-Object -Last 1).Matches.Value
+$summ = @([regex]::Matches($raw, '\[LOGSPAM\] identical spam line x\d+ in the last \d+s[^\r\n]*') | ForEach-Object { $_.Value })
+$ident = ([regex]::Matches($raw, '\[LOGSPAM\] identical spam line')).Count - $summ.Count
+$ticks = ([regex]::Matches($raw, '\[LOGSPAM\] tick \d+')).Count
+$frames = ([regex]::Matches($raw, '\[LOGSPAM\] FRAMES \d+ in [\d.]+ s') | Select-Object -Last 1).Value
 $installed = if (Test-Path -LiteralPath $shim) { (Select-String -LiteralPath $shim -Pattern '\[STOCKLOG\][^\r\n]*' | ForEach-Object { $_.Matches.Value }) -join ' | ' } else { '(no openshim.log)' }
 Write-Host "[logspam] RESULT arm=$Arm frames='$frames' identical=$ident summaries=$($summ.Count) ticks=$ticks loglines=$($t.Count)"
 Write-Host "[logspam] shim: $installed"
