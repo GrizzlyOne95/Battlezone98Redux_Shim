@@ -1,8 +1,14 @@
 # Lobby /team, /swap and /host commands
 
-Status: **prototype, not live-tested.** The engine addresses and argument
-order come from static analysis of the GOG executable. Nothing has run in a
-real lobby yet.
+Status: the staging chat commands, the `^`/`v` buttons and the team column
+were live-tested on GOG 2.2.301 with two clients and the local BZRNet server
+(2026-12-05). `/host` and Rebellion's live service are still untested (see the
+open questions below).
+
+Mission scripts that assume the host is team 1 can break when the host is
+moved off team 1. The co-op test mission `mpbugs` did: after a swap that
+put the host on team 2, both players spawned on their new teams, but the
+mission's own player registry never completed.
 
 ## Why
 
@@ -43,6 +49,68 @@ All three commands refuse, with a chat-log line, in these cases:
 - any guarded engine row fails to bind.
 
 Every action also logs a `[LOBBY]` line to the OpenShim log.
+
+## Staging chat box
+
+The staging lobby's chat box does not go through the in-game command hook:
+Enter calls `FUN_00745FA0` (`StagingChatSend` row), which only special-cases
+a leading `~` and broadcasts everything else. OpenShim detours its entry and
+takes `/help`, `/nickname`, `/name`, `/team`, `/swap` and `/host`
+(`IsStagingChatCommand`); everything else, including `/ban` and `/mute`,
+is sent as stock chat. The selected player is read the stock K way. Replies
+are added to the lobby's own chat history with the stock local-line call
+(`NetGameLobbyAddLocalChatLine`, `0x00745770`), which is what the staging
+chat box draws. Kill switch: `OPENSHIM_DISABLE_STAGING_CHAT_COMMANDS=1`.
+
+## Lobby buttons
+
+`[Network] LobbyTeamButtons = 1` (default on; 0 turns them off; env `OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS`
+/ `OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS`, `BZR_` aliases) adds two buttons.
+Like stock K they are built on every client (ownership is not known yet when
+the screen is built, and `/host` can move it); a click from anyone but the
+lobby owner is refused with "only the lobby host" in the chat. `^` moves the highlighted player to team-1, `v` to
+team+1. They sit left of the stock W/M/K column, `^` on the W row and `v` on
+the M row; the Ban button keeps the K row. If the target team is held, the two
+players swap (the `/swap` code path, `SwapTeams`); if free it is a plain
+move. At team 1 / 15 the click is refused with a chat-log line. Independent of
+`LobbyBanButton`.
+
+Live-tested 2026-12-05 (two clients, local server): select row + `v` moved
+the guest 2 -> 3 on both peers, it stayed through several 15 s checks, and the
+guest played the match on team 3. The earlier "no click reaches the buttons"
+was the test's posted input: the shell needs a few hover frames before a
+press (stock Briefing/Sync Join behaved the same); a slow hover-then-click
+works on every button. Log lines: `[LOBBY] Team step buttons created` (with coordinates),
+`[LOBBY] Team up/down button: first hover`, `[LOBBY] Team step button
+clicked`, `[LOBBY] Selected player miniid=...` and `[BAN] Host ban button
+clicked`. Static notes: `cUI_View::MousePressed` (`0x007D2570`) offers the
+press first to children that have children of their own, then to leaf
+children, each pass in insertion order. `LabelState` (`0x007CC5C0`) only
+fades a label's colour, so a hidden hover label (270,980 338x43) is still a
+live view that swallows presses; the ^/v labels are made input-transparent.
+The Ban button's label is left as it was.
+
+## Team column
+
+`[Network] LobbyShowTeams` (default on, `= 0` turns it off; env `OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS`
+/ `OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS`, `BZR_` aliases; restart required) puts
+each player's team number in front of the name in the "Player Status" list
+and retitles the header "Team  Player" (the word comes from
+`openshim_ui:lobby_team_header` in the OpenShim localization table). Display
+only, so guests get it too. It updates whenever the stock list refreshes
+(AssignTeam and the lobby notifier `0x007476A0` rebuild every row).
+Live-tested 2026-12-05: `v` (2 -> 3) and a `^` swap (host 1 <-> guest 2)
+showed the new numbers on both peers within a second. The numbers held
+through the 15 s check, and the match started with the swapped teams.
+
+Static analysis (GOG 2.2.301): the row builder `FUN_007A8C60` writes the name
+with `call 0x00574730` at `0x007A8E43` (`LobbyPlayerRowNameWriteCall`); that
+rel32 goes to a thunk that reads the cUser from `[ebp-0x78]`, writes a
+five-character prefix (`"3    "`, `"12   "`, blanks with no team) through
+`0x004BC590`, and tail-jumps to the stock writer. The stock padding loop
+measures the whole row, so the vehicle column stays aligned. The header is
+the `UiLocalize("multi_common","player")` call at `0x0079821C`
+(`LobbyPlayerHeaderLocalizeCall`). Any guard mismatch leaves the stock list.
 
 ## Fail-closed guards
 

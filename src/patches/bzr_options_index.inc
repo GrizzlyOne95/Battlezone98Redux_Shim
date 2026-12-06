@@ -31,6 +31,55 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
             return index;
     }
 
+    // GameSpeed is a number: 2, 1.50 and 0.5x match their rows, and an
+    // off-list speed the feature accepts (0.25, 2.5) shows the nearest row.
+    // The ini value itself is left alone.
+    uint32_t speedMilli = 0;
+    if (setting.values == kShimSettingsGameSpeedValues &&
+        BZROpenShim::GameSpeedPolicy::ParseSpeed(normalized.c_str(), speedMilli))
+    {
+        size_t nearest = setting.defaultIndex;
+        uint32_t nearestGap = UINT32_MAX;
+        for (size_t index = 0; index < setting.valueCount; ++index)
+        {
+            uint32_t rowMilli = 0;
+            if (!BZROpenShim::GameSpeedPolicy::ParseSpeed(setting.values[index], rowMilli))
+                continue;
+            const uint32_t gap = rowMilli > speedMilli ? rowMilli - speedMilli : speedMilli - rowMilli;
+            if (gap < nearestGap)
+            {
+                nearestGap = gap;
+                nearest = index;
+            }
+        }
+        return nearest;
+    }
+
+    // The DX11 SSAO / Cinematic Look levels are numbers: 0.3, 0.30 and 30%
+    // all read the 0.3 row, and an off-list value shows the nearest row.
+    // The ini value itself is left alone.
+    if (setting.values == kShimSettingsSsaoStrengthValues || setting.values == kShimSettingsSsaoSunValues ||
+        setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues)
+    {
+        char* end = nullptr;
+        const double typed = std::strtod(normalized.c_str(), &end);
+        if (end != normalized.c_str() && *end == '\0')
+        {
+            size_t nearest = setting.defaultIndex;
+            double nearestGap = 1e30;
+            for (size_t index = 0; index < setting.valueCount; ++index)
+            {
+                const double gap = std::fabs(std::strtod(setting.values[index], nullptr) - typed);
+                if (gap < nearestGap)
+                {
+                    nearestGap = gap;
+                    nearest = index;
+                }
+            }
+            return nearest;
+        }
+    }
+
     bool token = false;
     if (setting.values == kShimSettingsOnOffValues && BZROpenShim::BoolToken::TryParse(normalized, token))
         return token ? 0 : 1;

@@ -27,6 +27,9 @@
 #include "gpu_instancing.h"
 #include "gpu_skinning.h"
 #include "local_damage.h"
+#include "dx11_enhanced_refraction.h"
+#include "dx11_ssao.h"
+#include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
@@ -64,11 +67,15 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "os_version_handshake.h"
+#include "mp_match_modifiers.h"
 #include "pond_class_label.h"
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
+#include "convoy_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
+#include "techbuilding.h"
+#include "service_pod.h"
 #include "global_cr_assets.h"
 #include "handle_sequence_check_install.h"
 
@@ -1016,6 +1023,7 @@ namespace BZROpenShim
             {"PinDirect3DModulesForShutdown", &PinDirect3DModulesForShutdown},
             {"InstallMultiplayerFlagRenderHookIfPossible", &InstallMultiplayerFlagRenderHookIfPossible},
             {"InstallNicknameTextEntryInputHookIfPossible", &InstallNicknameTextEntryInputHookIfPossible},
+            {"InstallStagingChatCommandHookIfPossible", &InstallStagingChatCommandHookIfPossible},
             {"StartCareerStatsMpSessionWorker", &StartCareerStatsMpSessionWorker},
             {"InstallShieldTowerTeamFilterHookIfPossible", &InstallShieldTowerTeamFilterHookIfPossible},
             {"InstallMineTeamFilterHooksIfPossible", &InstallMineTeamFilterHooksIfPossible},
@@ -1684,6 +1692,7 @@ namespace BZROpenShim
             {"InitializeGlobalCrAssetsConfig", &InitializeGlobalCrAssetsConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
             {"InitializeMpBlockFreeCam", &InitializeMpBlockFreeCam},
+            {"InstallLobbyWorkshopDownloadIfPossible", &InstallLobbyWorkshopDownloadIfPossible},
             {"InitializeSeismicWaveExtentClampConfig", &InitializeSeismicWaveExtentClampConfig},
             {"InitializeSeismicWalkerVelocityScale", &InitializeSeismicWalkerVelocityScale},
             {"InitializeDynamicAllocGuardConfig", &InitializeDynamicAllocGuardConfig},
@@ -1746,7 +1755,10 @@ namespace BZROpenShim
         InstallTrackedVehicleClassIfPossible();
         InstallWalkerFreeHeadIfPossible();
         InstallMruClassIfPossible();
+        InstallConvoyClassIfPossible();
         InstallServiceDepotSupportIfPossible();
+        InstallTechBuildingSupportIfPossible();
+        InstallServicePodSupportIfPossible();
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallD3DCompileCacheIfPossible();
@@ -1771,6 +1783,8 @@ namespace BZROpenShim
         PinDirect3DModulesForShutdown();
         InstallMultiplayerFlagRenderHookIfPossible();
         InstallNicknameTextEntryInputHookIfPossible();
+        InstallStagingChatCommandHookIfPossible();
+        InstallLobbyShowTeamsIfPossible();
         InstallMultiCreatePreviewFixIfPossible();
         InstallShieldTowerTeamFilterHookIfPossible();
         InstallMineTeamFilterHooksIfPossible();
@@ -1778,6 +1792,7 @@ namespace BZROpenShim
 		InstallBriefingPageStrideFixIfPossible();
 		InstallBriefingPagesIfPossible();
 		InstallLobbyBriefingIfPossible();
+		MatchModifiers::InstallMatchModifiersUiIfPossible();
 		InstallDatabaseScreenIfPossible();
 		InstallCampaignResetIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
@@ -1833,6 +1848,8 @@ namespace BZROpenShim
         // RTS key actions: selection, target and order changes (SelectAdd
         // runs the object's OnSelect), kept out of the traversal.
         RunRtsCommandsPendingActions();
+        // Test-only satellite entry (OPENSHIM_TEST_SATELLITE_VIEW); inert unset.
+        TickTestSatelliteView();
         // Queued orders (RtsOrderQueue): issue the next entry of each idle
         // unit's queue at ~4 Hz, on this same thread.
         RunRtsOrderQueue();
@@ -1898,6 +1915,7 @@ namespace BZROpenShim
         // match evaluation. Internally throttled (200 ms), so both drivers
         // calling it is not duplicate work.
         OsVersionHandshake::Tick();
+        MatchModifiers::Tick();
 
         // One read of the object handle sequence counter per render-queue
         // update; logs only when it crosses 90% or exhausts the 20-bit space.
@@ -1922,6 +1940,7 @@ namespace BZROpenShim
         TickProducerBadges();
         // Group member list: attaches its command-panel render scope once.
         TickOffenseOverflow();
+        TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).
         TickRtsCommands();
@@ -1984,6 +2003,15 @@ namespace BZROpenShim
         SpPlayerPaintRenderFrameTick();
         GpuInstancingRenderFrameTick();
         PlanetEnvironmentRenderFrameTick();
+        // Arms the opt-in special refraction scene listener once per
+        // SceneManager; one branch when [DX11Enhanced] SpecialRefraction is off.
+        Dx11EnhancedRefractionRenderFrameTick();
+        // Arms the opt-in last-frame SSAO scene listener once per SceneManager;
+        // one branch when [DX11Enhanced] ScreenSpaceAO is off.
+        Dx11SsaoRenderFrameTick();
+        // Arms the opt-in cinematic look scene listener and picks the world
+        // grade; one branch when [DX11Enhanced] CinematicLook is off.
+        Dx11CinematicLookRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
         // double-driving a no-op.
@@ -2009,6 +2037,7 @@ namespace BZROpenShim
         // match evaluation. Internally throttled (200 ms), so both drivers
         // calling it is not duplicate work.
         OsVersionHandshake::Tick();
+        MatchModifiers::Tick();
         // Multiplayer vehicle flags: render from the sim tick whenever the
         // engine is not dispatching the hooked FlagDisplay::Submit slot.
         MaybeDriveMultiplayerFlagRenderFallback();

@@ -2519,18 +2519,16 @@ namespace BZROpenShim::RenderProfiles
 
         void InstallResourceGroupBootstrap()
         {
+            // Already installed once (DllMain); later hooks such as ui_performance_hooks
+            // chain over the slot, so re-checking its identity would warn falsely.
+            if (s_originalInitialiseGroup)
+                return;
             constexpr const char* name =
                 "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$"
                 "basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z";
             const uintptr_t slot = Hooks::FindMainImageImportSlot("OgreMain.dll", name);
             const FnRgmInitialiseGroup original =
                 ResolveOgreExport<FnRgmInitialiseGroup>(name);
-            if (slot && s_originalInitialiseGroup == original &&
-                *reinterpret_cast<void**>(slot) ==
-                    reinterpret_cast<void*>(&InitialiseResourceGroupHook))
-            {
-                return;
-            }
             if (!slot || !original ||
                 *reinterpret_cast<FnRgmInitialiseGroup*>(slot) != original)
             {
@@ -2544,11 +2542,14 @@ namespace BZROpenShim::RenderProfiles
             {
                 return;
             }
+            // Set before the swap: the hook calls through it once the slot is live.
             s_originalInitialiseGroup = original;
             void* previous = InterlockedCompareExchangePointer(
                 reinterpret_cast<void* volatile*>(slot),
                 reinterpret_cast<void*>(&InitialiseResourceGroupHook),
                 reinterpret_cast<void*>(original));
+            if (previous != reinterpret_cast<void*>(original))
+                s_originalInitialiseGroup = nullptr;  // not installed; let a later call retry
             DWORD ignored = 0;
             VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*), oldProtect, &ignored);
             LogShimA(previous == reinterpret_cast<void*>(original) ? LogLevel::Info : LogLevel::Warn,

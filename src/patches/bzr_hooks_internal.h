@@ -632,6 +632,7 @@ namespace BZROpenShim
         };
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
+        extern bool g_LegacyMissionTimerEnabled;
         void RefreshScrapPilotHudLayout();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
@@ -808,6 +809,9 @@ namespace BZROpenShim
         extern uint32_t g_SatelliteVisibilityObjectLimit;
         extern bool g_TraceSatelliteVisibility;
         bool IsSatelliteOverviewActive();
+        // test_satellite_view.cpp: OPENSHIM_TEST_SATELLITE_VIEW=1 enters
+        // satellite view without input for background live tests.
+        void TickTestSatelliteView();
         void InitializeHopOutAttackAlertConfig();
         void RefreshSatelliteVisibilityFixState();
         void InitializeSatelliteVisibilityFixConfig(bool resetTracking);
@@ -899,6 +903,10 @@ namespace BZROpenShim
         bool TryGetCraftClassLabel(void* craftPtr, char* out, size_t outSize);
         void InitializeJetFlamesConfig();
         void ResetEngineFlameOdfColors();
+        // Re-resolve the flame sprite handles for the new mission's sheets.
+        void ResetEngineFlameTextureVariants();
+        // Re-arm the once-per-ODF [FLAME-CHECK] assertion for a new mission.
+        void ResetEngineFlameRouteChecks();
 
         // --- AI and unit fixes (ai_unit_fixes.cpp) -----------------------------
         inline constexpr size_t kPersonCarrierOffset = 0x1A0;      // PDB 0x198
@@ -996,6 +1004,18 @@ namespace BZROpenShim
         extern BzrNetNicknameResult g_PendingNicknameConfirmationResult;
         extern bool g_ReplaceNicknameOnNextInput;
         std::filesystem::path GetGeneratedFlagsDirectoryPath();
+        // High-resolution flags: the network payload stays the legacy 64x32
+        // mask. A client that has the same larger-than-64x32 source image in
+        // its flags folder (matched by the hash of the mask it converts to)
+        // renders that source as a 2:1 power-of-two coverage texture instead.
+        inline constexpr int kHighResFlagMaxWidth = 512;
+        uint64_t HashMultiplayerFlagPayload(const uint8_t* data, size_t size);
+        // Coverage is top-down rows of width*height bytes (0 = transparent).
+        bool TryBuildHighResFlagCoverageForPayloadHash(
+            uint64_t payloadHash,
+            std::vector<uint8_t>& outCoverage,
+            int& outWidth,
+            int& outHeight);
         bool TryGetLocalPlayerForFlags(void*& outPlayer);
         bool TryApplySelectedFlagThroughEngine(const char* source);
         bool TryApplyCachedFlagPayload(const char* source);
@@ -1541,6 +1561,29 @@ namespace BZROpenShim
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 
+        // [Gameplay] Bz2ControlScheme: full BZ2/BZCC control scheme parity.
+        void InstallBz2ControlSchemeIfPossible();
+        void ReloadBz2ControlSchemeConfig();
+        void RefreshBz2ControlSchemeState();
+        void ResetBz2ControlScheme();
+        void TickBz2ControlScheme();
+        bool IsBz2ControlSchemeActive();
+        int Bz2ControlSchemeMemberGroup();
+        // Full path of the key map the engine reads while the scheme has
+        // redirected it (input_bz2.map), or empty while the stock input.map
+        // is in use.
+        std::string Bz2ActiveInputMapPath();
+        // Same for gamekey_bz2.map / gamekey.map.
+        std::string Bz2ActiveGameKeyMapPath();
+        // Clears the game-key table, then re-runs the stock gamekey loader.
+        // False if the loader is unbound, faulted or found no file.
+        bool ClearAndReloadGameKeyTable();
+        // Options -> Controls Reset while the scheme is on: rebuilds both BZ2
+        // maps from the stock maps and reloads them. False if the scheme is
+        // off or a write/reload failed.
+        bool RebuildBz2KeyMapDefaults();
+        void TogglePlayerHeadlightsFromHotkey();
+
         // --- RTS command extras (rts_commands.cpp) -----------------------------
         // Remote target, building cycle, smart command menu, smart
         // Repair/Reload, area select and Hold (Docs/RTS_COMMANDS.md).
@@ -1789,8 +1832,15 @@ namespace BZROpenShim
         void InstallLobbyBriefingIfPossible();
         // DATABASE button on Single Player and the Database screen (database_screen.cpp).
         void InstallDatabaseScreenIfPossible();
+        // Mode stress ui step: the Single Player screen id while the DATABASE
+        // button is installed, else 0 with `why` set.
+        uint32_t DatabaseStressScreen(const char*& why);
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
+        // Mode stress ui step: the first stock campaign screen id that gets the
+        // RESET PROGRESS button (installed and the campaign has progress), or 0
+        // with `why` set. Reads progress only.
+        uint32_t CampaignResetStressScreen(const char*& why);
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;
@@ -1812,6 +1862,8 @@ namespace BZROpenShim
 
         // --- Lobby screen hooks (lobby_screen_hooks.cpp) -----------------------
         void InstallNicknameTextEntryInputHookIfPossible();
+        void InstallStagingChatCommandHookIfPossible();
+        void InstallLobbyShowTeamsIfPossible();
         void InstallMultiCreatePreviewFixIfPossible();
 
         // --- Craft bounds and frustum cull (ogre_entity_frustum_cull.cpp) ------
@@ -1891,6 +1943,8 @@ namespace BZROpenShim
         void RefreshTugCargoPostLoadFixState();
         void RefreshConstructorRecycleStaleTargetFixState();
         void RefreshPreciseTimestepState();
+        // Re-reads [SinglePlayer] GameSpeed (precise_timestep.cpp); main thread.
+        void ReloadGameSpeedConfig();
         void RefreshAttackTaskLazyNearestState();
         void RefreshHowitzerUndeployedRetaliationFixState();
         void RefreshConstructorRemoteBuildFixState();
@@ -2523,6 +2577,11 @@ namespace BZROpenShim
 
         // --- MP free camera block (mp_block_freecam.cpp) ---------------------
         void InitializeMpBlockFreeCam();
+
+        // --- Workshop map download in the MP lobby (lobby_workshop_download.cpp) ---
+        void InstallLobbyWorkshopDownloadIfPossible();
+        // Guest net-info "Map:" line: Ready, Downloading N%, Missing, or "-" before the map check.
+        std::string FormatLobbyWorkshopMapLine();
         // --- SeismicWave extent clamp (seismic_wave_extent_clamp.cpp) --------
         void InitializeSeismicWaveExtentClampConfig();
         // --- SeismicWave walkerVelocityScale (seismic_walker_velocity_scale.cpp)

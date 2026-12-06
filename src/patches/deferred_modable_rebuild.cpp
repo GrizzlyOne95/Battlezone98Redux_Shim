@@ -59,11 +59,13 @@
 
 #include "deferred_modable_rebuild.h"
 #include "deferred_modable_policy.h"
+#include "modable_rebuild_phases.h"
 
 #include <windows.h>
 
 #include <cstring>
 
+#include "bzr_string.h"
 #include "resource_walk_stat_cache.h"
 #include "shim_log.h"
 
@@ -260,12 +262,136 @@ namespace BZROpenShim
                 s_strDtor(name);
             }
 
-            void RebuildNow()
+            double NowMs()
             {
+                static LARGE_INTEGER freq = {};
+                if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+                LARGE_INTEGER now;
+                QueryPerformanceCounter(&now);
+                return static_cast<double>(now.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+            }
+
+            // Ogre::ResourceGroupListener, slot for slot (19 entries, checked
+            // against ??_7ResourceGroupListener@Ogre@@6B@ in the shipped
+            // OgreMain.dll). Strings are VC12 std::string (BzrString layout),
+            // ResourcePtr is opaque. Registered only around clear+initialise and
+            // only counts events from the thread that registered it.
+            class PhaseListener
+            {
+            public:
+                RebuildPhases* phases = nullptr;
+                DWORD thread = 0;
+                bool Mine() const { return phases && GetCurrentThreadId() == thread; }
+
+                virtual ~PhaseListener() {}
+                virtual void resourceGroupScriptingStarted(const BzrString&, size_t)
+                {
+                    if (Mine()) phases->OnScriptingStarted(NowMs());
+                }
+                virtual void scriptParseStarted(const BzrString& name, bool&)
+                {
+                    if (Mine()) phases->OnScriptStart(NowMs(), BzrStringData(&name));
+                }
+                virtual void scriptParseEnded(const BzrString&, bool skipped)
+                {
+                    if (Mine()) phases->OnScriptEnd(NowMs(), skipped);
+                }
+                virtual void resourceGroupScriptingEnded(const BzrString&)
+                {
+                    if (Mine()) phases->OnScriptingEnded(NowMs());
+                }
+                virtual void resourceGroupPrepareStarted(const BzrString&, size_t) {}
+                virtual void resourcePrepareStarted(const void*) {}
+                virtual void resourcePrepareEnded() {}
+                virtual void worldGeometryPrepareStageStarted(const BzrString&) {}
+                virtual void worldGeometryPrepareStageEnded() {}
+                virtual void resourceGroupPrepareEnded(const BzrString&) {}
+                virtual void resourceGroupLoadStarted(const BzrString&, size_t) {}
+                virtual void resourceLoadStarted(const void*) {}
+                virtual void resourceLoadEnded() {}
+                virtual void worldGeometryStageStarted(const BzrString&) {}
+                virtual void worldGeometryStageEnded() {}
+                virtual void resourceGroupLoadEnded(const BzrString&) {}
+                virtual void resourceCreated(const void*)
+                {
+                    if (Mine()) ++phases->created;
+                }
+                virtual void resourceRemove(const void*)
+                {
+                    if (Mine()) ++phases->removed;
+                }
+            };
+
+            using ListenerFn = void(__thiscall*)(void* rgm, void* listener);
+            ListenerFn s_addListener = nullptr;
+            ListenerFn s_removeListener = nullptr;
+            PhaseListener s_listener;
+
+            // Resolved on the first rebuild (UI thread, OgreMain long loaded);
+            // one attempt only. Missing exports only lose the init split.
+            void ResolveListenerExports()
+            {
+                static bool tried = false;
+                if (tried) return;
+                tried = true;
+                HMODULE ogre = GetModuleHandleA("OgreMain.dll");
+                if (!ogre) return;
+                s_addListener = reinterpret_cast<ListenerFn>(GetProcAddress(
+                    ogre, "?addResourceGroupListener@ResourceGroupManager@Ogre@@QAEXPAVResourceGroupListener@2@@Z"));
+                s_removeListener = reinterpret_cast<ListenerFn>(GetProcAddress(
+                    ogre, "?removeResourceGroupListener@ResourceGroupManager@Ogre@@QAEXPAVResourceGroupListener@2@@Z"));
+                if (!s_addListener || !s_removeListener)
+                {
+                    s_addListener = s_removeListener = nullptr;
+                    LogShimA(LogLevel::Warn, kComponent, "ResourceGroupListener exports missing; rebuild init not split");
+                }
+            }
+
+            // Unregisters on every exit, including an Ogre exception out of initialise.
+            struct ListenerScope
+            {
+                void* rgm = nullptr;
+                ListenerScope(RebuildPhases& ph)
+                {
+                    ResolveListenerExports();
+                    if (!s_addListener) return;
+                    rgm = reinterpret_cast<GetSingletonFn>(*reinterpret_cast<void**>(s_singletonSlot))();
+                    if (!rgm) return;
+                    s_listener.phases = &ph;
+                    s_listener.thread = GetCurrentThreadId();
+                    s_addListener(rgm, &s_listener);
+                    ph.listened = true;
+                }
+                ~ListenerScope()
+                {
+                    if (!rgm) return;
+                    s_removeListener(rgm, &s_listener);
+                    s_listener.phases = nullptr;
+                }
+                ListenerScope(const ListenerScope&) = delete;
+                ListenerScope& operator=(const ListenerScope&) = delete;
+            };
+
+            RebuildPhases RebuildNow()
+            {
+                RebuildPhases ph;
+                double t = NowMs();
                 s_preRebuild();
-                RunGroupCall(s_clearSlot);
-                RunGroupCall(s_initSlot);
+                double next = NowMs();
+                ph.preMs = next - t;
+                {
+                    ListenerScope listen(ph);
+                    t = NowMs();
+                    RunGroupCall(s_clearSlot);
+                    ph.initStart = NowMs();
+                    ph.clearMs = ph.initStart - t;
+                    RunGroupCall(s_initSlot);
+                    ph.initEnd = NowMs();
+                }
+                t = NowMs();
                 s_postRebuild();
+                ph.postMs = NowMs() - t;
+                return ph;
             }
 
             // Same order as the setters: pre, clear, initialise, post.
@@ -289,9 +415,11 @@ namespace BZROpenShim
                 }
                 if (mode == s_state.held) return;
                 const ULONGLONG start = GetTickCount64();
-                RebuildNow();
-                LogShimA(LogLevel::Info, kComponent, "%s: deferred Modable rebuild for %s (held %s) took %llu ms",
-                         where, ModeName(mode), ModeName(s_state.held), GetTickCount64() - start);
+                const RebuildPhases ph = RebuildNow();
+                char detail[320];
+                ph.Format(detail, sizeof(detail));
+                LogShimA(LogLevel::Info, kComponent, "%s: deferred Modable rebuild for %s (held %s) took %llu ms%s",
+                         where, ModeName(mode), ModeName(s_state.held), GetTickCount64() - start, detail);
                 s_state.held = mode;
             }
 
@@ -302,9 +430,11 @@ namespace BZROpenShim
                 if (BeginMissionMount(s_state))
                 {
                     const ULONGLONG start = GetTickCount64();
-                    RebuildNow();
-                    LogShimA(LogLevel::Info, kComponent, "mission mount: forced deferred Modable rebuild took %llu ms",
-                             GetTickCount64() - start);
+                    const RebuildPhases ph = RebuildNow();
+                    char detail[320];
+                    ph.Format(detail, sizeof(detail));
+                    LogShimA(LogLevel::Info, kComponent, "mission mount: forced deferred Modable rebuild took %llu ms%s",
+                             GetTickCount64() - start, detail);
                 }
                 const int result = s_missionMount(self, a, b);
                 FinishMissionMount(s_state);

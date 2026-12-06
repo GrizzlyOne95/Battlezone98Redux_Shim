@@ -21,6 +21,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "native_chunk_prune.h"
 #include "chunk_bridge_probe.h"
 #include "x86_length.h"
@@ -2715,10 +2716,15 @@ namespace BZROpenShim
             g_GenericChunkBatchSceneManager = nullptr;
             g_GenericChunkBatchSectionCreated = false;
 
-            Log(L"[CHUNKPROXY] scene teardown (%ls): destroyed %zu slot proxy(s), batch=%ls\n",
-                reason ? reason : L"<none>",
-                destroyedSlots,
-                !hadBatch ? L"none" : (batchDestroyed ? L"destroyed" : L"forgotten"));
+            // Lobby-preview teardown bursts log once per 5 s with the count dropped.
+            static LogRateLimit s_TeardownLog;
+            unsigned dropped = 0;
+            if (destroyedSlots || hadBatch || s_TeardownLog.Allow(GetTickCount64(), 5000, dropped))
+                Log(L"[CHUNKPROXY] scene teardown (%ls): destroyed %zu slot proxy(s), batch=%ls (%u empty repeats suppressed)\n",
+                    reason ? reason : L"<none>",
+                    destroyedSlots,
+                    !hadBatch ? L"none" : (batchDestroyed ? L"destroyed" : L"forgotten"),
+                    dropped);
         }
 
         static bool TryCreateDetachedShimEntitySeh(
@@ -5496,16 +5502,19 @@ namespace BZROpenShim
             if (!s_createBound)
                 return;
 
+            // sub esp,N / mov eax,[/GS cookie] / xor eax,ebp: the cookie address
+            // (bytes 10-13) is not compared.
             static const uint8_t kExpectedCreateChunkletBytes[kChunkEffectCreateExpectedLen] =
             {
                 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xB8, 0x00, 0x00,
-                0x00, 0xA1, 0x00, 0x70, 0x8E, 0x00, 0x33, 0xC5
+                0x00, 0xA1, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC5
             };
             static const uint8_t kExpectedCreateChunkBytes[kChunkEffectCreateExpectedLen] =
             {
                 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0xA8, 0x00, 0x00,
-                0x00, 0xA1, 0x00, 0x70, 0x8E, 0x00, 0x33, 0xC5
+                0x00, 0xA1, 0xCC, 0xCC, 0xCC, 0xCC, 0x33, 0xC5
             };
+            constexpr GuardSkip kCookieSkip = { 10, 4 };
 
             if (g_IsSteamExe && !g_AllowUnsafeSteamChunkCreateHooks)
             {
@@ -5527,12 +5536,14 @@ namespace BZROpenShim
                     ExpectedBytesMatchAt(
                         g_ChunkEffectCreateChunkAddr,
                         kExpectedCreateChunkBytes,
-                        sizeof(kExpectedCreateChunkBytes));
+                        sizeof(kExpectedCreateChunkBytes),
+                        kCookieSkip);
                 const bool createChunkletBytesMatch =
                     ExpectedBytesMatchAt(
                         g_ChunkEffectCreateChunkletAddr,
                         kExpectedCreateChunkletBytes,
-                        sizeof(kExpectedCreateChunkletBytes));
+                        sizeof(kExpectedCreateChunkletBytes),
+                        kCookieSkip);
                 if (!createChunkBytesMatch || !createChunkletBytesMatch)
                 {
                     if (!g_ChunkEffectCreateHooksMismatchLogged)

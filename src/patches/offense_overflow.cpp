@@ -548,6 +548,11 @@ namespace BZROpenShim::Hooks
         bool MemberBeforeRender(void* panel)
         {
             g_Injection.active = false;
+            if (IsBz2ControlSchemeActive())
+            {
+                g_MemberGroup.store(-1, std::memory_order_release);
+                return false;
+            }
             const int open = g_MemberGroup.load(std::memory_order_acquire);
             const bool active = g_MemberActive.load(std::memory_order_acquire);
             if ((!active && open < 0) || reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)

@@ -368,9 +368,13 @@ namespace BZROpenShim
             exceptionInfo.ThreadId = g_ReportThreadId ? g_ReportThreadId : GetCurrentThreadId();
             exceptionInfo.ExceptionPointers = pointers;
             exceptionInfo.ClientPointers = FALSE;
-            // Stacks, registers, module list and thread info. Data segments
-            // are left out: the game image alone has tens of MB of .data/.bss.
-            const MINIDUMP_TYPE dumpType = static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo);
+            // Stacks, registers, module list and thread info, plus the heap
+            // around every pointer found on a stack or in a register (a few
+            // hundred bytes each), so a use-after-free shows the object it hit.
+            // Data segments are left out: the game image alone has tens of MB
+            // of .data/.bss.
+            const MINIDUMP_TYPE dumpType = static_cast<MINIDUMP_TYPE>(
+                MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
             const BOOL ok = g_MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
                                                 dumpType, &exceptionInfo, nullptr, nullptr);
             // MiniDumpWriteDump returns an HRESULT in GetLastError on failure.

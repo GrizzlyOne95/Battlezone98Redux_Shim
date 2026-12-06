@@ -57,7 +57,7 @@
 *openshim.log :: \[INFO\] \[net\] \[OpenShimNet\] net_globals: version confirmed; asserting MinBandwidth=
 
 # Per-mission counters that report zero failures.
-*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+ objects=\d+ models=\d+ pieces=\d+ failed=0 
+*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+ slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 
 *openshim.log :: \[INFO\] \[gpu-skinning\] \[GPUINST\] twin summary: twins=\d+ passes=\d+ refused_passes=\d+ failed=0$
 
 # BZN loader advisory printed for missions that share a terrain with another
@@ -118,3 +118,37 @@
 # Per-destruction fracture record with zero failed pieces (a unit died and
 # broke into gib pieces as designed).
 *openshim.log :: \[INFO\] \[skinnedgibs\] \[FRACTURE\] mesh=\S+ pieces=\d+ spawned=\d+ failed=0 
+
+# Stock pc/materials/TestGround.material references programs this build does not ship;
+# Ogre logs the compile error on every material parse. Not caused by mode transitions.
+*BZOgreLogfile.log :: Compiler error: reference to a non existing object in pc/materials/TestGround\.material\((7|10)\)
+
+# OpenShim installed its Lua alert deferral; INFO text that trips the word filter ('error alert').
+*openshim.log :: \[INFO\] \[LuaAlertDefer\] \[LUAALERT\] installed: \d+ of \d+ sim callback dispatches defer their error alert
+
+# The stress harness runs windowed with VSync off; D3D11 prints a generic timing advisory.
+*BZOgreLogfile.log :: D3D11: WARNING - disabling VSync in windowed mode can cause timing issues
+
+# The Ogre profiler's entry observer install could not suspend one thread (error 5, access
+# denied) and set its retry; the retry installs it moments later ("installed ... entry observer").
+# A real install failure logs "required Ogre entry observers were not installed", which stays a finding.
+*openshim.log :: \[WARN\] \[ogre-profile\] \[OgreProfile\] deferred \S+ entry observer target=0x[0-9A-Fa-f]+ suspendReady=no error=5 blockingThread=0 blockingEip=0x0+ bytesStillMatch=yes$
+# The engine-flame patch looks up CR's Black Dog and orange flame sprites at every mission load.
+# Stock missions don't ship them, so the lookup fails and the stock flame stays (an [INFO] line).
+# A wrong flame on a mod unit is caught by the [FLAME-CHECK] assert (FAIL-FLAME), not by this line.
+*openshim.log :: \[INFO\] \[patcher\] \[FLAME\] Failed to resolve any (Black Dog blood-red|orange) engine flame texture candidate$
+
+# Stock exit teardown: the P2P listener shuts down without ever having a local endpoint, because the
+# offline run never connected to a lobby. Logged once between "matchmaking shutting down" and
+# "P2P Listener Shutting Down", and only on some runs (it depends on websocket retry timing).
+*BZLogger.txt :: BZRNet P2P Network Server IP Data Error, no local endpoint$
+
+# QuickLoad (plan step qload) tears the world down without leaving to the
+# menu. FogWake's end-of-world INFO summary then reports that its player
+# fallback was never placed; nothing failed (the word "failed" is in the
+# summary's fixed wording).
+logs_openshim.log :: \[INFO\] \[fogwake\] \[FOGWAKE\] player-fallback placement: declined \(stopped since start, or place failed\)
+
+# Same teardown: EXU's flash pool prints its shutdown totals, including a
+# failed= counter. Only the zero count is benign.
+logs_exu.log :: \[EXU::Flash\] shutdown: destroyed \d+ live; totals .* failed=0 

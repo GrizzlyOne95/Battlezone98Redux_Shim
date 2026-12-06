@@ -32,7 +32,7 @@ single-player briefing pages (`Docs/BRIEFING_PAGES.md`, `briefing_pages_policy.h
 | 1 | `<m>.des` | `<m>_1.png` |
 | N = 2..9 | `<m>_N.des` | `<m>_N.png` |
 
-- No `<m>.des`: the button is greyed out and reads "No Briefing".
+- No `<m>.des`: the button is hidden.
 - Pages stop at the first missing `<m>_N.des`, as in `BriefingPagesPolicy::CountPages`.
 - Every file name must fit in 15 characters, so pages 2+ need `<m>` of 8
   characters or fewer; longer names stay single-page.

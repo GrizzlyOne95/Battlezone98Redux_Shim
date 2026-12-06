@@ -32,7 +32,6 @@ namespace BZROpenShim
         // (0x007D7970) at row+0x12, right after building the content object, a
         // local at [ebp-0x42C]. The thunk adds the key to that object first.
         constexpr uint32_t kAuthSerializeCallOffset = 0x12;
-        constexpr uint32_t kJsonSerializeTarget = 0x007D7970;
 
         using FnJsonObjectIndex = void*(__thiscall*)(void* object, const BzrString* key);
         using FnJsonAssignString = void(__thiscall*)(void* slot, const BzrString* value);
@@ -215,7 +214,7 @@ namespace BZROpenShim
             }
             g_CommunityKeyHookDone = true;
 
-            uint32_t serializeRow = 0, contentLocal = 0, jsonIndex = 0, jsonAssign = 0, stringCtor = 0, stringDtor = 0;
+            uint32_t serializeRow = 0, contentLocal = 0, jsonIndex = 0, jsonAssign = 0, stringCtor = 0, stringDtor = 0, jsonSerialize = 0;
             const HookEngine::EngineRow rows[] = {
                 { "BzrNetAuthContentSerializeCall", &serializeRow },
                 { "BzrNetAuthContentLocal", &contentLocal },
@@ -223,6 +222,7 @@ namespace BZROpenShim
                 { "BzrJsonAssignString", &jsonAssign },
                 { "BzrStringCtorFromCStr", &stringCtor },
                 { "BzrStringDtor", &stringDtor },
+                { "BzrJsonSerialize", &jsonSerialize },
             };
             bool installed = false;
             if (HookEngine::BindEngineRows("Community identity key", rows))
@@ -234,7 +234,7 @@ namespace BZROpenShim
                     int32_t relative = 0;
                     std::memcpy(&relative, call + 1, sizeof(relative));
                     const uint32_t target = site + 5 + static_cast<uint32_t>(relative);
-                    if (target == kJsonSerializeTarget)
+                    if (target == jsonSerialize)
                     {
                         g_OriginalSerialize = target;
                         g_StringCtor = reinterpret_cast<FnBzrStringCtorFromCStr>(stringCtor);

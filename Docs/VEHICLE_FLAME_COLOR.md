@@ -55,6 +55,12 @@ unavailable for an executable build, the ODF override fails closed and existing
 EXU/faction/stock routing continues. RGB installs its guarded sprite-color
 hook only when a craft requests RGB; named colors do not require this hook.
 
+Flame texture handles are sprite-table indices, and the table is rebuilt from
+the active sprite sheets (`bzfont.st`, then `spritea.st`, plus mod sheets) at
+mission load. Handles are therefore re-resolved at the start of every mission:
+an add-on sheet that inserts rows cannot leave a previous mission's handle on a
+different flame.
+
 Runtime implementation: `src/patches/engine_flames.cpp`.
 `OPENSHIM_TRACE_JET_FLAMES=1` adds routing diagnostics (`odfColor=-1` means no
 valid ODF override); valid ODF choices also log once per vehicle type.

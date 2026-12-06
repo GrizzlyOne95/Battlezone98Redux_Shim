@@ -25,6 +25,7 @@ The candidate must pass the repository's normal Build Win32 workflow, including:
 - INI/config tests
 - complete CTest regression suite
 - DX11 Enhanced FXAA shader compilation
+- DX11 Enhanced special refraction shader compilation
 - Release | Win32 MSBuild
 - release output/hash verification
 
@@ -146,6 +147,27 @@ plan with `mp_host` the script sets `OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON=1`, `
 `openshim.ini` `[Network] NoAuthLan=1`, and restores both files afterwards. It does not cover a second
 client joining; that stays with the two-client checks below.
 
+A `ui <screen> <seconds>` step opens an OpenShim shell screen from the main menu and clicks each control its
+registry row in `mode_stress_driver.cpp` (`kUiScreens`) lists. The clicks go into the stock shell mouse
+entries the window procedure calls (`FUN_005d4fe0` press, `FUN_005d5030` release; rows
+`ModeStressShellMousePress`/`Release`), so they take the stock `cUI_View` hit-test route; no handler is called
+directly. A "hit" control only proves the route: every listed button's click slot is swapped for a recorder
+for that one press and release and put back in the same frame, so a destructive button never runs. A "click"
+control runs its real handler, clicked once while every other listed button records, and must open the
+screen the row names. The step then backs out to the main
+menu; `<seconds>` is its time limit. `ui campaign_reset` opens the first stock campaign that has progress
+(the profile needs one), clicks RESET PROGRESS, hit-tests Restart (when built), Erase and Back, and clicks
+Cancel; progress is never reset. Failures log `[MODESTRESS] FAIL ui:<screen>:<control>:<stage>`, with
+control `-` for the step itself. Stages: `rows`, `wrapper`, `menu`, `open`, `find`, `type`, `rect`,
+`inject`, `hit` (the click reached no listed button), `wrong-control`, `effect` (a click did not open its
+screen), `left-screen`, `close` and `timeout`. A new screen joins with one registry row.
+
+`qsave <seconds>` and `qload <seconds>` steps follow a `mission` or `ia` step (or each other) and run in its
+mission, which then does not leave until the chain ends. They queue the same request as the QuickSave and
+QuickLoad keys, so `[QuickSave] QuickSaveEnabled` must be on. `qsave` waits up to 15 s for `Save\quick.sav`'s
+write time to change and logs `saved`; `qload` logs `load-requested`, waits for the sim loop to stop and run
+again, and logs `reloaded`. Each then holds `<seconds>`. The runner backs up the player's `Save\quick.sav` and puts it back afterwards (or deletes the run's save when there was none). Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
+
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
 before launch, and only the new content is scanned. Error, exception, fail, assert, crash, first-chance and
@@ -156,13 +178,41 @@ report is `openshim_test_results\modestress_<renderer>_<stamp>\mode_stress_repor
 segments copied next to it. After you edit the allowlist, re-score a run without relaunching:
 `Run-BZRModeStress.ps1 -AnalyzeOnly <report dir>`.
 
+The patcher logs one `[PATCH-STATUS] name=<patch> state=applied|skipped|failed reason=<why>` line per patch
+per apply pass. The report's `patchSites` section counts them and lists the failed names; the run fails as
+FAIL-PATCH when any patch is `failed` or when the log has no such lines (fail closed). There is no allowlist
+for this: a patch that cannot apply on a supported build is a release blocker, not noise.
+
+Faction engine flames have regressed several times through stale sprite-table handles (#1120, #1124: CR's
+`spritea.st` rows shift the table between missions, so a cached blue handle named `exhaust_r.0`). The script
+turns faction jet flames on (`OPENSHIM_FACTION_JET_FLAMES=1`), and while `OPENSHIM_MODE_STRESS_PLAN` (or
+`OPENSHIM_ASSERT_JET_FLAMES=1`) is set the shim logs one line per ODF per mission (24 at most):
+`[FLAME-CHECK] odf=<x> faction=<f> final=<colour> handle=<h> sprite=<name> expected=<name|stock> result=ok|FAIL`.
+`sprite` is read from the engine's live sprite table at the handle the routed flame manager draws with;
+`expected` is the first candidate for that colour present in the table now. The line also fails when faction
+flames are on, neither EXU nor the ODF overrides the colour, the ODF prefix is a/c/b and the craft kept the
+stock flame. A `[FLAME-CHECK] unavailable` line (sprite table or lookup not bound) counts as a failure. Each
+step's `flames` section has ok/fail counts and the failing lines. The script also hashes
+`plugins\openshim.dll` before launch and after exit and records the shim's `[BUILD] OpenShim version=...
+module=...` startup line, because a stale DLL (CR's bundled `mods\3686673790\openshim.dll`) once hid this
+exact regression.
+
 Acceptance:
 
 - every step is PASS, the log has `[MODESTRESS] done`, and the game exits on its own
 - no FAIL-CRASH (new `.dmp`, process exit or first-chance AV), FAIL-STALL (heartbeat gap or main-loop stall
   over `-StallFailSeconds`) or driver `[MODESTRESS] FAIL`
+- no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
+- no FAIL-FLAME: every `[FLAME-CHECK]` line is `result=ok`, and the run has at least one when a mission or
+  Instant Action step reached ready
+- no FAIL-DLL: `shimSha256` equals `shimSha256After`, and `shimBuild` names the DLL you deployed
+- no FAIL-FIXTURE: every plan map resolves in the target install before launch (loose, Workshop or `.zfs`),
+  and no log has `Could not load` / `No Lua script`. The harness stops the run at the first such line instead
+  of waiting for the load timeout; fix the plan or the install, never the allowlist
 - no FAIL-LOG: every flagged line is either fixed or added to the allowlist with a written reason, never a
   blanket pattern; review any change in allowlisted counts against the previous candidate
+
+What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
 
 ## Steam 2.2.301
 

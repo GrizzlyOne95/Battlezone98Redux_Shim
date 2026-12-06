@@ -38,6 +38,7 @@ Related architecture and evidence:
 
 - [OpenShim Render Profile Architecture](OPENSHIM_RENDER_PROFILE_ARCHITECTURE.md)
 - [DX11 Enhanced FXAA](DX11_ENHANCED_FXAA.md)
+- [DX11 Enhanced special refraction](DX11_ENHANCED_SPECIAL_REFRACTION.md)
 - [OpenShim DX11 Color-Space Diagnostic](DX11_COLORSPACE_DIAGNOSTIC.md)
 - [BZCC/BZR DX11 Runtime Probe Report](../reverse_engineering/bzcc_bzr_dx11_probe/BZCC_BZR_DX11_RUNTIME_PROBE_REPORT.md)
 - Campaign Reimagined: `Docs/DX11_COLOR_SPACE_AUDIT.md`

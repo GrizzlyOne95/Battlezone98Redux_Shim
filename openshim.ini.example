@@ -248,11 +248,13 @@ FastMenuTransitions = 1
 MapRefreshFixes = 1
 
 ; Multiplayer Create Game map list additions:
-;  - "5+ Players" (maps that seat five or more) and "Stock Maps" (maps
-;    shipped with the game, no Workshop content) in the filter list, each
-;    offered only when at least one installed map matches it. If the filter
-;    dropdown has more entries than rows, the rest scroll instead of being
-;    dropped.
+;  - "Favorites" (matches openshim\map_favorites.txt or map_favorites.txt;
+;    one "<workshop_id><TAB><map_stem_or_*>" rule per line), "5+ Players",
+;    "Stock Maps", "Stock (BZ98)", "Stock (TRO)", "Mission MPI",
+;    "Action MPI", and "CR Co-op" (Campaign Reimagined co-op maps) in the
+;    filter list, each offered only when at least one
+;    installed map matches it. If the filter dropdown has more entries than
+;    rows, the rest scroll instead of being dropped.
 ;  - A search box above the list (click it, type, Enter or Escape to stop
 ;    typing). It narrows the current filter by map title or file name; a
 ;    search that matches nothing leaves the list unsearched.
@@ -265,6 +267,13 @@ MapRefreshFixes = 1
 ; Env override to enable: OPENSHIM_MAP_FILTER_EXTRAS
 MapFilterExtras = 0
 
+; Colors Create Game map list rows by game mode (Strategy, Deathmatch, KOTH,
+; Mission MPI, Action MPI). Byte-guarded; a mismatch stands it down.
+; Accepted: boolean. Default: OFF. Restart required.
+; Exposed on the OpenShim Settings page as "Map Mode Colors".
+; Env override to enable: OPENSHIM_MAP_LIST_MODE_COLORS
+MapListModeColors = 0
+
 ; Create Game map list quick jump: Ctrl+A..Ctrl+Z select the next map in the
 ; displayed list whose title starts with that letter (wraps around). The
 ; current filter is re-run unchanged, so the list and preview stay in sync.
@@ -272,6 +281,15 @@ MapFilterExtras = 0
 ; Accepted: boolean. Default: ON. Restart required.
 ; Env override to disable: OPENSHIM_DISABLE_MAP_LIST_LETTER_JUMP
 MapListLetterJump = 1
+
+; Mouse wheel scrolls the shell list under the cursor (Instant Action, custom
+; campaign, load/save and other mission lists). Stock only scrolls the Create
+; Game map list; every other list ignores the wheel. Reuses the lists' own
+; scroll routines. Identity-checked; a mismatch stands it down.
+; Accepted: boolean. Default: ON. Restart required.
+; Exposed on the OpenShim Settings page as "List Wheel Scroll".
+; Env override to disable: OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL
+MissionListWheelScroll = 1
 
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
@@ -687,6 +705,22 @@ MusicSingleFill = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP
 MusicRefillCatchUp = 1
 
+; The stock BZLogger.txt writes and flushes every line with a synchronous
+; WriteFile on the calling thread, so a mod that repeats one line (a missing
+; mesh, .sdf or sound, several times a second) costs frame time; a 36k-line
+; storm measured 46-69 ms frames. This writes the first copy of a line as
+; before, counts identical repeats for 5 s instead of writing them, and the
+; next copy after that writes "<line> xN in the last Ss (OpenShim rate-limits
+; repeats)" first; any other line written later also writes the counts of
+; repeats whose 5 s have passed. Lines that differ are never merged. The last
+; count held before the game exits or crashes can be lost, as can the count
+; of a line pushed out of the 256-line table. It also covers the
+; LinkCopy "out of copies" throttle (one count every 10 s) and skips the Lua
+; Save() state dump during an OpenShim autosave/QuickSave. Log output only.
+; Accepted: boolean. Default: ON. Client-local; also runs in network games.
+; Env override to disable (beats this key): OPENSHIM_STOCK_LOG_UNTHROTTLED=1
+StockLogThrottle = 1
+
 ; The soundtrack is 48 kHz Ogg Vorbis, and the game creates its DirectSound
 ; buffer at the file's rate. When Windows output runs at another rate (44.1 kHz
 ; is common) DirectSound resamples the stream, and players hear the music
@@ -847,6 +881,20 @@ NaNTransformGuard = 1
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_RENDER_SYNC_GUARD
 RenderSyncVtableGuard = 1
+; Retry a mesh that failed to load at most every 5 s instead of every frame.
+; When an object's mesh cannot load (a map pack's .mesh names a material that
+; does not exist), the stock render update tries to build it again about three
+; times a frame for the rest of the match, each try a C++ exception through
+; Ogre plus an "ERROR: could not load <name>.mesh" line in BZLogger.txt and
+; another in the Ogre log (84,524 tries in an 8-minute community game). With
+; this on, each object still gets its first build and log line as before;
+; after a failed retry, retries of the same mesh name are skipped for 5 s, and
+; a success forgets the name. The names are forgotten at every mission start
+; and end. Rendering only: the object is invisible either way. Stands down on
+; any build where a byte guard does not match.
+; Accepted: boolean. Default: ON. Client-local; also runs in network games.
+; Env override to disable (beats this key): OPENSHIM_DISABLE_MESH_RETRY_LIMIT=1
+FailedMeshRetryLimit = 1
 ; Clear the selected-weapon bit when Lua GiveWeapon(h, nil, slot) empties a
 ; slot. Stock clears the weapon, hardpoint and enabled bits but keeps the
 ; selected bit on every craft except the player's, so code that walks the
@@ -1580,6 +1628,27 @@ TerrainPaintLive = 0
 ; Restart required. Env: OPENSHIM_TERRAIN_ICE_PARALLAX, when set, wins over this key.
 TerrainIceParallax = 1
 
+; Terrain Self-Shadow (Options > OpenShim > Visual Effects). Sun shadows cast by the fine
+; height of HD terrain paint (pebbles, rock edges), marched per pixel within about 30 m
+; of the camera and faded out by 30 m. Needs TerrainHdEnabled and a pack with height
+; (the full material form). DX11 Enhanced only; visual only. Accepted: integer flag 0/1.
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_SELF_SHADOW, when set, wins.
+TerrainPaintSelfShadow = 0
+
+; Terrain Cavity Shading (Options > OpenShim > Visual Effects). Darkens HD paint ground
+; that sits below its own coarser height, within about 30 m. Needs TerrainHdEnabled and a
+; pack with height. DX11 Enhanced only; visual only. Accepted: integer flag 0/1.
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_PAINT_CAVITY, when set, wins.
+TerrainPaintCavity = 0
+
+; Terrain anisotropic filtering. 0 leaves terrain on the global filtering the video
+; option picks (16x only at the top setting, trilinear otherwise); 2..16 sets that max
+; anisotropy on the HD terrain tile and paint units (diffuse, detail, normal, specular,
+; paint control), never shadow maps. Needs TerrainHdEnabled and an installed pack.
+; DX11 Enhanced only; visual only. Accepted: integer 0, 2..16 (above 16 clamps).
+; Default: 0. Restart required. Env: OPENSHIM_TERRAIN_ANISOTROPY, when set, wins.
+TerrainAnisotropy = 0
+
 ; HD tile manifest. Accepted: auto, or a path string.
 ; auto (or empty): find the separately installed HD terrain pack, searching the
 ; game folder, then addon\, mods\, packaged_mods\ and Steam Workshop item
@@ -1603,6 +1672,63 @@ TerrainHdManifest = auto
 ; Exposed on the OpenShim Settings page as "DX11 FXAA".
 ; Legacy environment override: OPENSHIM_DX11_ENHANCED_FXAA
 FXAA = 1
+
+; Screen-space refraction for two specials (Docs/DX11_ENHANCED_SPECIAL_REFRACTION.md):
+; a faint untinted shimmer over Phantom VIR (cloaked) units, and a red heat-haze
+; bubble with a ripple ring and brief static around RED Field units. Your own craft
+; shows the same effect in external views and a screen-edge cue in cockpit view.
+; Shows on every unit in single player. In multiplayer only on friendly units,
+; unless every peer runs the same OpenShim build and the host lifts gates
+; ([Multiplayer] LiftGatesWhenAllOpenShim). Never through terrain.
+; Accepted: 0/1. Default: OFF. Visual only; DX11 with the Enhanced profile only.
+; Runs before FXAA when both are on. Restart required.
+; Exposed on the OpenShim Settings page as "DX11 Refraction".
+; Environment override: OPENSHIM_DX11_ENHANCED_REFRACTION
+; Live-test aid: OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE=1 logs [REFRACT-FLAGS]
+; lines when a unit gains or loses the special state bits.
+SpecialRefraction = 0
+
+; Last-frame screen-space ambient occlusion (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Last-frame AO"). At the world/HUD boundary the main scene depth is copied and
+; turned into half-resolution AO; the next frame's Enhanced object and terrain
+; shaders reproject each pixel into that frame and use the AO where the stored
+; depth still matches (no ghosting on disocclusion). It darkens ambient/IBL
+; diffuse and IBL reflections, plus ScreenSpaceAODirect of the sun's direct
+; diffuse light; never specular highlights, local lights or the HUD.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
+; it does nothing. GPU cost is logged as "[SSAO] gpu avg ...". Changes apply live
+; (Options > Video: DX11 SSAO, SSAO Strength, SSAO Sunlight).
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO
+; Live-test aid: OPENSHIM_SSAO_DEBUG=1 makes those shaders output the raw AO
+; (grey; pale blue where the history was rejected).
+ScreenSpaceAO = 0
+; How strongly the AO darkens that light. Accepted: 0.0 - 2.0. Default: 1.0.
+ScreenSpaceAOStrength = 1.0
+; Fraction of the AO applied to the sun's direct diffuse light, so contact
+; shadow still reads on brightly sunlit maps with little ambient light
+; (0 = ambient/IBL only). Accepted: 0.0 - 1.0. Default: 0.3.
+; Environment override: OPENSHIM_DX11_ENHANCED_SSAO_DIRECT
+ScreenSpaceAODirect = 0.3
+; Cinematic look post pass (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
+; "Cinematic look"). At the world/HUD boundary, after FXAA, the 3D scene gets a
+; filmic tone curve with a shadow toe, a per-world colour grade (Moon, Mars,
+; Venus and Europa are tuned; every other world gets the neutral grade), midtone
+; local contrast and CAS sharpening. UI, text and the HUD are not graded.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile and an 8-bit scene target only; elsewhere it
+; logs one line saying why it does nothing. GPU cost is logged as
+; "[CinematicLook] gpu avg ...". Changes apply live
+; (Options > Video: DX11 Cinematic Look, Look Strength, Look Sharpen).
+; Environment override: OPENSHIM_DX11_CINEMATIC_LOOK
+; Live-test aid: OPENSHIM_CINEMATIC_LOOK_DEBUG_ALTERNATE=1 grades every other
+; frame, so two consecutive frame captures make an off/on pair.
+CinematicLook = 0
+; Blend toward the original image (0 = original, 1 = full look).
+; Accepted: 0.0 - 1.0. Default: 1.0.
+CinematicLookStrength = 1.0
+; CAS sharpening amount (0 = off). Accepted: 0.0 - 1.0. Default: 0.35.
+CinematicSharpen = 0.35
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
@@ -1890,11 +2016,29 @@ MultiplayerFlags = 1
 ; Default: Legacy.
 ScrapPilotHud = Legacy
 
+; LegacyMissionTimer: draw the mission/cockpit timer at the top center of the
+; screen, where BZ 1.5 drew it, instead of Redux's bottom center. Takes effect
+; only with ScrapPilotHud = Legacy, which moves the scrap/pilot gauge to the top
+; left and frees that spot. Display only, so it applies in network games too.
+; VR keeps its own placement. Toggling either key reverts at runtime.
+; Default: 0.
+LegacyMissionTimer = 0
+
 ; RadarSizeScale: cockpit radar size as a multiple of stock (0.25 - 4.0).
 ; The projection is re-anchored to the backdrop at any scale so the radar mesh
 ; and its underlay stay concentric. Local HUD geometry, so it applies in
 ; network games too. 1.0 leaves the engine layout completely untouched.
 RadarSizeScale = 1.0
+
+; SatelliteTerrainStyle: how the satellite view draws the terrain.
+;   0 = stock line grid (every second terrain vertex, shaded palette)
+;   1 = dense grid: every terrain vertex, one dull-green colour, no height or
+;       material shading (the SITE camera's full-density grid). Falls back to
+;       the stock grid at zooms too wide for the engine's line buffer
+;   2 = shaded: the normal shaded terrain, no lines, as in Battlezone II
+; Display only (it shows terrain you already see), so it applies in network
+; games too. Applies live. Default: 0.
+SatelliteTerrainStyle = 0
 
 ; Keep emissive/running-light channels active on unpiloted craft.
 ; Accepted: boolean. Default: OFF.
@@ -2789,6 +2933,25 @@ LobbyReadouts = 1
 ;                     BZR_DISABLE_LOBBY_BAN_BUTTON, BZR_ENABLE_LOBBY_BAN_BUTTON
 LobbyBanButton = 1
 
+; Host-only "^" / "v" buttons beside the lobby player list: move the
+; highlighted player one team up or down, swapping with whoever holds that
+; team (same engine path as /swap; see Docs/LOBBY_TEAM_HOST_COMMANDS.md).
+; Accepted: boolean. Default: ON (0 turns it off). Restart required.
+; Independent of LobbyBanButton; /team and /swap work with this off.
+; Legacy env aliases: OPENSHIM_ENABLE_LOBBY_TEAM_BUTTONS,
+;                     OPENSHIM_DISABLE_LOBBY_TEAM_BUTTONS (inverted),
+;                     BZR_ENABLE_LOBBY_TEAM_BUTTONS, BZR_DISABLE_LOBBY_TEAM_BUTTONS
+LobbyTeamButtons = 1
+
+; Lobby "Player Status" list shows each player's team number in front of the
+; name (header "Team  Player"); updates as teams change. Display only: every
+; player already has this information, so it works for guests too.
+; Accepted: boolean. Default: ON. Restart required.
+; Legacy env aliases: OPENSHIM_ENABLE_LOBBY_SHOW_TEAMS,
+;                     OPENSHIM_DISABLE_LOBBY_SHOW_TEAMS (inverted),
+;                     BZR_ENABLE_LOBBY_SHOW_TEAMS, BZR_DISABLE_LOBBY_SHOW_TEAMS
+LobbyShowTeams = 1
+
 ; Multiplayer pre-lobby: clicking Multiplayer on the title screen opens a setup
 ; screen (nickname, flag, matchmaking server) before the lobby. Continue applies a
 ; changed nickname -- reconnecting to the server so it takes effect -- and then
@@ -2957,6 +3120,26 @@ StockFactionSet = as
 ; keeps stock.
 RemoteSmoothingMs = 50
 
+; Multiplayer match modifiers (host only; Docs/MP_MATCH_MODIFIERS.md). The
+; host's default scrap and damage multipliers for the lobbies it creates. Stock
+; network games give x2 scrap and x7/6 damage. The host can also cycle them
+; with the "Scrap xN" / "Damage xN" lobby buttons, which save the choice here.
+; Guests see the host's values; their own keys are ignored. A value other than
+; stock only takes effect while every player in the match runs this OpenShim
+; build; with any stock or different-build peer the match runs stock.
+; Accepted: number 0.25..500 (clamped; hundredths). 1.17 means the stock 7/6.
+; Default when absent: stock (2 and 1.17). Read each time a lobby is built.
+; Kill switch: OPENSHIM_DISABLE_MP_MATCH_MODIFIERS=1 (restart required).
+;
+; MpMatchModifiers: host toggle for all of the above (the lobby buttons and the
+; two keys). Accepted: 0/1. Default: 0 (OFF). Read each lobby, no restart.
+; Off: this machine as host builds no Scrap/Damage buttons and publishes
+; nothing; as a guest it still follows and confirms the host's values.
+; Env alias: OPENSHIM_ENABLE_MP_MATCH_MODIFIERS, BZR_ENABLE_MP_MATCH_MODIFIERS.
+MpMatchModifiers = 0
+; MpScrapMultiplier = 2
+; MpDamageMultiplier = 1.17
+
 
 [Mods]
 ; Also mount every subfolder of an addon/mods/packaged_mods/Workshop mod folder,
@@ -3068,6 +3251,36 @@ GroupMemberMenu = 1
 ; Exposed on the OpenShim Settings page as "Group Strip".
 GroupStrip = 1
 
+; Full Battlezone II / BZCC control scheme parity.
+; Switches the command panel, unit grouping, and keybinds to stock BZ2/BZCC
+; muscle memory. Setting back to 0 restores stock BZ98 controls immediately;
+; units already sorted into F1-F10 groups stay grouped.
+;   * Root menu: 1 Recycler, 2 Factory, 3 Armory, 4 Satellite, 5 (and `) Navs.
+;   * F1-F10 unit groups: Offense, Defense, Utility, and Constructor units are
+;     decoupled from the number menu and auto-grouped into F1-F10. Plain F1-F10
+;     toggles groups additively; Ctrl+F1-F10 moves selected units into a group
+;     or opens Split Group when nothing is selected; ` opens Select Single when
+;     multiple units are selected.
+;   * Unit order menu in BZ2 Craft list order: 1 Go, 2 Go To Nav, 3 Attack
+;     (or the unit's role: Scavenge, Drop Off, Lay Mines, Go To Geyser, Build),
+;     4 Hold, 5 Pick Me Up, 6 Hunt, 0 Recycle. BZ98-only orders (Follow Me,
+;     Get Repair, Get Reload, Cloak, Follow Close) go to 7 and 8, then any free
+;     slot; build menus are unchanged.
+;   * Keys come from input_bz2.map next to input.map and gamekey_bz2.map next
+;     to gamekey.map. They are made once from your input.map/gamekey.map with
+;     the BZ2 changes (LeftShift multi-select, C deploy, K weapon link, UpArrow
+;     pitch up, N drop nav beacon, Shift+N cycle navs, F8-F10 groups 8-10,
+;     R radar toggle with Caps kept, Repeat Audio on J, Center Recycler on X,
+;     chat-to-all on Enter only so ` is just Select Single) and never
+;     overwritten; Options > Controls edits them while this is on, and its
+;     Reset rebuilds both. Delete them to regenerate. L toggles headlights.
+; Local UI/input only; orders use the stock commands, so it works in single
+; player, multiplayer and co-op.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "BZ2 Control Scheme".
+Bz2ControlScheme = 0
+
 ; RTS command pings (from BZCC/RTS games). Each order the local player gives
 ; draws a short ring on the ground: a green ring shrinking onto a Go point, a
 ; red ring around an attack target that follows it, a yellow ring for any
@@ -3127,6 +3340,14 @@ RtsMineRange = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Range Labels".
 RtsRangeLabels = 0
+;
+; SatelliteAllUnitRanges: in satellite view only, a ring at the direct-fire reach (as
+; RtsWeaponRange) of every armed unit you can see, nearest 48 to the satellite cursor:
+; green for your team, blue for allies, red for enemies, white for neutrals. Enemy and
+; neutral units only while your team detects them, so nothing hidden is revealed.
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Satellite Unit Ranges".
+SatelliteAllUnitRanges = 0
 ; RTS command extras (rts_commands.cpp; Docs/RTS_COMMANDS.md). All five rows
 ; are on the OpenShim Settings page under Controls > RTS Commands. Orders go
 ; through the stock per-unit calls the unit menu itself uses.
@@ -3209,6 +3430,15 @@ RtsQuickCommands = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Person Orders".
 RtsPersonOrders = 0
+
+; Gun tower orders. Your gun towers (class "turret") can be selected: the
+; smart reticle and the satellite view offer Select over one. With a tower
+; selected, aim at an enemy: the reticle offers Attack. X and J do not take
+; towers. Single player only.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Gun Tower Orders".
+RtsGunTowerOrders = 0
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
@@ -3573,8 +3803,8 @@ JumpSnipeCrouch = 1
 OrdnanceVelocityInheritance = 0
 
 ; SatelliteZoomOut / SatellitePanSpeed: satellite view limits as multiples of
-; the stock values (0.25 - 8.0). ZoomOut raises only the maximum zoom, so the
-; closest zoom stays stock. Both are hard-disabled in network games, because
+; the stock values (0.25 - 8.0). ZoomOut 2.0 lets '-' pull out twice as far;
+; the closest zoom stays stock. Both are hard-disabled in network games, because
 ; pulling further out than a stock peer would reveal more of the map than that
 ; peer can see.
 SatelliteZoomOut = 1.0
@@ -3721,6 +3951,17 @@ TurboTolerance = 0.9
 ; all units. Single player only; network games always use the stock behaviour.
 ; Accepted: boolean. Default: OFF.
 NoDamageSlowdown = 0
+
+; Game speed: how fast game time runs against real time in single-player
+; missions (Options > Gameplay > Game Speed). Each frame's real interval is
+; scaled before the engine measures it, so timers, physics and AI all follow.
+; The engine caps one frame at 200 ms of game time, so at 4x the frame rate
+; must stay above 20 fps (above 10 fps at 2x) to reach the full speed; below
+; that the game runs slower than chosen. The shell, loading screens and network
+; games always run at 1.0. Changes apply live. Single player only.
+; Accepted: 0.25 to 4 (the menu offers 0.5, 1.0, 1.5, 2.0, 3.0, 4.0).
+; Default: 1.0 (stock).
+GameSpeed = 1.0
 
 ; Native stock headlight control. These change only local Ogre lights, so they
 ; also run in network games.

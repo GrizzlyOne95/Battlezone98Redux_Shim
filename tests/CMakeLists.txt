@@ -122,6 +122,15 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME vtable_hook_audit
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/audit_vtable_hooks.py")
     set_tests_properties(vtable_hook_audit PROPERTIES SKIP_RETURN_CODE 77)
+    # Every ACTIVE_PATCHES row and patches.json patch needs a Docs/STRESS_COVERAGE.md row.
+    add_test(NAME stress_coverage_manifest_check
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_stress_coverage.py")
+    # Ratchet: no new bare engine-address literals (scripts/engine_literal_allowlist.txt).
+    add_test(NAME engine_literal_ratchet
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_engine_literals.py")
+    # scripts/early_addresses.ini must be what gen_early_addresses.py makes from patches.json.
+    add_test(NAME early_addresses_ini_check
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/gen_early_addresses.py" --check)
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
@@ -184,13 +193,23 @@ function(openshim_add_test name)
 endfunction()
 
 openshim_add_test(camera_fov_policy_tests STD 17 SOURCES camera_fov_policy_tests.cpp)
+openshim_add_test(gas_record_guard_tests STD 17 SOURCES gas_record_guard_tests.cpp)
 openshim_add_test(scrap_render_policy_tests STD 17 SOURCES scrap_render_policy_tests.cpp)
 openshim_add_test(coop_production_sharing_policy_tests STD 17 SOURCES coop_production_sharing_policy_tests.cpp)
 openshim_add_test(pool_draw_distance_policy_tests STD 17 SOURCES pool_draw_distance_policy_tests.cpp)
 openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_entity_leak_policy_tests.cpp)
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
+openshim_add_test(dx11_enhanced_refraction_policy_tests STD 17 SOURCES dx11_enhanced_refraction_policy_tests.cpp)
+openshim_add_test(dx11_ssao_tests STD 17 SOURCES dx11_ssao_tests.cpp)
+openshim_add_test(dx11_cinematic_look_tests STD 17 SOURCES dx11_cinematic_look_tests.cpp)
+target_compile_definitions(dx11_cinematic_look_tests PRIVATE
+    OPENSHIM_CINEMATIC_LOOK_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../src/patches/dx11_cinematic_look.cpp")
+target_compile_definitions(dx11_ssao_tests PRIVATE
+    OPENSHIM_ENHANCED_BASE_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_base-sm4.hlsl"
+    OPENSHIM_ENHANCED_TERRAIN_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_terrain-sm4.hlsl")
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
+openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
 openshim_add_test(save_label_policy_tests STD 17 SOURCES save_label_policy_tests.cpp)
 openshim_add_test(database_policy_tests STD 17 SOURCES database_policy_tests.cpp)
 openshim_add_test(campaign_reset_policy_tests STD 14 SOURCES campaign_reset_policy_tests.cpp)
@@ -430,7 +449,8 @@ if(WIN32 AND MSVC)
         editor_save_dialog_win32_tests.cpp
         ../src/patches/trn_codec.cpp
         ../src/patches/terrain_atlas_rect_repair.cpp
-        ../src/engine/bootstrap_file_io.cpp)
+        ../src/engine/bootstrap_file_io.cpp
+        ../src/engine/early_addresses.cpp)
     target_include_directories(editor_save_dialog_win32_tests PRIVATE ../include)
     target_compile_features(editor_save_dialog_win32_tests PRIVATE cxx_std_20)
     target_compile_definitions(editor_save_dialog_win32_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -505,7 +525,10 @@ openshim_add_test(tracked_vehicle_turret_tests STD 17 SOURCES tracked_vehicle_tu
 openshim_add_test(tracked_vehicle_net_tests STD 17 SOURCES tracked_vehicle_net_tests.cpp)
 openshim_add_test(walker_free_head_math_tests STD 17 SOURCES walker_free_head_math_tests.cpp)
 openshim_add_test(mru_class_policy_tests STD 14 SOURCES mru_class_policy_tests.cpp)
+openshim_add_test(convoy_class_policy_tests STD 17 SOURCES convoy_class_policy_tests.cpp)
 openshim_add_test(service_depot_policy_tests STD 17 SOURCES service_depot_policy_tests.cpp)
+openshim_add_test(techbuilding_policy_tests STD 17 SOURCES techbuilding_policy_tests.cpp)
+openshim_add_test(service_pod_policy_tests STD 17 SOURCES service_pod_policy_tests.cpp)
 openshim_add_test(global_cr_assets_policy_tests STD 17 SOURCES global_cr_assets_policy_tests.cpp)
 
 openshim_add_test(headlight_falloff_tests STD 20 SOURCES
@@ -661,6 +684,10 @@ openshim_add_test(render_sync_guard_tests STD 14 SOURCES
     render_sync_guard_tests.cpp
 )
 
+openshim_add_test(failed_mesh_retry_policy_tests STD 17 SOURCES
+    failed_mesh_retry_policy_tests.cpp
+)
+
 openshim_add_test(give_weapon_selected_guard_tests STD 14 SOURCES
     give_weapon_selected_guard_tests.cpp
 )
@@ -747,6 +774,40 @@ else()
 endif()
 add_test(NAME build_overlay_tests COMMAND build_overlay_tests)
 
+# The one "may literal-address code run" query (reference_build.h): base,
+# overlay and unknown builds, and the single SHA-256 definition.
+add_executable(reference_build_tests
+    reference_build_tests.cpp
+    ../src/engine/build_overlay.cpp
+)
+target_include_directories(reference_build_tests PRIVATE ../include ../third_party)
+target_compile_definitions(reference_build_tests PRIVATE
+    BZR_PATCHES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches.json")
+target_compile_features(reference_build_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(reference_build_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(reference_build_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME reference_build_tests COMMAND reference_build_tests)
+
+# Early-address INI: parsing and guard matching (pure half of early_addresses.h),
+# and the shipped scripts/early_addresses.ini against patches.json's early rows.
+add_executable(early_addresses_tests
+    early_addresses_tests.cpp
+)
+target_include_directories(early_addresses_tests PRIVATE ../include ../third_party)
+target_compile_definitions(early_addresses_tests PRIVATE
+    BZR_PATCHES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches.json"
+    BZR_EARLY_INI="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/early_addresses.ini")
+target_compile_features(early_addresses_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(early_addresses_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(early_addresses_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME early_addresses_tests COMMAND early_addresses_tests)
+
 add_executable(resolve_table_tests
     resolve_table_tests.cpp
     ../src/engine/resolve_table.cpp
@@ -831,6 +892,10 @@ openshim_add_test(background_run_policy_tests STD 20 SOURCES
     background_run_policy_tests.cpp
 )
 
+openshim_add_test(stock_log_repeat_policy_tests STD 17 SOURCES
+    stock_log_repeat_policy_tests.cpp
+)
+
 openshim_add_test(soak_telemetry_policy_tests STD 17 SOURCES
     soak_telemetry_policy_tests.cpp
 )
@@ -869,6 +934,10 @@ openshim_add_test(offense_overflow_policy_tests STD 20 SOURCES
     offense_overflow_policy_tests.cpp
 )
 
+openshim_add_test(bz2_control_scheme_policy_tests STD 20 SOURCES
+    bz2_control_scheme_policy_tests.cpp
+)
+
 openshim_add_test(rts_commands_policy_tests STD 20 SOURCES
     rts_commands_policy_tests.cpp
 )
@@ -879,6 +948,10 @@ openshim_add_test(producer_badges_policy_tests STD 20 SOURCES
 
 openshim_add_test(quicksave_key_policy_tests STD 20 SOURCES
     quicksave_key_policy_tests.cpp
+)
+
+openshim_add_test(game_speed_policy_tests STD 20 SOURCES
+    game_speed_policy_tests.cpp
 )
 
 openshim_add_test(hud_visibility_policy_tests STD 20 SOURCES
@@ -895,6 +968,10 @@ openshim_add_test(ai_range_policy_tests STD 20 SOURCES
 
 openshim_add_test(ai_stranded_credit_policy_tests STD 20 SOURCES
     ai_stranded_credit_policy_tests.cpp
+)
+
+openshim_add_test(log_rate_limit_tests STD 17 SOURCES
+    log_rate_limit_tests.cpp
 )
 
 openshim_add_test(os_version_handshake_policy_tests STD 20 SOURCES
@@ -928,6 +1005,8 @@ openshim_add_test(machinegun_cannon_params_policy_tests STD 17 SOURCES
 openshim_add_test(autosave_notice_layout_tests STD 20 SOURCES
     autosave_notice_layout_tests.cpp
 )
+
+openshim_add_test(career_accuracy_policy_tests STD 17 SOURCES career_accuracy_policy_tests.cpp)
 
 openshim_add_test(career_kill_class_tests STD 17 SOURCES
     career_kill_class_tests.cpp
@@ -1183,6 +1262,7 @@ if(WIN32 AND MSVC)
     add_executable(bootstrap_file_io_tests
         bootstrap_file_io_tests.cpp
         ../src/engine/bootstrap_file_io.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/game_log_path.cpp)
     target_include_directories(bootstrap_file_io_tests PRIVATE ../include)
     target_compile_features(bootstrap_file_io_tests PRIVATE cxx_std_20)
@@ -1209,6 +1289,7 @@ if(WIN32 AND MSVC)
     add_executable(startup_backend_seam_tests
         startup_backend_seam_tests.cpp
         ../src/engine/startup_backend_seam.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/startup_seam_wire.cpp
         ../src/engine/backend_selection.cpp
         ../src/engine/render_profile.cpp
@@ -1229,6 +1310,7 @@ if(WIN32 AND MSVC)
         openshim_bootstrap_api_tests.cpp
         ../src/engine/openshim_bootstrap_api.cpp
         ../src/engine/startup_backend_seam.cpp
+        ../src/engine/early_addresses.cpp
         ../src/engine/startup_seam_wire.cpp
         ../src/engine/bootstrap_file_io.cpp
         ../src/engine/openshim_sdk_bridge.cpp

@@ -1427,7 +1427,7 @@ namespace BZROpenShim
                 // front has to be a CALL rel32 and it has to resolve to
                 // ScreenFlash::AddFlash. A build whose layout moved leaves the
                 // payload empty, so ApplyPatch skips it and stock stands.
-                if (!SunFlash::VerifyCallSite(isSteam ? 300 : 1, 10)) { Log(L"[SUNFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
+                if (!SunFlash::VerifyCallSite(p.address, isSteam ? 300 : 1, 10)) { Log(L"[SUNFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
                 SunFlash::LoadConfig();
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(SunFlash::ThunkAddress()));
             }
@@ -1435,7 +1435,7 @@ namespace BZROpenShim
                 // Same instruction-anchored check as the sun site, per site:
                 // mov ecx, ScreenFlash / call the expected ScreenFlash method.
                 const auto site = static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str()));
-                if (!ScreenFlash::VerifyCallSite(site, isSteam ? 300 : 1, 10)) { Log(L"[SCREENFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
+                if (!ScreenFlash::VerifyCallSite(site, p.address, isSteam ? 300 : 1, 10)) { Log(L"[SCREENFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
                 ScreenFlash::LoadConfig();
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ScreenFlash::ThunkAddress(site)));
             }
@@ -1565,6 +1565,20 @@ namespace BZROpenShim
     // separate HUD layers, so layer order is unchanged.
     static const float kHud2DDepthFloorScale = 1.0001f;
 
+    // Disable Control Smoothing rewrites `mov dword [flag],0` (C7 05 <flag> 00 00 00 00)
+    // to store 1. The flag address is the operand of the site the row matched, so the
+    // payload is built from the observed guard bytes; a patch whose guard does not
+    // have that shape keeps its empty payload and is skipped.
+    static void FillControlSmoothingPayload(std::vector<HookEngine::PatchDef>& patches) {
+        for (auto& p : patches) {
+            if (!IsDisableControlSmoothingPatchName(p.name.c_str())) continue;
+            const auto& g = p.expected_original;
+            if (!p.verified || g.size() != 10 || g[0] != 0xC7 || g[1] != 0x05) continue;
+            p.payload = g;
+            p.payload[6] = 0x01;
+        }
+    }
+
     static void FillDwordPayloads(std::vector<HookEngine::PatchDef>& patches) {
         const uint32_t tag = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GetOpenShimVersionTag()));
         const uint32_t depthFloorScale = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&kHud2DDepthFloorScale));
@@ -1575,7 +1589,11 @@ namespace BZROpenShim
         for (auto& p : patches) {
             if (p.type != HookEngine::PatchType::DWORD) continue;
             uint32_t val = 0;
-            if (p.name.find("Main Menu") != std::string::npos) val = tag;
+            if (p.name.find("Main Menu") != std::string::npos ||
+                p.name == "Startup Log Version Text OpenShim")
+            {
+                val = tag;
+            }
             else if (p.name == "Engine Flame Control VTable Hook") val = flameC;
             else if (p.name == "Engine Flame Submit VTable Hook") val = flameS;
             else if (ConstructionBlobFaction::IsPatchName(p.name.c_str())) val = ConstructionBlobFaction::DwordTarget(p.name.c_str());
@@ -1622,6 +1640,7 @@ namespace BZROpenShim
         g_CampaignManifestIdEarlyPayload = site.payload;
         g_CampaignManifestIdEarlyAddress = site.address;
         Log(L"[OK]   Campaign Manifest ID wrote 4 bytes to 0x%08X (early, before the campaign INI scan)\n", site.address);
+        Log(L"[PATCH-STATUS] name=Campaign Manifest ID state=applied reason=-\n");
         patches.erase(it);
     }
 
@@ -1754,6 +1773,7 @@ namespace BZROpenShim
         StartSoundChannelOverride(isSteam);
         // Before FirstGAS runs: the pool can only move while it is empty.
         Hooks::InstallGasCopyPoolIfPossible();
+        Hooks::InstallGasRecordGuardIfPossible();
         g_Config.Load(); auto patches = BuildPatchList(); FilterPatchesForDistribution(patches, distribution); FilterPatchesForRuntime(patches, distribution);
         // On Steam a first-pass miss is not yet a verdict: the retry loop below
         // follows. Report it as pending rather than failed.
@@ -1811,10 +1831,11 @@ namespace BZROpenShim
             const char* missing = FindUnboundEngineHelperForPatch(patch.name.c_str());
             if (!missing) return false;
             Log(L"[ADDR] %hs stands down: engine helper %hs is unbound\n", patch.name.c_str(), missing);
+            Log(L"[PATCH-STATUS] name=%hs state=failed reason=engine helper %hs unbound\n", patch.name.c_str(), missing);
             MarkPatchOptionFailed(patch.name.c_str());
             return true;
         }), patches.end());
-        FillJmp5Payloads(patches); FillDwordPayloads(patches); FillRel32Payloads(patches, isSteam); ArmInfiniteLives(patches, isSteam); FillArtilleryVolleyPayloads(patches); WaitForExpectedBytes(patches, isSteam);
+        FillJmp5Payloads(patches); FillDwordPayloads(patches); FillControlSmoothingPayload(patches); FillRel32Payloads(patches, isSteam); ArmInfiniteLives(patches, isSteam); FillArtilleryVolleyPayloads(patches); WaitForExpectedBytes(patches, isSteam);
         Hooks::ConfigureP2PReliablePatches(patches);
         Hooks::ConfigureP2PEarlyUnreliablePatches(patches);
         Hooks::ConfigureSyncJoinDefaultPatch(patches);
@@ -1825,6 +1846,14 @@ namespace BZROpenShim
         // not yet installed.
         TestInitDelayPoint("ApplyPatches");
         int app = ApplyReduxCompatibilityPatches(patches, compatibilityGate);
+        for (const auto& patch : patches) {
+            if (!IsReduxCompatibilityPatchName(patch.name.c_str())) continue;
+            if (ReduxCompatibilityPatchApplied(patch.name.c_str()))
+                Log(L"[PATCH-STATUS] name=%hs state=applied reason=-\n", patch.name.c_str());
+            else
+                Log(L"[PATCH-STATUS] name=%hs state=failed reason=compatibility guard; see [COMPAT]/[LOCALE]/[BZN]/[TRN] lines\n",
+                    patch.name.c_str());
+        }
         patches.erase(std::remove_if(patches.begin(), patches.end(), [](const HookEngine::PatchDef& patch) {
             return IsReduxCompatibilityPatchName(patch.name.c_str());
         }), patches.end());
@@ -1852,11 +1881,16 @@ namespace BZROpenShim
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)
-                    ScreenFlash::SetPatchInstalled(static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str())));
+                    ScreenFlash::SetPatchInstalled(static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str())), p.address);
                 Log(L"[OK]   %hs wrote %u bytes to 0x%08X\n", p.name.c_str(), static_cast<unsigned>(p.payload.size()), p.address);
+                Log(L"[PATCH-STATUS] name=%hs state=applied reason=-\n", p.name.c_str());
             } else {
                 Log(L"[SKIP] %hs address=0x%08X verified=%hs payload=%u\n", p.name.c_str(), p.address, p.verified ? "yes" : "no", static_cast<unsigned>(p.payload.size()));
                 MarkPatchOptionFailed(p.name.c_str());
+                // Feature-gated patches were erased from the list above, so
+                // anything still here that did not write is a real failure.
+                Log(L"[PATCH-STATUS] name=%hs state=failed reason=%hs\n", p.name.c_str(),
+                    p.address == 0 ? "address unresolved" : p.payload.empty() ? "no payload" : !p.verified ? "bytes unverified" : "write rejected");
             }
         }
         // Shared firing sites must be committed before the ODF/presentation

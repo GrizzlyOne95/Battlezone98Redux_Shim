@@ -616,8 +616,14 @@ namespace BZROpenShim
                         // Its handleDeviceLost guard is what stops a failed
                         // restore from crashing the next frame; recreating
                         // devices without it is the 2026-11-15 crash.
-                        LogShimA(LogLevel::Warn, kComponent,
-                                 "[DX11 Recovery] buffer restore and its device-loss guard are not installed; recovery not installed");
+                        char killSwitch[16] = {};
+                        const DWORD killLen = GetEnvironmentVariableA("OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE", killSwitch,
+                                                                      static_cast<DWORD>(sizeof(killSwitch)));
+                        const bool offByRequest = killLen > 0 && killLen < sizeof(killSwitch) &&
+                                                  BoolToken::IsTruthy(killSwitch, killLen);
+                        LogShimA(offByRequest ? LogLevel::Info : LogLevel::Warn, kComponent,
+                                 "[DX11 Recovery] buffer restore and its device-loss guard are not installed%s; recovery not installed",
+                                 offByRequest ? " (OPENSHIM_DISABLE_D3D11_BUFFER_RESTORE is set, so this is expected)" : "");
                         return 0;
                     }
                     for (unsigned retry = 0; retry < 20; ++retry)

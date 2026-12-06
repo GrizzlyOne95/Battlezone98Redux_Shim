@@ -92,6 +92,13 @@ namespace BZROpenShim
         int g_EngineFlamePrimaryGreenTexture = 0;
         int g_EngineFlamePrimaryOrangeTexture = 0;
         int g_EngineFlamePrimaryBlackDogTexture = 0;
+        // Validate-on-use (see ValidateEngineFlameTexture): the candidate each
+        // colour's handle (1..5) was resolved from, and the flame frame it was
+        // last checked in. Names point into CandidateNames' static tables.
+        static const char* g_EngineFlameTextureNames[6] = {};
+        static uint32_t g_EngineFlameTextureCheckedFrame[6] = {};
+        static uint32_t g_EngineFlameFrameSerial = 1;
+        static bool g_LoggedEngineFlameTableUnreadable = false;
         void* g_EngineFlamePrimaryManager = nullptr;
         void* g_EngineFlameSecondaryManager = nullptr;
         bool g_JetFlamesConfigInitialized = false;
@@ -163,6 +170,7 @@ namespace BZROpenShim
         }
 
         static void CloneSecondaryEngineFlameVariants();
+        static void ValidateEngineFlameTexture(int color);
 
 
         static void LogEngineFlameTargetFailure(const wchar_t* name)
@@ -422,8 +430,10 @@ namespace BZROpenShim
             return color;
         }
 
-        static int ResolveEngineFlameTextureHandle(const char* const* candidates, size_t count, const wchar_t* colorName)
+        static int ResolveEngineFlameTextureHandle(const char* const* candidates, size_t count, const wchar_t* colorName,
+            const char** outName)
         {
+            *outName = nullptr;
             if (!g_BzrFn_EngineFlameResolveTexture || !candidates || count == 0)
                 return 0;
 
@@ -445,6 +455,7 @@ namespace BZROpenShim
                         colorName ? colorName : L"unknown",
                         candidate,
                         textureHandle);
+                    *outName = candidate;
                     return textureHandle;
                 }
             }
@@ -486,59 +497,19 @@ namespace BZROpenShim
             // WITHOUT the ".0" suffix that "exhaust_r.0" has. Blue used to be
             // aliased to "leave the stock manager alone", which is why NSDF
             // craft kept the orange stock flame instead of a faction colour.
-            static const char* const kBlueTextureCandidates[] =
+            // The candidate lists live in engine_flame_color.h, shared with
+            // the [FLAME-CHECK] assertion.
+            const auto resolveColor = [](int color, const wchar_t* name)
             {
-                "exhaust_b.0",
-                "exhaust_b",
-                "bflame.0",
-                "bflame",
+                size_t count = 0;
+                const char* const* candidates = EngineFlameColor::CandidateNames(color, count);
+                return ResolveEngineFlameTextureHandle(candidates, count, name, &g_EngineFlameTextureNames[color]);
             };
-            static const char* const kRedTextureCandidates[] =
-            {
-                "exhaust_r.0",
-                "exhaust_r",
-                "rflame.0",
-                "rflame",
-            };
-            static const char* const kGreenTextureCandidates[] =
-            {
-                "exhaust_g.0",
-                "exhaust_g",
-                "gflame.0",
-                "gflame",
-            };
-            // Campaign Reimagined supplies two palette-separated variants:
-            // burnt orange keeps CCA distinct from Black Dog's blood red. The
-            // generic aliases remain as fallbacks for compatible add-ons.
-            static const char* const kOrangeTextureCandidates[] =
-            {
-                "cr_exhaust_cca.0",
-                "cr_exhaust_cca",
-                "exhaust_o.0",
-                "exhaust_o",
-                "oflame.0",
-                "oflame",
-            };
-            static const char* const kBlackDogTextureCandidates[] =
-            {
-                "cr_exhaust_blackdog.0",
-                "cr_exhaust_blackdog",
-                "exhaust_bd.0",
-                "exhaust_bd",
-                "bdflame.0",
-                "bdflame",
-            };
-
-            g_EngineFlamePrimaryBlueTexture =
-                ResolveEngineFlameTextureHandle(kBlueTextureCandidates, _countof(kBlueTextureCandidates), L"blue");
-            g_EngineFlamePrimaryRedTexture =
-                ResolveEngineFlameTextureHandle(kRedTextureCandidates, _countof(kRedTextureCandidates), L"red");
-            g_EngineFlamePrimaryGreenTexture =
-                ResolveEngineFlameTextureHandle(kGreenTextureCandidates, _countof(kGreenTextureCandidates), L"green");
-            g_EngineFlamePrimaryOrangeTexture =
-                ResolveEngineFlameTextureHandle(kOrangeTextureCandidates, _countof(kOrangeTextureCandidates), L"orange");
-            g_EngineFlamePrimaryBlackDogTexture =
-                ResolveEngineFlameTextureHandle(kBlackDogTextureCandidates, _countof(kBlackDogTextureCandidates), L"Black Dog blood-red");
+            g_EngineFlamePrimaryBlueTexture = resolveColor(kEngineFlameColorBlue, L"blue");
+            g_EngineFlamePrimaryRedTexture = resolveColor(kEngineFlameColorRed, L"red");
+            g_EngineFlamePrimaryGreenTexture = resolveColor(kEngineFlameColorGreen, L"green");
+            g_EngineFlamePrimaryOrangeTexture = resolveColor(kEngineFlameColorOrange, L"orange");
+            g_EngineFlamePrimaryBlackDogTexture = resolveColor(kEngineFlameColorBlackDog, L"Black Dog blood-red");
 
             void* primary = GetEngineFlamePrimary();
             if (g_EngineFlamePrimaryRedTexture != 0)
@@ -801,6 +772,30 @@ namespace BZROpenShim
             g_RgbFlameVariants.clear();
         }
 
+        // The flame "texture handles" are sprite-table indices: the engine
+        // numbers bzfont.st's 256 rows first, then spritea.st's rows. The table
+        // is rebuilt from the active sheets at mission load, so a handle
+        // resolved in an earlier mission can name a different sprite once a mod
+        // sheet changes the row layout. Campaign Reimagined inserts 16
+        // cr_fx_splash rows before exhaust_r.0, which moved NSDF's cached blue
+        // handle (0x332) onto its exhaust_r.0 - orange flames on every NSDF
+        // craft. Drop the handles at the mission seam; the first flame of the
+        // new mission resolves them against that mission's sheets.
+        void ResetEngineFlameTextureVariants()
+        {
+            g_EngineFlamePrimaryBlueTexture = 0;
+            g_EngineFlamePrimaryRedTexture = 0;
+            g_EngineFlamePrimaryGreenTexture = 0;
+            g_EngineFlamePrimaryOrangeTexture = 0;
+            g_EngineFlamePrimaryBlackDogTexture = 0;
+            for (const char*& name : g_EngineFlameTextureNames)
+                name = nullptr;
+            g_EngineFlameVariantsInitialized = false;
+            g_EngineFlameVariantsInitAttempted = false;
+            g_EngineFlameSecondaryVariantsCloned = false;
+            ResetEngineFlameOdfColors();
+        }
+
         static int ResolveOdfEngineFlameColor(const char* odf)
         {
             if (!odf || !*odf)
@@ -872,7 +867,20 @@ namespace BZROpenShim
                 reinterpret_cast<void*>(g_BzrFn_GetTeamNum));
         }
 
-        static void* SelectEngineFlameManager(void* originalManager, void* craftPtr, void* (&extra)[2])
+        // What SelectEngineFlameManager decided, for the [FLAME-CHECK]
+        // assertion; `valid` stays false on every early bail.
+        struct EngineFlameRoute
+        {
+            bool valid = false;
+            int exuColor = 0;
+            int odfColor = EngineFlameColor::Unspecified;
+            int color = 0;
+            char faction = 0;
+            char odf[16] = {};
+        };
+
+        static void* SelectEngineFlameManager(void* originalManager, void* craftPtr, void* (&extra)[2],
+            EngineFlameRoute& route)
         {
             if (!originalManager || !craftPtr)
             {
@@ -914,6 +922,12 @@ namespace BZROpenShim
             const int odfColor = exuColor == kEngineFlameColorDefault
                 ? ResolveOdfEngineFlameColor(odf) : EngineFlameColor::Unspecified;
             const int color = EngineFlameColor::Select(exuColor, odfColor, g_JetFlamesEnabled, faction);
+            route.valid = true;
+            route.exuColor = exuColor;
+            route.odfColor = odfColor;
+            route.color = color;
+            route.faction = haveFaction ? faction : 0;
+            strncpy_s(route.odf, odf, _TRUNCATE);
 
             // Diagnostics (opt-in via OPENSHIM_TRACE_JET_FLAMES): log the first
             // several routing decisions so a stock mission shows how the unit's
@@ -965,6 +979,12 @@ namespace BZROpenShim
             {
                 if (auto* variants = GetRgbFlameVariants(color))
                 {
+                    // The channel queues draw with the red/green/blue handles.
+                    for (int channel : {kEngineFlameColorRed, kEngineFlameColorGreen, kEngineFlameColorBlue})
+                        ValidateEngineFlameTexture(channel);
+                    if (!g_EngineFlamePrimaryRedTexture || !g_EngineFlamePrimaryGreenTexture ||
+                        !g_EngineFlamePrimaryBlueTexture)
+                        return originalManager;
                     auto* managers = originalManager == GetEngineFlamePrimary()
                         ? variants->primary : variants->secondary;
                     extra[0] = managers[1].bytes;
@@ -975,6 +995,7 @@ namespace BZROpenShim
             }
 
             EnsureEngineFlameVariantsInitialized();
+            ValidateEngineFlameTexture(color);
 
             if (color == kEngineFlameColorBlue && g_EngineFlamePrimaryBlueTexture != 0)
             {
@@ -1012,6 +1033,248 @@ namespace BZROpenShim
             }
 
             return originalManager;
+        }
+
+        // ---- [FLAME-CHECK] assertion (mode stress / OPENSHIM_ASSERT_JET_FLAMES) ----
+        // Once per ODF per mission, compare the sprite the routed manager
+        // actually draws (its texture handle read back from the manager, named
+        // from the engine's live sprite table) with the first flame candidate
+        // present in that table now. A colour-id check alone passed #1124,
+        // where a stale handle named exhaust_r.0. Off: nothing below runs.
+        static bool ShouldAssertJetFlames()
+        {
+            static int s_cached = -1;
+            if (s_cached < 0)
+            {
+                char plan[8] = {};
+                const DWORD planLength =
+                    GetEnvironmentVariableA("OPENSHIM_MODE_STRESS_PLAN", plan, sizeof(plan));
+                s_cached = (planLength > 0 || EnvFlagEnabled("OPENSHIM_ASSERT_JET_FLAMES")) ? 1 : 0;
+            }
+            return s_cached != 0;
+        }
+
+        constexpr int kFlameCheckMaxPerMission = 24;
+        static char s_FlameCheckSeenOdf[kFlameCheckMaxPerMission][16] = {};
+        static int s_FlameCheckSeenCount = 0;
+
+        void ResetEngineFlameRouteChecks()
+        {
+            s_FlameCheckSeenCount = 0;
+        }
+
+        static bool TryReadManagerTextureHandle(const void* manager, int& out)
+        {
+            out = 0;
+            if (!manager)
+                return false;
+            __try
+            {
+                out = *reinterpret_cast<const int*>(
+                    reinterpret_cast<const uint8_t*>(manager) + kEngineFlameFlameTextureOffset);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Live name of sprite `handle`: HudSpriteNameTable + handle*0x20,
+        // bounded by HudSpriteNameCount. These are the table and count
+        // EngineFlame::ResolveTexture (0x0068BED0) walks: its body reads the
+        // count from 0x00920F00 and indexes 0x00920F08 + index*0x20.
+        static bool TryReadLiveSpriteName(int handle, char (&out)[33], bool& outInRange)
+        {
+            out[0] = '\0';
+            outInRange = false;
+            const uint32_t countAddress = HookEngine::EngineAddress("HudSpriteNameCount");
+            const uint32_t tableAddress = HookEngine::EngineAddress("HudSpriteNameTable");
+            if (!countAddress || !tableAddress)
+                return false;
+            __try
+            {
+                const uint32_t count = *reinterpret_cast<const uint32_t*>(countAddress);
+                if (count == 0 || count > 4096)
+                    return false;
+                if (handle <= 0 || static_cast<uint32_t>(handle) >= count)
+                    return true;
+                std::memcpy(out, reinterpret_cast<const char*>(tableAddress) + handle * 0x20, 0x20);
+                out[32] = '\0';
+                outInRange = true;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                out[0] = '\0';
+                return false;
+            }
+        }
+
+        static int QuietResolveSpriteHandle(const char* name)
+        {
+            BzrString textureName = {};
+            BzrStringInitEmpty(&textureName);
+            BzrStringAssign(&textureName, name, std::strlen(name));
+            const int handle = g_BzrFn_EngineFlameResolveTexture(&textureName);
+            BzrStringFree(&textureName);
+            return handle;
+        }
+
+        static int* GetEngineFlameTextureSlot(int color, unsigned char*& primary, unsigned char*& secondary,
+            const wchar_t*& name)
+        {
+            switch (color)
+            {
+            case kEngineFlameColorBlue:
+                primary = g_EngineFlamePrimaryBlue; secondary = g_EngineFlameSecondaryBlue; name = L"blue";
+                return &g_EngineFlamePrimaryBlueTexture;
+            case kEngineFlameColorRed:
+                primary = g_EngineFlamePrimaryRed; secondary = g_EngineFlameSecondaryRed; name = L"red";
+                return &g_EngineFlamePrimaryRedTexture;
+            case kEngineFlameColorGreen:
+                primary = g_EngineFlamePrimaryGreen; secondary = g_EngineFlameSecondaryGreen; name = L"green";
+                return &g_EngineFlamePrimaryGreenTexture;
+            case kEngineFlameColorOrange:
+                primary = g_EngineFlamePrimaryOrange; secondary = g_EngineFlameSecondaryOrange; name = L"orange";
+                return &g_EngineFlamePrimaryOrangeTexture;
+            case kEngineFlameColorBlackDog:
+                primary = g_EngineFlamePrimaryBlackDog; secondary = g_EngineFlameSecondaryBlackDog;
+                name = L"Black Dog blood-red";
+                return &g_EngineFlamePrimaryBlackDogTexture;
+            }
+            return nullptr;
+        }
+
+        // Validate-on-use behind the mission-seam reset (#1124): at most once
+        // per flame frame per colour, check the cached handle still names the
+        // sprite it was resolved from. A stale handle is re-resolved; with no
+        // candidate (or one the table still names differently) the colour goes
+        // to the stock manager until the next ResetEngineFlameTextureVariants.
+        static void ValidateEngineFlameTexture(int color)
+        {
+            unsigned char* primary = nullptr;
+            unsigned char* secondary = nullptr;
+            const wchar_t* colorName = nullptr;
+            int* texture = GetEngineFlameTextureSlot(color, primary, secondary, colorName);
+            if (!texture || *texture == 0 || !g_EngineFlameTextureNames[color] ||
+                g_EngineFlameTextureCheckedFrame[color] == g_EngineFlameFrameSerial ||
+                !g_BzrFn_EngineFlameResolveTexture)
+                return;
+            g_EngineFlameTextureCheckedFrame[color] = g_EngineFlameFrameSerial;
+
+            char live[33] = {};
+            bool inRange = false;
+            if (!TryReadLiveSpriteName(*texture, live, inRange))
+            {
+                if (!g_LoggedEngineFlameTableUnreadable)
+                {
+                    Log(L"[FLAME] Sprite table unreadable; keeping cached engine flame handles unvalidated\n");
+                    g_LoggedEngineFlameTableUnreadable = true;
+                }
+                return;
+            }
+            const char* recorded = g_EngineFlameTextureNames[color];
+            if (!EngineFlameColor::FlameHandleStale(true, inRange ? live : nullptr, recorded))
+                return;
+
+            size_t count = 0;
+            const char* const* candidates = EngineFlameColor::CandidateNames(color, count);
+            int handle = 0;
+            const char* name = nullptr;
+            for (size_t i = 0; i < count && handle == 0; ++i)
+            {
+                handle = QuietResolveSpriteHandle(candidates[i]);
+                name = candidates[i];
+            }
+            // A fresh handle the table still names differently would flap
+            // every frame; treat it like no candidate.
+            char resolved[33] = {};
+            bool resolvedInRange = false;
+            if (handle != 0 && EngineFlameColor::FlameHandleStale(
+                    TryReadLiveSpriteName(handle, resolved, resolvedInRange),
+                    resolvedInRange ? resolved : nullptr, name))
+                handle = 0;
+
+            if (handle != 0)
+                Log(L"[FLAME] Stale %ls handle 0x%08X named '%hs' expected '%hs' -> re-resolved 0x%08X\n",
+                    colorName, static_cast<uint32_t>(*texture), inRange ? live : "<out-of-range>", recorded,
+                    static_cast<uint32_t>(handle));
+            else
+                Log(L"[FLAME] Stale %ls handle 0x%08X named '%hs' expected '%hs' -> stock\n",
+                    colorName, static_cast<uint32_t>(*texture), inRange ? live : "<out-of-range>", recorded);
+
+            *texture = handle;
+            g_EngineFlameTextureNames[color] = handle != 0 ? name : nullptr;
+            if (handle == 0)
+                return;
+            SetEngineFlameTexture(primary, handle);
+            SetEngineFlameTexture(secondary, handle);
+            const int channel = color == kEngineFlameColorRed ? 0
+                : color == kEngineFlameColorGreen ? 1
+                : color == kEngineFlameColorBlue ? 2 : -1;
+            if (channel >= 0)
+                for (const auto& entry : g_RgbFlameVariants)
+                {
+                    SetEngineFlameTexture(entry.second->primary[channel].bytes, handle);
+                    SetEngineFlameTexture(entry.second->secondary[channel].bytes, handle);
+                }
+        }
+
+        static void CheckEngineFlameRoute(const EngineFlameRoute& route, void* originalManager,
+            void* selectedManager)
+        {
+            if (!route.valid || !ShouldAssertJetFlames())
+                return;
+            for (int i = 0; i < s_FlameCheckSeenCount; ++i)
+                if (strcmp(s_FlameCheckSeenOdf[i], route.odf) == 0)
+                    return;
+            if (s_FlameCheckSeenCount >= kFlameCheckMaxPerMission)
+                return;
+            strncpy_s(s_FlameCheckSeenOdf[s_FlameCheckSeenCount], route.odf, _TRUNCATE);
+            ++s_FlameCheckSeenCount;
+
+            const char* odfText = route.odf[0] ? route.odf : "<none>";
+            const char factionText = route.faction ? route.faction : '?';
+            int handle = 0;
+            char sprite[33] = {};
+            bool inRange = false;
+            const char* unavailable = nullptr;
+            if (!g_BzrFn_EngineFlameResolveTexture)
+                unavailable = "resolve-texture-unbound";
+            else if (!TryReadManagerTextureHandle(selectedManager, handle))
+                unavailable = "manager-unreadable";
+            else if (!TryReadLiveSpriteName(handle, sprite, inRange))
+                unavailable = "sprite-table-unbound-or-unreadable";
+            if (unavailable)
+            {
+                Log(L"[FLAME-CHECK] unavailable odf=%hs faction=%c final=%d reason=%hs result=FAIL\n",
+                    odfText, factionText, route.color, unavailable);
+                return;
+            }
+
+            EngineFlameColor::FlameCheck check;
+            check.finalColor = route.color;
+            check.exuColor = route.exuColor;
+            check.odfColor = route.odfColor;
+            check.factionEnabled = g_JetFlamesEnabled;
+            check.faction = route.faction;
+            check.usedStockManager = selectedManager == originalManager;
+            check.sprite = inRange ? sprite : nullptr;
+            if (route.color != kEngineFlameColorDefault)
+            {
+                size_t count = 0;
+                const char* const* candidates = EngineFlameColor::CandidateNames(route.color, count);
+                for (size_t i = 0; i < count && !check.expected; ++i)
+                    if (QuietResolveSpriteHandle(candidates[i]) != 0)
+                        check.expected = candidates[i];
+            }
+            const bool ok = EngineFlameColor::FlameCheckPasses(check);
+            Log(L"[FLAME-CHECK] odf=%hs faction=%c final=%d handle=0x%08X sprite=%hs expected=%hs result=%hs\n",
+                odfText, factionText, route.color, static_cast<uint32_t>(handle),
+                inRange ? sprite : "<out-of-range>",
+                check.expected ? check.expected : "stock",
+                ok ? "ok" : "FAIL");
         }
     }
 
@@ -1057,7 +1320,9 @@ namespace BZROpenShim
 
         const float scale = *reinterpret_cast<const float*>(&scaleBits);
         void* extra[2] = {};
-        void* selectedManager = SelectEngineFlameManager(managerPtr, craftPtr, extra);
+        EngineFlameRoute route;
+        void* selectedManager = SelectEngineFlameManager(managerPtr, craftPtr, extra, route);
+        CheckEngineFlameRoute(route, managerPtr, selectedManager);
         g_BzrFn_EngineFlameAddFlame(selectedManager, transform, scale);
         for (void* manager : extra)
             if (manager)
@@ -1071,6 +1336,10 @@ namespace BZROpenShim
 
         EnsureEngineFlameVariantsInitialized();
         g_BzrFn_EngineFlameControl(thisPtr);
+        // Control rewinds the primary's flame queue once per frame, so this
+        // serial is the frame gate for ValidateEngineFlameTexture.
+        if (thisPtr == GetEngineFlamePrimary())
+            ++g_EngineFlameFrameSerial;
 
         if (thisPtr == GetEngineFlamePrimary())
         {

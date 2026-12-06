@@ -10,4 +10,6 @@ namespace BZROpenShim::HudFeedback
     void ResetMission() noexcept;
     Settings PreviewSettings(); // copied appearance; does not publish game events
     DamageIndicatorSettings PreviewDamageSettings();
+    // The four DamageAlloc entry adapters are installed (any thread).
+    bool DamageEntryReady();
 }

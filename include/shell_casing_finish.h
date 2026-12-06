@@ -98,7 +98,11 @@ namespace BZROpenShim::ShellCasings
 
     inline std::string FinishMaterialScript()
     {
-        std::string script = std::string(kFinishMarker) + " v2 (generated; do not edit).\n";
+        std::string script = std::string(kFinishMarker) + " v3 (generated; do not edit).\n"
+            // Without this import the script only compiles when it is parsed
+            // after BZBase.material, and Ogre logs "parent material BZBase
+            // not found". Same as rally_beacon_assets.h.
+            "import * from \"BZBase.material\"\n\n";
         for (const auto* name : {"openshim_casing_brass", "openshim_casing_rim"})
             script += std::string("material ") + name + " : BZBase\n{\n"
                 "    set_texture_alias DiffuseMap " + kFinishDiffuse + "\n"

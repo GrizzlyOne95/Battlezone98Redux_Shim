@@ -60,9 +60,9 @@
 
 namespace BZROpenShim::ScreenFlash
 {
-    inline constexpr unsigned long kInstanceAddr = 0x0097838Cul;
-    inline constexpr unsigned long kAddFlashAddr = 0x0049B4C0ul;
-    inline constexpr unsigned long kAddColorFlashAddr = 0x0049B430ul;
+    // The instance and both methods are patches.json engine_addresses rows
+    // ScreenFlashInstance / ScreenFlashAddFlash / ScreenFlashAddColorFlash;
+    // each call site's operand address is its patches.json globals entry.
     // ScreenFlash::pending, the float AddFlash accumulates into.
     inline constexpr unsigned long kPendingOffset = 0x28ul;
 
@@ -82,17 +82,16 @@ namespace BZROpenShim::ScreenFlash
     struct CallSite
     {
         const char* patchName;
-        unsigned long opcodeAddr;
-        unsigned long callee;
+        // Explosion sites call AddFlash; damage sites call AddColorFlash.
         Effect effect;
     };
 
     inline constexpr CallSite kCallSites[] = {
-        { "Explosion Screen Flash Hook 1/2", 0x0047F605ul, kAddFlashAddr, Effect::Explosion },
-        { "Explosion Screen Flash Hook 2/2", 0x004AD2C2ul, kAddFlashAddr, Effect::Explosion },
-        { "Damage Screen Flash Hook 1/3", 0x004AA6FBul, kAddColorFlashAddr, Effect::Damage },
-        { "Damage Screen Flash Hook 2/3", 0x004AB278ul, kAddColorFlashAddr, Effect::Damage },
-        { "Damage Screen Flash Hook 3/3", 0x005A0D57ul, kAddColorFlashAddr, Effect::Damage },
+        { "Explosion Screen Flash Hook 1/2", Effect::Explosion },
+        { "Explosion Screen Flash Hook 2/2", Effect::Explosion },
+        { "Damage Screen Flash Hook 1/3", Effect::Damage },
+        { "Damage Screen Flash Hook 2/3", Effect::Damage },
+        { "Damage Screen Flash Hook 3/3", Effect::Damage },
     };
     inline constexpr unsigned long kCallSiteCount =
         static_cast<unsigned long>(sizeof(kCallSites) / sizeof(kCallSites[0]));
@@ -147,9 +146,10 @@ namespace BZROpenShim::ScreenFlash
     // Drops the latch and re-reads; the thunks sample the mode on every call.
     void ReloadConfig();
 
-    // Instruction-anchored check that kCallSites[site] is still
+    // Instruction-anchored check that the call whose rel32 operand sits at
+    // operandAddr (kCallSites[site]'s patches.json address) is still
     // mov ecx, ScreenFlash / call <expected method>.
-    bool VerifyCallSite(unsigned long site, int maxAttempts, unsigned delayMs);
+    bool VerifyCallSite(unsigned long site, unsigned long operandAddr, int maxAttempts, unsigned delayMs);
     void* ThunkAddress(unsigned long site);
-    void SetPatchInstalled(unsigned long site);
+    void SetPatchInstalled(unsigned long site, unsigned long operandAddr);
 }

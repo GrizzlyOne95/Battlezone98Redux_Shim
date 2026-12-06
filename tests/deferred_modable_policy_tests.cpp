@@ -1,6 +1,8 @@
 #include "deferred_modable_policy.h"
+#include "modable_rebuild_phases.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "test_check.h"
 
@@ -141,6 +143,56 @@ namespace
         CHECK(!s.pendingMission);
         CHECK(!BeginMissionMount(s));
     }
+
+    void TestRebuildPhasesSplitInit()
+    {
+        RebuildPhases ph;
+        ph.listened = true;
+        ph.preMs = 2;
+        ph.clearMs = 30;
+        ph.initStart = 100;
+        ph.OnScriptingStarted(140);
+        ph.OnScriptStart(140, "a.material");
+        ph.OnScriptEnd(150, false);
+        ph.OnScriptStart(150, "B.PROGRAM");
+        ph.OnScriptEnd(155, false);
+        ph.OnScriptStart(155, "font.fontdef");
+        ph.OnScriptEnd(175, false);
+        ph.OnScriptStart(175, "skip.material");
+        ph.OnScriptEnd(400, true);  // skipped: not a parse
+        ph.OnScriptingEnded(400);
+        ph.initEnd = 420;
+        ph.postMs = 4;
+        ph.created = 7;
+        ph.removed = 5;
+        CHECK(ph.scripts == 3);
+        CHECK(ph.materialMs == 15 && ph.otherMs == 20);
+        CHECK(ph.slowestMs == 20 && std::strcmp(ph.slowest, "font.fontdef") == 0);
+        CHECK(ph.InitMs() == 320);
+        char out[320];
+        ph.Format(out, sizeof(out));
+        CHECK(std::strcmp(out, " (pre 2, clear 30 [5 removed], init 320 = list 40 + parse 260 [3 scripts: material 15, "
+                               "other 20; slowest font.fontdef 20] + declare 20 [7 created], post 4 ms)") == 0);
+    }
+
+    void TestRebuildPhasesWithoutScriptingEvents()
+    {
+        RebuildPhases ph;
+        ph.preMs = 1;
+        ph.clearMs = 2;
+        ph.initStart = 10;
+        ph.initEnd = 60;
+        ph.postMs = 3;
+        char out[320];
+        ph.Format(out, sizeof(out));
+        CHECK(std::strcmp(out, " (pre 1, clear 2, init 50, post 3 ms)") == 0);
+        ph.listened = true;
+        ph.Format(out, sizeof(out));
+        CHECK(std::strcmp(out, " (pre 1, clear 2, init 50, post 3 ms; no scripting events)") == 0);
+        // An end without a start is ignored.
+        ph.OnScriptEnd(70, false);
+        CHECK(ph.scripts == 0);
+    }
 }
 
 int main()
@@ -156,6 +208,8 @@ int main()
     TestBackThenEnterAnotherCampaign();
     TestUnpairedShellGateClearsDeferredEnter();
     TestBackWithGroupNotMainClearsDeferredEnter();
+    TestRebuildPhasesSplitInit();
+    TestRebuildPhasesWithoutScriptingEvents();
     if (OpenShimTest::FailureCount() == 0)
         std::printf("deferred_modable_policy_tests: all passed\n");
     return OpenShimTest::ExitCode();

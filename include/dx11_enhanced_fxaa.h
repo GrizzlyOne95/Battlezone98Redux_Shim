@@ -42,6 +42,11 @@ namespace BZROpenShim
     // implementation watches only RenderSystem_Direct3D11.dll; DX9 is untouched.
     void InitializeDx11EnhancedFxaa();
 
+    // True while the FXAA scene listener is registered and FXAA is on, so it
+    // runs the world/HUD seam passes that follow FXAA (cinematic look).
+    // Render thread.
+    bool Dx11EnhancedFxaaScenePassArmed();
+
     // Stops the short-lived renderer-discovery worker. Installed COM/IAT hooks
     // remain process-lifetime and become pass-through once shutdown is set.
     void ShutdownDx11EnhancedFxaa();

@@ -13,6 +13,7 @@
 #include <Windows.h>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <unordered_map>
 
 namespace BZROpenShim::Hooks
@@ -67,11 +68,13 @@ namespace BZROpenShim::Hooks
         constexpr float kDefendTrackMaxAgeSeconds = 0.5f;
         constexpr size_t kDefendTrackLimit = 256;
 
-        // Follow constant: operand of the movss at 0x005833CA. Stock points at
-        // [0x008A2E20] (15625.0), Formation rules at [0x008A2498] (0.0).
+        // Follow constant: operand of the movss at AiFollowRangeConstantSite.
+        // Stock points at AiFollowStockConstant (15625.0), Formation rules at
+        // AiFollowFormationConstant (0.0); both operands are built from those
+        // data rows when the site binds.
         constexpr uint32_t kFollowOperandOffset = 4;
-        constexpr uint8_t kFollowStockBytes[4] = { 0x20, 0x2E, 0x8A, 0x00 };
-        constexpr uint8_t kFollowFormationBytes[4] = { 0x98, 0x24, 0x8A, 0x00 };
+        uint8_t g_FollowStockBytes[4] = {};
+        uint8_t g_FollowFormationBytes[4] = {};
 
         uint32_t g_FollowInsnAddr = 0; // the movss; its operand is at +4
         uint32_t g_FollowSiteAddr = 0;
@@ -270,8 +273,8 @@ namespace BZROpenShim::Hooks
 
             if (want)
             {
-                if (!ExpectedBytesMatchAt(g_FollowSiteAddr, kFollowStockBytes,
-                                          sizeof(kFollowStockBytes)))
+                if (!ExpectedBytesMatchAt(g_FollowSiteAddr, g_FollowStockBytes,
+                                          sizeof(g_FollowStockBytes)))
                 {
                     if (!g_FollowRefusalLogged)
                     {
@@ -281,8 +284,8 @@ namespace BZROpenShim::Hooks
                     }
                     return false;
                 }
-                if (!WritePatchBytes(g_FollowSiteAddr, kFollowFormationBytes,
-                                     sizeof(kFollowFormationBytes)))
+                if (!WritePatchBytes(g_FollowSiteAddr, g_FollowFormationBytes,
+                                     sizeof(g_FollowFormationBytes)))
                 {
                     if (!g_FollowRefusalLogged)
                     {
@@ -297,10 +300,10 @@ namespace BZROpenShim::Hooks
                 return true;
             }
 
-            if (ExpectedBytesMatchAt(g_FollowSiteAddr, kFollowFormationBytes,
-                                     sizeof(kFollowFormationBytes)) &&
-                !WritePatchBytes(g_FollowSiteAddr, kFollowStockBytes,
-                                 sizeof(kFollowStockBytes)))
+            if (ExpectedBytesMatchAt(g_FollowSiteAddr, g_FollowFormationBytes,
+                                     sizeof(g_FollowFormationBytes)) &&
+                !WritePatchBytes(g_FollowSiteAddr, g_FollowStockBytes,
+                                 sizeof(g_FollowStockBytes)))
             {
                 Log(L"[AIORDERS] Failed restoring follow range site 0x%08X\n",
                     g_FollowSiteAddr);
@@ -569,12 +572,19 @@ namespace BZROpenShim::Hooks
         if (!s_followTried)
         {
             s_followTried = true;
+            uint32_t stockConst = 0, formationConst = 0;
             const HookEngine::EngineRow rows[] = {
                 { "AiFollowRangeConstantSite", &g_FollowInsnAddr },
+                { "AiFollowStockConstant", &stockConst },
+                { "AiFollowFormationConstant", &formationConst },
             };
             g_FollowBound = HookEngine::BindEngineRows("AI Follow as Formation", rows);
             if (g_FollowBound)
+            {
                 g_FollowSiteAddr = g_FollowInsnAddr + kFollowOperandOffset;
+                memcpy(g_FollowStockBytes, &stockConst, sizeof(g_FollowStockBytes));
+                memcpy(g_FollowFormationBytes, &formationConst, sizeof(g_FollowFormationBytes));
+            }
         }
 
         if (!s_defendTried)

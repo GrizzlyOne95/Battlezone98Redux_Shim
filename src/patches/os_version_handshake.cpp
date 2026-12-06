@@ -2,11 +2,12 @@
 // all-OpenShim features can tell when every player in a network game runs the
 // same OpenShim version.
 //
-// Wire: one 8-byte 'O','V' message (os_version_handshake_policy.h) broadcast
-// through Net::BroadcastSend(buf, 8, 1, 1), the reliable broadcast the Lua Send
+// Wire: one 13-byte 'O','V' message (os_version_handshake_policy.h: the 8-byte
+// base plus the match-modifier field) broadcast through
+// Net::BroadcastSend(buf, 13, 1, 1), the reliable broadcast the Lua Send
 // binding and mp_mission_end_sync.cpp use. Sent when this machine enters a
 // network game and every 2 s for 30 s after any change in the session's player
-// count (late joiners), then not at all.
+// count (late joiners) or in the announced content, then not at all.
 //
 // Stock peers. Net::Receive 0x00570500 (decompile FUN_00570500-00570500.c)
 // routes a message whose first byte is '_' to the Lua path (:80) and otherwise
@@ -33,6 +34,7 @@
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
 #include "hook_engine.h"
+#include "lobby_team_commands.h"
 #include "net_tag_dispatch.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -40,6 +42,8 @@
 #include <Windows.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 namespace BZROpenShim
 {
@@ -81,6 +85,19 @@ namespace BZROpenShim
             std::atomic<bool> g_AllMatch{ false };
             std::atomic<bool> g_GateLift{ false };
             std::atomic<bool> g_IsHostSnapshot{ false };
+
+            // Match-modifier state to announce: (scrap << 16) | damage, 0 =
+            // not active (a valid value is never 0).
+            std::atomic<uint32_t> g_LocalMods{ 0 };
+            uint8_t g_LastSent[kPacketLenWithMods] = {};
+            bool g_HaveLastSent = false;
+
+            // The remote ids of the last Tick, for QueryMatchMods (under
+            // g_Lock), and the peer-set generation.
+            uint16_t g_LastIds[kMaxPeers] = {};
+            std::size_t g_LastCount = 0;
+            bool g_LastNetGame = false;
+            uint32_t g_PeerSetGen = 0;
 
             // Change-only log state.
             // Start at the out-of-game state so menus and single player stay
@@ -134,9 +151,9 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             }
 
-            char SafeSend(const uint8_t* packet)
+            char SafeSend(const uint8_t* packet, unsigned len)
             {
-                __try { return g_Send(packet, kPacketLen, 1, 1); }
+                __try { return g_Send(packet, len, 1, 1); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
             }
 
@@ -182,6 +199,78 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Info, kComponent, "peers=%u matched=%u all=%d lift=%d host=%d",
                              r.peers, r.matched, g_LoggedAll, g_LoggedLift, isHost ? 1 : 0);
                 }
+            }
+
+            // Per-peer status for the log. state: 0 no OpenShim message,
+            // 1 other build (hash kept), 2 matched.
+            struct PeerStatus
+            {
+                uint16_t id = 0;
+                uint8_t state = 0;
+                uint32_t hash = 0;
+            };
+            PeerStatus g_LoggedStatus[kMaxPeers];
+            std::size_t g_LoggedStatusCount = 0;
+            bool g_LoggedStatusValid = false;
+
+            // Game thread, after Publish. Logs one line per remote peer, only
+            // when any peer's id/status changed since the last such log.
+            void LogPeerStatuses(const PeerStatus* st, std::size_t n)
+            {
+                bool same = g_LoggedStatusValid && n == g_LoggedStatusCount;
+                for (std::size_t i = 0; same && i < n; ++i)
+                    same = st[i].id == g_LoggedStatus[i].id && st[i].state == g_LoggedStatus[i].state &&
+                           st[i].hash == g_LoggedStatus[i].hash;
+                if (same)
+                    return;
+                g_LoggedStatusValid = true;
+                g_LoggedStatusCount = n;
+                for (std::size_t i = 0; i < n; ++i)
+                    g_LoggedStatus[i] = st[i];
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    char name[64] = {};
+                    if (!LobbyNameForMiniId(st[i].id, name, sizeof(name)))
+                        std::snprintf(name, sizeof(name), "?");
+                    if (st[i].state == 2)
+                        LogShimA(LogLevel::Info, kComponent, "peer id=%u name=\"%s\": matched (build %08X)",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash);
+                    else if (st[i].state == 1)
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "peer id=%u name=\"%s\": OpenShim build %08X (mismatch, ours %08X)",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash, g_LocalHash);
+                    else
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "peer id=%u name=\"%s\": no OpenShim message received (stock game or older OpenShim)",
+                                 static_cast<unsigned>(st[i].id), name);
+                }
+            }
+
+            bool SameIdSet(const uint16_t* a, std::size_t na, const uint16_t* b, std::size_t nb)
+            {
+                if (na != nb)
+                    return false;
+                for (std::size_t i = 0; i < na; ++i)
+                {
+                    bool found = false;
+                    for (std::size_t j = 0; j < nb && !found; ++j)
+                        found = a[i] == b[j];
+                    if (!found)
+                        return false;
+                }
+                return true;
+            }
+
+            // Under g_Lock. Bumps the generation when the remote set changes
+            // or a network game starts.
+            void StoreIds(bool netGame, const uint16_t* ids, std::size_t n)
+            {
+                if (netGame != g_LastNetGame || !SameIdSet(ids, n, g_LastIds, g_LastCount))
+                    ++g_PeerSetGen;
+                g_LastNetGame = netGame;
+                g_LastCount = n;
+                for (std::size_t i = 0; i < n; ++i)
+                    g_LastIds[i] = ids[i];
             }
 
             // Registered with NetTagDispatch. Our tag is always consumed;
@@ -276,7 +365,10 @@ namespace BZROpenShim
                     g_WasNetGame = false;
                     AcquireSRWLockExclusive(&g_Lock);
                     g_Table.Clear();
+                    StoreIds(false, nullptr, 0);
                     ReleaseSRWLockExclusive(&g_Lock);
+                    g_HaveLastSent = false;
+                    g_LoggedStatusValid = false;
                 }
                 Publish(MatchResult{}, false, false);
                 return;
@@ -299,19 +391,35 @@ namespace BZROpenShim
                         hostId = ids[i];
             }
 
+            const uint32_t mods = g_LocalMods.load(std::memory_order_acquire);
+            uint8_t packet[kPacketLenWithMods] = {};
+            EncodePacketWithMods(g_LocalHash, LocalFlags(isHost, g_IniLift), mods != 0,
+                                 static_cast<uint16_t>(mods >> 16), static_cast<uint16_t>(mods & 0xFFFF), packet);
+            if (g_HaveLastSent && std::memcmp(packet, g_LastSent, sizeof(packet)) != 0)
+                g_Schedule.Restart(); // e.g. the match-modifier state changed
             if (g_Schedule.Tick(n, now))
             {
-                uint8_t packet[kPacketLen] = {};
-                EncodePacket(g_LocalHash, LocalFlags(isHost, g_IniLift), packet);
-                SafeSend(packet);
+                SafeSend(packet, kPacketLenWithMods);
+                std::memcpy(g_LastSent, packet, sizeof(packet));
+                g_HaveLastSent = true;
             }
 
             AcquireSRWLockExclusive(&g_Lock);
             g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
+            StoreIds(true, ids, static_cast<std::size_t>(n));
             const MatchResult r = g_Table.Evaluate(true, g_LocalHash, ids, static_cast<std::size_t>(n), hostId);
+            PeerStatus status[kMaxPeers];
+            for (int i = 0; i < n; ++i)
+            {
+                const Announcement* a = g_Table.Find(ids[i]);
+                status[i].id = ids[i];
+                status[i].hash = a ? a->versionHash : 0;
+                status[i].state = !a ? 0 : (a->versionHash == g_LocalHash ? 2 : 1);
+            }
             ReleaseSRWLockExclusive(&g_Lock);
 
             Publish(r, isHost, GateLiftActive(r.all, isHost, g_IniLift, r.hostLift));
+            LogPeerStatuses(status, static_cast<std::size_t>(n));
         }
 
         bool AllPeersMatchOpenShim()
@@ -327,6 +435,34 @@ namespace BZROpenShim
         bool LocalIsSessionHost()
         {
             return g_IsHostSnapshot.load(std::memory_order_acquire);
+        }
+
+        void SetLocalMatchMods(bool active, int scrapCenti, int damageCenti)
+        {
+            const bool valid = scrapCenti > 0 && scrapCenti <= 0xFFFF && damageCenti > 0 && damageCenti <= 0xFFFF;
+            const uint32_t packed = (active && valid)
+                ? (static_cast<uint32_t>(scrapCenti) << 16) | static_cast<uint32_t>(damageCenti)
+                : 0u;
+            g_LocalMods.store(packed, std::memory_order_release);
+        }
+
+        MatchModsView QueryMatchMods(int scrapCenti, int damageCenti)
+        {
+            MatchModsView v;
+            if (!g_Installed)
+                return v; // no handshake: never a confirmed network game
+            const bool valid = scrapCenti > 0 && scrapCenti <= 0xFFFF && damageCenti > 0 && damageCenti <= 0xFFFF;
+            AcquireSRWLockShared(&g_Lock);
+            v.netGame = g_LastNetGame;
+            v.peerSetGen = g_PeerSetGen;
+            if (valid)
+                v.agreement = g_Table.EvaluateMods(g_LastNetGame, g_LocalHash, g_LastIds, g_LastCount,
+                                                   static_cast<uint16_t>(scrapCenti),
+                                                   static_cast<uint16_t>(damageCenti));
+            else
+                v.agreement.reason = ModsReason::OtherValues;
+            ReleaseSRWLockShared(&g_Lock);
+            return v;
         }
     }
 }

@@ -149,6 +149,7 @@
 //
 // Every engine address is a named row in scripts/patches.json.
 
+#include "career_accuracy.h"
 #include "splinter_payload_local.h"
 #include "splinter_payload_local_install.h"
 
@@ -334,7 +335,12 @@ namespace BZROpenShim
             void* __fastcall PayloadBuildHook(void* ordnanceClass, void* /*edx*/, void* matrix,
                                               void* ownerObj76)
             {
-                void* payload = g_Factory(ordnanceClass, matrix, ownerObj76);
+                void* payload = nullptr;
+                {
+                    // A payload is the splinter's child, not a new shot.
+                    CareerAccuracy::ChildOrdnanceScope child;
+                    payload = g_Factory(ordnanceClass, matrix, ownerObj76);
+                }
                 // Off the net the owner-only branches send nothing.
                 if (payload && IsNetGame())
                     RecordIfPayloadClass(payload);

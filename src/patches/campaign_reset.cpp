@@ -539,5 +539,25 @@ namespace BZROpenShim
             g_GaveUp = false;
             Log(L"[CAMPRESET] installed (stock campaign screens, shell screen 0x%X)\n", Shell::kCampaignResetScreenId);
         }
+
+        uint32_t CampaignResetStressScreen(const char*& why)
+        {
+            why = nullptr;
+            if (!g_Active || !ShouldEnable())
+            {
+                why = "campaign reset is not installed";
+                return 0;
+            }
+            for (const KeyRow& row : g_Keys)
+            {
+                const Policy::StockCampaign* campaign = Policy::FindByScreenId(row.screenId);
+                uint32_t key = 0;
+                Policy::Progress progress{};
+                if (campaign && CurrentProgress(*campaign, key, progress) && Policy::HasProgress(progress))
+                    return row.screenId;
+            }
+            why = "no stock campaign has progress to reset";
+            return 0;
+        }
     }
 }

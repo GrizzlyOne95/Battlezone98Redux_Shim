@@ -1,0 +1,87 @@
+# Bare engine-address literals allowed in src/ and include/ (one file:literal per line).
+# Checked by scripts/check_engine_literals.py (CTest engine_literal_ratchet).
+# Do not add entries: move the address into scripts/patches.json and bind it with
+# HookEngine::BindEngineRows / ResolveNamedAddress. Remove entries as literals go
+# (python -I scripts/check_engine_literals.py --write).
+# file:bytes:0xVALUE = 4 bytes of a byte-literal initializer that spell an in-image
+# value (a push imm32/disp32 in a guard or signature, or a coincidental byte run).
+# file:rva:0xVALUE = an offset added to a module/image base (an RVA).
+# A trailing `# comment` on an entry says why it stays; --write keeps it.
+include/lua_send_length.h:bytes:0x0108548D  # coincidental: opcode/modrm/disp bytes, not an operand
+include/lua_send_length.h:bytes:0x01C18308  # coincidental: opcode/modrm/disp bytes, not an operand
+include/lua_send_length.h:bytes:0x028B0855  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x0095048B  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00B53C8B  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E18114  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E80875  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E85008  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E85108  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E85208  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E8CF8B  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00E8FC4D  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x00FC7D83  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x01B808C4  # coincidental: opcode/modrm/disp bytes, not an operand
+include/objective_objects_fix.h:bytes:0x0200E181  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+include/objective_objects_fix.h:bytes:0x021540F6  # coincidental: opcode/modrm/disp bytes, not an operand
+include/patches.h:0x00868300  # fallback behind patches.json static_pointers
+include/patches.h:bytes:0x00BCB883  # coincidental: cmp [eax+disp],0 opcode and displacement
+include/patches.h:bytes:0x01818868  # coincidental: push 68 opcode plus imm 0x00018188 (a flag value)
+include/splinter_payload_local.h:bytes:0x00441F0F  # coincidental: nop encoding 0F 1F 44 00
+include/splinter_payload_local.h:bytes:0x008081C7  # coincidental: mov [ecx+disp],imm opcode and displacement
+src/engine/patcher.cpp:0x004F92F1  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x004F935C  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x005D4260  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0062491F  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00625052  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0073E748  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0073F435  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00742560  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00743C30  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00766C52  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0078B45F  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00798BE6  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007A3130  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007A3BD0  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007A691A  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007CAFA0  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007CB500  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007CB540  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007D0A35  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x007D3360  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x008EAAA8  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x00915594  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0091559C  # fallback behind patches.json static_pointers
+src/engine/patcher.cpp:0x0094555C  # fallback behind patches.json static_pointers
+src/patches/autosave.cpp:bytes:0x0094EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/autosave.cpp:bytes:0x01FF45C6  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/bzr_options_ui.cpp:bytes:0x0154EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/chunk_proxy_render.cpp:bytes:0x00A8EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/chunk_proxy_render.cpp:bytes:0x00B8EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/cli_multiparam_parser.cpp:bytes:0x0064252C  # coincidental: string bytes
+src/patches/daywrecker_defence.cpp:bytes:0x0198EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/deferred_modable_rebuild.cpp:bytes:0x008C81C7  # coincidental: mov [ecx+disp],imm opcode and displacement
+src/patches/diag_mpauth_trace.cpp:bytes:0x0150EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/diag_mpauth_trace.cpp:bytes:0x0160EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/dx11_colorspace_diagnostic.cpp:bytes:0x00C285BF  # coincidental: GUID data
+src/patches/dynamic_alloc_guard.cpp:bytes:0x01D48139  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/global_cr_assets.cpp:bytes:0x01F445C7  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/mesh_impact.cpp:bytes:0x00ACEC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/mod_subfolders.cpp:bytes:0x00FC45C7  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/mru_class.cpp:bytes:0x00EC81EC  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/mru_class.cpp:bytes:0x0100EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/nan_transform_guard.cpp:bytes:0x01A8EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/net_tag_dispatch.cpp:bytes:0x0240EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/ogre_animation_profiler/observer_install.inl:bytes:0x01BCBE83  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ogre_enhanced_light_selection.cpp:bytes:0x00D4BE83  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ogre_entity_reload.cpp:bytes:0x0138898B  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ogre_entity_reload.cpp:bytes:0x014C818D  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ogre_entity_reload.cpp:bytes:0x01BC818B  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ogre_entity_reload.cpp:bytes:0x01C0BF80  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ordnance_velocity.cpp:bytes:0x01F0860F  # coincidental: jbe rel32 opcode and displacement
+src/patches/p2p_reliable_send_fix.cpp:bytes:0x00441F0F  # coincidental: nop encoding 0F 1F 44 00
+src/patches/remote_object_smoothing.cpp:bytes:0x01A8EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/shadow_far_distance_hook.cpp:bytes:0x0094EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/ui_camera_fixes.cpp:bytes:0x0090EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/ui_camera_fixes.cpp:bytes:0x0108828B  # coincidental: opcode/modrm/disp bytes, not an operand
+src/patches/ui_camera_fixes.cpp:bytes:0x0248EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address
+src/patches/weapon_presentation_native.cpp:bytes:0x00E4EC81  # coincidental: sub esp,N prologue bytes (81 EC + size), not an address

@@ -5,7 +5,15 @@
 # BZRCoopSession.ps1; dot-source it to get the functions.
 
 if (-not ('BZRWin.Native' -as [type])) {
-    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+    # Windows PowerShell 5.1 finds everything in System.Drawing; PowerShell 7
+    # (.NET Core) splits it across these reference assemblies.
+    $bzrWinRefs = if ($PSVersionTable.PSEdition -eq 'Core') {
+        Add-Type -AssemblyName System.Drawing.Common
+        $drawing = [System.Drawing.Bitmap].Assembly
+        @($drawing.Location) + @($drawing.GetReferencedAssemblies() | ForEach-Object { [Reflection.Assembly]::Load($_).Location }) +
+            @('System.Threading.Thread', 'System.Runtime.InteropServices', 'System.Collections')
+    } else { @('System.Drawing') }
+    Add-Type -ReferencedAssemblies $bzrWinRefs -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -70,11 +78,13 @@ public static class Native {
     public static void Click(IntPtr h, int x, int y) {
         Activate(h);
         // The shell's corner buttons only take a press after a hover frame.
+        // A background client can run at 8-10 fps (2026-12-06, two-PC runs), so
+        // hover and hold each span several frames or the press is never seen.
         PostMessage(h, 0x0200, IntPtr.Zero, XY(x, y));          // WM_MOUSEMOVE
-        System.Threading.Thread.Sleep(150);
+        System.Threading.Thread.Sleep(400);
         PostMessage(h, 0x0200, IntPtr.Zero, XY(x, y));
         PostMessage(h, 0x0201, (IntPtr)1, XY(x, y));            // WM_LBUTTONDOWN
-        System.Threading.Thread.Sleep(120);
+        System.Threading.Thread.Sleep(300);
         PostMessage(h, 0x0202, IntPtr.Zero, XY(x, y));          // WM_LBUTTONUP
     }
     public static void Key(IntPtr h, int vk) {

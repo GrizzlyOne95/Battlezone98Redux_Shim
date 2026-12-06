@@ -614,11 +614,11 @@ namespace BZROpenShim
 
             bool InstallOne(InlineDetour32& detour, uint32_t target, void* hook, size_t patchLen,
                             const uint8_t* expected, size_t expectedLen, void* volatile* original,
-                            const wchar_t* what)
+                            const wchar_t* what, GuardSkip skip = {})
             {
                 if (detour.trampoline)
                     return true;
-                if (InstallInlineDetour32(detour, target, hook, patchLen, expected, expectedLen, original))
+                if (InstallInlineDetour32(detour, target, hook, patchLen, expected, expectedLen, original, skip))
                     return true;
                 Log(L"[BRIEFPAGES] %ls detour failed at 0x%08X; briefing pages off\n", what, target);
                 return false;
@@ -679,10 +679,13 @@ namespace BZROpenShim
             // let it resolve (the result is cached) before the detour rewrites it.
             HookEngine::ResolveNamedAddress("PlanetVideo::MissionIntroSound");
 
-            static const uint8_t kDesLoadBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x51, 0x90, 0x84, 0x00 };
+            // The two prologues that open with `push -1 / push <SEH handler>` leave
+            // the handler address out of the guard (kSehHandlerSkip).
+            static const uint8_t kDesLoadBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
             static const uint8_t kPlayWavBytes[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x34, 0xA1 };
             static const uint8_t kOnKeyBytes[] = { 0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC, 0x83, 0x7D, 0x08, 0x1B };
-            static const uint8_t kCtorBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x53, 0xED, 0x85, 0x00 };
+            static const uint8_t kCtorBytes[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0xCC, 0xCC, 0xCC, 0xCC };
+            constexpr GuardSkip kSehHandlerSkip = { 6, 4 };
             // InstallInlineDetour32 rejects a signature longer than the stolen
             // range, so each patch length covers its whole signature and ends on
             // an instruction boundary. play-wav steals 11 so it ends after the
@@ -690,13 +693,15 @@ namespace BZROpenShim
             // The ctor goes last: capture starts only once the others are in.
             const bool ok =
                 InstallOne(g_DesLoadDetour, g_DesLoadAddr, reinterpret_cast<void*>(&DesLoadHook), 10,
-                           kDesLoadBytes, sizeof(kDesLoadBytes), &g_DesLoadOriginal, L"description loader") &&
+                           kDesLoadBytes, sizeof(kDesLoadBytes), &g_DesLoadOriginal, L"description loader",
+                           kSehHandlerSkip) &&
                 InstallOne(g_PlayWavDetour, g_PlayWavAddr, reinterpret_cast<void*>(&PlayWavHook), 11,
                            kPlayWavBytes, sizeof(kPlayWavBytes), &g_PlayWavOriginal, L"play-wav") &&
                 InstallOne(g_OnKeyDetour, g_OnKeyAddr, reinterpret_cast<void*>(&OnKeyHook), 11,
                            kOnKeyBytes, sizeof(kOnKeyBytes), &g_OnKeyOriginal, L"OnKey") &&
                 InstallOne(g_CtorDetour, g_CtorAddr, reinterpret_cast<void*>(&CtorHook), 10,
-                           kCtorBytes, sizeof(kCtorBytes), &g_CtorOriginal, L"briefing ctor");
+                           kCtorBytes, sizeof(kCtorBytes), &g_CtorOriginal, L"briefing ctor",
+                           kSehHandlerSkip);
             if (!ok)
             {
                 s_failed = true;

@@ -5,6 +5,7 @@
 // its bridge accessor, with the opt-in player-kill research trace that
 // shares the RecordDeath hooks, split out of bzr_hooks.cpp. The event
 // layer itself stays there.
+#include "career_accuracy.h"
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
@@ -1728,6 +1729,61 @@ namespace BZROpenShim
             SignalCareerFlush();
         }
 
+        // Career accuracy (career_accuracy.cpp) hands over its counts every
+        // few seconds and at session end. Engine reads here on the game
+        // thread; the file work goes to the writer like the kill counts.
+        //
+        // The mission key is resolved once per session and pinned: the
+        // session-end flush runs on the next world's first frame, when the
+        // resolver already names the next mission. Game thread only.
+        static std::string g_CareerAccuracyMissionKey;
+
+        void RecordCareerAccuracy(long fired, long hit, long snipes, bool sessionEnd)
+        {
+            if (!g_CareerStatsEnabled)
+                return;
+            std::string missionKey;
+            if (sessionEnd)
+            {
+                missionKey.swap(g_CareerAccuracyMissionKey);
+            }
+            else
+            {
+                if (g_CareerAccuracyMissionKey.empty())
+                    g_CareerAccuracyMissionKey = ResolveCareerStatsMissionKey();
+                missionKey = g_CareerAccuracyMissionKey;
+            }
+            if (fired <= 0 && hit <= 0 && snipes <= 0)
+                return;
+            const std::string profileKey = ResolveCareerStatsProfileKey();
+            if (profileKey.empty())
+                return;
+            const std::string profilePrefix = "profile." + profileKey;
+            const std::string missionPrefix =
+                missionKey.empty() ? std::string() : profilePrefix + ".mission." + missionKey;
+            AcquireSRWLockExclusive(&g_CareerStatsLock);
+            if (fired > 0)
+            {
+                QueueCareerIncrementLocked(profilePrefix + ".career.shotsFired", static_cast<int>(fired));
+                if (!missionPrefix.empty())
+                    QueueCareerIncrementLocked(missionPrefix + ".shotsFired", static_cast<int>(fired));
+            }
+            if (hit > 0)
+            {
+                QueueCareerIncrementLocked(profilePrefix + ".career.shotsHit", static_cast<int>(hit));
+                if (!missionPrefix.empty())
+                    QueueCareerIncrementLocked(missionPrefix + ".shotsHit", static_cast<int>(hit));
+            }
+            if (snipes > 0)
+            {
+                QueueCareerIncrementLocked(profilePrefix + ".career.snipes", static_cast<int>(snipes));
+                if (!missionPrefix.empty())
+                    QueueCareerIncrementLocked(missionPrefix + ".snipes", static_cast<int>(snipes));
+            }
+            ReleaseSRWLockExclusive(&g_CareerStatsLock);
+            SignalCareerFlush();
+        }
+
         // One mission play per single-player session. The multiplayer
         // equivalent is already owned by CareerStatsMpSessionThreadProc, which
         // needs its own poll because a network match can start without this
@@ -1793,12 +1849,17 @@ namespace BZROpenShim
                 ClearCareerPendingVictims();
                 g_CareerMpKillsMatched = 0;
                 g_CareerMpKillsUnmatched = 0;
+                // Pin now so a session shorter than one accuracy flush still
+                // gets its mission figures; the periodic flush re-resolves
+                // only if this comes back empty.
+                g_CareerAccuracyMissionKey = ResolveCareerStatsMissionKey();
                 if (SimEventArg(event, 0) == 0)
                     CareerRecordSinglePlayerSessionStart();
                 break;
             case OpenShimEventType::SimSessionEnded:
                 ClearCareerPendingVictims();
                 CareerLogMpKillMatching();
+                CareerAccuracy::FlushToCareer();
                 // Ended is drained on the next world's first frame; let the
                 // writer take it rather than stall that frame.
                 SignalCareerFlush();

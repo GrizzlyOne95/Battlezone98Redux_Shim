@@ -6,6 +6,7 @@
 #include "bzrnet_protocol.h"
 #include "net_reorder_core.h"
 #include "shim_log.h"
+#include "log_rate_limit.h"
 #include "engine_globals.h"
 #include "bzr_options_ui.h"
 #include "matchmaking_server.h"
@@ -3463,11 +3464,15 @@ namespace
                 const char* reason = observed == kGovColdStart
                     ? (descentArrival ? "governor collapsed onto its floor" : "cold-start trigger")
                     : (observed == govTarget ? "target restored" : "game overwrite or clamp");
-                Logf("[OpenShimNet] governor_patch: observed transition %u -> %u reason=%s heldMs=%llu",
-                    previousPoll,
-                    observed,
-                    reason,
-                    static_cast<unsigned long long>(previousHoldMs));
+                static LogRateLimit s_TransitionLog;
+                unsigned dropped = 0;
+                if (s_TransitionLog.Allow(GetTickCount64(), 10000, dropped))
+                    Logf("[OpenShimNet] governor_patch: observed transition %u -> %u reason=%s heldMs=%llu (%u transitions suppressed since last line)",
+                        previousPoll,
+                        observed,
+                        reason,
+                        static_cast<unsigned long long>(previousHoldMs),
+                        dropped);
                 lastObserved = observed;
                 InterlockedExchange(&g_GovLastObserved, static_cast<LONG>(observed));
             }
