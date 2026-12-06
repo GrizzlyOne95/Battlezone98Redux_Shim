@@ -165,7 +165,11 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
     c = pow(max(c * gainGamma.rgb + liftSat.rgb, 0.0), gainGamma.w);
     float cy = dot(c, kLuma);
     c = max(cy + (c - cy) * liftSat.w, 0.0);
-    return float4(lerp(center.rgb, LinearToSrgb(c), mixing.x), center.a);
+    // Interleaved gradient noise dither (+/-0.5/255 in sRGB) to eliminate
+    // 8-bit banding in smooth skies, fog gradients, and dark shadows.
+    float ign = frac(52.9829189 * frac(dot(position.xy, float2(0.06711056, 0.00583715))));
+    float dither = (ign - 0.5) / 255.0;
+    return float4(saturate(lerp(center.rgb, LinearToSrgb(c), mixing.x) + dither * mixing.x), center.a);
 }
 )";
 
