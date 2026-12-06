@@ -1029,10 +1029,12 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
         void RefreshWorldGrade()
         {
             const std::string code = LastTerrainWorldCode(); // two letters: no heap
-            if (code.size() < sizeof(g_WorldCode) && std::strcmp(code.c_str(), g_WorldCode) == 0)
+            char next[sizeof(g_WorldCode)] = {};
+            strncpy_s(next, code.c_str(), _TRUNCATE);
+            if (std::strcmp(next, g_WorldCode) == 0)
                 return;
             std::lock_guard<std::mutex> lock(g_Mutex);
-            strncpy_s(g_WorldCode, code.c_str(), _TRUNCATE);
+            std::memcpy(g_WorldCode, next, sizeof(g_WorldCode));
             const Look::WorldGrade* entry = Look::FindWorldGrade(g_WorldCode);
             g_Grade = entry ? &entry->grade : &Look::kNeutralGrade;
             LogShimA(LogLevel::Info, kComponent, "[CinematicLook] world '%s': %s grade", g_WorldCode,
