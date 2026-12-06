@@ -442,13 +442,13 @@ AO into a finished frame:
    the smaller-step neighbour per axis, 2.5 m radius, a ~27 degree horizon bias (shallow creases between terrain triangles do not occlude), fades out by 400 m, then a
    separable depth-aware 9-tap blur. Output is R16G16F: AO and clip w.
 3. **Apply (frame N+1).** The scene pass's `preRenderQueues` binds the AO
-   to PS t34 and a 6-texel parameter texture to t35 (magic, strength, debug,
+   to PS t34 and a 7-texel parameter texture to t35 (magic, strength, debug,
    tolerance, current-view -> frame-N-clip matrix, AO and full size). The Enhanced SM4
    base and terrain shaders (`OSE_SSAO_BLOCK`, gated on `ENHANCED_MODE &&
    !VERTEX_LIGHTING`) reproject `vViewPosition`, keep AO texels whose stored
    clip w is within 2% of the pixel's, and multiply ambient, IBL diffuse and
    specular occlusion, plus `lerp(1, AO, ScreenSpaceAODirect)` (default 0.3,
-   texel 6) on the sun's (light 0) direct diffuse. Direct specular and local
+   texel 6) on the sun's (light 0, directional) direct diffuse. Direct specular and local
    lights are untouched. The direct share exists because on sunlit maps with
    `Ambient=0` (the Mars test map) ambient/IBL is so small that AO on it alone
    changed AO < 0.8 pixels by 0.3% (measured 2026-12-06). Other viewports, the seam itself, a moved render

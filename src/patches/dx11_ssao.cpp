@@ -4,7 +4,8 @@
 // ([DX11Enhanced] ScreenSpaceAO, include/dx11_ssao.h). Render-only.
 //
 // The scene pass is the first pass of a frame that renders the main
-// viewport's camera. With the compositor chain on (bloom/glow) that is an RTT
+// viewport's camera (not reflected) with the main viewport's material
+// scheme (Root::getNextFrameNumber marks frames). With the compositor chain on (bloom/glow) that is an RTT
 // viewport, and the main viewport itself only composites a quad; without it,
 // it is the main viewport. Shadow cascades, the glow pass and the composite
 // never see the AO.
@@ -310,13 +311,19 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         bool g_PassDoneThisFrame = false;
         // The world is the first main-camera pass of a frame: with the
         // compositor chain (bloom/glow) it is an RTT viewport and the main
-        // viewport only composites a quad, so the main viewport's own pass
-        // is the scene only when no main-camera pass came before it.
+        // viewport only composites a quad; without the chain the main
+        // viewport is the scene pass.
         bool g_InScenePass = false;
-        bool g_SceneSeenThisFrame = false;
+        unsigned long g_SceneFrame = ~0ul; // frame whose scene pass was claimed
+        // preRenderQueues/postRenderQueues nest (an RTT updated inside a
+        // pass): the outer pass's state is restored when the inner one ends.
+        constexpr unsigned kMaxPassDepth = 8;
+        bool g_PassStack[kMaxPassDepth] = {};
+        unsigned g_PassDepth = 0;
         unsigned g_LoggedStandby = 0;
         bool g_LoggedComputed = false;
         bool g_LoggedBound = false;
+        bool g_LoggedScene = false;
         Standby g_LastStandby = Standby::None;
 
         // Timing accumulation.
@@ -349,6 +356,11 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         using FnDeviceGetImmediateContext = ID3D11DeviceContext*(__thiscall*)(void*);
         using FnRenderQueueListener = void(__thiscall*)(void*, void*);
         using FnViewportCamera = void*(__thiscall*)(void*);
+        using FnRootFrameNumber = unsigned long(__thiscall*)(void*);
+        using FnFrustumReflected = bool(__thiscall*)(void*);
+        // Returns const std::string&; declared as a pointer so the SEH leaf
+        // that calls it needs no unwinding (same ABI).
+        using FnViewportScheme = const std::string*(__thiscall*)(void*);
 
         struct OgreApi
         {
@@ -356,6 +368,9 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             FnRootRenderSystem renderSystem = nullptr;
             FnRenderSystemViewport currentViewport = nullptr;
             FnViewportCamera viewportCamera = nullptr;
+            FnRootFrameNumber nextFrameNumber = nullptr;
+            FnFrustumReflected isReflected = nullptr;
+            FnViewportScheme materialScheme = nullptr;
             FnRenderSystemGetDevice getDevice = nullptr;
             FnDeviceGetImmediateContext getContext = nullptr;
             FnRenderQueueListener addListener = nullptr;
@@ -380,6 +395,12 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 GetProcAddress(ogre, "?_getViewport@RenderSystem@Ogre@@UAEPAVViewport@2@XZ"));
             g_Ogre.viewportCamera = reinterpret_cast<FnViewportCamera>(
                 GetProcAddress(ogre, "?getCamera@Viewport@Ogre@@QBEPAVCamera@2@XZ"));
+            g_Ogre.nextFrameNumber = reinterpret_cast<FnRootFrameNumber>(
+                GetProcAddress(ogre, "?getNextFrameNumber@Root@Ogre@@QBEKXZ"));
+            g_Ogre.isReflected = reinterpret_cast<FnFrustumReflected>(
+                GetProcAddress(ogre, "?isReflected@Frustum@Ogre@@UBE_NXZ"));
+            g_Ogre.materialScheme = reinterpret_cast<FnViewportScheme>(GetProcAddress(ogre,
+                "?getMaterialScheme@Viewport@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
             g_Ogre.addListener = reinterpret_cast<FnRenderQueueListener>(
                 GetProcAddress(ogre, "?addRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
@@ -388,7 +409,8 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
                 GetProcAddress(renderer, "?_getDevice@D3D11RenderSystem@Ogre@@QAEAAVD3D11Device@2@XZ"));
             g_Ogre.getContext = reinterpret_cast<FnDeviceGetImmediateContext>(
                 GetProcAddress(renderer, "?GetImmediateContext@D3D11Device@Ogre@@QAEPAUID3D11DeviceContext@@XZ"));
-            return g_Ogre.root && g_Ogre.renderSystem && g_Ogre.currentViewport && g_Ogre.viewportCamera && g_Ogre.addListener &&
+            return g_Ogre.root && g_Ogre.renderSystem && g_Ogre.currentViewport && g_Ogre.viewportCamera &&
+                   g_Ogre.nextFrameNumber && g_Ogre.isReflected && g_Ogre.materialScheme && g_Ogre.addListener &&
                    g_Ogre.getDevice && g_Ogre.getContext;
         }
 
@@ -407,36 +429,54 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             }
         }
 
-        // Which viewport is rendering, relative to the game's main viewport
+        // The pass now rendering, relative to the game's main viewport
         // (RenderGlobals record: SceneManager at +0x08, main viewport at +0x1C).
-        enum class PassKind
+        struct PassFacts
         {
-            Other,        // shadow cascades, previews, other cameras
-            MainCamera,   // a compositor viewport rendering the main camera
-            MainViewport, // the main viewport itself
+            bool mainCamera = false;    // renders the main viewport's camera, not reflected
+            bool sameScheme = false;    // with the main viewport's material scheme
+            bool mainViewport = false;  // is the main viewport itself
+            unsigned long frame = 0;    // Root::getNextFrameNumber
         };
 
-        PassKind CurrentPassKindGuarded()
+        bool SameSchemeGuarded(void* a, void* b)
+        {
+            __try
+            {
+                const std::string* x = g_Ogre.materialScheme(a);
+                const std::string* y = g_Ogre.materialScheme(b);
+                return x && y && x->size() == y->size() && std::memcmp(x->data(), y->data(), x->size()) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool CurrentPassGuarded(PassFacts& out)
         {
             __try
             {
                 const uintptr_t record = *reinterpret_cast<const uintptr_t*>(g_RenderGlobalsSlot);
-                if (!record)
-                    return PassKind::Other;
-                void* mainViewport = *reinterpret_cast<void* const*>(record + 0x1C);
                 void* root = g_Ogre.root();
-                void* renderSystem = root ? g_Ogre.renderSystem(root) : nullptr;
+                if (!record || !root)
+                    return false;
+                out.frame = g_Ogre.nextFrameNumber(root);
+                void* mainViewport = *reinterpret_cast<void* const*>(record + 0x1C);
+                void* renderSystem = g_Ogre.renderSystem(root);
                 void* current = renderSystem ? g_Ogre.currentViewport(renderSystem) : nullptr;
                 if (!mainViewport || !current)
-                    return PassKind::Other;
-                if (current == mainViewport)
-                    return PassKind::MainViewport;
+                    return true;
+                out.mainViewport = current == mainViewport;
                 void* mainCamera = g_Ogre.viewportCamera(mainViewport);
-                return mainCamera && g_Ogre.viewportCamera(current) == mainCamera ? PassKind::MainCamera : PassKind::Other;
+                void* camera = g_Ogre.viewportCamera(current);
+                out.mainCamera = mainCamera && camera == mainCamera && !g_Ogre.isReflected(camera);
+                out.sameScheme = out.mainViewport || SameSchemeGuarded(current, mainViewport);
+                return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                return PassKind::Other;
+                return false;
             }
         }
 
@@ -802,7 +842,7 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
 
         // ---- the two per-frame steps -----------------------------------------
 
-        // World/HUD seam of the main viewport, frame N.
+        // World/HUD seam of the scene pass, frame N.
         void ComputeAtSeam()
         {
             ID3D11DeviceContext* context = QueryContextGuarded();
@@ -1009,31 +1049,38 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
 
         void SceneListener::preRenderQueues()
         {
+            // Always pushed, so postRenderQueues can always pop.
+            if (g_PassDepth < kMaxPassDepth)
+                g_PassStack[g_PassDepth] = g_InScenePass;
+            ++g_PassDepth;
+            g_InScenePass = false;
             if (!PassAllowed() || !g_RegisteredSceneManager)
                 return;
-            const PassKind kind = CurrentPassKindGuarded();
+            PassFacts pass{};
+            const bool known = CurrentPassGuarded(pass);
             std::lock_guard<std::mutex> lock(g_Mutex);
             if (!PassAllowed())
                 return;
-            bool scene = false;
-            if (kind == PassKind::MainViewport)
-            {
-                // Last pass of the frame: the next main-camera pass is a new frame.
-                scene = !g_SceneSeenThisFrame;
-                g_SceneSeenThisFrame = false;
-            }
-            else if (kind == PassKind::MainCamera && !g_SceneSeenThisFrame)
-            {
-                scene = true;
-                g_SceneSeenThisFrame = true;
-            }
+            // The scene is the first pass of the frame that renders the main
+            // camera (not reflected) with the main viewport's scheme: an RTT
+            // viewport when the compositor chain is on, else the main viewport.
+            // Later passes - glow, composite, screenshots - never claim it.
+            const bool scene = known && pass.mainCamera && pass.sameScheme && pass.frame != g_SceneFrame;
+            if (scene)
+                g_SceneFrame = pass.frame;
             g_InScenePass = scene;
             if (!scene)
             {
-                // Shadow cameras, glow/bloom passes, previews, the final
-                // composite: never with the scene's AO.
+                // Shadow cascades, glow/bloom, previews, reflections, the
+                // final composite: never with the scene's AO.
                 Unbind(QueryContextGuarded());
                 return;
+            }
+            if (!g_LoggedScene)
+            {
+                g_LoggedScene = true;
+                LogShimA(LogLevel::Info, kComponent, "[SSAO] scene pass found: %s",
+                    pass.mainViewport ? "the main viewport" : "a main-camera RTT viewport (compositor chain)");
             }
             g_PassDoneThisFrame = false;
             if (ProfileIsEnhanced())
@@ -1047,7 +1094,17 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             // No screen-space group was queued in the scene pass: its end is the seam.
             if (g_InScenePass && !g_PassDoneThisFrame && PassAllowed() && g_RegisteredSceneManager)
                 RunSeam();
-            g_InScenePass = false;
+            if (g_PassDepth > 0)
+                --g_PassDepth;
+            const bool outer = g_PassDepth < kMaxPassDepth ? g_PassStack[g_PassDepth] : false;
+            g_InScenePass = outer;
+            // A nested pass unbound the slots: give the rest of the scene its AO back.
+            if (outer && !g_PassDoneThisFrame && PassAllowed() && g_RegisteredSceneManager)
+            {
+                std::lock_guard<std::mutex> lock(g_Mutex);
+                if (PassAllowed() && ProfileIsEnhanced())
+                    BindForFrame();
+            }
         }
 
         void SceneListener::renderQueueStarted(unsigned char queueGroup, const void*, bool&)
@@ -1126,10 +1183,10 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             const bool worldChanged = g_WorldChanged.exchange(false, std::memory_order_acq_rel);
             if (sceneManager == g_RegisteredSceneManager && !worldChanged)
                 return;
-            // Off the manager it was registered on (a world change re-adds on
-            // the same one), and off the new one so it is never added twice.
-            if (g_RegisteredSceneManager && g_RegisteredSceneManager != sceneManager)
-                RemoveListenerGuarded(g_RegisteredSceneManager);
+            // Off the new manager first, so it is never added twice. A previous,
+            // different manager is left alone: it may already be freed, and
+            // removing from freed memory is worse than a stale entry in a
+            // manager that no longer renders.
             RemoveListenerGuarded(sceneManager);
             g_RegisteredSceneManager = nullptr;
             if (!AddListenerGuarded(sceneManager))
@@ -1143,9 +1200,10 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
             g_RegisteredSceneManager = sceneManager;
             g_PassDoneThisFrame = false;
             g_InScenePass = false;
-            g_SceneSeenThisFrame = false;
+            g_SceneFrame = ~0ul;
+            g_PassDepth = 0;
             LogShimA(LogLevel::Info, kComponent,
-                "[SSAO] armed on SceneManager=0x%p: AO computed before render queue group %u of the main viewport, applied next frame",
+                "[SSAO] armed on SceneManager=0x%p: AO computed before render queue group %u of the scene pass, applied next frame",
                 sceneManager, kFirstScreenSpaceGroup);
         }
     }
@@ -1192,9 +1250,10 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
         g_Requested.store(false, std::memory_order_release);
         g_ShutdownRequested.store(true, std::memory_order_release);
         std::lock_guard<std::mutex> lock(g_Mutex);
-        // Unregister while Ogre's Root still exists; once it is gone the
-        // SceneManager went with it and there is nothing to remove from.
-        if (g_RegisteredSceneManager && g_Ogre.root && GetModuleHandleW(L"OgreMain.dll") && RootAliveGuarded())
+        // Unregister only from a manager known to be alive: Root still exists
+        // and the game still holds this manager as its scene manager.
+        if (g_RegisteredSceneManager && g_Ogre.root && GetModuleHandleW(L"OgreMain.dll") && RootAliveGuarded() &&
+            ReadSceneManagerGuarded() == g_RegisteredSceneManager)
             RemoveListenerGuarded(g_RegisteredSceneManager);
         g_RegisteredSceneManager = nullptr;
         // Ogre may already be gone: release only, no context calls.
