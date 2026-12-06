@@ -184,6 +184,24 @@ int main(int argc, char** argv)
                 rocky.find("openShimPaintParallaxMeters[4] = {5.000000000e-01,0.000000000e+00,2.000000000e+00,0.000000000e+00}") != std::string::npos,
                 "pack without ice lost its full-height parallax");
         }
+        {
+            // Near shading is a player switch: only the material form, and only
+            // a pass with view depth for its fade, turns it on.
+            TerrainPaint::Config shaded = material, flat = config;
+            shaded.selfShadow = shaded.cavity = flat.selfShadow = flat.cavity = true;
+            const std::string withDepth = pixelSource + "in float vDepth : TEXCOORD5,\n";
+            std::string lit = withDepth, noDepth = pixelSource, diffuseOnly = withDepth, off = withDepth;
+            check(TerrainPaint::Specialize(lit, true, shaded) && TerrainPaint::Specialize(noDepth, true, shaded) &&
+                TerrainPaint::Specialize(diffuseOnly, true, flat) && TerrainPaint::Specialize(off, true, material),
+                "near shading PS specialization failed");
+            const auto has = [](const std::string& s, const char* define) { return s.find(define) != std::string::npos; };
+            check(has(lit, "#define OPENSHIM_PAINT_SELF_SHADOW 1") && has(lit, "#define OPENSHIM_PAINT_CAVITY 1"),
+                "near shading switches did not reach the shader");
+            check(has(noDepth, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(noDepth, "#define OPENSHIM_PAINT_CAVITY 0") &&
+                has(diffuseOnly, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(diffuseOnly, "#define OPENSHIM_PAINT_CAVITY 0") &&
+                has(off, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(off, "#define OPENSHIM_PAINT_CAVITY 0"),
+                "near shading ran without view depth, without height, or while off");
+        }
         std::string plain = pixelSource, full = pixelSource;
         check(TerrainPaint::Specialize(plain, true, config) && TerrainPaint::Specialize(full, true, material), "paint PS specialization failed");
         check(plain.find("normalMap.Sample(normalSam, vTexCoord)") != std::string::npos &&
@@ -255,7 +273,13 @@ int main(int argc, char** argv)
         rewrite("in float2 vTexCoord : TEXCOORD0,",
             "in float2 vTexCoord : TEXCOORD0,\n in float2 openShimHdUV : TEXCOORD9,\n in float openShimTileSlice : TEXCOORD10,");
         rewrite("diffuseMap.Sample(diffuseSam, vTexCoord)", "diffuseMap.Sample(diffuseSam, float3(openShimHdUV, openShimTileSlice))");
-        check(TerrainPaint::Specialize(shipping, true, material), "shipping terrain PS rejected the material form");
+        // Export with both player effects on so the fxc step compiles their code too.
+        TerrainPaint::Config shading = material;
+        shading.selfShadow = shading.cavity = true;
+        check(TerrainPaint::Specialize(shipping, true, shading), "shipping terrain PS rejected the material form");
+        check(shipping.find("#define OPENSHIM_PAINT_SELF_SHADOW 1") != std::string::npos &&
+              shipping.find("#define OPENSHIM_PAINT_CAVITY 1") != std::string::npos,
+            "shipping terrain PS dropped self-shadow or cavity");
         check(shipping.find("#define OPENSHIM_PAINT_TRIPLANAR_SOURCE 1") != std::string::npos,
             "shipping terrain PS lost the view normal or inverse view triplanar needs");
         check(shipping.find("#define OPENSHIM_PAINT_ONE_GEO 1") != std::string::npos,

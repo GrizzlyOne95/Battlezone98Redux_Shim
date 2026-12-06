@@ -450,6 +450,32 @@ void GateIceParallax(TerrainPaint::Config& paint)
     }
 }
 
+// Paint sun self-shadow and cavity ([Terrain] TerrainPaintSelfShadow and
+// TerrainPaintCavity, or OPENSHIM_TERRAIN_PAINT_SELF_SHADOW / _CAVITY): off
+// unless set to 1. Visual only, so multiplayer keeps them. See
+// Docs/terrain-paint.md (Near shading).
+bool PaintShadeRequested(const char* name)
+{
+    char value[8] = {};
+    const DWORD length = GetEnvironmentVariableA(name, value, sizeof(value));
+    return length == 1 && value[0] == '1';
+}
+
+void GatePaintShading(TerrainPaint::Config& paint)
+{
+    static int s_logged = -1;
+    paint.selfShadow = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_SELF_SHADOW");
+    paint.cavity = PaintShadeRequested("OPENSHIM_TERRAIN_PAINT_CAVITY");
+    const int state = (paint.selfShadow ? 1 : 0) | (paint.cavity ? 2 : 0) | (paint.Material() ? 0 : 4);
+    if (s_logged != state)
+    {
+        s_logged = state;
+        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] near shading self-shadow=%s cavity=%s%s",
+            paint.selfShadow ? "on" : "off", paint.cavity ? "on" : "off",
+            paint.Material() ? "" : " (pack has no height: inactive)");
+    }
+}
+
 bool ReadLivePaintWord(int x, int z, uint16_t& word)
 {
     __try
@@ -777,6 +803,13 @@ bool InstallNativeTerrainHd()
                     binding->paint.fingerprint + " actual=" + map.dump());
             g_HdPaint = binding->paint;
             GateIceParallax(g_HdPaint);
+            GatePaintShading(g_HdPaint);
+            // The pixel shader is specialized from the binding, so it takes the
+            // gated paint too (before this, Ice Depth off and multiplayer
+            // still drew ice parallax).
+            if (!selectedBinding) selectedBinding = *binding;
+            selectedBinding->paint = g_HdPaint;
+            binding = &*selectedBinding;
             LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] map accepted fingerprint=%s zones=%zu bounds=(%.1f,%.1f,%.1f,%.1f)",
                 g_HdPaint.fingerprint.c_str(), g_zoneOrdinals.size(), g_HdPaint.bounds[0], g_HdPaint.bounds[1], g_HdPaint.bounds[2], g_HdPaint.bounds[3]);
         }

@@ -1929,6 +1929,15 @@ void terrain_fragment(
     }
 #else
 
+#if defined(OPENSHIM_TERRAIN_HD) && defined(OPENSHIM_PAINT_SELF_SHADOW) && OPENSHIM_PAINT_SELF_SHADOW
+    // HD paint sun self-shadow ([Terrain] TerrainPaintSelfShadow): the paint's
+    // fine relief shades light 0 when it is directional (the sun), near range only.
+    float paintSunShadow = 1.0;
+    if (lightCount > 0.0 && lightPosition[0].w == 0.0)
+        paintSunShadow = OpenShimPaintSunShadow(diffuseMap, diffuseSam, OPENSHIM_PAINT_GEO,
+            safe_normalize(mul(inverseViewMatrix, float4(lightPosition[0].xyz, 0.0)).xyz));
+#endif
+
 #if MAX_LIGHTS > 1
     for (int i = 0; i < MAX_LIGHTS; ++i)
     {
@@ -1961,6 +1970,13 @@ void terrain_fragment(
 #if defined(SHADOWRECEIVER)
         attenuation *= shadow;
         specularAttenuation *= shadow;
+#endif
+#if defined(OPENSHIM_TERRAIN_HD) && defined(OPENSHIM_PAINT_SELF_SHADOW) && OPENSHIM_PAINT_SELF_SHADOW
+        if (i == 0)
+        {
+            attenuation *= paintSunShadow;
+            specularAttenuation *= paintSunShadow;
+        }
 #endif
 
 #if defined(ENHANCED_MODE) && (defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED))

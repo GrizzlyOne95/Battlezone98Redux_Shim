@@ -606,6 +606,10 @@ namespace
         // an unset variable (absent key) as on; only a saved 0 turns it off.
         if (Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX"))
             return TryReadMappedBool(ini, "Terrain", "TerrainIceParallax", false, out);
+        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW"))
+            return TryReadMappedBool(ini, "Terrain", "TerrainPaintSelfShadow", false, out);
+        if (Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY"))
+            return TryReadMappedBool(ini, "Terrain", "TerrainPaintCavity", false, out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_LIFECYCLE_LOG"))
             return ini(IniFile::Main, "Terrain", "TerrainSemanticLifecycleLog", out);
         if (Equals(name, "OPENSHIM_TERRAIN_SEMANTIC_DEBUG"))
@@ -807,8 +811,11 @@ namespace EnvConfig
                // A set variable decides live terrain paint either way; the
                // saved [Terrain] TerrainPaintLive choice applies when unset.
                Equals(name, "OPENSHIM_TERRAIN_PAINT_LIVE") ||
-               // Same for ice-only paint parallax ([Terrain] TerrainIceParallax).
-               Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX");
+               // Same for ice-only paint parallax ([Terrain] TerrainIceParallax)
+               // and paint near shading (TerrainPaintSelfShadow, TerrainPaintCavity).
+               Equals(name, "OPENSHIM_TERRAIN_ICE_PARALLAX") ||
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_SELF_SHADOW") ||
+               Equals(name, "OPENSHIM_TERRAIN_PAINT_CAVITY");
     }
 
     bool TryReadFromIni(const char* name, const IniReader& ini, std::string& out)

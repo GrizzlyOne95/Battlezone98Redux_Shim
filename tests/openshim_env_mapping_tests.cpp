@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include "test_check.h"
 
@@ -546,6 +547,27 @@ namespace
         Check(Lookup(name, &ini, env) == "<unset>", "invalid ice value is not mapped (reader defaults on)");
     }
 
+    void TestTerrainPaintShadingPrecedence()
+    {
+        for (const auto& [name, key] : {std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_SELF_SHADOW", "TerrainPaintSelfShadow"},
+                                        std::pair<const char*, const char*>{"OPENSHIM_TERRAIN_PAINT_CAVITY", "TerrainPaintCavity"}})
+        {
+            FakeIni ini;
+            FakeEnv env;
+            Check(IsCaptureOverrideName(name), "paint shading env is a capture override");
+            Check(Lookup(name, &ini, env) == "<unset>", "absent paint shading key is not mapped (off)");
+            ini.Set("Terrain", key, "1");
+            Check(Lookup(name, &ini, env) == "1", "saved On enables paint shading");
+            env.values[name] = "0";
+            Check(Lookup(name, &ini, env) == "0", "env 0 overrides saved On");
+            env.values.clear();
+            ini.Set("Terrain", key, "0");
+            Check(Lookup(name, &ini, env) == "0", "saved Off disables paint shading");
+            ini.Set("Terrain", key, "invalid");
+            Check(Lookup(name, &ini, env) == "<unset>", "invalid paint shading value does not opt in");
+        }
+    }
+
     void TestEmptyNamesPassThrough()
     {
         FakeIni ini;
@@ -601,6 +623,7 @@ int main()
     TestTerrainReliefUiAndHarnessPrecedence();
     TestTerrainPaintLivePrecedence();
     TestTerrainIceParallaxPrecedence();
+    TestTerrainPaintShadingPrecedence();
     TestEmptyNamesPassThrough();
     TestCopyContract();
 
