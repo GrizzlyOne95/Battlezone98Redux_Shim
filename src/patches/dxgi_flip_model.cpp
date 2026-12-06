@@ -294,16 +294,76 @@ namespace BZROpenShim
             return chain == g_Chain && g_ChainIsFlip;
         }
 
+        // Flip-model Present unbinds the swap chain's back buffer from the OM
+        // stage (unlike legacy DISCARD). Ogre caches its active render target
+        // and skips OMSetRenderTargets on single-target screens (splashes,
+        // intro video, main menu), so without re-binding here every frame after
+        // the first draws to no RTV and presents black.
+        struct SavedOmTargets
+        {
+            ID3D11DeviceContext* context = nullptr;
+            ID3D11RenderTargetView* rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+            ID3D11DepthStencilView* dsv = nullptr;
+            UINT rtvCount = 0;
+
+            void CaptureLocked()
+            {
+                if (g_Proxy || !g_Context)
+                    return;
+                context = g_Context;
+                context->AddRef();
+                context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, rtvs, &dsv);
+                for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+                {
+                    if (rtvs[i])
+                        rtvCount = i + 1;
+                }
+            }
+
+            void Restore(bool shouldRebind)
+            {
+                if (context)
+                {
+                    if (shouldRebind && (rtvCount > 0 || dsv))
+                        context->OMSetRenderTargets(rtvCount, rtvCount > 0 ? rtvs : nullptr, dsv);
+                    context->Release();
+                    context = nullptr;
+                }
+                for (UINT i = 0; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+                {
+                    if (rtvs[i])
+                    {
+                        rtvs[i]->Release();
+                        rtvs[i] = nullptr;
+                    }
+                }
+                if (dsv)
+                {
+                    dsv->Release();
+                    dsv = nullptr;
+                }
+                rtvCount = 0;
+            }
+
+            ~SavedOmTargets()
+            {
+                Restore(false);
+            }
+        };
+
         HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* self, UINT syncInterval, UINT flags)
         {
             if (!IsOurFlipChain(self))
                 return g_RealPresent(self, syncInterval, flags);
+            SavedOmTargets savedOm;
             if (!(flags & DXGI_PRESENT_TEST))
             {
                 std::lock_guard<std::mutex> lock(g_StateMutex);
                 ResolveProxyLocked(self);
+                savedOm.CaptureLocked();
             }
             const HRESULT hr = g_RealPresent(self, syncInterval, flags);
+            savedOm.Restore(SUCCEEDED(hr));
             if (!(flags & DXGI_PRESENT_TEST))
             {
                 ++g_Presents;
@@ -318,12 +378,15 @@ namespace BZROpenShim
         {
             if (!IsOurFlipChain(self))
                 return g_RealPresent1(self, syncInterval, flags, params);
+            SavedOmTargets savedOm;
             if (!(flags & DXGI_PRESENT_TEST))
             {
                 std::lock_guard<std::mutex> lock(g_StateMutex);
                 ResolveProxyLocked(self);
+                savedOm.CaptureLocked();
             }
             const HRESULT hr = g_RealPresent1(self, syncInterval, flags, params);
+            savedOm.Restore(SUCCEEDED(hr));
             if (!(flags & DXGI_PRESENT_TEST))
             {
                 ++g_Presents;
