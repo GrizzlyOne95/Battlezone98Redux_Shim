@@ -443,4 +443,224 @@ std::vector<uint8_t> FractureDustTextureTga()
         }
     return out;
 }
+
+namespace
+{
+constexpr const char *kGibBloodVersion = "v1";
+
+std::string effectSpriteMaterialScript(const std::string &header, const char *materialName, const char *textureFile,
+                                       const char *diffuseRgba, const char *extraPassLines)
+{
+    const auto pass = [&](const char *diffuse) {
+        return std::string("\t\t\tcull_hardware none\n\t\t\tcull_software none\n"
+                           "\t\t\tlighting off\n\t\t\tscene_blend alpha_blend\n\t\t\tdepth_write off\n") +
+               (extraPassLines ? extraPassLines : "") + "\t\t\tdiffuse " + diffuse +
+               "\n\t\t\ttexture_unit 0\n\t\t\t{\n\t\t\t\ttexture " + textureFile +
+               "\n\t\t\t\ttex_address_mode clamp\n\t\t\t}\n";
+    };
+    return header + "\n" +
+           "// Override it with a matching .material at the top of a chunk payload\n"
+           "// directory (<mod>/chunkMeshes/ or BZ_ASSETS/common/models/OpenShimChunkPayloads/).\n"
+           "// Vertex colours stay grey with fade in alpha; the blood tone is the diffuse below.\n"
+           "material " + std::string(materialName) + "\n{\n"
+           "\treceive_shadows off\n\n"
+           "\ttechnique 0\n\t{\n\t\tpass 0\n\t\t{\n"
+           "\t\t\tvertex_program_ref Effect_vertex\n\t\t\t{\n\t\t\t}\n"
+           "\t\t\tfragment_program_ref Effect_fragment\n\t\t\t{\n\t\t\t}\n" +
+           pass(diffuseRgba) + "\t\t}\n\t}\n\n"
+           "\t// Black in the glow buffer: blood hides glow, never adds bloom.\n"
+           "\ttechnique glow\n\t{\n\t\tscheme glow\n\t\tpass 0\n\t\t{\n"
+           "\t\t\tvertex_program_ref Effect_vertex\n\t\t\t{\n\t\t\t}\n"
+           "\t\t\tfragment_program_ref Effect_fragment\n\t\t\t{\n\t\t\t\tparam_named fogColour float3 0 0 0\n\t\t\t}\n" +
+           pass("0 0 0 1") + "\t\t}\n\t}\n}\n";
+}
+
+std::vector<uint8_t> beginRgbaTga(unsigned width, unsigned height, const std::string &id)
+{
+    std::vector<uint8_t> out;
+    out.reserve(18 + id.size() + static_cast<size_t>(width) * height * 4);
+    const uint8_t header[18] = {static_cast<uint8_t>(id.size()), 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                static_cast<uint8_t>(width & 0xFF), static_cast<uint8_t>(width >> 8),
+                                static_cast<uint8_t>(height & 0xFF), static_cast<uint8_t>(height >> 8), 32, 8};
+    out.insert(out.end(), header, header + sizeof(header));
+    out.insert(out.end(), id.begin(), id.end());
+    return out;
+}
+} // namespace
+
+std::string GibBloodMistMaterialHeader()
+{
+    return std::string(kGibBloodMistMaterialMarker) + " " + kGibBloodVersion + " (generated; do not edit).";
+}
+
+std::string GibBloodMistMaterialScript()
+{
+    return effectSpriteMaterialScript(GibBloodMistMaterialHeader(), kGibBloodMistMaterialName,
+                                      kGibBloodMistTextureFile, "0.52 0.025 0.030 1", nullptr);
+}
+
+std::vector<uint8_t> GibBloodMistTextureTga()
+{
+    constexpr unsigned N = kGibBloodMistTextureSize;
+    std::vector<uint8_t> out = beginRgbaTga(N, N, std::string("OpenShim gib blood mist ") + kGibBloodVersion);
+    for (unsigned row = 0; row < N; ++row)
+        for (unsigned x = 0; x < N; ++x)
+        {
+            const unsigned y = N - 1 - row;
+            const float u = (static_cast<float>(x) + 0.5f) / N, v = (static_cast<float>(y) + 0.5f) / N;
+            const float dx = u * 2.0f - 1.0f, dy = v * 2.0f - 1.0f;
+            const float r = std::sqrt(dx * dx + dy * dy);
+            const float warp = fbm(u, v, 4, 301) - 0.5f;
+            const float core = 1.0f - smooth(clamp01(r / (0.86f + 0.36f * warp)));
+            const float wisps = 0.52f + 0.88f * (fbm(u, v, 7, 311) - 0.5f);
+            // Fine spray speckles near the outer edge of the arterial cloud.
+            const float speck = smooth(clamp01((vnoise(u * 14.0f, v * 14.0f, 14, 14, 317) - 0.68f) / 0.16f));
+            const float speckRing = (1.0f - smooth(clamp01((r - 0.55f) / 0.36f))) * smooth(clamp01((r - 0.25f) / 0.2f));
+            const float border = 1.0f - smooth(clamp01((r - 0.80f) / 0.16f));
+            const float alpha = clamp01((core * 1.45f * wisps + speck * speckRing * 0.55f) * border);
+            // Slightly darker dense core, brighter misty rim.
+            const float shade = 0.72f + 0.24f * clamp01(r) + 0.08f * fbm(u, v, 8, 321);
+            const uint8_t c = static_cast<uint8_t>(clamp01(shade) * 255.0f + 0.5f);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(static_cast<uint8_t>(alpha * 255.0f + 0.5f));
+        }
+    return out;
+}
+
+std::string GibBloodDropMaterialHeader()
+{
+    return std::string(kGibBloodDropMaterialMarker) + " " + kGibBloodVersion + " (generated; do not edit).";
+}
+
+std::string GibBloodDropMaterialScript()
+{
+    return effectSpriteMaterialScript(GibBloodDropMaterialHeader(), kGibBloodDropMaterialName,
+                                      kGibBloodDropTextureFile, "0.44 0.015 0.020 1", nullptr);
+}
+
+std::vector<uint8_t> GibBloodDropTextureTga()
+{
+    constexpr unsigned N = kGibBloodDropTextureSize;
+    std::vector<uint8_t> out = beginRgbaTga(N, N, std::string("OpenShim gib blood drop ") + kGibBloodVersion);
+    // Primary droplet plus three tiny satellite droplets for organic spray trails.
+    const struct { float cx, cy, rad; } blobs[] = {
+        {0.00f, 0.00f, 0.44f},
+        {0.44f, 0.22f, 0.16f},
+        {-0.38f, 0.30f, 0.14f},
+        {0.18f, -0.46f, 0.13f}};
+    for (unsigned row = 0; row < N; ++row)
+        for (unsigned x = 0; x < N; ++x)
+        {
+            const unsigned y = N - 1 - row;
+            const float u = (static_cast<float>(x) + 0.5f) / N, v = (static_cast<float>(y) + 0.5f) / N;
+            const float dx = u * 2.0f - 1.0f, dy = v * 2.0f - 1.0f;
+            const float edgeR = std::sqrt(dx * dx + dy * dy);
+            const float jitter = (fbm(u, v, 5, 341) - 0.5f) * 0.16f;
+            float coverage = 0.0f;
+            for (const auto &b : blobs)
+            {
+                const float bx = dx - b.cx, by = dy - b.cy;
+                const float d = std::sqrt(bx * bx + by * by) / (b.rad * (1.0f + jitter));
+                const float a = 1.0f - smooth(clamp01((d - 0.58f) / 0.42f));
+                if (a > coverage)
+                    coverage = a;
+            }
+            const float border = 1.0f - smooth(clamp01((edgeR - 0.84f) / 0.12f));
+            const float alpha = clamp01(coverage * border);
+            // Glossy wet highlight offset slightly toward upper-left of main drop.
+            const float hx = dx + 0.10f, hy = dy - 0.10f;
+            const float gloss = 1.0f - smooth(clamp01(std::sqrt(hx * hx + hy * hy) / 0.24f));
+            const float shade = 0.68f + 0.28f * gloss;
+            const uint8_t c = static_cast<uint8_t>(clamp01(shade) * 255.0f + 0.5f);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(static_cast<uint8_t>(alpha * 255.0f + 0.5f));
+        }
+    return out;
+}
+
+std::string GibBloodPoolMaterialHeader()
+{
+    return std::string(kGibBloodPoolMaterialMarker) + " " + kGibBloodVersion + " (generated; do not edit).";
+}
+
+std::string GibBloodPoolMaterialScript()
+{
+    // Depth bias keeps terrain-conforming blood pools crisp above the ground mesh.
+    return effectSpriteMaterialScript(GibBloodPoolMaterialHeader(), kGibBloodPoolMaterialName,
+                                      kGibBloodPoolTextureFile, "0.34 0.012 0.018 1", "\t\t\tdepth_bias 2 1\n");
+}
+
+std::vector<uint8_t> GibBloodPoolTextureTga()
+{
+    constexpr unsigned N = kGibBloodPoolTextureSize;
+    constexpr unsigned CellSize = N / 2;
+    std::vector<uint8_t> out = beginRgbaTga(N, N, std::string("OpenShim gib blood pool ") + kGibBloodVersion);
+    for (unsigned row = 0; row < N; ++row)
+        for (unsigned x = 0; x < N; ++x)
+        {
+            const unsigned y = N - 1 - row;
+            const unsigned qx = x / CellSize;
+            const unsigned qy = y / CellSize;
+            const unsigned quadrant = qy * 2 + qx;
+            const float lu = (static_cast<float>(x % CellSize) + 0.5f) / CellSize;
+            const float lv = (static_cast<float>(y % CellSize) + 0.5f) / CellSize;
+            const float dx = lu * 2.0f - 1.0f, dy = lv * 2.0f - 1.0f;
+            const float r = std::sqrt(dx * dx + dy * dy);
+            const float angle = std::atan2(dy, dx);
+            const uint32_t seed = 400u + quadrant * 37u;
+
+            // Hard zero along every 128x128 cell border so atlas quadrants never bleed.
+            const float cellEdge = std::min({lu, 1.0f - lu, lv, 1.0f - lv});
+            const float border = smooth(clamp01((cellEdge - 0.025f) / 0.045f));
+
+            float alpha = 0.0f;
+            float shade = 0.75f;
+            if (quadrant < 2)
+            {
+                // Quadrants 0 & 1: ragged radial impact splatters with streaks and droplets.
+                const float rays1 = std::sin(angle * (quadrant == 0 ? 7.0f : 9.0f) + 1.3f * quadrant) * 0.5f + 0.5f;
+                const float rays2 = std::sin(angle * (quadrant == 0 ? 13.0f : 11.0f) - 2.1f) * 0.5f + 0.5f;
+                const float warp = fbm(lu, lv, 5, seed) - 0.5f;
+                const float reach = 0.44f + 0.24f * rays1 * rays1 + 0.14f * rays2 + 0.22f * warp;
+                const float mainSplat = 1.0f - smooth(clamp01((r - reach * 0.72f) / (reach * 0.28f)));
+
+                // Scattered satellite droplets around the splatter perimeter.
+                const Cell sat = cellular(lu, lv, 7, 7, seed + 11);
+                const float dotR = 2.6f + 2.8f * sat.id;
+                const float dot = 1.0f - smooth(clamp01((sat.f1 - dotR * 0.45f) / (dotR * 0.55f)));
+                const float satMask = smooth(clamp01((r - 0.30f) / 0.16f)) * (1.0f - smooth(clamp01((r - 0.76f) / 0.16f))) *
+                                      smooth(clamp01((sat.id - 0.42f) / 0.18f));
+                alpha = clamp01(std::max(mainSplat, dot * satMask * 0.92f) * border);
+                const float mottle = fbm(lu, lv, 6, seed + 23);
+                shade = 0.62f + 0.30f * clamp01(r) + 0.12f * mottle;
+            }
+            else
+            {
+                // Quadrants 2 & 3: viscous spreading blood pools with wavy liquid edges
+                // and a darker, thicker coagulated center.
+                const float lobe1 = std::sin(angle * (quadrant == 2 ? 3.0f : 4.0f) + 0.8f * quadrant) * 0.08f;
+                const float lobe2 = std::cos(angle * 5.0f - 1.4f * quadrant) * 0.05f;
+                const float edgeNoise = (fbm(lu, lv, 4, seed) - 0.5f) * 0.24f;
+                const float radius = 0.74f + lobe1 + lobe2 + edgeNoise;
+                // Crisp-yet-natural liquid meniscus at the edge of the pool.
+                const float pool = 1.0f - smooth(clamp01((r - radius * 0.84f) / (radius * 0.16f)));
+                alpha = clamp01(pool * border);
+                // Thick dark center, slightly lighter rim, subtle glossy sheen variation.
+                const float depth = 1.0f - smooth(clamp01(r / 0.65f));
+                const float sheen = smooth(clamp01((fbm(lu, lv, 5, seed + 19) - 0.56f) / 0.18f));
+                shade = 0.84f - 0.32f * depth + 0.16f * sheen;
+            }
+
+            const uint8_t c = static_cast<uint8_t>(clamp01(shade) * 255.0f + 0.5f);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(c);
+            out.push_back(static_cast<uint8_t>(alpha * 255.0f + 0.5f));
+        }
+    return out;
+}
 } // namespace BZROpenShim::NativeChunks

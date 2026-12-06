@@ -1515,6 +1515,16 @@
       "identity": "Released terrain height sampler, double __cdecl(double x, double z), at 0x007855E0 on GOG Redux 2.2.301. Stock ProximityMine::Simulate's detonation block (FUN_005B0E40, call at 0x005B1189) stores its return into obj+0x50 (the y of the posit triple at obj+0x48/+0x50/+0x58) before building the explosion, as team_filter_mines.cpp reproduces; it has 50+ callers, including the Person ground-follow code at 0x005A05BE-0x005A071C. The body scales both world coordinates by the float at 0x02CC50E4, floors them through 0x0046EAF0 and bilinearly blends four grid heights fetched through 0x00784100. The pattern (entry, both coordinate scalings, first floor call) matches once in the GOG image. Used by SkinnedGibs for gib ground contact only; it reads terrain and writes nothing."
     },
     {
+      "name": "Person::DefaultDeathExplosionBranch",
+      "pattern": "83 B8 44 01 00 00 00 74 1F 6A 00 8D 4D BC 51 8B 55 B8 8B 82 E0 00 00 00 8B 88 44 01 00 00 E8 ?? ?? ?? ?? 89 45 B0 EB 1D 83 3D ?? ?? ?? ?? 00 74 14 6A 00 8D 4D BC 51",
+      "offset": 47,
+      "mode": "address",
+      "fallback": "0x005A0E58",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Conditional branch (je +0x14, bytes 74 14) at 0x005A0E58 inside Person::Damage (FUN_005A0C90) on GOG Redux 2.2.301. When a Person dies with no custom ODF explosionName (*(personClass+0x144) == 0), this branch tests DAT_00917A4C (xsecxpla, the generic secondary fire explosion) before calling ExplosionClass::Build (FUN_004CB7B0). Changing 74 14 to EB 14 skips the generic fire explosion while leaving local_54 = 0 (the death-scream audio block at 0x005A0E6E falls back to the Person's own _OBJ76*) and leaving custom ODF explosions at 0x005A0E32 untouched. Unique by whole-image scan on GOG 2.2.301. Used by SkinnedGibsGore."
+    },
+    {
       "name": "Terrain::FloorQuery",
       "pattern": "55 8B EC 83 EC 7C A1 ?? ?? ?? ?? 33 C5 89 45 FC F2 0F 5A 45 0C F3 0F 11 45 94 F2 0F 5A 45 1C F3 0F 11 45 98 8D 45 F0 50 8D 4D B8 51 83 EC 08 F2 0F 10 45 1C F2 0F 11 04 24 83 EC 08 F2 0F 10 45 0C F2 0F 11 04 24 E8 ?? ?? ?? ?? 83 C4 18 C7 45 AC 00 00 00 00 8B 15",
       "offset": 0,

@@ -819,6 +819,60 @@ void fleshTextureTests()
                     dustScript.find("scheme glow") != std::string::npos && dustScript.find("import") == std::string::npos,
                 "sink dust material mirrors the stock alpha-blend sprite, with a black glow technique");
     }
+    {
+        // Person gore blood textures and materials (mist, droplets, 2x2 pool/splat atlas).
+        const auto checkSpriteTga = [](const std::vector<uint8_t> &tga, unsigned dim, bool checkQuadrants,
+                                       const char *label) {
+            const size_t pixels = 18 + static_cast<size_t>(tga.empty() ? 0 : tga[0]);
+            bool ok = tga.size() == pixels + static_cast<size_t>(dim) * dim * 4 && tga[2] == 2 && tga[16] == 32 &&
+                      (tga[17] & 0x0F) == 8 && !IsGeneratedGibFleshTga(tga);
+            if (ok)
+            {
+                const auto alphaAt = [&](unsigned x, unsigned y) {
+                    return tga[pixels + (static_cast<size_t>(y) * dim + x) * 4 + 3];
+                };
+                for (unsigned i = 0; i < dim; ++i)
+                    ok = ok && alphaAt(i, 0) == 0 && alphaAt(i, dim - 1) == 0 && alphaAt(0, i) == 0 &&
+                         alphaAt(dim - 1, i) == 0;
+                if (checkQuadrants)
+                {
+                    const unsigned half = dim / 2;
+                    for (unsigned qy = 0; qy < 2; ++qy)
+                        for (unsigned qx = 0; qx < 2; ++qx)
+                            ok = ok && alphaAt(qx * half + half / 2, qy * half + half / 2) >= 128;
+                }
+                else
+                {
+                    ok = ok && alphaAt(dim / 2, dim / 2) >= 96;
+                }
+            }
+            Require(ok, label);
+        };
+        checkSpriteTga(GibBloodMistTextureTga(), kGibBloodMistTextureSize, false,
+                       "blood mist TGA is 32-bit RGBA, clear at borders, opaque at centre");
+        checkSpriteTga(GibBloodDropTextureTga(), kGibBloodDropTextureSize, false,
+                       "blood drop TGA is 32-bit RGBA, clear at borders, opaque at centre");
+        checkSpriteTga(GibBloodPoolTextureTga(), kGibBloodPoolTextureSize, true,
+                       "blood pool 2x2 atlas TGA is 32-bit RGBA, clear at borders, opaque at all 4 quadrant centres");
+        const auto checkSpriteMat = [](const std::string &script, const std::string &header, const char *matName,
+                                       const char *texFile, bool wantBias, const char *label) {
+            Require(script.rfind(header, 0) == 0 &&
+                        script.find(std::string("material ") + matName + "\n") != std::string::npos &&
+                        script.find(std::string("texture ") + texFile) != std::string::npos &&
+                        script.find("vertex_program_ref Effect_vertex") != std::string::npos &&
+                        script.find("scene_blend alpha_blend") != std::string::npos &&
+                        script.find("depth_write off") != std::string::npos &&
+                        script.find("scheme glow") != std::string::npos &&
+                        (!wantBias || script.find("depth_bias ") != std::string::npos),
+                    label);
+        };
+        checkSpriteMat(GibBloodMistMaterialScript(), GibBloodMistMaterialHeader(), kGibBloodMistMaterialName,
+                       kGibBloodMistTextureFile, false, "blood mist material uses Effect shaders + glow black");
+        checkSpriteMat(GibBloodDropMaterialScript(), GibBloodDropMaterialHeader(), kGibBloodDropMaterialName,
+                       kGibBloodDropTextureFile, false, "blood drop material uses Effect shaders + glow black");
+        checkSpriteMat(GibBloodPoolMaterialScript(), GibBloodPoolMaterialHeader(), kGibBloodPoolMaterialName,
+                       kGibBloodPoolTextureFile, true, "blood pool material uses Effect shaders + depth_bias + glow black");
+    }
 }
 // Offline check against a real model: prints the split, like
 // scripts/export_gib_payloads.py does.
