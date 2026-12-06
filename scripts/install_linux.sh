@@ -296,7 +296,7 @@ find_artifact_set() {
         return 1
     fi
 
-    [[ -n "$DLL" && -f "$DLL" && -n "$PATCHES" && -n "$EARLY_INI" && -n "$OPENSHIM_INI" && -n "$NET_INI" ]]
+    [[ -n "$DLL" && -f "$DLL" && -n "$PATCHES" && -n "$OPENSHIM_INI" && -n "$NET_INI" ]]
 }
 
 download_suite() {
@@ -481,7 +481,10 @@ deploy_matched() {
         deploy_file "$PLUGIN_DLL" "$game_dir/plugins/openshim.dll" "$stamp"
     fi
     deploy_file "$PATCHES" "$game_dir/openshim/patches.json" "$stamp"
-    deploy_file "$EARLY_INI" "$game_dir/openshim/early_addresses.ini" "$stamp"
+    # Optional: bundles older than early_addresses.ini do not read it.
+    if [[ -n "$EARLY_INI" ]]; then
+        deploy_file "$EARLY_INI" "$game_dir/openshim/early_addresses.ini" "$stamp"
+    fi
     deploy_player_ini "$OPENSHIM_INI" "$game_dir" "$stamp"
     save_stock_backup "$game_dir/net.ini" "$NET_INI"
     deploy_file "$NET_INI" "$game_dir/net.ini" "$stamp"
