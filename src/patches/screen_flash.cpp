@@ -16,7 +16,7 @@
 #include "patcher.h"
 
 #include <Windows.h>
-#include "reference_build.h"
+#include "hook_engine.h"
 
 #include <cstdint>
 #include <cstring>
@@ -108,23 +108,22 @@ extern "C" void __declspec(naked) DamageFlashAddThunk()
 
 namespace
 {
-    bool CallSiteMatchesStock(const BZROpenShim::ScreenFlash::CallSite& site)
+    // opcodeAddr = the CALL; instance/callee come from patches.json rows.
+    bool CallSiteMatchesStock(unsigned long opcodeAddr, std::uint32_t expectedInstance, std::uint32_t callee)
     {
-        using namespace BZROpenShim::ScreenFlash;
         __try
         {
-            const unsigned long opcodeAddr = site.opcodeAddr;
             if (*reinterpret_cast<const std::uint8_t*>(opcodeAddr) != 0xE8)
                 return false;
             // The instruction in front loads the global ScreenFlash into ECX.
             const auto* mov = reinterpret_cast<const std::uint8_t*>(opcodeAddr - 5);
             std::uint32_t instance = 0;
             std::memcpy(&instance, mov + 1, sizeof(instance));
-            if (mov[0] != 0xB9 || instance != kInstanceAddr)
+            if (mov[0] != 0xB9 || instance != expectedInstance)
                 return false;
             const auto rel = *reinterpret_cast<const std::int32_t*>(opcodeAddr + 1);
             const auto target = static_cast<std::uintptr_t>(opcodeAddr) + 5u + rel;
-            return target == site.callee;
+            return target == callee;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -186,26 +185,29 @@ namespace BZROpenShim::ScreenFlash
         LoadConfig();
     }
 
-    bool VerifyCallSite(unsigned long site, int maxAttempts, unsigned delayMs)
+    bool VerifyCallSite(unsigned long site, unsigned long operandAddr, int maxAttempts, unsigned delayMs)
     {
-        if (site >= kCallSiteCount)
-            return false;
-        // Call sites and callees are literal addresses (screen_flash.h).
-        if (!ReferenceBuild::LiteralAddressesApply("Screen flash"))
+        if (site >= kCallSiteCount || operandAddr < 6)
             return false;
         if (maxAttempts < 1)
             maxAttempts = 1;
+        const bool explosion = kCallSites[site].effect == Effect::Explosion;
+        const char* calleeRow = explosion ? "ScreenFlashAddFlash" : "ScreenFlashAddColorFlash";
 
         for (int attempt = 0; attempt < maxAttempts; ++attempt)
         {
             if (attempt != 0)
                 ::Sleep(delayMs);
-            if (CallSiteMatchesStock(kCallSites[site]))
+            // Asked each attempt: on Steam a code row mismatches until
+            // SteamStub has decrypted its page.
+            const std::uint32_t instance = HookEngine::EngineAddress("ScreenFlashInstance");
+            const std::uint32_t callee = HookEngine::EngineAddress(calleeRow);
+            if (instance == 0 || callee == 0)
+                continue;
+            if (CallSiteMatchesStock(operandAddr - 1, instance, callee))
             {
-                if (kCallSites[site].callee == kAddFlashAddr)
-                    g_ScreenFlashStockAddFlash = reinterpret_cast<void*>(kAddFlashAddr);
-                else
-                    g_ScreenFlashStockAddColorFlash = reinterpret_cast<void*>(kAddColorFlashAddr);
+                (explosion ? g_ScreenFlashStockAddFlash : g_ScreenFlashStockAddColorFlash) =
+                    reinterpret_cast<void*>(static_cast<std::uintptr_t>(callee));
                 return true;
             }
         }
@@ -221,14 +223,14 @@ namespace BZROpenShim::ScreenFlash
             : reinterpret_cast<void*>(&DamageFlashAddThunk);
     }
 
-    void SetPatchInstalled(unsigned long site)
+    void SetPatchInstalled(unsigned long site, unsigned long operandAddr)
     {
         if (site >= kCallSiteCount)
             return;
         const bool explosion = kCallSites[site].effect == Effect::Explosion;
         Log(L"[SCREENFLASH] installed %hs site=0x%08lX mode=%hs\n",
             explosion ? "explosion" : "damage",
-            kCallSites[site].opcodeAddr,
+            operandAddr - 1,
             ModeName(explosion ? g_ExplosionFlashMode : g_DamageFlashMode));
     }
 }

@@ -1427,7 +1427,7 @@ namespace BZROpenShim
                 // front has to be a CALL rel32 and it has to resolve to
                 // ScreenFlash::AddFlash. A build whose layout moved leaves the
                 // payload empty, so ApplyPatch skips it and stock stands.
-                if (!SunFlash::VerifyCallSite(isSteam ? 300 : 1, 10)) { Log(L"[SUNFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
+                if (!SunFlash::VerifyCallSite(p.address, isSteam ? 300 : 1, 10)) { Log(L"[SUNFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
                 SunFlash::LoadConfig();
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(SunFlash::ThunkAddress()));
             }
@@ -1435,7 +1435,7 @@ namespace BZROpenShim
                 // Same instruction-anchored check as the sun site, per site:
                 // mov ecx, ScreenFlash / call the expected ScreenFlash method.
                 const auto site = static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str()));
-                if (!ScreenFlash::VerifyCallSite(site, isSteam ? 300 : 1, 10)) { Log(L"[SCREENFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
+                if (!ScreenFlash::VerifyCallSite(site, p.address, isSteam ? 300 : 1, 10)) { Log(L"[SCREENFLASH] call site verify failed at 0x%08X; leaving stock flash in place\n", p.address); continue; }
                 ScreenFlash::LoadConfig();
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ScreenFlash::ThunkAddress(site)));
             }
@@ -1867,7 +1867,7 @@ namespace BZROpenShim
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)
-                    ScreenFlash::SetPatchInstalled(static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str())));
+                    ScreenFlash::SetPatchInstalled(static_cast<unsigned long>(ScreenFlash::CallSiteIndex(p.name.c_str())), p.address);
                 Log(L"[OK]   %hs wrote %u bytes to 0x%08X\n", p.name.c_str(), static_cast<unsigned>(p.payload.size()), p.address);
                 Log(L"[PATCH-STATUS] name=%hs state=applied reason=-\n", p.name.c_str());
             } else {
