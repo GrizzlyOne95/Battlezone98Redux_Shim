@@ -472,6 +472,7 @@
     <ClInclude Include="include\live_object_gate.h" />
     <ClInclude Include="include\deferred_modable_rebuild.h" />
     <ClInclude Include="include\deferred_modable_policy.h" />
+    <ClInclude Include="include\modable_rebuild_phases.h" />
     <ClInclude Include="include\background_run_policy.h" />
     <ClInclude Include="include\producer_rally_policy.h" />
     <ClInclude Include="include\auto_group_policy.h" />
