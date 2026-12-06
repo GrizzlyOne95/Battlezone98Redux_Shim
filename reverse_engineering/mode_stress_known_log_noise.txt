@@ -152,3 +152,24 @@ logs_openshim.log :: \[INFO\] \[fogwake\] \[FOGWAKE\] player-fallback placement:
 # Same teardown: EXU's flash pool prints its shutdown totals, including a
 # failed= counter. Only the zero count is benign.
 logs_exu.log :: \[EXU::Flash\] shutdown: destroyed \d+ live; totals .* failed=0 
+
+# Startup INFO line describing the mesh-retry limiter ("a failed mesh retries at
+# most every 5 s"); the word "failed" is part of the description, not an event.
+logs_openshim.log :: \[MESHRETRY\] installed: call 0x[0-9A-F]+ -> limiter
+
+# Music catch-up summary. Only the clean form ("0 refill failures") is benign;
+# any non-zero count is still flagged.
+logs_openshim.log :: \[MusicRefillCatchUp\] summary: .*, 0 refill failures$
+
+# The career accuracy spray probe stands down by design once
+# splinter_payload_local has redirected the same call site, so its guard bytes
+# never match on a build with the splinter fix.
+logs_openshim.log :: \[ADDR\] CareerAccuracySprayPayloadBuild guard bytes differ; features reading it stand down
+
+# The run's in-process no-sign-in LAN host has no matchmaking lobby record, so the
+# lobby's private-flag lookup finds none. Only the Game info line is affected.
+logs_openshim.log :: \[LOBBY\] PrivateFlag fail: FindRecord returned null value=0
+
+# call2arm's terrain is not a full rectangle of zones, so native HD tiles decline
+# and the stock atlas stays (graceful fallback, logged once per load).
+logs_openshim.log :: \[TERRAIN-HD\] native tiles declined: live paint needs a full rectangle of at least 2x2 zones; stock atlas retained
