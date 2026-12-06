@@ -71,6 +71,14 @@ namespace
         Check(table->Observe("line 1\n", 1003).write, "least recently seen key was evicted");
     }
 
+    void CollectAll(RepeatTable& table, uint64_t nowMs, std::vector<std::string>& out, size_t max = kMaxSummariesPerCall)
+    {
+        SummaryLine lines[kMaxSummariesPerCall];
+        const size_t n = table.CollectExpired(nowMs, lines, max);
+        for (size_t i = 0; i < n; ++i)
+            out.push_back(lines[i].text);
+    }
+
     void TestOtherLinesExpiredCountsAreFlushed()
     {
         auto table = std::make_unique<RepeatTable>();
@@ -79,17 +87,17 @@ namespace
         for (int i = 1; i <= 400; ++i)
             table->Observe(burst, static_cast<uint64_t>(i) * 7);
         std::vector<std::string> out;
-        table->CollectExpired(4000, out);
+        CollectAll(*table, 4000, out);
         Check(out.empty(), "nothing is flushed before the window expires");
         const Decision d = table->Observe("a different line\n", 6000);
         Check(d.write && !d.summary, "the different line is written");
-        table->CollectExpired(6000, out);
+        CollectAll(*table, 6000, out);
         Check(out.size() == 1, "the burst's summary is flushed by another written line");
         Check(!out.empty() &&
                   out[0] == "ERROR: could not preload observer.mesh x400 in the last 6s (OpenShim rate-limits repeats)\n",
               "flushed summary text");
         out.clear();
-        table->CollectExpired(20000, out);
+        CollectAll(*table, 20000, out);
         Check(out.empty(), "a flushed count is not reported twice");
         Check(table->Observe(burst, 20001).write, "the burst line is written again after its flush");
     }
@@ -99,7 +107,7 @@ namespace
         auto table = std::make_unique<RepeatTable>();
         table->Observe("seen once\n", 0);
         std::vector<std::string> out;
-        table->CollectExpired(60000, out);
+        CollectAll(*table, 60000, out);
         Check(out.empty(), "an expired entry with nothing held back writes no summary");
     }
 
@@ -118,10 +126,37 @@ namespace
         }
         Check(table->Observe("newcomer\n", 1000).write, "a new key evicts the least recently seen one");
         std::vector<std::string> out;
-        table->CollectExpired(60000, out);
+        CollectAll(*table, 60000, out);
         for (const std::string& summary : out)
             Check(summary.find("victim") == std::string::npos, "the evicted entry's count is dropped");
         Check(table->Observe("victim\n", 60001).write, "the evicted line is new again");
+    }
+
+    void TestSummaryCapPerCall()
+    {
+        auto table = std::make_unique<RepeatTable>();
+        char line[32];
+        for (int i = 0; i < 10; ++i)
+        {
+            std::snprintf(line, sizeof(line), "burst %d\n", i);
+            table->Observe(line, 0);
+            table->Observe(line, 1);
+        }
+        std::vector<std::string> out;
+        CollectAll(*table, 6000, out);
+        Check(out.size() == kMaxSummariesPerCall, "one call writes at most kMaxSummariesPerCall summaries");
+        out.clear();
+        CollectAll(*table, 6001, out);
+        Check(out.size() == 10 - kMaxSummariesPerCall, "the rest wait for the next call");
+
+        std::string longLine(1000, 'y');
+        longLine += "\n";
+        table->Observe(longLine.c_str(), 7000);
+        table->Observe(longLine.c_str(), 7001);
+        out.clear();
+        CollectAll(*table, 13000, out);
+        Check(out.size() == 1 && out[0].size() < kSummaryLineCap && out[0].find(" x1 in the last 6s") != std::string::npos,
+              "a long line's summary quotes a capped copy");
     }
 
     // One thread's logger calls through ProcessCall, recording what reaches
@@ -135,16 +170,17 @@ namespace
 
         void Call(const char* text)
         {
-            ProcessCall(
-                *state, text,
-                [this](const char* line, std::vector<std::string>& summaries) {
-                    const Decision d = table->Observe(line, now);
-                    if (d.write)
-                        table->CollectExpired(now, summaries);
-                    return d;
-                },
-                [this](const char* out) { written.push_back(out ? out : "<null>"); });
+            ProcessCall(*state, text, *this, [this](const char* out) { written.push_back(out ? out : "<null>"); });
         }
+
+        Decision Decide(const char* line, SummaryLine* out, size_t max, size_t& count)
+        {
+            const Decision d = table->Observe(line, now);
+            count = d.write ? table->CollectExpired(now, out, max) : 0;
+            return d;
+        }
+
+        void Uncount(const char* line) { table->Uncount(line); }
 
         bool Wrote(const std::vector<std::string>& expected) const { return written == expected; }
     };
@@ -188,6 +224,24 @@ namespace
         h.Call(nullptr);
         Check(h.written.size() == 6 && h.written[4] == "value=" && h.written[5] == "<null>",
               "a null call writes the held fragment first");
+    }
+
+    void TestMultiPartLineIsNotCounted()
+    {
+        CallHarness h;
+        const char* names[] = { "abc\n", "def\n", "ghi\n", "jkl\n" };
+        for (int i = 0; i < 4; ++i)
+        {
+            h.now = static_cast<uint64_t>(i) * 3000;
+            h.Call("Loading ");
+            h.Call(names[i]);
+        }
+        h.now = 20000;
+        h.Call("Loading ");
+        h.Call("mno\n");
+        Check(h.written.size() == 10, "every part of every multi-part line is written");
+        for (const std::string& w : h.written)
+            Check(w.find(" in the last ") == std::string::npos, "a written-out fragment is never summarised as dropped");
     }
 
     void TestLineStartRules()
@@ -239,8 +293,10 @@ int main()
     TestOtherLinesExpiredCountsAreFlushed();
     TestNoSummaryWithoutHeldRepeats();
     TestEvictionDropsHeldCount();
+    TestSummaryCapPerCall();
     TestPrintPairs();
     TestHeldFragmentThenContinuation();
+    TestMultiPartLineIsNotCounted();
     TestLineStartRules();
     TestSummaryText();
     if (OpenShimTest::FailureCount() != 0)

@@ -8,8 +8,6 @@
 #include "stock_log_repeat_policy.h"
 #include <Windows.h>
 #include <cstdint>
-#include <string>
-#include <vector>
 
 // The stock BZLogger.txt stream is unitbuf and every line also calls
 // ostream::flush, so each line is one synchronous WriteFile on the game
@@ -141,24 +139,37 @@ namespace BZROpenShim::Hooks
         // Entry contract (detour at the function start, before its prologue):
         // [esp] = caller's return address, [esp+4] = const char* text. cdecl,
         // caller cleans; eax/ecx/edx are scratch.
+        // g_RepeatTable through g_RepeatLock, as ProcessCall expects it.
+        struct LockedRepeatTable
+        {
+            StockLogRepeatPolicy::Decision Decide(const char* line, StockLogRepeatPolicy::SummaryLine* out,
+                                                  size_t max, size_t& count)
+            {
+                AcquireSRWLockExclusive(&g_RepeatLock);
+                const ULONGLONG now = GetTickCount64();
+                const StockLogRepeatPolicy::Decision decision = g_RepeatTable.Observe(line, now);
+                count = decision.write ? g_RepeatTable.CollectExpired(now, out, max) : 0;
+                ReleaseSRWLockExclusive(&g_RepeatLock);
+                return decision;
+            }
+
+            void Uncount(const char* line)
+            {
+                AcquireSRWLockExclusive(&g_RepeatLock);
+                g_RepeatTable.Uncount(line);
+                ReleaseSRWLockExclusive(&g_RepeatLock);
+            }
+        };
+
         void __cdecl WriteLineHook(const char* text)
         {
             const FnWriteLine original = reinterpret_cast<FnWriteLine>(g_WriteLineTrampoline);
             namespace Policy = StockLogRepeatPolicy;
             // Summaries are formatted under the lock and written after it,
             // before the line: other lines' expired counts, then this one's.
-            Policy::ProcessCall(
-                t_LineState, text,
-                [](const char* line, std::vector<std::string>& summaries) {
-                    AcquireSRWLockExclusive(&g_RepeatLock);
-                    const ULONGLONG now = GetTickCount64();
-                    const Policy::Decision decision = g_RepeatTable.Observe(line, now);
-                    if (decision.write)
-                        g_RepeatTable.CollectExpired(now, summaries);
-                    ReleaseSRWLockExclusive(&g_RepeatLock);
-                    return decision;
-                },
-                [original](const char* out) { original(out); });
+            // Nothing here allocates: crash and assert paths log too.
+            LockedRepeatTable table;
+            Policy::ProcessCall(t_LineState, text, table, [original](const char* out) { original(out); });
         }
 
         bool InstallRepeatLimiter()

@@ -11,24 +11,27 @@
 // accepted. The first occurrence is always written. Identical repeats within
 // kWindowMs of the last written copy are counted, not written. The next
 // occurrence after the window writes one summary line, then the line itself,
-// and opens a new window. Whenever a whole line is written, every other line
-// whose window has expired with repeats held back gets its summary written
-// too (CollectExpired), so a burst that never comes back is still counted.
-// Counts are lost in two cases: an entry evicted from the full table, and the
-// last count still held when the game exits or crashes.
+// and opens a new window. Whenever a whole line is written, other lines whose
+// window has expired with repeats held back get their summaries written too
+// (CollectExpired, at most kMaxSummariesPerCall per call; the rest wait for
+// the next line), so a burst that never comes back is still counted. Counts
+// are lost in two cases: an entry evicted from the full table, and the last
+// count still held when the game exits or crashes.
 //
 // Only text that starts a line on its thread is limited (ProcessCall): a
 // whole line, or a fragment that a bare newline completes (Lua print()). The
 // tail of an unfinished line always passes, so a limited copy does not cut a
 // line apart unless two threads interleave their pieces of a line.
+//
+// Nothing here allocates or throws: the logger also runs on crash and assert
+// paths, where the heap may be corrupt. Summaries quote at most
+// kSummaryTextCap bytes of their line.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <string>
-#include <vector>
 
 namespace BZROpenShim
 {
@@ -36,6 +39,14 @@ namespace BZROpenShim
     {
         constexpr uint64_t kWindowMs = 5000;
         constexpr size_t kMaxKeys = 256;
+        constexpr size_t kSummaryTextCap = 256;
+        constexpr size_t kSummaryLineCap = kSummaryTextCap + 96;
+        constexpr size_t kMaxSummariesPerCall = 8;
+
+        struct SummaryLine
+        {
+            char text[kSummaryLineCap];
+        };
 
         inline uint64_t HashText(const char* text)
         {
@@ -88,11 +99,16 @@ namespace BZROpenShim
             return lineLen + static_cast<size_t>(suffixLen);
         }
 
-        inline std::string FormatSummaryString(const char* line, uint32_t count, uint64_t elapsedMs)
+        // Summary of at most kSummaryTextCap bytes of `line`.
+        inline void FormatSummaryLine(SummaryLine& out, const char* line, uint32_t count, uint64_t elapsedMs)
         {
-            std::vector<char> buffer(std::strlen(line) + 128);
-            const size_t n = FormatSummary(buffer.data(), buffer.size(), line, count, elapsedMs);
-            return std::string(buffer.data(), n);
+            char quoted[kSummaryTextCap + 1];
+            size_t len = std::strlen(line);
+            if (len > kSummaryTextCap)
+                len = kSummaryTextCap;
+            std::memcpy(quoted, line, len);
+            quoted[len] = '\0';
+            FormatSummary(out.text, sizeof(out.text), quoted, count, elapsedMs);
         }
 
         class RepeatTable
@@ -143,24 +159,50 @@ namespace BZROpenShim
                 slot->windowStartMs = nowMs;
                 slot->lastSeenMs = nowMs;
                 slot->suppressed = 0;
-                slot->text = text;
+                size_t len = std::strlen(text);
+                if (len > kSummaryTextCap)
+                    len = kSummaryTextCap;
+                std::memcpy(slot->text, text, len);
+                slot->text[len] = '\0';
                 return d;
             }
 
-            // Appends one summary line for every entry whose window has
-            // expired with repeats held back, then zeroes its count and opens
-            // a new window. Call it on the write path; the entry just written
-            // was reset by Observe and so is never reported twice.
-            void CollectExpired(uint64_t nowMs, std::vector<std::string>& out)
+            // A held copy that was written after all (a kept fragment whose
+            // newline never came) is no longer a dropped repeat.
+            void Uncount(const char* text)
             {
+                const uint64_t key = HashText(text);
                 for (Entry& e : m_entries)
                 {
+                    if (e.used && e.key == key)
+                    {
+                        if (e.suppressed > 0)
+                            --e.suppressed;
+                        return;
+                    }
+                }
+            }
+
+            // Formats up to `max` summary lines for entries whose window has
+            // expired with repeats held back, zeroing each count and opening a
+            // new window; the rest wait for a later call. Returns the number
+            // written to `out`. Call it on the write path; the entry just
+            // written was reset by Observe and so is never reported twice.
+            size_t CollectExpired(uint64_t nowMs, SummaryLine* out, size_t max)
+            {
+                size_t n = 0;
+                for (Entry& e : m_entries)
+                {
+                    if (n >= max)
+                        break;
                     if (!e.used || e.suppressed == 0 || nowMs - e.windowStartMs < kWindowMs)
                         continue;
-                    out.push_back(FormatSummaryString(e.text.c_str(), e.suppressed, nowMs - e.windowStartMs));
+                    FormatSummary(out[n].text, sizeof(out[n].text), e.text, e.suppressed, nowMs - e.windowStartMs);
+                    ++n;
                     e.suppressed = 0;
                     e.windowStartMs = nowMs;
                 }
+                return n;
             }
 
             size_t Size() const
@@ -179,7 +221,7 @@ namespace BZROpenShim
                 uint64_t lastSeenMs = 0;
                 uint32_t suppressed = 0;
                 bool used = false;
-                std::string text;
+                char text[kSummaryTextCap + 1] = {};
             };
             std::array<Entry, kMaxKeys> m_entries = {};
         };
@@ -189,10 +231,9 @@ namespace BZROpenShim
         // like a whole line. When its copy is held back, it is kept here
         // instead of written; a bare newline next swallows both (the repeat
         // was counted once, at the fragment), and anything else writes the
-        // kept fragment first, then goes on as normal. A fragment longer than
-        // kMaxDeferredFragment is always written. A kept fragment is lost only
-        // if its thread never logs again. One kept copy that is later written
-        // (no newline followed) still counts in the next summary.
+        // kept fragment first (uncounting it), then goes on as normal. A
+        // fragment longer than kMaxDeferredFragment is always written. A kept
+        // fragment is lost only if its thread never logs again.
         constexpr size_t kMaxDeferredFragment = 1024;
 
         struct ThreadLineState
@@ -207,13 +248,15 @@ namespace BZROpenShim
             return text && (std::strcmp(text, "\n") == 0 || std::strcmp(text, "\r\n") == 0);
         }
 
-        // One logger call on one thread. `decide(text, summaries)` observes
-        // the text in the shared table (under the caller's lock) and, when the
-        // copy is written, collects other lines' expired summaries into
-        // `summaries`; it returns the Decision. `write(text)` calls the stock
-        // writer (text may be null).
-        template <typename Decide, typename Write>
-        void ProcessCall(ThreadLineState& st, const char* text, Decide&& decide, Write&& write)
+        // One logger call on one thread. `table` is the shared table seen
+        // through the caller's lock:
+        //   Decision table.Decide(const char* text, SummaryLine* out, size_t max, size_t& count)
+        //     observes `text` and, when the copy is written, collects up to
+        //     `max` other lines' expired summaries into `out`;
+        //   void table.Uncount(const char* text).
+        // `write(text)` calls the stock writer (text may be null).
+        template <typename Table, typename Write>
+        void ProcessCall(ThreadLineState& st, const char* text, Table& table, Write&& write)
         {
             if (st.hasPending)
             {
@@ -223,6 +266,7 @@ namespace BZROpenShim
                     st.atLineStart = true;
                     return;
                 }
+                table.Uncount(st.pending);
                 write(static_cast<const char*>(st.pending));
                 st.atLineStart = false;
             }
@@ -245,8 +289,9 @@ namespace BZROpenShim
                 return;
             }
 
-            std::vector<std::string> summaries;
-            const Decision d = decide(text, summaries);
+            SummaryLine summaries[kMaxSummariesPerCall];
+            size_t summaryCount = 0;
+            const Decision d = table.Decide(text, summaries, kMaxSummariesPerCall, summaryCount);
             if (!d.write)
             {
                 if (!endsLine)
@@ -256,12 +301,13 @@ namespace BZROpenShim
                 }
                 return;
             }
-            for (const std::string& summary : summaries)
-                write(summary.c_str());
+            for (size_t i = 0; i < summaryCount; ++i)
+                write(static_cast<const char*>(summaries[i].text));
             if (d.summary)
             {
-                const std::string own = FormatSummaryString(text, d.count, d.elapsedMs);
-                write(own.c_str());
+                SummaryLine own;
+                FormatSummaryLine(own, text, d.count, d.elapsedMs);
+                write(static_cast<const char*>(own.text));
             }
             write(text);
             st.atLineStart = endsLine;
