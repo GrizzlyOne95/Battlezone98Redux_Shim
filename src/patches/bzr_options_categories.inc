@@ -78,7 +78,7 @@ static const char* const kShimCategoryRtsOverlays[] = {
     "Weapon Range", "Radar Range", "Mine Range", "Range Labels", "Satellite Unit Ranges" };
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
-    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Satellite Fog", "Attack Neutrals",
+    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Game Speed", "Satellite Fog", "Attack Neutrals",
     "Rally Points", "Extended Unit Cap", "Depot Multi-Service", "Mesh-Accurate Hits", kShimRowAiBehavior };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
