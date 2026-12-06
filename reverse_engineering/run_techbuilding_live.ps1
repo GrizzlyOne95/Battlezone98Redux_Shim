@@ -4,12 +4,17 @@
 # file name. The caller must already hold bzr_livetest.lock in $GameRoot.
 param(
     [string]$GameRoot = "C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux",
-    [ValidateSet("player", "ai", "aipowered", "human")]
+    [ValidateSet("player", "ai", "aipowered", "human", "armory")]
     [string[]]$Cases = @("player", "ai"),
     [int]$RunSeconds = 120,
     [string]$OutputRoot = "",
     # human case only: exu.dll (exu.SelectOne) copied into the mission folder.
-    [string]$ExuDll = ""
+    [string]$ExuDll = "",
+    # armory case: comma-separated key path to apwrck ("" = discovery, one key per request).
+    [string]$ArmoryPath = "",
+    # Key presses call SetForegroundWindow and pull the game over the user's desktop.
+    # Only with the user's OK in this session (BZ_LIVETEST_RULES.md).
+    [switch]$AllowFocusedInput
 )
 $ErrorActionPreference = "Stop"
 $env:BZR_FORCE_WINDOWED = "1"
@@ -20,9 +25,13 @@ $lockPath = Join-Path $GameRoot "bzr_livetest.lock"
 if (-not (Test-Path -LiteralPath $lockPath)) { throw "Take bzr_livetest.lock first" }
 $GameRoot = $GameRoot   # must be set before the harness is dot-sourced
 . "$PSScriptRoot\BZRHarness.ps1"
-if ($Cases -contains "human") {
+if ($Cases -contains "human" -or $ArmoryPath) {
+    if (-not $AllowFocusedInput) { throw "human case / -ArmoryPath send focused keys that take the user's foreground: pass -AllowFocusedInput only with their OK" }
     if (-not $ExuDll) { $ExuDll = Join-Path (Split-Path $repo -Parent) "ExtraUtilities\Release\exu.dll" }
-    if (-not (Test-Path -LiteralPath $ExuDll)) { throw "human case needs -ExuDll (exu.dll with exu.SelectOne)" }
+}
+if ($Cases -contains "human" -or $Cases -contains "armory") {
+    if (-not $ExuDll) { $ExuDll = Join-Path (Split-Path $repo -Parent) "ExtraUtilities\Release\exu.dll" }
+    if (-not (Test-Path -LiteralPath $ExuDll)) { throw "human/armory case needs -ExuDll (exu.dll with exu.SelectOne)" }
     . "$PSScriptRoot\BZRWindowInput.ps1"
 }
 
@@ -69,7 +78,7 @@ try {
     }
     if ($ExuDll) { Copy-Item -LiteralPath $ExuDll -Destination (Join-Path $mission "exu.dll") -Force }
     foreach ($case in $Cases) {
-        [System.IO.File]::WriteAllText((Join-Path $mission "rmtcfg.odf"), "[TB]`r`ncase = `"$case`"`r`n")
+        [System.IO.File]::WriteAllText((Join-Path $mission "rmtcfg.odf"), "[TB]`r`ncase = `"$case`"`r`npath = `"$ArmoryPath`"`r`n")
         $dllHash = (Get-FileHash -LiteralPath $dllLive).Hash
         $newHash = (Get-FileHash -LiteralPath $dllNew).Hash
         if ($dllHash -ne $newHash) { throw "deployed DLL differs from branch build" }
@@ -78,7 +87,7 @@ try {
         Assert-BZRSafeToLaunch -AllowRunning
         $p = Start-BZRGameProcess -FilePath $exe -ArgumentList "lcbench.bzn" -WorkingDirectory $GameRoot -PassThru
         Write-Host "[$case] launched pid $($p.Id)"
-        if ($case -eq "human") {
+        if ($case -eq "human" -or $case -eq "armory") {
             # Press the Factory's slot-3 key ('3') once per "KEYREQ <n>" the fixture logs.
             $deadline = (Get-Date).AddSeconds($RunSeconds)
             $sent = @{}
@@ -90,13 +99,29 @@ try {
                 if (-not $bzNow) { continue }
                 $fs = [System.IO.File]::Open($bzNow, 'Open', 'Read', 'ReadWrite')
                 try { $text = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
-                foreach ($m in [regex]::Matches($text, '\[TBLIVE\] T\+[\d.]+ KEYREQ (\d+)')) {
+                foreach ($m in [regex]::Matches($text, '\[TBLIVE\] T\+[\d.]+ KEYREQ (\d+)(?: keys=([0-9,]+))?')) {
                     $n = $m.Groups[1].Value
                     if ($sent.ContainsKey($n)) { continue }
                     $sent[$n] = $true
+                    # human case: the Factory's slot-3 key; armory case: the logged key path.
+                    $keys = if ($m.Groups[2].Success) { $m.Groups[2].Value -split ',' } else { @("3") }
                     Start-Sleep -Milliseconds 700   # let the selection reach the command panel
-                    Send-BZRClientKeyFocused -ProcessId $p.Id -VirtualKey 0x33 | Out-Null
-                    Write-Host "[$case] sent key '3' for KEYREQ $n"
+                    foreach ($k in $keys) {
+                        $before = if (Test-Path $shimLog) { (Get-Item $shimLog).Length } else { 0 }
+                        Send-BZRClientKeyFocused -ProcessId $p.Id -VirtualKey ([int][char]$k) | Out-Null
+                        Start-Sleep -Milliseconds 900
+                        # Menu decision lines this key produced (shows which page holds a gated entry).
+                        $menu = ""
+                        if (Test-Path $shimLog) {
+                            $fs2 = [System.IO.File]::Open($shimLog, 'Open', 'Read', 'ReadWrite')
+                            try {
+                                if ($fs2.Length -gt $before) { $fs2.Seek($before, 'Begin') | Out-Null } else { $fs2.Seek(0, 'End') | Out-Null }
+                                $menu = ((New-Object System.IO.StreamReader($fs2)).ReadToEnd() -split "`n" |
+                                    Where-Object { $_ -match 'menu slot|requires' }) -join ' | '
+                            } finally { $fs2.Dispose() }
+                        }
+                        Write-Host "[$case] KEYREQ $n sent key '$k' -> $menu"
+                    }
                 }
             }
         } else {
