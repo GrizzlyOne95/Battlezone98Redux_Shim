@@ -104,18 +104,6 @@ float2 Flow(float2 p, float t)
     return float2(n1, n2) * 2.0 - 1.0;
 }
 
-// Hexagon grid: x distance to the cell centre (0.5 on the edge), yz cell id.
-float3 Hex(float2 p)
-{
-    const float2 s = float2(1.0, 1.7320508);
-    float4 c = floor(float4(p, p - float2(0.5, 1.0)) / s.xyxy) + 0.5;
-    float4 h = float4(p - c.xy * s, p - (c.zw + 0.5) * s);
-    bool first = dot(h.xy, h.xy) < dot(h.zw, h.zw);
-    float2 q = abs(first ? h.xy : h.zw);
-    float2 id = first ? c.xy : c.zw + 0.5;
-    return float3(max(dot(q, s * 0.5), q.x), id);
-}
-
 // Hull-fixed 2D coordinates: the object position projected on the plane
 // facing the dominant axis of the object normal.
 float2 HullPlane(float3 objPos, float3 objNormal)
@@ -201,8 +189,7 @@ void refract_cloak_fragment(
 }
 
 // RED Field shield: a red energy shell around the hull. Refracted, tinted
-// body, hexagon lattice with cells that light up, a hot Fresnel rim, a slow
-// pulse and a bright band sweeping up. Jamming tears it into scanlines.
+// body, a hot Fresnel rim, a slow pulse and a bright band sweeping up. Jamming tears it into scanlines.
 void refract_red_fragment(
     uniform Texture2D sceneMap : register(t0),
     uniform SamplerState sceneSam : register(s0),
@@ -232,20 +219,17 @@ void refract_red_fragment(
     float3 scene = sceneMap.SampleLevel(sceneSam, (pixel + offsetPx) * texel, 0).rgb;
 
     float pulse = 0.8 + 0.2 * sin(t * 2.6 + seed * 6.28);
-    float3 hex = Hex(hull);
-    float lattice = smoothstep(0.40, 0.48, hex.x);
-    float cell = step(0.82, Hash21(hex.yz + floor(t * 2.0 + seed * 5.0)));
     float sweep = frac(vObjPos.y * (1.0 / max(unitParams.w, 0.5)) - t * 0.5 + seed);
     sweep = exp(-pow((sweep - 0.5) / 0.06, 2.0));
 
     float3 deep = float3(0.85, 0.08, 0.04);
     float3 hot = float3(1.0, 0.45, 0.15);
     float3 colour = lerp(scene, scene * 0.45 + deep * 0.55, 0.55 * pulse);
-    colour += hot * (lattice * (0.25 + 0.5 * rim) + cell * 0.18 + sweep * 0.35) * pulse;
+    colour += hot * sweep * 0.35 * pulse;
     colour += hot * rim * 1.1 * pulse;
     float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));
     colour *= 1.0 - 0.3 * scan;
-    float alpha = 0.38 + rim * 0.55 + lattice * 0.15 + sweep * 0.1;
+    float alpha = 0.38 + rim * 0.55 + sweep * 0.1;
     oColor = float4(saturate(colour), saturate(alpha) * strength);
 }
 )HLSL";

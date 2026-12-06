@@ -3,7 +3,7 @@
 Issue #1111. A render-only refraction effect for two specials on the DX11 Enhanced pipeline:
 
 - **Phantom VIR** (ODF class `imagerefract`). Stock hides the unit with no effect at all. With this option, a cloaked unit becomes a ghost of its own hull (see "Mesh method"): the scene behind is bent through the hull with a red/blue fringe, under a pale cool fill, a bright flickering rim (Fresnel), scan bands climbing the hull, and a waver that now and then drops the ghost out for a beat.
-- **RED Field** (class `radardamper`, radar jamming; the unit stays visible). A red energy shield: a shell of the unit's own mesh, pushed out by 3% of its bounding radius (more tears a hard-edged hull apart along its split normals), with a red-tinted refracted body, a hexagon lattice fixed to the hull with cells that light up, a hot orange Fresnel rim, a slow pulse, a bright band sweeping up, and a short scanline/static tear about once every 1.6 s on average.
+- **RED Field** (class `radardamper`, radar jamming; the unit stays visible). A red energy shield: a shell of the unit's own mesh, pushed out by 3% of its bounding radius (more tears a hard-edged hull apart along its split normals), with a red-tinted refracted body, a hot orange Fresnel rim, a slow pulse, a bright band sweeping up, and a short scanline/static tear about once every 1.6 s on average.
 - **Fallback.** A unit the mesh method cannot take (no provable Entity, a cloak in the middle of the stock alpha fade, the materials or scene texture unavailable) gets the screen-space ellipse instead: a soft ellipse over its bounding sphere (1.6x for RED Field) with the same look. A unit is never drawn both ways.
 - **Own craft.** When the player's own unit runs either special, external views draw it like any other unit; cockpit view draws a screen-edge cue instead (see "Own craft" below).
 
@@ -170,7 +170,7 @@ Set `OPENSHIM_DX11_ENHANCED_REFRACTION_FLAG_TRACE=1`. It works on its own and do
 
 ## Known limits
 
-- **The ellipse fallback is not a silhouette.** It covers the unit's projected bounding sphere, so a long or flat unit falling back to it gets a round ghost or shield bubble (shaded as a sphere: rim, and for RED a lattice bent toward the edge).
+- **The ellipse fallback is not a silhouette.** It covers the unit's projected bounding sphere, so a long or flat unit falling back to it gets a round ghost or shield bubble (shaded as a sphere for its rim).
 - **Mesh method limits.** The vertex shader needs POSITION and NORMAL in the mesh; a mesh without them is refused at setup and keeps the ellipse. Overlapping hull parts of one cloaked unit each blend once (no depth write), so they show a little more ghost. Group-95 transparent world meshes behind a refracting unit are not in the copy and draw over it. A unit beyond 400 m keeps its swap with zero strength (the shader fades from 240 to 400 m). The own craft's `[SinglePlayer] PlayerPaint` re-paint and GPU skinning surface variants queued while a unit is cloaked are not merged with the swap. A frame that changes the target size or creates the texture draws no mesh pixels.
 - **Cockpit/HUD overlap needs a live check.** Anything drawn before render queue group 60 can be distorted, and the 3D cockpit may be among it. The near-point depth test hides the effect behind cockpit geometry that writes depth, but cockpit parts that do not write depth may still refract. Check this in cockpit view next to a friendly VIR.
 - Overlapping bubbles each sample the scene from before any quad was drawn, so they do not refract each other.

@@ -10,7 +10,7 @@
 // Kinds (gParams.x):
 //   1 = Phantom VIR ghost: refracted, pale cool fill, flickering rim, scan
 //       bands, wavering.
-//   2 = RED Field shield: red tinted body, hexagon lattice, hot rim, pulse
+//   2 = RED Field shield: red tinted body, hot rim, pulse, sweep band
 //       and brief scanline/static flicker.
 //   3 = own craft, Phantom VIR, cockpit view: full-screen quad, faint
 //       untinted shimmer on the outer screen edges only.
@@ -81,18 +81,6 @@ float3 SampleScene(float2 pixel)
     return gScene.SampleLevel(gLinear, pixel * gTarget.xy, 0).rgb;
 }
 
-// Hexagon grid: x distance to the cell centre (0.5 on the edge), yz cell id.
-float3 Hex(float2 p)
-{
-    const float2 s = float2(1.0, 1.7320508);
-    const float4 c = floor(float4(p, p - float2(0.5, 1.0)) / s.xyxy) + 0.5;
-    const float4 h = float4(p - c.xy * s, p - (c.zw + 0.5) * s);
-    const bool first = dot(h.xy, h.xy) < dot(h.zw, h.zw);
-    const float2 q = abs(first ? h.xy : h.zw);
-    const float2 id = first ? c.xy : c.zw + 0.5;
-    return float3(max(dot(q, s * 0.5), q.x), id);
-}
-
 // The ellipse as a sphere: rim is the Fresnel term of its normal.
 float SphereRim(float r)
 {
@@ -131,9 +119,8 @@ float4 CloakShimmer(float2 local, float r, float2 pixel, float strength, float t
     return float4(saturate(colour), saturate(alpha) * strength);
 }
 
-// RED Field shield, as the mesh shell: tinted refracted body, hexagon
-// lattice with lit cells, hot Fresnel rim, pulse, rising sweep band, and
-// jamming scanline tears.
+// RED Field shield, as the mesh shell: tinted refracted body, hot Fresnel
+// rim, pulse, rising sweep band, and jamming scanline tears.
 float4 RedFieldBubble(float2 local, float r, float2 pixel, float strength, float t, float seed)
 {
     const float edge = 1.0 - smoothstep(0.93, 1.0, r);
@@ -146,24 +133,18 @@ float4 RedFieldBubble(float2 local, float r, float2 pixel, float strength, float
     offsetPx.x += glitch * (Hash21(float2(floor(pixel.y / 3.0), slot)) - 0.5) * 12.0 * strength;
     const float3 scene = SampleScene(pixel + float2(offsetPx.x, -offsetPx.y));
 
-    // Lattice on the sphere: bend local outward toward the rim so cells
-    // crowd at the silhouette like a curved surface.
-    const float2 sphere = local / max(sqrt(saturate(1.0 - r * r)) + 0.35, 0.35);
     const float pulse = 0.8 + 0.2 * sin(t * 2.6 + seed * 6.28);
-    const float3 hex = Hex(sphere * 3.5 + seed * 11.0);
-    const float lattice = smoothstep(0.40, 0.48, hex.x);
-    const float cell = step(0.82, Hash21(hex.yz + floor(t * 2.0 + seed * 5.0)));
     float sweep = frac(-local.y * 0.5 - t * 0.5 + seed);
     sweep = exp(-pow((sweep - 0.5) / 0.06, 2.0));
 
     const float3 deep = float3(0.85, 0.08, 0.04);
     const float3 hot = float3(1.0, 0.45, 0.15);
     float3 colour = lerp(scene, scene * 0.45 + deep * 0.55, 0.55 * pulse);
-    colour += hot * (lattice * (0.25 + 0.5 * rim) + cell * 0.18 + sweep * 0.35) * pulse;
+    colour += hot * sweep * 0.35 * pulse;
     colour += hot * rim * 1.1 * pulse;
     const float scan = glitch * (0.5 + 0.5 * sin(pixel.y * 3.14159));
     colour *= 1.0 - 0.3 * scan;
-    const float alpha = 0.38 + rim * 0.55 + lattice * 0.15 + sweep * 0.1;
+    const float alpha = 0.38 + rim * 0.55 + sweep * 0.1;
     return float4(saturate(colour), saturate(alpha) * edge * strength);
 }
 
