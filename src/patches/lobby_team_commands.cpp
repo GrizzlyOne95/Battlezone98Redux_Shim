@@ -458,11 +458,15 @@ namespace BZROpenShim
         // Own row: a build without it only loses the Game line.
         static uint32_t flagRead = 0;
         static bool flagBound = false;
+        static bool flagBindFailed = false;  // tried once; this build lacks the row
+        if (flagBindFailed)
+            return false;
         if (!flagBound)
         {
             const HookEngine::EngineRow rows[] = { { "NetGameLobbyRecordPrivateRead", &flagRead } };
             if (!HookEngine::BindEngineRows("Lobby private flag", rows))
             {
+                flagBindFailed = true;
                 note(2, L"fail: row NetGameLobbyRecordPrivateRead not bound", 0);
                 return false;
             }

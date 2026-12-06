@@ -1679,7 +1679,7 @@ namespace BZROpenShim
             const int port = GetBzrNetUdpPort();
             bool isPrivate = false;
             g_NetInfoGameShown = !LobbyIsPrivate(isPrivate) ? -1 : (isPrivate ? 1 : 0);
-            lines[0] = !LobbyIsPrivate(isPrivate) ? std::string("Game: -")
+            lines[0] = g_NetInfoGameShown < 0 ? ShimText("openshim_ui:net_game_unknown", "Game: -")
                 : isPrivate ? ShimText("openshim_ui:net_game_private", "Game: Private")
                             : ShimText("openshim_ui:net_game_public", "Game: Public");
             lines[1] = ShimFormat("openshim_ui:net_port", "Port: %s", port > 0 ? std::to_string(port) : "-");
