@@ -118,6 +118,7 @@ pilotInterval = 20
 - `built ODF abhqcp as techbuilding ...`: the ODF keys as read.
 - `team N now has M active techbuilding type(s)`: a team's tech state changed.
 - `team N cannot build X: needs Y - text`: a refused order (at most one line every 2 s).
+- `team N menu slot S X greyed: needs Y` / `available`: a producer's gated entry changed state (logged only on change).
 - `team N builds X as Y`: a production swap (at most one line every 2 s).
 
 ## Limits

@@ -184,6 +184,8 @@ namespace BZROpenShim
 
         // Script build orders (handle -> class) allowed past StartBuild once.
         std::unordered_map<uint32_t, void*> g_ScriptOrders;
+        // Last greyed state per (producer handle, menu slot): the menu decision log is change-only.
+        std::unordered_map<uint64_t, bool> g_MenuDecisions;
         // upgradeTo class per packed name, per mission.
         std::unordered_map<uint64_t, void*> g_SwapClasses;
 
@@ -653,6 +655,26 @@ namespace BZROpenShim
                 return -1;
             const auto& active = g_TeamActive[team];
             return Policy::FirstUnmetRequirement(*req, active.data(), active.size());
+        }
+
+        // Change-only log of the menu gate: one line when a gated slot of a
+        // producer flips between greyed and available.
+        void NoteMenuDecision(void* producer, int slot, int team, const void* cls, bool greyed,
+                              const Policy::Requirements* req, int unmet)
+        {
+            const uint64_t key = (static_cast<uint64_t>(SafeGetHandle(producer)) << 4) | static_cast<uint64_t>(slot);
+            const auto it = g_MenuDecisions.find(key);
+            if (it != g_MenuDecisions.end() && it->second == greyed)
+                return;
+            g_MenuDecisions[key] = greyed;
+            char text[9] = {}, need[9] = {};
+            uint64_t raw = 0, name = 0;
+            if (ReadClassName(cls, raw, name))
+                Policy::FormatPacked(name, text);
+            if (greyed && req && unmet >= 0 && unmet < req->count)
+                Policy::FormatPacked(req->names[unmet], need);
+            LogShimA(LogLevel::Info, kComponent, "team %d menu slot %d %s %s%s%s", team, slot, text,
+                greyed ? "greyed" : "available", greyed ? ": needs " : "", need);
         }
 
         // --- AI planning gate ------------------------------------------------
@@ -1153,8 +1175,11 @@ namespace BZROpenShim
                 RefreshTeamsIfDue();   // only menus that hold a gated entry pay for it
                 refreshed = true;
             }
-            if (FirstUnmetFor(team, cls) >= 0)
+            const Policy::Requirements* req = nullptr;
+            const int unmet = FirstUnmetFor(team, cls, &req);
+            if (unmet >= 0)
                 updated &= ~(1u << slot);
+            NoteMenuDecision(producer, slot, team, cls, unmet >= 0, req, unmet);
         }
         if (updated == enabled)
             return;
@@ -1221,6 +1246,7 @@ namespace BZROpenShim
         g_RequirementIndex.clear();
         g_Requirements.clear();
         g_ScriptOrders.clear();
+        g_MenuDecisions.clear();
         g_SwapClasses.clear();
     }
 
