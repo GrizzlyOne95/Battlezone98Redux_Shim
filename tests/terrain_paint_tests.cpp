@@ -273,7 +273,13 @@ int main(int argc, char** argv)
         rewrite("in float2 vTexCoord : TEXCOORD0,",
             "in float2 vTexCoord : TEXCOORD0,\n in float2 openShimHdUV : TEXCOORD9,\n in float openShimTileSlice : TEXCOORD10,");
         rewrite("diffuseMap.Sample(diffuseSam, vTexCoord)", "diffuseMap.Sample(diffuseSam, float3(openShimHdUV, openShimTileSlice))");
-        check(TerrainPaint::Specialize(shipping, true, material), "shipping terrain PS rejected the material form");
+        // Export with both player effects on so the fxc step compiles their code too.
+        TerrainPaint::Config shading = material;
+        shading.selfShadow = shading.cavity = true;
+        check(TerrainPaint::Specialize(shipping, true, shading), "shipping terrain PS rejected the material form");
+        check(shipping.find("#define OPENSHIM_PAINT_SELF_SHADOW 1") != std::string::npos &&
+              shipping.find("#define OPENSHIM_PAINT_CAVITY 1") != std::string::npos,
+            "shipping terrain PS dropped self-shadow or cavity");
         check(shipping.find("#define OPENSHIM_PAINT_TRIPLANAR_SOURCE 1") != std::string::npos,
             "shipping terrain PS lost the view normal or inverse view triplanar needs");
         check(shipping.find("#define OPENSHIM_PAINT_ONE_GEO 1") != std::string::npos,

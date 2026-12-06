@@ -714,7 +714,7 @@ float OpenShimPaintRelief(Texture2DArray tex, SamplerState sam, OpenShimPaintGeo
 #endif
 #if OPENSHIM_PAINT_SELF_SHADOW
 // Sun self-shadow from the paint relief, 1 lit to 0 shadowed. From the
-// (parallax-moved) pixel the ray climbs toward the sun over 1 m of ground in 8
+// pixel's own geometry (the caller passes it before any parallax shift) the ray climbs toward the sun over 1 m of ground in 8
 // steps bunched near the start; the relief is the fine height minus the 1.25 m
 // mip the displaced vertices already carry, as in the parallax march. That
 // relief is only a few centimetres (Ganymede ice: 1.4 cm std), which shades
