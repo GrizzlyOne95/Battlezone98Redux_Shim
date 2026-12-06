@@ -205,6 +205,8 @@ namespace
         // feature.
         if (Equals(name, "OPENSHIM_DISABLE_SKINNED_GIBS") || Equals(name, "BZR_DISABLE_SKINNED_GIBS"))
             return TryReadMappedBool(ini, "General", "SkinnedGibs", true, out);
+        if (Equals(name, "OPENSHIM_SKINNED_GIBS_GORE"))
+            return TryReadMappedBool(ini, "General", "SkinnedGibsGore", false, out);
         if (Equals(name, "OPENSHIM_SKINNED_GIBS_MAX"))
             return ini(IniFile::Main, "General", "SkinnedGibsMax", out);
         if (Equals(name, "OPENSHIM_SKINNED_GIBS_LINGER"))

@@ -84,6 +84,40 @@ std::string FractureDustMaterialScript();
 // at the border (the material clamps). Deterministic.
 std::vector<uint8_t> FractureDustTextureTga();
 
+// Person gib gore effects (arterial mist puffs, flying blood droplets/trails,
+// and terrain-conforming blood splats/pools). Same shader pattern as
+// FractureDust (Effect_vertex/Effect_fragment, alpha blend, no depth write,
+// black in glow, grey vertex colour so DX11's .bgra swizzle never turns blood
+// blue; the red tone lives in the pass diffuse). Same mod-override rules.
+inline constexpr const char *kGibBloodMistMaterialName = "openshim_gib_blood_mist";
+inline constexpr const char *kGibBloodMistMaterialFile = "openshim_gib_blood_mist.material";
+inline constexpr const char *kGibBloodMistTextureFile = "openshim_gib_blood_mist.tga";
+inline constexpr const char *kGibBloodMistMaterialMarker = "// OpenShim SkinnedGibs default blood mist material";
+inline constexpr unsigned kGibBloodMistTextureSize = 64;
+std::string GibBloodMistMaterialHeader();
+std::string GibBloodMistMaterialScript();
+std::vector<uint8_t> GibBloodMistTextureTga();
+
+inline constexpr const char *kGibBloodDropMaterialName = "openshim_gib_blood_drop";
+inline constexpr const char *kGibBloodDropMaterialFile = "openshim_gib_blood_drop.material";
+inline constexpr const char *kGibBloodDropTextureFile = "openshim_gib_blood_drop.tga";
+inline constexpr const char *kGibBloodDropMaterialMarker = "// OpenShim SkinnedGibs default blood drop material";
+inline constexpr unsigned kGibBloodDropTextureSize = 64;
+std::string GibBloodDropMaterialHeader();
+std::string GibBloodDropMaterialScript();
+std::vector<uint8_t> GibBloodDropTextureTga();
+
+inline constexpr const char *kGibBloodPoolMaterialName = "openshim_gib_blood_pool";
+inline constexpr const char *kGibBloodPoolMaterialFile = "openshim_gib_blood_pool.material";
+inline constexpr const char *kGibBloodPoolTextureFile = "openshim_gib_blood_pool.tga";
+inline constexpr const char *kGibBloodPoolMaterialMarker = "// OpenShim SkinnedGibs default blood pool material";
+// 2x2 atlas (four 128x128 variants: two radial impact splatters, two organic
+// spreading pools), each padded to alpha=0 along its cell borders.
+inline constexpr unsigned kGibBloodPoolTextureSize = 256;
+std::string GibBloodPoolMaterialHeader();
+std::string GibBloodPoolMaterialScript();
+std::vector<uint8_t> GibBloodPoolTextureTga();
+
 // Full first lines of the current generated files, without the newline.
 std::string GibFleshMaterialHeader();
 std::string GibFleshZoneMaterialHeader();

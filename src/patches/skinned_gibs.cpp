@@ -136,6 +136,9 @@ namespace BZROpenShim
             {
                 bool initialized = false;
                 bool enabled = true;
+                // [General] SkinnedGibsGore (default OFF; needs SkinnedGibs):
+                // micro-giblets, arterial mist, blood trails, and ground splats/pools.
+                bool goreEnabled = false;
                 bool fractureEnabled = true;
                 // [General] FracturePerPart (default OFF, forced off in MP):
                 // a stock partial-fragment chunk is replaced by that part cut
@@ -183,6 +186,7 @@ namespace BZROpenShim
                 // [General] SkinnedGibs (default ON) arrives inverted through
                 // the env mapping, like ChunkMeshes.
                 g_Config.enabled = !EnvFlagEnabled("OPENSHIM_DISABLE_SKINNED_GIBS");
+                g_Config.goreEnabled = EnvFlagEnabled("OPENSHIM_SKINNED_GIBS_GORE");
                 // [General] FractureOnePiece (default ON), inverted the same way.
                 g_Config.fractureEnabled = !EnvFlagEnabled("OPENSHIM_DISABLE_FRACTURE");
                 g_Config.perPart = EnvFlagEnabled("OPENSHIM_FRACTURE_PER_PART");
@@ -199,8 +203,9 @@ namespace BZROpenShim
                     g_Config.drawDistance = PoolDrawDistance::ClampDrawDistanceMetres(value);
                 LogChunkDiagnostic(
                     "skinnedgibs",
-                    L"[SKINNEDGIBS] config enabled=%u fracture=%u perPart=%u max=%zu linger=%.2f force=%.2f drawDistance=%d trace=%u profile=%u\n",
+                    L"[SKINNEDGIBS] config enabled=%u gore=%u fracture=%u perPart=%u max=%zu linger=%.2f force=%.2f drawDistance=%d trace=%u profile=%u\n",
                     g_Config.enabled ? 1u : 0u,
+                    g_Config.goreEnabled ? 1u : 0u,
                     g_Config.fractureEnabled ? 1u : 0u,
                     g_Config.perPart ? 1u : 0u,
                     g_Config.maxGibs,
@@ -735,6 +740,10 @@ namespace BZROpenShim
                 bool metal = false; // fracture piece: metal ground response
                 bool dusted = false; // sink dust burst already thrown
                 float dustClock = 0.0f; // seconds towards the next trickle puff
+                float bloodClock = 0.0f; // seconds towards the next airborne blood trail drop
+                float skidClock = 0.0f;  // seconds towards the next ground blood smear while sliding
+                float bleedClock = 0.0f; // seconds towards the next settled arterial bleed-out pulse
+                uint8_t bloodTrailCount = 0; // throttles mist wisps along fast arcs
                 // Main-camera frustum test, refreshed every tick. Unknown (no
                 // camera, test failed) counts as in view: the old behaviour.
                 bool inView = true;
@@ -907,9 +916,12 @@ namespace BZROpenShim
                 g_Dust.count = 0;
             }
 
+            void ForgetGore(); // defined with the gore subsystem below
+
             void ForgetAll(const wchar_t* reason)
             {
                 ForgetDust();
+                ForgetGore();
                 size_t forgotten = 0;
                 for (GibSlot& slot : g_Slots)
                     if (slot.node || slot.entity)
@@ -1352,12 +1364,1400 @@ namespace BZROpenShim
                 return length > 1e-6f ? Scale(n, 1.0f / length) : Vec3{0, 1, 0};
             }
 
-            // TODO(SkinnedGibs): blood. A splat or puff belongs here, once an
-            // explosion/decal entry point is verified on this build
-            // (ExplosionClass::Find is not); do not guess one.
-            void OnGibFirstImpact(const Vec3& position)
+            // ---- Rated-M Person Gore (micro-giblets, blood trails, splats & pools) ----
+            // Purely cosmetic and local: zero engine calls, zero shared RNG
+            // mutations. Batched into four single-draw Ogre objects:
+            //   1. mistSet      (BillboardSet, openshim_gib_blood_mist)
+            //   2. dropSet      (BillboardSet, openshim_gib_blood_drop)
+            //   3. gibletsObj   (dynamic ManualObject, openshim_gib_flesh + _bone)
+            //   4. poolsObj     (dynamic ManualObject, openshim_gib_blood_pool)
+            struct GoreTuning
             {
-                (void)position;
+                size_t maxMist = 96;
+                size_t maxDrops = 256;
+                size_t maxGiblets = 192;
+                size_t maxPools = 128;
+
+                float trailInterval = 0.022f;      // airborne limb blood trail cadence (s)
+                float gibletTrailInterval = 0.065f; // airborne micro-giblet blood trail cadence (s)
+                float skidInterval = 0.085f;       // sliding limb ground smear cadence (s)
+                float bleedDuration = 2.2f;        // arterial bleed-out window after a large limb settles (s)
+                float bleedInterval = 0.11f;       // pulsing droplet cadence during bleed-out (s)
+                float poolGrowMin = 2.6f;          // resting pool ooze duration (s)
+                float poolGrowMax = 4.2f;
+                float poolCoagulateSeconds = 6.5f; // fresh arterial -> dark coagulated maroon (s)
+                float poolFadeSeconds = 3.0f;
+            };
+            constexpr GoreTuning kGoreTuning = {};
+
+            struct BloodMistPuff
+            {
+                Vec3 position = {};
+                Vec3 velocity = {};
+                float age = 0.0f;
+                float life = 0.8f;
+                float startSize = 0.4f;
+                float endSize = 1.6f;
+                float alpha = 0.72f;
+                float shade = 1.0f;
+            };
+
+            struct BloodDrop
+            {
+                Vec3 position = {};
+                Vec3 velocity = {};
+                float age = 0.0f;
+                float life = 2.0f;
+                float size = 0.10f;
+                float shade = 1.0f;
+                bool splatOnHit = true;
+            };
+
+            struct MicroGiblet
+            {
+                Vec3 position = {};
+                Vec3 velocity = {};
+                Vec3 omega = {};
+                Quat orientation = {1, 0, 0, 0};
+                float radius = 0.07f;
+                float age = 0.0f;
+                float settledAge = 0.0f;
+                float sinkElapsed = 0.0f;
+                float sinkStartY = 0.0f;
+                float trailClock = 0.0f;
+                uint8_t shape = 0; // 0=meat lump, 1=viscera lobe, 2=muscle shred, 3=knobby bone
+                uint8_t materialKind = 0; // 0=flesh, 1=clot/viscera, 2=bone
+                bool impacted = false;
+                bool settled = false;
+                bool sinking = false;
+                bool hasGround = true;
+            };
+
+            struct BloodPoolDecal
+            {
+                float x = 0.0f;
+                float z = 0.0f;
+                float angle = 0.0f;
+                float stretch = 1.0f; // >1.0 stretches forward along angle for velocity streaks/smears
+                float startRadius = 0.2f;
+                float targetRadius = 0.8f;
+                float currentRadius = 0.2f;
+                float lastSampledRadius = -1.0f;
+                float growDuration = 0.4f;
+                float age = 0.0f;
+                float life = 16.0f;
+                float alpha = 0.88f;
+                float shade = 0.9f;
+                float layerBias = 0.028f;
+                uint8_t quadrant = 0; // 0..1 impact splatters, 2..3 spreading pools
+                float groundY[9] = {}; // [0]=center, [1..8]=ring
+                bool valid = false;
+            };
+
+            using FnOgreDestroyManualObject = void(__thiscall*)(void*, void*);
+            using FnOgreManualColour4 = void(__thiscall*)(void*, float, float, float, float);
+            using FnOgreGetAmbientLight = const OgreColourValue*(__thiscall*)(void*);
+            struct GoreOgreApi
+            {
+                FnOgreCreateManualObject createManualObject = nullptr;
+                FnOgreDestroyManualObject destroyManualObject = nullptr;
+                FnOgreManualObjectSetDynamic setDynamic = nullptr;
+                FnOgreManualObjectEstimateCount estimateVertices = nullptr;
+                FnOgreManualObjectEstimateCount estimateIndices = nullptr;
+                FnOgreManualObjectBegin begin = nullptr;
+                FnOgreManualObjectBeginUpdate beginUpdate = nullptr;
+                FnOgreManualObjectVertex3 position = nullptr;
+                FnOgreManualObjectVertex3 normal = nullptr;
+                FnOgreManualObjectTexture2 textureCoord = nullptr;
+                FnOgreManualColour4 colour = nullptr;
+                FnOgreManualObjectIndex index = nullptr;
+                FnOgreManualObjectEnd end = nullptr;
+                FnOgreSetVisible setVisible = nullptr;
+                FnOgreGetAmbientLight getAmbientLight = nullptr;
+                bool ok = false;
+            };
+
+            const GoreOgreApi& ResolveGoreOgreApi()
+            {
+                static GoreOgreApi api;
+                static bool attempted = false;
+                if (attempted)
+                    return api;
+                attempted = true;
+                api.createManualObject = ResolveOgreProc<FnOgreCreateManualObject>(
+                    "?createManualObject@SceneManager@Ogre@@UAEPAVManualObject@2@XZ");
+                api.destroyManualObject = ResolveOgreProc<FnOgreDestroyManualObject>(
+                    "?destroyManualObject@SceneManager@Ogre@@UAEXPAVManualObject@2@@Z");
+                api.setDynamic = ResolveOgreProc<FnOgreManualObjectSetDynamic>(
+                    "?setDynamic@ManualObject@Ogre@@UAEX_N@Z");
+                api.estimateVertices = ResolveOgreProc<FnOgreManualObjectEstimateCount>(
+                    "?estimateVertexCount@ManualObject@Ogre@@UAEXI@Z");
+                api.estimateIndices = ResolveOgreProc<FnOgreManualObjectEstimateCount>(
+                    "?estimateIndexCount@ManualObject@Ogre@@UAEXI@Z");
+                api.begin = ResolveOgreProc<FnOgreManualObjectBegin>(
+                    "?begin@ManualObject@Ogre@@UAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@"
+                    "W4OperationType@RenderOperation@2@0@Z");
+                api.beginUpdate = ResolveOgreProc<FnOgreManualObjectBeginUpdate>(
+                    "?beginUpdate@ManualObject@Ogre@@UAEXI@Z");
+                api.position = ResolveOgreProc<FnOgreManualObjectVertex3>(
+                    "?position@ManualObject@Ogre@@UAEXMMM@Z");
+                api.normal = ResolveOgreProc<FnOgreManualObjectVertex3>(
+                    "?normal@ManualObject@Ogre@@UAEXMMM@Z");
+                api.textureCoord = ResolveOgreProc<FnOgreManualObjectTexture2>(
+                    "?textureCoord@ManualObject@Ogre@@UAEXMM@Z");
+                api.colour = ResolveOgreProc<FnOgreManualColour4>(
+                    "?colour@ManualObject@Ogre@@UAEXMMMM@Z");
+                api.index = ResolveOgreProc<FnOgreManualObjectIndex>(
+                    "?index@ManualObject@Ogre@@UAEXI@Z");
+                api.end = ResolveOgreProc<FnOgreManualObjectEnd>(
+                    "?end@ManualObject@Ogre@@UAEPAVManualObjectSection@12@XZ");
+                api.setVisible = ResolveOgreProc<FnOgreSetVisible>(
+                    "?setVisible@MovableObject@Ogre@@UAEX_N@Z");
+                api.getAmbientLight = ResolveOgreProc<FnOgreGetAmbientLight>(
+                    "?getAmbientLight@SceneManager@Ogre@@QBEABVColourValue@2@XZ");
+                api.ok = api.createManualObject && api.destroyManualObject && api.setDynamic &&
+                         api.estimateVertices && api.estimateIndices && api.begin && api.beginUpdate &&
+                         api.position && api.normal && api.textureCoord && api.colour && api.index &&
+                         api.end && api.setVisible;
+                return api;
+            }
+
+            struct GoreState
+            {
+                void* sceneManager = nullptr;
+                void* mistSet = nullptr;
+                void* dropSet = nullptr;
+                void* gibletsObj = nullptr;
+                void* poolsObj = nullptr;
+                bool mistDisabled = false;
+                bool dropDisabled = false;
+                bool gibletsDisabled = false;
+                bool poolsDisabled = false;
+                bool mistDrawn = false;
+                bool dropDrawn = false;
+                bool gibletsBuilt = false;
+                bool gibletsVisible = false;
+                bool poolsBuilt = false;
+                bool poolsVisible = false;
+                uint32_t seed = 0x7A3B9C1Du;
+                uint32_t poolSerial = 0;
+
+                size_t mistCount = 0;
+                size_t dropCount = 0;
+                size_t gibletCount = 0;
+                size_t poolCount = 0;
+                BloodMistPuff mist[kGoreTuning.maxMist];
+                BloodDrop drops[kGoreTuning.maxDrops];
+                MicroGiblet giblets[kGoreTuning.maxGiblets];
+                BloodPoolDecal pools[kGoreTuning.maxPools];
+            };
+            GoreState g_Gore;
+
+            float GoreRandom()
+            {
+                g_Gore.seed = g_Gore.seed * 1664525u + 1013904223u;
+                return static_cast<float>(g_Gore.seed >> 8) * (1.0f / 16777216.0f);
+            }
+
+            float GoreRange(float lo, float hi)
+            {
+                return lo + (hi - lo) * GoreRandom();
+            }
+
+            void ForgetGore()
+            {
+                g_Gore.sceneManager = nullptr;
+                g_Gore.mistSet = nullptr;
+                g_Gore.dropSet = nullptr;
+                g_Gore.gibletsObj = nullptr;
+                g_Gore.poolsObj = nullptr;
+                g_Gore.mistDrawn = false;
+                g_Gore.dropDrawn = false;
+                g_Gore.gibletsBuilt = false;
+                g_Gore.gibletsVisible = false;
+                g_Gore.poolsBuilt = false;
+                g_Gore.poolsVisible = false;
+                g_Gore.mistCount = 0;
+                g_Gore.dropCount = 0;
+                g_Gore.gibletCount = 0;
+                g_Gore.poolCount = 0;
+            }
+
+            bool HasLiveGore()
+            {
+                return g_Gore.mistCount || g_Gore.dropCount || g_Gore.gibletCount || g_Gore.poolCount ||
+                       g_Gore.mistDrawn || g_Gore.dropDrawn || g_Gore.gibletsVisible || g_Gore.poolsVisible;
+            }
+
+            bool CreateGoreBillboardSetSeh(const DustOgreApi& api, void* sceneManager, const std::string* material,
+                                           const std::string* group, uint32_t poolSize, float defaultDim,
+                                           void*& outSet)
+            {
+                outSet = nullptr;
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        void* const root = api.getRootSceneNode(sceneManager);
+                        if (!root)
+                            return;
+                        void* const set = api.createSet(sceneManager, poolSize);
+                        if (!set)
+                            return;
+                        outSet = set;
+                        api.setWorldSpace(set, true);
+                        api.setAutoextend(set, false);
+                        api.setCastShadows(set, false);
+                        api.setDefaultDimensions(set, defaultDim, defaultDim);
+                        api.setMaterialName(set, *material, *group);
+                        api.attachObject(root, set);
+                    }) && outSet;
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            bool CreateGoreManualObjectSeh(const DustOgreApi& dustApi, const GoreOgreApi& goreApi, void* sceneManager,
+                                           uint32_t estVerts, uint32_t estIndices, void*& outObj)
+            {
+                outObj = nullptr;
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        void* const root = dustApi.getRootSceneNode(sceneManager);
+                        if (!root)
+                            return;
+                        void* const obj = goreApi.createManualObject(sceneManager);
+                        if (!obj)
+                            return;
+                        outObj = obj;
+                        goreApi.setDynamic(obj, true);
+                        goreApi.estimateVertices(obj, estVerts);
+                        goreApi.estimateIndices(obj, estIndices);
+                        dustApi.setCastShadows(obj, false);
+                        goreApi.setVisible(obj, false);
+                        dustApi.attachObject(root, obj);
+                    }) && outObj;
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            bool DestroyGoreManualObjectSeh(const GoreOgreApi& api, void* sceneManager, void* obj)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] { api.destroyManualObject(sceneManager, obj); });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            bool SetGoreVisibleSeh(const GoreOgreApi& api, void* obj, bool visible)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] { api.setVisible(obj, visible); });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            void EmitBloodMist(const Vec3& pos, const Vec3& vel, float startSize, float endSize, float life,
+                               float alpha)
+            {
+                if (!g_Config.goreEnabled || g_Gore.mistDisabled)
+                    return;
+                BloodMistPuff* p = nullptr;
+                if (g_Gore.mistCount < kGoreTuning.maxMist)
+                    p = &g_Gore.mist[g_Gore.mistCount++];
+                else
+                {
+                    p = &g_Gore.mist[0];
+                    for (size_t i = 1; i < g_Gore.mistCount; ++i)
+                        if (g_Gore.mist[i].age / g_Gore.mist[i].life > p->age / p->life)
+                            p = &g_Gore.mist[i];
+                }
+                p->position = pos;
+                p->velocity = vel;
+                p->age = 0.0f;
+                p->life = std::max(life, 0.15f);
+                p->startSize = startSize;
+                p->endSize = endSize;
+                p->alpha = alpha;
+                p->shade = GoreRange(0.80f, 1.0f);
+            }
+
+            void EmitBloodDrop(const Vec3& pos, const Vec3& vel, float size, bool splatOnHit)
+            {
+                if (!g_Config.goreEnabled || g_Gore.dropDisabled)
+                    return;
+                BloodDrop* d = nullptr;
+                if (g_Gore.dropCount < kGoreTuning.maxDrops)
+                    d = &g_Gore.drops[g_Gore.dropCount++];
+                else
+                {
+                    d = &g_Gore.drops[0];
+                    for (size_t i = 1; i < g_Gore.dropCount; ++i)
+                        if (g_Gore.drops[i].age > d->age)
+                            d = &g_Gore.drops[i];
+                }
+                d->position = pos;
+                d->velocity = vel;
+                d->age = 0.0f;
+                d->life = GoreRange(1.2f, 2.4f);
+                d->size = size;
+                d->shade = GoreRange(0.75f, 1.0f);
+                d->splatOnHit = splatOnHit;
+            }
+
+            void SamplePoolHeights(BloodPoolDecal& pool, FnTerrainHeightAt terrain)
+            {
+                float centerY = 0.0f;
+                if (!TerrainHeightSafe(terrain, pool.x, pool.z, centerY))
+                {
+                    pool.valid = false;
+                    return;
+                }
+                pool.groundY[0] = centerY + pool.layerBias;
+                constexpr float kTwoPi = 6.2831853f;
+                const float ca = std::cos(pool.angle), sa = std::sin(pool.angle);
+                const float rx = pool.currentRadius * pool.stretch;
+                const float rz = pool.currentRadius;
+                for (int k = 0; k < 8; ++k)
+                {
+                    const float localTheta = k * (kTwoPi / 8.0f);
+                    const float lx = std::cos(localTheta) * rx;
+                    const float lz = std::sin(localTheta) * rz;
+                    const float px = pool.x + lx * ca - lz * sa;
+                    const float pz = pool.z + lx * sa + lz * ca;
+                    float hy = centerY;
+                    TerrainHeightSafe(terrain, px, pz, hy);
+                    pool.groundY[k + 1] = hy + pool.layerBias;
+                }
+                pool.lastSampledRadius = pool.currentRadius;
+                pool.valid = true;
+            }
+
+            void EmitBloodPool(float x, float z, float startRadius, float targetRadius, float growDuration,
+                               bool isPool, float alpha, FnTerrainHeightAt terrain,
+                               float dirVx = 0.0f, float dirVz = 0.0f, float maxStretch = 1.0f)
+            {
+                if (!g_Config.goreEnabled || g_Gore.poolsDisabled || !terrain)
+                    return;
+                float probeY = 0.0f;
+                if (!TerrainHeightSafe(terrain, x, z, probeY))
+                    return;
+
+                BloodPoolDecal* slot = nullptr;
+                if (g_Gore.poolCount < kGoreTuning.maxPools)
+                    slot = &g_Gore.pools[g_Gore.poolCount++];
+                else
+                {
+                    slot = &g_Gore.pools[0];
+                    for (size_t i = 1; i < g_Gore.poolCount; ++i)
+                        if (g_Gore.pools[i].age / g_Gore.pools[i].life > slot->age / slot->life)
+                            slot = &g_Gore.pools[i];
+                }
+                const uint32_t serial = ++g_Gore.poolSerial;
+                slot->x = x;
+                slot->z = z;
+                const float hSpeed = std::sqrt(dirVx * dirVx + dirVz * dirVz);
+                if (!isPool && maxStretch > 1.0f && hSpeed > 1.2f)
+                {
+                    slot->angle = std::atan2(dirVz, dirVx);
+                    slot->stretch = std::clamp(1.0f + (hSpeed - 1.2f) * 0.14f, 1.0f, maxStretch);
+                }
+                else
+                {
+                    slot->angle = GoreRange(0.0f, 6.2831853f);
+                    slot->stretch = 1.0f;
+                }
+                slot->startRadius = startRadius;
+                slot->targetRadius = std::max(targetRadius, startRadius);
+                slot->currentRadius = startRadius;
+                slot->lastSampledRadius = -1.0f;
+                slot->growDuration = std::max(growDuration, 0.05f);
+                slot->age = 0.0f;
+                slot->life = std::clamp(g_Config.linger * 2.5f, 10.0f, 45.0f) * GoreRange(0.85f, 1.15f);
+                slot->alpha = alpha;
+                slot->shade = GoreRange(0.76f, 1.0f);
+                // Tiny per-slot vertical stagger prevents coplanar overlapping pools from Z-fighting.
+                slot->layerBias = 0.025f + 0.0008f * static_cast<float>(serial & 15u);
+                slot->quadrant = isPool ? static_cast<uint8_t>(2u + (serial & 1u)) : static_cast<uint8_t>(serial & 1u);
+                SamplePoolHeights(*slot, terrain);
+                if (!slot->valid && g_Gore.poolCount > 0 && slot == &g_Gore.pools[g_Gore.poolCount - 1])
+                    --g_Gore.poolCount;
+            }
+
+            void EmitMicroGiblet(const Vec3& pos, const Vec3& vel, float radius, uint8_t materialKind)
+            {
+                if (!g_Config.goreEnabled || g_Gore.gibletsDisabled)
+                    return;
+                MicroGiblet* g = nullptr;
+                if (g_Gore.gibletCount < kGoreTuning.maxGiblets)
+                    g = &g_Gore.giblets[g_Gore.gibletCount++];
+                else
+                {
+                    // Recycle oldest settled/sinking micro-giblet first.
+                    g = &g_Gore.giblets[0];
+                    for (size_t i = 1; i < g_Gore.gibletCount; ++i)
+                    {
+                        const MicroGiblet& cand = g_Gore.giblets[i];
+                        if ((cand.sinking && !g->sinking) || (cand.settled && !g->settled) || cand.age > g->age)
+                            g = &g_Gore.giblets[i];
+                    }
+                }
+                g->position = pos;
+                g->velocity = vel;
+                g->omega = {GoreRange(-14.0f, 14.0f), GoreRange(-14.0f, 14.0f), GoreRange(-14.0f, 14.0f)};
+                g->orientation = QNormalize({GoreRange(-1.0f, 1.0f), GoreRange(-1.0f, 1.0f), GoreRange(-1.0f, 1.0f),
+                                             GoreRange(-1.0f, 1.0f)});
+                g->radius = radius;
+                g->age = 0.0f;
+                g->settledAge = 0.0f;
+                g->sinkElapsed = 0.0f;
+                g->sinkStartY = 0.0f;
+                g->trailClock = GoreRange(0.0f, kGoreTuning.gibletTrailInterval);
+                g->materialKind = materialKind;
+                g->shape = (materialKind == 2u) ? 3u : static_cast<uint8_t>(g_Gore.seed % 3u);
+                g->impacted = false;
+                g->settled = false;
+                g->sinking = false;
+                g->hasGround = true;
+            }
+
+            void EmitPersonDeathGore(const Vec3& origin, const Vec3& bodyVelocity, FnTerrainHeightAt terrain)
+            {
+                if (!g_Config.goreEnabled)
+                    return;
+                const float force = std::max(g_Config.force, 0.25f);
+                const Vec3 torso = {origin.x, origin.y + 0.95f, origin.z};
+
+                // 1. Large ragged ground splatter directly beneath the pilot.
+                EmitBloodPool(origin.x, origin.z, 0.70f, GoreRange(1.45f, 2.25f), 0.35f, false, 0.96f, terrain);
+                // Secondary offset splatters for a wider, brutal blast footprint.
+                for (int s = 0; s < 2; ++s)
+                {
+                    EmitBloodPool(origin.x + GoreRange(-0.95f, 0.95f), origin.z + GoreRange(-0.95f, 0.95f), 0.35f,
+                                  GoreRange(0.75f, 1.35f), 0.45f, false, 0.88f, terrain);
+                }
+
+                // 2. Arterial mist burst from torso/head ("pink mist" cloud).
+                const int mistCount = 14;
+                for (int i = 0; i < mistCount; ++i)
+                {
+                    const float a = GoreRange(0.0f, 6.2831853f);
+                    const float spd = GoreRange(1.4f, 5.2f) * force;
+                    const Vec3 pos = {torso.x + GoreRange(-0.32f, 0.32f), torso.y + GoreRange(-0.35f, 0.60f),
+                                      torso.z + GoreRange(-0.32f, 0.32f)};
+                    const Vec3 vel = Add(bodyVelocity, {std::cos(a) * spd, GoreRange(0.8f, 3.6f) * force,
+                                                        std::sin(a) * spd});
+                    EmitBloodMist(pos, vel, GoreRange(0.55f, 0.95f), GoreRange(1.85f, 2.95f), GoreRange(0.75f, 1.55f),
+                                  GoreRange(0.76f, 0.94f));
+                }
+
+                // 3. High-velocity radial arterial droplet shower.
+                const int dropCount = 40;
+                for (int i = 0; i < dropCount; ++i)
+                {
+                    const float a = GoreRange(0.0f, 6.2831853f);
+                    const float spd = GoreRange(2.5f, 12.5f) * force;
+                    const Vec3 pos = {torso.x + GoreRange(-0.28f, 0.28f), torso.y + GoreRange(-0.35f, 0.60f),
+                                      torso.z + GoreRange(-0.28f, 0.28f)};
+                    const Vec3 vel = Add(bodyVelocity, {std::cos(a) * spd, GoreRange(2.0f, 9.0f) * force,
+                                                        std::sin(a) * spd});
+                    EmitBloodDrop(pos, vel, GoreRange(0.11f, 0.24f), (i % 3) == 0);
+                }
+
+                // 4. 3D Micro-giblets: smooth organic meat chunks, dark clotted viscera, and bone fragments.
+                const int gibletCount = 28;
+                for (int i = 0; i < gibletCount; ++i)
+                {
+                    const uint8_t matKind = (i % 7 == 0) ? 2u : ((i % 2 == 0) ? 0u : 1u);
+                    const float a = GoreRange(0.0f, 6.2831853f);
+                    const float spd = GoreRange(2.8f, 11.0f) * force;
+                    const Vec3 pos = {torso.x + GoreRange(-0.32f, 0.32f), torso.y + GoreRange(-0.45f, 0.65f),
+                                      torso.z + GoreRange(-0.32f, 0.32f)};
+                    const Vec3 vel = Add(bodyVelocity, {std::cos(a) * spd, GoreRange(2.5f, 9.5f) * force,
+                                                        std::sin(a) * spd});
+                    const float radius = (matKind == 2u) ? GoreRange(0.055f, 0.105f) : GoreRange(0.075f, 0.155f);
+                    EmitMicroGiblet(pos, vel, radius, matKind);
+                }
+            }
+
+            void OnGibFirstImpact(const Vec3& position, const Vec3& impactVelocity, float radius, bool metal,
+                                  FnTerrainHeightAt terrain)
+            {
+                if (metal || !g_Config.goreEnabled)
+                    return;
+                const float r = std::clamp(radius, 0.14f, 0.70f);
+                // Directional impact splatter stretched along the limb's horizontal velocity.
+                EmitBloodPool(position.x, position.z, r * 0.90f + 0.12f, r * GoreRange(2.2f, 3.2f) + 0.30f, 0.28f,
+                              false, 0.92f, terrain, impactVelocity.x, impactVelocity.z, 2.35f);
+                // Small burst of arterial mist puffs.
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float a = GoreRange(0.0f, 6.2831853f);
+                    const float spd = GoreRange(0.6f, 2.2f);
+                    EmitBloodMist({position.x, position.y + 0.10f, position.z},
+                                  {std::cos(a) * spd, GoreRange(0.7f, 2.0f), std::sin(a) * spd},
+                                  GoreRange(0.28f, 0.48f), GoreRange(0.95f, 1.55f), GoreRange(0.45f, 0.85f), 0.78f);
+                }
+                // Splash droplets bouncing outward from impact.
+                for (int i = 0; i < 6; ++i)
+                {
+                    const float a = GoreRange(0.0f, 6.2831853f);
+                    const float spd = GoreRange(1.4f, 4.8f);
+                    EmitBloodDrop({position.x, position.y + 0.08f, position.z},
+                                  {std::cos(a) * spd, GoreRange(1.8f, 5.0f), std::sin(a) * spd},
+                                  GoreRange(0.08f, 0.16f), (i % 2) == 0);
+                }
+            }
+
+            void OnGibSettled(const Vec3& position, float radius, bool metal, FnTerrainHeightAt terrain)
+            {
+                if (metal || !g_Config.goreEnabled)
+                    return;
+                const float r = std::clamp(radius, 0.16f, 0.70f);
+                // Slowly oozing blood pool spreading underneath the resting limb.
+                EmitBloodPool(position.x, position.z, r * 0.80f + 0.14f, r * GoreRange(2.6f, 3.8f) + 0.45f,
+                              GoreRange(kGoreTuning.poolGrowMin, kGoreTuning.poolGrowMax), true, 0.94f, terrain);
+            }
+
+            void TrailBloodFromGib(GibSlot& slot, float dt, FnTerrainHeightAt terrain)
+            {
+                if (slot.metal || slot.sinking || !g_Config.goreEnabled)
+                    return;
+                // Settled large limbs: brief pulsing arterial bleed-out while the pool spreads.
+                if (slot.settled)
+                {
+                    if (slot.radius < 0.14f || slot.settledAge >= kGoreTuning.bleedDuration)
+                        return;
+                    slot.bleedClock += dt;
+                    if (slot.bleedClock >= kGoreTuning.bleedInterval)
+                    {
+                        slot.bleedClock -= kGoreTuning.bleedInterval;
+                        if (std::sin(slot.settledAge * 11.0f) > 0.25f)
+                        {
+                            const float a = GoreRange(0.0f, 6.2831853f);
+                            const float spd = GoreRange(0.35f, 1.35f);
+                            const Vec3 pos = {slot.position.x + std::cos(a) * slot.radius * 0.35f,
+                                              slot.position.y + 0.06f,
+                                              slot.position.z + std::sin(a) * slot.radius * 0.35f};
+                            EmitBloodDrop(pos, {std::cos(a) * spd, GoreRange(0.7f, 1.8f), std::sin(a) * spd},
+                                          GoreRange(0.055f, 0.105f), false);
+                        }
+                    }
+                    return;
+                }
+                // Sliding limbs after first impact: drop directional skid smears on the ground.
+                if (slot.impacted && terrain)
+                {
+                    const float hSpeed = std::sqrt(slot.velocity.x * slot.velocity.x + slot.velocity.z * slot.velocity.z);
+                    if (hSpeed > 0.8f)
+                    {
+                        slot.skidClock += dt;
+                        if (slot.skidClock >= kGoreTuning.skidInterval)
+                        {
+                            slot.skidClock -= kGoreTuning.skidInterval;
+                            float ground = 0.0f;
+                            if (TerrainHeightSafe(terrain, slot.position.x, slot.position.z, ground) &&
+                                slot.position.y - ground < slot.radius * 0.85f + 0.12f)
+                            {
+                                const float r = std::clamp(slot.radius, 0.12f, 0.55f);
+                                EmitBloodPool(slot.position.x, slot.position.z, r * 0.55f, r * 1.15f + 0.12f, 0.15f,
+                                              false, 0.82f, terrain, slot.velocity.x, slot.velocity.z, 2.2f);
+                            }
+                        }
+                    }
+                }
+                slot.bloodClock += dt;
+                while (slot.bloodClock >= kGoreTuning.trailInterval)
+                {
+                    slot.bloodClock -= kGoreTuning.trailInterval;
+                    const Vec3 dropVel = {slot.velocity.x * 0.55f + GoreRange(-1.2f, 1.2f),
+                                          slot.velocity.y * 0.50f + GoreRange(-0.8f, 0.9f),
+                                          slot.velocity.z * 0.55f + GoreRange(-1.2f, 1.2f)};
+                    const bool makeSplat = (slot.bloodTrailCount % 2) == 0;
+                    EmitBloodDrop(slot.position, dropVel, GoreRange(0.10f, 0.20f), makeSplat);
+                    // Fast-moving limbs also shed crimson mist wisps along their arc.
+                    if ((slot.bloodTrailCount % 2) == 0 && Length(slot.velocity) > 3.0f)
+                    {
+                        EmitBloodMist(slot.position, Scale(slot.velocity, 0.16f), 0.24f, GoreRange(0.68f, 1.15f),
+                                      GoreRange(0.40f, 0.72f), 0.62f);
+                    }
+                    ++slot.bloodTrailCount;
+                }
+            }
+
+            void AdvanceGore(float dt, FnTerrainHeightAt terrain)
+            {
+                // 1. Blood mist puffs: expand, slow via air drag, sag slightly.
+                for (size_t i = 0; i < g_Gore.mistCount;)
+                {
+                    BloodMistPuff& p = g_Gore.mist[i];
+                    p.age += dt;
+                    if (p.age >= p.life)
+                    {
+                        p = g_Gore.mist[--g_Gore.mistCount];
+                        continue;
+                    }
+                    const float drag = std::max(0.0f, 1.0f - 2.6f * dt);
+                    p.velocity = Scale(p.velocity, drag);
+                    p.velocity.y -= 1.4f * dt;
+                    p.position = Add(p.position, Scale(p.velocity, dt));
+                    ++i;
+                }
+
+                // 2. Ballistic blood droplets: fly under gravity, splatter on terrain contact.
+                for (size_t i = 0; i < g_Gore.dropCount;)
+                {
+                    BloodDrop& d = g_Gore.drops[i];
+                    d.age += dt;
+                    if (d.age >= d.life)
+                    {
+                        d = g_Gore.drops[--g_Gore.dropCount];
+                        continue;
+                    }
+                    d.velocity.y -= kTuning.gravity * dt;
+                    d.position = Add(d.position, Scale(d.velocity, dt));
+                    float ground = 0.0f;
+                    if (terrain && TerrainHeightSafe(terrain, d.position.x, d.position.z, ground) &&
+                        d.position.y <= ground + 0.03f)
+                    {
+                        if (d.splatOnHit)
+                        {
+                            EmitBloodPool(d.position.x, d.position.z, 0.12f, GoreRange(0.24f, 0.44f), 0.16f, false,
+                                          0.84f, terrain, d.velocity.x, d.velocity.z, 2.0f);
+                        }
+                        d = g_Gore.drops[--g_Gore.dropCount];
+                        continue;
+                    }
+                    ++i;
+                }
+
+                // 3. 3D Micro-giblets: tumble, bounce, leave splats & trail drops, linger, sink.
+                const float linger = std::max(g_Config.linger, 1.5f);
+                for (size_t i = 0; i < g_Gore.gibletCount;)
+                {
+                    MicroGiblet& g = g_Gore.giblets[i];
+                    g.age += dt;
+                    if (g.sinking)
+                    {
+                        g.sinkElapsed += dt;
+                        const float t = std::min(g.sinkElapsed / 1.5f, 1.0f);
+                        g.position.y = g.sinkStartY - std::max(g.radius * 2.5f, 0.2f) * t * t;
+                        if (g.sinkElapsed >= 1.5f)
+                        {
+                            g = g_Gore.giblets[--g_Gore.gibletCount];
+                            continue;
+                        }
+                        ++i;
+                        continue;
+                    }
+                    if (g.settled)
+                    {
+                        g.settledAge += dt;
+                        if (g.settledAge >= linger || g.age >= kTuning.maxLifetime)
+                        {
+                            g.sinking = true;
+                            g.sinkElapsed = 0.0f;
+                            g.sinkStartY = g.position.y;
+                        }
+                        ++i;
+                        continue;
+                    }
+                    if (g.age >= kTuning.maxLifetime)
+                    {
+                        g = g_Gore.giblets[--g_Gore.gibletCount];
+                        continue;
+                    }
+                    g.velocity.y -= kTuning.gravity * dt;
+                    g.position = Add(g.position, Scale(g.velocity, dt));
+                    const Quat spin = {0, g.omega.x, g.omega.y, g.omega.z};
+                    const Quat delta = QMul(spin, g.orientation);
+                    g.orientation = QNormalize({g.orientation.w + 0.5f * dt * delta.w,
+                                                g.orientation.x + 0.5f * dt * delta.x,
+                                                g.orientation.y + 0.5f * dt * delta.y,
+                                                g.orientation.z + 0.5f * dt * delta.z});
+
+                    // Occasional blood trail drop from flying meat/viscera micro-giblets.
+                    if (g.materialKind != 2u)
+                    {
+                        g.trailClock += dt;
+                        if (g.trailClock >= kGoreTuning.gibletTrailInterval)
+                        {
+                            g.trailClock -= kGoreTuning.gibletTrailInterval;
+                            EmitBloodDrop(g.position, Scale(g.velocity, 0.45f), GoreRange(0.045f, 0.085f), false);
+                        }
+                    }
+
+                    float ground = 0.0f;
+                    if (!g.hasGround || !TerrainHeightSafe(terrain, g.position.x, g.position.z, ground))
+                    {
+                        g.hasGround = false;
+                        ++i;
+                        continue;
+                    }
+                    const float lift = g.radius * 0.45f;
+                    if (g.position.y - lift < ground)
+                    {
+                        g.position.y = ground + lift;
+                        const Vec3 normal = GroundNormal(terrain, g.position.x, g.position.z);
+                        const float normalSpeed = Dot(g.velocity, normal);
+                        if (normalSpeed < 0.0f)
+                        {
+                            const Vec3 normalPart = Scale(normal, normalSpeed);
+                            const Vec3 tangentPart = Sub(g.velocity, normalPart);
+                            g.velocity = Sub(Scale(tangentPart, 1.0f - kTuning.friction),
+                                             Scale(normalPart, kTuning.restitution));
+                            g.omega = Scale(g.omega, kTuning.spinDamp);
+                            if (!g.impacted)
+                            {
+                                g.impacted = true;
+                                EmitBloodPool(g.position.x, g.position.z, g.radius * 1.1f,
+                                              g.radius * GoreRange(2.8f, 4.2f) + 0.14f, 0.25f, false, 0.86f, terrain,
+                                              g.velocity.x, g.velocity.z, 2.1f);
+                            }
+                            if (Length(g.velocity) < kTuning.settleSpeed)
+                            {
+                                g.settled = true;
+                                g.velocity = {};
+                                g.omega = {};
+                            }
+                        }
+                    }
+                    ++i;
+                }
+
+                // 4. Ground blood splats & pools: expand smoothly, conform to terrain, fade out.
+                for (size_t i = 0; i < g_Gore.poolCount;)
+                {
+                    BloodPoolDecal& pool = g_Gore.pools[i];
+                    pool.age += dt;
+                    if (pool.age >= pool.life || !pool.valid)
+                    {
+                        pool = g_Gore.pools[--g_Gore.poolCount];
+                        continue;
+                    }
+                    const float gt = std::clamp(pool.age / pool.growDuration, 0.0f, 1.0f);
+                    // Ease-out growth: fast initial splash/spread, slowing as blood thickens.
+                    const float eased = 1.0f - (1.0f - gt) * (1.0f - gt);
+                    pool.currentRadius = pool.startRadius + (pool.targetRadius - pool.startRadius) * eased;
+                    if (std::fabs(pool.currentRadius - pool.lastSampledRadius) > 0.03f)
+                        SamplePoolHeights(pool, terrain);
+                    ++i;
+                }
+            }
+
+            float ReadAmbientBrightnessSeh(const GoreOgreApi& api, void* sceneManager)
+            {
+                if (!api.getAmbientLight || !sceneManager)
+                    return 1.0f;
+                float lum = 0.65f;
+                __try
+                {
+                    const OgreColourValue* c = api.getAmbientLight(sceneManager);
+                    if (c && std::isfinite(c->r) && std::isfinite(c->g) && std::isfinite(c->b))
+                        lum = 0.2126f * c->r + 0.7152f * c->g + 0.0722f * c->b;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 1.0f;
+                }
+                return std::clamp(0.45f + 0.85f * lum, 0.50f, 1.15f);
+            }
+
+            struct GoreCullContext
+            {
+                bool active = false;
+                float camX = 0.0f, camY = 0.0f, camZ = 0.0f;
+                float maxDistSq = 0.0f; // pre-divided by zoom^2
+                float ambientScale = 1.0f;
+
+                bool Outside(float x, float y, float z) const
+                {
+                    if (!active)
+                        return false;
+                    const float dx = x - camX, dy = y - camY, dz = z - camZ;
+                    return dx * dx + dy * dy + dz * dz > maxDistSq;
+                }
+            };
+
+            bool PushBloodMistSeh(const DustOgreApi& api, void* set, const GoreCullContext& cull)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        api.clear(set);
+                        for (size_t i = 0; i < g_Gore.mistCount; ++i)
+                        {
+                            const BloodMistPuff& p = g_Gore.mist[i];
+                            if (cull.Outside(p.position.x, p.position.y, p.position.z))
+                                continue;
+                            const float t = std::clamp(p.age / p.life, 0.0f, 1.0f);
+                            const float fadeIn = std::min(t / 0.10f, 1.0f);
+                            const float fadeOut = (1.0f - t) * (1.0f - t);
+                            const float grow = 1.0f - (1.0f - t) * (1.0f - t);
+                            const float size = p.startSize + (p.endSize - p.startSize) * grow;
+                            const float shade = std::clamp(p.shade * cull.ambientScale, 0.0f, 1.0f);
+                            const OgreColourValue colour = {shade, shade, shade, p.alpha * fadeIn * fadeOut};
+                            void* const bb = api.createBillboard(set, p.position.x, p.position.y, p.position.z, colour);
+                            if (bb)
+                                api.setDimensions(bb, size, size);
+                        }
+                        api.updateBounds(set);
+                    });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            bool PushBloodDropsSeh(const DustOgreApi& api, void* set, const GoreCullContext& cull)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        api.clear(set);
+                        for (size_t i = 0; i < g_Gore.dropCount; ++i)
+                        {
+                            const BloodDrop& d = g_Gore.drops[i];
+                            if (cull.Outside(d.position.x, d.position.y, d.position.z))
+                                continue;
+                            const float t = std::clamp(d.age / d.life, 0.0f, 1.0f);
+                            const float alpha = 0.92f * (1.0f - t * t);
+                            const float size = d.size * (1.0f - 0.25f * t);
+                            const float shade = std::clamp(d.shade * cull.ambientScale, 0.0f, 1.0f);
+                            const OgreColourValue colour = {shade, shade, shade, alpha};
+                            void* const bb = api.createBillboard(set, d.position.x, d.position.y, d.position.z, colour);
+                            if (bb)
+                                api.setDimensions(bb, size, size);
+                        }
+                        api.updateBounds(set);
+                    });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            // Four smooth-shaded organic 3D micro-giblet templates (20 indexed
+            // vertices, 36 triangles each: 3 latitude rings x 6 longitude segments
+            // + 2 poles). Smooth averaged vertex normals and continuous UVs make
+            // BZBase's wet specular roll across curved fleshy contours instead of
+            // flat crystal-like scrap facets.
+            struct OrganicGibletMesh
+            {
+                static constexpr int kRings = 3;
+                static constexpr int kSegs = 6;
+                static constexpr int kVertCount = 2 + kRings * kSegs;       // 20
+                static constexpr int kTriCount = kSegs * 2 + (kRings - 1) * kSegs * 2; // 36
+                Vec3 pos[kVertCount];
+                Vec3 norm[kVertCount];
+                float u[kVertCount];
+                float v[kVertCount];
+                uint8_t idx[kTriCount * 3];
+            };
+
+            const OrganicGibletMesh& GetOrganicGibletMesh(uint8_t shape)
+            {
+                static OrganicGibletMesh meshes[4];
+                static bool built = false;
+                if (!built)
+                {
+                    built = true;
+                    constexpr float kPi = 3.14159265f;
+                    constexpr float kTwoPi = 6.2831853f;
+                    constexpr int R = OrganicGibletMesh::kRings;
+                    constexpr int S = OrganicGibletMesh::kSegs;
+                    constexpr int V = OrganicGibletMesh::kVertCount;
+                    for (int sIdx = 0; sIdx < 4; ++sIdx)
+                    {
+                        OrganicGibletMesh& m = meshes[sIdx];
+                        auto evalPoint = [sIdx](float theta, float phi) -> Vec3 {
+                            const float st = std::sin(theta), ct = std::cos(theta);
+                            const float cp = std::cos(phi), sp = std::sin(phi);
+                            // Unit sphere direction (elongated along X by swapping axes).
+                            float x = ct;
+                            float y = st * sp;
+                            float z = st * cp;
+                            if (sIdx == 0)
+                            {
+                                // 0: plump lumpy meat chunk with soft organic lobes
+                                const float bump = 1.0f + 0.24f * std::sin(phi * 2.0f + theta * 2.5f) +
+                                                   0.16f * std::cos(phi * 3.0f - theta * 1.8f);
+                                return {x * 1.18f * bump, y * 0.86f * bump, z * 0.94f * bump};
+                            }
+                            if (sIdx == 1)
+                            {
+                                // 1: curved kidney/viscera lobe
+                                const float bump = 1.0f + 0.16f * std::sin(phi * 2.0f - theta * 2.0f);
+                                const float bend = 0.34f * (1.0f - x * x);
+                                return {x * 1.45f * bump, (y * 0.72f + bend) * bump, z * 0.78f * bump};
+                            }
+                            if (sIdx == 2)
+                            {
+                                // 2: torn, undulating muscle strip (flattened, wavy)
+                                const float wave = 0.22f * std::sin(x * 3.1f + phi);
+                                const float bump = 1.0f + 0.20f * std::cos(phi * 3.0f + x * 2.4f);
+                                return {x * 1.65f * bump, (y * 0.42f + wave) * bump, z * 0.88f * bump};
+                            }
+                            // 3: knobby broken bone shaft (slender waist, flared rounded ends)
+                            const float flare = 0.30f + 0.28f * (x * x);
+                            const float curve = 0.12f * (1.0f - x * x);
+                            return {x * 1.85f, y * flare + curve, z * flare * 0.92f};
+                        };
+
+                        // Poles + rings
+                        m.pos[0] = evalPoint(0.0f, 0.0f);
+                        m.u[0] = 0.5f;
+                        m.v[0] = 0.0f;
+                        m.pos[V - 1] = evalPoint(kPi, 0.0f);
+                        m.u[V - 1] = 0.5f;
+                        m.v[V - 1] = 1.0f;
+                        for (int r = 0; r < R; ++r)
+                        {
+                            const float theta = kPi * static_cast<float>(r + 1) / static_cast<float>(R + 1);
+                            for (int s = 0; s < S; ++s)
+                            {
+                                const float phi = kTwoPi * static_cast<float>(s) / static_cast<float>(S);
+                                const int vi = 1 + r * S + s;
+                                m.pos[vi] = evalPoint(theta, phi);
+                                m.u[vi] = static_cast<float>(s) / static_cast<float>(S);
+                                m.v[vi] = static_cast<float>(r + 1) / static_cast<float>(R + 1);
+                            }
+                        }
+
+                        // Build triangle indices
+                        int ti = 0;
+                        auto addTri = [&](int a, int b, int c) {
+                            m.idx[ti++] = static_cast<uint8_t>(a);
+                            m.idx[ti++] = static_cast<uint8_t>(b);
+                            m.idx[ti++] = static_cast<uint8_t>(c);
+                        };
+                        for (int s = 0; s < S; ++s)
+                        {
+                            const int sNext = (s + 1) % S;
+                            addTri(0, 1 + s, 1 + sNext);
+                            addTri(V - 1, 1 + (R - 1) * S + sNext, 1 + (R - 1) * S + s);
+                        }
+                        for (int r = 0; r < R - 1; ++r)
+                        {
+                            for (int s = 0; s < S; ++s)
+                            {
+                                const int sNext = (s + 1) % S;
+                                const int a = 1 + r * S + s;
+                                const int b = 1 + r * S + sNext;
+                                const int c = 1 + (r + 1) * S + s;
+                                const int d = 1 + (r + 1) * S + sNext;
+                                addTri(a, c, d);
+                                addTri(a, d, b);
+                            }
+                        }
+
+                        // Smooth averaged vertex normals
+                        for (int i = 0; i < V; ++i)
+                            m.norm[i] = {0, 0, 0};
+                        for (int t = 0; t < OrganicGibletMesh::kTriCount; ++t)
+                        {
+                            const int i0 = m.idx[t * 3 + 0];
+                            const int i1 = m.idx[t * 3 + 1];
+                            const int i2 = m.idx[t * 3 + 2];
+                            const Vec3 fn = Cross(Sub(m.pos[i1], m.pos[i0]), Sub(m.pos[i2], m.pos[i0]));
+                            m.norm[i0] = Add(m.norm[i0], fn);
+                            m.norm[i1] = Add(m.norm[i1], fn);
+                            m.norm[i2] = Add(m.norm[i2], fn);
+                        }
+                        for (int i = 0; i < V; ++i)
+                        {
+                            const float len = Length(m.norm[i]);
+                            m.norm[i] = len > 1e-6f ? Scale(m.norm[i], 1.0f / len) : Vec3{0, 1, 0};
+                        }
+                    }
+                }
+                return meshes[shape & 3u];
+            }
+
+            bool PushMicroGibletsSeh(const GoreOgreApi& api, void* obj, bool& built, const std::string* fleshMat,
+                                     const std::string* clotMat, const std::string* boneMat, const std::string* group,
+                                     const GoreCullContext& cull)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        const Vec3 fallbackPos = g_Gore.gibletCount ? g_Gore.giblets[0].position : Vec3{0, 0, 0};
+                        const auto emitSection = [&](uint32_t sectionIdx, const std::string* mat, uint8_t wantKind) {
+                            constexpr uint32_t kTriangleList = 4;
+                            if (!built)
+                                api.begin(obj, *mat, kTriangleList, *group);
+                            else
+                                api.beginUpdate(obj, sectionIdx);
+                            uint32_t baseVert = 0;
+                            for (size_t i = 0; i < g_Gore.gibletCount; ++i)
+                            {
+                                const MicroGiblet& g = g_Gore.giblets[i];
+                                if (g.materialKind != wantKind || cull.Outside(g.position.x, g.position.y, g.position.z))
+                                    continue;
+                                float shrink = 1.0f;
+                                if (g.sinking)
+                                {
+                                    const float t = std::clamp(g.sinkElapsed / 1.5f, 0.0f, 1.0f);
+                                    shrink = 1.0f - t * 0.92f;
+                                }
+                                const float s = g.radius * shrink;
+                                const OrganicGibletMesh& mesh = GetOrganicGibletMesh(g.shape);
+                                for (int v = 0; v < OrganicGibletMesh::kVertCount; ++v)
+                                {
+                                    const Vec3 wp = Add(g.position, Rotate(g.orientation, Scale(mesh.pos[v], s)));
+                                    const Vec3 wn = Rotate(g.orientation, mesh.norm[v]);
+                                    api.position(obj, wp.x, wp.y, wp.z);
+                                    api.normal(obj, wn.x, wn.y, wn.z);
+                                    api.textureCoord(obj, mesh.u[v], mesh.v[v]);
+                                }
+                                for (int k = 0; k < OrganicGibletMesh::kTriCount * 3; ++k)
+                                    api.index(obj, baseVert + mesh.idx[k]);
+                                baseVert += OrganicGibletMesh::kVertCount;
+                            }
+                            if (baseVert == 0)
+                            {
+                                // Keep every ManualObject section non-empty for DX11.
+                                for (int k = 0; k < 3; ++k)
+                                {
+                                    api.position(obj, fallbackPos.x, fallbackPos.y, fallbackPos.z);
+                                    api.normal(obj, 0.0f, 1.0f, 0.0f);
+                                    api.textureCoord(obj, 0.0f, 0.0f);
+                                }
+                                api.index(obj, 0);
+                                api.index(obj, 1);
+                                api.index(obj, 2);
+                            }
+                            api.end(obj);
+                        };
+                        emitSection(0, fleshMat, 0u);
+                        emitSection(1, clotMat, 1u);
+                        emitSection(2, boneMat, 2u);
+                        built = true;
+                        api.setVisible(obj, true);
+                    });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            bool PushBloodPoolsSeh(const GoreOgreApi& api, void* obj, bool& built, const std::string* material,
+                                   const std::string* group, const GoreCullContext& cull)
+            {
+                __try
+                {
+                    return DustCatchThrow([&] {
+                        constexpr uint32_t kTriangleList = 4;
+                        constexpr float kTwoPi = 6.2831853f;
+                        if (!built)
+                            api.begin(obj, *material, kTriangleList, *group);
+                        else
+                            api.beginUpdate(obj, 0);
+                        uint32_t baseVertex = 0;
+                        for (size_t i = 0; i < g_Gore.poolCount; ++i)
+                        {
+                            const BloodPoolDecal& pool = g_Gore.pools[i];
+                            if (!pool.valid || cull.Outside(pool.x, pool.groundY[0], pool.z))
+                                continue;
+                            const float remaining = pool.life - pool.age;
+                            const float fadeOut = std::clamp(remaining / kGoreTuning.poolFadeSeconds, 0.0f, 1.0f);
+                            const float fadeIn = std::clamp(pool.age / 0.08f, 0.0f, 1.0f);
+                            const float alpha = pool.alpha * fadeIn * fadeOut;
+                            // Coagulation: fresh arterial red darkens smoothly to dried venous maroon.
+                            const float coag = std::clamp(pool.age / kGoreTuning.poolCoagulateSeconds, 0.0f, 1.0f);
+                            const float dryFactor = 1.0f - 0.45f * (coag * coag * (3.0f - 2.0f * coag));
+                            const float shade = std::clamp(pool.shade * dryFactor * cull.ambientScale, 0.0f, 1.0f);
+                            const float qx = static_cast<float>(pool.quadrant & 1u) * 0.5f + 0.25f;
+                            const float qy = static_cast<float>((pool.quadrant >> 1) & 1u) * 0.5f + 0.25f;
+                            const float ca = std::cos(pool.angle), sa = std::sin(pool.angle);
+                            const float rx = pool.currentRadius * pool.stretch;
+                            const float rz = pool.currentRadius;
+                            // Center vertex (index 0)
+                            api.position(obj, pool.x, pool.groundY[0], pool.z);
+                            api.colour(obj, shade, shade, shade, alpha);
+                            api.textureCoord(obj, qx, qy);
+                            // 8 terrain-conforming perimeter vertices (stretched along pool.angle)
+                            for (int k = 0; k < 8; ++k)
+                            {
+                                const float localTheta = k * (kTwoPi / 8.0f);
+                                const float lx = std::cos(localTheta) * rx;
+                                const float lz = std::sin(localTheta) * rz;
+                                const float px = pool.x + lx * ca - lz * sa;
+                                const float pz = pool.z + lx * sa + lz * ca;
+                                api.position(obj, px, pool.groundY[k + 1], pz);
+                                api.colour(obj, shade, shade, shade, alpha);
+                                api.textureCoord(obj, qx + 0.24f * std::cos(localTheta),
+                                                 qy + 0.24f * std::sin(localTheta));
+                            }
+                            for (int k = 0; k < 8; ++k)
+                            {
+                                api.index(obj, baseVertex);
+                                api.index(obj, baseVertex + 1u + static_cast<uint32_t>(k));
+                                api.index(obj, baseVertex + 1u + static_cast<uint32_t>((k + 1) & 7));
+                            }
+                            baseVertex += 9;
+                        }
+                        if (baseVertex == 0)
+                        {
+                            for (int k = 0; k < 3; ++k)
+                            {
+                                api.position(obj, 0.0f, -99999.0f, 0.0f);
+                                api.colour(obj, 0.0f, 0.0f, 0.0f, 0.0f);
+                                api.textureCoord(obj, 0.0f, 0.0f);
+                            }
+                            api.index(obj, 0);
+                            api.index(obj, 1);
+                            api.index(obj, 2);
+                        }
+                        api.end(obj);
+                        built = true;
+                        api.setVisible(obj, baseVertex > 0);
+                    });
+                }
+                __except (DustSehFilter(GetExceptionCode()))
+                {
+                    return false;
+                }
+            }
+
+            void PushGore(void* sceneManager, bool cameraKnown, const float* camera, float zoom)
+            {
+                if (!sceneManager || !g_Config.goreEnabled)
+                    return;
+                if (g_Gore.sceneManager && g_Gore.sceneManager != sceneManager)
+                    ForgetGore();
+                if (!HasLiveGore())
+                    return;
+
+                const DustOgreApi& dustApi = ResolveDustOgreApi();
+                if (!dustApi.ok || !EnsureSkinnedGibResourceLocations())
+                    return;
+                const GoreOgreApi& goreApi = ResolveGoreOgreApi();
+                const std::string group = kChunkPayloadResourceRootName;
+                g_Gore.sceneManager = sceneManager;
+
+                GoreCullContext cull;
+                cull.ambientScale = ReadAmbientBrightnessSeh(goreApi, sceneManager);
+                if (cameraKnown && camera && g_Config.drawDistance > 0 && zoom > 1e-4f)
+                {
+                    const float effDist = static_cast<float>(g_Config.drawDistance) / zoom;
+                    cull.active = true;
+                    cull.camX = camera[0];
+                    cull.camY = camera[1];
+                    cull.camZ = camera[2];
+                    cull.maxDistSq = effDist * effDist;
+                }
+
+                // 1. Blood mist BillboardSet
+                if (!g_Gore.mistDisabled && (g_Gore.mistCount || g_Gore.mistDrawn))
+                {
+                    if (!g_Gore.mistSet)
+                    {
+                        const std::string mat = NativeChunks::kGibBloodMistMaterialName;
+                        if (!DustMaterialExistsSeh(dustApi, &mat) ||
+                            !CreateGoreBillboardSetSeh(dustApi, sceneManager, &mat, &group,
+                                                       static_cast<uint32_t>(kGoreTuning.maxMist), 2.5f,
+                                                       g_Gore.mistSet))
+                        {
+                            g_Gore.mistDisabled = true;
+                            LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] blood mist off: setup failed\n");
+                        }
+                    }
+                    if (g_Gore.mistSet)
+                    {
+                        if (PushBloodMistSeh(dustApi, g_Gore.mistSet, cull))
+                            g_Gore.mistDrawn = g_Gore.mistCount != 0;
+                        else
+                        {
+                            g_Gore.mistDisabled = true;
+                            g_Gore.mistSet = nullptr;
+                            g_Gore.mistDrawn = false;
+                        }
+                    }
+                }
+
+                // 2. Blood droplets/trails BillboardSet
+                if (!g_Gore.dropDisabled && (g_Gore.dropCount || g_Gore.dropDrawn))
+                {
+                    if (!g_Gore.dropSet)
+                    {
+                        const std::string mat = NativeChunks::kGibBloodDropMaterialName;
+                        if (!DustMaterialExistsSeh(dustApi, &mat) ||
+                            !CreateGoreBillboardSetSeh(dustApi, sceneManager, &mat, &group,
+                                                       static_cast<uint32_t>(kGoreTuning.maxDrops), 0.25f,
+                                                       g_Gore.dropSet))
+                        {
+                            g_Gore.dropDisabled = true;
+                            LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] blood drops off: setup failed\n");
+                        }
+                    }
+                    if (g_Gore.dropSet)
+                    {
+                        if (PushBloodDropsSeh(dustApi, g_Gore.dropSet, cull))
+                            g_Gore.dropDrawn = g_Gore.dropCount != 0;
+                        else
+                        {
+                            g_Gore.dropDisabled = true;
+                            g_Gore.dropSet = nullptr;
+                            g_Gore.dropDrawn = false;
+                        }
+                    }
+                }
+
+                if (!goreApi.ok)
+                    return;
+
+                // 3. 3D Micro-giblets ManualObject
+                if (!g_Gore.gibletsDisabled && (g_Gore.gibletCount || g_Gore.gibletsVisible))
+                {
+                    if (g_Gore.gibletCount == 0)
+                    {
+                        if (g_Gore.gibletsObj)
+                            SetGoreVisibleSeh(goreApi, g_Gore.gibletsObj, false);
+                        g_Gore.gibletsVisible = false;
+                    }
+                    else
+                    {
+                        const std::string fleshMat = NativeChunks::kGibFleshMaterialName;
+                        const std::string clotMat = "openshim_gib_flesh_clot";
+                        const std::string boneMat = "openshim_gib_flesh_bone";
+                        if (!g_Gore.gibletsObj)
+                        {
+                            if (!DustMaterialExistsSeh(dustApi, &fleshMat) ||
+                                !DustMaterialExistsSeh(dustApi, &clotMat) ||
+                                !DustMaterialExistsSeh(dustApi, &boneMat) ||
+                                !CreateGoreManualObjectSeh(dustApi, goreApi, sceneManager,
+                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * OrganicGibletMesh::kVertCount),
+                                                           static_cast<uint32_t>(kGoreTuning.maxGiblets * OrganicGibletMesh::kTriCount * 3),
+                                                           g_Gore.gibletsObj))
+                            {
+                                g_Gore.gibletsDisabled = true;
+                                LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] micro-giblets off: setup failed\n");
+                            }
+                        }
+                        if (g_Gore.gibletsObj)
+                        {
+                            if (PushMicroGibletsSeh(goreApi, g_Gore.gibletsObj, g_Gore.gibletsBuilt, &fleshMat,
+                                                    &clotMat, &boneMat, &group, cull))
+                            {
+                                g_Gore.gibletsVisible = true;
+                            }
+                            else
+                            {
+                                g_Gore.gibletsDisabled = true;
+                                g_Gore.gibletsObj = nullptr;
+                                g_Gore.gibletsVisible = false;
+                            }
+                        }
+                    }
+                }
+
+                // 4. Terrain-conforming blood splats & pools ManualObject
+                if (!g_Gore.poolsDisabled && (g_Gore.poolCount || g_Gore.poolsVisible))
+                {
+                    if (g_Gore.poolCount == 0)
+                    {
+                        if (g_Gore.poolsObj)
+                            SetGoreVisibleSeh(goreApi, g_Gore.poolsObj, false);
+                        g_Gore.poolsVisible = false;
+                    }
+                    else
+                    {
+                        const std::string poolMat = NativeChunks::kGibBloodPoolMaterialName;
+                        if (!g_Gore.poolsObj)
+                        {
+                            if (!DustMaterialExistsSeh(dustApi, &poolMat) ||
+                                !CreateGoreManualObjectSeh(dustApi, goreApi, sceneManager,
+                                                           static_cast<uint32_t>(kGoreTuning.maxPools * 9),
+                                                           static_cast<uint32_t>(kGoreTuning.maxPools * 24),
+                                                           g_Gore.poolsObj))
+                            {
+                                g_Gore.poolsDisabled = true;
+                                LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] blood pools off: setup failed\n");
+                            }
+                        }
+                        if (g_Gore.poolsObj)
+                        {
+                            if (PushBloodPoolsSeh(goreApi, g_Gore.poolsObj, g_Gore.poolsBuilt, &poolMat, &group, cull))
+                                g_Gore.poolsVisible = true;
+                            else
+                            {
+                                g_Gore.poolsDisabled = true;
+                                g_Gore.poolsObj = nullptr;
+                                g_Gore.poolsVisible = false;
+                            }
+                        }
+                    }
+                }
+            }
+
+            void ClearGoreOnDeactivate(void* sceneManager)
+            {
+                g_Gore.mistCount = 0;
+                g_Gore.dropCount = 0;
+                g_Gore.gibletCount = 0;
+                g_Gore.poolCount = 0;
+                if (!sceneManager || g_Gore.sceneManager != sceneManager)
+                    return;
+                const DustOgreApi& dustApi = ResolveDustOgreApi();
+                if (g_Gore.mistSet && g_Gore.mistDrawn)
+                {
+                    if (ClearDustSetSeh(dustApi, g_Gore.mistSet))
+                        g_Gore.mistDrawn = false;
+                    else
+                        g_Gore.mistDisabled = true;
+                }
+                if (g_Gore.dropSet && g_Gore.dropDrawn)
+                {
+                    if (ClearDustSetSeh(dustApi, g_Gore.dropSet))
+                        g_Gore.dropDrawn = false;
+                    else
+                        g_Gore.dropDisabled = true;
+                }
+                const GoreOgreApi& goreApi = ResolveGoreOgreApi();
+                if (g_Gore.gibletsObj && g_Gore.gibletsVisible)
+                {
+                    SetGoreVisibleSeh(goreApi, g_Gore.gibletsObj, false);
+                    g_Gore.gibletsVisible = false;
+                }
+                if (g_Gore.poolsObj && g_Gore.poolsVisible)
+                {
+                    SetGoreVisibleSeh(goreApi, g_Gore.poolsObj, false);
+                    g_Gore.poolsVisible = false;
+                }
+            }
+
+            void DestroyGoreSceneObjects(void* sceneManager)
+            {
+                if (!sceneManager || g_Gore.sceneManager != sceneManager)
+                    return;
+                const DustOgreApi& dustApi = ResolveDustOgreApi();
+                if (g_Gore.mistSet)
+                    DestroyDustSetSeh(dustApi, sceneManager, g_Gore.mistSet);
+                if (g_Gore.dropSet)
+                    DestroyDustSetSeh(dustApi, sceneManager, g_Gore.dropSet);
+                const GoreOgreApi& goreApi = ResolveGoreOgreApi();
+                if (g_Gore.gibletsObj)
+                    DestroyGoreManualObjectSeh(goreApi, sceneManager, g_Gore.gibletsObj);
+                if (g_Gore.poolsObj)
+                    DestroyGoreManualObjectSeh(goreApi, sceneManager, g_Gore.poolsObj);
+                ForgetGore();
             }
 
             // ---- Spawning -----------------------------------------------------
@@ -1467,7 +2867,13 @@ namespace BZROpenShim
                 if (!sceneManager)
                     return 0;
                 if (!g_Slots.empty() && g_Slots.front().sceneManager && g_Slots.front().sceneManager != sceneManager)
+                {
+                    // Gore objects may already live in the current scene manager
+                    // even though the gib slots belong to the old one: destroy
+                    // those instead of only forgetting them.
+                    DestroyGoreSceneObjects(sceneManager);
                     ForgetAll(L"scene manager changed");
+                }
 
                 GibRandom random;
                 random.state = static_cast<uint32_t>(GetTickCount()) ^
@@ -1573,6 +2979,10 @@ namespace BZROpenShim
                     slot->sinkStartY = 0.0f;
                     slot->sinkDistance = 0.0f;
                     slot->dusted = false;
+                    slot->bloodClock = 0.0f;
+                    slot->skidClock = 0.0f;
+                    slot->bleedClock = 0.0f;
+                    slot->bloodTrailCount = 0;
                     slot->inView = true;
                     slot->seen = false;
                     slot->settled = false;
@@ -1606,6 +3016,8 @@ namespace BZROpenShim
                             static_cast<double>(slot->velocity.z), static_cast<double>(radius));
                     }
                 }
+                if (!capture.fracture && spawned > 0 && g_Config.goreEnabled)
+                    EmitPersonDeathGore(origin, capture.velocity, ResolveTerrainHeight());
                 if (capture.fracture)
                 {
                     // One line per fracture spawn.
@@ -1698,6 +3110,7 @@ namespace BZROpenShim
                     const float normalSpeed = Dot(slot.velocity, normal);
                     if (normalSpeed < 0.0f)
                     {
+                        const Vec3 impactVel = slot.velocity;
                         const Vec3 normalPart = Scale(normal, normalSpeed);
                         const Vec3 tangentPart = Sub(slot.velocity, normalPart);
                         slot.velocity = Sub(Scale(tangentPart, 1.0f - friction), Scale(normalPart, restitution));
@@ -1705,13 +3118,14 @@ namespace BZROpenShim
                         if (!slot.impacted)
                         {
                             slot.impacted = true;
-                            OnGibFirstImpact(slot.position);
+                            OnGibFirstImpact(slot.position, impactVel, slot.radius, slot.metal, terrain);
                         }
                         if (Length(slot.velocity) < kTuning.settleSpeed)
                         {
                             slot.settled = true;
                             slot.velocity = {};
                             slot.omega = {};
+                            OnGibSettled(slot.position, slot.radius, slot.metal, terrain);
                         }
                     }
                 }
@@ -2630,8 +4044,8 @@ namespace BZROpenShim
             // Same thread and context as the fracture spawn it prepares for.
             TickFracturePrewarm();
             profile.SetPoolCounts(g_ActiveCount, g_Slots.size());
-            // Dust outlives the piece that threw it: keep ticking until it is gone.
-            if (!g_ActiveCount && !g_Dust.count && !g_Dust.drawn)
+            // Dust and blood gore outlive the piece that threw them: keep ticking until gone.
+            if (!g_ActiveCount && !g_Dust.count && !g_Dust.drawn && !HasLiveGore())
                 return;
             if (IsPauseMenuOpen())
                 return;
@@ -2650,6 +4064,7 @@ namespace BZROpenShim
             const float zoom = PoolDrawDistance::ZoomDistanceScale(fovY);
             SinkOldestWhenNearlyFull(sceneManager);
             AdvanceDust(dt);
+            AdvanceGore(dt, terrain);
             void* const viewCamera = GetMainViewCameraObject();
             for (GibSlot& slot : g_Slots)
             {
@@ -2696,6 +4111,7 @@ namespace BZROpenShim
                 }
                 if (slot.sinking && slot.metal)
                     DustForSinkingPiece(slot, dt, terrain);
+                TrailBloodFromGib(slot, dt, terrain);
                 const float at[3] = {slot.position.x, slot.position.y, slot.position.z};
                 const PoolDrawDistance::Transition cull = PoolDrawDistance::Decide(
                     slot.distanceCulled, cameraKnown, cameraKnown ? PoolDrawDistance::DistanceSquared(at, camera) * zoom * zoom : 0.0f,
@@ -2722,8 +4138,9 @@ namespace BZROpenShim
                 else if (show)
                     slot.distanceCulled = false;
             }
-            // One push of every live puff into the dust BillboardSet.
+            // One push of every live puff into the dust BillboardSet, and all gore layers.
             PushDust(sceneManager);
+            PushGore(sceneManager, cameraKnown, camera, zoom);
 
             // Cumulative exit summary, once a second of sim time, trace only.
             static float s_summaryClock = 0.0f;
@@ -3031,6 +4448,7 @@ namespace BZROpenShim
                     DisableDust(L"BillboardSet destroy faulted");
                 ForgetDust();
             }
+            DestroyGoreSceneObjects(sceneManager);
             bool matched = false;
             for (GibSlot& slot : g_Slots)
             {
@@ -3074,6 +4492,7 @@ namespace BZROpenShim
                 else
                     DisableDust(L"BillboardSet clear faulted");
             }
+            ClearGoreOnDeactivate(sceneManager);
             ResetSkinnedGibPayloads();
             if (forgotten)
             {
@@ -3264,6 +4683,54 @@ namespace BZROpenShim
                 }
                 if (!IsSkinnedGibsEnabled())
                     return;
+                // Person gore materials and textures (blood mist, droplets, ground pools):
+                // same override rules as openshim_fracture_dust.
+                if (g_Config.goreEnabled)
+                {
+                    const auto ensureGoreAsset = [&](const char* matFile, const char* marker,
+                                                     const std::string& header, const std::string& script,
+                                                     const char* texFile, const std::vector<uint8_t>& tga) {
+                        bool wroteMat = false;
+                        const bool foreign = ensureFile(matFile, marker, header, script, wroteMat);
+                        const auto path = cacheRoot / texFile;
+                        bool same = false;
+                        if (std::filesystem::file_size(path, ec) == tga.size() && !ec)
+                        {
+                            std::ifstream in(path, std::ios::binary);
+                            std::vector<char> existing(tga.size());
+                            in.read(existing.data(), static_cast<std::streamsize>(existing.size()));
+                            same = in.gcount() == static_cast<std::streamsize>(tga.size()) &&
+                                   std::memcmp(existing.data(), tga.data(), tga.size()) == 0;
+                        }
+                        ec.clear();
+                        if (foreign)
+                        {
+                            if (same)
+                                std::filesystem::remove(path, ec);
+                            ec.clear();
+                        }
+                        else if (!same)
+                        {
+                            std::filesystem::create_directories(cacheRoot, ec);
+                            ec.clear();
+                            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                            out.write(reinterpret_cast<const char*>(tga.data()),
+                                      static_cast<std::streamsize>(tga.size()));
+                            out.close();
+                            LogChunkDiagnostic("skinnedgibs", L"[SKINNEDGIBS] wrote gore texture %hs ok=%u\n",
+                                               path.string().c_str(), out ? 1u : 0u);
+                        }
+                    };
+                    ensureGoreAsset(NC::kGibBloodMistMaterialFile, NC::kGibBloodMistMaterialMarker,
+                                    NC::GibBloodMistMaterialHeader(), NC::GibBloodMistMaterialScript(),
+                                    NC::kGibBloodMistTextureFile, NC::GibBloodMistTextureTga());
+                    ensureGoreAsset(NC::kGibBloodDropMaterialFile, NC::kGibBloodDropMaterialMarker,
+                                    NC::GibBloodDropMaterialHeader(), NC::GibBloodDropMaterialScript(),
+                                    NC::kGibBloodDropTextureFile, NC::GibBloodDropTextureTga());
+                    ensureGoreAsset(NC::kGibBloodPoolMaterialFile, NC::kGibBloodPoolMaterialMarker,
+                                    NC::GibBloodPoolMaterialHeader(), NC::GibBloodPoolMaterialScript(),
+                                    NC::kGibBloodPoolTextureFile, NC::GibBloodPoolTextureTga());
+                }
                 bool wroteMain = false, wroteZones = false;
                 const bool mainForeign = ensureFile(NC::kGibFleshMaterialFile, NC::kGibFleshMaterialMarker,
                                                     NC::GibFleshMaterialHeader(), NC::GibFleshMaterialScript(),

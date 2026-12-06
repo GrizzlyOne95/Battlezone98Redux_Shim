@@ -691,6 +691,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "When a pilot or soldier is fully fragmented, replace the body chunks with limb gibs cut from "
       "the posed model (visual only). Restart required." },
+    // Absent key = off (env mapping OPENSHIM_SKINNED_GIBS_GORE), so defaultIndex 1 selects "0" (Off).
+    { "Person Gore", "General", "SkinnedGibsGore", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Adds micro-giblets, arterial mist, blood trails, and terrain-conforming blood splats/pools to "
+      "Person Gibs deaths (visual only). Restart required." },
     // One row for three keys (see kShimChunkModePairedKeys). Absent keys read as
     // FractureOnePiece = 1, FracturePerPart = 0 and ChunkMeshes = any, which is
     // Whole Hull, so defaultIndex is 2. A mix no index matches shows Off.
@@ -1433,7 +1439,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "BriefingPages", "0" }, { "Database", "0" }, { "LobbyBriefing", "0" },
     { "MapFilterExtras", "0" }, { "MapListModeColors", "0" }, { "Enabled", "0" }, { "QuickSaveEnabled", "0" }, { "WeaponConvergence", "0" },
     { "MuzzleFlash", "0" }, { "MeshRecoil", "0" }, { "ShellCasings", "0" }, { "LaserSight", "0" },
-    { "SkinnedGibs", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "GpuInstancing", "0" }, { "PlayerReticleConvergence", "0" },
+    { "SkinnedGibs", "0" }, { "SkinnedGibsGore", "0" }, { "FractureOnePiece", "0" }, { "GpuSkinning", "0" }, { "GpuInstancing", "0" }, { "PlayerReticleConvergence", "0" },
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" },
