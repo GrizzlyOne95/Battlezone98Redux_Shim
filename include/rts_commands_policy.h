@@ -1309,5 +1309,48 @@ namespace BZROpenShim
         {
             return active && playerTeam && !isUser && touched && !IsIdle(currentWhat, pendingWhat);
         }
+
+        // ---- gun tower orders (RtsGunTowerOrders) ----------------------------
+
+        inline bool GunTowerOrdersAvailable(bool enabled, bool hooksInstalled, bool singlePlayer)
+        {
+            return enabled && hooksInstalled && singlePlayer;
+        }
+
+        // CanCommand 0x004DBC80 refuses any object whose current command
+        // record starts with a non-zero word ([obj+0xA8]); the TurretCraft
+        // ctor (0x005F05A6) writes {1, CMD_DEFEND}, so a gun tower is never
+        // commandable. The TurretCraft slot answers the stock result, or, for
+        // a player-team tower still on that ctor record, the remaining stock
+        // tests (not the user, the 0x200 flag clear, an AI process). While
+        // active, a player-team tower without a power source (+0x2C0 null,
+        // TurretCraft::Simulate 0x005F0DBC) is never commandable, even when
+        // stock would accept it (an earlier order left a {0, what} record).
+        constexpr int kGunTowerRecordFirst = 1;
+        constexpr int kGunTowerRecordWhat = kCmdDefend;
+
+        inline bool GunTowerCanCommand(bool stock, bool active, bool playerTeam, bool isUser, bool flag200,
+                                       bool hasProcess, bool powered, int recordFirst, int recordWhat)
+        {
+            if (active && playerTeam && !powered)
+                return false;
+            if (stock)
+                return true;
+            return active && playerTeam && !isUser && !flag200 && hasProcess &&
+                   recordFirst == kGunTowerRecordFirst && recordWhat == kGunTowerRecordWhat;
+        }
+
+        // TurretCraft slot 13 (GetCommand while selected) is the shared
+        // return-0 stub 0x00435A40. While active it answers CMD_ATTACK when
+        // Craft::GetCommand 0x004AE110 does (an enemy target and a weapon);
+        // every other answer stays stock.
+        constexpr int kCmdAttackOrder = 4;
+
+        inline int GunTowerTargetCommand(int stockCommand, bool active, int craftCommand)
+        {
+            if (stockCommand != 0 || !active || craftCommand != kCmdAttackOrder)
+                return stockCommand;
+            return kCmdAttackOrder;
+        }
     }
 }
