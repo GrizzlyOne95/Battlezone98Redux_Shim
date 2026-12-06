@@ -200,6 +200,10 @@ openshim_add_test(pool_draw_distance_policy_tests STD 17 SOURCES pool_draw_dista
 openshim_add_test(ordnance_entity_leak_policy_tests STD 17 SOURCES ordnance_entity_leak_policy_tests.cpp)
 openshim_add_test(live_object_gate_tests STD 14 SOURCES live_object_gate_tests.cpp)
 openshim_add_test(dx11_enhanced_refraction_policy_tests STD 17 SOURCES dx11_enhanced_refraction_policy_tests.cpp)
+openshim_add_test(dx11_ssao_tests STD 17 SOURCES dx11_ssao_tests.cpp)
+target_compile_definitions(dx11_ssao_tests PRIVATE
+    OPENSHIM_ENHANCED_BASE_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_base-sm4.hlsl"
+    OPENSHIM_ENHANCED_TERRAIN_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_terrain-sm4.hlsl")
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
 openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
