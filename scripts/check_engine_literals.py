@@ -4,7 +4,7 @@
 A hex literal in src/ or include/ whose value lies in battlezone98redux.exe's
 mapped image (0x00401000..0x0290F000, Redux 2.2.301) is an address that no
 patches.json build overlay can move: on any other build it is stale. Code
-built on one stands down unless HookEngine::LiteralAddressesApply() says the
+built on one stands down unless ReferenceBuild::LiteralAddressesApply() says the
 running exe is the reference build. This check keeps the count from growing:
 every (file, literal) pair must be listed in scripts/engine_literal_allowlist.txt.
 
