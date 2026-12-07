@@ -15,6 +15,7 @@
 [*] [b]OpenShim Options menu[/b] - every setting in game: full keybind editor, raw mouse input, field of view, DirectX 11/9 choice, a Battlezone II control scheme, and an off switch for most fixes.
 [*] [b]HUD[/b] - custom HUD and radar colors, the classic scrap/pilot layout, reticle styles, hit markers, damage arrows, kill ticker, weapon range by the reticle, fading idle HUD.
 [*] [b]Visuals (DirectX 11 Enhanced)[/b] - a hand-made sky for every world, HD terrain and painted ground, new lighting and shadows, optional ambient occlusion, contact shadows, HDR, bloom, FXAA and a Cinematic Look, physical wreckage chunks, muzzle flashes, shell casings, better headlights, water splashes and Phantom VIR/RED Field shimmer.
+[*] [b]Fog Wakes[/b] - low ground fog pools that hovercraft cut through and that slowly refill. Experimental, single player, off by default ([b]Fog Wakes[/b] in the options).
 [*] [b]Terrain tessellation[/b] - real 3D relief on the ground, optional ([b]Terrain Tessellation[/b] in the options; DX11, costs a few ms on big screens).
 [*] [b]Performance[/b] - faster big battles (CPU and GPU-skinning work, cheaper AI and scripts), quicker mission reloads, and optional savings for huge fights.
 [*] [b]The campaign[/b] - all 17 NSDF missions, Red Arrival to The Ultimate Quake, plus a rebuilt training mission and the new Lunar Proving Grounds tutorial.
@@ -29,9 +30,9 @@
 
 [list]
 [*] [b]Skirmish[/b] - play the stock strategy maps against an AI that builds a base; destroy their Recycler and Factory to win. The first version is in the next update (offline). Next: a menu to pick factions and difficulty.
-[*] [b]Modern RTS controls[/b] - queued orders already work; next are attack-move, waypoints, formations and smarter scavenger pathing.
+[*] [b]Modern RTS controls[/b] - queued orders already work; attack-move, squad formations and smarter scavengers are in review, waypoints come after.
 [*] [b]Full controller support[/b] - menus, lobby, pause and options with a gamepad. The first part is in the next update (opt-in).
-[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, coming in the next update.
+[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog, coming in the next update.
 [*] [b]Multiplayer testing[/b] - full matches through Steam hosting, games with heavy packet loss, and Linux/Steam Deck (Proton). LAN with no Steam/GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini).
 [*] [b]Modding[/b] - custom unit command buttons and build menus from Lua, engine events for scripts, deeper AI control, and safer loading of mods that replace menus and other shell art.
 [*] [b]Operation Livewire[/b] - a showcase mission for everything OpenShim and EXU can do.
@@ -39,7 +40,7 @@
 
 [h2]Still on the Wish List[/h2]
 
-From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, animated terrain waves from Battlezone 1.5, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
+From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
 
 [h2]Tried and Shelved[/h2]
 
@@ -48,7 +49,6 @@ We tested these and put them aside. Battlezone is limited by the CPU (one core r
 [list]
 [*] [b]DirectX 12 renderer[/b] - a DirectX 12 preview runs, but frame rates barely move because the game waits on the CPU, not the GPU.
 [*] [b]DLSS frame generation and ray-traced shadows[/b] - built on that DirectX 12 preview; never ready for Steam, Proton or Wine, and too much risk for small gains.
-[*] [b]Fog that swirls around passing hovercraft[/b] - the prototype never produced a visible effect.
 [*] [b]Per-pixel shininess on units[/b] - invisible under the game's current reflections.
 [*] [b]Extra terrain paint far away and sharper terrain blend maps[/b] - measured, and the difference was too small to see.
 [/list]
