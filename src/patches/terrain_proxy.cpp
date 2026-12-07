@@ -57,6 +57,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -3955,7 +3956,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
         }
 
         bool PrepareTerrainMicroReliefBounds();
-        void RefreshTerrainMicroReliefBounds(void* zone);
+        void RefreshTerrainMicroReliefBounds(void* zone, bool dirty = true);
         void RestoreTerrainMicroReliefBounds();
         void RestoreNativeTerrainHd();
         void RestoreNativeTerrainSurface();
@@ -5736,7 +5737,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if(g_config.geometryLive&&g_proxy.selected&&g_proxy.zone==constructedZone)
                     InvalidateNativeGeometry("selected-zone-constructed");
-                RefreshTerrainMicroReliefBounds(zone);
+                RefreshTerrainMicroReliefBounds(zone, true);
                 RefreshNativeTerrainHd(zone, false);
                 ObserveZone(zone);
             }
@@ -5773,6 +5774,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
             }
 
             bool hdDirty = false;
+            bool reliefDirty = false;
             bool selectedZone = false;
             bool fullDirty = false;
             bool heightDirty = false;
@@ -5789,11 +5791,25 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
                             InvalidateNativeGeometry("zone-dirty-before-rebuild"); break;
                         }
                     }
-                if (g_config.hdEnabled)
+                if (g_config.hdEnabled || g_ReliefBoundsActive)
                     for (size_t index = 0; index < 16; ++index)
                     {
                         uint8_t dirty = 0;
-                        if (!SafeReadZoneByte(zone, kFullDirtyOffset + index, dirty) || dirty) hdDirty = true;
+                        if (!SafeReadZoneByte(zone, kFullDirtyOffset + index, dirty) || dirty)
+                        {
+                            hdDirty = true;
+                            reliefDirty = true;
+                            break;
+                        }
+                        if (g_ReliefBoundsActive)
+                        {
+                            uint8_t h = 0, hn = 0;
+                            if (!SafeReadZoneByte(zone, kHeightDirtyOffset + index, h) || h ||
+                                !SafeReadZoneByte(zone, kHeightDirtyNextOffset + index, hn) || hn)
+                            {
+                                reliefDirty = true;
+                            }
+                        }
                     }
                 selectedZone = g_proxy.selected && !g_proxy.tearingDown && g_proxy.zone == zone;
                 if (selectedZone)
@@ -5836,7 +5852,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
                     ForgetTerrainProxy(TerrainForgetReason::DeviceRecreated, true, true);
                 }
             }
-            RefreshTerrainMicroReliefBounds(zone);
+            RefreshTerrainMicroReliefBounds(zone, reliefDirty);
             RefreshNativeTerrainHd(zone, hdDirty);
             // The engine can destroy the proxy Entity at any point during a
             // mission change. Detect that by name before anything dereferences

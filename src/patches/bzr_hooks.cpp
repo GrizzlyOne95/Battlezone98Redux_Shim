@@ -2004,6 +2004,7 @@ namespace BZROpenShim
         LocalDamageRenderFrameTick();
         SpPlayerPaintRenderFrameTick();
         GpuInstancingRenderFrameTick();
+        AttackTaskLazyNearestRenderFrameTick();
         PlanetEnvironmentRenderFrameTick();
         // Arms the opt-in special refraction scene listener once per
         // SceneManager; one branch when [DX11Enhanced] SpecialRefraction is off.

@@ -1026,6 +1026,7 @@ namespace BZROpenShim
         // call (OpenShim autosave/QuickSave only).
         long TakeQuietedLuaSaveLogLines();
         void InstallAttackTaskLazyNearestIfRequested();
+        void AttackTaskLazyNearestRenderFrameTick();
         void InstallMapFilterExtrasIfEnabled();
         // Hands a character to the Create Game map search box while it is
         // being edited; false leaves it to the caller. mp_map_filter_extras.cpp.
