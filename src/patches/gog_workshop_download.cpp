@@ -475,10 +475,17 @@ namespace BZROpenShim
                 return true;
             }
 
-            bool RunSteamCmdDownload(const std::filesystem::path& steamCmdExe,
-                                     const std::filesystem::path& stagingDir,
-                                     const std::string& itemId,
-                                     std::string& error)
+            enum class SteamCmdRunResult
+            {
+                Succeeded,
+                SelfUpdatedNeedsRetry,
+                Failed
+            };
+
+            SteamCmdRunResult RunSteamCmdOnce(const std::filesystem::path& steamCmdExe,
+                                              const std::filesystem::path& stagingDir,
+                                              const std::string& itemId,
+                                              std::string& error)
             {
                 error.clear();
                 std::error_code ec;
@@ -489,7 +496,7 @@ namespace BZROpenShim
                 if (cmdLine.empty())
                 {
                     error = "invalid SteamCMD command line";
-                    return false;
+                    return SteamCmdRunResult::Failed;
                 }
 
                 // Redirect stdout/stderr to a pipe so SteamCMD never opens a console
@@ -502,7 +509,7 @@ namespace BZROpenShim
                 if (!CreatePipe(&readPipe, &writePipe, &sa, 0))
                 {
                     error = "CreatePipe failed (err=" + std::to_string(GetLastError()) + ")";
-                    return false;
+                    return SteamCmdRunResult::Failed;
                 }
                 SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
 
@@ -536,7 +543,7 @@ namespace BZROpenShim
                     const DWORD err = GetLastError();
                     CloseHandle(readPipe);
                     error = "CreateProcessW(steamcmd.exe) failed (err=" + std::to_string(err) + ")";
-                    return false;
+                    return SteamCmdRunResult::Failed;
                 }
 
                 // Drain pipe output while polling for process exit, timeout, or shutdown.
@@ -607,23 +614,63 @@ namespace BZROpenShim
                 if (cancelled)
                 {
                     error = "SteamCMD cancelled during shutdown";
-                    return false;
+                    return SteamCmdRunResult::Failed;
                 }
                 if (timedOut)
                 {
                     error = "SteamCMD timed out after 300 s";
-                    return false;
+                    return SteamCmdRunResult::Failed;
+                }
+                // SteamCMD exits with code 7 right after completing its first-run
+                // bootstrapper self-update; the caller should re-run once.
+                if (exitCode == 7)
+                {
+                    return SteamCmdRunResult::SelfUpdatedNeedsRetry;
                 }
                 if (exitCode != 0)
                 {
-                    // Check for known "No subscription" / failure text in tail for a clear log.
+                    // Flatten a short tail snippet for the log.
+                    std::string tailSnippet;
+                    if (!outputTail.empty())
+                    {
+                        const size_t start = outputTail.size() > 240 ? outputTail.size() - 240 : 0;
+                        tailSnippet = outputTail.substr(start);
+                        for (char& c : tailSnippet)
+                        {
+                            if (c == '\r' || c == '\n' || c == '\t')
+                                c = ' ';
+                        }
+                    }
                     if (outputTail.find("No subscription") != std::string::npos)
                         error = "SteamCMD failed: No subscription (item requires Steam ownership/login)";
                     else
-                        error = "SteamCMD exited with code " + std::to_string(exitCode);
-                    return false;
+                        error = "SteamCMD exited with code " + std::to_string(exitCode) +
+                                (tailSnippet.empty() ? "" : (" [" + tailSnippet + "]"));
+                    return SteamCmdRunResult::Failed;
                 }
-                return true;
+                return SteamCmdRunResult::Succeeded;
+            }
+
+            bool RunSteamCmdDownload(const std::filesystem::path& steamCmdExe,
+                                     const std::filesystem::path& stagingDir,
+                                     const std::string& itemId,
+                                     std::string& error)
+            {
+                const SteamCmdRunResult first = RunSteamCmdOnce(steamCmdExe, stagingDir, itemId, error);
+                if (first == SteamCmdRunResult::Succeeded)
+                    return true;
+                if (first == SteamCmdRunResult::SelfUpdatedNeedsRetry)
+                {
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[GOG-WSDL] SteamCMD completed self-update (exit code 7); retrying download for item %s...",
+                             itemId.c_str());
+                    const SteamCmdRunResult second = RunSteamCmdOnce(steamCmdExe, stagingDir, itemId, error);
+                    if (second == SteamCmdRunResult::Succeeded)
+                        return true;
+                    if (second == SteamCmdRunResult::SelfUpdatedNeedsRetry)
+                        error = "SteamCMD exited with code 7 twice";
+                }
+                return false;
             }
 
             bool StageDownloadedMod(const std::filesystem::path& gameRoot,
