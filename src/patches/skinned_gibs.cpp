@@ -3181,6 +3181,8 @@ namespace BZROpenShim
             {
                 bool running = false;
                 DWORD firstTick = 0;
+                DWORD lastPeriodicTick = 0;
+                bool periodicAborted = false;
                 size_t nextPass = 0;
                 std::vector<std::string> seen;
                 // Per Part: models whose part cuts are not all warmed yet, and
@@ -3218,6 +3220,10 @@ namespace BZROpenShim
             // frames instead of causing a ~500-1000 ms single-frame hitch on
             // mission start.
             constexpr double kPrewarmSliceBudgetMs = 8.0;
+            // Tighter budget for periodic mid-mission scans (e.g. newly built
+            // craft or ejected pilots) so prewarm never causes a frame hitch.
+            constexpr double kPrewarmPeriodicBudgetMs = 2.0;
+            constexpr DWORD kPrewarmPeriodicIntervalMs = 3000;
             constexpr size_t kPrewarmMaxSlicesPerPass = 240;
 
             // A model with a turret part (GEO class 65: avtank, gun towers,
@@ -3411,7 +3417,7 @@ namespace BZROpenShim
                                    shedGeoms.size(), names.c_str());
             }
 
-            bool RunFracturePrewarmSlice(size_t pass)
+            bool RunFracturePrewarmSlice(size_t pass, bool periodic)
             {
                 static void* s_objects[kGameObjectArenaSlotCapacity];
                 const size_t count = CollectLiveGameObjectsFromArena(s_objects, kGameObjectArenaSlotCapacity);
@@ -3420,7 +3426,7 @@ namespace BZROpenShim
                     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began)
                         .count();
                 };
-                const double budgetMs = kPrewarmSliceBudgetMs;
+                const double budgetMs = periodic ? kPrewarmPeriodicBudgetMs : kPrewarmSliceBudgetMs;
                 size_t models = 0, parts = 0, pieces = 0, failed = 0, cutFailed = 0, deferred = 0;
                 char className[64] = {};
                 char meshName[256] = {};
@@ -3539,13 +3545,16 @@ namespace BZROpenShim
                 const bool done = (deferred == 0) || (g_Prewarm.passSlices >= kPrewarmMaxSlicesPerPass);
                 if (done)
                 {
-                    LogChunkDiagnostic(
-                        "skinnedgibs",
-                        L"[SKINNEDGIBS] fracture prewarm pass=%zu slices=%zu objects=%zu models=%zu parts=%zu "
-                        L"pieces=%zu failed=%zu cutFailed=%zu deferredObjects=%zu ms=%.1f maxSliceMs=%.1f\n",
-                        pass, g_Prewarm.passSlices, count, g_Prewarm.passModels, g_Prewarm.passParts,
-                        g_Prewarm.passPieces, g_Prewarm.passFailed, g_Prewarm.passCutFailed, deferred,
-                        g_Prewarm.passTotalMs, g_Prewarm.passMaxSliceMs);
+                    if (!periodic || g_Prewarm.passModels > 0 || g_Prewarm.passParts > 0 || g_Prewarm.passPieces > 0)
+                    {
+                        LogChunkDiagnostic(
+                            "skinnedgibs",
+                            L"[SKINNEDGIBS] fracture prewarm pass=%zu%hs slices=%zu objects=%zu models=%zu parts=%zu "
+                            L"pieces=%zu failed=%zu cutFailed=%zu deferredObjects=%zu ms=%.1f maxSliceMs=%.1f\n",
+                            pass, periodic ? "(periodic)" : "", g_Prewarm.passSlices, count, g_Prewarm.passModels,
+                            g_Prewarm.passParts, g_Prewarm.passPieces, g_Prewarm.passFailed, g_Prewarm.passCutFailed,
+                            deferred, g_Prewarm.passTotalMs, g_Prewarm.passMaxSliceMs);
+                    }
                     g_Prewarm.ResetPassStats();
                 }
                 return done;
@@ -3554,7 +3563,7 @@ namespace BZROpenShim
             void TickFracturePrewarm()
             {
                 static const bool disabled = EnvFlagEnabled("OPENSHIM_DISABLE_FRACTURE_PREWARM");
-                if (disabled || !g_Prewarm.running || g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs) ||
+                if (disabled || !g_Prewarm.running || g_Prewarm.periodicAborted ||
                     (!IsFractureEnabled() && !g_Config.enabled))
                 {
                     return;
@@ -3562,19 +3571,36 @@ namespace BZROpenShim
                 const DWORD now = GetTickCount();
                 if (!g_Prewarm.firstTick)
                     g_Prewarm.firstTick = now ? now : 1;
-                if (g_Prewarm.passSlices == 0 && now - g_Prewarm.firstTick < kPrewarmPassDelayMs[g_Prewarm.nextPass])
+                const bool periodic = (g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs));
+                if (periodic)
+                {
+                    if (g_Prewarm.passSlices == 0 &&
+                        g_Prewarm.lastPeriodicTick != 0 &&
+                        (now - g_Prewarm.lastPeriodicTick) < kPrewarmPeriodicIntervalMs)
+                    {
+                        return;
+                    }
+                }
+                else if (g_Prewarm.passSlices == 0 &&
+                         (now - g_Prewarm.firstTick) < kPrewarmPassDelayMs[g_Prewarm.nextPass])
+                {
                     return;
+                }
                 const size_t pass = g_Prewarm.nextPass;
                 try
                 {
-                    if (RunFracturePrewarmSlice(pass))
+                    if (RunFracturePrewarmSlice(pass, periodic))
+                    {
                         ++g_Prewarm.nextPass;
+                        if (periodic || g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs))
+                            g_Prewarm.lastPeriodicTick = now ? now : 1;
+                    }
                 }
                 catch (...)
                 {
                     // Allocation failure: stand down for this mission.
                     g_Prewarm.ResetPassStats();
-                    g_Prewarm.nextPass = std::size(kPrewarmPassDelayMs);
+                    g_Prewarm.periodicAborted = true;
                 }
             }
 
@@ -3679,6 +3705,8 @@ namespace BZROpenShim
         {
             g_Prewarm.running = running;
             g_Prewarm.firstTick = 0;
+            g_Prewarm.lastPeriodicTick = 0;
+            g_Prewarm.periodicAborted = false;
             g_Prewarm.nextPass = 0;
             g_Prewarm.seen.clear();
             g_Prewarm.partsNext.clear();
