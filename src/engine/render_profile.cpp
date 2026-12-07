@@ -4,8 +4,10 @@
 
 #include "render_profile.h"
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 
 namespace BZROpenShim::RenderProfiles
 {
@@ -163,69 +165,46 @@ namespace BZROpenShim::RenderProfiles
         return suppressedByRetro ? GlowAction::Restore : GlowAction::LeaveAlone;
     }
 
-    float ParseTrnFogBreak(std::string_view trnText)
+    namespace
     {
-        auto trim = [](std::string_view s) -> std::string_view {
+        std::string_view TrimAscii(std::string_view s)
+        {
             while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
                 s.remove_prefix(1);
             while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
                 s.remove_suffix(1);
             return s;
-        };
-        auto iequals = [](std::string_view a, std::string_view b) -> bool {
+        }
+
+        char ToLowerChar(char c)
+        {
+            return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+
+        bool IEqualsAscii(std::string_view a, std::string_view b)
+        {
             if (a.size() != b.size())
                 return false;
             for (size_t i = 0; i < a.size(); ++i)
             {
-                unsigned char ca = static_cast<unsigned char>(a[i]);
-                unsigned char cb = static_cast<unsigned char>(b[i]);
-                if (ca >= 'A' && ca <= 'Z') ca = static_cast<unsigned char>(ca - 'A' + 'a');
-                if (cb >= 'A' && cb <= 'Z') cb = static_cast<unsigned char>(cb - 'A' + 'a');
-                if (ca != cb)
+                if (ToLowerChar(a[i]) != ToLowerChar(b[i]))
                     return false;
             }
             return true;
-        };
+        }
 
-        bool inNormalView = false;
-        size_t pos = 0;
-        while (pos < trnText.size())
+        bool IStartsWithAscii(std::string_view text, std::string_view prefix)
         {
-            size_t nl = trnText.find('\n', pos);
-            std::string_view line = (nl == std::string_view::npos)
-                ? trnText.substr(pos)
-                : trnText.substr(pos, nl - pos);
-            pos = (nl == std::string_view::npos) ? trnText.size() : (nl + 1);
+            if (text.size() < prefix.size())
+                return false;
+            return IEqualsAscii(text.substr(0, prefix.size()), prefix);
+        }
 
-            // Strip ; or // comments.
-            if (const size_t semi = line.find(';'); semi != std::string_view::npos)
-                line = line.substr(0, semi);
-            if (const size_t slash = line.find("//"); slash != std::string_view::npos)
-                line = line.substr(0, slash);
-            line = trim(line);
-            if (line.empty())
-                continue;
-
-            if (line.front() == '[' && line.back() == ']')
-            {
-                std::string_view section = trim(line.substr(1, line.size() - 2));
-                inNormalView = iequals(section, "NormalView");
-                continue;
-            }
-            if (!inNormalView)
-                continue;
-
-            const size_t eq = line.find('=');
-            if (eq == std::string_view::npos)
-                continue;
-            std::string_view key = trim(line.substr(0, eq));
-            if (!iequals(key, "FogBreak"))
-                continue;
-
-            std::string_view val = trim(line.substr(eq + 1));
+        bool ParseIntAscii(std::string_view val, long& out)
+        {
+            val = TrimAscii(val);
             if (val.empty())
-                break;
-
+                return false;
             int sign = 1;
             size_t idx = 0;
             if (val[0] == '-')
@@ -238,23 +217,314 @@ namespace BZROpenShim::RenderProfiles
                 idx = 1;
             }
             if (idx >= val.size() || val[idx] < '0' || val[idx] > '9')
-                break;
-
+                return false;
             long parsed = 0;
             while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
             {
-                if (parsed < 100000L)
+                if (parsed < 10000000L)
                     parsed = parsed * 10L + (val[idx] - '0');
                 ++idx;
             }
-            float fogBreak = static_cast<float>(sign * parsed) * 0.01f;
-            if (fogBreak < 0.01f)
-                fogBreak = 0.01f;
-            if (fogBreak > 0.99f)
-                fogBreak = 0.99f;
-            return fogBreak;
+            out = sign * parsed;
+            return true;
         }
-        return 0.50f;
+
+        bool ParseSimpleFloatAscii(std::string_view val, float& out)
+        {
+            val = TrimAscii(val);
+            if (val.empty())
+                return false;
+            int sign = 1;
+            size_t idx = 0;
+            if (val[0] == '-')
+            {
+                sign = -1;
+                idx = 1;
+            }
+            else if (val[0] == '+')
+            {
+                idx = 1;
+            }
+            bool sawDigit = false;
+            double whole = 0.0;
+            while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
+            {
+                whole = whole * 10.0 + static_cast<double>(val[idx] - '0');
+                sawDigit = true;
+                ++idx;
+            }
+            double frac = 0.0;
+            double scale = 1.0;
+            if (idx < val.size() && val[idx] == '.')
+            {
+                ++idx;
+                while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
+                {
+                    frac = frac * 10.0 + static_cast<double>(val[idx] - '0');
+                    scale *= 10.0;
+                    sawDigit = true;
+                    ++idx;
+                }
+            }
+            if (!sawDigit)
+                return false;
+            out = static_cast<float>(sign * (whole + (scale > 1.0 ? frac / scale : 0.0)));
+            return true;
+        }
+    }
+
+    LegacyTrnVisuals ParseLegacyTrnVisuals(std::string_view trnText)
+    {
+        LegacyTrnVisuals out{};
+
+        // First pass: [NormalView] keys.
+        bool inNormalView = false;
+        size_t pos = 0;
+        while (pos < trnText.size())
+        {
+            const size_t nl = trnText.find('\n', pos);
+            std::string_view line = (nl == std::string_view::npos)
+                ? trnText.substr(pos)
+                : trnText.substr(pos, nl - pos);
+            pos = (nl == std::string_view::npos) ? trnText.size() : (nl + 1);
+
+            if (const size_t semi = line.find(';'); semi != std::string_view::npos)
+                line = line.substr(0, semi);
+            if (const size_t slash = line.find("//"); slash != std::string_view::npos)
+                line = line.substr(0, slash);
+            line = TrimAscii(line);
+            if (line.empty())
+                continue;
+
+            if (line.front() == '[')
+            {
+                const size_t close = line.find(']');
+                if (close != std::string_view::npos)
+                {
+                    std::string_view section = TrimAscii(line.substr(1, close - 1));
+                    inNormalView = IEqualsAscii(section, "NormalView");
+                }
+                continue;
+            }
+            if (!inNormalView)
+                continue;
+
+            const size_t eq = line.find('=');
+            if (eq == std::string_view::npos)
+                continue;
+            std::string_view key = TrimAscii(line.substr(0, eq));
+            std::string_view val = TrimAscii(line.substr(eq + 1));
+
+            long iv = 0;
+            if (IEqualsAscii(key, "FogBreak") && ParseIntAscii(val, iv))
+            {
+                float fb = static_cast<float>(iv) * 0.01f;
+                if (fb < 0.01f) fb = 0.01f;
+                if (fb > 0.99f) fb = 0.99f;
+                out.fogBreak = fb;
+            }
+            else if (IEqualsAscii(key, "ShadowLuma") && ParseIntAscii(val, iv))
+            {
+                // BZ 1.5 ReadTerrainIni: <= 0 or > 100 falls back to carAmbient (0.0 sentinel).
+                if (iv > 0 && iv <= 100)
+                    out.shadowLuma = static_cast<float>(iv) * 0.01f;
+                else
+                    out.shadowLuma = 0.0f;
+            }
+            else if (IEqualsAscii(key, "GroundFogTop") && ParseIntAscii(val, iv))
+            {
+                out.groundFogTop = static_cast<float>(iv);
+            }
+            else if (IEqualsAscii(key, "GroundFogBottom") && ParseIntAscii(val, iv))
+            {
+                out.groundFogBottom = static_cast<float>(iv);
+            }
+            else if (IEqualsAscii(key, "GroundFogStart") && ParseIntAscii(val, iv))
+            {
+                out.groundFogStart = static_cast<float>(iv);
+            }
+            else if (IEqualsAscii(key, "Wave") && ParseIntAscii(val, iv))
+            {
+                if (iv >= 0 && iv <= 15)
+                    out.waveCategory = static_cast<int>(iv);
+                else
+                    out.waveCategory = -1;
+            }
+        }
+
+        out.groundFogEnabled = (out.groundFogTop > 0.0f) && (out.groundFogTop > out.groundFogBottom);
+
+        // Second pass: if Wave=N (0..15) is set, gather unique Solid* tile names
+        // from [TextureType<N>] (matching BZ 1.5 BuildTerrainPolys, which only
+        // displaces solid tiles where both primary & secondary MAT == waveMat).
+        if (out.waveCategory >= 0)
+        {
+            char targetSec[24] = {};
+            std::snprintf(targetSec, sizeof(targetSec), "TextureType%d", out.waveCategory);
+            const std::string_view targetView(targetSec);
+
+            bool inTarget = false;
+            pos = 0;
+            while (pos < trnText.size())
+            {
+                const size_t nl = trnText.find('\n', pos);
+                std::string_view line = (nl == std::string_view::npos)
+                    ? trnText.substr(pos)
+                    : trnText.substr(pos, nl - pos);
+                pos = (nl == std::string_view::npos) ? trnText.size() : (nl + 1);
+
+                if (const size_t semi = line.find(';'); semi != std::string_view::npos)
+                    line = line.substr(0, semi);
+                if (const size_t slash = line.find("//"); slash != std::string_view::npos)
+                    line = line.substr(0, slash);
+                line = TrimAscii(line);
+                if (line.empty())
+                    continue;
+
+                if (line.front() == '[')
+                {
+                    const size_t close = line.find(']');
+                    if (close != std::string_view::npos)
+                    {
+                        std::string_view section = TrimAscii(line.substr(1, close - 1));
+                        inTarget = IEqualsAscii(section, targetView);
+                    }
+                    continue;
+                }
+                if (!inTarget)
+                    continue;
+
+                const size_t eq = line.find('=');
+                if (eq == std::string_view::npos)
+                    continue;
+                std::string_view key = TrimAscii(line.substr(0, eq));
+                if (!IStartsWithAscii(key, "Solid"))
+                    continue;
+
+                std::string_view tile = TrimAscii(line.substr(eq + 1));
+                if (tile.size() >= 2 && tile.front() == '"' && tile.back() == '"')
+                    tile = TrimAscii(tile.substr(1, tile.size() - 2));
+                if (tile.empty() || tile.size() >= sizeof(out.waveTileNames[0]))
+                    continue;
+
+                bool dup = false;
+                for (size_t i = 0; i < out.waveTileCount; ++i)
+                {
+                    if (IEqualsAscii(out.waveTileNames[i], tile))
+                    {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup && out.waveTileCount < LegacyTrnVisuals::kMaxWaveTiles)
+                {
+                    std::memcpy(out.waveTileNames[out.waveTileCount], tile.data(), tile.size());
+                    out.waveTileNames[out.waveTileCount][tile.size()] = '\0';
+                    ++out.waveTileCount;
+                }
+            }
+        }
+
+        return out;
+    }
+
+    size_t MatchWaveAtlasRects(const LegacyTrnVisuals& trn,
+                               std::string_view atlasCsv,
+                               AtlasUvRect* outRects,
+                               size_t maxRects)
+    {
+        if (trn.waveCategory < 0 || trn.waveTileCount == 0 ||
+            atlasCsv.empty() || outRects == nullptr || maxRects == 0)
+        {
+            return 0;
+        }
+
+        auto stripExt = [](std::string_view s) -> std::string_view {
+            const size_t dot = s.rfind('.');
+            return (dot != std::string_view::npos) ? s.substr(0, dot) : s;
+        };
+
+        size_t count = 0;
+        size_t pos = 0;
+        while (pos < atlasCsv.size() && count < maxRects)
+        {
+            const size_t nl = atlasCsv.find('\n', pos);
+            std::string_view line = (nl == std::string_view::npos)
+                ? atlasCsv.substr(pos)
+                : atlasCsv.substr(pos, nl - pos);
+            pos = (nl == std::string_view::npos) ? atlasCsv.size() : (nl + 1);
+            line = TrimAscii(line);
+            if (line.empty())
+                continue;
+
+            const size_t c1 = line.find(',');
+            if (c1 == std::string_view::npos) continue;
+            const size_t c2 = line.find(',', c1 + 1);
+            if (c2 == std::string_view::npos) continue;
+            const size_t c3 = line.find(',', c2 + 1);
+            if (c3 == std::string_view::npos) continue;
+            const size_t c4 = line.find(',', c3 + 1);
+            if (c4 == std::string_view::npos) continue;
+
+            std::string_view name = TrimAscii(line.substr(0, c1));
+            if (name.empty())
+                continue;
+
+            bool matched = false;
+            const std::string_view nameStem = stripExt(name);
+            for (size_t i = 0; i < trn.waveTileCount; ++i)
+            {
+                const std::string_view tile(trn.waveTileNames[i]);
+                if (IEqualsAscii(name, tile) || IEqualsAscii(nameStem, stripExt(tile)))
+                {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+                continue;
+
+            float u = 0.0f, v = 0.0f, w = 0.0f, h = 0.0f;
+            if (!ParseSimpleFloatAscii(line.substr(c1 + 1, c2 - c1 - 1), u) ||
+                !ParseSimpleFloatAscii(line.substr(c2 + 1, c3 - c2 - 1), v) ||
+                !ParseSimpleFloatAscii(line.substr(c3 + 1, c4 - c3 - 1), w) ||
+                !ParseSimpleFloatAscii(line.substr(c4 + 1), h))
+            {
+                continue;
+            }
+            if (w <= 0.0f || h <= 0.0f)
+                continue;
+
+            constexpr float kPad = 0.0002f;
+            AtlasUvRect rect{};
+            rect.uMin = u - kPad;
+            rect.vMin = v - kPad;
+            rect.uMax = u + w + kPad;
+            rect.vMax = v + h + kPad;
+
+            bool dup = false;
+            for (size_t j = 0; j < count; ++j)
+            {
+                if (std::fabs(outRects[j].uMin - rect.uMin) < 1e-4f &&
+                    std::fabs(outRects[j].vMin - rect.vMin) < 1e-4f &&
+                    std::fabs(outRects[j].uMax - rect.uMax) < 1e-4f &&
+                    std::fabs(outRects[j].vMax - rect.vMax) < 1e-4f)
+                {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup)
+            {
+                outRects[count++] = rect;
+            }
+        }
+        return count;
+    }
+
+    float ParseTrnFogBreak(std::string_view trnText)
+    {
+        return ParseLegacyTrnVisuals(trnText).fogBreak;
     }
 
     uint32_t CapabilitiesForBackend(ActiveBackend backend)

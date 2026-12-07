@@ -2,7 +2,7 @@
 
 shared_params OSE_RetroBaseParams
 {
-	shared_param_named ogFogBreak float 0.5
+	shared_param_named ogRetroParams float4 0.5 0.0 0.0 0.0
 }
 
 //VERTEX PROGRAMS

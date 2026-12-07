@@ -4937,14 +4937,17 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        // Retro FogBreak state (parsed from [NormalView] FogBreak in the opened
-        // .trn; default 0.50 = linear, clamped 0.01..0.99 per BZ 1.5
-        // ReadTerrainIni). Updated on any thread, applied to Ogre's
-        // OSE_RetroBaseParams / OSE_RetroTerrainParams shared parameter sets on
-        // the engine thread.
-        std::atomic<float> s_retroFogBreak{0.50f};
-        std::atomic<uint32_t> s_retroFogBreakEpoch{1u};
-        uint32_t s_appliedRetroFogBreakEpoch = 0u;
+        // Legacy BZ 1.5 TRN visual state (FogBreak, ShadowLuma, GroundFog, Wave)
+        // updated from any thread on .trn / *_detail_atlas.csv opens and synced
+        // to Ogre GpuSharedParameters on the engine thread.
+        constexpr size_t kMaxWaveShaderRects = 8;
+        SRWLOCK s_legacyTrnLock = SRWLOCK_INIT;
+        LegacyTrnVisuals s_legacyTrn{};
+        std::string s_latestAtlasCsv;
+        AtlasUvRect s_waveRects[kMaxWaveShaderRects] = {};
+        size_t s_waveRectCount = 0;
+        std::atomic<uint32_t> s_legacyTrnEpoch{1u};
+        uint32_t s_appliedLegacyTrnEpoch = 0u;
         bool s_glowSuppressedByRetro = false;
 
         bool SetGlowCompositorEnabled(void* viewport, bool enabled);
@@ -4976,20 +4979,21 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        __declspec(noinline) static bool GuardedWriteSharedFloat0(
+        __declspec(noinline) static bool GuardedWriteSharedFloats(
             FnGpuSharedParamsGetFloatPtr getFloatPtr,
             FnGpuSharedParamsMarkDirty markDirty,
             void* sharedParams,
-            float value)
+            const float* values,
+            size_t count)
         {
             __try
             {
-                if (getFloatPtr == nullptr || sharedParams == nullptr)
+                if (getFloatPtr == nullptr || sharedParams == nullptr || values == nullptr || count == 0)
                     return false;
                 float* ptr = getFloatPtr(sharedParams, 0);
                 if (ptr == nullptr)
                     return false;
-                *ptr = value;
+                std::memcpy(ptr, values, count * sizeof(float));
                 if (markDirty != nullptr)
                     markDirty(sharedParams);
                 return true;
@@ -5000,7 +5004,9 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        bool ApplyRetroSharedFogBreak(float fogBreak)
+        bool ApplyLegacyTrnSharedParams(const LegacyTrnVisuals& trn,
+                                        const AtlasUvRect* waveRects,
+                                        size_t waveRectCount)
         {
             static const auto getMgr = ResolveOgreExport<FnGpuProgramMgrSingletonPtr>(
                 "?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ");
@@ -5018,34 +5024,76 @@ namespace BZROpenShim::RenderProfiles
             if (mgr == nullptr)
                 return false;
 
-            static const char* const kNames[2] = {
-                "OSE_RetroBaseParams",
-                "OSE_RetroTerrainParams",
-            };
-            bool updatedAny = false;
-            for (const char* rawName : kNames)
-            {
+            auto writeBlock = [&](const char* rawName, const float* data, size_t count) -> bool {
                 const std::string name(rawName);
                 OgreSharedParams sp{};
-                if (GuardedGetSharedParams(getShared, mgr, &sp, &name))
-                {
-                    if (GuardedWriteSharedFloat0(getFloatPtr, markDirty, sp.rep, fogBreak))
-                        updatedAny = true;
-                    ReleaseSharedParams(sp);
-                }
+                if (!GuardedGetSharedParams(getShared, mgr, &sp, &name))
+                    return false;
+                const bool ok = GuardedWriteSharedFloats(getFloatPtr, markDirty, sp.rep, data, count);
+                ReleaseSharedParams(sp);
+                return ok;
+            };
+
+            // OSE_RetroBaseParams: ogRetroParams (fogBreak, shadowLuma, 0, 0)
+            const float baseData[4] = {
+                trn.fogBreak,
+                trn.shadowLuma,
+                0.0f,
+                0.0f,
+            };
+            const bool baseOk = writeBlock("OSE_RetroBaseParams", baseData, 4);
+
+            // OSE_RetroTerrainParams: ogRetroParams (4) + ogGroundFog (4)
+            const float terrainData[8] = {
+                trn.fogBreak,
+                0.0f,
+                0.0f,
+                0.0f,
+                trn.groundFogTop,
+                trn.groundFogBottom,
+                trn.groundFogStart,
+                trn.groundFogEnabled ? 1.0f : 0.0f,
+            };
+            const bool terrainOk = writeBlock("OSE_RetroTerrainParams", terrainData, 8);
+
+            // OSE_LegacyTerrainWaveParams: ogWaveRect0..7 (32) + ogWaveConfig (4)
+            float waveData[36] = {};
+            const size_t n = (waveRectCount < kMaxWaveShaderRects) ? waveRectCount : kMaxWaveShaderRects;
+            for (size_t i = 0; i < n; ++i)
+            {
+                waveData[i * 4 + 0] = waveRects[i].uMin;
+                waveData[i * 4 + 1] = waveRects[i].vMin;
+                waveData[i * 4 + 2] = waveRects[i].uMax;
+                waveData[i * 4 + 3] = waveRects[i].vMax;
             }
-            return updatedAny;
+            waveData[32] = (n > 0) ? 1.0f : 0.0f; // enabled
+            waveData[33] = 1.0f;                  // BZ 1.5 WaveTable amplitude (1.0 world unit)
+            waveData[34] = 0.0f;
+            waveData[35] = 0.0f;
+            const bool waveOk = writeBlock("OSE_LegacyTerrainWaveParams", waveData, 36);
+
+            return baseOk || terrainOk || waveOk;
         }
 
-        void SyncRetroSharedFogBreakIfDirty()
+        void SyncLegacyTrnSharedParamsIfDirty()
         {
-            const uint32_t epoch = s_retroFogBreakEpoch.load(std::memory_order_acquire);
-            if (epoch == s_appliedRetroFogBreakEpoch)
+            const uint32_t epoch = s_legacyTrnEpoch.load(std::memory_order_acquire);
+            if (epoch == s_appliedLegacyTrnEpoch)
                 return;
-            const float value = s_retroFogBreak.load(std::memory_order_acquire);
-            if (ApplyRetroSharedFogBreak(value))
+
+            LegacyTrnVisuals trnCopy{};
+            AtlasUvRect rectsCopy[kMaxWaveShaderRects] = {};
+            size_t rectCount = 0;
+            AcquireSRWLockShared(&s_legacyTrnLock);
+            trnCopy = s_legacyTrn;
+            rectCount = s_waveRectCount;
+            if (rectCount > 0)
+                std::memcpy(rectsCopy, s_waveRects, rectCount * sizeof(AtlasUvRect));
+            ReleaseSRWLockShared(&s_legacyTrnLock);
+
+            if (ApplyLegacyTrnSharedParams(trnCopy, rectsCopy, rectCount))
             {
-                s_appliedRetroFogBreakEpoch = epoch;
+                s_appliedLegacyTrnEpoch = epoch;
             }
         }
 
@@ -5141,16 +5189,14 @@ namespace BZROpenShim::RenderProfiles
                 }
             }
 
-            if (effective == Profile::Retro)
+            SyncLegacyTrnSharedParamsIfDirty();
+
+            if (effective == Profile::Retro && rewritten)
             {
-                SyncRetroSharedFogBreakIfDirty();
-                if (rewritten)
-                {
-                    // Re-assert Glow suppression immediately on viewport
-                    // rebuilds so Retro never flashes stock bloom.
-                    SetGlowCompositorEnabled(viewport, false);
-                    s_glowSuppressedByRetro = true;
-                }
+                // Re-assert Glow suppression immediately on viewport
+                // rebuilds so Retro never flashes stock bloom.
+                SetGlowCompositorEnabled(viewport, false);
+                s_glowSuppressedByRetro = true;
             }
 
             // Deferred-profile drain. Ogre state must only be mutated from the
@@ -5627,10 +5673,7 @@ namespace BZROpenShim::RenderProfiles
         // profile only restores what Retro suppressed; the engine's own state
         // is otherwise left alone, like a foreign scheme. Runs on the engine
         // thread (the deferred apply inside the scheme hook).
-        if (effective == Profile::Retro)
-        {
-            SyncRetroSharedFogBreakIfDirty();
-        }
+        SyncLegacyTrnSharedParamsIfDirty();
         const GlowAction glowAction = DecideGlowCompositor(effective, s_glowSuppressedByRetro);
         bool changedAny = false;
         size_t foreignCount = 0;
@@ -5733,7 +5776,7 @@ namespace BZROpenShim::RenderProfiles
             return;
         t_inTrnRead = true;
 
-        float fogBreak = 0.50f;
+        LegacyTrnVisuals parsed{};
         HANDLE file = CreateFileW(
             path,
             GENERIC_READ,
@@ -5749,20 +5792,57 @@ namespace BZROpenShim::RenderProfiles
             DWORD bytesRead = 0;
             if (ReadFile(file, buffer.data(), kMaxTrnBytes, &bytesRead, nullptr) && bytesRead > 0)
             {
-                fogBreak = ParseTrnFogBreak(std::string_view(buffer.data(), bytesRead));
+                parsed = ParseLegacyTrnVisuals(std::string_view(buffer.data(), bytesRead));
             }
             CloseHandle(file);
         }
 
         t_inTrnRead = false;
 
-        const float prev = s_retroFogBreak.exchange(fogBreak, std::memory_order_acq_rel);
-        s_retroFogBreakEpoch.fetch_add(1u, std::memory_order_acq_rel);
-        if (prev != fogBreak)
+        size_t matchedWaveRects = 0;
+        AcquireSRWLockExclusive(&s_legacyTrnLock);
+        s_legacyTrn = parsed;
+        s_waveRectCount = MatchWaveAtlasRects(
+            s_legacyTrn, s_latestAtlasCsv, s_waveRects, kMaxWaveShaderRects);
+        matchedWaveRects = s_waveRectCount;
+        ReleaseSRWLockExclusive(&s_legacyTrnLock);
+        s_legacyTrnEpoch.fetch_add(1u, std::memory_order_acq_rel);
+
+        LogShimA(LogLevel::Info, kLogTag,
+                 "legacy TRN visuals: FogBreak=%.2f ShadowLuma=%.2f GroundFog=%d(%.0f..%.0f@%.0f) Wave=%d(tiles=%zu,rects=%zu)",
+                 static_cast<double>(parsed.fogBreak),
+                 static_cast<double>(parsed.shadowLuma),
+                 parsed.groundFogEnabled ? 1 : 0,
+                 static_cast<double>(parsed.groundFogBottom),
+                 static_cast<double>(parsed.groundFogTop),
+                 static_cast<double>(parsed.groundFogStart),
+                 parsed.waveCategory,
+                 parsed.waveTileCount,
+                 matchedWaveRects);
+    }
+
+    void NotifyTerrainAtlasCsvText(std::string_view csvText)
+    {
+        if (csvText.empty())
+            return;
+
+        size_t matchedWaveRects = 0;
+        int waveCategory = -1;
+        AcquireSRWLockExclusive(&s_legacyTrnLock);
+        s_latestAtlasCsv.assign(csvText.data(), csvText.size());
+        s_waveRectCount = MatchWaveAtlasRects(
+            s_legacyTrn, s_latestAtlasCsv, s_waveRects, kMaxWaveShaderRects);
+        matchedWaveRects = s_waveRectCount;
+        waveCategory = s_legacyTrn.waveCategory;
+        ReleaseSRWLockExclusive(&s_legacyTrnLock);
+        s_legacyTrnEpoch.fetch_add(1u, std::memory_order_acq_rel);
+
+        if (waveCategory >= 0)
         {
             LogShimA(LogLevel::Info, kLogTag,
-                     "retro FogBreak=%.2f (from .trn)",
-                     static_cast<double>(fogBreak));
+                     "legacy TRN Wave=%d matched %zu atlas UV rect(s)",
+                     waveCategory,
+                     matchedWaveRects);
         }
     }
 

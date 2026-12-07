@@ -63,6 +63,7 @@ namespace BZROpenShim
     namespace RenderProfiles
     {
         void NotifyRetroTrnOpened(const wchar_t*) {}
+        void NotifyTerrainAtlasCsvText(std::string_view) {}
     }
 }
 namespace BZROpenShim::UiPerf

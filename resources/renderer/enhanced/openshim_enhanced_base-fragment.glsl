@@ -138,14 +138,16 @@ float og15_ndotl(in vec3 interpolatedNormal, in vec3 toLight)
 	return (ndl > OG15_NDOTL_CUTOFF) ? ndl : 0.0;
 }
 
-vec3 og15_object_light(in vec3 ambient, in vec3 sun, in float ndl, in float castShadow)
+vec3 og15_object_light(in vec3 ambient, in vec3 sun, in float ndl, in float castShadow, in float shadowLuma)
 {
 	float rawAmb = og15_luma(ambient);
 	float rawSun = og15_luma(sun);
 	float total = min(rawAmb + rawSun, 1.0);
 	float effAmb = max(rawAmb, OG15_LUMA_FLOOR);
 	float effSun = max(total - effAmb, 0.0);
-	return vec3(clamp(effAmb + effSun * ndl * castShadow, 0.0, 1.0));
+	float litLuma = effAmb + effSun * ndl;
+	float shadowTarget = (shadowLuma > 0.0) ? max(shadowLuma, OG15_LUMA_FLOOR) : effAmb;
+	return vec3(clamp(mix(shadowTarget, litLuma, castShadow), 0.0, 1.0));
 }
 
 // BZ 1.5 InitFogTable piecewise-linear FogBreak curve (0.5 = linear).
@@ -186,7 +188,7 @@ void ComputeSpotlightTerms(
 uniform vec4 sceneAmbient;
 uniform vec4 diffuseColor;
 #if defined(OG_RETRO_MODE)
-uniform float ogFogBreak;
+uniform vec4 ogRetroParams;
 #if defined(VERTEX_LIGHTING)
 // Recovers N.L from the vertex result; bound by the OG Lowest programs.
 uniform vec4 lightDiffuse[MAX_LIGHTS];
@@ -286,7 +288,7 @@ void main()
 	float og15Sun = og15_luma(lightDiffuse[0].xyz);
 	float og15Ndl = (og15Sun > 1e-4) ? og15_luma(vLightResult) / og15Sun : 0.0;
 	og15Ndl = (og15Ndl > OG15_NDOTL_CUTOFF) ? og15Ndl : 0.0;
-	vec3 lightResult = og15_object_light(sceneAmbient.xyz, lightDiffuse[0].xyz, og15Ndl, og15CastShadow);
+	vec3 lightResult = og15_object_light(sceneAmbient.xyz, lightDiffuse[0].xyz, og15Ndl, og15CastShadow, ogRetroParams.y);
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
 	vec3 specularResult = vec3(0.0, 0.0, 0.0);
 #endif
@@ -360,7 +362,7 @@ void main()
 		og15Ndl = og15_ndotl(safe_normalize(vViewNormal), toSun);
 		og15SunColour = lightDiffuse[0].xyz;
 	}
-	vec3 lightResult = og15_object_light(sceneAmbient.xyz, og15SunColour, og15Ndl, og15CastShadow);
+	vec3 lightResult = og15_object_light(sceneAmbient.xyz, og15SunColour, og15Ndl, og15CastShadow, ogRetroParams.y);
 #else
 	vec3 lightResult = sceneAmbient.xyz;
 #endif
@@ -505,7 +507,7 @@ void main()
 	// fog
 	float fogValue = clamp((vDepth - fogParams.y) * fogParams.w, 0.0, 1.0);
 #if defined(OG_RETRO_MODE)
-	fogValue = og15_fog_factor(fogValue, ogFogBreak);
+	fogValue = og15_fog_factor(fogValue, ogRetroParams.x);
 #endif
 	oColor.xyz = mix(oColor.xyz, fogColour.xyz, fogValue);
 

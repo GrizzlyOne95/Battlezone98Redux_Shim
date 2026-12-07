@@ -158,6 +158,16 @@ void ComputeSpotlightTerms(
 void terrain_vertex(
 	uniform float4x4 wvpMat,
 	uniform float4x4 worldViewMat,
+	uniform float4 ogWaveRect0,
+	uniform float4 ogWaveRect1,
+	uniform float4 ogWaveRect2,
+	uniform float4 ogWaveRect3,
+	uniform float4 ogWaveRect4,
+	uniform float4 ogWaveRect5,
+	uniform float4 ogWaveRect6,
+	uniform float4 ogWaveRect7,
+	uniform float4 ogWaveConfig,
+	uniform float ogWaveTime,
 
 #if defined(SHADOWRECEIVER)
 	uniform float4x4 texWorldViewProj1,
@@ -215,8 +225,24 @@ void terrain_vertex(
 	float2 nNormal = (float2(iBlendIndices.zw) - float2(127.0, 127.0)) / float2(127.0, 127.0);
 	float3 iNormal = float3(nNormal.x, sqrt(saturate(1.0 - dot(nNormal, nNormal))), nNormal.y);
 
-	oPosition = mul(wvpMat, iPosition);
 	vTexCoord = (float2(iBlendIndices.xy) + 0.5) / 160.0;
+	if (ogWaveConfig.x > 0.5)
+	{
+		bool inWave =
+			(vTexCoord.x >= ogWaveRect0.x && vTexCoord.x <= ogWaveRect0.z && vTexCoord.y >= ogWaveRect0.y && vTexCoord.y <= ogWaveRect0.w) ||
+			(vTexCoord.x >= ogWaveRect1.x && vTexCoord.x <= ogWaveRect1.z && vTexCoord.y >= ogWaveRect1.y && vTexCoord.y <= ogWaveRect1.w) ||
+			(vTexCoord.x >= ogWaveRect2.x && vTexCoord.x <= ogWaveRect2.z && vTexCoord.y >= ogWaveRect2.y && vTexCoord.y <= ogWaveRect2.w) ||
+			(vTexCoord.x >= ogWaveRect3.x && vTexCoord.x <= ogWaveRect3.z && vTexCoord.y >= ogWaveRect3.y && vTexCoord.y <= ogWaveRect3.w) ||
+			(vTexCoord.x >= ogWaveRect4.x && vTexCoord.x <= ogWaveRect4.z && vTexCoord.y >= ogWaveRect4.y && vTexCoord.y <= ogWaveRect4.w) ||
+			(vTexCoord.x >= ogWaveRect5.x && vTexCoord.x <= ogWaveRect5.z && vTexCoord.y >= ogWaveRect5.y && vTexCoord.y <= ogWaveRect5.w) ||
+			(vTexCoord.x >= ogWaveRect6.x && vTexCoord.x <= ogWaveRect6.z && vTexCoord.y >= ogWaveRect6.y && vTexCoord.y <= ogWaveRect6.w) ||
+			(vTexCoord.x >= ogWaveRect7.x && vTexCoord.x <= ogWaveRect7.z && vTexCoord.y >= ogWaveRect7.y && vTexCoord.y <= ogWaveRect7.w);
+		if (inWave)
+		{
+			iPosition.y += sin(iPosition.x * 0.15707963 + ogWaveTime * 0.9817477) * ogWaveConfig.y;
+		}
+	}
+	oPosition = mul(wvpMat, iPosition);
 
 #if defined(VERTEX_LIGHTING)
 	float3 vViewPosition, vViewNormal;
@@ -303,7 +329,11 @@ void terrain_fragment(
 
 	uniform float4 sceneAmbient,
 #if defined(OG_RETRO_MODE)
-	uniform float ogFogBreak,
+	uniform float4 ogRetroParams,
+	uniform float4 ogGroundFog,
+#if !defined(VERTEX_LIGHTING)
+	uniform float4x4 inverseViewMatrix,
+#endif
 #if defined(VERTEX_LIGHTING)
 	// Recovers N.L from the vertex result; bound by the OG Lowest programs.
 	uniform float4 lightDiffuse[MAX_LIGHTS],
@@ -620,10 +650,20 @@ void terrain_fragment(
 #if defined(OG_RETRO_MODE)
 #if !defined(VERTEX_LIGHTING)
 	float fogDist = vDepth + abs(viewPos.x) * 0.5;
+	if (ogGroundFog.w > 0.5 && fogDist > ogGroundFog.z)
+	{
+		float worldY = mul(inverseViewMatrix, float4(viewPos, 1.0)).y;
+		if (worldY < ogGroundFog.x)
+		{
+			float heightFrac = saturate((ogGroundFog.x - worldY) / max(ogGroundFog.x - ogGroundFog.y, 1e-3));
+			float fogSpan = (fogParams.w > 1e-6) ? (1.0 / fogParams.w) : 0.0;
+			fogDist += heightFrac * fogSpan;
+		}
+	}
 #else
 	float fogDist = vDepth;
 #endif
-	float fogValue = og15_fog_factor(saturate((fogDist - fogParams.y) * fogParams.w), ogFogBreak);
+	float fogValue = og15_fog_factor(saturate((fogDist - fogParams.y) * fogParams.w), ogRetroParams.x);
 #else
 	float fogValue = saturate((vDepth - fogParams.y) * fogParams.w);
 #endif

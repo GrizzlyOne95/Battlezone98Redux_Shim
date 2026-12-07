@@ -168,7 +168,11 @@ void ComputeSpotlightTerms(
 
 uniform vec4 sceneAmbient;
 #if defined(OG_RETRO_MODE)
-uniform float ogFogBreak;
+uniform vec4 ogRetroParams;
+uniform vec4 ogGroundFog;
+#if !defined(VERTEX_LIGHTING)
+uniform mat4 inverseViewMatrix;
+#endif
 #if defined(VERTEX_LIGHTING)
 // Recovers N.L from the vertex result; bound by the OG Lowest programs.
 uniform vec4 lightDiffuse[MAX_LIGHTS];
@@ -488,10 +492,20 @@ void main()
 #if defined(OG_RETRO_MODE)
 #if !defined(VERTEX_LIGHTING)
 	float fogDist = vDepth + abs(viewPos.x) * 0.5;
+	if (ogGroundFog.w > 0.5 && fogDist > ogGroundFog.z)
+	{
+		float worldY = (inverseViewMatrix * vec4(viewPos, 1.0)).y;
+		if (worldY < ogGroundFog.x)
+		{
+			float heightFrac = clamp((ogGroundFog.x - worldY) / max(ogGroundFog.x - ogGroundFog.y, 1e-3), 0.0, 1.0);
+			float fogSpan = (fogParams.w > 1e-6) ? (1.0 / fogParams.w) : 0.0;
+			fogDist += heightFrac * fogSpan;
+		}
+	}
 #else
 	float fogDist = vDepth;
 #endif
-	float fogValue = og15_fog_factor(clamp((fogDist - fogParams.y) * fogParams.w, 0.0, 1.0), ogFogBreak);
+	float fogValue = og15_fog_factor(clamp((fogDist - fogParams.y) * fogParams.w, 0.0, 1.0), ogRetroParams.x);
 #else
 	float fogValue = clamp((vDepth - fogParams.y) * fogParams.w, 0.0, 1.0);
 #endif

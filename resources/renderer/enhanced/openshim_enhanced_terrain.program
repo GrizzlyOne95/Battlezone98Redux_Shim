@@ -2,7 +2,21 @@
 
 shared_params OSE_RetroTerrainParams
 {
-	shared_param_named ogFogBreak float 0.5
+	shared_param_named ogRetroParams float4 0.5 0.0 0.0 0.0
+	shared_param_named ogGroundFog float4 0.0 0.0 60.0 0.0
+}
+
+shared_params OSE_LegacyTerrainWaveParams
+{
+	shared_param_named ogWaveRect0 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect1 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect2 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect3 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect4 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect5 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect6 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveRect7 float4 0.0 0.0 0.0 0.0
+	shared_param_named ogWaveConfig float4 0.0 1.0 0.0 0.0
 }
 
 //VERTEX PROGRAMS
@@ -1707,6 +1721,8 @@ vertex_program OSE_TerrainLowestNoShadow_vertex unified
 	delegate OSE_TerrainLowestNoShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1723,6 +1739,8 @@ vertex_program OSE_TerrainLowestShadow_vertex unified
 	delegate OSE_TerrainLowestShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1741,6 +1759,8 @@ vertex_program OSE_TerrainLowestPSSM_vertex unified
 	delegate OSE_TerrainLowestPSSM_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1763,6 +1783,8 @@ vertex_program OSE_TerrainLowNoShadow_vertex unified
 	delegate OSE_TerrainLowNoShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1776,6 +1798,8 @@ vertex_program OSE_TerrainLowShadow_vertex unified
 	delegate OSE_TerrainLowShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1791,6 +1815,8 @@ vertex_program OSE_TerrainLowPSSM_vertex unified
 	delegate OSE_TerrainLowPSSM_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1810,6 +1836,8 @@ vertex_program OSE_TerrainMediumNoShadow_vertex unified
 	delegate OSE_TerrainMediumNoShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1823,6 +1851,8 @@ vertex_program OSE_TerrainMediumShadow_vertex unified
 	delegate OSE_TerrainMediumShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1838,6 +1868,8 @@ vertex_program OSE_TerrainMediumPSSM_vertex unified
 	delegate OSE_TerrainMediumPSSM_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1857,6 +1889,8 @@ vertex_program OSE_TerrainHighNoShadow_vertex unified
 	delegate OSE_TerrainHighNoShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1870,6 +1904,8 @@ vertex_program OSE_TerrainHighShadow_vertex unified
 	delegate OSE_TerrainHighShadow_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1885,6 +1921,8 @@ vertex_program OSE_TerrainHighPSSM_vertex unified
 	delegate OSE_TerrainHighPSSM_vertexHLSL
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1899,6 +1937,8 @@ vertex_program OSE_TerrainENHighPSSMV2_vertex unified
 	delegate OSE_TerrainENHighPSSMV2_vertexHLSL4
 	default_params
 	{
+		shared_params_ref OSE_LegacyTerrainWaveParams
+		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		param_named_auto texWorldViewProj1 texture_worldviewproj_matrix 0
@@ -2274,6 +2314,7 @@ fragment_program OSE_TerrainOGLowPSSM_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2297,6 +2338,7 @@ fragment_program OSE_TerrainOGLowShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2317,6 +2359,7 @@ fragment_program OSE_TerrainOGLowNoShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2336,6 +2379,7 @@ fragment_program OSE_TerrainOGMediumNoShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2355,6 +2399,7 @@ fragment_program OSE_TerrainOGMediumShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2375,6 +2420,7 @@ fragment_program OSE_TerrainOGMediumPSSM_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2398,6 +2444,7 @@ fragment_program OSE_TerrainOGHighNoShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2417,6 +2464,7 @@ fragment_program OSE_TerrainOGHighShadow_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour
@@ -2437,6 +2485,7 @@ fragment_program OSE_TerrainOGHighPSSM_fragment unified
 	default_params
 	{
 		shared_params_ref OSE_RetroTerrainParams
+		param_named_auto inverseViewMatrix inverse_view_matrix
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
 		param_named_auto sceneAmbient derived_ambient_light_colour

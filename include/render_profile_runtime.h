@@ -57,10 +57,15 @@ namespace BZROpenShim::RenderProfiles
     // lossless ini write (ShimSettingApplyGroup::RenderProfile).
     void ReloadRenderProfileConfig();
 
-    // Parses [NormalView] FogBreak from the opened .trn so Retro shaders can
-    // reproduce BZ 1.5's piecewise-linear InitFogTable fog curve. Safe from
-    // any thread (updates an atomic consumed on the render thread).
+    // Parses legacy TRN visual parameters ([NormalView] FogBreak, ShadowLuma,
+    // GroundFogTop/Bottom/Start, Wave + [TextureType<Wave>] Solid* tiles) from
+    // the opened .trn. Safe from any thread (consumed on the render thread).
     void NotifyRetroTrnOpened(const wchar_t* path);
+
+    // Supplies the opened *_detail_atlas.csv text so [NormalView] Wave=<N>
+    // tiles can be mapped to their atlas UV rectangles for vertex waves.
+    // Safe from any thread.
+    void NotifyTerrainAtlasCsvText(std::string_view csvText);
 
     // Authoritative mission-lifecycle seam: clears any content override so it
     // cannot leak into unrelated subsequent content. Wired into
