@@ -2217,6 +2217,30 @@ BackupExisting = 1
 RespectExternalAutoSave = 1
 
 
+[Skirmish]
+
+; Native skirmish (issue #1227, phase 0). A stock strategy map (multst*.bzn)
+; started in single player gets a Recycler and scrap for you and for an AI
+; team at the farthest spawn point, the AI team's AIP, and a win or loss when
+; one side has no Recycler or Factory left. Offline only: it never acts in a
+; network game (network-game flag and network session both checked).
+; Set 0 for the stock empty strategy map in Instant Action.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+Enabled = 1
+
+; AI team number. Accepted: 2..15. Default: 2.
+AiTeam = 2
+
+; Scrap each side starts with. Accepted: 0..1000. Default: 40.
+StartScrap = 40
+
+; Recycler ODFs (at most 15 characters). Defaults: avrecy (NSDF), svrecy (CCA): the AI only knows Recycler types it registered at load, which always include these two.
+PlayerRecycler = avrecy
+AiRecycler = svrecy
+
+; The AI team's plan file (at most 15 characters). Default: inst01.aip.
+AiPlan = inst01.aip
+
 [QuickSave]
 
 ; SaveKey (default Ctrl+Home) saves the running single-player mission to

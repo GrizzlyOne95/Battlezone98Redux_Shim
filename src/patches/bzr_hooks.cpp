@@ -1,4 +1,5 @@
 #include "native_hud_runtime.h"
+#include "skirmish.h"
 #include "menu_theme.h"
 #include "hud_feedback.h"
 #include "contextual_hud.h"
@@ -1773,6 +1774,7 @@ namespace BZROpenShim
         InstallTrackedVehicleClassIfPossible();
         InstallWalkerFreeHeadIfPossible();
         InstallMruClassIfPossible();
+        Skirmish::InstallIfPossible();
         InstallConvoyClassIfPossible();
         InstallServiceDepotSupportIfPossible();
         InstallTechBuildingSupportIfPossible();
@@ -1873,6 +1875,8 @@ namespace BZROpenShim
         RunRtsOrderQueue();
         // Build queue (RtsBuildQueue): issue each idle producer's next item.
         RunRtsBuildQueue();
+        // Skirmish (issue #1227): spawns Recyclers, sets the AIP, ends the mission.
+        Skirmish::RunDeferred();
     }
 
     void __fastcall LegacyWorldUpdateRenderQueueHook(void* thisPtr, void* /*edx*/, void* renderQueue)
@@ -1968,6 +1972,7 @@ namespace BZROpenShim
         // Build queue: likewise.
         TickRtsBuildQueue();
         TickCoopProductionSharing();
+        Skirmish::Tick();
 
         // Sample after the stock world queue update, when Ogre has evaluated
         // the entity materials and its hardware-animation decision is current.

@@ -108,12 +108,13 @@ $script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop
 # quotes "Could not load terrain %s" and is logged on every start.
 $script:FixturePattern = [regex]::new('^(?!.*(\[RESOLVE\]|identity=)).*(Could not load|No Lua script)', 'IgnoreCase, Compiled')
 # Stock multiplayer maps ship no mission Lua, so "No Lua script" for an mp_host
-# map is the normal state of the content, not a broken fixture.
+# map, or for a stock mult* map loaded as an ia step (OpenShim skirmish,
+# src/patches/skirmish.cpp), is the normal state of the content, not a broken fixture.
 function Test-FixtureLine([string]$Line, $Steps) {
     if (-not $script:FixturePattern.IsMatch($Line)) { return $false }
     if ($Line -match 'No Lua script "([^"]+)\.lua"') {
         $stem = $Matches[1]
-        if (@($Steps | Where-Object { $_.kind -eq 'mp_host' -and [IO.Path]::GetFileNameWithoutExtension($_.arg) -ieq $stem }).Count) { return $false }
+        if (@($Steps | Where-Object { ($_.kind -eq 'mp_host' -or ($_.kind -eq 'ia' -and $stem -match '^mult')) -and [IO.Path]::GetFileNameWithoutExtension($_.arg) -ieq $stem }).Count) { return $false }
     }
     return $true
 }
