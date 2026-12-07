@@ -115,6 +115,7 @@ namespace BZROpenShim
                 std::string name;
                 std::string semantic;
                 bool isOutput = false;
+                bool isUniform = false;
                 bool conditional = false;
             };
 
@@ -169,6 +170,8 @@ namespace BZROpenShim
                         {
                             if (tokens[t] == "out" || tokens[t] == "inout")
                                 param.isOutput = true;
+                            else if (tokens[t] == "uniform")
+                                param.isUniform = true;
                         }
                         param.semantic = semantic;
                         param.conditional = currentConditional;
@@ -794,6 +797,7 @@ namespace BZROpenShim
             // points are never called from the same file, so more than one
             // hit means a conditional duplicate this transform cannot reason
             // about.
+            size_t returnStart = std::string::npos;
             size_t openParen = std::string::npos;
             int hits = 0;
             for (size_t pos = masked.find(entryPoint); pos != std::string::npos;
@@ -808,11 +812,13 @@ namespace BZROpenShim
                 if (paren >= masked.size() || masked[paren] != '(')
                     continue;
                 ++hits;
-                if (IdentBefore(masked, pos) != "void")
+                size_t retPos = std::string::npos;
+                if (IdentBefore(masked, pos, &retPos) != "void")
                 {
                     result.error = "entry point does not return void";
                     return result;
                 }
+                returnStart = retPos;
                 openParen = paren;
             }
             if (hits != 1)
@@ -903,11 +909,36 @@ namespace BZROpenShim
                 return result;
             }
 
+            bool hasEntryUniforms = false;
+            for (const SignatureParam& param : params)
+            {
+                if (param.isUniform || (!param.isOutput && param.semantic.empty()))
+                    hasEntryUniforms = true;
+            }
+
             char buffer[160];
+            // Ogre 1.10's D3D11HLSLProgram binds only one default constant
+            // buffer (cb0). If the shader declares its uniforms at file scope
+            // ($Globals) instead of as entry-point uniform parameters
+            // ($Params), placing osGpuSkinBones in the parameter list splits
+            // the shader across cb0 ($Globals) and cb1 ($Params), leaving the
+            // bone palette unbound (zeros) at draw time. Match the shader's
+            // existing cbuffer by declaring the palette at file scope when the
+            // entry point has no uniform parameters.
+            std::string globalPalette;
             std::string inputs;
-            std::snprintf(buffer, sizeof(buffer),
-                          "\n\tuniform float4 %s[%d],", kBonePaletteUniform, maxBones * 3);
-            inputs += buffer;
+            if (hasEntryUniforms)
+            {
+                std::snprintf(buffer, sizeof(buffer),
+                              "\n\tuniform float4 %s[%d],", kBonePaletteUniform, maxBones * 3);
+                inputs += buffer;
+            }
+            else
+            {
+                std::snprintf(buffer, sizeof(buffer),
+                              "uniform float4 %s[%d];\n", kBonePaletteUniform, maxBones * 3);
+                globalPalette = buffer;
+            }
             inputs += "\n\tin uint4 osGpuSkinIndices : BLENDINDICES,";
             inputs += "\n\tin float4 osGpuSkinWeights : BLENDWEIGHT,";
 
@@ -954,8 +985,17 @@ namespace BZROpenShim
 
             result.positionParam = pos;
             result.normalParam = normal ? normal->name : std::string();
-            result.source.reserve(source.size() + inputs.size() + body.size());
-            result.source.append(source, 0, openParen + 1);
+            result.source.reserve(source.size() + globalPalette.size() + inputs.size() + body.size());
+            if (!globalPalette.empty())
+            {
+                result.source.append(source, 0, returnStart);
+                result.source += globalPalette;
+                result.source.append(source, returnStart, openParen + 1 - returnStart);
+            }
+            else
+            {
+                result.source.append(source, 0, openParen + 1);
+            }
             result.source += inputs;
             result.source.append(source, openParen + 1, openBrace + 1 - (openParen + 1));
             result.source += body;
