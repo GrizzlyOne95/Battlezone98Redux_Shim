@@ -72,7 +72,11 @@ namespace HookEngine
 
 namespace
 {
+#if defined(_M_IX86)
     bool __fastcall NativeSelection(void* self, void*, char* filename, bool missionSave)
+#else
+    bool NativeSelection(void* self, char* filename, bool missionSave)
+#endif
     {
         g_abiOk = self == reinterpret_cast<void*>(0x1234) && missionSave;
         if (g_dialogResult)
