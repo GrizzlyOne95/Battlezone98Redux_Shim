@@ -84,7 +84,8 @@ namespace openshim::renderopt
 
     constexpr float kShadowCameraJumpMetres = 25.0f;
     constexpr float kShadowCameraJumpSq = kShadowCameraJumpMetres * kShadowCameraJumpMetres;
-    constexpr uint32_t kShadowMaxStaleFrames = 2u;
+    constexpr uint32_t kShadowMidMaxStaleFrames = 2u;
+    constexpr uint32_t kShadowFarMaxStaleFrames = 4u;
 
     template <size_t Capacity = 8>
     class ShadowCascadeCadence
@@ -185,10 +186,16 @@ namespace openshim::renderopt
             if (elapsed == 0u)
                 return false;
 
-            // Stagger cascade 1 on even frames, cascade 2+ on odd frames so
-            // every frame renders exactly 2 cascades instead of alternating 3/1.
-            const uint32_t targetParity = (iteration == 1u) ? 0u : 1u;
-            if (elapsed >= kShadowMaxStaleFrames || (frameIndex & 1u) == targetParity)
+            // Stagger cascade 1 at half rate on even frames (0, 2, 4, 6...)
+            // and cascade 2+ at quarter rate on odd frames (1, 5, 9, 13...) so
+            // no frame ever renders all 3 cascades and the average drops to
+            // 1.75 cascades/frame (41.7% fewer shadow cascade renders).
+            const bool isMidCascade = (iteration == 1u);
+            const uint32_t maxStale = isMidCascade ? kShadowMidMaxStaleFrames : kShadowFarMaxStaleFrames;
+            const bool onSchedule = isMidCascade
+                ? ((frameIndex & 1u) == 0u)
+                : ((frameIndex & 3u) == 1u);
+            if (elapsed >= maxStale || onSchedule)
             {
                 slot->lastUpdateFrame = frameIndex;
                 slot->lastCamPos[0] = camPos[0];

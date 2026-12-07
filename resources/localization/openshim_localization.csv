@@ -453,7 +453,7 @@ openshim_opt:FogDistanceCull:desc~Skip drawing objects and particles that sit wh
 openshim_opt:AnimationRateLod:label~Distant Animation LOD~~~~~~
 openshim_opt:AnimationRateLod:desc~Update skeletal animations at half rate past 80 m and quarter rate past 150 m, and throttle off-screen bone pose syncing to save CPU in large battles. Rendering only. Restart required.~~~~~~
 openshim_opt:HalfRateFarShadows:label~Half-Rate Far Shadows~~~~~~
-openshim_opt:HalfRateFarShadows:desc~Update the mid and far shadow cascades on alternating frames while keeping near shadows at full rate. Cuts shadow-pass CPU cost by a third in busy battles. Rendering only. Restart required.~~~~~~
+openshim_opt:HalfRateFarShadows:desc~Update mid shadows at half rate and far shadows at quarter rate while keeping near shadows at full rate. Cuts shadow-pass CPU cost by about 42% in busy battles. Rendering only. Restart required.~~~~~~
 openshim_opt:SkipDebrisShadows:label~Skip Debris Shadows~~~~~~
 openshim_opt:SkipDebrisShadows:desc~Stop destruction chunks, shell casings and gibs from casting shadows to save CPU during heavy explosions. Rendering only. Restart required.~~~~~~
 openshim_opt:SkipNonEmissiveGlow:label~Skip Non-Glowing Bloom~~~~~~

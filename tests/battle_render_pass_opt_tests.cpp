@@ -23,28 +23,37 @@ int main()
         for (uint32_t f = 1u; f <= 10u; ++f)
             Check(!cadence.ShouldSkipCascade(texCam0, mainCam, light, 0u, f, pos), "cascade 0 never skips");
 
-        // First sighting of cascade 1 & 2 always updates
+        // First sighting of cascade 1 & 2 always updates (frame 10)
         Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 10u, pos), "cascade 1 first frame updates");
         Check(!cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 10u, pos), "cascade 2 first frame updates");
 
-        // Frame 11 (odd): cascade 1 skips, cascade 2 updates
-        Check(cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 11u, pos), "cascade 1 skips on odd frame");
-        Check(!cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 11u, pos), "cascade 2 updates on odd frame");
+        // Over 4 consecutive frames (12, 13, 14, 15):
+        // cascade 1 updates on even frames (12, 14 -> 2/4 = half rate)
+        // cascade 2 updates on frame % 4 == 1 (13 -> 1/4 = quarter rate)
+        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 12u, pos), "cascade 1 updates on even frame 12");
+        Check(cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 12u, pos), "cascade 2 skips on frame 12");
 
-        // Frame 12 (even): cascade 1 updates, cascade 2 skips
-        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 12u, pos), "cascade 1 updates on even frame");
-        Check(cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 12u, pos), "cascade 2 skips on even frame");
+        Check(cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 13u, pos), "cascade 1 skips on odd frame 13");
+        Check(!cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 13u, pos), "cascade 2 updates on frame 13 (mod 4 == 1)");
+
+        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 14u, pos), "cascade 1 updates on even frame 14");
+        Check(cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 14u, pos), "cascade 2 skips on frame 14");
+
+        Check(cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 15u, pos), "cascade 1 skips on odd frame 15");
+        Check(cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 15u, pos), "cascade 2 skips on frame 15 (quarter rate)");
+
+        Check(!cadence.ShouldSkipCascade(texCam2, mainCam, light, 2u, 17u, pos), "cascade 2 updates again on frame 17 (mod 4 == 1)");
 
         // Camera teleport > 25m forces immediate update even on a skip frame
         const float jumped[3] = { 100.0f, 5.0f, 20.0f };
-        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 13u, jumped), "camera jump forces update");
+        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 19u, jumped), "camera jump forces update");
 
         // Light change forces immediate update
-        Check(!cadence.ShouldSkipCascade(texCam2, mainCam, 0x2999u, 2u, 14u, jumped), "light change forces update");
+        Check(!cadence.ShouldSkipCascade(texCam2, mainCam, 0x2999u, 2u, 18u, jumped), "light change forces update");
 
         // Reset clears state
         cadence.Reset();
-        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 15u, pos), "post-reset updates");
+        Check(!cadence.ShouldSkipCascade(texCam1, mainCam, light, 1u, 21u, pos), "post-reset updates");
     }
 
     // 2. Debris / chunk mesh classification

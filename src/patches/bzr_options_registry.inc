@@ -1242,8 +1242,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Half-Rate Far Shadows", "Fixes", "HalfRateFarShadows", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Update the mid and far shadow cascades on alternating frames while keeping near shadows "
-      "at full rate. Cuts shadow-pass CPU cost by a third in busy battles. Rendering only. Restart required." },
+      "Update mid shadows at half rate and far shadows at quarter rate while keeping near "
+      "shadows at full rate. Cuts shadow-pass CPU cost by about 42% in busy battles. Rendering only. Restart required." },
     { "Skip Debris Shadows", "Fixes", "SkipDebrisShadows", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
