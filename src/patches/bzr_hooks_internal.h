@@ -1873,6 +1873,8 @@ namespace BZROpenShim
         extern bool g_RestoreCraftBoundsEnabled;
         extern bool g_BoundsTraceEnabled;
         extern bool g_FogDistanceCullEnabled;
+        extern bool g_AnimationRateLodEnabled;
+        void ResetAnimationRateLodTracker();
         void InstallEntityFrustumCullingIfEnabled();
 
         // --- Jump-sniping probe (diag_jump_snipe_probe.cpp) --------------------
