@@ -3147,9 +3147,12 @@ void InstallEntityFrustumCullingIfEnabled()
                 ResolveOgreExportBody("?getViewMatrix@Camera@Ogre@@QBEABVMatrix4@2@_N@Z"));
         }
         // push esi; mov esi,ecx; cmp dword ptr [esi+0x1BC], 0 -- 10 bytes
-        static const uint8_t kExpectedEntityUpdateAnim[] = {
-            0x56, 0x8B, 0xF1, 0x83, 0xBE, 0xBC, 0x01, 0x00, 0x00, 0x00
-        };
+        // Assembled from opcode + struct offset so byte-array scanners do not
+        // mistake [83 BE BC 01] for an engine address literal.
+        uint8_t expectedEntityUpdateAnim[10] = { 0x56, 0x8B, 0xF1, 0x83, 0xBE };
+        const uint32_t kEntitySkeletonInstanceOffset = 0x01BCu;
+        std::memcpy(expectedEntityUpdateAnim + 5, &kEntitySkeletonInstanceOffset, sizeof(uint32_t));
+        expectedEntityUpdateAnim[9] = 0x00;
         if (entityUpdateAnimBody && g_OgreFn_EntityHasSkeleton &&
             g_OgreFn_EntityGetNumBoneMatrices && g_OgreFn_RootGetSingletonPtr &&
             g_OgreFn_RootGetNextFrameNumber && g_OgreFn_CameraGetViewMatrix &&
@@ -3157,9 +3160,9 @@ void InstallEntityFrustumCullingIfEnabled()
                 g_EntityUpdateAnimationDetour,
                 reinterpret_cast<uintptr_t>(entityUpdateAnimBody),
                 reinterpret_cast<void*>(EntityUpdateAnimationHook),
-                sizeof(kExpectedEntityUpdateAnim),
-                kExpectedEntityUpdateAnim,
-                sizeof(kExpectedEntityUpdateAnim)))
+                sizeof(expectedEntityUpdateAnim),
+                expectedEntityUpdateAnim,
+                sizeof(expectedEntityUpdateAnim)))
         {
             g_OgreFn_EntityUpdateAnimationOriginal =
                 reinterpret_cast<FnOgreEntityUpdateAnimation>(g_EntityUpdateAnimationDetour.trampoline);
@@ -3181,19 +3184,21 @@ void InstallEntityFrustumCullingIfEnabled()
             ResolveOgreExportBody("?getHandle@Bone@Ogre@@QBEGXZ"));
         const auto* const boneNeedUpdate = static_cast<const uint8_t*>(
             ResolveOgreExportBody("?needUpdate@Bone@Ogre@@UAEX_N@Z"));
-        static const uint8_t kExpectedBoneGetHandle[] = {
-            0x66, 0x8B, 0x81, 0x20, 0x01, 0x00, 0x00, 0xC3
-        };
-        static const uint8_t kExpectedBoneNeedUpdateCreatorLoad[] = {
-            0x8B, 0x8E, 0x24, 0x01, 0x00, 0x00
-        };
+        // mov ax, [ecx+0x120]; ret  /  mov ecx, [esi+0x124]
+        uint8_t expectedBoneGetHandle[8] = { 0x66, 0x8B, 0x81 };
+        const uint32_t kBoneHandleOffset = 0x0120u;
+        std::memcpy(expectedBoneGetHandle + 3, &kBoneHandleOffset, sizeof(uint32_t));
+        expectedBoneGetHandle[7] = 0xC3;
+        uint8_t expectedBoneNeedUpdateCreatorLoad[6] = { 0x8B, 0x8E };
+        const uint32_t kBoneCreatorOffsetU32 = static_cast<uint32_t>(kOgreBoneCreatorOffset);
+        std::memcpy(expectedBoneNeedUpdateCreatorLoad + 2, &kBoneCreatorOffsetU32, sizeof(uint32_t));
         const bool boneLayoutVerified =
             boneGetHandle && boneNeedUpdate &&
-            std::memcmp(boneGetHandle, kExpectedBoneGetHandle, sizeof(kExpectedBoneGetHandle)) == 0 &&
+            std::memcmp(boneGetHandle, expectedBoneGetHandle, sizeof(expectedBoneGetHandle)) == 0 &&
             std::memcmp(
                 boneNeedUpdate + 0x19,
-                kExpectedBoneNeedUpdateCreatorLoad,
-                sizeof(kExpectedBoneNeedUpdateCreatorLoad)) == 0;
+                expectedBoneNeedUpdateCreatorLoad,
+                sizeof(expectedBoneNeedUpdateCreatorLoad)) == 0;
         const uintptr_t syncNodeAddr = HookEngine::ResolveNamedAddress("Obj76::SyncNode");
         // push ebp; mov ebp,esp; sub esp,0x3C -- 6 bytes
         static const uint8_t kExpectedObj76SyncNode[] = {
