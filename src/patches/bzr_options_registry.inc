@@ -1239,6 +1239,21 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Update skeletal animations at half rate past 80 m and quarter rate past 150 m, "
       "and throttle off-screen bone pose syncing to save CPU in large battles. Rendering only. Restart required." },
+    { "Half-Rate Far Shadows", "Fixes", "HalfRateFarShadows", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Update the mid and far shadow cascades on alternating frames while keeping near shadows "
+      "at full rate. Cuts shadow-pass CPU cost by a third in busy battles. Rendering only. Restart required." },
+    { "Skip Debris Shadows", "Fixes", "SkipDebrisShadows", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Stop destruction chunks, shell casings and gibs from casting shadows to save CPU "
+      "during heavy explosions. Rendering only. Restart required." },
+    { "Skip Non-Glowing Bloom", "Fixes", "SkipNonEmissiveGlow", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Skip drawing meshes with no glowing material in the bloom pass to cut draw calls in busy "
+      "fights. Distant glow may occasionally show through unlit hulls. Rendering only. Restart required." },
     { "Effect Batching", "Fixes", "DynamicGeometryPieceReuse", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1471,6 +1486,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },
     { "LobbyReadouts", "0" }, { "BlockFreeCamInMultiplayer", "0" }, { "PreLobby", "0" },
     { "SkipRebellionLauncher", "0" }, { "FogDistanceCull", "0" }, { "AnimationRateLod", "0" },
+    { "HalfRateFarShadows", "0" }, { "SkipDebrisShadows", "0" }, { "SkipNonEmissiveGlow", "0" },
 };
 
 // Rows Reset to Stock leaves alone:

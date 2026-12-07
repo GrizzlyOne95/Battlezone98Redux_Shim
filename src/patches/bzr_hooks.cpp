@@ -1208,6 +1208,18 @@ namespace BZROpenShim
             // visible units ([Fixes] AnimationRateLod, default OFF).
             {&g_AnimationRateLodEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_ANIMATION_RATE_LOD", "BZR_ENABLE_ANIMATION_RATE_LOD"},
+            // Render-only: update PSSM cascades 1 & 2 on alternating frames
+            // ([Fixes] HalfRateFarShadows, default OFF).
+            {&g_HalfRateFarShadowsEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS", "BZR_ENABLE_HALF_RATE_FAR_SHADOWS"},
+            // Render-only: skip shadow casting on chunks, gibs, and casings
+            // ([Fixes] SkipDebrisShadows, default OFF).
+            {&g_SkipDebrisShadowsEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS", "BZR_ENABLE_SKIP_DEBRIS_SHADOWS"},
+            // Render-only: skip glow pass for meshes with no emissive material
+            // ([Fixes] SkipNonEmissiveGlow, default OFF).
+            {&g_SkipNonEmissiveGlowEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW", "BZR_ENABLE_SKIP_NON_EMISSIVE_GLOW"},
         };
         EnvSwitches::Apply(kFrustumSwitches, EnvFlagEnabled);
         if (g_RestoreCraftBoundsEnabled &&

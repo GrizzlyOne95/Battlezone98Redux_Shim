@@ -1874,6 +1874,9 @@ namespace BZROpenShim
         extern bool g_BoundsTraceEnabled;
         extern bool g_FogDistanceCullEnabled;
         extern bool g_AnimationRateLodEnabled;
+        extern bool g_HalfRateFarShadowsEnabled;
+        extern bool g_SkipDebrisShadowsEnabled;
+        extern bool g_SkipNonEmissiveGlowEnabled;
         void ResetAnimationRateLodTracker();
         void InstallEntityFrustumCullingIfEnabled();
 
