@@ -223,10 +223,11 @@ $terrainProgramSource = Get-Content $terrainProgram -Raw
 foreach ($source in @($baseSource, $terrainSource)) {
     Assert-True ($source -match '#define\s+OSE_ENHANCED_PSSM_V2\s+0') 'PSSM v2 does not default off.'
     Assert-True ($source -match 'defined\(ENHANCED_MODE\)[\s\S]{0,80}defined\(SHADOWRECEIVER\)') 'PSSM v2 activation is not gated by Enhanced + shadow receiver.'
-    # Hardware comparison samplers returned lit everywhere through these passes
-    # (Enhanced receivers lost every shadow), so v2 compares by hand.
-    Assert-True ($source -notmatch 'SamplerComparisonState|SampleCmpLevelZero\(') 'PSSM v2 must not use hardware comparison sampling.'
-    Assert-True ($source -match '#elif defined\(PCF_SIZE\) && PCF_SIZE < 4[\s\S]{0,1200}float kernel\[PCF_SIZE \* PCF_SIZE\]') 'PSSM v2 is missing the reduced PCF_SIZE kernel.'
+    # Hardware comparison sampling is only permitted on OpenShim's owned s15
+    # sampler gated by the t31 magic flag (failing closed to manual 9-tap PCF).
+    Assert-True ($source -match 'SamplerComparisonState\s+oseShadowCmpSam\s*:\s*register\(s15\)') 'PSSM v2 must bind hardware comparison sampler on s15.'
+    Assert-True ($source -match 'Texture2D<float>\s+oseShadowCmpFlag\s*:\s*register\(t31\)') 'PSSM v2 must gate hardware comparison sampling on t31.'
+    Assert-True ($source -match '#if defined\(PCF_SIZE\) && PCF_SIZE < 4[\s\S]{0,1200}float kernel\[PCF_SIZE \* PCF_SIZE\]') 'PSSM v2 is missing the reduced PCF_SIZE fallback kernel.'
     Assert-True ([regex]::Matches($source, 'PCF_CompareBilinear\(map,').Count -eq 4) 'The full-footprint PCF reference path must retain four bilinear comparisons.'
 }
 Assert-True ([regex]::Matches($baseProgramSource, 'PCF_SIZE=3[^\r\n]*OSE_ENHANCED_PSSM_V2=1').Count -eq 2) 'Both High base PSSM-v2 programs must use the 3x3 filter.'
@@ -284,9 +285,9 @@ if ($FxcPath -and (Test-Path $FxcPath)) {
         $comparisonSamples = [regex]::Matches($assembly, '(?m)^\s*sample_c_lz\s').Count
         $branches = [regex]::Matches($assembly, '(?m)^\s*if_(?:nz|z)\s').Count
         $costRows += [pscustomobject]@{ Variant=$case.Name; Slots=$slots; Sample=$regularSamples; SampleCmp=$comparisonSamples; Branches=$branches }
-        if ($case.Defines -contains 'OSE_ENHANCED_PSSM_V2=1') {
-            Assert-True ($assembly -notmatch 'sampler_c') "$($case.Name) compiled comparison samplers."
-            Assert-True ($comparisonSamples -eq 0) "$($case.Name) emitted sample_c_lz instructions."
+        if ($case.Defines -contains 'OSE_ENHANCED_PSSM_V2=1' -and $case.Target -eq 'ps_4_0') {
+            Assert-True ($assembly -match 'dcl_sampler s15, mode_comparison') "$($case.Name) did not bind comparison sampler on s15."
+            Assert-True ($comparisonSamples -gt 0) "$($case.Name) did not emit sample_c_lz instructions for Vogel-disk PCF."
         }
     }
     foreach ($pair in @(

@@ -120,6 +120,10 @@ namespace BZROpenShim
         std::atomic<std::uint64_t> g_CandidateTotal = 0;
         std::atomic<std::size_t> g_MaxCandidates = 0;
         std::atomic<std::size_t> g_TraceRecords = 0;
+        std::atomic<float> g_SunDirX{ 0.0f };
+        std::atomic<float> g_SunDirY{ 0.0f };
+        std::atomic<float> g_SunDirZ{ 0.0f };
+        std::atomic<bool> g_HasSunDir{ false };
         bool g_ConfigLoaded = false;
         bool g_SelectionEnabled = true;
         bool g_TraceEnabled = false;
@@ -525,6 +529,34 @@ namespace BZROpenShim
             }
         }
 
+        void RecordPrimarySunIfDirectional(void* light)
+        {
+            if (!light || !g_Api.getType || !g_Api.getDerivedDirection)
+                return;
+            __try
+            {
+                if (g_Api.getType(light) != 1) // Ogre::Light::LT_DIRECTIONAL
+                    return;
+                const OgreVector3* dir = g_Api.getDerivedDirection(light);
+                if (!dir)
+                    return;
+                const float x = -dir->x;
+                const float y = -dir->y;
+                const float z = -dir->z;
+                const float lenSq = x * x + y * y + z * z;
+                if (lenSq <= 1.0e-8f || !std::isfinite(lenSq))
+                    return;
+                const float invLen = 1.0f / std::sqrt(lenSq);
+                g_SunDirX.store(x * invLen, std::memory_order_relaxed);
+                g_SunDirY.store(y * invLen, std::memory_order_relaxed);
+                g_SunDirZ.store(z * invLen, std::memory_order_relaxed);
+                g_HasSunDir.store(true, std::memory_order_release);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
         void __fastcall PopulateLightListHook(
             void* sceneManager, void*, const OgreVector3* position,
             float radius, void* destination, std::uint32_t lightMask)
@@ -543,6 +575,7 @@ namespace BZROpenShim
             std::size_t candidateCount = 0;
             if (!ReadLightList(destination, &listBegin, &candidateCount) || candidateCount == 0)
                 return;
+            RecordPrimarySunIfDirectional(listBegin[0]);
             // Ranking only decides which lights a pass drops. When every
             // candidate fits both the scheme budget and Ogre's default pass
             // limit of 8 (no CR or stock Enhanced pass sets max_lights), each
@@ -653,5 +686,15 @@ namespace BZROpenShim
             kEnhancedHighBudget, static_cast<double>(kDefaultRetentionBonus * 100.0f),
             g_SelectionEnabled ? "v2" : "observe",
             g_TraceEnabled ? "on" : "off");
+    }
+
+    bool TryGetPrimarySunWorldDirection(float outDirToSun[3])
+    {
+        if (!outDirToSun || !g_HasSunDir.load(std::memory_order_acquire))
+            return false;
+        outDirToSun[0] = g_SunDirX.load(std::memory_order_relaxed);
+        outDirToSun[1] = g_SunDirY.load(std::memory_order_relaxed);
+        outDirToSun[2] = g_SunDirZ.load(std::memory_order_relaxed);
+        return true;
     }
 }
