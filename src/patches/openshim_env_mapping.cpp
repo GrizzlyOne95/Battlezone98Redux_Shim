@@ -382,6 +382,26 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "FogDistanceCull", false, out);
         }
+        if (Equals(name, "OPENSHIM_ENABLE_ANIMATION_RATE_LOD") ||
+            Equals(name, "BZR_ENABLE_ANIMATION_RATE_LOD"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "AnimationRateLod", false, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS") ||
+            Equals(name, "BZR_ENABLE_HALF_RATE_FAR_SHADOWS"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "HalfRateFarShadows", false, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS") ||
+            Equals(name, "BZR_ENABLE_SKIP_DEBRIS_SHADOWS"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "SkipDebrisShadows", false, out);
+        }
+        if (Equals(name, "OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW") ||
+            Equals(name, "BZR_ENABLE_SKIP_NON_EMISSIVE_GLOW"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "SkipNonEmissiveGlow", false, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_UNFOCUSED_MOUSE_RELEASE") ||
             Equals(name, "BZR_DISABLE_UNFOCUSED_MOUSE_RELEASE"))
         {

@@ -58,6 +58,8 @@ These are known problems we are still tracking down. Detailed reports and log fi
 
 LAN play with no Steam or GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini). Guest join, match launch and two-PC games still need testing.
 
+Skirmish against the AI on the stock strategy maps (Instant Action, multst maps) is on, offline only (turn it off with [b][Skirmish] Enabled=0[/b] in openshim.ini): both sides get a Recycler, the AI builds a base, and destroying the other side's Recycler and Factory wins. A menu to pick your faction, the enemy faction and the difficulty comes next.
+
 Not part of the release, and may never be: DLSS frame generation and ray-traced shadows, terrain tessellation, and fog that swirls around passing hovercraft.
 
 Steam hosting from your own PC is now in the release (see Ways to Play Online). Still to test: a full match through the one-click host, joining from inside a mission, and Linux/Steam Deck.

@@ -1931,11 +1931,8 @@ namespace BZROpenShim
 
             LARGE_INTEGER qpcFreq = {};
             LARGE_INTEGER convertStart = {};
-            if (convertPass)
-            {
-                QueryPerformanceFrequency(&qpcFreq);
-                QueryPerformanceCounter(&convertStart);
-            }
+            QueryPerformanceFrequency(&qpcFreq);
+            QueryPerformanceCounter(&convertStart);
             size_t convertedThisFrame = 0;
             bool convertDeferred = false;
 
@@ -2002,6 +1999,22 @@ namespace BZROpenShim
                         if (EntityOnClones(entity, converted->second) || EntityOnRefractionMaterial(entity))
                             continue;
                         g_scanStage = "reconvert";
+                        // Budget reconversions too so a burst of damage/material
+                        // swaps during an explosion never stalls a single frame.
+                        if (convertedThisFrame > 0 && qpcFreq.QuadPart > 0)
+                        {
+                            LARGE_INTEGER nowQpc = {};
+                            QueryPerformanceCounter(&nowQpc);
+                            const double elapsedMs =
+                                static_cast<double>(nowQpc.QuadPart - convertStart.QuadPart) * 1000.0 /
+                                static_cast<double>(qpcFreq.QuadPart);
+                            if (elapsedMs >= kConvertBudgetMs)
+                            {
+                                convertDeferred = true;
+                                continue;
+                            }
+                        }
+                        ++convertedThisFrame;
                         // The game re-assigned a material since last frame:
                         // convert the newcomer or put the whole entity back.
                         ConversionError error;

@@ -102,7 +102,9 @@ static const char* const kShimCategoryFixes[] = {
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
     "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages" };
 static const char* const kShimCategoryPerformance[] = {
-    "Thread Scheduling", "Craft Culling", "Effect Batching", "Effect Sort", "FPS Overlay" };
+    "Thread Scheduling", "Craft Culling", "Distant Animation LOD",
+    "Half-Rate Far Shadows", "Skip Debris Shadows", "Skip Non-Glowing Bloom",
+    "Effect Batching", "Effect Sort", "FPS Overlay" };
 static const char* const kShimCategoryNetwork[] = {
     "Net Route", "UDP Port", "Net Improvements", "Net Tuning", "Remote Smoothing", "Ping-Aware Retry", "Stock Factions",
     "Map Letter Jump", "Block Free Camera", kShimRowLobby, kShimRowBans };

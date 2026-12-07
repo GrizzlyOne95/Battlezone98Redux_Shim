@@ -1,6 +1,7 @@
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_hdr_pipeline.h"
 #include "iat_patch.h"
 #include "com_vtable_patch.h"
 #include "diagnostic_switch.h"
@@ -1006,6 +1007,11 @@ namespace BZROpenShim
             // Special refraction draws into the scene first so FXAA covers
             // it; a no-op when that pass is off or already ran this frame.
             RunDx11EnhancedRefractionAtSceneBoundary(queueGroup);
+            // If FP16 HDR is active for this frame, resolve bloom + ACES
+            // tonemap into the original 8-bit LDR target first so FXAA runs on
+            // encoded LDR rather than linear FP16; a no-op when HDR is off or
+            // already resolved this frame.
+            ResolveDx11HdrPipelineAtSceneBoundary();
             ApplyFxaaToBoundTarget(queueGroup);
             // The cinematic grade goes after FXAA (FXAA expects the game's
             // own encoded colour); a no-op when that pass is off.

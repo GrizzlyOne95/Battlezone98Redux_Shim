@@ -1873,6 +1873,13 @@ namespace BZROpenShim
         extern bool g_RestoreCraftBoundsEnabled;
         extern bool g_BoundsTraceEnabled;
         extern bool g_FogDistanceCullEnabled;
+        extern bool g_AnimationRateLodEnabled;
+        extern bool g_HalfRateFarShadowsEnabled;
+        extern bool g_SkipDebrisShadowsEnabled;
+        extern bool g_SkipNonEmissiveGlowEnabled;
+        void NoteRenderSyncGuardInstalled();
+        void UpdateEntityGlowVisibilityFlagAfterRenderSync(void* entity);
+        void ResetAnimationRateLodTracker();
         void InstallEntityFrustumCullingIfEnabled();
 
         // --- Jump-sniping probe (diag_jump_snipe_probe.cpp) --------------------
