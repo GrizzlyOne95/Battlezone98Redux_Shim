@@ -64,6 +64,112 @@ namespace
         ~OgreDataStreamPtrStub() {}
     };
 
+    // A GPU program declared by a Modable script whose source file lives in
+    // another group (CR's CR_static_ibl.program -> openshim_enhanced_base-sm4.hlsl
+    // in OpenShimEnhanced) is moved into that group the first time it loads:
+    // Ogre's openResource(searchGroupsIfNotFound) calls changeGroupOwnership.
+    // clearResourceGroup("Modable") then no longer drops it, so the next parse
+    // of the same script collides with it. With no listener resolving that
+    // collision Ogre keeps the old program and never registers the new one,
+    // but the script translator still loads the new copy (to build its
+    // parameters), which moves it into OpenShimEnhanced's load list too. No
+    // manager entry ever points at it again: every parse orphans one more
+    // compiled copy of each loaded program for the rest of the process
+    // (~10 MB a mission load on CR, two parses a load).
+    //
+    // Resolve it as "latest definition wins", like materials: move the old
+    // program's load-list entry into the incoming definition's group, then
+    // remove it from the manager. During initialiseResourceGroup Ogre leaves a
+    // removed resource's list entry in place; it now sits in the group being
+    // rebuilt, so that group's next clear frees it. The incoming copy then
+    // registers normally, so at most one stale generation is ever alive.
+    // Returns false (stock handling) for anything that is not a cross-group
+    // high-level program collision.
+    static bool ResolveCrossGroupProgramCollision(void* resource, void* resourceManager)
+    {
+        struct ResourcePtrStub
+        {
+            void* rep = nullptr;
+            void* info = nullptr;
+        };
+        using FnGetSingletonPtr = void*(__cdecl*)();
+        using FnResourceGetString = const std::string&(__thiscall*)(void*);
+        using FnResourceGetHandle = unsigned long long(__thiscall*)(void*);
+        using FnGetResourceByName = ResourcePtrStub*(__thiscall*)(
+            void*, ResourcePtrStub*, const std::string&, const std::string&);
+        using FnChangeGroupOwnership = void(__thiscall*)(void*, const std::string&);
+        using FnRemoveByHandle = void(__thiscall*)(void*, unsigned long long);
+        constexpr size_t kSharedPtrUseCountOffset = 0x14;
+
+        static const auto getProgramManager = ResolveOgreExport<FnGetSingletonPtr>(
+            "?getSingletonPtr@HighLevelGpuProgramManager@Ogre@@SAPAV12@XZ");
+        static const auto getName = ResolveOgreExport<FnResourceGetString>(
+            "?getName@Resource@Ogre@@UBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+        static const auto getGroup = ResolveOgreExport<FnResourceGetString>(
+            "?getGroup@Resource@Ogre@@UBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+        static const auto getHandle = ResolveOgreExport<FnResourceGetHandle>(
+            "?getHandle@Resource@Ogre@@UBE_KXZ");
+        static const auto getResourceByName = ResolveOgreExport<FnGetResourceByName>(
+            "?getResourceByName@ResourceManager@Ogre@@UAE?AV?$SharedPtr@VResource@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
+        static const auto changeGroupOwnership = ResolveOgreExport<FnChangeGroupOwnership>(
+            "?changeGroupOwnership@Resource@Ogre@@UAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+        static const auto removeByHandle = ResolveOgreExport<FnRemoveByHandle>(
+            "?remove@ResourceManager@Ogre@@UAEX_K@Z");
+        if (!getProgramManager || !getName || !getGroup || !getHandle || !getResourceByName ||
+            !changeGroupOwnership || !removeByHandle)
+        {
+            static volatile long s_warned = 0;
+            if (InterlockedExchange(&s_warned, 1) == 0)
+                Log(L"[OgreProgramCollision] Ogre exports missing; program collisions keep stock handling\n");
+            return false;
+        }
+        if (!resource || !resourceManager || resourceManager != getProgramManager())
+            return false;
+
+        try
+        {
+            const std::string name = getName(resource);
+            const std::string incomingGroup = getGroup(resource);
+            // Looked up under the incoming group: that is the key the collision
+            // was raised on, so this returns exactly the colliding program even
+            // though its own group field already names another group.
+            ResourcePtrStub existing;
+            getResourceByName(resourceManager, &existing, name, incomingGroup);
+            void* const old = existing.rep;
+            // Drop our by-value reference straight away: the manager's maps
+            // and a group load list still hold the program, so the count is
+            // above one and this never frees. Nothing below keeps a reference
+            // that the removal could strand.
+            if (old && existing.info)
+            {
+                auto* count = reinterpret_cast<volatile LONG*>(
+                    static_cast<uint8_t*>(existing.info) + kSharedPtrUseCountOffset);
+                if (InterlockedCompareExchange(count, 0, 0) > 1)
+                    InterlockedDecrement(count);
+            }
+            if (!old || old == resource)
+                return false;
+            const std::string oldGroup = getGroup(old);
+            if (oldGroup == incomingGroup)
+                return false;
+
+            const unsigned long long handle = getHandle(old);
+            changeGroupOwnership(old, incomingGroup);
+            static volatile long s_logBudget = 16;
+            if (InterlockedDecrement(&s_logBudget) >= 0)
+                Log(L"[OgreProgramCollision] '%hs' redefined in %hs; old copy (loaded into %hs) moved and replaced so the group clear frees it\n",
+                    name.c_str(), incomingGroup.c_str(), oldGroup.c_str());
+            // Last call: outside a group batch this can free the old program.
+            removeByHandle(resourceManager, handle);
+            return true;
+        }
+        catch (...)
+        {
+            Log(L"[OgreProgramCollision] failed to replace duplicate program; keeping stock handling\n");
+            return false;
+        }
+    }
+
     class OgreMaterialCollisionListener
     {
     public:
@@ -87,7 +193,7 @@ namespace
 
             // Preserve any listener installed by the game or another extension.
             // A listener is allowed to resolve the collision itself; only apply
-            // OpenShim's material policy when it declines or throws.
+            // OpenShim's policies when it declines or throws.
             if (previous)
             {
                 try
@@ -100,6 +206,9 @@ namespace
                     Log(L"[OgreMaterialCollision] previous listener threw; applying material fallback\n");
                 }
             }
+
+            if (ResolveCrossGroupProgramCollision(resource, resourceManager))
+                return true;
 
             FnMaterialManagerGetSingletonPtr getMaterialManager =
                 ResolveOgreExport<FnMaterialManagerGetSingletonPtr>("?getSingletonPtr@MaterialManager@Ogre@@SAPAV12@XZ");
