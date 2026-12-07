@@ -145,6 +145,152 @@ namespace BZROpenShim::Hooks
                                      static_cast<int32_t>(site + 5);
             std::memcpy(out + 1, &relative, sizeof(relative));
         }
+        // -----------------------------------------------------------------
+        // 3D one-shot sound burst coalescing (PlayGlobalSound 0x0043AA30)
+        // -----------------------------------------------------------------
+        // In an 80-craft volley, dozens of identical impact/weapon WAVs start
+        // within the same frame (~2.5 ms in GAS + DirectSound setup). Limiting
+        // identical non-looping 3D one-shots to kMaxSameOneShotPerWindow starts
+        // per 15 ms window preserves audio richness while cutting volley hitches.
+        // 2D/UI/voice sounds (objOrPos == nullptr) and looping sounds are never
+        // coalesced. Client-local audio only.
+        using FnPlayGlobalSound = void*(__cdecl*)(const char* name, void* objOrPos, const void* ctrl, const void* prep);
+
+        InlineDetour32 g_PlayGlobalSoundDetour = {};
+        void* volatile g_PlayGlobalSoundTrampoline = nullptr;
+
+        constexpr size_t kBurstTableSize = 64; // power of two
+        constexpr ULONGLONG kBurstWindowMs = 15;
+        constexpr uint32_t kMaxSameOneShotPerWindow = 3;
+
+        struct SoundBurstSlot
+        {
+            uint32_t hash;
+            uint32_t count;
+            ULONGLONG windowStartMs;
+        };
+
+        SoundBurstSlot g_BurstSlots[kBurstTableSize] = {};
+
+        uint32_t HashSoundNameCI(const char* name)
+        {
+            uint32_t h = 2166136261u;
+            for (const unsigned char* p = reinterpret_cast<const unsigned char*>(name); *p; ++p)
+            {
+                unsigned char c = *p;
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<unsigned char>(c - 'A' + 'a');
+                h ^= c;
+                h *= 16777619u;
+            }
+            return h ? h : 1u;
+        }
+
+        bool IsLoopingSoundRequest(const void* ctrl, const void* prep)
+        {
+            __try
+            {
+                if (prep)
+                {
+                    // GAS prep block +0x0C is loop mode (0 = one-shot, non-zero = loop).
+                    if (*reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(prep) + 0x0C) != 0)
+                        return true;
+                }
+                if (ctrl)
+                {
+                    // Control block +0x10 bit 0x0001 is the loop flag (e.g. 0x4001 on hover/tread loops).
+                    if ((*reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(ctrl) + 0x10) & 0x0001u) != 0)
+                        return true;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return true; // fail safe: never drop on unreadable block
+            }
+            return false;
+        }
+
+        bool ShouldCoalesceOneShot(const char* name)
+        {
+            uint32_t hash = 0;
+            __try
+            {
+                if (!name || !*name)
+                    return false;
+                hash = HashSoundNameCI(name);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+
+            const ULONGLONG now = GetTickCount64();
+            const size_t mask = kBurstTableSize - 1;
+            size_t idx = hash & mask;
+            size_t freeIdx = kBurstTableSize;
+            for (size_t probe = 0; probe < 8; ++probe)
+            {
+                SoundBurstSlot& s = g_BurstSlots[(idx + probe) & mask];
+                if (s.hash == hash)
+                {
+                    if (now - s.windowStartMs <= kBurstWindowMs)
+                    {
+                        if (s.count >= kMaxSameOneShotPerWindow)
+                            return true;
+                        ++s.count;
+                        return false;
+                    }
+                    s.windowStartMs = now;
+                    s.count = 1;
+                    return false;
+                }
+                if (freeIdx == kBurstTableSize &&
+                    (s.hash == 0 || (now - s.windowStartMs > kBurstWindowMs)))
+                {
+                    freeIdx = (idx + probe) & mask;
+                }
+            }
+            const size_t target = (freeIdx < kBurstTableSize) ? freeIdx : idx;
+            g_BurstSlots[target] = { hash, 1u, now };
+            return false;
+        }
+
+        void* __cdecl PlayGlobalSoundCoalesceHook(const char* name, void* objOrPos, const void* ctrl, const void* prep)
+        {
+            const auto orig = reinterpret_cast<FnPlayGlobalSound>(g_PlayGlobalSoundTrampoline);
+            if (!orig)
+                return nullptr;
+            // Only coalesce 3D one-shots (non-null position/object, non-looping).
+            if (name && objOrPos && !IsLoopingSoundRequest(ctrl, prep))
+            {
+                if (ShouldCoalesceOneShot(name))
+                    return nullptr;
+            }
+            return orig(name, objOrPos, ctrl, prep);
+        }
+
+        void InstallSoundBurstCoalesceIfEnabled()
+        {
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_SOUND_BURST_COALESCE"))
+                return;
+            const uint32_t playAddr = HookEngine::ResolveNamedAddress("PlayGlobalSound");
+            if (!playAddr)
+                return;
+            // Prologue: push ebp; mov ebp,esp; push ecx; cmp dword ptr [abs32],0 (11 bytes).
+            static const uint8_t kExpected[] = { 0x55, 0x8B, 0xEC, 0x51, 0x83, 0x3D };
+            if (InstallInlineDetour32(
+                    g_PlayGlobalSoundDetour,
+                    static_cast<uintptr_t>(playAddr),
+                    reinterpret_cast<void*>(&PlayGlobalSoundCoalesceHook),
+                    11,
+                    kExpected,
+                    sizeof(kExpected),
+                    &g_PlayGlobalSoundTrampoline))
+            {
+                Log(L"[SOUND] 3D one-shot burst coalescing active (max %u/%llums per wav)\n",
+                    kMaxSameOneShotPerWindow, kBurstWindowMs);
+            }
+        }
     }
 
     void InstallGasCopyPoolIfPossible()
@@ -153,6 +299,8 @@ namespace BZROpenShim::Hooks
         if (s_done)
             return;
         s_done = true;
+
+        InstallSoundBurstCoalesceIfEnabled();
         if (EnvFlagEnabled("OPENSHIM_STOCK_SOUND_COPY_POOL"))
         {
             Log(L"[SOUND] copy pool: stock 100 kept (OPENSHIM_STOCK_SOUND_COPY_POOL)\n");

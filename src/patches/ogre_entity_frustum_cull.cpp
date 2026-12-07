@@ -1871,11 +1871,29 @@ static void __fastcall ProcessVisibleObjectHook(
     bool onlyShadowCasters,
     void* visibleBounds)
 {
+    const bool frustumActive = g_EntityFrustumCullEnabled && !g_EntityFrustumCullStoodDown;
+    if (!frustumActive && !g_FogDistanceCullEnabled && !g_ScrapDrawActive &&
+        !g_ScrapGlowActive && !g_ScrapShadowActive && !g_PoolSubmitCensusEnabled)
+    {
+        if (g_OgreFn_ProcessVisibleObjectOriginal)
+        {
+            g_OgreFn_ProcessVisibleObjectOriginal(
+                renderQueue, movableObject, camera, onlyShadowCasters, visibleBounds);
+        }
+        return;
+    }
+
     bool cull = false;
     int extentKind = -1;
     bool recovered = false;
+    int isEntityCached = -1;
+    auto isEntity = [&]() -> bool {
+        if (isEntityCached < 0)
+            isEntityCached = IsOgreEntityObject(movableObject) ? 1 : 0;
+        return isEntityCached != 0;
+    };
 
-    if (g_EntityFrustumCullEnabled && !g_EntityFrustumCullStoodDown &&
+    if (frustumActive &&
         movableObject && camera &&
         g_OgreFn_CameraIsVisibleBox && g_OgreFn_MovableGetWorldBoundingBox)
     {
@@ -1885,7 +1903,7 @@ static void __fastcall ProcessVisibleObjectHook(
             // every cascade, caster and cascade transition stays bit-identical.
             ++g_FrustumCullShadowSkipped;
         }
-        else if (!IsOgreEntityObject(movableObject))
+        else if (!isEntity())
         {
             // Not an Entity, so suppression could not take effect even if the
             // object were outside the frustum. Skip the test entirely.
@@ -1917,7 +1935,7 @@ static void __fastcall ProcessVisibleObjectHook(
     // Fog-distance cull: main camera, non-shadow, Entity only. Independent of
     // the private frustum cull above and of its stand-down.
     if (g_FogDistanceCullEnabled && !cull && !onlyShadowCasters &&
-        movableObject && camera && IsOgreEntityObject(movableObject))
+        movableObject && camera && isEntity())
     {
         bool glowPass = false;
         const openshim::fogcull::Decision fog =

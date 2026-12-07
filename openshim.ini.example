@@ -682,6 +682,22 @@ ConstructorBuildOrderFix = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_PRECISE_TIMESTEP
 PreciseTimestep = 1
 
+; Defer AttackTask::DoState's prolog UnitTask::NearestVehicle scan until
+; DoGoto, DoFollow or UpdateSpecial actually reads avoidObj. Cuts AttackTask
+; CPU cost by ~23% in large fights with bit-identical results. See
+; reverse_engineering/notes/attacktask_exact_optimisation_20261021.md.
+; Accepted: boolean. Default: ON. Stands down in a network game.
+; Env: OPENSHIM_AI_LAZY_NEAREST (0 disables; "verify" checks exactness live).
+AttackTaskLazyNearest = 1
+
+; Coalesce bursts of identical 3D one-shot sounds (weapon fire, bullet impacts,
+; explosions) to at most 3 starts per 15 ms window. Eliminates multi-millisecond
+; audio setup spikes during large volleys without affecting 2D UI, voiceovers
+; or looping engine sounds. Client-local audio only.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_SOUND_BURST_COALESCE
+SoundBurstCoalesce = 1
+
 ; Starting a music track runs on the main thread: it reads the whole .ogg,
 ; builds the streaming sound, whose constructor decodes a 3 s buffer, and then
 ; plays it, which rewinds the stream and decodes the same 3 s again. The first
@@ -4338,9 +4354,9 @@ GpuSkinning = 1
 ; differ render singly as before; any fault disables the feature until the
 ; game restarts. Read when a mission starts.
 ;
-; Default 0. Env: OPENSHIM_GPU_INSTANCING.
-; See reverse_engineering/gpu_instancing_design_20261021.md.
-GpuInstancing = 0
+; Default 1 (absent key = on). Env: OPENSHIM_GPU_INSTANCING (0 turns it off).
+; See reverse_engineering/notes/gpu_instancing_design_20261021.md.
+GpuInstancing = 1
 
 ; ---------------------------------------------------------------------------
 ; Per-frame mouse look

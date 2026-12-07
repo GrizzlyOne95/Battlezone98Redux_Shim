@@ -239,6 +239,12 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Whole-millisecond sim step quantisation; replaces only the float step,
     # never the game clock, and stands down in network games.
     "Fixes/PreciseTimestep",
+    # Defers AttackTask::DoState's pure NearestVehicle scan until a reader uses
+    # avoidObj; bit-identical and stands down in network games.
+    "Fixes/AttackTaskLazyNearest",
+    # Client-local audio only: caps identical 3D one-shot WAV bursts at 3 per
+    # 15 ms to prevent volley audio spikes; never touches looping or 2D sounds.
+    "Fixes/SoundBurstCoalesce",
     # Clamps SeismicWave (Daywrecker) terrain-delta extents to the allocated
     # buffer; drops only zero-delta cells, so the simulation is unchanged.
     "Fixes/SeismicWaveExtentClamp",
@@ -451,6 +457,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # compatible stays on the CPU path and any fault turns it off. Default on
     # 2026-10-21 at the user's request (+30% fps in a 40-craft fight).
     "Experimental/GpuSkinning",
+    # Hardware instancing for GPU-skinned craft (DX11 only). Batches identical
+    # mesh/pass/light sub-entities into one draw; any fault falls back to stock.
+    "Experimental/GpuInstancing",
 
     # A manifest locator, not a toggle: "auto" only chooses where to look for
     # the separate HD terrain pack.
@@ -656,6 +665,8 @@ $shippingPolicyChecks = @{
     "Fixes/ConstructorBuildOrderFix" = "1"
     "Fixes/AIStrandedCredit" = "1"
     "Fixes/PreciseTimestep" = "1"
+    "Fixes/AttackTaskLazyNearest" = "1"
+    "Fixes/SoundBurstCoalesce" = "1"
     "Fixes/MusicSingleFill" = "1"
     "Fixes/MusicRefillCatchUp" = "1"
     "Fixes/StockLogThrottle" = "1"

@@ -33,7 +33,9 @@ std::shared_ptr<LivePaintJob> g_LivePaintJob;
 std::array<bool, 256> g_HdTileMapped{};
 std::array<uint8_t, 256> g_HdSliceRemap = TerrainHdMaterial::IdentityRemap();
 std::array<bool, 3> g_HdChannelEnabled{};
-void ResetNativeTerrainHd() { g_HdDeclined = false; g_HdProfileSuspended = false; g_HdPaintDeferredZones = 0; }
+std::unordered_set<void*> g_HdCleanZones;
+
+void ResetNativeTerrainHd() { g_HdDeclined = false; g_HdProfileSuspended = false; g_HdPaintDeferredZones = 0; g_HdCleanZones.clear(); }
 
 bool HdProfileAllowed()
 {
@@ -202,6 +204,7 @@ void CopyHdPrograms(void* destination, void* source,
 void RestoreNativeTerrainHd()
 {
     g_HdActive = false;
+    g_HdCleanZones.clear();
     g_LivePaintJob.reset();
     g_HdPaint = {};
     OgreSharedPtr source, backup;
@@ -338,11 +341,16 @@ bool ProvideNativeHdCell(void* opaque, int x, int z, TerrainSemantic::Cell& cell
 
 void UpdateNativeHdZone(void* zone, bool dirty)
 {
+    if (dirty)
+        g_HdCleanZones.erase(zone);
+    else if (g_HdCleanZones.count(zone) != 0)
+        return;
     NativeHdContext c = {};
     if (!SafeReadZoneInt(zone, kZoneXOffset, c.zoneX) || !SafeReadZoneInt(zone, kZoneZOffset, c.zoneZ) ||
         !SafeReadIntAddress(g_terrainOriginXVa, c.originX) ||
         !SafeReadIntAddress(g_terrainOriginZVa, c.originZ))
         throw std::runtime_error("native HD zone coordinates unavailable");
+    bool allClustersResolved = true;
     for (c.clusterX = 0; c.clusterX < kClusterAxisCount; ++c.clusterX)
     for (c.clusterZ = 0; c.clusterZ < kClusterAxisCount; ++c.clusterZ)
     {
@@ -350,6 +358,7 @@ void UpdateNativeHdZone(void* zone, bool dirty)
         if (!ResolveClusterCandidate(zone, c.zoneX, c.zoneZ, c.clusterX, c.clusterZ, candidate, abort))
         {
             if (abort) throw std::runtime_error("native HD cluster identity declined");
+            allClustersResolved = false;
             continue;
         }
         RenderOperation operation = {}; void* sub = nullptr; void* stock = nullptr;
@@ -441,6 +450,8 @@ void UpdateNativeHdZone(void* zone, bool dirty)
         }
         catch (...) { ReleaseCloneHandoff(buffer); throw; }
     }
+    if (allClustersResolved)
+        g_HdCleanZones.insert(zone);
 }
 
 void RefreshNativeTerrainHd(void* zone, bool dirty)
