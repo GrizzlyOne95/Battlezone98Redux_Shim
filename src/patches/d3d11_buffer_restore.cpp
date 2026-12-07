@@ -127,6 +127,7 @@ namespace BZROpenShim
         SRWLOCK g_MapLock = SRWLOCK_INIT;
         SRWLOCK g_FileLock = SRWLOCK_INIT;
         std::unordered_map<const void*, Mirror*>* g_Mirrors = new std::unordered_map<const void*, Mirror*>();
+        std::atomic<uint32_t> g_MirrorEpoch{1};
         SlotAllocator* g_Allocator = new SlotAllocator();
         HANDLE g_BackingFile = INVALID_HANDLE_VALUE;
 
@@ -264,10 +265,34 @@ namespace BZROpenShim
 
         Mirror* Find(const void* buffer)
         {
+            if (!buffer)
+                return nullptr;
+            struct CacheSlot
+            {
+                uint32_t epoch;
+                const void* key;
+                Mirror* value;
+            };
+            constexpr size_t kCacheSlots = 8;
+            static thread_local CacheSlot t_cache[kCacheSlots] = {};
+            const uint32_t epoch = g_MirrorEpoch.load(std::memory_order_acquire);
+            const size_t idx = (reinterpret_cast<uintptr_t>(buffer) >> 4) & (kCacheSlots - 1);
+            CacheSlot& slot = t_cache[idx];
+            if (slot.epoch == epoch && slot.key == buffer)
+                return slot.value;
+
             AcquireSRWLockShared(&g_MapLock);
             const auto it = g_Mirrors->find(buffer);
             Mirror* mirror = it == g_Mirrors->end() ? nullptr : it->second;
             ReleaseSRWLockShared(&g_MapLock);
+
+            // Cache only positive hits so a newly inserted buffer doesn't hit a stale miss.
+            if (mirror && g_MirrorEpoch.load(std::memory_order_acquire) == epoch)
+            {
+                slot.epoch = epoch;
+                slot.key = buffer;
+                slot.value = mirror;
+            }
             return mirror;
         }
 
@@ -295,6 +320,7 @@ namespace BZROpenShim
             Mirror*& slot = (*g_Mirrors)[buffer];
             Mirror* stale = slot;
             slot = mirror;
+            g_MirrorEpoch.fetch_add(1, std::memory_order_release);
             ReleaseSRWLockExclusive(&g_MapLock);
             if (stale)
                 ReleaseMirrorSlot(stale);
@@ -369,6 +395,7 @@ namespace BZROpenShim
             {
                 mirror = it->second;
                 g_Mirrors->erase(it);
+                g_MirrorEpoch.fetch_add(1, std::memory_order_release);
                 if (mirror && mirror->fileOffset != SlotAllocator::kInvalidOffset)
                 {
                     g_Allocator->Free(mirror->fileOffset, mirror->size);

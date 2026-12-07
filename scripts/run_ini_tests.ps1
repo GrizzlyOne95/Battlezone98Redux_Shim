@@ -1,4 +1,4 @@
-﻿# Builds and runs the openshim.ini writer unit tests with the VS 2022 x86
+# Builds and runs the openshim.ini writer unit tests with the VS 2022 x86
 # toolchain. No engine or game install required.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\run_ini_tests.ps1
@@ -558,7 +558,12 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Ice Depth, on by default since PR #1024 (2026-11-29). Visual only, gated
     # off in multiplayer; it shows only with HD Terrain Tiles (off by default)
     # and a pack with iceLayers. Reset to Stock still writes 0.
-    "Terrain/TerrainIceParallax"
+    "Terrain/TerrainIceParallax",
+
+    # Skirmish, on at the owner's request on 2026-12-07 (#1227). Offline only:
+    # it acts only on a multst* map loaded with no network game (network-game
+    # flag and session both checked), which stock leaves empty.
+    "Skirmish/Enabled"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(

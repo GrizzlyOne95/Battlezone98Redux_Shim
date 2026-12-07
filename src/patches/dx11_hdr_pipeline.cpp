@@ -375,6 +375,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         bool g_MainSceneActive = false;
         bool g_HdrEnteredThisFrame = false;
         bool g_InHdrPass = false;
+        std::atomic<bool> g_InHdrPassAtomic{ false };
         bool g_ResolvedThisFrame = false;
         unsigned long g_SceneFrame = ~0ul;
         ComPtr<ID3D11RenderTargetView> g_OrigRtv;
@@ -882,6 +883,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ID3D11ShaderResourceView* flagSrv = g_Runtime.flagSrv.Get();
             ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &flagSrv);
             g_InHdrPass = true;
+            g_InHdrPassAtomic.store(true, std::memory_order_release);
             g_ResolvedThisFrame = false;
             if (!g_LoggedActive)
             {
@@ -898,6 +900,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 return;
             g_ResolvedThisFrame = true;
             g_InHdrPass = false;
+            g_InHdrPassAtomic.store(false, std::memory_order_release);
 
             ID3D11DeviceContext* ctx = QueryContextGuarded();
             if (!ctx || !g_OrigRtv)
@@ -1104,6 +1107,15 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         g_RegisteredSceneManager = sm;
     }
 
+    void ResolveDx11HdrPipelineAtSceneBoundary()
+    {
+        if (!g_InHdrPassAtomic.load(std::memory_order_acquire))
+            return;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        if (g_PassDepth == 1 && g_InHdrPass && !g_ResolvedThisFrame)
+            ResolveAndTonemapHdr();
+    }
+
     void ShutdownDx11HdrPipeline()
     {
         g_Requested.store(false, std::memory_order_release);
@@ -1118,6 +1130,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         g_OrigRtv.Reset();
         g_OrigDsv.Reset();
         g_InHdrPass = false;
+        g_InHdrPassAtomic.store(false, std::memory_order_release);
         g_Runtime.Reset();
         g_Compile = nullptr;
         if (g_CompilerModule)

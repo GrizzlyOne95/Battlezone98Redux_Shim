@@ -1120,11 +1120,42 @@ RestoreCraftBounds = 1
 ; colour differs from the fog colour, a distant fog-coloured silhouette that
 ; stock would draw against the sky is no longer drawn. Mod shaders that ignore
 ; the fog parameters (unlit/emissive) would vanish past fog end instead of
-; showing through it. Culled entities also skip their animation update.
+; showing through it. Culled entities also skip their animation update, and
+; pure-FX movables (ParticleSystem, BillboardSet, RibbonTrail, BillboardChain)
+; past fog end + 20 m are also skipped on main/glow passes.
 ; See include/fog_distance_cull.h.
 ; Accepted: boolean. Default: OFF.
 ; Env alias: OPENSHIM_ENABLE_FOG_DISTANCE_CULL
 FogDistanceCull = 0
+
+; Distance-based skeletal animation update-rate LOD.
+; Even with GPU skinning enabled, Ogre evaluates skeletal keyframe interpolation
+; and bone hierarchy matrices on the CPU for every visible animated entity.
+; When enabled, distant visible entities update their skeleton every 2nd frame
+; past 80 m and every 4th frame past 150 m, reusing cached bone matrices in
+; between (first frame always updates). See include/animation_rate_lod.h.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_ANIMATION_RATE_LOD
+AnimationRateLod = 0
+
+; Renderer only: update the mid and far PSSM shadow cascades on alternating
+; frames (half rate) while keeping near shadows at full rate.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS
+HalfRateFarShadows = 0
+
+; Renderer only: stop destruction chunks, shell casings, and gibs from casting
+; shadows to save CPU during heavy explosions.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS
+SkipDebrisShadows = 0
+
+; Renderer only: skip drawing meshes with no emissive material in the glow
+; compositor pass to cut draw calls in busy battles. Distant glow may
+; occasionally show through unlit hulls.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW
+SkipNonEmissiveGlow = 0
 
 ; Effect sprites (smoke, flames, tracers, explosions) are drawn through
 ; Redux's DynamicGeometry, which opens a new batch piece whenever the squared
@@ -2185,6 +2216,30 @@ BackupExisting = 1
 ; Accepted: 0 = OFF, non-zero = ON. Default: 1.
 RespectExternalAutoSave = 1
 
+
+[Skirmish]
+
+; Native skirmish (issue #1227, phase 0). A stock strategy map (multst*.bzn)
+; started in single player gets a Recycler and scrap for you and for an AI
+; team at the farthest spawn point, the AI team's AIP, and a win or loss when
+; one side has no Recycler or Factory left. Offline only: it never acts in a
+; network game (network-game flag and network session both checked).
+; Set 0 for the stock empty strategy map in Instant Action.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+Enabled = 1
+
+; AI team number. Accepted: 2..15. Default: 2.
+AiTeam = 2
+
+; Scrap each side starts with. Accepted: 0..1000. Default: 40.
+StartScrap = 40
+
+; Recycler ODFs (at most 15 characters). Defaults: avrecy (NSDF), svrecy (CCA): the AI only knows Recycler types it registered at load, which always include these two.
+PlayerRecycler = avrecy
+AiRecycler = svrecy
+
+; The AI team's plan file (at most 15 characters). Default: inst01.aip.
+AiPlan = inst01.aip
 
 [QuickSave]
 
