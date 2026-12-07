@@ -2201,9 +2201,9 @@ AiTeam = 2
 ; Scrap each side starts with. Accepted: 0..1000. Default: 40.
 StartScrap = 40
 
-; Recycler ODFs (at most 15 characters). Defaults: avremp (NSDF), svremp (CCA).
-PlayerRecycler = avremp
-AiRecycler = svremp
+; Recycler ODFs (at most 15 characters). Defaults: avrecy (NSDF), svrecy (CCA): the AI only knows Recycler types it registered at load, which always include these two.
+PlayerRecycler = avrecy
+AiRecycler = svrecy
 
 ; The AI team's plan file (at most 15 characters). Default: inst01.aip.
 AiPlan = inst01.aip

@@ -268,3 +268,97 @@ the path); multst BZNs lacking it still get DR_AI_Init. UNVERIFIED live.
   the AI deploys a vehicle-form recycler itself, and whether inst01's BZN svrecy is
   stored deployed: UNVERIFIED. If the team never builds after the byte fix, check
   that first (issue a Deploy order, or build via the path inst01's BZN uses).
+
+## Phase 0c: AI deploy and idle
+
+Corpus = GOG ghidrecomp decomps (`battlezone98redux.exe-6777ca`); vtable bytes and
+0x004AE300 read live from Ghidra (`battlezone98redux.exe-007c64`).
+
+### Q1. Does the AI deploy an undeployed recycler by itself?
+- Yes, confirmed live (coordinator run, 2026-12-07: svremp drove 451 m to a geyser and
+  reached +0x228 == 2 by +30 s). The code path that drives it was not traced (UNVERIFIED
+  which process; the AI build code only waits for it, see Q2).
+- Units built after AI init are attached automatically: the AI tick 0x006A3490 walks all
+  objects via iterator 0x006A3B60 (line 25 -> 0x006A0E20), which lazily creates a
+  `UnitAttachment` (ctor 0x006A0FA0); if `DAT_00920f04 != 0` it registers the type
+  (line 41 `FUN_0069fff0`) and, unless obj+0xA8 > 0 (0x006A0F70), calls the flag-gated
+  add 0x0068FAC0 -> `AI_UnitAdd` 0x0068FB10 (lines 50-51).
+
+### Q2. Why a live AI team with a deployed recycler, scrap and pilots stays idle
+Root cause (decompile-backed; final live proof pending): **the recycler's class was
+first loaded after the AI started, so the AI gives it a dummy type and believes it can
+build nothing.**
+- AI class registry is built once, in the AiMission ctor (0x0045CA60 line 30 ->
+  0x006A3170 -> 0x006A2500 (line 11) then 0x006A1AC0 -> 0x006A3E20 (line 10)).
+  0x006A2500 registers (via 0x006A2200, which recurses into the 9 build items
+  class+0x608 of producers, sigs ARMR/FACT/RCYC per 0x006A07E0, and CNST, lines 30-37):
+  every category-1/6 object already in the world (lines 39-48), the hardcoded
+  **"avrecy" and "svrecy"** (lines 31-33; names set by 0x0040EDD0 lines 7-10:
+  0x02C00EE0 = "avre"+"cy", 0x02C00EE8 = "svre"+"cy"), the soldier "apcamr"
+  (line 51), and the mission list files **"b_<first 6 chars of mission>.odf"** and
+  "<first 8 chars>.odf" (lines 71-78; reader 0x006A2340 opens "%.8s.odf", and for a
+  list file reads numbered keys and recurses, lines 49-62; stock examples
+  `b_misn03.odf` = `buildItem1 = "avrec3"` ...). 0x006A3E20 line 28 snapshots the
+  registry size into `DAT_02c00abc`; the build-tree table 0x0069F030 (lines 27-28,
+  39-62) is allocated and filled from that snapshot only.
+- A class first seen later gets its UnitTypeAttachment lazily (0x006A0A20 ->
+  ctor 0x006A0AE0). Line 56-62: if the AI tick counter `DAT_00931014` (incremented
+  0x006A3490 line 68, zeroed by AI_Start 0x006A31E0 line 12) is non-zero, its AI type
+  = `DAT_02c00a90` = the type of "apcamr" (0x006A3E20 lines 34-35). Same in
+  0x006A12B0 lines 60-66. svremp is not in the registry (not in multst01's BZN, not
+  hardcoded, no stock `b_multst.odf`/`multst01.odf`), and our Build runs with the AI
+  already ticking, so team 2's recycler is typed as an APC soldier.
+- Consequence: build nodes need `FUN_006a01f0(type, team)` (= table +0x6C+team,
+  "some producer of this team can build it") in the NUMBER_TO_HAVE node add
+  0x006912B0 lines 22-27, computed by 0x0069FEB0 lines 25-31 from the producer types the
+  team owns (0x0069FFF0); and purchase needs 0x006A0560 (producer type's build list
+  +0x14 contains the item). With the producer typed "apcamr" both are false, so the
+  node list stays empty and nothing is bought. Inst01 works because its BZN svrecy
+  objects (and svrecy's build items) are registered.
+- Ruled out:
+  - SetAIP before deploy: SetPlan 0x00695560 (lines 8-13) only stores the plan, budgets
+    (0x00692D70) and the planner gate +0xB4 (0x00693120). Planner runs when the team is
+    active (0x0068F970 lines 12-16: block[team], byte, `DAT_00930f28[team] == 1` set by
+    0x0068FA20 from DR_AI_Init's caller 0x006A1960 line 31) and plan +0x60 != 0. Deploy
+    is not needed for planning; the build step 0x006A4230 line 12 calls vtable+0x68 =
+    **0x004AE300 `return obj+0x228 == 2` (IsDeployed)** (Recycler vtable 0x00886454
+    slot 26, bytes read live) and, if not deployed, requeues (lines 13-17) and retries.
+    Re-calling SetAIP after deploy would only redistribute credit (CreditDistribute
+    0x00692990), not fix the type. AIP load failure: logs "Could not load AIP" (Q2 above);
+    no log seen is UNVERIFIED (check the log).
+  - Scrap/pilot clamp: Recycler vtable slot 1 0x005B2DF0 -> 0x005AC180 at Build adds
+    scrapHold to max scrap (line 6, Team+0x170 via 0x005E10F0), pilotHold to max pilots
+    and pilots (lines 7-8). So SetScrap(2,40) clamps to 30 (0x005E1010 lines 12-13), not
+    0, and credits the AI (line 25 -> 0x006A3730 -> CreditAdd 0x00692BA0); SetAIP then
+    splits it 15/15 Slush/Offensive (inst01.aip budgets 50/50). Cheapest Slush item svmuf
+    costs 10 (stock svmuf.odf), svscav 4. Affordable.
+  - inst01.aip conditions: only NUMBER_TO_HAVE items (svmuf 1, svturr 6, svscav 5;
+    svfigh 4, svturr 5, svtank 5, svmine 1); all are svrecy/svmuf build items. Nothing
+    that cannot become true once the recycler is typed correctly.
+
+### Q3. Ordering a deploy natively
+Not needed (Q1). Existing row: `GameObject::SetCommand` 0x004DBCE0 thiscall ret 4
+(patches.json). Deploy command id and the Lua Goto/Deploy natives: UNVERIFIED (not
+traced).
+
+### Q4. DAT_00920f04
+A pointer variable at 0x00920F04 holding the base of a 16-entry AI_Team* array:
+`*(int*)(*(int*)0x00920F04 + team*4)` (0x0068FA60 line 7, 0x006A3840 line 5;
+allocated by DR_AI_Init 0x0068F7B0 line 52). Matches the live read.
+
+### Fix (pick one)
+1. Minimal: build `svrecy` / `avrecy` instead of `<race>vremp` (same classLabel
+   recycler, scrapHold 30, pilotHold 10, identical build list in stock ODFs); both are
+   hardcoded into the AI registry. Covers races 'a' and 's' only.
+2. Data-only, all races: ship `b_multst.odf` (6-char prefix of "multst01"; covers every
+   multst* map) with `buildItem1 = "svremp"`, `buildItem2 = "avremp"`, ... like stock
+   `b_misn03.odf`. Lookup goes through 0x00481F10 (addon-resolvable like other ODFs:
+   UNVERIFIED live); the list-vs-class test at 0x006A2340 line 36 (hash keys) is
+   UNVERIFIED beyond the stock examples.
+3. Native, all races: post-hook 0x006A2500 (or pre-hook 0x006A1AC0) while a skirmish
+   load is pending and call `FUN_006a2200(cls, 0)` with `cls = FUN_004e0f70(prjLo,
+   prjHi)` (PrjID as two packed dwords, as line 51) for the recycler ODF. Must happen
+   inside the AiMission ctor, i.e. before our MultSTMission slot-1 hook; needs the
+   skirmish decision known before mission construction.
+Do not try a late registration: 0x0069F030 is built once (gated by `DAT_00920c9a`) and
+type ids beyond the snapshot index past its calloc.

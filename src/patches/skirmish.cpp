@@ -69,8 +69,8 @@ namespace BZROpenShim
                 bool enabled = false;
                 int aiTeam = 2;
                 int startScrap = 40;
-                char playerRecycler[16] = "avremp";
-                char aiRecycler[16] = "svremp";
+                char playerRecycler[16] = "avrecy";
+                char aiRecycler[16] = "svrecy";
                 char aiPlan[16] = "inst01.aip";
             };
 
@@ -130,8 +130,8 @@ namespace BZROpenShim
                 g_Config.aiTeam = (team >= 2 && team <= 15) ? team : 2;
                 const int scrap = static_cast<int>(GetPrivateProfileIntA("Skirmish", "StartScrap", 40, ini.c_str()));
                 g_Config.startScrap = (scrap >= 0 && scrap <= 1000) ? scrap : 40;
-                ReadString(ini.c_str(), "PlayerRecycler", "avremp", g_Config.playerRecycler);
-                ReadString(ini.c_str(), "AiRecycler", "svremp", g_Config.aiRecycler);
+                ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
+                ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
                 ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
             }
 
