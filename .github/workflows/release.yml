@@ -20,7 +20,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
 
