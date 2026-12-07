@@ -3548,8 +3548,9 @@ namespace BZROpenShim
                 for (size_t index = 0; index < count; ++index)
                 {
                     void* const gameObject = s_objects[index];
-                    // Persons gib through the limb path, not fracture.
-                    if (std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0)
+                    const bool isPerson =
+                        std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0;
+                    if (isPerson ? !g_Config.enabled : !IsFractureEnabled())
                         continue;
                     void* bridge = nullptr;
                     void* entity = nullptr;
@@ -3568,12 +3569,6 @@ namespace BZROpenShim
                         ++deferred;
                         continue;
                     }
-                    void* obj76 = nullptr;
-                    if (!TryGetGameObjectObj76(gameObject, obj76) || !obj76 || HasTurretPart(obj76))
-                    {
-                        g_Prewarm.seen.push_back(mesh);
-                        continue;
-                    }
                     const auto warmPieces = [&](const SkinnedGibModelInfo& model) {
                         for (const SkinnedGibPieceInfo& piece : model.pieces)
                         {
@@ -3583,6 +3578,23 @@ namespace BZROpenShim
                                 ++failed;
                         }
                     };
+                    if (isPerson)
+                    {
+                        SkinnedGibModelInfo model;
+                        if (PrepareSkinnedGibPayloads(mesh, group, model) && !model.pieces.empty())
+                        {
+                            ++models;
+                            warmPieces(model);
+                        }
+                        g_Prewarm.seen.push_back(mesh);
+                        continue;
+                    }
+                    void* obj76 = nullptr;
+                    if (!TryGetGameObjectObj76(gameObject, obj76) || !obj76 || HasTurretPart(obj76))
+                    {
+                        g_Prewarm.seen.push_back(mesh);
+                        continue;
+                    }
                     size_t progress = 0;
                     while (progress < g_Prewarm.partsNext.size() && g_Prewarm.partsNext[progress].first != mesh)
                         ++progress;
@@ -3663,7 +3675,7 @@ namespace BZROpenShim
             {
                 static const bool disabled = EnvFlagEnabled("OPENSHIM_DISABLE_FRACTURE_PREWARM");
                 if (disabled || !g_Prewarm.running || g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs) ||
-                    !IsFractureEnabled())
+                    (!IsFractureEnabled() && !g_Config.enabled))
                 {
                     return;
                 }
