@@ -1,0 +1,524 @@
+#include "skirmish.h"
+
+#include "bzr_hooks_internal.h"
+#include "hook_engine.h"
+#include "openshim_layout.h"
+#include "scene_mutation_drain.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+// Native skirmish, phase 0 (issue #1227,
+// reverse_engineering/notes/skirmish_phase0_re_20261207.md).
+//
+// A stock strategy map (multst*.bzn, class MultSTMission) runs offline: the
+// stock mission already builds the player's craft at a spawn point. This
+// adds what the stock networked Init would have added and what an AI
+// opponent needs: a Recycler and scrap for team 1 and for the AI team (at
+// the spawn point farthest from the player), the AI team's AIP, and the end
+// of the mission when one side has lost every Recycler and Factory.
+//
+// Everything runs on the frame thread: object creation from the frameStarted
+// drain (RunDeferred), or the world render tick when no drain is installed.
+// Off unless [Skirmish] Enabled = 1; single player only.
+
+namespace BZROpenShim
+{
+    namespace Skirmish
+    {
+        namespace
+        {
+            constexpr char kComponent[] = "SKIRMISH";
+            constexpr char kKillSwitch[] = "OPENSHIM_DISABLE_SKIRMISH";
+
+            // GameObject / GameObjectClass layout (mru_class.cpp has the evidence).
+            constexpr size_t kObjObj76 = 0xF4;
+            constexpr size_t kObjClass = 0xF8;
+            constexpr size_t kObjTeam = 0x174;
+            constexpr size_t kObj76Matrix = 0x20;
+            constexpr size_t kMatrixBytes = 0x40;
+            constexpr size_t kMatrixPosit = 0x28;   // doubles x, y, z
+            constexpr size_t kClassOdfName = 0x30;  // char[8], may be unterminated
+            constexpr size_t kOdfNameMax = 8;
+
+            constexpr int kPlayerTeam = 1;
+            constexpr ULONGLONG kTickMs = 500;
+            // Seconds after the spawn before a side may lose (both producers
+            // must have been seen first in any case).
+            constexpr ULONGLONG kEndGraceMs = 10000;
+
+            using FnFindClassByName = void* (__cdecl*)(const char*);
+            using FnBuild = void* (__thiscall*)(void*, const void*, int, int, int, void*);
+            using FnAiMissionGetCurrent = void* (__cdecl*)();
+            using FnAiMissionAdd = void (__thiscall*)(void*, void*);
+            using FnSetScrap = void (__cdecl*)(int, int);
+            using FnSetAip = void (__cdecl*)(const char*, int);
+            using FnEndMission = void (__thiscall*)(void*, float, const char*);
+
+            struct Config
+            {
+                bool enabled = false;
+                int aiTeam = 2;
+                int startScrap = 40;
+                char playerRecycler[16] = "avremp";
+                char aiRecycler[16] = "svremp";
+                char aiPlan[16] = "inst01.aip";
+            };
+
+            enum class Phase { Idle, WaitWorld, Spawned, Ended, Off };
+
+            bool g_Installed = false;
+            bool g_Bound = false;
+            Config g_Config;
+
+            FnFindClassByName g_FindClass = nullptr;
+            FnBuild g_Build = nullptr;
+            FnAiMissionGetCurrent g_GetMission = nullptr;
+            FnSetScrap g_SetScrap = nullptr;
+            FnSetAip g_SetAip = nullptr;
+            FnEndMission g_Succeed = nullptr;
+            FnEndMission g_Fail = nullptr;
+            uintptr_t g_ObjectList = 0;
+            uintptr_t g_QueuedName = 0;
+
+            Phase g_Phase = Phase::Idle;
+            void* g_Mission = nullptr;
+            ULONGLONG g_LastTickMs = 0;
+            ULONGLONG g_SpawnMs = 0;
+            bool g_PlanSet = false;
+            bool g_SeenPlayerProducer = false;
+            bool g_SeenAiProducer = false;
+
+            void ReadString(const char* ini, const char* key, const char* fallback, char (&out)[16])
+            {
+                char buf[64] = {};
+                GetPrivateProfileStringA("Skirmish", key, fallback, buf, sizeof(buf), ini);
+                // SetAIP copies the plan name into a 16-byte slot without a
+                // length check (RE note Q2); ODF names are 8 chars at most.
+                if (std::strlen(buf) >= sizeof(out))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "%s=%s is too long; using %s", key, buf, fallback);
+                    strncpy_s(out, fallback, _TRUNCATE);
+                    return;
+                }
+                strncpy_s(out, buf, _TRUNCATE);
+            }
+
+            void LoadConfig()
+            {
+                const std::string ini = Layout::OpenShimIniPathA();
+                g_Config = {};
+                g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 0, ini.c_str()) != 0;
+                const int team = static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", 2, ini.c_str()));
+                g_Config.aiTeam = (team >= 2 && team <= 15) ? team : 2;
+                const int scrap = static_cast<int>(GetPrivateProfileIntA("Skirmish", "StartScrap", 40, ini.c_str()));
+                g_Config.startScrap = (scrap >= 0 && scrap <= 1000) ? scrap : 40;
+                ReadString(ini.c_str(), "PlayerRecycler", "avremp", g_Config.playerRecycler);
+                ReadString(ini.c_str(), "AiRecycler", "svremp", g_Config.aiRecycler);
+                ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
+            }
+
+            // ---- object reads -------------------------------------------------
+
+            struct ObjectView
+            {
+                void* object = nullptr;
+                int team = 0;
+                char odf[kOdfNameMax + 1] = {};
+                double posit[3] = {};
+            };
+
+            bool ReadObject(void* object, ObjectView& view)
+            {
+                view = {};
+                __try
+                {
+                    const auto* p = static_cast<const uint8_t*>(object);
+                    const auto* cls = *reinterpret_cast<const uint8_t* const*>(p + kObjClass);
+                    const auto* obj76 = *reinterpret_cast<const uint8_t* const*>(p + kObjObj76);
+                    if (!cls || !obj76)
+                        return false;
+                    view.object = object;
+                    std::memcpy(&view.team, p + kObjTeam, sizeof(view.team));
+                    std::memcpy(view.odf, cls + kClassOdfName, kOdfNameMax);
+                    view.odf[kOdfNameMax] = '\0';
+                    std::memcpy(view.posit, obj76 + kObj76Matrix + kMatrixPosit, sizeof(view.posit));
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool ReadMatrix(void* object, uint8_t (&matrix)[kMatrixBytes])
+            {
+                __try
+                {
+                    const auto* obj76 = *reinterpret_cast<const uint8_t* const*>(
+                        static_cast<const uint8_t*>(object) + kObjObj76);
+                    if (!obj76)
+                        return false;
+                    std::memcpy(matrix, obj76 + kObj76Matrix, kMatrixBytes);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            template <typename Fn>
+            size_t ForEachObject(Fn&& fn)
+            {
+                constexpr size_t kMax = 4096;
+                static void* s_Objects[kMax];
+                size_t count = 0;
+                __try
+                {
+                    const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(g_ObjectList);
+                    if (!vec)
+                        return 0;
+                    void* const* first = *reinterpret_cast<void* const* const*>(vec);
+                    void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
+                    if (!first || last < first || static_cast<size_t>(last - first) > kMax)
+                        return 0;
+                    for (void* const* it = first; it != last; ++it)
+                        if (*it)
+                            s_Objects[count++] = *it;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 0;
+                }
+                for (size_t i = 0; i < count; ++i)
+                {
+                    ObjectView view;
+                    if (ReadObject(s_Objects[i], view))
+                        fn(view);
+                }
+                return count;
+            }
+
+            bool OdfIs(const char* odf, const char* name) { return _stricmp(odf, name) == 0; }
+
+            // Recycler (stock and MP "remp" variants) or Factory ("muf").
+            bool IsProducerOdf(const char* odf)
+            {
+                return std::strstr(odf, "recy") || std::strstr(odf, "remp") || std::strstr(odf, "muf");
+            }
+
+            double DistanceSq(const double (&a)[3], const double (&b)[3])
+            {
+                const double dx = a[0] - b[0], dz = a[2] - b[2];
+                return dx * dx + dz * dz;
+            }
+
+            // ---- engine calls (SEH: a fault is logged, never propagated) ------
+
+            bool SafeBuild(const char* odf, int team, uint8_t (&matrix)[kMatrixBytes])
+            {
+                __try
+                {
+                    void* cls = g_FindClass(odf);
+                    if (!cls)
+                        return false;
+                    void* obj = g_Build(cls, matrix, team, 0, -1, nullptr);
+                    if (!obj)
+                        return false;
+                    // As BuildObject and Dispenser do: hand it to the mission.
+                    if (void* mission = g_GetMission())
+                    {
+                        const auto add = reinterpret_cast<FnAiMissionAdd>(
+                            (*reinterpret_cast<void* const* const*>(mission))[7]);
+                        add(mission, obj);
+                    }
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool SafeSetScrap(int team, int amount)
+            {
+                __try { g_SetScrap(team, amount); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool SafeSetAip(const char* plan, int team)
+            {
+                __try { g_SetAip(plan, team); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool SafeEnd(bool won)
+            {
+                __try
+                {
+                    void* mission = g_GetMission();
+                    if (!mission)
+                        return false;
+                    (won ? g_Succeed : g_Fail)(mission, 5.0f, "");
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // ---- state machine --------------------------------------------------
+
+            bool IsStrategyMap()
+            {
+                char name[17] = {};
+                __try { std::memcpy(name, reinterpret_cast<const void*>(g_QueuedName), 16); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+                return _strnicmp(name, "multst", 6) == 0;
+            }
+
+            bool Spawn()
+            {
+                // The player's craft: the first team-1 object that is not a
+                // spawn point. Spawn points are pspwn_1 objects (RE note Q3).
+                ObjectView player;
+                ObjectView spawns[16];
+                size_t spawnCount = 0;
+                ForEachObject([&](const ObjectView& v) {
+                    if (OdfIs(v.odf, "pspwn_1"))
+                    {
+                        if (spawnCount < 16)
+                            spawns[spawnCount++] = v;
+                    }
+                    else if (v.team == kPlayerTeam && !player.object)
+                    {
+                        player = v;
+                    }
+                });
+                if (!player.object)
+                    return false;  // not built yet; try next tick
+                if (spawnCount < 2)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "map has %u spawn point(s); skirmish needs 2. Off for this mission.",
+                             static_cast<unsigned>(spawnCount));
+                    g_Phase = Phase::Off;
+                    return false;
+                }
+
+                size_t ownIdx = 0, farIdx = 0;
+                for (size_t i = 1; i < spawnCount; ++i)
+                {
+                    if (DistanceSq(spawns[i].posit, player.posit) < DistanceSq(spawns[ownIdx].posit, player.posit))
+                        ownIdx = i;
+                }
+                if (farIdx == ownIdx)
+                    farIdx = (ownIdx + 1) % spawnCount;
+                for (size_t i = 0; i < spawnCount; ++i)
+                {
+                    if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) > DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit))
+                        farIdx = i;
+                }
+
+                // Stock MultSTMission::Init builds the Recycler at the spawn
+                // point + 20 m in x and z (RE note Q1, Init lines 117-121).
+                const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
+                    uint8_t matrix[kMatrixBytes] = {};
+                    if (!ReadMatrix(spawn.object, matrix))
+                        return false;
+                    double posit[3];
+                    std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
+                    posit[0] += 20.0;
+                    posit[2] += 20.0;
+                    std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
+                    return SafeBuild(odf, team, matrix);
+                };
+
+                const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
+                const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
+                const bool scrapOk = SafeSetScrap(kPlayerTeam, g_Config.startScrap) &&
+                                     SafeSetScrap(g_Config.aiTeam, g_Config.startScrap);
+                LogShimA(LogLevel::Info, kComponent,
+                         "spawned: player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), %u spawn points",
+                         g_Config.playerRecycler, static_cast<unsigned>(ownIdx), playerOk ? "ok" : "FAILED",
+                         g_Config.aiTeam, g_Config.aiRecycler, static_cast<unsigned>(farIdx), aiOk ? "ok" : "FAILED",
+                         g_Config.startScrap, scrapOk ? "ok" : "FAILED", static_cast<unsigned>(spawnCount));
+                g_Phase = Phase::Spawned;
+                g_SpawnMs = GetTickCount64();
+                return true;
+            }
+
+            // Every 30 s: what each side has, so a log shows whether the AI
+            // plan is building (cockpit frames cannot).
+            void LogStatus(ULONGLONG now)
+            {
+                static ULONGLONG s_Last = 0;
+                if (now - s_Last < 30000)
+                    return;
+                s_Last = now;
+                int playerCount = 0, aiCount = 0;
+                std::string aiOdfs;
+                ForEachObject([&](const ObjectView& v) {
+                    if (v.team == kPlayerTeam)
+                        ++playerCount;
+                    else if (v.team == g_Config.aiTeam)
+                    {
+                        ++aiCount;
+                        if (aiOdfs.size() < 200)
+                        {
+                            aiOdfs += v.odf;
+                            aiOdfs += ' ';
+                        }
+                    }
+                });
+                LogShimA(LogLevel::Info, kComponent, "status +%llus: team 1 objects %d, team %d objects %d: %s",
+                         (now - g_SpawnMs) / 1000, playerCount, g_Config.aiTeam, aiCount, aiOdfs.c_str());
+            }
+
+            void CheckEnd(ULONGLONG now)
+            {
+                LogStatus(now);
+                int playerProducers = 0, aiProducers = 0;
+                ForEachObject([&](const ObjectView& v) {
+                    if (!IsProducerOdf(v.odf))
+                        return;
+                    if (v.team == kPlayerTeam)
+                        ++playerProducers;
+                    else if (v.team == g_Config.aiTeam)
+                        ++aiProducers;
+                });
+                g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
+                g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
+                if (!g_SeenPlayerProducer || !g_SeenAiProducer || now - g_SpawnMs < kEndGraceMs)
+                    return;
+                if (playerProducers > 0 && aiProducers > 0)
+                    return;
+                const bool won = aiProducers == 0 && playerProducers > 0;
+                LogShimA(LogLevel::Info, kComponent, "mission end: %s (player producers %d, team %d producers %d)",
+                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers);
+                if (!SafeEnd(won))
+                    LogShimA(LogLevel::Warn, kComponent, "mission end call faulted");
+                g_Phase = Phase::Ended;
+            }
+
+            void Step()
+            {
+                if (!g_Bound || !g_Config.enabled)
+                    return;
+                const ULONGLONG now = GetTickCount64();
+                if (now - g_LastTickMs < kTickMs)
+                    return;
+                g_LastTickMs = now;
+
+                void* mission = nullptr;
+                __try { mission = g_GetMission(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+                if (mission != g_Mission)
+                {
+                    // A new mission (or none): start over.
+                    g_Mission = mission;
+                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = false;
+                    g_Phase = Phase::Idle;
+                    if (mission && Hooks::IsSinglePlayerSession() && IsStrategyMap())
+                    {
+                        g_Phase = Phase::WaitWorld;
+                        LogShimA(LogLevel::Info, kComponent, "strategy map in single player: skirmish armed (team %d, plan %s)",
+                                 g_Config.aiTeam, g_Config.aiPlan);
+                    }
+                }
+                if (!mission)
+                    return;
+
+                switch (g_Phase)
+                {
+                case Phase::WaitWorld:
+                    Spawn();
+                    break;
+                case Phase::Spawned:
+                    // AIP after the spawn, from a later frame, as stock inst01
+                    // does from its first Execute (RE note Q2).
+                    if (!g_PlanSet)
+                    {
+                        g_PlanSet = true;
+                        const bool ok = SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
+                        LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", g_Config.aiPlan, g_Config.aiTeam,
+                                 ok ? "called" : "faulted");
+                    }
+                    CheckEnd(now);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
+
+        void InstallIfPossible()
+        {
+            if (g_Installed)
+                return;
+            g_Installed = true;
+            LoadConfig();
+            if (!g_Config.enabled)
+                return;
+            char env[8] = {};
+            if (GetEnvironmentVariableA(kKillSwitch, env, sizeof(env)) && env[0] && env[0] != '0')
+            {
+                LogShimA(LogLevel::Info, kComponent, "off (%s set)", kKillSwitch);
+                return;
+            }
+            uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "GameObjectClassFindByName", &findClass },
+                { "AiMissionGetCurrent", &getMission },
+                { "SkirmishSetScrap", &setScrap },
+                { "SkirmishSetAip", &setAip },
+                { "SkirmishSucceedMission", &succeed },
+                { "SkirmishFailMission", &fail },
+                { "QueuedLoadNameBuffer", &queuedName },
+            };
+            if (!HookEngine::BindEngineRows("Skirmish", rows))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "off: an engine row did not bind");
+                return;
+            }
+            const uintptr_t build = HookEngine::ResolveNamedAddress("GameObjectClass::Build");
+            const uintptr_t objectList = HookEngine::ResolveNamedAddress("GameObject::objectList");
+            if (!build || !objectList)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "off: GameObjectClass::Build or GameObject::objectList unresolved");
+                return;
+            }
+            g_FindClass = reinterpret_cast<FnFindClassByName>(findClass);
+            g_GetMission = reinterpret_cast<FnAiMissionGetCurrent>(getMission);
+            g_SetScrap = reinterpret_cast<FnSetScrap>(setScrap);
+            g_SetAip = reinterpret_cast<FnSetAip>(setAip);
+            g_Succeed = reinterpret_cast<FnEndMission>(succeed);
+            g_Fail = reinterpret_cast<FnEndMission>(fail);
+            g_Build = reinterpret_cast<FnBuild>(build);
+            g_ObjectList = objectList;
+            g_QueuedName = queuedName;
+            g_Bound = true;
+            LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d",
+                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap);
+        }
+
+        void Tick()
+        {
+            if (!g_Bound)
+                return;
+            if (!Hooks::InsideRenderQueueHookWithDeferral())
+                Step();
+        }
+
+        void RunDeferred()
+        {
+            Step();
+        }
+    }
+}
