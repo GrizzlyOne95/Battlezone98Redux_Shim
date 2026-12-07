@@ -296,6 +296,19 @@ MapListLetterJump = 1
 ; Env override to disable: OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL
 MissionListWheelScroll = 1
 
+; Navigate shell, pause, lobby, and OpenShim native menus with an XInput gamepad
+; or Steam Controller (via Steam Input Gamepad template). Left stick moves the
+; cursor, D-pad steps between buttons, A clicks, B = Escape/Back, X = right-click,
+; LB/RB = Page Up/Down, right stick and LT/RT scroll lists.
+; Accepted: boolean. Default: OFF (opt-in). Applies live.
+; Exposed on the OpenShim Settings page as "Controller UI".
+; Env overrides: OPENSHIM_CONTROLLER_UI / OPENSHIM_DISABLE_CONTROLLER_UI
+ControllerUi = 0
+; Virtual cursor speed at 1080p in pixels/sec (scales with viewport height; 200-3000).
+ControllerUiCursorSpeed = 900
+; Radial stick deadzone in percent (5-60).
+ControllerUiDeadzone = 20
+
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
 ; Redux creates its streaming music buffer without DirectSound's GLOBALFOCUS

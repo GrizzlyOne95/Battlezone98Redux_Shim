@@ -35,6 +35,7 @@
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
+#include "ui_controller.h"
 #include "mp_vehicle_preview_fix.h"
 #include "steam_public_listing.h"
 #include "steam_tunnel_join.h"
@@ -1995,6 +1996,7 @@ namespace BZROpenShim
         SoakTelemetryRenderTick();
         // The same once-only install for the opt-in mode-transition stress driver.
         ModeStressRenderTick();
+        UiControllerRenderTick();
 
         // This runs once per camera. The fog wake runtime steps a fixed cadence
         // off a monotonic clock, so the extra calls cost a clock read rather

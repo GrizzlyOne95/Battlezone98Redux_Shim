@@ -42,6 +42,7 @@
 #include "terrain_proxy.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
+#include "ui_controller.h"
 #include "ui_screen_fit.h"
 
 #include "bzr_options_ui.h"
@@ -352,6 +353,7 @@ namespace BZROpenShim::ShellScreens
             EnsureOpenShimUiResourceLocation();
             SoakTelemetryRenderTick();
             ModeStressRenderTick();
+            UiControllerRenderTick();
             const ScreenDef* def = FindDef(static_cast<uint32_t>(id));
             void* screen = def ? CreateCustomScreen(manager, *def, id) : g_FactoryOriginal(manager, id);
             if (!def)

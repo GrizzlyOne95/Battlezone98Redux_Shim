@@ -268,6 +268,10 @@ namespace
             return TryReadMappedBool(ini, "General", "MapListLetterJump", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL"))
             return TryReadMappedBool(ini, "General", "MissionListWheelScroll", true, out);
+        if (Equals(name, "OPENSHIM_CONTROLLER_UI"))
+            return TryReadMappedBool(ini, "General", "ControllerUi", false, out);
+        if (Equals(name, "OPENSHIM_DISABLE_CONTROLLER_UI"))
+            return TryReadMappedBool(ini, "General", "ControllerUi", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_GLOBAL_FOCUS"))
             return TryReadMappedBool(ini, "General", "MusicGlobalFocus", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROL_SMOOTHING") ||

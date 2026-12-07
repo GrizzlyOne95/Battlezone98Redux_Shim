@@ -1434,3 +1434,4 @@ openshim_add_test(music_refill_policy_tests STD 17 SOURCES music_refill_policy_t
 openshim_add_test(music_restore_buffer_policy_tests STD 17 SOURCES music_restore_buffer_policy_tests.cpp)
 openshim_add_test(bzrnet_json_utf8_policy_tests STD 17 SOURCES bzrnet_json_utf8_policy_tests.cpp)
 openshim_add_test(startup_preflight_policy_tests STD 17 SOURCES startup_preflight_policy_tests.cpp)
+openshim_add_test(ui_controller_policy_tests STD 17 SOURCES ui_controller_policy_tests.cpp)

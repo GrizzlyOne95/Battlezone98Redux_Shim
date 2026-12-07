@@ -39,6 +39,7 @@
 #include "resolution_list_filter.h"
 #include "resolution_dropdown.h"
 #include "selectlist_wheel.h"
+#include "ui_controller.h"
 #include "fullscreen_mode_choice.h"
 #include "dxgi_flip_model.h"
 #include "dx11_enhanced_fxaa.h"
@@ -234,6 +235,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Mouse wheel scrolls the hovered shell list (IA, custom campaign...).
     // Writes one cUI_Selectlist vtable slot; needs the patches.json resolves.
     PATCH_STAGE(BZROpenShim::InitializeSelectlistWheel());
+
+    // Opt-in XInput controller navigation for shell, pause, lobby, and
+    // OpenShim UI screens (#1229). Off by default ([General] ControllerUi=0).
+    PATCH_STAGE(BZROpenShim::InitializeUiController());
 
     // Full Screen row: Windowed / Fullscreen / Borderless on DX11. Redirects
     // two call sites on the same options screen (not the ctor entry).
@@ -559,6 +564,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownSoakTelemetry();
         BZROpenShim::ShutdownFpTrapLog("plugin shutdown");
         BZROpenShim::ShutdownModeStressDriver();
+        BZROpenShim::ShutdownUiController();
         BZROpenShim::ShutdownThreadScheduling();
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
