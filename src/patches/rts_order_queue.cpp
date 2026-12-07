@@ -27,6 +27,7 @@
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
+#include "modern_rts_ai.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "rts_commands_policy.h"
@@ -268,12 +269,17 @@ namespace BZROpenShim::Hooks
         // Shift queues: the game's own held-key state (either Shift key sets 0x400000
         // in the 4th held dword, FUN_00434bf0 cases 0x2A/0x36), so it follows what the
         // game's input has seen. The stock multi-select modifier (cmd_multi, Ctrl by
-        // default) keeps its stock meaning, so Ctrl+Shift is not a queue press.
+        // default) keeps its stock meaning on objects, while on ground CMD_GO with
+        // RtsAttackMove enabled, Shift+Ctrl queues Attack-Move.
         constexpr uint32_t kHeldShiftBit = 0x400000;
-        bool ModifierHeld()
+        bool ShiftHeldOnly()
         {
             uint32_t held = 0;
-            if (g_HeldModsAddr == 0 || !ReadBytes(g_HeldModsAddr, &held, 4) || (held & kHeldShiftBit) == 0)
+            return g_HeldModsAddr != 0 && ReadBytes(g_HeldModsAddr, &held, 4) && (held & kHeldShiftBit) != 0;
+        }
+        bool ModifierHeld()
+        {
+            if (!ShiftHeldOnly())
                 return false;
             uint8_t multi = 0;
             return g_MultiAddr != 0 && ReadBytes(g_MultiAddr, &multi, 1) && multi == 0;
@@ -376,13 +382,17 @@ namespace BZROpenShim::Hooks
                 return false;
             int selectNum = 0;
             ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum);
-            if (!Q::ShouldQueuePress(true, ModifierHeld(), selectNum, what, ProducerRallyConfirmPending(),
+            const bool attackMoveQueued =
+                (what == Q::kCmdGo && where != nullptr && !target && ShiftHeldOnly() && IsRtsAttackMoveModifierHeld());
+            const bool queueMod = ModifierHeld() || attackMoveQueued;
+            if (!Q::ShouldQueuePress(true, queueMod, selectNum, what, ProducerRallyConfirmPending(),
                                      target != nullptr || where != nullptr))
                 return false;
 
             Q::Entry entry;
             entry.cmd = what;
             entry.param = selectNum;
+            entry.attackMove = attackMoveQueued;
             if (target)
             {
                 entry.kind = Q::Kind::Object;
@@ -454,6 +464,13 @@ namespace BZROpenShim::Hooks
                 const bool ok = entry.kind == Q::Kind::Object
                                     ? SafeSetCommandObj(plan[i].obj, what, target)
                                     : SafeSetCommandWhere(plan[i].obj, what, entry.where, entry.param);
+                if (ok)
+                {
+                    if (entry.attackMove)
+                        MarkUnitsAttackMove(&plan[i].handle, 1);
+                    else
+                        ClearUnitsAttackMove(&plan[i].handle, 1);
+                }
                 issued = issued || ok;
                 LogBudgeted(L"[ORDERQ] issued handle=0x%08X cmd=%d (idle, now)%hs\n", plan[i].handle, what,
                             ok ? "" : " FAILED");
@@ -484,7 +501,90 @@ namespace BZROpenShim::Hooks
                 return;
             // A rally confirm sets a rally and gives no order: keep the queues.
             const bool rallyConfirm = ProducerRallyConfirmPending();
-            g_FnBroadcastWhere(panel, what, where);
+            const bool isGo = (what == Q::kCmdGo && where != nullptr && !rallyConfirm &&
+                               reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr);
+            const bool attackMove = isGo && IsRtsAttackMoveModifierHeld();
+
+            uint32_t handles[RtsCommandsPolicy::kSelectCapacity] = {};
+            const int n = isGo ? ReadSelection(handles) : 0;
+
+            bool fannedOut = false;
+            if (isGo && n > 1 && IsSquadGroupMoveFanoutActive())
+            {
+                float dest[3] = {};
+                if (ReadBytes(reinterpret_cast<uintptr_t>(where), dest, sizeof(dest)))
+                {
+                    void* objs[RtsCommandsPolicy::kSelectCapacity] = {};
+                    uint32_t eligibleHandles[RtsCommandsPolicy::kSelectCapacity] = {};
+                    int eligibleCount = 0;
+                    double sumX = 0.0;
+                    double sumZ = 0.0;
+                    int posCount = 0;
+                    for (int i = 0; i < n; ++i)
+                    {
+                        void* const obj = SafeGetObj(handles[i]);
+                        if (!obj || !ObjectAlive(obj) || !SafeCanCommand(obj) || !IsPlayerTeam(obj))
+                            continue;
+                        objs[eligibleCount] = obj;
+                        eligibleHandles[eligibleCount] = handles[i];
+                        ++eligibleCount;
+                        // Read position via GameObject interface (+0x18) vtable +0x0C.
+                        __try
+                        {
+                            void* iface = reinterpret_cast<uint8_t*>(obj) + 0x18;
+                            void** vtbl = *reinterpret_cast<void***>(iface);
+                            if (vtbl && vtbl[3])
+                            {
+                                using FnGetPos = const float*(__thiscall*)(void*);
+                                const float* p = reinterpret_cast<FnGetPos>(vtbl[3])(iface);
+                                if (p && std::isfinite(p[0]) && std::isfinite(p[2]))
+                                {
+                                    sumX += p[0];
+                                    sumZ += p[2];
+                                    ++posCount;
+                                }
+                            }
+                        }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                        }
+                    }
+                    if (eligibleCount > 1 && posCount > 0)
+                    {
+                        const float dirX = dest[0] - static_cast<float>(sumX / posCount);
+                        const float dirZ = dest[2] - static_cast<float>(sumZ / posCount);
+                        for (int i = 0; i < eligibleCount; ++i)
+                        {
+                            float dx = 0.0f;
+                            float dz = 0.0f;
+                            float unitDest[3] = { dest[0], dest[1], dest[2] };
+                            if (TryComputeSquadGroupMoveOffset(i, eligibleCount, dirX, dirZ, dx, dz))
+                            {
+                                unitDest[0] += dx;
+                                unitDest[2] += dz;
+                            }
+                            SafeSetCommandWhere(objs[i], what, unitDest, eligibleCount);
+                        }
+                        fannedOut = true;
+                        if (attackMove)
+                            MarkUnitsAttackMove(eligibleHandles, eligibleCount);
+                        else
+                            ClearUnitsAttackMove(eligibleHandles, eligibleCount);
+                    }
+                }
+            }
+
+            if (!fannedOut)
+            {
+                g_FnBroadcastWhere(panel, what, where);
+                if (isGo && n > 0)
+                {
+                    if (attackMove)
+                        MarkUnitsAttackMove(handles, n);
+                    else
+                        ClearUnitsAttackMove(handles, n);
+                }
+            }
             if (!rallyConfirm)
                 NoteRtsOrderQueuePlainBroadcast(panel);
         }
@@ -507,12 +607,19 @@ namespace BZROpenShim::Hooks
 
         const char* LabelFor(bool alt, const char* stock)
         {
-            if (!stock || !g_Active.load(std::memory_order_acquire))
+            if (!stock)
                 return stock;
             int cmd = 0;
             int selectNum = 0;
             if (!ReadInt(g_ControlPanelAddr + (alt ? kAltButtonCommandOffset : kCmdButtonCommandOffset), cmd) ||
                 !ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum))
+                return stock;
+            if (cmd == Q::kCmdGo && selectNum > 0 && !ProducerRallyConfirmPending() && IsRtsAttackMoveModifierHeld())
+            {
+                const bool queueHeld = g_Active.load(std::memory_order_acquire) && ShiftHeldOnly();
+                return FormatRtsAttackMoveLabel(queueHeld, stock);
+            }
+            if (!g_Active.load(std::memory_order_acquire))
                 return stock;
             const bool modifier = ModifierHeld();
             const bool armed = Q::QueueArmed(true, modifier, selectNum, cmd) && !ProducerRallyConfirmPending();
@@ -773,6 +880,13 @@ namespace BZROpenShim::Hooks
                     const bool ok = entry.kind == Q::Kind::Object
                                         ? SafeSetCommandObj(obj, entry.cmd, target)
                                         : SafeSetCommandWhere(obj, entry.cmd, entry.where, entry.param);
+                    if (ok)
+                    {
+                        if (entry.attackMove)
+                            MarkUnitsAttackMove(&handle, 1);
+                        else
+                            ClearUnitsAttackMove(&handle, 1);
+                    }
                     {
                         std::lock_guard<std::mutex> lock(g_TableMutex);
                         g_Table.NoteIssued(handle, now);
@@ -898,6 +1012,8 @@ namespace BZROpenShim::Hooks
 
     void NoteRtsOrderQueuePlainOrder(const uint32_t* handles, int count)
     {
+        if (handles && count > 0)
+            ClearUnitsAttackMove(handles, count);
         if (!g_Active.load(std::memory_order_acquire) || g_QueuedUnits.load(std::memory_order_acquire) == 0 || !handles)
             return;
         for (int i = 0; i < count; ++i)
