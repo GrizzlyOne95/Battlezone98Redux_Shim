@@ -175,6 +175,44 @@ namespace
         Check(ApplyMaterial(Decision::KeepInsideFog, false) == Decision::KeepInsideFog,
               "material check never turns keep into cull");
     }
+
+    void TestFxFogCull()
+    {
+        Check(IsFogCullableFxTypeName("ParticleSystem"), "ParticleSystem is FX cullable");
+        Check(IsFogCullableFxTypeName(".?AVParticleSystem@Ogre@@"), "RTTI ParticleSystem is FX cullable");
+        Check(IsFogCullableFxTypeName("BillboardSet"), "BillboardSet is FX cullable");
+        Check(IsFogCullableFxTypeName(".?AVBillboardSet@Ogre@@"), "RTTI BillboardSet is FX cullable");
+        Check(IsFogCullableFxTypeName("RibbonTrail"), "RibbonTrail is FX cullable");
+        Check(IsFogCullableFxTypeName(".?AVRibbonTrail@Ogre@@"), "RTTI RibbonTrail is FX cullable");
+        Check(IsFogCullableFxTypeName("BillboardChain"), "BillboardChain is FX cullable");
+        Check(IsFogCullableFxTypeName(".?AVBillboardChain@Ogre@@"), "RTTI BillboardChain is FX cullable");
+        Check(!IsFogCullableFxTypeName("Entity"), "Entity is not FX movable");
+        Check(!IsFogCullableFxTypeName("Light"), "Light is not FX movable");
+        Check(!IsFogCullableFxTypeName("ManualObject"), "ManualObject is not FX movable");
+        Check(!IsFogCullableFxTypeName(nullptr), "null is not FX movable");
+
+        Inputs in{};
+        in.featureEnabled = true;
+        in.shadowPass = false;
+        in.isMainCamera = true;
+        in.passAllowed = true;
+        in.viewModeAllowed = true;
+        in.projectionType = kProjectionPerspective;
+        in.fogMode = kFogModeLinear;
+        in.fogStart = 100.0f;
+        in.fogEnd = 250.0f;
+        in.nearClip = 0.08f;
+        in.extent = kExtentFinite;
+        // Inside FX margin (250 + 0.08 + 15 < 250 + 0.08 + 20)
+        in.nearestDepth = 265.0f;
+        Check(DecideFxGeometry(in) == Decision::KeepInsideFog, "FX kept inside 20m margin");
+        // Past FX margin
+        in.nearestDepth = 271.0f;
+        Check(DecideFxGeometry(in) == Decision::Cull, "FX culled past 20m margin");
+        // Shadow pass never culls FX
+        in.shadowPass = true;
+        Check(DecideFxGeometry(in) == Decision::KeepShadowPass, "FX never culled on shadow pass");
+    }
 }
 
 int main()
@@ -186,6 +224,7 @@ int main()
     TestPassIdentity();
     TestViewModes();
     TestMaterial();
+    TestFxFogCull();
 
     if (OpenShimTest::FailureCount() != 0)
     {

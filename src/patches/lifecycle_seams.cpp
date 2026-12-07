@@ -646,6 +646,7 @@ namespace BZROpenShim
                 MeshImpact::Clear();
                 PilotFlashlightNotifyMissionRunStateChanged(false);
                 FogWakeNotifyMissionRunStateChanged(false);
+                ResetAnimationRateLodTracker();
                 GpuInstancingNotifyMissionRunStateChanged(false);
                 // Refraction first: it puts back the material names GPU
                 // skinning's clones carry before skinning releases them.
@@ -706,6 +707,7 @@ namespace BZROpenShim
                 WeaponPresentationMissionRunStateChanged(true);
                 HudVisibility::ResetMission();
                 FogWakeNotifyMissionRunStateChanged(true);
+                ResetAnimationRateLodTracker();
                 // GPU skinning is not started here. On an in-mission load the
                 // state flips back to RUN_STARTED before the old world is torn
                 // down ("SetRunning: ... now RUN_STARTED" precedes "Sim Startup:

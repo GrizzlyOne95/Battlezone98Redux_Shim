@@ -378,6 +378,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "FogDistanceCull", false, out);
         }
+        if (Equals(name, "OPENSHIM_ENABLE_ANIMATION_RATE_LOD") ||
+            Equals(name, "BZR_ENABLE_ANIMATION_RATE_LOD"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "AnimationRateLod", false, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_UNFOCUSED_MOUSE_RELEASE") ||
             Equals(name, "BZR_DISABLE_UNFOCUSED_MOUSE_RELEASE"))
         {
