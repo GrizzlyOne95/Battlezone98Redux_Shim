@@ -214,6 +214,37 @@ namespace BZROpenShim
                     g_Config.drawDistance,
                     g_Config.trace ? 1u : 0u,
                     g_Config.profile ? 1u : 0u);
+                if (g_Config.enabled && g_Config.goreEnabled)
+                {
+                    // Suppress the generic secondary fire explosion (xsecxpla) in
+                    // Person::Damage when a Person ODF has no custom explosionName.
+                    // Custom ODF explosions and pilot death screams remain intact.
+                    const uintptr_t branchAddr = static_cast<uintptr_t>(
+                        HookEngine::ResolveNamedAddress("Person::DefaultDeathExplosionBranch"));
+                    if (branchAddr)
+                    {
+                        auto* bytes = reinterpret_cast<uint8_t*>(branchAddr);
+                        DWORD oldProtect = 0;
+                        if (bytes[0] == 0x74 && bytes[1] == 0x14 &&
+                            VirtualProtect(bytes, 2, PAGE_EXECUTE_READWRITE, &oldProtect))
+                        {
+                            bytes[0] = 0xEB;
+                            FlushInstructionCache(GetCurrentProcess(), bytes, 2);
+                            VirtualProtect(bytes, 2, oldProtect, &oldProtect);
+                            LogChunkDiagnostic(
+                                "skinnedgibs",
+                                L"[SKINNEDGIBS] suppressed stock Person::Damage default fire explosion (xsecxpla) at 0x%08X\n",
+                                static_cast<uint32_t>(branchAddr));
+                        }
+                        else if (bytes[0] != 0xEB || bytes[1] != 0x14)
+                        {
+                            LogChunkDiagnostic(
+                                "skinnedgibs",
+                                L"[SKINNEDGIBS] skipped Person::Damage fire explosion suppress at 0x%08X (bytes=%02X %02X)\n",
+                                static_cast<uint32_t>(branchAddr), bytes[0], bytes[1]);
+                        }
+                    }
+                }
             }
 
             using GibProfileClock = std::chrono::steady_clock;
@@ -1537,8 +1568,15 @@ namespace BZROpenShim
                 bool dropDrawn = false;
                 bool gibletsBuilt = false;
                 bool gibletsVisible = false;
+                bool gibletsDirty = false;
                 bool poolsBuilt = false;
                 bool poolsVisible = false;
+                bool poolsDirty = false;
+                float poolsRefreshClock = 0.0f;
+                bool lastCullActive = false;
+                float lastCullCamX = 0.0f, lastCullCamY = 0.0f, lastCullCamZ = 0.0f;
+                float lastCullMaxDistSq = 0.0f;
+                float lastAmbientScale = 1.0f;
                 uint32_t seed = 0x7A3B9C1Du;
                 uint32_t poolSerial = 0;
 
@@ -1575,8 +1613,12 @@ namespace BZROpenShim
                 g_Gore.dropDrawn = false;
                 g_Gore.gibletsBuilt = false;
                 g_Gore.gibletsVisible = false;
+                g_Gore.gibletsDirty = false;
                 g_Gore.poolsBuilt = false;
                 g_Gore.poolsVisible = false;
+                g_Gore.poolsDirty = false;
+                g_Gore.poolsRefreshClock = 0.0f;
+                g_Gore.lastCullActive = false;
                 g_Gore.mistCount = 0;
                 g_Gore.dropCount = 0;
                 g_Gore.gibletCount = 0;
@@ -1795,6 +1837,8 @@ namespace BZROpenShim
                 SamplePoolHeights(*slot, terrain);
                 if (!slot->valid && g_Gore.poolCount > 0 && slot == &g_Gore.pools[g_Gore.poolCount - 1])
                     --g_Gore.poolCount;
+                else if (slot->valid)
+                    g_Gore.poolsDirty = true;
             }
 
             void EmitMicroGiblet(const Vec3& pos, const Vec3& vel, float radius, uint8_t materialKind)
@@ -1832,6 +1876,7 @@ namespace BZROpenShim
                 g->settled = false;
                 g->sinking = false;
                 g->hasGround = true;
+                g_Gore.gibletsDirty = true;
             }
 
             void EmitPersonDeathGore(const Vec3& origin, const Vec3& bodyVelocity, FnTerrainHeightAt terrain)
@@ -1888,7 +1933,7 @@ namespace BZROpenShim
                                       torso.z + GoreRange(-0.32f, 0.32f)};
                     const Vec3 vel = Add(bodyVelocity, {std::cos(a) * spd, GoreRange(2.5f, 9.5f) * force,
                                                         std::sin(a) * spd});
-                    const float radius = (matKind == 2u) ? GoreRange(0.055f, 0.105f) : GoreRange(0.075f, 0.155f);
+                    const float radius = (matKind == 2u) ? GoreRange(0.045f, 0.085f) : GoreRange(0.055f, 0.115f);
                     EmitMicroGiblet(pos, vel, radius, matKind);
                 }
             }
@@ -2052,6 +2097,7 @@ namespace BZROpenShim
                     g.age += dt;
                     if (g.sinking)
                     {
+                        g_Gore.gibletsDirty = true;
                         g.sinkElapsed += dt;
                         const float t = std::min(g.sinkElapsed / 1.5f, 1.0f);
                         g.position.y = g.sinkStartY - std::max(g.radius * 2.5f, 0.2f) * t * t;
@@ -2071,6 +2117,7 @@ namespace BZROpenShim
                             g.sinking = true;
                             g.sinkElapsed = 0.0f;
                             g.sinkStartY = g.position.y;
+                            g_Gore.gibletsDirty = true;
                         }
                         ++i;
                         continue;
@@ -2078,8 +2125,10 @@ namespace BZROpenShim
                     if (g.age >= kTuning.maxLifetime)
                     {
                         g = g_Gore.giblets[--g_Gore.gibletCount];
+                        g_Gore.gibletsDirty = true;
                         continue;
                     }
+                    g_Gore.gibletsDirty = true;
                     g.velocity.y -= kTuning.gravity * dt;
                     g.position = Add(g.position, Scale(g.velocity, dt));
                     const Quat spin = {0, g.omega.x, g.omega.y, g.omega.z};
@@ -2139,6 +2188,7 @@ namespace BZROpenShim
                 }
 
                 // 4. Ground blood splats & pools: expand smoothly, conform to terrain, fade out.
+                bool anyPoolShading = false;
                 for (size_t i = 0; i < g_Gore.poolCount;)
                 {
                     BloodPoolDecal& pool = g_Gore.pools[i];
@@ -2146,15 +2196,38 @@ namespace BZROpenShim
                     if (pool.age >= pool.life || !pool.valid)
                     {
                         pool = g_Gore.pools[--g_Gore.poolCount];
+                        g_Gore.poolsDirty = true;
                         continue;
                     }
-                    const float gt = std::clamp(pool.age / pool.growDuration, 0.0f, 1.0f);
-                    // Ease-out growth: fast initial splash/spread, slowing as blood thickens.
-                    const float eased = 1.0f - (1.0f - gt) * (1.0f - gt);
-                    pool.currentRadius = pool.startRadius + (pool.targetRadius - pool.startRadius) * eased;
-                    if (std::fabs(pool.currentRadius - pool.lastSampledRadius) > 0.03f)
-                        SamplePoolHeights(pool, terrain);
+                    if (pool.age <= pool.growDuration + dt)
+                    {
+                        const float gt = std::clamp(pool.age / pool.growDuration, 0.0f, 1.0f);
+                        // Ease-out growth: fast initial splash/spread, slowing as blood thickens.
+                        const float eased = 1.0f - (1.0f - gt) * (1.0f - gt);
+                        pool.currentRadius = pool.startRadius + (pool.targetRadius - pool.startRadius) * eased;
+                        if (std::fabs(pool.currentRadius - pool.lastSampledRadius) > 0.06f)
+                            SamplePoolHeights(pool, terrain);
+                        g_Gore.poolsDirty = true;
+                    }
+                    if (pool.age <= kGoreTuning.poolCoagulateSeconds + 0.1f ||
+                        (pool.life - pool.age) <= kGoreTuning.poolFadeSeconds + 0.1f)
+                    {
+                        anyPoolShading = true;
+                    }
                     ++i;
+                }
+                if (anyPoolShading && !g_Gore.poolsDirty)
+                {
+                    g_Gore.poolsRefreshClock += dt;
+                    if (g_Gore.poolsRefreshClock >= 0.10f)
+                    {
+                        g_Gore.poolsRefreshClock = 0.0f;
+                        g_Gore.poolsDirty = true;
+                    }
+                }
+                else if (g_Gore.poolsDirty)
+                {
+                    g_Gore.poolsRefreshClock = 0.0f;
                 }
             }
 
@@ -2252,17 +2325,17 @@ namespace BZROpenShim
                 }
             }
 
-            // Four smooth-shaded organic 3D micro-giblet templates (20 indexed
-            // vertices, 36 triangles each: 3 latitude rings x 6 longitude segments
-            // + 2 poles). Smooth averaged vertex normals and continuous UVs make
-            // BZBase's wet specular roll across curved fleshy contours instead of
-            // flat crystal-like scrap facets.
+            // Four smooth-shaded organic 3D micro-giblet templates (14 indexed
+            // vertices, 24 triangles each: 2 latitude rings x 6 longitude segments
+            // + 2 poles). Smooth averaged outward normals and 2x-tiled UVs make
+            // BZBase's wet specular roll across curved fleshy contours while
+            // keeping vertex/index bandwidth minimal.
             struct OrganicGibletMesh
             {
-                static constexpr int kRings = 3;
+                static constexpr int kRings = 2;
                 static constexpr int kSegs = 6;
-                static constexpr int kVertCount = 2 + kRings * kSegs;       // 20
-                static constexpr int kTriCount = kSegs * 2 + (kRings - 1) * kSegs * 2; // 36
+                static constexpr int kVertCount = 2 + kRings * kSegs;       // 14
+                static constexpr int kTriCount = kSegs * 2 + (kRings - 1) * kSegs * 2; // 24
                 Vec3 pos[kVertCount];
                 Vec3 norm[kVertCount];
                 float u[kVertCount];
@@ -2294,38 +2367,39 @@ namespace BZROpenShim
                             float z = st * cp;
                             if (sIdx == 0)
                             {
-                                // 0: plump lumpy meat chunk with soft organic lobes
-                                const float bump = 1.0f + 0.24f * std::sin(phi * 2.0f + theta * 2.5f) +
-                                                   0.16f * std::cos(phi * 3.0f - theta * 1.8f);
-                                return {x * 1.18f * bump, y * 0.86f * bump, z * 0.94f * bump};
+                                // 0: gnarly, bulbous meat chunk with irregular organic lobes
+                                const float bump = 1.0f + 0.30f * std::sin(phi * 2.0f + theta * 3.0f) +
+                                                   0.22f * std::cos(phi * 3.0f - theta * 2.2f);
+                                return {x * 1.15f * bump, y * 0.84f * bump, z * 0.92f * bump};
                             }
                             if (sIdx == 1)
                             {
-                                // 1: curved kidney/viscera lobe
-                                const float bump = 1.0f + 0.16f * std::sin(phi * 2.0f - theta * 2.0f);
-                                const float bend = 0.34f * (1.0f - x * x);
-                                return {x * 1.45f * bump, (y * 0.72f + bend) * bump, z * 0.78f * bump};
+                                // 1: curved kidney/viscera lobe with bumpy surface
+                                const float bump = 1.0f + 0.24f * std::sin(phi * 2.0f - theta * 2.5f) +
+                                                   0.14f * std::cos(phi * 3.0f + x * 3.0f);
+                                const float bend = 0.36f * (1.0f - x * x);
+                                return {x * 1.40f * bump, (y * 0.72f + bend) * bump, z * 0.76f * bump};
                             }
                             if (sIdx == 2)
                             {
-                                // 2: torn, undulating muscle strip (flattened, wavy)
-                                const float wave = 0.22f * std::sin(x * 3.1f + phi);
-                                const float bump = 1.0f + 0.20f * std::cos(phi * 3.0f + x * 2.4f);
-                                return {x * 1.65f * bump, (y * 0.42f + wave) * bump, z * 0.88f * bump};
+                                // 2: torn, undulating muscle shred (flattened, wavy)
+                                const float wave = 0.26f * std::sin(x * 3.4f + phi);
+                                const float bump = 1.0f + 0.25f * std::cos(phi * 3.0f + x * 2.6f);
+                                return {x * 1.55f * bump, (y * 0.44f + wave) * bump, z * 0.84f * bump};
                             }
                             // 3: knobby broken bone shaft (slender waist, flared rounded ends)
-                            const float flare = 0.30f + 0.28f * (x * x);
-                            const float curve = 0.12f * (1.0f - x * x);
-                            return {x * 1.85f, y * flare + curve, z * flare * 0.92f};
+                            const float flare = 0.28f + 0.30f * (x * x);
+                            const float curve = 0.14f * (1.0f - x * x);
+                            return {x * 1.80f, y * flare + curve, z * flare * 0.90f};
                         };
 
-                        // Poles + rings
+                        // Poles + rings (tile UVs 2x so muscle fibres and clots read crisply)
                         m.pos[0] = evalPoint(0.0f, 0.0f);
-                        m.u[0] = 0.5f;
+                        m.u[0] = 1.0f;
                         m.v[0] = 0.0f;
                         m.pos[V - 1] = evalPoint(kPi, 0.0f);
-                        m.u[V - 1] = 0.5f;
-                        m.v[V - 1] = 1.0f;
+                        m.u[V - 1] = 1.0f;
+                        m.v[V - 1] = 2.0f;
                         for (int r = 0; r < R; ++r)
                         {
                             const float theta = kPi * static_cast<float>(r + 1) / static_cast<float>(R + 1);
@@ -2334,12 +2408,13 @@ namespace BZROpenShim
                                 const float phi = kTwoPi * static_cast<float>(s) / static_cast<float>(S);
                                 const int vi = 1 + r * S + s;
                                 m.pos[vi] = evalPoint(theta, phi);
-                                m.u[vi] = static_cast<float>(s) / static_cast<float>(S);
-                                m.v[vi] = static_cast<float>(r + 1) / static_cast<float>(R + 1);
+                                m.u[vi] = 2.0f * static_cast<float>(s) / static_cast<float>(S);
+                                m.v[vi] = 2.0f * static_cast<float>(r + 1) / static_cast<float>(R + 1);
                             }
                         }
 
-                        // Build triangle indices
+                        // Build triangle indices with outward CCW winding
+                        // (dP/dtheta x dP/dphi points inward, so reverse winding to point outward)
                         int ti = 0;
                         auto addTri = [&](int a, int b, int c) {
                             m.idx[ti++] = static_cast<uint8_t>(a);
@@ -2349,8 +2424,8 @@ namespace BZROpenShim
                         for (int s = 0; s < S; ++s)
                         {
                             const int sNext = (s + 1) % S;
-                            addTri(0, 1 + s, 1 + sNext);
-                            addTri(V - 1, 1 + (R - 1) * S + sNext, 1 + (R - 1) * S + s);
+                            addTri(0, 1 + sNext, 1 + s);
+                            addTri(V - 1, 1 + (R - 1) * S + s, 1 + (R - 1) * S + sNext);
                         }
                         for (int r = 0; r < R - 1; ++r)
                         {
@@ -2361,8 +2436,8 @@ namespace BZROpenShim
                                 const int b = 1 + r * S + sNext;
                                 const int c = 1 + (r + 1) * S + s;
                                 const int d = 1 + (r + 1) * S + sNext;
-                                addTri(a, c, d);
-                                addTri(a, d, b);
+                                addTri(a, d, c);
+                                addTri(a, b, d);
                             }
                         }
 
@@ -2417,12 +2492,26 @@ namespace BZROpenShim
                                 }
                                 const float s = g.radius * shrink;
                                 const OrganicGibletMesh& mesh = GetOrganicGibletMesh(g.shape);
+                                // Convert quaternion to 3x3 rotation matrix once per giblet (~5x faster than per-vertex QMul).
+                                const float qw = g.orientation.w, qx = g.orientation.x, qy = g.orientation.y, qz = g.orientation.z;
+                                const float xx = qx * qx, yy = qy * qy, zz = qz * qz;
+                                const float xy = qx * qy, xz = qx * qz, yz = qy * qz;
+                                const float wx = qw * qx, wy = qw * qy, wz = qw * qz;
+                                const float m00 = 1.0f - 2.0f * (yy + zz), m01 = 2.0f * (xy - wz), m02 = 2.0f * (xz + wy);
+                                const float m10 = 2.0f * (xy + wz), m11 = 1.0f - 2.0f * (xx + zz), m12 = 2.0f * (yz - wx);
+                                const float m20 = 2.0f * (xz - wy), m21 = 2.0f * (yz + wx), m22 = 1.0f - 2.0f * (xx + yy);
+                                const float px0 = g.position.x, py0 = g.position.y, pz0 = g.position.z;
                                 for (int v = 0; v < OrganicGibletMesh::kVertCount; ++v)
                                 {
-                                    const Vec3 wp = Add(g.position, Rotate(g.orientation, Scale(mesh.pos[v], s)));
-                                    const Vec3 wn = Rotate(g.orientation, mesh.norm[v]);
-                                    api.position(obj, wp.x, wp.y, wp.z);
-                                    api.normal(obj, wn.x, wn.y, wn.z);
+                                    const Vec3& lp = mesh.pos[v];
+                                    const Vec3& ln = mesh.norm[v];
+                                    const float sx = lp.x * s, sy = lp.y * s, sz = lp.z * s;
+                                    api.position(obj, px0 + m00 * sx + m01 * sy + m02 * sz,
+                                                 py0 + m10 * sx + m11 * sy + m12 * sz,
+                                                 pz0 + m20 * sx + m21 * sy + m22 * sz);
+                                    api.normal(obj, m00 * ln.x + m01 * ln.y + m02 * ln.z,
+                                               m10 * ln.x + m11 * ln.y + m12 * ln.z,
+                                               m20 * ln.x + m21 * ln.y + m22 * ln.z);
                                     api.textureCoord(obj, mesh.u[v], mesh.v[v]);
                                 }
                                 for (int k = 0; k < OrganicGibletMesh::kTriCount * 3; ++k)
@@ -2563,6 +2652,29 @@ namespace BZROpenShim
                     cull.camZ = camera[2];
                     cull.maxDistSq = effDist * effDist;
                 }
+                // If camera cull sphere or ambient light shifted significantly, mark static batches dirty.
+                const bool cullChanged =
+                    (cull.active != g_Gore.lastCullActive) ||
+                    (cull.active &&
+                     ((cull.camX - g_Gore.lastCullCamX) * (cull.camX - g_Gore.lastCullCamX) +
+                          (cull.camY - g_Gore.lastCullCamY) * (cull.camY - g_Gore.lastCullCamY) +
+                          (cull.camZ - g_Gore.lastCullCamZ) * (cull.camZ - g_Gore.lastCullCamZ) > 100.0f ||
+                      std::fabs(cull.maxDistSq - g_Gore.lastCullMaxDistSq) > cull.maxDistSq * 0.05f));
+                if (cullChanged)
+                {
+                    g_Gore.lastCullActive = cull.active;
+                    g_Gore.lastCullCamX = cull.camX;
+                    g_Gore.lastCullCamY = cull.camY;
+                    g_Gore.lastCullCamZ = cull.camZ;
+                    g_Gore.lastCullMaxDistSq = cull.maxDistSq;
+                    g_Gore.gibletsDirty = true;
+                    g_Gore.poolsDirty = true;
+                }
+                if (std::fabs(cull.ambientScale - g_Gore.lastAmbientScale) > 0.02f)
+                {
+                    g_Gore.lastAmbientScale = cull.ambientScale;
+                    g_Gore.poolsDirty = true;
+                }
 
                 // 1. Blood mist BillboardSet
                 if (!g_Gore.mistDisabled && (g_Gore.mistCount || g_Gore.mistDrawn))
@@ -2623,7 +2735,7 @@ namespace BZROpenShim
                 if (!goreApi.ok)
                     return;
 
-                // 3. 3D Micro-giblets ManualObject
+                // 3. 3D Micro-giblets ManualObject (skip GPU upload when all live giblets are resting)
                 if (!g_Gore.gibletsDisabled && (g_Gore.gibletCount || g_Gore.gibletsVisible))
                 {
                     if (g_Gore.gibletCount == 0)
@@ -2631,8 +2743,9 @@ namespace BZROpenShim
                         if (g_Gore.gibletsObj)
                             SetGoreVisibleSeh(goreApi, g_Gore.gibletsObj, false);
                         g_Gore.gibletsVisible = false;
+                        g_Gore.gibletsDirty = false;
                     }
-                    else
+                    else if (g_Gore.gibletsDirty || !g_Gore.gibletsVisible)
                     {
                         const std::string fleshMat = NativeChunks::kGibFleshMaterialName;
                         const std::string clotMat = "openshim_gib_flesh_clot";
@@ -2657,18 +2770,20 @@ namespace BZROpenShim
                                                     &clotMat, &boneMat, &group, cull))
                             {
                                 g_Gore.gibletsVisible = true;
+                                g_Gore.gibletsDirty = false;
                             }
                             else
                             {
                                 g_Gore.gibletsDisabled = true;
                                 g_Gore.gibletsObj = nullptr;
                                 g_Gore.gibletsVisible = false;
+                                g_Gore.gibletsDirty = false;
                             }
                         }
                     }
                 }
 
-                // 4. Terrain-conforming blood splats & pools ManualObject
+                // 4. Terrain-conforming blood splats & pools ManualObject (skip GPU upload when static)
                 if (!g_Gore.poolsDisabled && (g_Gore.poolCount || g_Gore.poolsVisible))
                 {
                     if (g_Gore.poolCount == 0)
@@ -2676,8 +2791,9 @@ namespace BZROpenShim
                         if (g_Gore.poolsObj)
                             SetGoreVisibleSeh(goreApi, g_Gore.poolsObj, false);
                         g_Gore.poolsVisible = false;
+                        g_Gore.poolsDirty = false;
                     }
-                    else
+                    else if (g_Gore.poolsDirty || !g_Gore.poolsVisible)
                     {
                         const std::string poolMat = NativeChunks::kGibBloodPoolMaterialName;
                         if (!g_Gore.poolsObj)
@@ -2695,12 +2811,16 @@ namespace BZROpenShim
                         if (g_Gore.poolsObj)
                         {
                             if (PushBloodPoolsSeh(goreApi, g_Gore.poolsObj, g_Gore.poolsBuilt, &poolMat, &group, cull))
+                            {
                                 g_Gore.poolsVisible = true;
+                                g_Gore.poolsDirty = false;
+                            }
                             else
                             {
                                 g_Gore.poolsDisabled = true;
                                 g_Gore.poolsObj = nullptr;
                                 g_Gore.poolsVisible = false;
+                                g_Gore.poolsDirty = false;
                             }
                         }
                     }
@@ -3819,6 +3939,28 @@ namespace BZROpenShim
             return true;
         }
 
+        namespace
+        {
+            void SilenceSuppressedPersonChunkSafe(const uint8_t* objectBytes)
+            {
+                if (!objectBytes)
+                    return;
+                __try
+                {
+                    auto* mutableBytes = const_cast<uint8_t*>(objectBytes);
+                    // Clear smoke-trail flag (+0x14 bit 0x08) so invisible person chunks
+                    // do not emit grey/black vehicle smoke puffs while flying.
+                    *reinterpret_cast<uint32_t*>(mutableBytes + 0x14) &= ~0x08u;
+                    // Zero radius (+0xAC) so ChunkEffect::Simulate does not spawn a
+                    // phantom xsecxpla fireball when the invisible chunk settles.
+                    *reinterpret_cast<float*>(mutableBytes + 0xAC) = 0.0f;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+        }
+
         void SkinnedGibsEndFullFragment(void* chunkEffect)
         {
             DeathCapture& capture = g_Capture;
@@ -3848,6 +3990,8 @@ namespace BZROpenShim
                         continue;
                     const void* geom = nullptr;
                     TryReadChunkGeomIdentity(entry.objectBytes, geom, nullptr, 0);
+                    if (!capture.fracture && g_Config.goreEnabled)
+                        SilenceSuppressedPersonChunkSafe(entry.objectBytes);
                     if (g_Suppressed.size() < kMaxSuppressedChunks)
                     {
                         g_Suppressed.push_back({entry.objectBytes, geom});
