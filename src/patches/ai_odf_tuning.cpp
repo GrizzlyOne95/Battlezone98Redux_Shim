@@ -441,7 +441,8 @@ namespace BZROpenShim
 
         static bool TryApplyAttackTaskFiringOverride(uint8_t* taskBytes,
                                                      float movementCloseSq,
-                                                     float& savedCloseSq)
+                                                     float& savedCloseSq,
+                                                     bool writeCloseSq)
         {
             savedCloseSq = 0.0f;
             if (!taskBytes)
@@ -450,8 +451,9 @@ namespace BZROpenShim
             {
                 savedCloseSq = *reinterpret_cast<float*>(
                     taskBytes + kAttackTaskCloseSqOffset);
-                *reinterpret_cast<float*>(taskBytes + kAttackTaskCloseSqOffset) =
-                    movementCloseSq;
+                if (writeCloseSq)
+                    *reinterpret_cast<float*>(taskBytes + kAttackTaskCloseSqOffset) =
+                        movementCloseSq;
                 *reinterpret_cast<int*>(taskBytes + kAttackTaskCurStateOffset) =
                     kAttackTaskFiringState;
                 *reinterpret_cast<int*>(taskBytes + kAttackTaskNextStateOffset) =
@@ -465,14 +467,16 @@ namespace BZROpenShim
         }
 
         static bool TryRestoreAttackTaskFiringOverride(uint8_t* taskBytes,
-                                                       float savedCloseSq)
+                                                       float savedCloseSq,
+                                                       bool wroteCloseSq)
         {
             if (!taskBytes)
                 return false;
             __try
             {
-                *reinterpret_cast<float*>(taskBytes + kAttackTaskCloseSqOffset) =
-                    savedCloseSq;
+                if (wroteCloseSq)
+                    *reinterpret_cast<float*>(taskBytes + kAttackTaskCloseSqOffset) =
+                        savedCloseSq;
                 *reinterpret_cast<int*>(taskBytes + kAttackTaskNextStateOffset) =
                     kAttackTaskFiringState;
                 return true;
@@ -768,6 +772,65 @@ namespace BZROpenShim
                 Log(L"[LEGACY] stand call site 0x%08X did not match; stand keeps the Redux back-off\n",
                     standSite + 3u);
             }
+        }
+
+        // Kite movement override, scoped to UnitTask::DoBlast. closeSq (+0x9C)
+        // is read by DoBlast (back away while targetDistSq < closeSq) and by
+        // UpdateWeapon in DoState's epilog, where a cannon-class weapon holds
+        // fire while targetDistSq < closeSq * hysteresis. Writing the kite
+        // range into closeSq for the whole DoState therefore made kiting craft
+        // (bombers) reverse without firing. Both DoBlast call sites in
+        // DoState are redirected here; the kite path names its task and the
+        // movement closeSq, and only DoBlast sees the larger value.
+        using FnUnitTaskDoBlast = void(__thiscall*)(void* task);
+        static FnUnitTaskDoBlast g_BzrFn_UnitTaskDoBlast = nullptr;
+        static bool g_KiteBlastScoped = false; // both call sites route through the hook
+        static void* g_KiteBlastTask = nullptr;
+        static float g_KiteBlastCloseSq = 0.0f;
+
+        static void __fastcall AttackTaskDoBlastSiteHook(void* task)
+        {
+            if (task != g_KiteBlastTask)
+            {
+                g_BzrFn_UnitTaskDoBlast(task);
+                return;
+            }
+            auto* closeSq = reinterpret_cast<float*>(
+                static_cast<uint8_t*>(task) + kAttackTaskCloseSqOffset);
+            const float savedCloseSq = *closeSq;
+            *closeSq = g_KiteBlastCloseSq;
+            g_BzrFn_UnitTaskDoBlast(task);
+            *closeSq = savedCloseSq;
+        }
+
+        static void InstallKiteBlastSiteHook()
+        {
+            uint32_t doBlast = 0, blastSite1 = 0, blastSite2 = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "UnitTaskDoBlast", &doBlast },
+                { "AttackTaskDoBlastCall1", &blastSite1 },
+                { "AttackTaskDoBlastCall2", &blastSite2 },
+            };
+            if (!HookEngine::BindEngineRows("Kite blast", rows))
+                return;
+            // Each row starts at "mov ecx,[ebp-4]"; the call is 3 bytes in.
+            g_BzrFn_UnitTaskDoBlast = reinterpret_cast<FnUnitTaskDoBlast>(doBlast);
+            const uintptr_t hook = reinterpret_cast<uintptr_t>(&AttackTaskDoBlastSiteHook);
+            if (!RedirectCallTarget(blastSite1 + 3u, doBlast, hook))
+            {
+                Log(L"[AIKITE] blast call site 0x%08X did not match; kiting keeps the whole-DoState closeSq override\n",
+                    blastSite1 + 3u);
+                return;
+            }
+            if (!RedirectCallTarget(blastSite2 + 3u, doBlast, hook))
+            {
+                // Site 1 already routes through the hook, which passes other
+                // tasks straight through; keep it and fall back for kiting.
+                Log(L"[AIKITE] blast call site 0x%08X did not match; kiting keeps the whole-DoState closeSq override\n",
+                    blastSite2 + 3u);
+                return;
+            }
+            g_KiteBlastScoped = true;
         }
 
         // 1.4 flee (FUN_0040cde0 case 9) holds fire and has no timer: it
@@ -1122,6 +1185,7 @@ namespace BZROpenShim
                 state.retreating = false;
 
             bool applied = false;
+            bool scopedToBlast = false;
             bool currentLos = false;
             bool reverseLos = true;
             bool lateralLos = false;
@@ -1192,19 +1256,27 @@ namespace BZROpenShim
                     movementCloseSq = reverseLos
                         ? tuning.kiteDesiredRange * tuning.kiteDesiredRange
                         : 0.0f;
+                    scopedToBlast = g_KiteBlastScoped;
                     applied = TryApplyAttackTaskFiringOverride(
-                        taskBytes, movementCloseSq, savedCloseSq);
+                        taskBytes, movementCloseSq, savedCloseSq, !scopedToBlast);
                 }
             }
 
+            // With the DoBlast site hook, only DoBlast sees the kite closeSq;
+            // UpdateWeapon keeps the stock closeSq, so the craft fires while
+            // it backs away.
+            if (applied && scopedToBlast)
+            {
+                g_KiteBlastTask = taskPtr;
+                g_KiteBlastCloseSq = movementCloseSq;
+            }
             CallStockAttackTaskDoState(taskPtr);
+            g_KiteBlastTask = nullptr;
 
             if (applied)
             {
-                // The temporary closeSq is a movement potential only. Fire
-                // permission remains governed by rangeSq + stock AbleToHit.
                 const bool restored = TryRestoreAttackTaskFiringOverride(
-                    taskBytes, savedCloseSq);
+                    taskBytes, savedCloseSq, !scopedToBlast);
 
                 // Preserve the stock terrain/obstacle stop: only add the
                 // lateral component when DoBlast produced movement of its own
@@ -1345,6 +1417,7 @@ namespace BZROpenShim
             if (g_AttackTaskDoStateHookInstalled)
             {
                 InstallLegacyStandSiteHook();
+                InstallKiteBlastSiteHook();
                 g_AttackTaskProfileEnabled = EnvFlagEnabled("OPENSHIM_PROFILE_ATTACK_TASK");
                 Log(L"[AIKITE] Installed AttackTask::DoState hook entry=0x%08X trampoline=0x%08X terrainLos=0x%08X\n",
                     static_cast<uint32_t>(g_AttackTaskDoStateEntryAddr),
