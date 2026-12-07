@@ -116,6 +116,10 @@ HOOKS = [
      "shared GameObject CanCommand 0x004DBC80; RtsGunTowerOrders widens only TurretCraft (gun towers)"),
     ("TurretCraftGetCommand (RtsGunTowerOrders)", ("slot", "TurretCraftVtable", 13), [VT("TurretCraftVtable", 13)],
      "shared return-0 stub 0x00435A40; only TurretCraft (gun towers) answers Attack"),
+    ("WorkshopGoGEnsureItem (GogWorkshopAutoDownload)", "WorkshopGoGEnsureItem", [VT("WorkshopGoGVtable", 1)],
+     "only cWorkshopGoG's ensureItem stub is replaced on GOG builds; Steam uses cWorkshopSteam"),
+    ("WorkshopGoGIsReady (GogWorkshopAutoDownload)", "WorkshopGoGIsReady", [VT("WorkshopGoGVtable", 3)],
+     "shared return-1 stub 0x00461C90; only cWorkshopGoG's isReady slot is replaced on GOG builds"),
 ]
 
 

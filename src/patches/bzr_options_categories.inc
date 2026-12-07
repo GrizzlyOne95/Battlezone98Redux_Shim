@@ -112,7 +112,7 @@ static const char* const kShimCategoryNetwork[] = {
     "Map Letter Jump", "Block Free Camera", kShimRowLobby, kShimRowBans };
 static const char* const kShimCategoryLobby[] = {
     "Map Filters+", "Lobby Ban Button", "Lobby Readouts", "Lobby Briefing", "Persistent Mutes",
-    "MP Setup Screen" };
+    "MP Setup Screen", "Workshop Auto-Download" };
 static const char* const kShimCategorySystem[] = {
     kShimRowUpdateCheck, "Auto-Install", "Skip Launcher", "Career Stats", "Reset Career", "Reset to Stock",
     "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Map Mode Colors", "Briefing Pages", "Database",

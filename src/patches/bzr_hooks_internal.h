@@ -2588,6 +2588,9 @@ namespace BZROpenShim
 
         // --- Workshop map download in the MP lobby (lobby_workshop_download.cpp) ---
         void InstallLobbyWorkshopDownloadIfPossible();
+        // --- GOG Steam Workshop auto-download (gog_workshop_download.cpp) ---
+        void InstallGogWorkshopDownloadIfPossible();
+        void ShutdownGogWorkshopDownload();
         // Guest net-info "Map:" line: Ready, Downloading N%, Missing, or "-" before the map check.
         std::string FormatLobbyWorkshopMapLine();
         // --- SeismicWave extent clamp (seismic_wave_extent_clamp.cpp) --------

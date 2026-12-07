@@ -29,6 +29,7 @@
 // Display aid: the guest's lobby net-info panel gets a "Map:" line (Ready,
 // Downloading N%, Missing) refreshed when it changes.
 #include "bzr_hooks.h"
+#include "gog_workshop_download.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -279,7 +280,11 @@ namespace BZROpenShim
 
                 uint32_t state = 0;
                 if (!QueryItemState(item, state))
+                {
+                    g_ItemBusy = IsGogWorkshopItemBusy(item);
+                    g_DownloadPercent = -1;
                     return;
+                }
                 if (state != g_LastState)
                 {
                     char before[64] = "none";
