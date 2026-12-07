@@ -199,13 +199,35 @@ float shadow_depth_bias(float NdotL)
 }
 
 #if OSE_ENHANCED_PSSM_V2_ACTIVE
+// Hardware comparison sampler (s15) + magic flag (t31) bound by OpenShim
+// (dx11_enhanced_shadow_pcf.cpp) during the DX11 Enhanced scene pass.
+// Unbound t31 reads 0, failing closed to the manual 9-tap PCF kernel below.
+#define OSE_SHADOW_CMP_MAGIC 4097.5
+Texture2D<float> oseShadowCmpFlag : register(t31);
+SamplerComparisonState oseShadowCmpSam : register(s15);
+
+float PCF_VogelDiskCmp(
+    in Texture2D map,
+    in float2 uv,
+    in float ref,
+    in float2 invMapSize,
+    in float2 screenPos)
+{
+    float angle = 6.2831853 * frac(52.9829189 * frac(dot(screenPos, float2(0.06711056, 0.00583715))));
+    float sum = 0.0;
+    [unroll] for (int i = 0; i < 8; ++i)
+    {
+        float r = sqrt((float(i) + 0.5) * 0.125) * 1.85;
+        float theta = float(i) * 2.39996323 + angle;
+        float2 offset = float2(cos(theta), sin(theta)) * (r * invMapSize);
+        sum += map.SampleCmpLevelZero(oseShadowCmpSam, uv + offset, ref);
+    }
+    return sum * 0.125;
+}
+
 // One bilinear-weighted depth comparison, done by hand: the four texels around
 // uv are compared (lit when ref <= stored, as in the legacy filter) and the
-// results are blended. The shadow maps are sampled with an ordinary sampler.
-// Hardware comparison samplers (compare_test on) did not take effect through
-// these passes, so SampleCmp returned lit everywhere and Enhanced receivers
-// showed no shadows. Ground behind the cascade's far plane has ref clamped to
-// 1.0, which only an occluder's stored depth (< 1) can shadow.
+// results are blended. Used as the fail-closed fallback when s15/t31 are not bound.
 float PCF_CompareBilinear(
     in Texture2D map,
     in SamplerState sam,
@@ -229,7 +251,8 @@ float PCF_Filter(
     in SamplerState sam,
     in float4 uv,
     in float2 invMapSize,
-    in float depthBias)
+    in float depthBias,
+    in float2 screenPos)
 {
     if (abs(uv.w) <= 1e-6)
         return 1.0;
@@ -242,7 +265,12 @@ float PCF_Filter(
 
 #if defined(PCF_SIZE) && PCF_SIZE == 1
     return step(uv.z, map.SampleLevel(sam, uv.xy, 0).x);
-#elif defined(PCF_SIZE) && PCF_SIZE < 4
+#else
+    [branch] if (abs(oseShadowCmpFlag.Load(int3(0, 0, 0)) - OSE_SHADOW_CMP_MAGIC) <= 0.01)
+    {
+        return PCF_VogelDiskCmp(map, uv.xy, uv.z, invMapSize, screenPos);
+    }
+#if defined(PCF_SIZE) && PCF_SIZE < 4
     // At PCF_SIZE=3, these nine depths are shared by the four bilinear taps.
     // Loading the union once preserves their weighting without duplicate reads.
     float2 pixel = uv.xy / invMapSize - float2(float(PCF_SIZE - 1) * 0.5, float(PCF_SIZE - 1) * 0.5);
@@ -284,6 +312,7 @@ float PCF_Filter(
     result += PCF_CompareBilinear(map, sam, uv.xy + float2(-halfTexel.x,  halfTexel.y), uv.z, invMapSize);
     result += PCF_CompareBilinear(map, sam, uv.xy + float2( halfTexel.x,  halfTexel.y), uv.z, invMapSize);
     return result * 0.25;
+#endif
 #endif
 }
 #else
@@ -1580,6 +1609,9 @@ void terrain_fragment(
 #endif
 #endif
 
+#if OSE_ENHANCED_PSSM_V2_ACTIVE
+    in float4 vScreenPos : SV_POSITION,
+#endif
     out float4 oColor : SV_TARGET
 #if defined(LOGDEPTH_ENABLE)
     , out float oDepth : SV_DEPTH
@@ -1625,29 +1657,29 @@ void terrain_fragment(
 
     [branch] if (vDepth < split1 - blendWidth)
     {
-        shadow = PCF_Filter(shadowMap1, shadowSam1, vLightSpacePos1, invShadowMapSize1.xy, shadowBias);
+        shadow = PCF_Filter(shadowMap1, shadowSam1, vLightSpacePos1, invShadowMapSize1.xy, shadowBias, vScreenPos.xy);
     }
     else if (vDepth <= split1 + blendWidth)
     {
-        float shadow1 = PCF_Filter(shadowMap1, shadowSam1, vLightSpacePos1, invShadowMapSize1.xy, shadowBias);
-        float shadow2 = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias);
+        float shadow1 = PCF_Filter(shadowMap1, shadowSam1, vLightSpacePos1, invShadowMapSize1.xy, shadowBias, vScreenPos.xy);
+        float shadow2 = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias, vScreenPos.xy);
         float blend = smoothstep(split1 - blendWidth, split1 + blendWidth, vDepth);
         shadow = lerp(shadow1, shadow2, blend);
     }
     else if (vDepth < split2 - blendWidth)
     {
-        shadow = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias);
+        shadow = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias, vScreenPos.xy);
     }
     else if (vDepth <= split2 + blendWidth)
     {
-        float shadow2 = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias);
-        float shadow3 = PCF_Filter(shadowMap3, shadowSam3, vLightSpacePos3, invShadowMapSize3.xy, shadowBias);
+        float shadow2 = PCF_Filter(shadowMap2, shadowSam2, vLightSpacePos2, invShadowMapSize2.xy, shadowBias, vScreenPos.xy);
+        float shadow3 = PCF_Filter(shadowMap3, shadowSam3, vLightSpacePos3, invShadowMapSize3.xy, shadowBias, vScreenPos.xy);
         float blend = smoothstep(split2 - blendWidth, split2 + blendWidth, vDepth);
         shadow = lerp(shadow2, shadow3, blend);
     }
     else if (vDepth <= splitEnd)
     {
-        shadow = PCF_Filter(shadowMap3, shadowSam3, vLightSpacePos3, invShadowMapSize3.xy, shadowBias);
+        shadow = PCF_Filter(shadowMap3, shadowSam3, vLightSpacePos3, invShadowMapSize3.xy, shadowBias, vScreenPos.xy);
         float fadeStart = max(split2 + blendWidth, splitEnd - OSE_PSSM_FAR_FADE_WIDTH);
         float farFade = smoothstep(fadeStart, splitEnd, vDepth);
         shadow = lerp(shadow, 1.0, farFade);

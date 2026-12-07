@@ -320,6 +320,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_refraction.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
     <ClCompile Include="src\patches\dx11_ssao.cpp" />
+    <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
@@ -621,6 +622,7 @@
     <ClInclude Include="include\dx11_enhanced_refraction_resources.h" />
     <ClInclude Include="include\dx11_ssao.h" />
     <ClInclude Include="include\dx11_ssao_policy.h" />
+    <ClInclude Include="include\dx11_enhanced_shadow_pcf.h" />
     <ClInclude Include="include\dx11_cinematic_look.h" />
     <ClInclude Include="include\dx11_cinematic_look_policy.h" />
     <ClInclude Include="include\options_ui_l10n.h" />

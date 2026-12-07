@@ -29,6 +29,7 @@
 #include "local_damage.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
+#include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
@@ -2009,6 +2010,7 @@ namespace BZROpenShim
         // Arms the opt-in last-frame SSAO scene listener once per SceneManager;
         // one branch when [DX11Enhanced] ScreenSpaceAO is off.
         Dx11SsaoRenderFrameTick();
+        Dx11EnhancedShadowPcfRenderFrameTick();
         // Arms the opt-in cinematic look scene listener and picks the world
         // grade; one branch when [DX11Enhanced] CinematicLook is off.
         Dx11CinematicLookRenderFrameTick();
