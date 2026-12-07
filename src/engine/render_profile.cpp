@@ -163,6 +163,100 @@ namespace BZROpenShim::RenderProfiles
         return suppressedByRetro ? GlowAction::Restore : GlowAction::LeaveAlone;
     }
 
+    float ParseTrnFogBreak(std::string_view trnText)
+    {
+        auto trim = [](std::string_view s) -> std::string_view {
+            while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+                s.remove_prefix(1);
+            while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
+                s.remove_suffix(1);
+            return s;
+        };
+        auto iequals = [](std::string_view a, std::string_view b) -> bool {
+            if (a.size() != b.size())
+                return false;
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                unsigned char ca = static_cast<unsigned char>(a[i]);
+                unsigned char cb = static_cast<unsigned char>(b[i]);
+                if (ca >= 'A' && ca <= 'Z') ca = static_cast<unsigned char>(ca - 'A' + 'a');
+                if (cb >= 'A' && cb <= 'Z') cb = static_cast<unsigned char>(cb - 'A' + 'a');
+                if (ca != cb)
+                    return false;
+            }
+            return true;
+        };
+
+        bool inNormalView = false;
+        size_t pos = 0;
+        while (pos < trnText.size())
+        {
+            size_t nl = trnText.find('\n', pos);
+            std::string_view line = (nl == std::string_view::npos)
+                ? trnText.substr(pos)
+                : trnText.substr(pos, nl - pos);
+            pos = (nl == std::string_view::npos) ? trnText.size() : (nl + 1);
+
+            // Strip ; or // comments.
+            if (const size_t semi = line.find(';'); semi != std::string_view::npos)
+                line = line.substr(0, semi);
+            if (const size_t slash = line.find("//"); slash != std::string_view::npos)
+                line = line.substr(0, slash);
+            line = trim(line);
+            if (line.empty())
+                continue;
+
+            if (line.front() == '[' && line.back() == ']')
+            {
+                std::string_view section = trim(line.substr(1, line.size() - 2));
+                inNormalView = iequals(section, "NormalView");
+                continue;
+            }
+            if (!inNormalView)
+                continue;
+
+            const size_t eq = line.find('=');
+            if (eq == std::string_view::npos)
+                continue;
+            std::string_view key = trim(line.substr(0, eq));
+            if (!iequals(key, "FogBreak"))
+                continue;
+
+            std::string_view val = trim(line.substr(eq + 1));
+            if (val.empty())
+                break;
+
+            int sign = 1;
+            size_t idx = 0;
+            if (val[0] == '-')
+            {
+                sign = -1;
+                idx = 1;
+            }
+            else if (val[0] == '+')
+            {
+                idx = 1;
+            }
+            if (idx >= val.size() || val[idx] < '0' || val[idx] > '9')
+                break;
+
+            long parsed = 0;
+            while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
+            {
+                if (parsed < 100000L)
+                    parsed = parsed * 10L + (val[idx] - '0');
+                ++idx;
+            }
+            float fogBreak = static_cast<float>(sign * parsed) * 0.01f;
+            if (fogBreak < 0.01f)
+                fogBreak = 0.01f;
+            if (fogBreak > 0.99f)
+                fogBreak = 0.99f;
+            return fogBreak;
+        }
+        return 0.50f;
+    }
+
     uint32_t CapabilitiesForBackend(ActiveBackend backend)
     {
         // Both backends carry the distance-faded normal-map sharpening and the

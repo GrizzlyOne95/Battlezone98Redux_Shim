@@ -234,6 +234,11 @@ namespace BZROpenShim::RenderProfiles
     };
     GlowAction DecideGlowCompositor(Profile effective, bool suppressedByRetro);
 
+    // Parses [NormalView] FogBreak (integer percentage, default 50 -> 0.50,
+    // clamped to [0.01, 0.99] per BZ 1.5 ReadTerrainIni) from TRN text for
+    // Retro's InitFogTable piecewise-linear fog curve.
+    float ParseTrnFogBreak(std::string_view trnText);
+
     // --- stable companion-DLL ABI ------------------------------------------
     //
     // Mirrored independently by ExtraUtilities' src/OpenShimBridge.h; do not

@@ -372,13 +372,14 @@ float luminance_legacy(float3 c)
 
 #if defined(OG_RETRO_MODE)
 // Retro reproduces Battlezone 1.5's D3D object lighting, read from the 1.5.2
-// decompile (Apply_Simple_Light_Model): a grey per-vertex luma of
-// CarAmbient + (1 - CarAmbient) * N.L, where N.L at or below 0.01 counts as
-// unlit and CarAmbient never drops below inShadow (56/255). The light is white
-// and nothing else is added: no specular, normal or emissive maps and no cast
-// shadows. Redux feeds the same TRN values to Ogre (ambient = Sun_Ambient,
-// default CarAmbient; sun = Sun_Diffuse, default 1 - CarAmbient), so the scene
-// colours are reduced to their luminance here.
+// decompile (ReadTerrainIni, ComputeRenderQuality, Apply_Simple_Light_Model):
+// a grey per-vertex luma of effAmbient + (1 - effAmbient) * N.L, where
+// effAmbient = max(CarAmbient, inShadow 56/255) before (1 - effAmbient) is
+// computed, N.L at or below 0.01 counts as unlit, and entities in shadow drop
+// to effAmbient (ShadowLuma = CarAmbient on all stock TRNs). The light is white
+// with no specular, normal, or emissive maps. Redux feeds unclamped Sun_Ambient
+// (default CarAmbient) and Sun_Diffuse (default 1 - CarAmbient), so we cap the
+// total at 1.0 and clamp ambient before deriving the sun term.
 static const float OG15_LUMA_FLOOR = 56.0 / 255.0;
 static const float OG15_NDOTL_CUTOFF = 0.01;
 
@@ -390,10 +391,23 @@ float og15_ndotl(float3 interpolatedNormal, float3 toLight)
     return (ndl > OG15_NDOTL_CUTOFF) ? ndl : 0.0;
 }
 
-float3 og15_object_light(float3 ambient, float sunTerm)
+float3 og15_object_light(float3 ambient, float3 sun, float ndl, float castShadow)
 {
-    float luma = max(luminance_legacy(ambient), OG15_LUMA_FLOOR) + sunTerm;
-    return saturate(luma).xxx;
+    float rawAmb = luminance_legacy(ambient);
+    float rawSun = luminance_legacy(sun);
+    float total = min(rawAmb + rawSun, 1.0);
+    float effAmb = max(rawAmb, OG15_LUMA_FLOOR);
+    float effSun = max(total - effAmb, 0.0);
+    return saturate(effAmb + effSun * ndl * castShadow).xxx;
+}
+
+// BZ 1.5 InitFogTable piecewise-linear FogBreak curve (0.5 = linear).
+float og15_fog_factor(float linearFog, float fogBreak)
+{
+    float t = saturate(linearFog);
+    float b = clamp(fogBreak, 0.01, 0.99);
+    float k = b / (1.0 - b);
+    return (t < b) ? (t / k) : ((t - (1.0 - 1.0 / k)) * k);
 }
 #endif
 
@@ -1422,6 +1436,18 @@ void base_fragment(
 #endif
 #endif
 #if defined(SHADOWRECEIVER)
+#if defined(OG_RETRO_MODE)
+    // The og- object passes carry only a diffuse map, so their shadow maps sit
+    // in texture units 1-3 (matching inverse_texture_size 1-3 and GLSL).
+    uniform Texture2D shadowMap1 : register(t1),
+    uniform SamplerState shadowSam1 : register(s1),
+#if defined(PSSM_ENABLED)
+    uniform Texture2D shadowMap2 : register(t2),
+    uniform SamplerState shadowSam2 : register(s2),
+    uniform Texture2D shadowMap3 : register(t3),
+    uniform SamplerState shadowSam3 : register(s3),
+#endif
+#else
     uniform Texture2D shadowMap1 : register(t4),
     uniform SamplerState shadowSam1 : register(s4),
 #if defined(PSSM_ENABLED)
@@ -1429,6 +1455,7 @@ void base_fragment(
     uniform SamplerState shadowSam2 : register(s5),
     uniform Texture2D shadowMap3 : register(t6),
     uniform SamplerState shadowSam3 : register(s6),
+#endif
 #endif
 
     uniform float4 invShadowMapSize1,
@@ -1508,6 +1535,13 @@ void base_fragment(
     uniform float4 diffuseColor,
 #if defined(TEAM_PAINT_ENABLED)
     uniform float4 teamPaint,
+#endif
+#if defined(OG_RETRO_MODE)
+    uniform float ogFogBreak,
+#if defined(VERTEX_LIGHTING)
+    // Recovers N.L from the vertex result; bound by the OG Lowest programs.
+    uniform float4 lightDiffuse[MAX_LIGHTS],
+#endif
 #endif
 
 #if !defined(VERTEX_LIGHTING)
@@ -1650,8 +1684,9 @@ void base_fragment(
 #endif
     }
 #if defined(OG_RETRO_MODE)
-    // 1.5 never shadowed objects per pixel.
-    shadow = 1.0;
+    // 1.5 dropped entities standing in terrain/building shadow to ShadowLuma
+    // (= CarAmbient). Keep raw filtered shadow so og15_object_light attenuates
+    // the sun term down to effAmb.
 #elif defined(ENHANCED_MODE) && defined(IBL_ENABLED)
     // With IBL irradiance filling shadowed surfaces, keep only a minimal floor
     // so cast shadows hold crisp contrast without 22% direct sun/specular leak.
@@ -1667,11 +1702,22 @@ void base_fragment(
     float snowCover = 0.0;
 #endif
 
+#if defined(OG_RETRO_MODE)
+#if defined(SHADOWRECEIVER)
+    float og15CastShadow = shadow;
+#else
+    float og15CastShadow = 1.0;
+#endif
+#endif
+
 #if defined(VERTEX_LIGHTING)
 
 #if defined(OG_RETRO_MODE)
-    // The shared vertex program already wrote sun * max(N.L, 0) per vertex.
-    float3 lightResult = og15_object_light(sceneAmbient.xyz, luminance_legacy(vLightResult));
+    // The shared vertex program wrote sun * max(N.L, 0); divide the sun back out.
+    float og15Sun = luminance_legacy(lightDiffuse[0].xyz);
+    float og15Ndl = (og15Sun > 1e-4) ? luminance_legacy(vLightResult) / og15Sun : 0.0;
+    og15Ndl = (og15Ndl > OG15_NDOTL_CUTOFF) ? og15Ndl : 0.0;
+    float3 lightResult = og15_object_light(sceneAmbient.xyz, lightDiffuse[0].xyz, og15Ndl, og15CastShadow);
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
     float3 specularResult = float3(0.0, 0.0, 0.0);
 #endif
@@ -1816,13 +1862,15 @@ void base_fragment(
     float3 eyeDir = safe_normalize(-viewPos);
 
 #if defined(OG_RETRO_MODE)
-    float sunTerm = 0.0;
+    float og15Ndl = 0.0;
+    float3 og15SunColour = float3(0.0, 0.0, 0.0);
     if (lightCount > 0.0)
     {
         float3 toSun = safe_normalize(lightPosition[0].xyz - (viewPos * lightPosition[0].w));
-        sunTerm = luminance_legacy(lightDiffuse[0].xyz) * og15_ndotl(safe_normalize(vViewNormal), toSun);
+        og15Ndl = og15_ndotl(safe_normalize(vViewNormal), toSun);
+        og15SunColour = lightDiffuse[0].xyz;
     }
-    float3 lightResult = og15_object_light(sceneAmbient.xyz, sunTerm);
+    float3 lightResult = og15_object_light(sceneAmbient.xyz, og15SunColour, og15Ndl, og15CastShadow);
 #elif defined(IBL_ENABLED)
     // Keep a small amount of the legacy flat ambient as a safety floor while the
     // directional irradiance cubemap becomes the primary ambient source.
@@ -2215,6 +2263,9 @@ void base_fragment(
     oColor.xyz += emissiveContribution;
 #endif
     float fogValue = saturate((vDepth - fogParams.y) * fogParams.w);
+#if defined(OG_RETRO_MODE)
+    fogValue = og15_fog_factor(fogValue, ogFogBreak);
+#endif
     oColor.xyz = lerp(oColor.xyz, fogColour.xyz, fogValue);
 #endif
 

@@ -138,10 +138,23 @@ float og15_ndotl(in vec3 interpolatedNormal, in vec3 toLight)
 	return (ndl > OG15_NDOTL_CUTOFF) ? ndl : 0.0;
 }
 
-vec3 og15_object_light(in vec3 ambient, in float sunTerm)
+vec3 og15_object_light(in vec3 ambient, in vec3 sun, in float ndl, in float castShadow)
 {
-	float luma = max(og15_luma(ambient), OG15_LUMA_FLOOR) + sunTerm;
-	return vec3(clamp(luma, 0.0, 1.0));
+	float rawAmb = og15_luma(ambient);
+	float rawSun = og15_luma(sun);
+	float total = min(rawAmb + rawSun, 1.0);
+	float effAmb = max(rawAmb, OG15_LUMA_FLOOR);
+	float effSun = max(total - effAmb, 0.0);
+	return vec3(clamp(effAmb + effSun * ndl * castShadow, 0.0, 1.0));
+}
+
+// BZ 1.5 InitFogTable piecewise-linear FogBreak curve (0.5 = linear).
+float og15_fog_factor(in float linearFog, in float fogBreak)
+{
+	float t = clamp(linearFog, 0.0, 1.0);
+	float b = clamp(fogBreak, 0.01, 0.99);
+	float k = b / (1.0 - b);
+	return (t < b) ? (t / k) : ((t - (1.0 - 1.0 / k)) * k);
 }
 #endif
 
@@ -172,6 +185,13 @@ void ComputeSpotlightTerms(
 
 uniform vec4 sceneAmbient;
 uniform vec4 diffuseColor;
+#if defined(OG_RETRO_MODE)
+uniform float ogFogBreak;
+#if defined(VERTEX_LIGHTING)
+// Recovers N.L from the vertex result; bound by the OG Lowest programs.
+uniform vec4 lightDiffuse[MAX_LIGHTS];
+#endif
+#endif
 #if !defined(VERTEX_LIGHTING)
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
 uniform float materialShininess;
@@ -239,8 +259,9 @@ void main()
 	}
 #endif
 #if defined(OG_RETRO_MODE)
-	// 1.5 never shadowed objects per pixel.
-	shadow = 1.0;
+	// 1.5 dropped entities standing in terrain/building shadow to ShadowLuma
+	// (= CarAmbient). Keep raw filtered shadow so og15_object_light attenuates
+	// the sun term down to effAmb.
 #elif defined(ENHANCED_MODE)
 	// deeper shadow floor gives enhanced mode more contact grounding
 	shadow = shadow * 0.78 + 0.22;
@@ -249,12 +270,23 @@ void main()
 #endif
 #endif
 
+#if defined(OG_RETRO_MODE)
+#if defined(SHADOWRECEIVER)
+	float og15CastShadow = shadow;
+#else
+	float og15CastShadow = 1.0;
+#endif
+#endif
+
 #if defined(VERTEX_LIGHTING)
 
 	// combine ambient and shadowed light result
 #if defined(OG_RETRO_MODE)
-	// The shared vertex program already wrote sun * max(N.L, 0) per vertex.
-	vec3 lightResult = og15_object_light(sceneAmbient.xyz, og15_luma(vLightResult));
+	// The shared vertex program wrote sun * max(N.L, 0); divide the sun back out.
+	float og15Sun = og15_luma(lightDiffuse[0].xyz);
+	float og15Ndl = (og15Sun > 1e-4) ? og15_luma(vLightResult) / og15Sun : 0.0;
+	og15Ndl = (og15Ndl > OG15_NDOTL_CUTOFF) ? og15Ndl : 0.0;
+	vec3 lightResult = og15_object_light(sceneAmbient.xyz, lightDiffuse[0].xyz, og15Ndl, og15CastShadow);
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
 	vec3 specularResult = vec3(0.0, 0.0, 0.0);
 #endif
@@ -320,13 +352,15 @@ void main()
 
 	// start with ambient light and no specular
 #if defined(OG_RETRO_MODE)
-	float sunTerm = 0.0;
+	float og15Ndl = 0.0;
+	vec3 og15SunColour = vec3(0.0, 0.0, 0.0);
 	if (lightCount > 0.0)
 	{
 		vec3 toSun = safe_normalize(lightPosition[0].xyz - (viewPos * lightPosition[0].w));
-		sunTerm = og15_luma(lightDiffuse[0].xyz) * og15_ndotl(safe_normalize(vViewNormal), toSun);
+		og15Ndl = og15_ndotl(safe_normalize(vViewNormal), toSun);
+		og15SunColour = lightDiffuse[0].xyz;
 	}
-	vec3 lightResult = og15_object_light(sceneAmbient.xyz, sunTerm);
+	vec3 lightResult = og15_object_light(sceneAmbient.xyz, og15SunColour, og15Ndl, og15CastShadow);
 #else
 	vec3 lightResult = sceneAmbient.xyz;
 #endif
@@ -470,6 +504,9 @@ void main()
 
 	// fog
 	float fogValue = clamp((vDepth - fogParams.y) * fogParams.w, 0.0, 1.0);
+#if defined(OG_RETRO_MODE)
+	fogValue = og15_fog_factor(fogValue, ogFogBreak);
+#endif
 	oColor.xyz = mix(oColor.xyz, fogColour.xyz, fogValue);
 
 	// output alpha

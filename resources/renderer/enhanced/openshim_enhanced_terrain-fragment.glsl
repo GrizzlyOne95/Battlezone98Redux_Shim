@@ -127,8 +127,17 @@ float og15_luma(in vec3 c)
 
 vec3 og15_terrain_light(in vec3 ambient, in vec3 sun, in float ndl, in float castShadow)
 {
-	float total = og15_luma(ambient) + og15_luma(sun);
+	float total = min(og15_luma(ambient) + og15_luma(sun), 1.0);
 	return vec3(clamp(max(total * max(ndl, 0.0) * castShadow, OG15_LUMA_FLOOR), 0.0, 1.0));
+}
+
+// BZ 1.5 InitFogTable piecewise-linear FogBreak curve (0.5 = linear).
+float og15_fog_factor(in float linearFog, in float fogBreak)
+{
+	float t = clamp(linearFog, 0.0, 1.0);
+	float b = clamp(fogBreak, 0.01, 0.99);
+	float k = b / (1.0 - b);
+	return (t < b) ? (t / k) : ((t - (1.0 - 1.0 / k)) * k);
 }
 #endif
 
@@ -158,9 +167,12 @@ void ComputeSpotlightTerms(
 }
 
 uniform vec4 sceneAmbient;
-#if defined(VERTEX_LIGHTING) && defined(OG_RETRO_MODE)
+#if defined(OG_RETRO_MODE)
+uniform float ogFogBreak;
+#if defined(VERTEX_LIGHTING)
 // Recovers N.L from the vertex result; bound by the OG Lowest programs.
 uniform vec4 lightDiffuse[MAX_LIGHTS];
+#endif
 #endif
 #if !defined(VERTEX_LIGHTING)
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
@@ -473,7 +485,16 @@ void main()
 #endif
 
 	// fog
+#if defined(OG_RETRO_MODE)
+#if !defined(VERTEX_LIGHTING)
+	float fogDist = vDepth + abs(viewPos.x) * 0.5;
+#else
+	float fogDist = vDepth;
+#endif
+	float fogValue = og15_fog_factor(clamp((fogDist - fogParams.y) * fogParams.w, 0.0, 1.0), ogFogBreak);
+#else
 	float fogValue = clamp((vDepth - fogParams.y) * fogParams.w, 0.0, 1.0);
+#endif
 	oColor.xyz = mix(oColor.xyz, fogColour.xyz, fogValue);
 
 	// output alpha

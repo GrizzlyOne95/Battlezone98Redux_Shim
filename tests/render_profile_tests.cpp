@@ -342,6 +342,22 @@ void TestStableAbiRoundTrip()
     ExpectEq(Abi::kRequestStatusUnsupportedBuild, 3u, "unsupported-build frozen");
 }
 
+void TestParseTrnFogBreak()
+{
+    std::printf("TestParseTrnFogBreak\n");
+    auto nearEq = [](float a, float b) {
+        const float d = a - b;
+        return d > -1e-4f && d < 1e-4f;
+    };
+    Check(nearEq(ParseTrnFogBreak(""), 0.50f), "empty defaults to 0.50");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=30\n"), 0.30f), "venus 30 -> 0.30");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\r\n  fogbreak = 60 ; moon\r\n"), 0.60f), "case-insensitive + comment");
+    Check(nearEq(ParseTrnFogBreak("[Other]\nFogBreak=20\n[NormalView]\nFogStart=100\n"), 0.50f), "ignores other sections");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=0\n"), 0.01f), "clamps low to 0.01");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=100\n"), 0.99f), "clamps high to 0.99");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=-15\n"), 0.01f), "negative clamps to 0.01");
+}
+
 int main()
 {
     TestCleanReduxBaseline();
@@ -358,6 +374,7 @@ int main()
     TestSchemePolicyMapping();
     TestViewportReapplyFailsOpen();
     TestStableAbiRoundTrip();
+    TestParseTrnFogBreak();
 
     if (OpenShimTest::FailureCount() != 0)
     {

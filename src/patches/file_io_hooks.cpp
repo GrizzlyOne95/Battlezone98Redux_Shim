@@ -11,6 +11,7 @@
 
 #include "bzn_load_trace.h"
 #include "fog_wake_feature.h"
+#include "render_profile_runtime.h"
 #include "bzn_save_path.h"
 #include "patcher.h"
 #include "hook_engine.h"
@@ -1022,6 +1023,7 @@ namespace BZROpenShim
                     (desiredAccess & (GENERIC_READ | FILE_READ_DATA | GENERIC_ALL)) != 0)
                 {
                     FogWakeNotifyTrnOpened(routedPath.c_str());
+                    RenderProfiles::NotifyRetroTrnOpened(routedPath.c_str());
                 }
                 BznLoadTraceOnOpen(routedPath.c_str(), desiredAccess);
 
@@ -1058,6 +1060,7 @@ namespace BZROpenShim
                     (desiredAccess & (GENERIC_READ | FILE_READ_DATA | GENERIC_ALL)) != 0)
                 {
                     FogWakeNotifyTrnOpened(wideRouted.c_str());
+                    RenderProfiles::NotifyRetroTrnOpened(wideRouted.c_str());
                 }
                 BznLoadTraceOnOpenA(routed ? routed : "", desiredAccess);
 

@@ -1,3 +1,10 @@
+//SHARED PARAMS
+
+shared_params OSE_RetroBaseParams
+{
+	shared_param_named ogFogBreak float 0.5
+}
+
 //VERTEX PROGRAMS
 
 
@@ -2366,7 +2373,9 @@ fragment_program OSE_BaseOGLowestNoShadow_fragment unified
 	delegate OSE_BaseOGLowestNoShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
+		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
@@ -2382,7 +2391,9 @@ fragment_program OSE_BaseOGLowestShadow_fragment unified
 	delegate OSE_BaseOGLowestShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
+		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
@@ -2399,7 +2410,9 @@ fragment_program OSE_BaseOGLowestPSSM_fragment unified
 	delegate OSE_BaseOGLowestPSSM_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
+		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
@@ -2419,6 +2432,7 @@ fragment_program OSE_BaseOGLowNoShadow_fragment unified
 	delegate OSE_BaseOGLowNoShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto lightPosition light_position_view_space_array 1
@@ -2438,6 +2452,7 @@ fragment_program OSE_BaseOGLowShadow_fragment unified
 	delegate OSE_BaseOGLowShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto lightPosition light_position_view_space_array 1
@@ -2445,7 +2460,7 @@ fragment_program OSE_BaseOGLowShadow_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
 		param_named transparency float 0.0
 	}
 }
@@ -2458,6 +2473,7 @@ fragment_program OSE_BaseOGLowPSSM_fragment unified
 	delegate OSE_BaseOGLowPSSM_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 1
 		param_named_auto lightPosition light_position_view_space_array 1
@@ -2465,9 +2481,9 @@ fragment_program OSE_BaseOGLowPSSM_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
-		param_named_auto invShadowMapSize2 inverse_texture_size 5
-		param_named_auto invShadowMapSize3 inverse_texture_size 6
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
+		param_named_auto invShadowMapSize2 inverse_texture_size 2
+		param_named_auto invShadowMapSize3 inverse_texture_size 3
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named transparency float 0.0
 	}
@@ -2481,6 +2497,7 @@ fragment_program OSE_BaseOGMediumNoShadow_fragment unified
 	delegate OSE_BaseOGMediumNoShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2500,6 +2517,7 @@ fragment_program OSE_BaseOGMediumShadow_fragment unified
 	delegate OSE_BaseOGMediumShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2507,7 +2525,7 @@ fragment_program OSE_BaseOGMediumShadow_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
 		param_named transparency float 0.0
 	}
 }
@@ -2520,6 +2538,7 @@ fragment_program OSE_BaseOGMediumPSSM_fragment unified
 	delegate OSE_BaseOGMediumPSSM_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2527,9 +2546,9 @@ fragment_program OSE_BaseOGMediumPSSM_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
-		param_named_auto invShadowMapSize2 inverse_texture_size 5
-		param_named_auto invShadowMapSize3 inverse_texture_size 6
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
+		param_named_auto invShadowMapSize2 inverse_texture_size 2
+		param_named_auto invShadowMapSize3 inverse_texture_size 3
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named transparency float 0.0
 	}
@@ -2543,6 +2562,7 @@ fragment_program OSE_BaseOGHighNoShadow_fragment unified
 	delegate OSE_BaseOGHighNoShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2562,6 +2582,7 @@ fragment_program OSE_BaseOGHighShadow_fragment unified
 	delegate OSE_BaseOGHighShadow_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2569,7 +2590,7 @@ fragment_program OSE_BaseOGHighShadow_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
 		param_named transparency float 0.0
 	}
 }
@@ -2582,6 +2603,7 @@ fragment_program OSE_BaseOGHighPSSM_fragment unified
 	delegate OSE_BaseOGHighPSSM_fragmentHLSL
 	default_params
 	{
+		shared_params_ref OSE_RetroBaseParams
 		param_named_auto sceneAmbient derived_ambient_light_colour
 		param_named_auto lightDiffuse derived_light_diffuse_colour_array 8
 		param_named_auto lightPosition light_position_view_space_array 8
@@ -2589,9 +2611,9 @@ fragment_program OSE_BaseOGHighPSSM_fragment unified
 		param_named_auto diffuseColor surface_diffuse_colour
 		param_named_auto fogColour fog_colour
 		param_named_auto fogParams fog_params
-		param_named_auto invShadowMapSize1 inverse_texture_size 4
-		param_named_auto invShadowMapSize2 inverse_texture_size 5
-		param_named_auto invShadowMapSize3 inverse_texture_size 6
+		param_named_auto invShadowMapSize1 inverse_texture_size 1
+		param_named_auto invShadowMapSize2 inverse_texture_size 2
+		param_named_auto invShadowMapSize3 inverse_texture_size 3
 		param_named pssmSplitPoints float4 0.1 16.0 64.0 256.0
 		param_named transparency float 0.0
 	}

@@ -451,8 +451,17 @@ static const float OG15_LUMA_FLOOR = 56.0 / 255.0;
 
 float3 og15_terrain_light(float3 ambient, float3 sun, float ndl, float castShadow)
 {
-    float total = luminance_legacy(ambient) + luminance_legacy(sun);
+    float total = min(luminance_legacy(ambient) + luminance_legacy(sun), 1.0);
     return saturate(max(total * max(ndl, 0.0) * castShadow, OG15_LUMA_FLOOR)).xxx;
+}
+
+// BZ 1.5 InitFogTable piecewise-linear FogBreak curve (0.5 = linear).
+float og15_fog_factor(float linearFog, float fogBreak)
+{
+    float t = saturate(linearFog);
+    float b = clamp(fogBreak, 0.01, 0.99);
+    float k = b / (1.0 - b);
+    return (t < b) ? (t / k) : ((t - (1.0 - 1.0 / k)) * k);
 }
 #endif
 
@@ -1588,9 +1597,12 @@ void terrain_fragment(
 
     uniform float4 sceneAmbient,
 
-#if defined(VERTEX_LIGHTING) && defined(OG_RETRO_MODE)
+#if defined(OG_RETRO_MODE)
+    uniform float ogFogBreak,
+#if defined(VERTEX_LIGHTING)
     // Recovers N.L from the vertex result; bound by the OG Lowest programs.
     uniform float4 lightDiffuse[MAX_LIGHTS],
+#endif
 #endif
 
 #if !defined(VERTEX_LIGHTING)
@@ -2567,7 +2579,17 @@ void terrain_fragment(
 #if defined(ENHANCED_MODE) && defined(EMISSIVEMAP_ENABLED)
     oColor.xyz += emissiveContribution;
 #endif
+#if defined(OG_RETRO_MODE)
+    // BZ 1.5 FogAndLumaLighting uses z + |x|/2 on terrain and InitFogTable's FogBreak curve.
+#if !defined(VERTEX_LIGHTING)
+    float fogDist = vDepth + abs(viewPos.x) * 0.5;
+#else
+    float fogDist = vDepth;
+#endif
+    float fogValue = og15_fog_factor(saturate((fogDist - fogParams.y) * fogParams.w), ogFogBreak);
+#else
     float fogValue = saturate((vDepth - fogParams.y) * fogParams.w);
+#endif
     oColor.xyz = lerp(oColor.xyz, fogColour.xyz, fogValue);
 #endif
 

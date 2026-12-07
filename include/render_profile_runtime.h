@@ -57,6 +57,11 @@ namespace BZROpenShim::RenderProfiles
     // lossless ini write (ShimSettingApplyGroup::RenderProfile).
     void ReloadRenderProfileConfig();
 
+    // Parses [NormalView] FogBreak from the opened .trn so Retro shaders can
+    // reproduce BZ 1.5's piecewise-linear InitFogTable fog curve. Safe from
+    // any thread (updates an atomic consumed on the render thread).
+    void NotifyRetroTrnOpened(const wchar_t* path);
+
     // Authoritative mission-lifecycle seam: clears any content override so it
     // cannot leak into unrelated subsequent content. Wired into
     // ResetMissionHookOverridesFromBridge(); also exported for companions.

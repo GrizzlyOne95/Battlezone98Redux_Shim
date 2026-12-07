@@ -4937,6 +4937,118 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
+        // Retro FogBreak state (parsed from [NormalView] FogBreak in the opened
+        // .trn; default 0.50 = linear, clamped 0.01..0.99 per BZ 1.5
+        // ReadTerrainIni). Updated on any thread, applied to Ogre's
+        // OSE_RetroBaseParams / OSE_RetroTerrainParams shared parameter sets on
+        // the engine thread.
+        std::atomic<float> s_retroFogBreak{0.50f};
+        std::atomic<uint32_t> s_retroFogBreakEpoch{1u};
+        uint32_t s_appliedRetroFogBreakEpoch = 0u;
+        bool s_glowSuppressedByRetro = false;
+
+        bool SetGlowCompositorEnabled(void* viewport, bool enabled);
+
+        using FnGpuProgramMgrSingletonPtr = void* (__cdecl*)();
+        using FnGpuProgramMgrGetSharedParams =
+            OgreSharedParams* (__thiscall*)(const void*, OgreSharedParams*, const std::string&);
+        using FnGpuSharedParamsGetFloatPtr = float* (__thiscall*)(void*, size_t);
+        using FnGpuSharedParamsMarkDirty = void(__thiscall*)(void*);
+
+        __declspec(noinline) static bool GuardedGetSharedParams(
+            FnGpuProgramMgrGetSharedParams fn,
+            const void* mgr,
+            OgreSharedParams* out,
+            const std::string* name)
+        {
+            __try
+            {
+                if (fn == nullptr || mgr == nullptr || out == nullptr || name == nullptr)
+                    return false;
+                fn(mgr, out, *name);
+                return out->rep != nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                if (out != nullptr)
+                    *out = {};
+                return false;
+            }
+        }
+
+        __declspec(noinline) static bool GuardedWriteSharedFloat0(
+            FnGpuSharedParamsGetFloatPtr getFloatPtr,
+            FnGpuSharedParamsMarkDirty markDirty,
+            void* sharedParams,
+            float value)
+        {
+            __try
+            {
+                if (getFloatPtr == nullptr || sharedParams == nullptr)
+                    return false;
+                float* ptr = getFloatPtr(sharedParams, 0);
+                if (ptr == nullptr)
+                    return false;
+                *ptr = value;
+                if (markDirty != nullptr)
+                    markDirty(sharedParams);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool ApplyRetroSharedFogBreak(float fogBreak)
+        {
+            static const auto getMgr = ResolveOgreExport<FnGpuProgramMgrSingletonPtr>(
+                "?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ");
+            static const auto getShared = ResolveOgreExport<FnGpuProgramMgrGetSharedParams>(
+                "?getSharedParameters@GpuProgramManager@Ogre@@UBE?AV?$SharedPtr@VGpuSharedParameters@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            static const auto getFloatPtr = ResolveOgreExport<FnGpuSharedParamsGetFloatPtr>(
+                "?getFloatPointer@GpuSharedParameters@Ogre@@QAEPAMI@Z");
+            static const auto markDirty = ResolveOgreExport<FnGpuSharedParamsMarkDirty>(
+                "?_markDirty@GpuSharedParameters@Ogre@@QAEXXZ");
+
+            if (getMgr == nullptr || getShared == nullptr || getFloatPtr == nullptr)
+                return false;
+
+            const void* mgr = getMgr();
+            if (mgr == nullptr)
+                return false;
+
+            static const char* const kNames[2] = {
+                "OSE_RetroBaseParams",
+                "OSE_RetroTerrainParams",
+            };
+            bool updatedAny = false;
+            for (const char* rawName : kNames)
+            {
+                const std::string name(rawName);
+                OgreSharedParams sp{};
+                if (GuardedGetSharedParams(getShared, mgr, &sp, &name))
+                {
+                    if (GuardedWriteSharedFloat0(getFloatPtr, markDirty, sp.rep, fogBreak))
+                        updatedAny = true;
+                    ReleaseSharedParams(sp);
+                }
+            }
+            return updatedAny;
+        }
+
+        void SyncRetroSharedFogBreakIfDirty()
+        {
+            const uint32_t epoch = s_retroFogBreakEpoch.load(std::memory_order_acquire);
+            if (epoch == s_appliedRetroFogBreakEpoch)
+                return;
+            const float value = s_retroFogBreak.load(std::memory_order_acquire);
+            if (ApplyRetroSharedFogBreak(value))
+            {
+                s_appliedRetroFogBreakEpoch = epoch;
+            }
+        }
+
         void __fastcall ViewportSetMaterialSchemeHookImpl(void* viewport,
                                                           void* /*edx*/,
                                                           const std::string* scheme)
@@ -5026,6 +5138,18 @@ namespace BZROpenShim::RenderProfiles
                 else
                 {
                     original(viewport, std::string());
+                }
+            }
+
+            if (effective == Profile::Retro)
+            {
+                SyncRetroSharedFogBreakIfDirty();
+                if (rewritten)
+                {
+                    // Re-assert Glow suppression immediately on viewport
+                    // rebuilds so Retro never flashes stock bloom.
+                    SetGlowCompositorEnabled(viewport, false);
+                    s_glowSuppressedByRetro = true;
                 }
             }
 
@@ -5503,7 +5627,10 @@ namespace BZROpenShim::RenderProfiles
         // profile only restores what Retro suppressed; the engine's own state
         // is otherwise left alone, like a foreign scheme. Runs on the engine
         // thread (the deferred apply inside the scheme hook).
-        static bool s_glowSuppressedByRetro = false;
+        if (effective == Profile::Retro)
+        {
+            SyncRetroSharedFogBreakIfDirty();
+        }
         const GlowAction glowAction = DecideGlowCompositor(effective, s_glowSuppressedByRetro);
         bool changedAny = false;
         size_t foreignCount = 0;
@@ -5593,6 +5720,49 @@ namespace BZROpenShim::RenderProfiles
         {
             PublishReapplyPending();
             ApplyNowOnEngineThread(context);
+        }
+    }
+
+    void NotifyRetroTrnOpened(const wchar_t* path)
+    {
+        if (path == nullptr || *path == L'\0')
+            return;
+
+        thread_local bool t_inTrnRead = false;
+        if (t_inTrnRead)
+            return;
+        t_inTrnRead = true;
+
+        float fogBreak = 0.50f;
+        HANDLE file = CreateFileW(
+            path,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            constexpr DWORD kMaxTrnBytes = 65536;
+            std::string buffer(kMaxTrnBytes, '\0');
+            DWORD bytesRead = 0;
+            if (ReadFile(file, buffer.data(), kMaxTrnBytes, &bytesRead, nullptr) && bytesRead > 0)
+            {
+                fogBreak = ParseTrnFogBreak(std::string_view(buffer.data(), bytesRead));
+            }
+            CloseHandle(file);
+        }
+
+        t_inTrnRead = false;
+
+        const float prev = s_retroFogBreak.exchange(fogBreak, std::memory_order_acq_rel);
+        s_retroFogBreakEpoch.fetch_add(1u, std::memory_order_acq_rel);
+        if (prev != fogBreak)
+        {
+            LogShimA(LogLevel::Info, kLogTag,
+                     "retro FogBreak=%.2f (from .trn)",
+                     static_cast<double>(fogBreak));
         }
     }
 
