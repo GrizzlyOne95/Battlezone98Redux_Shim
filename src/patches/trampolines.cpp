@@ -115,8 +115,19 @@ namespace
             "?changeGroupOwnership@Resource@Ogre@@UAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
         static const auto removeByHandle = ResolveOgreExport<FnRemoveByHandle>(
             "?remove@ResourceManager@Ogre@@UAEX_K@Z");
+        static const auto getOrigin = ResolveOgreExport<FnResourceGetString>(
+            "?getOrigin@Resource@Ogre@@UBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+        using FnIsGroupInGlobalPool = bool(__thiscall*)(void*, const std::string&);
+        static const auto getGroupManager = ResolveOgreExport<FnGetSingletonPtr>(
+            "?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
+        static const auto isGroupInGlobalPool = ResolveOgreExport<FnIsGroupInGlobalPool>(
+            "?isResourceGroupInGlobalPool@ResourceGroupManager@Ogre@@QAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+        using FnGroupResourceExists = bool(__thiscall*)(void*, const std::string&, const std::string&);
+        static const auto groupResourceExists = ResolveOgreExport<FnGroupResourceExists>(
+            "?resourceExists@ResourceGroupManager@Ogre@@QAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
         if (!getProgramManager || !getName || !getGroup || !getHandle || !getResourceByName ||
-            !changeGroupOwnership || !removeByHandle)
+            !changeGroupOwnership || !removeByHandle || !getOrigin || !getGroupManager ||
+            !isGroupInGlobalPool || !groupResourceExists)
         {
             static volatile long s_warned = 0;
             if (InterlockedExchange(&s_warned, 1) == 0)
@@ -152,6 +163,27 @@ namespace
             const std::string oldGroup = getGroup(old);
             if (oldGroup == incomingGroup)
                 return false;
+            // Only a re-parse of the same group's script: the old program's
+            // origin script must ship in the incoming group (the incoming
+            // copy's own origin is set only after createProgram returns), so a
+            // mod shadowing a General or OpenShim program keeps stock handling.
+            // And only in the global pool: in a per-group pool, removeImpl
+            // erases a group map it empties and addImpl's retry then
+            // dereferences the missing map.
+            void* const groupManager = getGroupManager();
+            const std::string oldOrigin = getOrigin(old);
+            const bool globalPool = groupManager && isGroupInGlobalPool(groupManager, incomingGroup);
+            const bool sameGroupScript = groupManager && !oldOrigin.empty() &&
+                                         groupResourceExists(groupManager, incomingGroup, oldOrigin);
+            if (!globalPool || !sameGroupScript)
+            {
+                static volatile long s_rejectLog = 4;
+                if (InterlockedDecrement(&s_rejectLog) >= 0)
+                    Log(L"[OgreProgramCollision] '%hs' (%hs vs %hs) kept stock handling: globalPool=%d originInGroup=%d origin='%hs'\n",
+                        name.c_str(), incomingGroup.c_str(), oldGroup.c_str(), globalPool ? 1 : 0,
+                        sameGroupScript ? 1 : 0, oldOrigin.c_str());
+                return false;
+            }
 
             const unsigned long long handle = getHandle(old);
             changeGroupOwnership(old, incomingGroup);
