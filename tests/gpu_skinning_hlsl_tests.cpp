@@ -269,6 +269,39 @@ int main()
         Check(skinned.ok && !MakeInstancedSkinnedVertexSource(skinned.source, 256).ok,
               "an existing TEXCOORD15 input refuses instancing");
     }
+    {
+        // File-scope uniform shader (like CR's cr_lightarc.hlsl): the entry
+        // point has no uniform parameters, so osGpuSkinBones must be declared
+        // at file scope to stay in $Globals (cb0) rather than splitting into
+        // cb1 ($Params), which Ogre 1.10's D3D11HLSLProgram does not bind.
+        const std::string globalUniformVs =
+            "float4x4 wvpMat;\n"
+            "void lightarc_vertex(\n"
+            "    in float4 iPosition : POSITION,\n"
+            "    in float2 iTexCoord : TEXCOORD0,\n"
+            "    out float2 vTex : TEXCOORD0,\n"
+            "    out float4 oPosition : SV_POSITION)\n"
+            "{\n"
+            "    oPosition = mul(wvpMat, iPosition);\n"
+            "    vTex = iTexCoord;\n"
+            "}\n";
+        const SkinnedSourceResult skinned = MakeSkinnedVertexSource(globalUniformVs, "lightarc_vertex", 1, 64);
+        Check(skinned.ok, "global-uniform shader transforms cleanly");
+        const size_t palettePos = skinned.source.find("uniform float4 osGpuSkinBones[192];");
+        const size_t entryPos = skinned.source.find("void lightarc_vertex(");
+        Check(palettePos != std::string::npos && entryPos != std::string::npos && palettePos < entryPos,
+              "global-uniform shader places bone palette at file scope before entry point");
+        Check(Contains(skinned.source, "in uint4 osGpuSkinIndices : BLENDINDICES,"),
+              "global-uniform shader still adds BLENDINDICES to entry signature");
+        const SkinnedSourceResult inst = MakeInstancedSkinnedVertexSource(skinned.source, 256);
+        Check(inst.ok, "global-uniform skinned shader also transforms for instancing");
+        const size_t instPalettePos = inst.source.find("uniform float4 osGpuSkinBones[768];");
+        const size_t instEntryPos = inst.source.find("void lightarc_vertex(");
+        Check(instPalettePos != std::string::npos && instPalettePos < instEntryPos,
+              "instanced global-uniform shader keeps widened palette at file scope");
+        Check(Contains(inst.source, "in float osGpuInstBase : TEXCOORD15,"),
+              "instanced global-uniform shader adds TEXCOORD15 input");
+    }
     Check(!MakeInstancedSkinnedVertexSource(kTexturedLike, 256).ok, "unskinned source is refused");
     Check(!MakeInstancedSkinnedVertexSource(
               MakeSkinnedVertexSource(kTexturedLike, "textured_vertex", 1, 8).source, 257).ok,
