@@ -140,7 +140,8 @@ namespace BZROpenShim
             {
                 const std::string ini = Layout::OpenShimIniPathA();
                 g_Config = {};
-                g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 0, ini.c_str()) != 0;
+                // On by default: it only ever acts offline (IsSinglePlayerNow).
+                g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 1, ini.c_str()) != 0;
                 const int team = static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", 2, ini.c_str()));
                 g_Config.aiTeam = (team >= 2 && team <= 15) ? team : 2;
                 const int scrap = static_cast<int>(GetPrivateProfileIntA("Skirmish", "StartScrap", 40, ini.c_str()));
@@ -321,18 +322,44 @@ namespace BZROpenShim
                 return _strnicmp(name, "multst", 6) == 0;
             }
 
-            // Single player by both signals, failing closed: the local net id
-            // (0 offline) and the network-game byte, which the lobby sets
-            // before the mission is constructed.
+            // Offline only, failing closed. The network-game byte is set by the
+            // lobby before the mission is constructed and cleared when the
+            // game ends (the authority the pause probe uses since #1204); live,
+            // it alone flagged a hosted multst01 at AI init. The network
+            // session object must also be null (stock MultSTMission::Init
+            // skips its own setup without it). The local net id is not used:
+            // it stays non-zero after any network game, so later offline loads
+            // would read as network. Returns 0 when offline, else a mask of the
+            // signals that say "network": 2 net-game byte, 4 session,
+            // 8 unreadable.
             uintptr_t g_IsNetGameFlag = 0;
+            uintptr_t g_NetSession = 0;
+            unsigned NetworkSignals()
+            {
+                unsigned mask = 0;
+                if (!g_IsNetGameFlag || !g_NetSession)
+                    return 8u;
+                uint8_t net = 1;
+                uint32_t session = 1;
+                __try
+                {
+                    net = *reinterpret_cast<const volatile uint8_t*>(g_IsNetGameFlag);
+                    session = *reinterpret_cast<const volatile uint32_t*>(g_NetSession);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return mask | 8u;
+                }
+                if (net != 0)
+                    mask |= 2u;
+                if (session != 0)
+                    mask |= 4u;
+                return mask;
+            }
+
             bool IsSinglePlayerNow()
             {
-                if (!Hooks::IsSinglePlayerSession() || !g_IsNetGameFlag)
-                    return false;
-                uint8_t net = 1;
-                __try { net = *reinterpret_cast<const volatile uint8_t*>(g_IsNetGameFlag); }
-                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                return net == 0;
+                return NetworkSignals() == 0;
             }
 
             // Bumped by every AiMission construction (AiInitTailHook), so a
@@ -663,11 +690,21 @@ namespace BZROpenShim
             void __cdecl AiInitTailHook()
             {
                 ++g_MissionGen;
-                if (IsSinglePlayerNow() && IsStrategyMap())
+                if (IsStrategyMap())
                 {
-                    const bool ok = RegisterAiClass(g_Config.aiRecycler);
-                    LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
-                             g_Config.aiRecycler, ok ? "registered" : "NOT registered (class not found or faulted)");
+                    const unsigned net = NetworkSignals();
+                    if (net != 0)
+                    {
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "strategy map in a network game (signals 0x%X): skirmish stays off, stock AI registry",
+                                 net);
+                    }
+                    else
+                    {
+                        const bool ok = RegisterAiClass(g_Config.aiRecycler);
+                        LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
+                                 g_Config.aiRecycler, ok ? "registered" : "NOT registered (class not found or faulted)");
+                    }
                 }
                 g_OrigAiInitTail();
             }
@@ -829,6 +866,12 @@ namespace BZROpenShim
             g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
             g_AiTeamTable = aiTeamTable;
             g_IsNetGameFlag = isNetGame;
+            g_NetSession = HookEngine::ResolveNamedAddress("Net::Session");
+            if (!g_NetSession)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "off: Net::Session unresolved, cannot prove offline");
+                return;
+            }
             if (TestKillTeam())
             {
                 uint32_t damage = 0;

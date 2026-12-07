@@ -2222,9 +2222,11 @@ RespectExternalAutoSave = 1
 ; Native skirmish (issue #1227, phase 0). A stock strategy map (multst*.bzn)
 ; started in single player gets a Recycler and scrap for you and for an AI
 ; team at the farthest spawn point, the AI team's AIP, and a win or loss when
-; one side has no Recycler or Factory left. Never runs in a network game.
-; Accepted: 0 = OFF, non-zero = ON. Default: 0.
-Enabled = 0
+; one side has no Recycler or Factory left. Offline only: it never acts in a
+; network game (network-game flag and network session both checked).
+; Set 0 for the stock empty strategy map in Instant Action.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+Enabled = 1
 
 ; AI team number. Accepted: 2..15. Default: 2.
 AiTeam = 2
