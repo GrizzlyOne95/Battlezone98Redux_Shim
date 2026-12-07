@@ -175,6 +175,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include "animation_rate_lod.h"
+#include "battle_render_pass_opt.h"
 #include "fog_distance_cull.h"
 #include <Windows.h>
 #include <objidl.h>
@@ -393,7 +394,13 @@ static DWORD g_FrustumCullLogTick = 0;
 // is include/fog_distance_cull.h; this file only gathers its inputs.
 bool g_FogDistanceCullEnabled = false;
 bool g_AnimationRateLodEnabled = false;
+bool g_HalfRateFarShadowsEnabled = false;
+bool g_SkipDebrisShadowsEnabled = false;
+bool g_SkipNonEmissiveGlowEnabled = false;
 static bool g_AnimationRateLodActive = false;
+static bool g_HalfRateFarShadowsActive = false;
+static bool g_SkipDebrisShadowsActive = false;
+static bool g_SkipNonEmissiveGlowActive = false;
 
 using FnOgreEntityUpdateAnimation = void(__thiscall*)(void*);
 using FnOgreEntityHasSkeleton = bool(__thiscall*)(const void*);
@@ -403,6 +410,20 @@ using FnOgreRootGetSingletonPtr = void*(__cdecl*)();
 using FnOgreRootGetNextFrameNumber = unsigned long(__thiscall*)(const void*);
 using FnObj76SyncNode = void(__cdecl*)(void*, void*);
 
+// Battle render-pass optimization Ogre exports
+using FnOgrePrepareShadowTextures = void(__thiscall*)(void*, void*, void*, const void*);
+using FnOgrePssmGetShadowCamera = void(__thiscall*)(
+    const void*, const void*, const void*, const void*, const void*, void*, size_t);
+using FnOgreRenderTargetUpdate = void(__thiscall*)(void*, bool);
+using FnOgreSubEntityGetMaterial = const void*(__thiscall*)(const void*);
+using FnOgreMaterialGetNumTechniques = unsigned short(__thiscall*)(const void*);
+using FnOgreMaterialGetTechnique = void*(__thiscall*)(void*, unsigned short);
+using FnOgreTechniqueGetSchemeName = const std::string&(__thiscall*)(const void*);
+using FnOgrePassGetColour = const float*(__thiscall*)(const void*);
+using FnOgrePassGetNumTUs = unsigned short(__thiscall*)(const void*);
+using FnOgrePassGetTU = void*(__thiscall*)(void*, unsigned short);
+using FnOgreTUGetTextureName = const std::string&(__thiscall*)(const void*);
+
 static FnOgreEntityUpdateAnimation g_OgreFn_EntityUpdateAnimationOriginal = nullptr;
 static FnOgreEntityHasSkeleton g_OgreFn_EntityHasSkeleton = nullptr;
 static FnOgreEntityGetSkeletonPtr g_OgreFn_EntityGetSkeleton = nullptr;
@@ -410,14 +431,39 @@ static FnOgreEntityGetNumBoneMatrices g_OgreFn_EntityGetNumBoneMatrices = nullpt
 static FnOgreRootGetSingletonPtr g_OgreFn_RootGetSingletonPtr = nullptr;
 static FnOgreRootGetNextFrameNumber g_OgreFn_RootGetNextFrameNumber = nullptr;
 static FnObj76SyncNode g_Fn_Obj76SyncNodeOriginal = nullptr;
+static FnOgrePrepareShadowTextures g_OgreFn_PrepareShadowTexturesOriginal = nullptr;
+static FnOgrePssmGetShadowCamera g_OgreFn_PssmGetShadowCameraOriginal = nullptr;
+static FnOgreRenderTargetUpdate g_OgreFn_RenderTargetUpdateOriginal = nullptr;
+static FnOgreSubEntityGetMaterial g_OgreFn_SubEntityGetMaterial = nullptr;
+static FnOgreMaterialGetNumTechniques g_OgreFn_MaterialGetNumTechniques = nullptr;
+static FnOgreMaterialGetTechnique g_OgreFn_MaterialGetTechnique = nullptr;
+static FnOgreTechniqueGetSchemeName g_OgreFn_TechniqueGetSchemeName = nullptr;
+static FnOgrePassGetColour g_OgreFn_PassGetAmbient = nullptr;
+static FnOgrePassGetColour g_OgreFn_PassGetDiffuse = nullptr;
+static FnOgrePassGetColour g_OgreFn_PassGetSelfIllumination = nullptr;
+static FnOgrePassGetNumTUs g_OgreFn_PassGetNumTUs = nullptr;
+static FnOgrePassGetTU g_OgreFn_PassGetTU = nullptr;
+static FnOgreTUGetTextureName g_OgreFn_TUGetTextureName = nullptr;
+
 static InlineDetour32 g_EntityUpdateAnimationDetour{};
 static InlineDetour32 g_Obj76SyncNodeDetour{};
+static InlineDetour32 g_PrepareShadowTexturesDetour{};
+static InlineDetour32 g_PssmGetShadowCameraDetour{};
+static InlineDetour32 g_RenderTargetUpdateDetour{};
 static bool g_CulledBoneSyncActive = false;
 static thread_local bool t_EntityAnimLodSkip = false;
+static thread_local bool t_InPrepareShadowTextures = false;
+static thread_local bool t_SkipNextShadowTargetUpdate = false;
 static openshim::animlod::Tracker<1024> g_AnimLodTracker{};
 static openshim::animlod::CulledBoneSyncTracker<1024> g_CulledBoneSyncTracker{};
+static openshim::renderopt::ShadowCascadeCadence<8> g_ShadowCascadeCadence{};
+static openshim::renderopt::MaterialGlowCache<2048> g_MaterialGlowCache{};
+static ScrapRender::ScrapMeshSet<256> g_DebrisMeshes{};
 static uint64_t g_AnimLodSkipped = 0;
 static uint64_t g_CulledBoneSyncSkipped = 0;
+static uint64_t g_FarShadowCascadesSkipped = 0;
+static uint64_t g_DebrisShadowsSkipped = 0;
+static uint64_t g_NonEmissiveGlowSkipped = 0;
 static uint64_t g_FogCullFx = 0;
 
 constexpr size_t kOgreBoneCreatorOffset = 0x124;
@@ -428,6 +474,8 @@ void ResetAnimationRateLodTracker()
 {
     g_AnimLodTracker.Reset();
     g_CulledBoneSyncTracker.Reset();
+    g_ShadowCascadeCadence.Reset();
+    g_MaterialGlowCache.Reset();
 }
 
 using FnOgreSceneManagerGetFogMode = int(__thiscall*)(const void*);
@@ -543,14 +591,22 @@ static uint32_t MeshIdentityHash(const void* mesh)
 // keeps stock shadows, glow and draw.
 static void RegisterScrapMeshIfNamed(const void* mesh)
 {
-    if (!(g_ScrapShadowActive || g_ScrapGlowActive || g_ScrapDrawActive) || !mesh ||
-        !g_OgreFn_ResourceGetName)
+    if (!(g_ScrapShadowActive || g_ScrapGlowActive || g_ScrapDrawActive || g_SkipDebrisShadowsEnabled) ||
+        !mesh || !g_OgreFn_ResourceGetName)
         return;
     __try
     {
         const std::string& name = g_OgreFn_ResourceGetName(mesh);
-        if (ScrapRender::IsScrapMeshName(name.c_str(), name.size()))
+        if ((g_ScrapShadowActive || g_ScrapGlowActive || g_ScrapDrawActive) &&
+            ScrapRender::IsScrapMeshName(name.c_str(), name.size()))
+        {
             g_ScrapMeshes.Add(mesh);
+        }
+        if (g_SkipDebrisShadowsEnabled &&
+            openshim::renderopt::IsDebrisMeshName(name.c_str(), name.size()))
+        {
+            g_DebrisMeshes.Add(mesh);
+        }
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -571,6 +627,7 @@ static uint64_t g_RememberedMeshBoundsForgottenLogged = 0;
 static void __fastcall MeshDestructorHook(void* mesh, void* /*unusedEdx*/)
 {
     g_ScrapMeshes.Remove(mesh);
+    g_DebrisMeshes.Remove(mesh);
     if (g_RememberedMeshBounds.Forget(mesh) && g_RememberedMeshBoundsForgottenLogged == 0)
     {
         g_RememberedMeshBoundsForgottenLogged = 1;
@@ -1277,6 +1334,217 @@ static void __cdecl Obj76SyncNodeHook(void* node, void* localMat)
     }
     if (g_Fn_Obj76SyncNodeOriginal)
         g_Fn_Obj76SyncNodeOriginal(node, localMat);
+}
+
+// ------------------------------------------- half-rate far shadow cascades ---
+//
+// Inside SceneManager::prepareShadowTextures, Ogre calls
+// PSSMShadowCameraSetup::getShadowCamera(..., iteration) immediately followed
+// by shadowRenderTarget->update(false). Skipping BOTH together on alternating
+// frames for cascades 1 & 2 keeps the previous frame's depth texture paired
+// with its exact world-space shadow camera matrix (zero camera-turn swimming).
+static bool DecideSkipFarShadowCascade(
+    const void* mainCameraCandidate, const void* light, void* texCam, size_t iteration)
+{
+    if (iteration == 0 || !mainCameraCandidate || !texCam ||
+        !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber ||
+        !g_OgreFn_CameraGetDerivedPosition)
+    {
+        return false;
+    }
+    const uintptr_t globalsSlot = EngineGlobals::RenderGlobals();
+    if (!globalsSlot)
+        return false;
+    __try
+    {
+        const uintptr_t record = *reinterpret_cast<const uintptr_t*>(globalsSlot);
+        if (!record)
+            return false;
+        const void* const mainCamera =
+            *reinterpret_cast<const void* const*>(record + kRenderGlobalsMainCameraOffset);
+        if (!mainCamera || mainCameraCandidate != mainCamera)
+            return false;
+        void* const root = g_OgreFn_RootGetSingletonPtr();
+        if (!root)
+            return false;
+        const uint32_t frameIndex =
+            static_cast<uint32_t>(g_OgreFn_RootGetNextFrameNumber(root));
+        const float* const camPos = g_OgreFn_CameraGetDerivedPosition(mainCamera);
+        if (!camPos)
+            return false;
+        return g_ShadowCascadeCadence.ShouldSkipCascade(
+            reinterpret_cast<uintptr_t>(texCam),
+            reinterpret_cast<uintptr_t>(mainCamera),
+            reinterpret_cast<uintptr_t>(light),
+            iteration,
+            frameIndex,
+            camPos);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+static void __fastcall PrepareShadowTexturesHook(
+    void* sceneManager, void* /*unusedEdx*/, void* cam, void* vp, const void* lightList)
+{
+    const bool prevIn = t_InPrepareShadowTextures;
+    const bool prevSkip = t_SkipNextShadowTargetUpdate;
+    t_InPrepareShadowTextures = true;
+    t_SkipNextShadowTargetUpdate = false;
+    if (g_OgreFn_PrepareShadowTexturesOriginal)
+        g_OgreFn_PrepareShadowTexturesOriginal(sceneManager, cam, vp, lightList);
+    t_InPrepareShadowTextures = prevIn;
+    t_SkipNextShadowTargetUpdate = prevSkip;
+}
+
+static void __fastcall PssmGetShadowCameraHook(
+    const void* setup,
+    void* /*unusedEdx*/,
+    const void* sm,
+    const void* cam,
+    const void* vp,
+    const void* light,
+    void* texCam,
+    size_t iteration)
+{
+    if (t_InPrepareShadowTextures && g_HalfRateFarShadowsActive &&
+        DecideSkipFarShadowCascade(cam, light, texCam, iteration))
+    {
+        t_SkipNextShadowTargetUpdate = true;
+        ++g_FarShadowCascadesSkipped;
+        return;
+    }
+    t_SkipNextShadowTargetUpdate = false;
+    if (g_OgreFn_PssmGetShadowCameraOriginal)
+        g_OgreFn_PssmGetShadowCameraOriginal(setup, sm, cam, vp, light, texCam, iteration);
+}
+
+static void __fastcall RenderTargetUpdateHook(
+    void* renderTarget, void* /*unusedEdx*/, bool swapBuffers)
+{
+    if (t_InPrepareShadowTextures && t_SkipNextShadowTargetUpdate)
+    {
+        t_SkipNextShadowTargetUpdate = false;
+        return;
+    }
+    if (g_OgreFn_RenderTargetUpdateOriginal)
+        g_OgreFn_RenderTargetUpdateOriginal(renderTarget, swapBuffers);
+}
+
+// ------------------------------------------- skip non-emissive glow pass -----
+//
+// BZBase gives every hull a "scheme glow" technique that binds black.png when
+// the unit has no emissive map. Inspect each Material* once and cache whether
+// any "glow" technique pass can actually emit light; materials with no "glow"
+// technique at all keep default-scheme fallback (return true).
+static bool MaterialHasEmissiveGlow(void* material)
+{
+    if (!material)
+        return true;
+    const uintptr_t key = reinterpret_cast<uintptr_t>(material);
+    bool cached = true;
+    if (g_MaterialGlowCache.Lookup(key, cached))
+        return cached;
+
+    bool hasEmissive = true;
+    __try
+    {
+        const unsigned short numTechs = g_OgreFn_MaterialGetNumTechniques(material);
+        bool sawGlowScheme = false;
+        bool anyGlowPassEmissive = false;
+        for (unsigned short t = 0; t < numTechs && !anyGlowPassEmissive; ++t)
+        {
+            void* const tech = g_OgreFn_MaterialGetTechnique(material, t);
+            if (!tech)
+                continue;
+            const std::string& scheme = g_OgreFn_TechniqueGetSchemeName(tech);
+            if (std::strcmp(scheme.c_str(), "glow") != 0)
+                continue;
+            sawGlowScheme = true;
+            const unsigned short numPasses = g_OgreFn_TechniqueGetNumPasses(tech);
+            for (unsigned short p = 0; p < numPasses; ++p)
+            {
+                void* const pass = g_OgreFn_TechniqueGetPass(tech, p);
+                if (!pass)
+                    continue;
+                const float* const amb = g_OgreFn_PassGetAmbient(pass);
+                const float* const diff = g_OgreFn_PassGetDiffuse(pass);
+                const float* const self = g_OgreFn_PassGetSelfIllumination(pass);
+                const unsigned short numTUs = g_OgreFn_PassGetNumTUs(pass);
+                const char* texName = nullptr;
+                size_t texLen = 0;
+                if (numTUs >= 1)
+                {
+                    void* const tu0 = g_OgreFn_PassGetTU(pass, 0);
+                    if (tu0)
+                    {
+                        const std::string& name = g_OgreFn_TUGetTextureName(tu0);
+                        texName = name.c_str();
+                        texLen = name.size();
+                    }
+                }
+                if (!openshim::renderopt::PassIsNonEmissiveInGlow(
+                        amb, diff, self, numTUs, texName, texLen))
+                {
+                    anyGlowPassEmissive = true;
+                    break;
+                }
+            }
+        }
+        hasEmissive = !sawGlowScheme || anyGlowPassEmissive;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        hasEmissive = true;
+    }
+
+    g_MaterialGlowCache.Store(key, hasEmissive);
+    return hasEmissive;
+}
+
+static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
+{
+    const uintptr_t globalsSlot = EngineGlobals::RenderGlobals();
+    if (!globalsSlot)
+        return false;
+    __try
+    {
+        const uintptr_t record = *reinterpret_cast<const uintptr_t*>(globalsSlot);
+        if (!record)
+            return false;
+        void* const sceneManager = *reinterpret_cast<void* const*>(record + 0x08);
+        void* const mainCamera = *reinterpret_cast<void* const*>(record + 0x10);
+        void* const mainViewport = *reinterpret_cast<void* const*>(record + 0x1C);
+        if (!sceneManager || !mainCamera || !mainViewport || camera != mainCamera)
+            return false;
+        void* const viewport = g_OgreFn_SceneManagerGetCurrentViewport(sceneManager);
+        if (!viewport || viewport == mainViewport)
+            return false;
+        const std::string& scheme = g_OgreFn_ViewportGetMaterialScheme(viewport);
+        if (std::strcmp(scheme.c_str(), "glow") != 0)
+            return false;
+
+        const unsigned int numSubs = g_OgreFn_EntityGetNumSubEntities(entity);
+        if (numSubs == 0)
+            return false;
+        for (unsigned int i = 0; i < numSubs; ++i)
+        {
+            void* const sub = g_OgreFn_EntityGetSubEntity(entity, i);
+            if (!sub)
+                return false;
+            const void* const matSharedPtr = g_OgreFn_SubEntityGetMaterial(sub);
+            void* const mat = matSharedPtr ? *reinterpret_cast<void* const*>(matSharedPtr) : nullptr;
+            if (!mat || MaterialHasEmissiveGlow(mat))
+                return false;
+        }
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
 }
 
 static openshim::fogcull::Decision DecideFogDistanceCull(
@@ -2133,7 +2401,7 @@ static void __fastcall ProcessVisibleObjectHook(
 {
     const bool frustumActive = g_EntityFrustumCullEnabled && !g_EntityFrustumCullStoodDown;
     if (!frustumActive && !g_FogDistanceCullEnabled && !g_AnimationRateLodActive &&
-        !g_CulledBoneSyncActive &&
+        !g_CulledBoneSyncActive && !g_SkipDebrisShadowsActive && !g_SkipNonEmissiveGlowActive &&
         !g_ScrapDrawActive && !g_ScrapGlowActive && !g_ScrapShadowActive &&
         !g_PoolSubmitCensusEnabled)
     {
@@ -2246,6 +2514,28 @@ static void __fastcall ProcessVisibleObjectHook(
     {
         cull = true;
         ++g_ScrapGlowSkipped;
+    }
+
+    // Skip non-emissive entities in the glow compositor pass ([Fixes] SkipNonEmissiveGlow).
+    if (g_SkipNonEmissiveGlowActive && !cull && !onlyShadowCasters &&
+        movableObject && camera && isEntity() &&
+        IsNonEmissiveGlowSubmission(movableObject, camera))
+    {
+        cull = true;
+        ++g_NonEmissiveGlowSkipped;
+    }
+
+    // Skip shadow casting on destruction chunks, gibs, and shell casings ([Fixes] SkipDebrisShadows).
+    if (g_SkipDebrisShadowsActive && !cull && onlyShadowCasters &&
+        movableObject && isEntity())
+    {
+        if (IsSkinnedGibEntity(movableObject) ||
+            IsShellCasingEntity(movableObject) ||
+            (g_DebrisMeshes.Live() > 0 && g_DebrisMeshes.Contains(TryGetEntityMesh(movableObject))))
+        {
+            cull = true;
+            ++g_DebrisShadowsSkipped;
+        }
     }
 
     if (g_ScrapShadowActive && movableObject)
@@ -2369,6 +2659,8 @@ void InstallEntityFrustumCullingIfEnabled()
 
     if (!g_EntityFrustumCullEnabled && !g_RestoreCraftBoundsEnabled &&
         !g_FogDistanceCullEnabled && !g_AnimationRateLodEnabled &&
+        !g_HalfRateFarShadowsEnabled && !g_SkipDebrisShadowsEnabled &&
+        !g_SkipNonEmissiveGlowEnabled &&
         g_ScrapShadowDistanceMetres == 0 && g_ScrapGlowEnabled &&
         g_ScrapDrawDistanceMetres == 0)
         return;
@@ -2579,7 +2871,10 @@ void InstallEntityFrustumCullingIfEnabled()
     }
 
     if (!g_EntityFrustumCullEnabled && !g_RestoreCraftBoundsEnabled &&
-        !g_FogDistanceCullEnabled && g_ScrapShadowDistanceMetres == 0 && g_ScrapGlowEnabled &&
+        !g_FogDistanceCullEnabled && !g_AnimationRateLodEnabled &&
+        !g_HalfRateFarShadowsEnabled && !g_SkipDebrisShadowsEnabled &&
+        !g_SkipNonEmissiveGlowEnabled &&
+        g_ScrapShadowDistanceMetres == 0 && g_ScrapGlowEnabled &&
         g_ScrapDrawDistanceMetres == 0)
     {
         g_EntityFrustumCullStoodDown = true;
@@ -2668,7 +2963,8 @@ void InstallEntityFrustumCullingIfEnabled()
     // animation-rate LOD, and the scrap shadow, draw and glow options.
     const bool needSubmissionHooks =
         g_EntityFrustumCullEnabled || g_FogDistanceCullEnabled ||
-        g_AnimationRateLodEnabled ||
+        g_AnimationRateLodEnabled || g_SkipDebrisShadowsEnabled ||
+        g_SkipNonEmissiveGlowEnabled ||
         g_ScrapShadowDistanceMetres > 0 || !g_ScrapGlowEnabled || g_ScrapDrawDistanceMetres > 0;
     const size_t requestCount = needSubmissionHooks ? 4u : 2u;
 
@@ -2821,7 +3117,154 @@ void InstallEntityFrustumCullingIfEnabled()
         }
     }
 
+    // Optional HalfRateFarShadows detours (PSSM cascades 1 & 2 on alternating
+    // frames; fails closed independently on any export or prologue mismatch).
+    if (g_HalfRateFarShadowsEnabled)
+    {
+        void* const prepareShadowBody = ResolveOgreExportBody(
+            "?prepareShadowTextures@SceneManager@Ogre@@UAEXPAVCamera@2@PAVViewport@2@PBV?$HashedVector@PAVLight@Ogre@@@2@@Z");
+        void* const pssmGetCamBody = ResolveOgreExportBody(
+            "?getShadowCamera@PSSMShadowCameraSetup@Ogre@@UBEXPBVSceneManager@2@PBVCamera@2@PBVViewport@2@PBVLight@2@PAV42@I@Z");
+        void* const rtUpdateBody = ResolveOgreExportBody("?update@RenderTarget@Ogre@@UAEX_N@Z");
+        if (!g_OgreFn_RootGetSingletonPtr)
+        {
+            g_OgreFn_RootGetSingletonPtr = reinterpret_cast<FnOgreRootGetSingletonPtr>(
+                ResolveOgreExportBody("?getSingletonPtr@Root@Ogre@@SAPAV12@XZ"));
+        }
+        if (!g_OgreFn_RootGetNextFrameNumber)
+        {
+            g_OgreFn_RootGetNextFrameNumber = reinterpret_cast<FnOgreRootGetNextFrameNumber>(
+                ResolveOgreExportBody("?getNextFrameNumber@Root@Ogre@@QBEKXZ"));
+        }
+        if (!g_OgreFn_CameraGetDerivedPosition)
+        {
+            g_OgreFn_CameraGetDerivedPosition = reinterpret_cast<FnOgreCameraGetDerivedPosition>(
+                ResolveOgreExportBody("?getDerivedPosition@Camera@Ogre@@QBEABVVector3@2@XZ"));
+        }
+        // push ebp; mov ebp,esp; push -1 -- 5 bytes
+        static const uint8_t kExpectedPrepareShadow[] = { 0x55, 0x8B, 0xEC, 0x6A, 0xFF };
+        // push ebp; mov ebp,esp; sub esp,8 -- 6 bytes
+        static const uint8_t kExpectedPssmGetCam[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+        // push ebp; mov ebp,esp; push esi; mov esi,ecx -- 6 bytes
+        static const uint8_t kExpectedRtUpdate[] = { 0x55, 0x8B, 0xEC, 0x56, 0x8B, 0xF1 };
+        const bool shadowHooksOk =
+            prepareShadowBody && pssmGetCamBody && rtUpdateBody &&
+            g_OgreFn_RootGetSingletonPtr && g_OgreFn_RootGetNextFrameNumber &&
+            g_OgreFn_CameraGetDerivedPosition &&
+            InstallInlineDetour32(
+                g_PrepareShadowTexturesDetour,
+                reinterpret_cast<uintptr_t>(prepareShadowBody),
+                reinterpret_cast<void*>(PrepareShadowTexturesHook),
+                sizeof(kExpectedPrepareShadow),
+                kExpectedPrepareShadow,
+                sizeof(kExpectedPrepareShadow)) &&
+            InstallInlineDetour32(
+                g_PssmGetShadowCameraDetour,
+                reinterpret_cast<uintptr_t>(pssmGetCamBody),
+                reinterpret_cast<void*>(PssmGetShadowCameraHook),
+                sizeof(kExpectedPssmGetCam),
+                kExpectedPssmGetCam,
+                sizeof(kExpectedPssmGetCam)) &&
+            InstallInlineDetour32(
+                g_RenderTargetUpdateDetour,
+                reinterpret_cast<uintptr_t>(rtUpdateBody),
+                reinterpret_cast<void*>(RenderTargetUpdateHook),
+                sizeof(kExpectedRtUpdate),
+                kExpectedRtUpdate,
+                sizeof(kExpectedRtUpdate));
+        g_OgreFn_PrepareShadowTexturesOriginal = reinterpret_cast<FnOgrePrepareShadowTextures>(
+            g_PrepareShadowTexturesDetour.trampoline);
+        g_OgreFn_PssmGetShadowCameraOriginal = reinterpret_cast<FnOgrePssmGetShadowCamera>(
+            g_PssmGetShadowCameraDetour.trampoline);
+        g_OgreFn_RenderTargetUpdateOriginal = reinterpret_cast<FnOgreRenderTargetUpdate>(
+            g_RenderTargetUpdateDetour.trampoline);
+        if (shadowHooksOk)
+        {
+            g_HalfRateFarShadowsActive = true;
+        }
+        else
+        {
+            LogShimA(LogLevel::Warn, "frustumcull",
+                     "[FRUSTUMCULL] HalfRateFarShadows stood down (OgreMain guard/export miss)");
+        }
+    }
+
+    // Optional SkipNonEmissiveGlow exports (fails closed if any export is missing).
+    if (g_SkipNonEmissiveGlowEnabled)
+    {
+        if (!g_OgreFn_SceneManagerGetCurrentViewport)
+        {
+            g_OgreFn_SceneManagerGetCurrentViewport =
+                reinterpret_cast<FnOgreSceneManagerGetCurrentViewport>(ResolveOgreExportBody(
+                    "?getCurrentViewport@SceneManager@Ogre@@QBEPAVViewport@2@XZ"));
+        }
+        if (!g_OgreFn_ViewportGetMaterialScheme)
+        {
+            g_OgreFn_ViewportGetMaterialScheme =
+                reinterpret_cast<FnOgreViewportGetMaterialScheme>(ResolveOgreExportBody(
+                    "?getMaterialScheme@Viewport@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
+        }
+        if (!g_OgreFn_EntityGetNumSubEntities)
+        {
+            g_OgreFn_EntityGetNumSubEntities = reinterpret_cast<FnOgreEntityGetNumSubEntities>(
+                ResolveOgreExportBody("?getNumSubEntities@Entity@Ogre@@QBEIXZ"));
+        }
+        if (!g_OgreFn_EntityGetSubEntity)
+        {
+            g_OgreFn_EntityGetSubEntity = reinterpret_cast<FnOgreEntityGetSubEntity>(
+                ResolveOgreExportBody("?getSubEntity@Entity@Ogre@@QBEPAVSubEntity@2@I@Z"));
+        }
+        if (!g_OgreFn_TechniqueGetNumPasses)
+        {
+            g_OgreFn_TechniqueGetNumPasses = reinterpret_cast<FnOgreTechniqueGetNumPasses>(
+                ResolveOgreExportBody("?getNumPasses@Technique@Ogre@@QBEGXZ"));
+        }
+        if (!g_OgreFn_TechniqueGetPass)
+        {
+            g_OgreFn_TechniqueGetPass = reinterpret_cast<FnOgreTechniqueGetPass>(
+                ResolveOgreExportBody("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z"));
+        }
+        g_OgreFn_SubEntityGetMaterial = reinterpret_cast<FnOgreSubEntityGetMaterial>(
+            ResolveOgreExportBody("?getMaterial@SubEntity@Ogre@@UBEABV?$SharedPtr@VMaterial@Ogre@@@2@XZ"));
+        g_OgreFn_MaterialGetNumTechniques = reinterpret_cast<FnOgreMaterialGetNumTechniques>(
+            ResolveOgreExportBody("?getNumTechniques@Material@Ogre@@QBEGXZ"));
+        g_OgreFn_MaterialGetTechnique = reinterpret_cast<FnOgreMaterialGetTechnique>(
+            ResolveOgreExportBody("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z"));
+        g_OgreFn_TechniqueGetSchemeName = reinterpret_cast<FnOgreTechniqueGetSchemeName>(
+            ResolveOgreExportBody("?getSchemeName@Technique@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
+        g_OgreFn_PassGetAmbient = reinterpret_cast<FnOgrePassGetColour>(
+            ResolveOgreExportBody("?getAmbient@Pass@Ogre@@QBEABVColourValue@2@XZ"));
+        g_OgreFn_PassGetDiffuse = reinterpret_cast<FnOgrePassGetColour>(
+            ResolveOgreExportBody("?getDiffuse@Pass@Ogre@@QBEABVColourValue@2@XZ"));
+        g_OgreFn_PassGetSelfIllumination = reinterpret_cast<FnOgrePassGetColour>(
+            ResolveOgreExportBody("?getSelfIllumination@Pass@Ogre@@QBEABVColourValue@2@XZ"));
+        g_OgreFn_PassGetNumTUs = reinterpret_cast<FnOgrePassGetNumTUs>(
+            ResolveOgreExportBody("?getNumTextureUnitStates@Pass@Ogre@@QBEGXZ"));
+        g_OgreFn_PassGetTU = reinterpret_cast<FnOgrePassGetTU>(
+            ResolveOgreExportBody("?getTextureUnitState@Pass@Ogre@@QAEPAVTextureUnitState@2@G@Z"));
+        g_OgreFn_TUGetTextureName = reinterpret_cast<FnOgreTUGetTextureName>(
+            ResolveOgreExportBody("?getTextureName@TextureUnitState@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ"));
+
+        if (g_OgreFn_SceneManagerGetCurrentViewport && g_OgreFn_ViewportGetMaterialScheme &&
+            g_OgreFn_EntityGetNumSubEntities && g_OgreFn_EntityGetSubEntity &&
+            g_OgreFn_SubEntityGetMaterial && g_OgreFn_MaterialGetNumTechniques &&
+            g_OgreFn_MaterialGetTechnique && g_OgreFn_TechniqueGetSchemeName &&
+            g_OgreFn_TechniqueGetNumPasses && g_OgreFn_TechniqueGetPass &&
+            g_OgreFn_PassGetAmbient && g_OgreFn_PassGetDiffuse &&
+            g_OgreFn_PassGetSelfIllumination && g_OgreFn_PassGetNumTUs &&
+            g_OgreFn_PassGetTU && g_OgreFn_TUGetTextureName)
+        {
+            g_SkipNonEmissiveGlowActive = true;
+        }
+        else
+        {
+            LogShimA(LogLevel::Warn, "frustumcull",
+                     "[FRUSTUMCULL] SkipNonEmissiveGlow stood down (required Ogre exports unavailable)");
+        }
+    }
+
     // Armed last, once every detour it relies on is in place.
+    g_SkipDebrisShadowsActive = g_SkipDebrisShadowsEnabled;
     g_ScrapShadowActive = g_ScrapShadowDistanceMetres > 0;
     g_ScrapGlowActive = !g_ScrapGlowEnabled;
     g_ScrapDrawActive = g_ScrapDrawDistanceMetres > 0;
@@ -2829,7 +3272,8 @@ void InstallEntityFrustumCullingIfEnabled()
     LogShimA(
         LogLevel::Info,
         "frustumcull",
-        "[FRUSTUMCULL] installed privateCull=%s restoreBounds=%s fogCull=%s animRateLod=%s culledBoneSync=%s scrapShadowDistance=%d "
+        "[FRUSTUMCULL] installed privateCull=%s restoreBounds=%s fogCull=%s animRateLod=%s culledBoneSync=%s "
+        "halfRateFarShadows=%s skipDebrisShadows=%s skipNonEmissiveGlow=%s scrapShadowDistance=%d "
         "scrapGlow=%s scrapDrawDistance=%d "
         "margin=%.2f restoreScale=%.2f restoreScope=%s restoreMode=%s trace=%s "
         "processVisibleObject=0x%p entityUpdateRenderQueue=0x%p meshSetBounds=0x%p "
@@ -2839,6 +3283,9 @@ void InstallEntityFrustumCullingIfEnabled()
         g_FogDistanceCullEnabled ? "on" : "off",
         g_AnimationRateLodActive ? "on" : "off",
         g_CulledBoneSyncActive ? "on" : "off",
+        g_HalfRateFarShadowsActive ? "on" : "off",
+        g_SkipDebrisShadowsActive ? "on" : "off",
+        g_SkipNonEmissiveGlowActive ? "on" : "off",
         g_ScrapShadowDistanceMetres,
         g_ScrapGlowEnabled ? "on" : "off",
         g_ScrapDrawDistanceMetres,

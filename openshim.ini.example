@@ -1138,6 +1138,25 @@ FogDistanceCull = 0
 ; Env alias: OPENSHIM_ENABLE_ANIMATION_RATE_LOD
 AnimationRateLod = 0
 
+; Renderer only: update the mid and far PSSM shadow cascades on alternating
+; frames (half rate) while keeping near shadows at full rate.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS
+HalfRateFarShadows = 0
+
+; Renderer only: stop destruction chunks, shell casings, and gibs from casting
+; shadows to save CPU during heavy explosions.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS
+SkipDebrisShadows = 0
+
+; Renderer only: skip drawing meshes with no emissive material in the glow
+; compositor pass to cut draw calls in busy battles. Distant glow may
+; occasionally show through unlit hulls.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW
+SkipNonEmissiveGlow = 0
+
 ; Effect sprites (smoke, flames, tracers, explosions) are drawn through
 ; Redux's DynamicGeometry, which opens a new batch piece whenever the squared
 ; view depth differs even slightly, then sorts and re-merges those pieces every
