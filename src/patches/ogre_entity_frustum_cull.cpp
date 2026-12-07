@@ -423,6 +423,7 @@ using FnOgrePassGetColour = const float*(__thiscall*)(const void*);
 using FnOgrePassGetNumTUs = unsigned short(__thiscall*)(const void*);
 using FnOgrePassGetTU = void*(__thiscall*)(void*, unsigned short);
 using FnOgreTUGetTextureName = const std::string&(__thiscall*)(const void*);
+using FnOgreMovableSetCastShadows = void(__thiscall*)(void*, bool);
 
 static FnOgreEntityUpdateAnimation g_OgreFn_EntityUpdateAnimationOriginal = nullptr;
 static FnOgreEntityHasSkeleton g_OgreFn_EntityHasSkeleton = nullptr;
@@ -444,6 +445,7 @@ static FnOgrePassGetColour g_OgreFn_PassGetSelfIllumination = nullptr;
 static FnOgrePassGetNumTUs g_OgreFn_PassGetNumTUs = nullptr;
 static FnOgrePassGetTU g_OgreFn_PassGetTU = nullptr;
 static FnOgreTUGetTextureName g_OgreFn_TUGetTextureName = nullptr;
+static FnOgreMovableSetCastShadows g_OgreFn_MovableSetCastShadows = nullptr;
 
 static InlineDetour32 g_EntityUpdateAnimationDetour{};
 static InlineDetour32 g_Obj76SyncNodeDetour{};
@@ -2533,6 +2535,13 @@ static void __fastcall ProcessVisibleObjectHook(
             IsShellCasingEntity(movableObject) ||
             (g_DebrisMeshes.Live() > 0 && g_DebrisMeshes.Contains(TryGetEntityMesh(movableObject))))
         {
+            // Also clear castShadows directly on the Ogre::MovableObject so
+            // Ogre skips it before _findVisibleObjects on all subsequent frames.
+            if (g_OgreFn_MovableSetCastShadows)
+            {
+                __try { g_OgreFn_MovableSetCastShadows(movableObject, false); }
+                __except (EXCEPTION_EXECUTE_HANDLER) {}
+            }
             cull = true;
             ++g_DebrisShadowsSkipped;
         }
@@ -3269,6 +3278,11 @@ void InstallEntityFrustumCullingIfEnabled()
     }
 
     // Armed last, once every detour it relies on is in place.
+    if (g_SkipDebrisShadowsEnabled)
+    {
+        g_OgreFn_MovableSetCastShadows = reinterpret_cast<FnOgreMovableSetCastShadows>(
+            ResolveOgreExportBody("?setCastShadows@MovableObject@Ogre@@QAEX_N@Z"));
+    }
     g_SkipDebrisShadowsActive = g_SkipDebrisShadowsEnabled;
     g_ScrapShadowActive = g_ScrapShadowDistanceMetres > 0;
     g_ScrapGlowActive = !g_ScrapGlowEnabled;
