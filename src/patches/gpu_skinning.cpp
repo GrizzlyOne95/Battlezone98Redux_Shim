@@ -1907,21 +1907,34 @@ namespace BZROpenShim
             if (g_buildTwins)
                 DropTreadTwins();
             g_variantThread = GetCurrentThreadId();
+            const uint32_t frame = g_frame;
+            const bool convertPass = (g_frame++ % kConvertIntervalFrames) == 0;
             std::unordered_map<void*,std::vector<SurfaceVariantChange>> variants;
-            std::unordered_set<void*> variantsHandled;
             {
                 std::lock_guard<std::mutex> lock(g_variantMutex);
-                variants.swap(g_pendingVariants);g_pendingVariantCount=0;
+                if (g_pendingVariantCount > 0)
+                {
+                    variants.swap(g_pendingVariants);
+                    g_pendingVariantCount = 0;
+                }
             }
+            // Full arena walk + Ogre liveness/clone verification runs every 4th
+            // frame (and immediately on convertPass or pending surface variants)
+            // instead of every single 150-200 Hz frame.
+            if (!convertPass && variants.empty() && (frame & 3u) != 0)
+                return;
+
+            std::unordered_set<void*> variantsHandled;
             static void* s_objects[Hooks::kGameObjectArenaSlotCapacity];
             const size_t total =
                 Hooks::CollectLiveGameObjectsFromArena(s_objects, Hooks::kGameObjectArenaSlotCapacity);
-            const uint32_t frame = g_frame;
-            const bool convertPass = (g_frame++ % kConvertIntervalFrames) == 0;
 
-            std::unordered_set<void*> live;
-            std::unordered_set<void*> held;  // tracked, unproven this frame, record kept
-            live.reserve(total * 2);
+            static std::unordered_set<void*> live;
+            static std::unordered_set<void*> held;  // tracked, unproven this frame, record kept
+            live.clear();
+            held.clear();
+            if (live.bucket_count() < total * 2)
+                live.reserve(total * 2);
             for (size_t index = 0; index < total; ++index)
             {
                 void* obj76 = nullptr;

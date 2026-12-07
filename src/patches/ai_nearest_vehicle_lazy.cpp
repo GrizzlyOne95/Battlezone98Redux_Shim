@@ -69,6 +69,8 @@ namespace BZROpenShim::Hooks
         uintptr_t g_DoFollowAddr = 0;
         uintptr_t g_UpdateSpecialAddr = 0;
         uint32_t g_ObjectListGlobal = 0;
+        InlineDetour32 g_NearestVehicleDetour = {};
+        void* volatile g_NearestVehicleTrampoline = nullptr;
 
         // Per-AI-pass prefiltered vehicle snapshot (Candidate B): built once per
         // frame on the first NearestVehicle call and invalidated immediately if
@@ -250,9 +252,16 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        FnNearestVehicle StockNearestVehicle()
+        {
+            return reinterpret_cast<FnNearestVehicle>(
+                g_NearestVehicleTrampoline ? reinterpret_cast<uintptr_t>(g_NearestVehicleTrampoline)
+                                           : g_NearestVehicleAddr);
+        }
+
         void* NearestVehicleFast(void* craft, const void* position)
         {
-            const FnNearestVehicle stockNearest = reinterpret_cast<FnNearestVehicle>(g_NearestVehicleAddr);
+            const FnNearestVehicle stockNearest = StockNearestVehicle();
             if (!position || !TryEnsureVehicleCache())
                 return stockNearest(craft, position);
 
@@ -321,12 +330,22 @@ namespace BZROpenShim::Hooks
             g_WindowStartMs = now;
         }
 
+        // Global UnitTask::NearestVehicle detour: accelerates every UnitTask
+        // subclass (Goto, Follow, Defend, Hunt, Patrol, Scavenger, Recycle, and
+        // eager AttackTask calls) with the verified per-frame vehicle cache.
+        void* __cdecl NearestVehicleDetourHook(void* craft, const void* position)
+        {
+            if (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+                return NearestVehicleFast(craft, position);
+            return StockNearestVehicle()(craft, position);
+        }
+
         // Replaces the prolog's call; its return value is what DoState
         // stores in avoidObj.
         void* __cdecl NearestVehicleProlog(void* craft, const void* position, uint8_t* task)
         {
             MaybeReport();
-            const FnNearestVehicle nearest = reinterpret_cast<FnNearestVehicle>(g_NearestVehicleAddr);
+            const FnNearestVehicle nearest = StockNearestVehicle();
             if (g_Mode == LazyNearestMode::Lazy &&
                 g_LazyActive.load(std::memory_order_relaxed) &&
                 !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
@@ -339,14 +358,16 @@ namespace BZROpenShim::Hooks
             g_Pending = g_Mode == LazyNearestMode::Verify
                             ? PendingScan{ task, craft, position }
                             : PendingScan{};
-            return nearest(craft, position);
+            return (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+                       ? NearestVehicleFast(craft, position)
+                       : nearest(craft, position);
         }
 
         void __cdecl BeforeAvoidObjReader(uint8_t* task, int site)
         {
             if (!task || task != g_Pending.task)
                 return;
-            const FnNearestVehicle nearest = reinterpret_cast<FnNearestVehicle>(g_NearestVehicleAddr);
+            const FnNearestVehicle nearest = StockNearestVehicle();
             if (g_Mode == LazyNearestMode::Verify)
             {
                 ++g_Counters.verified;
@@ -525,6 +546,23 @@ namespace BZROpenShim::Hooks
             return;
         }
         g_Installed = true;
+        // Also detour UnitTask::NearestVehicle (0x00463FC0) so non-AttackTask
+        // UnitTasks share the verified per-frame vehicle cache.
+        static const uint8_t kNearestPrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28 };
+        if (g_ObjectListGlobal != 0)
+        {
+            if (InstallInlineDetour32(
+                    g_NearestVehicleDetour,
+                    g_NearestVehicleAddr,
+                    reinterpret_cast<void*>(&NearestVehicleDetourHook),
+                    sizeof(kNearestPrologue),
+                    kNearestPrologue,
+                    sizeof(kNearestPrologue),
+                    &g_NearestVehicleTrampoline))
+            {
+                Log(L"[AILAZY] global UnitTask::NearestVehicle cache detour active\n");
+            }
+        }
         RefreshAttackTaskLazyNearestState();
         if (g_Mode == LazyNearestMode::Verify)
             Log(L"[AILAZY] AttackTask NearestVehicle: verify (stock eager scan, re-checked at each reader)\n");
