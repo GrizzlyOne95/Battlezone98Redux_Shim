@@ -231,6 +231,7 @@
     <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
     <ClCompile Include="src\patches\lobby_workshop_download.cpp" />
+    <ClCompile Include="src\patches\gog_workshop_download.cpp" />
     <ClCompile Include="src\patches\no_damage_slowdown.cpp" />
     <ClCompile Include="src\patches\mp_block_freecam.cpp" />
     <ClCompile Include="src\patches\seismic_walker_velocity_scale.cpp" />

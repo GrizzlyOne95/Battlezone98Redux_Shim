@@ -6383,6 +6383,24 @@
       "identity": "Returns the ISteamUGC interface, cdecl() (FUN_00773a50; 0x00773D80 calls it before GetItemState +0xE8 and DownloadItem +0xF4). Workshop download log only calls it."
     },
     {
+      "name": "WorkshopGoGVtable",
+      "address": "0x0089CFD8",
+      "kind": "data",
+      "identity": "RTTI .?AVcWorkshopGoG@@ vtable written by cWorkshopGoG ctor FUN_00773920 (mov dword ptr [eax], 0x0089CFD8). Slot 1 (+0x04) is WorkshopGoGEnsureItem (0x00773990), slot 3 (+0x0C) is WorkshopGoGIsReady (0x00461C90). Verified on GOG Redux 2.2.301 static image."
+    },
+    {
+      "name": "WorkshopGoGEnsureItem",
+      "address": "0x00773990",
+      "expected": "55 8B EC 51 89 4D FC B0 01 8B E5 5D C2 08 00",
+      "identity": "cWorkshopGoG vtable slot 1 ensureItem(const std::string* id, bool download), thiscall ret 8 (FUN_00773990): stock stub returning 1. Replaced by gog_workshop_download.cpp on GOG builds only when [Mods] GogWorkshopAutoDownload = 1."
+    },
+    {
+      "name": "WorkshopGoGIsReady",
+      "address": "0x00461C90",
+      "expected": "55 8B EC 51 89 4D FC B0 01 8B E5 5D C2 04 00",
+      "identity": "cWorkshopGoG vtable slot 3 isReady(const std::string* id), thiscall ret 4 (FUN_00461C90): shared stock stub returning 1. Only cWorkshopGoG's vtable slot 3 is replaced by gog_workshop_download.cpp on GOG builds."
+    },
+    {
       "name": "AIBuildConstructionBegin",
       "address": "0x00690570",
       "expected": "55 8B EC 8B 45 08 8B 0C 85 C0 0F 93 00 8B 55 0C",

@@ -3264,6 +3264,18 @@ RecurseModSubfolders = 0
 ; Exposed on the OpenShim Settings page (Video) as "Global CR Assets".
 GlobalCrAssets = 0
 
+; GOG builds only: automatically download missing Steam Workshop maps/mods
+; anonymously via SteamCMD into mods\<id> when joining a lobby that requires
+; one. On first use, fetches steamcmd.zip from Valve over HTTPS into
+; openshim\tools\steamcmd\ unless SteamCmdPath points to an existing copy.
+; Completely inert on Steam builds (Steam handles Workshop natively).
+; Diagnostic kill switch: OPENSHIM_DISABLE_GOG_WORKSHOP_AUTODOWNLOAD=1.
+; Accepted: 0/1. Default: 0.
+; Exposed on the OpenShim Settings page (Network > Lobby) as "Workshop Auto-Download".
+GogWorkshopAutoDownload = 0
+; Optional path to an existing steamcmd.exe (for example from ModEngine).
+; SteamCmdPath = C:\Path\To\steamcmd.exe
+
 [Gameplay]
 
 ; Allow the normal player command target list to include team-0 neutral

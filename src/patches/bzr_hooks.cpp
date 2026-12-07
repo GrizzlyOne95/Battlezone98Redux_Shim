@@ -1713,6 +1713,7 @@ namespace BZROpenShim
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
             {"InitializeMpBlockFreeCam", &InitializeMpBlockFreeCam},
             {"InstallLobbyWorkshopDownloadIfPossible", &InstallLobbyWorkshopDownloadIfPossible},
+            {"InstallGogWorkshopDownloadIfPossible", &InstallGogWorkshopDownloadIfPossible},
             {"InitializeSeismicWaveExtentClampConfig", &InitializeSeismicWaveExtentClampConfig},
             {"InitializeSeismicWalkerVelocityScale", &InitializeSeismicWalkerVelocityScale},
             {"InitializeDynamicAllocGuardConfig", &InitializeDynamicAllocGuardConfig},
