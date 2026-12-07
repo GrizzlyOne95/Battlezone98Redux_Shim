@@ -9,6 +9,7 @@
 #include "hud_palette.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "modern_rts_ai.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -527,6 +528,8 @@ namespace BZROpenShim
             ReloadRtsMarkersConfig();
             // [Gameplay] RtsOrderQueue (Shift-queued orders), likewise.
             ReloadRtsOrderQueueConfig();
+            // [Gameplay] ModernRtsAi (Attack-Move, Squads, Scav Threat/Stuck), likewise.
+            ReloadModernRtsAiConfig();
             // [Gameplay] RtsBuildQueue (Recycler/Factory build queue), likewise.
             ReloadRtsBuildQueueConfig();
             // [Gameplay] UnitLoadouts (per-unit weapon loadouts), likewise.
@@ -792,6 +795,11 @@ namespace BZROpenShim
             // mission end.
             { "RtsOrderQueue", FeatureTier::SinglePlayer,
               &ResetRtsOrderQueue, &RefreshRtsOrderQueueState },
+            // [Gameplay] ModernRtsAi: Attack-Move, Squad Formations/Combat AI/Focus Fire,
+            // Scavenger Threat Avoidance, and Smart Stuck Recovery (each toggleable,
+            // default off; single player or MpGateLiftActive).
+            { "ModernRtsAi", FeatureTier::SinglePlayer,
+              &ResetModernRtsAi, &RefreshModernRtsAiState },
             // [Gameplay] RtsBuildQueue: queued Recycler/Factory builds; single
             // player only (the refresh clears the table online). Revert clears
             // it at mission end.

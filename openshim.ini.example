@@ -3673,6 +3673,47 @@ RtsAttackMarks = 0
 ; Exposed on the OpenShim Settings page as "Queue Orders".
 RtsOrderQueue = 0
 
+; Attack-Move. Hold Ctrl while issuing a ground Go To order (Space) to make
+; selected combat units engage enemies along the route and automatically resume
+; moving when the threat is cleared. Shift+Ctrl+Space queues Attack-Move when
+; RtsOrderQueue is on. Single player (or MP gate lift). Default: 0.
+; Exposed on the OpenShim Settings page as "Attack-Move".
+RtsAttackMove = 0
+
+; Squad Formations. Replaces the stock 5+ follower conga line with structured
+; formations and fans out multi-unit Go To / Attack-Move destinations along the
+; travel vector (0=Off, 1=Wedge, 2=Line, 3=Box, 4=Column, 5=Echelon).
+; Single player (or MP gate lift). Default: 0.
+; Exposed on the OpenShim Settings page as "Squad Formations".
+SquadFormations = 0
+SquadFormationSpacing = 22
+
+; Squad Combat AI. Spreads attackers into an angular firing arc around targets
+; (replacing the >4-unit conga line) and applies a deterministic lateral flank
+; step when friendly-fire checks block a shot. Single player (or MP gate lift).
+; Default: 0.
+; Exposed on the OpenShim Settings page as "Squad Combat AI".
+SquadCombatAi = 0
+
+; Squad Focus Fire. Player combat units prefer enemies already targeted by
+; nearby squadmates instead of splitting fire across every target.
+; Single player (or MP gate lift). Default: 0.
+; Exposed on the OpenShim Settings page as "Squad Focus Fire".
+SquadFocusFire = 0
+
+; Scavenger Threat Avoidance. Scavengers record timed danger zones when taking
+; fire, proactively retreat from nearby enemies while harvesting, and penalize
+; scrap inside danger zones. Single player (or MP gate lift). Default: 0.
+; Exposed on the OpenShim Settings page as "Scav Threat Avoid".
+ScavengerThreatAvoidance = 0
+
+; Smart Stuck Recovery. Replaces the stock blind straight-back reverse on
+; unblocked rock/corner wedges with escalating alternating reverse+turn/strafe
+; escape arcs and blacklists repeatedly wedged scrap for scavengers.
+; Single player (or MP gate lift). Default: 0.
+; Exposed on the OpenShim Settings page as "Smart Stuck Escape".
+SmartStuckRecovery = 0
+
 ; Build Queue. While your Recycler or a Factory is building (or already holds
 ; a queue), picking another item in its build menu adds it to a queue (10 deep,
 ; up to 16 producers) instead of replacing the build. The queue builds one item

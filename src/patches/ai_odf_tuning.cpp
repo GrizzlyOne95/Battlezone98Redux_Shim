@@ -37,6 +37,7 @@
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
 #include "hook_engine.h"
+#include "modern_rts_ai.h"
 #include "ui_performance.h"
 #include "openshim_events.h"
 #include "player_kill_trace.h"
@@ -744,6 +745,7 @@ namespace BZROpenShim
             if (task != g_LegacyStandNoBackOffTask)
             {
                 g_BzrFn_UnitTaskDoStand(task);
+                ApplySquadFriendlyFireFlankStep(task);
                 return;
             }
             auto* closeSq = reinterpret_cast<float*>(
@@ -752,6 +754,7 @@ namespace BZROpenShim
             *closeSq = 0.0f;
             g_BzrFn_UnitTaskDoStand(task);
             *closeSq = savedCloseSq;
+            ApplySquadFriendlyFireFlankStep(task);
         }
 
         static void InstallLegacyStandSiteHook()
@@ -793,6 +796,7 @@ namespace BZROpenShim
             if (task != g_KiteBlastTask)
             {
                 g_BzrFn_UnitTaskDoBlast(task);
+                ApplySquadFriendlyFireFlankStep(task);
                 return;
             }
             auto* closeSq = reinterpret_cast<float*>(
@@ -801,6 +805,7 @@ namespace BZROpenShim
             *closeSq = g_KiteBlastCloseSq;
             g_BzrFn_UnitTaskDoBlast(task);
             *closeSq = savedCloseSq;
+            ApplySquadFriendlyFireFlankStep(task);
         }
 
         static void InstallKiteBlastSiteHook()
@@ -1598,10 +1603,22 @@ namespace BZROpenShim
                 return straightSquared;
             }
 
-            // Single-player only, checked before the per-ODF scrapPathingAI
-            // override so no ODF can turn scoring on in a network game.
-            if (!craft || !candidateObject || !IsSinglePlayerSession())
+            // Single-player only (or MP gate lift for Modern RTS AI), checked before
+            // the per-ODF scrapPathingAI override so no ODF can turn scoring on online.
+            if (!craft || !candidateObject)
                 return straightSquared;
+
+            float threatAdjustedScore = straightSquared;
+            const bool threatModified = ApplyScavengerScrapThreatAndBlacklist(
+                craft, candidateObject, candidatePosition.x, candidatePosition.z,
+                straightSquared, threatAdjustedScore);
+            if (threatModified && threatAdjustedScore >= 1e11f)
+            {
+                return kScrapRejectedScore;
+            }
+
+            if (!IsSinglePlayerSession())
+                return threatModified ? threatAdjustedScore : straightSquared;
 
             AiTuningConfig tuning = {};
             const bool hasTuning =
@@ -1611,7 +1628,7 @@ namespace BZROpenShim
                 pathingEnabled = tuning.scrapPathingAI;
             if (!pathingEnabled)
             {
-                return straightSquared;
+                return threatModified ? threatAdjustedScore : straightSquared;
             }
 
             const float straightDistance = std::sqrt((std::max)(straightSquared, 0.0f));
@@ -1793,6 +1810,8 @@ namespace BZROpenShim
             }
 
             float score = pathLength * pathWeight + straightDistance * straightWeight;
+            if (threatModified)
+                score += 500.0f;
             bool incumbentBonusApplied = false;
             const uintptr_t taskKey = reinterpret_cast<uintptr_t>(recycleTask);
             auto retargetIt = g_ScrapRetargetStateByTask.find(taskKey);
@@ -3288,6 +3307,7 @@ namespace BZROpenShim
             // RTS commands mark their options from what is ready on each pass.
             InstallRtsCommandsIfPossible();
             InstallRtsOrderQueueIfPossible();
+            InstallModernRtsAiHooksIfPossible();
             InstallRtsBuildQueueIfPossible();
             InstallUnitLoadoutsIfPossible();
             InstallRtsPlacementIfPossible();

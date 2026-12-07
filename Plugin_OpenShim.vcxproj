@@ -210,6 +210,7 @@
     <ClCompile Include="src\patches\rts_build_queue.cpp" />
     <ClCompile Include="src\patches\unit_loadouts.cpp" />
     <ClCompile Include="src\patches\rts_order_queue.cpp" />
+    <ClCompile Include="src\patches\modern_rts_ai.cpp" />
     <ClCompile Include="src\patches\scene_mutation_drain.cpp" />
 
     <ClCompile Include="src\patches\path_block.cpp" />
