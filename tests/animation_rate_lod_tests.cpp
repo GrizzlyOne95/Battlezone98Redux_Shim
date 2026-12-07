@@ -61,6 +61,48 @@ int main()
     tracker.Reset();
     Check(!tracker.ShouldSkipUpdate(entityA, 24u, 250.0f), "post-reset first frame updates");
 
+    // CulledBoneSyncTracker: unknown / visible / culled cadence / re-entry / reset
+    CulledBoneSyncTracker<64> boneTracker;
+    const uintptr_t skelA = 0x20004000u;
+
+    // Never-seen skeleton always syncs (safe default for newly spawned units)
+    Check(boneTracker.ShouldSyncBone(skelA, 10u), "unknown skeleton always syncs");
+    Check(boneTracker.ShouldSyncBone(0u, 10u), "null skeleton key always syncs");
+
+    // Visible on frame 10 -> syncs on frame 10 and 11 (grace=1 for sim-before-render)
+    boneTracker.NoteEntitySkeleton(skelA, 10u, true);
+    Check(boneTracker.ShouldSyncBone(skelA, 10u), "visible same frame syncs");
+    Check(boneTracker.ShouldSyncBone(skelA, 11u), "visible previous frame syncs");
+
+    // Not visible on frame 11+ -> throttled to 1/16th rate over 32 frames (2 syncs)
+    int culledSyncs = 0;
+    for (uint32_t f = 12u; f < 44u; ++f)
+    {
+        if (boneTracker.ShouldSyncBone(skelA, f))
+            ++culledSyncs;
+    }
+    Check(culledSyncs == 2, "culled skeleton syncs exactly 2 times in 32 frames (1/16 rate)");
+
+    // Becoming visible again on frame 44 immediately restores full-rate sync
+    boneTracker.NoteEntitySkeleton(skelA, 44u, true);
+    Check(boneTracker.ShouldSyncBone(skelA, 44u), "re-entered view syncs immediately");
+    Check(boneTracker.ShouldSyncBone(skelA, 45u), "re-entered view syncs next frame");
+
+    // Explicitly noted as culled (e.g. fog-culled without ever being visible) throttles too
+    const uintptr_t skelFog = 0x20008000u;
+    boneTracker.NoteEntitySkeleton(skelFog, 50u, false);
+    int fogCulledSyncs = 0;
+    for (uint32_t f = 51u; f < 83u; ++f)
+    {
+        if (boneTracker.ShouldSyncBone(skelFog, f))
+            ++fogCulledSyncs;
+    }
+    Check(fogCulledSyncs == 2, "never-visible fog-culled skeleton syncs 2 times in 32 frames");
+
+    // Reset restores unknown -> always sync
+    boneTracker.Reset();
+    Check(boneTracker.ShouldSyncBone(skelA, 90u), "post-reset skeleton always syncs");
+
     if (OpenShimTest::FailureCount() != 0)
     {
         std::printf("animation_rate_lod_tests FAILED (%d)\n", OpenShimTest::FailureCount());

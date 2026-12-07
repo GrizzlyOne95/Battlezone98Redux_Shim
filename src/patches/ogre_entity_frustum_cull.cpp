@@ -397,24 +397,37 @@ static bool g_AnimationRateLodActive = false;
 
 using FnOgreEntityUpdateAnimation = void(__thiscall*)(void*);
 using FnOgreEntityHasSkeleton = bool(__thiscall*)(const void*);
+using FnOgreEntityGetSkeletonPtr = void*(__thiscall*)(const void*);
 using FnOgreEntityGetNumBoneMatrices = unsigned short(__thiscall*)(const void*);
 using FnOgreRootGetSingletonPtr = void*(__cdecl*)();
 using FnOgreRootGetNextFrameNumber = unsigned long(__thiscall*)(const void*);
+using FnObj76SyncNode = void(__cdecl*)(void*, void*);
 
 static FnOgreEntityUpdateAnimation g_OgreFn_EntityUpdateAnimationOriginal = nullptr;
 static FnOgreEntityHasSkeleton g_OgreFn_EntityHasSkeleton = nullptr;
+static FnOgreEntityGetSkeletonPtr g_OgreFn_EntityGetSkeleton = nullptr;
 static FnOgreEntityGetNumBoneMatrices g_OgreFn_EntityGetNumBoneMatrices = nullptr;
 static FnOgreRootGetSingletonPtr g_OgreFn_RootGetSingletonPtr = nullptr;
 static FnOgreRootGetNextFrameNumber g_OgreFn_RootGetNextFrameNumber = nullptr;
+static FnObj76SyncNode g_Fn_Obj76SyncNodeOriginal = nullptr;
 static InlineDetour32 g_EntityUpdateAnimationDetour{};
+static InlineDetour32 g_Obj76SyncNodeDetour{};
+static bool g_CulledBoneSyncActive = false;
 static thread_local bool t_EntityAnimLodSkip = false;
 static openshim::animlod::Tracker<1024> g_AnimLodTracker{};
+static openshim::animlod::CulledBoneSyncTracker<1024> g_CulledBoneSyncTracker{};
 static uint64_t g_AnimLodSkipped = 0;
+static uint64_t g_CulledBoneSyncSkipped = 0;
 static uint64_t g_FogCullFx = 0;
+
+constexpr size_t kOgreBoneCreatorOffset = 0x124;
+constexpr size_t kObj76WorldBoneOffset = 0xC8;
+constexpr size_t kObj76CockpitBoneOffset = 0xCC;
 
 void ResetAnimationRateLodTracker()
 {
     g_AnimLodTracker.Reset();
+    g_CulledBoneSyncTracker.Reset();
 }
 
 using FnOgreSceneManagerGetFogMode = int(__thiscall*)(const void*);
@@ -1188,6 +1201,82 @@ static void __fastcall EntityUpdateAnimationHook(void* entity, void* /*unusedEdx
     }
     if (g_OgreFn_EntityUpdateAnimationOriginal)
         g_OgreFn_EntityUpdateAnimationOriginal(entity);
+}
+
+static void NoteEntitySkeletonVisibility(void* entity, bool visible)
+{
+    if (!g_CulledBoneSyncActive || !entity || !g_OgreFn_EntityGetSkeleton ||
+        !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber)
+    {
+        return;
+    }
+    __try
+    {
+        void* const skeleton = g_OgreFn_EntityGetSkeleton(entity);
+        if (!skeleton)
+            return;
+        void* const root = g_OgreFn_RootGetSingletonPtr();
+        if (!root)
+            return;
+        const uint32_t frameIndex =
+            static_cast<uint32_t>(g_OgreFn_RootGetNextFrameNumber(root));
+        g_CulledBoneSyncTracker.NoteEntitySkeleton(
+            reinterpret_cast<uintptr_t>(skeleton), frameIndex, visible);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+}
+
+static bool ShouldRunObj76SyncNode(void* node)
+{
+    if (!node || !g_CulledBoneSyncActive ||
+        !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber)
+    {
+        return true;
+    }
+    __try
+    {
+        // Always sync first-person cockpit bones at full rate.
+        void* const cockpitBone = *reinterpret_cast<void* const*>(
+            reinterpret_cast<uintptr_t>(node) + kObj76CockpitBoneOffset);
+        if (cockpitBone != nullptr)
+            return true;
+
+        void* const worldBone = *reinterpret_cast<void* const*>(
+            reinterpret_cast<uintptr_t>(node) + kObj76WorldBoneOffset);
+        if (!worldBone)
+            return true;
+
+        void* const skeleton = *reinterpret_cast<void* const*>(
+            reinterpret_cast<uintptr_t>(worldBone) + kOgreBoneCreatorOffset);
+        if (!skeleton)
+            return true;
+
+        void* const root = g_OgreFn_RootGetSingletonPtr();
+        if (!root)
+            return true;
+
+        const uint32_t frameIndex =
+            static_cast<uint32_t>(g_OgreFn_RootGetNextFrameNumber(root));
+        return g_CulledBoneSyncTracker.ShouldSyncBone(
+            reinterpret_cast<uintptr_t>(skeleton), frameIndex);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return true;
+    }
+}
+
+static void __cdecl Obj76SyncNodeHook(void* node, void* localMat)
+{
+    if (!ShouldRunObj76SyncNode(node))
+    {
+        ++g_CulledBoneSyncSkipped;
+        return;
+    }
+    if (g_Fn_Obj76SyncNodeOriginal)
+        g_Fn_Obj76SyncNodeOriginal(node, localMat);
 }
 
 static openshim::fogcull::Decision DecideFogDistanceCull(
@@ -2044,6 +2133,7 @@ static void __fastcall ProcessVisibleObjectHook(
 {
     const bool frustumActive = g_EntityFrustumCullEnabled && !g_EntityFrustumCullStoodDown;
     if (!frustumActive && !g_FogDistanceCullEnabled && !g_AnimationRateLodActive &&
+        !g_CulledBoneSyncActive &&
         !g_ScrapDrawActive && !g_ScrapGlowActive && !g_ScrapShadowActive &&
         !g_PoolSubmitCensusEnabled)
     {
@@ -2180,6 +2270,13 @@ static void __fastcall ProcessVisibleObjectHook(
                 break;
             }
         }
+    }
+
+    // Record entity skeleton visibility for culled-entity Obj76::SyncNode
+    // throttling (covers both visible passes and culled entities).
+    if (g_CulledBoneSyncActive && movableObject && isEntity())
+    {
+        NoteEntitySkeletonVisibility(movableObject, !cull);
     }
 
     // Distance-based animation update-rate LOD: for visible, non-shadow
@@ -2671,6 +2768,57 @@ void InstallEntityFrustumCullingIfEnabled()
             LogShimA(LogLevel::Warn, "frustumcull",
                      "[FRUSTUMCULL] AnimationRateLod stood down (Entity::_updateAnimation guard/export miss)");
         }
+
+        // Optional culled-entity bone-pose sync throttling on Obj76::SyncNode
+        // (0x00681A00). Fails closed unless Bone::mCreator (+0x124) is proved
+        // from OgreMain.dll's Bone::getHandle / Bone::needUpdate bytes and
+        // Obj76::SyncNode's 6-byte prologue matches.
+        g_OgreFn_EntityGetSkeleton = reinterpret_cast<FnOgreEntityGetSkeletonPtr>(
+            ResolveOgreExportBody("?getSkeleton@Entity@Ogre@@QBEPAVSkeletonInstance@2@XZ"));
+        const auto* const boneGetHandle = static_cast<const uint8_t*>(
+            ResolveOgreExportBody("?getHandle@Bone@Ogre@@QBEGXZ"));
+        const auto* const boneNeedUpdate = static_cast<const uint8_t*>(
+            ResolveOgreExportBody("?needUpdate@Bone@Ogre@@UAEX_N@Z"));
+        static const uint8_t kExpectedBoneGetHandle[] = {
+            0x66, 0x8B, 0x81, 0x20, 0x01, 0x00, 0x00, 0xC3
+        };
+        static const uint8_t kExpectedBoneNeedUpdateCreatorLoad[] = {
+            0x8B, 0x8E, 0x24, 0x01, 0x00, 0x00
+        };
+        const bool boneLayoutVerified =
+            boneGetHandle && boneNeedUpdate &&
+            std::memcmp(boneGetHandle, kExpectedBoneGetHandle, sizeof(kExpectedBoneGetHandle)) == 0 &&
+            std::memcmp(
+                boneNeedUpdate + 0x1B,
+                kExpectedBoneNeedUpdateCreatorLoad,
+                sizeof(kExpectedBoneNeedUpdateCreatorLoad)) == 0;
+        const uintptr_t syncNodeAddr = HookEngine::ResolveNamedAddress("Obj76::SyncNode");
+        // push ebp; mov ebp,esp; sub esp,0x3C -- 6 bytes
+        static const uint8_t kExpectedObj76SyncNode[] = {
+            0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x3C
+        };
+        if (boneLayoutVerified && g_OgreFn_EntityGetSkeleton &&
+            g_OgreFn_RootGetSingletonPtr && g_OgreFn_RootGetNextFrameNumber &&
+            syncNodeAddr != 0 &&
+            InstallInlineDetour32(
+                g_Obj76SyncNodeDetour,
+                syncNodeAddr,
+                reinterpret_cast<void*>(Obj76SyncNodeHook),
+                sizeof(kExpectedObj76SyncNode),
+                kExpectedObj76SyncNode,
+                sizeof(kExpectedObj76SyncNode)))
+        {
+            g_Fn_Obj76SyncNodeOriginal =
+                reinterpret_cast<FnObj76SyncNode>(g_Obj76SyncNodeDetour.trampoline);
+            g_CulledBoneSyncActive = true;
+        }
+        else
+        {
+            LogShimA(LogLevel::Warn, "frustumcull",
+                     "[FRUSTUMCULL] CulledBoneSync stood down (boneLayout=%s syncNode=0x%08X)",
+                     boneLayoutVerified ? "ok" : "miss",
+                     static_cast<unsigned int>(syncNodeAddr));
+        }
     }
 
     // Armed last, once every detour it relies on is in place.
@@ -2681,7 +2829,7 @@ void InstallEntityFrustumCullingIfEnabled()
     LogShimA(
         LogLevel::Info,
         "frustumcull",
-        "[FRUSTUMCULL] installed privateCull=%s restoreBounds=%s fogCull=%s animRateLod=%s scrapShadowDistance=%d "
+        "[FRUSTUMCULL] installed privateCull=%s restoreBounds=%s fogCull=%s animRateLod=%s culledBoneSync=%s scrapShadowDistance=%d "
         "scrapGlow=%s scrapDrawDistance=%d "
         "margin=%.2f restoreScale=%.2f restoreScope=%s restoreMode=%s trace=%s "
         "processVisibleObject=0x%p entityUpdateRenderQueue=0x%p meshSetBounds=0x%p "
@@ -2690,6 +2838,7 @@ void InstallEntityFrustumCullingIfEnabled()
         g_RestoreCraftBoundsEnabled ? "on" : "off",
         g_FogDistanceCullEnabled ? "on" : "off",
         g_AnimationRateLodActive ? "on" : "off",
+        g_CulledBoneSyncActive ? "on" : "off",
         g_ScrapShadowDistanceMetres,
         g_ScrapGlowEnabled ? "on" : "off",
         g_ScrapDrawDistanceMetres,

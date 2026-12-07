@@ -102,4 +102,72 @@ namespace openshim::animlod
             return true;
         }
     };
+
+    constexpr uint32_t kCulledBoneSyncStride = 16u;
+    constexpr uint32_t kVisibleGraceFrames = 1u;
+
+    // Tracks which Ogre::SkeletonInstance* pointers were visible in a recent
+    // render pass so game-side manual bone pose pushes (Obj76::SyncNode,
+    // 0x00681A00) can be throttled to 1/16th rate for off-screen / past-fog
+    // units without touching simulation transforms or leaving one-shot poses
+    // permanently stale.
+    template <size_t Capacity = 1024>
+    class CulledBoneSyncTracker
+    {
+        static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
+        static_assert((kCulledBoneSyncStride & (kCulledBoneSyncStride - 1u)) == 0u,
+            "kCulledBoneSyncStride must be a power of two");
+
+        struct Slot
+        {
+            uintptr_t key = 0;
+            uint32_t lastVisibleFrame = 0;
+            bool everVisible = false;
+        };
+
+        std::array<Slot, Capacity> m_slots{};
+
+    public:
+        void Reset()
+        {
+            m_slots.fill(Slot{});
+        }
+
+        void NoteEntitySkeleton(uintptr_t skeletonKey, uint32_t frameIndex, bool visible)
+        {
+            if (skeletonKey == 0)
+                return;
+
+            Slot& slot = m_slots[HashEntityKey(skeletonKey) & (Capacity - 1)];
+            if (slot.key != skeletonKey)
+            {
+                slot.key = skeletonKey;
+                slot.everVisible = visible;
+                slot.lastVisibleFrame = visible ? frameIndex : 0u;
+            }
+            else if (visible)
+            {
+                slot.everVisible = true;
+                slot.lastVisibleFrame = frameIndex;
+            }
+        }
+
+        // Returns true when Obj76::SyncNode should push the bone pose to Ogre;
+        // false when the call may be skipped for a culled entity.
+        bool ShouldSyncBone(uintptr_t skeletonKey, uint32_t frameIndex) const
+        {
+            if (skeletonKey == 0)
+                return true;
+
+            const uint32_t hash = HashEntityKey(skeletonKey);
+            const Slot& slot = m_slots[hash & (Capacity - 1)];
+            if (slot.key != skeletonKey)
+                return true;
+
+            if (slot.everVisible && (frameIndex - slot.lastVisibleFrame) <= kVisibleGraceFrames)
+                return true;
+
+            return ((frameIndex + hash) & (kCulledBoneSyncStride - 1u)) == 0u;
+        }
+    };
 }

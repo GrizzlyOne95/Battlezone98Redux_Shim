@@ -1237,8 +1237,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Distant Animation LOD", "Fixes", "AnimationRateLod", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Update skeletal animations at half rate past 80 m and quarter rate past 150 m "
-      "to save CPU in large battles. Rendering only. Restart required." },
+      "Update skeletal animations at half rate past 80 m and quarter rate past 150 m, "
+      "and throttle off-screen bone pose syncing to save CPU in large battles. Rendering only. Restart required." },
     { "Effect Batching", "Fixes", "DynamicGeometryPieceReuse", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
