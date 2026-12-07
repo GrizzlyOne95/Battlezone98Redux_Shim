@@ -82,7 +82,7 @@ namespace BZROpenShim::ShellScreens
         constexpr size_t kManagerAlertByteB = 0x28;
         constexpr int kAlertDialogScreenId = 0x1D;  // cUI_AlertDlgBox never gets the pending alert
         constexpr size_t kFactoryDetourLen = 10;    // push ebp; mov ebp,esp; push -1; push imm32
-        constexpr size_t kMaxScreens = 32;
+        constexpr size_t kMaxScreens = 64; // 33 registered in 1.0.0.85; 32 dropped LanMultiplayer
 
         using FnFactory = void* (__thiscall*)(void* manager, int id);
         using FnRequest = void(__thiscall*)(void* manager, int id);
