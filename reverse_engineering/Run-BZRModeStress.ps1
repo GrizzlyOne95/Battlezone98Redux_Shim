@@ -691,15 +691,22 @@ try {
     $cfg = [IO.File]::ReadAllText($ogre) -replace '(?m)^Render System=.*$', "Render System=$renderSystem"
     [IO.File]::WriteAllText($ogre, $cfg)
 
+    # openshim.ini [Graphics] Renderer overrides ogre.cfg unless it is Auto, so a
+    # player ini with Renderer=DX11 made a -Renderer DX9 run silently use DX11.
+    $shimIniRel = if (Test-Path -LiteralPath (Join-Path $GameRoot 'openshim\openshim.ini')) { 'openshim\openshim.ini' } else { 'openshim.ini' }
+    $iniFiles = @($shimIniRel)
+    if ($hasMpHost) { $iniFiles += 'multi.ini' }
+    foreach ($n in $iniFiles) {
+        $src = Join-Path $GameRoot $n
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        $bak = "$src.modestress-bak"
+        if (Test-Path -LiteralPath $bak) { throw "$bak exists (an earlier run did not restore it); restore it by hand first" }
+        Copy-Item -LiteralPath $src -Destination $bak
+        $iniBackups += [pscustomobject]@{ file = $src; backup = $bak }
+    }
+    Set-IniValue (Join-Path $GameRoot $shimIniRel) 'Graphics' 'Renderer' $Renderer
+
     if ($hasMpHost) {
-        $shimIniRel = if (Test-Path -LiteralPath (Join-Path $GameRoot 'openshim\openshim.ini')) { 'openshim\openshim.ini' } else { 'openshim.ini' }
-        foreach ($n in @('multi.ini', $shimIniRel)) {
-            $src = Join-Path $GameRoot $n
-            $bak = "$src.modestress-bak"
-            if (Test-Path -LiteralPath $bak) { throw "$bak exists (an earlier run did not restore it); restore it by hand first" }
-            Copy-Item -LiteralPath $src -Destination $bak
-            $iniBackups += [pscustomobject]@{ file = $src; backup = $bak }
-        }
         Set-IniValue (Join-Path $GameRoot 'multi.ini') 'multi' 'syncJoin' '0'
         Set-IniValue (Join-Path $GameRoot $shimIniRel) 'Network' 'NoAuthLan' '1'
         $env:OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON = '1'
