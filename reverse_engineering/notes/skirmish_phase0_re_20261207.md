@@ -362,3 +362,11 @@ allocated by DR_AI_Init 0x0068F7B0 line 52). Matches the live read.
    skirmish decision known before mission construction.
 Do not try a late registration: 0x0069F030 is built once (gated by `DAT_00920c9a`) and
 type ids beyond the snapshot index past its calloc.
+
+## Phase 0d: registering any faction's Recycler
+
+- AI mission init 0x006A3170 (from the AiMission constructor 0x0045CA60, so every mission type, single and multiplayer) calls the registry build 0x006A2500 at 0x006A31CD, then the init tail 0x006A1AC0 at 0x006A31D2. The tail ends in Units_Init 0x006A3E20, which snapshots the registry size and assigns type ids; PREREQ_Init 0x0069F030 comes after.
+- 0x006A2200 is AddObjectClass(cls, maker), cdecl. maker is the producer that builds cls (0 for a root). An already registered class returns early from FindObjectClass 0x006A2150 with no recursion. A new CNST/ARMR/FACT/RCYC class recurses into its 9 build slots at cls+0x608 (categories 5 and 7 skipped).
+- The registry is a heap list with no fixed cap seen.
+- skirmish.cpp redirects the call at 0x006A31D2. On a single player multst* map it calls GameObjectClassFindByName (loads the ODF on demand) and AddObjectClass(cls, 0) for the configured AiRecycler, then the original tail. Any faction's Recycler, and *remp, then builds.
+- Rejected: shipping b_multst.odf (read as "b_" + mission name up to '.', at most 6 chars; [Builder] buildItem1..N). It would also apply to multiplayer strategy games (it prefers b_multst_mp.odf there), so it changes their AI type ids, and every peer would need the same file.

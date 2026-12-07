@@ -8998,6 +8998,24 @@
       "identity": "The per-team AI object table DR_AI_Init 0x0068F7B0 fills through AI_CreateTeam 0x0068F6C0 (RE note Phase 0b Q2); AI_SetControl-gated SetAIP 0x006A3840 reads it. skirmish.cpp only reads it for a diagnostic log line, both as an array at this address and as a pointer to one, because the note leaves the form open. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-07."
     },
     {
+      "name": "SkirmishAiAddObjectClass",
+      "address": "0x006A2200",
+      "expected": "55 8B EC 83 EC 20 8B 45 0C 50 8B 4D 08 51 E8",
+      "identity": "AI AddObjectClass(GameObjectClass* cls, GameObjectClass* maker), cdecl: FindObjectClass 0x006A2150 then, for a new CNST/ARMR/FACT/RCYC class, recursion over its 9 build slots at cls+0x608; maker 0 for a root, an already registered class is a no-op. The guard stops before the FindObjectClass rel32 at 0x006A220F, which AI Multi Producer Maker Collect redirects. skirmish.cpp registers the configured AI Recycler with it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
+    },
+    {
+      "name": "SkirmishAiInitCall",
+      "address": "0x006A31D2",
+      "expected": "E8 E9 E8 FF FF",
+      "identity": "CALL 0x006A1AC0 inside AI mission init 0x006A3170 (called from the AiMission constructor 0x0045CA60), right after the registry build CALL 0x006A2500 at 0x006A31CD. skirmish.cpp redirects this call (RedirectCallTarget, original target checked) to register extra classes before type ids are assigned, then calls 0x006A1AC0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
+    },
+    {
+      "name": "SkirmishAiInitTail",
+      "address": "0x006A1AC0",
+      "expected": "55 8B EC 6A 00 6A 00 E8 24 EC FF FF 83 C4 08",
+      "identity": "AI init tail, cdecl void(void): 0x006A06F0(0,0), 0x00690180, 0x00690270, 0x006A1A30, 0x006A4090, then Units_Init 0x006A3E20 (type ids from the registry size). Target of SkirmishAiInitCall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
+    },
+    {
       "name": "GameObjectSetVelocity",
       "address": "0x0046FB20",
       "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 05 2C 01 00 00 8B 4D 08 8B 11 89 10 8B 51 04 89",

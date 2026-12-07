@@ -63,6 +63,13 @@ namespace BZROpenShim
             using FnSetPilot = void (__cdecl*)(int, int);
             // MultSTMission vtable slot 1 (SkirmishMissionLoad), thiscall ret 4.
             using FnMissionLoad = void (__thiscall*)(void*, void*);
+            // AI class registry (RE note, Phase 0d). AddObjectClass(cls, maker):
+            // registers a class and walks its build tree; maker 0 for a root;
+            // a class already registered is a no-op.
+            using FnAiAddObjectClass = void (__cdecl*)(void*, void*);
+            // The tail of AI init that runs after the registry is built
+            // (0x006A2500) and assigns type ids (Units_Init). cdecl void(void).
+            using FnAiInitTail = void (__cdecl*)();
 
             struct Config
             {
@@ -90,6 +97,8 @@ namespace BZROpenShim
             FnSetAiControl g_SetAiControl = nullptr;
             FnSetPilot g_SetPilot = nullptr;
             FnMissionLoad g_OrigMissionLoad = nullptr;
+            FnAiAddObjectClass g_AiAddObjectClass = nullptr;
+            FnAiInitTail g_OrigAiInitTail = nullptr;
             constexpr int kStartPilots = 10;
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
@@ -535,6 +544,41 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "AI control on for team %d before AI init", g_Config.aiTeam);
             }
 
+            // The AI unit-type registry is built once, in the AiMission
+            // constructor, from world objects, hardcoded avrecy/svrecy, apcamr
+            // and the mission's b_*.odf lists. A Recycler class it never saw
+            // (cvrecy, bvrecy, any *remp) gets the placeholder type and its AI
+            // builds nothing (RE note, Phase 0c). Register the configured AI
+            // Recycler and its build tree after that, before type ids are
+            // assigned. Gated like the rest: single player strategy maps only,
+            // so network games keep the stock type ids.
+            bool RegisterAiClass(const char* odf)
+            {
+                __try
+                {
+                    void* cls = g_FindClass(odf);
+                    if (!cls)
+                        return false;
+                    g_AiAddObjectClass(cls, nullptr);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void __cdecl AiInitTailHook()
+            {
+                if (Hooks::IsSinglePlayerSession() && IsStrategyMap())
+                {
+                    const bool ok = RegisterAiClass(g_Config.aiRecycler);
+                    LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
+                             g_Config.aiRecycler, ok ? "registered" : "NOT registered (class not found or faulted)");
+                }
+                g_OrigAiInitTail();
+            }
+
             // Points MultSTMission's slot 1 at MissionLoadHook, after checking
             // it still holds the stock function.
             bool InstallLoadHook(uint32_t slot, uint32_t stockLoad)
@@ -640,6 +684,7 @@ namespace BZROpenShim
             }
             uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
             uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0, aiTeamTable = 0;
+            uint32_t aiAddClass = 0, aiInitCall = 0, aiInitTail = 0;
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectClassFindByName", &findClass },
                 { "AiMissionGetCurrent", &getMission },
@@ -653,6 +698,9 @@ namespace BZROpenShim
                 { "SkirmishMissionLoad", &missionLoad },
                 { "SkirmishMultStLoadSlot", &loadSlot },
                 { "SkirmishAiTeamTable", &aiTeamTable },
+                { "SkirmishAiAddObjectClass", &aiAddClass },
+                { "SkirmishAiInitCall", &aiInitCall },
+                { "SkirmishAiInitTail", &aiInitTail },
             };
             if (!HookEngine::BindEngineRows("Skirmish", rows))
             {
@@ -678,8 +726,19 @@ namespace BZROpenShim
             g_SetAiControl = reinterpret_cast<FnSetAiControl>(setAiControl);
             g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
             g_AiTeamTable = aiTeamTable;
-            if (!InstallLoadHook(loadSlot, missionLoad))
+            g_AiAddObjectClass = reinterpret_cast<FnAiAddObjectClass>(aiAddClass);
+            g_OrigAiInitTail = reinterpret_cast<FnAiInitTail>(aiInitTail);
+            if (!Hooks::RedirectCallTarget(aiInitCall, aiInitTail,
+                                           reinterpret_cast<uintptr_t>(&AiInitTailHook)))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "off: AI init call at 0x%08X is not the stock call", aiInitCall);
                 return;
+            }
+            if (!InstallLoadHook(loadSlot, missionLoad))
+            {
+                Hooks::RedirectCallTarget(aiInitCall, reinterpret_cast<uintptr_t>(&AiInitTailHook), aiInitTail);
+                return;
+            }
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d",
                      g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap);
