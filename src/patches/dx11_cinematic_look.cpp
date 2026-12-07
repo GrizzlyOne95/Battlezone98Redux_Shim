@@ -18,6 +18,7 @@
 // with one log line. GPU time is measured with timestamp queries and logged
 // ([CinematicLook] gpu ...).
 #include "dx11_cinematic_look.h"
+#include "d3d_compile_cache.h"
 #include "dx11_cinematic_look_policy.h"
 
 #include "diagnostic_switch.h"
@@ -432,10 +433,8 @@ float4 PSFinal(float4 position : SV_Position) : SV_Target
 
         bool Compile(const char* entry, const char* target, ComPtr<ID3DBlob>& bytecode)
         {
-            if (!LoadCompiler())
-                return false;
             ComPtr<ID3DBlob> errors;
-            const HRESULT hr = g_Compile(kShader, std::strlen(kShader), "dx11_cinematic_look", nullptr, nullptr, entry,
+            const HRESULT hr = CompileHlslCached(kShader, std::strlen(kShader), "dx11_cinematic_look", nullptr, entry,
                 target, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &bytecode, &errors);
             if (FAILED(hr))
             {

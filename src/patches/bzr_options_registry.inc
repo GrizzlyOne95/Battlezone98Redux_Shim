@@ -59,6 +59,8 @@ static const char* const kShimSettingsLookStrengthValues[] = { "0.25", "0.5", "0
 static const char* const kShimSettingsLookStrengthLabels[] = { "25%", "50%", "75%", "100%" };
 static const char* const kShimSettingsLookSharpenValues[] = { "0.0", "0.2", "0.35", "0.5", "0.75", "1.0" };
 static const char* const kShimSettingsLookSharpenLabels[] = { "Off", "20%", "35%", "50%", "75%", "100%" };
+static const char* const kShimSettingsHdrBloomValues[] = { "0.0", "0.2", "0.35", "0.5", "0.75", "1.0" };
+static const char* const kShimSettingsHdrBloomLabels[] = { "Off", "20%", "35%", "50%", "75%", "100%" };
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
 // Destruction Chunks: one row over three keys. Each index is a combination
@@ -451,6 +453,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsLookSharpenValues, kShimSettingsLookSharpenLabels, 6, 2,
       ShimSettingApplyGroup::LiveEngineToggle,
       "Sharpening applied with the Cinematic Look. DX11 Enhanced only. Applies live." },
+    { "DX11 HDR & Bloom", "DX11Enhanced", "HdrPipeline", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "FP16 linear HDR world rendering with 4-mip Dual-Kawase bloom and ACES Filmic tonemapping. "
+      "The HUD is not tonemapped. DX11 Enhanced only. Applies live." },
+    { "HDR Bloom", "DX11Enhanced", "HdrBloomStrength", nullptr, 0,
+      kShimSettingsHdrBloomValues, kShimSettingsHdrBloomLabels, 6, 2,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Strength of the Dual-Kawase linear bloom when DX11 HDR & Bloom is enabled. "
+      "DX11 Enhanced only. Applies live." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Flip Model", "Graphics", "DxgiFlipModel", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
@@ -1443,7 +1455,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },

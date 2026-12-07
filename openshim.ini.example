@@ -1735,6 +1735,13 @@ CinematicLookStrength = 1.0
 ; CAS sharpening amount (0 = off). Accepted: 0.0 - 1.0. Default: 0.35.
 CinematicSharpen = 0.35
 
+; FP16 linear HDR world render target with 4-mip Dual-Kawase linear bloom
+; and unified ACES Filmic tonemapping + IGN dithering before HUD. DX11
+; Enhanced only. Applies live. OPENSHIM_DX11_HDR overrides HdrPipeline.
+HdrPipeline = 0
+; Dual-Kawase bloom intensity (0 = off). Accepted: 0.0 - 2.0. Default: 0.35.
+HdrBloomStrength = 0.35
+
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
 ; 24-slot budget; directional lights retain producer order so the PSSM sun is

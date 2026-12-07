@@ -26,6 +26,7 @@
 // Strictly gated to DX11 + Enhanced profile. Retro, Redux/Default, DX9, and
 // OpenGL are completely untouched. Fails closed on any error.
 #include "dx11_hdr_pipeline.h"
+#include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
 #include "engine_globals.h"
@@ -483,10 +484,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
 
         bool Compile(const char* entry, const char* target, ComPtr<ID3DBlob>& bytecode)
         {
-            if (!LoadCompiler())
-                return false;
             ComPtr<ID3DBlob> errors;
-            const HRESULT hr = g_Compile(kShader, std::strlen(kShader), "dx11_hdr_pipeline", nullptr, nullptr,
+            const HRESULT hr = CompileHlslCached(kShader, std::strlen(kShader), "dx11_hdr_pipeline", nullptr,
                 entry, target, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &bytecode, &errors);
             if (FAILED(hr))
             {
@@ -1022,33 +1021,64 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
+        void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
+        {
+            outRequested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
+            outBloom = kDefaultBloomStrength;
+            outExposure = kDefaultExposure;
+            const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+            char buf[64] = {};
+            if (GetPrivateProfileStringA(kIniSection, kIniBloomKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+            {
+                const float v = std::strtof(buf, nullptr);
+                if (std::isfinite(v))
+                    outBloom = (std::clamp)(v, 0.0f, 2.0f);
+            }
+            buf[0] = 0;
+            if (GetPrivateProfileStringA(kIniSection, kIniExposureKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+            {
+                const float v = std::strtof(buf, nullptr);
+                if (std::isfinite(v))
+                    outExposure = (std::clamp)(v, 0.25f, 4.0f);
+            }
+        }
     }
 
     void InitializeDx11HdrPipeline()
     {
-        const bool requested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
-        const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
-        char buf[64] = {};
-        if (GetPrivateProfileStringA(kIniSection, kIniBloomKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+        bool requested = false;
+        float bloom = kDefaultBloomStrength;
+        float exposure = kDefaultExposure;
+        ReadHdrConfig(requested, bloom, exposure);
         {
-            const float v = std::strtof(buf, nullptr);
-            if (std::isfinite(v))
-                g_BloomStrength = (std::clamp)(v, 0.0f, 2.0f);
-        }
-        buf[0] = 0;
-        if (GetPrivateProfileStringA(kIniSection, kIniExposureKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
-        {
-            const float v = std::strtof(buf, nullptr);
-            if (std::isfinite(v))
-                g_Exposure = (std::clamp)(v, 0.25f, 4.0f);
+            std::lock_guard<std::mutex> lock(g_Mutex);
+            g_BloomStrength = bloom;
+            g_Exposure = exposure;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
                 "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f); waits for DX11 Enhanced",
-                g_BloomStrength, g_Exposure);
+                bloom, exposure);
         }
+    }
+
+    void ReloadDx11HdrPipelineConfig()
+    {
+        bool requested = false;
+        float bloom = kDefaultBloomStrength;
+        float exposure = kDefaultExposure;
+        ReadHdrConfig(requested, bloom, exposure);
+        {
+            std::lock_guard<std::mutex> lock(g_Mutex);
+            g_BloomStrength = bloom;
+            g_Exposure = exposure;
+        }
+        g_Requested.store(requested, std::memory_order_release);
+        LogShimA(LogLevel::Info, kComponent,
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f)",
+            requested ? "on" : "off", bloom, exposure);
     }
 
     void Dx11HdrPipelineRenderFrameTick()

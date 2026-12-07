@@ -6,6 +6,7 @@ namespace BZROpenShim
     // linear bloom + unified ACES Filmic tonemap/dither at the world/HUD seam
     // ([DX11Enhanced] HdrPipeline = 1 / OPENSHIM_DX11_HDR=1).
     void InitializeDx11HdrPipeline();
+    void ReloadDx11HdrPipelineConfig();
     void Dx11HdrPipelineRenderFrameTick();
     void ShutdownDx11HdrPipeline();
 }

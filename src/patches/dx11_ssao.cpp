@@ -47,6 +47,7 @@
 #include <Windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "d3d_compile_cache.h"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -803,12 +804,11 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
 
         bool CompileCompute(const char* entry, bool multisampled, ComPtr<ID3D11ComputeShader>& shader)
         {
-            if (!LoadCompiler())
-                return false;
             const D3D_SHADER_MACRO defines[] = { { "MULTISAMPLED", "1" }, { nullptr, nullptr } };
             ComPtr<ID3DBlob> bytecode, errors;
-            const HRESULT hr = g_Compile(kShader, std::strlen(kShader), "dx11_ssao", multisampled ? defines : nullptr,
-                nullptr, entry, "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+            const HRESULT hr = CompileHlslCached(kShader, std::strlen(kShader), "dx11_ssao",
+                multisampled ? defines : nullptr, entry, "cs_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                 &bytecode, &errors);
             if (FAILED(hr))
             {

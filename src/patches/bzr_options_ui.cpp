@@ -3358,11 +3358,12 @@ namespace BZROpenShim
             if (setting.key)
                 if (const char* failed = Hooks::OptionHookFailureReason(setting.key))
                     return failed;
-            // The SSAO and Cinematic Look passes are DX11-only.
+            // The SSAO, Cinematic Look, and HDR passes are DX11-only.
             if (setting.section && setting.key && std::strcmp(setting.section, "DX11Enhanced") == 0 &&
                 (std::strcmp(setting.key, "ScreenSpaceAO") == 0 || std::strcmp(setting.key, "ScreenSpaceAOStrength") == 0 ||
                  std::strcmp(setting.key, "ScreenSpaceAODirect") == 0 || std::strcmp(setting.key, "CinematicLook") == 0 ||
-                 std::strcmp(setting.key, "CinematicLookStrength") == 0 || std::strcmp(setting.key, "CinematicSharpen") == 0) &&
+                 std::strcmp(setting.key, "CinematicLookStrength") == 0 || std::strcmp(setting.key, "CinematicSharpen") == 0 ||
+                 std::strcmp(setting.key, "HdrPipeline") == 0 || std::strcmp(setting.key, "HdrBloomStrength") == 0) &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
                 return "Unavailable: needs DirectX 11 with the Enhanced render profile.";
             const auto caps = Assets::GetAssetCapabilities();
