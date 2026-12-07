@@ -1,0 +1,1099 @@
+// dx11_hdr_pipeline.cpp
+//
+// Opt-in FP16 HDR world render target + 4-mip Dual-Kawase linear bloom +
+// unified ACES Filmic tonemap & IGN dither for DX11 Enhanced
+// ([DX11Enhanced] HdrPipeline = 1 / OPENSHIM_DX11_HDR=1).
+//
+// Architecture:
+//   - At preRenderQueues of the main-camera scene pass (Enhanced profile only):
+//       1. Captures the bound LDR RTV + DSV.
+//       2. Creates/reuses an R16G16B16A16_FLOAT HDR render target matching the
+//          exact dimensions and MSAA SampleDesc of the bound target/DSV.
+//       3. Clears the HDR target and binds it alongside the original DSV.
+//       4. Binds a 1x1 R32_FLOAT magic flag (8193.5) to PS slot t30 so Enhanced
+//          SM4 shaders skip per-shader linear_to_srgb() and output linear HDR.
+//   - At the world/HUD seam (first renderQueueStarted group >= 60, or
+//     postRenderQueues if no HUD group runs):
+//       1. Unbinds t30.
+//       2. Resolves MSAA HDR color (if SampleDesc.Count > 1).
+//       3. Runs a 4-mip Dual-Kawase bloom pyramid (R11G11B10_FLOAT) starting
+//          with a Karis-averaged soft-knee bright-pass downsample (firefly-free).
+//       4. Composites linear HDR scene + multi-mip bloom, applies ACES Filmic
+//          tonemapping with shadow-preserving toe, encodes linear -> sRGB once,
+//          adds +/-0.5/255 IGN dithering, and writes back to the original RTV.
+//       5. Restores all D3D11 state and leaves original RTV + DSV bound for HUD.
+//
+// Strictly gated to DX11 + Enhanced profile. Retro, Redux/Default, DX9, and
+// OpenGL are completely untouched. Fails closed on any error.
+#include "dx11_hdr_pipeline.h"
+
+#include "diagnostic_switch.h"
+#include "engine_globals.h"
+#include "render_profile_runtime.h"
+#include "shim_log.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+namespace BZROpenShim
+{
+    namespace
+    {
+        using Microsoft::WRL::ComPtr;
+
+        constexpr char kComponent[] = "dx11-hdr";
+        constexpr char kIniSection[] = "DX11Enhanced";
+        constexpr char kIniKey[] = "HdrPipeline";
+        constexpr char kIniBloomKey[] = "HdrBloomStrength";
+        constexpr char kIniExposureKey[] = "HdrExposure";
+        constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
+        constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
+        constexpr unsigned kFirstScreenSpaceGroup = 60;
+        constexpr UINT kHdrFlagSrvSlot = 30;
+        constexpr float kHdrLinearMagic = 8193.5f;
+        constexpr unsigned kBloomMips = 4;
+        constexpr unsigned kMaxPassDepth = 8;
+
+        constexpr float kDefaultBloomStrength = 0.35f;
+        constexpr float kDefaultExposure = 1.00f;
+        constexpr float kBloomThreshold = 1.00f;
+        constexpr float kBloomKnee = 0.25f;
+
+        constexpr char kShader[] = R"(
+Texture2D<float4> inputTex : register(t0);
+Texture2D<float4> bloomTex : register(t1);
+SamplerState linearClamp : register(s0);
+
+cbuffer HdrParams : register(b0)
+{
+    float4 texelSize;    // 1/srcW, 1/srcH, srcW, srcH
+    float4 bloomParams;  // threshold, knee, bloomStrength, exposure
+};
+
+static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+
+struct VSOut
+{
+    float4 pos : SV_Position;
+    float2 uv  : TEXCOORD0;
+};
+
+VSOut VSMain(uint id : SV_VertexID)
+{
+    VSOut o;
+    float2 uv = float2((id << 1) & 2, id & 2);
+    o.uv = uv;
+    o.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    return o;
+}
+
+float KarisWeight(float3 c)
+{
+    return 1.0 / (1.0 + max(dot(c, kLuma), 0.0));
+}
+
+float3 SoftThreshold(float3 c, float threshold, float knee)
+{
+    float br = max(c.r, max(c.g, c.b));
+    float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / max(4.0 * knee, 1.0e-5);
+    float contrib = max(soft, br - threshold) / max(br, 1.0e-5);
+    return c * max(contrib, 0.0);
+}
+
+// Pass 1: 13-tap Karis-averaged bright-pass downsample (kills specular fireflies).
+float4 PSPrefilterDownsample(VSOut i) : SV_Target
+{
+    float2 t = texelSize.xy;
+    float3 a = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0, -2.0), 0).rgb;
+    float3 b = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 0.0, -2.0), 0).rgb;
+    float3 c = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0, -2.0), 0).rgb;
+    float3 d = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-1.0, -1.0), 0).rgb;
+    float3 e = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 1.0, -1.0), 0).rgb;
+    float3 f = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0,  0.0), 0).rgb;
+    float3 g = inputTex.SampleLevel(linearClamp, i.uv, 0).rgb;
+    float3 h = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0,  0.0), 0).rgb;
+    float3 j = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-1.0,  1.0), 0).rgb;
+    float3 k = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 1.0,  1.0), 0).rgb;
+    float3 l = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0,  2.0), 0).rgb;
+    float3 m = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 0.0,  2.0), 0).rgb;
+    float3 n = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0,  2.0), 0).rgb;
+
+    float3 g0 = (d + e + j + k) * 0.25;
+    float3 g1 = (a + b + f + g) * 0.25;
+    float3 g2 = (b + c + g + h) * 0.25;
+    float3 g3 = (f + g + l + m) * 0.25;
+    float3 g4 = (g + h + m + n) * 0.25;
+
+    float w0 = KarisWeight(g0) * 0.5;
+    float w1 = KarisWeight(g1) * 0.125;
+    float w2 = KarisWeight(g2) * 0.125;
+    float w3 = KarisWeight(g3) * 0.125;
+    float w4 = KarisWeight(g4) * 0.125;
+
+    float3 avg = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1.0e-5);
+    float3 bright = SoftThreshold(max(avg, 0.0), bloomParams.x, bloomParams.y);
+    return float4(min(bright, 64.0), 1.0);
+}
+
+// Pass 2..4: 5-tap Dual-Kawase downsample.
+float4 PSDownsample(VSOut i) : SV_Target
+{
+    float2 h = texelSize.xy * 0.5;
+    float3 sum = inputTex.SampleLevel(linearClamp, i.uv, 0).rgb * 4.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2(-h.x, -h.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( h.x, -h.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2(-h.x,  h.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( h.x,  h.y), 0).rgb;
+    return float4(sum * 0.125, 1.0);
+}
+
+// Upsample: 9-tap tent Dual-Kawase (additively blended into the target mip).
+float4 PSUpsample(VSOut i) : SV_Target
+{
+    float2 t = texelSize.xy;
+    float3 sum = inputTex.SampleLevel(linearClamp, i.uv, 0).rgb * 4.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2(-t.x,  0.0), 0).rgb * 2.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( t.x,  0.0), 0).rgb * 2.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( 0.0, -t.y), 0).rgb * 2.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( 0.0,  t.y), 0).rgb * 2.0;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2(-t.x, -t.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( t.x, -t.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2(-t.x,  t.y), 0).rgb;
+    sum += inputTex.SampleLevel(linearClamp, i.uv + float2( t.x,  t.y), 0).rgb;
+    return float4(sum * (1.0 / 16.0), 1.0);
+}
+
+float3 AcesFilmic(float3 x)
+{
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+}
+
+float3 LinearToSrgb(float3 c)
+{
+    c = max(c, 0.0);
+    float3 low = c * 12.92;
+    float3 high = 1.055 * pow(max(c, 1.0e-8), 1.0 / 2.4) - 0.055;
+    return lerp(low, high, step(0.0031308, c));
+}
+
+float3 SrgbToLinear(float3 s)
+{
+    s = saturate(s);
+    float3 low = s / 12.92;
+    float3 high = pow(max((s + 0.055) / 1.055, 1.0e-8), 2.4);
+    return lerp(low, high, step(0.04045, s));
+}
+
+// Analytical inverse of Narkowicz ACES + shadow toe so the UNORM skybox
+// (rendered in RENDER_QUEUE_SKIES_EARLY) round-trips faithfully through
+// PSTonemapComposite without double-gamma washout or negative FP16 clouds.
+float3 InverseAcesWithToe(float3 y)
+{
+    y = clamp(y, 0.0, 0.88);
+    float3 a = max(2.51 - 2.43 * y, 1.0e-4);
+    float3 b = 0.03 - 0.59 * y;
+    float3 c = -0.14 * y;
+    float3 disc = max(b * b - 4.0 * a * c, 0.0);
+    float3 inv = (-b + sqrt(disc)) / (2.0 * a);
+    float3 toe = 1.0 - saturate(y / 0.14);
+    return lerp(inv, y, 0.45 * toe * toe);
+}
+
+// Seeds the FP16 HDR target from the already-rendered sRGB skybox.
+float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
+{
+    float3 srgb = saturate(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb);
+    float3 lin = SrgbToLinear(srgb);
+    float3 hdr = InverseAcesWithToe(lin) / max(bloomParams.w, 0.01);
+    return float4(min(hdr, bloomParams.x), 1.0);
+}
+
+// Final composite: linear HDR scene + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
+float4 PSTonemapComposite(VSOut i) : SV_Target
+{
+    float4 scene = inputTex.SampleLevel(linearClamp, i.uv, 0);
+    float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
+    float3 hdr = max(scene.rgb, 0.0) + max(bloom, 0.0) * bloomParams.z;
+    hdr *= bloomParams.w;
+
+    float3 mapped = AcesFilmic(hdr);
+    // Gentle shadow toe so dark Moon/space shadows retain detail rather than crushing.
+    float3 toe = 1.0 - saturate(hdr / 0.14);
+    mapped = lerp(mapped, saturate(hdr), 0.45 * toe * toe);
+
+    float3 srgb = LinearToSrgb(mapped);
+    float ign = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+    srgb = saturate(srgb + (ign - 0.5) / 255.0);
+    return float4(srgb, scene.a);
+}
+)";
+
+        struct HdrConstants
+        {
+            float texelSize[4];
+            float bloomParams[4];
+        };
+        static_assert(sizeof(HdrConstants) == 32, "constant buffer layout");
+
+        using FnRootSingleton = void*(__cdecl*)();
+        using FnRootRenderSystem = void*(__thiscall*)(void*);
+        using FnRenderSystemViewport = void*(__thiscall*)(void*);
+        using FnViewportCamera = void*(__thiscall*)(void*);
+        using FnRootFrameNumber = unsigned long(__thiscall*)(void*);
+        using FnFrustumReflected = bool(__thiscall*)(void*);
+        using FnRenderSystemGetDevice = void*(__thiscall*)(void*);
+        using FnDeviceGetImmediateContext = ID3D11DeviceContext*(__thiscall*)(void*);
+        using FnRenderQueueListener = void(__thiscall*)(void*, void*);
+
+        struct OgreApi
+        {
+            FnRootSingleton root = nullptr;
+            FnRootRenderSystem renderSystem = nullptr;
+            FnRenderSystemViewport currentViewport = nullptr;
+            FnViewportCamera viewportCamera = nullptr;
+            FnRootFrameNumber nextFrameNumber = nullptr;
+            FnFrustumReflected isReflected = nullptr;
+            FnRenderSystemGetDevice getDevice = nullptr;
+            FnDeviceGetImmediateContext getContext = nullptr;
+            FnRenderQueueListener addListener = nullptr;
+            FnRenderQueueListener removeListener = nullptr;
+        };
+
+        struct BloomLevel
+        {
+            UINT width = 0, height = 0;
+            ComPtr<ID3D11Texture2D> tex;
+            ComPtr<ID3D11ShaderResourceView> srv;
+            ComPtr<ID3D11RenderTargetView> rtv;
+
+            void Reset()
+            {
+                width = height = 0;
+                rtv.Reset();
+                srv.Reset();
+                tex.Reset();
+            }
+        };
+
+        struct Runtime
+        {
+            ComPtr<ID3D11Device> device;
+            ComPtr<ID3D11DeviceContext> context;
+            ComPtr<ID3D11VertexShader> vs;
+            ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
+            ComPtr<ID3D11SamplerState> linearClamp;
+            ComPtr<ID3D11Buffer> constants;
+            ComPtr<ID3D11RasterizerState> rasterizer;
+            ComPtr<ID3D11DepthStencilState> depthOff;
+            ComPtr<ID3D11BlendState> blendOpaque, blendAdditive;
+            ComPtr<ID3D11Texture2D> flagTexture;
+            ComPtr<ID3D11ShaderResourceView> flagSrv;
+
+            UINT width = 0, height = 0, sampleCount = 0, sampleQuality = 0;
+            DXGI_FORMAT skyFormat = DXGI_FORMAT_UNKNOWN;
+            ComPtr<ID3D11Texture2D> hdrColor, hdrResolved, skyCopy;
+            ComPtr<ID3D11RenderTargetView> hdrRtv;
+            ComPtr<ID3D11ShaderResourceView> hdrSrv, skyCopySrv;
+            BloomLevel bloom[kBloomMips];
+            bool failed = false;
+            bool sizedFailed = false;
+
+            void ReleaseSized()
+            {
+                width = height = sampleCount = sampleQuality = 0;
+                skyFormat = DXGI_FORMAT_UNKNOWN;
+                skyCopySrv.Reset();
+                skyCopy.Reset();
+                hdrSrv.Reset();
+                hdrRtv.Reset();
+                hdrResolved.Reset();
+                hdrColor.Reset();
+                for (BloomLevel& b : bloom)
+                    b.Reset();
+                sizedFailed = false;
+            }
+
+            void Reset()
+            {
+                ReleaseSized();
+                flagSrv.Reset();
+                flagTexture.Reset();
+                blendAdditive.Reset();
+                blendOpaque.Reset();
+                depthOff.Reset();
+                rasterizer.Reset();
+                constants.Reset();
+                linearClamp.Reset();
+                psTonemap.Reset();
+                psUpsample.Reset();
+                psDownsample.Reset();
+                psPrefilter.Reset();
+                psSeedSky.Reset();
+                vs.Reset();
+                context.Reset();
+                device.Reset();
+                failed = false;
+            }
+        };
+
+        std::atomic<bool> g_Requested{ false };
+        std::atomic<bool> g_Shutdown{ false };
+        float g_BloomStrength = kDefaultBloomStrength;
+        float g_Exposure = kDefaultExposure;
+        std::mutex g_Mutex;
+        OgreApi g_Ogre;
+        uintptr_t g_RenderGlobalsSlot = 0;
+        void* g_RegisteredSceneManager = nullptr;
+        bool g_ListenerFailed = false;
+        bool g_LoggedActive = false;
+        Runtime g_Runtime;
+
+        HMODULE g_CompilerModule = nullptr;
+        decltype(&D3DCompile) g_Compile = nullptr;
+        bool g_CompilerTried = false;
+
+        // Per-pass active redirection state.
+        bool g_PassStack[kMaxPassDepth] = {};
+        unsigned g_PassDepth = 0;
+        bool g_MainSceneActive = false;
+        bool g_HdrEnteredThisFrame = false;
+        bool g_InHdrPass = false;
+        bool g_ResolvedThisFrame = false;
+        unsigned long g_SceneFrame = ~0ul;
+        ComPtr<ID3D11RenderTargetView> g_OrigRtv;
+        ComPtr<ID3D11DepthStencilView> g_OrigDsv;
+
+        bool ResolveOgreApi()
+        {
+            HMODULE ogre = GetModuleHandleW(L"OgreMain.dll");
+            HMODULE renderer = GetModuleHandleW(L"RenderSystem_Direct3D11.dll");
+            g_RenderGlobalsSlot = EngineGlobals::RenderGlobals();
+            if (!ogre || !renderer || !g_RenderGlobalsSlot)
+                return false;
+            g_Ogre.root = reinterpret_cast<FnRootSingleton>(GetProcAddress(ogre, "?getSingletonPtr@Root@Ogre@@SAPAV12@XZ"));
+            g_Ogre.renderSystem = reinterpret_cast<FnRootRenderSystem>(
+                GetProcAddress(ogre, "?getRenderSystem@Root@Ogre@@QAEPAVRenderSystem@2@XZ"));
+            g_Ogre.currentViewport = reinterpret_cast<FnRenderSystemViewport>(
+                GetProcAddress(ogre, "?_getViewport@RenderSystem@Ogre@@UAEPAVViewport@2@XZ"));
+            g_Ogre.viewportCamera = reinterpret_cast<FnViewportCamera>(
+                GetProcAddress(ogre, "?getCamera@Viewport@Ogre@@QBEPAVCamera@2@XZ"));
+            g_Ogre.nextFrameNumber = reinterpret_cast<FnRootFrameNumber>(
+                GetProcAddress(ogre, "?getNextFrameNumber@Root@Ogre@@QBEKXZ"));
+            g_Ogre.isReflected = reinterpret_cast<FnFrustumReflected>(
+                GetProcAddress(ogre, "?isReflected@Frustum@Ogre@@UBE_NXZ"));
+            g_Ogre.addListener = reinterpret_cast<FnRenderQueueListener>(
+                GetProcAddress(ogre, "?addRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
+            g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
+                GetProcAddress(ogre, "?removeRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
+            g_Ogre.getDevice = reinterpret_cast<FnRenderSystemGetDevice>(
+                GetProcAddress(renderer, "?_getDevice@D3D11RenderSystem@Ogre@@QAEAAVD3D11Device@2@XZ"));
+            g_Ogre.getContext = reinterpret_cast<FnDeviceGetImmediateContext>(
+                GetProcAddress(renderer, "?GetImmediateContext@D3D11Device@Ogre@@QAEPAUID3D11DeviceContext@@XZ"));
+            return g_Ogre.root && g_Ogre.renderSystem && g_Ogre.currentViewport && g_Ogre.viewportCamera &&
+                   g_Ogre.nextFrameNumber && g_Ogre.isReflected && g_Ogre.addListener && g_Ogre.removeListener &&
+                   g_Ogre.getDevice && g_Ogre.getContext;
+        }
+
+        ID3D11DeviceContext* QueryContextGuarded()
+        {
+            __try
+            {
+                void* root = g_Ogre.root();
+                void* renderSystem = root ? g_Ogre.renderSystem(root) : nullptr;
+                void* device = renderSystem ? g_Ogre.getDevice(renderSystem) : nullptr;
+                return device ? g_Ogre.getContext(device) : nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        void* ReadSceneManagerGuarded()
+        {
+            __try
+            {
+                const uintptr_t record = *reinterpret_cast<const uintptr_t*>(g_RenderGlobalsSlot);
+                return record ? *reinterpret_cast<void* const*>(record + 0x08) : nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        bool IsMainScenePassGuarded(unsigned long& outFrame)
+        {
+            __try
+            {
+                const uintptr_t record = *reinterpret_cast<const uintptr_t*>(g_RenderGlobalsSlot);
+                void* root = g_Ogre.root();
+                if (!record || !root)
+                    return false;
+                outFrame = g_Ogre.nextFrameNumber(root);
+                void* mainViewport = *reinterpret_cast<void* const*>(record + 0x1C);
+                void* renderSystem = g_Ogre.renderSystem(root);
+                void* current = renderSystem ? g_Ogre.currentViewport(renderSystem) : nullptr;
+                if (!mainViewport || !current)
+                    return false;
+                void* mainCamera = g_Ogre.viewportCamera(mainViewport);
+                void* camera = g_Ogre.viewportCamera(current);
+                return mainCamera && camera == mainCamera && !g_Ogre.isReflected(camera);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool ProfileIsEnhanced()
+        {
+            return RenderProfiles::Exports::GetEffectiveRenderProfile() == RenderProfiles::Abi::kProfileEnhanced;
+        }
+
+        bool LoadCompiler()
+        {
+            if (g_Compile)
+                return true;
+            if (g_CompilerTried)
+                return false;
+            g_CompilerTried = true;
+            g_CompilerModule = LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            g_Compile = g_CompilerModule
+                ? reinterpret_cast<decltype(&D3DCompile)>(GetProcAddress(g_CompilerModule, "D3DCompile"))
+                : nullptr;
+            return g_Compile != nullptr;
+        }
+
+        bool Compile(const char* entry, const char* target, ComPtr<ID3DBlob>& bytecode)
+        {
+            if (!LoadCompiler())
+                return false;
+            ComPtr<ID3DBlob> errors;
+            const HRESULT hr = g_Compile(kShader, std::strlen(kShader), "dx11_hdr_pipeline", nullptr, nullptr,
+                entry, target, D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &bytecode, &errors);
+            if (FAILED(hr))
+            {
+                const bool hasText = errors && errors->GetBufferPointer() && errors->GetBufferSize();
+                LogShimA(LogLevel::Error, kComponent, "[HDR] %s compile failed hr=0x%08X: %.*s", entry,
+                    static_cast<unsigned>(hr),
+                    hasText ? static_cast<int>((std::min)(static_cast<SIZE_T>(2048), errors->GetBufferSize())) : 0,
+                    hasText ? static_cast<const char*>(errors->GetBufferPointer()) : "");
+                return false;
+            }
+            return true;
+        }
+
+        bool CreatePS(const char* entry, ComPtr<ID3D11PixelShader>& out)
+        {
+            ComPtr<ID3DBlob> blob;
+            return Compile(entry, "ps_5_0", blob) &&
+                   SUCCEEDED(g_Runtime.device->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &out));
+        }
+
+        bool EnsureDevice(ID3D11DeviceContext* context)
+        {
+            ComPtr<ID3D11Device> device;
+            context->GetDevice(&device);
+            if (!device || device->GetDeviceRemovedReason() != S_OK)
+            {
+                g_Runtime.Reset();
+                return false;
+            }
+            if (g_Runtime.device.Get() == device.Get() && g_Runtime.context.Get() == context)
+                return !g_Runtime.failed;
+
+            g_Runtime.Reset();
+            g_Runtime.device = device;
+            g_Runtime.context = context;
+
+            bool ok = device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
+            if (ok)
+            {
+                ComPtr<ID3DBlob> vsBlob;
+                ok = Compile("VSMain", "vs_5_0", vsBlob) &&
+                     SUCCEEDED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &g_Runtime.vs));
+            }
+            ok = ok && CreatePS("PSSeedSkyFromSrgb", g_Runtime.psSeedSky) &&
+                 CreatePS("PSPrefilterDownsample", g_Runtime.psPrefilter) &&
+                 CreatePS("PSDownsample", g_Runtime.psDownsample) &&
+                 CreatePS("PSUpsample", g_Runtime.psUpsample) &&
+                 CreatePS("PSTonemapComposite", g_Runtime.psTonemap);
+
+            if (ok)
+            {
+                D3D11_SAMPLER_DESC sam{};
+                sam.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+                sam.AddressU = sam.AddressV = sam.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+                sam.MaxAnisotropy = 1;
+                sam.ComparisonFunc = D3D11_COMPARISON_NEVER;
+                sam.MaxLOD = D3D11_FLOAT32_MAX;
+                ok = SUCCEEDED(device->CreateSamplerState(&sam, &g_Runtime.linearClamp));
+            }
+            if (ok)
+            {
+                D3D11_BUFFER_DESC cb{};
+                cb.ByteWidth = sizeof(HdrConstants);
+                cb.Usage = D3D11_USAGE_DEFAULT;
+                cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+                ok = SUCCEEDED(device->CreateBuffer(&cb, nullptr, &g_Runtime.constants));
+            }
+            if (ok)
+            {
+                D3D11_RASTERIZER_DESC rs{};
+                rs.FillMode = D3D11_FILL_SOLID;
+                rs.CullMode = D3D11_CULL_NONE;
+                rs.DepthClipEnable = TRUE;
+                ok = SUCCEEDED(device->CreateRasterizerState(&rs, &g_Runtime.rasterizer));
+            }
+            if (ok)
+            {
+                D3D11_DEPTH_STENCIL_DESC ds{};
+                ds.DepthEnable = FALSE;
+                ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+                ds.DepthFunc = D3D11_COMPARISON_ALWAYS;
+                ok = SUCCEEDED(device->CreateDepthStencilState(&ds, &g_Runtime.depthOff));
+            }
+            if (ok)
+            {
+                D3D11_BLEND_DESC opaque{};
+                opaque.RenderTarget[0].BlendEnable = FALSE;
+                opaque.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+                D3D11_BLEND_DESC add = opaque;
+                add.RenderTarget[0].BlendEnable = TRUE;
+                add.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+                add.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+                add.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+                add.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+                add.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+                add.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+                ok = SUCCEEDED(device->CreateBlendState(&opaque, &g_Runtime.blendOpaque)) &&
+                     SUCCEEDED(device->CreateBlendState(&add, &g_Runtime.blendAdditive));
+            }
+            if (ok)
+            {
+                D3D11_TEXTURE2D_DESC flag{};
+                flag.Width = 1;
+                flag.Height = 1;
+                flag.MipLevels = 1;
+                flag.ArraySize = 1;
+                flag.Format = DXGI_FORMAT_R32_FLOAT;
+                flag.SampleDesc.Count = 1;
+                flag.Usage = D3D11_USAGE_IMMUTABLE;
+                flag.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                const float magic = kHdrLinearMagic;
+                D3D11_SUBRESOURCE_DATA init{ &magic, sizeof(magic), 0 };
+                ok = SUCCEEDED(device->CreateTexture2D(&flag, &init, &g_Runtime.flagTexture)) &&
+                     SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv));
+            }
+            if (!ok)
+            {
+                g_Runtime.Reset();
+                g_Runtime.failed = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] device resource init failed; staying on LDR pipeline");
+            }
+            return ok;
+        }
+
+        bool EnsureSized(UINT width, UINT height, UINT sampleCount, UINT sampleQuality, DXGI_FORMAT skyFormat)
+        {
+            if (g_Runtime.hdrColor && g_Runtime.width == width && g_Runtime.height == height &&
+                g_Runtime.sampleCount == sampleCount && g_Runtime.sampleQuality == sampleQuality &&
+                g_Runtime.skyFormat == skyFormat)
+                return true;
+            if (g_Runtime.sizedFailed && g_Runtime.width == width && g_Runtime.height == height &&
+                g_Runtime.sampleCount == sampleCount && g_Runtime.skyFormat == skyFormat)
+                return false;
+
+            g_Runtime.ReleaseSized();
+            ID3D11Device* device = g_Runtime.device.Get();
+
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width = width;
+            desc.Height = height;
+            desc.MipLevels = 1;
+            desc.ArraySize = 1;
+            desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            desc.SampleDesc.Count = sampleCount;
+            desc.SampleDesc.Quality = sampleQuality;
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.BindFlags = D3D11_BIND_RENDER_TARGET | (sampleCount == 1 ? D3D11_BIND_SHADER_RESOURCE : 0);
+
+            HRESULT hr = device->CreateTexture2D(&desc, nullptr, &g_Runtime.hdrColor);
+            if (SUCCEEDED(hr))
+                hr = device->CreateRenderTargetView(g_Runtime.hdrColor.Get(), nullptr, &g_Runtime.hdrRtv);
+
+            if (SUCCEEDED(hr))
+            {
+                if (sampleCount > 1)
+                {
+                    D3D11_TEXTURE2D_DESC res = desc;
+                    res.SampleDesc.Count = 1;
+                    res.SampleDesc.Quality = 0;
+                    res.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                    hr = device->CreateTexture2D(&res, nullptr, &g_Runtime.hdrResolved);
+                    if (SUCCEEDED(hr))
+                        hr = device->CreateShaderResourceView(g_Runtime.hdrResolved.Get(), nullptr, &g_Runtime.hdrSrv);
+                }
+                else
+                {
+                    hr = device->CreateShaderResourceView(g_Runtime.hdrColor.Get(), nullptr, &g_Runtime.hdrSrv);
+                }
+            }
+
+            if (SUCCEEDED(hr))
+            {
+                D3D11_TEXTURE2D_DESC sky{};
+                sky.Width = width;
+                sky.Height = height;
+                sky.MipLevels = 1;
+                sky.ArraySize = 1;
+                sky.Format = skyFormat;
+                sky.SampleDesc.Count = 1;
+                sky.Usage = D3D11_USAGE_DEFAULT;
+                sky.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                hr = device->CreateTexture2D(&sky, nullptr, &g_Runtime.skyCopy);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateShaderResourceView(g_Runtime.skyCopy.Get(), nullptr, &g_Runtime.skyCopySrv);
+            }
+
+            UINT bw = (std::max)(width / 2, 1u);
+            UINT bh = (std::max)(height / 2, 1u);
+            for (unsigned m = 0; SUCCEEDED(hr) && m < kBloomMips; ++m)
+            {
+                D3D11_TEXTURE2D_DESC bd{};
+                bd.Width = bw;
+                bd.Height = bh;
+                bd.MipLevels = 1;
+                bd.ArraySize = 1;
+                bd.Format = DXGI_FORMAT_R11G11B10_FLOAT;
+                bd.SampleDesc.Count = 1;
+                bd.Usage = D3D11_USAGE_DEFAULT;
+                bd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+                BloomLevel& lvl = g_Runtime.bloom[m];
+                lvl.width = bw;
+                lvl.height = bh;
+                hr = device->CreateTexture2D(&bd, nullptr, &lvl.tex);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateShaderResourceView(lvl.tex.Get(), nullptr, &lvl.srv);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateRenderTargetView(lvl.tex.Get(), nullptr, &lvl.rtv);
+                bw = (std::max)(bw / 2, 1u);
+                bh = (std::max)(bh / 2, 1u);
+            }
+
+            if (FAILED(hr))
+            {
+                g_Runtime.ReleaseSized();
+                g_Runtime.width = width;
+                g_Runtime.height = height;
+                g_Runtime.sampleCount = sampleCount;
+                g_Runtime.sizedFailed = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] sized resource alloc failed %ux%u samples=%u hr=0x%08X",
+                    width, height, sampleCount, static_cast<unsigned>(hr));
+                return false;
+            }
+            g_Runtime.width = width;
+            g_Runtime.height = height;
+            g_Runtime.sampleCount = sampleCount;
+            g_Runtime.sampleQuality = sampleQuality;
+            g_Runtime.skyFormat = skyFormat;
+            LogShimA(LogLevel::Info, kComponent,
+                "[HDR] FP16 target ready %ux%u samples=%u R16G16B16A16F + %u-mip Dual-Kawase bloom R11G11B10F",
+                width, height, sampleCount, kBloomMips);
+            return true;
+        }
+
+        // Captures and restores D3D11 graphics state around the bloom/tonemap passes.
+        struct DrawStateGuard
+        {
+            explicit DrawStateGuard(ID3D11DeviceContext* c) : ctx(c)
+            {
+                ctx->VSGetShader(&vs, vsInst, &vsInstCount);
+                ctx->PSGetShader(&ps, psInst, &psInstCount);
+                ctx->PSGetShaderResources(0, 2, psSrvs);
+                ctx->PSGetSamplers(0, 1, &psSam);
+                ctx->PSGetConstantBuffers(0, 1, &psCb);
+                ctx->RSGetState(&rs);
+                ctx->RSGetViewports(&numVps, vps);
+                ctx->OMGetDepthStencilState(&dss, &stencilRef);
+                ctx->OMGetBlendState(&bs, blendFactor, &sampleMask);
+                ctx->IAGetInputLayout(&il);
+                ctx->IAGetPrimitiveTopology(&topo);
+            }
+            ~DrawStateGuard()
+            {
+                ID3D11ShaderResourceView* nullSrvs[2] = {};
+                ctx->PSSetShaderResources(0, 2, nullSrvs);
+                ctx->VSSetShader(vs, vsInst, vsInstCount);
+                ctx->PSSetShader(ps, psInst, psInstCount);
+                ctx->PSSetShaderResources(0, 2, psSrvs);
+                ctx->PSSetSamplers(0, 1, &psSam);
+                ctx->PSSetConstantBuffers(0, 1, &psCb);
+                ctx->RSSetState(rs);
+                ctx->RSSetViewports(numVps, vps);
+                ctx->OMSetDepthStencilState(dss, stencilRef);
+                ctx->OMSetBlendState(bs, blendFactor, sampleMask);
+                ctx->IASetInputLayout(il);
+                ctx->IASetPrimitiveTopology(topo);
+                if (vs) vs->Release();
+                if (ps) ps->Release();
+                for (auto* s : psSrvs) if (s) s->Release();
+                if (psSam) psSam->Release();
+                if (psCb) psCb->Release();
+                if (rs) rs->Release();
+                if (dss) dss->Release();
+                if (bs) bs->Release();
+                if (il) il->Release();
+                for (UINT i = 0; i < vsInstCount; ++i) if (vsInst[i]) vsInst[i]->Release();
+                for (UINT i = 0; i < psInstCount; ++i) if (psInst[i]) psInst[i]->Release();
+            }
+            ID3D11DeviceContext* ctx;
+            ID3D11VertexShader* vs = nullptr;
+            ID3D11PixelShader* ps = nullptr;
+            ID3D11ClassInstance* vsInst[D3D11_SHADER_MAX_INTERFACES] = {};
+            ID3D11ClassInstance* psInst[D3D11_SHADER_MAX_INTERFACES] = {};
+            UINT vsInstCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT psInstCount = D3D11_SHADER_MAX_INTERFACES;
+            ID3D11ShaderResourceView* psSrvs[2] = {};
+            ID3D11SamplerState* psSam = nullptr;
+            ID3D11Buffer* psCb = nullptr;
+            ID3D11RasterizerState* rs = nullptr;
+            D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
+            UINT numVps = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+            ID3D11DepthStencilState* dss = nullptr;
+            UINT stencilRef = 0;
+            ID3D11BlendState* bs = nullptr;
+            FLOAT blendFactor[4] = {};
+            UINT sampleMask = 0xFFFFFFFFu;
+            ID3D11InputLayout* il = nullptr;
+            D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+        };
+
+        void DrawFullscreen(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps,
+                            ID3D11RenderTargetView* target, UINT vpW, UINT vpH,
+                            ID3D11ShaderResourceView* srv0, ID3D11ShaderResourceView* srv1,
+                            UINT srcW, UINT srcH, bool additive)
+        {
+            ID3D11ShaderResourceView* nullSrvs[2] = {};
+            ctx->PSSetShaderResources(0, 2, nullSrvs);
+            ctx->OMSetRenderTargets(1, &target, nullptr);
+
+            D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(vpW), static_cast<float>(vpH), 0.0f, 1.0f };
+            ctx->RSSetViewports(1, &vp);
+            ctx->RSSetState(g_Runtime.rasterizer.Get());
+            ctx->OMSetDepthStencilState(g_Runtime.depthOff.Get(), 0);
+            const FLOAT bf[4] = { 0, 0, 0, 0 };
+            ctx->OMSetBlendState(additive ? g_Runtime.blendAdditive.Get() : g_Runtime.blendOpaque.Get(), bf, 0xFFFFFFFFu);
+
+            HdrConstants cb{};
+            cb.texelSize[0] = 1.0f / static_cast<float>((std::max)(srcW, 1u));
+            cb.texelSize[1] = 1.0f / static_cast<float>((std::max)(srcH, 1u));
+            cb.texelSize[2] = static_cast<float>(srcW);
+            cb.texelSize[3] = static_cast<float>(srcH);
+            cb.bloomParams[0] = kBloomThreshold;
+            cb.bloomParams[1] = kBloomKnee;
+            cb.bloomParams[2] = g_BloomStrength;
+            cb.bloomParams[3] = g_Exposure;
+            ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
+
+            ID3D11Buffer* cbuf = g_Runtime.constants.Get();
+            ID3D11SamplerState* sam = g_Runtime.linearClamp.Get();
+            ID3D11ShaderResourceView* srvs[2] = { srv0, srv1 };
+            ctx->IASetInputLayout(nullptr);
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx->VSSetShader(g_Runtime.vs.Get(), nullptr, 0);
+            ctx->PSSetShader(ps, nullptr, 0);
+            ctx->PSSetConstantBuffers(0, 1, &cbuf);
+            ctx->PSSetSamplers(0, 1, &sam);
+            ctx->PSSetShaderResources(0, 2, srvs);
+            ctx->Draw(3, 0);
+        }
+
+        void BeginHdrScenePass()
+        {
+            if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
+                return;
+            ID3D11DeviceContext* ctx = QueryContextGuarded();
+            if (!ctx || ctx->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+                return;
+            if (!EnsureDevice(ctx))
+                return;
+
+            ComPtr<ID3D11RenderTargetView> rtv;
+            ComPtr<ID3D11DepthStencilView> dsv;
+            ctx->OMGetRenderTargets(1, &rtv, &dsv);
+            if (!rtv || !dsv)
+                return;
+            ComPtr<ID3D11Resource> res;
+            rtv->GetResource(&res);
+            ComPtr<ID3D11Texture2D> tex;
+            if (!res || FAILED(res.As(&tex)))
+                return;
+            D3D11_TEXTURE2D_DESC desc{};
+            tex->GetDesc(&desc);
+            if (desc.ArraySize != 1 || desc.Width < 64 || desc.Height < 64)
+                return;
+            // Only redirect ordinary 8-bit UNORM targets; do not double-wrap float targets.
+            if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM &&
+                desc.Format != DXGI_FORMAT_B8G8R8X8_UNORM)
+                return;
+            if (!EnsureSized(desc.Width, desc.Height, desc.SampleDesc.Count, desc.SampleDesc.Quality, desc.Format))
+                return;
+
+            g_OrigRtv = rtv;
+            g_OrigDsv = dsv;
+
+            // Seed hdrRtv from the already-rendered UNORM skybox (RENDER_QUEUE_SKIES_EARLY)
+            // so sky shaders keep stock UNORM clamping and sRGB colors without double-gamma.
+            if (desc.SampleDesc.Count > 1)
+            {
+                ctx->ResolveSubresource(g_Runtime.skyCopy.Get(), 0, tex.Get(), 0, desc.Format);
+            }
+            else
+            {
+                ctx->CopyResource(g_Runtime.skyCopy.Get(), tex.Get());
+            }
+            {
+                DrawStateGuard guard(ctx);
+                DrawFullscreen(ctx, g_Runtime.psSeedSky.Get(), g_Runtime.hdrRtv.Get(),
+                    g_Runtime.width, g_Runtime.height,
+                    g_Runtime.skyCopySrv.Get(), nullptr,
+                    g_Runtime.width, g_Runtime.height, false);
+            }
+
+            ID3D11RenderTargetView* hdrRtv = g_Runtime.hdrRtv.Get();
+            ctx->OMSetRenderTargets(1, &hdrRtv, g_OrigDsv.Get());
+            ID3D11ShaderResourceView* flagSrv = g_Runtime.flagSrv.Get();
+            ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &flagSrv);
+            g_InHdrPass = true;
+            g_ResolvedThisFrame = false;
+            if (!g_LoggedActive)
+            {
+                g_LoggedActive = true;
+                LogShimA(LogLevel::Info, kComponent,
+                    "[HDR] active on DX11 Enhanced: FP16 scene target + Dual-Kawase bloom (strength=%.2f exposure=%.2f)",
+                    g_BloomStrength, g_Exposure);
+            }
+        }
+
+        void ResolveAndTonemapHdr()
+        {
+            if (!g_InHdrPass || g_ResolvedThisFrame)
+                return;
+            g_ResolvedThisFrame = true;
+            g_InHdrPass = false;
+
+            ID3D11DeviceContext* ctx = QueryContextGuarded();
+            if (!ctx || !g_OrigRtv)
+            {
+                g_OrigRtv.Reset();
+                g_OrigDsv.Reset();
+                return;
+            }
+
+            // Unbind linear HDR flag before HUD/UI draws.
+            ID3D11ShaderResourceView* nullFlag = nullptr;
+            ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &nullFlag);
+
+            if (g_Runtime.sampleCount > 1 && g_Runtime.hdrResolved)
+            {
+                ctx->ResolveSubresource(g_Runtime.hdrResolved.Get(), 0,
+                    g_Runtime.hdrColor.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            }
+
+            {
+                DrawStateGuard guard(ctx);
+                // 1. Karis-averaged bright-pass downsample into bloom[0].
+                DrawFullscreen(ctx, g_Runtime.psPrefilter.Get(), g_Runtime.bloom[0].rtv.Get(),
+                    g_Runtime.bloom[0].width, g_Runtime.bloom[0].height,
+                    g_Runtime.hdrSrv.Get(), nullptr,
+                    g_Runtime.width, g_Runtime.height, false);
+
+                // 2. Dual-Kawase downsample chain 0 -> 1 -> 2 -> 3.
+                for (unsigned m = 1; m < kBloomMips; ++m)
+                {
+                    DrawFullscreen(ctx, g_Runtime.psDownsample.Get(), g_Runtime.bloom[m].rtv.Get(),
+                        g_Runtime.bloom[m].width, g_Runtime.bloom[m].height,
+                        g_Runtime.bloom[m - 1].srv.Get(), nullptr,
+                        g_Runtime.bloom[m - 1].width, g_Runtime.bloom[m - 1].height, false);
+                }
+
+                // 3. Dual-Kawase additive upsample chain 3 -> 2 -> 1 -> 0.
+                for (int m = static_cast<int>(kBloomMips) - 1; m > 0; --m)
+                {
+                    DrawFullscreen(ctx, g_Runtime.psUpsample.Get(), g_Runtime.bloom[m - 1].rtv.Get(),
+                        g_Runtime.bloom[m - 1].width, g_Runtime.bloom[m - 1].height,
+                        g_Runtime.bloom[m].srv.Get(), nullptr,
+                        g_Runtime.bloom[m].width, g_Runtime.bloom[m].height, true);
+                }
+
+                // 4. Unified ACES tonemap + bloom composite + sRGB encode + IGN dither into origRtv.
+                DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
+                    g_Runtime.width, g_Runtime.height,
+                    g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
+                    g_Runtime.width, g_Runtime.height, false);
+            }
+
+            // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
+            ID3D11RenderTargetView* origRtv = g_OrigRtv.Get();
+            ctx->OMSetRenderTargets(1, &origRtv, g_OrigDsv.Get());
+            g_OrigRtv.Reset();
+            g_OrigDsv.Reset();
+        }
+
+        class HdrQueueListener
+        {
+        public:
+            virtual ~HdrQueueListener() = default;
+            virtual void preRenderQueues()
+            {
+                std::lock_guard<std::mutex> lock(g_Mutex);
+                if (g_PassDepth < kMaxPassDepth)
+                    g_PassStack[g_PassDepth] = g_InHdrPass;
+                ++g_PassDepth;
+                if (g_PassDepth == 1)
+                {
+                    g_MainSceneActive = false;
+                    g_HdrEnteredThisFrame = false;
+                    unsigned long frame = 0;
+                    if (IsMainScenePassGuarded(frame) && frame != g_SceneFrame)
+                    {
+                        g_SceneFrame = frame;
+                        g_MainSceneActive = true;
+                    }
+                }
+            }
+            virtual void postRenderQueues()
+            {
+                std::lock_guard<std::mutex> lock(g_Mutex);
+                if (g_PassDepth == 1)
+                {
+                    if (g_InHdrPass)
+                        ResolveAndTonemapHdr();
+                    g_MainSceneActive = false;
+                }
+                if (g_PassDepth > 0)
+                    --g_PassDepth;
+            }
+            virtual void renderQueueStarted(std::uint8_t queueGroupId, const std::string&, bool&)
+            {
+                std::lock_guard<std::mutex> lock(g_Mutex);
+                if (g_PassDepth == 1 && g_MainSceneActive && !g_HdrEnteredThisFrame &&
+                    queueGroupId >= kFirstHdrWorldGroup && queueGroupId < kFirstScreenSpaceGroup)
+                {
+                    g_HdrEnteredThisFrame = true;
+                    BeginHdrScenePass();
+                }
+                else if (g_PassDepth == 1 && g_InHdrPass && queueGroupId >= kFirstScreenSpaceGroup)
+                {
+                    ResolveAndTonemapHdr();
+                }
+            }
+            virtual void renderQueueEnded(std::uint8_t, const std::string&, bool&) {}
+        };
+
+        HdrQueueListener g_Listener;
+
+        bool AddListenerGuarded(void* sm)
+        {
+            __try { g_Ogre.addListener(sm, &g_Listener); return true; }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        void RemoveListenerGuarded(void* sm)
+        {
+            __try { g_Ogre.removeListener(sm, &g_Listener); }
+            __except (EXCEPTION_EXECUTE_HANDLER) {}
+        }
+    }
+
+    void InitializeDx11HdrPipeline()
+    {
+        const bool requested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
+        const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+        char buf[64] = {};
+        if (GetPrivateProfileStringA(kIniSection, kIniBloomKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+        {
+            const float v = std::strtof(buf, nullptr);
+            if (std::isfinite(v))
+                g_BloomStrength = (std::clamp)(v, 0.0f, 2.0f);
+        }
+        buf[0] = 0;
+        if (GetPrivateProfileStringA(kIniSection, kIniExposureKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+        {
+            const float v = std::strtof(buf, nullptr);
+            if (std::isfinite(v))
+                g_Exposure = (std::clamp)(v, 0.25f, 4.0f);
+        }
+        g_Requested.store(requested, std::memory_order_release);
+        if (requested)
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f); waits for DX11 Enhanced",
+                g_BloomStrength, g_Exposure);
+        }
+    }
+
+    void Dx11HdrPipelineRenderFrameTick()
+    {
+        if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || g_ListenerFailed)
+            return;
+        if (g_RegisteredSceneManager)
+            return;
+        if (!ResolveOgreApi())
+            return;
+        void* sm = ReadSceneManagerGuarded();
+        if (!sm)
+            return;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        if (g_RegisteredSceneManager || g_ListenerFailed)
+            return;
+        if (!AddListenerGuarded(sm))
+        {
+            g_ListenerFailed = true;
+            LogShimA(LogLevel::Warn, kComponent, "[HDR] addRenderQueueListener faulted; staying on LDR");
+            return;
+        }
+        g_RegisteredSceneManager = sm;
+    }
+
+    void ShutdownDx11HdrPipeline()
+    {
+        g_Requested.store(false, std::memory_order_release);
+        g_Shutdown.store(true, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        if (g_RegisteredSceneManager && g_Ogre.removeListener && GetModuleHandleW(L"OgreMain.dll") &&
+            ReadSceneManagerGuarded() == g_RegisteredSceneManager)
+        {
+            RemoveListenerGuarded(g_RegisteredSceneManager);
+        }
+        g_RegisteredSceneManager = nullptr;
+        g_OrigRtv.Reset();
+        g_OrigDsv.Reset();
+        g_InHdrPass = false;
+        g_Runtime.Reset();
+        g_Compile = nullptr;
+        if (g_CompilerModule)
+        {
+            FreeLibrary(g_CompilerModule);
+            g_CompilerModule = nullptr;
+        }
+    }
+}
