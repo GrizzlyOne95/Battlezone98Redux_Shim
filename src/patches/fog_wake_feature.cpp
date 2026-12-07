@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 #include <Windows.h>
@@ -39,6 +41,7 @@ namespace BZROpenShim
 
         std::atomic<bool> g_Enabled{false};
         std::atomic<bool> g_ConfigLoaded{false};
+        std::atomic<bool> g_TrnOptOut{false};
 
         // Owned by the render thread: every entry point below is called from it.
         Runtime g_Runtime;
@@ -274,6 +277,66 @@ namespace BZROpenShim
                 kBankCells * kBankCellSize, kBankCellSize, config.radius, config.field.recoverySeconds);
             return true;
         }
+        std::string WideToUtf8Brief(const wchar_t* wide)
+        {
+            if (!wide || !*wide)
+                return std::string();
+            const int needed = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+            if (needed <= 1)
+                return std::string();
+            std::string out(static_cast<std::size_t>(needed - 1), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), needed, nullptr, nullptr);
+            return out;
+        }
+    }
+
+    void FogWakeNotifyTrnOpened(const wchar_t* path)
+    {
+        if (!path || !*path)
+            return;
+        EnsureConfigLoaded();
+        if (!g_Enabled.load(std::memory_order_relaxed))
+            return;
+
+        thread_local bool t_InRead = false;
+        if (t_InRead)
+            return;
+        t_InRead = true;
+
+        bool optOut = false;
+        HANDLE h = CreateFileW(path, GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            LARGE_INTEGER fileSize = {};
+            if (GetFileSizeEx(h, &fileSize) && fileSize.QuadPart > 0 && fileSize.QuadPart <= 262144)
+            {
+                std::vector<char> buffer(static_cast<std::size_t>(fileSize.QuadPart));
+                DWORD bytesRead = 0;
+                if (ReadFile(h, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr) && bytesRead > 0)
+                {
+                    optOut = FogWakeTrnOptOutFromText(buffer.data(), static_cast<std::size_t>(bytesRead));
+                }
+            }
+            CloseHandle(h);
+        }
+
+        t_InRead = false;
+
+        const bool prev = g_TrnOptOut.exchange(optOut, std::memory_order_acq_rel);
+        if (optOut)
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                "[FOGWAKE] TRN opt-out active (%s): ground fog visuals and compute disabled",
+                WideToUtf8Brief(path).c_str());
+        }
+        else if (prev)
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                "[FOGWAKE] TRN opt-out cleared (%s)",
+                WideToUtf8Brief(path).c_str());
+        }
     }
 
     bool FogWakeFeatureEnabled()
@@ -281,14 +344,21 @@ namespace BZROpenShim
         EnsureConfigLoaded();
         if (!g_Enabled.load(std::memory_order_relaxed))
             return false;
+        const bool trnOptOut = g_TrnOptOut.load(std::memory_order_acquire);
+        const bool singlePlayer = Hooks::IsSinglePlayerSession();
         // A fading trail shows where craft went, including enemies out of
-        // sight, so it is single player only.
-        const bool allowed = FogWakeGateAllows(true, Hooks::IsSinglePlayerSession());
-        static std::atomic<int> s_lastAllowed{ -1 };
-        if (s_lastAllowed.exchange(allowed ? 1 : 0, std::memory_order_relaxed) != (allowed ? 1 : 0))
+        // sight, so it is single player only; a map's .trn can also opt out.
+        const bool allowed = FogWakeGateAllows(true, singlePlayer, trnOptOut);
+        const int stateCode = allowed ? 1 : (trnOptOut ? 2 : 0);
+        static std::atomic<int> s_lastState{ -1 };
+        if (s_lastState.exchange(stateCode, std::memory_order_relaxed) != stateCode)
         {
-            LogShimA(LogLevel::Info, kComponent, allowed ? "[FOGWAKE] enabled: single player session"
-                                                         : "[FOGWAKE] disabled: not a single player session");
+            const char* msg = "[FOGWAKE] enabled: single player session";
+            if (stateCode == 2)
+                msg = "[FOGWAKE] disabled: TRN opt-out";
+            else if (stateCode == 0)
+                msg = "[FOGWAKE] disabled: not a single player session";
+            LogShimA(LogLevel::Info, kComponent, "%s", msg);
         }
         return allowed;
     }
@@ -313,6 +383,7 @@ namespace BZROpenShim
 
         g_Runtime.Shutdown();
         g_BankPlaced = false;
+        g_TrnOptOut.store(false, std::memory_order_release);
         g_ProbePaths.clear();
         g_ProbeNextLog = 0;
     }
@@ -381,8 +452,14 @@ namespace BZROpenShim
             return;
         if (!FogWakeFeatureEnabled())
         {
-            // Gate closed (network session): release any GPU binding left from
-            // a moment when it was open.
+            // Gate closed (network session or TRN opt-out): tear down any
+            // active CPU bank and release GPU bindings so neither compute nor
+            // visuals run while opted out.
+            if (g_BankPlaced)
+            {
+                g_Runtime.Shutdown();
+                g_BankPlaced = false;
+            }
             FogWakeShaderFrameTick(false);
             return;
         }

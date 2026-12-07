@@ -58,6 +58,8 @@ namespace BZROpenShim
     void BznLoadTraceOnOpenA(const char*, uint32_t) noexcept {}
     // Terrain atlas opens feed the per-planet IBL swap (planet_environment.cpp).
     void RecordTerrainWorldCodeFromAtlasPath(const std::string&) {}
+    // .trn opens notify InteractiveFogWakes of per-map GroundFog=0 opt-outs.
+    void FogWakeNotifyTrnOpened(const wchar_t*) {}
 }
 namespace BZROpenShim::UiPerf
 {

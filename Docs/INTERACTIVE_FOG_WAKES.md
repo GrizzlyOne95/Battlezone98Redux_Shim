@@ -15,6 +15,17 @@ approach is designed.
 
 The toggle is also in the OpenShim options menu as **Fog Wakes** (Experimental group), default Off. It writes `[Experimental] InteractiveFogWakes`, which is read once at startup, so a restart is required. It is visual only and single player only: in a network session `FogWakeFeatureEnabled()` returns false (logged once per change as `[FOGWAKE] disabled: not a single player session`), because the trail would reveal where enemy craft went.
 
+### Per-map `.trn` opt-out
+
+Any map can disable ground fog (gating both GPU visuals and CPU wake simulation) by adding to its `.trn` file:
+
+```ini
+[OpenShim]
+GroundFog = 0
+```
+
+`InteractiveFogWakes = 0` (or `false` / `off` / `no`) under `[OpenShim]` is also accepted. When opted out, `FogWakeFeatureEnabled()` returns false (`[FOGWAKE] disabled: TRN opt-out`), skipping emitter tracking, bank allocation, CPU simulation ticks, and DX11 shader resource binding.
+
 ## First milestone
 
 `include/fog_wake.h` and `src/engine/fog_wake.cpp` implement a platform-neutral
