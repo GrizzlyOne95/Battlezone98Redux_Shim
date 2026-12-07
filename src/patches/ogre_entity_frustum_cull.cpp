@@ -472,12 +472,17 @@ constexpr size_t kOgreBoneCreatorOffset = 0x124;
 constexpr size_t kObj76WorldBoneOffset = 0xC8;
 constexpr size_t kObj76CockpitBoneOffset = 0xCC;
 
+static void* g_LastGlowSchemeViewport = nullptr;
+static bool g_LastGlowSchemeIsGlow = false;
+
 void ResetAnimationRateLodTracker()
 {
     g_AnimLodTracker.Reset();
     g_CulledBoneSyncTracker.Reset();
     g_ShadowCascadeCadence.Reset();
     g_MaterialGlowCache.Reset();
+    g_LastGlowSchemeViewport = nullptr;
+    g_LastGlowSchemeIsGlow = false;
 }
 
 using FnOgreSceneManagerGetFogMode = int(__thiscall*)(const void*);
@@ -1206,13 +1211,13 @@ static openshim::fogcull::Decision DecideFxFogDistanceCull(
     }
 }
 
-static bool DecideAnimationRateLodSkip(void* entity, void* camera)
+static bool DecideAnimationRateLodSkip(
+    void* entity, void* camera, bool hasCachedDepth, float cachedNearestDepth)
 {
     __try
     {
         if (!g_OgreFn_EntityHasSkeleton || !g_OgreFn_EntityGetNumBoneMatrices ||
-            !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber ||
-            !g_OgreFn_MovableGetWorldBoundingBox || !g_OgreFn_CameraGetViewMatrix)
+            !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber)
         {
             return false;
         }
@@ -1227,20 +1232,26 @@ static bool DecideAnimationRateLodSkip(void* entity, void* camera)
         const uint32_t frameIndex =
             static_cast<uint32_t>(g_OgreFn_RootGetNextFrameNumber(root));
 
-        const auto* const worldBox = static_cast<const float*>(
-            g_OgreFn_MovableGetWorldBoundingBox(entity, true));
-        if (!worldBox)
-            return false;
-        uint32_t extent = 0;
-        std::memcpy(&extent, worldBox + 6, sizeof(extent));
-        if (extent != openshim::fogcull::kExtentFinite)
-            return false;
+        float nearestDepth = cachedNearestDepth;
+        if (!hasCachedDepth)
+        {
+            if (!g_OgreFn_MovableGetWorldBoundingBox || !g_OgreFn_CameraGetViewMatrix)
+                return false;
+            const auto* const worldBox = static_cast<const float*>(
+                g_OgreFn_MovableGetWorldBoundingBox(entity, true));
+            if (!worldBox)
+                return false;
+            uint32_t extent = 0;
+            std::memcpy(&extent, worldBox + 6, sizeof(extent));
+            if (extent != openshim::fogcull::kExtentFinite)
+                return false;
 
-        const float* const view = g_OgreFn_CameraGetViewMatrix(camera, true);
-        if (!view)
-            return false;
-        const float nearestDepth =
-            openshim::fogcull::NearestViewDepthOfAabb(view + 8, worldBox, worldBox + 3);
+            const float* const view = g_OgreFn_CameraGetViewMatrix(camera, true);
+            if (!view)
+                return false;
+            nearestDepth =
+                openshim::fogcull::NearestViewDepthOfAabb(view + 8, worldBox, worldBox + 3);
+        }
 
         return g_AnimLodTracker.ShouldSkipUpdate(
             reinterpret_cast<uintptr_t>(entity), frameIndex, nearestDepth);
@@ -1506,6 +1517,19 @@ static bool MaterialHasEmissiveGlow(void* material)
     return hasEmissive;
 }
 
+static bool IsViewportGlowScheme(void* viewport)
+{
+    if (!viewport || !g_OgreFn_ViewportGetMaterialScheme)
+        return false;
+    if (viewport == g_LastGlowSchemeViewport)
+        return g_LastGlowSchemeIsGlow;
+    const std::string& scheme = g_OgreFn_ViewportGetMaterialScheme(viewport);
+    const bool isGlow = (std::strcmp(scheme.c_str(), "glow") == 0);
+    g_LastGlowSchemeViewport = viewport;
+    g_LastGlowSchemeIsGlow = isGlow;
+    return isGlow;
+}
+
 static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
 {
     const uintptr_t globalsSlot = EngineGlobals::RenderGlobals();
@@ -1524,8 +1548,7 @@ static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
         void* const viewport = g_OgreFn_SceneManagerGetCurrentViewport(sceneManager);
         if (!viewport || viewport == mainViewport)
             return false;
-        const std::string& scheme = g_OgreFn_ViewportGetMaterialScheme(viewport);
-        if (std::strcmp(scheme.c_str(), "glow") != 0)
+        if (!IsViewportGlowScheme(viewport))
             return false;
 
         const unsigned int numSubs = g_OgreFn_EntityGetNumSubEntities(entity);
@@ -1550,10 +1573,12 @@ static bool IsNonEmissiveGlowSubmission(void* entity, void* camera)
 }
 
 static openshim::fogcull::Decision DecideFogDistanceCull(
-    void* entity, void* camera, bool& glowPass)
+    void* entity, void* camera, bool& glowPass, bool& outHasDepth, float& outNearestDepth)
 {
     using namespace openshim::fogcull;
     glowPass = false;
+    outHasDepth = false;
+    outNearestDepth = 0.0f;
     __try
     {
         Inputs in;
@@ -1616,6 +1641,8 @@ static openshim::fogcull::Decision DecideFogDistanceCull(
         if (!view)
             return Decision::KeepInsideFog;
         in.nearestDepth = NearestViewDepthOfAabb(view + 8, worldBox, worldBox + 3);
+        outHasDepth = true;
+        outNearestDepth = in.nearestDepth;
 
         const Decision geometry = DecideGeometry(in);
         if (geometry != Decision::Cull)
@@ -2470,6 +2497,8 @@ static void __fastcall ProcessVisibleObjectHook(
     // Fog-distance cull: main camera, non-shadow. Entities suppress via
     // Entity::_updateRenderQueue; pure-FX movables (ParticleSystem, BillboardSet,
     // RibbonTrail, BillboardChain) skip submission directly.
+    bool hasCachedNearestDepth = false;
+    float cachedNearestDepth = 0.0f;
     if (g_FogDistanceCullEnabled && !cull && !onlyShadowCasters &&
         movableObject && camera)
     {
@@ -2478,7 +2507,8 @@ static void __fastcall ProcessVisibleObjectHook(
         {
             bool glowPass = false;
             const openshim::fogcull::Decision fog =
-                DecideFogDistanceCull(movableObject, camera, glowPass);
+                DecideFogDistanceCull(
+                    movableObject, camera, glowPass, hasCachedNearestDepth, cachedNearestDepth);
             if (fog == openshim::fogcull::Decision::Cull)
             {
                 cull = true;
@@ -2584,7 +2614,8 @@ static void __fastcall ProcessVisibleObjectHook(
     const bool skipAnim =
         g_AnimationRateLodActive && !cull && !onlyShadowCasters &&
         movableObject && camera && isEntity() &&
-        DecideAnimationRateLodSkip(movableObject, camera);
+        DecideAnimationRateLodSkip(
+            movableObject, camera, hasCachedNearestDepth, cachedNearestDepth);
 
     // The original always runs, so _notifyCurrentCamera and the visibleBounds
     // bookkeeping that feeds PSSM cascade fitting are unchanged. Only
