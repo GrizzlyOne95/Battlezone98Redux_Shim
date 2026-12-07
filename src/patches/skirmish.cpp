@@ -99,6 +99,12 @@ namespace BZROpenShim
             FnMissionLoad g_OrigMissionLoad = nullptr;
             FnAiAddObjectClass g_AiAddObjectClass = nullptr;
             FnAiInitTail g_OrigAiInitTail = nullptr;
+            // Test kill only (OPENSHIM_SKIRMISH_TEST_KILL); null leaves it off.
+            using FnGetHandle = uint32_t (__thiscall*)(void*);
+            // Lua Damage worker: the real damage path, which flags the object dead.
+            using FnDamage = void (__cdecl*)(uint32_t, float);
+            FnGetHandle g_GetHandle = nullptr;
+            FnDamage g_Damage = nullptr;
             constexpr int kStartPilots = 10;
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
@@ -315,8 +321,44 @@ namespace BZROpenShim
                 return _strnicmp(name, "multst", 6) == 0;
             }
 
+            // Single player by both signals, failing closed: the local net id
+            // (0 offline) and the network-game byte, which the lobby sets
+            // before the mission is constructed.
+            uintptr_t g_IsNetGameFlag = 0;
+            bool IsSinglePlayerNow()
+            {
+                if (!Hooks::IsSinglePlayerSession() || !g_IsNetGameFlag)
+                    return false;
+                uint8_t net = 1;
+                __try { net = *reinterpret_cast<const volatile uint8_t*>(g_IsNetGameFlag); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+                return net == 0;
+            }
+
+            // Bumped by every AiMission construction (AiInitTailHook), so a
+            // new mission resets the state even when it lands at the address
+            // of the last one.
+            uint32_t g_MissionGen = 0;
+            uint32_t g_SeenGen = 0;
+
             bool Spawn()
             {
+                // A loaded save already has the producers: keep them.
+                bool aiHasProducer = false;
+                ForEachObject([&](const ObjectView& v) {
+                    if (v.team == g_Config.aiTeam && IsProducerOdf(v.odf))
+                        aiHasProducer = true;
+                });
+                if (aiHasProducer)
+                {
+                    g_SpawnMs = GetTickCount64();
+                    g_AiDeployHandled = true;  // no scrap/pilot reset on a loaded game
+                    g_Phase = Phase::Spawned;
+                    LogShimA(LogLevel::Info, kComponent, "team %d already has a producer (loaded game): no spawn",
+                             g_Config.aiTeam);
+                    return true;
+                }
+
                 // The player's craft: the first team-1 object that is not a
                 // spawn point. Spawn points are pspwn_1 objects (RE note Q3).
                 ObjectView player;
@@ -492,10 +534,55 @@ namespace BZROpenShim
                          aiOdfs.c_str());
             }
 
+            // Live-test aid: OPENSHIM_SKIRMISH_TEST_KILL=player|ai damages that
+            // side's producers to death, kTestKillMs after the spawn, so
+            // win/loss can be checked without input. Unset: no-op.
+            constexpr ULONGLONG kTestKillMs = 40000;
+            int g_TestKillTeam = -1;  // -1 unread, 0 off
+
+            int TestKillTeam()
+            {
+                if (g_TestKillTeam < 0)
+                {
+                    char v[16] = {};
+                    GetEnvironmentVariableA("OPENSHIM_SKIRMISH_TEST_KILL", v, sizeof(v));
+                    g_TestKillTeam = _stricmp(v, "player") == 0 ? kPlayerTeam
+                                   : _stricmp(v, "ai") == 0     ? g_Config.aiTeam
+                                                                : 0;
+                }
+                return g_TestKillTeam;
+            }
+
+            void TestKill(void* producer)
+            {
+                bool ok = false;
+                if (g_GetHandle && g_Damage)
+                {
+                    __try
+                    {
+                        const uint32_t handle = g_GetHandle(producer);
+                        if (handle)
+                        {
+                            g_Damage(handle, 1.0e7f);
+                            ok = true;
+                        }
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        ok = false;
+                    }
+                }
+                LogShimA(LogLevel::Info, kComponent, "test kill: team %d producer %s", TestKillTeam(),
+                         ok ? "damaged to death" : "FAILED");
+            }
+
             void CheckEnd(ULONGLONG now)
             {
                 LogStatus(now);
                 int playerProducers = 0, aiProducers = 0;
+                void* killTargets[8] = {};
+                size_t killCount = 0;
+                const int killTeam = TestKillTeam();
                 ForEachObject([&](const ObjectView& v) {
                     if (!IsProducerOdf(v.odf))
                         return;
@@ -503,7 +590,12 @@ namespace BZROpenShim
                         ++playerProducers;
                     else if (v.team == g_Config.aiTeam)
                         ++aiProducers;
+                    if (killTeam && v.team == killTeam && killCount < 8)
+                        killTargets[killCount++] = v.object;
                 });
+                if (now - g_SpawnMs >= kTestKillMs)
+                    for (size_t i = 0; i < killCount; ++i)
+                        TestKill(killTargets[i]);
                 g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
                 if (!g_SeenPlayerProducer || !g_SeenAiProducer || now - g_SpawnMs < kEndGraceMs)
@@ -530,7 +622,7 @@ namespace BZROpenShim
             void __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
             {
                 g_OrigMissionLoad(self, arg);
-                if (!Hooks::IsSinglePlayerSession() || !IsStrategyMap())
+                if (!IsSinglePlayerNow() || !IsStrategyMap())
                     return;
                 __try
                 {
@@ -570,7 +662,8 @@ namespace BZROpenShim
 
             void __cdecl AiInitTailHook()
             {
-                if (Hooks::IsSinglePlayerSession() && IsStrategyMap())
+                ++g_MissionGen;
+                if (IsSinglePlayerNow() && IsStrategyMap())
                 {
                     const bool ok = RegisterAiClass(g_Config.aiRecycler);
                     LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
@@ -616,13 +709,14 @@ namespace BZROpenShim
                 void* mission = nullptr;
                 __try { mission = g_GetMission(); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return; }
-                if (mission != g_Mission)
+                if (mission != g_Mission || g_MissionGen != g_SeenGen)
                 {
                     // A new mission (or none): start over.
                     g_Mission = mission;
+                    g_SeenGen = g_MissionGen;
                     g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = false;
                     g_Phase = Phase::Idle;
-                    if (mission && Hooks::IsSinglePlayerSession() && IsStrategyMap())
+                    if (mission && IsSinglePlayerNow() && IsStrategyMap())
                     {
                         g_Phase = Phase::WaitWorld;
                         LogShimA(LogLevel::Info, kComponent, "strategy map in single player: skirmish armed (team %d, plan %s)",
@@ -631,6 +725,13 @@ namespace BZROpenShim
                 }
                 if (!mission)
                     return;
+                if (g_Phase != Phase::Idle && g_Phase != Phase::Off && !IsSinglePlayerNow())
+                {
+                    // Never act in a network game, whatever the state says.
+                    g_Phase = Phase::Off;
+                    LogShimA(LogLevel::Warn, kComponent, "network game detected: skirmish off for this mission");
+                    return;
+                }
 
                 switch (g_Phase)
                 {
@@ -684,7 +785,7 @@ namespace BZROpenShim
             }
             uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
             uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0, aiTeamTable = 0;
-            uint32_t aiAddClass = 0, aiInitCall = 0, aiInitTail = 0;
+            uint32_t aiAddClass = 0, aiInitCall = 0, aiInitTail = 0, isNetGame = 0;
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectClassFindByName", &findClass },
                 { "AiMissionGetCurrent", &getMission },
@@ -701,6 +802,7 @@ namespace BZROpenShim
                 { "SkirmishAiAddObjectClass", &aiAddClass },
                 { "SkirmishAiInitCall", &aiInitCall },
                 { "SkirmishAiInitTail", &aiInitTail },
+                { "IsNetGameFlag", &isNetGame },
             };
             if (!HookEngine::BindEngineRows("Skirmish", rows))
             {
@@ -726,6 +828,19 @@ namespace BZROpenShim
             g_SetAiControl = reinterpret_cast<FnSetAiControl>(setAiControl);
             g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
             g_AiTeamTable = aiTeamTable;
+            g_IsNetGameFlag = isNetGame;
+            if (TestKillTeam())
+            {
+                uint32_t damage = 0;
+                const HookEngine::EngineRow testRows[] = { { "SkirmishTestDamage", &damage } };
+                if (HookEngine::BindEngineRows("SkirmishTestKill", testRows))
+                {
+                    g_GetHandle = reinterpret_cast<FnGetHandle>(HookEngine::ResolveNamedAddress("GameObject::GetHandle"));
+                    g_Damage = reinterpret_cast<FnDamage>(damage);
+                }
+                LogShimA(LogLevel::Info, kComponent, "test kill armed for team %d (%s)", TestKillTeam(),
+                         g_GetHandle && g_Damage ? "bound" : "NOT bound");
+            }
             g_AiAddObjectClass = reinterpret_cast<FnAiAddObjectClass>(aiAddClass);
             g_OrigAiInitTail = reinterpret_cast<FnAiInitTail>(aiInitTail);
             if (!Hooks::RedirectCallTarget(aiInitCall, aiInitTail,

@@ -9016,6 +9016,12 @@
       "identity": "AI init tail, cdecl void(void): 0x006A06F0(0,0), 0x00690180, 0x00690270, 0x006A1A30, 0x006A4090, then Units_Init 0x006A3E20 (type ids from the registry size). Target of SkirmishAiInitCall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
     },
     {
+      "name": "SkirmishTestDamage",
+      "address": "0x005CB1C0",
+      "expected": "55 8B EC 51 8B 45 08 50 E8 63 74 E9 FF 83 C4 04 89 45 FC 83 7D FC 00",
+      "identity": "Lua Damage(handle, float amount) worker (binding name \"Damage\" 0x0087C97C, table entry 0x00871FB0 -> wrapper 0x00503600), cdecl: resolves the handle (0x00462630), fills the global damage record 0x02A13D68 (no attacker, amount), then calls the object interface (+0x18) vtable +0x38, the class take-damage routine, which applies AddHealth and sets the dead flag at zero health. skirmish.cpp binds it only when OPENSHIM_SKIRMISH_TEST_KILL is set, to destroy a producer in a live test of win/loss. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07."
+    },
+    {
       "name": "GameObjectSetVelocity",
       "address": "0x0046FB20",
       "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 05 2C 01 00 00 8B 4D 08 8B 11 89 10 8B 51 04 89",
