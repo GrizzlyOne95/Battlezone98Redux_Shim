@@ -8,5 +8,10 @@ namespace BZROpenShim
     void InitializeDx11HdrPipeline();
     void ReloadDx11HdrPipelineConfig();
     void Dx11HdrPipelineRenderFrameTick();
+    // If the FP16 HDR scene pass is currently active on the main viewport,
+    // resolves bloom + tonemap into the original 8-bit LDR target and restores
+    // it so post-tonemap passes (FXAA, cinematic look) run on encoded LDR
+    // regardless of Ogre RenderQueueListener registration order. Render thread.
+    void ResolveDx11HdrPipelineAtSceneBoundary();
     void ShutdownDx11HdrPipeline();
 }

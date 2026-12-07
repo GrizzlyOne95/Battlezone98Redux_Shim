@@ -1120,11 +1120,42 @@ RestoreCraftBounds = 1
 ; colour differs from the fog colour, a distant fog-coloured silhouette that
 ; stock would draw against the sky is no longer drawn. Mod shaders that ignore
 ; the fog parameters (unlit/emissive) would vanish past fog end instead of
-; showing through it. Culled entities also skip their animation update.
+; showing through it. Culled entities also skip their animation update, and
+; pure-FX movables (ParticleSystem, BillboardSet, RibbonTrail, BillboardChain)
+; past fog end + 20 m are also skipped on main/glow passes.
 ; See include/fog_distance_cull.h.
 ; Accepted: boolean. Default: OFF.
 ; Env alias: OPENSHIM_ENABLE_FOG_DISTANCE_CULL
 FogDistanceCull = 0
+
+; Distance-based skeletal animation update-rate LOD.
+; Even with GPU skinning enabled, Ogre evaluates skeletal keyframe interpolation
+; and bone hierarchy matrices on the CPU for every visible animated entity.
+; When enabled, distant visible entities update their skeleton every 2nd frame
+; past 80 m and every 4th frame past 150 m, reusing cached bone matrices in
+; between (first frame always updates). See include/animation_rate_lod.h.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_ANIMATION_RATE_LOD
+AnimationRateLod = 0
+
+; Renderer only: update the mid and far PSSM shadow cascades on alternating
+; frames (half rate) while keeping near shadows at full rate.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS
+HalfRateFarShadows = 0
+
+; Renderer only: stop destruction chunks, shell casings, and gibs from casting
+; shadows to save CPU during heavy explosions.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS
+SkipDebrisShadows = 0
+
+; Renderer only: skip drawing meshes with no emissive material in the glow
+; compositor pass to cut draw calls in busy battles. Distant glow may
+; occasionally show through unlit hulls.
+; Accepted: boolean. Default: OFF.
+; Env alias: OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW
+SkipNonEmissiveGlow = 0
 
 ; Effect sprites (smoke, flames, tracers, explosions) are drawn through
 ; Redux's DynamicGeometry, which opens a new batch piece whenever the squared

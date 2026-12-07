@@ -8081,6 +8081,24 @@
       "identity": "UnitTask::DoStand, void thiscall(task); backs away when targetDistSq (+0xD4) < closeSq (+0x9C), which 1.4's stand lacks. Target of the legacy (1.4) stand call site"
     },
     {
+      "name": "UnitTaskDoBlast",
+      "address": "0x00605F70",
+      "expected": "55 8B EC 81 EC 98 01 00 00 A1 00 70",
+      "identity": "UnitTask::DoBlast, void thiscall(task); attack movement, backs away while targetDistSq (+0xD4) < closeSq (+0x9C). Target of the AI kite blast call sites"
+    },
+    {
+      "name": "AttackTaskDoBlastCall1",
+      "address": "0x00478C32",
+      "expected": "8B 4D FC E8 36 D3 18 00 E9 F2 07",
+      "identity": "AttackTask::DoState blast call: mov ecx,[ebp-4]; call DoBlast (+3). AI kiting writes its movement closeSq for this call only, so UpdateWeapon's closeSq fire gate stays stock"
+    },
+    {
+      "name": "AttackTaskDoBlastCall2",
+      "address": "0x00478CDF",
+      "expected": "8B 4D FC E8 89 D2 18 00 E9 45 07",
+      "identity": "AttackTask::DoState second blast call: mov ecx,[ebp-4]; call DoBlast (+3). Same kite scoping as AttackTaskDoBlastCall1"
+    },
+    {
       "name": "AttackTaskDoStandCall",
       "address": "0x00478F4F",
       "expected": "8B 4D FC E8 89 C8 18 00 E9 D5 04",

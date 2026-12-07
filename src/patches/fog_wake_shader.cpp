@@ -87,10 +87,14 @@ namespace BZROpenShim
             unsigned bankHeight = 0;
             unsigned bakedGeneration = 0;
             unsigned long long uploadedRevision = ~0ull;
+            unsigned lastParamsGeneration = 0;
+            float lastCamSim[3] = { 0.0f, 0.0f, 0.0f };
+            bool hasLastParams = false;
             bool bound = false;
         };
 
         Gpu g_Gpu;
+        bool g_ConfirmedD3D11 = false;
         bool g_Failed = false;
         bool g_LoggedActive = false;
         bool g_TuningLoaded = false;
@@ -629,10 +633,14 @@ namespace BZROpenShim
             return;
         }
 
-        if (RenderProfiles::IdentifyActiveRenderSystem() != 1)
+        if (!g_ConfirmedD3D11)
         {
-            StandDown("active render system is not Direct3D11");
-            return;
+            if (RenderProfiles::IdentifyActiveRenderSystem() != 1)
+            {
+                StandDown("active render system is not Direct3D11");
+                return;
+            }
+            g_ConfirmedD3D11 = true;
         }
         if (!ResolveExports())
         {
@@ -688,10 +696,29 @@ namespace BZROpenShim
             UploadClearance(view);
 
         float camSim[3] = {};
-        if (!CameraSimPosition(camSim) || !UploadParams(view, camSim))
+        if (!CameraSimPosition(camSim))
         {
             Unbind();
             return;
+        }
+        const bool sameParams =
+            g_Gpu.bound && g_Gpu.hasLastParams &&
+            g_Gpu.lastParamsGeneration == view.bankGeneration &&
+            std::fabs(camSim[0] - g_Gpu.lastCamSim[0]) < 1e-4f &&
+            std::fabs(camSim[1] - g_Gpu.lastCamSim[1]) < 1e-4f &&
+            std::fabs(camSim[2] - g_Gpu.lastCamSim[2]) < 1e-4f;
+        if (!sameParams)
+        {
+            if (!UploadParams(view, camSim))
+            {
+                Unbind();
+                return;
+            }
+            g_Gpu.lastParamsGeneration = view.bankGeneration;
+            g_Gpu.lastCamSim[0] = camSim[0];
+            g_Gpu.lastCamSim[1] = camSim[1];
+            g_Gpu.lastCamSim[2] = camSim[2];
+            g_Gpu.hasLastParams = true;
         }
 
         ID3D11ShaderResourceView* views[2] = { g_Gpu.paramsSrv, g_Gpu.bankSrv };

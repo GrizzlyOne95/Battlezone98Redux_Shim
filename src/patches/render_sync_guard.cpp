@@ -159,6 +159,11 @@ namespace BZROpenShim
                 if (verdict == Verdict::CallStock)
                 {
                     g_Stock(renderData);
+                    if (o.entityLive && raw.entity != 0)
+                    {
+                        Hooks::UpdateEntityGlowVisibilityFlagAfterRenderSync(
+                            reinterpret_cast<void*>(raw.entity));
+                    }
                     return;
                 }
                 LogSkip(renderData, raw, verdict);
@@ -201,6 +206,7 @@ namespace BZROpenShim
                 g_Stock = reinterpret_cast<FnRenderSync>(static_cast<uintptr_t>(stock));
                 if (!Hooks::RedirectCallTarget(call, stock, reinterpret_cast<uintptr_t>(&RenderSyncHook)))
                     return Fail("the call at the site no longer targets the stock render-node sync");
+                Hooks::NoteRenderSyncGuardInstalled();
 
                 LogShimA(LogLevel::Info, kComponent,
                          "installed: call 0x%08X -> guard (stock 0x%08X; Entity 0x%08X, SceneNode 0x%08X)",

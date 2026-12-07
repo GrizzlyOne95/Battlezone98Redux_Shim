@@ -1201,10 +1201,26 @@ namespace BZROpenShim
              "OPENSHIM_DISABLE_RESTORE_CRAFT_BOUNDS", "BZR_DISABLE_RESTORE_CRAFT_BOUNDS"},
             {&g_BoundsTraceEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_BOUNDS_TRACE", "BZR_BOUNDS_TRACE"},
-            // Render-only: skip main-view submission of entities wholly past
-            // full linear fog ([Fixes] FogDistanceCull, default OFF).
+            // Render-only: skip main-view submission of entities and pure-FX
+            // movables wholly past full linear fog ([Fixes] FogDistanceCull, default OFF).
             {&g_FogDistanceCullEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_FOG_DISTANCE_CULL", "BZR_ENABLE_FOG_DISTANCE_CULL"},
+            // Render-only: throttle skeletal Entity::_updateAnimation on distant
+            // visible units ([Fixes] AnimationRateLod, default OFF).
+            {&g_AnimationRateLodEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_ANIMATION_RATE_LOD", "BZR_ENABLE_ANIMATION_RATE_LOD"},
+            // Render-only: update PSSM cascades 1 & 2 on alternating frames
+            // ([Fixes] HalfRateFarShadows, default OFF).
+            {&g_HalfRateFarShadowsEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS", "BZR_ENABLE_HALF_RATE_FAR_SHADOWS"},
+            // Render-only: skip shadow casting on chunks, gibs, and casings
+            // ([Fixes] SkipDebrisShadows, default OFF).
+            {&g_SkipDebrisShadowsEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS", "BZR_ENABLE_SKIP_DEBRIS_SHADOWS"},
+            // Render-only: skip glow pass for meshes with no emissive material
+            // ([Fixes] SkipNonEmissiveGlow, default OFF).
+            {&g_SkipNonEmissiveGlowEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW", "BZR_ENABLE_SKIP_NON_EMISSIVE_GLOW"},
         };
         EnvSwitches::Apply(kFrustumSwitches, EnvFlagEnabled);
         if (g_RestoreCraftBoundsEnabled &&
