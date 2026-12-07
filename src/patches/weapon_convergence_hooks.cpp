@@ -290,34 +290,92 @@ namespace BZROpenShim
                 L"(Reticle+0xA8 == 0), so gPos is stale; stock aim retained\n");
         }
 
-        // UAF guard for the indirect GetPosition call below. The smart-reticle
-        // selectObject global is read as a raw pointer; when the unit under
-        // the crosshair dies in the same frame the global dangles, the freed
-        // block gets recycled, and vtable[3] becomes arbitrary. A valid-looking
-        // but wrong target raises FAST_FAIL (e.g. via the CRT's abort), which
-        // bypasses __try/__except by design, so the vtable is validated BEFORE
-        // the call: it must be committed MEM_IMAGE owned by
-        // battlezone98redux.exe, and slot 3 must point at executable code in
-        // that same image. A recycled heap block fails the image/protect
-        // checks and the shot stands down instead of crashing.
-        // POD-only: called from inside __try below, so no C++ unwindables.
+        // Cached PE section bounds of battlezone98redux.exe (read once, POD-only
+        // so it can be called inside __try). Replaces two VirtualQuery syscalls
+        // per craft per frame in TryGetWalkerGameObjectPosition while keeping
+        // the exact same UAF guarantee: vtable must sit in a readable image
+        // section and vtable[3] in an executable image section.
+        struct MainImageSectionRange
+        {
+            uintptr_t start;
+            uintptr_t end;
+            bool readable;
+            bool executable;
+        };
+
+        struct MainImageSectionCache
+        {
+            bool initialized;
+            uintptr_t base;
+            size_t count;
+            MainImageSectionRange sections[32];
+        };
+
+        MainImageSectionCache g_MainImageSections = {};
+
+        static void EnsureMainImageSectionsCached()
+        {
+            if (g_MainImageSections.initialized)
+                return;
+            g_MainImageSections.initialized = true;
+            const uintptr_t mainBase = GetMainModuleBase();
+            if (mainBase == 0)
+                return;
+            g_MainImageSections.base = mainBase;
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(mainBase);
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+                return;
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(mainBase + static_cast<size_t>(dos->e_lfanew));
+            if (nt->Signature != IMAGE_NT_SIGNATURE)
+                return;
+            const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+            const size_t secCount = nt->FileHeader.NumberOfSections;
+            size_t out = 0;
+            for (size_t i = 0; i < secCount && out < _countof(g_MainImageSections.sections); ++i)
+            {
+                const DWORD size = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+                if (size == 0)
+                    continue;
+                const DWORD ch = sec[i].Characteristics;
+                const bool exec = (ch & IMAGE_SCN_MEM_EXECUTE) != 0;
+                const bool read = (ch & IMAGE_SCN_MEM_READ) != 0 || exec;
+                const uintptr_t start = mainBase + sec[i].VirtualAddress;
+                g_MainImageSections.sections[out++] = { start, start + size, read, exec };
+            }
+            g_MainImageSections.count = out;
+        }
+
+        static bool IsReadableMainImageAddress(const void* address, size_t bytes)
+        {
+            if (!address)
+                return false;
+            EnsureMainImageSectionsCached();
+            const uintptr_t addr = reinterpret_cast<uintptr_t>(address);
+            const uintptr_t end = addr + bytes;
+            if (end < addr)
+                return false;
+            for (size_t i = 0; i < g_MainImageSections.count; ++i)
+            {
+                const MainImageSectionRange& s = g_MainImageSections.sections[i];
+                if (s.readable && addr >= s.start && end <= s.end)
+                    return true;
+            }
+            return false;
+        }
+
         static bool IsExecutableMainImageAddress(const void* address)
         {
             if (!address)
                 return false;
-            const uintptr_t mainBase = GetMainModuleBase();
-            if (mainBase == 0)
-                return false;
-
-            MEMORY_BASIC_INFORMATION mbi = {};
-            if (VirtualQuery(address, &mbi, sizeof(mbi)) != sizeof(mbi))
-                return false;
-            if (mbi.State != MEM_COMMIT || mbi.Type != MEM_IMAGE)
-                return false;
-            if (reinterpret_cast<uintptr_t>(mbi.AllocationBase) != mainBase)
-                return false;
-            return BZROpenShim::MemoryAccess::ProtectionAllows(
-                mbi.Protect, BZROpenShim::MemoryAccess::Access::Execute);
+            EnsureMainImageSectionsCached();
+            const uintptr_t addr = reinterpret_cast<uintptr_t>(address);
+            for (size_t i = 0; i < g_MainImageSections.count; ++i)
+            {
+                const MainImageSectionRange& s = g_MainImageSections.sections[i];
+                if (s.executable && addr >= s.start && addr < s.end)
+                    return true;
+            }
+            return false;
         }
 
         // Exact position source used by Walker::UpdateWeaponAim:
@@ -352,18 +410,10 @@ namespace BZROpenShim
                 if (!vtable)
                     return false;
 
-                // Re-check the vtable mapping inside the guard: the entry check
-                // above ran before this read, and the object may have died
-                // between the two. A recycled heap block is MEM_PRIVATE, not
-                // MEM_IMAGE owned by the exe, so it fails here.
-                MEMORY_BASIC_INFORMATION vtableInfo = {};
-                if (VirtualQuery(vtable, &vtableInfo, sizeof(vtableInfo)) != sizeof(vtableInfo))
-                    return false;
-                if (vtableInfo.State != MEM_COMMIT || vtableInfo.Type != MEM_IMAGE)
-                    return false;
-                if (reinterpret_cast<uintptr_t>(vtableInfo.AllocationBase) != GetMainModuleBase())
-                    return false;
-                if (!BZROpenShim::MemoryAccess::ProtectionAllows(vtableInfo.Protect, BZROpenShim::MemoryAccess::Access::Read))
+                // Re-check the vtable mapping inside the guard against cached
+                // main-image sections (zero syscalls): a recycled heap block
+                // lies outside the exe's readable image sections and fails here.
+                if (!IsReadableMainImageAddress(vtable, sizeof(void*) * 4))
                     return false;
 
                 // Slot 1 re-verified against the rebased expectation, then

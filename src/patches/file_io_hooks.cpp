@@ -623,8 +623,13 @@ namespace BZROpenShim
             return process == GetCurrentProcessId() ? window : GetActiveWindow();
         }
 
+#if defined(_M_IX86)
         static bool __fastcall Hooked_EditorSaveDialog(
             void* self, void*, char* filename, bool missionSave)
+#else
+        static bool Hooked_EditorSaveDialog(
+            void* self, char* filename, bool missionSave)
+#endif
         {
             if (!g_OriginalEditorSaveDialog)
                 return false;

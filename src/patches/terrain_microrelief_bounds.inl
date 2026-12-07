@@ -7,6 +7,7 @@ struct TerrainReliefBounds
     float originalRadius, expandedRadius;
 };
 std::map<std::string, TerrainReliefBounds> g_ReliefBounds;
+std::unordered_set<void*> g_ReliefCleanZones;
 bool g_ReliefBoundsActive = false;
 
 bool TerrainReliefBoundsEqual(const AxisAlignedBox& a, const AxisAlignedBox& b)
@@ -16,8 +17,12 @@ bool TerrainReliefBoundsEqual(const AxisAlignedBox& a, const AxisAlignedBox& b)
         a.maximum.z == b.maximum.z;
 }
 
-void UpdateTerrainReliefZoneBounds(void* zone)
+void UpdateTerrainReliefZoneBounds(void* zone, bool dirty = true)
 {
+    if (dirty)
+        g_ReliefCleanZones.erase(zone);
+    else if (g_ReliefCleanZones.count(zone) != 0)
+        return;
     int zoneX = 0, zoneZ = 0;
     if (!SafeReadZoneInt(zone, kZoneXOffset, zoneX) || !SafeReadZoneInt(zone, kZoneZOffset, zoneZ))
         throw std::runtime_error("relief zone bounds identity unreadable");
@@ -35,6 +40,7 @@ void UpdateTerrainReliefZoneBounds(void* zone)
     }
     const NeedUpdate update = s_update;
     if (!update) throw std::runtime_error("relief node bounds invalidation unavailable");
+    bool allClustersResolved = true;
     for (int x = 0; x < kClusterAxisCount; ++x)
     for (int z = 0; z < kClusterAxisCount; ++z)
     {
@@ -43,6 +49,7 @@ void UpdateTerrainReliefZoneBounds(void* zone)
         if (!ResolveClusterCandidate(zone, zoneX, zoneZ, x, z, candidate, abort))
         {
             if (abort) throw std::runtime_error("relief cluster bounds identity declined");
+            allClustersResolved = false;
             continue; // native zone can be partially constructed
         }
         const auto* scale = g_ogre.getNodeScale(candidate.node);
@@ -75,16 +82,19 @@ void UpdateTerrainReliefZoneBounds(void* zone)
         g_ogre.setRadius(candidate.mesh, saved.expandedRadius);
         update(candidate.node, true);
     }
+    if (allClustersResolved)
+        g_ReliefCleanZones.insert(zone);
 }
 
 bool PrepareTerrainMicroReliefBounds()
 {
+    g_ReliefCleanZones.clear();
     try
     {
         auto lookup = Resolve<FnGetMaterialByName>(GetModuleHandleW(L"OgreMain.dll"),
             "?getByName@MeshManager@Ogre@@QAE?AV?$SharedPtr@VMesh@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
         if (!lookup) return false; // require a restoration path before mutation
-        for (const auto& zone : g_zoneOrdinals) UpdateTerrainReliefZoneBounds(zone.first);
+        for (const auto& zone : g_zoneOrdinals) UpdateTerrainReliefZoneBounds(zone.first, true);
         if (g_ReliefBounds.empty()) return false;
         g_ReliefBoundsActive = true;
         LogShimA(LogLevel::Info, "terrain-tess", "[TERRAIN-TESS] micro-relief render bounds padded meshes=%zu amplitude=%.3f", g_ReliefBounds.size(), g_activeTerrainReliefAmplitude);
@@ -93,10 +103,10 @@ bool PrepareTerrainMicroReliefBounds()
     catch (...) { RestoreTerrainMicroReliefBounds(); return false; }
 }
 
-void RefreshTerrainMicroReliefBounds(void* zone)
+void RefreshTerrainMicroReliefBounds(void* zone, bool dirty)
 {
     if (!g_ReliefBoundsActive) return;
-    try { UpdateTerrainReliefZoneBounds(zone); }
+    try { UpdateTerrainReliefZoneBounds(zone, dirty); }
     catch (...)
     {
         // Retire displacement before rendering a new unqualified cluster.
@@ -110,6 +120,7 @@ void RefreshTerrainMicroReliefBounds(void* zone)
 void RestoreTerrainMicroReliefBounds()
 {
     g_ReliefBoundsActive = false;
+    g_ReliefCleanZones.clear();
     if (g_ReliefBounds.empty()) return;
     HMODULE ogre = GetModuleHandleW(L"OgreMain.dll");
     auto getMesh = Resolve<FnGetMaterialByName>(ogre,

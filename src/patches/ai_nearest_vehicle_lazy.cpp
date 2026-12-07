@@ -68,6 +68,45 @@ namespace BZROpenShim::Hooks
         uintptr_t g_DoGotoAddr = 0;
         uintptr_t g_DoFollowAddr = 0;
         uintptr_t g_UpdateSpecialAddr = 0;
+        uint32_t g_ObjectListGlobal = 0;
+        InlineDetour32 g_NearestVehicleDetour = {};
+        void* volatile g_NearestVehicleTrampoline = nullptr;
+
+        // Per-AI-pass prefiltered vehicle snapshot (Candidate B): built once per
+        // frame on the first NearestVehicle call and invalidated immediately if
+        // GameObject::objectList changes (begin/end pointers differ) or a new
+        // frame starts. Keeps exact objectList order and float32 evaluation order.
+        struct VehicleSnap
+        {
+            void* obj;
+            uint32_t sig;
+            float x;
+            float y;
+            float z;
+        };
+
+        constexpr size_t kGameObjectInterfaceOffset = 0x18;
+        constexpr size_t kGameObjectIsCargoOffset = 0x9C;
+        constexpr size_t kGameObjectClassSigOffset = 0x14;
+        constexpr size_t kGameObjectClassCatOffset = 0x1C;
+        constexpr uint32_t kSigTug = 0x54554700u;   // 'TUG\0'
+        constexpr uint32_t kSigRecy = 0x52435943u;  // 'RCYC'
+        constexpr uint32_t kSigTorp = 0x544F5250u;  // 'TORP'
+        constexpr size_t kMaxObjectListEntries = 16384;
+        constexpr size_t kMaxCachedVehicles = 4096;
+
+        using FnObjGetClass = const uint8_t*(__thiscall*)(void* iface);
+        using FnObjGetPosition = const float*(__thiscall*)(void* iface);
+
+        uint64_t g_FrameEpoch = 1;
+        uint64_t g_CacheEpoch = 0;
+        const void* g_CacheVec = nullptr;
+        void* const* g_CacheFirst = nullptr;
+        void* const* g_CacheLast = nullptr;
+        bool g_CacheValid = false;
+        bool g_CacheHasTug = false;
+        VehicleSnap g_VehicleCache[kMaxCachedVehicles] = {};
+        size_t g_VehicleCacheCount = 0;
 
         // DoState is not re-entrant and runs on the game thread only, so one
         // record is enough: the prolog arguments of the call in progress.
@@ -86,9 +125,185 @@ namespace BZROpenShim::Hooks
             unsigned long resolved[kReaderSiteCount];
             unsigned long verified;
             unsigned long mismatched[kReaderSiteCount];
+            unsigned long cacheRebuilds;
+            unsigned long cacheHits;
+            unsigned long cacheMismatches;
         };
         Counters g_Counters = {};
         ULONGLONG g_WindowStartMs = 0;
+
+        bool TryRebuildVehicleCacheRaw(const uint8_t* vec, void* const* first, void* const* last)
+        {
+            __try
+            {
+                const size_t count = static_cast<size_t>(last - first);
+                size_t outCount = 0;
+                bool hasTug = false;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    uint8_t* const obj = static_cast<uint8_t*>(first[i]);
+                    if (!obj)
+                        continue;
+                    if (obj[kGameObjectIsCargoOffset] != 0)
+                        continue;
+
+                    void* const iface = obj + kGameObjectInterfaceOffset;
+                    const uintptr_t* const vtbl = *reinterpret_cast<const uintptr_t* const*>(iface);
+                    if (!vtbl)
+                        continue;
+                    const auto getClass = reinterpret_cast<FnObjGetClass>(vtbl[0]);
+                    const uint8_t* const cls = getClass(iface);
+                    if (!cls)
+                        continue;
+
+                    const uint32_t sig = *reinterpret_cast<const uint32_t*>(cls + kGameObjectClassSigOffset);
+                    const int32_t cat = *reinterpret_cast<const int32_t*>(cls + kGameObjectClassCatOffset);
+                    if (cat == 5 || cat == 7 || cat == 2 || cat == 10)
+                        continue;
+                    if (cat == 3 && sig != kSigTorp)
+                        continue;
+
+                    const auto getPosition = reinterpret_cast<FnObjGetPosition>(vtbl[3]);
+                    const float* const pos = getPosition(iface);
+                    if (!pos)
+                        continue;
+
+                    if (outCount >= kMaxCachedVehicles)
+                    {
+                        g_VehicleCacheCount = 0;
+                        g_CacheValid = false;
+                        return false;
+                    }
+                    g_VehicleCache[outCount++] = VehicleSnap{ obj, sig, pos[0], pos[1], pos[2] };
+                    if (sig == kSigTug)
+                        hasTug = true;
+                }
+                g_VehicleCacheCount = outCount;
+                g_CacheEpoch = g_FrameEpoch;
+                g_CacheVec = vec;
+                g_CacheFirst = first;
+                g_CacheLast = last;
+                g_CacheHasTug = hasTug;
+                g_CacheValid = true;
+                ++g_Counters.cacheRebuilds;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                g_VehicleCacheCount = 0;
+                g_CacheValid = false;
+                return false;
+            }
+        }
+
+        bool TryEnsureVehicleCache()
+        {
+            if (!g_ObjectListGlobal)
+                return false;
+            const uint8_t* vec = nullptr;
+            void* const* first = nullptr;
+            void* const* last = nullptr;
+            __try
+            {
+                vec = *reinterpret_cast<const uint8_t* const*>(static_cast<uintptr_t>(g_ObjectListGlobal));
+                if (!vec)
+                    return false;
+                first = *reinterpret_cast<void* const* const*>(vec);
+                last = *reinterpret_cast<void* const* const*>(vec + 4);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            if (!first || last < first || static_cast<size_t>(last - first) > kMaxObjectListEntries)
+                return false;
+
+            if (g_CacheValid &&
+                g_CacheEpoch == g_FrameEpoch &&
+                g_CacheVec == vec &&
+                g_CacheFirst == first &&
+                g_CacheLast == last)
+            {
+                ++g_Counters.cacheHits;
+                return true;
+            }
+            return TryRebuildVehicleCacheRaw(vec, first, last);
+        }
+
+        bool TryReadCraftSig(void* craft, uint32_t& outSig)
+        {
+            if (!craft)
+                return false;
+            __try
+            {
+                void* const iface = static_cast<uint8_t*>(craft) + kGameObjectInterfaceOffset;
+                const uintptr_t* const vtbl = *reinterpret_cast<const uintptr_t* const*>(iface);
+                if (!vtbl)
+                    return false;
+                const uint8_t* const cls = reinterpret_cast<FnObjGetClass>(vtbl[0])(iface);
+                if (!cls)
+                    return false;
+                outSig = *reinterpret_cast<const uint32_t*>(cls + kGameObjectClassSigOffset);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        FnNearestVehicle StockNearestVehicle()
+        {
+            return reinterpret_cast<FnNearestVehicle>(
+                g_NearestVehicleTrampoline ? reinterpret_cast<uintptr_t>(g_NearestVehicleTrampoline)
+                                           : g_NearestVehicleAddr);
+        }
+
+        void* NearestVehicleFast(void* craft, const void* position)
+        {
+            const FnNearestVehicle stockNearest = StockNearestVehicle();
+            if (!position || !TryEnsureVehicleCache())
+                return stockNearest(craft, position);
+
+            bool craftIsRecy = false;
+            if (g_CacheHasTug && craft)
+            {
+                uint32_t craftSig = 0;
+                if (!TryReadCraftSig(craft, craftSig))
+                    return stockNearest(craft, position);
+                craftIsRecy = (craftSig == kSigRecy);
+            }
+
+            const float* const pos = static_cast<const float*>(position);
+            const float px = pos[0];
+            const float py = pos[1];
+            const float pz = pos[2];
+            float bestDist = 1e30f;
+            void* bestObj = nullptr;
+
+            const size_t count = g_VehicleCacheCount;
+            const VehicleSnap* const entries = g_VehicleCache;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const VehicleSnap& e = entries[i];
+                if (e.obj == craft)
+                    continue;
+                if (craftIsRecy && e.sig == kSigTug)
+                    continue;
+                if (g_CacheHasTug && static_cast<const uint8_t*>(e.obj)[kGameObjectIsCargoOffset] != 0)
+                    continue;
+                const float dx = px - e.x;
+                const float dy = py - e.y;
+                const float dz = pz - e.z;
+                const float d2 = (dx * dx + dy * dy) + dz * dz;
+                if (d2 < bestDist)
+                {
+                    bestDist = d2;
+                    bestObj = e.obj;
+                }
+            }
+            return bestObj;
+        }
 
         void* ReadTaskPointer(const uint8_t* task, size_t offset)
         {
@@ -99,28 +314,30 @@ namespace BZROpenShim::Hooks
 
         void MaybeReport()
         {
+            if (g_Mode != LazyNearestMode::Verify)
+                return;
             const ULONGLONG now = GetTickCount64();
             if (!g_WindowStartMs)
                 g_WindowStartMs = now;
             if (now - g_WindowStartMs < kReportIntervalMs)
                 return;
             const Counters& c = g_Counters;
-            if (g_Mode == LazyNearestMode::Verify)
-            {
-                Log(L"[AILAZY] verify window=%llums prologs=%lu checks=%lu mismatches goto=%lu follow=%lu special=%lu\n",
-                    now - g_WindowStartMs, c.eager, c.verified,
-                    c.mismatched[kReaderDoGoto], c.mismatched[kReaderDoFollow],
-                    c.mismatched[kReaderUpdateSpecial]);
-            }
-            else
-            {
-                Log(L"[AILAZY] window=%llums eager=%lu deferred=%lu resolved goto=%lu follow=%lu special=%lu\n",
-                    now - g_WindowStartMs, c.eager, c.deferred,
-                    c.resolved[kReaderDoGoto], c.resolved[kReaderDoFollow],
-                    c.resolved[kReaderUpdateSpecial]);
-            }
+            Log(L"[AILAZY] verify window=%llums prologs=%lu checks=%lu mismatches goto=%lu follow=%lu special=%lu cacheMismatches=%lu\n",
+                now - g_WindowStartMs, c.eager, c.verified,
+                c.mismatched[kReaderDoGoto], c.mismatched[kReaderDoFollow],
+                c.mismatched[kReaderUpdateSpecial], c.cacheMismatches);
             g_Counters = {};
             g_WindowStartMs = now;
+        }
+
+        // Global UnitTask::NearestVehicle detour: accelerates every UnitTask
+        // subclass (Goto, Follow, Defend, Hunt, Patrol, Scavenger, Recycle, and
+        // eager AttackTask calls) with the verified per-frame vehicle cache.
+        void* __cdecl NearestVehicleDetourHook(void* craft, const void* position)
+        {
+            if (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+                return NearestVehicleFast(craft, position);
+            return StockNearestVehicle()(craft, position);
         }
 
         // Replaces the prolog's call; its return value is what DoState
@@ -128,7 +345,7 @@ namespace BZROpenShim::Hooks
         void* __cdecl NearestVehicleProlog(void* craft, const void* position, uint8_t* task)
         {
             MaybeReport();
-            const FnNearestVehicle nearest = reinterpret_cast<FnNearestVehicle>(g_NearestVehicleAddr);
+            const FnNearestVehicle nearest = StockNearestVehicle();
             if (g_Mode == LazyNearestMode::Lazy &&
                 g_LazyActive.load(std::memory_order_relaxed) &&
                 !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
@@ -141,21 +358,27 @@ namespace BZROpenShim::Hooks
             g_Pending = g_Mode == LazyNearestMode::Verify
                             ? PendingScan{ task, craft, position }
                             : PendingScan{};
-            return nearest(craft, position);
+            return (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+                       ? NearestVehicleFast(craft, position)
+                       : nearest(craft, position);
         }
 
         void __cdecl BeforeAvoidObjReader(uint8_t* task, int site)
         {
             if (!task || task != g_Pending.task)
                 return;
-            const FnNearestVehicle nearest = reinterpret_cast<FnNearestVehicle>(g_NearestVehicleAddr);
+            const FnNearestVehicle nearest = StockNearestVehicle();
             if (g_Mode == LazyNearestMode::Verify)
             {
                 ++g_Counters.verified;
-                if (nearest(g_Pending.craft, g_Pending.position) !=
-                    ReadTaskPointer(task, kTaskAvoidObjOffset))
+                void* const eagerVal = ReadTaskPointer(task, kTaskAvoidObjOffset);
+                if (nearest(g_Pending.craft, g_Pending.position) != eagerVal)
                 {
                     ++g_Counters.mismatched[site];
+                }
+                if (NearestVehicleFast(g_Pending.craft, g_Pending.position) != eagerVal)
+                {
+                    ++g_Counters.cacheMismatches;
                 }
                 return;
             }
@@ -163,7 +386,7 @@ namespace BZROpenShim::Hooks
             // the prolog already sent down the eager path.
             if (site == kReaderUpdateSpecial && !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
                 return;
-            void* value = nearest(g_Pending.craft, g_Pending.position);
+            void* value = NearestVehicleFast(g_Pending.craft, g_Pending.position);
             std::memcpy(task + kTaskAvoidObjOffset, &value, sizeof(value));
             ++g_Counters.resolved[site];
             g_Pending = {};
@@ -233,17 +456,26 @@ namespace BZROpenShim::Hooks
             char value[16] = {};
             const DWORD len = GetEnvironmentVariableA("OPENSHIM_AI_LAZY_NEAREST", value, sizeof(value));
             if (len == 0 || len >= sizeof(value))
-                return LazyNearestMode::Off;
+                return LazyNearestMode::Lazy;
             if (_stricmp(value, "verify") == 0)
                 return LazyNearestMode::Verify;
+            if (strcmp(value, "0") == 0 || _stricmp(value, "off") == 0 || _stricmp(value, "false") == 0)
+                return LazyNearestMode::Off;
             if (strcmp(value, "1") == 0 || _stricmp(value, "on") == 0 || _stricmp(value, "true") == 0)
                 return LazyNearestMode::Lazy;
-            return LazyNearestMode::Off;
+            return LazyNearestMode::Lazy;
         }
+    }
+
+    void AttackTaskLazyNearestRenderFrameTick()
+    {
+        ++g_FrameEpoch;
+        g_CacheValid = false;
     }
 
     void RefreshAttackTaskLazyNearestState()
     {
+        g_CacheValid = false;
         g_LazyActive.store(g_Installed && g_Mode == LazyNearestMode::Lazy && IsSinglePlayerSession(),
                            std::memory_order_relaxed);
     }
@@ -278,6 +510,7 @@ namespace BZROpenShim::Hooks
         g_DoGotoAddr = doGoto;
         g_DoFollowAddr = doFollow;
         g_UpdateSpecialAddr = updateSpecial;
+        g_ObjectListGlobal = HookEngine::ResolveNamedAddress("GameObject::objectList");
 
         // Each row starts at the instruction before its call: the prolog row
         // at "mov ecx,[ebp-4]; mov edx,[ecx+0x10]; push edx", the reader rows
@@ -313,6 +546,23 @@ namespace BZROpenShim::Hooks
             return;
         }
         g_Installed = true;
+        // Also detour UnitTask::NearestVehicle (0x00463FC0) so non-AttackTask
+        // UnitTasks share the verified per-frame vehicle cache.
+        static const uint8_t kNearestPrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28 };
+        if (g_ObjectListGlobal != 0)
+        {
+            if (InstallInlineDetour32(
+                    g_NearestVehicleDetour,
+                    g_NearestVehicleAddr,
+                    reinterpret_cast<void*>(&NearestVehicleDetourHook),
+                    sizeof(kNearestPrologue),
+                    kNearestPrologue,
+                    sizeof(kNearestPrologue),
+                    &g_NearestVehicleTrampoline))
+            {
+                Log(L"[AILAZY] global UnitTask::NearestVehicle cache detour active\n");
+            }
+        }
         RefreshAttackTaskLazyNearestState();
         if (g_Mode == LazyNearestMode::Verify)
             Log(L"[AILAZY] AttackTask NearestVehicle: verify (stock eager scan, re-checked at each reader)\n");
