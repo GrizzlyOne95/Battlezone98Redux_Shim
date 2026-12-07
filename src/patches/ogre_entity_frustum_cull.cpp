@@ -2789,7 +2789,7 @@ void InstallEntityFrustumCullingIfEnabled()
             boneGetHandle && boneNeedUpdate &&
             std::memcmp(boneGetHandle, kExpectedBoneGetHandle, sizeof(kExpectedBoneGetHandle)) == 0 &&
             std::memcmp(
-                boneNeedUpdate + 0x1B,
+                boneNeedUpdate + 0x19,
                 kExpectedBoneNeedUpdateCreatorLoad,
                 sizeof(kExpectedBoneNeedUpdateCreatorLoad)) == 0;
         const uintptr_t syncNodeAddr = HookEngine::ResolveNamedAddress("Obj76::SyncNode");
