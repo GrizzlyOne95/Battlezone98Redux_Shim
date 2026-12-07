@@ -222,9 +222,11 @@ namespace
         std::snprintf(magic, sizeof(magic), "#define OSE_SSAO_MAGIC %.1f\n", static_cast<double>(kParamsMagic));
         CHECK(baseBlock.find(magic) != std::string::npos);
         char slot[96];
-        std::snprintf(slot, sizeof(slot), "Texture2D<float2> oseSsaoTexture : register(t%u);", kAoSlot);
+        std::snprintf(slot, sizeof(slot), "Texture2D<float4> oseSsaoTexture : register(t%u);", kAoSlot);
         CHECK(baseBlock.find(slot) != std::string::npos);
         std::snprintf(slot, sizeof(slot), "Texture2D<float4> oseSsaoParams : register(t%u);", kParamsSlot);
+        CHECK(baseBlock.find(slot) != std::string::npos);
+        std::snprintf(slot, sizeof(slot), "Texture2D<float> oseContactShadowTexture : register(t%u);", kParamsSlot + 1);
         CHECK(baseBlock.find(slot) != std::string::npos);
         char texel[64];
         std::snprintf(texel, sizeof(texel), "oseSsaoParams.Load(int3(%u, 0, 0))", kParamsTexels - 1);
@@ -233,8 +235,8 @@ namespace
         // Every use outside the block is either guarded or the constant 1.
         for (const std::string* source : { &base, &terrain })
         {
-            CHECK(source->find("    float4 oseSsao = ose_ssao(viewPos);\n    float oseSsaoDirect = ose_ssao_direct(oseSsao);\n"
-                               "#else\n    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);\n    float oseSsaoDirect = 1.0;\n") !=
+            CHECK(source->find("    float3 oseBentNormal;\n    float oseContactShadow;\n    float4 oseSsao = ose_ssao(viewPos, oseBentNormal, oseContactShadow);\n    float oseSsaoDirect = ose_ssao_direct(oseSsao);\n"
+                               "#else\n    float3 oseBentNormal = float3(0.0, 0.0, 0.0);\n    float oseContactShadow = 1.0;\n    float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);\n    float oseSsaoDirect = 1.0;\n") !=
                   std::string::npos);
             // ScreenSpaceAODirect reaches the sun's diffuse in both Enhanced
             // loop branches (PBR and no-specular), and nothing else.

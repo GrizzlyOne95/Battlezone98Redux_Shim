@@ -107,6 +107,16 @@ $script:SkipPattern = [regex]::new('\[MODESTRESS\]|\[SOAK\] (heartbeat|main-loop
 # Resolver lines are excluded: the CurrentTrnName identity text in patches.json
 # quotes "Could not load terrain %s" and is logged on every start.
 $script:FixturePattern = [regex]::new('^(?!.*(\[RESOLVE\]|identity=)).*(Could not load|No Lua script)', 'IgnoreCase, Compiled')
+# Stock multiplayer maps ship no mission Lua, so "No Lua script" for an mp_host
+# map is the normal state of the content, not a broken fixture.
+function Test-FixtureLine([string]$Line, $Steps) {
+    if (-not $script:FixturePattern.IsMatch($Line)) { return $false }
+    if ($Line -match 'No Lua script "([^"]+)\.lua"') {
+        $stem = $Matches[1]
+        if (@($Steps | Where-Object { $_.kind -eq 'mp_host' -and [IO.Path]::GetFileNameWithoutExtension($_.arg) -ieq $stem }).Count) { return $false }
+    }
+    return $true
+}
 $script:TsIso = [regex]::new('(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z', 'Compiled')
 $script:TsLocal = [regex]::new('^\[?(?:[A-Z-]+\] )?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)', 'Compiled')
 $script:TsClock = [regex]::new('^(\d\d):(\d\d):(\d\d):', 'Compiled')
@@ -469,7 +479,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     $fixtureLines = [ordered]@{}
     foreach ($seg in $segments) {
         foreach ($l in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
-            if ($script:FixturePattern.IsMatch($l)) { $fixtureLines["$($seg.label): $(Get-NormalizedLine $l)"] = "$($seg.label): $($l.Trim())" }
+            if (Test-FixtureLine $l $steps) { $fixtureLines["$($seg.label): $(Get-NormalizedLine $l)"] = "$($seg.label): $($l.Trim())" }
         }
     }
     foreach ($fx in @($fixtureLines.Values | Select-Object -First 5)) { $globalReasons += "FAIL-FIXTURE $fx" }
@@ -482,7 +492,10 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         }
     }
     $patchRows = @($patchState.Values)
-    $patchFailed = @($patchRows | Where-Object { $_.state -eq 'failed' })
+    # A plan with mp_host sets OPENSHIM_DISABLE_SYNC_JOIN_DEFAULT_ON=1 (see the header),
+    # so that patch has no payload by the run's own choice.
+    $syncJoinOff = @($steps | Where-Object { $_.kind -eq 'mp_host' }).Count -gt 0
+    $patchFailed = @($patchRows | Where-Object { $_.state -eq 'failed' -and -not ($syncJoinOff -and $_.name -eq 'Sync Join Default On') })
     $patchSites = [ordered]@{
         applied = @($patchRows | Where-Object { $_.state -eq 'applied' }).Count
         skipped = @($patchRows | Where-Object { $_.state -eq 'skipped' }).Count
@@ -768,7 +781,7 @@ try {
                     if (-not $sawFail -and $line -match '\[MODESTRESS\] FAIL') { $sawFail = $true; $failSince = Get-Date }
                     continue
                 }
-                if ($script:FixturePattern.IsMatch($line)) {
+                if (Test-FixtureLine $line $steps) {
                     if (-not $meta.fixtureAbort) {
                         $meta.fixtureAbort = "$($tl.label): $($line.Trim())"
                         Write-Host "[FIXTURE] $($meta.fixtureAbort) - stopping the run"

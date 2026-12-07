@@ -343,7 +343,7 @@ float PCF_Filter(
             [unroll] for (int x = 0; x < PCF_SIZE; ++x)
             {
                 int i = y * PCF_SIZE + x;
-                kernel[i] = step(uv.z, map.Sample(sam, (c + float2(x, y)) * invMapSize).x);
+                kernel[i] = step(uv.z, map.SampleLevel(sam, (c + float2(x, y)) * invMapSize, 0).x);
             }
         }
     }
@@ -363,7 +363,7 @@ float PCF_Filter(
     return lerp(lerp(sum.x, sum.y, f.x), lerp(sum.z, sum.w, f.x), f.y)
         / float((PCF_SIZE - 1) * (PCF_SIZE - 1));
 #else
-    return step(uv.z, map.Sample(sam, uv.xy).x);
+    return step(uv.z, map.SampleLevel(sam, uv.xy, 0).x);
 #endif
 }
 #endif
@@ -465,15 +465,20 @@ static const float OSE_TERRAIN_DETAIL_NORMAL_STRENGTH = 2.2;
 // steeper slope; it is scaled back so the near field gains texture without the
 // ground turning to gravel.
 static const float OSE_TERRAIN_DETAIL_NORMAL_NEAR_SCALE = 0.55;
+static const float OSE_TERRAIN_DETAIL_NEAR_FADE_START = 55.0;
+static const float OSE_TERRAIN_DETAIL_NEAR_MAX_DEPTH = 90.0;
+static const float OSE_TERRAIN_DETAIL_MID_FADE_START = 140.0;
+static const float OSE_TERRAIN_DETAIL_MID_MAX_DEPTH = 220.0;
 
 float2 detail_gradient_from_luminance(Texture2D tex, SamplerState sam,
-                                      float2 uv, float strength)
+                                      float2 uv, float2 uvDx, float2 uvDy,
+                                      float strength)
 {
     float2 e = float2(OSE_TERRAIN_DETAIL_TEXEL, 0.0);
-    float hl = luminance_legacy(tex.Sample(sam, uv - e.xy).xyz);
-    float hr = luminance_legacy(tex.Sample(sam, uv + e.xy).xyz);
-    float hd = luminance_legacy(tex.Sample(sam, uv - e.yx).xyz);
-    float hu = luminance_legacy(tex.Sample(sam, uv + e.yx).xyz);
+    float hl = luminance_legacy(tex.SampleGrad(sam, uv - e.xy, uvDx, uvDy).xyz);
+    float hr = luminance_legacy(tex.SampleGrad(sam, uv + e.xy, uvDx, uvDy).xyz);
+    float hd = luminance_legacy(tex.SampleGrad(sam, uv - e.yx, uvDx, uvDy).xyz);
+    float hu = luminance_legacy(tex.SampleGrad(sam, uv + e.yx, uvDx, uvDy).xyz);
     return float2((hl - hr) * strength, (hd - hu) * strength);
 }
 
@@ -1005,11 +1010,25 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 #if defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING)
 #define OSE_SSAO_DECLARED 1
 #define OSE_SSAO_MAGIC 2048.5
-Texture2D<float2> oseSsaoTexture : register(t34);
+Texture2D<float4> oseSsaoTexture : register(t34);
 Texture2D<float4> oseSsaoParams : register(t35);
+Texture2D<float> oseContactShadowTexture : register(t36);
 
-float4 ose_ssao(float3 viewPos)
+float3 ose_ssao_decode_oct(float2 e)
 {
+    float3 v = float3(e.xy, 1.0 - abs(e.x) - abs(e.y));
+    if (v.z < 0.0)
+    {
+        float2 s = float2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+        v.xy = (1.0 - abs(v.yx)) * s;
+    }
+    return safe_normalize(v);
+}
+
+float4 ose_ssao(float3 viewPos, out float3 bentViewNormal, out float contactShadow)
+{
+    bentViewNormal = float3(0.0, 0.0, 0.0);
+    contactShadow = 1.0;
     float4 p0 = oseSsaoParams.Load(int3(0, 0, 0));
     if (abs(p0.x - OSE_SSAO_MAGIC) > 0.01)
         return float4(1.0, 0.0, 1.0, 0.0);
@@ -1030,21 +1049,28 @@ float4 ose_ssao(float3 viewPos)
     float2 f = texel - base;
     int2 maxTexel = int2(size.xy) - 1;
     float sum = 0.0;
+    float sumContact = 0.0;
+    float3 sumBent = float3(0.0, 0.0, 0.0);
     float weight = 0.0;
     [unroll] for (int i = 0; i < 4; ++i)
     {
         float2 offset = float2(i & 1, i >> 1);
         int2 at = clamp(int2(base + offset), int2(0, 0), maxTexel);
-        float2 history = oseSsaoTexture.Load(int3(at, 0));
+        float4 history = oseSsaoTexture.Load(int3(at, 0));
         float2 axis = lerp(1.0 - f, f, offset);
         float match = (history.y > 0.0 && abs(history.y - clip.w) <= p0.w * clip.w) ? 1.0 : 0.0;
         float w = (axis.x * axis.y + 1.0e-3) * match;
         sum += history.x * w;
+        sumContact += oseContactShadowTexture.Load(int3(at, 0)) * w;
+        sumBent += ose_ssao_decode_oct(history.zw) * w;
         weight += w;
     }
     if (weight <= 0.0)
         return float4(1.0, p0.z, 1.0, 0.0);
     float raw = saturate(sum / weight);
+    float rawContact = saturate(sumContact / weight);
+    contactShadow = saturate(lerp(1.0, rawContact, saturate(p0.y)));
+    bentViewNormal = safe_normalize(sumBent);
     return float4(saturate(lerp(1.0, raw, p0.y)), p0.z, raw, 1.0);
 }
 
@@ -1273,7 +1299,17 @@ void evaluate_legacy_pbr(
     // VdotH is well defined whatever N.V does, so the diffuse/specular energy
     // split stays valid here.
     float3 F = fresnel_schlick(VdotH, F0);
-    diffuseWeight = (1.0 - F) * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI);
+    // Burley / Disney diffuse micro-roughness response: adds grazing
+    // retro-reflection on regolith, rock, and dust while staying finite at N.V = 0.
+    float Fd90 = 0.5 + 2.0 * VdotH * VdotH * roughness;
+    float fL = 1.0 - NdotL;
+    float fL2 = fL * fL;
+    float fV = 1.0 - NdotV;
+    float fV2 = fV * fV;
+    float burley = (1.0 + (Fd90 - 1.0) * (fL2 * fL2 * fL))
+                 * (1.0 + (Fd90 - 1.0) * (fV2 * fV2 * fV));
+    float diffuseResponse = lerp(1.0, burley, 0.65);
+    diffuseWeight = (1.0 - F) * diffuseResponse * (OSE_PBR_DIFFUSE_COMPENSATION / OSE_PI);
 
     if (NdotV <= 0.0)
         return;
@@ -1291,13 +1327,17 @@ void ComputeSpotlightTerms(
     out float diffuseSpotAttenuation,
     out float specularSpotAttenuation)
 {
-    float spotRange = max(spotParams.x - spotParams.y, 1e-6);
-    float cone = dot(pixelToLight, safe_normalize(-lightDir));
-    float spotMask = saturate((cone - spotParams.y) / spotRange);
-    float spotEnabled = (spotParams.z > 1e-4) ? 1.0 : 0.0;
-    float spotPower = max(spotParams.z, 1.0);
-    diffuseSpotAttenuation = lerp(1.0, pow(max(spotMask, 1e-4), spotPower), spotEnabled);
-    specularSpotAttenuation = lerp(1.0, pow(max(spotMask, 1e-4), max(spotPower * 1.5, 1.0)), spotEnabled);
+    diffuseSpotAttenuation = 1.0;
+    specularSpotAttenuation = 1.0;
+    [branch] if (spotParams.z > 1e-4)
+    {
+        float spotRange = max(spotParams.x - spotParams.y, 1e-6);
+        float cone = dot(pixelToLight, safe_normalize(-lightDir));
+        float spotMask = saturate((cone - spotParams.y) / spotRange);
+        float spotPower = max(spotParams.z, 1.0);
+        diffuseSpotAttenuation = pow(max(spotMask, 1e-4), spotPower);
+        specularSpotAttenuation = pow(max(spotMask, 1e-4), max(spotPower * 1.5, 1.0));
+    }
 }
 
 void terrain_vertex(
@@ -1581,19 +1621,33 @@ void terrain_fragment(
 #if defined(SHADOWRECEIVER)
     // Geometric cosine for the slope term. VERTEX_LIGHTING permutations carry
     // no interpolated normal, so they fall back to the constant floor.
+    float rawShadowNdotL = 1.0;
     float shadowNdotL = 1.0;
+    bool skipBackfaceShadow = false;
 #if !defined(VERTEX_LIGHTING)
     if (lightCount > 0.0)
     {
         float3 shadowToLight = lightPosition[0].xyz
                              - (vViewPosition.xyz * lightPosition[0].w);
-        shadowNdotL = saturate(dot(safe_normalize(vViewNormal),
-                                   safe_normalize(shadowToLight)));
+        rawShadowNdotL = dot(safe_normalize(vViewNormal),
+                             safe_normalize(shadowToLight));
+        shadowNdotL = saturate(rawShadowNdotL);
+#if defined(ENHANCED_MODE)
+        // Steep slopes facing well away from the directional sun (>110 deg)
+        // cannot receive sun illumination even after normal-map perturbation.
+        skipBackfaceShadow = (abs(lightPosition[0].w) < 0.5) && (rawShadowNdotL <= -0.35);
+#endif
     }
 #endif
     float shadowBias = shadow_depth_bias(shadowNdotL);
 
     float shadow;
+    [branch] if (skipBackfaceShadow)
+    {
+        shadow = 0.0;
+    }
+    else
+    {
 #if defined(PSSM_ENABLED)
 #if OSE_ENHANCED_PSSM_V2_ACTIVE
     float split1 = pssmSplitPoints.y;
@@ -1651,9 +1705,12 @@ void terrain_fragment(
 #else
     shadow = PCF_Filter(shadowMap1, shadowSam1, vLightSpacePos1, invShadowMapSize1.xy, shadowBias);
 #endif
+    }
 #if defined(OG_RETRO_MODE)
     // 1.5's baked terrain shadows are hard: full sun or none. The raw filtered
     // value is kept; og15_terrain_light applies the floor.
+#elif defined(ENHANCED_MODE) && defined(IBL_ENABLED)
+    shadow = shadow * 0.94 + 0.06;
 #elif defined(ENHANCED_MODE)
     shadow = shadow * 0.78 + 0.22;
 #else
@@ -1703,11 +1760,14 @@ void terrain_fragment(
 
     float3 viewPos = vViewPosition;
 #if defined(OSE_SSAO_DECLARED)
-    // Last-frame screen-space AO: ambient/IBL diffuse, specular occlusion and a
-    // ScreenSpaceAODirect share of the sun's direct diffuse.
-    float4 oseSsao = ose_ssao(viewPos);
+    // Last-frame screen-space GTAO, bent normal, and sun contact shadow.
+    float3 oseBentNormal;
+    float oseContactShadow;
+    float4 oseSsao = ose_ssao(viewPos, oseBentNormal, oseContactShadow);
     float oseSsaoDirect = ose_ssao_direct(oseSsao);
 #else
+    float3 oseBentNormal = float3(0.0, 0.0, 0.0);
+    float oseContactShadow = 1.0;
     float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);
     float oseSsaoDirect = 1.0;
 #endif
@@ -1759,14 +1819,30 @@ void terrain_fragment(
     // gain is calibrated against the atlas's own slope distribution; applying it
     // to the detail gradient as well would steepen normals the calibration never
     // accounted for and re-manufacture the terminator shadow it was tuned to
-    // avoid.
-    float2 detailGradient =
-        detail_gradient_from_luminance(detailMap, detailSam, vTexCoord * 8.0,
-                                       OSE_TERRAIN_DETAIL_NORMAL_STRENGTH)
-        + detail_gradient_from_luminance(
-            detailMap, detailSam, vTexCoord * 32.0,
-            OSE_TERRAIN_DETAIL_NORMAL_STRENGTH * OSE_TERRAIN_DETAIL_NORMAL_NEAR_SCALE);
-    shapedNormalTex = blend_detail_gradients(shapedNormalTex, detailGradient);
+    // avoid. Derivatives are computed outside the distance branches so SampleGrad
+    // stays quad-uniform and distant terrain skips sub-pixel detail fetches.
+    float2 detailBaseDx = ddx(vTexCoord);
+    float2 detailBaseDy = ddy(vTexCoord);
+    float2 detailGradient = float2(0.0, 0.0);
+    [branch] if (vDepth < OSE_TERRAIN_DETAIL_MID_MAX_DEPTH)
+    {
+        float midFade = 1.0 - smoothstep(OSE_TERRAIN_DETAIL_MID_FADE_START,
+                                         OSE_TERRAIN_DETAIL_MID_MAX_DEPTH, vDepth);
+        detailGradient += detail_gradient_from_luminance(
+            detailMap, detailSam, vTexCoord * 8.0,
+            detailBaseDx * 8.0, detailBaseDy * 8.0,
+            OSE_TERRAIN_DETAIL_NORMAL_STRENGTH * midFade);
+        [branch] if (vDepth < OSE_TERRAIN_DETAIL_NEAR_MAX_DEPTH)
+        {
+            float nearFade = 1.0 - smoothstep(OSE_TERRAIN_DETAIL_NEAR_FADE_START,
+                                              OSE_TERRAIN_DETAIL_NEAR_MAX_DEPTH, vDepth);
+            detailGradient += detail_gradient_from_luminance(
+                detailMap, detailSam, vTexCoord * 32.0,
+                detailBaseDx * 32.0, detailBaseDy * 32.0,
+                OSE_TERRAIN_DETAIL_NORMAL_STRENGTH * OSE_TERRAIN_DETAIL_NORMAL_NEAR_SCALE * nearFade);
+        }
+        shapedNormalTex = blend_detail_gradients(shapedNormalTex, detailGradient);
+    }
 #endif
 #endif
 
@@ -1995,16 +2071,14 @@ void terrain_fragment(
         lerp(lerp(lerp(derive_legacy_roughness(materialShininess, specularMask), 0.28, iceGloss * 0.8),
              0.9, dustCover), 0.75, snowCover),
         OSE_TERRAIN_PBR_MIN_ROUGHNESS);
-#if defined(NORMALMAP_ENABLED)
-    surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
-#endif
 #if OSE_ENHANCED_LOD_TIER > 0
     surfaceRoughness = max(surfaceRoughness, OSE_LOD_MIN_ROUGHNESS);
 #endif
     surfaceRoughness = max(surfaceRoughness, OSE_TERRAIN_PBR_MIN_ROUGHNESS);
-    // Wet sheen, then standing water: after the dry-terrain floor, which would
-    // otherwise cancel both. Puddle normals are flat, so no variance filter.
+    // Wet sheen, then geometric specular AA (tames distant sparkle on wet/faceted slopes),
+    // then standing water (puddle normals are flat, so no variance filter needed).
     surfaceRoughness = lerp(surfaceRoughness, min(surfaceRoughness, 0.25), terrainWet * 0.7);
+    surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
     surfaceRoughness = lerp(surfaceRoughness, 0.05, terrainPuddle);
 #endif
 #endif
@@ -2095,6 +2169,13 @@ void terrain_fragment(
         attenuation *= shadow;
         specularAttenuation *= shadow;
 #endif
+#if defined(OSE_SSAO_DECLARED)
+        if (i == 0 && lightPosition[i].w == 0.0)
+        {
+            attenuation *= oseContactShadow;
+            specularAttenuation *= oseContactShadow;
+        }
+#endif
 #if defined(OPENSHIM_TERRAIN_HD) && defined(OPENSHIM_PAINT_SELF_SHADOW) && OPENSHIM_PAINT_SELF_SHADOW
         if (i == 0)
         {
@@ -2172,34 +2253,53 @@ void terrain_fragment(
 
 #if defined(IBL_ENABLED) && (defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED))
     float NdotVForIBL = saturate(dot(viewNormal, eyeDir));
-    float3 ambientFresnel = fresnel_schlick_roughness(NdotVForIBL, surfaceF0, surfaceRoughness);
-    float3 diffuseEnergy = 1.0 - ambientFresnel;
-
     float3 worldNormal = safe_normalize(mul(inverseViewMatrix, float4(viewNormal, 0.0)).xyz);
     float3 viewReflection = reflect(-eyeDir, viewNormal);
     float3 worldReflection = safe_normalize(mul(inverseViewMatrix, float4(viewReflection, 0.0)).xyz);
+    float smoothness = saturate(1.0 - surfaceRoughness);
+    float dominantFactor = smoothness * (sqrt(smoothness) + surfaceRoughness);
+    float3 dominantReflection = safe_normalize(lerp(worldNormal, worldReflection, dominantFactor));
+
+    float2 environmentBRDF = brdfLut.Sample(
+        brdfLutSam,
+        float2(NdotVForIBL, saturate(surfaceRoughness))).rg;
+    float3 FssEss = surfaceF0 * environmentBRDF.x + environmentBRDF.y;
+    float Ess = environmentBRDF.x + environmentBRDF.y;
+    float Ems = saturate(1.0 - Ess);
+    float3 Favg = surfaceF0 + (1.0 - surfaceF0) / 21.0;
+    float3 Fms = FssEss * Favg / max(1.0 - Ems * Favg, 1e-4);
+    float3 multiScatterSpec = FssEss + Fms * Ems;
+    float3 diffuseEnergy = saturate(1.0 - multiScatterSpec);
 
     float3 environmentTint = ibl_scene_tint(sceneAmbient.xyz, fogColour.xyz);
-    float3 irradiance = irradianceMap.Sample(irradianceSam, worldNormal).xyz * environmentTint;
+    float3 irradianceNormal = worldNormal;
+#if defined(OSE_SSAO_DECLARED)
+    if (dot(oseBentNormal, oseBentNormal) > 0.25)
+    {
+        float3 worldBentNormal = safe_normalize(mul(inverseViewMatrix, float4(oseBentNormal, 0.0)).xyz);
+        irradianceNormal = safe_normalize(lerp(worldNormal, worldBentNormal, 0.65 * (1.0 - oseSsao.x)));
+    }
+#endif
+    float3 irradiance = irradianceMap.Sample(irradianceSam, irradianceNormal).xyz * environmentTint;
     float terrainDiffuseIblStrength = terrain_ibl_diffuse_strength(fogParams);
     lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * terrainDiffuseIblStrength * oseSsao.x;
 
     float specularMip = saturate(surfaceRoughness) * OSE_IBL_MAX_SPECULAR_MIP;
     float3 prefilteredEnvironment = prefilteredEnvMap.SampleLevel(
         prefilteredEnvSam,
-        worldReflection,
+        dominantReflection,
         specularMip).xyz * environmentTint;
-    float2 environmentBRDF = brdfLut.Sample(
-        brdfLutSam,
-        float2(NdotVForIBL, saturate(surfaceRoughness))).rg;
 
-    // Lagarde specular occlusion from the screen-space AO (1 when it is off).
+    // Lagarde specular occlusion + geometric horizon fade from the screen-space AO.
     float specularAO = saturate(pow(max(NdotVForIBL + oseSsao.x, 1e-4), exp2(-16.0 * surfaceRoughness - 1.0)) - 1.0 + oseSsao.x);
+    float3 worldGeoNormal = safe_normalize(mul(inverseViewMatrix, float4(safe_normalize(vViewNormal), 0.0)).xyz);
+    float horizonVis = saturate(1.0 + dot(worldReflection, worldGeoNormal));
+    horizonVis *= horizonVis;
     specularResult.xyz += prefilteredEnvironment
-                        * (surfaceF0 * environmentBRDF.x + environmentBRDF.y)
+                        * multiScatterSpec
                         * OSE_IBL_SPECULAR_INTENSITY
                         * OSE_TERRAIN_IBL_SPECULAR_SCALE
-                        * specularAO;
+                        * specularAO * horizonVis;
 #elif defined(ENHANCED_MODE)
     float NdotVForFill = saturate(dot(viewNormal, eyeDir));
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)

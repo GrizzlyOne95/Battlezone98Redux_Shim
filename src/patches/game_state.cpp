@@ -85,10 +85,42 @@ namespace BZROpenShim
         }
     }
 
+    namespace
+    {
+        // The multiplayer probe's root is the lobby client root, which outlives
+        // the game: after any visit to the MP lobby it stays non-null, so in a
+        // later single-player mission the probe read "paused" whenever the OS
+        // cursor showed. Only a running net game can have the MP pause menu up.
+        // Unbound or unreadable: assume a net game (the old behaviour).
+        uint32_t NetGameFlagAddress() noexcept
+        {
+            static uint32_t addr = 0;
+            static const bool bound = [] {
+                const HookEngine::EngineRow rows[] = { { "IsNetGameFlag", &addr } };
+                return HookEngine::BindEngineRows("Game state net flag", rows);
+            }();
+            return bound ? addr : 0;
+        }
+
+        bool NetGameRunning() noexcept
+        {
+            const uint32_t addr = NetGameFlagAddress();
+            if (!addr) return true;
+            __try
+            {
+                return *reinterpret_cast<const volatile uint8_t*>(addr) != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return true;
+            }
+        }
+    }
+
     bool IsPauseMenuOpen() noexcept
     {
         if (!GameStateAddressesBound()) return false;
-        return IsMultiplayerPauseMenuOpen() || IsSingleplayerPauseMenuOpen();
+        return (NetGameRunning() && IsMultiplayerPauseMenuOpen()) || IsSingleplayerPauseMenuOpen();
     }
 
     ShellUiState ReadShellUiState() noexcept
