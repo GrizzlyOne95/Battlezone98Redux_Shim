@@ -30,9 +30,9 @@
 
 [list]
 [*] [b]Skirmish[/b] - play the stock strategy maps against an AI that builds a base; destroy their Recycler and Factory to win. The first version is in the next update (offline). Next: a menu to pick factions and difficulty.
-[*] [b]Modern RTS controls[/b] - queued orders already work; next are attack-move, waypoints, formations and smarter scavenger pathing.
+[*] [b]Modern RTS controls[/b] - queued orders already work; attack-move, squad formations and smarter scavengers are in review, waypoints come after.
 [*] [b]Full controller support[/b] - menus, lobby, pause and options with a gamepad. The first part is in the next update (opt-in).
-[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, coming in the next update.
+[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog, coming in the next update.
 [*] [b]Multiplayer testing[/b] - full matches through Steam hosting, games with heavy packet loss, and Linux/Steam Deck (Proton). LAN with no Steam/GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini).
 [*] [b]Modding[/b] - custom unit command buttons and build menus from Lua, engine events for scripts, deeper AI control, and safer loading of mods that replace menus and other shell art.
 [*] [b]Operation Livewire[/b] - a showcase mission for everything OpenShim and EXU can do.
@@ -40,7 +40,7 @@
 
 [h2]Still on the Wish List[/h2]
 
-From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, animated terrain waves from Battlezone 1.5, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
+From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
 
 [h2]Tried and Shelved[/h2]
 
