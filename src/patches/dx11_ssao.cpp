@@ -47,6 +47,7 @@
 #include <Windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "d3d_compile_cache.h"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -153,7 +154,7 @@ bool ViewAtHalf(int2 halfCoord, out float3 position, out float w)
 bool ViewAtQuarter(int2 qCoord, out float3 position)
 {
     float w = linearDepthQuarter.Load(int3(qCoord, 0));
-    float2 fullPx = min(float2(qCoord) * 4.0 + 1.0, projection2.zw - 1.0);
+    float2 fullPx = min(float2(qCoord) * 4.0, projection2.zw - 1.0);
     position = ViewPositionFromFullPx(fullPx, w);
     return w > 0.0;
 }
@@ -171,7 +172,9 @@ void DepthHalfMain(uint3 id : SV_DispatchThreadID)
     depthOutput[id.xy] = (ValidDepth(d) && w > 0.0) ? w : 0.0;
 }
 
-// Pass 2: 2x2 min-depth downsample into quarter-res for cache-friendly wide GTAO taps.
+// Pass 2: point-sampled quarter-res depth (exact top-left texel, matching
+// ViewAtQuarter = qCoord * 4.0) so flat grazing ground planes never suffer
+// min-depth pull-forward bias.
 [numthreads(8, 8, 1)]
 void DepthQuarterMain(uint3 id : SV_DispatchThreadID)
 {
@@ -180,17 +183,8 @@ void DepthQuarterMain(uint3 id : SV_DispatchThreadID)
     if (id.x >= qWidth || id.y >= qHeight)
         return;
     int2 halfLimit = int2(dims.xy) - 1;
-    int2 base = int2(id.xy) * 2;
-    float w00 = linearDepthHalf.Load(int3(min(base + int2(0, 0), halfLimit), 0));
-    float w10 = linearDepthHalf.Load(int3(min(base + int2(1, 0), halfLimit), 0));
-    float w01 = linearDepthHalf.Load(int3(min(base + int2(0, 1), halfLimit), 0));
-    float w11 = linearDepthHalf.Load(int3(min(base + int2(1, 1), halfLimit), 0));
-    float best = 1.0e30;
-    if (w00 > 0.0) best = min(best, w00);
-    if (w10 > 0.0) best = min(best, w10);
-    if (w01 > 0.0) best = min(best, w01);
-    if (w11 > 0.0) best = min(best, w11);
-    depthOutput[id.xy] = best < 1.0e29 ? best : 0.0;
+    int2 base = min(int2(id.xy) * 2, halfLimit);
+    depthOutput[id.xy] = linearDepthHalf.Load(int3(base, 0));
 }
 
 // Per-axis neighbour with the smaller depth step, so edges do not bend it.
@@ -354,20 +348,23 @@ void AoMain(uint3 id : SV_DispatchThreadID)
     output[id.xy] = float4(ao, w, bentOct.x, bentOct.y);
 
     // Screen-space contact shadow: short 5-step raymarch toward the directional
-    // sun in linear half-res depth (near/mid range < 120 m) to catch fine
+    // sun in linear half-res depth (near/mid range < 55 m) to catch fine
     // contact shadows under hover-skirts, treads, and walker feet where PSSM's
-    // normal-offset bias detaches shadows.
+    // normal-offset bias detaches shadows. Normal-offset the ray origin and
+    // require non-grazing sun elevation so flat terrain never self-shadows.
     float contactShadow = 1.0;
-    if (sunViewDir.w > 0.5 && w < 120.0 && dot(n, sunViewDir.xyz) > 0.05)
+    float sunNdotL = dot(n, sunViewDir.xyz);
+    if (sunViewDir.w > 0.5 && w < 55.0 && sunNdotL > 0.15)
     {
-        float rayLen = clamp(1.2 + w * 0.015, 1.2, 2.5);
-        float maxThickness = clamp(0.35 + w * 0.005, 0.35, 0.85);
-        float minThickness = 0.04 + w * 0.001;
+        float rayLen = clamp(0.9 + w * 0.015, 0.9, 1.8);
+        float maxThickness = clamp(0.30 + w * 0.008, 0.30, 0.75);
+        float minThickness = 0.08 + w * 0.006;
+        float3 rayOrigin = p + n * (0.06 + w * 0.004);
         float occluded = 0.0;
         [unroll] for (int cs = 0; cs < 5; ++cs)
         {
-            float t = (float(cs) + 0.35 + 0.5 * noiseStep) / 5.0;
-            float3 rayPos = p + sunViewDir.xyz * (t * rayLen);
+            float t = (float(cs) + 0.5 + 0.4 * noiseStep) / 5.0;
+            float3 rayPos = rayOrigin + sunViewDir.xyz * (t * rayLen);
             float rayW = projection2.x * rayPos.z;
             if (rayW <= 0.1)
                 break;
@@ -377,20 +374,23 @@ void AoMain(uint3 id : SV_DispatchThreadID)
             float2 fullPx = float2((rayNdc.x * 0.5 + 0.5) * projection2.z - 0.5,
                                    (0.5 - rayNdc.y * 0.5) * projection2.w - 0.5);
             int2 q = clamp(int2(round(fullPx * 0.5)), int2(0, 0), halfLimit);
+            if (q.x == c.x && q.y == c.y)
+                continue;
             float sampleW = linearDepthHalf.Load(int3(q, 0));
             if (sampleW > 0.0)
             {
                 float delta = rayW - sampleW;
                 if (delta > minThickness && delta < maxThickness)
                 {
-                    float hit = smoothstep(minThickness, minThickness * 2.5, delta)
+                    float hit = smoothstep(minThickness, minThickness * 2.2, delta)
                               * (1.0 - smoothstep(maxThickness * 0.65, maxThickness, delta));
                     occluded = max(occluded, hit * (1.0 - t * 0.35));
                 }
             }
         }
-        float distFade = 1.0 - smoothstep(90.0, 120.0, w);
-        contactShadow = 1.0 - occluded * distFade * 0.85;
+        float sunFade = smoothstep(0.15, 0.35, sunNdotL);
+        float distFade = 1.0 - smoothstep(35.0, 55.0, w);
+        contactShadow = 1.0 - occluded * sunFade * distFade * 0.60;
     }
     contactOutput[id.xy] = contactShadow;
 }
@@ -803,12 +803,11 @@ void BlurMain(uint3 id : SV_DispatchThreadID)
 
         bool CompileCompute(const char* entry, bool multisampled, ComPtr<ID3D11ComputeShader>& shader)
         {
-            if (!LoadCompiler())
-                return false;
             const D3D_SHADER_MACRO defines[] = { { "MULTISAMPLED", "1" }, { nullptr, nullptr } };
             ComPtr<ID3DBlob> bytecode, errors;
-            const HRESULT hr = g_Compile(kShader, std::strlen(kShader), "dx11_ssao", multisampled ? defines : nullptr,
-                nullptr, entry, "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+            const HRESULT hr = CompileHlslCached(kShader, std::strlen(kShader), "dx11_ssao",
+                multisampled ? defines : nullptr, entry, "cs_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                 &bytecode, &errors);
             if (FAILED(hr))
             {

@@ -55,6 +55,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace BZROpenShim
@@ -89,12 +90,66 @@ namespace BZROpenShim
         std::atomic<uint32_t> g_SeedHits{ 0 };
 
         std::atomic<uint32_t> g_Hits{ 0 };
+        std::atomic<uint32_t> g_MemHits{ 0 };
         std::atomic<uint32_t> g_Misses{ 0 };
         std::atomic<uint32_t> g_Passthrough{ 0 };
         std::atomic<uint32_t> g_Writes{ 0 };
         std::atomic<bool> g_CacheOff{ false };   // a cache write failed: pass straight through
         std::atomic<bool> g_WorkerFaultLogged{ false };
         std::atomic<bool> g_InstallDone{ false };
+
+        // Bounded in-memory DXBC cache so mission reloads and Leave Game avoid
+        // repeated disk opens and D3DPreprocess work within the same session.
+        constexpr size_t kMaxMemCacheBytes = 64ull * 1024 * 1024;
+        std::mutex g_MemCacheMutex;
+        std::unordered_map<uint64_t, std::vector<uint8_t>> g_MemCache;
+        size_t g_MemCacheBytes = 0;
+
+        bool ReadMemCache(uint64_t key, std::vector<uint8_t>& blob)
+        {
+            std::lock_guard<std::mutex> lock(g_MemCacheMutex);
+            auto it = g_MemCache.find(key);
+            if (it == g_MemCache.end())
+                return false;
+            blob = it->second;
+            return true;
+        }
+
+        void StoreMemCache(uint64_t key, const void* data, size_t size)
+        {
+            if (!data || size == 0 || size > DxbcCachePolicy::kMaxBlobBytes)
+                return;
+            std::lock_guard<std::mutex> lock(g_MemCacheMutex);
+            if (g_MemCache.find(key) != g_MemCache.end())
+                return;
+            if (g_MemCacheBytes + size > kMaxMemCacheBytes)
+                return;
+            const auto* bytes = static_cast<const uint8_t*>(data);
+            g_MemCache.emplace(key, std::vector<uint8_t>(bytes, bytes + size));
+            g_MemCacheBytes += size;
+        }
+
+        // Fast key for self-contained shaders (pInclude == nullptr) so repeat
+        // hits can skip D3DPreprocess completely.
+        uint64_t ComputeRawKey(const void* src, size_t srcSize, const D3D_SHADER_MACRO* defines,
+                               const char* entry, const char* target, UINT flags1, UINT flags2)
+        {
+            std::string folded;
+            if (defines)
+            {
+                for (const D3D_SHADER_MACRO* m = defines; m->Name; ++m)
+                {
+                    folded.append(m->Name);
+                    folded.push_back('=');
+                    if (m->Definition)
+                        folded.append(m->Definition);
+                    folded.push_back(';');
+                }
+            }
+            folded.push_back('\n');
+            folded.append(static_cast<const char*>(src), srcSize);
+            return DxbcCachePolicy::ComputeKey(folded.data(), folded.size(), entry, target, flags1, flags2);
+        }
 
         bool EnvFlagSet(const char* name)
         {
@@ -305,9 +360,9 @@ namespace BZROpenShim
             if (total % kSummaryEvery != 0)
                 return;
             LogShimA(LogLevel::Info, kComponent,
-                "[DXBC] compiles=%u hits=%u (seed %u) misses=%u stored=%u passthrough=%u",
-                total, g_Hits.load(), g_SeedHits.load(), g_Misses.load(), g_Writes.load(),
-                g_Passthrough.load());
+                "[DXBC] compiles=%u hits=%u (mem %u, seed %u) misses=%u stored=%u passthrough=%u",
+                total, g_Hits.load(), g_MemHits.load(), g_SeedHits.load(), g_Misses.load(),
+                g_Writes.load(), g_Passthrough.load());
         }
 
         // Preprocess under SEH: a faulting include handler must not take the
@@ -362,11 +417,19 @@ namespace BZROpenShim
                 pre->GetBufferPointer(), preSize, pEntrypoint, pTarget, Flags1, Flags2);
 
             std::vector<uint8_t> blob;
-            if (!ReadEntry(key, preSize, blob) && ReadSeed(key, preSize, blob))
+            if (ReadMemCache(key, blob))
+            {
+                ++g_MemHits;
+            }
+            else if (ReadEntry(key, preSize, blob))
+            {
+                StoreMemCache(key, blob.data(), blob.size());
+            }
+            else if (ReadSeed(key, preSize, blob))
             {
                 ++g_SeedHits;
-                // Best effort: a later load then needs no seed lookup.
-                WriteEntry(key, preSize, blob.data(), blob.size());
+                // Keep seed hits in RAM; no need to duplicate them as loose disk files.
+                StoreMemCache(key, blob.data(), blob.size());
             }
             if (!blob.empty())
             {
@@ -412,13 +475,16 @@ namespace BZROpenShim
             else if (job.errors)
                 job.errors->Release();
 
-            if (SUCCEEDED(hr) && job.code &&
-                !WriteEntry(key, preSize, job.code->GetBufferPointer(), job.code->GetBufferSize()) &&
-                !g_CacheOff.exchange(true))
+            if (SUCCEEDED(hr) && job.code)
             {
-                LogShimA(LogLevel::Warn, kComponent,
-                    "[DXBC] cache write failed (err=%lu); cache latched off",
-                    static_cast<unsigned long>(GetLastError()));
+                StoreMemCache(key, job.code->GetBufferPointer(), job.code->GetBufferSize());
+                if (!WriteEntry(key, preSize, job.code->GetBufferPointer(), job.code->GetBufferSize()) &&
+                    !g_CacheOff.exchange(true))
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                        "[DXBC] cache write failed (err=%lu); cache latched off",
+                        static_cast<unsigned long>(GetLastError()));
+                }
             }
 
             if (ms > kSlowCompileMs)
@@ -550,5 +616,98 @@ namespace BZROpenShim
         LogShimA(LogLevel::Info, kComponent,
             "[DXBC] installed: D3DCompile cached under %s",
             std::filesystem::path(g_CacheDir).string().c_str());
+    }
+
+    HRESULT CompileHlslCached(
+        LPCVOID pSrcData, SIZE_T SrcDataSize, LPCSTR pSourceName,
+        const D3D_SHADER_MACRO* pDefines, LPCSTR pEntrypoint, LPCSTR pTarget,
+        UINT Flags1, UINT Flags2, ID3DBlob** ppCode, ID3DBlob** ppErrorMsgs)
+    {
+        if (!ppCode || !pSrcData || SrcDataSize == 0)
+            return E_INVALIDARG;
+
+        static std::mutex compilerInitMutex;
+        static HMODULE compilerMod = nullptr;
+        static FnD3DCompile compileFn = nullptr;
+        static FnD3DCreateBlob createBlobFn = nullptr;
+        static std::wstring localCacheDir;
+        static bool cacheDisabled = false;
+        static bool initDone = false;
+
+        if (!initDone)
+        {
+            std::lock_guard<std::mutex> lock(compilerInitMutex);
+            if (!initDone)
+            {
+                compilerMod = GetModuleHandleW(L"d3dcompiler_47.dll");
+                if (!compilerMod)
+                    compilerMod = LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                if (compilerMod)
+                {
+                    compileFn = reinterpret_cast<FnD3DCompile>(GetProcAddress(compilerMod, "D3DCompile"));
+                    createBlobFn = reinterpret_cast<FnD3DCreateBlob>(GetProcAddress(compilerMod, "D3DCreateBlob"));
+                }
+                cacheDisabled = EnvFlagSet("OPENSHIM_DISABLE_DXBC_CACHE") ||
+                                EnvFlagSet("OPENSHIM_DISABLE_SHADER_CACHE") ||
+                                EnvFlagSet("BZR_DISABLE_SHADER_CACHE");
+                if (!cacheDisabled)
+                {
+                    const std::filesystem::path dir = Layout::ShaderCacheDirectory() / L"dxbc";
+                    std::error_code ec;
+                    std::filesystem::create_directories(dir, ec);
+                    if (std::filesystem::is_directory(dir, ec))
+                        localCacheDir = dir.wstring();
+                }
+                initDone = true;
+            }
+        }
+
+        if (!compileFn)
+            return E_FAIL;
+
+        const bool useCache = !cacheDisabled && !g_CacheOff.load(std::memory_order_relaxed) &&
+                              createBlobFn != nullptr && (!g_CacheDir.empty() || !localCacheDir.empty());
+        if (!useCache)
+        {
+            return compileFn(pSrcData, SrcDataSize, pSourceName, pDefines, nullptr,
+                             pEntrypoint, pTarget, Flags1, Flags2, ppCode, ppErrorMsgs);
+        }
+
+        if (g_CacheDir.empty())
+            g_CacheDir = localCacheDir;
+
+        const uint64_t key = ComputeRawKey(pSrcData, SrcDataSize, pDefines, pEntrypoint, pTarget, Flags1, Flags2);
+        std::vector<uint8_t> blob;
+        if (ReadMemCache(key, blob))
+        {
+            ++g_MemHits;
+        }
+        else if (ReadEntry(key, SrcDataSize, blob))
+        {
+            StoreMemCache(key, blob.data(), blob.size());
+        }
+        if (!blob.empty())
+        {
+            ID3DBlob* out = nullptr;
+            if (SUCCEEDED(createBlobFn(blob.size(), &out)) && out)
+            {
+                std::memcpy(out->GetBufferPointer(), blob.data(), blob.size());
+                *ppCode = out;
+                if (ppErrorMsgs)
+                    *ppErrorMsgs = nullptr;
+                ++g_Hits;
+                return S_OK;
+            }
+        }
+
+        ++g_Misses;
+        const HRESULT hr = compileFn(pSrcData, SrcDataSize, pSourceName, pDefines, nullptr,
+                                     pEntrypoint, pTarget, Flags1, Flags2, ppCode, ppErrorMsgs);
+        if (SUCCEEDED(hr) && *ppCode)
+        {
+            StoreMemCache(key, (*ppCode)->GetBufferPointer(), (*ppCode)->GetBufferSize());
+            WriteEntry(key, SrcDataSize, (*ppCode)->GetBufferPointer(), (*ppCode)->GetBufferSize());
+        }
+        return hr;
     }
 }
