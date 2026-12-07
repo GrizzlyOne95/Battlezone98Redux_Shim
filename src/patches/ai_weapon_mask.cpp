@@ -84,7 +84,7 @@ namespace BZROpenShim
         void RefreshAiWeaponMaskArtilleryState()
         {
             g_AiWeaponMaskArtilleryActive =
-                g_AiWeaponMaskArtilleryEnabled && ReadLocalPlayerNetIdValue() == 0;
+                g_AiWeaponMaskArtilleryEnabled && IsSinglePlayerSession();
         }
 
         void RevertAiWeaponMaskArtilleryToBaseline()
@@ -96,7 +96,7 @@ namespace BZROpenShim
         void RefreshAiWeaponMaskMinelayerState()
         {
             g_AiWeaponMaskMinelayerActive =
-                g_AiWeaponMaskMinelayerEnabled && ReadLocalPlayerNetIdValue() == 0;
+                g_AiWeaponMaskMinelayerEnabled && IsSinglePlayerSession();
         }
 
         void RevertAiWeaponMaskMinelayerToBaseline()

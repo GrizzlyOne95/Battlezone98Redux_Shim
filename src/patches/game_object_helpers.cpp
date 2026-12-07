@@ -110,6 +110,27 @@ namespace BZROpenShim
                           ObjectLayout::kGameObjectMaxAmmoObfuscated,
                       "target handle must not alias obfuscated maxAmmo");
 
+        // Resolves below are retried at most every 250 ms, so a burst of early
+        // callers (before the engine rows are loaded) cannot use up the
+        // attempts, and capped at 120 tries (30 s of calls): each failed
+        // resolve logs a warning, and a build whose table lacks the row never
+        // resolves.
+        struct RetryGate
+        {
+            ULONGLONG lastTry = 0;
+            int attempts = 0;
+        };
+
+        static bool RetryDue(RetryGate& gate)
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (gate.attempts >= 120 || (gate.lastTry != 0 && now - gate.lastTry < 250))
+                return false;
+            gate.lastTry = now;
+            ++gate.attempts;
+            return true;
+        }
+
         // The net id global, taken from the operand of the GetLocalPlayerNetId
         // accessor (`push ebp; mov ebp,esp; mov ax,[global]; pop ebp; ret`),
         // whose whole body the resolve table's pattern verifies. 0 until it
@@ -118,10 +139,9 @@ namespace BZROpenShim
         static uintptr_t LocalPlayerNetIdAddr()
         {
             static uintptr_t s_addr = 0;
-            static int s_attempts = 0;
-            if (s_addr != 0 || s_attempts >= 32)
+            static RetryGate s_gate;
+            if (s_addr != 0 || !RetryDue(s_gate))
                 return s_addr;
-            ++s_attempts;
             const uint32_t accessor = HookEngine::ResolveNamedAddress("GetLocalPlayerNetId");
             if (accessor == 0)
                 return 0;
@@ -162,12 +182,89 @@ namespace BZROpenShim
             }
         }
 
+        // The network-game byte (row IsNetGameFlag; set while a network game
+        // runs, cleared when it ends; stock code and the pause probe since
+        // #1204 use it) and the network session pointer global (named resolve
+        // Net::Session; null with no network session). 0 until resolved.
+        static uintptr_t NetGameFlagAddr()
+        {
+            static uintptr_t s_addr = 0;
+            static RetryGate s_gate;
+            if (s_addr != 0 || !RetryDue(s_gate))
+                return s_addr;
+            uint32_t addr = 0;
+            const HookEngine::EngineRow rows[] = { { "IsNetGameFlag", &addr } };
+            if (HookEngine::BindEngineRows("SinglePlayerSession", rows))
+                s_addr = addr;
+            return s_addr;
+        }
+
+        static uintptr_t NetSessionAddr()
+        {
+            static uintptr_t s_addr = 0;
+            static RetryGate s_gate;
+            if (s_addr != 0 || !RetryDue(s_gate))
+                return s_addr;
+            s_addr = HookEngine::ResolveNamedAddress("Net::Session");
+            return s_addr;
+        }
+
+        // Reads the three signals; false when one cannot be read.
+        static bool ReadNetSignals(uint16_t& netId, uint8_t& netGame, uint32_t& session)
+        {
+            netId = ReadLocalPlayerNetIdValue();
+            const uintptr_t flagAddr = NetGameFlagAddr();
+            const uintptr_t sessionAddr = NetSessionAddr();
+            if (netId == kLocalPlayerNetIdUnreadable || flagAddr == 0 || sessionAddr == 0)
+                return false;
+            __try
+            {
+                netGame = *reinterpret_cast<volatile const uint8_t*>(flagAddr);
+                session = *reinterpret_cast<volatile const uint32_t*>(sessionAddr);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return true;
+        }
+
         // The one predicate every SinglePlayer-tier feature gate is written
-        // against. Named so a new feature does not have to rediscover that
-        // "net id 0" means "safe to touch the simulation".
+        // against: true only when no network game runs and none is set up.
+        // - The network-game byte set: a network game (this also covers the
+        //   start of a hosted game, where the host's net id still reads 0).
+        // - A non-zero net id counts only while a network session exists:
+        //   the id stays set after a network game ends (live 2026-12-07), so
+        //   alone it turned every later single-player mission into "network"
+        //   and stood the SinglePlayer-tier features down until a restart.
+        //   Back in the lobby after a network game the byte is clear and the
+        //   session pointer is null, so the lobby reads "single player"; no
+        //   mission simulates there, and the lobby sets the byte again
+        //   before the next network mission loads.
+        // Fails closed: anything unreadable reads as a network session.
         bool IsSinglePlayerSession()
         {
-            return ReadLocalPlayerNetIdValue() == 0;
+            uint16_t netId = 0;
+            uint8_t netGame = 1;
+            uint32_t session = 1;
+            const bool readable = ReadNetSignals(netId, netGame, session);
+            const bool single = readable && netGame == 0 && (netId == 0 || session == 0);
+
+            // Log each change of the inputs (cheap compare; at most a few
+            // lines per mode switch).
+            static uint32_t s_last = 0xFFFFFFFFu;
+            const uint32_t key = (readable ? 0x80000000u : 0u) | (session != 0 ? 0x40000000u : 0u) |
+                                 (static_cast<uint32_t>(netGame != 0) << 16) | netId;
+            if (key != s_last)
+            {
+                s_last = key;
+                LogShimA(LogLevel::Info, "spgate",
+                         "[SPGATE] netId=%u netGameFlag=%u session=%s readable=%d -> %s",
+                         static_cast<unsigned>(netId), static_cast<unsigned>(netGame),
+                         session != 0 ? "set" : "null", readable ? 1 : 0,
+                         single ? "single player" : "network");
+            }
+            return single;
         }
 
         // The executable's own image stays mapped and readable for the life

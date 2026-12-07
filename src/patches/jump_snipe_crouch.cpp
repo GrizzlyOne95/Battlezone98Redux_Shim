@@ -101,7 +101,7 @@ namespace BZROpenShim
             if (!PersonCrouchBranchBound())
                 return;
             const bool wantActive =
-                g_JumpSnipeCrouchEnabled && (ReadLocalPlayerNetIdValue() == 0);
+                g_JumpSnipeCrouchEnabled && IsSinglePlayerSession();
             if (wantActive == g_JumpSnipeCrouchPatchActive)
                 return;
 
