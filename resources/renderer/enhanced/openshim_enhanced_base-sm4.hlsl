@@ -941,11 +941,25 @@ float3 ose_fog_wake_colour(float3 atmosphereColour, float3 ambient, float3 sun)
 #if defined(ENHANCED_MODE) && !defined(VERTEX_LIGHTING)
 #define OSE_SSAO_DECLARED 1
 #define OSE_SSAO_MAGIC 2048.5
-Texture2D<float2> oseSsaoTexture : register(t34);
+Texture2D<float4> oseSsaoTexture : register(t34);
 Texture2D<float4> oseSsaoParams : register(t35);
+Texture2D<float> oseContactShadowTexture : register(t36);
 
-float4 ose_ssao(float3 viewPos)
+float3 ose_ssao_decode_oct(float2 e)
 {
+    float3 v = float3(e.xy, 1.0 - abs(e.x) - abs(e.y));
+    if (v.z < 0.0)
+    {
+        float2 s = float2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+        v.xy = (1.0 - abs(v.yx)) * s;
+    }
+    return safe_normalize(v);
+}
+
+float4 ose_ssao(float3 viewPos, out float3 bentViewNormal, out float contactShadow)
+{
+    bentViewNormal = float3(0.0, 0.0, 0.0);
+    contactShadow = 1.0;
     float4 p0 = oseSsaoParams.Load(int3(0, 0, 0));
     if (abs(p0.x - OSE_SSAO_MAGIC) > 0.01)
         return float4(1.0, 0.0, 1.0, 0.0);
@@ -966,21 +980,28 @@ float4 ose_ssao(float3 viewPos)
     float2 f = texel - base;
     int2 maxTexel = int2(size.xy) - 1;
     float sum = 0.0;
+    float sumContact = 0.0;
+    float3 sumBent = float3(0.0, 0.0, 0.0);
     float weight = 0.0;
     [unroll] for (int i = 0; i < 4; ++i)
     {
         float2 offset = float2(i & 1, i >> 1);
         int2 at = clamp(int2(base + offset), int2(0, 0), maxTexel);
-        float2 history = oseSsaoTexture.Load(int3(at, 0));
+        float4 history = oseSsaoTexture.Load(int3(at, 0));
         float2 axis = lerp(1.0 - f, f, offset);
         float match = (history.y > 0.0 && abs(history.y - clip.w) <= p0.w * clip.w) ? 1.0 : 0.0;
         float w = (axis.x * axis.y + 1.0e-3) * match;
         sum += history.x * w;
+        sumContact += oseContactShadowTexture.Load(int3(at, 0)) * w;
+        sumBent += ose_ssao_decode_oct(history.zw) * w;
         weight += w;
     }
     if (weight <= 0.0)
         return float4(1.0, p0.z, 1.0, 0.0);
     float raw = saturate(sum / weight);
+    float rawContact = saturate(sumContact / weight);
+    contactShadow = saturate(lerp(1.0, rawContact, saturate(p0.y)));
+    bentViewNormal = safe_normalize(sumBent);
     return float4(saturate(lerp(1.0, raw, p0.y)), p0.z, raw, 1.0);
 }
 
@@ -1681,11 +1702,14 @@ void base_fragment(
     float actExposure = 1.0;
 #endif
 #if defined(OSE_SSAO_DECLARED)
-    // Last-frame screen-space AO: ambient/IBL diffuse, specular occlusion and a
-    // ScreenSpaceAODirect share of the sun's direct diffuse.
-    float4 oseSsao = ose_ssao(viewPos);
+    // Last-frame screen-space GTAO, bent normal, and sun contact shadow.
+    float3 oseBentNormal;
+    float oseContactShadow;
+    float4 oseSsao = ose_ssao(viewPos, oseBentNormal, oseContactShadow);
     float oseSsaoDirect = ose_ssao_direct(oseSsao);
 #else
+    float3 oseBentNormal = float3(0.0, 0.0, 0.0);
+    float oseContactShadow = 1.0;
     float4 oseSsao = float4(1.0, 0.0, 1.0, 0.0);
     float oseSsaoDirect = 1.0;
 #endif
@@ -1826,6 +1850,13 @@ void base_fragment(
         attenuation *= shadow;
         specularAttenuation *= shadow;
 #endif
+#if defined(OSE_SSAO_DECLARED)
+        if (i == 0 && lightPosition[i].w == 0.0)
+        {
+            attenuation *= oseContactShadow;
+            specularAttenuation *= oseContactShadow;
+        }
+#endif
 
 #if defined(ENHANCED_MODE) && defined(NORMALMAP_ENABLED)
         // BZCC's geometric terminator: a normal-mapped texel cannot be lit
@@ -1940,7 +1971,15 @@ void base_fragment(
     float3 diffuseEnergy = saturate(1.0 - multiScatterSpec);
 
     float3 environmentTint = ibl_scene_tint(sceneAmbient.xyz, fogColour.xyz);
-    float3 irradiance = irradianceMap.Sample(irradianceSam, worldNormal).xyz * environmentTint;
+    float3 irradianceNormal = worldNormal;
+#if defined(OSE_SSAO_DECLARED)
+    if (dot(oseBentNormal, oseBentNormal) > 0.25)
+    {
+        float3 worldBentNormal = safe_normalize(mul(inverseViewMatrix, float4(oseBentNormal, 0.0)).xyz);
+        irradianceNormal = safe_normalize(lerp(worldNormal, worldBentNormal, 0.65 * (1.0 - oseSsao.x)));
+    }
+#endif
+    float3 irradiance = irradianceMap.Sample(irradianceSam, irradianceNormal).xyz * environmentTint;
     lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * bakedAO * oseSsao.x;
 
     float specularMip = saturate(surfaceRoughness) * OSE_IBL_MAX_SPECULAR_MIP;
