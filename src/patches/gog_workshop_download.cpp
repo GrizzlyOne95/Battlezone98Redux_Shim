@@ -142,7 +142,7 @@ namespace BZROpenShim
 
             bool IsFeatureEnabled()
             {
-                if (g_IsSteamExe || IsKillSwitchSet())
+                if (IsKillSwitchSet())
                     return false;
                 bool enabled = false;
                 return TryGetUserConfigBool("Mods", "GogWorkshopAutoDownload", enabled) && enabled;
@@ -956,7 +956,7 @@ namespace BZROpenShim
 
         bool IsGogWorkshopItemBusy(uint64_t itemId)
         {
-            if (g_IsSteamExe || itemId == 0)
+            if (itemId == 0)
                 return false;
             const std::string idStr = std::to_string(itemId);
             std::lock_guard<std::mutex> lock(g_StateMutex);
@@ -968,13 +968,6 @@ namespace BZROpenShim
             if (g_InstallAttempted)
                 return;
             g_InstallAttempted = true;
-
-            if (g_IsSteamExe)
-            {
-                LogShimA(LogLevel::Info, kComponent,
-                         "[GOG-WSDL] Steam build detected; standing down (Steam handles Workshop natively)");
-                return;
-            }
 
             if (IsKillSwitchSet())
             {
