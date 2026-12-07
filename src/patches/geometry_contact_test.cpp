@@ -72,11 +72,11 @@ namespace BZROpenShim::GeometryContactTest
         {
             if (!g_GameObjectGetHandleAddr) return false;
             if (g_hierarchy && g_create && g_delete && g_select && g_properties) return true;
-            g_hierarchy = reinterpret_cast<ContactFn>(HookEngine::ResolveNamedAddress("CollisionTest::CarHierarchyCheck"));
-            g_create = reinterpret_cast<CreateFn>(HookEngine::ResolveNamedAddress("CollisionTest::CgeomCreate"));
-            g_delete = reinterpret_cast<DeleteFn>(HookEngine::ResolveNamedAddress("CollisionTest::CgeomDelete"));
-            g_select = reinterpret_cast<SelectFn>(HookEngine::ResolveNamedAddress("CollisionTest::SelectLOD"));
-            g_properties = reinterpret_cast<PropertiesFn>(HookEngine::ResolveNamedAddress("CollisionTest::GetProperties"));
+            g_hierarchy = reinterpret_cast<ContactFn>(static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("CollisionTest::CarHierarchyCheck")));
+            g_create = reinterpret_cast<CreateFn>(static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("CollisionTest::CgeomCreate")));
+            g_delete = reinterpret_cast<DeleteFn>(static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("CollisionTest::CgeomDelete")));
+            g_select = reinterpret_cast<SelectFn>(static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("CollisionTest::SelectLOD")));
+            g_properties = reinterpret_cast<PropertiesFn>(static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("CollisionTest::GetProperties")));
             return g_hierarchy && g_create && g_delete && g_select && g_properties &&
                 HookEngine::ResolveNamedAddress("CollisionTest::CarEntityCheck") != 0;
         }

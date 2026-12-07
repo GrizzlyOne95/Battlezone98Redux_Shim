@@ -1374,9 +1374,13 @@ openshim_add_test(native_hud_layout_tests STD 20 SOURCES
 )
 
 if(WIN32 AND MSVC)
-    openshim_add_test(geometry_contact_lifetime_tests STD 20 SOURCES
-        geometry_contact_lifetime_tests.cpp
-    )
+    # geometry_contact_test.cpp reads 32-bit engine struct fields at 4-byte-spaced
+    # offsets (+0x7c/+0x80/+0x84, +0x9c/+0xa0), where 8-byte x64 pointers overlap.
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        openshim_add_test(geometry_contact_lifetime_tests STD 20 SOURCES
+            geometry_contact_lifetime_tests.cpp
+        )
+    endif()
     openshim_add_test(live_reticle_team_tests STD 20 SOURCES
         live_reticle_team_tests.cpp
     )
