@@ -85,6 +85,10 @@ namespace BZROpenShim
         // New entities are picked up this often; converted ones are verified
         // every frame.
         constexpr uint32_t kConvertIntervalFrames = 15;
+        // Per-frame time budget for converting newly discovered entities in
+        // ScanFrame. Prevents a wave of new unit/pilot spawns from stacking
+        // multiple cold shader compiles into a single 100+ ms hitch frame.
+        constexpr double kConvertBudgetMs = 2.0;
         constexpr int kGpuProgramTypeVertex = 0;
 
         // Ogre::AutoConstantType values used below (OgreGpuProgramParams.h, 1.10).
@@ -231,6 +235,7 @@ namespace BZROpenShim
         constexpr uint32_t kAwaitTeardownFrameLimit = 300;
         uint32_t g_generation = 0;
         uint32_t g_frame = 0;
+        bool g_convertBudgetDeferred = false;
 
         enum class Reject : int
         {
@@ -1907,21 +1912,44 @@ namespace BZROpenShim
             if (g_buildTwins)
                 DropTreadTwins();
             g_variantThread = GetCurrentThreadId();
+            const uint32_t frame = g_frame;
+            const bool convertPass = ((g_frame++ % kConvertIntervalFrames) == 0) || g_convertBudgetDeferred;
             std::unordered_map<void*,std::vector<SurfaceVariantChange>> variants;
-            std::unordered_set<void*> variantsHandled;
             {
                 std::lock_guard<std::mutex> lock(g_variantMutex);
-                variants.swap(g_pendingVariants);g_pendingVariantCount=0;
+                if (g_pendingVariantCount > 0)
+                {
+                    variants.swap(g_pendingVariants);
+                    g_pendingVariantCount = 0;
+                }
             }
+            // Full arena walk + Ogre liveness/clone verification runs every 4th
+            // frame (and immediately on convertPass or pending surface variants)
+            // instead of every single 150-200 Hz frame.
+            if (!convertPass && variants.empty() && (frame & 3u) != 0)
+                return;
+
+            LARGE_INTEGER qpcFreq = {};
+            LARGE_INTEGER convertStart = {};
+            if (convertPass)
+            {
+                QueryPerformanceFrequency(&qpcFreq);
+                QueryPerformanceCounter(&convertStart);
+            }
+            size_t convertedThisFrame = 0;
+            bool convertDeferred = false;
+
+            std::unordered_set<void*> variantsHandled;
             static void* s_objects[Hooks::kGameObjectArenaSlotCapacity];
             const size_t total =
                 Hooks::CollectLiveGameObjectsFromArena(s_objects, Hooks::kGameObjectArenaSlotCapacity);
-            const uint32_t frame = g_frame;
-            const bool convertPass = (g_frame++ % kConvertIntervalFrames) == 0;
 
-            std::unordered_set<void*> live;
-            std::unordered_set<void*> held;  // tracked, unproven this frame, record kept
-            live.reserve(total * 2);
+            static std::unordered_set<void*> live;
+            static std::unordered_set<void*> held;  // tracked, unproven this frame, record kept
+            live.clear();
+            held.clear();
+            if (live.bucket_count() < total * 2)
+                live.reserve(total * 2);
             for (size_t index = 0; index < total; ++index)
             {
                 void* obj76 = nullptr;
@@ -2010,6 +2038,20 @@ namespace BZROpenShim
                     // Not rejected: converted once the refraction swap ends.
                     if (EntityOnRefractionMaterial(entity))
                         continue;
+                    if (convertedThisFrame > 0 && qpcFreq.QuadPart > 0)
+                    {
+                        LARGE_INTEGER nowQpc = {};
+                        QueryPerformanceCounter(&nowQpc);
+                        const double elapsedMs =
+                            static_cast<double>(nowQpc.QuadPart - convertStart.QuadPart) * 1000.0 /
+                            static_cast<double>(qpcFreq.QuadPart);
+                        if (elapsedMs >= kConvertBudgetMs)
+                        {
+                            convertDeferred = true;
+                            continue;
+                        }
+                    }
+                    ++convertedThisFrame;
                     EntityRecord record;
                     ConversionError error;
                     if (ConvertEntity(entity, record, error))
@@ -2070,8 +2112,9 @@ namespace BZROpenShim
             // pointers may be dangling, and a reused address starts fresh.
             for (auto it = g_converted.begin(); it != g_converted.end();)
                 it = (live.count(it->first) || held.count(it->first)) ? std::next(it) : g_converted.erase(it);
+            g_convertBudgetDeferred = convertDeferred;
             g_rootProbes.PruneUnseen(frame);
-            if (convertPass)
+            if (convertPass && !convertDeferred)
             {
                 for (auto it = g_rejected.begin(); it != g_rejected.end();)
                     it = live.count(*it) ? std::next(it) : g_rejected.erase(it);
@@ -2238,6 +2281,7 @@ namespace BZROpenShim
             g_converted.clear();
             g_rejected.clear();
             g_rootProbes.Clear();
+            g_convertBudgetDeferred = false;
         }
 
         // Default ON. An explicit ini value wins; otherwise a set
@@ -2253,11 +2297,17 @@ namespace BZROpenShim
             return EnvFlagEnabled("OPENSHIM_GPU_SKINNING");
         }
 
+        // Default ON when GpuSkinning is on. An explicit ini value wins;
+        // otherwise a set OPENSHIM_GPU_INSTANCING (0 or 1) decides, so A/B
+        // scripts keep working.
         bool ReadInstancingSetting()
         {
-            bool enabled = false;
+            bool enabled = true;
             if (TryGetUserConfigBool("Experimental", "GpuInstancing", enabled))
                 return enabled;
+            char value[16] = {};
+            if (GetEnvironmentVariableA("OPENSHIM_GPU_INSTANCING", value, sizeof(value)) == 0)
+                return true;
             return EnvFlagEnabled("OPENSHIM_GPU_INSTANCING");
         }
     }

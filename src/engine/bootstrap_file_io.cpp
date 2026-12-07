@@ -16,6 +16,7 @@
 #include <cstring>
 #include <cwctype>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <intrin.h>
@@ -97,22 +98,26 @@ namespace BZROpenShim::BootstrapFileIo
         // A failure there (a conversion error, an exhausted heap) leaves the
         // caller's own name in force instead of leaving the game's CreateFile
         // through a C++ exception. `out` is written only on success.
-        bool RouteGameLogPath(LPCSTR fileName, std::string& out)
+        bool RouteGameLogPath(LPCSTR fileName, std::optional<std::string>& out)
         {
             if (!IsBareGameLogNameImpl(fileName))
                 return false;
             try
             {
-                out = GetGameLogPath(fileName);
-                return !out.empty();
+                std::string routed = GetGameLogPath(fileName);
+                if (routed.empty())
+                    return false;
+                out.emplace(std::move(routed));
+                return true;
             }
             catch (...)
             {
+                out.reset();
                 return false;
             }
         }
 
-        bool RouteGameLogPath(LPCWSTR fileName, std::wstring& out)
+        bool RouteGameLogPath(LPCWSTR fileName, std::optional<std::wstring>& out)
         {
             if (!IsBareGameLogNameImpl(fileName))
                 return false;
@@ -134,13 +139,14 @@ namespace BZROpenShim::BootstrapFileIo
                 if (wideCount <= 1)
                     return false;
 
-                out.assign(static_cast<size_t>(wideCount), L'\0');
-                MultiByteToWideChar(CP_UTF8, 0, routed.c_str(), -1, out.data(), wideCount);
-                out.pop_back();
+                out.emplace(static_cast<size_t>(wideCount), L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, routed.c_str(), -1, out->data(), wideCount);
+                out->pop_back();
                 return true;
             }
             catch (...)
             {
+                out.reset();
                 return false;
             }
         }
@@ -206,9 +212,13 @@ namespace BZROpenShim::BootstrapFileIo
             // unless the name is a stock log; every other open passes the
             // caller's own pointer straight through.
             const wchar_t* path = fileName ? fileName : L"";
-            std::wstring logRouted;
+            // Defer constructing std::wstring until a bare log name matches:
+            // MSVC Debug (_ITERATOR_DEBUG_LEVEL == 2) allocates a container
+            // proxy on default construction, which would otherwise allocate on
+            // every non-log CreateFile call.
+            std::optional<std::wstring> logRouted;
             if (RouteGameLogPath(fileName, logRouted))
-                path = logRouted.c_str();
+                path = logRouted->c_str();
 
             // One load. Everything below uses this same provider instance.
             const Provider* provider = g_Provider.load(std::memory_order_acquire);
@@ -266,9 +276,9 @@ namespace BZROpenShim::BootstrapFileIo
                 return INVALID_HANDLE_VALUE;
 
             const char* path = fileName ? fileName : "";
-            std::string logRouted;
+            std::optional<std::string> logRouted;
             if (RouteGameLogPath(fileName, logRouted))
-                path = logRouted.c_str();
+                path = logRouted->c_str();
 
             const Provider* provider = g_Provider.load(std::memory_order_acquire);
 

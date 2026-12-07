@@ -178,7 +178,7 @@ void* SafeCopyEngineBytes(const void* src, size_t n)
 void* BuildTrampoline(uint32_t site, const char* hookName)
 {
     uint8_t prologue[kMaxPrologueBytes] = {};
-    if (!SafeReadEngineBytes(reinterpret_cast<void*>(site), prologue, kMaxPrologueBytes))
+    if (!SafeReadEngineBytes(reinterpret_cast<void*>(static_cast<uintptr_t>(site)), prologue, kMaxPrologueBytes))
     {
         LogShimA(LogLevel::Error, "odf", "%s: unreadable site 0x%08X; hook skipped", hookName, site);
         return nullptr;

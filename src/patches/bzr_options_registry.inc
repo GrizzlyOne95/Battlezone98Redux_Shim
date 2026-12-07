@@ -713,11 +713,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::ReadOnNextUse,
       "DX11 only: animate craft on the GPU instead of the CPU, freeing CPU time with many "
       "craft on screen. Edges may differ from stock by a fraction of a pixel. Next mission." },
-    // Read when a mission starts; absent key = off, so defaultIndex 1 selects "0" (Off).
+    // Read when a mission starts; absent key = on, so defaultIndex 0 selects "1" (On).
     { "GPU Instancing", "Experimental", "GpuInstancing", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::ReadOnNextUse,
-      "Experimental. DX11 only, needs GPU Skinning: craft that share a mesh are drawn in one "
+      "DX11 only, needs GPU Skinning: craft that share a mesh are drawn in one "
       "batch instead of one by one. Any fault turns it off until restart. Next mission." },
     // Read once at startup; absent key = on, so defaultIndex 0 selects "1" (On).
     { "Primary Monitor Fix", "Graphics", "D3D11PrimaryMonitor", nullptr, 0,

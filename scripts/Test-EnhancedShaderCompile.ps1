@@ -70,7 +70,7 @@ if (-not (Test-Path -LiteralPath $PayloadDir -PathType Container)) {
 # font, cursor, sprite, compositor and rtt materials first -- so inside this
 # directory the rule is unconditional.
 #
-# Scope: vertex entry points only, identified by writing SV_POSITION, that
+# Scope: vertex entry points only, identified by an 'out' SV_POSITION, that
 # declare a COLOR0 input. A fragment stage reads the interpolated value and is
 # not the producer, so it is not checked.
 
@@ -85,7 +85,9 @@ foreach ($hlsl in (Get-ChildItem -LiteralPath $PayloadDir -Filter "*-sm4.hlsl" -
         $entry  = $m.Groups[1].Value
         $params = $m.Groups[2].Value
         $body   = $m.Groups[3].Value
-        if ($params -notmatch ':\s*SV_POSITION') { continue }
+        # An 'out' SV_POSITION marks a vertex stage. A fragment stage may take
+        # SV_POSITION as an input (pixel coordinates) and must not match.
+        if ($params -notmatch '\bout\s+float4\s+\w+\s*:\s*SV_POSITION') { continue }
         $cm = [regex]::Match($params, '\bin\s+float4\s+(\w+)\s*:\s*COLOR0?\b')
         if (-not $cm.Success) { continue }
         $colorContractChecked++
