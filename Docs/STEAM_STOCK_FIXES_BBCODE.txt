@@ -95,6 +95,8 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed four terrain atlas tiles on the Elysium and Ganymede worlds that straddled two atlas cells. Stock's atlas tables use 0.825 in four rows where every other row uses 0.875.
 [*] Fixed sounds dropping in big fights because the playing-sound pool held only 100 entries.
 [*] Fixed 46-69 ms frame hitches from "LinkCopy out of copies" log spam. Stock writes a log line to disk, blocking the game, for every sound that cannot start.
+[*] Fixed frame hitches from any log line a mod or map repeats (for example a missing model reported 84,000 times in 8 minutes). Stock writes and flushes every [code]BZLogger.txt[/code] line to disk on the game thread; repeats of the same line within 5 seconds are now counted and written once as a summary.
+[*] Fixed a model that fails to load being retried every frame, flooding the log and costing frame time for as long as the map runs. A failed model is now retried at most every 5 seconds.
 [*] Fixed music stopping on alt-tab and skipping when you return. Stock's music buffer stops when the game loses focus, which also stalls its refill, so it replays stale audio on return.
 [*] Fixed an earthquake's shake and rumble looping forever after loading a save made mid-quake. Stock restarts a saved quake on load with nothing left to stop it.
 [*] Fixed the target camera picture-in-picture freezing on screen in satellite or F9 view. Stock's enabled flag stays latched because its updater stops running in those views.
