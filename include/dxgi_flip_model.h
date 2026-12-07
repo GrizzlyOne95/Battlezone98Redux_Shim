@@ -18,4 +18,9 @@ namespace BZROpenShim
     // non-topmost window over the monitor Ogre places it on, with or without
     // flip model.
     void InitializeDxgiFlipModel();
+
+    // True when dxgi_flip_model owns this swap chain for flip-model or
+    // borderless fullscreen (where the swap chain stays windowed and covers
+    // the monitor rather than using DXGI exclusive fullscreen target modes).
+    bool IsDxgiBorderlessManagedSwapChain(void* swapChain);
 }
