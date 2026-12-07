@@ -3308,6 +3308,11 @@ namespace BZROpenShim
                 // Per Part: models whose part cuts are not all warmed yet, and
                 // the next part index to warm.
                 std::vector<std::pair<std::string, size_t>> partsNext;
+                // Queued piece mesh resources waiting to be prewarmed one-by-one
+                // under the per-frame time budget so a multi-piece model never
+                // stacks several synchronous createEntity/D3D11 texture loads
+                // into a single frame.
+                std::vector<std::string> pendingPieces;
                 // Accumulators for the active time-sliced pass.
                 size_t passSlices = 0;
                 size_t passModels = 0;
@@ -3339,10 +3344,10 @@ namespace BZROpenShim
             // Time-sliced per-tick budget so prewarm spreads across early
             // frames instead of causing a ~500-1000 ms single-frame hitch on
             // mission start.
-            constexpr double kPrewarmSliceBudgetMs = 8.0;
+            constexpr double kPrewarmSliceBudgetMs = 2.0;
             // Tighter budget for periodic mid-mission scans (e.g. newly built
             // craft or ejected pilots) so prewarm never causes a frame hitch.
-            constexpr double kPrewarmPeriodicBudgetMs = 2.0;
+            constexpr double kPrewarmPeriodicBudgetMs = 1.0;
             constexpr DWORD kPrewarmPeriodicIntervalMs = 3000;
             constexpr size_t kPrewarmMaxSlicesPerPass = 240;
 
@@ -3547,11 +3552,33 @@ namespace BZROpenShim
                         .count();
                 };
                 const double budgetMs = periodic ? kPrewarmPeriodicBudgetMs : kPrewarmSliceBudgetMs;
+                const size_t maxPiecesThisSlice = periodic ? 1u : 2u;
                 size_t models = 0, parts = 0, pieces = 0, failed = 0, cutFailed = 0, deferred = 0;
+
+                // Drain queued piece meshes first, strictly bounded so a single
+                // frame never stacks multiple synchronous D3D11 texture prepares.
+                size_t piecesAttempted = 0;
+                while (!g_Prewarm.pendingPieces.empty() &&
+                       piecesAttempted < maxPiecesThisSlice &&
+                       (piecesAttempted == 0 || elapsedMs() < budgetMs))
+                {
+                    std::string resource = std::move(g_Prewarm.pendingPieces.back());
+                    g_Prewarm.pendingPieces.pop_back();
+                    ++piecesAttempted;
+                    if (PrewarmShimOwnedMesh(resource.c_str()))
+                        ++pieces;
+                    else
+                        ++failed;
+                }
+                if (!g_Prewarm.pendingPieces.empty())
+                {
+                    deferred += g_Prewarm.pendingPieces.size();
+                }
+
                 char className[64] = {};
                 char meshName[256] = {};
                 char group[128] = {};
-                for (size_t index = 0; index < count; ++index)
+                for (size_t index = 0; index < count && g_Prewarm.pendingPieces.empty(); ++index)
                 {
                     void* const gameObject = s_objects[index];
                     const bool isPerson =
@@ -3578,10 +3605,12 @@ namespace BZROpenShim
                     const auto warmPieces = [&](const SkinnedGibModelInfo& model) {
                         for (const SkinnedGibPieceInfo& piece : model.pieces)
                         {
-                            if (PrewarmShimOwnedMesh(piece.resource.c_str()))
-                                ++pieces;
-                            else
-                                ++failed;
+                            if (!piece.resource.empty() &&
+                                std::find(g_Prewarm.pendingPieces.begin(), g_Prewarm.pendingPieces.end(),
+                                          piece.resource) == g_Prewarm.pendingPieces.end())
+                            {
+                                g_Prewarm.pendingPieces.push_back(piece.resource);
+                            }
                         }
                     };
                     if (isPerson)
@@ -3662,7 +3691,9 @@ namespace BZROpenShim
                 if (sliceMs > g_Prewarm.passMaxSliceMs)
                     g_Prewarm.passMaxSliceMs = sliceMs;
 
-                const bool done = (deferred == 0) || (g_Prewarm.passSlices >= kPrewarmMaxSlicesPerPass);
+                const bool done =
+                    (g_Prewarm.pendingPieces.empty() && deferred == 0) ||
+                    (g_Prewarm.passSlices >= kPrewarmMaxSlicesPerPass);
                 if (done)
                 {
                     if (!periodic || g_Prewarm.passModels > 0 || g_Prewarm.passParts > 0 || g_Prewarm.passPieces > 0)
@@ -3895,7 +3926,7 @@ namespace BZROpenShim
                 g_PartialFragmented.erase(g_PartialFragmented.begin());
             g_PartialFragmented.push_back({gameObject, obj76, now, {}, shedCount == 0});
             addShed(g_PartialFragmented.back().shedGeoms);
-            if (g_TraceChunkRender || g_TraceChunkEffectRuntime)
+            if ((g_TraceChunkRender || g_TraceChunkEffectRuntime) && AcquireChunkLogSlot())
                 LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] partial fragment noted obj=%p go=%p\n", obj76, gameObject);
         }
 
