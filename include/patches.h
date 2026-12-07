@@ -114,6 +114,13 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::REL32, {}, "TRO Banner Mode Refresh 1/2", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "TRO Banner Mode Refresh 2/2", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "TRO Banner Movie Name", false, {} },
+            // TRO 1.3 [CraftClass] cloakOnSound / cloakOffSound ODF keys.
+            { 0, HookEngine::PatchType::REL32, {}, "Craft Cloak PlaySound", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Craft Decloak PlaySound", false, {} },
+            // TRO 1.3 faction win/fail screens and mod-provided BD/CRA briefing frames.
+            { 0, HookEngine::PatchType::REL32, {}, "TRO Mission Success Image", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "TRO Mission Failed Image", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "TRO Mission Briefing Image", false, {} },
             // The map-description loader has a 2400-byte stack array and
             // appends a NUL after copying. Clamp to 2399, not 2400: the stock
             // limit triggers its range-check failure for any larger .des.

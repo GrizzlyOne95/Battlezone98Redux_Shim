@@ -210,6 +210,9 @@ $uiFiles = @(
     'osh_key_ck.png',
     'osh_tool_hv.png',
     'osh_tool_ck.png',
+    'osh_bd_win.png',
+    'osh_bd_fail.png',
+    'osh_ch_fail.png',
     'odyssey.ogv'
 )
 New-Item -ItemType Directory -Force -Path $uiTargetDir | Out-Null

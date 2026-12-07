@@ -7451,6 +7451,12 @@
       "identity": "std::string \"chinese\" (static initializer 0x00404993, literal 0x0087693C): the key factory case 0x22 (Red Odyssey, CHMission_SinglePlayer) passes. campaign_reset.cpp reads the text before each use."
     },
     {
+      "name": "CampaignKeyCurrent",
+      "address": "0x0094FEE0",
+      "kind": "data",
+      "identity": "Active campaign key std::string returned by FUN_00482850 (mov eax, 0x0094FEE0; ret) and set by FUN_00482860 at cUI_Mission ctor line 48. Read by cUI_MissionFailed (0x00792000) and cUI_MissionSuccess (0x007932C0) to choose faction screens."
+    },
+    {
       "name": "DescriptionFileLoad",
       "address": "0x004889C0",
       "expected": "55 8B EC 6A FF 68 51 90 84 00 64 A1 00 00 00 00",
@@ -10122,6 +10128,56 @@
       "expected_original": "CC DF 89 00",
       "require_unique": true,
       "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413: cUI_MainScreen banner builder FUN_0078dde0 stores the new \"movie\" widget at +0x15C (decomp line 26) then pushes the literal \"bzone.ogv\" (0x0089DFCC, its only xref) for the set-movie call 0x007D3850. The imm32 is pointed at the shim's banner-name buffer, which holds bzone.ogv or odyssey.ogv. Callers: 0x0078CDC7 (end of intro) and 0x0078DDAE (menu build)."
+    },
+    {
+      "name": "Craft Cloak PlaySound",
+      "pattern": "C7 80 98 02 00 00 01 00 00 00 6A 00 8B 4D FC 83 C1 18 8B 55 FC 8B 42 18 8B 50 30 FF D2 50 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 0C",
+      "offset": 36,
+      "expected_size": 4,
+      "fallback": "0x004AE9DD",
+      "expected_original": "DF 8C F8 FF",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301: Craft::Cloak (FUN_004ae900) sets cloakState=1 (+0x298) then calls PlaySound3D(\"cloakon.wav\", pos, 0) at 0x004AE9DC with Craft* this in [ebp-4]. Replaced to honor TRO 1.3's [CraftClass] cloakOnSound ODF key."
+    },
+    {
+      "name": "Craft Decloak PlaySound",
+      "pattern": "C7 80 98 02 00 00 03 00 00 00 6A 00 8B 4D FC 83 C1 18 8B 55 FC 8B 42 18 8B 50 30 FF D2 50 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 0C",
+      "offset": 36,
+      "expected_size": 4,
+      "fallback": "0x004AEACD",
+      "expected_original": "EF 8B F8 FF",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301: Craft::Decloak (FUN_004ae9f0) sets cloakState=3 (+0x298) then calls PlaySound3D(\"cloakoff.wav\", pos, 0) at 0x004AEACC with Craft* this in [ebp-4]. Replaced to honor TRO 1.3's [CraftClass] cloakOffSound ODF key."
+    },
+    {
+      "name": "TRO Mission Success Image",
+      "pattern": "C6 85 BB 0B FE FF 01 EB 10 68 ?? ?? ?? ?? 8B 8D BC 0B FE FF E8 ?? ?? ?? ?? 8B 85 BC 0B FE FF",
+      "offset": 21,
+      "expected_size": 4,
+      "fallback": "0x00793406",
+      "expected_original": "66 F4 03 00",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301: cUI_MissionSuccess normal-win builder FUN_007932c0 calls SetTextureOff(\"win.png\") at 0x00793405 for all non-CCA campaigns. Replaced to show TRO Black Dog / CRA victory screens."
+    },
+    {
+      "name": "TRO Mission Failed Image",
+      "pattern": "E8 ?? ?? ?? ?? EB 10 68 ?? ?? ?? ?? 8B 8D BC 0B FE FF E8 ?? ?? ?? ?? 68 44 01 00 00 FF 15",
+      "offset": 19,
+      "expected_size": 4,
+      "fallback": "0x00792127",
+      "expected_original": "45 07 04 00",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301: cUI_MissionFailed ctor FUN_00792000 calls SetTextureOff(\"failed.png\") at 0x00792126 on the non-NSDF/non-CCA fallback branch (Black Dog and CRA). Replaced to show TRO Black Dog / CRA failure screens."
+    },
+    {
+      "name": "TRO Mission Briefing Image",
+      "pattern": "8B 8D 2C 0A FE FF E8 ?? ?? ?? ?? 50 8B 8D C8 0A FE FF E8 ?? ?? ?? ?? C6 45 FC 02",
+      "offset": 19,
+      "expected_size": 4,
+      "fallback": "0x0078F23F",
+      "expected_original": "2D 36 04 00",
+      "require_unique": true,
+      "identity": "GOG Redux 2.2.301: cUI_Mission ctor FUN_0078f030 calls SetTextureOff(bgName) at 0x0078F23E after GetCampaignBriefingBackground (FUN_00489020) returns \"msnbrfus_center.png\" for Black Dog and CRA. Replaced to load msnbrfbd_center.png / msnbrfch_center.png when available."
     }
   ],
   "static_pointers": [
