@@ -617,7 +617,8 @@ namespace BZROpenShim
         if (!active)
         {
             Unbind();
-            PlaceBankAroundPlayer();
+            if (FogWakeFeatureEnabled())
+                PlaceBankAroundPlayer();
             return;
         }
 

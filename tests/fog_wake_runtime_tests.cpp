@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include "test_check.h"
 
@@ -310,6 +311,29 @@ int main()
         Check(!runtime.Enabled(), "shutdown disables the runtime");
         Check(runtime.GetField().Sample({0.5, 0.5}) == 0, "shutdown clears the field");
         Check(!runtime.Observe(CraftA(), {0.5, 0.5}, 0), "a shut down runtime refuses observations");
+    }
+
+    // --- TRN opt-out parser and gate -----------------------------------------
+    {
+        Check(BZROpenShim::FogWakeGateAllows(true, true, false), "gate allows SP without TRN opt-out");
+        Check(!BZROpenShim::FogWakeGateAllows(true, true, true), "gate closes when TRN opts out");
+        Check(!BZROpenShim::FogWakeGateAllows(true, false, false), "gate closes in MP");
+
+        const char* trnOff = "[NormalView]\r\nFogStart=175\r\n[OpenShim]\r\nGroundFog = 0 ; disable mist\r\n";
+        Check(BZROpenShim::FogWakeTrnOptOutFromText(trnOff, std::strlen(trnOff)),
+            "[OpenShim] GroundFog=0 opts out");
+
+        const char* trnAlt = "[openshim]\nInteractiveFogWakes = false\n";
+        Check(BZROpenShim::FogWakeTrnOptOutFromText(trnAlt, std::strlen(trnAlt)),
+            "[openshim] InteractiveFogWakes=false opts out");
+
+        const char* trnWrongSection = "[NormalView]\nGroundFog = 0\n";
+        Check(!BZROpenShim::FogWakeTrnOptOutFromText(trnWrongSection, std::strlen(trnWrongSection)),
+            "GroundFog outside [OpenShim] is ignored");
+
+        const char* trnOn = "[OpenShim]\nGroundFog = 1\n";
+        Check(!BZROpenShim::FogWakeTrnOptOutFromText(trnOn, std::strlen(trnOn)),
+            "[OpenShim] GroundFog=1 does not opt out");
     }
 
     if (!OpenShimTest::FailureCount()) std::puts("fog wake runtime tests passed");

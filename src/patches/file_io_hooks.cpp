@@ -10,6 +10,7 @@
 #include "bool_token.h"
 
 #include "bzn_load_trace.h"
+#include "fog_wake_feature.h"
 #include "bzn_save_path.h"
 #include "patcher.h"
 #include "hook_engine.h"
@@ -1016,6 +1017,12 @@ namespace BZROpenShim
                 const std::wstring routedPath = routed ? routed : L"";
                 if (IsEditorSourcePath(routedPath))
                     RememberOpenedBznSource(handle, desiredAccess, creationDisposition);
+                if (IsTrnPath(routedPath) &&
+                    !ShouldTrackTrnWrite(desiredAccess, creationDisposition) &&
+                    (desiredAccess & (GENERIC_READ | FILE_READ_DATA | GENERIC_ALL)) != 0)
+                {
+                    FogWakeNotifyTrnOpened(routedPath.c_str());
+                }
                 BznLoadTraceOnOpen(routedPath.c_str(), desiredAccess);
 
                 // Ogre parses the mod's *.program scripts (and then compiles the
@@ -1046,6 +1053,12 @@ namespace BZROpenShim
                 const std::wstring wideRouted = AnsiPathToWide(routed ? routed : "");
                 if (IsEditorSourcePath(wideRouted))
                     RememberOpenedBznSource(handle, desiredAccess, creationDisposition);
+                if (IsTrnPath(wideRouted) &&
+                    !ShouldTrackTrnWrite(desiredAccess, creationDisposition) &&
+                    (desiredAccess & (GENERIC_READ | FILE_READ_DATA | GENERIC_ALL)) != 0)
+                {
+                    FogWakeNotifyTrnOpened(wideRouted.c_str());
+                }
                 BznLoadTraceOnOpenA(routed ? routed : "", desiredAccess);
 
                 if (PathEndsWithProgramA(requested))
