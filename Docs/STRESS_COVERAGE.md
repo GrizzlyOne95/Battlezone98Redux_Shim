@@ -27,6 +27,7 @@ Key = first cell of the row up to its first ` (`.
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
 | Handle sequence check | smoke:mission |
 | OpenShim UI images in `openshim\ui` | smoke:shell |
+| TRO 1.3 parity: `[CraftClass] cloakOnSound`/`cloakOffSound` and Black Dog / CRA mission screens | assert:patch-status |
 | IPv4-only matchmaking lookup | manual:Multiplayer |
 | Perceived-team targeting | smoke:mission |
 | Mouse wheel scrolls mission lists | none:needs a wheel scroll over a shell mission list; the ui step clicks but never scrolls |
