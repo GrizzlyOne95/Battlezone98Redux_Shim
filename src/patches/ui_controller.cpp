@@ -629,6 +629,17 @@ namespace BZROpenShim
     {
         if (g_ListenerInstalled || g_Shutdown.load(std::memory_order_acquire))
             return;
+        // Off by default: install the per-frame listener only once the player
+        // turns the option on (re-read at most every 500 ms, so the Options
+        // toggle still takes effect without a restart).
+        const ULONGLONG nowMs = GetTickCount64();
+        if (nowMs - g_LastConfigRefreshMs >= 500)
+        {
+            g_LastConfigRefreshMs = nowMs;
+            RefreshConfig();
+        }
+        if (!g_Config.enabled)
+            return;
         const auto rootGet = Hooks::ResolveOgreProc<FnRootGet>("?getSingletonPtr@Root@Ogre@@SAPAV12@XZ");
         const auto addListener = Hooks::ResolveOgreProc<FnRootAddFrameListener>(
             "?addFrameListener@Root@Ogre@@QAEXPAVFrameListener@2@@Z");
