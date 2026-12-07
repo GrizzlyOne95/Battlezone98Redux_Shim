@@ -9024,8 +9024,8 @@
     {
       "name": "SkirmishAiInitCall",
       "address": "0x006A31D2",
-      "expected": "E8 E9 E8 FF FF",
-      "identity": "CALL 0x006A1AC0 inside AI mission init 0x006A3170 (called from the AiMission constructor 0x0045CA60), right after the registry build CALL 0x006A2500 at 0x006A31CD. skirmish.cpp redirects this call (RedirectCallTarget, original target checked) to register extra classes before type ids are assigned, then calls 0x006A1AC0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
+      "expected": "E8 E9 E8 FF FF 5D C3 CC",
+      "identity": "CALL 0x006A1AC0 inside AI mission init 0x006A3170 (called from the AiMission constructor 0x0045CA60), right after the registry build CALL 0x006A2500 at 0x006A31CD. The guard covers the call, the pop ebp / ret after it and one padding byte. skirmish.cpp redirects this call (RedirectCallTarget, original target checked) to register extra classes before type ids are assigned, then calls 0x006A1AC0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read 2026-12-07 (RE note Phase 0d)."
     },
     {
       "name": "SkirmishAiInitTail",

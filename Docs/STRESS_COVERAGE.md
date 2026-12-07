@@ -60,6 +60,7 @@ Key = first cell of the row up to its first ` (`.
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
 | MP match modifiers | smoke:mp_host |
+| Native skirmish on stock strategy maps | none:default off and the stress config does not enable it |
 | Stock campaign reset | assert:ui-click |
 | Database screen | assert:ui-click |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
