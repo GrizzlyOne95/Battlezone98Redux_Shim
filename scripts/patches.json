@@ -4,7 +4,9 @@
   },
   "build": {
     "label": "2.2.301",
-    "time_date_stamps": ["0x58D9D6CC"],
+    "time_date_stamps": [
+      "0x58D9D6CC"
+    ],
     "identity": "Battlezone 98 Redux 2.2.301, the GOG build and the Steam public manifest 7411172603041703474: one link (PE timestamp 0x58D9D6CC, PDB GUID 04FFCABE-6837-4AB9-9D42-E5B9DF4C7CBA); Steam wraps it in SteamStub. Every address below is for this build; other builds go in build_overlays (see include/build_overlay.h)."
   },
   "patches": [
@@ -445,8 +447,8 @@
       "fallback": "0x0050BE3B",
       "require_unique": true,
       "identity": "Accepted-shot OrdnanceClass factory call (E8 at 0x0050BE3A) inside MachineGun::Simulate 0x0050B960 on GOG Redux 2.2.301, slot +0x18 of the .?AVMachineGun@@ vtable 0x0087D4D0. Same frame contract as the Cannon site: this = Weapon stored at [EBP-250h] (0x0050B975), final Matrix [EBP-44h] and owner OBJ76 [weapon+18h] pushed, ECX = [weapon+0Ch], factory 0x00586FF0 RET 8, result stored at [EBP-268h]. Redirected by ShellCasings to the same bridge. Single match in the GOG image (whole-image scan 2026-10-05)."
-      },
-      {
+    },
+    {
       "name": "Path Block Faces BlockCells Hook",
       "pattern": "55 8B EC 83 EC 64 A1 ?? ?? ?? ?? 33 C5 89 45 FC 83 3D ?? ?? ?? ?? 00 75 05 E9 ?? ?? ?? ?? 8B 4D 08 83 C1 18 8B 45 08 8B 50 18 8B 02 FF D0 83 78 1C 05 0F 84",
       "offset": 0,
@@ -973,7 +975,7 @@
       "fallback": "0x007D7050",
       "prefer": "scan",
       "require_unique": true,
-      "identity": "FUN_007d7050 on GOG Redux 2.2.301 (bool __cdecl(int)). Sole caller is FUN_007f1b50, the Boost.Spirit.Karma JSON string generator print predicate (grammar FUN_007d8c80, invoked by BZRNet JSON serializer 0x007D7970). Stock passes a sign-extended char to MSVCR120!isprint(), corrupting or splitting UTF-8 profile names (e.g. 'DFØ:') under non-C/C locales and breaking BZRNet Authorization (#1077)."
+      "identity": "FUN_007d7050 on GOG Redux 2.2.301 (bool __cdecl(int)). Sole caller is FUN_007f1b50, the Boost.Spirit.Karma JSON string generator print predicate (grammar FUN_007d8c80, invoked by BZRNet JSON serializer 0x007D7970). Stock passes a sign-extended char to MSVCR120!isprint(), corrupting or splitting UTF-8 profile names (e.g. 'DF\u00d8:') under non-C/C locales and breaking BZRNet Authorization (#1077)."
     },
     {
       "name": "SetLoopTimes::FrameCall",
@@ -5824,7 +5826,8 @@
       "address": "0x0059DEA5",
       "expected": "0F B6 85 AE FC FF FF 85 C0 74 26",
       "identity": "Person::Simulate landing: movzx eax,[ebp-jumpHeld]; test eax,eax; je sniper-check"
-    },    {
+    },
+    {
       "name": "PersonUpdateWeaponAim",
       "address": "0x005A12A0",
       "expected": "55 8B EC 81 EC 24 03 00 00 A1 00 70 8E 00 33 C5",
@@ -9581,6 +9584,60 @@
       "expected": "6A 00 6A 03 8B 4D F0 E8 D8 6F 01 00",
       "early": true,
       "identity": "ControlPanel ctor -> AddView(view 3, priority 0): same sequence as EarlyEditorOverViewRegister. editor_view_order.cpp rewrites the priority byte (offset 1) to 1. Early row, rewritten at runtime."
+    },
+    {
+      "name": "OffensiveProcessShouldAttack",
+      "address": "0x00583430",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 8B 45 08 89 45 F4 8B",
+      "identity": "OffensiveProcess::ShouldAttack(State) (vtable 0x00884C28 +0xE8, called from OffensiveProcess::DoSubTask 0x00583520). Inline-detoured by modern_rts_ai.cpp for RtsAttackMove."
+    },
+    {
+      "name": "OffensiveProcessFindEnemy",
+      "address": "0x00583500",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 8B 4D FC 8B 51 34 52 E8 29",
+      "identity": "OffensiveProcess::FindEnemy(float* rangeSq) (vtable 0x00884C28 +0xE4, tail-calls GetClosestEnemyWithin 0x00463240). Inline-detoured by modern_rts_ai.cpp for SquadFocusFire."
+    },
+    {
+      "name": "FollowTaskResetOffset",
+      "address": "0x004D39F0",
+      "expected": "55 8B EC 83 EC 10 89 4D FC 8B 45 FC 8B 88 1C 01",
+      "identity": "FollowTask::ResetOffset() (writes +0x110/+0x114 from FollowGroup +0x11C). Inline-detoured by modern_rts_ai.cpp for SquadFormations."
+    },
+    {
+      "name": "FollowGroupGetFollowCount",
+      "address": "0x004D3490",
+      "expected": "55 8B EC 51 89 4D FC 8B 4D FC 83 C1 04 E8 6E 2F",
+      "identity": "FollowGroup::GetFollowCount() called at 0x004D3A02 from FollowTask::ResetOffset. Called by modern_rts_ai.cpp for SquadFormations."
+    },
+    {
+      "name": "FollowGroupGetSlot",
+      "address": "0x004D34B0",
+      "expected": "55 8B EC 83 EC 1C 89 4D F4 C7 45 F8 00 00 00 00 8D 4D FC E8 C8 D0 F5 FF",
+      "identity": "FollowGroup::GetSlot(GameObject*) called from FollowTask::ResetOffset 0x004D39F0. Called by modern_rts_ai.cpp for SquadFormations."
+    },
+    {
+      "name": "AttackTaskAssignFollowOffset",
+      "address": "0x00478550",
+      "expected": "55 8B EC 83 EC 2C 89 4D FC 8B 45 FC 8B 48 14 51 E8 CB A0 FE",
+      "identity": "AttackTask::AssignFollowOffset() (writes +0x110/+0x114 around himHandle +0x14). Inline-detoured by modern_rts_ai.cpp for SquadCombatAi arc spread."
+    },
+    {
+      "name": "ScavengerProcessDoState",
+      "address": "0x005C4AA0",
+      "expected": "55 8B EC 83 EC 4C 56 89 4D FC 8B 45 FC 8B 48 1C",
+      "identity": "ScavengerProcess::DoState() (switches curState +0x1C, manages RECYCLE->RETREAT). Inline-detoured by modern_rts_ai.cpp for ScavengerThreatAvoidance."
+    },
+    {
+      "name": "RecycleTaskDoStuck",
+      "address": "0x005B70E0",
+      "expected": "55 8B EC 81 EC 7C 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "RecycleTask::DoStuck() (stuckState +0x28, me +0x2C, scrapHandle +0x40). Inline-detoured by modern_rts_ai.cpp for SmartStuckRecovery."
+    },
+    {
+      "name": "UnitTaskDoStuck",
+      "address": "0x006029B0",
+      "expected": "55 8B EC 81 EC 80 03 00 00 A1 00 70 8E 00 33 C5 89 45 FC 89 8D 28 FE FF",
+      "identity": "UnitTask::DoStuck() (stuckState +0x94, me +0x10). Inline-detoured by modern_rts_ai.cpp for SmartStuckRecovery."
     }
   ],
   "module_addresses": [

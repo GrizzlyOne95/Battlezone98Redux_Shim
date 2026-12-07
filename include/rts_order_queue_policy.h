@@ -71,6 +71,7 @@ namespace BZROpenShim
             uint32_t target = 0; // object handle (Kind::Object)
             float where[3] = {}; // sim position (Kind::Ground)
             int param = 0;       // the stock broadcast's selectNum (Kind::Ground)
+            bool attackMove = false; // true when queued with Attack-Move modifier (CMD_GO)
         };
 
         enum class ClearReason

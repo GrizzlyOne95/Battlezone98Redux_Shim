@@ -384,6 +384,18 @@ openshim_opt:RtsAttackMarks:label~Attack Marks~Marques d'attaque~Angriffsmarkier
 openshim_opt:RtsAttackMarks:desc~A pulsing red ring shows around each of your units and buildings for 2 seconds after an enemy hits it, the same window the radar blip flashes. Only you see it.~Un anneau rouge pulsant entoure chacune de vos unitйs et chacun de vos bвtiments pendant 2 secondes aprиs un tir ennemi, la mкme durйe que le clignotement du radar. Vous seul le voyez.~Ein pulsierender roter Ring umgibt jede Ihrer Einheiten und jedes Ihrer Gebдude 2 Sekunden lang nach einem Feindtreffer, genau so lange, wie der Radarpunkt blinkt. Nur Sie sehen ihn.~Un anillo rojo pulsante rodea cada una de tus unidades y edificios durante 2 segundos tras recibir un impacto enemigo, el mismo tiempo que parpadea el punto del radar. Solo tъ lo ves.~Un anello rosso pulsante circonda ogni tua unitа ed edificio per 2 secondi dopo un colpo nemico, la stessa durata del lampeggio sul radar. Lo vedi solo tu.~Вокруг каждого вашего юнита и здания на 2 секунды появляется пульсирующее красное кольцо после попадания врага, столько же, сколько мигает метка на радаре. Видите только вы.~Um anel vermelho pulsante aparece ao redor de cada uma das suas unidades e construзхes por 2 segundos depois de um acerto inimigo, o mesmo tempo em que o ponto do radar pisca. Sу vocк vк.
 openshim_opt:RtsOrderQueue:label~Queue Orders~File d'ordres~Befehlswarteschlange~Cola de уrdenes~Coda ordini~Очередь приказов~Fila de ordens
 openshim_opt:RtsOrderQueue:desc~Hold Shift: the Space and Alt command labels read Queue plus the order, and the key adds it to the end of each selected unit's queue (8 deep) instead of replacing its orders. Single player only.~Maintenez Maj : les libellйs des commandes Espace et Alt affichent File plus l'ordre, et la touche ajoute l'ordre а la fin de la file de chaque unitй sйlectionnйe (8 au maximum) au lieu de remplacer ses ordres. Solo uniquement.~Halten Sie Umschalt: Die Befehlsbeschriftungen fьr Leertaste und Alt zeigen Reihe plus den Befehl, und die Taste hдngt den Befehl an das Ende der Warteschlange jeder gewдhlten Einheit an (hцchstens 8), statt ihre Befehle zu ersetzen. Nur Einzelspieler.~Mantйn Mayъs: las etiquetas de comando de Espacio y Alt muestran Cola mбs la orden, y la tecla aсade la orden al final de la cola de cada unidad seleccionada (8 como mбximo) en lugar de sustituir sus уrdenes. Solo un jugador.~Tieni premuto Maiusc: le etichette dei comandi Spazio e Alt mostrano Coda piщ l'ordine, e il tasto aggiunge l'ordine in fondo alla coda di ogni unitа selezionata (massimo 8) invece di sostituire i suoi ordini. Solo giocatore singolo.~Удерживайте Shift: подписи команд Пробел и Alt показывают В очередь и приказ, а нажатие клавиши добавляет приказ в конец очереди каждого выбранного юнита (до 8) вместо замены его приказов. Только одиночная игра.~Mantenha Shift: os rуtulos de comando de Espaзo e Alt mostram Fila mais a ordem, e a tecla acrescenta a ordem ao fim da fila de cada unidade selecionada (no mбximo 8) em vez de substituir suas ordens. Apenas um jogador.
+openshim_opt:RtsAttackMove:label~Attack-Move~~~~~~
+openshim_opt:RtsAttackMove:desc~Hold Ctrl while issuing a ground Go To order (Space) to Attack-Move: units engage enemies along the route and resume moving when clear. Single player / MP gate lift.~~~~~~
+openshim_opt:SquadFormations:label~Squad Formations~~~~~~
+openshim_opt:SquadFormations:desc~Structured squad formations for Follow groups and multi-unit Go To / Attack-Move destination fan-out. Single player / MP gate lift.~~~~~~
+openshim_opt:SquadCombatAi:label~Squad Combat AI~~~~~~
+openshim_opt:SquadCombatAi:desc~Spreads attackers into a firing arc around targets and side-steps laterally when friendly-fire checks block a shot. Single player / MP gate lift.~~~~~~
+openshim_opt:SquadFocusFire:label~Squad Focus Fire~~~~~~
+openshim_opt:SquadFocusFire:desc~Player combat squads prefer enemies already targeted by nearby squadmates instead of splitting fire. Single player / MP gate lift.~~~~~~
+openshim_opt:ScavengerThreatAvoidance:label~Scav Threat Avoid~~~~~~
+openshim_opt:ScavengerThreatAvoidance:desc~Scavengers remember danger zones after taking fire, retreat proactively from nearby enemies, and avoid scrap in danger zones. Single player / MP gate lift.~~~~~~
+openshim_opt:SmartStuckRecovery:label~Smart Stuck Escape~~~~~~
+openshim_opt:SmartStuckRecovery:desc~Replaces blind straight-back reversing on rock wedges with escalating turn/strafe escape arcs and blacklists wedged scrap. Single player / MP gate lift.~~~~~~
 openshim_opt:RtsBuildQueue:label~Build Queue~File de construction~Bauwarteschlange~Cola de construcciуn~Coda di costruzione~Очередь строительства~Fila de construзгo
 openshim_opt:RtsBuildQueue:desc~Picking an item while your Recycler or Factory is busy queues it (10 deep) to build in order. Shift+pick removes the last queued copy. Scrap is charged as each item starts. Single player only.~Choisir un йlйment alors que votre Recycleur ou une Usine est occupй l'ajoute а une file (10 au maximum) qui construit les йlйments l'un aprиs l'autre. Maj+choix retire la derniиre copie de cet йlйment dans la file. La ferraille est payйe au dйbut de chaque construction. Solo uniquement.~Wenn Sie ein Objekt wдhlen, wдhrend Ihr Recycler oder eine Fabrik beschдftigt ist, kommt es in eine Warteschlange (maximal 10), die ein Objekt nach dem anderen baut. Umschalt+Auswahl entfernt die letzte eingereihte Kopie dieses Objekts. Der Schrott wird beim Start jedes Objekts abgezogen. Nur Einzelspieler.~Elegir un objeto mientras tu Reciclador o una Fбbrica estб ocupado lo aсade a una cola (hasta 10) que construye uno tras otro. Mayъs+elegir quita la ъltima copia en cola de ese objeto. La chatarra se cobra al empezar cada objeto. Solo un jugador.~Scegliere un elemento mentre il Riciclatore o una Fabbrica и occupato lo aggiunge a una coda (fino a 10) che costruisce un elemento dopo l'altro. Maiusc+scelta rimuove l'ultima copia in coda di quell'elemento. I rottami vengono addebitati all'avvio di ogni elemento. Solo giocatore singolo.~Выбор объекта, пока Ваш Рециклер или Фабрика заняты, добавляет его в очередь (до 10), которая строит их один за другим. Shift+выбор убирает последнюю копию этого объекта из очереди. Металлолом списывается при начале каждого объекта. Только одиночная игра.~Escolher um item enquanto o seu Reciclador ou uma Fбbrica estб ocupado adiciona-o a uma fila (atй 10) que constrуi um apуs o outro. Shift+escolha remove a ъltima cуpia desse item na fila. A sucata й cobrada quando cada item comeзa. Apenas um jogador.
 openshim_opt:UnitLoadouts:label~Unit Loadouts~~~~~~
@@ -618,6 +630,11 @@ openshim_value:All teams~All teams~Toutes йquipes~Alle Teams~Todos equipos~Tutti
 openshim_value:AI teams only~AI teams only~Йquipes IA~Nur KI-Teams~Solo equipos IA~Solo team IA~Только ИИ~Sу times de IA
 openshim_value:Key + Shift Menu~Key + Shift Menu~Touche + menu Shift~Taste + Shift-Menь~Tecla + menъ Shift~Tasto + Menu Maiusc~Клавиша + меню Shift~Tecla + Menu Shift
 openshim_value:Key Only~Key Only~Touche seule~Nur Taste~Solo tecla~Solo Tasto~Только клавиша~Sу Tecla
+openshim_value:Wedge~Wedge~~~~~~
+openshim_value:Line~Line~~~~~~
+openshim_value:Box~Box~~~~~~
+openshim_value:Column~Column~~~~~~
+openshim_value:Echelon~Echelon~~~~~~
 openshim_value:Enemy teams only~Enemy teams only~Йquipes ennemies~Nur Feind-Teams~Solo enemigos~Solo team nemici~Только враги~Sу times inimigos
 openshim_value:My team only~My team only~Mon йquipe~Nur mein Team~Solo mi equipo~Solo il mio team~Только моя команда~Sу meu time
 openshim_value:0.5x~0.5x~~~~~~
@@ -942,6 +959,8 @@ openshim_ui:net_map_ready~Map: Ready~~~~~~
 openshim_ui:net_map_unknown~Map: -~~~~~~
 openshim_ui:net_map_downloading~Map: Downloading %s~~~~~~
 openshim_ui:net_map_missing~Map: Missing~~~~~~
+openshim_ui:rts_order_queue_prefix~Queue~File~Reihe~Cola~Coda~В очередь~Fila
+openshim_ui:rts_attack_move_label~Attack-Move~~~~~~
 openshim_ui:mapfilter_favorites~Favorites~~~~~~
 openshim_ui:mapfilter_5plus_players~5+ Players~5+ joueurs~5+ Spieler~5+ jugadores~5+ giocatori~5+ игроков~5+ jogadores
 openshim_ui:mapfilter_stock_maps~Stock Maps~Cartes d'origine~Standardkarten~Mapas originales~Mappe originali~Стандартные карты~Mapas originais
@@ -987,7 +1006,6 @@ openshim_ui:mru_undeploy_label~Undeploy~Replier~Abbauen~Replegar~Ritira~Свернуть
 openshim_ui:mru_deploy_label~Deploy~Dйployer~Aufbauen~Desplegar~Schiera~Развернуть~Implantar
 openshim_ui:rts_build_at_nav_label~Build at Nav~Construire au nav~Am Nav. bauen~Edificar en punto~Costruisci a nav~Строить у маяка~Construir no nav
 openshim_ui:rts_hold_label~Hold~Tenir~Halten~Mantener~Mantieni~Стоять~Manter
-openshim_ui:rts_order_queue_prefix~Queue~File~Reihe~Cola~Coda~В очередь~Fila
 openshim_ui:rts_range_label_artillery~ARTILLERY RANGE~~~~~~
 openshim_ui:rts_range_label_weapon~WEAPON RANGE~~~~~~
 openshim_ui:rts_range_label_radar~RADAR RANGE~~~~~~

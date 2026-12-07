@@ -416,6 +416,10 @@ openshim_add_test(bzn_save_path_tests STD 20 SOURCES
     bzn_save_path_tests.cpp
 )
 
+openshim_add_test(modern_rts_ai_tests STD 20 SOURCES
+    modern_rts_ai_tests.cpp
+)
+
 if(WIN32 AND MSVC)
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         openshim_add_test(hook_engine_thread_snapshot_tests STD 20 SOURCES

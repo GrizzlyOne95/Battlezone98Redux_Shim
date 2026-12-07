@@ -829,4 +829,12 @@ namespace BZROpenShim
             LogShimA(LogLevel::Info, kComponent,
                      "[Borderless] armed: DX11 fullscreen will be a borderless, non-topmost window over its monitor");
     }
+
+    bool IsDxgiBorderlessManagedSwapChain(void* swapChain)
+    {
+        if (!swapChain || !g_Armed)
+            return false;
+        std::lock_guard<std::mutex> lock(g_StateMutex);
+        return swapChain == g_Chain;
+    }
 }

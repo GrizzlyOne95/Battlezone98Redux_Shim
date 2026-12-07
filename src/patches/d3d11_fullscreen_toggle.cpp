@@ -55,10 +55,29 @@
 // resync also needs the _resizeSwapChainBuffers export; without them the
 // wrapper always calls setFullscreen twice and does not resync.
 //
+// Resolution persistence across Alt-Tab:
+//   1. D3D11RenderWindowHwnd::setFullscreen never updates mDesiredWidth (+0x154)
+//      or mDesiredHeight (+0x158), which stay at the startup resolution; any
+//      later _finishSwitchingFullscreen in windowed mode snaps the window back
+//      to mDesiredWidth/mDesiredHeight.
+//   2. RenderSystem_Direct3D11 never calls IDXGISwapChain::ResizeTarget. On
+//      exclusive fullscreen, Options > Apply only resizes the HWND and back
+//      buffers via ResizeBuffers; DXGI keeps the swap chain's startup target
+//      mode. After Alt-Tab drops exclusive fullscreen and focus returns,
+//      _finishSwitchingFullscreen calls SetFullscreenState(TRUE, NULL), which
+//      restores the stale startup mode and triggers WM_SIZE -> ResizeBuffers
+//      back to the startup resolution.
+// Fix: in HookSetFullscreen on the known renderer layout, update
+// mDesiredWidth/mDesiredHeight to the requested size and, for exclusive
+// fullscreen (when dxgi_flip_model is not managing the chain as borderless),
+// call IDXGISwapChain::ResizeTarget with the new width/height while preserving
+// mIsFullScreen and stored desc.Windowed across any WM_SIZE it dispatches.
+//
 // Kill switch: OPENSHIM_DISABLE_D3D11_FULLSCREEN_FIX=1 (stock behaviour).
 #include "bool_token.h"
 #include "com_vtable_patch.h"
 #include "d3d11_fullscreen_toggle.h"
+#include "dxgi_flip_model.h"
 #include "iat_patch.h"
 #include "shim_log.h"
 
@@ -89,6 +108,8 @@ namespace BZROpenShim
         constexpr size_t kOffsetSwapChain = 0xd8;      // IDXGISwapChain*
         constexpr size_t kOffsetDescWindowed = 0x10c;  // stored DXGI_SWAP_CHAIN_DESC.Windowed
         constexpr size_t kOffsetHwnd = 0x148;          // HWND
+        constexpr size_t kOffsetDesiredWidth = 0x154;  // unsigned mDesiredWidth
+        constexpr size_t kOffsetDesiredHeight = 0x158; // unsigned mDesiredHeight
 
         // __thiscall as __fastcall: ecx = this, edx unused, callee pops the rest.
         using FnSetFullscreen = void(__fastcall*)(void* self, void* edx, bool fullScreen, unsigned width,
@@ -165,12 +186,54 @@ namespace BZROpenShim
                               desc.BufferDesc.Width, desc.BufferDesc.Height, clientW, clientH);
         }
 
+        // Update DXGI's swap-chain fullscreen target mode so Alt-Tab out and
+        // back in restores the applied resolution instead of the startup mode.
+        void SyncFullscreenTarget(void* self, unsigned width, unsigned height)
+        {
+            if (width == 0 || height == 0)
+                return;
+            HWND hwnd = Field<HWND>(self, kOffsetHwnd);
+            auto* chain = Field<IDXGISwapChain*>(self, kOffsetSwapChain);
+            if (!chain || !hwnd || !IsWindow(hwnd) || IsIconic(hwnd))
+                return;
+            if (IsDxgiBorderlessManagedSwapChain(chain))
+                return;
+            DXGI_SWAP_CHAIN_DESC desc = {};
+            if (FAILED(chain->GetDesc(&desc)))
+                return;
+            DXGI_MODE_DESC targetMode = desc.BufferDesc;
+            targetMode.Width = width;
+            targetMode.Height = height;
+            targetMode.RefreshRate.Numerator = 0;
+            targetMode.RefreshRate.Denominator = 0;
+            targetMode.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
+            targetMode.Scaling = DXGI_MODE_SCALING_UNSPECIFIED;
+            // ResizeTarget can dispatch WM_SIZE -> _resizeSwapChainBuffers,
+            // which overwrites mIsFullScreen and stored desc.Windowed from
+            // GetDesc(). Preserve what setFullscreen left.
+            const bool isFullScreen = Field<bool>(self, kOffsetIsFullScreen);
+            const BOOL descWindowed = Field<BOOL>(self, kOffsetDescWindowed);
+            const HRESULT hr = chain->ResizeTarget(&targetMode);
+            Field<bool>(self, kOffsetIsFullScreen) = isFullScreen;
+            Field<BOOL>(self, kOffsetDescWindowed) = descWindowed;
+            LogShimA(SUCCEEDED(hr) ? LogLevel::Info : LogLevel::Warn, kComponent,
+                     "[DX11 Fullscreen] ResizeTarget(%ux%u) -> 0x%08lX",
+                     width, height, static_cast<unsigned long>(hr));
+        }
+
         void __fastcall HookSetFullscreen(void* self, void* edx, bool fullScreen, unsigned width, unsigned height)
         {
             g_RealSetFullscreen(self, edx, fullScreen, width, height);
             const bool repeated = !g_LayoutKnown || Field<bool>(self, kOffsetIsFullScreen) != fullScreen;
             if (repeated)
                 g_RealSetFullscreen(self, edx, fullScreen, width, height);
+            if (g_LayoutKnown && width > 0 && height > 0)
+            {
+                Field<unsigned>(self, kOffsetDesiredWidth) = width;
+                Field<unsigned>(self, kOffsetDesiredHeight) = height;
+                if (fullScreen)
+                    SyncFullscreenTarget(self, width, height);
+            }
             LogShimA(LogLevel::Info, kComponent, "[DX11 Fullscreen] setFullscreen(%s, %ux%u) applied %s",
                      fullScreen ? "fullscreen" : "windowed", width, height, repeated ? "twice" : "once");
             ResyncBuffers(self);
