@@ -2,6 +2,16 @@
 
 uniform mat4 wvpMat;
 uniform mat4 worldViewMat;
+uniform vec4 ogWaveRect0;
+uniform vec4 ogWaveRect1;
+uniform vec4 ogWaveRect2;
+uniform vec4 ogWaveRect3;
+uniform vec4 ogWaveRect4;
+uniform vec4 ogWaveRect5;
+uniform vec4 ogWaveRect6;
+uniform vec4 ogWaveRect7;
+uniform vec4 ogWaveConfig;
+uniform float ogWaveTime;
 #if defined(SHADOWRECEIVER)
 uniform mat4 texWorldViewProj1;
 #if defined(PSSM_ENABLED)
@@ -70,6 +80,22 @@ void main()
 	vec4 iColor = colour.bgra;
 	float heightOffset = uv1;
 	iPosition.y = heightOffset;
+	if (ogWaveConfig.x > 0.5)
+	{
+		bool inWave =
+			(iTexCoord.x >= ogWaveRect0.x && iTexCoord.x <= ogWaveRect0.z && iTexCoord.y >= ogWaveRect0.y && iTexCoord.y <= ogWaveRect0.w) ||
+			(iTexCoord.x >= ogWaveRect1.x && iTexCoord.x <= ogWaveRect1.z && iTexCoord.y >= ogWaveRect1.y && iTexCoord.y <= ogWaveRect1.w) ||
+			(iTexCoord.x >= ogWaveRect2.x && iTexCoord.x <= ogWaveRect2.z && iTexCoord.y >= ogWaveRect2.y && iTexCoord.y <= ogWaveRect2.w) ||
+			(iTexCoord.x >= ogWaveRect3.x && iTexCoord.x <= ogWaveRect3.z && iTexCoord.y >= ogWaveRect3.y && iTexCoord.y <= ogWaveRect3.w) ||
+			(iTexCoord.x >= ogWaveRect4.x && iTexCoord.x <= ogWaveRect4.z && iTexCoord.y >= ogWaveRect4.y && iTexCoord.y <= ogWaveRect4.w) ||
+			(iTexCoord.x >= ogWaveRect5.x && iTexCoord.x <= ogWaveRect5.z && iTexCoord.y >= ogWaveRect5.y && iTexCoord.y <= ogWaveRect5.w) ||
+			(iTexCoord.x >= ogWaveRect6.x && iTexCoord.x <= ogWaveRect6.z && iTexCoord.y >= ogWaveRect6.y && iTexCoord.y <= ogWaveRect6.w) ||
+			(iTexCoord.x >= ogWaveRect7.x && iTexCoord.x <= ogWaveRect7.z && iTexCoord.y >= ogWaveRect7.y && iTexCoord.y <= ogWaveRect7.w);
+		if (inWave)
+		{
+			iPosition.y += sin(iPosition.x * 0.15707963 + ogWaveTime * 0.9817477) * ogWaveConfig.y;
+		}
+	}
 
 	gl_Position = wvpMat * iPosition;
 	vTexCoord = iTexCoord;

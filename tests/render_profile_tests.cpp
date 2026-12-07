@@ -342,6 +342,60 @@ void TestStableAbiRoundTrip()
     ExpectEq(Abi::kRequestStatusUnsupportedBuild, 3u, "unsupported-build frozen");
 }
 
+void TestParseTrnFogBreak()
+{
+    std::printf("TestParseTrnFogBreak\n");
+    auto nearEq = [](float a, float b) {
+        const float d = a - b;
+        return d > -1e-4f && d < 1e-4f;
+    };
+    Check(nearEq(ParseTrnFogBreak(""), 0.50f), "empty defaults to 0.50");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=30\n"), 0.30f), "venus 30 -> 0.30");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\r\n  fogbreak = 60 ; moon\r\n"), 0.60f), "case-insensitive + comment");
+    Check(nearEq(ParseTrnFogBreak("[Other]\nFogBreak=20\n[NormalView]\nFogStart=100\n"), 0.50f), "ignores other sections");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=0\n"), 0.01f), "clamps low to 0.01");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=100\n"), 0.99f), "clamps high to 0.99");
+    Check(nearEq(ParseTrnFogBreak("[NormalView]\nFogBreak=-15\n"), 0.01f), "negative clamps to 0.01");
+
+    const char* kIoTrn =
+        "[NormalView]\n"
+        "FogBreak=50\n"
+        "ShadowLuma=35\n"
+        "GroundFogTop=40\n"
+        "GroundFogBottom=10\n"
+        "GroundFogStart=55\n"
+        "wave=1\n"
+        "[TextureType1] Lava Pool\n"
+        "FlatColor= 96\n"
+        "SolidA0 = io11sA0.map\n"
+        "SolidA1 = io11sA1.map\n"
+        "CapTo0_A0 = io10cA0.map\n";
+    const LegacyTrnVisuals v = ParseLegacyTrnVisuals(kIoTrn);
+    Check(nearEq(v.fogBreak, 0.50f), "io fogBreak 0.50");
+    Check(nearEq(v.shadowLuma, 0.35f), "shadowLuma 35 -> 0.35");
+    Check(v.groundFogEnabled, "groundFog enabled when top > bottom > 0");
+    Check(nearEq(v.groundFogTop, 40.0f) && nearEq(v.groundFogBottom, 10.0f) && nearEq(v.groundFogStart, 55.0f),
+          "groundFog bounds parsed");
+    Check(v.waveCategory == 1, "wave=1 parsed");
+    Check(v.waveTileCount == 2, "only Solid* tiles collected from [TextureType1] Lava Pool");
+
+    const char* kIoCsv =
+        "IO00SA0.MAP,0.0,0.0,0.125,0.125\r\n"
+        "IO11SA0.MAP,0.25,0.125,0.125,0.125\r\n"
+        "IO11SA1.MAP,0.375,0.125,0.125,0.125\r\n"
+        "IO10CA0.MAP,0.5,0.125,0.125,0.125\r\n";
+    AtlasUvRect rects[8] = {};
+    const size_t matched = MatchWaveAtlasRects(v, kIoCsv, rects, 8);
+    Check(matched == 2, "matched 2 solid wave tiles in atlas csv");
+    Check(rects[0].uMin < 0.25f && rects[0].uMax > 0.375f, "rect 0 spans [0.25, 0.375]");
+    Check(rects[1].uMin < 0.375f && rects[1].uMax > 0.500f, "rect 1 spans [0.375, 0.500]");
+
+    const LegacyTrnVisuals stockZero = ParseLegacyTrnVisuals("[NormalView]\nShadowLuma=0\nGroundFogTop=0\n");
+    Check(nearEq(stockZero.shadowLuma, 0.0f), "ShadowLuma=0 keeps carAmbient fallback sentinel");
+    Check(!stockZero.groundFogEnabled, "GroundFogTop=0 disables ground fog");
+    Check(stockZero.waveCategory == -1, "missing Wave defaults to -1");
+}
+
 int main()
 {
     TestCleanReduxBaseline();
@@ -358,6 +412,7 @@ int main()
     TestSchemePolicyMapping();
     TestViewportReapplyFailsOpen();
     TestStableAbiRoundTrip();
+    TestParseTrnFogBreak();
 
     if (OpenShimTest::FailureCount() != 0)
     {

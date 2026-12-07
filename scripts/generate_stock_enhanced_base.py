@@ -10,9 +10,8 @@ Enhanced resources are ready, to the files written here
 (src/patches/ogre_script_import_cache.cpp).
 
 Each output is the stock base verbatim plus:
-  - the `en-*` techniques of Campaign Reimagined's CR_BZBase /
-    CR_BZBaseCockpit / CR_BZTerrainBase, which are already qualified against
-    OpenShim's OSE_* programs;
+  - the `en-*` and `og-*` techniques of Campaign Reimagined's CR_BZBase /
+    CR_BZBaseCockpit / CR_BZTerrainBase, retargeted to OpenShim's OSE_* programs;
   - the abstract passes those techniques use, renamed BZPassScheme* ->
     OSEPassScheme* (BZTerrainPassScheme* -> OSETerrainPassScheme*) so they do
     not collide with the stock passes of the same file.
@@ -20,15 +19,11 @@ CR's image-based-lighting fragment overrides are CR programs. Object ones
 (CR_BaseIBL*) become OpenShim's OSE_BaseIBL* twins and keep their IBL texture
 units, so stock objects get the static and per-planet IBL without CR. Terrain
 ones (CR_TerrainIBL*) become the plain OSE_TerrainEN* fragment of the same
-tier and their IBL texture units are dropped. Non-`en-*` techniques stay stock, so Classic,
-Redux, Retro and glow rendering are unchanged.
+tier and their IBL texture units are dropped. CR's `CR_ShimOrStock_*` aliases
+retarget directly to `OSE_*`. Stock schemes and glow rendering are unchanged.
 The OSE_BaseIBLHigh* passes also get a `teamMap` texture unit right after
 brdfLut, bound to the neutral openshim_team_off.dds; single-player player paint
 (src/patches/sp_player_paint.cpp) swaps it on the player ship's clone only.
-
-The checked-in imports are generated from Campaign Reimagined commit bc1487ac
-(Materials/CR_BZBase.material and CR_BZTerrainBase.material); later CR
-materials use CR_ShimOrStock_* programs this script does not map yet.
 
 The outputs use a `.import` extension so no resource group parses them as
 scripts: they are only ever read through the redirected import, which keeps the
@@ -72,6 +67,7 @@ TARGETS = [
 IBL_FRAGMENTS = [
     (re.compile(r"\bCR_BaseIBLHigh(PSSM|Shadow|NoShadow)_fragment\b"), r"OSE_BaseIBLHigh\1_fragment"),
     (re.compile(r"\bCR_TerrainIBLHigh(PSSM|Shadow|NoShadow)_fragment\b"), r"OSE_TerrainENHigh\1_fragment"),
+    (re.compile(r"\bCR_ShimOrStock_(\w+)\b"), r"OSE_\1"),
 ]
 IBL_UNITS = ("irradianceMap", "prefilteredEnvMap", "brdfLut")
 
@@ -194,13 +190,15 @@ def default_emissive(block):
     return block
 
 
-def en_techniques(material_body):
+def profile_techniques(material_body):
     inner = material_body[material_body.index("{") + 1:material_body.rindex("}")]
     out = []
     for header, s, e in blocks(inner):
         block = inner[s:e]
         scheme = re.search(r"^\s*scheme\s+(\S+)", strip_comments(block), re.M)
-        if header == "technique" and scheme and scheme.group(1).startswith("en-"):
+        if header == "technique" and scheme and (
+            scheme.group(1).startswith("en-") or scheme.group(1).startswith("og-")
+        ):
             out.append(block)
     return out
 
@@ -234,13 +232,13 @@ def generate(target, stock_dir, cr_dir, programs):
     cr = load(cr_path)
     pass_re = re.compile(r"\b" + target["pass_from"] + r"(\w+)")
 
-    # en-* techniques per stock material, retargeted.
+    # en-* and og-* techniques per stock material, retargeted.
     additions = {}
     used_passes = set()
     for stock_material, cr_material in target["materials"].items():
         s, e = find_block(cr, "material " + cr_material)
         techniques = []
-        for technique in en_techniques(cr[s:e]):
+        for technique in profile_techniques(cr[s:e]):
             technique = re.sub(r"//[^\n]*\n", "", technique)
             for pattern, replacement in IBL_FRAGMENTS:
                 technique = pattern.sub(replacement, technique)
@@ -252,7 +250,7 @@ def generate(target, stock_dir, cr_dir, programs):
             technique = pass_re.sub(target["pass_to"] + r"\1", technique)
             techniques.append(technique)
         if not techniques:
-            raise ValueError(f"{cr_path.name}: material {cr_material} has no en-* techniques")
+            raise ValueError(f"{cr_path.name}: material {cr_material} has no en-*/og-* techniques")
         additions[stock_material] = techniques
 
     # The abstract passes those techniques use, renamed.
@@ -260,10 +258,12 @@ def generate(target, stock_dir, cr_dir, programs):
     for name in sorted(used_passes):
         s, e = find_block(cr, "abstract pass " + name)
         block = re.sub(r"//[^\n]*\n", "", cr[s:e])
+        for pattern, replacement in IBL_FRAGMENTS:
+            block = pattern.sub(replacement, block)
         # The OSE PSSM v2 shaders compare depth by hand through an ordinary
         # SamplerState, so CR's hardware-comparison sampler state is dropped.
         block = re.sub(r"^[ \t]*compare_(?:test|func)\b[^\n]*\n", "", block, flags=re.M)
-        if target.get("default_emissive"):
+        if target.get("default_emissive") and "OG" not in name:
             block = default_emissive(block)
         passes.append(pass_re.sub(target["pass_to"] + r"\1", block, count=1))
 
@@ -279,21 +279,21 @@ def generate(target, stock_dir, cr_dir, programs):
         glow_at = glow_technique_offset(out, s, e)
         joined = "\n\n\t".join(t.strip("\n").lstrip() for t in additions[material])
         if glow_at is not None:
-            insert = "\t// ---- OpenShim Enhanced (en-*) techniques ----\n\n\t" + joined + "\n\n"
+            insert = "\t// ---- OpenShim Enhanced (en-*) & Retro (og-*) techniques ----\n\n\t" + joined + "\n\n"
             out = out[:glow_at] + insert + out[glow_at:]
         else:
             close = out.rindex("}", s, e)
-            insert = "\n\t// ---- OpenShim Enhanced (en-*) techniques ----\n\n\t" + joined + "\n"
+            insert = "\n\t// ---- OpenShim Enhanced (en-*) & Retro (og-*) techniques ----\n\n\t" + joined + "\n"
             out = out[:close] + insert + out[close:]
     first_material = min(s for (s, _), _ in spans)
     out = (out[:first_material]
-           + "// ---- OpenShim Enhanced abstract passes ----\n\n"
+           + "// ---- OpenShim Enhanced & Retro abstract passes ----\n\n"
            + "\n\n".join(passes) + "\n\n"
            + out[first_material:])
 
     header = (
         "// GENERATED by scripts/generate_stock_enhanced_base.py -- do not edit.\n"
-        f"// Stock Redux {target['stock']} with the en-* techniques of Campaign\n"
+        f"// Stock Redux {target['stock']} with the en-* and og-* techniques of Campaign\n"
         f"// Reimagined's {target['cr']}, retargeted to OpenShim OSE_* programs.\n"
         f"// Loaded only through the redirected `import * from \"{target['stock']}\"`.\n\n"
     )
