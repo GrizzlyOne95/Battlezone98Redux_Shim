@@ -288,6 +288,8 @@
     <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
+    <ClCompile Include="src\patches\tro_campaign_ui.cpp" />
+    <ClCompile Include="src\patches\cloak_sound.cpp" />
     <ClCompile Include="src\patches\never_activate.cpp" />
     <ClCompile Include="src\patches\window_unclamp.cpp" />
     <ClCompile Include="src\patches\unfocused_mouse_release.cpp" />

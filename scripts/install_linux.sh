@@ -60,7 +60,7 @@ MANIFEST_SRC=""
 # UI files OpenShim ships (resources/ui/custom_widgets), installed to openshim/ui.
 UI_TILES=(uiline.png uiplate.png uibtn.png uibtnhv.png osh_career_center.png osh_prelobby_center.png osh_lan_center.png osh_bans_center.png osh_database_center.png
     osh_options_center.png osh_hub_center.png osh_category_center.png osh_tile_hv.png osh_tile_ck.png osh_value_hv.png osh_value_ck.png
-    osh_keys_center.png osh_key_hv.png osh_key_ck.png osh_tool_hv.png osh_tool_ck.png osh_preview_white.png osh_reticle_center.png osh_menu_theme_center.png odyssey.ogv)
+    osh_keys_center.png osh_key_hv.png osh_key_ck.png osh_tool_hv.png osh_tool_ck.png osh_preview_white.png osh_reticle_center.png osh_menu_theme_center.png osh_bd_win.png osh_bd_fail.png osh_ch_fail.png odyssey.ogv)
 
 usage() {
     cat <<EOF

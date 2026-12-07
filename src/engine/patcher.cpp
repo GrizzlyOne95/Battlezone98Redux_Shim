@@ -3,6 +3,8 @@
 #include "patcher.h"
 #include "planet_video.h"
 #include "tro_menu_movie.h"
+#include "tro_campaign_ui.h"
+#include "cloak_sound.h"
 #include "campaign_manifest_id.h"
 #include "hook_engine.h"
 #include "patch_config_parse.h"
@@ -1230,6 +1232,26 @@ namespace BZROpenShim
             else if (p.name.rfind("TRO Banner Mode Refresh ", 0) == 0) {
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
                     PrepareTroModeRefreshHook(p.address - 1)));
+            }
+            else if (p.name == "Craft Cloak PlaySound") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareCloakSoundHook(p.address - 1, true)));
+            }
+            else if (p.name == "Craft Decloak PlaySound") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareCloakSoundHook(p.address - 1, false)));
+            }
+            else if (p.name == "TRO Mission Success Image") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareTroCampaignUiHook(p.address - 1, TroUiScreen::MissionSuccess)));
+            }
+            else if (p.name == "TRO Mission Failed Image") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareTroCampaignUiHook(p.address - 1, TroUiScreen::MissionFailed)));
+            }
+            else if (p.name == "TRO Mission Briefing Image") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareTroCampaignUiHook(p.address - 1, TroUiScreen::MissionBriefing)));
             }
             else if (p.name == "Custom Planet Video Playback") {
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
