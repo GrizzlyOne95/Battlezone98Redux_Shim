@@ -804,7 +804,7 @@ namespace BZROpenShim
         g_variant = ReadVariant();
         if (g_failed.load(std::memory_order_acquire))
             return;
-        if (Hooks::ReadLocalPlayerNetIdValue() != 0)
+        if (!Hooks::IsSinglePlayerSession())
         {
             Decide(kDecisionMission, "[PAINT] network game: player paint off (co-op keeps its own team paint)");
             return;

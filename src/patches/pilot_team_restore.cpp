@@ -239,7 +239,7 @@ namespace BZROpenShim
             InitializePilotTeamRestoreConfig();
 
             const bool wantActive =
-                g_PilotTeamRestoreEnabled && ReadLocalPlayerNetIdValue() == 0;
+                g_PilotTeamRestoreEnabled && IsSinglePlayerSession();
             if (!wantActive)
             {
                 if (g_PilotTeamRestoreRuntimeActive)

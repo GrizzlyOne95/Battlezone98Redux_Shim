@@ -455,7 +455,7 @@ namespace BZROpenShim
         // patterns and does no float work.
         static void DecideUnitTurbo(void* object)
         {
-            const bool singlePlayer = ReadLocalPlayerNetIdValue() == 0;
+            const bool singlePlayer = IsSinglePlayerSession();
             uint32_t handle = 0;
             bool hasOverride = false;
             bool overrideValue = false;
@@ -579,7 +579,7 @@ namespace BZROpenShim
         // id. Called from the MP-gate tick, the bridge and options apply.
         void RefreshGlobalTurboPatchState()
         {
-            const bool singlePlayer = ReadLocalPlayerNetIdValue() == 0;
+            const bool singlePlayer = IsSinglePlayerSession();
             const bool anyOverride = !g_UnitTurboOverrides.empty();
             const bool wantsAnything =
                 singlePlayer && (g_GlobalTurboMode != Mode::Off || anyOverride);

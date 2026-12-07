@@ -256,14 +256,14 @@ namespace BZROpenShim
 
         void RefreshTurretAimPitchState()
         {
-            const bool active = g_TurretAimPitchEnabled && ReadLocalPlayerNetIdValue() == 0;
+            const bool active = g_TurretAimPitchEnabled && IsSinglePlayerSession();
             g_TurretAimPitchMultiplier = active ? g_TurretAimPitchMultiplierEnhanced : 0.5f;
         }
 
         void RefreshAiOdfGameplayTuningState()
         {
             g_AiOdfGameplayTuningActive =
-                g_AiOdfGameplayTuningEnabled && ReadLocalPlayerNetIdValue() == 0;
+                g_AiOdfGameplayTuningEnabled && IsSinglePlayerSession();
         }
 
         static void RevertAiOdfGameplayTuningToBaseline()

@@ -801,7 +801,7 @@ namespace BZROpenShim
         // only because the target pass then wrote nothing.
         static void ApplySelectedConvergence(void* craft)
         {
-            if (ReadLocalPlayerNetIdValue() != 0)
+            if (!IsSinglePlayerSession())
                 return;
 
             if (g_ShotConvergenceEnabled)
@@ -982,7 +982,7 @@ namespace BZROpenShim
 
         void RefreshShotConvergencePatchState()
         {
-            const bool singlePlayer = ReadLocalPlayerNetIdValue() == 0;
+            const bool singlePlayer = IsSinglePlayerSession();
             const bool wantConvergenceWrapper =
                 singlePlayer &&
                 (g_ShotConvergenceEnabled || g_PlayerReticleShotConvergenceEnabled);
@@ -1231,7 +1231,7 @@ namespace BZROpenShim
 
         void RefreshSmartReticleRangeState()
         {
-            const bool networkGame = ReadLocalPlayerNetIdValue() != 0;
+            const bool networkGame = !IsSinglePlayerSession();
             float desired = kSmartReticleRangeStock;
             bool claimRange = false;
 
