@@ -273,6 +273,20 @@ namespace
         Check(Mapped(ini, "OPENSHIM_DISABLE_MISSION_LIST_WHEEL_SCROLL") == "0",
               "MissionListWheelScroll = 1 reads as DISABLE=0");
 
+        // ControllerUi: opt-in switch with direct and inverted env names.
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_UI") == "<none>",
+              "unset ControllerUi keeps the code default");
+        ini.Set("General", "ControllerUi", "1");
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_UI") == "1",
+              "ControllerUi = 1 reads as OPENSHIM_CONTROLLER_UI=1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROLLER_UI") == "0",
+              "ControllerUi = 1 reads as DISABLE=0");
+        ini.Set("General", "ControllerUi", "0");
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_UI") == "0",
+              "ControllerUi = 0 reads as OPENSHIM_CONTROLLER_UI=0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROLLER_UI") == "1",
+              "ControllerUi = 0 reads as DISABLE=1");
+
         // PathBlockFaces: inverted switch, trace from [Diagnostics].
         Check(Mapped(ini, "OPENSHIM_DISABLE_PATH_BLOCK_FACES") == "<none>", "unset PathBlockFaces keeps the code default");
         ini.Set("General", "PathBlockFaces", "0");
