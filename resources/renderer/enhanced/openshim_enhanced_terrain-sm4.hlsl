@@ -1,4 +1,22 @@
 #include "openshim_surface_reactions.hlsl"
+
+// World position for the mod-driven surface layers (shape mask, snow, dust,
+// wash, rain, ice). The mod sends the camera position in simulation space
+// (surfaceCamera: x right, y up, z north), and its shape-mask and wash data
+// are simulation space too. Redux's Ogre world is recentred per map and
+// mirrors Z, so take the camera-relative offset (w = 0, no view translation),
+// mirror Z and add the camera. With no camera sent, keep the render-space
+// position. ose_surface_z gives the matching Z sign for directions.
+float3 ose_surface_world(float4x4 invView, float3 viewPos, float3 simCamera)
+{
+    if (any(simCamera != 0.0))
+    {
+        float3 r = mul(invView, float4(viewPos, 0.0)).xyz;
+        return float3(r.x, r.y, -r.z) + simCamera;
+    }
+    return mul(invView, float4(viewPos, 1.0)).xyz;
+}
+float ose_surface_z(float3 simCamera) { return any(simCamera != 0.0) ? -1.0 : 1.0; }
 // DX11 SM4 terrain shader path for the OpenShim canonical Enhanced renderer.
 // Enhanced mode uses the experimental legacy-compatible GGX direct-lighting model.
 // IBL_ENABLED layers static split-sum image-based lighting onto that DX11 path.
@@ -1870,7 +1888,7 @@ void terrain_fragment(
     worldOrigin = surfaceCamera.xyz;
     if (surfaceTerrain.x != 0.0)
     {
-        float3 shapeWorld = mul(inverseViewMatrix, float4(viewPos, 1.0)).xyz + worldOrigin;
+        float3 shapeWorld = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin);
         float2 shape = terrainShapeMap.Sample(terrainShapeSam,
             shapeWorld.xz * surfaceTerrain.xy + surfaceTerrain.zw).rg;
         terrainHollow = shape.x;
@@ -1880,7 +1898,7 @@ void terrain_fragment(
     float terrainWash = 0.0;
     if (surfaceWash0.w > 0.0)
     {
-        float2 washXZ = mul(inverseViewMatrix, float4(viewPos, 1.0)).xz + worldOrigin.xz;
+        float2 washXZ = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin).xz;
         float washEdge = ose_snow_noise(washXZ * 0.6) * 0.35;
         terrainWash = max(max(ose_wash(surfaceWash0, washXZ, washEdge), ose_wash(surfaceWash1, washXZ, washEdge)),
             max(max(ose_wash(surfaceWash2, washXZ, washEdge), ose_wash(surfaceWash3, washXZ, washEdge)),
@@ -1893,7 +1911,7 @@ void terrain_fragment(
     {
         float3 snowGeometric = safe_normalize(vViewNormal);
         float snowUp = mul(inverseViewMatrix, float4(lerp(snowGeometric, viewNormal, 0.5), 0.0)).y;
-        float3 snowWorld = mul(inverseViewMatrix, float4(viewPos, 1.0)).xyz + worldOrigin;
+        float3 snowWorld = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin);
         float snowNoise = ose_snow_noise(snowWorld.xz * 0.11);
         snowCover = ose_snow_cover(snowUp, snowNoise, surfaceSnow.x);
         // Wind piles snow into hollows and scours it off ridges.
@@ -1913,7 +1931,7 @@ void terrain_fragment(
         terrainWet = saturate(surfaceState.x) * (1.0 - snowCover);
         float3 rainGeometric = safe_normalize(vViewNormal);
         float rainUp = mul(inverseViewMatrix, float4(rainGeometric, 0.0)).y;
-        float3 rainWorld = mul(inverseViewMatrix, float4(viewPos, 1.0)).xyz + worldOrigin;
+        float3 rainWorld = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin);
         float rainNoise = ose_snow_noise(rainWorld.xz * 0.35);
         float rainFlat = smoothstep(0.9, 0.98, rainUp);
         float rainPool = 0.0;
@@ -1942,7 +1960,8 @@ void terrain_fragment(
             {
                 float2 ring = ose_rain_ring_layer(rainWorld.xz, surfaceRainTime, 0.8, 3200.0, 0.0)
                             + ose_rain_ring_layer(rainWorld.xz + 0.37, surfaceRainTime, 0.625, 2500.0, 17.0);
-                float3 ringWorld = float3(-ring.x, 0.0, -ring.y);
+                // The ring gradient is in the surface frame; back to render space.
+                float3 ringWorld = float3(-ring.x, 0.0, -ring.y * ose_surface_z(worldOrigin));
                 viewNormal = safe_normalize(viewNormal
                     + mul(ringWorld, (float3x3)inverseViewMatrix) * (terrainPuddle * rainNear));
             }
@@ -1952,7 +1971,7 @@ void terrain_fragment(
     // Dust drifts into the same hollows; the open ground keeps its own colour.
     if (surfaceDust.w > 0.002 && terrainHollow > 0.0)
     {
-        float3 dustWorld = mul(inverseViewMatrix, float4(viewPos, 1.0)).xyz + worldOrigin;
+        float3 dustWorld = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin);
         float dustNoise = ose_snow_noise(dustWorld.xz * 0.15);
         dustCover = saturate(terrainHollow * 1.3 - terrainRidge) * (0.55 + dustNoise * 0.45)
             * min(1.0, surfaceDust.w * 3.0) * 0.6 * (1.0 - snowCover);
@@ -1984,14 +2003,18 @@ void terrain_fragment(
         iceGloss = iceMask;
 #endif
         // Derivatives outside the iceMask branch: it diverges at ice edges.
-        float3 iceWorld = mul(inverseViewMatrix, float4(viewPos, 1.0)).xyz + worldOrigin;
+        float3 iceWorld = ose_surface_world(inverseViewMatrix, viewPos, worldOrigin);
         float footprint = length(fwidth(iceWorld.xz));
         if (iceMask > 0.0)
         {
             float3 iceV = mul(inverseViewMatrix, float4(normalize(-viewPos), 0.0)).xyz;
             float3 iceN = safe_normalize(mul(inverseViewMatrix, float4(iceGeometric, 0.0)).xyz);
-            iceLayers = ose_ice_depth_layers(iceWorld, iceV, iceN, surfaceSnow.w, footprint);
-            iceLineae = ose_ice_lineae(iceWorld.xz, iceN, footprint);
+            // The layers run in iceWorld's frame: mirror the directions with it.
+            float iceZ = ose_surface_z(worldOrigin);
+            float3 iceVs = float3(iceV.x, iceV.y, iceV.z * iceZ);
+            float3 iceNs = float3(iceN.x, iceN.y, iceN.z * iceZ);
+            iceLayers = ose_ice_depth_layers(iceWorld, iceVs, iceNs, surfaceSnow.w, footprint);
+            iceLineae = ose_ice_lineae(iceWorld.xz, iceNs, footprint);
 #if defined(OPENSHIM_PAINT_ICE) && OPENSHIM_PAINT_ICE
             // Refract into the ice (n = 1.31) and sample the ice layers one
             // depth down along that ray: the floor slides against the surface.
