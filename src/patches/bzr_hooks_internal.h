@@ -1877,6 +1877,8 @@ namespace BZROpenShim
         extern bool g_HalfRateFarShadowsEnabled;
         extern bool g_SkipDebrisShadowsEnabled;
         extern bool g_SkipNonEmissiveGlowEnabled;
+        void NoteRenderSyncGuardInstalled();
+        void UpdateEntityGlowVisibilityFlagAfterRenderSync(void* entity);
         void ResetAnimationRateLodTracker();
         void InstallEntityFrustumCullingIfEnabled();
 
