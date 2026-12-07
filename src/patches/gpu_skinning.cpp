@@ -2253,11 +2253,17 @@ namespace BZROpenShim
             return EnvFlagEnabled("OPENSHIM_GPU_SKINNING");
         }
 
+        // Default ON when GpuSkinning is on. An explicit ini value wins;
+        // otherwise a set OPENSHIM_GPU_INSTANCING (0 or 1) decides, so A/B
+        // scripts keep working.
         bool ReadInstancingSetting()
         {
-            bool enabled = false;
+            bool enabled = true;
             if (TryGetUserConfigBool("Experimental", "GpuInstancing", enabled))
                 return enabled;
+            char value[16] = {};
+            if (GetEnvironmentVariableA("OPENSHIM_GPU_INSTANCING", value, sizeof(value)) == 0)
+                return true;
             return EnvFlagEnabled("OPENSHIM_GPU_INSTANCING");
         }
     }

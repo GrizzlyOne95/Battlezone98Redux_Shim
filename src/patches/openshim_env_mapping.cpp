@@ -164,6 +164,8 @@ namespace
             return TryReadMappedBool(ini, "Experimental", "GpuSkinning", false, out);
         if (Equals(name, "OPENSHIM_GPU_INSTANCING"))
             return TryReadMappedBool(ini, "Experimental", "GpuInstancing", false, out);
+        if (Equals(name, "OPENSHIM_AI_LAZY_NEAREST"))
+            return TryReadMappedBool(ini, "Fixes", "AttackTaskLazyNearest", false, out);
         if (Equals(name, "OPENSHIM_DISABLE_PRECISE_TIMESTEP"))
             return TryReadMappedBool(ini, "Fixes", "PreciseTimestep", true, out);
         if (Equals(name, "OPENSHIM_MOUSE_EVERY_FRAME"))
@@ -176,6 +178,8 @@ namespace
             return TryReadMappedBool(ini, "Fixes", "StockLogThrottle", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_REFILL_CATCHUP"))
             return TryReadMappedBool(ini, "Fixes", "MusicRefillCatchUp", true, out);
+        if (Equals(name, "OPENSHIM_DISABLE_SOUND_BURST_COALESCE"))
+            return TryReadMappedBool(ini, "Fixes", "SoundBurstCoalesce", true, out);
 
         // Working runtime features use positive INI keys; legacy DISABLE_*
         // environment names are inverted here so old call-site semantics remain
