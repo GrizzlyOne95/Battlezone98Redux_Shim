@@ -259,12 +259,15 @@ void TestCheckedInStockBase()
     Check(glow && secondary && enHigh && !other, "keeps glow, low-noshadow, en-high; nothing else tiered");
 
     // The Enhanced base shader scales the emissive map by the pass emissive, so a pass without
-    // `emissive 1 1 1` renders its emissive map black.
+    // `emissive 1 1 1` renders its emissive map black. The OG (retro) passes are exempt: their
+    // shaders undefine EMISSIVEMAP_ENABLED under OG_RETRO_MODE and add no emissive term.
     const std::string text = ss.str();
     const std::string marker = "abstract pass OSEPassScheme";
     size_t blocks = 0;
     for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + 1))
     {
+        if (text.compare(at + marker.size(), 2, "OG") == 0)
+            continue;
         size_t end = std::min(text.find("abstract pass ", at + 1), text.find("\nmaterial ", at + 1));
         const std::string block = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
         bool hasEmissive = false;

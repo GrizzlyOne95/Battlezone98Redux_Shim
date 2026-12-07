@@ -60,6 +60,11 @@ namespace BZROpenShim
     void RecordTerrainWorldCodeFromAtlasPath(const std::string&) {}
     // .trn opens notify InteractiveFogWakes of per-map GroundFog=0 opt-outs.
     void FogWakeNotifyTrnOpened(const wchar_t*) {}
+    namespace RenderProfiles
+    {
+        void NotifyRetroTrnOpened(const wchar_t*) {}
+        void NotifyTerrainAtlasCsvText(std::string_view) {}
+    }
 }
 namespace BZROpenShim::UiPerf
 {
