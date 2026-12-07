@@ -8968,6 +8968,30 @@
       "identity": "FailMission, thiscall(AiMission*, float time, const char* des), ret 8: same body as SucceedMission 0x0045BE60 with failed=1 (the 6A 01), into AiMission::End 0x0045DAF0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md)."
     },
     {
+      "name": "SkirmishSetAiControl",
+      "address": "0x006A3780",
+      "expected": "55 8B EC 69 45 08 E0 01 00 00 8A 4D 0C 88 88",
+      "identity": "AI_SetControl(int team, bool on), cdecl, the native behind Lua SetAIControl (via 0x005CB280): stores the byte at 0x02CE9B18 + team*0x1E0 (the imul 0x1E0 / mov [eax+0x02CE9B18],cl in the guard) and creates nothing. DR_AI_Init 0x0068F7B0 creates the AI team object for each team whose byte is set; the MultSTMission constructor 0x0056EBF0 clears team 2 with SetAIControl(2,0), so the skirmish sets it again after construction. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
+    },
+    {
+      "name": "SkirmishSetPilot",
+      "address": "0x005CACB0",
+      "expected": "55 8B EC 51 8B 45 08 50 E8 03 5F 01 00 83 C4 04 89 45 FC",
+      "identity": "Native mission SetPilot(int team, int count), cdecl: Team::Get 0x005E0BC0 (the call rel32 in the guard is specific to this site), then the Team setter. BeginBuild 0x005AECB0 refuses a build when pilotCost exceeds the team pilots. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
+    },
+    {
+      "name": "SkirmishMissionLoad",
+      "address": "0x004F6870",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 8B 4D FC",
+      "identity": "The function MultSTMission vtable slot 1 (entry 0x00883AE4 of vtable 0x00883AE0) holds: thiscall(this, arg) ret 4, forwarding to the LuaMission load. RtimeClass::Load 0x005D7370 calls it right after building the mission object, before AI init (0x0045D4F0 -> 0x006A31E0). skirmish.cpp checks the slot still holds this address before redirecting it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
+    },
+    {
+      "name": "SkirmishMultStLoadSlot",
+      "address": "0x00883AE4",
+      "kind": "data",
+      "identity": "MultSTMission vtable 0x00883AE0 slot 1 entry (read-only data), holding SkirmishMissionLoad 0x004F6870. skirmish.cpp redirects this one entry, only with [Skirmish] Enabled = 1, to set the AI team control byte after the mission constructor and before AI init. Other vtables holding 0x004F6870 are untouched. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
+    },
+    {
       "name": "GameObjectSetVelocity",
       "address": "0x0046FB20",
       "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 05 2C 01 00 00 8B 4D 08 8B 11 89 10 8B 51 04 89",

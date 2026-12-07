@@ -59,6 +59,10 @@ namespace BZROpenShim
             using FnSetScrap = void (__cdecl*)(int, int);
             using FnSetAip = void (__cdecl*)(const char*, int);
             using FnEndMission = void (__thiscall*)(void*, float, const char*);
+            using FnSetAiControl = void (__cdecl*)(int, bool);
+            using FnSetPilot = void (__cdecl*)(int, int);
+            // MultSTMission vtable slot 1 (SkirmishMissionLoad), thiscall ret 4.
+            using FnMissionLoad = void (__thiscall*)(void*, void*);
 
             struct Config
             {
@@ -83,6 +87,10 @@ namespace BZROpenShim
             FnSetAip g_SetAip = nullptr;
             FnEndMission g_Succeed = nullptr;
             FnEndMission g_Fail = nullptr;
+            FnSetAiControl g_SetAiControl = nullptr;
+            FnSetPilot g_SetPilot = nullptr;
+            FnMissionLoad g_OrigMissionLoad = nullptr;
+            constexpr int kStartPilots = 10;
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
 
@@ -246,6 +254,16 @@ namespace BZROpenShim
                 }
             }
 
+            bool SafeSetPilot(int team, int count)
+            {
+                __try { g_SetPilot(team, count); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            // BeginBuild refuses a unit whose pilot cost exceeds the team's
+            // pilots (RE note 0b Q4); the stock networked Init gives pilots too.
+            bool SafePilotsBoth();
+
             bool SafeSetScrap(int team, int amount)
             {
                 __try { g_SetScrap(team, amount); return true; }
@@ -342,8 +360,11 @@ namespace BZROpenShim
 
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
                 const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
+                // After the Recyclers: scrap is clamped to the team's max
+                // scrap, which the Recycler's scrapHold raises (RE note 0b Q4).
                 const bool scrapOk = SafeSetScrap(kPlayerTeam, g_Config.startScrap) &&
-                                     SafeSetScrap(g_Config.aiTeam, g_Config.startScrap);
+                                     SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                                     SafePilotsBoth();
                 LogShimA(LogLevel::Info, kComponent,
                          "spawned: player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), %u spawn points",
                          g_Config.playerRecycler, static_cast<unsigned>(ownIdx), playerOk ? "ok" : "FAILED",
@@ -405,6 +426,57 @@ namespace BZROpenShim
                 if (!SafeEnd(won))
                     LogShimA(LogLevel::Warn, kComponent, "mission end call faulted");
                 g_Phase = Phase::Ended;
+            }
+
+            bool SafePilotsBoth()
+            {
+                return SafeSetPilot(kPlayerTeam, kStartPilots) && SafeSetPilot(g_Config.aiTeam, kStartPilots);
+            }
+
+            // MultSTMission vtable slot 1, after its constructor and before AI
+            // init (RtimeClass::Load). The constructor cleared team 2's AI
+            // control byte (SetAIControl(2,0)); without the byte DR_AI_Init
+            // creates no AI team and SetAIP does nothing (RE note 0b Q2-Q3).
+            void __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
+            {
+                g_OrigMissionLoad(self, arg);
+                if (!Hooks::IsSinglePlayerSession() || !IsStrategyMap())
+                    return;
+                __try
+                {
+                    g_SetAiControl(g_Config.aiTeam, true);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "SetAIControl(%d) faulted", g_Config.aiTeam);
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent, "AI control on for team %d before AI init", g_Config.aiTeam);
+            }
+
+            // Points MultSTMission's slot 1 at MissionLoadHook, after checking
+            // it still holds the stock function.
+            bool InstallLoadHook(uint32_t slot, uint32_t stockLoad)
+            {
+                uint32_t current = 0;
+                if (!HookEngine::ReadMemory(slot, &current, sizeof(current)) || current != stockLoad)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "MultSTMission load slot holds 0x%08X, not the stock function; off",
+                             current);
+                    return false;
+                }
+                g_OrigMissionLoad = reinterpret_cast<FnMissionLoad>(stockLoad);
+                const uint32_t hook = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&MissionLoadHook));
+                HookEngine::PatchDef def;
+                def.address = slot;
+                def.type = HookEngine::PatchType::DWORD;
+                def.name = "Skirmish MultSTMission Load Slot";
+                def.verified = true;
+                def.expected_original.assign(reinterpret_cast<const uint8_t*>(&current),
+                                             reinterpret_cast<const uint8_t*>(&current) + sizeof(current));
+                def.payload.assign(reinterpret_cast<const uint8_t*>(&hook),
+                                   reinterpret_cast<const uint8_t*>(&hook) + sizeof(hook));
+                return HookEngine::ApplyPatch(def);
             }
 
             void Step()
@@ -473,6 +545,7 @@ namespace BZROpenShim
                 return;
             }
             uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
+            uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0;
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectClassFindByName", &findClass },
                 { "AiMissionGetCurrent", &getMission },
@@ -481,6 +554,10 @@ namespace BZROpenShim
                 { "SkirmishSucceedMission", &succeed },
                 { "SkirmishFailMission", &fail },
                 { "QueuedLoadNameBuffer", &queuedName },
+                { "SkirmishSetAiControl", &setAiControl },
+                { "SkirmishSetPilot", &setPilot },
+                { "SkirmishMissionLoad", &missionLoad },
+                { "SkirmishMultStLoadSlot", &loadSlot },
             };
             if (!HookEngine::BindEngineRows("Skirmish", rows))
             {
@@ -503,6 +580,10 @@ namespace BZROpenShim
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;
             g_QueuedName = queuedName;
+            g_SetAiControl = reinterpret_cast<FnSetAiControl>(setAiControl);
+            g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
+            if (!InstallLoadHook(loadSlot, missionLoad))
+                return;
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d",
                      g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap);
