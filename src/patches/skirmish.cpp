@@ -93,12 +93,16 @@ namespace BZROpenShim
             constexpr int kStartPilots = 10;
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
+            uintptr_t g_AiTeamTable = 0;
+            // Producer deploy state (rts_build_queue.cpp kDeployStateOffset): 2 deployed.
+            constexpr size_t kObjDeployState = 0x228;
 
             Phase g_Phase = Phase::Idle;
             void* g_Mission = nullptr;
             ULONGLONG g_LastTickMs = 0;
             ULONGLONG g_SpawnMs = 0;
             bool g_PlanSet = false;
+            bool g_AiDeployHandled = false;
             bool g_SeenPlayerProducer = false;
             bool g_SeenAiProducer = false;
 
@@ -375,6 +379,48 @@ namespace BZROpenShim
                 return true;
             }
 
+            bool ReadDeployState(void* object, int& state);
+
+            bool AiProducerDeployed()
+            {
+                bool deployed = false;
+                ForEachObject([&](const ObjectView& v) {
+                    if (deployed || v.team != g_Config.aiTeam || !IsProducerOdf(v.odf))
+                        return;
+                    int state = 0;
+                    if (ReadDeployState(v.object, state) && state == 2)
+                        deployed = true;
+                });
+                return deployed;
+            }
+
+            bool ReadDeployState(void* object, int& state)
+            {
+                __try
+                {
+                    std::memcpy(&state, static_cast<const uint8_t*>(object) + kObjDeployState, sizeof(state));
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void ReadAiTeamSlot(uint32_t& direct, uint32_t& viaPointer)
+            {
+                __try
+                {
+                    direct = *reinterpret_cast<const uint32_t*>(g_AiTeamTable + g_Config.aiTeam * 4);
+                    const uint32_t base = *reinterpret_cast<const uint32_t*>(g_AiTeamTable);
+                    if (base)
+                        viaPointer = *reinterpret_cast<const uint32_t*>(base + g_Config.aiTeam * 4);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
             // Every 30 s: what each side has, so a log shows whether the AI
             // plan is building (cockpit frames cannot).
             void LogStatus(ULONGLONG now)
@@ -385,12 +431,26 @@ namespace BZROpenShim
                 s_Last = now;
                 int playerCount = 0, aiCount = 0;
                 std::string aiOdfs;
+                ObjectView aiRecycler, playerRecycler;
+                ObjectView geysers[64];
+                size_t geyserCount = 0;
                 ForEachObject([&](const ObjectView& v) {
+                    if (std::strstr(v.odf, "geiz") || std::strstr(v.odf, "geys"))
+                    {
+                        if (geyserCount < 64)
+                            geysers[geyserCount++] = v;
+                    }
                     if (v.team == kPlayerTeam)
+                    {
                         ++playerCount;
+                        if (IsProducerOdf(v.odf) && !playerRecycler.object)
+                            playerRecycler = v;
+                    }
                     else if (v.team == g_Config.aiTeam)
                     {
                         ++aiCount;
+                        if (IsProducerOdf(v.odf) && !aiRecycler.object)
+                            aiRecycler = v;
                         if (aiOdfs.size() < 200)
                         {
                             aiOdfs += v.odf;
@@ -398,8 +458,29 @@ namespace BZROpenShim
                         }
                     }
                 });
-                LogShimA(LogLevel::Info, kComponent, "status +%llus: team 1 objects %d, team %d objects %d: %s",
-                         (now - g_SpawnMs) / 1000, playerCount, g_Config.aiTeam, aiCount, aiOdfs.c_str());
+                const auto deployState = [](const ObjectView& v) -> int {
+                    if (!v.object)
+                        return -1;
+                    int state = -2;
+                    __try { std::memcpy(&state, static_cast<const uint8_t*>(v.object) + kObjDeployState, sizeof(state)); }
+                    __except (EXCEPTION_EXECUTE_HANDLER) { state = -3; }
+                    return state;
+                };
+                double nearest = -1.0;
+                for (size_t i = 0; aiRecycler.object && i < geyserCount; ++i)
+                {
+                    const double d = std::sqrt(DistanceSq(geysers[i].posit, aiRecycler.posit));
+                    if (nearest < 0.0 || d < nearest)
+                        nearest = d;
+                }
+                uint32_t direct = 0, viaPointer = 0;
+                ReadAiTeamSlot(direct, viaPointer);
+                LogShimA(LogLevel::Info, kComponent,
+                         "status +%llus: team 1 objects %d (producer deploy %d), team %d objects %d (producer deploy %d, "
+                         "nearest of %u geysers %.0f m, ai team direct 0x%08X via-pointer 0x%08X): %s",
+                         (now - g_SpawnMs) / 1000, playerCount, deployState(playerRecycler), g_Config.aiTeam, aiCount,
+                         deployState(aiRecycler), static_cast<unsigned>(geyserCount), nearest, direct, viaPointer,
+                         aiOdfs.c_str());
             }
 
             void CheckEnd(ULONGLONG now)
@@ -495,7 +576,7 @@ namespace BZROpenShim
                 {
                     // A new mission (or none): start over.
                     g_Mission = mission;
-                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = false;
+                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = false;
                     g_Phase = Phase::Idle;
                     if (mission && Hooks::IsSinglePlayerSession() && IsStrategyMap())
                     {
@@ -522,6 +603,19 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", g_Config.aiPlan, g_Config.aiTeam,
                                  ok ? "called" : "faulted");
                     }
+                    // The AI drives its Recycler to a geyser and deploys it
+                    // (live, 2026-12-07). Scrap set before that is clamped to
+                    // the undeployed max, and a plan set before it may be
+                    // dropped: give both again once it is deployed.
+                    if (!g_AiDeployHandled && AiProducerDeployed())
+                    {
+                        g_AiDeployHandled = true;
+                        const bool ok = SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                                        SafeSetPilot(g_Config.aiTeam, kStartPilots) &&
+                                        SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
+                        LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots and %s re-applied (%s)",
+                                 g_Config.aiTeam, g_Config.aiPlan, ok ? "ok" : "faulted");
+                    }
                     CheckEnd(now);
                     break;
                 default:
@@ -545,7 +639,7 @@ namespace BZROpenShim
                 return;
             }
             uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
-            uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0;
+            uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0, aiTeamTable = 0;
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectClassFindByName", &findClass },
                 { "AiMissionGetCurrent", &getMission },
@@ -558,6 +652,7 @@ namespace BZROpenShim
                 { "SkirmishSetPilot", &setPilot },
                 { "SkirmishMissionLoad", &missionLoad },
                 { "SkirmishMultStLoadSlot", &loadSlot },
+                { "SkirmishAiTeamTable", &aiTeamTable },
             };
             if (!HookEngine::BindEngineRows("Skirmish", rows))
             {
@@ -582,6 +677,7 @@ namespace BZROpenShim
             g_QueuedName = queuedName;
             g_SetAiControl = reinterpret_cast<FnSetAiControl>(setAiControl);
             g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
+            g_AiTeamTable = aiTeamTable;
             if (!InstallLoadHook(loadSlot, missionLoad))
                 return;
             g_Bound = true;

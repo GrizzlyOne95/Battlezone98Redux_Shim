@@ -8992,6 +8992,12 @@
       "identity": "MultSTMission vtable 0x00883AE0 slot 1 entry (read-only data), holding SkirmishMissionLoad 0x004F6870. skirmish.cpp redirects this one entry, only with [Skirmish] Enabled = 1, to set the AI team control byte after the mission constructor and before AI init. Other vtables holding 0x004F6870 are untouched. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
     },
     {
+      "name": "SkirmishAiTeamTable",
+      "address": "0x00920F04",
+      "kind": "data",
+      "identity": "The per-team AI object table DR_AI_Init 0x0068F7B0 fills through AI_CreateTeam 0x0068F6C0 (RE note Phase 0b Q2); AI_SetControl-gated SetAIP 0x006A3840 reads it. skirmish.cpp only reads it for a diagnostic log line, both as an array at this address and as a pointer to one, because the note leaves the form open. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-07."
+    },
+    {
       "name": "GameObjectSetVelocity",
       "address": "0x0046FB20",
       "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 05 2C 01 00 00 8B 4D 08 8B 11 89 10 8B 51 04 89",
