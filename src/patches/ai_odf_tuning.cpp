@@ -2399,7 +2399,7 @@ namespace BZROpenShim
             if (!std::isfinite(retargetPeriod) ||
                 retargetPeriod <= 0.0f ||
                 !g_BzrFn_GetGameTime ||
-                (!hasUnitRetargetPeriod && ReadLocalPlayerNetIdValue() != 0))
+                (!hasUnitRetargetPeriod && !IsSinglePlayerSession()))
             {
                 g_RetargetPeriodStateByProcess.erase(processKey);
                 return;
