@@ -234,6 +234,44 @@ namespace BZROpenShim::RenderProfiles
     };
     GlowAction DecideGlowCompositor(Profile effective, bool suppressedByRetro);
 
+    // Legacy BZ 1.5 TRN visual parameters that Redux parses into unused globals.
+    // All fields default to exact BZ 1.5 ReadTerrainIni / CreateTerrainTextureNames
+    // values so missing keys are strict no-ops.
+    struct LegacyTrnVisuals
+    {
+        float fogBreak = 0.50f;         // [NormalView] FogBreak (0.01..0.99)
+        float shadowLuma = 0.0f;        // [NormalView] ShadowLuma (0 = fall back to carAmbient)
+        float groundFogTop = 0.0f;      // [NormalView] GroundFogTop (world Y)
+        float groundFogBottom = 0.0f;   // [NormalView] GroundFogBottom (world Y)
+        float groundFogStart = 60.0f;   // [NormalView] GroundFogStart (world distance)
+        bool groundFogEnabled = false;  // true when top > 0 && top > bottom
+        int waveCategory = -1;          // [NormalView] Wave (-1 = none, 0..15 = MAT category)
+        static constexpr size_t kMaxWaveTiles = 16;
+        char waveTileNames[kMaxWaveTiles][32] = {};
+        size_t waveTileCount = 0;
+    };
+
+    struct AtlasUvRect
+    {
+        float uMin = 0.0f;
+        float vMin = 0.0f;
+        float uMax = 0.0f;
+        float vMax = 0.0f;
+    };
+
+    LegacyTrnVisuals ParseLegacyTrnVisuals(std::string_view trnText);
+
+    // Matches [TextureType<Wave>] Solid* tile names against a Redux
+    // *_detail_atlas.csv (`name,u,v,w,h`) and writes up to maxRects unique
+    // UV rectangles for vertex-shader wave displacement.
+    size_t MatchWaveAtlasRects(const LegacyTrnVisuals& trn,
+                               std::string_view atlasCsv,
+                               AtlasUvRect* outRects,
+                               size_t maxRects);
+
+    // Convenience wrapper returning ParseLegacyTrnVisuals(trnText).fogBreak.
+    float ParseTrnFogBreak(std::string_view trnText);
+
     // --- stable companion-DLL ABI ------------------------------------------
     //
     // Mirrored independently by ExtraUtilities' src/OpenShimBridge.h; do not
