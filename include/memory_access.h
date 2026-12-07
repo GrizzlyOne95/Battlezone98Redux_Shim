@@ -133,6 +133,32 @@ namespace MemoryAccess
     // function that uses __try.
     inline bool QueryRegion(uintptr_t address, Region& out) noexcept
     {
+        // Cache immutable MEM_IMAGE read-only / execute-read regions (e.g.
+        // OgreMain.dll / game .text and .rdata for vtables & RTTI) per thread
+        // to avoid repeated VirtualQuery kernel syscalls on hot liveness paths.
+        struct CachedImageRegion
+        {
+            uintptr_t base;
+            size_t size;
+            uint32_t protect;
+        };
+        constexpr size_t kImageCacheSlots = 8;
+        static thread_local CachedImageRegion t_imageCache[kImageCacheSlots] = {};
+        static thread_local size_t t_imageCacheNext = 0;
+
+        for (size_t i = 0; i < kImageCacheSlots; ++i)
+        {
+            const CachedImageRegion& c = t_imageCache[i];
+            if (c.size != 0 && address >= c.base && (address - c.base) < c.size)
+            {
+                out.base = c.base;
+                out.size = c.size;
+                out.state = kMemCommit;
+                out.protect = c.protect;
+                return true;
+            }
+        }
+
         MEMORY_BASIC_INFORMATION mbi{};
         if (VirtualQuery(reinterpret_cast<const void*>(address), &mbi, sizeof(mbi)) != sizeof(mbi))
             return false;
@@ -140,6 +166,18 @@ namespace MemoryAccess
         out.size = mbi.RegionSize;
         out.state = mbi.State;
         out.protect = mbi.Protect;
+
+        if (mbi.State == MEM_COMMIT &&
+            mbi.Type == MEM_IMAGE &&
+            (mbi.Protect & PAGE_GUARD) == 0 &&
+            (mbi.Protect == PAGE_READONLY || mbi.Protect == PAGE_EXECUTE_READ))
+        {
+            CachedImageRegion& slot = t_imageCache[t_imageCacheNext & (kImageCacheSlots - 1)];
+            slot.base = out.base;
+            slot.size = out.size;
+            slot.protect = out.protect;
+            ++t_imageCacheNext;
+        }
         return true;
     }
 
