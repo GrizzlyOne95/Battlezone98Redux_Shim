@@ -1,108 +1,74 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-07. Current version: Campaign Reimagined with OpenShim 1.0.0.85 and EXU 1.3.5.[/b]
+[b]Updated 2026-12-07. Current version: Campaign Reimagined with OpenShim 1.0.0.88, EXU 1.3.5 and bzfile 1.1.0.[/b]
 
-[b]OpenShim[/b] is a community patch for Battlezone 98 Redux. It fixes engine bugs, adds the in-game OpenShim Options menu and powers the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on top of it. [b]Extra Utilities (EXU)[/b] gives mod and mission makers the same tools.
+[b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
-[b]Where things stand:[/b] nearly everything on the original plan is done and shipping. The main remaining work is a handful of stubborn [b]multiplayer bugs[/b], listed below.
+[b]Where things stand:[/b] almost everything on our original wish list is done and shipping. What's left is new modes (skirmish, modern RTS controls, full controller support), more multiplayer testing, and a few research items.
 
 [h2]Done[/h2]
 
 [list]
-[*] [b]Stability[/b] - many stock crashes fixed, including crashes on save/load, after winning a mission or restarting after death, game exit, ejecting, satellite view and long Lua messages in multiplayer. The startup freeze some players hit is gone, and the game survives a graphics-driver reset on DirectX 11. When something does crash, OpenShim writes a crash report you can send us.
-[*] [b]Saves[/b] - AutoSave with an adjustable interval and optional backups, and AutoSave no longer fires on menus or half-loaded missions.
-[*] [b]Gameplay and AI[/b] - Constructor, Recycler, APC, Tug, Howitzer and Minelayer fixes; smarter AI targeting, weapon ranges and scrap gathering; optional Battlezone 1.5 behaviors such as satellite fog of war.
-[*] [b]OpenShim Options menu[/b] - every setting in one place, in game: a full keybind editor, raw mouse input, field of view, DirectX 11/DirectX 9 choice, run in background and more. Most fixes can be switched off if you prefer stock behavior.
-[*] [b]HUD[/b] - custom HUD and radar colors, the classic scrap/pilot layout, reticle styles, hit markers, incoming-damage arrows, HUD elements that fade when idle, and recolorable menus.
-[*] [b]Visuals[/b] - a hand-made sky for every world (Earth over the Moon, Jupiter over Io and Europa, Saturn through Titan's haze), high-detail terrain and painted ground, scrap geysers, physical wreckage chunks, muzzle flashes and recoil, shell casings, better headlights, and a pilot flashlight.
-[*] [b]The campaign[/b] - all 17 NSDF missions, Red Arrival to The Ultimate Quake, under [b]Custom Campaign > Campaign Reimagined[/b].
-[*] [b]Co-op[/b] - every mission is also a 2-4 player co-op map (CR 01 to CR 17 Coop), with respawns near a teammate and a co-op PDA for pings and rescue requests.
-[*] [b]Multiplayer[/b] - map search and filters, persistent mutes and bans, host controls, clear messages when you can't connect, and a networking fix that reduces stutter in busy games. Also fixed: splinters sitting in a different spot on each player's machine, a phantom Daywrecker blast at the Armory, Daywrecker hits that pushed tall spikes out of the terrain (1.0.0.77), the host leaving a match (the AI stays and another player takes over as host; the leaving player's own units still go away, as for anyone who leaves), kills credited to the wrong player on the scoreboard, and mission wins and losses that never reached the other players. Hosts can stop players using the free camera with [b]Block Free Camera[/b]. These multiplayer fixes work best when every player has OpenShim.
-[*] [b]Newer additions[/b] (in the build, with limited testing so far) - an optional kill ticker (a short [i]-Tank[/i] or [i]-Scout[/i] above your weapons when your shot destroys a unit; off by default, [b]HUD > Kill Ticker[/b]); multi-page mission briefings for mission makers, each page with its own text, picture or video and voice, turned with arrow buttons or the arrow keys; and fixes for walker cockpit jitter and the sniper scope sitting off-centre after ejecting.
-[*] [b]Install and updates[/b] - one-click setup from inside the game or a standalone installer, and automatic updates from the Workshop.
-[*] [b]For modders[/b] - EXU and bzfile add Lua tools for cameras, HUD, materials, AI, production, file saving and more.
+[*] [b]Stability[/b] - over a hundred stock bugs and crashes fixed: save/load, mission end and restart, game exit, ejecting, satellite view, long Lua messages, driver resets on DirectX 11, the startup freeze and a memory climb across mission loads. If something does crash, OpenShim writes a report you can send us. Full list: [url=https://steamcommunity.com/workshop/filedetails/discussion/3686673790/564797239535461771/]Stock bug fixes[/url].
+[*] [b]Saves[/b] - AutoSave with its own load slot, adjustable interval and backups; save slots show the mission and time.
+[*] [b]Gameplay and AI[/b] - Constructor, Recycler, APC, Tug, Howitzer, Minelayer and splinter fixes; smarter AI targeting, ranges and scrap gathering; late-game AI build stalls fixed; a single-player Game Speed option; optional Battlezone 1.5 behaviors (jump-snipe crouch, satellite fog of war, mission timer).
+[*] [b]OpenShim Options menu[/b] - every setting in game: full keybind editor, raw mouse input, field of view, DirectX 11/9 choice, a Battlezone II control scheme, and an off switch for most fixes.
+[*] [b]HUD[/b] - custom HUD and radar colors, the classic scrap/pilot layout, reticle styles, hit markers, damage arrows, kill ticker, weapon range by the reticle, fading idle HUD.
+[*] [b]Visuals (DirectX 11 Enhanced)[/b] - a hand-made sky for every world, HD terrain and painted ground, new lighting and shadows, optional ambient occlusion, contact shadows, HDR, bloom, FXAA and a Cinematic Look, physical wreckage chunks, muzzle flashes, shell casings, better headlights, water splashes and Phantom VIR/RED Field shimmer.
+[*] [b]Terrain tessellation[/b] - real 3D relief on the ground, optional ([b]Terrain Tessellation[/b] in the options; DX11, costs a few ms on big screens).
+[*] [b]Performance[/b] - faster big battles (CPU and GPU-skinning work, cheaper AI and scripts), quicker mission reloads, and optional savings for huge fights.
+[*] [b]The campaign[/b] - all 17 NSDF missions, Red Arrival to The Ultimate Quake, plus a rebuilt training mission and the new Lunar Proving Grounds tutorial.
+[*] [b]Co-op[/b] - every CR mission is also a 2-4 player co-op map, with respawns near a teammate and a co-op PDA.
+[*] [b]Multiplayer[/b] - Steam friends hosting with no port forwarding, a public Steam list, password invites that work, custom server addresses, map search, favourites and filters, mutes and bans, host controls and match modifiers, a version check between players, and many sync fixes (splinters, scoreboard kills, host leaving, mission wins). See [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/blob/main/Docs/PLAYER_CONNECTION_GUIDE.md]How to play multiplayer[/url].
+[*] [b]Career stats[/b] - kills, accuracy and sniper kills across your games.
+[*] [b]Install and updates[/b] - one-click setup from inside the game or a standalone installer, then automatic updates from the Workshop.
+[*] [b]For modders[/b] - Lua tools for custom HUD/UI, cameras, materials, radar, AI, production, music, file saving and multi-page briefings.
 [/list]
 
-[h2]Ways to Play Online[/h2]
-
-Click [b]Multiplayer[/b] and OpenShim shows a [b]SERVER[/b] box first. Every option except the first needs OpenShim on every PC. Steam and GOG players cannot play together.
+[h2]In Progress[/h2]
 
 [list]
-[*] [b]Rebellion[/b] - the normal lobby browser, as before.
-[*] [b]Host for Steam friends, no port forwarding[/b] (Steam) - [b]Local host tools[/b], set [b]Steam list: On[/b], click [b]Start host[/b]. Friends accept your Steam invite or use [b]Join Game[/b] from the menus; it runs over Steam's relay. New: tested between two PCs, a full match through it not yet - please report how it goes.
-[*] [b]Public Steam list[/b] (Steam) - the same host also appears for every OpenShim player under [b]Local host tools > Refresh[/b] as a [b][Steam][/b] row. Set a lobby password to keep strangers out.
-[*] [b]Password invites[/b] - inviting a friend to a passworded lobby now just works; they no longer get stuck on "gathering information from the server".
-[*] [b]Custom[/b] - type a server address: a dedicated server, or a friend's PC over Tailscale or another VPN.
-[*] [b]LAN with no sign-in[/b] - experimental, off by default ([b]NoAuthLan=1[/b] in openshim.ini).
+[*] [b]Skirmish[/b] - play the stock strategy maps against an AI that builds a base; destroy their Recycler and Factory to win. The first version is in the next update (offline). Next: a menu to pick factions and difficulty.
+[*] [b]Modern RTS controls[/b] - queued orders already work; next are attack-move, waypoints, formations and smarter scavenger pathing.
+[*] [b]Full controller support[/b] - menus, lobby, pause and options with a gamepad. The first part is in the next update (opt-in).
+[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, coming in the next update.
+[*] [b]Multiplayer testing[/b] - full matches through Steam hosting, games with heavy packet loss, and Linux/Steam Deck (Proton). LAN with no Steam/GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini).
+[*] [b]Modding[/b] - custom unit command buttons and build menus from Lua, engine events for scripts, deeper AI control, and safer loading of mods that replace menus and other shell art.
+[*] [b]Operation Livewire[/b] - a showcase mission for everything OpenShim and EXU can do.
 [/list]
 
-Step-by-step instructions: [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/blob/main/Docs/PLAYER_CONNECTION_GUIDE.md]How to play multiplayer[/url].
+[h2]Still on the Wish List[/h2]
 
-[h2]Still Open: Multiplayer[/h2]
+From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, animated terrain waves from Battlezone 1.5, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
 
-These are known problems we are still tracking down. Detailed reports and log files help most.
+[h2]Tried and Shelved[/h2]
+
+We tested these and put them aside. Battlezone is limited by the CPU (one core runs the whole simulation), so graphics-API changes buy very little.
 
 [list]
-[*] [b]Bad connections[/b] - a lot of network work is in, but games with heavy packet loss still need more testing.
-[*] [b]Real-world testing[/b] - co-op is tested heavily on one PC; we need more sessions between real PCs, on Steam, and on Linux/Steam Deck (Proton).
+[*] [b]DirectX 12 renderer[/b] - a DirectX 12 preview runs, but frame rates barely move because the game waits on the CPU, not the GPU.
+[*] [b]DLSS frame generation and ray-traced shadows[/b] - built on that DirectX 12 preview; never ready for Steam, Proton or Wine, and too much risk for small gains.
+[*] [b]Fog that swirls around passing hovercraft[/b] - the prototype never produced a visible effect.
+[*] [b]Per-pixel shininess on units[/b] - invisible under the game's current reflections.
+[*] [b]Extra terrain paint far away and sharper terrain blend maps[/b] - measured, and the difference was too small to see.
 [/list]
 
-[h2]Also on the List[/h2]
+[h2]Known Issues[/h2]
 
 [list]
 [*] Rare crashes on Shift-F9, Alt-Tab, Alt-Enter and fullscreen switches.
-[*] AI that gets stuck, or stops building in very long games.
+[*] AI that gets stuck or stops building in very long games.
+[*] Multiplayer works best when every player has OpenShim; Steam and GOG players can't play together.
 [/list]
-
-[h2]Experiments[/h2]
-
-LAN play with no Steam or GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini). Guest join, match launch and two-PC games still need testing.
-
-Skirmish against the AI on the stock strategy maps (Instant Action, multst maps) is on, offline only (turn it off with [b][Skirmish] Enabled=0[/b] in openshim.ini): both sides get a Recycler, the AI builds a base, and destroying the other side's Recycler and Factory wins. A menu to pick your faction, the enemy faction and the difficulty comes next.
-
-Not part of the release, and may never be: DLSS frame generation and ray-traced shadows, terrain tessellation, and fog that swirls around passing hovercraft.
-
-Steam hosting from your own PC is now in the release (see Ways to Play Online). Still to test: a full match through the one-click host, joining from inside a mission, and Linux/Steam Deck.
 
 [h2]Install and Update[/h2]
 
 [list]
 [*] [b]Install:[/b] [b]Single Player > Instant Action > ! SETUP / REPAIR - Open Community Patch[/b], then exit the game fully. Or download [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest/download/OpenShimSetup.exe][b]OpenShimSetup.exe[/b][/url], which finds your Steam or GOG copy.
-[*] [b]Update:[/b] OpenShim installs Workshop updates automatically and offers [b]Restart now[/b]. To check by hand: [b]Options > OpenShim > Check for Updates[/b]. Turn automatic updates off with [b]Auto-Install Updates[/b].
+[*] [b]Update:[/b] automatic from the Workshop, with a [b]Restart now[/b] prompt. To check by hand: [b]Options > OpenShim > Check for Updates[/b].
+[*] [b]What changed:[/b] see the Workshop [url=https://steamcommunity.com/sharedfiles/filedetails/changelog/3686673790]Change Notes[/url].
 [/list]
 
-[h2]Recent Updates[/h2]
+[h2]Reporting Bugs[/h2]
 
-[list]
-[*] [b]2026-12-07 (1.0.0.85)[/b] - Fixes: quicksave being refused in single player after you had visited the multiplayer lobby; a crash when hosting a multiplayer game on DirectX 9; terrain dust that slid along with the camera; frame hitches from a mod or map repeating the same log line, or retrying a missing model every frame; and the mouse wheel now scrolls the Instant Action and custom campaign lists. New: a single-player [b]Game Speed[/b] option; better DX11 Enhanced lighting and shadows, with optional ambient occlusion and contact shadows, HDR and bloom, and a Cinematic Look, all on a new [b]Screen FX[/b] options page; Phantom VIR and RED Field shimmer effects; career stats for weapon accuracy and sniper kills; satellite view improvements (team-coloured engagement rings, a wireframe or shaded terrain style, selecting pilots and ordering gun towers); and optional extras, all off by default: weapon range next to the reticle, the Battlezone 1.5 mission timer, a Battlezone II control scheme, sharper terrain textures and terrain self-shadowing. Multiplayer: host-set scrap and damage multipliers, team reorder buttons, map favourites and more filters (including a CR Co-op filter), a connection info panel, high-resolution team flags, and guests can Ready straight after a Workshop map download.
-[*] [b]2026-12-03 (1.0.0.84)[/b] - Fixes: music stuttering on 44.1 kHz audio devices and hanging when an audio device is unplugged; Steam profile names with non-ASCII characters (such as "DFØ:") getting stuck on "Not Ready (Yet)" in multiplayer; late-game AI build stalls (stranded AIP credit); moving constructors crashing or warping on build orders (Lifeline); Red Odyssey "Stranded" save precision soft-lock and comma-decimal saves/maps from German/Spanish locales; custom campaign loading screens showing the wrong mission; and 1.5 target selection for disguised units. New: [b]Reset Progress[/b] button (with confirmation) on stock campaign screens, a [b]Relics[/b] tab in the Database, clearing a custom nickname back to your account name ([b]/nickname clear[/b] or leaving it blank), Mobile Repair Unit (MRU) class & co-op support, shared co-op production pools, optional soldier/pilot RTS orders and music sample-rate matching (off by default), OpenShim multiplayer version handshake, and startup pre-flight checks (warnings for legacy Windows compatibility shims and graphics overlays, plus automatic backup and recovery of corrupt Ogre.cfg files). Campaign Reimagined: dropship openings/extractions for missions 5-9, Mars Perseverance wind audio, NSDF/Black Dog/CRA Mobile Repair Units, aiCore combat layer across all missions, co-op dropship sync and PDA improvements.
-[*] [b]2026-11-30 (1.0.0.83)[/b] - Spent shell casings now match the size of the round each gun fires. Save slots show the mission name and the time you saved. New Options rows for settings that were only in the ini file: GPU Instancing, Turret Attack Orders, Daywrecker Defence and Mesh-Accurate Hits/Impacts. Mods can give machineguns burst and alternating fire, and a click sound when out of ammo. Campaign Reimagined terrain shaders are pre-built, so fewer stutters the first time a map loads.
-[*] [b]2026-11-29 (1.0.0.82)[/b] - New Campaign Reimagined option, off by default: [b]Dynamic Dust[/b]. On dusty worlds, units near you gather dust on their tops while parked and shake it off when they drive. Ice on Europa and Ganymede now shows depth. The multiplayer Briefing button opens a full briefing screen. Deployed recyclers, factories and armories light up. Turret barrels fire one after another. Fixed see-through holes in 71 models, a crash on exit, and the misn03 outro failing a won mission. New N64 Pilot Mode for NSDF missions 5-10 (off by default). An in-game FPS overlay and Hitch Logging help report stutters.
-[*] [b]2026-11-23 (1.0.0.81, EXU 1.3.5)[/b] - Multiplayer: the [b]Custom[/b] server box now starts filled in with the new community server, [b]bzr.battlezonecommunity.com[/b]. You can type your own server, or paste a link such as [code]ws://bzr.battlezonecommunity.com:1337/[/code]. Hit markers, incoming-damage arrows, muzzle flashes and recoil now work in multiplayer too. Players who leave no longer stay behind as ghosts in the lobby. Missions that lock alliances at the start keep them locked. Terrain paint uses about 400 MB less video memory on large maps. OpenShim now keeps its own files in two folders in the game folder, [b]openshim[/b] and [b]logs[/b]; your settings move there on their own. New single-player option, off by default: [b]Howitzer Attack Approach[/b] makes an ordered howitzer drive into range and fire, instead of reporting that the target is out of range. Pasting into the Custom box no longer adds a hidden character that made a valid server name fail. Steam: the Red Odyssey main-menu video now plays in TRO mode, and the mode is remembered after a restart, as it already was on GOG; a few crash guards that only ran on GOG now run on Steam too. A unit told to follow or defend you now draws its order line to where you are, not to the spot you were in when you gave the order. Auto-grouping only groups Offense, Defense and Utility units, so a newly built Factory or Armory no longer lands in a group. Open one of those three lists on the command interface (for example [b]1[/b]) and press [b]Y[/b] to put its ungrouped units into groups.
-[*] [b]2026-11-23 (1.0.0.80)[/b] - Hotfix. Picking the NSDF, Chinese (CRA) or Soviet (CCA) campaign in Campaign Reimagined no longer opens Black Dog instead. It happened when the game read the campaign list before OpenShim was ready, which slower PCs (often Steam or Linux) hit most.
-[*] [b]2026-11-22 (1.0.0.79)[/b] - Hotfix. Mods with their own multiplayer faction list, such as BZP, show it in the lobby again when the mod is installed on a second Steam library drive (the lobby showed every stock ship instead). A mod that sets its own smart reticle range keeps it in single player; OpenShim's default range no longer replaces it.
-[*] [b]2026-11-22 (1.0.0.78)[/b] - Multiplayer: splinter shells no longer appear twice (each player's game fired its own copy of the payload), and the host's sniper kills are scored and announced again. Fixed crashes when a mission script error box opened while units were being removed and when drawing a unit that had just been destroyed, missions that froze reading their objective list, an emptied weapon slot that stayed selected, and build menu colors for teams 3 and up, with more guards against bad positions, terrain zones and objective lists. Returning to the menu crashes far less often on PCs with many USB input devices (a Windows DirectInput bug the game triggers on every menu return). Fixed: model files were left open after each mission, slowly using up memory over a long session. After a crash, OpenShim saves a small dump file next to the crash log (newest 3 kept; off under [b]System > Crash Dumps[/b]). Optional commander tools, all off by default (turn them on under [b]Options > Controls[/b] and [b]HUD[/b]): queued orders and builds, an idle-unit key, range rings, radar pings, cockpit quick commands, a satellite follow camera, markers on units under attack and build badges on factories. New: a [b]Database[/b] screen in Single Player with a live 3D unit preview, and a mission briefing panel in the multiplayer lobby. Off by default: weapon loadout choices when building, and hull scorch marks (DirectX 11). Music no longer skips like a scratched CD, and the hit marker flashes red on a kill.
-[*] [b]2026-11-16 (1.0.0.77)[/b] - Fixed: Daywrecker hits no longer push tall spikes out of the terrain. OpenShim's own menus and messages are now translated into French, German, Spanish, Italian, Russian and Portuguese, following the game's language setting. HUD fade is smarter: the radar stays solid while an enemy is on it, and each panel wakes when its value changes. Ctrl+= hides or shows the whole HUD. The laser sight now only appears on cannons, rockets and mortars. In single player, pressing a group's F-key again lists its members, and an optional Extended Unit Cap (off by default) lets you build more than 10 offensive units, kept in F1-F7 groups. Several Options rows were merged or renamed and have clearer descriptions; Emissive Pulse and Empty Craft Glow became one Dynamic Emissives switch, which moved to the Campaign Reimagined PDA along with Star Twinkle. Fixed: rare background errors while models were being prepared for GPU skinning, and the no-sign-in LAN host reporting the network as not ready. Campaign Reimagined: the four campaigns are now listed as "Campaign Reimagined: NSDF", "Black Dog", "Chinese (CRA)" and "Soviet (CCA)", each with its own thumbnail and description, and the first two briefings of each campaign explain the PDA (press X) and its subtitle options.
-[*] [b]2026-11-15 (1.0.0.76)[/b] - A big update, which also brings everything listed under 1.0.0.75 below. New: quick save and load (Ctrl+Home / Ctrl+End), rally points for the Recycler and Factory (V sets, Shift+V clears), turret tanks that can be ordered to attack, and an optional laser sight and unit auto-grouping. Campaign Reimagined gets a rebuilt look for explosions, weapon hits, ordnance and ground kick-up, the Fury Walker and Fury turret, dropship cutscenes, an enemies-only Shield Tower for Constructors, tougher CCA missions and a co-op team strip. Fixed: an intermittent crash at the end of the second or third mission of a session, two GPU hangs in later missions, terrain going flat after a graphics-driver reset, and several other crashes. Autosave is now off unless your openshim.ini turns it on.
-[*] [b]2026-11-10 (included in 1.0.0.76)[/b] - DirectX 11 can run fullscreen as a borderless window: [b]Options > OpenShim > DX11 Borderless Fullscreen[/b] (off by default, restart required), so Alt-Tab no longer switches display mode. Alt-Enter on DirectX 11 now fills the screen instead of leaving a small window in a corner. Fixes a DirectX 11 crash when a fading or see-through object used an old mod material, and Emissive Pulse works on Enhanced DX11 again.
-[*] [b]2026-11-08 (1.0.0.75, first on the Workshop in 1.0.0.76)[/b] - HD painted terrain now covers every Campaign Reimagined mission, including the Soviet campaign on Venus, Io and Titan, Europa's chmisn07 and Elysium's sammy__1. The CZar cockpit is fixed, along with the mirrored Razor, light tank and walker cockpits. Sun, pings, puffs, smoke, shockwaves, plasma and flames use hi-res sprites. New options: [b]Banned Players[/b] lists everyone you banned and lets you unban them, and [b]No Damage Slowdown[/b] (single player, off by default) stops low health slowing your craft. Custom planet videos now play on Steam as well as GOG. When an update is ready, the main menu shows it in a framed notice box.
-[*] [b]2026-11-08 (1.0.0.74)[/b] - Steam players can host from their own PC with no port forwarding: Multiplayer > Local host tools > Start host. Friends join from your Steam invite or Join Game, and [b]Steam list: On[/b] lets other OpenShim Steam players find the game. Invites to passworded lobbies now work, and the host can ban players ([b]/ban[/b], saved in bans.cfg). New Lives option: Infinite. The main-menu banner plays The Red Odyssey video in TRO mode. The Options description box shows the full text. Switching between DirectX 9 and 11 keeps your resolution, and Resolution in Graphic Options opens a list. See Ways to Play Online above.
-[*] [b]2026-11-08 (1.0.0.72-73)[/b] - A cleared or fresh shader cache no longer makes the multiplayer game room compile shaders for 20+ seconds (a pre-built shader pack ships with the patch). The game room no longer shows "Not Responding" while it loads. HD terrain and tile blending now apply reliably on stock maps.
-[*] [b]2026-11-07 (1.0.0.71)[/b] - Entering a multiplayer game room no longer freezes the game for 20-30 seconds: it now takes about 6 seconds and the window stays responsive.
-[*] [b]2026-11-07 (1.0.0.70)[/b] - The first load of a mission after an update or driver change is much faster: terrain shaders compile 4-5 times quicker (the Black Dog campaign load dropped from about 105 to 29 seconds on an empty shader cache).
-[*] [b]2026-11-07 (1.0.0.69)[/b] - Terrain on some missions no longer turns flat and untextured. Loading a Campaign Reimagined mission no longer freezes the window while shaders compile (and the first launch after an update no longer hangs on a black window), and backing out of the custom campaign list is instant instead of a 20-second freeze. Fixes a crash when opening the pause menu and a crash after exiting on DirectX 11, and liquid ground such as lava now moves instead of rendering almost black. New in Options: Reset to Stock, a Troubleshooting Bundle button, and optional single-player Legacy Tank AI and AI orders.
-[*] [b]2026-10-29 (1.0.0.66 hotfix)[/b] - The under-attack alert beep works again after your first match in a game session.
-[*] [b]2026-10-29 (1.0.0.65)[/b] - OpenShim Options names and descriptions are no longer cut off, and several descriptions are corrected. Target Popup now reads Stock, Suppress Neutral or Suppress All. Headlights, the pilot flashlight, satellite fog of war and the reticle target tint now also work in multiplayer.
-[*] [b]2026-10-29 (CR hotfix)[/b] - Loading a saved CR mission from the main menu no longer drops you back to the menu. Saves made before this update on the affected missions must be restarted.
-[*] [b]2026-10-28 (1.0.0.64, EXU 1.3.2)[/b] - Fixes the crash after winning a mission, loading a save or restarting after death (seen on Linux/Wine), and DirectX 11 font and material crashes. Multiplayer fixes for Daywreckers, splinters, the host leaving and mission endings (every player should have OpenShim).
-[*] [b]2026-10-26 (1.0.0.63)[/b] - Renderer choice (DirectX 11/DirectX 9) in Video options, a new Visual Effects page, and menu rows for settings that were ini-only. Menu Colors is back.
-[*] [b]2026-10-26 (1.0.0.62)[/b] - Fixes the crash when loading a saved CR mission.
-[*] [b]2026-10-26 (1.0.0.61)[/b] - Muzzle flashes and recoil on by default; fixes flat-grey cockpits on DirectX 11.
-[*] [b]2026-10-26 (1.0.0.60)[/b] - Skies for every world, scrap geysers and painted terrain.
-[/list]
-
-[h2]Reporting a Bug[/h2]
-
-Post in this discussion or open an issue on [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/issues]GitHub[/url]. Say what you were doing, and attach the files from the [b]logs[/b] folder in your game folder, especially [b]openshim_crash.log[/b] if there is one.
-
-The full technical roadmap, with test evidence for every item, is on [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/blob/main/Docs/STEAM_ROADMAP_BBCODE.txt]GitHub[/url].
+Post in this discussion or on [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/issues]GitHub[/url]. Say what you were doing, which mission or map, and attach the crash report or the logs from the game's [b]logs[/b] folder.
