@@ -8953,7 +8953,7 @@
       "name": "SkirmishSetAip",
       "address": "0x005CB2D0",
       "expected": "55 8B EC 83 EC 28 56 83 7D 08 00 75 21 8B 45 0C",
-      "identity": "Native mission SetAIP(const char* plan, int team), cdecl: a NULL plan clears the team (the cmp [ebp+8],0 / jne in the guard); otherwise caches the plan by name in a 16-byte slot (no length check) and assigns it through 0x006A3840 to AI_Team::SetPlan 0x00695560. Stock inst01 calls it as SetAIP(inst01.aip, 2) (FUN_004f55b0.c line 22). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md)."
+      "identity": "Native mission SetAIP(const char* plan, int team), cdecl: a NULL plan clears the team (the cmp [ebp+8],0 / jne in the guard); otherwise caches the plan by name in a 16-byte slot (no length check) and assigns it through 0x006A3840 to AI_Team::SetPlan 0x00695560. Stock inst01 calls it as SetAIP(inst01.aip, 2) from its first Execute (FUN_004f55b0). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md)."
     },
     {
       "name": "SkirmishSucceedMission",

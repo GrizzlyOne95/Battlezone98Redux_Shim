@@ -358,7 +358,7 @@ namespace BZROpenShim
                 }
 
                 // Stock MultSTMission::Init builds the Recycler at the spawn
-                // point + 20 m in x and z (RE note Q1, Init lines 117-121).
+                // point + 20 m in x and z (RE note Q1).
                 const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
                     uint8_t matrix[kMatrixBytes] = {};
                     if (!ReadMatrix(spawn.object, matrix))
