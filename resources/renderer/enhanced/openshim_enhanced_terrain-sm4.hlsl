@@ -2015,16 +2015,14 @@ void terrain_fragment(
         lerp(lerp(lerp(derive_legacy_roughness(materialShininess, specularMask), 0.28, iceGloss * 0.8),
              0.9, dustCover), 0.75, snowCover),
         OSE_TERRAIN_PBR_MIN_ROUGHNESS);
-#if defined(NORMALMAP_ENABLED)
-    surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
-#endif
 #if OSE_ENHANCED_LOD_TIER > 0
     surfaceRoughness = max(surfaceRoughness, OSE_LOD_MIN_ROUGHNESS);
 #endif
     surfaceRoughness = max(surfaceRoughness, OSE_TERRAIN_PBR_MIN_ROUGHNESS);
-    // Wet sheen, then standing water: after the dry-terrain floor, which would
-    // otherwise cancel both. Puddle normals are flat, so no variance filter.
+    // Wet sheen, then geometric specular AA (tames distant sparkle on wet/faceted slopes),
+    // then standing water (puddle normals are flat, so no variance filter needed).
     surfaceRoughness = lerp(surfaceRoughness, min(surfaceRoughness, 0.25), terrainWet * 0.7);
+    surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
     surfaceRoughness = lerp(surfaceRoughness, 0.05, terrainPuddle);
 #endif
 #endif

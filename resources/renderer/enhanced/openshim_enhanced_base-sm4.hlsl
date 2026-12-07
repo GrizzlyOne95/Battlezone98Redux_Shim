@@ -1743,9 +1743,8 @@ void base_fragment(
                             saturate(surfaceState.x * (actExposure + actConcave)));
     surfaceRoughness = lerp(surfaceRoughness, 0.75, snowCover);
     surfaceRoughness = lerp(surfaceRoughness, 0.9, dustCover);
-#if defined(NORMALMAP_ENABLED)
+    // Apply geometric specular AA to both normal-mapped and vertex-normal surfaces.
     surfaceRoughness = filter_roughness_from_normal_variance(viewNormal, surfaceRoughness);
-#endif
 #if OSE_ENHANCED_LOD_TIER > 0
     surfaceRoughness = max(surfaceRoughness, OSE_LOD_MIN_ROUGHNESS);
 #endif
