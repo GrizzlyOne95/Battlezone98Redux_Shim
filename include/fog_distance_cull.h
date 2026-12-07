@@ -39,6 +39,9 @@ namespace openshim::fogcull
     // Extra metres past the fully-fogged depth. Absorbs skeletal animation
     // outside the bind-pose box and the infinite-far-plane epsilon.
     constexpr float kMarginMetres = 10.0f;
+    // Extra metres for pure-FX non-Entity movables (particles, ribbons,
+    // billboards), whose bounds can lag slightly behind emitted quads.
+    constexpr float kFxMarginMetres = 20.0f;
 
     enum class Decision : uint8_t
     {
@@ -104,6 +107,62 @@ namespace openshim::fogcull
     inline float CullDepth(float fogEnd, float nearClip)
     {
         return fogEnd + nearClip + kMarginMetres;
+    }
+
+    inline float FxCullDepth(float fogEnd, float nearClip)
+    {
+        return fogEnd + nearClip + kFxMarginMetres;
+    }
+
+    inline bool IsFogCullableFxTypeName(const char* typeName)
+    {
+        if (!typeName || !*typeName)
+            return false;
+        auto eq = [](const char* a, const char* b) -> bool {
+            while (*a && *b)
+            {
+                if (*a++ != *b++)
+                    return false;
+            }
+            return *a == '\0' && *b == '\0';
+        };
+        return eq(typeName, "ParticleSystem") ||
+               eq(typeName, ".?AVParticleSystem@Ogre@@") ||
+               eq(typeName, "BillboardSet") ||
+               eq(typeName, ".?AVBillboardSet@Ogre@@") ||
+               eq(typeName, "RibbonTrail") ||
+               eq(typeName, ".?AVRibbonTrail@Ogre@@") ||
+               eq(typeName, "BillboardChain") ||
+               eq(typeName, ".?AVBillboardChain@Ogre@@");
+    }
+
+    // Geometry-only fog cull for pure-FX non-Entity movables. Uses the wider
+    // kFxMarginMetres margin and requires the exact same camera/fog preconditions.
+    inline Decision DecideFxGeometry(const Inputs& in)
+    {
+        if (!in.featureEnabled)
+            return Decision::KeepDisabled;
+        if (in.shadowPass)
+            return Decision::KeepShadowPass;
+        if (!in.isMainCamera)
+            return Decision::KeepNotMainCamera;
+        if (!in.passAllowed)
+            return Decision::KeepPassNotAllowed;
+        if (!in.viewModeAllowed)
+            return Decision::KeepViewMode;
+        if (in.projectionType != kProjectionPerspective)
+            return Decision::KeepNotPerspective;
+        if (in.fogMode != kFogModeLinear)
+            return Decision::KeepFogNotLinear;
+        if (!std::isfinite(in.fogStart) || !std::isfinite(in.fogEnd) ||
+            !std::isfinite(in.nearClip) || in.fogEnd <= 0.0f ||
+            in.fogEnd <= in.fogStart || in.nearClip < 0.0f)
+            return Decision::KeepFogInvalid;
+        if (in.extent != kExtentFinite || !std::isfinite(in.nearestDepth))
+            return Decision::KeepNoFiniteBounds;
+        if (in.nearestDepth < FxCullDepth(in.fogEnd, in.nearClip))
+            return Decision::KeepInsideFog;
+        return Decision::Cull;
     }
 
     // Everything except the material check, which is the expensive input and

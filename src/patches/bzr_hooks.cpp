@@ -1200,10 +1200,14 @@ namespace BZROpenShim
              "OPENSHIM_DISABLE_RESTORE_CRAFT_BOUNDS", "BZR_DISABLE_RESTORE_CRAFT_BOUNDS"},
             {&g_BoundsTraceEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_BOUNDS_TRACE", "BZR_BOUNDS_TRACE"},
-            // Render-only: skip main-view submission of entities wholly past
-            // full linear fog ([Fixes] FogDistanceCull, default OFF).
+            // Render-only: skip main-view submission of entities and pure-FX
+            // movables wholly past full linear fog ([Fixes] FogDistanceCull, default OFF).
             {&g_FogDistanceCullEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_FOG_DISTANCE_CULL", "BZR_ENABLE_FOG_DISTANCE_CULL"},
+            // Render-only: throttle skeletal Entity::_updateAnimation on distant
+            // visible units ([Fixes] AnimationRateLod, default OFF).
+            {&g_AnimationRateLodEnabled, EnvSwitches::Kind::OptIn,
+             "OPENSHIM_ENABLE_ANIMATION_RATE_LOD", "BZR_ENABLE_ANIMATION_RATE_LOD"},
         };
         EnvSwitches::Apply(kFrustumSwitches, EnvFlagEnabled);
         if (g_RestoreCraftBoundsEnabled &&

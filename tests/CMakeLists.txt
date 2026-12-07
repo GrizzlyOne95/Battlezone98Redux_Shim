@@ -557,6 +557,10 @@ openshim_add_test(fog_distance_cull_tests STD 20 SOURCES
     fog_distance_cull_tests.cpp
 )
 
+openshim_add_test(animation_rate_lod_tests STD 20 SOURCES
+    animation_rate_lod_tests.cpp
+)
+
 openshim_add_test(chunk_batch_invalidation_tests STD 20 SOURCES
     chunk_batch_invalidation_tests.cpp
 )
