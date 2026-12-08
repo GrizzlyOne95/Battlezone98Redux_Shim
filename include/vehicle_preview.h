@@ -26,6 +26,8 @@ namespace BZROpenShim
             void Tick();
             // Give the viewport and model back; call when the owning screen closes.
             void Close();
+            // Close only when `name` (the Open name) still owns the preview.
+            void CloseFor(const char* name);
             // The mesh stem Show takes for an ODF name (database_screen.cpp).
             std::string MeshStemForOdf(const std::string& odfName);
         }

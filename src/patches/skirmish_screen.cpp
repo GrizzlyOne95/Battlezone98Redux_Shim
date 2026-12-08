@@ -65,6 +65,7 @@ namespace BZROpenShim
             constexpr float kValueX = kPrevX + kArrowW + kGap;
             constexpr float kNextX = kValueX + kValueW + kGap;
             constexpr float kTextInset = 12.0f;  // captions start inside their wells
+            constexpr float kTextTop = 16.0f;    // labels draw from the top: centre one line in a 56 slot
             const Shell::Rect kNoteRect{ 184.0f, 752.0f, 568.0f, 56.0f };
             const Shell::Rect kPreviewRect{ 856.0f, 288.0f, 360.0f, 360.0f };
             const Shell::Rect kShipPrevRect{ 856.0f, 672.0f, 56.0f, 56.0f };
@@ -438,7 +439,7 @@ namespace BZROpenShim
 
             Shell::Rect Inset(const Shell::Rect& r)
             {
-                return { r.x + kTextInset, r.y, r.w - 2.0f * kTextInset, r.h };
+                return { r.x + kTextInset, r.y + kTextTop, r.w - 2.0f * kTextInset, r.h - kTextTop };
             }
 
             void AddArrows(const Containers& c, void* parent, int row, const Shell::Rect& prev, const Shell::Rect& next,
@@ -509,7 +510,7 @@ namespace BZROpenShim
                 BuildRow<RowPlan>(c);
                 BuildRow<RowScrap>(c);
                 Shell::AddLabel(c.settings, panel, "OpenShimSkirmish_Note", Inset(kNoteRect),
-                                ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined; without it the AIP runs."));
+                                ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined."));
 
                 AddHeader(c, c.ship, "OpenShimSkirmish_ShipHeader", kShipBox,
                           ShimText("openshim_ui:skirmish_row_ship", "Starting ship"));
@@ -538,7 +539,7 @@ namespace BZROpenShim
 
             void OnSkirmishClosed(void*)
             {
-                VehiclePreview::Close();
+                VehiclePreview::CloseFor("OpenShimSkirmish_Preview");
                 g_State = State();
             }
 

@@ -983,7 +983,7 @@ namespace BZROpenShim
             // The widgets die with the screen; drop every pointer to them.
             void OnDatabaseClosed(void*)
             {
-                Preview::Close();
+                Preview::CloseFor("OpenShimDatabase_Preview");
                 g_State = State();
             }
 

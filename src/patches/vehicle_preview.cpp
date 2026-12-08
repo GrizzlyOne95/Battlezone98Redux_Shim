@@ -195,6 +195,7 @@ namespace BZROpenShim
                 if (s_Tried)
                     return;
                 s_Tried = true;
+                DesReader::Bind();  // Show checks the mesh exists through it; idempotent
                 if (HMODULE crt = GetModuleHandleW(L"MSVCR120.dll"))
                     g_GameNew = reinterpret_cast<FnGameNew>(GetProcAddress(crt, "??2@YAPAXI@Z"));
                 const HookEngine::EngineRow rows[] = {
@@ -583,6 +584,14 @@ namespace BZROpenShim
                 {
                     return GetExceptionCode() ? GetExceptionCode() : 1;
                 }
+            }
+
+            void CloseFor(const char* name)
+            {
+                // A screen built before the old one closed has taken the preview
+                // over; the old screen's close must leave it alone.
+                if (g_Ours && name && std::strcmp(name, g_OpenName) == 0)
+                    Close();
             }
 
             void Close()

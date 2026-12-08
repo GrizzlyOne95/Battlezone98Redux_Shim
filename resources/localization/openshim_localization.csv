@@ -1029,7 +1029,7 @@ openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~
 openshim_ui:skirmish_settings~BATTLE~~~~~~
-openshim_ui:skirmish_note~aiCore modes need Campaign Reimagined; without it the AIP runs.~~~~~~
+openshim_ui:skirmish_note~aiCore modes need Campaign Reimagined.~~~~~~
 openshim_ui:skirmish_launch~LAUNCH~~~~~~
 openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~
