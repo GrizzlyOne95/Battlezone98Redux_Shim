@@ -1,6 +1,7 @@
 #include "skirmish.h"
 
 #include "bzr_hooks_internal.h"
+#include "engine_globals.h"
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "scene_mutation_drain.h"
@@ -283,6 +284,21 @@ namespace BZROpenShim
                 }
             }
 
+            bool IsUserObject(const void* object)
+            {
+                const uintptr_t slot = EngineGlobals::UserObjectSlot();
+                if (!slot || !object)
+                    return false;
+                __try
+                {
+                    return *reinterpret_cast<void* const*>(slot) == object;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
             // The player's chosen starting ship ([Skirmish] PlayerShip): build
             // it where the map's craft stands, make it the user craft, then
             // remove the old one through the same RemoveObject stock Lua uses.
@@ -295,6 +311,10 @@ namespace BZROpenShim
                     return "already";
                 if (!g_SetAsUser || !g_RemoveObject || !g_GetHandle)
                     return "NOT bound";
+                // Replace only the craft the player is in: the first team-1 object
+                // can be a turret or scav on some maps.
+                if (!IsUserObject(player.object))
+                    return "skipped (not the user craft)";
                 uint8_t matrix[kMatrixBytes] = {};
                 if (!ReadMatrix(player.object, matrix))
                     return "no matrix";
