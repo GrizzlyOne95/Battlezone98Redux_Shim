@@ -1765,4 +1765,33 @@ namespace BZROpenShim
                      static_cast<unsigned>(g_Index < g_Steps.size() ? g_Index + 1 : g_Steps.size()),
                      static_cast<unsigned>(g_Steps.size()));
     }
+
+    bool LaunchMapFromShell(const char* bzn, std::string& why)
+    {
+        static int s_Bound = -1;  // -1 untried, 0 failed, 1 bound
+        if (s_Bound < 0)
+            s_Bound = BindRows() ? 1 : 0;
+        if (!s_Bound)
+            return why = "engine rows did not bind", false;
+        if (const char* missing = MissingEngineFunction())
+            return why = std::string("engine function missing: ") + missing, false;
+        if (g_Enabled.load(std::memory_order_acquire))
+            return why = "the mode stress driver is running", false;
+        const Snapshot s = ReadSnapshot();
+        if (!s.readable || s.runState == Hooks::kBzrRunStateStarted || s.simLoop != 0)
+            return why = "a mission is running", false;
+        if (!s.wrapper || !s.screen || !s.screenOwnedByWrapper)
+            return why = "no shell screen is up", false;
+        if (!bzn || !WriteQueuedName(bzn))
+            return why = "queued name write failed", false;
+        if (!SetCampaign("instant_action"))  // FUN_00789b00 sets this literal
+            return why = "campaign set faulted", false;
+        if (UiPerf::IsEnabled())
+            UiPerf::NotifyShellRequest(kScreenRequestLoading);
+        if (!CallLaunch(s.wrapper))
+            return why = "engine launch call faulted", false;
+        LogShimA(LogLevel::Info, kComponent, "[MODESTRESS] shell launch of %s requested (screen type %u)", bzn,
+                 s.screenType);
+        return true;
+    }
 }

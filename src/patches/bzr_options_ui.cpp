@@ -35,6 +35,7 @@
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
 #include "troubleshooting_bundle.h"
+#include "benchmark_mode.h"
 #include "ui_decor.h"
 #include "BZROpenShim.h"
 
@@ -2820,7 +2821,8 @@ namespace BZROpenShim
         {
             return setting.applyGroup == ShimSettingApplyGroup::CareerStatsReset ||
                    setting.applyGroup == ShimSettingApplyGroup::ResetToStock ||
-                   setting.applyGroup == ShimSettingApplyGroup::TroubleshootingBundle;
+                   setting.applyGroup == ShimSettingApplyGroup::TroubleshootingBundle ||
+                   setting.applyGroup == ShimSettingApplyGroup::RunBenchmark;
         }
 
         // Which action row, if any, is one click away from firing. Registry
@@ -4373,6 +4375,13 @@ namespace BZROpenShim
                 // Changes nothing, so it needs no confirming click.
                 DisarmShimSettingsAction();
                 StartTroubleshootingBundle(status);
+                return;
+            }
+            if (setting.applyGroup == ShimSettingApplyGroup::RunBenchmark)
+            {
+                // Starts a map; nothing to confirm or undo.
+                DisarmShimSettingsAction();
+                Benchmark::StartFromShell(status);
                 return;
             }
             if (g_ShimSettingsArmedActionIndex != settingIndex)
