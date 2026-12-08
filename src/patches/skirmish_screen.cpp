@@ -455,6 +455,13 @@ namespace BZROpenShim
             }
         }
 
+        // Mode stress `ui skirmish`: the stock screen that carries the button.
+        uint32_t SkirmishStressScreen(const char*& why)
+        {
+            why = g_Active ? nullptr : "the Skirmish screen is not installed";
+            return why ? 0 : kSinglePlayerScreenId;
+        }
+
         void InstallSkirmishScreenIfPossible()
         {
             if (g_Active || g_GaveUp)

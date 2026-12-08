@@ -594,10 +594,18 @@ namespace BZROpenShim
             { "row0", "OpenShimDatabase_Row0", UiProbeKind::Hit, 0, false },
             { "back", "OpenShimDatabase_Back", UiProbeKind::Click, kUiOpenedScreen, false },
         };
+        const UiControl kSkirmishControls[] = {
+            { "button", "OpenShimSkirmish_Button", UiProbeKind::Click, ShellScreens::kSkirmishScreenId, false },
+            { "prev0", "OpenShimSkirmish_Prev0", UiProbeKind::Hit, 0, false },
+            { "next6", "OpenShimSkirmish_Next6", UiProbeKind::Hit, 0, false },
+            { "launch", "OpenShimSkirmish_Launch", UiProbeKind::Hit, 0, false },
+            { "back", "OpenShimSkirmish_Back", UiProbeKind::Click, kUiOpenedScreen, false },
+        };
         const UiScreen kUiScreens[] = {
             { "campaign_reset", &Hooks::CampaignResetStressScreen, kCampaignResetControls,
               std::size(kCampaignResetControls) },
             { "database", &Hooks::DatabaseStressScreen, kDatabaseControls, std::size(kDatabaseControls) },
+            { "skirmish", &Hooks::SkirmishStressScreen, kSkirmishControls, std::size(kSkirmishControls) },
         };
         constexpr size_t kUiMaxControls = 8;  // recorder slots; checked at plan load
 
