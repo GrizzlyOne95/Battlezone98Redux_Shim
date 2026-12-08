@@ -2330,7 +2330,7 @@ static void ReportFrustumCullIntervalIfDue()
         "[FRUSTUMCULL] windowMs=%lu tested=%llu culled=%llu (%.1f%%) "
         "recoveredBounds=%llu ineligible=%llu nonEntity=%llu shadowPassSkipped=%llu "
         "rememberedMeshes=%u margin=%.2f "
-        "fogCulledMain=%llu fogCulledGlow=%llu fogKeptOverride=%llu%s%s%s",
+        "fogCulledMain=%llu fogCulledGlow=%llu fogKeptOverride=%llu animLodSkippedTotal=%llu%s%s%s",
         static_cast<unsigned long>(windowMs),
         static_cast<unsigned long long>(tested),
         static_cast<unsigned long long>(culled),
@@ -2344,6 +2344,7 @@ static void ReportFrustumCullIntervalIfDue()
         static_cast<unsigned long long>(fogMain),
         static_cast<unsigned long long>(fogGlow),
         static_cast<unsigned long long>(fogKeptOverride),
+        static_cast<unsigned long long>(g_AnimLodSkipped),
         scrapText,
         scrapGlowText,
         scrapDrawText);
@@ -3153,12 +3154,23 @@ void InstallEntityFrustumCullingIfEnabled()
         const uint32_t kEntitySkeletonInstanceOffset = 0x01BCu;
         std::memcpy(expectedEntityUpdateAnim + 5, &kEntitySkeletonInstanceOffset, sizeof(uint32_t));
         expectedEntityUpdateAnim[9] = 0x00;
-        if (entityUpdateAnimBody && g_OgreFn_EntityHasSkeleton &&
+        // When the Ogre profiler already detoured the entry, its trampoline
+        // starts with the same 10 original bytes: detour that instead, so a
+        // profiled run chains profiler -> AnimationRateLod -> original and
+        // measures what players get. The expected bytes still guard it.
+        void* animDetourTarget = entityUpdateAnimBody;
+        if (void* const profilerTrampoline = OgreAnimationProfilerUpdateAnimationTrampoline())
+        {
+            animDetourTarget = profilerTrampoline;
+            LogShimA(LogLevel::Info, "frustumcull",
+                     "[FRUSTUMCULL] AnimationRateLod chains behind the Ogre profiler's _updateAnimation detour");
+        }
+        if (animDetourTarget && g_OgreFn_EntityHasSkeleton &&
             g_OgreFn_EntityGetNumBoneMatrices && g_OgreFn_RootGetSingletonPtr &&
             g_OgreFn_RootGetNextFrameNumber && g_OgreFn_CameraGetViewMatrix &&
             InstallInlineDetour32(
                 g_EntityUpdateAnimationDetour,
-                reinterpret_cast<uintptr_t>(entityUpdateAnimBody),
+                reinterpret_cast<uintptr_t>(animDetourTarget),
                 reinterpret_cast<void*>(EntityUpdateAnimationHook),
                 sizeof(expectedEntityUpdateAnim),
                 expectedEntityUpdateAnim,

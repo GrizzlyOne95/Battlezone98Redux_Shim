@@ -39,6 +39,10 @@ namespace BZROpenShim
     // is in QueryPerformanceCounter ticks; collection is lock-free and does
     // nothing while the profiler is disabled.
     bool IsOgreAnimationProfilerCollecting() noexcept;
+    // The profiler's Entity::_updateAnimation trampoline (the 10 original
+    // prologue bytes, then a jump back), or nullptr when that detour is not
+    // installed. AnimationRateLod detours it to chain behind the profiler.
+    void* OgreAnimationProfilerUpdateAnimationTrampoline() noexcept;
     void RecordNativeChunkSimulationSample(
         uint32_t activeChunks,
         uint64_t elapsedQpcTicks) noexcept;
