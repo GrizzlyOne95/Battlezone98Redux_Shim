@@ -71,6 +71,7 @@ HOOKS = [
     ("DayWreckerSimulate (DWARMORY hold, dropRate, DaywreckerDefence)", "DayWreckerSimulate", [VT("DayWreckerVtable", 15)]),
     ("TorpedoSimulate (DaywreckerDefence)", "TorpedoSimulate", [VT("TorpedoVtable", 15)]),
     ("MachineGunSimulate (MG cannon params)", "MachineGunSimulate", [VT("MachineGunVtable", 6)]),
+    ("ChargeGunSimulate (ChargeGun salvo guard)", "ChargeGunSimulate", [VT("ChargeGunVtable", 6)]),
     ("MagnetMineSimulate", "MagnetMineSimulate", [VT("MagnetMineVtable", 15)]),
     ("ProximityMineSimulate", "ProximityMineSimulate", [VT("ProximityMineVtable", 15)]),
     ("SprayBuildingSimulate", "SprayBuildingSimulate", [VT("SprayBuildingVtable", 15)]),
