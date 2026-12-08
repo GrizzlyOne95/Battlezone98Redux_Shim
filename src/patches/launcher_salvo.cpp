@@ -50,7 +50,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdarg>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace BZROpenShim
 {
@@ -155,9 +157,56 @@ namespace BZROpenShim
                 uint32_t target = 0;
                 int remaining = 0;
                 float timer = 0.0f;
+                ULONGLONG lastTickMs = 0;
+                int tracedTicks = 0;
             };
             std::unordered_map<const void*, Salvo> g_Salvos;
             std::unordered_map<uint64_t, bool> g_LoggedOdfs;
+
+            // ---- diagnostics: first lines only, so a live run shows where a
+            // salvo goes without flooding the log.
+            constexpr LONG kMaxDiagLines = 64;
+            constexpr int kMaxTracedTicks = 4;
+            constexpr ULONGLONG kStaleSalvoMs = 2000;
+            LONG g_DiagLines = 0;
+
+            void Diag(const wchar_t* format, ...)
+            {
+                if (g_DiagLines >= kMaxDiagLines)
+                    return;
+                ++g_DiagLines;
+                wchar_t line[320];
+                va_list args;
+                va_start(args, format);
+                _vsnwprintf_s(line, _countof(line), _TRUNCATE, format, args);
+                va_end(args);
+                Log(L"[LAUNCHER_SALVO] %ls%ls\n", line,
+                    g_DiagLines == kMaxDiagLines ? L" (further diagnostics not logged)" : L"");
+            }
+
+            constexpr int kMaxStockObservations = 8;
+            int g_StockObservations = 0;
+            constexpr size_t kMaxSeenWeapons = 16;
+            std::unordered_set<const void*> g_SeenWeapons;
+
+            enum class FireResult
+            {
+                Fired,
+                TargetGone,
+                MissingPart,
+                Faulted,
+            };
+
+            const wchar_t* FireResultText(FireResult result)
+            {
+                switch (result)
+                {
+                case FireResult::Fired: return L"fired";
+                case FireResult::TargetGone: return L"target handle no longer resolves";
+                case FireResult::MissingPart: return L"no ordnance, ammo holder or muzzle frame";
+                default: return L"engine call faulted";
+                }
+            }
 
             void OdfText(uint64_t packed, char (&out)[9])
             {
@@ -324,6 +373,20 @@ namespace BZROpenShim
                 return true;
             }
 
+            bool ReadLockState(const uint8_t* weapon, uint32_t& lock, uint8_t& trigger)
+            {
+                __try
+                {
+                    lock = *reinterpret_cast<const uint32_t*>(weapon + kWeaponLock);
+                    trigger = weapon[kWeaponTrigger];
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                return true;
+            }
+
             void PlayFireSound(uint8_t* weapon, const uint8_t* cls)
             {
                 __try
@@ -347,20 +410,19 @@ namespace BZROpenShim
             // shotVariance like Cannon), factory, target handoff. With
             // requireTarget the round is not fired when the handle no longer
             // resolves (salvo rounds); the stock first round hands over
-            // whatever GetObj returns, null included. False when nothing was
-            // fired or a call faulted.
-            bool FireRound(uint8_t* weapon, uint32_t target, float variance, bool requireTarget)
+            // whatever GetObj returns, null included.
+            FireResult FireRound(uint8_t* weapon, uint32_t target, float variance, bool requireTarget)
             {
                 __try
                 {
                     void* target_obj = g_GetObj(target);
                     if (requireTarget && !target_obj)
-                        return false;
+                        return FireResult::TargetGone;
                     void* const ordnance = *reinterpret_cast<void**>(weapon + kWeaponOrdnance);
                     void* const holder = *reinterpret_cast<void**>(weapon + kWeaponAmmoHolder);
                     const uint8_t* const frame = *reinterpret_cast<const uint8_t* const*>(weapon + kWeaponSoundOwner);
                     if (!ordnance || !holder || !frame)
-                        return false;
+                        return FireResult::MissingPart;
                     const int cost = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(ordnance) +
                                                                    kOrdnanceAmmoCost);
                     void* const* holderVtable = *reinterpret_cast<void* const* const*>(holder);
@@ -387,9 +449,9 @@ namespace BZROpenShim
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
-                    return false;
+                    return FireResult::Faulted;
                 }
-                return true;
+                return FireResult::Fired;
             }
 
             bool AimGateOpen(uint8_t* weapon)
@@ -444,22 +506,39 @@ namespace BZROpenShim
                 if (salvo.cls != cls || salvo.owner != snap.owner || !snap.owner || salvo.ordnance != snap.ordnance ||
                     !snap.ordnance)
                 {
+                    Diag(L"salvo cancel w=%p: weapon changed (class %p->%p, owner %p->%p, ordnance %p->%p)", weapon,
+                         salvo.cls, cls, salvo.owner, snap.owner, salvo.ordnance, snap.ordnance);
                     g_Salvos.erase(found);
                     return;
                 }
                 salvo.timer += dt;
+                salvo.lastTickMs = GetTickCount64();
+                if (salvo.tracedTicks < kMaxTracedTicks)
+                {
+                    ++salvo.tracedTicks;
+                    Diag(L"salvo tick w=%p dt %.4f timer %.4f left %d", weapon, dt, salvo.timer, salvo.remaining);
+                }
                 while (salvo.remaining > 0 && salvo.timer >= 0.0f)
                 {
                     int ammo = 0;
                     const int need = snap.ammoNeed > snap.ordnanceCost ? snap.ammoNeed : snap.ordnanceCost;
-                    if (!ReadAmmo(weapon, ammo) || ammo < need ||
-                        !FireRound(weapon, salvo.target, keys.shotVariance, true))
+                    if (!ReadAmmo(weapon, ammo) || ammo < need)
                     {
+                        Diag(L"salvo cancel w=%p: ammo %d < need %d (class %d, round %d)", weapon, ammo, need,
+                             snap.ammoNeed, snap.ordnanceCost);
+                        salvo.remaining = 0;
+                        break;
+                    }
+                    const FireResult fired = FireRound(weapon, salvo.target, keys.shotVariance, true);
+                    if (fired != FireResult::Fired)
+                    {
+                        Diag(L"salvo cancel w=%p: %ls (target %08X)", weapon, FireResultText(fired), salvo.target);
                         salvo.remaining = 0;
                         break;
                     }
                     --salvo.remaining;
                     salvo.timer -= keys.salvoDelay;
+                    Diag(L"salvo round w=%p fired, ammo was %d, %d left", weapon, ammo, salvo.remaining);
                 }
                 if (salvo.remaining <= 0)
                     g_Salvos.erase(found);
@@ -471,7 +550,10 @@ namespace BZROpenShim
             {
                 Snapshot snap{};
                 if (!ReadSnapshot(weapon, cls, snap))
+                {
+                    Diag(L"w=%p: weapon fields unreadable; tick skipped", weapon);
                     return;
+                }
                 AdvanceSalvo(weapon, cls, keys, snap, dt);
 
                 float& clock = *reinterpret_cast<float*>(weapon + kWeaponClock);
@@ -490,26 +572,55 @@ namespace BZROpenShim
                     if (ReadAmmo(weapon, ammo) && ammo >= snap.ammoNeed)
                     {
                         PlayFireSound(weapon, cls);
-                        if (FireRound(weapon, target, keys.shotVariance, false) && keys.salvoCount > 1 &&
-                            snap.ordnance && snap.owner)
+                        const FireResult fired = FireRound(weapon, target, keys.shotVariance, false);
+                        if (fired != FireResult::Fired)
+                            Diag(L"w=%p first round not fired: %ls", weapon, FireResultText(fired));
+                        else if (keys.salvoCount > 1 && snap.ordnance && snap.owner)
                         {
                             if (g_Salvos.size() >= kMaxSalvos)
                                 g_Salvos.clear(); // weapons freed mid-salvo
                             Salvo& salvo = g_Salvos[weapon];
+                            salvo = Salvo{};
                             salvo.cls = cls;
                             salvo.owner = snap.owner;
                             salvo.ordnance = snap.ordnance;
                             salvo.target = target;
                             salvo.remaining = keys.salvoCount - 1;
                             salvo.timer = -keys.salvoDelay;
+                            salvo.lastTickMs = GetTickCount64();
+                            Diag(L"salvo start w=%p owner %p target %08X (obj %p), ammo was %d (class need %d, "
+                                 L"round %d), %d more every %.3f s",
+                                 weapon, snap.owner, target, g_GetObj ? g_GetObj(target) : nullptr, ammo,
+                                 snap.ammoNeed, snap.ordnanceCost, salvo.remaining, keys.salvoDelay);
                         }
                     }
+                    else
+                        Diag(L"w=%p release with lock %08X: ammo %d < class need %d; no round (as stock)", weapon,
+                             target, ammo, snap.ammoNeed);
                     lock = 0;
                     *reinterpret_cast<float*>(weapon + kWeaponLockTimer) = 0.0f;
                     *reinterpret_cast<uint32_t*>(weapon + kWeaponLockCount) = 0;
                     clock -= snap.shotDelay;
                 }
                 trigger = 0;
+            }
+
+            // A salvo whose weapon has not ticked for a while: its Simulate
+            // stopped being called (weapon freed or hidden). Dropped, logged.
+            void DropStaleSalvos()
+            {
+                const ULONGLONG now = GetTickCount64();
+                for (auto it = g_Salvos.begin(); it != g_Salvos.end();)
+                {
+                    if (now - it->second.lastTickMs > kStaleSalvoMs)
+                    {
+                        Diag(L"salvo cancel w=%p: its Simulate was not called for %llu ms", it->first,
+                             now - it->second.lastTickMs);
+                        it = g_Salvos.erase(it);
+                    }
+                    else
+                        ++it;
+                }
             }
 
             bool RunOptedIn(uint8_t* weapon, const uint8_t* cls, const ClassKeys& keys, float dt)
@@ -538,16 +649,50 @@ namespace BZROpenShim
                     stock(self, dt);
                     return;
                 }
+                if (!g_Salvos.empty())
+                    DropStaleSalvos();
                 const ClassKeys keys = KeysFor(cls, packed);
                 if (!keys.optedIn)
                 {
                     if (!g_Salvos.empty())
                         g_Salvos.erase(weapon);
+                    if (g_StockObservations >= kMaxStockObservations)
+                    {
+                        stock(self, dt);
+                        return;
+                    }
+                    // Diagnostics: note the first stock releases, so a run
+                    // can compare stock and opted-in launchers.
+                    uint32_t lockBefore = 0, lockAfter = 0;
+                    uint8_t triggerBefore = 1;
+                    int ammoBefore = 0, ammoAfter = 0;
+                    ReadLockState(weapon, lockBefore, triggerBefore);
+                    ReadAmmo(weapon, ammoBefore);
                     stock(self, dt);
+                    uint8_t ignored = 0;
+                    ReadLockState(weapon, lockAfter, ignored);
+                    ReadAmmo(weapon, ammoAfter);
+                    if (lockBefore != 0 && triggerBefore == 0 && lockAfter == 0)
+                    {
+                        ++g_StockObservations;
+                        char odf[9];
+                        OdfText(packed, odf);
+                        Diag(L"stock %hs w=%p released lock %08X: ammo %d -> %d", odf, weapon, lockBefore, ammoBefore,
+                             ammoAfter);
+                    }
                     return;
                 }
+                if (g_SeenWeapons.size() < kMaxSeenWeapons && g_SeenWeapons.insert(weapon).second)
+                {
+                    char odf[9];
+                    OdfText(packed, odf);
+                    Diag(L"%hs w=%p first opted-in tick (dt %.4f)", odf, weapon, dt);
+                }
                 if (!RunOptedIn(weapon, cls, keys, dt))
+                {
+                    Diag(L"w=%p opted-in tick faulted; salvo dropped", weapon);
                     g_Salvos.erase(weapon);
+                }
             }
 
             template <size_t Index>

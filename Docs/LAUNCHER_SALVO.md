@@ -33,6 +33,10 @@ A salvo stops early when:
 - Salvo state is not saved: a salvo in flight during a save is not resumed on load.
 - The fire sound plays once per salvo.
 
+## Diagnostics
+
+The first 64 diagnostic lines of a session are logged under `[LAUNCHER_SALVO]`: each opted-in weapon's first tick, `salvo start` (target handle and object, ammo, class and round cost), the first few `salvo tick` lines of each salvo, every `salvo round`, and every `salvo cancel` with its reason (weapon changed, ammo, target handle no longer resolves, engine call faulted, Simulate not called for 2 s). The first 8 stock launcher releases are logged as `stock <odf> ... released lock` with ammo before and after, to compare with an opted-in weapon in the same run.
+
 ## Live checklist
 
 1. Log has `[LAUNCHER_SALVO] installed (3 of 3 launcher vtables; ...)`.
