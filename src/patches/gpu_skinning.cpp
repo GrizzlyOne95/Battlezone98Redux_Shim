@@ -90,6 +90,7 @@ namespace BZROpenShim
         // multiple cold shader compiles into a single 100+ ms hitch frame.
         constexpr double kConvertBudgetMs = 2.0;
         constexpr int kGpuProgramTypeVertex = 0;
+        constexpr int kGpuProgramTypeFragment = 1;
 
         // Ogre::AutoConstantType values used below (OgreGpuProgramParams.h, 1.10).
         constexpr int kActWorldMatrixArray3x4 = 4;
@@ -1021,6 +1022,10 @@ namespace BZROpenShim
             FnBool isTransparent = nullptr;
             FnU16 startLight = nullptr;
             FnU32 lightMask = nullptr;
+            // Optional: without them no pass gets a per-instance
+            // surfaceViewToLocal fragment variant.
+            FnSharedRef getFragmentProgram = nullptr;
+            FnSetStringBool setFragmentProgram = nullptr;
         };
         TwinApi g_twinApi;
         bool g_twinApiResolved = false;
@@ -1028,6 +1033,17 @@ namespace BZROpenShim
 
         // Read with the mission's other settings.
         bool g_buildTwins = false;
+        // Enhanced (en-*) passes whose fragment program reads
+        // surfaceViewToLocal (inverse_worldview) get an instanced fragment
+        // variant that rebuilds it per instance. Kill switch:
+        // OPENSHIM_DISABLE_ENHANCED_GPU_INSTANCING=1 keeps them refused.
+        bool g_enhancedTwins = false;
+        constexpr int kActInverseWorldView = 21;
+        constexpr int kActInverseView = 9;
+        constexpr const char* kViewToLocalUniform = "surfaceViewToLocal";
+        // local_damage_policy.h: osMark0..7, heat 0/1 and the camera key.
+        constexpr uint32_t kMarkCustomFirst = 1400;
+        constexpr uint32_t kMarkCustomLast = 1410;
 
         struct TwinRecord
         {
@@ -1071,6 +1087,10 @@ namespace BZROpenShim
             // Optional: without them every twin compares whole light lists.
             t.startLight = ResolveOgreProc<FnU16>("?getStartLight@Pass@Ogre@@QBEGXZ");
             t.lightMask = ResolveOgreProc<FnU32>("?getLightMask@Pass@Ogre@@QBEIXZ");
+            t.getFragmentProgram = ResolveOgreProc<FnSharedRef>(
+                "?getFragmentProgram@Pass@Ogre@@QBEABV?$SharedPtr@VGpuProgram@Ogre@@@2@XZ");
+            t.setFragmentProgram = ResolveOgreProc<FnSetStringBool>(
+                "?setFragmentProgram@Pass@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
             g_twinApiAvailable = t.hasFragmentProgram && t.getFragmentProgramParameters &&
                 t.iteratePerLight && t.isTransparent;
             if (!g_twinApiAvailable)
@@ -1098,9 +1118,22 @@ namespace BZROpenShim
             }
         }
 
+        // Per-object bindings a fragment program may keep when the twin
+        // supplies them per instance (ConvertTwinPass). Out: what was found.
+        struct InstanceAllowance
+        {
+            // surfaceViewToLocal's physical index, or UINT32_MAX for none.
+            uint32_t viewToLocal = UINT32_MAX;
+            // Local-damage custom parameters (members that set them draw singly).
+            bool marks = false;
+            bool usesViewToLocal = false;
+            bool usesMarks = false;
+        };
+
         // `palette` is the bone palette's physical index, or null when the
         // parameters must have no per-object binding at all.
-        bool ParametersInstanceable(void* params, const uint32_t* palette, std::string& detail)
+        bool ParametersInstanceable(void* params, const uint32_t* palette, std::string& detail,
+            InstanceAllowance* allow = nullptr)
         {
             const uint32_t count = g_ogre.getAutoConstantCount(params);
             for (uint32_t i = 0; i < count; ++i)
@@ -1114,6 +1147,17 @@ namespace BZROpenShim
                 // writes, so it is the same for every instance.
                 if (entry->paramType == kActCustom && entry->data == kUnsetCustomIndex)
                     continue;
+                if (allow && entry->paramType == kActInverseWorldView && entry->physicalIndex == allow->viewToLocal)
+                {
+                    allow->usesViewToLocal = true;
+                    continue;
+                }
+                if (allow && allow->marks && entry->paramType == kActCustom &&
+                    entry->data >= kMarkCustomFirst && entry->data <= kMarkCustomLast)
+                {
+                    allow->usesMarks = true;
+                    continue;
+                }
                 detail = "auto=" + std::to_string(entry->paramType);
                 return false;
             }
@@ -1179,7 +1223,7 @@ namespace BZROpenShim
 
         // Returns the instanced variant of one of this file's skinned
         // programs, creating and compiling it once; empty on refusal.
-        std::string InstancedProgramFor(void* program, std::string& detail)
+        std::string InstancedProgramFor(void* program, std::string& detail, bool worldToLocal = false)
         {
             void* concrete = ConcreteProgram(program);
             const std::string skinnedName = NameOf(concrete);
@@ -1188,18 +1232,19 @@ namespace BZROpenShim
                 detail = "not a skinned program";
                 return {};
             }
-            const auto cached = g_instancedPrograms.find(skinnedName);
+            const std::string key = worldToLocal ? skinnedName + "|w2l" : skinnedName;
+            const auto cached = g_instancedPrograms.find(key);
             if (cached != g_instancedPrograms.end())
             {
                 if (cached->second.empty())
                     detail = "program refused earlier";
                 return cached->second;
             }
-            std::string& slot = g_instancedPrograms[skinnedName];
+            std::string& slot = g_instancedPrograms[key];
 
             const std::string* source = g_ogre.programSource(concrete);
             const GpuSkinning::SkinnedSourceResult instanced = source
-                ? GpuSkinning::MakeInstancedSkinnedVertexSource(*source, kInstancedMaxBones)
+                ? GpuSkinning::MakeInstancedSkinnedVertexSource(*source, kInstancedMaxBones, worldToLocal)
                 : GpuSkinning::SkinnedSourceResult{};
             if (!instanced.ok)
             {
@@ -1267,10 +1312,114 @@ namespace BZROpenShim
             return name;
         }
 
+        // Fragment program name -> instanced (per-instance surfaceViewToLocal)
+        // variant name, or empty after a failure.
+        std::unordered_map<std::string, std::string> g_instancedFragmentPrograms;
+
+        // The Enhanced base pixel shader compiled with
+        // OSE_INSTANCED_VIEW_TO_LOCAL: same source, entry and defines plus
+        // that one. Empty (and logged once by the caller) when the source does
+        // not support the define or the variant fails to compile.
+        std::string InstancedFragmentProgramFor(void* program, std::string& detail)
+        {
+            void* concrete = ConcreteProgram(program);
+            const std::string sourceName = NameOf(concrete);
+            if (!concrete)
+            {
+                detail = "no fragment delegate";
+                return {};
+            }
+            const auto cached = g_instancedFragmentPrograms.find(sourceName);
+            if (cached != g_instancedFragmentPrograms.end())
+            {
+                if (cached->second.empty())
+                    detail = "fragment variant refused earlier";
+                return cached->second;
+            }
+            std::string& slot = g_instancedFragmentPrograms[sourceName];
+
+            const std::string* source = g_ogre.programSource(concrete);
+            if (!source || source->empty())
+            {
+                detail = "fragment " + sourceName + " has no source";
+                return {};
+            }
+            // The define lives in openshim_surface_reactions.hlsl, which the
+            // Enhanced base file includes; the entry file names the inputs.
+            if (source->find(GpuSkinning::kWorldToLocalOutput) == std::string::npos)
+            {
+                detail = "fragment " + sourceName + " has no per-instance view-to-local inputs";
+                return {};
+            }
+            const std::string target = GetParameter(concrete, "target");
+            const std::string entry = GetParameter(concrete, "entry_point");
+            const std::string baseDefines = GetParameter(concrete, "preprocessor_defines");
+            const std::string columnMajor = GetParameter(concrete, "column_major_matrices");
+            const std::string defines = baseDefines.empty()
+                ? std::string(GpuSkinning::kInstancedViewToLocalDefine)
+                : baseDefines + "," + GpuSkinning::kInstancedViewToLocalDefine;
+            char hash[17];
+            sprintf_s(hash, "%016llx", GpuSkinning::HashText(
+                *source + "\n" + target + "\n" + entry + "\n" + defines + "\n" + columnMajor));
+            const std::string name = std::string(kProgramRoot) + "instps/" + hash;
+
+            void* manager = g_ogre.programManager();
+            if (!manager)
+            {
+                detail = "no program manager";
+                return {};
+            }
+            const std::string& group = *g_ogre.resourceGroup(concrete);
+            SharedPtr existing;
+            g_ogre.getProgramByName(manager, &existing, name, group);
+            if (existing.rep)
+            {
+                const bool usable = !g_ogre.programCompileError(existing.rep);
+                Release(existing);
+                if (!usable)
+                {
+                    detail = "compile error " + name;
+                    return {};
+                }
+                slot = name;
+                return name;
+            }
+
+            SharedPtr created;
+            g_ogre.createProgram(manager, &created, name, group, std::string("hlsl"), kGpuProgramTypeFragment);
+            if (!created.rep)
+            {
+                detail = "create failed " + name;
+                return {};
+            }
+            g_ogre.setProgramSource(created.rep, *source);
+            bool parametersSet =
+                g_ogre.setParameter(created.rep, std::string("target"), target) &&
+                g_ogre.setParameter(created.rep, std::string("entry_point"), entry) &&
+                g_ogre.setParameter(created.rep, std::string("preprocessor_defines"), defines);
+            if (!columnMajor.empty())
+                parametersSet = g_ogre.setParameter(created.rep, std::string("column_major_matrices"), columnMajor) && parametersSet;
+            if (parametersSet)
+                g_ogre.loadResource(created.rep, false);
+            const bool compiled = parametersSet && !g_ogre.programCompileError(created.rep);
+            Release(created);
+            if (!compiled)
+            {
+                detail = "compile error " + name + " from " + sourceName;
+                return {};
+            }
+            LogShimA(LogLevel::Info, kComponent, "[GPUINST] fragment program %s from %s (per-instance surfaceViewToLocal)",
+                name.c_str(), sourceName.c_str());
+            slot = name;
+            return name;
+        }
+
         // Rebinds one twin pass to instanced programs. The pass starts as an
         // exact copy of the clone's.
         bool ConvertTwinPass(void* pass, GpuSkinningTwinLights& lights, std::string& detail)
         {
+            std::string fragmentVariant;
+            InstanceAllowance allow;
             // Pass::getVertexProgram dereferences a null program usage in
             // release builds, so a fixed-function pass is refused first.
             if (!g_ogre.hasVertexProgram(pass))
@@ -1287,16 +1436,45 @@ namespace BZROpenShim
             {
                 SharedPtr fragmentParams;
                 g_twinApi.getFragmentProgramParameters(pass, &fragmentParams);
-                const bool ok = fragmentParams.rep && ParametersInstanceable(fragmentParams.rep, nullptr, detail);
+                if (fragmentParams.rep && g_enhancedTwins && g_twinApi.getFragmentProgram && g_twinApi.setFragmentProgram)
+                {
+                    const auto* viewToLocal = static_cast<const GpuConstantDefinition*>(
+                        g_ogre.findNamedConstant(fragmentParams.rep, kViewToLocalUniform, false));
+                    if (viewToLocal)
+                    {
+                        allow.viewToLocal = viewToLocal->physicalIndex;
+                        allow.marks = true;
+                    }
+                }
+                const bool ok = fragmentParams.rep &&
+                    ParametersInstanceable(fragmentParams.rep, nullptr, detail, &allow);
                 Release(fragmentParams);
                 if (!ok)
                 {
                     detail = "fragment " + detail;
                     return false;
                 }
+                // The damage marks are read in surfaceViewToLocal's space:
+                // without the variant they stay refused.
+                if (allow.usesMarks && !allow.usesViewToLocal)
+                {
+                    detail = "fragment local-damage marks without surfaceViewToLocal";
+                    return false;
+                }
+                if (allow.usesViewToLocal)
+                {
+                    const SharedPtr* fragment = g_twinApi.getFragmentProgram(pass);
+                    fragmentVariant = InstancedFragmentProgramFor(fragment ? fragment->rep : nullptr, detail);
+                    if (fragmentVariant.empty())
+                    {
+                        detail = "fragment variant: " + detail;
+                        return false;
+                    }
+                }
             }
             const SharedPtr* program = g_ogre.getVertexProgram(pass);
-            const std::string instanced = InstancedProgramFor(program ? program->rep : nullptr, detail);
+            const std::string instanced =
+                InstancedProgramFor(program ? program->rep : nullptr, detail, !fragmentVariant.empty());
             if (instanced.empty())
                 return false;
 
@@ -1333,6 +1511,39 @@ namespace BZROpenShim
                 Release(casterParams);
                 detail = "caster " + detail;
                 return false;
+            }
+
+            if (!fragmentVariant.empty())
+            {
+                // Rebinding copies every same-named constant and auto binding;
+                // surfaceViewToLocal has no namesake in the variant, which reads
+                // the inverse view instead and composes the rest per instance.
+                g_twinApi.setFragmentProgram(pass, fragmentVariant, false);
+                SharedPtr fragmentParams;
+                g_twinApi.getFragmentProgramParameters(pass, &fragmentParams);
+                const std::string inverseView = GpuSkinning::kInstancedInverseViewUniform;
+                bool fragmentReady = fragmentParams.rep &&
+                    g_ogre.findNamedConstant(fragmentParams.rep, inverseView, false) &&
+                    !g_ogre.findNamedConstant(fragmentParams.rep, kViewToLocalUniform, false);
+                if (fragmentReady)
+                {
+                    g_ogre.setNamedAutoConstant(fragmentParams.rep, inverseView, kActInverseView, 0);
+                    InstanceAllowance marksOnly;
+                    marksOnly.marks = allow.usesMarks;
+                    fragmentReady = ParametersInstanceable(fragmentParams.rep, nullptr, detail, &marksOnly);
+                }
+                else
+                {
+                    detail = "variant parameters";
+                }
+                Release(fragmentParams);
+                if (!fragmentReady)
+                {
+                    Release(casterParams);
+                    detail = "fragment variant " + detail;
+                    return false;
+                }
+                lights.singleIfMarked = allow.usesMarks;
             }
 
             // Ogre filters the light list itself when a pass starts past the
@@ -1502,6 +1713,7 @@ namespace BZROpenShim
             }
             g_twins.clear();
             g_instancedPrograms.clear();
+            g_instancedFragmentPrograms.clear();
         }
 
         // Returns the clone (borrowed) for a source material, or null. With
@@ -2401,6 +2613,7 @@ namespace BZROpenShim
         ++g_generation;
         g_stats = {};
         g_buildTwins = ReadInstancingSetting();
+        g_enhancedTwins = g_buildTwins && !EnvFlagEnabled("OPENSHIM_DISABLE_ENHANCED_GPU_INSTANCING");
         g_twinStats = {};
         g_loggedRejects.clear();
         g_frame = 0;

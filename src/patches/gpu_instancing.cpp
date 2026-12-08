@@ -134,6 +134,7 @@ namespace BZROpenShim
         using FnAcceptVisitor = void(__thiscall*)(const void*, void*, int);
         using FnSetPass = const void* (__thiscall*)(void*, const void*, bool, bool);
         using FnSceneBool = bool(__thiscall*)(const void*);
+        using FnHasCustom = bool(__thiscall*)(const void*, size_t);
         using FnGetRenderOperation = void(__thiscall*)(void*, RenderOperation&);
         using FnGetWorldTransforms = void(__thiscall*)(const void*, Matrix4*);
         using FnGetNumWorldTransforms = uint16_t(__thiscall*)(const void*);
@@ -188,6 +189,9 @@ namespace BZROpenShim
             FnLock lock = nullptr;
             FnVoid unlock = nullptr;
             void** hardwareBufferVtable = nullptr;
+            // Optional: without it, twins that read local-damage marks
+            // draw every member singly.
+            FnHasCustom hasCustomParameter = nullptr;
         };
 
         OgreApi g_ogre;
@@ -379,6 +383,7 @@ namespace BZROpenShim
             }
 #undef OS_BIND
             o.acceptVisitor = reinterpret_cast<uintptr_t>(ResolveExportBody(accept));
+            Bind(o.hasCustomParameter, "?hasCustomParameter@Renderable@Ogre@@QBE_NI@Z");
             return true;
         }
 
@@ -644,6 +649,13 @@ namespace BZROpenShim
                 a.negativeScale == b.negativeScale && SameLights(a.lights, b.lights, g_pending.lights);
         }
 
+        // local_damage.cpp sets the camera key (custom 1410) on every
+        // SubEntity of a marked unit; unmarked ones never get it.
+        bool HasDamageMarks(const void* renderable)
+        {
+            return !g_ogre.hasCustomParameter || g_ogre.hasCustomParameter(renderable, 1410);
+        }
+
         void FlushCore(Visitor* visitor)
         {
             g_members.clear();
@@ -660,7 +672,8 @@ namespace BZROpenShim
                 g_ogre.getRenderOperation(renderable, member.op);
                 member.bones = g_ogre.getNumWorldTransforms(renderable);
                 member.eligible = member.op.vertexData && member.op.numberOfInstances == 1 &&
-                    !member.op.renderToVertexBuffer && member.bones > 0 && member.bones <= kPaletteBones / 2;
+                    !member.op.renderToVertexBuffer && member.bones > 0 && member.bones <= kPaletteBones / 2 &&
+                    !(g_pending.lights.singleIfMarked && HasDamageMarks(renderable));
                 if (member.eligible)
                 {
                     member.firstMatrix = static_cast<uint32_t>(g_matrices.size());
