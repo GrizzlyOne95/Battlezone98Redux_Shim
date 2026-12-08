@@ -84,5 +84,40 @@ namespace BZROpenShim
                 return mpGateLiftActive;
             return true;
         }
+
+        // Native skirmish (#1227): the Lua that runs aiCore on an offline
+        // stock strategy map. Only CR's entry stubs multstNN.lua (the
+        // LuaMission script name of each multst map) and crreqfix.lua, which
+        // then points require at CR's folder on disk for everything else
+        // (aiCore, exu.dll, ...). Any other CR script stays filtered.
+        inline bool IsSkirmishScriptVfsFilename(std::string_view key) noexcept
+        {
+            const size_t nul = key.find('\0');
+            if (nul != std::string_view::npos)
+                key = key.substr(0, nul);
+            const auto eqNoCase = [](std::string_view a, std::string_view b) noexcept
+            {
+                if (a.size() != b.size())
+                    return false;
+                for (size_t i = 0; i < a.size(); ++i)
+                    if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                        return false;
+                return true;
+            };
+            if (eqNoCase(key, "crreqfix.lua"))
+                return true;
+            // multst + two digits + .lua
+            if (key.size() != 12 || !EndsWithAsciiNoCase(key, ".lua") || !eqNoCase(key.substr(0, 6), "multst"))
+                return false;
+            return std::isdigit(static_cast<unsigned char>(key[6])) && std::isdigit(static_cast<unsigned char>(key[7]));
+        }
+
+        // Skirmish scripts are added to single-player builds only: never to a
+        // multiplayer build, whatever the MP gate says (a stock MP strategy
+        // game must keep its stock mission).
+        inline bool ShouldInjectSkirmishScripts(bool skirmishEnabled, bool haveCrRoot, bool isMpBuild) noexcept
+        {
+            return skirmishEnabled && haveCrRoot && !isMpBuild;
+        }
     }
 }

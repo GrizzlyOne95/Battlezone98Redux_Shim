@@ -61,6 +61,10 @@ namespace BZROpenShim
             using FnEndMission = void (__thiscall*)(void*, float, const char*);
             using FnSetAiControl = void (__cdecl*)(int, bool);
             using FnSetPilot = void (__cdecl*)(int, int);
+            // PlayerShip swap: GameObject::SetAsUser (thiscall, no args) and
+            // the native mission RemoveObject(Handle) stock Lua calls.
+            using FnSetAsUser = void (__thiscall*)(void*);
+            using FnRemoveObject = void (__cdecl*)(uint32_t);
             // MultSTMission vtable slot 1 (SkirmishMissionLoad), thiscall ret 4.
             using FnMissionLoad = void (__thiscall*)(void*, void*);
             // AI class registry (RE note, Phase 0d). AddObjectClass(cls, maker):
@@ -79,6 +83,8 @@ namespace BZROpenShim
                 char playerRecycler[16] = "avrecy";
                 char aiRecycler[16] = "svrecy";
                 char aiPlan[16] = "inst01.aip";
+                // Empty: keep the craft the map gives the player.
+                char playerShip[16] = "";
             };
 
             enum class Phase { Idle, WaitWorld, Spawned, Ended, Off };
@@ -105,6 +111,8 @@ namespace BZROpenShim
             using FnDamage = void (__cdecl*)(uint32_t, float);
             FnGetHandle g_GetHandle = nullptr;
             FnDamage g_Damage = nullptr;
+            FnSetAsUser g_SetAsUser = nullptr;
+            FnRemoveObject g_RemoveObject = nullptr;
             constexpr int kStartPilots = 10;
             uintptr_t g_ObjectList = 0;
             uintptr_t g_QueuedName = 0;
@@ -149,6 +157,7 @@ namespace BZROpenShim
                 ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
                 ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
                 ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
+                ReadString(ini.c_str(), "PlayerShip", "", g_Config.playerShip);
             }
 
             // ---- object reads -------------------------------------------------
@@ -249,16 +258,16 @@ namespace BZROpenShim
 
             // ---- engine calls (SEH: a fault is logged, never propagated) ------
 
-            bool SafeBuild(const char* odf, int team, uint8_t (&matrix)[kMatrixBytes])
+            void* SafeBuild(const char* odf, int team, uint8_t (&matrix)[kMatrixBytes])
             {
                 __try
                 {
                     void* cls = g_FindClass(odf);
                     if (!cls)
-                        return false;
+                        return nullptr;
                     void* obj = g_Build(cls, matrix, team, 0, -1, nullptr);
                     if (!obj)
-                        return false;
+                        return nullptr;
                     // As BuildObject and Dispenser do: hand it to the mission.
                     if (void* mission = g_GetMission())
                     {
@@ -266,11 +275,43 @@ namespace BZROpenShim
                             (*reinterpret_cast<void* const* const*>(mission))[7]);
                         add(mission, obj);
                     }
-                    return true;
+                    return obj;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
-                    return false;
+                    return nullptr;
+                }
+            }
+
+            // The player's chosen starting ship ([Skirmish] PlayerShip): build
+            // it where the map's craft stands, make it the user craft, then
+            // remove the old one through the same RemoveObject stock Lua uses.
+            // Returns a short result for the spawn log.
+            const char* SwapPlayerShip(const ObjectView& player)
+            {
+                if (!g_Config.playerShip[0])
+                    return "map craft";
+                if (OdfIs(player.odf, g_Config.playerShip))
+                    return "already";
+                if (!g_SetAsUser || !g_RemoveObject || !g_GetHandle)
+                    return "NOT bound";
+                uint8_t matrix[kMatrixBytes] = {};
+                if (!ReadMatrix(player.object, matrix))
+                    return "no matrix";
+                void* ship = SafeBuild(g_Config.playerShip, kPlayerTeam, matrix);
+                if (!ship)
+                    return "build FAILED (class not found?)";
+                __try
+                {
+                    g_SetAsUser(ship);
+                    const uint32_t old = g_GetHandle(player.object);
+                    if (old)
+                        g_RemoveObject(old);
+                    return "swapped";
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return "swap FAULTED";
                 }
             }
 
@@ -437,9 +478,10 @@ namespace BZROpenShim
                     posit[0] += 20.0;
                     posit[2] += 20.0;
                     std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
-                    return SafeBuild(odf, team, matrix);
+                    return SafeBuild(odf, team, matrix) != nullptr;
                 };
 
+                const char* ship = SwapPlayerShip(player);
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
                 const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
                 // After the Recyclers: scrap is clamped to the team's max
@@ -448,8 +490,9 @@ namespace BZROpenShim
                                      SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
                                      SafePilotsBoth();
                 LogShimA(LogLevel::Info, kComponent,
-                         "spawned: player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), %u spawn points",
-                         g_Config.playerRecycler, static_cast<unsigned>(ownIdx), playerOk ? "ok" : "FAILED",
+                         "spawned: player ship %s (%s), player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), "
+                         "%u spawn points",
+                         g_Config.playerShip[0] ? g_Config.playerShip : player.odf, ship, g_Config.playerRecycler, static_cast<unsigned>(ownIdx), playerOk ? "ok" : "FAILED",
                          g_Config.aiTeam, g_Config.aiRecycler, static_cast<unsigned>(farIdx), aiOk ? "ok" : "FAILED",
                          g_Config.startScrap, scrapOk ? "ok" : "FAILED", static_cast<unsigned>(spawnCount));
                 g_Phase = Phase::Spawned;
@@ -883,6 +926,25 @@ namespace BZROpenShim
                 }
                 LogShimA(LogLevel::Info, kComponent, "test kill armed for team %d (%s)", TestKillTeam(),
                          g_GetHandle && g_Damage ? "bound" : "NOT bound");
+            }
+            if (g_Config.playerShip[0])
+            {
+                // Bound only when a ship is configured; a failed bind keeps the
+                // map's craft and leaves the rest of skirmish on.
+                uint32_t setAsUser = 0, removeObject = 0;
+                const HookEngine::EngineRow shipRows[] = {
+                    { "SkirmishSetAsUser", &setAsUser },
+                    { "SkirmishRemoveObject", &removeObject },
+                };
+                const uintptr_t getHandle = HookEngine::ResolveNamedAddress("GameObject::GetHandle");
+                if (HookEngine::BindEngineRows("SkirmishPlayerShip", shipRows) && getHandle)
+                {
+                    g_SetAsUser = reinterpret_cast<FnSetAsUser>(setAsUser);
+                    g_RemoveObject = reinterpret_cast<FnRemoveObject>(removeObject);
+                    g_GetHandle = reinterpret_cast<FnGetHandle>(getHandle);
+                }
+                LogShimA(LogLevel::Info, kComponent, "player ship %s: swap %s", g_Config.playerShip,
+                         g_SetAsUser ? "bound" : "NOT bound (keeps the map craft)");
             }
             g_AiAddObjectClass = reinterpret_cast<FnAiAddObjectClass>(aiAddClass);
             g_OrigAiInitTail = reinterpret_cast<FnAiInitTail>(aiInitTail);
