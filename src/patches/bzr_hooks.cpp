@@ -1119,6 +1119,7 @@ namespace BZROpenShim
             {"InstallLobbyBriefingIfPossible", &InstallLobbyBriefingIfPossible},
             {"InstallDatabaseScreenIfPossible", &InstallDatabaseScreenIfPossible},
             {"InstallCampaignResetIfPossible", &InstallCampaignResetIfPossible},
+            {"InstallSkirmishScreenIfPossible", &InstallSkirmishScreenIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
             {"InstallSplinterUndeadFixIfPossible", &InstallSplinterUndeadFixIfPossible},
@@ -1817,6 +1818,7 @@ namespace BZROpenShim
 		MatchModifiers::InstallMatchModifiersUiIfPossible();
 		InstallDatabaseScreenIfPossible();
 		InstallCampaignResetIfPossible();
+		InstallSkirmishScreenIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();

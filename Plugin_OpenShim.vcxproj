@@ -288,6 +288,7 @@
     <ClCompile Include="src\patches\des_reader.cpp" />
     <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
+    <ClCompile Include="src\patches\skirmish_screen.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
     <ClCompile Include="src\patches\tro_campaign_ui.cpp" />
     <ClCompile Include="src\patches\cloak_sound.cpp" />

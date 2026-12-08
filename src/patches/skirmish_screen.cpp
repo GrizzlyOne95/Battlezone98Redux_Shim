@@ -1,0 +1,484 @@
+// skirmish_screen.cpp
+// BZR Open Shim - the Skirmish setup screen (issue #1227, phase 1).
+//
+// A SKIRMISH button on the stock Single Player screen opens a screen with one
+// row per setting (map, factions, AI mode, AI plan, start scrap, starting
+// ship), each cycled with < / > buttons. LAUNCH writes the picks to the
+// [Skirmish] section of openshim.ini, tells the native skirmish to re-read
+// them, and starts the map as Instant Action (IaLaunch). The native skirmish
+// (skirmish.cpp) then sets up both bases when the map loads.
+//
+// No engine addresses of its own: shell screens, IaLaunch and the ini helpers.
+
+#include <Windows.h>
+#include "bzr_hooks_internal.h"
+#include "bzr_options_ui.h"
+#include "hook_engine.h"
+#include "ia_launch.h"
+#include "openshim_l10n_text.h"
+#include "patcher.h"
+#include "shell_screens.h"
+#include "skirmish.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using BZROpenShim::L10n::ShimText;
+
+namespace BZROpenShim
+{
+    namespace Hooks
+    {
+        namespace
+        {
+            namespace Shell = ShellScreens;
+
+            constexpr uint32_t kSinglePlayerScreenId = 2;
+            constexpr char kSinglePlayerRtti[] = ".?AVcUI_SinglePlayer@@";
+            constexpr size_t kSpMiddleOverlay = 0x14C;  // as database_screen.cpp
+            constexpr size_t kSpTrainingPrompt = 0x17C;
+
+            // SKIRMISH button on Single Player: 369x68 stock skin, top centre
+            // under the DATABASE button (y 4..72), above the posters video.
+            const Shell::Rect kButtonRect{ 535.5f, 76.0f, 369.0f, 68.0f };
+
+            // ---- screen layout (1440x1080 design space) ----
+            const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
+            const Shell::Rect kFrameRect{ 280.0f, 220.0f, 880.0f, 700.0f };
+            const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
+            constexpr float kBackTextOffset = 28.0f;
+            constexpr float kRowY = 250.0f;
+            constexpr float kRowPitch = 66.0f;
+            constexpr float kRowH = 52.0f;
+            constexpr float kLabelX = 310.0f, kLabelW = 300.0f;
+            constexpr float kPrevX = 630.0f, kArrowW = 56.0f;
+            constexpr float kValueX = 696.0f, kValueW = 330.0f;
+            constexpr float kNextX = 1036.0f;
+
+            struct Faction
+            {
+                const char* name;
+                const char* recycler;
+            };
+            const Faction kFactions[] = { { "NSDF", "avrecy" }, { "CCA", "svrecy" }, { "CRA", "cvrecy" },
+                                          { "Black Dogs", "bvrecy" } };
+            constexpr int kFactionCount = 4;
+
+            const char* const kMaps[] = { "multst01", "multst02", "multst03", "multst04", "multst11", "multst12",
+                                          "multst24", "multst25", "multst26", "multst28", "multst29", "multst31",
+                                          "multst32", "multst33", "multst34", "multst35" };
+            constexpr int kMapCount = 16;
+
+            struct Mode
+            {
+                const char* key;
+                const char* label;
+            };
+            const Mode kModes[] = { { "aip", "AIP only" }, { "units", "AIP + aiCore units" }, { "full", "aiCore full" } };
+            constexpr int kModeCount = 3;
+
+            const int kScraps[] = { 20, 40, 60, 100 };
+            constexpr int kScrapCount = 4;
+
+            struct Ship
+            {
+                const char* odf;
+                const char* name;
+            };
+            // Stock netveh.odf, by display name.
+            const Ship kShips[] = {
+                { "cvturr", "Adder" }, { "avtump", "Badger" }, { "bvtump", "BDog Badger" },
+                { "bvltnk", "BDog Bobcat" }, { "bvhraz", "BDog Bomber" }, { "bvtank", "BDog Grizzly" },
+                { "bsuser", "BDog Pilot" }, { "bvraz", "BDog Razor" }, { "avltnk", "Bobcat" },
+                { "avltmp", "Bobcat EX" }, { "ssuser", "CCA Pilot" }, { "cvhmpa", "Chancellor" },
+                { "csuser", "Chinese Pilot" }, { "bvrmpa", "Crimson Bastard" }, { "svtank", "Czar" },
+                { "cvrckt", "Dragon" }, { "avlamp", "Eagle Lander" }, { "cvhtnk", "Emperor" },
+                { "svfimp", "Flanker" }, { "svwamp", "Golem" }, { "svhraz", "Grendel" },
+                { "avtank", "Grizzly" }, { "cvtmpa", "Kaksha" }, { "cvfigh", "Mongoose" },
+                { "cvltnk", "Naga" }, { "asuser", "NSDF Pilot" }, { "svtump", "Pak" },
+                { "cvhraz", "Phoenix" }, { "avfimp", "Razor" }, { "bvrdev", "Red Devil" },
+                { "cvhmpb", "Regent" }, { "avwalk", "Sasquatch" }, { "avwamp", "Sasquatch AG" },
+                { "bvrmpb", "Scarlet Git" }, { "avtamp", "Stealth Tank" }, { "svltnk", "Stoli" },
+                { "avhrmp", "Thunderbolt" }, { "svrckt", "Tusker" }, { "cvhzmp", "Unix" },
+                { "cvfimp", "Weasel" }, { "avrckt", "Wolverine" }, { "cvwamp", "Yeren" }, { "cvtnk", "Yeti" },
+            };
+
+            enum Row
+            {
+                RowMap,
+                RowPlayer,
+                RowAi,
+                RowMode,
+                RowPlan,
+                RowScrap,
+                RowShip,
+                RowCount
+            };
+
+            struct State
+            {
+                int map = 0;
+                int player = 0;
+                int ai = 1;
+                int mode = 1;
+                int plan = 0;
+                int scrap = 1;
+                int ship = 0;                 // 0 = map default, else index into `ships` + 1
+                std::vector<std::string> plans;
+                std::vector<const Ship*> ships;  // for the player's faction
+                void* values[RowCount] = {};
+                void* status = nullptr;
+            };
+            State g_State;
+            void* g_SpScreen = nullptr;
+            bool g_Active = false;
+            bool g_GaveUp = false;
+
+            bool ReadPointerSeh(const void* object, size_t offset, void*& out)
+            {
+                out = nullptr;
+                __try
+                {
+                    out = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(object) + offset);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool ReadByteSeh(const void* object, size_t offset, uint8_t& out)
+            {
+                out = 0;
+                __try
+                {
+                    out = *(static_cast<const uint8_t*>(object) + offset);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            std::string IniString(const char* key)
+            {
+                std::string value;
+                if (!TryGetUserConfigString("Skirmish", key, value))
+                    return std::string();
+                return TrimAsciiCopy(value);
+            }
+
+            int FactionOf(const std::string& recycler, int fallback)
+            {
+                for (int i = 0; i < kFactionCount; ++i)
+                    if (_stricmp(recycler.c_str(), kFactions[i].recycler) == 0)
+                        return i;
+                return fallback;
+            }
+
+            void RebuildShips()
+            {
+                State& s = g_State;
+                s.ships.clear();
+                const char letter = kFactions[s.player].recycler[0];
+                for (const Ship& ship : kShips)
+                    if (ship.odf[0] == letter)
+                        s.ships.push_back(&ship);
+            }
+
+            void LoadState()
+            {
+                g_State = State();
+                State& s = g_State;
+                const std::string map = IniString("LastMap");
+                for (int i = 0; i < kMapCount; ++i)
+                    if (_stricmp(map.c_str(), kMaps[i]) == 0)
+                        s.map = i;
+                s.player = FactionOf(IniString("PlayerRecycler"), 0);
+                s.ai = FactionOf(IniString("AiRecycler"), 1);
+                const std::string mode = IniString("AiMode");
+                for (int i = 0; i < kModeCount; ++i)
+                    if (_stricmp(mode.c_str(), kModes[i].key) == 0)
+                        s.mode = i;
+                s.plans.push_back("inst01.aip");
+                const std::string plan = IniString("AiPlan");
+                if (!plan.empty() && _stricmp(plan.c_str(), "inst01.aip") != 0)
+                {
+                    s.plans.push_back(plan);
+                    s.plan = 1;
+                }
+                const int scrap = atoi(IniString("StartScrap").c_str());
+                for (int i = 0; i < kScrapCount; ++i)
+                    if (kScraps[i] == scrap)
+                        s.scrap = i;
+                RebuildShips();
+                const std::string ship = IniString("PlayerShip");
+                for (size_t i = 0; i < s.ships.size(); ++i)
+                    if (_stricmp(ship.c_str(), s.ships[i]->odf) == 0)
+                        s.ship = static_cast<int>(i) + 1;
+            }
+
+            std::string ValueText(int row)
+            {
+                const State& s = g_State;
+                switch (row)
+                {
+                case RowMap: return kMaps[s.map];
+                case RowPlayer: return kFactions[s.player].name;
+                case RowAi: return kFactions[s.ai].name;
+                case RowMode: return kModes[s.mode].label;
+                case RowPlan:
+                    return s.mode == 2 ? std::string(ShimText("openshim_ui:skirmish_plan_unused", "(not used)"))
+                                       : s.plans[s.plan];
+                case RowScrap: return std::to_string(kScraps[s.scrap]);
+                case RowShip:
+                    return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
+                                       : std::string(s.ships[s.ship - 1]->name);
+                }
+                return std::string();
+            }
+
+            void RefreshRow(int row)
+            {
+                if (g_State.values[row])
+                    Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
+            }
+
+            void RefreshAll()
+            {
+                for (int r = 0; r < RowCount; ++r)
+                    RefreshRow(r);
+            }
+
+            int Wrap(int value, int step, int count)
+            {
+                return ((value + step) % count + count) % count;
+            }
+
+            template <int R>
+            void __cdecl OnCycle(int step)
+            {
+                State& s = g_State;
+                switch (R)
+                {
+                case RowMap: s.map = Wrap(s.map, step, kMapCount); break;
+                case RowPlayer:
+                    s.player = Wrap(s.player, step, kFactionCount);
+                    RebuildShips();
+                    s.ship = 0;  // ships are per faction
+                    RefreshRow(RowShip);
+                    break;
+                case RowAi: s.ai = Wrap(s.ai, step, kFactionCount); break;
+                case RowMode: s.mode = Wrap(s.mode, step, kModeCount); RefreshRow(RowPlan); break;
+                case RowPlan: s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size())); break;
+                case RowScrap: s.scrap = Wrap(s.scrap, step, kScrapCount); break;
+                case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
+                }
+                RefreshRow(R);
+            }
+
+            template <int R>
+            void __cdecl OnPrev()
+            {
+                OnCycle<R>(-1);
+            }
+
+            template <int R>
+            void __cdecl OnNext()
+            {
+                OnCycle<R>(1);
+            }
+
+            void SetStatus(const char* text)
+            {
+                if (g_State.status)
+                    Shell::SetLabelText(g_State.status, text);
+            }
+
+            void __cdecl OnBackClicked()
+            {
+                Shell::Back(Shell::LiveScreen(Shell::kSkirmishScreenId));
+            }
+
+            void __cdecl OnLaunchClicked()
+            {
+                const State& s = g_State;
+                if (!Skirmish::IsActive())
+                {
+                    SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
+                    return;
+                }
+                if (!IsSinglePlayerSession())
+                {
+                    SetStatus(ShimText("openshim_ui:skirmish_sp_only", "Skirmish is single player only."));
+                    return;
+                }
+                const std::string scrap = std::to_string(kScraps[s.scrap]);
+                const std::string plan = s.plans[s.plan];
+                const char* ship = s.ship == 0 ? "" : s.ships[s.ship - 1]->odf;
+                const ShimConfigValue values[] = {
+                    { "Skirmish", "PlayerRecycler", kFactions[s.player].recycler },
+                    { "Skirmish", "AiRecycler", kFactions[s.ai].recycler },
+                    { "Skirmish", "AiMode", kModes[s.mode].key },
+                    { "Skirmish", "AiPlan", plan.c_str() },
+                    { "Skirmish", "StartScrap", scrap.c_str() },
+                    { "Skirmish", "PlayerShip", ship },
+                    { "Skirmish", "LastMap", kMaps[s.map] },
+                };
+                if (!WriteShimUserConfigValues(values, sizeof(values) / sizeof(values[0])))
+                {
+                    SetStatus(ShimText("openshim_ui:skirmish_write_failed", "Could not save openshim.ini."));
+                    return;
+                }
+                Skirmish::ReloadConfig();
+                const std::string bzn = std::string(kMaps[s.map]) + ".bzn";
+                const char* why = nullptr;
+                if (!IaLaunch::Launch(bzn.c_str(), &why))
+                {
+                    Log(L"[SKIRMISHUI] launch of %hs failed: %hs\n", bzn.c_str(), why ? why : "unknown");
+                    SetStatus(why ? why : "Launch failed.");
+                    return;
+                }
+                Log(L"[SKIRMISHUI] launched %hs\n", bzn.c_str());
+            }
+
+            // ---- build ----
+
+            const char* RowLabel(int row)
+            {
+                switch (row)
+                {
+                case RowMap: return ShimText("openshim_ui:skirmish_row_map", "Map");
+                case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
+                case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "AI faction");
+                case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "AI mode");
+                case RowPlan: return ShimText("openshim_ui:skirmish_row_plan", "AI plan");
+                case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
+                default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
+                }
+            }
+
+            template <int R>
+            void BuildRow(void* panel)
+            {
+                const float y = kRowY + kRowPitch * static_cast<float>(R);
+                char name[48] = {};
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Label%d", R);
+                Shell::AddLabel(panel, panel, name, { kLabelX, y, kLabelW, kRowH }, RowLabel(R));
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Prev%d", R);
+                Shell::AddButton(panel, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", Shell::kSkinToMainMenu, 1.0f,
+                                 0.0f, &OnPrev<R>);
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Value%d", R);
+                g_State.values[R] = Shell::AddLabel(panel, panel, name, { kValueX, y, kValueW, kRowH }, "");
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Next%d", R);
+                Shell::AddButton(panel, panel, name, { kNextX, y, kArrowW, kRowH }, ">", Shell::kSkinToMainMenu, 1.0f,
+                                 0.0f, &OnNext<R>);
+            }
+
+            bool BuildSkirmishScreen(void* screen)
+            {
+                LoadState();
+                void* panel = Shell::AddPanel(screen, nullptr, "OpenShimSkirmish_Overlay",
+                                              { 0.0f, 0.0f, 1440.0f, 1080.0f }, nullptr);
+                if (!panel)
+                    return false;
+                if (Shell::IsTextureDeployed("uiplate.png"))
+                    Shell::AddPanel(panel, panel, "OpenShimSkirmish_Plate", kFrameRect, "uiplate.png",
+                                    Shell::kControlFlags);
+                Shell::AddLabel(panel, panel, "OpenShimSkirmish_Title", kTitleRect,
+                                ShimText("openshim_ui:skirmish_title", "SKIRMISH"), Shell::kTitleLabelFlags);
+                BuildRow<RowMap>(panel);
+                BuildRow<RowPlayer>(panel);
+                BuildRow<RowAi>(panel);
+                BuildRow<RowMode>(panel);
+                BuildRow<RowPlan>(panel);
+                BuildRow<RowScrap>(panel);
+                BuildRow<RowShip>(panel);
+                const float below = kRowY + kRowPitch * static_cast<float>(RowCount);
+                Shell::AddLabel(panel, panel, "OpenShimSkirmish_Note", { kLabelX, below, 820.0f, 36.0f },
+                                ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined; without it the AIP runs."));
+                Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", { 535.5f, below + 50.0f, 369.0f, 68.0f },
+                                 ShimText("openshim_ui:skirmish_launch", "LAUNCH"), Shell::kSkinToMainMenu, 1.0f,
+                                 0.0f, &OnLaunchClicked);
+                g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status",
+                                                 { kLabelX, below + 126.0f, 820.0f, 36.0f }, "");
+                if (!Skirmish::IsActive())
+                    SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
+                const bool back = Shell::AddButton(panel, nullptr, "OpenShimSkirmish_Back", kBackRect,
+                                                   ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f,
+                                                   kBackTextOffset, &OnBackClicked) != nullptr;
+                RefreshAll();
+                return back;
+            }
+
+            void OnSkirmishClosed(void*)
+            {
+                g_State = State();
+            }
+
+            // ---- Single Player button ----
+
+            void __cdecl OnSkirmishButtonClicked()
+            {
+                if (!g_SpScreen || !Shell::RequestScreen(g_SpScreen, Shell::kSkirmishScreenId))
+                    Log(L"[SKIRMISHUI] could not request the Skirmish screen\n");
+            }
+
+            void OnSinglePlayerBuilt(void* screen)
+            {
+                if (!g_Active || !screen || EnvFlagEnabled("OPENSHIM_DISABLE_SKIRMISH"))
+                    return;
+                void* vtable = nullptr;
+                if (!ReadPointerSeh(screen, 0, vtable) ||
+                    !VtableTypeNameMatches(reinterpret_cast<uintptr_t>(vtable), kSinglePlayerRtti))
+                {
+                    Log(L"[SKIRMISHUI] stock screen 2 is not cUI_SinglePlayer; no button\n");
+                    return;
+                }
+                uint8_t trainingPrompt = 0;
+                if (!ReadByteSeh(screen, kSpTrainingPrompt, trainingPrompt) || trainingPrompt != 0)
+                    return;  // the screen builds none of its normal widgets
+                void* middle = nullptr;
+                if (!ReadPointerSeh(screen, kSpMiddleOverlay, middle) || !middle)
+                    return;
+                g_SpScreen = screen;
+                if (!Shell::AddButton(middle, middle, "OpenShimSkirmish_Button", kButtonRect,
+                                      ShimText("openshim_ui:skirmish_button", "SKIRMISH"), Shell::kSkinToMainMenu,
+                                      1.0f, 0.0f, &OnSkirmishButtonClicked))
+                    Log(L"[SKIRMISHUI] SKIRMISH button not built\n");
+            }
+        }
+
+        void InstallSkirmishScreenIfPossible()
+        {
+            if (g_Active || g_GaveUp)
+                return;
+            if (!g_BzrFn_ButtonCtor || !g_BzrFn_LabelCtor || !g_BzrFn_OverlayCtor || !g_BzrFn_AddChild ||
+                !g_BzrFn_UiSetActive || !g_BzrFn_SetOnClick || !g_BzrFn_SetTextureOff || !g_BzrFn_SetTextureOver ||
+                !g_BzrFn_SetTextureOn || !g_BzrFn_SetButtonLabel)
+                return;
+            g_GaveUp = true;  // every early return below is final
+            if (!Shell::RegisterScreen({ Shell::kSkirmishScreenId, "Skirmish", &BuildSkirmishScreen,
+                                         &OnSkirmishClosed }))
+            {
+                Log(L"[SKIRMISHUI] shell screens unavailable; off\n");
+                return;
+            }
+            g_Active = true;
+            if (!Shell::ObserveStockScreen(kSinglePlayerScreenId, &OnSinglePlayerBuilt))
+            {
+                g_Active = false;
+                Log(L"[SKIRMISHUI] shell screen factory unavailable; off\n");
+                return;
+            }
+            g_GaveUp = false;
+            Log(L"[SKIRMISHUI] installed (Single Player button, shell screen 0x%X)\n", Shell::kSkirmishScreenId);
+        }
+    }
+}
