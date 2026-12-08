@@ -17,7 +17,10 @@
 // What: the renderer's D3D11HardwareBuffer keeps a CPU copy of its contents.
 // Locks hand out the copy and unlocks send the written range to the GPU
 // buffer (d3d11_buffer_mirror_policy.h); GPU-side copies between buffers are
-// mirrored too. When handleDeviceLost reaches the mesh reload, each buffer
+// mirrored too. The copy lives in a backing file; a buffer locked more than a
+// few times (software-skinning sources and targets, every frame) moves its
+// copy into memory, capped at 256 MB in all, so hot locks make no file calls.
+// When handleDeviceLost reaches the mesh reload, each buffer
 // that still belongs to the old device gets a new ID3D11Buffer on the new one,
 // created from its copy, and the reload is skipped. Constant and stream-output
 // buffers are left alone. If a live buffer predates the hooks, or any buffer
@@ -120,6 +123,12 @@ namespace BZROpenShim
             bool hasWritten;     // at least one write landed in the backing file
             bool locked;         // lockBuf is currently handed out to the caller
             bool late;           // predates the hooks; counted in g_LateBuffers
+            // Hot buffers (locked every frame, e.g. software-skinning sources and
+            // targets) keep their copy in memory instead of the backing file.
+            // Once set, `ram` is the copy: reads, writes, GPU-copy mirroring and
+            // the restore all use it, and the file range is no longer touched.
+            uint8_t* ram = nullptr;
+            uint32_t lockCount = 0;
         };
 
         // Never destroyed: the renderer frees buffers during process exit,
@@ -239,6 +248,89 @@ namespace BZROpenShim
             return true;
         }
 
+        // In-memory copies for hot buffers. The file round trip (one ReadFile or
+        // WriteFile per lock) cost ~0.3 ms/frame with 120 software-skinned tanks.
+        constexpr uint32_t kPromoteAfterLocks = 4;
+        constexpr size_t kMaxRamBufferBytes = 16u << 20;
+        constexpr size_t kMaxRamTotalBytes = 256u << 20;
+        std::atomic<size_t> g_RamBytes{0};
+
+        // Callers hold a valid, non-dynamic mirror with a file range.
+        void MaybePromoteToRam(Mirror& mirror)
+        {
+            if (mirror.ram || ++mirror.lockCount < kPromoteAfterLocks || mirror.size == 0 ||
+                mirror.size > kMaxRamBufferBytes)
+                return;
+            if (g_RamBytes.fetch_add(mirror.size) + mirror.size > kMaxRamTotalBytes)
+            {
+                g_RamBytes.fetch_sub(mirror.size);
+                return;
+            }
+            auto* ram = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), 0, mirror.size));
+            if (ram && mirror.hasWritten && !ReadAt(mirror.fileOffset, ram, mirror.size))
+            {
+                HeapFree(GetProcessHeap(), 0, ram);
+                ram = nullptr;
+            }
+            if (!ram)
+            {
+                g_RamBytes.fetch_sub(mirror.size);
+                return;
+            }
+            if (!mirror.hasWritten)
+                std::memset(ram, 0, mirror.size);
+            mirror.ram = ram;
+            static std::atomic<uint32_t> s_promoted{0};
+            const uint32_t n = s_promoted.fetch_add(1) + 1;
+            if (n == 1 || n % 64 == 0)
+                LogShimA(LogLevel::Info, kComponent, "[DX11 Buffers] %u hot buffer(s) keep their copy in memory (%zu KB)",
+                         n, g_RamBytes.load() >> 10);
+        }
+
+        void FreeRam(Mirror& mirror)
+        {
+            if (!mirror.ram)
+                return;
+            HeapFree(GetProcessHeap(), 0, mirror.ram);
+            mirror.ram = nullptr;
+            g_RamBytes.fetch_sub(mirror.size);
+        }
+
+        // Range checks are the caller's (RangeFits against mirror.size).
+        bool MirrorRead(const Mirror& mirror, size_t offset, void* dst, size_t count)
+        {
+            if (mirror.ram)
+            {
+                std::memcpy(dst, mirror.ram + offset, count);
+                return true;
+            }
+            return ReadAt(mirror.fileOffset + offset, dst, count);
+        }
+
+        bool MirrorWrite(Mirror& mirror, size_t offset, const void* src, size_t count)
+        {
+            if (mirror.ram)
+            {
+                std::memcpy(mirror.ram + offset, src, count);
+                return true;
+            }
+            return WriteAt(mirror.fileOffset + offset, src, count);
+        }
+
+        bool CopyMirrorRange(const Mirror& from, size_t fromOffset, Mirror& to, size_t toOffset, size_t count)
+        {
+            if (!from.ram && !to.ram)
+                return CopyBackingRange(from.fileOffset + fromOffset, to.fileOffset + toOffset, count);
+            if (from.ram && to.ram)
+            {
+                std::memmove(to.ram + toOffset, from.ram + fromOffset, count);
+                return true;
+            }
+            if (from.ram)
+                return MirrorWrite(to, toOffset, from.ram + fromOffset, count);
+            return MirrorRead(from, fromOffset, to.ram + toOffset, count);
+        }
+
         template <class T>
         T& Field(const void* object, size_t offset)
         {
@@ -304,6 +396,7 @@ namespace BZROpenShim
                 g_LateBuffers.fetch_sub(1);
             if (mirror->lockBuf)
                 HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
+            FreeRam(*mirror);
             if (mirror->fileOffset != SlotAllocator::kInvalidOffset)
             {
                 g_MirrorBytes.fetch_sub(mirror->size);
@@ -410,6 +503,7 @@ namespace BZROpenShim
                 g_LateBuffers.fetch_sub(1);
             if (mirror->lockBuf)
                 HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
+            FreeRam(*mirror);
             delete mirror;
         }
 
@@ -418,6 +512,7 @@ namespace BZROpenShim
             if (!mirror.valid)
                 return;
             mirror.valid = false;
+            FreeRam(mirror);
             if (g_Invalidated.fetch_add(1) < 5)
                 LogShimA(LogLevel::Warn, kComponent,
                          "[DX11 Buffers] CPU copy of buffer 0x%p dropped (%s); it will come back empty after a device loss",
@@ -495,6 +590,7 @@ namespace BZROpenShim
             {
                 if (RangeFits(offset, length, mirror->size) && Field<uint32_t>(self, kOffSizeInBytes) == mirror->size)
                 {
+                    MaybePromoteToRam(*mirror);
                     auto* lockBuf = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), 0, length));
                     if (!lockBuf)
                     {
@@ -508,7 +604,7 @@ namespace BZROpenShim
                     {
                         if (mirror->hasWritten)
                         {
-                            if (!ReadAt(mirror->fileOffset + offset, lockBuf, length))
+                            if (!MirrorRead(*mirror, offset, lockBuf, length))
                             {
                                 HeapFree(GetProcessHeap(), 0, lockBuf);
                                 Invalidate(*mirror, self, "backing file read failed");
@@ -553,7 +649,7 @@ namespace BZROpenShim
             mirror->lockBuf = nullptr;
             if (lockOptions != LockReadOnly)
             {
-                if (!WriteAt(mirror->fileOffset + lockOffset, lockBuf, lockLength))
+                if (!MirrorWrite(*mirror, lockOffset, lockBuf, lockLength))
                     Invalidate(*mirror, self, "backing file write failed");
                 else
                     mirror->hasWritten = true;
@@ -579,7 +675,7 @@ namespace BZROpenShim
                         RangeFits(sourceOffset, length, from->size) &&
                         RangeFits(offset, length, target->size))
                     {
-                        if (CopyBackingRange(from->fileOffset + sourceOffset, target->fileOffset + offset, length))
+                        if (CopyMirrorRange(*from, sourceOffset, *target, offset, length))
                             target->hasWritten = true;
                         else
                             Invalidate(*target, self, "backing file copy failed");
@@ -646,7 +742,7 @@ namespace BZROpenShim
                     if (mirror.hasWritten)
                     {
                         scratch.resize(mirror.size);
-                        if (ReadAt(mirror.fileOffset, scratch.data(), mirror.size))
+                        if (MirrorRead(mirror, 0, scratch.data(), mirror.size))
                             hasInitial = true;
                         else
                             missingData = true;
