@@ -13,6 +13,7 @@
 #include <Windows.h>
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "global_cr_assets.h"
 #include "hook_engine.h"
 #include "ia_launch.h"
 #include "openshim_l10n_text.h"
@@ -102,7 +103,7 @@ namespace BZROpenShim
                 const char* key;
                 const char* label;
             };
-            const Mode kModes[] = { { "aip", "AIP only" }, { "units", "AIP + aiCore units" }, { "full", "aiCore full" } };
+            const Mode kModes[] = { { "aip", "Basic" }, { "units", "Dynamic" }, { "full", "Advanced" } };
             constexpr int kModeCount = 3;
 
             const int kScraps[] = { 20, 40, 60, 100 };
@@ -163,6 +164,7 @@ namespace BZROpenShim
                 void* values[RowCount] = {};
                 void* status = nullptr;
                 void* shipInfo = nullptr;
+                void* note = nullptr;
                 bool previewOpen = false;
             };
             State g_State;
@@ -268,6 +270,23 @@ namespace BZROpenShim
                 }
             }
 
+            // aiCore runs only from Campaign Reimagined's scripts; without them
+            // every mode plays the build plan (Skirmish falls back on its own).
+            bool AiCoreAvailable() { return Hooks::AreSkirmishScriptsServed(); }
+            bool PlanUsed() { return g_State.mode != 2 || !AiCoreAvailable(); }
+
+            const char* ModeNote()
+            {
+                if (g_State.mode != 0 && !AiCoreAvailable())
+                    return ShimText("openshim_ui:skirmish_note_nocr", "Needs Campaign Reimagined: plan used.");
+                switch (g_State.mode)
+                {
+                case 0: return ShimText("openshim_ui:skirmish_note_basic", "Classic AI that follows its build plan.");
+                case 1: return ShimText("openshim_ui:skirmish_note_dynamic", "Plan builds the base; aiCore leads units.");
+                default: return ShimText("openshim_ui:skirmish_note_advanced", "aiCore builds, expands and attacks.");
+                }
+            }
+
             std::string ValueText(int row)
             {
                 const State& s = g_State;
@@ -278,8 +297,8 @@ namespace BZROpenShim
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowPlan:
-                    return s.mode == 2 ? std::string(ShimText("openshim_ui:skirmish_plan_unused", "(not used)"))
-                                       : s.plans[s.plan];
+                    return PlanUsed() ? s.plans[s.plan]
+                                      : std::string(ShimText("openshim_ui:skirmish_plan_auto", "Automatic"));
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -310,6 +329,8 @@ namespace BZROpenShim
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
                     RefreshShip();
+                if (row == RowMode && g_State.note)
+                    Shell::SetLabelText(g_State.note, ModeNote());
             }
 
             void RefreshAll()
@@ -338,7 +359,10 @@ namespace BZROpenShim
                     break;
                 case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
                 case RowMode: s.mode = Wrap(s.mode, step, kModeCount); RefreshRow(RowPlan); break;
-                case RowPlan: s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size())); break;
+                case RowPlan:
+                    if (PlanUsed())
+                        s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size()));
+                    break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
@@ -423,7 +447,7 @@ namespace BZROpenShim
                 case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
                 case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "AI faction");
                 case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "AI mode");
-                case RowPlan: return ShimText("openshim_ui:skirmish_row_plan", "AI plan");
+                case RowPlan: return ShimText("openshim_ui:skirmish_row_plan", "Build plan");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
@@ -509,8 +533,7 @@ namespace BZROpenShim
                 BuildRow<RowMode>(c);
                 BuildRow<RowPlan>(c);
                 BuildRow<RowScrap>(c);
-                Shell::AddLabel(c.settings, panel, "OpenShimSkirmish_Note", Inset(kNoteRect),
-                                ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined."));
+                g_State.note = Shell::AddLabel(c.settings, panel, "OpenShimSkirmish_Note", Inset(kNoteRect), "");
 
                 AddHeader(c, c.ship, "OpenShimSkirmish_ShipHeader", kShipBox,
                           ShimText("openshim_ui:skirmish_row_ship", "Starting ship"));
