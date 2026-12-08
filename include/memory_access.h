@@ -117,6 +117,51 @@ namespace MemoryAccess
         return true;
     }
 
+    // True when [start, start + length) lies inside `region`.
+    constexpr bool RegionContains(const Region& region, uintptr_t start, size_t length)
+    {
+        return start >= region.base && start - region.base <= region.size &&
+               length <= region.size - (start - region.base);
+    }
+
+    // A few regions a query just found committed and readable, each trusted
+    // only for the epoch it was seen in (the caller's clock tick). Hot
+    // liveness probes on heap objects use it so repeated probes in one frame
+    // skip the kernel query; a region seen in an earlier epoch is queried
+    // again, so a later decommit is noticed by the next epoch.
+    template <size_t Slots>
+    struct RecentReadableRegions
+    {
+        struct Entry
+        {
+            Region region;
+            uint64_t epoch;
+        };
+        Entry entries[Slots];
+        size_t next;
+
+        bool Covers(uintptr_t start, size_t length, uint64_t epoch) const
+        {
+            if (start == 0 || length == 0 || start + length < start)
+                return false;
+            for (const Entry& entry : entries)
+            {
+                if (entry.region.size != 0 && entry.epoch == epoch &&
+                    RegionContains(entry.region, start, length))
+                    return true;
+            }
+            return false;
+        }
+
+        void Remember(const Region& region, uint64_t epoch)
+        {
+            if (region.size == 0 || region.state != kMemCommit ||
+                !ProtectionAllows(region.protect, Access::Read))
+                return;
+            entries[next++ % Slots] = { region, epoch };
+        }
+    };
+
 #ifdef _WIN32
     static_assert(Protect::NoAccess == PAGE_NOACCESS, "winnt.h value");
     static_assert(Protect::ReadOnly == PAGE_READONLY, "winnt.h value");
@@ -189,6 +234,28 @@ namespace MemoryAccess
 
     inline bool IsReadable(const void* address, size_t length) noexcept
     {
+        return RangeAllows(address, length, Access::Read);
+    }
+
+    // IsReadable for hot probes of heap objects that are then read under SEH:
+    // a region found readable stays trusted for the rest of `epoch`. A page
+    // decommitted within that epoch makes the caller's read fault (caught)
+    // instead of being refused here, so never use this before a write.
+    inline bool IsReadableWithinEpoch(const void* address, size_t length,
+                                      uint64_t epoch) noexcept
+    {
+        static thread_local RecentReadableRegions<4> t_recent = {};
+        const uintptr_t start = reinterpret_cast<uintptr_t>(address);
+        if (t_recent.Covers(start, length, epoch))
+            return true;
+        Region region{};
+        if (start != 0 && length != 0 && QueryRegion(start, region) &&
+            region.state == kMemCommit && ProtectionAllows(region.protect, Access::Read) &&
+            RegionContains(region, start, length))
+        {
+            t_recent.Remember(region, epoch);
+            return true;
+        }
         return RangeAllows(address, length, Access::Read);
     }
 

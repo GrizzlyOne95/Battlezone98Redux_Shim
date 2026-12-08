@@ -142,6 +142,36 @@ namespace
         };
         CHECK(!RangeAllows(0x1000, 4, Access::Read, Stuck{}));
     }
+    void TestRecentRegionsTrustOnlyTheirEpoch()
+    {
+        BZROpenShim::MemoryAccess::RecentReadableRegions<2> recent = {};
+        const Region heap{ 0x10000, 0x1000, kMemCommit, Protect::ReadWrite };
+        CHECK(!recent.Covers(0x10010, 8, 5));
+        recent.Remember(heap, 5);
+        CHECK(recent.Covers(0x10010, 8, 5));
+        CHECK(recent.Covers(0x10FF8, 8, 5));
+        CHECK(!recent.Covers(0x10FFC, 8, 5)); // runs past the region
+        CHECK(!recent.Covers(0x10010, 8, 6)); // a later epoch queries again
+        CHECK(!recent.Covers(0, 8, 5));
+        CHECK(!recent.Covers(0x10010, 0, 5));
+    }
+
+    void TestRecentRegionsSkipUnreadableAndEvictOldest()
+    {
+        BZROpenShim::MemoryAccess::RecentReadableRegions<2> recent = {};
+        recent.Remember(Region{ 0x20000, 0x1000, kMemReserve, Protect::ReadWrite }, 1);
+        recent.Remember(Region{ 0x30000, 0x1000, kMemCommit, Protect::ReadWrite | Protect::Guard }, 1);
+        recent.Remember(Region{ 0x40000, 0x1000, kMemCommit, Protect::NoAccess }, 1);
+        CHECK(!recent.Covers(0x20000, 4, 1));
+        CHECK(!recent.Covers(0x30000, 4, 1));
+        CHECK(!recent.Covers(0x40000, 4, 1));
+        recent.Remember(Region{ 0x50000, 0x1000, kMemCommit, Protect::ReadOnly }, 1);
+        recent.Remember(Region{ 0x60000, 0x1000, kMemCommit, Protect::ReadOnly }, 1);
+        recent.Remember(Region{ 0x70000, 0x1000, kMemCommit, Protect::ReadOnly }, 1);
+        CHECK(!recent.Covers(0x50000, 4, 1));
+        CHECK(recent.Covers(0x60000, 4, 1));
+        CHECK(recent.Covers(0x70000, 4, 1));
+    }
 }
 
 int main()
@@ -155,6 +185,8 @@ int main()
     TestRangeAcrossRegionsChecksEach();
     TestUncommittedAndGuardedRegionsAreRefused();
     TestZeroSizedRegionDoesNotLoop();
+    TestRecentRegionsTrustOnlyTheirEpoch();
+    TestRecentRegionsSkipUnreadableAndEvictOldest();
     if (OpenShimTest::FailureCount() == 0)
         std::printf("memory_access_tests: all passed\n");
     return OpenShimTest::ExitCode();
