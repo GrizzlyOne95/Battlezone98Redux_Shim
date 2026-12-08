@@ -13,6 +13,7 @@
 #include <Windows.h>
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "des_reader.h"
 #include "global_cr_assets.h"
 #include "hook_engine.h"
 #include "ia_launch.h"
@@ -58,7 +59,9 @@ namespace BZROpenShim
             constexpr char kPanelTexture[] = "osh_skirmish_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
             const Shell::Rect kSettingsBox{ 168.0f, 228.0f, 600.0f, 600.0f };
-            const Shell::Rect kShipBox{ 800.0f, 228.0f, 472.0f, 600.0f };
+            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 244.0f };
+            const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
+            const Shell::Rect kShipBox{ 800.0f, 488.0f, 472.0f, 340.0f };
             constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
             constexpr float kRowX = 184.0f, kRowY = 288.0f, kRowPitch = 76.0f, kRowH = 56.0f;
             constexpr float kLabelW = 236.0f, kArrowW = 56.0f, kValueW = 200.0f, kGap = 8.0f;
@@ -68,11 +71,10 @@ namespace BZROpenShim
             constexpr float kTextInset = 12.0f;  // captions start inside their wells
             constexpr float kTextTop = 16.0f;    // labels draw from the top: centre one line in a 56 slot
             const Shell::Rect kNoteRect{ 184.0f, 752.0f, 568.0f, 56.0f };
-            const Shell::Rect kPreviewRect{ 856.0f, 288.0f, 360.0f, 360.0f };
-            const Shell::Rect kShipPrevRect{ 856.0f, 672.0f, 56.0f, 56.0f };
-            const Shell::Rect kShipNameRect{ 920.0f, 672.0f, 232.0f, 56.0f };
-            const Shell::Rect kShipNextRect{ 1160.0f, 672.0f, 56.0f, 56.0f };
-            const Shell::Rect kShipInfoRect{ 856.0f, 744.0f, 360.0f, 56.0f };
+            const Shell::Rect kPreviewRect{ 928.0f, 540.0f, 216.0f, 216.0f };
+            const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
+            const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
+            const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kLaunchRect{ 535.0f, 856.0f, 370.0f, 68.0f };
             const Shell::Rect kStatusRect{ 280.0f, 936.0f, 880.0f, 40.0f };
             const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
@@ -163,7 +165,8 @@ namespace BZROpenShim
                 std::deque<Ship> extraShips;
                 void* values[RowCount] = {};
                 void* status = nullptr;
-                void* shipInfo = nullptr;
+                void* thumb = nullptr;
+                std::string thumbTexture;  // what `thumb` shows now
                 void* note = nullptr;
                 bool previewOpen = false;
             };
@@ -312,19 +315,34 @@ namespace BZROpenShim
             {
                 const State& s = g_State;
                 const bool picked = s.ship != 0;
-                if (s.shipInfo)
-                    Shell::SetLabelText(s.shipInfo,
-                                        picked ? s.ships[s.ship - 1]->odf
-                                               : ShimText("openshim_ui:skirmish_ship_default_info",
-                                                          "You start in the map's own craft."));
                 if (!s.previewOpen)
                     return;
                 if (!picked || !VehiclePreview::Show(VehiclePreview::MeshStemForOdf(s.ships[s.ship - 1]->odf)))
                     VehiclePreview::Hide();
             }
 
+            // The MP lobby's map picture: the stock <map>.bmp each map ships
+            // (the /shellmap render). Hidden when the map has none.
+            void RefreshThumb()
+            {
+                State& s = g_State;
+                if (!s.thumb)
+                    return;
+                const std::string name = std::string(kMaps[s.map]) + ".bmp";
+                const bool have = g_BzrFn_SetTextureOff && DesReader::ImageExists(name);
+                if (have && s.thumbTexture != name)
+                {
+                    g_BzrFn_SetTextureOff(s.thumb, name.c_str());
+                    s.thumbTexture = name;
+                }
+                if (g_BzrFn_UiSetActive)
+                    g_BzrFn_UiSetActive(s.thumb, have ? 1 : 0);
+            }
+
             void RefreshRow(int row)
             {
+                if (row == RowMap)
+                    RefreshThumb();
                 if (g_State.values[row])
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
@@ -457,6 +475,7 @@ namespace BZROpenShim
             {
                 void* panel;     // the full-screen overlay: layout space for everything
                 void* settings;  // parent of the settings box widgets
+                void* map;       // parent of the map box widgets
                 void* ship;      // parent of the ship box widgets
                 const Shell::ButtonSkin* skin;
             };
@@ -519,8 +538,9 @@ namespace BZROpenShim
                                               { 0.0f, 0.0f, 1440.0f, 1080.0f }, painted ? kPanelTexture : nullptr);
                 if (!panel)
                     return false;
-                Containers c{ panel, nullptr, nullptr, painted ? &kToolSkin : &kScreenSkin };
+                Containers c{ panel, nullptr, nullptr, nullptr, painted ? &kToolSkin : &kScreenSkin };
                 c.settings = BoxContainer(panel, "OpenShimSkirmish_SettingsPlate", kSettingsBox, painted);
+                c.map = BoxContainer(panel, "OpenShimSkirmish_MapPlate", kMapBox, painted);
                 c.ship = BoxContainer(panel, "OpenShimSkirmish_ShipPlate", kShipBox, painted);
                 Shell::AddLabel(panel, panel, "OpenShimSkirmish_Title", kTitleRect,
                                 ShimText("openshim_ui:skirmish_title", "SKIRMISH"), Shell::kTitleLabelFlags);
@@ -545,7 +565,11 @@ namespace BZROpenShim
                 g_State.values[RowShip] =
                     Shell::AddLabel(c.ship, panel, "OpenShimSkirmish_Value6", Inset(kShipNameRect), "");
                 AddArrows(c, c.ship, RowShip, kShipPrevRect, kShipNextRect, &OnPrev<RowShip>, &OnNext<RowShip>);
-                g_State.shipInfo = Shell::AddLabel(c.ship, panel, "OpenShimSkirmish_ShipInfo", Inset(kShipInfoRect), "");
+
+                AddHeader(c, c.map, "OpenShimSkirmish_MapHeader", kMapBox,
+                          ShimText("openshim_ui:skirmish_map_header", "Map layout"));
+                g_State.thumb = Shell::AddPanel(c.map, panel, "OpenShimSkirmish_Thumb", kThumbRect, nullptr,
+                                               Shell::kControlFlags);
 
                 Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", kLaunchRect,
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,

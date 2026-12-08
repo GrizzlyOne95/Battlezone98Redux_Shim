@@ -6,13 +6,22 @@
 // HLSL's $Params; the retail Ogre DX11 path cannot bind that layout correctly.
 // Enhanced programs only: Stock/Retro declare none of these uniforms.
 #if defined(ENHANCED_MODE)
+// GPU-instanced twin (gpu_skinning.cpp): one draw covers many objects, so the
+// per-object inverse_worldview cannot be a uniform. The pixel shader rebuilds
+// surfaceViewToLocal from the instance's world-to-local rows (vertex outputs)
+// and this inverse view matrix; see base_fragment.
+#if defined(OSE_INSTANCED_VIEW_TO_LOCAL)
+#define OSE_VIEW_TO_LOCAL_UNIFORM uniform float4x4 osSurfaceInverseView
+#else
+#define OSE_VIEW_TO_LOCAL_UNIFORM uniform float4x4 surfaceViewToLocal
+#endif
 #define OSE_SURFACE_UNIFORMS \
     uniform float4 surfaceState, uniform float4 surfaceMode, \
     uniform float4 surfaceImpact0, uniform float4 surfaceImpact1, \
     uniform float4 surfaceImpactWeights, \
     uniform float4 surfaceMuzzle0, uniform float4 surfaceMuzzle1, \
     uniform float4 surfaceBarrel0, uniform float4 surfaceBarrel1, \
-    uniform float4x4 surfaceViewToLocal, uniform float surfaceRainTime, \
+    OSE_VIEW_TO_LOCAL_UNIFORM, uniform float surfaceRainTime, \
     uniform float4 surfaceSnow, uniform float4 surfaceDust, uniform float4 surfaceDustCoat, \
     uniform float4 osMark0, uniform float4 osMark1, uniform float4 osMark2, \
     uniform float4 osMark3, uniform float4 osMark4, uniform float4 osMark5, \

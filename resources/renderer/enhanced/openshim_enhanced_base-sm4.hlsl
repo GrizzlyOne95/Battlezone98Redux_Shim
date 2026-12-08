@@ -1563,6 +1563,13 @@ void base_fragment(
     uniform float4 fogParams,
     uniform float transparency,
 
+#if defined(OSE_INSTANCED_VIEW_TO_LOCAL) && defined(ENHANCED_MODE)
+    // Written first among the outputs by the instanced vertex twin
+    // (gpu_skinning_hlsl.cpp kWorldToLocalOutput), so first here too.
+    in nointerpolation float4 osGpuInstWorldToLocal0 : TEXCOORD12,
+    in nointerpolation float4 osGpuInstWorldToLocal1 : TEXCOORD13,
+    in nointerpolation float4 osGpuInstWorldToLocal2 : TEXCOORD14,
+#endif
 #if defined(VERTEX_LIGHTING)
     in float3 vLightResult : COLOR0,
 #if defined(SPECULAR_ENABLED) || defined(SPECULARMAP_ENABLED)
@@ -1596,6 +1603,12 @@ void base_fragment(
 #endif
 )
 {
+#if defined(OSE_INSTANCED_VIEW_TO_LOCAL) && defined(ENHANCED_MODE)
+    // inverse(view * bone0World) as Ogre's inverse_worldview_matrix gives the
+    // non-instanced draw: this instance's world-to-local after inverse view.
+    float4x4 surfaceViewToLocal = mul(float4x4(osGpuInstWorldToLocal0, osGpuInstWorldToLocal1,
+        osGpuInstWorldToLocal2, float4(0.0, 0.0, 0.0, 1.0)), osSurfaceInverseView);
+#endif
     float4 reactiveWater = 0.0;
 #if defined(SHADOWRECEIVER)
     // Geometric cosine for the slope term. VERTEX_LIGHTING permutations carry no

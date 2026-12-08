@@ -1020,7 +1020,6 @@ openshim_ui:skirmish_note_dynamic~Plan builds the base; aiCore leads units.~~~~~
 openshim_ui:skirmish_note_advanced~aiCore builds, expands and attacks.~~~~~~
 openshim_ui:skirmish_plan_auto~Automatic~~~~~~
 openshim_ui:skirmish_ship_default~Map default~~~~~~
-openshim_ui:skirmish_ship_default_info~You start in the map's own craft.~~~~~~
 openshim_ui:skirmish_off~Skirmish is off: set [Skirmish] Enabled = 1 and restart~~~~~~
 openshim_ui:skirmish_sp_only~Skirmish is single player only.~~~~~~
 openshim_ui:skirmish_write_failed~Could not save openshim.ini.~~~~~~
@@ -1033,6 +1032,7 @@ openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~
 openshim_ui:skirmish_settings~BATTLE~~~~~~
+openshim_ui:skirmish_map_header~Map layout~~~~~~
 openshim_ui:skirmish_launch~LAUNCH~~~~~~
 openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~
