@@ -4,9 +4,11 @@
 //
 // Kept free of Windows and Ogre so tests/animation_rate_lod_tests.cpp can
 // exercise it on the host. ogre_entity_frustum_cull.cpp queries this inside
-// ProcessVisibleObjectHook for visible, non-shadow Entities and skips
-// Entity::_updateAnimation() on throttled frames so the entity reuses its
-// cached bone matrices (both GPU-skinned and CPU-skinned).
+// ProcessVisibleObjectHook for visible, non-shadow, hardware-skinned Entities
+// and skips the bone pose part of Entity::updateAnimation() on throttled frames
+// so the entity reuses its cached bone matrices; bone world matrices are still
+// rebuilt from the current node transform every frame. CPU-skinned entities
+// are never throttled (their blended temp buffers are recycled per frame).
 //
 // Safety invariant: the FIRST frame an entity is seen (or after a slot
 // eviction / mission reset) ALWAYS updates so bone matrices and temp blended
@@ -47,6 +49,7 @@ namespace openshim::animlod
         {
             uintptr_t key = 0;
             uint32_t lastUpdateFrame = 0;
+            float lastDepth = 0.0f;
         };
 
         std::array<Slot, Capacity> m_slots{};
@@ -55,6 +58,19 @@ namespace openshim::animlod
         void Reset()
         {
             m_slots.fill(Slot{});
+        }
+
+        // Shadow-caster passes have no meaningful camera depth and run before
+        // the main pass: reuse the depth the main pass last recorded. Unknown
+        // entities always update.
+        bool ShouldSkipUpdateAtLastDepth(uintptr_t entityKey, uint32_t frameIndex)
+        {
+            if (entityKey == 0)
+                return false;
+            const Slot& slot = m_slots[HashEntityKey(entityKey) & (Capacity - 1)];
+            if (slot.key != entityKey)
+                return false;
+            return ShouldSkipUpdate(entityKey, frameIndex, slot.lastDepth);
         }
 
         // Returns true when Entity::_updateAnimation() may be safely skipped
@@ -74,8 +90,10 @@ namespace openshim::animlod
             {
                 slot.key = entityKey;
                 slot.lastUpdateFrame = frameIndex;
+                slot.lastDepth = nearestDepth;
                 return false;
             }
+            slot.lastDepth = nearestDepth;
 
             if (stride <= 1u)
             {

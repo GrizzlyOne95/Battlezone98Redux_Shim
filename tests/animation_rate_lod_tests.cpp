@@ -103,6 +103,29 @@ int main()
     boneTracker.Reset();
     Check(boneTracker.ShouldSyncBone(skelA, 90u), "post-reset skeleton always syncs");
 
+    // Shadow-pass decisions reuse the main pass's last depth
+    // (separate trackers so the two keys cannot share a slot)
+    Tracker<64> shadowTracker;
+    Tracker<64> nearTracker;
+    const uintptr_t entityS = 0x20002000u;
+    const uintptr_t entityNear = 0x20003000u;
+    Check(!shadowTracker.ShouldSkipUpdateAtLastDepth(entityS, 1u), "shadow pass: unknown entity updates");
+    Check(!shadowTracker.ShouldSkipUpdate(entityS, 1u, 300.0f), "main pass records far depth");
+    Check(!nearTracker.ShouldSkipUpdate(entityNear, 1u, 10.0f), "main pass records near depth");
+    int shadowSkips = 0;
+    int nearShadowSkips = 0;
+    for (uint32_t f = 2u; f <= 9u; ++f)
+    {
+        const bool shadowSkip = shadowTracker.ShouldSkipUpdateAtLastDepth(entityS, f);
+        // Main pass later in the same frame agrees with the shadow pass.
+        Check(shadowTracker.ShouldSkipUpdate(entityS, f, 300.0f) == shadowSkip,
+              "main pass agrees with shadow pass in the same frame");
+        shadowSkips += shadowSkip ? 1 : 0;
+        nearShadowSkips += nearTracker.ShouldSkipUpdateAtLastDepth(entityNear, f) ? 1 : 0;
+    }
+    Check(shadowSkips == 6, "far entity: shadow pass skips 6 of 8 frames at stride 4");
+    Check(nearShadowSkips == 0, "near entity: shadow pass never skips");
+
     if (OpenShimTest::FailureCount() != 0)
     {
         std::printf("animation_rate_lod_tests FAILED (%d)\n", OpenShimTest::FailureCount());

@@ -267,9 +267,9 @@
         return g_Enabled.load(std::memory_order_relaxed);
     }
 
-    void* OgreAnimationProfilerUpdateAnimationTrampoline() noexcept
+    void* OgreAnimationProfilerUpdateAnimationCoreTrampoline() noexcept
     {
-        return g_EntityUpdateAnimationDetour.trampoline;
+        return g_EntityUpdateAnimationCoreDetour.trampoline;
     }
 
     void RecordNativeChunkSimulationSample(
