@@ -3336,6 +3336,12 @@
       "identity": "buildSingleIAResource (__thiscall, one stack arg, ret 4): logs \"buildSingleIAResource for %s started/complete\", re-registers every Modable resource location through FUN_006679c0 -> FUN_00667ed0 (recursive std::tr2::sys walk) and then calls ResourceGroupManager::clearResourceGroup/initialiseResourceGroup(\"Modable\"). Called from FUN_0076e6c0. Skips everything when the requested mod set equals the last built set and this+0x8C is clear."
     },
     {
+      "name": "WorkshopMountSkipFlag",
+      "address": "0x00915568",
+      "kind": "data",
+      "identity": "int flag: every cWorkshop mount setter (0x0076A030..0x0076B350) and 0x00764980/0x007649C0 return early while it is non-zero; set to 1 only by 0x004344B0 when its run-mode argument is 2. Skirmish reads it before mounting a workshop strategy map."
+    },
+    {
       "name": "VehicleListSet",
       "address": "0x0076B7A0",
       "expected": "55 8B EC 6A FF 68 0B D8 85 00 64 A1 00 00 00 00"

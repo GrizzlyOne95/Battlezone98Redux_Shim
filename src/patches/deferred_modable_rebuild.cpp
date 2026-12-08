@@ -60,6 +60,7 @@
 #include "deferred_modable_rebuild.h"
 #include "deferred_modable_policy.h"
 #include "modable_rebuild_phases.h"
+#include "skirmish.h"
 
 #include <windows.h>
 
@@ -437,6 +438,9 @@ namespace BZROpenShim
                              GetTickCount64() - start, detail);
                 }
                 const int result = s_missionMount(self, a, b);
+                // A workshop strategy map launched as skirmish is in no list
+                // a single-player mount searches; mount it like stock would.
+                Skirmish::MountLaunchedMap(self, a);
                 FinishMissionMount(s_state);
                 Flush(self, "mission mount");
                 return result;
@@ -707,6 +711,11 @@ namespace BZROpenShim
                 stolenLen = 4;
                 return hook;
             }
+        }
+
+        bool MissionMountArmed()
+        {
+            return s_missionMount != nullptr;
         }
 
         bool IsCampaignPatchName(const char* name)

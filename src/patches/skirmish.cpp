@@ -407,12 +407,45 @@ namespace BZROpenShim
 
             // ---- state machine --------------------------------------------------
 
+            // Set only by the Skirmish screen (main thread), read on load/tick.
+            char g_LaunchedMap[16] = {};
+
+            // Live-test aid: OPENSHIM_SKIRMISH_TEST_MAP=<stem> stands in for a
+            // Skirmish-screen launch of that map (the harness cannot click LAUNCH).
+            const char* TestMap()
+            {
+                static char s_Map[16] = {};
+                static bool s_Read = false;
+                if (!s_Read)
+                {
+                    s_Read = true;
+                    char v[32] = {};
+                    const DWORD n = GetEnvironmentVariableA("OPENSHIM_SKIRMISH_TEST_MAP", v, sizeof(v));
+                    if (n > 0 && n < sizeof(s_Map))
+                        for (DWORD i = 0; i < n; ++i)
+                            s_Map[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(v[i])));
+                }
+                return s_Map;
+            }
+
+            const char* CurrentLaunchedMap()
+            {
+                return g_LaunchedMap[0] ? g_LaunchedMap : TestMap();
+            }
+
             bool IsStrategyMap()
             {
                 char name[17] = {};
                 __try { std::memcpy(name, reinterpret_cast<const void*>(g_QueuedName), 16); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                return _strnicmp(name, "multst", 6) == 0;
+                if (_strnicmp(name, "multst", 6) == 0)
+                    return true;
+                const char* launched = CurrentLaunchedMap();
+                if (!launched[0])
+                    return false;
+                // The queued name is "<stem>.bzn"; match the stem exactly.
+                const size_t n = std::strlen(launched);
+                return _strnicmp(name, launched, n) == 0 && _stricmp(name + n, ".bzn") == 0;
             }
 
             // Offline only, failing closed. The network-game byte is set by the
@@ -1031,6 +1064,127 @@ namespace BZROpenShim
         bool IsActive()
         {
             return g_Bound;
+        }
+
+        void SetLaunchedMap(const char* stem)
+        {
+            char next[sizeof(g_LaunchedMap)] = {};
+            if (stem && std::strlen(stem) < sizeof(next))
+                for (size_t i = 0; stem[i]; ++i)
+                    next[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(stem[i])));
+            if (std::strcmp(next, g_LaunchedMap) != 0)
+                LogShimA(LogLevel::Info, kComponent, "launched map %s", next[0] ? next : "(cleared)");
+            std::memcpy(g_LaunchedMap, next, sizeof(next));
+        }
+
+        const char* LaunchedMap()
+        {
+            return CurrentLaunchedMap();
+        }
+
+        namespace
+        {
+            // cWorkshop ([MapManagerSlot]) keeps its map lists as
+            // std::deque<MapItem> (MSVC120: block map +0x04, map size +0x08,
+            // first offset +0x0C, size +0x10; one item per block, so element
+            // i is map[(offset + i) % mapSize]): Instant Action maps at +0x04,
+            // multiplayer maps at +0x18 (live 2026-12-08: 167 and 209 items).
+            // MapItem: .bzn name std::string at +0x00, display name at +0x20;
+            // mount part at +0x6C with folder at +0x18 and key at +0x30, which
+            // buildSingleIAResource reads (0x0076A600; it reads nothing else
+            // of it). The mount part's own name is empty in multiplayer items.
+            constexpr uint32_t kWorkshopMpList = 0x18;
+            constexpr uint32_t kMapItemMount = 0x6C;
+            using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
+
+            const char* MsvcCStr(const uint8_t* s)
+            {
+                // MSVC120 std::string: inline buffer while capacity < 16.
+                return *reinterpret_cast<const uint32_t*>(s + 0x14) >= 16
+                           ? *reinterpret_cast<const char* const*>(s)
+                           : reinterpret_cast<const char*>(s);
+            }
+
+            // The mount part of the multiplayer entry named "<stem>" or
+            // "<stem>.<ext>", or null; `folder` gets its folder.
+            uint8_t* FindMpMapItem(void* workshop, const char* stem, char (&folder)[MAX_PATH])
+            {
+                folder[0] = '\0';
+                const size_t n = std::strlen(stem);
+                __try
+                {
+                    const uint8_t* dq = static_cast<const uint8_t*>(workshop) + kWorkshopMpList;
+                    uint8_t** map = *reinterpret_cast<uint8_t** const*>(dq + 0x04);
+                    const uint32_t mapSize = *reinterpret_cast<const uint32_t*>(dq + 0x08);
+                    const uint32_t off = *reinterpret_cast<const uint32_t*>(dq + 0x0C);
+                    const uint32_t size = *reinterpret_cast<const uint32_t*>(dq + 0x10);
+                    if (!map || mapSize == 0 || size > mapSize)
+                        return nullptr;
+                    for (uint32_t i = 0; i < size; ++i)
+                    {
+                        uint8_t* entry = map[(off + i) % mapSize];
+                        if (!entry)
+                            continue;
+                        const char* name = MsvcCStr(entry);
+                        if (*reinterpret_cast<const uint32_t*>(entry + 0x10) < n || _strnicmp(name, stem, n) != 0 ||
+                            (name[n] != '\0' && name[n] != '.'))
+                            continue;
+                        uint8_t* item = entry + kMapItemMount;
+                        strncpy_s(folder, MsvcCStr(item + 0x18), _TRUNCATE);
+                        return item;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+                return nullptr;
+            }
+        }
+
+        void MountLaunchedMap(void* workshop, int mode)
+        {
+            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop)
+                return;
+            const char* stem = CurrentLaunchedMap();
+            if (!stem[0] || !IsStrategyMap())
+                return;
+            if (!IsSinglePlayerNow())
+            {
+                LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
+                return;
+            }
+            static FnBuildSingleIa s_Build = nullptr;
+            static uint32_t s_SkipFlag = 0;
+            if (!s_Build)
+            {
+                s_Build = reinterpret_cast<FnBuildSingleIa>(
+                    static_cast<uintptr_t>(HookEngine::EngineAddress("BuildSingleIAResource")));
+                s_SkipFlag = HookEngine::EngineAddress("WorkshopMountSkipFlag");
+            }
+            if (!s_Build || !s_SkipFlag)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: mount rows unbound", stem);
+                return;
+            }
+            if (*reinterpret_cast<const volatile int*>(s_SkipFlag) != 0)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: engine mount skip flag set", stem);
+                return;
+            }
+            char folder[MAX_PATH];
+            uint8_t* item = FindMpMapItem(workshop, stem, folder);
+            if (!item)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: not in the multiplayer map list", stem);
+                return;
+            }
+            if (!folder[0])
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: its list entry has no folder", stem);
+                return;
+            }
+            s_Build(workshop, item);
+            LogShimA(LogLevel::Info, kComponent, "mounted map %s from %s", stem, folder);
         }
 
         void ReloadConfig()
