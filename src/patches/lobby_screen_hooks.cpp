@@ -13,6 +13,7 @@
 #include "terrain_proxy.h"
 #include "terrain_tile_blend.h"
 #include "bzr_options_ui.h"
+#include "lobby_openshim_markers.h"
 #include "remembered_mesh_bounds_table.h"
 #include "patches.h"
 #include "patcher.h"
@@ -537,6 +538,10 @@ namespace BZROpenShim
             PollNetInfoGameLine();
             char prefix[8];
             FormatLobbyTeamPrefix(ReadLobbyUserTeam(user), prefix, sizeof(prefix));
+            // OpenShim mark in the padding, after the widest team ("12").
+            const char mark = LobbyOpenShimRowMark(user);
+            if (mark != ' ' && std::strlen(prefix) > 3)
+                prefix[3] = mark;
             reinterpret_cast<FnOstreamWriteCStr>(static_cast<uintptr_t>(g_LobbyOstreamWriteCStr))(os, prefix);
         }
 
