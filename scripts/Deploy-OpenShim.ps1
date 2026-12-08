@@ -198,6 +198,7 @@ $uiFiles = @(
     'osh_lan_center.png',
     'osh_bans_center.png',
     'osh_database_center.png',
+    'osh_skirmish_center.png',
     'osh_options_center.png',
     'osh_hub_center.png',
     'osh_category_center.png',
