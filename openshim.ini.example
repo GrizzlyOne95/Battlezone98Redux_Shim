@@ -1141,6 +1141,14 @@ RestoreCraftBounds = 1
 ; Env alias: OPENSHIM_ENABLE_FOG_DISTANCE_CULL
 FogDistanceCull = 0
 
+; Work out once per frame, instead of once per shadow cascade and camera,
+; whether each visible object receives shadows. The answer comes from the
+; object's materials, which are the same for every camera, so nothing on
+; screen changes; it saves CPU time in busy scenes.
+; Accepted: boolean. Default: ON.
+; Env override: OPENSHIM_DISABLE_RECEIVE_SHADOWS_CACHE=1 turns it off.
+ReceiveShadowsCache = 1
+
 ; Distance-based skeletal animation update-rate LOD.
 ; Even with GPU skinning enabled, Ogre evaluates skeletal keyframe interpolation
 ; and bone hierarchy matrices on the CPU for every visible animated entity.

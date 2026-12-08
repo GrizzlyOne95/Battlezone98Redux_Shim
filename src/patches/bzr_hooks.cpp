@@ -1802,6 +1802,7 @@ namespace BZROpenShim
         InstallSceneTeardownForgetHooksIfPossible();
         InstallEntityReloadLifetimeHookIfPossible();
         InstallEntityFrustumCullingIfEnabled();
+        InstallReceiveShadowsCacheIfEnabled();
         InstallMissionTransitionSeamIfPossible();
         InstallCommunityKeyAuthHookIfPossible();
         PinDirect3DModulesForShutdown();

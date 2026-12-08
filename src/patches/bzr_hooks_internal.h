@@ -1887,6 +1887,7 @@ namespace BZROpenShim
         void UpdateEntityGlowVisibilityFlagAfterRenderSync(void* entity);
         void ResetAnimationRateLodTracker();
         void InstallEntityFrustumCullingIfEnabled();
+        void InstallReceiveShadowsCacheIfEnabled();
 
         // --- Jump-sniping probe (diag_jump_snipe_probe.cpp) --------------------
         // GetPlayerHandle() — int __cdecl(). Verified on live GOG exe: reads
