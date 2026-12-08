@@ -59,6 +59,15 @@ namespace
               "classifies Chinese campaign case-insensitively");
         Check(ClassifyTroCampaign("american", "blackdogs", "chinese") == TroCampaignFaction::Other,
               "leaves NSDF campaign as Other");
+        Check(ParseTroCampaignFaction("BlackDog") == TroCampaignFaction::BlackDog &&
+              ParseTroCampaignFaction("blackdogs") == TroCampaignFaction::BlackDog,
+              "campaignFaction blackdog/blackdogs");
+        Check(ParseTroCampaignFaction("chinese") == TroCampaignFaction::Chinese &&
+              ParseTroCampaignFaction("CRA") == TroCampaignFaction::Chinese,
+              "campaignFaction chinese/cra");
+        Check(ParseTroCampaignFaction("") == TroCampaignFaction::Other &&
+              ParseTroCampaignFaction("nsdf") == TroCampaignFaction::Other,
+              "unknown campaignFaction stays Other");
 
         std::set<std::string> shippedOnly = { "osh_bd_win.png", "osh_bd_fail.png", "osh_ch_fail.png" };
         auto existsShipped = [&](const char* n) { return shippedOnly.count(n) != 0; };

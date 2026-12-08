@@ -21,4 +21,9 @@ namespace BZROpenShim::CampaignManifestId
     }
 
     void* PrepareThunk(std::uint32_t callSite);
+
+    // Optional [WORKSHOP] campaignFaction recorded per campaign key while the
+    // manifests are parsed (e.g. "blackdog" / "chinese"). Copies the raw value
+    // into out and returns true when the campaign declared one.
+    bool TryGetCampaignFaction(const char* campaignKey, char* out, std::size_t outCap);
 }

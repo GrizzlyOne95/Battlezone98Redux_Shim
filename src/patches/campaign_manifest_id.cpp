@@ -6,7 +6,11 @@
 #include "patcher.h"
 
 #include <windows.h>
+#include <cctype>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 
 namespace BZROpenShim::CampaignManifestId
 {
@@ -14,6 +18,31 @@ namespace BZROpenShim::CampaignManifestId
     {
         using AssignString = void* (__thiscall*)(void*, const BzrString*);
         AssignString originalAssign = nullptr;
+
+        std::mutex g_FactionMutex;
+        std::unordered_map<std::string, std::string> g_FactionByKey; // lower-case key
+
+        std::string LowerAscii(const char* s)
+        {
+            std::string out;
+            for (; s && *s; ++s)
+                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*s))));
+            return out;
+        }
+
+        void RecordFaction(const char* key, const char* manifestPath)
+        {
+            char faction[32] = {};
+            const DWORD size = GetPrivateProfileStringA(
+                "WORKSHOP", "campaignFaction", "", faction, sizeof(faction), manifestPath);
+            if (!key || !*key || size == 0)
+                return;
+            {
+                std::lock_guard<std::mutex> lock(g_FactionMutex);
+                g_FactionByKey[LowerAscii(key)] = faction;
+            }
+            Log(L"[CAMPAIGN-ID] %hs: campaignFaction=%hs\n", key, faction);
+        }
 
         void* __stdcall AssignKey(void* destination, const BzrString* stockKey,
                                   const char* manifestPath)
@@ -26,8 +55,10 @@ namespace BZROpenShim::CampaignManifestId
             if (!ValidId(id, size))
             {
                 if (size) Log(L"[CAMPAIGN-ID] invalid campaignID in %hs; retaining folder identity\n", manifestPath);
+                RecordFaction(BzrStringData(stockKey), manifestPath);
                 return originalAssign(destination, stockKey);
             }
+            RecordFaction(id, manifestPath);
 
             // Borrow the bytes only for the original engine assignment. That
             // routine allocates/copies using the game's own CRT. No shim heap
@@ -57,6 +88,18 @@ namespace BZROpenShim::CampaignManifestId
                 ret 4
             }
         }
+    }
+
+    bool TryGetCampaignFaction(const char* campaignKey, char* out, std::size_t outCap)
+    {
+        if (!campaignKey || !*campaignKey || !out || outCap == 0)
+            return false;
+        std::lock_guard<std::mutex> lock(g_FactionMutex);
+        const auto it = g_FactionByKey.find(LowerAscii(campaignKey));
+        if (it == g_FactionByKey.end() || it->second.size() >= outCap)
+            return false;
+        std::memcpy(out, it->second.c_str(), it->second.size() + 1);
+        return true;
     }
 
     void* PrepareThunk(std::uint32_t callSite)

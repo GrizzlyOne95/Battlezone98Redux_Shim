@@ -59,3 +59,14 @@ separately. Proton and Wine are untested. On a build whose bytes differ, the
 unique scan and the thunk's surrounding-byte and call-target checks fail closed
 and the parser keeps its stock behaviour. Campaigns
 using this field need a compatible OpenShim build; stock Redux ignores it.
+
+## Faction screens (`campaignFaction`)
+
+An optional `[WORKSHOP] campaignFaction` makes a custom campaign use the TRO
+faction mission screens that the stock Black Dog and CRA campaigns get:
+`"blackdog"` (or `"blackdogs"`) or `"chinese"` (or `"cra"`). Victory and
+failure then show the mod's `bd_win/bd_fail/ch_win/ch_fail.png`, or OpenShim's
+bundled TRO art when the mod has none. A mission's own `missionBG` briefing
+frame is left alone. Any other value, or no key, keeps the stock NSDF screens.
+The value is read alongside `campaignID` while manifests are parsed;
+`[CAMPAIGN-ID] <key>: campaignFaction=<value>` in `openshim.log` confirms it.
