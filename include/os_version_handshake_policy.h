@@ -32,6 +32,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 namespace BZROpenShim
 {
@@ -302,6 +304,107 @@ namespace BZROpenShim
             if (!allMatch)
                 return false;
             return localIsHost ? localIniLift : hostAnnouncedLift;
+        }
+
+        // What the lobby shows for one remote player. Unknown covers stock
+        // players and OpenShim players whose announcement has not arrived yet.
+        enum class PeerStatus : uint8_t
+        {
+            Unknown,
+            SameBuild,
+            OtherBuild,
+        };
+
+        inline PeerStatus StatusOf(const PeerTable& table, uint16_t id, uint32_t localHash)
+        {
+            const Announcement* a = table.Find(id);
+            if (!a)
+                return PeerStatus::Unknown;
+            return a->versionHash == localHash ? PeerStatus::SameBuild : PeerStatus::OtherBuild;
+        }
+
+        struct RoomSummary
+        {
+            unsigned remotes = 0;    // remote players in the room
+            unsigned sameBuild = 0;  // announced our build
+            unsigned otherBuild = 0; // announced another OpenShim build
+        };
+
+        inline RoomSummary Summarize(const PeerTable& table, uint32_t localHash, const uint16_t* remoteIds,
+                                     std::size_t n)
+        {
+            RoomSummary s;
+            s.remotes = static_cast<unsigned>(n);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                switch (StatusOf(table, remoteIds[i], localHash))
+                {
+                case PeerStatus::SameBuild: ++s.sameBuild; break;
+                case PeerStatus::OtherBuild: ++s.otherBuild; break;
+                default: break;
+                }
+            }
+            return s;
+        }
+
+        // Caption for the lobby's left-column readout button. Short on purpose:
+        // the button is 240 px wide and centres its caption, so anything much
+        // past ~28 characters runs off the screen edge (lobby_ui.cpp). The
+        // local player is counted as an OpenShim player.
+        inline void FormatRoomCaption(const RoomSummary& s, char* out, std::size_t cap)
+        {
+            if (!out || cap == 0)
+                return;
+            const unsigned total = s.remotes + 1;
+            const unsigned withShim = 1 + s.sameBuild + s.otherBuild;
+            if (s.remotes == 0)
+                std::snprintf(out, cap, "OpenShim: only you");
+            else if (s.otherBuild == 0)
+                std::snprintf(out, cap, "OpenShim: %u of %u", withShim, total);
+            else
+                std::snprintf(out, cap, "OpenShim: %u of %u (%u differ)", withShim, total, s.otherBuild);
+        }
+
+        // One tooltip line per player: "<name>: <status>". Names are clipped
+        // to keep a 16-player room inside the buffer; a full buffer ends the
+        // list with "..." rather than a cut line.
+        struct RoomTooltipEntry
+        {
+            const char* name = nullptr;
+            PeerStatus status = PeerStatus::Unknown;
+        };
+
+        inline const char* StatusText(PeerStatus status)
+        {
+            switch (status)
+            {
+            case PeerStatus::SameBuild: return "OpenShim, same build";
+            case PeerStatus::OtherBuild: return "OpenShim, other build";
+            default: return "no OpenShim seen";
+            }
+        }
+
+        inline void FormatRoomTooltip(const RoomTooltipEntry* entries, std::size_t n, char* out, std::size_t cap)
+        {
+            if (!out || cap == 0)
+                return;
+            out[0] = '\0';
+            std::size_t used = 0;
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                char line[96] = {};
+                const char* name = entries[i].name && entries[i].name[0] ? entries[i].name : "?";
+                std::snprintf(line, sizeof(line), "%s%.24s: %s", i ? "\n" : "", name, StatusText(entries[i].status));
+                const std::size_t len = std::strlen(line);
+                if (used + len + 4 >= cap)
+                {
+                    if (used + 4 < cap)
+                        std::snprintf(out + used, cap - used, "\n...");
+                    return;
+                }
+                std::memcpy(out + used, line, len + 1);
+                used += len;
+            }
         }
 
         // Flags this peer puts on the wire.
