@@ -182,9 +182,11 @@ namespace BZROpenShim
             // A freed light's block can be decommitted; read it under SEH
             // only after VirtualQuery says it is readable, so the probe never
             // raises an access violation that the first-chance crash logger
-            // reports as a crash.
+            // reports as a crash. Emission lights call this hundreds of times
+            // a frame; a heap region confirmed readable is trusted for the
+            // rest of the ~16 ms system tick, and the read stays under SEH.
             if ((reinterpret_cast<uintptr_t>(light) & (alignof(void*) - 1)) != 0 ||
-                !MemoryAccess::IsReadable(light, 2 * sizeof(void*)))
+                !MemoryAccess::IsReadableWithinEpoch(light, 2 * sizeof(void*), GetTickCount64()))
                 return false;
             __try
             {
