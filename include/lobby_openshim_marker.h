@@ -82,8 +82,10 @@ namespace BZROpenShim
             return status == Status::SameBuild ? '*' : status == Status::OtherBuild ? '~' : ' ';
         }
 
-        // Re-publish at most this often while the cache still disagrees (the
-        // local cache only updates when the server echoes the change back).
+        // Re-publish at most this often while the cache still disagrees.
+        // SetPlayerData updates the local cache at once, so this rarely fires
+        // and the own row shows a mark even if the server drops the key: judge
+        // relaying by the other players' rows.
         constexpr uint64_t kRepublishMs = 5000;
 
         inline bool ShouldPublish(bool current, bool everSent, uint64_t nowMs, uint64_t lastSentMs)
