@@ -55,3 +55,9 @@ The first 64 diagnostic lines of a session are logged under `[LAUNCHER_SALVO]`: 
 - 8: passed. With the kill switch the same ODF fires one 125-ammo round per release, as stock.
 - 2: not observed. The stock `ghornet` control never locked in this layout (it does not fire with or without the hook), a fixture limit.
 - 4-7: not run. Spread needs a visual check; target death, running dry and multiplayer are covered by code review only.
+
+### Sub-frame back-dating (2026-12-08, Steam 2.2.301, CR `sxshow.bzn`)
+
+- Installed and opted in (`zhrnsalv`: salvoCount 6, salvoDelay 0.004); no fault in 3 runs.
+- Not observed: the AI fighter (CR `avfigh` with miniguns removed) never locked with the launcher, so no salvo fired. Back-dating is covered by code review against the Cannon/ChargeGun salvo (`0x0048EFE0`, `0x0048FEC0`) only.
+
