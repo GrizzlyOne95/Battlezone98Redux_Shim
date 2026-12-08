@@ -51,6 +51,7 @@ Key = first cell of the row up to its first ` (`.
 | Daywrecker fall-on-spawn | none:needs a daywrecker fired; plan has no input |
 | Daywrecker drop rate | none:needs a daywrecker fired; plan has no input |
 | Daywrecker AI defence | none:default off; needs a daywrecker attack |
+| ChargeGun salvo crash guard | none:needs a modded chargegun ODF with an empty salvo stage; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
 | Howitzer attack approach | none:default off; needs a howitzer attack order |
 | Sniper kill credit on local craft | none:needs a sniper kill; plan has no input |

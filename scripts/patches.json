@@ -6902,6 +6902,18 @@
       "identity": "RTTI .?AVDayWrecker@@ primary vtable"
     },
     {
+      "name": "ChargeGunVtable",
+      "address": "0x00876FA8",
+      "kind": "data",
+      "identity": "RTTI .?AVChargeGun@@ primary vtable (scripts/audit_vtable_hooks.py scan of GOG 2.2.301, 2026-12-08: the only vtable holding 0x0048FEC0). Slot 6 (+0x18) holds ChargeGun::Simulate 0x0048FEC0."
+    },
+    {
+      "name": "ChargeGunSimulate",
+      "address": "0x0048FEC0",
+      "expected": "55 8B EC 81 EC B8 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "ChargeGun::Simulate (FUN_0048fec0.c): pending salvo [w+0xF0] seeded from stage salvoCount on release (line 173); fire loop reads cost [[w+0x0C]+0x4C] before its null check (lines 265-266), so a stage with salvoCount >= 1 and null ordnance crashes. Stage array base [w+0xE8], current [w+0xE4], 0x2C a stage. Wrapped at ChargeGunVtable slot 6 by the ChargeGun salvo guard."
+    },
+    {
       "name": "MachineGunVtable",
       "address": "0x0087D4D0",
       "kind": "data",
