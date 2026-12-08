@@ -13,8 +13,8 @@
 // Hook: those three call sites (REL32, patches "MultG Team Path Find
 // Init/Respawn/Reset") call FindTeamPath instead. A found path is returned
 // unchanged. A missing one falls back to the first of team1a..team8a that
-// exists, else to a fixed point at the map origin, and is logged once per
-// name. On in every session type: it only replaces a crash.
+// exists, else to a fixed point at the map origin, and is logged (first 16
+// fallbacks only). On in every session type: it only replaces a crash.
 
 #include "multg_spawn_path_guard.h"
 
