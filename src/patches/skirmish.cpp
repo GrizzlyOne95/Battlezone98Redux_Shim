@@ -1196,9 +1196,19 @@ namespace BZROpenShim
             {
                 std::memset(stem, 0, sizeof(stem));
                 char raw[32] = {};
-                __try { std::memcpy(raw, name, sizeof(raw) - 1); }
+                size_t n = 0;
+                __try
+                {
+                    // Byte by byte: a short name near a page end must not fault.
+                    while (n < sizeof(raw) - 1 && name[n] != '\0')
+                    {
+                        raw[n] = name[n];
+                        ++n;
+                    }
+                    if (name[n] != '\0')
+                        return false; // longer than any stem we accept
+                }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                size_t n = strnlen(raw, sizeof(raw));
                 if (n > 4 && _stricmp(raw + n - 4, ".bzn") == 0)
                     n -= 4;
                 if (n == 0 || n > kMaxLaunchedStem || std::memchr(raw, '.', n) || std::memchr(raw, '\\', n))
@@ -1211,16 +1221,17 @@ namespace BZROpenShim
 
         void MountLaunchedMap(void* workshop, int mode, const char* name)
         {
-            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop || !name)
+            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop)
                 return;
+            // A Skirmish-screen launch: only a load of exactly the latched
+            // map (a stock multst load with a stale latch must not mount the
+            // workshop folder).
+            const bool latchedLoad = CurrentLaunchedMap()[0] && QueuedIsLaunchedMap();
             char stem[16];
-            if (!StemOfMountName(name, stem))
-                return;
-            const char* latched = CurrentLaunchedMap();
-            const bool latchedLoad = latched[0] && std::strcmp(latched, stem) == 0;
-            // Stock strategy maps are in the stock archives: nothing to mount.
-            if (!latchedLoad && _strnicmp(stem, "multst", 6) == 0)
-                return;
+            if (latchedLoad)
+                strncpy_s(stem, CurrentLaunchedMap(), _TRUNCATE);
+            else if (!name || !StemOfMountName(name, stem) || _strnicmp(stem, "multst", 6) == 0)
+                return; // stock strategy maps are in the stock archives
             if (!IsSinglePlayerNow())
             {
                 if (latchedLoad)
@@ -1240,12 +1251,20 @@ namespace BZROpenShim
                 // multiplayer-only map in single player at all, so such a
                 // load is resumed as skirmish, when CR's scripts can stand in
                 // for the map's own Lua. A map in the Instant Action list was
-                // mounted by stock and is left alone.
-                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) ||
-                    !FindMapItem(workshop, kWorkshopMpList, stem, folder) || !Hooks::AreSkirmishScriptsServed())
+                // mounted by stock and is left alone. Latch only once the
+                // mount is certain to run, so a latch never outlives a load
+                // whose map Lua went unfiltered.
+                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed())
+                    return;
+                uint8_t* resumeItem = FindMapItem(workshop, kWorkshopMpList, stem, folder);
+                if (!resumeItem || !folder[0] || *reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
                     return;
                 SetLaunchedMap(stem);
                 LogShimA(LogLevel::Info, kComponent, "map %s: multiplayer-only map loaded offline; resumed as skirmish", stem);
+                g_BuildSingleIa(workshop, resumeItem);
+                g_LaunchedMapUsed = true;
+                LogShimA(LogLevel::Info, kComponent, "mounted map %s from %s", stem, folder);
+                return;
             }
             if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
             {
