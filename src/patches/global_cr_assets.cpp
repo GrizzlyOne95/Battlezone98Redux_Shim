@@ -178,20 +178,28 @@ namespace BZROpenShim
             bool g_HooksInstalled = false;
             bool g_ConfigInitialized = false;
             volatile bool g_Enabled = false;
+            // Native skirmish (#1227): CR's skirmish entry scripts in
+            // single-player builds, with or without GlobalCrAssets.
+            volatile bool g_SkirmishScripts = false;
             std::string g_CrRootNarrow;
 
             // Per-build state shared between Ogre76ArchiveClearOverlays ->
             // VfsRebuildIndex -> VfsScanSources on the main/mount thread.
             bool g_LastBuildWasMp = false;
             int g_InjectedCrSourceIndex = -1;
+            // What the injected source may expose in this build.
+            bool g_FilterAssets = false;
+            bool g_FilterSkirmish = false;
             thread_local bool g_InClearHook = false;
 
-            bool IsKillSwitchActive()
+            bool IsEnvSet(const char* name)
             {
                 char buf[16] = {};
-                const DWORD n = GetEnvironmentVariableA(kDisableSwitch, buf, static_cast<DWORD>(sizeof(buf)));
+                const DWORD n = GetEnvironmentVariableA(name, buf, static_cast<DWORD>(sizeof(buf)));
                 return n > 0 && buf[0] != '0';
             }
+
+            bool IsKillSwitchActive() { return IsEnvSet(kDisableSwitch); }
 
             bool CallerIsMpBuilder(uintptr_t retAddr) noexcept
             {
@@ -300,6 +308,12 @@ namespace BZROpenShim
                     g_Enabled, !g_CrRootNarrow.empty(), isMpBuild, mpGateLift);
             }
 
+            bool ShouldInjectSkirmishNow(bool isMpBuild)
+            {
+                return GlobalCrAssetsPolicy::ShouldInjectSkirmishScripts(
+                    g_SkirmishScripts, !g_CrRootNarrow.empty(), isMpBuild);
+            }
+
             void __fastcall Detour_Ogre76ArchiveClearOverlays(void* archiveThis, void* /*edx*/)
             {
                 const uintptr_t retAddr = reinterpret_cast<uintptr_t>(_ReturnAddress());
@@ -327,8 +341,10 @@ namespace BZROpenShim
             int __cdecl Detour_VfsRebuildIndex()
             {
                 g_InjectedCrSourceIndex = -1;
+                g_FilterAssets = ShouldInjectNow(g_LastBuildWasMp);
+                g_FilterSkirmish = ShouldInjectSkirmishNow(g_LastBuildWasMp);
 
-                if (g_RegisterSource && g_ExtraSourceCountPtr && ShouldInjectNow(g_LastBuildWasMp))
+                if (g_RegisterSource && g_ExtraSourceCountPtr && (g_FilterAssets || g_FilterSkirmish))
                 {
                     SetSuppressModSubfolderExpansion(true);
                     const unsigned char added = g_RegisterSource(g_CrRootNarrow.c_str());
@@ -374,7 +390,10 @@ namespace BZROpenShim
                     if (records[i].sourceIndex == targetSource)
                     {
                         const std::string_view key(records[i].name, sizeof(records[i].name));
-                        if (!GlobalCrAssetsPolicy::IsAllowedVfsFilename(key))
+                        const bool allowed =
+                            (g_FilterAssets && GlobalCrAssetsPolicy::IsAllowedVfsFilename(key)) ||
+                            (g_FilterSkirmish && GlobalCrAssetsPolicy::IsSkirmishScriptVfsFilename(key));
+                        if (!allowed)
                         {
                             ++crDropped;
                             continue;
@@ -388,8 +407,8 @@ namespace BZROpenShim
 
                 *outCount = kept;
                 LogShimA(LogLevel::Info, kComponent,
-                         "VFS filter (source=%d): kept %u CR asset(s), dropped %u non-asset file(s)",
-                         crSrc, static_cast<unsigned>(crKept), static_cast<unsigned>(crDropped));
+                         "VFS filter (source=%d, assets=%d, skirmish=%d): kept %u CR file(s), dropped %u",
+                         crSrc, g_FilterAssets ? 1 : 0, g_FilterSkirmish ? 1 : 0, static_cast<unsigned>(crKept), static_cast<unsigned>(crDropped));
                 return raw;
             }
 
@@ -481,26 +500,36 @@ namespace BZROpenShim
                 return;
             g_ConfigInitialized = true;
 
-            if (IsKillSwitchActive())
-            {
-                g_Enabled = false;
-                LogShimA(LogLevel::Info, kComponent, "Disabled by %s", kDisableSwitch);
-                return;
-            }
+            // The kill switch turns off the asset channel only; skirmish
+            // scripts have their own (OPENSHIM_DISABLE_SKIRMISH).
+            const bool killed = IsKillSwitchActive();
+            if (killed)
+                LogShimA(LogLevel::Info, kComponent, "Assets disabled by %s", kDisableSwitch);
 
             bool cfg = false;
-            const bool on = TryGetUserConfigBool("Mods", "GlobalCrAssets", cfg) && cfg;
+            const bool on = !killed && TryGetUserConfigBool("Mods", "GlobalCrAssets", cfg) && cfg;
             g_Enabled = on;
 
-            if (on)
+            // Skirmish defaults on (it acts only on offline multst loads);
+            // [Skirmish] Enabled = 0 or its kill switch turns the scripts off.
+            bool skirmishCfg = true;
+            const bool skirmish = (!TryGetUserConfigBool("Skirmish", "Enabled", skirmishCfg) || skirmishCfg) &&
+                                  !IsEnvSet("OPENSHIM_DISABLE_SKIRMISH");
+            g_SkirmishScripts = skirmish;
+
+            if (on || skirmish)
             {
                 if (g_CrRootNarrow.empty())
                     g_CrRootNarrow = DiscoverCrRootNarrow();
 
                 if (g_CrRootNarrow.empty())
                 {
-                    LogShimA(LogLevel::Warn, kComponent,
-                             "GlobalCrAssets=on, but Campaign Reimagined (3686673790) was not found");
+                    if (on)
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "GlobalCrAssets=on, but Campaign Reimagined (3686673790) was not found");
+                    else
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "Skirmish: Campaign Reimagined not found; native AI only (no aiCore)");
                     return;
                 }
 
@@ -508,8 +537,8 @@ namespace BZROpenShim
             }
 
             LogShimA(LogLevel::Info, kComponent,
-                     "GlobalCrAssets=%s (root=%s, hooked=%s)",
-                     on ? "on" : "off",
+                     "GlobalCrAssets=%s, skirmish scripts=%s (root=%s, hooked=%s)",
+                     on ? "on" : "off", skirmish ? "on" : "off",
                      g_CrRootNarrow.empty() ? "<none>" : g_CrRootNarrow.c_str(),
                      g_HooksInstalled ? "yes" : "no");
         }
