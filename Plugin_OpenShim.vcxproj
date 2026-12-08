@@ -372,6 +372,7 @@
     <ClCompile Include="src\patches\daywrecker_spawn_fall.cpp" />
     <ClCompile Include="src\patches\machinegun_cannon_params.cpp" />
     <ClCompile Include="src\patches\chargegun_salvo_guard.cpp" />
+    <ClCompile Include="src\patches\launcher_salvo.cpp" />
     <ClCompile Include="src\patches\lua_handle_sync.cpp" />
     <ClCompile Include="src\patches\mp_faction_restrict.cpp" />
     <ClCompile Include="src\patches\mp_any_nation.cpp" />
