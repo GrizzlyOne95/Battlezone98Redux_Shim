@@ -149,6 +149,9 @@ namespace BZROpenShim
             // Rest of a salvo, keyed by weapon. Only read inside that
             // weapon's own Simulate call; class, owner and ordnance must
             // still match, so a reused address never fires a stale salvo.
+            // (No owner-handle check: [w+0x18] is not a GameObject that
+            // GameObject::GetHandle reads; it returned 0 live. A salvo lasts
+            // under a second and re-checks its target handle every round.)
             struct Salvo
             {
                 const void* cls = nullptr;
@@ -157,7 +160,7 @@ namespace BZROpenShim
                 uint32_t target = 0;
                 int remaining = 0;
                 float timer = 0.0f;
-                ULONGLONG lastTickMs = 0;
+                uint64_t lastCall = 0; // g_LauncherCalls at its last tick
                 int tracedTicks = 0;
             };
             std::unordered_map<const void*, Salvo> g_Salvos;
@@ -167,7 +170,12 @@ namespace BZROpenShim
             // salvo goes without flooding the log.
             constexpr LONG kMaxDiagLines = 64;
             constexpr int kMaxTracedTicks = 4;
-            constexpr ULONGLONG kStaleSalvoMs = 2000;
+            // Staleness is counted in launcher Simulate calls, not wall time,
+            // so a paused game (no calls) never drops a salvo. A live weapon
+            // ticks once a frame, far inside this many calls by all launchers.
+            constexpr uint64_t kStaleSalvoCalls = 4096;
+            uint64_t g_LauncherCalls = 0;
+
             LONG g_DiagLines = 0;
 
             void Diag(const wchar_t* format, ...)
@@ -512,7 +520,7 @@ namespace BZROpenShim
                     return;
                 }
                 salvo.timer += dt;
-                salvo.lastTickMs = GetTickCount64();
+                salvo.lastCall = g_LauncherCalls;
                 if (salvo.tracedTicks < kMaxTracedTicks)
                 {
                     ++salvo.tracedTicks;
@@ -587,7 +595,7 @@ namespace BZROpenShim
                             salvo.target = target;
                             salvo.remaining = keys.salvoCount - 1;
                             salvo.timer = -keys.salvoDelay;
-                            salvo.lastTickMs = GetTickCount64();
+                            salvo.lastCall = g_LauncherCalls;
                             Diag(L"salvo start w=%p owner %p target %08X (obj %p), ammo was %d (class need %d, "
                                  L"round %d), %d more every %.3f s",
                                  weapon, snap.owner, target, g_GetObj ? g_GetObj(target) : nullptr, ammo,
@@ -609,13 +617,12 @@ namespace BZROpenShim
             // stopped being called (weapon freed or hidden). Dropped, logged.
             void DropStaleSalvos()
             {
-                const ULONGLONG now = GetTickCount64();
                 for (auto it = g_Salvos.begin(); it != g_Salvos.end();)
                 {
-                    if (now - it->second.lastTickMs > kStaleSalvoMs)
+                    if (g_LauncherCalls - it->second.lastCall > kStaleSalvoCalls)
                     {
-                        Diag(L"salvo cancel w=%p: its Simulate was not called for %llu ms", it->first,
-                             now - it->second.lastTickMs);
+                        Diag(L"salvo cancel w=%p: its Simulate missed %llu launcher calls", it->first,
+                             g_LauncherCalls - it->second.lastCall);
                         it = g_Salvos.erase(it);
                     }
                     else
@@ -642,6 +649,7 @@ namespace BZROpenShim
                 uint8_t* const weapon = static_cast<uint8_t*>(self);
                 const uint8_t* cls = nullptr;
                 uint64_t packed = 0;
+                ++g_LauncherCalls;
                 if (!weapon || !IsSinglePlayerSession() || !ReadOdfName(weapon, cls, packed))
                 {
                     if (!g_Salvos.empty())
