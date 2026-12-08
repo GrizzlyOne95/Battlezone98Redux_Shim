@@ -1360,14 +1360,22 @@ namespace BZROpenShim::RenderProfiles
             // no base-scheme technique, learning it from a matching technique
             // never happens. (_getSchemeIndex registers an unknown name, which
             // is harmless: a scheme with no techniques draws nothing.)
-            thread_local std::unordered_map<std::string, unsigned short> t_baseSchemeIndex;
-            const std::string baseName(base);
-            auto learned = t_baseSchemeIndex.find(baseName);
+            // Heterogeneous lookup: this runs for every renderable of every
+            // en-/og- miss each frame, so the hit path allocates no string.
+            struct SchemeNameHash
+            {
+                using is_transparent = void;
+                size_t operator()(std::string_view v) const noexcept { return std::hash<std::string_view>{}(v); }
+            };
+            thread_local std::unordered_map<std::string, unsigned short, SchemeNameHash, std::equal_to<>>
+                t_baseSchemeIndex;
+            auto learned = t_baseSchemeIndex.find(base);
             if (learned == t_baseSchemeIndex.end() && api.getSchemeIndex != nullptr &&
                 api.getMaterialManager != nullptr && api.managerSchemeIndex != nullptr)
             {
                 if (void* const manager = api.getMaterialManager())
                 {
+                    const std::string baseName(base);
                     learned = t_baseSchemeIndex
                                   .emplace(baseName, api.managerSchemeIndex(manager, baseName))
                                   .first;
@@ -1406,7 +1414,7 @@ namespace BZROpenShim::RenderProfiles
                     }
                     if (api.getSchemeIndex != nullptr)
                     {
-                        t_baseSchemeIndex.emplace(baseName,
+                        t_baseSchemeIndex.emplace(std::string(base),
                                                   api.getSchemeIndex(technique));
                     }
                 }

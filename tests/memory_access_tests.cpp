@@ -172,6 +172,27 @@ namespace
         CHECK(recent.Covers(0x60000, 4, 1));
         CHECK(recent.Covers(0x70000, 4, 1));
     }
+
+#ifdef _WIN32
+    // A hit high in a committed block also covers objects lower in it (the
+    // region is widened to the allocation base), and a decommit is seen in
+    // the next epoch.
+    void TestEpochReadabilityCoversWholeCommittedBlock()
+    {
+        const size_t page = 4096;
+        auto* block = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        CHECK(block != nullptr);
+        if (!block)
+            return;
+        using BZROpenShim::MemoryAccess::IsReadableWithinEpoch;
+        CHECK(IsReadableWithinEpoch(block + 3 * page + 16, 8, 900001));
+        CHECK(IsReadableWithinEpoch(block + 16, 8, 900001));
+        CHECK(IsReadableWithinEpoch(block + 2 * page, 8, 900001));
+        CHECK(VirtualFree(block, 4 * page, MEM_DECOMMIT) != 0);
+        CHECK(!IsReadableWithinEpoch(block + 16, 8, 900002));
+        VirtualFree(block, 0, MEM_RELEASE);
+    }
+#endif
 }
 
 int main()
@@ -187,6 +208,9 @@ int main()
     TestZeroSizedRegionDoesNotLoop();
     TestRecentRegionsTrustOnlyTheirEpoch();
     TestRecentRegionsSkipUnreadableAndEvictOldest();
+#ifdef _WIN32
+    TestEpochReadabilityCoversWholeCommittedBlock();
+#endif
     if (OpenShimTest::FailureCount() == 0)
         std::printf("memory_access_tests: all passed\n");
     return OpenShimTest::ExitCode();
