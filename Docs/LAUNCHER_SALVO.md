@@ -29,7 +29,7 @@ A salvo stops early when:
 ## Limits
 
 - RadarLauncher (Comet) uses different code and is not covered.
-- Salvo rounds use the muzzle of the tick they fire on; they do not re-check the aim gate (Cannon's salvo rounds do not either).
+- Salvo rounds are back-dated within the tick as Cannon's are: a round that fell due t seconds before the end of the tick starts where the launcher was then (position only, from the holder's velocity; the spin over that time is not undone) and flies t on its first update, so rounds closer together than a frame leave spaced along the path. They do not re-check the aim gate (Cannon's salvo rounds do not either).
 - Salvo state is not saved: a salvo in flight during a save is not resumed on load.
 - The fire sound plays once per salvo.
 
