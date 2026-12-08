@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -129,7 +130,13 @@ namespace BZROpenShim
                 int scrap = 1;
                 int ship = 0;                 // 0 = map default, else index into `ships` + 1
                 std::vector<std::string> plans;
+                // Stock lists plus any ini value they do not hold, kept as an
+                // extra choice so LAUNCH never rewrites a value the player left.
+                std::vector<Faction> factions;
+                std::vector<int> scraps;
                 std::vector<const Ship*> ships;  // for the player's faction
+                std::deque<std::string> owned;   // text of the extra choices (stable addresses)
+                std::deque<Ship> extraShips;
                 void* values[RowCount] = {};
                 void* status = nullptr;
             };
@@ -137,6 +144,7 @@ namespace BZROpenShim
             void* g_SpScreen = nullptr;
             bool g_Active = false;
             bool g_GaveUp = false;
+            bool g_Launching = false;  // one LAUNCH per screen
 
             bool ReadPointerSeh(const void* object, size_t offset, void*& out)
             {
@@ -176,17 +184,22 @@ namespace BZROpenShim
 
             int FactionOf(const std::string& recycler, int fallback)
             {
-                for (int i = 0; i < kFactionCount; ++i)
-                    if (_stricmp(recycler.c_str(), kFactions[i].recycler) == 0)
-                        return i;
-                return fallback;
+                State& s = g_State;
+                if (recycler.empty())
+                    return fallback;
+                for (size_t i = 0; i < s.factions.size(); ++i)
+                    if (_stricmp(recycler.c_str(), s.factions[i].recycler) == 0)
+                        return static_cast<int>(i);
+                const char* text = s.owned.emplace_back(recycler).c_str();
+                s.factions.push_back({ text, text });
+                return static_cast<int>(s.factions.size()) - 1;
             }
 
             void RebuildShips()
             {
                 State& s = g_State;
                 s.ships.clear();
-                const char letter = kFactions[s.player].recycler[0];
+                const char letter = s.factions[s.player].recycler[0];
                 for (const Ship& ship : kShips)
                     if (ship.odf[0] == letter)
                         s.ships.push_back(&ship);
@@ -196,6 +209,8 @@ namespace BZROpenShim
             {
                 g_State = State();
                 State& s = g_State;
+                s.factions.assign(kFactions, kFactions + kFactionCount);
+                s.scraps.assign(kScraps, kScraps + kScrapCount);
                 const std::string map = IniString("LastMap");
                 for (int i = 0; i < kMapCount; ++i)
                     if (_stricmp(map.c_str(), kMaps[i]) == 0)
@@ -214,14 +229,32 @@ namespace BZROpenShim
                     s.plan = 1;
                 }
                 const int scrap = atoi(IniString("StartScrap").c_str());
-                for (int i = 0; i < kScrapCount; ++i)
-                    if (kScraps[i] == scrap)
-                        s.scrap = i;
+                if (scrap > 0)
+                {
+                    bool known = false;
+                    for (int i = 0; i < kScrapCount; ++i)
+                        if (kScraps[i] == scrap)
+                        {
+                            s.scrap = i;
+                            known = true;
+                        }
+                    if (!known)
+                    {
+                        s.scraps.push_back(scrap);
+                        s.scrap = kScrapCount;
+                    }
+                }
                 RebuildShips();
                 const std::string ship = IniString("PlayerShip");
                 for (size_t i = 0; i < s.ships.size(); ++i)
                     if (_stricmp(ship.c_str(), s.ships[i]->odf) == 0)
                         s.ship = static_cast<int>(i) + 1;
+                if (!ship.empty() && s.ship == 0)
+                {
+                    const char* text = s.owned.emplace_back(ship).c_str();
+                    s.ships.push_back(&s.extraShips.emplace_back(Ship{ text, text }));
+                    s.ship = static_cast<int>(s.ships.size());
+                }
             }
 
             std::string ValueText(int row)
@@ -230,13 +263,13 @@ namespace BZROpenShim
                 switch (row)
                 {
                 case RowMap: return kMaps[s.map];
-                case RowPlayer: return kFactions[s.player].name;
-                case RowAi: return kFactions[s.ai].name;
+                case RowPlayer: return s.factions[s.player].name;
+                case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowPlan:
                     return s.mode == 2 ? std::string(ShimText("openshim_ui:skirmish_plan_unused", "(not used)"))
                                        : s.plans[s.plan];
-                case RowScrap: return std::to_string(kScraps[s.scrap]);
+                case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
                                        : std::string(s.ships[s.ship - 1]->name);
@@ -269,15 +302,15 @@ namespace BZROpenShim
                 {
                 case RowMap: s.map = Wrap(s.map, step, kMapCount); break;
                 case RowPlayer:
-                    s.player = Wrap(s.player, step, kFactionCount);
+                    s.player = Wrap(s.player, step, static_cast<int>(s.factions.size()));
                     RebuildShips();
                     s.ship = 0;  // ships are per faction
                     RefreshRow(RowShip);
                     break;
-                case RowAi: s.ai = Wrap(s.ai, step, kFactionCount); break;
+                case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
                 case RowMode: s.mode = Wrap(s.mode, step, kModeCount); RefreshRow(RowPlan); break;
                 case RowPlan: s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size())); break;
-                case RowScrap: s.scrap = Wrap(s.scrap, step, kScrapCount); break;
+                case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
@@ -309,6 +342,8 @@ namespace BZROpenShim
             void __cdecl OnLaunchClicked()
             {
                 const State& s = g_State;
+                if (g_Launching)
+                    return;
                 if (!Skirmish::IsActive())
                 {
                     SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
@@ -319,12 +354,12 @@ namespace BZROpenShim
                     SetStatus(ShimText("openshim_ui:skirmish_sp_only", "Skirmish is single player only."));
                     return;
                 }
-                const std::string scrap = std::to_string(kScraps[s.scrap]);
+                const std::string scrap = std::to_string(s.scraps[s.scrap]);
                 const std::string plan = s.plans[s.plan];
                 const char* ship = s.ship == 0 ? "" : s.ships[s.ship - 1]->odf;
                 const ShimConfigValue values[] = {
-                    { "Skirmish", "PlayerRecycler", kFactions[s.player].recycler },
-                    { "Skirmish", "AiRecycler", kFactions[s.ai].recycler },
+                    { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
+                    { "Skirmish", "AiRecycler", s.factions[s.ai].recycler },
                     { "Skirmish", "AiMode", kModes[s.mode].key },
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
@@ -345,6 +380,7 @@ namespace BZROpenShim
                     SetStatus(why ? why : "Launch failed.");
                     return;
                 }
+                g_Launching = true;
                 Log(L"[SKIRMISHUI] launched %hs\n", bzn.c_str());
             }
 
@@ -383,6 +419,7 @@ namespace BZROpenShim
 
             bool BuildSkirmishScreen(void* screen)
             {
+                g_Launching = false;
                 LoadState();
                 void* panel = Shell::AddPanel(screen, nullptr, "OpenShimSkirmish_Overlay",
                                               { 0.0f, 0.0f, 1440.0f, 1080.0f }, nullptr);
