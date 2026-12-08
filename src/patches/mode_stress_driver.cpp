@@ -1743,13 +1743,13 @@ namespace BZROpenShim
             return why = "a mission is running", false;
         if (!s.wrapper || !s.screen || !s.screenOwnedByWrapper)
             return why = "no shell screen is up", false;
-        if (!bzn || !WriteQueuedName(bzn))
+        if (!bzn || !IaLaunch::WriteQueuedName(bzn))
             return why = "queued name write failed", false;
-        if (!SetCampaign("instant_action"))  // FUN_00789b00 sets this literal
+        if (!IaLaunch::SetCampaign("instant_action"))  // FUN_00789b00 sets this literal
             return why = "campaign set faulted", false;
         if (UiPerf::IsEnabled())
             UiPerf::NotifyShellRequest(kScreenRequestLoading);
-        if (!CallLaunch(s.wrapper))
+        if (!IaLaunch::CallLaunch(s.wrapper))
             return why = "engine launch call faulted", false;
         LogShimA(LogLevel::Info, kComponent, "[MODESTRESS] shell launch of %s requested (screen type %u)", bzn,
                  s.screenType);
