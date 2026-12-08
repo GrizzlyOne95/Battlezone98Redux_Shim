@@ -7347,6 +7347,36 @@
       "identity": "CNetGameLobby::IsOwner, __thiscall; GetLobbyOwner (+0x68) of this+0x28 (current lobby id, the add ecx,0x28 here) compared with GetMyID (+0x38). Called first by AssignTeam 0x007468F8"
     },
     {
+      "name": "BzrNetLobbySetPlayerData",
+      "address": "0x0074BF60",
+      "expected": "55 8B EC 83 EC 14 89 4D F4 8B 45 08 50 8D 4D FC",
+      "identity": "BZRNetLobby::SetPlayerData (vtable 0x89ADDC +0x1C), __thiscall(const LobbyId* = lobby+0x28, const std::string* key, const std::string* value), ret 0xC; updates the local member cache when the local user is a member, then sends SetPlayerData on the websocket (inline, bails when not connected). Lobby OpenShim markers publish their key through the live vtable slot only while it holds this address"
+    },
+    {
+      "name": "BzrNetLobbySetLobbyData",
+      "address": "0x0074C0C0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 8B 45 08 50 8D 4D FC",
+      "identity": "BZRNetLobby::SetLobbyData (vtable 0x89ADDC +0x20), same signature as SetPlayerData; stock republishes gameSettings through it (FUN_0073D020). Lobby OpenShim markers call it only while IsOwner"
+    },
+    {
+      "name": "BzrNetLobbyGetPlayerData",
+      "address": "0x0074BE70",
+      "expected": "55 8B EC 83 EC 20 89 4D F0 8B 45 08 50 8D 4D EC",
+      "identity": "BZRNetLobby::GetPlayerData (vtable 0x89ADDC +0x28), __thiscall(const LobbyId*, const UserId* = cUser+0x08, const std::string* key), ret 0xC; returns const std::string* into the member cache (lobby map 0x0260B1C0) or the static empty string"
+    },
+    {
+      "name": "BzrNetLobbyGetLobbyData",
+      "address": "0x0074C020",
+      "expected": "55 8B EC 83 EC 18 89 4D F4 8B 45 08 50 8D 4D F0",
+      "identity": "BZRNetLobby::GetLobbyData (vtable 0x89ADDC +0x2C), __thiscall(const LobbyId*, const std::string* key), ret 8; returns const std::string* or the static empty string 0x008A1AD8"
+    },
+    {
+      "name": "BzrNetLobbyGetMyId",
+      "address": "0x0074B670",
+      "expected": "55 8B EC 51 89 4D FC 68 C8 B1 60 02 8B 4D 08 E8",
+      "identity": "BZRNetLobby::GetMyID (vtable 0x89ADDC +0x38), __thiscall(StableId* out), ret 4: copy-constructs the local user id from the global at the push operand (0x0260B1C8). IsOwner compares two such ids with no destructor call, so the global is passed directly as the local UserId*"
+    },
+    {
       "name": "StagingChatSend",
       "address": "0x00745FA0",
       "expected": "55 8B EC 6A FF 68 D0 B6 85 00 64 A1 00 00 00 00",

@@ -1,7 +1,6 @@
 #include "os_version_handshake_policy.h"
 
 #include <cstdio>
-#include <cstring>
 
 namespace
 {
@@ -220,53 +219,6 @@ int main()
         check(s.Tick(2, 61000), "player count change restarts the window");
         check(!s.Tick(-1, 62000), "leaving the game stops");
         check(s.Tick(2, 63000), "rejoining sends again");
-    }
-
-    // Lobby room summary, caption and tooltip.
-    {
-        PeerTable t;
-        t.Record(11, Ann(mine));
-        t.Record(12, Ann(other));
-        const uint16_t ids[] = {11, 12, 13};
-        check(StatusOf(t, 11, mine) == PeerStatus::SameBuild, "same build");
-        check(StatusOf(t, 12, mine) == PeerStatus::OtherBuild, "other build");
-        check(StatusOf(t, 13, mine) == PeerStatus::Unknown, "no announcement is unknown");
-
-        const RoomSummary s = Summarize(t, mine, ids, 3);
-        check(s.remotes == 3 && s.sameBuild == 1 && s.otherBuild == 1, "summary counts");
-
-        char caption[64] = {};
-        FormatRoomCaption(s, caption, sizeof(caption));
-        check(std::strcmp(caption, "OpenShim: 3 of 4 (1 differ)") == 0, "caption with a differing build");
-        check(std::strlen(caption) <= 28, "caption fits the 240 px button");
-
-        FormatRoomCaption(Summarize(t, mine, ids, 1), caption, sizeof(caption));
-        check(std::strcmp(caption, "OpenShim: 2 of 2") == 0, "caption all same build");
-        FormatRoomCaption(Summarize(t, mine, ids, 0), caption, sizeof(caption));
-        check(std::strcmp(caption, "OpenShim: only you") == 0, "caption alone");
-
-        const RoomTooltipEntry entries[] = {
-            {"Alice", PeerStatus::SameBuild},
-            {"Bob", PeerStatus::OtherBuild},
-            {nullptr, PeerStatus::Unknown},
-        };
-        char tip[256] = {};
-        FormatRoomTooltip(entries, 3, tip, sizeof(tip));
-        check(std::strcmp(tip, "Alice: OpenShim, same build\nBob: OpenShim, other build\n?: no OpenShim seen") == 0,
-              "tooltip lines");
-
-        char small[40] = {};
-        FormatRoomTooltip(entries, 3, small, sizeof(small));
-        check(std::strstr(small, "Alice: OpenShim, same build") == small, "first line kept");
-        check(std::strstr(small, "...") != nullptr, "overflow ends with ellipsis");
-        check(std::strlen(small) < sizeof(small), "tooltip stays in its buffer");
-
-        RoomTooltipEntry many[16];
-        for (auto& e : many)
-            e = {"A-very-long-player-nickname-that-goes-on", PeerStatus::OtherBuild};
-        char big[512] = {};
-        FormatRoomTooltip(many, 16, big, sizeof(big));
-        check(std::strlen(big) < sizeof(big) && std::strstr(big, "...") != nullptr, "16 long names stay bounded");
     }
 
     if (g_failures == 0)

@@ -745,6 +745,7 @@ $shippingPolicyChecks = @{
     "Network/LobbyBanButton" = "0"
     "Network/LobbyTeamButtons" = "1"
     "Network/LobbyShowTeams" = "1"
+    "Network/LobbyOpenShimMarkers" = "0"
     "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
