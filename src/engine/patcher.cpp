@@ -1967,11 +1967,14 @@ namespace BZROpenShim
             InstallOgreMaterialCollisionGuard();
         }
         RetryDeferredRuntimeHooks();
-        if (isSteam && (!AreInputBindingUiHooksInstalled() || !AreRequiredDeferredRuntimeHooksInstalled())) {
-            // Steam's executable code pages do not all settle at once. Keep
+        if (!AreInputBindingUiHooksInstalled() || !AreRequiredDeferredRuntimeHooksInstalled()) {
+            // Steam's executable code pages do not all settle at once, so keep
             // retrying the required deferred hooks even if the input UI hooks
-            // became ready first; GOG reaches the same plaintext bytes without
-            // this settlement window.
+            // became ready first. Not gated on the store: GOG normally passes
+            // the check above at once, and if it ever does not, it gets the
+            // same retries. Renderer-dependent installers do not rely on this
+            // loop (the renderer may load after it ends); they also run from
+            // Hooks::RunDeferredSceneMutations every frame.
             for (int i = 0; i < 250; ++i) {
                 if (g_ShutdownRequested) return;
                 if (AreInputBindingUiHooksInstalled() && AreRequiredDeferredRuntimeHooksInstalled()) break;

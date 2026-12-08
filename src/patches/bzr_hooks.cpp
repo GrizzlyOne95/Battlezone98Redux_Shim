@@ -1804,6 +1804,12 @@ namespace BZROpenShim
         InstallSceneTeardownForgetHooksIfPossible();
         InstallEntityReloadLifetimeHookIfPossible();
         InstallEntityFrustumCullingIfEnabled();
+        // Also in RetryDeferredRuntimeHooks, but that runs on the patch
+        // thread before RenderSystem_Direct3D11.dll loads, and only Steam
+        // keeps retrying it there; on GOG these two never installed. Both
+        // latch after their first attempt with the renderer loaded.
+        InstallEnhancedLightSelectionIfPossible();
+        InstallD3D11ConstantLookupCacheIfPossible();
         InstallMissionTransitionSeamIfPossible();
         InstallCommunityKeyAuthHookIfPossible();
         PinDirect3DModulesForShutdown();
