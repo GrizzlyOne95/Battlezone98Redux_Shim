@@ -47,3 +47,11 @@ The first 64 diagnostic lines of a session are logged under `[LAUNCHER_SALVO]`: 
 6. Run dry mid-salvo: the salvo stops, no crash.
 7. Multiplayer: the opted-in ODF fires one round (stock).
 8. `OPENSHIM_DISABLE_LAUNCHER_SALVO=1`: `disabled by environment`, stock behaviour.
+
+### Results (2026-12-08, Steam 2.2.301, CR `sxshow.bzn`, AI `avfigh` with miniguns disabled attacking an `svscav`)
+
+- 1: passed (`installed (3 of 3 launcher vtables ...)`).
+- 3: passed. `zhrnsalv opts in: salvoCount 3, salvoDelay 0.250, shotVariance 0.0300`; `salvo start` then two `salvo round ... fired` lines; ammo 700 -> 575 -> 450 -> 325 within 0.5 s (heatmsl ammoCost 125).
+- 8: passed. With the kill switch the same ODF fires one 125-ammo round per release, as stock.
+- 2: not observed. The stock `ghornet` control never locked in this layout (it does not fire with or without the hook), a fixture limit.
+- 4-7: not run. Spread needs a visual check; target death, running dry and multiplayer are covered by code review only.
