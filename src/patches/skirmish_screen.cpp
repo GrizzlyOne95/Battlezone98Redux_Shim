@@ -827,6 +827,17 @@ namespace BZROpenShim
             return why ? 0 : kInstantActionScreenId;
         }
 
+        bool IsSkirmishWorkshopMap(const char* stem)
+        {
+            if (!stem || !stem[0])
+                return false;
+            BuildMapList();
+            for (const MapChoice& map : g_Maps)
+                if (!map.stock && _stricmp(map.stem.c_str(), stem) == 0)
+                    return true;
+            return false;
+        }
+
         void InstallSkirmishScreenIfPossible()
         {
             if (g_Active || g_GaveUp)

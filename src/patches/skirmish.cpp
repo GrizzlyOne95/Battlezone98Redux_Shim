@@ -1254,7 +1254,10 @@ namespace BZROpenShim
                 // mounted by stock and is left alone. Latch only once the
                 // mount is certain to run, so a latch never outlives a load
                 // whose map Lua went unfiltered.
-                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed())
+                // Only a map the Skirmish screen offers: a co-op or scripted
+                // mission's save must not lose its own Lua to the stub.
+                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed() ||
+                    !Hooks::IsSkirmishWorkshopMap(stem))
                     return;
                 uint8_t* resumeItem = FindMapItem(workshop, kWorkshopMpList, stem, folder);
                 if (!resumeItem || !folder[0] || *reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
