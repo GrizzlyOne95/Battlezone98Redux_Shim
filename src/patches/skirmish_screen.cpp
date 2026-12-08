@@ -13,9 +13,11 @@
 #include <Windows.h>
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "deferred_modable_rebuild.h"
 #include "des_reader.h"
 #include "global_cr_assets.h"
 #include "hook_engine.h"
+#include "openshim_assets.h"
 #include "ia_launch.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
@@ -28,6 +30,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +52,7 @@ namespace BZROpenShim
             // +0x148 (`param_1[0x52] = local_30` after the "Middle_Overlay" ctor); +0x14C
             // is its Launch button. The RTTI name is checked on the live object.
             constexpr uint32_t kInstantActionScreenId = 0x1B;
+            constexpr uint32_t kMainMenuScreenId = 0x01;
             constexpr char kInstantActionRtti[] = ".?AVcUI_InstantAction@@";
             constexpr size_t kIaMiddleOverlay = 0x148;
 
@@ -95,10 +102,10 @@ namespace BZROpenShim
                                           { "Black Dogs", "bvrecy" } };
             constexpr int kFactionCount = 4;
 
-            const char* const kMaps[] = { "multst01", "multst02", "multst03", "multst04", "multst11", "multst12",
-                                          "multst24", "multst25", "multst26", "multst28", "multst29", "multst31",
-                                          "multst32", "multst33", "multst34", "multst35" };
-            constexpr int kMapCount = 16;
+            const char* const kStockMaps[] = { "multst01", "multst02", "multst03", "multst04", "multst11", "multst12",
+                                               "multst24", "multst25", "multst26", "multst28", "multst29", "multst31",
+                                               "multst32", "multst33", "multst34", "multst35" };
+            constexpr int kStockMapCount = 16;
 
             struct Mode
             {
@@ -190,6 +197,157 @@ namespace BZROpenShim
                 }
             }
 
+            // ---- maps: the stock strategy maps, then workshop/addon ones ----
+            struct MapChoice
+            {
+                std::string stem;   // lowercase, also the ini LastMap value
+                std::string label;  // shown in the Map row
+                bool stock;
+                bool noScrap = false;  // no scrap pools found in the bzn
+            };
+            std::vector<MapChoice> g_Maps;
+
+            std::string LowerAscii(std::string s)
+            {
+                for (char& ch : s)
+                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                return s;
+            }
+
+            // `key = "value"` from an addon ini (first match, any section).
+            std::string IniField(const std::string& text, const char* key)
+            {
+                const std::string lower = LowerAscii(text);
+                const std::string want = LowerAscii(key);
+                for (size_t at = lower.find(want); at != std::string::npos; at = lower.find(want, at + 1))
+                {
+                    if (at > 0 && lower[at - 1] != '\n' && lower[at - 1] != ' ' && lower[at - 1] != '\t')
+                        continue;
+                    size_t p = at + want.size();
+                    while (p < text.size() && (text[p] == ' ' || text[p] == '\t'))
+                        ++p;
+                    if (p >= text.size() || text[p] != '=')
+                        continue;
+                    ++p;
+                    const size_t end = text.find_first_of("\r\n", p);
+                    std::string v = text.substr(p, end == std::string::npos ? std::string::npos : end - p);
+                    const size_t a = v.find_first_not_of(" \t\"");
+                    const size_t b = v.find_last_not_of(" \t\"");
+                    return a == std::string::npos ? std::string() : v.substr(a, b - a + 1);
+                }
+                return std::string();
+            }
+
+            bool ReadSmallFile(const std::filesystem::path& path, std::string& out, size_t cap)
+            {
+                std::ifstream in(path, std::ios::binary);
+                if (!in)
+                    return false;
+                out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+                if (out.size() > cap)
+                    out.resize(cap);
+                return true;
+            }
+
+            // A strategy map: <stem>.bzn whose mission class is MultSTMission,
+            // beside a map ini that is not a "mod". Scripted maps (LuaMission
+            // and others) are left out; their own Lua never runs here anyway.
+            void AddWorkshopMapsIn(const std::filesystem::path& folder, std::set<std::string>& seen)
+            {
+                std::error_code ec;
+                for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                {
+                    const std::filesystem::path& ini = it->path();
+                    if (_wcsicmp(ini.extension().c_str(), L".ini") != 0)
+                        continue;
+                    const std::string stem = LowerAscii(ini.stem().string());
+                    // Queued names and VFS records hold 16 bytes: "<stem>.lua" + NUL.
+                    if (stem.empty() || stem.size() > 11 || seen.count(stem))
+                        continue;
+                    const std::filesystem::path bzn = folder / (stem + ".bzn");
+                    if (!std::filesystem::is_regular_file(bzn, ec))
+                        continue;
+                    std::string iniText, bznText;
+                    if (!ReadSmallFile(ini, iniText, 64 * 1024) || !ReadSmallFile(bzn, bznText, 8u * 1024 * 1024))
+                        continue;
+                    if (_stricmp(IniField(iniText, "mapType").c_str(), "mod") == 0)
+                        continue;
+                    // Co-op missions (CR's campaign ports and others) are also
+                    // MultSTMission maps; their tag is the only difference.
+                    const std::string tags = LowerAscii(IniField(iniText, "customtags"));
+                    if (tags.find("coop") != std::string::npos || tags.find("co-op") != std::string::npos)
+                        continue;
+                    if (bznText.find("MultSTMission") == std::string::npos)
+                        continue;
+                    // Object ODF names are plain text in the bzn. Skirmish needs
+                    // two pspwn_1 spawn points (checked again at load) and a
+                    // geyser for each Recycler; custom geyser/scrap ODFs usually
+                    // carry the word in their name or label.
+                    const std::string lowerBzn = LowerAscii(bznText);
+                    const auto has = [&](const char* token) { return lowerBzn.find(token) != std::string::npos; };
+                    if (!has("pspwn_1") || !(has("geiz") || has("geyser")))
+                    {
+                        Log(L"[SKIRMISHUI] map %hs left out: %hs\n", stem.c_str(),
+                            !has("pspwn_1") ? "no pspwn_1 spawn points" : "no geysers");
+                        continue;
+                    }
+                    const bool noScrap = !(has("npscr") || has("scrap"));
+                    std::string label = IniField(iniText, "missionName");
+                    if (label.empty())
+                        label = stem;
+                    if (label.size() > 18)
+                        label = label.substr(0, 16) + "..";
+                    seen.insert(stem);
+                    g_Maps.push_back({ stem, label, false, noScrap });
+                }
+            }
+
+            void BuildMapList()
+            {
+                if (!g_Maps.empty())
+                    return;
+                std::set<std::string> seen;
+                for (const char* stem : kStockMaps)
+                {
+                    g_Maps.push_back({ stem, stem, true });
+                    seen.insert(stem);
+                }
+                // Without CR's skirmish scripts a workshop map's own Lua would
+                // run; offer workshop maps only when it can be replaced.
+                if (!Hooks::AreSkirmishScriptsServed())
+                {
+                    Log(L"[SKIRMISHUI] workshop maps not offered: Campaign Reimagined's skirmish scripts are not served\n");
+                    return;
+                }
+                // A single-player mount never finds a multiplayer map; the
+                // mission mount bridge mounts it (Skirmish::MountLaunchedMap).
+                if (!DeferredModableRebuild::MissionMountArmed() || !Skirmish::CanMountWorkshopMaps())
+                {
+                    Log(L"[SKIRMISHUI] workshop maps not offered: the mission mount bridge or its rows are unavailable\n");
+                    return;
+                }
+                try
+                {
+                    const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
+                    std::vector<std::filesystem::path> roots{ gameDir / "addon" };
+                    for (auto& root : Assets::GetContentRootCandidates(gameDir))
+                        roots.push_back(std::move(root));
+                    std::error_code ec;
+                    for (const auto& root : roots)
+                    {
+                        AddWorkshopMapsIn(root, seen);
+                        for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+                            if (it->is_directory(ec))
+                                AddWorkshopMapsIn(it->path(), seen);
+                    }
+                }
+                catch (...)
+                {
+                }
+                Log(L"[SKIRMISHUI] maps: %u stock, %u workshop/addon\n", static_cast<unsigned>(kStockMapCount),
+                    static_cast<unsigned>(g_Maps.size() - kStockMapCount));
+            }
+
             std::string IniString(const char* key)
             {
                 std::string value;
@@ -227,10 +385,11 @@ namespace BZROpenShim
                 State& s = g_State;
                 s.factions.assign(kFactions, kFactions + kFactionCount);
                 s.scraps.assign(kScraps, kScraps + kScrapCount);
+                BuildMapList();
                 const std::string map = IniString("LastMap");
-                for (int i = 0; i < kMapCount; ++i)
-                    if (_stricmp(map.c_str(), kMaps[i]) == 0)
-                        s.map = i;
+                for (size_t i = 0; i < g_Maps.size(); ++i)
+                    if (_stricmp(map.c_str(), g_Maps[i].stem.c_str()) == 0)
+                        s.map = static_cast<int>(i);
                 s.player = FactionOf(IniString("PlayerRecycler"), 0);
                 s.ai = FactionOf(IniString("AiRecycler"), 1);
                 const std::string mode = IniString("AiMode");
@@ -295,7 +454,7 @@ namespace BZROpenShim
                 const State& s = g_State;
                 switch (row)
                 {
-                case RowMap: return kMaps[s.map];
+                case RowMap: return g_Maps[s.map].label;
                 case RowPlayer: return s.factions[s.player].name;
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
@@ -323,12 +482,15 @@ namespace BZROpenShim
 
             // The MP lobby's map picture: the stock <map>.bmp each map ships
             // (the /shellmap render). Hidden when the map has none.
+            bool g_StatusIsScrapNote = false;
+            bool g_StatusHasMessage = false;  // SetStatus text the note must not replace
+
             void RefreshThumb()
             {
                 State& s = g_State;
                 if (!s.thumb)
                     return;
-                const std::string name = std::string(kMaps[s.map]) + ".bmp";
+                const std::string name = g_Maps[s.map].stem + ".bmp";
                 const bool have = g_BzrFn_SetTextureOff && DesReader::ImageExists(name);
                 if (have && s.thumbTexture != name)
                 {
@@ -337,6 +499,23 @@ namespace BZROpenShim
                 }
                 if (g_BzrFn_UiSetActive)
                     g_BzrFn_UiSetActive(s.thumb, have ? 1 : 0);
+                // The note owns the status line only while it shows; other
+                // messages (off, single player only, write failed) stay.
+                if (!s.status)
+                    return;
+                if (g_StatusHasMessage)
+                    return;
+                if (g_Maps[s.map].noScrap)
+                {
+                    Shell::SetLabelText(s.status, ShimText("openshim_ui:skirmish_map_no_scrap",
+                                                           "No scrap pools on this map: slow economy."));
+                    g_StatusIsScrapNote = true;
+                }
+                else if (g_StatusIsScrapNote)
+                {
+                    Shell::SetLabelText(s.status, "");
+                    g_StatusIsScrapNote = false;
+                }
             }
 
             void RefreshRow(int row)
@@ -368,7 +547,7 @@ namespace BZROpenShim
                 State& s = g_State;
                 switch (R)
                 {
-                case RowMap: s.map = Wrap(s.map, step, kMapCount); break;
+                case RowMap: s.map = Wrap(s.map, step, static_cast<int>(g_Maps.size())); break;
                 case RowPlayer:
                     s.player = Wrap(s.player, step, static_cast<int>(s.factions.size()));
                     RebuildShips();
@@ -403,6 +582,8 @@ namespace BZROpenShim
             {
                 if (g_State.status)
                     Shell::SetLabelText(g_State.status, text);
+                g_StatusIsScrapNote = false;
+                g_StatusHasMessage = text && *text;
             }
 
             void __cdecl OnBackClicked()
@@ -435,7 +616,7 @@ namespace BZROpenShim
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
                     { "Skirmish", "PlayerShip", ship },
-                    { "Skirmish", "LastMap", kMaps[s.map] },
+                    { "Skirmish", "LastMap", g_Maps[s.map].stem.c_str() },
                 };
                 if (!WriteShimUserConfigValues(values, sizeof(values) / sizeof(values[0])))
                 {
@@ -443,10 +624,13 @@ namespace BZROpenShim
                     return;
                 }
                 Skirmish::ReloadConfig();
-                const std::string bzn = std::string(kMaps[s.map]) + ".bzn";
+                const MapChoice& map = g_Maps[s.map];
+                Skirmish::SetLaunchedMap(map.stock ? "" : map.stem.c_str());
+                const std::string bzn = map.stem + ".bzn";
                 const char* why = nullptr;
                 if (!IaLaunch::Launch(bzn.c_str(), &why))
                 {
+                    Skirmish::SetLaunchedMap("");
                     Log(L"[SKIRMISHUI] launch of %hs failed: %hs\n", bzn.c_str(), why ? why : "unknown");
                     SetStatus(why ? why : "Launch failed.");
                     return;
@@ -575,6 +759,8 @@ namespace BZROpenShim
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,
                                  &OnLaunchClicked);
                 g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status", kStatusRect, "");
+                g_StatusIsScrapNote = false;
+                g_StatusHasMessage = false;
                 if (!Skirmish::IsActive())
                     SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
                 const bool back = Shell::AddButton(panel, nullptr, "OpenShimSkirmish_Back", kBackRect,
@@ -604,8 +790,16 @@ namespace BZROpenShim
                     Log(L"[SKIRMISHUI] could not request the Skirmish screen\n");
             }
 
+            // Main menu (stock screen 1): a workshop map latch that was used
+            // ends here, so Load Game and later stock loads do not inherit it.
+            void OnMainMenuBuilt(void* /*screen*/)
+            {
+                Skirmish::OnMainMenuBuilt();
+            }
+
             void OnInstantActionBuilt(void* screen)
             {
+                Skirmish::SetLaunchedMap("");  // a plain IA load of a workshop map stays stock
                 if (!g_Active || !screen || EnvFlagEnabled("OPENSHIM_DISABLE_SKIRMISH"))
                     return;
                 void* vtable = nullptr;
@@ -656,6 +850,8 @@ namespace BZROpenShim
                 Log(L"[SKIRMISHUI] shell screen factory unavailable; off\n");
                 return;
             }
+            if (!Shell::ObserveStockScreen(kMainMenuScreenId, &OnMainMenuBuilt))
+                Log(L"[SKIRMISHUI] main menu not observed; a used workshop map latch clears only on Instant Action\n");
             g_GaveUp = false;
             Log(L"[SKIRMISHUI] installed (Instant Action button, shell screen 0x%X)\n", Shell::kSkirmishScreenId);
         }
