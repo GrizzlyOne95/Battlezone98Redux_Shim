@@ -361,12 +361,13 @@ SKIRMISH_LAYOUT = {
     'row_h': 56,
     'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
     'note': (184, 752, 568, 56),
-    'ship_box': (800, 228, 472, 600),
-    'preview': (856, 288, 360, 360),
-    'ship_prev': (856, 672, 56, 56),
-    'ship_name': (920, 672, 232, 56),
-    'ship_next': (1160, 672, 56, 56),
-    'ship_info': (856, 744, 360, 56),
+    'map_box': (800, 228, 472, 244),
+    'thumb': (928, 284, 216, 178),     # the map's 108x89 <map>.bmp at 2x
+    'ship_box': (800, 488, 472, 340),
+    'preview': (928, 540, 216, 216),
+    'ship_prev': (856, 764, 56, 56),
+    'ship_name': (920, 764, 232, 56),
+    'ship_next': (1160, 764, 56, 56),
     'launch': (535, 856, 370, 68),
     'status': (280, 936, 880, 40),
 }
@@ -387,6 +388,7 @@ def skirmish_center():
     img, d = new_panel(L['cap_y'])
     title_plate(d, *L['title'])
     box(d, *L['settings_box'], header_h=44)
+    box(d, *L['map_box'], header_h=44)
     box(d, *L['ship_box'], header_h=44)
     for x, y in L['rows']:
         label, prev, value, nxt = skirmish_row_rects(x, y)
@@ -395,11 +397,11 @@ def skirmish_center():
         text_well(d, *value)
         slot(d, *nxt)
     text_well(d, *L['note'])
+    text_well(d, *L['thumb'])
     text_well(d, *L['preview'])
     slot(d, *L['ship_prev'])
     text_well(d, *L['ship_name'])
     slot(d, *L['ship_next'])
-    text_well(d, *L['ship_info'])
     slot(d, *L['launch'])
     return img.resize((W, H), Image.LANCZOS)
 
