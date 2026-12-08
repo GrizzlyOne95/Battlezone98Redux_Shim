@@ -37,5 +37,10 @@ namespace BZROpenShim
         // buildSingleIAResource (folder, Ogre overlay, enabled mods), which a
         // single-player mount never finds. No-op otherwise.
         void MountLaunchedMap(void* workshop, int mode);
+        // Main menu built: clears the latch once its map was mounted, so a
+        // later Load Game or stock load does not inherit it.
+        void OnMainMenuBuilt();
+        // The rows MountLaunchedMap needs are bound on this build.
+        bool CanMountWorkshopMaps();
     }
 }

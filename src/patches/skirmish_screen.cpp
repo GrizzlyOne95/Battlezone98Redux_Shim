@@ -52,6 +52,7 @@ namespace BZROpenShim
             // +0x148 (`param_1[0x52] = local_30` after the "Middle_Overlay" ctor); +0x14C
             // is its Launch button. The RTTI name is checked on the live object.
             constexpr uint32_t kInstantActionScreenId = 0x1B;
+            constexpr uint32_t kMainMenuScreenId = 0x01;
             constexpr char kInstantActionRtti[] = ".?AVcUI_InstantAction@@";
             constexpr size_t kIaMiddleOverlay = 0x148;
 
@@ -320,9 +321,9 @@ namespace BZROpenShim
                 }
                 // A single-player mount never finds a multiplayer map; the
                 // mission mount bridge mounts it (Skirmish::MountLaunchedMap).
-                if (!DeferredModableRebuild::MissionMountArmed())
+                if (!DeferredModableRebuild::MissionMountArmed() || !Skirmish::CanMountWorkshopMaps())
                 {
-                    Log(L"[SKIRMISHUI] workshop maps not offered: the mission mount bridge is not armed\n");
+                    Log(L"[SKIRMISHUI] workshop maps not offered: the mission mount bridge or its rows are unavailable\n");
                     return;
                 }
                 try
@@ -481,6 +482,9 @@ namespace BZROpenShim
 
             // The MP lobby's map picture: the stock <map>.bmp each map ships
             // (the /shellmap render). Hidden when the map has none.
+            bool g_StatusIsScrapNote = false;
+            bool g_StatusHasMessage = false;  // SetStatus text the note must not replace
+
             void RefreshThumb()
             {
                 State& s = g_State;
@@ -495,10 +499,23 @@ namespace BZROpenShim
                 }
                 if (g_BzrFn_UiSetActive)
                     g_BzrFn_UiSetActive(s.thumb, have ? 1 : 0);
-                if (s.status)
-                    Shell::SetLabelText(s.status, g_Maps[s.map].noScrap
-                        ? ShimText("openshim_ui:skirmish_map_no_scrap", "No scrap pools on this map: slow economy.")
-                        : "");
+                // The note owns the status line only while it shows; other
+                // messages (off, single player only, write failed) stay.
+                if (!s.status)
+                    return;
+                if (g_StatusHasMessage)
+                    return;
+                if (g_Maps[s.map].noScrap)
+                {
+                    Shell::SetLabelText(s.status, ShimText("openshim_ui:skirmish_map_no_scrap",
+                                                           "No scrap pools on this map: slow economy."));
+                    g_StatusIsScrapNote = true;
+                }
+                else if (g_StatusIsScrapNote)
+                {
+                    Shell::SetLabelText(s.status, "");
+                    g_StatusIsScrapNote = false;
+                }
             }
 
             void RefreshRow(int row)
@@ -565,6 +582,8 @@ namespace BZROpenShim
             {
                 if (g_State.status)
                     Shell::SetLabelText(g_State.status, text);
+                g_StatusIsScrapNote = false;
+                g_StatusHasMessage = text && *text;
             }
 
             void __cdecl OnBackClicked()
@@ -611,6 +630,7 @@ namespace BZROpenShim
                 const char* why = nullptr;
                 if (!IaLaunch::Launch(bzn.c_str(), &why))
                 {
+                    Skirmish::SetLaunchedMap("");
                     Log(L"[SKIRMISHUI] launch of %hs failed: %hs\n", bzn.c_str(), why ? why : "unknown");
                     SetStatus(why ? why : "Launch failed.");
                     return;
@@ -739,6 +759,8 @@ namespace BZROpenShim
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,
                                  &OnLaunchClicked);
                 g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status", kStatusRect, "");
+                g_StatusIsScrapNote = false;
+                g_StatusHasMessage = false;
                 if (!Skirmish::IsActive())
                     SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
                 const bool back = Shell::AddButton(panel, nullptr, "OpenShimSkirmish_Back", kBackRect,
@@ -766,6 +788,13 @@ namespace BZROpenShim
                 Log(L"[SKIRMISHUI] SKIRMISH clicked\n");
                 if (!g_IaScreen || !Shell::RequestScreen(g_IaScreen, Shell::kSkirmishScreenId))
                     Log(L"[SKIRMISHUI] could not request the Skirmish screen\n");
+            }
+
+            // Main menu (stock screen 1): a workshop map latch that was used
+            // ends here, so Load Game and later stock loads do not inherit it.
+            void OnMainMenuBuilt(void* /*screen*/)
+            {
+                Skirmish::OnMainMenuBuilt();
             }
 
             void OnInstantActionBuilt(void* screen)
@@ -821,6 +850,8 @@ namespace BZROpenShim
                 Log(L"[SKIRMISHUI] shell screen factory unavailable; off\n");
                 return;
             }
+            if (!Shell::ObserveStockScreen(kMainMenuScreenId, &OnMainMenuBuilt))
+                Log(L"[SKIRMISHUI] main menu not observed; a used workshop map latch clears only on Instant Action\n");
             g_GaveUp = false;
             Log(L"[SKIRMISHUI] installed (Instant Action button, shell screen 0x%X)\n", Shell::kSkirmishScreenId);
         }

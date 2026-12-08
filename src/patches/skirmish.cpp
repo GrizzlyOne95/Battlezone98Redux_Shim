@@ -409,6 +409,27 @@ namespace BZROpenShim
 
             // Set only by the Skirmish screen (main thread), read on load/tick.
             char g_LaunchedMap[16] = {};
+            // "<stem>.lua" must fit a 16-byte VFS record name with its NUL.
+            constexpr size_t kMaxLaunchedStem = 11;
+            // The latched map was mounted for a load; the next main menu
+            // clears the latch (a later Load Game must not inherit it).
+            bool g_LaunchedMapUsed = false;
+
+            // Workshop strategy map mount (MountLaunchedMap).
+            using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
+            FnBuildSingleIa g_BuildSingleIa = nullptr;
+            uint32_t g_MountSkipFlag = 0;
+
+            bool BindMountRows()
+            {
+                if (!g_BuildSingleIa || !g_MountSkipFlag)
+                {
+                    g_BuildSingleIa = reinterpret_cast<FnBuildSingleIa>(
+                        static_cast<uintptr_t>(HookEngine::EngineAddress("BuildSingleIAResource")));
+                    g_MountSkipFlag = HookEngine::EngineAddress("WorkshopMountSkipFlag");
+                }
+                return g_BuildSingleIa && g_MountSkipFlag;
+            }
 
             // Live-test aid: OPENSHIM_SKIRMISH_TEST_MAP=<stem> stands in for a
             // Skirmish-screen launch of that map (the harness cannot click LAUNCH).
@@ -421,7 +442,7 @@ namespace BZROpenShim
                     s_Read = true;
                     char v[32] = {};
                     const DWORD n = GetEnvironmentVariableA("OPENSHIM_SKIRMISH_TEST_MAP", v, sizeof(v));
-                    if (n > 0 && n < sizeof(s_Map))
+                    if (n > 0 && n <= kMaxLaunchedStem)
                         for (DWORD i = 0; i < n; ++i)
                             s_Map[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(v[i])));
                 }
@@ -433,19 +454,35 @@ namespace BZROpenShim
                 return g_LaunchedMap[0] ? g_LaunchedMap : TestMap();
             }
 
-            bool IsStrategyMap()
+            bool ReadQueuedName(char (&name)[17])
             {
-                char name[17] = {};
+                std::memset(name, 0, sizeof(name));
                 __try { std::memcpy(name, reinterpret_cast<const void*>(g_QueuedName), 16); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                if (_strnicmp(name, "multst", 6) == 0)
-                    return true;
+                return true;
+            }
+
+            // The queued load is "<latched stem>.bzn".
+            bool QueuedIsLaunchedMap()
+            {
+                char name[17];
+                if (!ReadQueuedName(name))
+                    return false;
                 const char* launched = CurrentLaunchedMap();
                 if (!launched[0])
                     return false;
-                // The queued name is "<stem>.bzn"; match the stem exactly.
                 const size_t n = std::strlen(launched);
                 return _strnicmp(name, launched, n) == 0 && _stricmp(name + n, ".bzn") == 0;
+            }
+
+            bool IsStrategyMap()
+            {
+                char name[17];
+                if (!ReadQueuedName(name))
+                    return false;
+                if (_strnicmp(name, "multst", 6) == 0)
+                    return true;
+                return QueuedIsLaunchedMap();
             }
 
             // Offline only, failing closed. The network-game byte is set by the
@@ -1069,12 +1106,24 @@ namespace BZROpenShim
         void SetLaunchedMap(const char* stem)
         {
             char next[sizeof(g_LaunchedMap)] = {};
-            if (stem && std::strlen(stem) < sizeof(next))
+            if (stem && std::strlen(stem) <= kMaxLaunchedStem)
                 for (size_t i = 0; stem[i]; ++i)
                     next[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(stem[i])));
             if (std::strcmp(next, g_LaunchedMap) != 0)
                 LogShimA(LogLevel::Info, kComponent, "launched map %s", next[0] ? next : "(cleared)");
             std::memcpy(g_LaunchedMap, next, sizeof(next));
+            g_LaunchedMapUsed = false;
+        }
+
+        void OnMainMenuBuilt()
+        {
+            if (g_LaunchedMapUsed)
+                SetLaunchedMap("");
+        }
+
+        bool CanMountWorkshopMaps()
+        {
+            return BindMountRows();
         }
 
         const char* LaunchedMap()
@@ -1095,7 +1144,6 @@ namespace BZROpenShim
             // of it). The mount part's own name is empty in multiplayer items.
             constexpr uint32_t kWorkshopMpList = 0x18;
             constexpr uint32_t kMapItemMount = 0x6C;
-            using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
 
             const char* MsvcCStr(const uint8_t* s)
             {
@@ -1146,27 +1194,21 @@ namespace BZROpenShim
             if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop)
                 return;
             const char* stem = CurrentLaunchedMap();
-            if (!stem[0] || !IsStrategyMap())
+            // Only a load of exactly that map (a stock multst load with a
+            // stale latch must not mount the workshop folder).
+            if (!stem[0] || !QueuedIsLaunchedMap())
                 return;
             if (!IsSinglePlayerNow())
             {
                 LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
                 return;
             }
-            static FnBuildSingleIa s_Build = nullptr;
-            static uint32_t s_SkipFlag = 0;
-            if (!s_Build)
-            {
-                s_Build = reinterpret_cast<FnBuildSingleIa>(
-                    static_cast<uintptr_t>(HookEngine::EngineAddress("BuildSingleIAResource")));
-                s_SkipFlag = HookEngine::EngineAddress("WorkshopMountSkipFlag");
-            }
-            if (!s_Build || !s_SkipFlag)
+            if (!BindMountRows())
             {
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: mount rows unbound", stem);
                 return;
             }
-            if (*reinterpret_cast<const volatile int*>(s_SkipFlag) != 0)
+            if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
             {
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: engine mount skip flag set", stem);
                 return;
@@ -1183,7 +1225,8 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: its list entry has no folder", stem);
                 return;
             }
-            s_Build(workshop, item);
+            g_BuildSingleIa(workshop, item);
+            g_LaunchedMapUsed = true;
             LogShimA(LogLevel::Info, kComponent, "mounted map %s from %s", stem, folder);
         }
 
