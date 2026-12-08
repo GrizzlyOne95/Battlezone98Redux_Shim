@@ -553,5 +553,10 @@ namespace BZROpenShim
         {
             return g_Enabled && g_HooksInstalled && !g_CrRootNarrow.empty();
         }
+
+        bool AreSkirmishScriptsServed()
+        {
+            return g_SkirmishScripts && g_HooksInstalled && !g_CrRootNarrow.empty();
+        }
     }
 }

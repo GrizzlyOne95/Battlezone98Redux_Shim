@@ -16,5 +16,8 @@ namespace BZROpenShim
         void InitializeGlobalCrAssetsConfig();
         void ReloadGlobalCrAssetsConfig();
         bool IsGlobalCrAssetsEnabled();
+        // CR found, skirmish scripts on and the VFS hook installed: CR's
+        // CRSkirmish.lua (aiCore) will run on an offline multst load.
+        bool AreSkirmishScriptsServed();
     }
 }

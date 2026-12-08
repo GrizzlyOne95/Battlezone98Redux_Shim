@@ -2,6 +2,7 @@
 
 #include "bzr_hooks_internal.h"
 #include "engine_globals.h"
+#include "global_cr_assets.h"
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "scene_mutation_drain.h"
@@ -86,6 +87,10 @@ namespace BZROpenShim
                 char aiPlan[16] = "inst01.aip";
                 // Empty: keep the craft the map gives the player.
                 char playerShip[16] = "";
+                // [Skirmish] AiMode: who runs the AI team. aip = native plan only;
+                // units = plan builds, CR's aiCore manages the units; full = aiCore
+                // does everything and no plan is set. units/full need CR.
+                enum class AiMode { Aip, Units, Full } aiMode = AiMode::Units;
             };
 
             enum class Phase { Idle, WaitWorld, Spawned, Ended, Off };
@@ -159,6 +164,33 @@ namespace BZROpenShim
                 ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
                 ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
                 ReadString(ini.c_str(), "PlayerShip", "", g_Config.playerShip);
+                char mode[16] = {};
+                ReadString(ini.c_str(), "AiMode", "units", mode);
+                if (_stricmp(mode, "aip") == 0)
+                    g_Config.aiMode = Config::AiMode::Aip;
+                else if (_stricmp(mode, "full") == 0)
+                    g_Config.aiMode = Config::AiMode::Full;
+                else
+                    g_Config.aiMode = Config::AiMode::Units;
+            }
+
+            // Full mode leaves the team without a plan, so it needs aiCore:
+            // without CR's scripts the native plan stays on.
+            bool UsePlan()
+            {
+                if (g_Config.aiMode != Config::AiMode::Full)
+                    return true;
+                return !Hooks::AreSkirmishScriptsServed();
+            }
+
+            const char* AiModeName()
+            {
+                switch (g_Config.aiMode)
+                {
+                case Config::AiMode::Aip: return "aip";
+                case Config::AiMode::Full: return UsePlan() ? "full (no CR: plan kept)" : "full";
+                default: return "units";
+                }
             }
 
             // ---- object reads -------------------------------------------------
@@ -844,9 +876,17 @@ namespace BZROpenShim
                     if (!g_PlanSet)
                     {
                         g_PlanSet = true;
-                        const bool ok = SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
-                        LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", g_Config.aiPlan, g_Config.aiTeam,
-                                 ok ? "called" : "faulted");
+                        if (UsePlan())
+                        {
+                            const bool ok = SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
+                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", g_Config.aiPlan,
+                                     g_Config.aiTeam, ok ? "called" : "faulted", AiModeName());
+                        }
+                        else
+                        {
+                            LogShimA(LogLevel::Info, kComponent, "AI mode full: no plan for team %d (aiCore builds)",
+                                     g_Config.aiTeam);
+                        }
                     }
                     // The AI drives its Recycler to a geyser and deploys it
                     // (live, 2026-12-07). Scrap set before that is clamped to
@@ -855,11 +895,13 @@ namespace BZROpenShim
                     if (!g_AiDeployHandled && AiProducerDeployed())
                     {
                         g_AiDeployHandled = true;
+                        const bool usePlan = UsePlan();
                         const bool ok = SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
                                         SafeSetPilot(g_Config.aiTeam, kStartPilots) &&
-                                        SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
-                        LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots and %s re-applied (%s)",
-                                 g_Config.aiTeam, g_Config.aiPlan, ok ? "ok" : "faulted");
+                                        (!usePlan || SafeSetAip(g_Config.aiPlan, g_Config.aiTeam));
+                        LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
+                                 g_Config.aiTeam, usePlan ? " and " : "", usePlan ? g_Config.aiPlan : "",
+                                 ok ? "ok" : "faulted");
                     }
                     CheckEnd(now);
                     break;
@@ -980,8 +1022,9 @@ namespace BZROpenShim
                 return;
             }
             g_Bound = true;
-            LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d",
-                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap);
+            LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d, AI mode %s",
+                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 
         void Tick()
