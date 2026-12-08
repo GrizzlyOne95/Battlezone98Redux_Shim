@@ -95,6 +95,13 @@ namespace BZROpenShim
             constexpr uint32_t kSoundOneShotFlags = 0x1000;
 
             constexpr size_t kMatrixBytes = 0x40;
+            constexpr size_t kMatrixPosition = 0x28; // three doubles
+            // Sub-frame back-dating, as the Cannon salvo (0x0048EFE0) does
+            // per round: position -= velocity * t, then round +0x10 = t,
+            // with t = shot timer - dt. Velocity is the holder's euler
+            // (GameObject +0x114, FUN_0045c490) +0x18, three floats.
+            constexpr size_t kHolderVelocity = 0x114 + 0x18;
+            constexpr size_t kOrdnanceSubframe = 0x10;
             constexpr int kMaxSalvoCount = 32;
             constexpr size_t kMaxClasses = 256;
             constexpr size_t kMaxSalvos = 256;
@@ -419,7 +426,11 @@ namespace BZROpenShim
             // requireTarget the round is not fired when the handle no longer
             // resolves (salvo rounds); the stock first round hands over
             // whatever GetObj returns, null included.
-            FireResult FireRound(uint8_t* weapon, uint32_t target, float variance, bool requireTarget)
+            // backdate: a salvo round fired late within this tick; it starts
+            // where the holder was "late" seconds earlier (position only)
+            // and the round flies that time on its first update.
+            FireResult FireRound(uint8_t* weapon, uint32_t target, float variance, bool requireTarget,
+                                 bool backdate = false, float late = 0.0f)
             {
                 __try
                 {
@@ -451,9 +462,21 @@ namespace BZROpenShim
                         std::memcpy(aimed, g_MatMul(scratch, spread, muzzle), kMatrixBytes);
                         std::memcpy(muzzle, aimed, kMatrixBytes);
                     }
+                    if (backdate)
+                    {
+                        const float* const v =
+                            reinterpret_cast<const float*>(static_cast<const uint8_t*>(holder) + kHolderVelocity);
+                        double* const p = reinterpret_cast<double*>(muzzle + kMatrixPosition);
+                        for (int i = 0; i < 3; ++i)
+                            p[i] -= static_cast<double>(v[i]) * late;
+                    }
                     void* const round = g_Factory(ordnance, muzzle, *reinterpret_cast<void**>(weapon + kWeaponOwner));
                     if (round)
+                    {
+                        if (backdate)
+                            *reinterpret_cast<float*>(static_cast<uint8_t*>(round) + kOrdnanceSubframe) = late;
                         g_SetTarget(round, target_obj);
+                    }
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -537,7 +560,9 @@ namespace BZROpenShim
                         salvo.remaining = 0;
                         break;
                     }
-                    const FireResult fired = FireRound(weapon, salvo.target, keys.shotVariance, true);
+                    // salvo.timer is seconds since this round fell due.
+                    const FireResult fired =
+                        FireRound(weapon, salvo.target, keys.shotVariance, true, true, salvo.timer - dt);
                     if (fired != FireResult::Fired)
                     {
                         Diag(L"salvo cancel w=%p: %ls (target %08X)", weapon, FireResultText(fired), salvo.target);
@@ -546,7 +571,7 @@ namespace BZROpenShim
                     }
                     --salvo.remaining;
                     salvo.timer -= keys.salvoDelay;
-                    Diag(L"salvo round w=%p fired, ammo was %d, %d left", weapon, ammo, salvo.remaining);
+                    Diag(L"salvo round w=%p fired %.4f s late, ammo was %d, %d left", weapon, salvo.timer + keys.salvoDelay, ammo, salvo.remaining);
                 }
                 if (salvo.remaining <= 0)
                     g_Salvos.erase(found);

@@ -476,12 +476,19 @@ namespace BZROpenShim
                     static_cast<unsigned long long>(g_ShaderFingerprint));
                 return;
             }
+            // Ogre 1.10 keys microcode by program name, not source, so any
+            // source change must drop the whole file or stale microcode would be
+            // served. That costs little: each reloaded program then goes through
+            // D3DCompile, where the DXBC cache (d3d_compile_cache.cpp) keys on
+            // the program's own preprocessed source and hits for every program
+            // whose expanded text did not change. Only edited programs compile.
             if (!haveStored || stored != g_ShaderFingerprint)
             {
                 std::filesystem::remove(cachePath, ec);
                 std::filesystem::remove(GetFingerprintFilePath(), ec);
                 LogShimA(LogLevel::Info, "shadercache",
-                    "shader sources changed (stored=%016llx current=%016llx); dropped stale cache",
+                    "shader sources changed (stored=%016llx current=%016llx); dropped stale cache "
+                    "(name-keyed; the per-shader DXBC cache still serves unchanged programs)",
                     static_cast<unsigned long long>(stored),
                     static_cast<unsigned long long>(g_ShaderFingerprint));
                 return;

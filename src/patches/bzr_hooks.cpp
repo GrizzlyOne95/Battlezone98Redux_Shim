@@ -111,8 +111,6 @@
 namespace BZROpenShim
 {
 
-    void* g_BzrnetHostObj   = nullptr;
-    void* g_BzrnetClientObj = nullptr;
 
     uint32_t g_BanFlag = 0;
     float g_TurretAimPitchMultiplier = 0.5f;

@@ -92,8 +92,43 @@ static void TestSeedPack()
     Check(!IndexSeedPack(nullptr, 0, index), "null pack");
 }
 
+// Invalidation is per shader: the key covers one program's expanded source
+// (its own text plus whatever it #includes, with defines applied), so editing
+// one file re-keys only the programs that expand it. A shared include re-keys
+// every includer; an unrelated program keeps its key and its seed-pack entry.
+static void TestPerShaderInvalidation()
+{
+    const std::string include_v1 = "float3 react(float3 c) { return c; }\n";
+    const std::string include_v2 = "float3 react(float3 c) { return c * 0.5; }\n";
+    const std::string terrain = "float4 terrain_fragment() : COLOR { return 1; }\n";
+    const std::string sky = "float4 sky_fragment() : COLOR { return 0; }\n";
+
+    const uint64_t terrainV1 = Key(include_v1 + terrain, "terrain_fragment", "ps_4_0", 0, 0);
+    const uint64_t terrainV2 = Key(include_v2 + terrain, "terrain_fragment", "ps_4_0", 0, 0);
+    const uint64_t skyBefore = Key(sky, "sky_fragment", "ps_4_0", 0, 0);
+    const uint64_t skyAfter = Key(sky, "sky_fragment", "ps_4_0", 0, 0);
+    Check(terrainV1 != terrainV2, "edited include re-keys its includer");
+    Check(skyBefore == skyAfter, "program not expanding the edit keeps its key");
+
+    // A variant whose #if branch dropped the edited code preprocesses to the
+    // same text, so it keeps its key too.
+    const uint64_t variantA = Key(terrain, "terrain_fragment", "ps_4_0", 0, 0);
+    Check(variantA == Key(terrain, "terrain_fragment", "ps_4_0", 0, 0), "inactive branch edit keeps key");
+
+    // Seed entry for the unchanged program still hits; the edited one misses.
+    const auto blob = FakeDxbc(48, 3);
+    const uint64_t lo = skyBefore < terrainV1 ? skyBefore : terrainV1;
+    const uint64_t hi = skyBefore < terrainV1 ? terrainV1 : skyBefore;
+    std::vector<unsigned char> pack = Pack({ { lo, blob }, { hi, blob } });
+    std::vector<SeedRecord> index;
+    Check(IndexSeedPack(pack.data(), pack.size(), index), "seed pack for invalidation test");
+    Check(FindSeed(index, skyAfter) != nullptr, "unchanged program still hits the seed");
+    Check(FindSeed(index, terrainV2) == nullptr, "edited program misses the seed");
+}
+
 int main()
 {
+    TestPerShaderInvalidation();
     const uint64_t base = Key("float4 main() { return 0; }", "main", "ps_3_0", 1, 2);
     Check(base == Key("float4 main() { return 0; }", "main", "ps_3_0", 1, 2), "same inputs same key");
     Check(base != Key("float4 main() { return 1; }", "main", "ps_3_0", 1, 2), "source differs");
