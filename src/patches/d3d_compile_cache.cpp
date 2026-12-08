@@ -487,6 +487,16 @@ namespace BZROpenShim
                 }
             }
 
+            // One line per real compile: invalidation is per shader (the key is
+            // that program's own preprocessed text), so after a source edit the
+            // count of these lines is the number of programs whose expanded
+            // source actually changed. Misses are rare, so this stays quiet.
+            LogShimA(LogLevel::Info, kComponent,
+                "[DXBC] miss compiled source=%s entry=%s target=%s key=%016llx elapsed=%llums hr=0x%08lx",
+                pSourceName ? pSourceName : "", pEntrypoint ? pEntrypoint : "", pTarget ? pTarget : "",
+                static_cast<unsigned long long>(key), static_cast<unsigned long long>(ms),
+                static_cast<unsigned long>(hr));
+
             if (ms > kSlowCompileMs)
             {
                 LogShimA(LogLevel::Info, kComponent,
