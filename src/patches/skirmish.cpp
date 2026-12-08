@@ -1153,15 +1153,17 @@ namespace BZROpenShim
                            : reinterpret_cast<const char*>(s);
             }
 
-            // The mount part of the multiplayer entry named "<stem>" or
-            // "<stem>.<ext>", or null; `folder` gets its folder.
-            uint8_t* FindMpMapItem(void* workshop, const char* stem, char (&folder)[MAX_PATH])
+            constexpr uint32_t kWorkshopIaList = 0x04;
+
+            // The mount part of the entry named "<stem>" or "<stem>.<ext>" in
+            // the list at `listOffset`, or null; `folder` gets its folder.
+            uint8_t* FindMapItem(void* workshop, uint32_t listOffset, const char* stem, char (&folder)[MAX_PATH])
             {
                 folder[0] = '\0';
                 const size_t n = std::strlen(stem);
                 __try
                 {
-                    const uint8_t* dq = static_cast<const uint8_t*>(workshop) + kWorkshopMpList;
+                    const uint8_t* dq = static_cast<const uint8_t*>(workshop) + listOffset;
                     uint8_t** map = *reinterpret_cast<uint8_t** const*>(dq + 0x04);
                     const uint32_t mapSize = *reinterpret_cast<const uint32_t*>(dq + 0x08);
                     const uint32_t off = *reinterpret_cast<const uint32_t*>(dq + 0x0C);
@@ -1187,20 +1189,42 @@ namespace BZROpenShim
                 }
                 return nullptr;
             }
+
+            // "<stem>.bzn" (or a bare stem) -> lowercase stem of at most
+            // kMaxLaunchedStem characters.
+            bool StemOfMountName(const char* name, char (&stem)[16])
+            {
+                std::memset(stem, 0, sizeof(stem));
+                char raw[32] = {};
+                __try { std::memcpy(raw, name, sizeof(raw) - 1); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+                size_t n = strnlen(raw, sizeof(raw));
+                if (n > 4 && _stricmp(raw + n - 4, ".bzn") == 0)
+                    n -= 4;
+                if (n == 0 || n > kMaxLaunchedStem || std::memchr(raw, '.', n) || std::memchr(raw, '\\', n))
+                    return false;
+                for (size_t i = 0; i < n; ++i)
+                    stem[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(raw[i])));
+                return true;
+            }
         }
 
-        void MountLaunchedMap(void* workshop, int mode)
+        void MountLaunchedMap(void* workshop, int mode, const char* name)
         {
-            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop)
+            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop || !name)
                 return;
-            const char* stem = CurrentLaunchedMap();
-            // Only a load of exactly that map (a stock multst load with a
-            // stale latch must not mount the workshop folder).
-            if (!stem[0] || !QueuedIsLaunchedMap())
+            char stem[16];
+            if (!StemOfMountName(name, stem))
+                return;
+            const char* latched = CurrentLaunchedMap();
+            const bool latchedLoad = latched[0] && std::strcmp(latched, stem) == 0;
+            // Stock strategy maps are in the stock archives: nothing to mount.
+            if (!latchedLoad && _strnicmp(stem, "multst", 6) == 0)
                 return;
             if (!IsSinglePlayerNow())
             {
-                LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
+                if (latchedLoad)
+                    LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
                 return;
             }
             if (!BindMountRows())
@@ -1208,13 +1232,27 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: mount rows unbound", stem);
                 return;
             }
+            char folder[MAX_PATH];
+            if (!latchedLoad)
+            {
+                // No Skirmish-screen latch: a saved workshop skirmish loaded
+                // later (Load Game, a new session). Stock cannot load a
+                // multiplayer-only map in single player at all, so such a
+                // load is resumed as skirmish, when CR's scripts can stand in
+                // for the map's own Lua. A map in the Instant Action list was
+                // mounted by stock and is left alone.
+                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) ||
+                    !FindMapItem(workshop, kWorkshopMpList, stem, folder) || !Hooks::AreSkirmishScriptsServed())
+                    return;
+                SetLaunchedMap(stem);
+                LogShimA(LogLevel::Info, kComponent, "map %s: multiplayer-only map loaded offline; resumed as skirmish", stem);
+            }
             if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
             {
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: engine mount skip flag set", stem);
                 return;
             }
-            char folder[MAX_PATH];
-            uint8_t* item = FindMpMapItem(workshop, stem, folder);
+            uint8_t* item = FindMapItem(workshop, kWorkshopMpList, stem, folder);
             if (!item)
             {
                 LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: not in the multiplayer map list", stem);

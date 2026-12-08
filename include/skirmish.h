@@ -36,7 +36,7 @@ namespace BZROpenShim
         // the latched map: mounts that map's multiplayer list entry through
         // buildSingleIAResource (folder, Ogre overlay, enabled mods), which a
         // single-player mount never finds. No-op otherwise.
-        void MountLaunchedMap(void* workshop, int mode);
+        void MountLaunchedMap(void* workshop, int mode, const char* name);
         // Main menu built: clears the latch once its map was mounted, so a
         // later Load Game or stock load does not inherit it.
         void OnMainMenuBuilt();

@@ -440,7 +440,7 @@ namespace BZROpenShim
                 const int result = s_missionMount(self, a, b);
                 // A workshop strategy map launched as skirmish is in no list
                 // a single-player mount searches; mount it like stock would.
-                Skirmish::MountLaunchedMap(self, a);
+                Skirmish::MountLaunchedMap(self, a, reinterpret_cast<const char*>(static_cast<uintptr_t>(b)));
                 FinishMissionMount(s_state);
                 Flush(self, "mission mount");
                 return result;
