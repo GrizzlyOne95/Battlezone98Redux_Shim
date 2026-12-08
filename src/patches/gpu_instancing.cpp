@@ -135,6 +135,7 @@ namespace BZROpenShim
         using FnSetPass = const void* (__thiscall*)(void*, const void*, bool, bool);
         using FnSceneBool = bool(__thiscall*)(const void*);
         using FnHasCustom = bool(__thiscall*)(const void*, size_t);
+        using FnGetCustom = const float*(__thiscall*)(const void*, size_t);
         using FnGetRenderOperation = void(__thiscall*)(void*, RenderOperation&);
         using FnGetWorldTransforms = void(__thiscall*)(const void*, Matrix4*);
         using FnGetNumWorldTransforms = uint16_t(__thiscall*)(const void*);
@@ -192,6 +193,9 @@ namespace BZROpenShim
             // Optional: without it, twins that read local-damage marks
             // draw every member singly.
             FnHasCustom hasCustomParameter = nullptr;
+            // Optional: reads the key so a cleared one (all zero) counts as
+            // unmarked; without it any unit ever marked draws singly.
+            FnGetCustom getCustomParameter = nullptr;
         };
 
         OgreApi g_ogre;
@@ -384,6 +388,10 @@ namespace BZROpenShim
 #undef OS_BIND
             o.acceptVisitor = reinterpret_cast<uintptr_t>(ResolveExportBody(accept));
             Bind(o.hasCustomParameter, "?hasCustomParameter@Renderable@Ogre@@QBE_NI@Z");
+            Bind(o.getCustomParameter, "?getCustomParameter@Renderable@Ogre@@QBEABVVector4@2@I@Z");
+            if (!o.hasCustomParameter)
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[GPUINST] Renderable::hasCustomParameter unresolved: Enhanced twins with damage marks draw every member singly");
             return true;
         }
 
@@ -650,10 +658,19 @@ namespace BZROpenShim
         }
 
         // local_damage.cpp sets the camera key (custom 1410) on every
-        // SubEntity of a marked unit; unmarked ones never get it.
+        // SubEntity of a marked unit (w = 1); unmarked ones never get it, and
+        // ZeroEntity clears it to all zero without removing it, so a cleared
+        // key (w == 0) counts as unmarked and the unit batches again.
         bool HasDamageMarks(const void* renderable)
         {
-            return !g_ogre.hasCustomParameter || g_ogre.hasCustomParameter(renderable, 1410);
+            if (!g_ogre.hasCustomParameter)
+                return true;
+            if (!g_ogre.hasCustomParameter(renderable, 1410))
+                return false;
+            if (!g_ogre.getCustomParameter)
+                return true;
+            const float* const key = g_ogre.getCustomParameter(renderable, 1410);
+            return !key || key[3] != 0.0f;
         }
 
         void FlushCore(Visitor* visitor)
