@@ -19,7 +19,7 @@
 // buffer (d3d11_buffer_mirror_policy.h); GPU-side copies between buffers are
 // mirrored too. The copy lives in a backing file; a buffer locked more than a
 // few times (software-skinning sources and targets, every frame) moves its
-// copy into memory, capped at 256 MB in all, so hot locks make no file calls.
+// copy into memory, capped at 64 MB in all, so hot locks make no file calls.
 // When handleDeviceLost reaches the mesh reload, each buffer
 // that still belongs to the old device gets a new ID3D11Buffer on the new one,
 // created from its copy, and the reload is skipped. Constant and stream-output
@@ -128,7 +128,9 @@ namespace BZROpenShim
             // Once set, `ram` is the copy: reads, writes, GPU-copy mirroring and
             // the restore all use it, and the file range is no longer touched.
             uint8_t* ram = nullptr;
-            uint32_t lockCount = 0;
+            uint32_t lockCount = 0;    // locks in the current run of near-consecutive locks
+            uint64_t lastLockMs = 0;
+            bool noRam = false;        // promotion failed once; never retried
         };
 
         // Never destroyed: the renderer frees buffers during process exit,
@@ -250,16 +252,23 @@ namespace BZROpenShim
 
         // In-memory copies for hot buffers. The file round trip (one ReadFile or
         // WriteFile per lock) cost ~0.3 ms/frame with 120 software-skinned tanks.
-        constexpr uint32_t kPromoteAfterLocks = 4;
+        // Hot means locked again within kHotGapMs, kPromoteAfterLocks times in a
+        // row (every frame); buffers locked a few times at load stay file-backed.
+        constexpr uint32_t kPromoteAfterLocks = 8;
+        constexpr uint64_t kHotGapMs = 1000;
         constexpr size_t kMaxRamBufferBytes = 16u << 20;
-        constexpr size_t kMaxRamTotalBytes = 256u << 20;
+        constexpr size_t kMaxRamTotalBytes = 64u << 20;
         std::atomic<size_t> g_RamBytes{0};
 
         // Callers hold a valid, non-dynamic mirror with a file range.
         void MaybePromoteToRam(Mirror& mirror)
         {
-            if (mirror.ram || ++mirror.lockCount < kPromoteAfterLocks || mirror.size == 0 ||
-                mirror.size > kMaxRamBufferBytes)
+            if (mirror.ram || mirror.noRam || mirror.size == 0 || mirror.size > kMaxRamBufferBytes)
+                return;
+            const uint64_t now = GetTickCount64();
+            mirror.lockCount = (mirror.lastLockMs != 0 && now - mirror.lastLockMs <= kHotGapMs) ? mirror.lockCount + 1 : 1;
+            mirror.lastLockMs = now;
+            if (mirror.lockCount < kPromoteAfterLocks)
                 return;
             if (g_RamBytes.fetch_add(mirror.size) + mirror.size > kMaxRamTotalBytes)
             {
@@ -269,8 +278,11 @@ namespace BZROpenShim
             auto* ram = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), 0, mirror.size));
             if (ram && mirror.hasWritten && !ReadAt(mirror.fileOffset, ram, mirror.size))
             {
+                // e.g. a partly written slot at the end of the file: keep the
+                // file path for this buffer rather than retrying every lock.
                 HeapFree(GetProcessHeap(), 0, ram);
                 ram = nullptr;
+                mirror.noRam = true;
             }
             if (!ram)
             {
