@@ -15,7 +15,7 @@ The box rectangles here are the layout contract with the screen code: keep
 CAREER_LAYOUT in step with the constants in src/patches/career_screen.cpp, and
 PRELOBBY_LAYOUT with src/patches/prelobby_screen.cpp, and LAN_LAYOUT with
 src/patches/lan_screen.cpp, and BANS_LAYOUT with src/patches/bans_screen.cpp, and DATABASE_LAYOUT with
-src/patches/database_screen.cpp.
+src/patches/database_screen.cpp, and SKIRMISH_LAYOUT with src/patches/skirmish_screen.cpp.
 
     python mkscreens.py            # writes every osh_*_center.png and button skin
     python mkscreens.py --preview  # also writes *_preview.png over black
@@ -349,6 +349,61 @@ def database_center():
     return img.resize((W, H), Image.LANCZOS)
 
 
+# Layout contract with src/patches/skirmish_screen.cpp (1440x1080 design space).
+# A settings box on the left (one row per setting: caption well, a < slot, the
+# value well, a > slot), a ship box on the right (a square for the 3D vehicle
+# preview, the ship name between < and > slots), and LAUNCH under both.
+SKIRMISH_LAYOUT = {
+    'title': (470, 132, 500, 56),
+    'cap_y': 828,
+    'settings_box': (168, 228, 600, 600),
+    'rows': [(184, 288 + 76 * k) for k in range(6)],
+    'row_h': 56,
+    'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
+    'note': (184, 752, 568, 56),
+    'ship_box': (800, 228, 472, 600),
+    'preview': (856, 288, 360, 360),
+    'ship_prev': (856, 672, 56, 56),
+    'ship_name': (920, 672, 232, 56),
+    'ship_next': (1160, 672, 56, 56),
+    'ship_info': (856, 744, 360, 56),
+    'launch': (535, 856, 370, 68),
+    'status': (280, 936, 880, 40),
+}
+
+
+def skirmish_row_rects(x, y):
+    L = SKIRMISH_LAYOUT
+    h, g = L['row_h'], L['gap']
+    label = (x, y, L['label_w'], h)
+    prev = (x + L['label_w'] + g, y, L['arrow_w'], h)
+    value = (prev[0] + L['arrow_w'] + g, y, L['value_w'], h)
+    nxt = (value[0] + L['value_w'] + g, y, L['arrow_w'], h)
+    return label, prev, value, nxt
+
+
+def skirmish_center():
+    L = SKIRMISH_LAYOUT
+    img, d = new_panel(L['cap_y'])
+    title_plate(d, *L['title'])
+    box(d, *L['settings_box'], header_h=44)
+    box(d, *L['ship_box'], header_h=44)
+    for x, y in L['rows']:
+        label, prev, value, nxt = skirmish_row_rects(x, y)
+        text_well(d, *label)
+        slot(d, *prev)
+        text_well(d, *value)
+        slot(d, *nxt)
+    text_well(d, *L['note'])
+    text_well(d, *L['preview'])
+    slot(d, *L['ship_prev'])
+    text_well(d, *L['ship_name'])
+    slot(d, *L['ship_next'])
+    text_well(d, *L['ship_info'])
+    slot(d, *L['launch'])
+    return img.resize((W, H), Image.LANCZOS)
+
+
 def text_well(d, x, y, w, h):
     """A recessed strip for a row caption."""
     d.rectangle([s(x), s(y), s(x + w), s(y + h)], fill=(0, 14, 1, 255))
@@ -512,6 +567,7 @@ def main():
         'osh_lan_center.png': lan_center(),
         'osh_bans_center.png': bans_center(),
         'osh_database_center.png': database_center(),
+        'osh_skirmish_center.png': skirmish_center(),
         'osh_options_center.png': options_center(),
         'osh_hub_center.png': hub_center(),
         'osh_category_center.png': category_center(),

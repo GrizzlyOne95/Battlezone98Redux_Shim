@@ -289,6 +289,7 @@
     <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
     <ClCompile Include="src\patches\skirmish_screen.cpp" />
+    <ClCompile Include="src\patches\vehicle_preview.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
     <ClCompile Include="src\patches\tro_campaign_ui.cpp" />
     <ClCompile Include="src\patches\cloak_sound.cpp" />
@@ -677,6 +678,7 @@
     <ClInclude Include="include\fp_trap_log_policy.h" />
     <ClInclude Include="include\fp_trap_recovery.h" />
     <ClInclude Include="include\ia_launch.h" />
+    <ClInclude Include="include\vehicle_preview.h" />
     <ClInclude Include="include\mode_stress_driver.h" />
     <ClInclude Include="include\mode_stress_plan.h" />
     <ClInclude Include="include\music_single_fill.h" />
