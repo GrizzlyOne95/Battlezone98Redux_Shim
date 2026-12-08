@@ -3175,15 +3175,6 @@ CommunityIdentityKey = 1
 ; Legacy env alias: OPENSHIM_LUA_MAPOBJECT_HANDLES
 LuaMapObjectHandles = 1
 
-; Native BZRNet lobby-integration patch gate.
-; Canonical:
-;   Auto = preserve current platform default (GOG ON, Steam OFF)
-; Boolean values are also accepted:
-;   ON/true/1  = explicitly enable
-;   OFF/false/0 = explicitly disable
-; Default: Auto. Auto is recommended until the Steam hook path is revalidated.
-LobbyBzrnetIntegration = Auto
-
 ; Restrict the multiplayer starting-vehicle list to the stock balanced
 ; factions. This restores the useful half of the Battlezone 1.5 "Any Nation"
 ; host rule, which Redux dropped.

@@ -610,7 +610,6 @@ $stockValueChecks = @{
     "Display/ScrapPilotHud" = "Stock"
     "Display/UnitVoFeedback" = "Normal"
     "Network/RoutePreference" = "Stock"
-    "Network/LobbyBzrnetIntegration" = "0"
     "Network/ReliableFirstRetryMs" = "300"
     "Network/ReliableRetryIntervalMs" = "800"
     "Network/EarlyUnreliableAccept" = "1"

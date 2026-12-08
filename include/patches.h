@@ -26,8 +26,6 @@ namespace BZROpenShim
         void __cdecl Trampoline_Probe_MapSorting();
         void __cdecl Trampoline_VehicleListModFix1();
         void __cdecl Trampoline_VehicleListModFix4();
-        void __cdecl Trampoline_BzrnetHost();
-        void __cdecl Trampoline_BzrnetClient();
         void __cdecl Trampoline_CommandHelp();
         void __cdecl Trampoline_JoinerEventHook();
         void __cdecl Trampoline_BanButtonHook1();
@@ -61,8 +59,6 @@ namespace BZROpenShim
     inline void* g_RetAddr_Probe_MapSorting  = nullptr;
     inline void* g_RetAddr_VehicleListModFix1 = nullptr;
     inline void* g_RetAddr_VehicleListModFix4 = nullptr;
-    inline void* g_RetAddr_BzrnetHost         = nullptr;
-    inline void* g_RetAddr_BzrnetClient       = nullptr;
     inline void* g_RetAddr_CommandHelpHandled = nullptr;
     inline void* g_RetAddr_CommandHelpFallback = nullptr;
     inline void* g_RetAddr_JoinerEventHook    = nullptr;
@@ -405,8 +401,6 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::JMP5, {}, "Vehicle List Mod Fix 1/4 (Force Mod-Scoped Assets 1/3)", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Vehicle List Mod Fix 2/4 (Force Mod-Scoped Assets 2/3)", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Vehicle List Mod Fix 4/4 (Force Mod-Scoped Assets 3/3)", false, {} },
-            { 0, HookEngine::PatchType::JMP5, {}, "Lobby BZRNET Integration HOST", false, {} },
-            { 0, HookEngine::PatchType::JMP5, {}, "Lobby BZRNET Integration CLIENT", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Custom Command /help Handler", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Joiner Event Hook", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Ban Button Hook 1/2", false, {} },
