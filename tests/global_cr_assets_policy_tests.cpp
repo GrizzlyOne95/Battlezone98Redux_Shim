@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string_view>
 
 namespace
@@ -56,6 +57,24 @@ int main()
     Check(!IsAllowedVfsFilename("crmoon.des"), ".des rejected");
     Check(!IsAllowedVfsFilename("crcampgn.ini"), ".ini rejected");
     Check(!IsAllowedVfsFilename("misn01.aip"), ".aip rejected");
+
+    Check(IsSkirmishScriptVfsFilename("multst01.lua"), "skirmish stub allowed");
+    Check(IsSkirmishScriptVfsFilename("MULTST35.LUA"), "skirmish stub case-insensitive");
+    Check(IsSkirmishScriptVfsFilename("crreqfix.lua"), "crreqfix allowed for skirmish");
+    {
+        char buf[16] = {};
+        std::memcpy(buf, "multst24.lua", 12);
+        Check(IsSkirmishScriptVfsFilename(std::string_view(buf, sizeof(buf))), "NUL-padded stub allowed");
+    }
+    Check(!IsSkirmishScriptVfsFilename("multst1.lua"), "one-digit stub rejected");
+    Check(!IsSkirmishScriptVfsFilename("multstab.lua"), "non-digit stub rejected");
+    Check(!IsSkirmishScriptVfsFilename("multst01.bzn"), "strategy BZN rejected");
+    Check(!IsSkirmishScriptVfsFilename("aicore.lua"), "aiCore not mounted (crreqfix loads it from disk)");
+    Check(!IsSkirmishScriptVfsFilename("misn05cr.lua"), "CR mission script rejected");
+    Check(ShouldInjectSkirmishScripts(true, true, false), "skirmish scripts in a single-player build");
+    Check(!ShouldInjectSkirmishScripts(true, true, true), "never in a multiplayer build");
+    Check(!ShouldInjectSkirmishScripts(true, false, false), "not without CR");
+    Check(!ShouldInjectSkirmishScripts(false, true, false), "not with skirmish off");
     Check(!IsAllowedVfsFilename("info.inf"), ".inf rejected");
     Check(!IsAllowedVfsFilename("abbarr.mesh"), ".mesh rejected from VFS (served by Ogre)");
     Check(!IsAllowedVfsFilename("abbarr.material"), ".material rejected from VFS");

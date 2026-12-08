@@ -2254,6 +2254,16 @@ AiRecycler = svrecy
 ; The AI team's plan file (at most 15 characters). Default: inst01.aip.
 AiPlan = inst01.aip
 
+; Your starting ship: an ODF name (at most 15 characters) built at your start
+; point in place of the map's craft, e.g. avtank. Empty = keep the map's craft.
+; Default: empty.
+PlayerShip =
+
+; With Campaign Reimagined installed, CR's aiCore also manages the AI team's
+; units (squads, special weapons) while the AIP builds. OpenShim serves CR's
+; multst*.lua scripts to the offline skirmish only; Enabled = 0 turns that off
+; too. Without CR the skirmish is native AIP only.
+
 [QuickSave]
 
 ; SaveKey (default Ctrl+Home) saves the running single-player mission to

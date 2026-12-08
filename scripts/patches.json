@@ -6902,6 +6902,18 @@
       "identity": "RTTI .?AVDayWrecker@@ primary vtable"
     },
     {
+      "name": "ChargeGunVtable",
+      "address": "0x00876FA8",
+      "kind": "data",
+      "identity": "RTTI .?AVChargeGun@@ primary vtable (scripts/audit_vtable_hooks.py scan of GOG 2.2.301, 2026-12-08: the only vtable holding 0x0048FEC0). Slot 6 (+0x18) holds ChargeGun::Simulate 0x0048FEC0."
+    },
+    {
+      "name": "ChargeGunSimulate",
+      "address": "0x0048FEC0",
+      "expected": "55 8B EC 81 EC B8 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "ChargeGun::Simulate (FUN_0048fec0.c): pending salvo [w+0xF0] seeded from stage salvoCount on release (line 173); fire loop reads cost [[w+0x0C]+0x4C] before its null check (lines 265-266), so a stage with salvoCount >= 1 and null ordnance crashes. Stage array base [w+0xE8], current [w+0xE4], 0x2C a stage. Wrapped at ChargeGunVtable slot 6 by the ChargeGun salvo guard."
+    },
+    {
       "name": "MachineGunVtable",
       "address": "0x0087D4D0",
       "kind": "data",
@@ -9023,6 +9035,18 @@
       "address": "0x005CACB0",
       "expected": "55 8B EC 51 8B 45 08 50 E8 03 5F 01 00 83 C4 04 89 45 FC",
       "identity": "Native mission SetPilot(int team, int count), cdecl: Team::Get 0x005E0BC0 (the call rel32 in the guard is specific to this site), then the Team setter. BeginBuild 0x005AECB0 refuses a build when pilotCost exceeds the team pilots. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md, Phase 0b)."
+    },
+    {
+      "name": "SkirmishRemoveObject",
+      "address": "0x005C83E0",
+      "expected": "55 8B EC 51 8B 45 08 50 E8 43 A2 E9 FF 83 C4 04 89 45 FC",
+      "identity": "Native mission RemoveObject(Handle h), cdecl, plain ret: GetObj(h) (the call rel32 is specific to this site), then the object's +0x18 sub-object vtable slot 0x10 (GameObject::Remove). The call stock Lua RemoveObject makes; directly after the BuildObject family (0x005C82B0/0x005C8380). Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-08. skirmish.cpp PlayerShip swap (issue #1227)."
+    },
+    {
+      "name": "SkirmishSetAsUser",
+      "address": "0x004DB930",
+      "expected": "55 8B EC 6A FF 68 0C A1 84 00 64 A1 00 00 00 00 50 83 EC 20 A1 00 70 8E 00 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 4D F0 8B 45 F0",
+      "identity": "GameObject::SetAsUser(), thiscall ECX=GameObject*, no stack args: makes the object the local user craft. Same entry EXU binds for exu.SetAsUser (EngineAddresses GameObject::SetAsUser, SEH-wrapped there). Exact GOG Redux 2.2.301, bytes read from the shipped image 2026-12-08 (the SEH handler push is specific to this function). skirmish.cpp PlayerShip swap (issue #1227)."
     },
     {
       "name": "SkirmishMissionLoad",
