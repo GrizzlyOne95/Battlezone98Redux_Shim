@@ -395,19 +395,19 @@ namespace BZROpenShim
             }
 
             template <int R>
-            void BuildRow(void* panel)
+            void BuildRow(void* content, void* panel)
             {
                 const float y = kRowY + kRowPitch * static_cast<float>(R);
                 char name[48] = {};
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Label%d", R);
-                Shell::AddLabel(panel, panel, name, { kLabelX, y, kLabelW, kRowH }, RowLabel(R));
+                Shell::AddLabel(content, panel, name, { kLabelX, y, kLabelW, kRowH }, RowLabel(R));
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Prev%d", R);
-                Shell::AddButton(panel, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", kScreenSkin, 1.0f,
+                Shell::AddButton(content, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", kScreenSkin, 1.0f,
                                  0.0f, &OnPrev<R>);
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Value%d", R);
-                g_State.values[R] = Shell::AddLabel(panel, panel, name, { kValueX, y, kValueW, kRowH }, "");
+                g_State.values[R] = Shell::AddLabel(content, panel, name, { kValueX, y, kValueW, kRowH }, "");
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Next%d", R);
-                Shell::AddButton(panel, panel, name, { kNextX, y, kArrowW, kRowH }, ">", kScreenSkin, 1.0f,
+                Shell::AddButton(content, panel, name, { kNextX, y, kArrowW, kRowH }, ">", kScreenSkin, 1.0f,
                                  0.0f, &OnNext<R>);
             }
 
@@ -419,25 +419,29 @@ namespace BZROpenShim
                                               { 0.0f, 0.0f, 1440.0f, 1080.0f }, nullptr);
                 if (!panel)
                     return false;
+                // The plate takes input before its later siblings, so everything on it is
+                // its child (campaign_reset.cpp BuildFrame); laid out in the panel's space.
+                void* content = panel;
                 if (Shell::IsTextureDeployed("uiplate.png"))
-                    Shell::AddPanel(panel, panel, "OpenShimSkirmish_Plate", kFrameRect, "uiplate.png",
-                                    Shell::kControlFlags);
+                    if (void* plate = Shell::AddPanel(panel, panel, "OpenShimSkirmish_Plate", kFrameRect, "uiplate.png",
+                                                      Shell::kControlFlags))
+                        content = plate;
                 Shell::AddLabel(panel, panel, "OpenShimSkirmish_Title", kTitleRect,
                                 ShimText("openshim_ui:skirmish_title", "SKIRMISH"), Shell::kTitleLabelFlags);
-                BuildRow<RowMap>(panel);
-                BuildRow<RowPlayer>(panel);
-                BuildRow<RowAi>(panel);
-                BuildRow<RowMode>(panel);
-                BuildRow<RowPlan>(panel);
-                BuildRow<RowScrap>(panel);
-                BuildRow<RowShip>(panel);
+                BuildRow<RowMap>(content, panel);
+                BuildRow<RowPlayer>(content, panel);
+                BuildRow<RowAi>(content, panel);
+                BuildRow<RowMode>(content, panel);
+                BuildRow<RowPlan>(content, panel);
+                BuildRow<RowScrap>(content, panel);
+                BuildRow<RowShip>(content, panel);
                 const float below = kRowY + kRowPitch * static_cast<float>(RowCount);
-                Shell::AddLabel(panel, panel, "OpenShimSkirmish_Note", { kLabelX, below, 820.0f, 36.0f },
+                Shell::AddLabel(content, panel, "OpenShimSkirmish_Note", { kLabelX, below, 820.0f, 36.0f },
                                 ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined; without it the AIP runs."));
-                Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", { 535.5f, below + 50.0f, 369.0f, 68.0f },
+                Shell::AddButton(content, panel, "OpenShimSkirmish_Launch", { 535.5f, below + 50.0f, 369.0f, 68.0f },
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), kScreenSkin, 1.0f,
                                  0.0f, &OnLaunchClicked);
-                g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status",
+                g_State.status = Shell::AddLabel(content, panel, "OpenShimSkirmish_Status",
                                                  { kLabelX, below + 126.0f, 820.0f, 36.0f }, "");
                 if (!Skirmish::IsActive())
                     SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
