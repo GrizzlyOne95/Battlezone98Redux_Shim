@@ -573,21 +573,6 @@ namespace
             return true;
         }
 
-        // Multiplayer lobby integration preserves the existing code's platform
-        // default when the INI key is omitted. Setting the key makes testing
-        // explicit without needing a process environment variable.
-        if (Equals(name, "OPENSHIM_ENABLE_LOBBY_BZRNET_INTEGRATION") ||
-            Equals(name, "OPENSHIM_ENABLE_LOBBY_UI_BZRNET") ||
-            Equals(name, "BZR_ENABLE_LOBBY_BZRNET_INTEGRATION"))
-        {
-            return TryReadMappedBool(ini, "Network", "LobbyBzrnetIntegration", false, out);
-        }
-        if (Equals(name, "OPENSHIM_DISABLE_LOBBY_BZRNET_INTEGRATION") ||
-            Equals(name, "BZR_DISABLE_LOBBY_BZRNET_INTEGRATION"))
-        {
-            return TryReadMappedBool(ini, "Network", "LobbyBzrnetIntegration", true, out);
-        }
-
         // Wholesale opt-out for OpenShim's socket layer. net_optimizer takes this
         // as the DEFAULT for net.ini's EnableSocketOptimizer, so an explicit key
         // in net.ini still wins. Off means the socket optimizer installs nothing

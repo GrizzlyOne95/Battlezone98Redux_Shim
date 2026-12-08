@@ -353,8 +353,6 @@ namespace BZROpenShim
     extern void* g_VehicleListContext;
     extern void* g_VehicleListParam;
 
-    extern void* g_BzrnetHostObj;
-    extern void* g_BzrnetClientObj;
 
     extern void* g_BanParentHost;
     extern void* g_BanParentClient;

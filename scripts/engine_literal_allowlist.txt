@@ -33,10 +33,8 @@ src/engine/patcher.cpp:0x004F935C  # fallback behind patches.json static_pointer
 src/engine/patcher.cpp:0x005D4260  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x0062491F  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x00625052  # fallback behind patches.json static_pointers
-src/engine/patcher.cpp:0x0073E748  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x0073F435  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x00742560  # fallback behind patches.json static_pointers
-src/engine/patcher.cpp:0x00743C30  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x00766C52  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x0078B45F  # fallback behind patches.json static_pointers
 src/engine/patcher.cpp:0x00798BE6  # fallback behind patches.json static_pointers
