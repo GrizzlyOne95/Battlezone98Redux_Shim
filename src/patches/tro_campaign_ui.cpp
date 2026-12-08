@@ -6,6 +6,7 @@
 //   - Black Dog & CRA briefing frames (msnbrfbd_center.png / msnbrfch_center.png)
 //     when provided by an active mod on cUI_Mission.
 #include "tro_campaign_ui.h"
+#include "campaign_manifest_id.h"
 #include "bzr_string.h"
 #include "hook_engine.h"
 #include "ogre_runtime.h"
@@ -143,7 +144,27 @@ namespace BZROpenShim
                 return TroCampaignFaction::Other;
             TryReadCampaignString(g_BlackDogCampaign, bd, sizeof(bd));
             TryReadCampaignString(g_ChineseCampaign, ch, sizeof(ch));
-            return ClassifyTroCampaign(cur, bd, ch);
+            TroCampaignFaction faction = ClassifyTroCampaign(cur, bd, ch);
+            const char* source = "stock key";
+            if (faction == TroCampaignFaction::Other)
+            {
+                // Custom campaigns opt in with [WORKSHOP] campaignFaction.
+                char declared[32] = {};
+                if (CampaignManifestId::TryGetCampaignFaction(cur, declared, sizeof(declared)))
+                {
+                    faction = ParseTroCampaignFaction(declared);
+                    source = "campaignFaction";
+                }
+            }
+            static std::string s_LastLogged;
+            const std::string logKey = std::string(cur) + "|" + std::to_string(static_cast<int>(faction));
+            if (logKey != s_LastLogged)
+            {
+                s_LastLogged = logKey;
+                LogShimA(LogLevel::Info, "TroCampaignUi", "campaign '%s' -> faction %d (%s)",
+                    cur, static_cast<int>(faction), faction == TroCampaignFaction::Other ? "none" : source);
+            }
+            return faction;
         }
 
         void DispatchSetTexture(void* view, TroUiScreen screen, const char* stockTexture)

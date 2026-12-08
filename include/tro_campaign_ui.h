@@ -52,6 +52,17 @@ namespace BZROpenShim
         return TroCampaignFaction::Other;
     }
 
+    // Maps a custom campaign's [WORKSHOP] campaignFaction value to a faction.
+    inline TroCampaignFaction ParseTroCampaignFaction(std::string_view value)
+    {
+        using TroCampaignUiDetail::EqualsIgnoreCaseAscii;
+        if (EqualsIgnoreCaseAscii(value, "blackdog") || EqualsIgnoreCaseAscii(value, "blackdogs"))
+            return TroCampaignFaction::BlackDog;
+        if (EqualsIgnoreCaseAscii(value, "chinese") || EqualsIgnoreCaseAscii(value, "cra"))
+            return TroCampaignFaction::Chinese;
+        return TroCampaignFaction::Other;
+    }
+
     // Picks the TRO faction texture when available, preferring a mod override
     // (bd_win.png / bd_fail.png / ch_win.png / ch_fail.png / msnbrfbd_center.png
     // / msnbrfch_center.png) over OpenShim's bundled osh_*_win/fail.png assets,
