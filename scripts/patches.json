@@ -30,6 +30,33 @@
       "identity": "Released GOG Redux 2.2.301 SHA256 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413, map-description loader 0x0076EB90, reached from the IA map-selection call at 0x00789A78 and shared with the multiplayer description path. At 0x0076ED0E the loader clamps GetItemSize to 2400, copies that many resource bytes to a 2400-byte local array, then range-checks the terminator index against 2400 at 0x0076ED6C. Crash dump battlezone98redux.exe.65088.dmp records FAST_FAIL_RANGE_CHECK_FAILURE with length 2400 and arsenals.des; the full 3020-byte resource and copied prefix match the installed file. Native ReadProcessMemory of harness-launched GOG PID 60408 after 18 seconds on 2026-10-29 matched this loader's installed-image bytes. Replace both 2400 immediates with 2399 in one guarded 22-byte write; keep the terminator bounds check, resource ownership, and short descriptions unchanged. Exact pattern must match uniquely; no fallback. Steam/Proton/Wine runtime qualification remains separate."
     },
     {
+      "name": "MultG Team Path Find Init",
+      "pattern": "83 C4 0C 8D 4D DC 51 E8 ?? ?? ?? ?? 83 C4 04 89 85 64 FF FF FF",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056E4CD",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) Init 0x0056E340 (E8 at 0x0056E4CC; result stored at [EBP-9Ch]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
+      "name": "MultG Team Path Find Respawn",
+      "pattern": "83 C4 0C 8D 4D E8 51 E8 ?? ?? ?? ?? 83 C4 04 89 45 80 BA 08 00 00 00",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056E74F",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) Respawn 0x0056E6F0 (E8 at 0x0056E74E; result stored at [EBP-80h]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
+      "name": "MultG Team Path Find Reset",
+      "pattern": "83 C4 0C 8D 45 DC 50 E8 ?? ?? ?? ?? 83 C4 04 89 85 60 FF FF FF",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056DA68",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) MultGEvent::Execute 0x0056D9E0 round reset (E8 at 0x0056DA67; result stored at [EBP-A0h]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
       "name": "Custom Planet Video Playback",
       "pattern": "6A 00 8B 8D A8 0A FE FF 83 C1 7C E8 ?? ?? ?? ?? 50 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? 6A 01 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? EB 1A",
       "offset": 37,
@@ -1066,6 +1093,16 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "SetLoopTimes 0x00822AE0 on GOG Redux 2.2.301 (void(void), no stack args): operand of the `cmp [x],eax` in the Sleep(1) spin on the clock 0x00822E60. uint32 clock value of the previous frame; SetLoopTimes computes dt = clock - [x] (`mov ecx,[ebp-4]; sub ecx,[x]; mov [Timestep::ClampedMs],ecx`) and stores the new clock here when dt != 0. Written by the frame-capture fixed step so the next dt equals the configured step."
+    },
+    {
+      "name": "AiPath::Find",
+      "pattern": "55 8B EC 83 EC 2C 8D 4D F8 E8 ?? ?? ?? ?? 8D 45",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00460FC0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "AiPath::Find(name) on GOG 2.2.301: cdecl, one name argument, returns the AiPath or null; [path+8] is the point array. Its three MultGMission team-path callers (Init 0x0056E4CC, Respawn 0x0056E74E, MultGEvent::Execute 0x0056DA67) each push the sprintf team%da buffer and pop it with add esp,4. Used only to check those call sites still target it."
     },
     {
       "name": "PlanetVideo::ViewPlay",

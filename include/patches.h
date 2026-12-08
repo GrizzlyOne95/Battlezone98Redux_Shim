@@ -109,6 +109,10 @@ namespace BZROpenShim
             // Custom planets only; a .pvi sidecar opts into time-based loop
             // points and screen-owned intro audio. Stock planet calls stay stock.
             { 0, HookEngine::PatchType::REL32, {}, "Custom Planet Video Playback", false, {} },
+            // MultGMission team-path lookups: a missing teamNa path falls back instead of crashing.
+            { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Init", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Respawn", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Reset", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Campaign Manifest ID", false, {} },
             // Main-menu banner follows the SP 98/TRO toggle (odyssey.ogv in TRO).
             { 0, HookEngine::PatchType::REL32, {}, "TRO Banner Mode Refresh 1/2", false, {} },

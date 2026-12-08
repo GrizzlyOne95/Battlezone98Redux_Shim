@@ -53,6 +53,7 @@ Key = first cell of the row up to its first ` (`.
 | Daywrecker drop rate | none:needs a daywrecker fired; plan has no input |
 | Daywrecker AI defence | none:default off; needs a daywrecker attack |
 | ChargeGun salvo crash guard | none:needs a modded chargegun ODF with an empty salvo stage; none in the plan |
+| MultGMission spawn path guard | none:needs a multG* map without a teamNa path in a network game; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
 | Launcher salvo and shot variance | none:needs a modded launcher ODF firing; none in the plan |
 | Howitzer attack approach | none:default off; needs a howitzer attack order |
@@ -80,6 +81,9 @@ Key = first cell of the row up to its first ` (`.
 | Campaign Manifest ID | assert:patch-status |
 | Map Description Bounds Guard | assert:patch-status |
 | Custom Planet Video Playback | assert:patch-status |
+| MultG Team Path Find Init | assert:patch-status |
+| MultG Team Path Find Respawn | assert:patch-status |
+| MultG Team Path Find Reset | assert:patch-status |
 | P2P Reliable Send Backlog | assert:patch-status |
 | Sync Join Default On | assert:patch-status |
 | P2P Reliable First Retry | assert:patch-status |
