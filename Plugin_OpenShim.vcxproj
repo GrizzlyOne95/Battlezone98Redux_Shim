@@ -128,6 +128,7 @@
     <ClCompile Include="src\engine\hook_engine.cpp" />
     <ClCompile Include="src\engine\native_ui.cpp" />
     <ClCompile Include="src\engine\shell_screens.cpp" />
+    <ClCompile Include="src\engine\ia_launch.cpp" />
     <ClCompile Include="src\engine\ogre_runtime.cpp" />
     <ClCompile Include="src\engine\openshim_assets.cpp" />
     <ClCompile Include="src\engine\openshim_assets_platform.cpp" />
@@ -287,6 +288,7 @@
     <ClCompile Include="src\patches\des_reader.cpp" />
     <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
+    <ClCompile Include="src\patches\skirmish_screen.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
     <ClCompile Include="src\patches\tro_campaign_ui.cpp" />
     <ClCompile Include="src\patches\cloak_sound.cpp" />
@@ -674,6 +676,7 @@
     <ClInclude Include="include\fp_trap_log.h" />
     <ClInclude Include="include\fp_trap_log_policy.h" />
     <ClInclude Include="include\fp_trap_recovery.h" />
+    <ClInclude Include="include\ia_launch.h" />
     <ClInclude Include="include\mode_stress_driver.h" />
     <ClInclude Include="include\mode_stress_plan.h" />
     <ClInclude Include="include\music_single_fill.h" />

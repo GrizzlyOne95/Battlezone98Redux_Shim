@@ -2269,6 +2269,10 @@ PlayerShip =
 ; Accepted: aip, units, full. Default: units.
 AiMode = units
 
+; Last map picked on the Skirmish screen (without .bzn). Written by its LAUNCH button.
+; Accepted: multst01 .. multst35 (the stock strategy maps). Default: multst01.
+LastMap = multst01
+
 [QuickSave]
 
 ; SaveKey (default Ctrl+Home) saves the running single-player mission to

@@ -56,6 +56,7 @@
 #include "bzr_string.h"
 #include "game_state.h"
 #include "hook_engine.h"
+#include "ia_launch.h"
 #include "lan_no_auth.h"
 #include "lan_session.h"
 #include "mode_stress_plan.h"
@@ -225,7 +226,7 @@ namespace BZROpenShim
                 { "ModeStressCampaignLaunch", &g_GuardCampaignLaunch },
             };
             return HookEngine::BindEngineRows("Mode stress driver", rows) &&
-                   Hooks::QueuedLoadNameBufferAddr() != 0;
+                   Hooks::QueuedLoadNameBufferAddr() != 0 && IaLaunch::Available();
         }
 
         bool BindMpRows()
@@ -328,39 +329,6 @@ namespace BZROpenShim
             return now - g_MenuSinceMs >= kMenuSettleMs;
         }
 
-        bool SetCampaign(const char* campaign)
-        {
-            BzrString text = {};
-            __try
-            {
-                g_BzrFn_BzrStringCtorFromCStr(&text, campaign);
-                g_BzrFn_LoadScreenClearSelection(&text);  // 0x00482860: assign 0x0094FEE0
-                g_BzrFn_BzrStringDtor(&text);
-                return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
-
-        bool CallLaunch(void* wrapper)
-        {
-            __try
-            {
-                g_BzrFn_SetShellState(Hooks::kBzrRunStateStarted);
-                *reinterpret_cast<volatile uint32_t*>(g_ScreenTypeAddr) = 0;
-                g_BzrFn_UiDialogSetEnabled(wrapper, 0);
-                g_BzrFn_LoadScreenPrep();
-                g_BzrFn_UiDialogAdvance(wrapper, kScreenRequestLoading);
-                return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
-
         bool CallLeave(void* wrapperOrNull)
         {
             __try
@@ -384,21 +352,6 @@ namespace BZROpenShim
             {
                 reinterpret_cast<FnMainExitButton>(static_cast<uintptr_t>(g_MainExitButtonAddr))(screen);
                 return true;
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                return false;
-            }
-        }
-
-        bool WriteQueuedName(const char* bzn)
-        {
-            auto* queued = reinterpret_cast<char*>(Hooks::QueuedLoadNameBufferAddr());
-            if (!queued)
-                return false;
-            __try
-            {
-                return strncpy_s(queued, Hooks::kQueuedLoadNameBufferLen, bzn, _TRUNCATE) == 0;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -641,10 +594,18 @@ namespace BZROpenShim
             { "row0", "OpenShimDatabase_Row0", UiProbeKind::Hit, 0, false },
             { "back", "OpenShimDatabase_Back", UiProbeKind::Click, kUiOpenedScreen, false },
         };
+        const UiControl kSkirmishControls[] = {
+            { "button", "OpenShimSkirmish_Button", UiProbeKind::Click, ShellScreens::kSkirmishScreenId, false },
+            { "prev0", "OpenShimSkirmish_Prev0", UiProbeKind::Hit, 0, false },
+            { "next6", "OpenShimSkirmish_Next6", UiProbeKind::Hit, 0, false },
+            { "launch", "OpenShimSkirmish_Launch", UiProbeKind::Hit, 0, false },
+            { "back", "OpenShimSkirmish_Back", UiProbeKind::Click, kUiOpenedScreen, false },
+        };
         const UiScreen kUiScreens[] = {
             { "campaign_reset", &Hooks::CampaignResetStressScreen, kCampaignResetControls,
               std::size(kCampaignResetControls) },
             { "database", &Hooks::DatabaseStressScreen, kDatabaseControls, std::size(kDatabaseControls) },
+            { "skirmish", &Hooks::SkirmishStressScreen, kSkirmishControls, std::size(kSkirmishControls) },
         };
         constexpr size_t kUiMaxControls = 8;  // recorder slots; checked at plan load
 
@@ -1023,14 +984,14 @@ namespace BZROpenShim
         // --- Step actions -----------------------------------------------------
         void Launch(const Step& step, const Snapshot& s)
         {
-            if (!WriteQueuedName(step.arg.c_str()))
+            if (!IaLaunch::WriteQueuedName(step.arg.c_str()))
                 return Fail("launch: queued name write failed", s);
             const char* campaign = nullptr;
             if (step.kind == StepKind::InstantAction)
                 campaign = "instant_action";  // FUN_00789b00 sets this literal
             else if (!step.campaign.empty())
                 campaign = step.campaign.c_str();
-            if (campaign && !SetCampaign(campaign))
+            if (campaign && !IaLaunch::SetCampaign(campaign))
                 return Fail("launch: campaign set faulted", s);
             if (step.kind == StepKind::Mission)
             {
@@ -1039,7 +1000,7 @@ namespace BZROpenShim
             }
             if (UiPerf::IsEnabled())
                 UiPerf::NotifyShellRequest(kScreenRequestLoading);
-            if (!CallLaunch(s.wrapper))
+            if (!IaLaunch::CallLaunch(s.wrapper))
                 return Fail("launch: engine call faulted", s);
             LogStep("launched", s);
             SetPhase(Phase::WaitReady);
@@ -1782,13 +1743,13 @@ namespace BZROpenShim
             return why = "a mission is running", false;
         if (!s.wrapper || !s.screen || !s.screenOwnedByWrapper)
             return why = "no shell screen is up", false;
-        if (!bzn || !WriteQueuedName(bzn))
+        if (!bzn || !IaLaunch::WriteQueuedName(bzn))
             return why = "queued name write failed", false;
-        if (!SetCampaign("instant_action"))  // FUN_00789b00 sets this literal
+        if (!IaLaunch::SetCampaign("instant_action"))  // FUN_00789b00 sets this literal
             return why = "campaign set faulted", false;
         if (UiPerf::IsEnabled())
             UiPerf::NotifyShellRequest(kScreenRequestLoading);
-        if (!CallLaunch(s.wrapper))
+        if (!IaLaunch::CallLaunch(s.wrapper))
             return why = "engine launch call faulted", false;
         LogShimA(LogLevel::Info, kComponent, "[MODESTRESS] shell launch of %s requested (screen type %u)", bzn,
                  s.screenType);

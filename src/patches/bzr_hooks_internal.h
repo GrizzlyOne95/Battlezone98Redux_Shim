@@ -1839,8 +1839,11 @@ namespace BZROpenShim
         // Mode stress ui step: the Single Player screen id while the DATABASE
         // button is installed, else 0 with `why` set.
         uint32_t DatabaseStressScreen(const char*& why);
+        uint32_t SkirmishStressScreen(const char*& why);  // skirmish_screen.cpp
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
+        // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).
+        void InstallSkirmishScreenIfPossible();
         // Mode stress ui step: the first stock campaign screen id that gets the
         // RESET PROGRESS button (installed and the campaign has progress), or 0
         // with `why` set. Reads progress only.

@@ -1014,5 +1014,21 @@ openshim_ui:rts_range_label_artillery~ARTILLERY RANGE~~~~~~
 openshim_ui:rts_range_label_weapon~WEAPON RANGE~~~~~~
 openshim_ui:rts_range_label_radar~RADAR RANGE~~~~~~
 openshim_ui:rts_range_label_mine~MINE TRIGGER~~~~~~
+openshim_ui:skirmish_plan_unused~(not used)~~~~~~
+openshim_ui:skirmish_ship_default~Map default~~~~~~
+openshim_ui:skirmish_off~Skirmish is off: set [Skirmish] Enabled = 1 and restart~~~~~~
+openshim_ui:skirmish_sp_only~Skirmish is single player only.~~~~~~
+openshim_ui:skirmish_write_failed~Could not save openshim.ini.~~~~~~
+openshim_ui:skirmish_row_map~Map~~~~~~
+openshim_ui:skirmish_row_player~Your faction~~~~~~
+openshim_ui:skirmish_row_ai~AI faction~~~~~~
+openshim_ui:skirmish_row_mode~AI mode~~~~~~
+openshim_ui:skirmish_row_plan~AI plan~~~~~~
+openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
+openshim_ui:skirmish_row_ship~Starting ship~~~~~~
+openshim_ui:skirmish_title~SKIRMISH~~~~~~
+openshim_ui:skirmish_note~aiCore modes need Campaign Reimagined; without it the AIP runs.~~~~~~
+openshim_ui:skirmish_launch~LAUNCH~~~~~~
+openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~
 openshim_ui:unit_loadouts_more~More~~~~~~
