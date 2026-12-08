@@ -26,7 +26,7 @@ declare -A MAPS=(
   [io]="misn10 misn11 misns3 misns4"
   [europa]="misn12 misn13 chmisn07"
   [titan]="misn14 misn15 misn16 misn15b misn16b misns5 misns6 misns7 misns8"
-  [achilles]="misn17 misn18"
+  [achilles]="misn17 misn18 demo01"
 )
 for w in ${@:-moon mars venus io europa titan achilles ganymede elysium}; do
   args=()

@@ -39,6 +39,8 @@ static const char* const kShimSettingsActionValues[] = { "Reset", "Confirm?" };
 // Non-destructive action: runs on the first click, so it is never armed;
 // index 1 shows while it is running.
 static const char* const kShimSettingsBuildValues[] = { "Build", "Building..." };
+// Non-destructive action that leaves the screen: index 1 is never shown.
+static const char* const kShimSettingsRunValues[] = { "Run", "Starting..." };
 static const char* const kShimSettingsOnOffLabels[] = { "On", "Off" };
 // For keys that DISABLE a feature when 1: On writes 0.
 static const char* const kShimSettingsInvertedOnOffValues[] = { "0", "1" };
@@ -1459,6 +1461,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Pack the logs, settings and newest crash dump into one zip in the logs folder. They "
       "can hold player names and addresses, so send it privately. Built in the background; "
       "named here when ready." },
+    // Action row: launches the benchmark map. Same null section/key contract.
+    { "Run Benchmark", nullptr, nullptr, nullptr, 0,
+      kShimSettingsRunValues, kShimSettingsRunValues, 2, 0,
+      ShimSettingApplyGroup::RunBenchmark,
+      "Play the Battlezone benchmark: an AI battle with set camera shots, about three and a half minutes. "
+      "Uses Campaign Reimagined's dressed Achilles map when installed, otherwise the stock one. "
+      "The average frame rate shows on the Mission Completed screen." },
     { "Crash Dumps", "Diagnostics", "CrashMinidumps", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,

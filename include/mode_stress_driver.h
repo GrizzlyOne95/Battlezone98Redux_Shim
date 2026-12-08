@@ -10,6 +10,8 @@
 // reverse_engineering/Run-BZRModeStress.ps1 parses. Keep the line formats
 // exact (Docs/RELEASE_QUALIFICATION.md, "Mode-transition stress").
 
+#include <string>
+
 namespace BZROpenShim
 {
     // Reads OPENSHIM_MODE_STRESS_PLAN and parses the plan. No-op when unset.
@@ -21,4 +23,10 @@ namespace BZROpenShim
 
     // Stops driving; logs when the plan did not finish.
     void ShutdownModeStressDriver();
+
+    // Launches a single-player map (e.g. "demo01.bzn") from any shell screen
+    // through the same stock Instant Action sequence the driver replays. Binds
+    // its engine rows on first use; fails closed (why filled) when they don't
+    // bind, a mission is running or no shell screen is up. Main thread only.
+    bool LaunchMapFromShell(const char* bzn, std::string& why);
 }

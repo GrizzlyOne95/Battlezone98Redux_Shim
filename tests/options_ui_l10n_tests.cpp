@@ -34,7 +34,7 @@ namespace Registry
         Headlights, PilotFlashlight, AutoSave, HudFeedback, HudPalette, ContextualHud,
         BzrNetRoute, RenderProfile, LiveEngineToggle, ReadOnNextUse, RestartRequired,
         SteamLauncher,
-        CareerStatsReset, ResetToStock, TroubleshootingBundle,
+        CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
     };
 
 #include "../src/patches/bzr_options_registry.inc"
