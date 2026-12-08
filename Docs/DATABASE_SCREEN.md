@@ -173,7 +173,9 @@ callers are non-scrolling text blocks and are untouched.
 
 ## 3D unit preview
 
-Unit entries show their model spinning in the 260x260 square. It is the
+Unit entries show their model spinning in the 260x260 square. The code
+lives in `src/patches/vehicle_preview.cpp` (shared with the Skirmish
+screen's ship picker). It is the
 stock MP vehicle picker's preview, reused: a `cUI_VehiclePreviewWindow`
 showing the 512x512 `SniperTex` render texture, a viewport on it in
 RenderGlobals +0x24, and the picker's model build into the game's one
@@ -281,9 +283,9 @@ counts), an override merge, content parse errors, and `could not read
 example a record over the 1 MB cap; the buffer is sized from the reported
 size).
 
-`[DATABASE] preview ...` lines (change-only): `ready on <render target
+`[VEHPREVIEW] ...` lines (change-only; shared with the Skirmish screen): `ready on <render target
 class>`, `shows <stem> (build N ms)`, `fit <stem>: distance D (stock S),
-node y Y`, `declined: <reason>`, `off: <reason>`. One `preview closed:
+node y Y`, `declined: <reason>`, `off: <reason>`. One `closed:
 builds=N ... node/entity/light ... private N KB` line per screen close, for
 leak checks.
 
@@ -345,14 +347,14 @@ mod that ships an `oshdb.cfg`.
     on a highlighted row selects it (the quad takes no click).
 17. Loading-screen picture (select avfigh): it sits letterboxed inside the
     260x260 square with no stretch; note the real aspect if 16:9 is wrong.
-18. 3D preview (`[DATABASE] preview ready on <class>`): each unit with a
+18. 3D preview (`[VEHPREVIEW] ready on <class>`): each unit with a
     mesh spins inside the painted 260x260 square, never clipped, not tiny;
     log `shows <stem>` and `fit <stem>`. Walker, recycler, factory, turret.
 19. Briefings tab and an entry without a mesh: the model goes and the
     picture (or empty square) shows. Clicking list rows while a model shows
     selects them.
 20. Switch units 30 times and open/close the screen 5 times: every
-    `preview closed` line shows node/entity/light 0x00000000 and private KB
+    `[VEHPREVIEW] closed:` line shows node/entity/light 0x00000000 and private KB
     stays flat after the first loads.
 21. After closing the screen, play an Instant Action mission: the sun light
     is there and the sniper scope (key 0xBB on default binds) shows its view.

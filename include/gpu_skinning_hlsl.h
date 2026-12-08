@@ -76,7 +76,21 @@ namespace BZROpenShim
         // skinned entry, or already uses TEXCOORD15.
         SkinnedSourceResult MakeInstancedSkinnedVertexSource(
             const std::string& skinnedSource,
-            int maxBones);
+            int maxBones,
+            bool emitWorldToLocal = false);
+
+        // With emitWorldToLocal, the instanced twin also writes the inverse of
+        // the instance's bone-0 world matrix (the matrix Ogre's per-object
+        // world auto constants use under hardware skinning) as three affine
+        // rows, first among the entry's outputs, for a pixel shader built with
+        // kInstancedViewToLocalDefine. Refuses when the source already names
+        // one of these TEXCOORDs.
+        constexpr const char* kWorldToLocalOutput = "osGpuInstWorldToLocal";
+        // Define the Enhanced base pixel shader keys its per-instance
+        // surfaceViewToLocal on (openshim_enhanced_base-sm4.hlsl).
+        constexpr const char* kInstancedViewToLocalDefine = "OSE_INSTANCED_VIEW_TO_LOCAL";
+        // Its uniform there: inverse_view_matrix, composed with the rows above.
+        constexpr const char* kInstancedInverseViewUniform = "osSurfaceInverseView";
 
         // FNV-1a over the text, for program names: Ogre's microcode cache is
         // keyed by program name, so a name must change when its source does.

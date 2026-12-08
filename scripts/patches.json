@@ -10129,16 +10129,6 @@
       "expected_original": "70 95 67 00"
     },
     {
-      "name": "Lobby BZRNET Integration HOST",
-      "fallback": "0x00743C05",
-      "expected_original": "8D 85 00 FF FF"
-    },
-    {
-      "name": "Lobby BZRNET Integration CLIENT",
-      "fallback": "0x0073E71C",
-      "expected_original": "C6 45 FC 07 8D"
-    },
-    {
       "name": "Custom Command /help Handler",
       "fallback": "0x0062480B",
       "expected_original": "68 3C D5 88 00"
@@ -10433,14 +10423,6 @@
     {
       "name": "RetAddr_VehicleListModFix4",
       "address": "0x00798BE6"
-    },
-    {
-      "name": "RetAddr_BzrnetHost",
-      "address": "0x00743C30"
-    },
-    {
-      "name": "RetAddr_BzrnetClient",
-      "address": "0x0073E748"
     },
     {
       "name": "RetAddr_CommandHelpHandled",

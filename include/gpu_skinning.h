@@ -43,6 +43,10 @@ namespace BZROpenShim
     {
         uint16_t depth = 0xFFFF;
         bool count = true;
+        // The twin's fragment program reads local-damage marks (Renderable
+        // custom parameters 1400..1410): a member that has them set draws
+        // singly, since one instanced draw carries only the leader's.
+        bool singleIfMarked = false;
     };
     // The instanced twin of a skinned clone's pass (render thread), or null.
     void* GpuSkinningInstancedTwinPass(const void* pass, GpuSkinningTwinLights* lights);
