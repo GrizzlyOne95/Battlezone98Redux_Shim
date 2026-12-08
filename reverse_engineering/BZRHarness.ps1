@@ -991,7 +991,9 @@ function Restore-BZROgreConfig {
         [AllowNull()][string]$Original
     )
 
-    if ($null -eq $Original) { return }
+    # [string] binds a missing or $null -Original as "", so test for empty: writing ""
+    # would blank the user's ogre.cfg (seen 2026-12-08 on the Steam install).
+    if ([string]::IsNullOrEmpty($Original)) { return }
     $ogreConfig = Join-Path $GameRoot 'ogre.cfg'
     try {
         [System.IO.File]::WriteAllText($ogreConfig, $Original)
