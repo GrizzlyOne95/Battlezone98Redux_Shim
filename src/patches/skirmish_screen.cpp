@@ -1,7 +1,7 @@
 // skirmish_screen.cpp
 // BZR Open Shim - the Skirmish setup screen (issue #1227, phase 1).
 //
-// A SKIRMISH button on the stock Single Player screen opens a screen with one
+// A SKIRMISH button on the stock Instant Action screen opens a screen with one
 // row per setting (map, factions, AI mode, AI plan, start scrap, starting
 // ship), each cycled with < / > buttons. LAUNCH writes the picks to the
 // [Skirmish] section of openshim.ini, tells the native skirmish to re-read
@@ -38,14 +38,18 @@ namespace BZROpenShim
         {
             namespace Shell = ShellScreens;
 
-            constexpr uint32_t kSinglePlayerScreenId = 2;
-            constexpr char kSinglePlayerRtti[] = ".?AVcUI_SinglePlayer@@";
-            constexpr size_t kSpMiddleOverlay = 0x14C;  // as database_screen.cpp
-            constexpr size_t kSpTrainingPrompt = 0x17C;
+            // Stock Instant Action screen (shell type 0x1B, cUI_InstantAction, built by
+            // FUN_00789c20). Its Middle_Overlay (0,0,1440,1080, flags 0x60) is stored at
+            // +0x148 (`param_1[0x52] = local_30` after the "Middle_Overlay" ctor); +0x14C
+            // is its Launch button. The RTTI name is checked on the live object.
+            constexpr uint32_t kInstantActionScreenId = 0x1B;
+            constexpr char kInstantActionRtti[] = ".?AVcUI_InstantAction@@";
+            constexpr size_t kIaMiddleOverlay = 0x148;
 
-            // SKIRMISH button on Single Player: 369x68 stock skin, top centre
-            // under the DATABASE button (y 4..72), above the posters video.
-            const Shell::Rect kButtonRect{ 535.5f, 76.0f, 369.0f, 68.0f };
+            // SKIRMISH button on Instant Action: top centre, between the corner Back and
+            // Launch buttons (342 wide each), where DATABASE sits on Single Player. The
+            // screen's own widgets start at y 124 (Select title).
+            const Shell::Rect kButtonRect{ 535.5f, 4.0f, 369.0f, 68.0f };
 
             // ---- screen layout (1440x1080 design space) ----
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
@@ -59,6 +63,10 @@ namespace BZROpenShim
             constexpr float kPrevX = 630.0f, kArrowW = 56.0f;
             constexpr float kValueX = 696.0f, kValueW = 330.0f;
             constexpr float kNextX = 1036.0f;
+            // Buttons on this screen: the stock tab skin the Database screen uses. The
+            // to-main-menu skin neither draws nor takes clicks on a custom screen.
+            const Shell::ButtonSkin kScreenSkin{ "MultiplayerModeButton_off.png", "MultiplayerModeButton_over.png",
+                                                 "MultiplayerModeButton_on.png" };
 
             struct Faction
             {
@@ -141,7 +149,7 @@ namespace BZROpenShim
                 void* status = nullptr;
             };
             State g_State;
-            void* g_SpScreen = nullptr;
+            void* g_IaScreen = nullptr;
             bool g_Active = false;
             bool g_GaveUp = false;
             bool g_Launching = false;  // one LAUNCH per screen
@@ -152,20 +160,6 @@ namespace BZROpenShim
                 __try
                 {
                     out = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(object) + offset);
-                    return true;
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    return false;
-                }
-            }
-
-            bool ReadByteSeh(const void* object, size_t offset, uint8_t& out)
-            {
-                out = 0;
-                __try
-                {
-                    out = *(static_cast<const uint8_t*>(object) + offset);
                     return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -408,12 +402,12 @@ namespace BZROpenShim
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Label%d", R);
                 Shell::AddLabel(panel, panel, name, { kLabelX, y, kLabelW, kRowH }, RowLabel(R));
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Prev%d", R);
-                Shell::AddButton(panel, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", Shell::kSkinToMainMenu, 1.0f,
+                Shell::AddButton(panel, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", kScreenSkin, 1.0f,
                                  0.0f, &OnPrev<R>);
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Value%d", R);
                 g_State.values[R] = Shell::AddLabel(panel, panel, name, { kValueX, y, kValueW, kRowH }, "");
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Next%d", R);
-                Shell::AddButton(panel, panel, name, { kNextX, y, kArrowW, kRowH }, ">", Shell::kSkinToMainMenu, 1.0f,
+                Shell::AddButton(panel, panel, name, { kNextX, y, kArrowW, kRowH }, ">", kScreenSkin, 1.0f,
                                  0.0f, &OnNext<R>);
             }
 
@@ -441,7 +435,7 @@ namespace BZROpenShim
                 Shell::AddLabel(panel, panel, "OpenShimSkirmish_Note", { kLabelX, below, 820.0f, 36.0f },
                                 ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined; without it the AIP runs."));
                 Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", { 535.5f, below + 50.0f, 369.0f, 68.0f },
-                                 ShimText("openshim_ui:skirmish_launch", "LAUNCH"), Shell::kSkinToMainMenu, 1.0f,
+                                 ShimText("openshim_ui:skirmish_launch", "LAUNCH"), kScreenSkin, 1.0f,
                                  0.0f, &OnLaunchClicked);
                 g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status",
                                                  { kLabelX, below + 126.0f, 820.0f, 36.0f }, "");
@@ -459,32 +453,30 @@ namespace BZROpenShim
                 g_State = State();
             }
 
-            // ---- Single Player button ----
+            // ---- Instant Action button ----
 
             void __cdecl OnSkirmishButtonClicked()
             {
-                if (!g_SpScreen || !Shell::RequestScreen(g_SpScreen, Shell::kSkirmishScreenId))
+                Log(L"[SKIRMISHUI] SKIRMISH clicked\n");
+                if (!g_IaScreen || !Shell::RequestScreen(g_IaScreen, Shell::kSkirmishScreenId))
                     Log(L"[SKIRMISHUI] could not request the Skirmish screen\n");
             }
 
-            void OnSinglePlayerBuilt(void* screen)
+            void OnInstantActionBuilt(void* screen)
             {
                 if (!g_Active || !screen || EnvFlagEnabled("OPENSHIM_DISABLE_SKIRMISH"))
                     return;
                 void* vtable = nullptr;
                 if (!ReadPointerSeh(screen, 0, vtable) ||
-                    !VtableTypeNameMatches(reinterpret_cast<uintptr_t>(vtable), kSinglePlayerRtti))
+                    !VtableTypeNameMatches(reinterpret_cast<uintptr_t>(vtable), kInstantActionRtti))
                 {
-                    Log(L"[SKIRMISHUI] stock screen 2 is not cUI_SinglePlayer; no button\n");
+                    Log(L"[SKIRMISHUI] stock screen 0x1B is not cUI_InstantAction; no button\n");
                     return;
                 }
-                uint8_t trainingPrompt = 0;
-                if (!ReadByteSeh(screen, kSpTrainingPrompt, trainingPrompt) || trainingPrompt != 0)
-                    return;  // the screen builds none of its normal widgets
                 void* middle = nullptr;
-                if (!ReadPointerSeh(screen, kSpMiddleOverlay, middle) || !middle)
+                if (!ReadPointerSeh(screen, kIaMiddleOverlay, middle) || !middle)
                     return;
-                g_SpScreen = screen;
+                g_IaScreen = screen;
                 if (!Shell::AddButton(middle, middle, "OpenShimSkirmish_Button", kButtonRect,
                                       ShimText("openshim_ui:skirmish_button", "SKIRMISH"), Shell::kSkinToMainMenu,
                                       1.0f, 0.0f, &OnSkirmishButtonClicked))
@@ -496,7 +488,7 @@ namespace BZROpenShim
         uint32_t SkirmishStressScreen(const char*& why)
         {
             why = g_Active ? nullptr : "the Skirmish screen is not installed";
-            return why ? 0 : kSinglePlayerScreenId;
+            return why ? 0 : kInstantActionScreenId;
         }
 
         void InstallSkirmishScreenIfPossible()
@@ -515,14 +507,14 @@ namespace BZROpenShim
                 return;
             }
             g_Active = true;
-            if (!Shell::ObserveStockScreen(kSinglePlayerScreenId, &OnSinglePlayerBuilt))
+            if (!Shell::ObserveStockScreen(kInstantActionScreenId, &OnInstantActionBuilt))
             {
                 g_Active = false;
                 Log(L"[SKIRMISHUI] shell screen factory unavailable; off\n");
                 return;
             }
             g_GaveUp = false;
-            Log(L"[SKIRMISHUI] installed (Single Player button, shell screen 0x%X)\n", Shell::kSkirmishScreenId);
+            Log(L"[SKIRMISHUI] installed (Instant Action button, shell screen 0x%X)\n", Shell::kSkirmishScreenId);
         }
     }
 }
