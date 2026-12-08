@@ -11,6 +11,7 @@
 #include <Windows.h>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -84,7 +85,7 @@ namespace BZROpenShim
                 int startScrap = 40;
                 char playerRecycler[16] = "avrecy";
                 char aiRecycler[16] = "svrecy";
-                char aiPlan[16] = "inst01.aip";
+                char aiPlan[16] = "auto";
                 // Empty: keep the craft the map gives the player.
                 char playerShip[16] = "";
                 // [Skirmish] AiMode: who runs the AI team. aip = native plan only;
@@ -162,7 +163,7 @@ namespace BZROpenShim
                 g_Config.startScrap = (scrap >= 0 && scrap <= 1000) ? scrap : 40;
                 ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
                 ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
-                ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
+                ReadString(ini.c_str(), "AiPlan", "auto", g_Config.aiPlan);
                 ReadString(ini.c_str(), "PlayerShip", "", g_Config.playerShip);
                 char mode[16] = {};
                 ReadString(ini.c_str(), "AiMode", "units", mode);
@@ -181,6 +182,25 @@ namespace BZROpenShim
                 if (g_Config.aiMode != Config::AiMode::Full)
                     return true;
                 return !Hooks::AreSkirmishScriptsServed();
+            }
+
+            // AiPlan "auto" (or the old default inst01.aip, which builds CCA
+            // units only): the AI Recycler's faction plan, skirm_<xx>.aip,
+            // when this DLL serves them; inst01.aip otherwise. Any other
+            // value is the player's own plan.
+            const char* ResolvedPlan()
+            {
+                static char plan[16];
+                const char* configured = g_Config.aiPlan;
+                if (configured[0] && _stricmp(configured, "auto") != 0 && _stricmp(configured, "inst01.aip") != 0)
+                    return configured;
+                const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(g_Config.aiRecycler[0])));
+                const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(g_Config.aiRecycler[1])));
+                const bool known = b == 'v' && (a == 'a' || a == 's' || a == 'c' || a == 'b');
+                if (!known || !Hooks::AreSkirmishAipsServed())
+                    return "inst01.aip";
+                sprintf_s(plan, "skirm_%c%c.aip", a, b);
+                return plan;
             }
 
             const char* AiModeName()
@@ -922,7 +942,7 @@ namespace BZROpenShim
                     {
                         g_Phase = Phase::WaitWorld;
                         LogShimA(LogLevel::Info, kComponent, "strategy map in single player: skirmish armed (team %d, plan %s)",
-                                 g_Config.aiTeam, g_Config.aiPlan);
+                                 g_Config.aiTeam, ResolvedPlan());
                     }
                 }
                 if (!mission)
@@ -948,8 +968,8 @@ namespace BZROpenShim
                         g_PlanSet = true;
                         if (UsePlan())
                         {
-                            const bool ok = SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
-                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", g_Config.aiPlan,
+                            const bool ok = SafeSetAip(ResolvedPlan(), g_Config.aiTeam);
+                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", ResolvedPlan(),
                                      g_Config.aiTeam, ok ? "called" : "faulted", AiModeName());
                         }
                         else
@@ -968,9 +988,9 @@ namespace BZROpenShim
                         const bool usePlan = UsePlan();
                         const bool ok = SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
                                         SafeSetPilot(g_Config.aiTeam, kStartPilots) &&
-                                        (!usePlan || SafeSetAip(g_Config.aiPlan, g_Config.aiTeam));
+                                        (!usePlan || SafeSetAip(ResolvedPlan(), g_Config.aiTeam));
                         LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
-                                 g_Config.aiTeam, usePlan ? " and " : "", usePlan ? g_Config.aiPlan : "",
+                                 g_Config.aiTeam, usePlan ? " and " : "", usePlan ? ResolvedPlan() : "",
                                  ok ? "ok" : "faulted");
                     }
                     CheckEnd(now);
@@ -1094,7 +1114,7 @@ namespace BZROpenShim
             }
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d, AI mode %s",
-                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
                      g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 
@@ -1254,7 +1274,10 @@ namespace BZROpenShim
                 // mounted by stock and is left alone. Latch only once the
                 // mount is certain to run, so a latch never outlives a load
                 // whose map Lua went unfiltered.
-                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed())
+                // Only a map the Skirmish screen offers: a co-op or scripted
+                // mission's save must not lose its own Lua to the stub.
+                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed() ||
+                    !Hooks::IsSkirmishWorkshopMap(stem))
                     return;
                 uint8_t* resumeItem = FindMapItem(workshop, kWorkshopMpList, stem, folder);
                 if (!resumeItem || !folder[0] || *reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
@@ -1297,7 +1320,7 @@ namespace BZROpenShim
             g_Config.enabled = enabled;
             LogShimA(LogLevel::Info, kComponent, "config reloaded: player %s ship %s, team %d %s with %s, scrap %d, AI mode %s",
                      g_Config.playerRecycler, g_Config.playerShip[0] ? g_Config.playerShip : "map craft",
-                     g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
                      g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 

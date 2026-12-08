@@ -396,9 +396,11 @@ namespace BZROpenShim
                 for (int i = 0; i < kModeCount; ++i)
                     if (_stricmp(mode.c_str(), kModes[i].key) == 0)
                         s.mode = i;
-                s.plans.push_back("inst01.aip");
+                // "auto": the AI faction's own plan (skirm_<xx>.aip). The old
+                // default inst01.aip builds CCA units only, so it reads as auto.
+                s.plans.push_back("auto");
                 const std::string plan = IniString("AiPlan");
-                if (!plan.empty() && _stricmp(plan.c_str(), "inst01.aip") != 0)
+                if (!plan.empty() && _stricmp(plan.c_str(), "inst01.aip") != 0 && _stricmp(plan.c_str(), "auto") != 0)
                 {
                     s.plans.push_back(plan);
                     s.plan = 1;
@@ -459,8 +461,9 @@ namespace BZROpenShim
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowPlan:
-                    return PlanUsed() ? s.plans[s.plan]
-                                      : std::string(ShimText("openshim_ui:skirmish_plan_auto", "Automatic"));
+                    return PlanUsed() && s.plans[s.plan] != "auto"
+                               ? s.plans[s.plan]
+                               : std::string(ShimText("openshim_ui:skirmish_plan_auto", "Automatic"));
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -825,6 +828,17 @@ namespace BZROpenShim
         {
             why = g_Active ? nullptr : "the Skirmish screen is not installed";
             return why ? 0 : kInstantActionScreenId;
+        }
+
+        bool IsSkirmishWorkshopMap(const char* stem)
+        {
+            if (!stem || !stem[0])
+                return false;
+            BuildMapList();
+            for (const MapChoice& map : g_Maps)
+                if (!map.stock && _stricmp(map.stem.c_str(), stem) == 0)
+                    return true;
+            return false;
         }
 
         void InstallSkirmishScreenIfPossible()

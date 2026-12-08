@@ -19,5 +19,9 @@ namespace BZROpenShim
         // CR found, skirmish scripts on and the VFS hook installed: CR's
         // CRSkirmish.lua (aiCore) will run on an offline multst load.
         bool AreSkirmishScriptsServed();
+        // Skirmish on and the VFS hook installed (with or without CR): the
+        // per-faction build plans skirm_<av|sv|cv|bv>.aip, embedded in this
+        // DLL, are served on single-player loads.
+        bool AreSkirmishAipsServed();
     }
 }

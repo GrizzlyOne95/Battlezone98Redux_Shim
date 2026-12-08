@@ -811,6 +811,7 @@
     <ResourceCompile Include="dx11_enhanced_refraction.rc" />
     <ResourceCompile Include="options_ui_l10n.rc" />
     <ResourceCompile Include="database_content.rc" />
+    <ResourceCompile Include="skirmish_aip.rc" />
     <ResourceCompile Include="fracture_interior_textures.rc" />
     <ResourceCompile Include="launcher_proxy.rc">
       <AdditionalIncludeDirectories>$(SolutionDir)bin\$(Configuration);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

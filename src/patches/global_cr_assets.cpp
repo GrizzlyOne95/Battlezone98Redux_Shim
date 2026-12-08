@@ -50,6 +50,7 @@
 #include "patcher.h"
 #include "shim_log.h"
 #include "skirmish.h"
+#include "skirmish_aip_resources.h"
 
 #include <Windows.h>
 #include <intrin.h>
@@ -57,6 +58,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -372,8 +376,79 @@ namespace BZROpenShim
                 }
             }
 
+            // The skirmish build plans ship inside this DLL (skirmish_aip.rc).
+            // Written once per process to openshim\_generated\skirmish_aip,
+            // a folder of their own so nothing else there is ever served.
+            // Set only inside the call_once below, so readers that passed it see it complete.
+            std::string g_AipDirNarrow;
+            std::once_flag g_AipsOnce;
+
+            // A second client on the same install may be reading these: leave
+            // a file that already holds the same bytes untouched.
+            bool AipFileMatches(const fs::path& file, const void* data, DWORD size)
+            {
+                std::ifstream in(file, std::ios::binary);
+                if (!in)
+                    return false;
+                std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                return existing.size() == size && std::memcmp(existing.data(), data, size) == 0;
+            }
+
+            bool WriteSkirmishAipsOnce()
+            {
+                HMODULE module = nullptr;
+                if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                        reinterpret_cast<LPCSTR>(&g_AipDirNarrow), &module))
+                    return false;
+                try
+                {
+                    const fs::path dir = GetGameDirectory() / L"openshim" / L"_generated" / L"skirmish_aip";
+                    std::error_code ec;
+                    fs::create_directories(dir, ec);
+                    for (const SkirmishAipResource& aip : kSkirmishAipResources)
+                    {
+                        HRSRC res = FindResourceA(module, MAKEINTRESOURCEA(aip.id), RT_RCDATA);
+                        HGLOBAL loaded = res ? LoadResource(module, res) : nullptr;
+                        const void* data = loaded ? LockResource(loaded) : nullptr;
+                        const DWORD size = res ? SizeofResource(module, res) : 0;
+                        if (data && size && AipFileMatches(dir / aip.name, data, size))
+                            continue;
+                        std::ofstream out(dir / aip.name, std::ios::binary | std::ios::trunc);
+                        if (!data || size == 0 || !out.write(static_cast<const char*>(data), size))
+                        {
+                            LogShimA(LogLevel::Warn, kComponent, "skirmish plan %s not written", aip.name);
+                            return false;
+                        }
+                    }
+                    const std::string narrow = dir.string();
+                    if (narrow.size() >= kEnginePathLimit)
+                        return false;
+                    g_AipDirNarrow = narrow;
+                    LogShimA(LogLevel::Info, kComponent, "skirmish plans written to %s", narrow.c_str());
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
+            }
+
+            bool WriteSkirmishAips()
+            {
+                std::call_once(g_AipsOnce, [] { WriteSkirmishAipsOnce(); });
+                return !g_AipDirNarrow.empty();
+            }
+
             int __cdecl Detour_VfsRebuildIndex()
             {
+                // Skirmish build plans: single-player loads only, CR or not.
+                if (g_SkirmishScripts && !g_LastBuildWasMp && g_RegisterSource && WriteSkirmishAips())
+                {
+                    SetSuppressModSubfolderExpansion(true);
+                    g_RegisterSource(g_AipDirNarrow.c_str());
+                    SetSuppressModSubfolderExpansion(false);
+                }
+
                 g_InjectedCrSourceIndex = -1;
                 g_StubSourceIndex = -1;
                 g_MapLua.clear();
@@ -616,7 +691,10 @@ namespace BZROpenShim
                     else
                         LogShimA(LogLevel::Info, kComponent,
                                  "Skirmish: Campaign Reimagined not found; native AI only (no aiCore)");
-                    return;
+                    // Skirmish still needs the VFS hook for its build plans;
+                    // every CR channel stands down without a CR root.
+                    if (!skirmish)
+                        return;
                 }
 
                 InstallHooks();
@@ -643,6 +721,11 @@ namespace BZROpenShim
         bool AreSkirmishScriptsServed()
         {
             return g_SkirmishScripts && g_HooksInstalled && !g_CrRootNarrow.empty();
+        }
+
+        bool AreSkirmishAipsServed()
+        {
+            return g_SkirmishScripts && g_HooksInstalled && WriteSkirmishAips();
         }
     }
 }
