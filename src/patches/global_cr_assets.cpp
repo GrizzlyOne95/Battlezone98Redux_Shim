@@ -59,6 +59,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -377,17 +379,26 @@ namespace BZROpenShim
             // The skirmish build plans ship inside this DLL (skirmish_aip.rc).
             // Written once per process to openshim\_generated\skirmish_aip,
             // a folder of their own so nothing else there is ever served.
+            // Set only inside the call_once below, so readers that passed it see it complete.
             std::string g_AipDirNarrow;
-            bool g_AipsWritten = false;
+            std::once_flag g_AipsOnce;
 
-            bool WriteSkirmishAips()
+            // A second client on the same install may be reading these: leave
+            // a file that already holds the same bytes untouched.
+            bool AipFileMatches(const fs::path& file, const void* data, DWORD size)
             {
-                if (g_AipsWritten)
-                    return !g_AipDirNarrow.empty();
-                g_AipsWritten = true;
+                std::ifstream in(file, std::ios::binary);
+                if (!in)
+                    return false;
+                std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                return existing.size() == size && std::memcmp(existing.data(), data, size) == 0;
+            }
+
+            bool WriteSkirmishAipsOnce()
+            {
                 HMODULE module = nullptr;
                 if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                        reinterpret_cast<LPCSTR>(&g_AipsWritten), &module))
+                                        reinterpret_cast<LPCSTR>(&g_AipDirNarrow), &module))
                     return false;
                 try
                 {
@@ -400,6 +411,8 @@ namespace BZROpenShim
                         HGLOBAL loaded = res ? LoadResource(module, res) : nullptr;
                         const void* data = loaded ? LockResource(loaded) : nullptr;
                         const DWORD size = res ? SizeofResource(module, res) : 0;
+                        if (data && size && AipFileMatches(dir / aip.name, data, size))
+                            continue;
                         std::ofstream out(dir / aip.name, std::ios::binary | std::ios::trunc);
                         if (!data || size == 0 || !out.write(static_cast<const char*>(data), size))
                         {
@@ -418,6 +431,12 @@ namespace BZROpenShim
                 {
                     return false;
                 }
+            }
+
+            bool WriteSkirmishAips()
+            {
+                std::call_once(g_AipsOnce, [] { WriteSkirmishAipsOnce(); });
+                return !g_AipDirNarrow.empty();
             }
 
             int __cdecl Detour_VfsRebuildIndex()
