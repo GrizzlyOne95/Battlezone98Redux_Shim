@@ -2259,10 +2259,15 @@ AiPlan = inst01.aip
 ; Default: empty.
 PlayerShip =
 
-; With Campaign Reimagined installed, CR's aiCore also manages the AI team's
-; units (squads, special weapons) while the AIP builds. OpenShim serves CR's
-; multst*.lua scripts to the offline skirmish only; Enabled = 0 turns that off
-; too. Without CR the skirmish is native AIP only.
+; Who runs the AI team. Needs Campaign Reimagined for units/full: OpenShim
+; serves CR's multst*.lua scripts (CR's aiCore) to the offline skirmish only;
+; Enabled = 0 turns that off too. Without CR the skirmish is native AIP only.
+;   aip   = the AiPlan file only.
+;   units = AiPlan builds; aiCore manages the units (squads, special weapons).
+;   full  = no AiPlan; aiCore builds the base, outposts and defenses, chooses
+;           production and attacks. Without CR it falls back to AiPlan.
+; Accepted: aip, units, full. Default: units.
+AiMode = units
 
 [QuickSave]
 

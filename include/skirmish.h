@@ -18,5 +18,10 @@ namespace BZROpenShim
         void Tick();
         // frameStarted drain (RunDeferredSceneMutations): builds objects.
         void RunDeferred();
+        // Installed and bound: an offline multst load will be set up.
+        bool IsActive();
+        // Re-reads the [Skirmish] picks (recyclers, plan, ship, scrap, AI
+        // mode) from openshim.ini. For the Skirmish screen, before a launch.
+        void ReloadConfig();
     }
 }
