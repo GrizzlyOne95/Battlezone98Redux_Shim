@@ -6932,6 +6932,54 @@
       "identity": "Cannon::Simulate (FUN_0048efe0.c): slot gate [w+0xD0] == [w+0xB4], salvo [w+0xC4] = salvoCount [class+0x84], timer -= cycle [w+0xCC] / groupCount [w+0xB8], one-shot sound (0x1000) from [class+0x58] at salvo start, salvo shots every salvoDelay [class+0x88]. Cannon/Mortar/SniperGun vtable slot 6. Called directly by MachineGun cannon params on MachineGun weapons (MachineGun ctor 0x0050B8D0 chains the Cannon ctor 0x0048EDA0, which sets [w+0xCC])."
     },
     {
+      "name": "LauncherVtable",
+      "address": "0x0087B81C",
+      "kind": "data",
+      "identity": "RTTI .?AVLauncher@@ primary vtable (COL 0x008A86F0 at vtable-4). Slot 6 (+0x18, 0x0087B834) holds Launcher::Simulate 0x004F82D0 (byte read of the GOG 2.2.301 image 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "ImageLauncherVtable",
+      "address": "0x0087AF1C",
+      "kind": "data",
+      "identity": "RTTI .?AVImageLauncher@@ primary vtable (COL 0x008A8000). Slot 6 (+0x18, 0x0087AF34) holds the shared Launcher::Simulate 0x004F82D0 (Shadower; byte read 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "ThermalLauncherVtable",
+      "address": "0x00888684",
+      "kind": "data",
+      "identity": "RTTI .?AVThermalLauncher@@ primary vtable (COL 0x008AC2E8). Slot 6 (+0x18, 0x0088869C) holds the shared Launcher::Simulate 0x004F82D0 (Hornet; byte read 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "LauncherSimulate",
+      "address": "0x004F82D0",
+      "expected": "55 8B EC 81 EC 14 01 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Launcher::Simulate (FUN_004f82d0.c, disassembly 2026-12-08): clock [w+0xC0] += dt; fires on lock [w+0xE4] != 0, trigger byte [w+0xE0] clear, aim gate 0x00611840 and clock > 0: ammo (ecx = [w+0xD8], 0x00417C80) >= [class+0x34], fire sound [class+0x58] (0x1000), holder vtable+0x18(-[ordnance+0x4C]), muzzle 0x0081FE60(out, [w+0x10]+0x20, w+0x28), factory 0x00586FF0 (ecx = [w+0x0C], matrix, owner [w+0x18]), then 0x0056A490(round, GetObj 0x004DA060([w+0xE4])); clears lock/+0xC4/+0xD0, clock -= shotDelay [class+0x84]; clears trigger; RET 4. Slot 6 of the Launcher, ImageLauncher and ThermalLauncher vtables; reimplemented by Launcher salvo for opted-in ODFs."
+    },
+    {
+      "name": "WeaponAimGate",
+      "address": "0x00611840",
+      "expected": "55 8B EC 81 EC DC 00 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Weapon aim/clearance check FUN_00611840: __thiscall(weapon), no stack arguments, returns bool in AL (plain RET at 0x00611917/0x00611993). Called from Launcher::Simulate 0x004F833A (ecx = weapon, movzx edx,al), Cannon::Simulate and MachineGun::Simulate. Called by Launcher salvo."
+    },
+    {
+      "name": "CannonSpreadRotation",
+      "address": "0x0081ED60",
+      "expected": "55 8B EC 83 EC 54 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Rotation matrix builder FUN_0081ED60, __cdecl(Matrix* out, float pitch, float yaw), returns out; Cannon::Simulate 0x0048F4D5 pushes r1 * shotVariance, then r2 * shotVariance - shotPitch, then out, and cleans 0xC; the result R is applied as 0x0081FE60(out, R, muzzle). Called by Launcher salvo for shotVariance."
+    },
+    {
+      "name": "WeaponSpreadRandom",
+      "address": "0x004464C0",
+      "expected": "55 8B EC A1 34 67 94 00 83 C0 01 A3 34 67 94 00",
+      "identity": "Table random FUN_004464C0: __cdecl, no arguments, steps the byte index [0x00946734] and returns a float from the table at 0x02CC3BA0 in ST0. Cannon::Simulate calls it twice per round for the shotVariance spread (0x0048F472, 0x0048F49C). Called by Launcher salvo."
+    },
+    {
+      "name": "OrdnanceSetTarget",
+      "address": "0x0056A490",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 E8 F0 D0 F0 FF",
+      "identity": "Ordnance target setter FUN_0056A490: __thiscall(round, GameObject* target), RET 4; stores 0x00477590(target) (null-safe object -> handle) at [round+0xF0]. Launcher::Simulate 0x004F849F calls it with ecx = the factory result and the GetObj 0x004DA060 of the lock handle. Called by Launcher salvo."
+    },
+    {
       "name": "DayWreckerDistributedVtable",
       "address": "0x00878574",
       "kind": "data",

@@ -53,6 +53,7 @@ Key = first cell of the row up to its first ` (`.
 | Daywrecker AI defence | none:default off; needs a daywrecker attack |
 | ChargeGun salvo crash guard | none:needs a modded chargegun ODF with an empty salvo stage; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
+| Launcher salvo and shot variance | none:needs a modded launcher ODF firing; none in the plan |
 | Howitzer attack approach | none:default off; needs a howitzer attack order |
 | Sniper kill credit on local craft | none:needs a sniper kill; plan has no input |
 | Splinter payload kept local | none:needs a splinter weapon fired; plan has no input |
