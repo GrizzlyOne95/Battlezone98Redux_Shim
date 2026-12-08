@@ -989,9 +989,9 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "test kill armed for team %d (%s)", TestKillTeam(),
                          g_GetHandle && g_Damage ? "bound" : "NOT bound");
             }
-            if (g_Config.playerShip[0])
             {
-                // Bound only when a ship is configured; a failed bind keeps the
+                // Bound whether or not a ship is set now: the Skirmish screen
+                // can pick one later (ReloadConfig). A failed bind keeps the
                 // map's craft and leaves the rest of skirmish on.
                 uint32_t setAsUser = 0, removeObject = 0;
                 const HookEngine::EngineRow shipRows[] = {
@@ -1005,8 +1005,9 @@ namespace BZROpenShim
                     g_RemoveObject = reinterpret_cast<FnRemoveObject>(removeObject);
                     g_GetHandle = reinterpret_cast<FnGetHandle>(getHandle);
                 }
-                LogShimA(LogLevel::Info, kComponent, "player ship %s: swap %s", g_Config.playerShip,
-                         g_SetAsUser ? "bound" : "NOT bound (keeps the map craft)");
+                LogShimA(LogLevel::Info, kComponent, "player ship swap %s (ship now: %s)",
+                         g_SetAsUser ? "bound" : "NOT bound (keeps the map craft)",
+                         g_Config.playerShip[0] ? g_Config.playerShip : "map craft");
             }
             g_AiAddObjectClass = reinterpret_cast<FnAiAddObjectClass>(aiAddClass);
             g_OrigAiInitTail = reinterpret_cast<FnAiInitTail>(aiInitTail);
@@ -1024,6 +1025,25 @@ namespace BZROpenShim
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d, AI mode %s",
                      g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
+        }
+
+        bool IsActive()
+        {
+            return g_Bound;
+        }
+
+        void ReloadConfig()
+        {
+            if (!g_Bound)
+                return;
+            // Enabled and the bound rows stay as installed; the picks change.
+            const bool enabled = g_Config.enabled;
+            LoadConfig();
+            g_Config.enabled = enabled;
+            LogShimA(LogLevel::Info, kComponent, "config reloaded: player %s ship %s, team %d %s with %s, scrap %d, AI mode %s",
+                     g_Config.playerRecycler, g_Config.playerShip[0] ? g_Config.playerShip : "map craft",
+                     g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
                      g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 
