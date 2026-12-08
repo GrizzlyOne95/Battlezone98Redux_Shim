@@ -13,12 +13,15 @@
 #include <Windows.h>
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "des_reader.h"
+#include "global_cr_assets.h"
 #include "hook_engine.h"
 #include "ia_launch.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shell_screens.h"
 #include "skirmish.h"
+#include "vehicle_preview.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -51,20 +54,35 @@ namespace BZROpenShim
             // screen's own widgets start at y 124 (Select title).
             const Shell::Rect kButtonRect{ 535.5f, 4.0f, 369.0f, 68.0f };
 
-            // ---- screen layout (1440x1080 design space) ----
+            // ---- screen layout: SKIRMISH_LAYOUT in resources/ui/custom_widgets/mkscreens.py,
+            // which paints osh_skirmish_center.png (1440x1080 design space). Keep in step.
+            constexpr char kPanelTexture[] = "osh_skirmish_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
-            const Shell::Rect kFrameRect{ 280.0f, 220.0f, 880.0f, 700.0f };
+            const Shell::Rect kSettingsBox{ 168.0f, 228.0f, 600.0f, 600.0f };
+            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 244.0f };
+            const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
+            const Shell::Rect kShipBox{ 800.0f, 488.0f, 472.0f, 340.0f };
+            constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
+            constexpr float kRowX = 184.0f, kRowY = 288.0f, kRowPitch = 76.0f, kRowH = 56.0f;
+            constexpr float kLabelW = 236.0f, kArrowW = 56.0f, kValueW = 200.0f, kGap = 8.0f;
+            constexpr float kPrevX = kRowX + kLabelW + kGap;
+            constexpr float kValueX = kPrevX + kArrowW + kGap;
+            constexpr float kNextX = kValueX + kValueW + kGap;
+            constexpr float kTextInset = 12.0f;  // captions start inside their wells
+            constexpr float kTextTop = 16.0f;    // labels draw from the top: centre one line in a 56 slot
+            const Shell::Rect kNoteRect{ 184.0f, 752.0f, 568.0f, 56.0f };
+            const Shell::Rect kPreviewRect{ 928.0f, 540.0f, 216.0f, 216.0f };
+            const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
+            const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
+            const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
+            const Shell::Rect kLaunchRect{ 535.0f, 856.0f, 370.0f, 68.0f };
+            const Shell::Rect kStatusRect{ 280.0f, 936.0f, 880.0f, 40.0f };
             const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
             constexpr float kBackTextOffset = 28.0f;
-            constexpr float kRowY = 250.0f;
-            constexpr float kRowPitch = 66.0f;
-            constexpr float kRowH = 52.0f;
-            constexpr float kLabelX = 310.0f, kLabelW = 300.0f;
-            constexpr float kPrevX = 630.0f, kArrowW = 56.0f;
-            constexpr float kValueX = 696.0f, kValueW = 330.0f;
-            constexpr float kNextX = 1036.0f;
-            // Buttons on this screen: the stock tab skin the Database screen uses. The
-            // to-main-menu skin neither draws nor takes clicks on a custom screen.
+            // Over painted slots: flat hover / press fills only (database_screen.cpp kToolSkin).
+            const Shell::ButtonSkin kToolSkin{ nullptr, "osh_tool_hv.png", "osh_tool_ck.png" };
+            // Without the painted panel: the stock tab skin. The to-main-menu skin neither
+            // draws nor takes clicks on a custom screen.
             const Shell::ButtonSkin kScreenSkin{ "MultiplayerModeButton_off.png", "MultiplayerModeButton_over.png",
                                                  "MultiplayerModeButton_on.png" };
 
@@ -87,7 +105,7 @@ namespace BZROpenShim
                 const char* key;
                 const char* label;
             };
-            const Mode kModes[] = { { "aip", "AIP only" }, { "units", "AIP + aiCore units" }, { "full", "aiCore full" } };
+            const Mode kModes[] = { { "aip", "Basic" }, { "units", "Dynamic" }, { "full", "Advanced" } };
             constexpr int kModeCount = 3;
 
             const int kScraps[] = { 20, 40, 60, 100 };
@@ -147,6 +165,10 @@ namespace BZROpenShim
                 std::deque<Ship> extraShips;
                 void* values[RowCount] = {};
                 void* status = nullptr;
+                void* thumb = nullptr;
+                std::string thumbTexture;  // what `thumb` shows now
+                void* note = nullptr;
+                bool previewOpen = false;
             };
             State g_State;
             void* g_IaScreen = nullptr;
@@ -251,6 +273,23 @@ namespace BZROpenShim
                 }
             }
 
+            // aiCore runs only from Campaign Reimagined's scripts; without them
+            // every mode plays the build plan (Skirmish falls back on its own).
+            bool AiCoreAvailable() { return Hooks::AreSkirmishScriptsServed(); }
+            bool PlanUsed() { return g_State.mode != 2 || !AiCoreAvailable(); }
+
+            const char* ModeNote()
+            {
+                if (g_State.mode != 0 && !AiCoreAvailable())
+                    return ShimText("openshim_ui:skirmish_note_nocr", "Needs Campaign Reimagined: plan used.");
+                switch (g_State.mode)
+                {
+                case 0: return ShimText("openshim_ui:skirmish_note_basic", "Classic AI that follows its build plan.");
+                case 1: return ShimText("openshim_ui:skirmish_note_dynamic", "Plan builds the base; aiCore leads units.");
+                default: return ShimText("openshim_ui:skirmish_note_advanced", "aiCore builds, expands and attacks.");
+                }
+            }
+
             std::string ValueText(int row)
             {
                 const State& s = g_State;
@@ -261,8 +300,8 @@ namespace BZROpenShim
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowPlan:
-                    return s.mode == 2 ? std::string(ShimText("openshim_ui:skirmish_plan_unused", "(not used)"))
-                                       : s.plans[s.plan];
+                    return PlanUsed() ? s.plans[s.plan]
+                                      : std::string(ShimText("openshim_ui:skirmish_plan_auto", "Automatic"));
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -271,10 +310,45 @@ namespace BZROpenShim
                 return std::string();
             }
 
+            // The ship box: the 3D model of the picked ship, or nothing for the map's own.
+            void RefreshShip()
+            {
+                const State& s = g_State;
+                const bool picked = s.ship != 0;
+                if (!s.previewOpen)
+                    return;
+                if (!picked || !VehiclePreview::Show(VehiclePreview::MeshStemForOdf(s.ships[s.ship - 1]->odf)))
+                    VehiclePreview::Hide();
+            }
+
+            // The MP lobby's map picture: the stock <map>.bmp each map ships
+            // (the /shellmap render). Hidden when the map has none.
+            void RefreshThumb()
+            {
+                State& s = g_State;
+                if (!s.thumb)
+                    return;
+                const std::string name = std::string(kMaps[s.map]) + ".bmp";
+                const bool have = g_BzrFn_SetTextureOff && DesReader::ImageExists(name);
+                if (have && s.thumbTexture != name)
+                {
+                    g_BzrFn_SetTextureOff(s.thumb, name.c_str());
+                    s.thumbTexture = name;
+                }
+                if (g_BzrFn_UiSetActive)
+                    g_BzrFn_UiSetActive(s.thumb, have ? 1 : 0);
+            }
+
             void RefreshRow(int row)
             {
+                if (row == RowMap)
+                    RefreshThumb();
                 if (g_State.values[row])
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
+                if (row == RowShip)
+                    RefreshShip();
+                if (row == RowMode && g_State.note)
+                    Shell::SetLabelText(g_State.note, ModeNote());
             }
 
             void RefreshAll()
@@ -303,7 +377,10 @@ namespace BZROpenShim
                     break;
                 case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
                 case RowMode: s.mode = Wrap(s.mode, step, kModeCount); RefreshRow(RowPlan); break;
-                case RowPlan: s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size())); break;
+                case RowPlan:
+                    if (PlanUsed())
+                        s.plan = Wrap(s.plan, step, static_cast<int>(s.plans.size()));
+                    break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
@@ -388,61 +465,116 @@ namespace BZROpenShim
                 case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
                 case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "AI faction");
                 case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "AI mode");
-                case RowPlan: return ShimText("openshim_ui:skirmish_row_plan", "AI plan");
+                case RowPlan: return ShimText("openshim_ui:skirmish_row_plan", "Build plan");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
             }
 
+            struct Containers
+            {
+                void* panel;     // the full-screen overlay: layout space for everything
+                void* settings;  // parent of the settings box widgets
+                void* map;       // parent of the map box widgets
+                void* ship;      // parent of the ship box widgets
+                const Shell::ButtonSkin* skin;
+            };
+
+            Shell::Rect Inset(const Shell::Rect& r)
+            {
+                return { r.x + kTextInset, r.y + kTextTop, r.w - 2.0f * kTextInset, r.h - kTextTop };
+            }
+
+            void AddArrows(const Containers& c, void* parent, int row, const Shell::Rect& prev, const Shell::Rect& next,
+                           void(__cdecl* onPrev)(), void(__cdecl* onNext)())
+            {
+                char name[48] = {};
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Prev%d", row);
+                Shell::AddButton(parent, c.panel, name, prev, "<", *c.skin, 1.0f, 0.0f, onPrev);
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Next%d", row);
+                Shell::AddButton(parent, c.panel, name, next, ">", *c.skin, 1.0f, 0.0f, onNext);
+            }
+
             template <int R>
-            void BuildRow(void* content, void* panel)
+            void BuildRow(const Containers& c)
             {
                 const float y = kRowY + kRowPitch * static_cast<float>(R);
                 char name[48] = {};
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Label%d", R);
-                Shell::AddLabel(content, panel, name, { kLabelX, y, kLabelW, kRowH }, RowLabel(R));
-                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Prev%d", R);
-                Shell::AddButton(content, panel, name, { kPrevX, y, kArrowW, kRowH }, "<", kScreenSkin, 1.0f,
-                                 0.0f, &OnPrev<R>);
+                Shell::AddLabel(c.settings, c.panel, name, Inset({ kRowX, y, kLabelW, kRowH }), RowLabel(R));
                 _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Value%d", R);
-                g_State.values[R] = Shell::AddLabel(content, panel, name, { kValueX, y, kValueW, kRowH }, "");
-                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Next%d", R);
-                Shell::AddButton(content, panel, name, { kNextX, y, kArrowW, kRowH }, ">", kScreenSkin, 1.0f,
-                                 0.0f, &OnNext<R>);
+                g_State.values[R] =
+                    Shell::AddLabel(c.settings, c.panel, name, Inset({ kValueX, y, kValueW, kRowH }), "");
+                AddArrows(c, c.settings, R, { kPrevX, y, kArrowW, kRowH }, { kNextX, y, kArrowW, kRowH }, &OnPrev<R>,
+                          &OnNext<R>);
+            }
+
+            void AddHeader(const Containers& c, void* parent, const char* name, const Shell::Rect& box, const char* text)
+            {
+                Shell::AddLabel(parent, c.panel, name, { box.x + kHeaderInset, box.y, box.w - 2.0f * kHeaderInset, kHeaderH },
+                                text);
+            }
+
+            // Without the painted panel: a plate per box. A plate takes input before its
+            // later siblings, so each box's widgets are its children (campaign_reset.cpp).
+            void* BoxContainer(void* panel, const char* name, const Shell::Rect& box, bool painted)
+            {
+                if (painted || !Shell::IsTextureDeployed("uiplate.png"))
+                    return panel;
+                void* plate = Shell::AddPanel(panel, panel, name, box, "uiplate.png", Shell::kControlFlags);
+                return plate ? plate : panel;
             }
 
             bool BuildSkirmishScreen(void* screen)
             {
                 g_Launching = false;
                 LoadState();
+                const bool painted = Shell::IsTextureDeployed(kPanelTexture) &&
+                                     Shell::IsTextureDeployed("osh_tool_hv.png") &&
+                                     Shell::IsTextureDeployed("osh_tool_ck.png");
+                if (!painted)
+                    Log(L"[SKIRMISHUI] painted panel not deployed; plates and stock skins\n");
                 void* panel = Shell::AddPanel(screen, nullptr, "OpenShimSkirmish_Overlay",
-                                              { 0.0f, 0.0f, 1440.0f, 1080.0f }, nullptr);
+                                              { 0.0f, 0.0f, 1440.0f, 1080.0f }, painted ? kPanelTexture : nullptr);
                 if (!panel)
                     return false;
-                // The plate takes input before its later siblings, so everything on it is
-                // its child (campaign_reset.cpp BuildFrame); laid out in the panel's space.
-                void* content = panel;
-                if (Shell::IsTextureDeployed("uiplate.png"))
-                    if (void* plate = Shell::AddPanel(panel, panel, "OpenShimSkirmish_Plate", kFrameRect, "uiplate.png",
-                                                      Shell::kControlFlags))
-                        content = plate;
+                Containers c{ panel, nullptr, nullptr, nullptr, painted ? &kToolSkin : &kScreenSkin };
+                c.settings = BoxContainer(panel, "OpenShimSkirmish_SettingsPlate", kSettingsBox, painted);
+                c.map = BoxContainer(panel, "OpenShimSkirmish_MapPlate", kMapBox, painted);
+                c.ship = BoxContainer(panel, "OpenShimSkirmish_ShipPlate", kShipBox, painted);
                 Shell::AddLabel(panel, panel, "OpenShimSkirmish_Title", kTitleRect,
                                 ShimText("openshim_ui:skirmish_title", "SKIRMISH"), Shell::kTitleLabelFlags);
-                BuildRow<RowMap>(content, panel);
-                BuildRow<RowPlayer>(content, panel);
-                BuildRow<RowAi>(content, panel);
-                BuildRow<RowMode>(content, panel);
-                BuildRow<RowPlan>(content, panel);
-                BuildRow<RowScrap>(content, panel);
-                BuildRow<RowShip>(content, panel);
-                const float below = kRowY + kRowPitch * static_cast<float>(RowCount);
-                Shell::AddLabel(content, panel, "OpenShimSkirmish_Note", { kLabelX, below, 820.0f, 36.0f },
-                                ShimText("openshim_ui:skirmish_note", "aiCore modes need Campaign Reimagined; without it the AIP runs."));
-                Shell::AddButton(content, panel, "OpenShimSkirmish_Launch", { 535.5f, below + 50.0f, 369.0f, 68.0f },
-                                 ShimText("openshim_ui:skirmish_launch", "LAUNCH"), kScreenSkin, 1.0f,
-                                 0.0f, &OnLaunchClicked);
-                g_State.status = Shell::AddLabel(content, panel, "OpenShimSkirmish_Status",
-                                                 { kLabelX, below + 126.0f, 820.0f, 36.0f }, "");
+
+                AddHeader(c, c.settings, "OpenShimSkirmish_SettingsHeader", kSettingsBox,
+                          ShimText("openshim_ui:skirmish_settings", "BATTLE"));
+                BuildRow<RowMap>(c);
+                BuildRow<RowPlayer>(c);
+                BuildRow<RowAi>(c);
+                BuildRow<RowMode>(c);
+                BuildRow<RowPlan>(c);
+                BuildRow<RowScrap>(c);
+                g_State.note = Shell::AddLabel(c.settings, panel, "OpenShimSkirmish_Note", Inset(kNoteRect), "");
+
+                AddHeader(c, c.ship, "OpenShimSkirmish_ShipHeader", kShipBox,
+                          ShimText("openshim_ui:skirmish_row_ship", "Starting ship"));
+                // The 3D model sits in the preview square; before the ship labels so
+                // they draw over nothing of it.
+                g_State.previewOpen = false;
+                VehiclePreview::Open(c.ship, kPreviewRect, "OpenShimSkirmish_Preview");
+                g_State.previewOpen = true;
+                g_State.values[RowShip] =
+                    Shell::AddLabel(c.ship, panel, "OpenShimSkirmish_Value6", Inset(kShipNameRect), "");
+                AddArrows(c, c.ship, RowShip, kShipPrevRect, kShipNextRect, &OnPrev<RowShip>, &OnNext<RowShip>);
+
+                AddHeader(c, c.map, "OpenShimSkirmish_MapHeader", kMapBox,
+                          ShimText("openshim_ui:skirmish_map_header", "Map layout"));
+                g_State.thumb = Shell::AddPanel(c.map, panel, "OpenShimSkirmish_Thumb", kThumbRect, nullptr,
+                                               Shell::kControlFlags);
+
+                Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", kLaunchRect,
+                                 ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,
+                                 &OnLaunchClicked);
+                g_State.status = Shell::AddLabel(panel, panel, "OpenShimSkirmish_Status", kStatusRect, "");
                 if (!Skirmish::IsActive())
                     SetStatus(ShimText("openshim_ui:skirmish_off", "Skirmish is off: set [Skirmish] Enabled = 1 and restart"));
                 const bool back = Shell::AddButton(panel, nullptr, "OpenShimSkirmish_Back", kBackRect,
@@ -454,7 +586,13 @@ namespace BZROpenShim
 
             void OnSkirmishClosed(void*)
             {
+                VehiclePreview::CloseFor("OpenShimSkirmish_Preview");
                 g_State = State();
+            }
+
+            void OnSkirmishTick(void*)
+            {
+                VehiclePreview::Tick();
             }
 
             // ---- Instant Action button ----
@@ -504,8 +642,9 @@ namespace BZROpenShim
                 !g_BzrFn_SetTextureOn || !g_BzrFn_SetButtonLabel)
                 return;
             g_GaveUp = true;  // every early return below is final
+            VehiclePreview::Bind();
             if (!Shell::RegisterScreen({ Shell::kSkirmishScreenId, "Skirmish", &BuildSkirmishScreen,
-                                         &OnSkirmishClosed }))
+                                         &OnSkirmishClosed, &OnSkirmishTick }))
             {
                 Log(L"[SKIRMISHUI] shell screens unavailable; off\n");
                 return;

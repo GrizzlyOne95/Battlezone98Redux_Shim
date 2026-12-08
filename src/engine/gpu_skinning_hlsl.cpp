@@ -1004,7 +1004,8 @@ namespace BZROpenShim
             return result;
         }
 
-        SkinnedSourceResult MakeInstancedSkinnedVertexSource(const std::string& skinnedSource, int maxBones)
+        SkinnedSourceResult MakeInstancedSkinnedVertexSource(
+            const std::string& skinnedSource, int maxBones, bool emitWorldToLocal)
         {
             SkinnedSourceResult result;
             if (maxBones < 1 || maxBones > 256)
@@ -1020,6 +1021,7 @@ namespace BZROpenShim
                 result.error = "source already uses TEXCOORD15";
                 return result;
             }
+            static const char* const kRowSemantics[3] = { "TEXCOORD12", "TEXCOORD13", "TEXCOORD14" };
 
             const std::string palette = std::string("uniform float4 ") + kBonePaletteUniform + "[";
             const size_t paletteAt = skinnedSource.find(palette);
@@ -1047,6 +1049,72 @@ namespace BZROpenShim
             out.append(skinnedSource, countEnd, weightsAt + weightsInput.size() - countEnd);
             out += std::string("\n\tin float ") + kInstanceBaseInput + " : " + kInstanceBaseSemantic + ",";
             std::string rest = skinnedSource.substr(weightsAt + weightsInput.size());
+
+            if (emitWorldToLocal)
+            {
+                // Only the entry's own signature matters: the same file's
+                // pixel entry declares these semantics as its inputs.
+                size_t signatureEnd = weightsAt;
+                for (int depth = 1; signatureEnd < upper.size(); ++signatureEnd)
+                {
+                    if (upper[signatureEnd] == '(')
+                        ++depth;
+                    else if (upper[signatureEnd] == ')' && --depth == 0)
+                        break;
+                }
+                const std::string signature = upper.substr(weightsAt, signatureEnd - weightsAt);
+                for (const char* semantic : kRowSemantics)
+                {
+                    if (signature.find(semantic) != std::string::npos)
+                    {
+                        result.error = std::string("entry already uses ") + semantic;
+                        return result;
+                    }
+                }
+                // First among the outputs, so the pixel shader, which declares
+                // them first among its inputs, packs them into the same registers.
+                for (int r = 0; r < 3; ++r)
+                {
+                    out += std::string("\n\tout float4 ") + kWorldToLocalOutput + std::to_string(r) + " : " +
+                        kRowSemantics[r] + ",";
+                }
+                const std::string marker = "\n\t// OpenShim GPU skinning: same blend as Ogre's software path.";
+                const size_t markerAt = rest.find(marker);
+                if (markerAt == std::string::npos || rest.find(marker, markerAt + 1) != std::string::npos)
+                {
+                    result.error = "skinning block not found exactly once";
+                    return result;
+                }
+                // Ogre's Matrix4::inverseAffine of the instance's bone 0 (what
+                // inverse_world* reads under hardware skinning): the 3x3
+                // inverse by cofactors, then the negated translation.
+                const std::string o = kWorldToLocalOutput;
+                std::string block =
+                    "\n\t// OpenShim GPU instancing: inverse of this instance's bone-0 world matrix.\n\t{\n";
+                block += std::string("\t\tuint osGpuInstRow = (uint)") + kInstanceBaseInput + " * 3;\n";
+                for (int r = 0; r < 3; ++r)
+                {
+                    block += "\t\tfloat4 osGpuInstM" + std::to_string(r) + " = " + kBonePaletteUniform +
+                        "[osGpuInstRow + " + std::to_string(r) + "];\n";
+                }
+                block += "\t\tfloat3 osGpuInstC0 = cross(osGpuInstM1.xyz, osGpuInstM2.xyz);\n";
+                block += "\t\tfloat3 osGpuInstC1 = cross(osGpuInstM2.xyz, osGpuInstM0.xyz);\n";
+                block += "\t\tfloat3 osGpuInstC2 = cross(osGpuInstM0.xyz, osGpuInstM1.xyz);\n";
+                block += "\t\tfloat osGpuInstDet = dot(osGpuInstM0.xyz, osGpuInstC0);\n";
+                block += "\t\tfloat osGpuInstInv = osGpuInstDet != 0.0 ? 1.0 / osGpuInstDet : 0.0;\n";
+                block += "\t\tfloat3 osGpuInstT = float3(osGpuInstM0.w, osGpuInstM1.w, osGpuInstM2.w);\n";
+                static const char kLanes[3] = { 'x', 'y', 'z' };
+                for (int r = 0; r < 3; ++r)
+                {
+                    const std::string n = std::to_string(r);
+                    const std::string l(1, kLanes[r]);
+                    block += "\t\tfloat3 osGpuInstA" + n + " = float3(osGpuInstC0." + l + ", osGpuInstC1." + l +
+                        ", osGpuInstC2." + l + ") * osGpuInstInv;\n";
+                    block += "\t\t" + o + n + " = float4(osGpuInstA" + n + ", -dot(osGpuInstA" + n + ", osGpuInstT));\n";
+                }
+                block += "\t}";
+                rest.insert(markerAt, block);
+            }
 
             const std::string rowPrefix = "uint osGpuSkinRow = osGpuSkinIndices.";
             size_t rewrites = 0;
