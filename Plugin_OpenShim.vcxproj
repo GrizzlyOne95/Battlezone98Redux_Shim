@@ -373,6 +373,9 @@
     <ClCompile Include="src\patches\daywrecker_defence.cpp" />
     <ClCompile Include="src\patches\daywrecker_spawn_fall.cpp" />
     <ClCompile Include="src\patches\machinegun_cannon_params.cpp" />
+    <ClCompile Include="src\patches\chargegun_salvo_guard.cpp" />
+    <ClCompile Include="src\patches\launcher_salvo.cpp" />
+    <ClCompile Include="src\patches\multg_spawn_path_guard.cpp" />
     <ClCompile Include="src\patches\lua_handle_sync.cpp" />
     <ClCompile Include="src\patches\mp_faction_restrict.cpp" />
     <ClCompile Include="src\patches\mp_any_nation.cpp" />
@@ -385,6 +388,7 @@
     <ClCompile Include="src\patches\soak_telemetry.cpp" />
     <ClCompile Include="src\patches\fp_trap_log.cpp" />
     <ClCompile Include="src\patches\mode_stress_driver.cpp" />
+    <ClCompile Include="src\patches\benchmark_mode.cpp" />
     <ClCompile Include="src\patches\music_single_fill.cpp" />
     <ClCompile Include="src\patches\music_refill_catchup.cpp" />
     <ClCompile Include="src\patches\music_restore_buffer_guard.cpp" />

@@ -199,6 +199,7 @@ namespace BZROpenShim
         CareerStatsReset,
         ResetToStock,       // writes kShimSettingsStockValues in one save
         TroubleshootingBundle, // zips logs and settings for a bug report
+        RunBenchmark,          // launches the demo01 / crbench benchmark
     };
     void ApplyShimSettingLive(ShimSettingApplyGroup group);
 

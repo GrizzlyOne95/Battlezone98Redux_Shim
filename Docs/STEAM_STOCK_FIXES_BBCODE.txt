@@ -75,6 +75,8 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed a crash after a graphics driver reset on DX11. The device and its buffers are now rebuilt. Stock recreated the device while the driver was still resetting, so the new device was lost again and its buffers failed.
 [*] Fixed an editor crash on the second editing session. Stock decides whether to rebuild the world map from a flag that stays set after its texture is released.
 [*] Restored legacy ODF section headers that 1.5 accepted, such as a bare [GameObject] that otherwise quits mission load. Redux reads only exact section names, while 1.5 accepted several legacy spellings.
+[*] Fixed a crash when a MAG cannon (ChargeGun) ODF gives a charge stage a salvo but no ordnance (salvoCountN of 1 or more with ordNameN missing or NULL). That stage now fires nothing.
+[*] Fixed a crash in the multG capture-the-flag mode when a map has no [code]teamNa[/code] spawn path for a team. Stock reads the missing path without checking it; the team now spawns at another team's spawn path, or the map origin if there is none.
 [*] Fixed a crash from a ChargeGun with a negative ordnanceCount or a Launcher with a negative targetCount in its ODF. Stock does not range-check these counts, and a negative value crashes the game.
 [*] Fixed a crash when a UI widget is rebuilt while Ogre still holds an old "Top Screen" object. Stock then creates a second object with the same name, and the uncaught error closes the game.
 [*] Fixed the game terminating when a map with a description of 2,400 bytes or more is selected. Stock's description loader copies up to 2,400 bytes into a 2,400-byte array, then rejects that length as an invalid index for the terminating zero.

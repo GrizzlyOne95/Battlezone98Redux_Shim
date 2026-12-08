@@ -608,7 +608,10 @@ Campaign Reimagined map, plus `<map>_stock` wherever CR changes the stock HG2 or
 MAT, so the pack serves both. `GAME_DIR` and `CR_DIR` override the GOG install
 and the CR Workshop folder; both are only read. The art directory holds the
 recipes' Megascans/Poly Haven archives and the `crhd_*` matchMean tiles, which
-stay out of the repository. A map whose fingerprint, bounds or layout the
+stay out of the repository. **Art directory location:** not on the dev machine
+as of 2026-12-08 (searched every drive and both installs for
+`clover_patches_on_grass_sgmkajak_8k.zip` and `crhd_achilles_ac00sa0_d.dds`);
+when it is restored, write its path or download source here. A map whose fingerprint, bounds or layout the
 builder cannot reproduce is declined, not guessed. Copy the new `<prefix>.json`
 into `scripts/terrain-packs/generated/<world>-auto/` so the manifest diff shows
 in review; the PNGs are not committed.

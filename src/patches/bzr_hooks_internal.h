@@ -1789,6 +1789,9 @@ namespace BZROpenShim
         void InstallDayWreckerSpawnFallIfPossible();
         // MachineGun fires through Cannon::Simulate when its ODF asks (machinegun_cannon_params.cpp).
         void InstallMachineGunCannonParamsIfPossible();
+        void InstallChargeGunSalvoGuardIfPossible();
+        // Launcher salvoCount/salvoDelay/shotVariance ODF keys (launcher_salvo.cpp).
+        void InstallLauncherSalvoIfPossible();
         // SceneManager::destroyAllEntities is about to free every Entity:
         // forget the tracked ordnance Entities. Main thread only.
         void OrdnanceEntityLeakOnSceneEntitiesDestroyed() noexcept;

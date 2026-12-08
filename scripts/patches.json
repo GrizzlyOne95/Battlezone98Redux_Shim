@@ -30,6 +30,33 @@
       "identity": "Released GOG Redux 2.2.301 SHA256 8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413, map-description loader 0x0076EB90, reached from the IA map-selection call at 0x00789A78 and shared with the multiplayer description path. At 0x0076ED0E the loader clamps GetItemSize to 2400, copies that many resource bytes to a 2400-byte local array, then range-checks the terminator index against 2400 at 0x0076ED6C. Crash dump battlezone98redux.exe.65088.dmp records FAST_FAIL_RANGE_CHECK_FAILURE with length 2400 and arsenals.des; the full 3020-byte resource and copied prefix match the installed file. Native ReadProcessMemory of harness-launched GOG PID 60408 after 18 seconds on 2026-10-29 matched this loader's installed-image bytes. Replace both 2400 immediates with 2399 in one guarded 22-byte write; keep the terminator bounds check, resource ownership, and short descriptions unchanged. Exact pattern must match uniquely; no fallback. Steam/Proton/Wine runtime qualification remains separate."
     },
     {
+      "name": "MultG Team Path Find Init",
+      "pattern": "83 C4 0C 8D 4D DC 51 E8 ?? ?? ?? ?? 83 C4 04 89 85 64 FF FF FF",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056E4CD",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) Init 0x0056E340 (E8 at 0x0056E4CC; result stored at [EBP-9Ch]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
+      "name": "MultG Team Path Find Respawn",
+      "pattern": "83 C4 0C 8D 4D E8 51 E8 ?? ?? ?? ?? 83 C4 04 89 45 80 BA 08 00 00 00",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056E74F",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) Respawn 0x0056E6F0 (E8 at 0x0056E74E; result stored at [EBP-80h]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
+      "name": "MultG Team Path Find Reset",
+      "pattern": "83 C4 0C 8D 45 DC 50 E8 ?? ?? ?? ?? 83 C4 04 89 85 60 FF FF FF",
+      "offset": 8,
+      "expected_size": 4,
+      "fallback": "0x0056DA68",
+      "require_unique": true,
+      "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) MultGEvent::Execute 0x0056D9E0 round reset (E8 at 0x0056DA67; result stored at [EBP-A0h]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
+    },
+    {
       "name": "Custom Planet Video Playback",
       "pattern": "6A 00 8B 8D A8 0A FE FF 83 C1 7C E8 ?? ?? ?? ?? 50 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? 6A 01 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? EB 1A",
       "offset": 37,
@@ -1066,6 +1093,16 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "SetLoopTimes 0x00822AE0 on GOG Redux 2.2.301 (void(void), no stack args): operand of the `cmp [x],eax` in the Sleep(1) spin on the clock 0x00822E60. uint32 clock value of the previous frame; SetLoopTimes computes dt = clock - [x] (`mov ecx,[ebp-4]; sub ecx,[x]; mov [Timestep::ClampedMs],ecx`) and stores the new clock here when dt != 0. Written by the frame-capture fixed step so the next dt equals the configured step."
+    },
+    {
+      "name": "AiPath::Find",
+      "pattern": "55 8B EC 83 EC 2C 8D 4D F8 E8 ?? ?? ?? ?? 8D 45",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00460FC0",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "AiPath::Find(name) on GOG 2.2.301: cdecl, one name argument, returns the AiPath or null; [path+8] is the point array. Its three MultGMission team-path callers (Init 0x0056E4CC, Respawn 0x0056E74E, MultGEvent::Execute 0x0056DA67) each push the sprintf team%da buffer and pop it with add esp,4. Used only to check those call sites still target it."
     },
     {
       "name": "PlanetVideo::ViewPlay",
@@ -6902,6 +6939,18 @@
       "identity": "RTTI .?AVDayWrecker@@ primary vtable"
     },
     {
+      "name": "ChargeGunVtable",
+      "address": "0x00876FA8",
+      "kind": "data",
+      "identity": "RTTI .?AVChargeGun@@ primary vtable (scripts/audit_vtable_hooks.py scan of GOG 2.2.301, 2026-12-08: the only vtable holding 0x0048FEC0). Slot 6 (+0x18) holds ChargeGun::Simulate 0x0048FEC0."
+    },
+    {
+      "name": "ChargeGunSimulate",
+      "address": "0x0048FEC0",
+      "expected": "55 8B EC 81 EC B8 03 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "ChargeGun::Simulate (FUN_0048fec0.c): pending salvo [w+0xF0] seeded from stage salvoCount on release (line 173); fire loop reads cost [[w+0x0C]+0x4C] before its null check (lines 265-266), so a stage with salvoCount >= 1 and null ordnance crashes. Stage array base [w+0xE8], current [w+0xE4], 0x2C a stage. Wrapped at ChargeGunVtable slot 6 by the ChargeGun salvo guard."
+    },
+    {
       "name": "MachineGunVtable",
       "address": "0x0087D4D0",
       "kind": "data",
@@ -6918,6 +6967,54 @@
       "address": "0x0048EFE0",
       "expected": "55 8B EC 81 EC 68 03 00 00 A1 00 70 8E 00 33 C5",
       "identity": "Cannon::Simulate (FUN_0048efe0.c): slot gate [w+0xD0] == [w+0xB4], salvo [w+0xC4] = salvoCount [class+0x84], timer -= cycle [w+0xCC] / groupCount [w+0xB8], one-shot sound (0x1000) from [class+0x58] at salvo start, salvo shots every salvoDelay [class+0x88]. Cannon/Mortar/SniperGun vtable slot 6. Called directly by MachineGun cannon params on MachineGun weapons (MachineGun ctor 0x0050B8D0 chains the Cannon ctor 0x0048EDA0, which sets [w+0xCC])."
+    },
+    {
+      "name": "LauncherVtable",
+      "address": "0x0087B81C",
+      "kind": "data",
+      "identity": "RTTI .?AVLauncher@@ primary vtable (COL 0x008A86F0 at vtable-4). Slot 6 (+0x18, 0x0087B834) holds Launcher::Simulate 0x004F82D0 (byte read of the GOG 2.2.301 image 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "ImageLauncherVtable",
+      "address": "0x0087AF1C",
+      "kind": "data",
+      "identity": "RTTI .?AVImageLauncher@@ primary vtable (COL 0x008A8000). Slot 6 (+0x18, 0x0087AF34) holds the shared Launcher::Simulate 0x004F82D0 (Shadower; byte read 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "ThermalLauncherVtable",
+      "address": "0x00888684",
+      "kind": "data",
+      "identity": "RTTI .?AVThermalLauncher@@ primary vtable (COL 0x008AC2E8). Slot 6 (+0x18, 0x0088869C) holds the shared Launcher::Simulate 0x004F82D0 (Hornet; byte read 2026-12-08). Wrapped by Launcher salvo."
+    },
+    {
+      "name": "LauncherSimulate",
+      "address": "0x004F82D0",
+      "expected": "55 8B EC 81 EC 14 01 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Launcher::Simulate (FUN_004f82d0.c, disassembly 2026-12-08): clock [w+0xC0] += dt; fires on lock [w+0xE4] != 0, trigger byte [w+0xE0] clear, aim gate 0x00611840 and clock > 0: ammo (ecx = [w+0xD8], 0x00417C80) >= [class+0x34], fire sound [class+0x58] (0x1000), holder vtable+0x18(-[ordnance+0x4C]), muzzle 0x0081FE60(out, [w+0x10]+0x20, w+0x28), factory 0x00586FF0 (ecx = [w+0x0C], matrix, owner [w+0x18]), then 0x0056A490(round, GetObj 0x004DA060([w+0xE4])); clears lock/+0xC4/+0xD0, clock -= shotDelay [class+0x84]; clears trigger; RET 4. Slot 6 of the Launcher, ImageLauncher and ThermalLauncher vtables; reimplemented by Launcher salvo for opted-in ODFs."
+    },
+    {
+      "name": "WeaponAimGate",
+      "address": "0x00611840",
+      "expected": "55 8B EC 81 EC DC 00 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Weapon aim/clearance check FUN_00611840: __thiscall(weapon), no stack arguments, returns bool in AL (plain RET at 0x00611917/0x00611993). Called from Launcher::Simulate 0x004F833A (ecx = weapon, movzx edx,al), Cannon::Simulate and MachineGun::Simulate. Called by Launcher salvo."
+    },
+    {
+      "name": "CannonSpreadRotation",
+      "address": "0x0081ED60",
+      "expected": "55 8B EC 83 EC 54 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Rotation matrix builder FUN_0081ED60, __cdecl(Matrix* out, float pitch, float yaw), returns out; Cannon::Simulate 0x0048F4D5 pushes r1 * shotVariance, then r2 * shotVariance - shotPitch, then out, and cleans 0xC; the result R is applied as 0x0081FE60(out, R, muzzle). Called by Launcher salvo for shotVariance."
+    },
+    {
+      "name": "WeaponSpreadRandom",
+      "address": "0x004464C0",
+      "expected": "55 8B EC A1 34 67 94 00 83 C0 01 A3 34 67 94 00",
+      "identity": "Table random FUN_004464C0: __cdecl, no arguments, steps the byte index [0x00946734] and returns a float from the table at 0x02CC3BA0 in ST0. Cannon::Simulate calls it twice per round for the shotVariance spread (0x0048F472, 0x0048F49C). Called by Launcher salvo."
+    },
+    {
+      "name": "OrdnanceSetTarget",
+      "address": "0x0056A490",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 E8 F0 D0 F0 FF",
+      "identity": "Ordnance target setter FUN_0056A490: __thiscall(round, GameObject* target), RET 4; stores 0x00477590(target) (null-safe object -> handle) at [round+0xF0]. Launcher::Simulate 0x004F849F calls it with ecx = the factory result and the GetObj 0x004DA060 of the lock handle. Called by Launcher salvo."
     },
     {
       "name": "DayWreckerDistributedVtable",

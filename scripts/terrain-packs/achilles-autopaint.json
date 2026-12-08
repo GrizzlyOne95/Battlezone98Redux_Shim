@@ -6,7 +6,7 @@
     "0": "grass",
     "1": "trees",
     "2": "rocky rock",
-    "3": "river",
+    "3": ["river", "ocean"],
     "4": "waterfall",
     "5": "Base"
   },
