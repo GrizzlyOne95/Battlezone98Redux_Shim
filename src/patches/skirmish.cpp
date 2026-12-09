@@ -76,6 +76,11 @@ namespace BZROpenShim
             using FnEndMission = void (__thiscall*)(void*, float, const char*);
             using FnGetGameTime = float (__cdecl*)();
             using FnAddObjective = void (__cdecl*)(const char*, uint32_t, float, const char*);
+            // Terrain::FloorQuery: terrain plus object floors below y + 1, as
+            // stock HoverCraft::Simulate and Lua GetFloorHeightAndNormal use it.
+            struct FloorNormal { float x, y, z; };
+            using FnFloorQuery = void (__cdecl*)(int ignore, double x, double y, double z, float* floorY,
+                                                 FloorNormal* normal, int* floorObject);
             using FnSetAiControl = void (__cdecl*)(int, bool);
             using FnSetPilot = void (__cdecl*)(int, int);
             // PlayerShip swap: GameObject::SetAsUser (thiscall, no args) and
@@ -128,6 +133,11 @@ namespace BZROpenShim
             FnGetGameTime g_GetGameTime = nullptr;
             // Optional: unbound, no objective is shown.
             FnAddObjective g_AddObjective = nullptr;
+            // Optional: unbound, Recyclers go at the stock +20 m offset unchecked.
+            FnFloorQuery g_FloorQuery = nullptr;
+            // Mission time past this at the first tick means a loaded save
+            // (a fresh load ticks within a second or two of time 0).
+            constexpr float kLoadedGameTime = 10.0f;
             FnSetAiControl g_SetAiControl = nullptr;
             FnSetPilot g_SetPilot = nullptr;
             FnMissionLoad g_OrigMissionLoad = nullptr;
@@ -590,22 +600,87 @@ namespace BZROpenShim
             uint32_t g_MissionGen = 0;
             uint32_t g_SeenGen = 0;
 
+            bool SafeFloor(double x, double y, double z, double& height, double& normalY, int& floorObject)
+            {
+                if (!g_FloorQuery)
+                    return false;
+                float floorY = 0.0f;
+                FloorNormal n{ 0.0f, 1.0f, 0.0f };
+                floorObject = 0;
+                __try
+                {
+                    g_FloorQuery(0, x, y, z, &floorY, &n, &floorObject);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                if (!std::isfinite(floorY) || std::fabs(floorY) >= 1.0e6f || !std::isfinite(n.y))
+                    return false;
+                height = floorY;
+                normalY = n.y;
+                return true;
+            }
+
+            double g_PickedDx = 20.0;
+            double g_PickedDz = 20.0;
+
+            // Sets g_PickedDx/Dz to the first offset (stock +20/+20 first)
+            // whose floor is open ground (no object floor), within 4 m of the
+            // spawn's and no steeper than about 20 degrees (normal y >= 0.94);
+            // ground gets its height (0 when unknown). Unbound or no fit: the
+            // stock offset.
+            void PickRecyclerOffset(double x, double y, double z, double& ground, const char* odf)
+            {
+                static const double kOffsets[][2] = {
+                    { 20.0, 20.0 }, { -20.0, -20.0 }, { 20.0, -20.0 }, { -20.0, 20.0 },
+                    { 28.0, 0.0 }, { -28.0, 0.0 }, { 0.0, 28.0 }, { 0.0, -28.0 },
+                };
+                constexpr double kProbeUp = 200.0;  // start above any hill lip
+                g_PickedDx = 20.0;
+                g_PickedDz = 20.0;
+                ground = 0.0;
+                double base = 0.0, ny = 1.0;
+                int object = 0;
+                if (!SafeFloor(x, y + kProbeUp, z, base, ny, object))
+                    return;
+                for (size_t i = 0; i < sizeof(kOffsets) / sizeof(kOffsets[0]); ++i)
+                {
+                    double h = 0.0;
+                    if (!SafeFloor(x + kOffsets[i][0], y + kProbeUp, z + kOffsets[i][1], h, ny, object))
+                        continue;
+                    if (object != 0 || std::fabs(h - base) > 4.0 || ny < 0.94)
+                        continue;
+                    g_PickedDx = kOffsets[i][0];
+                    g_PickedDz = kOffsets[i][1];
+                    ground = h;
+                    if (i != 0)
+                        LogShimA(LogLevel::Info, kComponent, "%s: stock +20/+20 spot is rough; using offset %+.0f/%+.0f",
+                                 odf, g_PickedDx, g_PickedDz);
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent, "%s: no flat open spot near the spawn; stock offset", odf);
+            }
+
             bool Spawn()
             {
-                // A loaded save already has the producers: keep them.
+                // A loaded save keeps what it has: no spawn, no scrap/pilot
+                // reset, no second objective. A save whose AI already lost
+                // every producer then ends through the kNeverSeenMs rule.
                 bool aiHasProducer = false;
                 ForEachObject([&](const ObjectView& v) {
                     if (v.team == g_Config.aiTeam && IsProducer(v))
                         aiHasProducer = true;
                 });
-                if (aiHasProducer)
+                const float gameTime = SafeGameTime();
+                if (aiHasProducer || gameTime > kLoadedGameTime)
                 {
                     g_SpawnMs = GetTickCount64();
-                    g_AiDeployHandled = true;  // no scrap/pilot reset on a loaded game
-                    g_ObjectiveDone = true;    // the save has the objective
+                    g_AiDeployHandled = true;
+                    g_ObjectiveDone = true;
                     g_Phase = Phase::Spawned;
-                    LogShimA(LogLevel::Info, kComponent, "team %d already has a producer (loaded game): no spawn",
-                             g_Config.aiTeam);
+                    LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
+                             g_Config.aiTeam, aiHasProducer ? "present" : "none", gameTime);
                     return true;
                 }
 
@@ -648,17 +723,35 @@ namespace BZROpenShim
                     if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) > DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit))
                         farIdx = i;
                 }
+                // Variety on maps with 3+ spawns: any spawn at least 80% as far
+                // as the farthest (squared: 0.64) can be the AI's.
+                {
+                    const double farSq = DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit);
+                    size_t candidates[16];
+                    size_t candidateCount = 0;
+                    for (size_t i = 0; i < spawnCount; ++i)
+                        if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) >= 0.64 * farSq)
+                            candidates[candidateCount++] = i;
+                    if (candidateCount > 1)
+                        farIdx = candidates[static_cast<size_t>(GetTickCount64() / 7) % candidateCount];
+                }
 
                 // Stock MultSTMission::Init builds the Recycler at the spawn
-                // point + 20 m in x and z (RE note Q1).
+                // point + 20 m in x and z (RE note Q1). That spot can be a cliff
+                // on a tight map: take the first offset whose ground is near
+                // the spawn's and flat, else the stock one.
                 const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
                     uint8_t matrix[kMatrixBytes] = {};
                     if (!ReadMatrix(spawn.object, matrix))
                         return false;
                     double posit[3];
                     std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
-                    posit[0] += 20.0;
-                    posit[2] += 20.0;
+                    double ground = 0.0;
+                    PickRecyclerOffset(posit[0], posit[1], posit[2], ground, odf);
+                    posit[0] += g_PickedDx;
+                    posit[2] += g_PickedDz;
+                    if (ground > posit[1])
+                        posit[1] = ground;
                     std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
                     return SafeBuild(odf, team, matrix) != nullptr;
                 };
@@ -970,7 +1063,7 @@ namespace BZROpenShim
                 __try
                 {
                     g_AddObjective("skirmish.otf", 0xFFFFFFFFu, 8.0f,
-                                   "Destroy every enemy Recycler and Factory. Keep at least one of yours alive.");
+                                   "Destroy every enemy Recycler and Factory.\r\nKeep at least one of yours alive.");
                     ok = true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -1230,6 +1323,10 @@ namespace BZROpenShim
             {
                 uint32_t gameTime = 0;
                 const HookEngine::EngineRow timeRows[] = { { "GetGameTime", &gameTime } };
+                g_FloorQuery = reinterpret_cast<FnFloorQuery>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("Terrain::FloorQuery")));
+                if (!g_FloorQuery)
+                    LogShimA(LogLevel::Warn, kComponent, "Terrain::FloorQuery unresolved: Recycler spots unchecked");
                 uint32_t addObjective = 0;
                 const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
                 if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
