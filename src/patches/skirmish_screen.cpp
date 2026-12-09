@@ -11,6 +11,7 @@
 // No engine addresses of its own: shell screens, IaLaunch and the ini helpers.
 
 #include <Windows.h>
+#include "bzn_load_trace.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "deferred_modable_rebuild.h"
@@ -328,6 +329,8 @@ namespace BZROpenShim
                 }
                 try
                 {
+                    // Not mission loads: keep them out of the BZN load trace.
+                    const BznLoadTraceQuietScope quiet;
                     const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
                     std::vector<std::filesystem::path> roots{ gameDir / "addon" };
                     for (auto& root : Assets::GetContentRootCandidates(gameDir))

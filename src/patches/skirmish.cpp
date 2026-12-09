@@ -68,8 +68,10 @@ namespace BZROpenShim
             // the native mission RemoveObject(Handle) stock Lua calls.
             using FnSetAsUser = void (__thiscall*)(void*);
             using FnRemoveObject = void (__cdecl*)(uint32_t);
-            // MultSTMission vtable slot 1 (SkirmishMissionLoad), thiscall ret 4.
-            using FnMissionLoad = void (__thiscall*)(void*, void*);
+            // MultSTMission vtable slot 1 (LuaMission Load 0x0050A060), thiscall
+            // ret 4. Its EAX result is the load verdict: RtimeClass::Load quits
+            // with "failed to load game files" when it is false.
+            using FnMissionLoad = uint32_t (__thiscall*)(void*, void*);
             // AI class registry (RE note, Phase 0d). AddObjectClass(cls, maker):
             // registers a class and walks its build tree; maker 0 for a root;
             // a class already registered is a no-op.
@@ -831,11 +833,14 @@ namespace BZROpenShim
             // init (RtimeClass::Load). The constructor cleared team 2's AI
             // control byte (SetAIControl(2,0)); without the byte DR_AI_Init
             // creates no AI team and SetAIP does nothing (RE note 0b Q2-Q3).
-            void __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
+            // Must return the stock result unchanged: as a void hook it handed
+            // back whatever EAX held last, so every non-skirmish MultSTMission
+            // load (all Campaign Reimagined missions) read as failed (1.0.0.89).
+            uint32_t __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
             {
-                g_OrigMissionLoad(self, arg);
+                const uint32_t result = g_OrigMissionLoad(self, arg);
                 if (!IsSinglePlayerNow() || !IsStrategyMap())
-                    return;
+                    return result;
                 __try
                 {
                     g_SetAiControl(g_Config.aiTeam, true);
@@ -843,9 +848,10 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "SetAIControl(%d) faulted", g_Config.aiTeam);
-                    return;
+                    return result;
                 }
                 LogShimA(LogLevel::Info, kComponent, "AI control on for team %d before AI init", g_Config.aiTeam);
+                return result;
             }
 
             // The AI unit-type registry is built once, in the AiMission

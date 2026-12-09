@@ -64,4 +64,19 @@ namespace BZROpenShim
     // True when the per-object table is enabled. Exposed for the startup
     // banner; the structural report runs regardless.
     bool IsBznLoadTraceVerbose() noexcept;
+
+    // OpenShim's own reads of .bzn files (the Skirmish map list scans every
+    // workshop map) are not mission loads: while this lives, opens on this
+    // thread are not traced and do not spend the open-log budget.
+    class BznLoadTraceQuietScope
+    {
+    public:
+        BznLoadTraceQuietScope() noexcept;
+        ~BznLoadTraceQuietScope() noexcept;
+        BznLoadTraceQuietScope(const BznLoadTraceQuietScope&) = delete;
+        BznLoadTraceQuietScope& operator=(const BznLoadTraceQuietScope&) = delete;
+
+    private:
+        bool m_Previous;
+    };
 }

@@ -372,6 +372,16 @@ namespace BZROpenShim
         }
     }
 
+    BznLoadTraceQuietScope::BznLoadTraceQuietScope() noexcept : m_Previous(t_InTrace)
+    {
+        t_InTrace = true;
+    }
+
+    BznLoadTraceQuietScope::~BznLoadTraceQuietScope() noexcept
+    {
+        t_InTrace = m_Previous;
+    }
+
     bool IsBznLoadTraceVerbose() noexcept
     {
         LoadConfig();
