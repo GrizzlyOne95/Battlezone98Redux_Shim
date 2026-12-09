@@ -187,12 +187,15 @@ namespace BZROpenShim
             void* g_SetView = nullptr;  // cdecl(view), called from the thunk
             uintptr_t g_LossCheckCall = 0;
             constexpr ULONGLONG kRespawnDelayMs = 2000;  // stock: now + 2 s
+            constexpr unsigned kMaxRespawnFailures = 3;
             constexpr size_t kObjProcess = 0xFC;          // UserProcess / AiProcess
             constexpr uint32_t kSigPerson = 0x50455253u;  // 'PERS'
             constexpr size_t kClassPilotClass = 0xD4;     // vehicle class -> its pilot class
             int g_PlayerProducersNow = 0;
             ULONGLONG g_RespawnDueMs = 0;
             unsigned g_Respawns = 0;
+            unsigned g_RespawnFailures = 0;   // 3 in a row: give up, stock loss
+            bool g_EndedWon = false;          // CheckEnd handed a win to the mission
             void* g_PilotClass = nullptr;
             double g_PlayerSpawn[3] = {};
             bool g_HasPlayerSpawn = false;
@@ -563,6 +566,7 @@ namespace BZROpenShim
                 double posit[3];
                 if (!cls || !RespawnOrigin(posit))
                 {
+                    ++g_RespawnFailures;
                     LogShimA(LogLevel::Warn, kComponent, "respawn: %s", cls ? "no spawn point or producer to respawn at" : "no pilot class");
                     return;
                 }
@@ -584,7 +588,12 @@ namespace BZROpenShim
                 std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
                 const bool ok = SafeRespawnPilot(cls, matrix);
                 if (ok)
+                {
                     ++g_Respawns;
+                    g_RespawnFailures = 0;
+                }
+                else
+                    ++g_RespawnFailures;
                 LogShimA(LogLevel::Info, kComponent, "respawn %u: pilot (%s) at %.0f, %.0f, %.0f %s", g_Respawns, source,
                          posit[0], posit[1], posit[2], ok ? "ok" : "FAILED");
             }
@@ -1136,7 +1145,7 @@ namespace BZROpenShim
             // Frame thread, every skirmish tick while the game is on.
             void RespawnTick(ULONGLONG now)
             {
-                if (!g_RespawnBound)
+                if (!g_RespawnBound || !g_RespawnEnabled || g_RespawnFailures >= kMaxRespawnFailures)
                     return;
                 bool alive = false;
                 void* user = ReadUser(alive);
@@ -1175,8 +1184,16 @@ namespace BZROpenShim
             // in play whose player still has a producer; otherwise stock.
             int __cdecl LossCheckIsNetGame()
             {
-                if (g_RespawnBound && g_Phase == Phase::Spawned && g_PlayerProducersNow > 0 && IsSinglePlayerNow())
-                    return 1;
+                if (g_RespawnBound && g_RespawnEnabled && IsSinglePlayerNow())
+                {
+                    // A win already handed to the mission (SafeEnd) must not
+                    // turn into a loss because the player is dead right then.
+                    if (g_Phase == Phase::Ended && g_EndedWon)
+                        return 1;
+                    if (g_Phase == Phase::Spawned && g_PlayerProducersNow > 0 &&
+                        g_RespawnFailures < kMaxRespawnFailures)
+                        return 1;
+                }
                 return g_OrigLossIsNet();
             }
 
@@ -1311,9 +1328,11 @@ namespace BZROpenShim
                          won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers,
                          (!g_SeenAiProducer || !g_SeenPlayerProducer) ? ", a side never had one" : "", gameTime,
                          des[0] ? des : "none");
-                if (!SafeEnd(won, gameTime + kEndDelaySeconds, des))
+                const bool endOk = SafeEnd(won, gameTime + kEndDelaySeconds, des);
+                if (!endOk)
                     LogShimA(LogLevel::Warn, kComponent, "mission end call faulted");
                 g_Phase = Phase::Ended;
+                g_EndedWon = won && endOk;
             }
 
             void AddSkirmishObjective()
@@ -1458,6 +1477,8 @@ namespace BZROpenShim
                     g_PlayerProducersNow = 0;
                     g_RespawnDueMs = 0;
                     g_Respawns = 0;
+                    g_RespawnFailures = 0;
+                    g_EndedWon = false;
                     g_PilotClass = nullptr;
                     g_HasPlayerSpawn = false;
                     g_HasSpawnMatrix = false;
@@ -1612,9 +1633,12 @@ namespace BZROpenShim
                         { "SkirmishEnableInputs", &inputs },
                         { "SkirmishSetView", &setView },
                     };
-                    constexpr uintptr_t kIsNetGame = 0x00572A70;  // the call's stock target (row expected bytes)
                     if (HookEngine::BindEngineRows("SkirmishRespawn", respawnRows))
                     {
+                        // The call's stock target (IsNetGame), read from the E8
+                        // rel32 the row's expected bytes pinned.
+                        const uintptr_t kIsNetGame = lossCall + 5 +
+                            static_cast<uintptr_t>(*reinterpret_cast<const int32_t*>(static_cast<uintptr_t>(lossCall) + 1));
                         g_CameraPop = reinterpret_cast<FnIntVoid>(camPop);
                         g_EnableInputs = reinterpret_cast<FnVoidVoid>(inputs);
                         g_SetView = reinterpret_cast<void*>(setView);
