@@ -643,7 +643,11 @@ namespace BZROpenShim
                 double base = 0.0, ny = 1.0;
                 int object = 0;
                 if (!SafeFloor(x, y + kProbeUp, z, base, ny, object))
+                {
+                    LogShimA(LogLevel::Info, kComponent, "%s: floor query %s; stock offset", odf,
+                             g_FloorQuery ? "failed at the spawn" : "unbound");
                     return;
+                }
                 for (size_t i = 0; i < sizeof(kOffsets) / sizeof(kOffsets[0]); ++i)
                 {
                     double h = 0.0;
@@ -654,9 +658,8 @@ namespace BZROpenShim
                     g_PickedDx = kOffsets[i][0];
                     g_PickedDz = kOffsets[i][1];
                     ground = h;
-                    if (i != 0)
-                        LogShimA(LogLevel::Info, kComponent, "%s: stock +20/+20 spot is rough; using offset %+.0f/%+.0f",
-                                 odf, g_PickedDx, g_PickedDz);
+                    LogShimA(LogLevel::Info, kComponent, "%s: offset %+.0f/%+.0f%s (floor %.1f m, spawn %.1f m, normal y %.2f)",
+                             odf, g_PickedDx, g_PickedDz, i ? " (stock spot rough)" : " (stock)", h, base, ny);
                     return;
                 }
                 LogShimA(LogLevel::Info, kComponent, "%s: no flat open spot near the spawn; stock offset", odf);

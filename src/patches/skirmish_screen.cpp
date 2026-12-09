@@ -10,6 +10,7 @@
 //
 // No engine addresses of its own: shell screens, IaLaunch and the ini helpers.
 
+#include <cctype>
 #include <Windows.h>
 #include "bzn_load_trace.h"
 #include "bzr_hooks_internal.h"
@@ -103,10 +104,13 @@ namespace BZROpenShim
                                           { "Black Dogs", "bvrecy" } };
             constexpr int kFactionCount = 4;
 
+            // Stock strategy maps with at least two pspwn_1 spawn points.
+            // multst24 has one (live: "map has 1 spawn point(s)"), so skirmish
+            // would stay off there: not offered.
             const char* const kStockMaps[] = { "multst01", "multst02", "multst03", "multst04", "multst11", "multst12",
-                                               "multst24", "multst25", "multst26", "multst28", "multst29", "multst31",
+                                               "multst25", "multst26", "multst28", "multst29", "multst31",
                                                "multst32", "multst33", "multst34", "multst35" };
-            constexpr int kStockMapCount = 16;
+            constexpr int kStockMapCount = 15;
 
             struct Mode
             {
@@ -286,10 +290,20 @@ namespace BZROpenShim
                     // carry the word in their name or label.
                     const std::string lowerBzn = LowerAscii(bznText);
                     const auto has = [&](const char* token) { return lowerBzn.find(token) != std::string::npos; };
-                    if (!has("pspwn_1") || !(has("geiz") || has("geyser")))
+                    // A spawn point's ODF name stands alone; its label starts with
+                    // the same text but goes on (binary: "pspwn_18_spawnpnt").
+                    unsigned spawns = 0;
+                    for (size_t at = lowerBzn.find("pspwn_1"); at != std::string::npos;
+                         at = lowerBzn.find("pspwn_1", at + 7))
                     {
-                        Log(L"[SKIRMISHUI] map %hs left out: %hs\n", stem.c_str(),
-                            !has("pspwn_1") ? "no pspwn_1 spawn points" : "no geysers");
+                        const char next = at + 7 < lowerBzn.size() ? lowerBzn[at + 7] : '\0';
+                        if (!std::isalnum(static_cast<unsigned char>(next)) && next != '_')
+                            ++spawns;
+                    }
+                    if (spawns < 2 || !(has("geiz") || has("geyser")))
+                    {
+                        Log(L"[SKIRMISHUI] map %hs left out: %hs (%u spawn point(s))\n", stem.c_str(),
+                            spawns < 2 ? "fewer than 2 pspwn_1 spawn points" : "no geysers", spawns);
                         continue;
                     }
                     const bool noScrap = !(has("npscr") || has("scrap"));
