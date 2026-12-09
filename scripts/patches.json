@@ -9146,6 +9146,12 @@
       "identity": "FailMission, thiscall(AiMission*, float time, const char* des), ret 8: same body as SucceedMission 0x0045BE60 with failed=1 (the 6A 01), into AiMission::End 0x0045DAF0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md)."
     },
     {
+      "name": "SkirmishAddObjective",
+      "address": "0x004F6AB0",
+      "expected": "55 8B EC 8B 45 14 50 51 F3 0F 10 45 10 F3 0F 11 04 24 8B 4D 0C 51 8B 55 08 52 B9 98 79 9B 00 E8",
+      "identity": "AddObjective wrapper, cdecl(const char* name, uint32 color, float duration, const char* text): mov ecx, 0x009B7998 (the objective list, the B9 98 79 9B 00 in the guard) and calls ObjectiveListAdd 0x004F39B0 (row ObjectiveListAdd, which objective_cap_guard.cpp detours). Lua AddObjective 0x00503A40 calls it with the text argument. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-09. skirmish.cpp adds the skirmish objective once per fresh skirmish."
+    },
+    {
       "name": "SkirmishSetAiControl",
       "address": "0x006A3780",
       "expected": "55 8B EC 69 45 08 E0 01 00 00 8A 4D 0C 88 88",

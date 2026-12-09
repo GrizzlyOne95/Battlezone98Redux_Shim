@@ -2,6 +2,10 @@
 // BZR Open Shim - unattended mode-transition stress driver (release
 // qualification only). See include/mode_stress_driver.h.
 //
+// OPENSHIM_MODE_STRESS_EARLY_END_HOLD_MS (0..60000, default 0): a mission
+// that ends by itself is left after this long, so its end screen can be
+// frame-captured.
+//
 // Off unless OPENSHIM_MODE_STRESS_PLAN names a plan file; then it installs
 // one Ogre frame listener and, from frameEnded on the main thread, replays
 // the stock shell button handlers of the exact GOG Redux 2.2.301 build:
@@ -70,6 +74,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -202,6 +207,11 @@ namespace BZROpenShim
         uint64_t g_PhaseStartMs = 0;
         uint64_t g_MenuSinceMs = 0;
         uint64_t g_ReadyMs = 0;
+        // OPENSHIM_MODE_STRESS_EARLY_END_HOLD_MS (0..60000): after a mission
+        // ends by itself, stay on the end screen this long before leaving,
+        // so frame captures can show it. 0 = leave at once.
+        uint64_t g_EarlyEndHoldMs = 0;
+        uint64_t g_EarlyEndMs = 0;
 
         uint64_t NowMs() { return GetTickCount64(); }
 
@@ -1461,8 +1471,16 @@ namespace BZROpenShim
             case Phase::Hold:
                 if (s.runState != Hooks::kBzrRunStateStarted || s.simLoop == 0)
                 {
-                    LogStep("early-end", s);
-                    SetPhase(Phase::Leave);
+                    if (!g_EarlyEndMs)
+                    {
+                        g_EarlyEndMs = NowMs();
+                        LogStep("early-end", s);
+                    }
+                    if (NowMs() - g_EarlyEndMs >= g_EarlyEndHoldMs)
+                    {
+                        g_EarlyEndMs = 0;
+                        SetPhase(Phase::Leave);
+                    }
                     return;
                 }
                 if (NowMs() - g_ReadyMs >= static_cast<uint64_t>(g_Steps[g_Index].seconds) * 1000)
@@ -1608,6 +1626,12 @@ namespace BZROpenShim
         const DWORD n = GetEnvironmentVariableA("OPENSHIM_MODE_STRESS_PLAN", path, MAX_PATH);
         if (n == 0)
             return;
+        char hold[16] = {};
+        if (GetEnvironmentVariableA("OPENSHIM_MODE_STRESS_EARLY_END_HOLD_MS", hold, sizeof(hold)))
+        {
+            const unsigned long ms = std::strtoul(hold, nullptr, 10);
+            g_EarlyEndHoldMs = ms > 60000ul ? 60000ul : ms;
+        }
         if (n >= MAX_PATH)
         {
             LogShimA(LogLevel::Error, kComponent, "[MODESTRESS] FAIL plan path too long");

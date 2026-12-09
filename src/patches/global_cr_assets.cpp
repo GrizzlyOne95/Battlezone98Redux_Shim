@@ -420,6 +420,16 @@ namespace BZROpenShim
                             return false;
                         }
                     }
+                    // Placeholder debriefs, rewritten by Skirmish at the end of
+                    // a game. Only created when missing: the VFS index needs the
+                    // names, and another client may be mid-read.
+                    for (const char* des : { "skirmw.des", "skirml.des" })
+                    {
+                        if (fs::exists(dir / des, ec))
+                            continue;
+                        std::ofstream out(dir / des, std::ios::binary | std::ios::trunc);
+                        out << (des[6] == 'w' ? "Skirmish won.\r\n" : "Skirmish lost.\r\n");
+                    }
                     const std::string narrow = dir.string();
                     if (narrow.size() >= kEnginePathLimit)
                         return false;
@@ -726,6 +736,11 @@ namespace BZROpenShim
         bool AreSkirmishAipsServed()
         {
             return g_SkirmishScripts && g_HooksInstalled && WriteSkirmishAips();
+        }
+
+        std::string SkirmishServedDirNarrow()
+        {
+            return AreSkirmishAipsServed() ? g_AipDirNarrow : std::string();
         }
     }
 }

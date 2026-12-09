@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 // Native skirmish, phase 0 (issue #1227,
@@ -47,13 +48,24 @@ namespace BZROpenShim
             constexpr size_t kMatrixBytes = 0x40;
             constexpr size_t kMatrixPosit = 0x28;   // doubles x, y, z
             constexpr size_t kClassOdfName = 0x30;  // char[8], may be unterminated
+            // GameObjectClass sig, set by each class constructor (RecyclerClass
+            // 'RCYC', FactoryClass 'FACT'; auto_group_policy.h IsProducerClassSig).
+            constexpr size_t kClassSig = 0x14;
+            constexpr uint32_t kSigRecycler = 0x52435943u;  // 'RCYC'
+            constexpr uint32_t kSigFactory = 0x46414354u;   // 'FACT'
             constexpr size_t kOdfNameMax = 8;
 
             constexpr int kPlayerTeam = 1;
             constexpr ULONGLONG kTickMs = 500;
             // Seconds after the spawn before a side may lose (both producers
-            // must have been seen first in any case).
+            // must have been seen first, or kNeverSeenMs must have passed).
             constexpr ULONGLONG kEndGraceMs = 10000;
+            // A side with no producer this long after the spawn (its Recycler
+            // failed to build) counts as having had one, so the game can end.
+            constexpr ULONGLONG kNeverSeenMs = 60000;
+            // Seconds between the last producer dying and the end screen, as
+            // stock missions pass GetTime() + 5.
+            constexpr float kEndDelaySeconds = 5.0f;
 
             using FnFindClassByName = void* (__cdecl*)(const char*);
             using FnBuild = void* (__thiscall*)(void*, const void*, int, int, int, void*);
@@ -62,6 +74,13 @@ namespace BZROpenShim
             using FnSetScrap = void (__cdecl*)(int, int);
             using FnSetAip = void (__cdecl*)(const char*, int);
             using FnEndMission = void (__thiscall*)(void*, float, const char*);
+            using FnGetGameTime = float (__cdecl*)();
+            using FnAddObjective = void (__cdecl*)(const char*, uint32_t, float, const char*);
+            // Terrain::FloorQuery: terrain plus object floors below y + 1, as
+            // stock HoverCraft::Simulate and Lua GetFloorHeightAndNormal use it.
+            struct FloorNormal { float x, y, z; };
+            using FnFloorQuery = void (__cdecl*)(int ignore, double x, double y, double z, float* floorY,
+                                                 FloorNormal* normal, int* floorObject);
             using FnSetAiControl = void (__cdecl*)(int, bool);
             using FnSetPilot = void (__cdecl*)(int, int);
             // PlayerShip swap: GameObject::SetAsUser (thiscall, no args) and
@@ -109,6 +128,16 @@ namespace BZROpenShim
             FnSetAip g_SetAip = nullptr;
             FnEndMission g_Succeed = nullptr;
             FnEndMission g_Fail = nullptr;
+            // Optional: unbound, the end screen comes at once and the debrief
+            // has no time played.
+            FnGetGameTime g_GetGameTime = nullptr;
+            // Optional: unbound, no objective is shown.
+            FnAddObjective g_AddObjective = nullptr;
+            // Optional: unbound, Recyclers go at the stock +20 m offset unchecked.
+            FnFloorQuery g_FloorQuery = nullptr;
+            // Mission time past this at the first tick means a loaded save
+            // (a fresh load ticks within a second or two of time 0).
+            constexpr float kLoadedGameTime = 10.0f;
             FnSetAiControl g_SetAiControl = nullptr;
             FnSetPilot g_SetPilot = nullptr;
             FnMissionLoad g_OrigMissionLoad = nullptr;
@@ -135,8 +164,15 @@ namespace BZROpenShim
             ULONGLONG g_SpawnMs = 0;
             bool g_PlanSet = false;
             bool g_AiDeployHandled = false;
+            // The objective is added once per fresh skirmish; a loaded game
+            // restores its own from the save.
+            bool g_ObjectiveDone = false;
             bool g_SeenPlayerProducer = false;
             bool g_SeenAiProducer = false;
+            // Debrief numbers for this mission.
+            char g_MapStem[17] = {};
+            int g_PeakPlayer = 0;
+            int g_PeakAi = 0;
 
             void ReadString(const char* ini, const char* key, const char* fallback, char (&out)[16])
             {
@@ -221,6 +257,7 @@ namespace BZROpenShim
             {
                 void* object = nullptr;
                 int team = 0;
+                uint32_t sig = 0;
                 char odf[kOdfNameMax + 1] = {};
                 double posit[3] = {};
             };
@@ -237,6 +274,7 @@ namespace BZROpenShim
                         return false;
                     view.object = object;
                     std::memcpy(&view.team, p + kObjTeam, sizeof(view.team));
+                    std::memcpy(&view.sig, cls + kClassSig, sizeof(view.sig));
                     std::memcpy(view.odf, cls + kClassOdfName, kOdfNameMax);
                     view.odf[kOdfNameMax] = '\0';
                     std::memcpy(view.posit, obj76 + kObj76Matrix + kMatrixPosit, sizeof(view.posit));
@@ -299,10 +337,10 @@ namespace BZROpenShim
 
             bool OdfIs(const char* odf, const char* name) { return _stricmp(odf, name) == 0; }
 
-            // Recycler (stock and MP "remp" variants) or Factory ("muf").
-            bool IsProducerOdf(const char* odf)
+            // Recycler or Factory, by class (any ODF name, modded ones too).
+            bool IsProducer(const ObjectView& v)
             {
-                return std::strstr(odf, "recy") || std::strstr(odf, "remp") || std::strstr(odf, "muf");
+                return v.sig == kSigRecycler || v.sig == kSigFactory;
             }
 
             double DistanceSq(const double (&a)[3], const double (&b)[3])
@@ -411,14 +449,23 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             }
 
-            bool SafeEnd(bool won)
+            float SafeGameTime()
+            {
+                if (!g_GetGameTime)
+                    return 0.0f;
+                __try { return g_GetGameTime(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return 0.0f; }
+            }
+
+            // End time is absolute mission time, as stock passes GetTime() + 5.
+            bool SafeEnd(bool won, float endTime, const char* des)
             {
                 __try
                 {
                     void* mission = g_GetMission();
                     if (!mission)
                         return false;
-                    (won ? g_Succeed : g_Fail)(mission, 5.0f, "");
+                    (won ? g_Succeed : g_Fail)(mission, endTime, des);
                     return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -553,21 +600,90 @@ namespace BZROpenShim
             uint32_t g_MissionGen = 0;
             uint32_t g_SeenGen = 0;
 
+            bool SafeFloor(double x, double y, double z, double& height, double& normalY, int& floorObject)
+            {
+                if (!g_FloorQuery)
+                    return false;
+                float floorY = 0.0f;
+                FloorNormal n{ 0.0f, 1.0f, 0.0f };
+                floorObject = 0;
+                __try
+                {
+                    g_FloorQuery(0, x, y, z, &floorY, &n, &floorObject);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                if (!std::isfinite(floorY) || std::fabs(floorY) >= 1.0e6f || !std::isfinite(n.y))
+                    return false;
+                height = floorY;
+                normalY = n.y;
+                return true;
+            }
+
+            double g_PickedDx = 20.0;
+            double g_PickedDz = 20.0;
+
+            // Sets g_PickedDx/Dz to the first offset (stock +20/+20 first)
+            // whose floor is open ground (no object floor), within 4 m of the
+            // spawn's and no steeper than about 20 degrees (normal y >= 0.94);
+            // ground gets its height (0 when unknown). Unbound or no fit: the
+            // stock offset.
+            void PickRecyclerOffset(double x, double y, double z, double& ground, const char* odf)
+            {
+                static const double kOffsets[][2] = {
+                    { 20.0, 20.0 }, { -20.0, -20.0 }, { 20.0, -20.0 }, { -20.0, 20.0 },
+                    { 28.0, 0.0 }, { -28.0, 0.0 }, { 0.0, 28.0 }, { 0.0, -28.0 },
+                };
+                constexpr double kProbeUp = 200.0;  // start above any hill lip
+                g_PickedDx = 20.0;
+                g_PickedDz = 20.0;
+                ground = 0.0;
+                double base = 0.0, ny = 1.0;
+                int object = 0;
+                if (!SafeFloor(x, y + kProbeUp, z, base, ny, object))
+                {
+                    LogShimA(LogLevel::Info, kComponent, "%s: floor query %s; stock offset", odf,
+                             g_FloorQuery ? "failed at the spawn" : "unbound");
+                    return;
+                }
+                for (size_t i = 0; i < sizeof(kOffsets) / sizeof(kOffsets[0]); ++i)
+                {
+                    double h = 0.0;
+                    if (!SafeFloor(x + kOffsets[i][0], y + kProbeUp, z + kOffsets[i][1], h, ny, object))
+                        continue;
+                    if (object != 0 || std::fabs(h - base) > 4.0 || ny < 0.94)
+                        continue;
+                    g_PickedDx = kOffsets[i][0];
+                    g_PickedDz = kOffsets[i][1];
+                    ground = h;
+                    LogShimA(LogLevel::Info, kComponent, "%s: offset %+.0f/%+.0f%s (floor %.1f m, spawn %.1f m, normal y %.2f)",
+                             odf, g_PickedDx, g_PickedDz, i ? " (stock spot rough)" : " (stock)", h, base, ny);
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent, "%s: no flat open spot near the spawn; stock offset", odf);
+            }
+
             bool Spawn()
             {
-                // A loaded save already has the producers: keep them.
+                // A loaded save keeps what it has: no spawn, no scrap/pilot
+                // reset, no second objective. A save whose AI already lost
+                // every producer then ends through the kNeverSeenMs rule.
                 bool aiHasProducer = false;
                 ForEachObject([&](const ObjectView& v) {
-                    if (v.team == g_Config.aiTeam && IsProducerOdf(v.odf))
+                    if (v.team == g_Config.aiTeam && IsProducer(v))
                         aiHasProducer = true;
                 });
-                if (aiHasProducer)
+                const float gameTime = SafeGameTime();
+                if (aiHasProducer || gameTime > kLoadedGameTime)
                 {
                     g_SpawnMs = GetTickCount64();
-                    g_AiDeployHandled = true;  // no scrap/pilot reset on a loaded game
+                    g_AiDeployHandled = true;
+                    g_ObjectiveDone = true;
                     g_Phase = Phase::Spawned;
-                    LogShimA(LogLevel::Info, kComponent, "team %d already has a producer (loaded game): no spawn",
-                             g_Config.aiTeam);
+                    LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
+                             g_Config.aiTeam, aiHasProducer ? "present" : "none", gameTime);
                     return true;
                 }
 
@@ -610,17 +726,35 @@ namespace BZROpenShim
                     if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) > DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit))
                         farIdx = i;
                 }
+                // Variety on maps with 3+ spawns: any spawn at least 80% as far
+                // as the farthest (squared: 0.64) can be the AI's.
+                {
+                    const double farSq = DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit);
+                    size_t candidates[16];
+                    size_t candidateCount = 0;
+                    for (size_t i = 0; i < spawnCount; ++i)
+                        if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) >= 0.64 * farSq)
+                            candidates[candidateCount++] = i;
+                    if (candidateCount > 1)
+                        farIdx = candidates[static_cast<size_t>(GetTickCount64() / 7) % candidateCount];
+                }
 
                 // Stock MultSTMission::Init builds the Recycler at the spawn
-                // point + 20 m in x and z (RE note Q1).
+                // point + 20 m in x and z (RE note Q1). That spot can be a cliff
+                // on a tight map: take the first offset whose ground is near
+                // the spawn's and flat, else the stock one.
                 const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
                     uint8_t matrix[kMatrixBytes] = {};
                     if (!ReadMatrix(spawn.object, matrix))
                         return false;
                     double posit[3];
                     std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
-                    posit[0] += 20.0;
-                    posit[2] += 20.0;
+                    double ground = 0.0;
+                    PickRecyclerOffset(posit[0], posit[1], posit[2], ground, odf);
+                    posit[0] += g_PickedDx;
+                    posit[2] += g_PickedDz;
+                    if (ground > posit[1])
+                        posit[1] = ground;
                     std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
                     return SafeBuild(odf, team, matrix) != nullptr;
                 };
@@ -650,7 +784,7 @@ namespace BZROpenShim
             {
                 bool deployed = false;
                 ForEachObject([&](const ObjectView& v) {
-                    if (deployed || v.team != g_Config.aiTeam || !IsProducerOdf(v.odf))
+                    if (deployed || v.team != g_Config.aiTeam || !IsProducer(v))
                         return;
                     int state = 0;
                     if (ReadDeployState(v.object, state) && state == 2)
@@ -708,13 +842,13 @@ namespace BZROpenShim
                     if (v.team == kPlayerTeam)
                     {
                         ++playerCount;
-                        if (IsProducerOdf(v.odf) && !playerRecycler.object)
+                        if (IsProducer(v) && !playerRecycler.object)
                             playerRecycler = v;
                     }
                     else if (v.team == g_Config.aiTeam)
                     {
                         ++aiCount;
-                        if (IsProducerOdf(v.odf) && !aiRecycler.object)
+                        if (IsProducer(v) && !aiRecycler.object)
                             aiRecycler = v;
                         if (aiOdfs.size() < 200)
                         {
@@ -790,15 +924,96 @@ namespace BZROpenShim
                          ok ? "damaged to death" : "FAILED");
             }
 
+            const char* FactionName(const char* recycler)
+            {
+                if (std::tolower(static_cast<unsigned char>(recycler[1])) != 'v')
+                    return nullptr;
+                switch (std::tolower(static_cast<unsigned char>(recycler[0])))
+                {
+                case 'a': return "NSDF";
+                case 's': return "CCA";
+                case 'c': return "CRA";
+                case 'b': return "Black Dogs";
+                default: return nullptr;
+                }
+            }
+
+            const char* AiModeLabel()
+            {
+                switch (g_Config.aiMode)
+                {
+                case Config::AiMode::Aip: return "Basic AI";
+                case Config::AiMode::Full: return UsePlan() ? "Advanced AI (no Campaign Reimagined: build plan)" : "Advanced AI";
+                default: return UsePlan() && !Hooks::AreSkirmishScriptsServed() ? "Dynamic AI (no Campaign Reimagined: build plan)"
+                                                                                  : "Dynamic AI";
+                }
+            }
+
+            // Rewrites skirmw.des / skirml.des in the served folder (they are
+            // in the VFS index from the load's rebuild) and returns the name
+            // to pass to the end call, or "" when it cannot.
+            const char* WriteDebrief(bool won, float gameTime, int playerLeft, int aiLeft, bool aiNeverHad,
+                                     bool playerNeverHad)
+            {
+                const std::string dir = Hooks::SkirmishServedDirNarrow();
+                if (dir.empty())
+                    return "";
+                const char* name = won ? "skirmw.des" : "skirml.des";
+                const char* you = FactionName(g_Config.playerRecycler);
+                const char* ai = FactionName(g_Config.aiRecycler);
+                char text[1024];
+                int n = sprintf_s(text, "%s\r\n\r\n", won ? "SKIRMISH WON" : "SKIRMISH LOST");
+                if (aiNeverHad)
+                    n += sprintf_s(text + n, sizeof(text) - n,
+                                   "The AI never had a Recycler or Factory: it failed to spawn on this map.\r\n\r\n");
+                else if (playerNeverHad)
+                    n += sprintf_s(text + n, sizeof(text) - n,
+                                   "You never had a Recycler or Factory: it failed to spawn on this map.\r\n\r\n");
+                else
+                    n += sprintf_s(text + n, sizeof(text) - n, "%s\r\n\r\n",
+                                   won ? "Every enemy Recycler and Factory has been destroyed."
+                                       : "Your last Recycler and Factory have been destroyed.");
+                if (g_MapStem[0])
+                    n += sprintf_s(text + n, sizeof(text) - n, "Map: %s\r\n", g_MapStem);
+                if (g_GetGameTime && gameTime > 0.0f)
+                {
+                    const unsigned total = static_cast<unsigned>(gameTime);
+                    n += sprintf_s(text + n, sizeof(text) - n, "Time played: %u:%02u:%02u\r\n", total / 3600,
+                                   (total / 60) % 60, total % 60);
+                }
+                n += sprintf_s(text + n, sizeof(text) - n, "You: %s. Units and buildings left: %d (peak %d)\r\n",
+                               you ? you : g_Config.playerRecycler, playerLeft, g_PeakPlayer);
+                n += sprintf_s(text + n, sizeof(text) - n, "AI: %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                               ai ? ai : g_Config.aiRecycler, AiModeLabel(), aiLeft, g_PeakAi);
+                if (n <= 0)
+                    return "";
+                try
+                {
+                    std::ofstream out(dir + "\\" + name, std::ios::binary | std::ios::trunc);
+                    if (!out.write(text, n))
+                        return "";
+                }
+                catch (...)
+                {
+                    return "";
+                }
+                return name;
+            }
+
             void CheckEnd(ULONGLONG now)
             {
                 LogStatus(now);
                 int playerProducers = 0, aiProducers = 0;
+                int playerForces = 0, aiForces = 0;
                 void* killTargets[8] = {};
                 size_t killCount = 0;
                 const int killTeam = TestKillTeam();
                 ForEachObject([&](const ObjectView& v) {
-                    if (!IsProducerOdf(v.odf))
+                    if (v.team == kPlayerTeam)
+                        ++playerForces;
+                    else if (v.team == g_Config.aiTeam)
+                        ++aiForces;
+                    if (!IsProducer(v))
                         return;
                     if (v.team == kPlayerTeam)
                         ++playerProducers;
@@ -810,18 +1025,55 @@ namespace BZROpenShim
                 if (now - g_SpawnMs >= kTestKillMs)
                     for (size_t i = 0; i < killCount; ++i)
                         TestKill(killTargets[i]);
+                if (playerForces > g_PeakPlayer)
+                    g_PeakPlayer = playerForces;
+                if (aiForces > g_PeakAi)
+                    g_PeakAi = aiForces;
                 g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
-                if (!g_SeenPlayerProducer || !g_SeenAiProducer || now - g_SpawnMs < kEndGraceMs)
+                const ULONGLONG sinceSpawn = now - g_SpawnMs;
+                if (sinceSpawn < kEndGraceMs)
+                    return;
+                // Neither side ever seen: the class read is wrong, not the game
+                // over. Never end on that.
+                if (!g_SeenPlayerProducer && !g_SeenAiProducer)
+                    return;
+                const bool neverDeadline = sinceSpawn >= kNeverSeenMs;
+                if ((!g_SeenPlayerProducer || !g_SeenAiProducer) && !neverDeadline)
                     return;
                 if (playerProducers > 0 && aiProducers > 0)
                     return;
                 const bool won = aiProducers == 0 && playerProducers > 0;
-                LogShimA(LogLevel::Info, kComponent, "mission end: %s (player producers %d, team %d producers %d)",
-                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers);
-                if (!SafeEnd(won))
+                const float gameTime = SafeGameTime();
+                const char* des = WriteDebrief(won, gameTime, playerForces, aiForces, !g_SeenAiProducer,
+                                               !g_SeenPlayerProducer);
+                LogShimA(LogLevel::Info, kComponent,
+                         "mission end: %s (player producers %d, team %d producers %d%s; time %.0f s, debrief %s)",
+                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers,
+                         (!g_SeenAiProducer || !g_SeenPlayerProducer) ? ", a side never had one" : "", gameTime,
+                         des[0] ? des : "none");
+                if (!SafeEnd(won, gameTime + kEndDelaySeconds, des))
                     LogShimA(LogLevel::Warn, kComponent, "mission end call faulted");
                 g_Phase = Phase::Ended;
+            }
+
+            void AddSkirmishObjective()
+            {
+                g_ObjectiveDone = true;
+                if (!g_AddObjective)
+                    return;
+                bool ok = false;
+                __try
+                {
+                    g_AddObjective("skirmish.otf", 0xFFFFFFFFu, 8.0f,
+                                   "Destroy every enemy Recycler and Factory.\r\nKeep at least one of yours alive.");
+                    ok = true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ok = false;
+                }
+                LogShimA(LogLevel::Info, kComponent, "objective %s", ok ? "added" : "FAULTED");
             }
 
             bool SafePilotsBoth()
@@ -942,11 +1194,20 @@ namespace BZROpenShim
                     // A new mission (or none): start over.
                     g_Mission = mission;
                     g_SeenGen = g_MissionGen;
-                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = false;
+                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = g_ObjectiveDone = false;
+                    g_PeakPlayer = g_PeakAi = 0;
+                    g_MapStem[0] = '\0';
                     g_Phase = Phase::Idle;
                     if (mission && IsSinglePlayerNow() && IsStrategyMap())
                     {
                         g_Phase = Phase::WaitWorld;
+                        char queued[17];
+                        if (ReadQueuedName(queued))
+                        {
+                            if (char* dot = std::strrchr(queued, '.'))
+                                *dot = '\0';
+                            strncpy_s(g_MapStem, queued, _TRUNCATE);
+                        }
                         LogShimA(LogLevel::Info, kComponent, "strategy map in single player: skirmish armed (team %d, plan %s)",
                                  g_Config.aiTeam, ResolvedPlan());
                     }
@@ -969,6 +1230,8 @@ namespace BZROpenShim
                 case Phase::Spawned:
                     // AIP after the spawn, from a later frame, as stock inst01
                     // does from its first Execute (RE note Q2).
+                    if (!g_ObjectiveDone)
+                        AddSkirmishObjective();
                     if (!g_PlanSet)
                     {
                         g_PlanSet = true;
@@ -1060,6 +1323,24 @@ namespace BZROpenShim
             g_SetAip = reinterpret_cast<FnSetAip>(setAip);
             g_Succeed = reinterpret_cast<FnEndMission>(succeed);
             g_Fail = reinterpret_cast<FnEndMission>(fail);
+            {
+                uint32_t gameTime = 0;
+                const HookEngine::EngineRow timeRows[] = { { "GetGameTime", &gameTime } };
+                g_FloorQuery = reinterpret_cast<FnFloorQuery>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("Terrain::FloorQuery")));
+                if (!g_FloorQuery)
+                    LogShimA(LogLevel::Warn, kComponent, "Terrain::FloorQuery unresolved: Recycler spots unchecked");
+                uint32_t addObjective = 0;
+                const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
+                if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
+                    g_AddObjective = reinterpret_cast<FnAddObjective>(addObjective);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "AddObjective not bound: no skirmish objective");
+                if (HookEngine::BindEngineRows("SkirmishGameTime", timeRows))
+                    g_GetGameTime = reinterpret_cast<FnGetGameTime>(gameTime);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief");
+            }
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;
             g_QueuedName = queuedName;
