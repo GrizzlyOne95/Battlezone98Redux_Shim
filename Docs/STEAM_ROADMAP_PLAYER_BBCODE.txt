@@ -1,10 +1,10 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-07. Current version: Campaign Reimagined with OpenShim 1.0.0.88, EXU 1.3.5 and bzfile 1.1.0.[/b]
+[b]Updated 2026-12-09. Current version: Campaign Reimagined with OpenShim 1.0.0.90, EXU 1.3.5 and bzfile 1.1.0.[/b]
 
 [b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
-[b]Where things stand:[/b] almost everything on our original wish list is done and shipping. What's left is new modes (skirmish, modern RTS controls, full controller support), more multiplayer testing, and a few research items.
+[b]Where things stand:[/b] almost everything on our original wish list is done and shipping, now including skirmish. What's left is finishing modern RTS controls and full controller support, more multiplayer testing, and a few research items.
 
 [h2]Done[/h2]
 
@@ -24,23 +24,23 @@
 [*] [b]Career stats[/b] - kills, accuracy and sniper kills across your games.
 [*] [b]Install and updates[/b] - one-click setup from inside the game or a standalone installer, then automatic updates from the Workshop.
 [*] [b]For modders[/b] - Lua tools for custom HUD/UI, cameras, materials, radar, AI, production, music, file saving and multi-page briefings.
+[*] [b]Skirmish[/b] - a SKIRMISH screen on Single Player: fight an AI that builds a base on stock or workshop strategy maps, with Basic, Dynamic or Advanced AI and per-faction build plans. Destroy its Recycler and Factory to win (offline).
+[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog.
+[*] [b]GOG Workshop downloads[/b] - GOG players can opt in to downloading Steam Workshop mods automatically.
 [/list]
 
 [h2]In Progress[/h2]
 
 [list]
-[*] [b]Skirmish[/b] - play the stock strategy maps against an AI that builds a base; destroy their Recycler and Factory to win. The first version is in the next update (offline). Next: a menu to pick factions and difficulty.
-[*] [b]Modern RTS controls[/b] - queued orders already work; attack-move, squad formations and smarter scavengers are in review, waypoints come after.
-[*] [b]Full controller support[/b] - menus, lobby, pause and options with a gamepad. The first part is in the next update (opt-in).
-[*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog, coming in the next update.
+[*] [b]Modern RTS controls[/b] - queued orders, attack-move, squad formations and smarter scavengers are in (opt-in); waypoints come next.
+[*] [b]Full controller support[/b] - the first part, gamepad control of the menus, is in (opt-in); the rest of the game comes next.
 [*] [b]Multiplayer testing[/b] - full matches through Steam hosting, games with heavy packet loss, and Linux/Steam Deck (Proton). LAN with no Steam/GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini).
 [*] [b]Modding[/b] - custom unit command buttons and build menus from Lua, engine events for scripts, deeper AI control, and safer loading of mods that replace menus and other shell art.
-[*] [b]Operation Livewire[/b] - a showcase mission for everything OpenShim and EXU can do.
 [/list]
 
 [h2]Still on the Wish List[/h2]
 
-From our original feature list, not started yet: Workshop downloads for GOG players, automatic mod dependencies, a multiplayer Cloak toggle, longer file names than 8 characters, and checking that every player has the same map files.
+From our original feature list, not started yet: automatic mod dependencies, a multiplayer Cloak toggle, longer file names than 8 characters.
 
 [h2]Tried and Shelved[/h2]
 
@@ -57,8 +57,7 @@ We tested these and put them aside. Battlezone is limited by the CPU (one core r
 
 [list]
 [*] Rare crashes on Shift-F9, Alt-Tab, Alt-Enter and fullscreen switches.
-[*] AI that gets stuck or stops building in very long games.
-[*] Multiplayer works best when every player has OpenShim; Steam and GOG players can't play together.
+[*] CR Mission scripts need polish and more play testing.
 [/list]
 
 [h2]Install and Update[/h2]
