@@ -9152,6 +9152,30 @@
       "identity": "AddObjective wrapper, cdecl(const char* name, uint32 color, float duration, const char* text): mov ecx, 0x009B7998 (the objective list, the B9 98 79 9B 00 in the guard) and calls ObjectiveListAdd 0x004F39B0 (row ObjectiveListAdd, which objective_cap_guard.cpp detours). Lua AddObjective 0x00503A40 calls it with the text argument. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-09. skirmish.cpp adds the skirmish objective once per fresh skirmish."
     },
     {
+      "name": "SkirmishLossIsNetCall",
+      "address": "0x0045BFD1",
+      "expected": "E8 9A 6A 11 00 85 C0 75 50",
+      "identity": "CALL 0x00572A70 (IsNetGame) in the mission tick 0x0045BF90, right after the mission vtable +0x30/+0x34 calls; when it returns 0 the tick fails the mission once the user object has no process (+0xFC). The guard covers the call and the test/jnz after it. skirmish.cpp redirects this call for offline respawn."
+    },
+    {
+      "name": "SkirmishCameraPop",
+      "address": "0x0061A080",
+      "expected": "55 8B EC 56 57 83 3D 14 AD 8E 00 08",
+      "identity": "Camera stack pop, int cdecl(): MultSTMission::Respawn 0x0056F180 loops on it until it returns 0."
+    },
+    {
+      "name": "SkirmishEnableInputs",
+      "address": "0x006217A0",
+      "expected": "55 8B EC E8 28 5B E9 FF C7 05 6C AD 8E 00 01",
+      "identity": "EnableInputs, void cdecl(): called by MultSTMission::Respawn after the camera pops."
+    },
+    {
+      "name": "SkirmishSetView",
+      "address": "0x0061D120",
+      "expected": "55 8B EC 51 83 3D D8 AA 8E 00 05 75 05",
+      "identity": "Set_View, cdecl(view, int): MultSTMission::Respawn passes the new user's +0x18 interface vtable +0x2C(1) result and 1."
+    },
+    {
       "name": "SkirmishSetAiControl",
       "address": "0x006A3780",
       "expected": "55 8B EC 69 45 08 E0 01 00 00 8A 4D 0C 88 88",
