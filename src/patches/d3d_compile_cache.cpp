@@ -519,8 +519,13 @@ namespace BZROpenShim
             }
         }
 
+        // Serialises writers: the worker after a pass and the game thread at
+        // mission start/end both save, through one temp file.
+        std::mutex g_ManifestSaveMutex;
+
         void SaveManifestIfDirty()
         {
+            std::lock_guard<std::mutex> saveLock(g_ManifestSaveMutex);
             std::vector<DxbcPrewarm::Record> records;
             {
                 // Copy only: the game thread must not find this held for long.
@@ -1386,6 +1391,13 @@ namespace BZROpenShim
     void NotifyShaderPrewarmMissionRunState(bool missionStarted)
     {
         g_MissionActive.store(missionStarted);
+        // BZPlugin_Shutdown is not reached on a normal game exit, so the
+        // shutdown save alone lost every request a session recorded unless the
+        // player went back to the menu (the worker saves after its pass). Save
+        // here too: at mission start the load's compiles are recorded, at the
+        // end any compiled mid-mission. A few hundred KB, written once each.
+        if (g_PrewarmEnabled)
+            SaveManifestIfDirty();
     }
 
     void ShutdownShaderPrewarm()
