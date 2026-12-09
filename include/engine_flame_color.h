@@ -14,6 +14,20 @@ namespace BZROpenShim::EngineFlameColor
 
     inline bool IsRgb(int color) { return (color & ~0x00FFFFFF) == RgbTag; }
 
+    // Orange (CCA, 4) and blood-red (Black Dog, 5) have dedicated sprites only when
+    // a mod ships them (Campaign Reimagined's exhaust_o / exhaust_bd rows). Without
+    // them the flame is drawn as an RGB tint through the stock red/green/blue
+    // sprites, so the faction colours work with stock files everywhere.
+    inline constexpr int Rgb(int r, int g, int b) { return RgbTag | (r << 16) | (g << 8) | b; }
+    inline constexpr int OrangeFallbackRgb = Rgb(255, 106, 20);   // CCA burnt orange
+    inline constexpr int BlackDogFallbackRgb = Rgb(184, 16, 16);  // Black Dog blood red
+    inline int FallbackRgb(int color)
+    {
+        if (color == 4) return OrangeFallbackRgb;
+        if (color == 5) return BlackDogFallbackRgb;
+        return color;
+    }
+
     inline uint32_t TintVertex(uint32_t stock, uint32_t rgb)
     {
         return (stock & 0xFF000000u) | (rgb & 0x00FFFFFFu);

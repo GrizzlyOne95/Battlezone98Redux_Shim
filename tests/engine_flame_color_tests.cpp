@@ -82,6 +82,16 @@ int main()
     nsdf.expected = nullptr;
     nsdf.usedStockManager = true;
     Check(FlameCheckPasses(nsdf), "no candidate in the table: designed stock fallback passes");
+
+    // Orange/blood-red without a mod sprite fall back to an RGB tint over stock sprites.
+    Check(IsRgb(FallbackRgb(4)) && FallbackRgb(4) == Rgb(255, 106, 20), "CCA orange falls back to an RGB tint");
+    Check(IsRgb(FallbackRgb(5)) && FallbackRgb(5) == Rgb(184, 16, 16), "Black Dog falls back to a blood-red tint");
+    Check(FallbackRgb(1) == 1 && FallbackRgb(2) == 2 && FallbackRgb(0) == 0, "stock-sprite colours are unchanged");
+    {
+        size_t n = 0;
+        const char* const* tint = CandidateNames(FallbackRgb(4), n);
+        Check(n > 0 && Equal(tint[0], "exhaust_r.0"), "the tint draws through the stock red sprite first");
+    }
     nsdf.usedStockManager = false;
     Check(!FlameCheckPasses(nsdf), "no candidate in the table but a variant manager drew: fails");
 
