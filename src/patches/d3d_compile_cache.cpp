@@ -929,9 +929,9 @@ namespace BZROpenShim
                 DiskInclude includes(mainPath.parent_path(), index, indexBuilt);
                 ID3DBlob* pre = nullptr;
                 ID3DBlob* preErrors = nullptr;
-                // A kept text had no name in the game's call; #line output
+                // The game named these "" (Ogre's empty file name); #line output
                 // depends on the name, so the key does too.
-                const char* const passName = IsMemorySource(rec.source) ? nullptr : rec.source.c_str();
+                const char* const passName = IsMemorySource(rec.source) ? "" : rec.source.c_str();
                 const HRESULT preHr = PreprocessGuarded(text.data(), text.size(), passName,
                                                         macros.data(), &includes, &pre, &preErrors);
                 if (preErrors)
@@ -947,7 +947,7 @@ namespace BZROpenShim
                         DxbcPrewarm::Decide(rec, diskRaw, key, KeyCached(key));
                     if (outcome == DxbcPrewarm::Outcome::Matches)
                         ++matched;
-                    else if (diskRaw == rec.rawHash)
+                    else if (diskRaw == rec.rawHash && !IsMemorySource(rec.source)) // kept texts never change; an include did
                         ++diverged;
                     if (outcome == DxbcPrewarm::Outcome::Compile)
                     {
