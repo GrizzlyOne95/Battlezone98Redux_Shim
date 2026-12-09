@@ -84,6 +84,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed a crash drawing a unit whose 3D model had just been destroyed. OpenShim now checks the unit's model is still valid before syncing its position to the renderer.
 [*] Made a crash on returning to the menu much rarer on PCs with many USB input devices. Stock asks Windows for joystick details on every menu return, and Windows' own DirectInput can write past the end of its device list while rebuilding it. OpenShim now answers repeat requests itself and asks Windows again only after a device is plugged in or removed.
 [*] Fixed the game hanging on the next track change, volume change or pause menu after an audio output device is unplugged or disabled. Stock's DirectSound RestoreBuffer loops forever without sleeping while holding the music stream lock.
+[*] Added a guard against anchor weapons with negative values applying a NaN value to the target. Stock did not guard against this, resulting in a crash or the target spinning wildly out of control. 
 [/list]
 
 [h2]Rendering, audio and UI[/h2]
@@ -117,7 +118,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed music stuttering or looping on non-48 kHz audio devices (such as 44.1 kHz) and stopping for the rest of the session after a stale notification or transient lock error. OpenShim now refills the music buffer from DirectSound's play cursor, polls the decoder and keeps the decoder thread alive.
 [*] Fixed custom campaign loading screens displaying the wrong mission title instead of the mission being launched.
 [*] Fixed loading screens cycling through random textures when a mission's custom loading picture can't be found. Stock draws whatever texture is bound when the [code]loadingBG[/code] image is missing; the stock loading picture is now shown instead.
-[*] Fixed the mouse wheel doing nothing in the Instant Action, custom campaign and other mission lists. Stock only wires the wheel to the multiplayer map list; every other list ignores it.
+[*] Fixed the mouse wheel doing nothing in the Instant Action, custom campaign and other mission lists. Stock only wires the wheel to the multiplayer map list; every other list ignores it. You can now use the scroll wheel in Instant Action and Custom Campaign menus!
 [*] Fixed sound names longer than 15 characters (e.g. from a mission script's StartSound) overrunning their 16-byte field. Stock copies the name without a limit, which can overwrite the sound's callbacks (a crash if the file loads) and, past about 130 characters, memory beyond the sound. Names are now cut to 15 characters; longer names never loaded reliably anyway.
 [/list]
 
