@@ -921,7 +921,7 @@ namespace BZROpenShim
             const char faction = odf[0];
             const int odfColor = exuColor == kEngineFlameColorDefault
                 ? ResolveOdfEngineFlameColor(odf) : EngineFlameColor::Unspecified;
-            const int color = EngineFlameColor::Select(exuColor, odfColor, g_JetFlamesEnabled, faction);
+            int color = EngineFlameColor::Select(exuColor, odfColor, g_JetFlamesEnabled, faction);
             route.valid = true;
             route.exuColor = exuColor;
             route.odfColor = odfColor;
@@ -974,6 +974,21 @@ namespace BZROpenShim
 
             if (color == kEngineFlameColorDefault)
                 return originalManager;
+
+            // No mod-supplied orange/blood-red sprite: draw those factions as an RGB
+            // tint over the stock sprites instead of falling back to the stock blue.
+            if (color == kEngineFlameColorOrange || color == kEngineFlameColorBlackDog)
+            {
+                EnsureEngineFlameVariantsInitialized();
+                ValidateEngineFlameTexture(color);
+                const int dedicated = color == kEngineFlameColorOrange
+                    ? g_EngineFlamePrimaryOrangeTexture : g_EngineFlamePrimaryBlackDogTexture;
+                if (dedicated == 0)
+                {
+                    color = EngineFlameColor::FallbackRgb(color);
+                    route.color = color;
+                }
+            }
 
             if (EngineFlameColor::IsRgb(color))
             {
