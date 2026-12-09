@@ -87,6 +87,17 @@ $env:OPENSHIM_PURGE_LEFTOVERS = '1'  # Full OpenShim-only cleanup, including upl
 
 Use only the setting(s) you intend. Remove the temporary environment settings afterward if you will run other installer actions from the same shell. `OPENSHIM_PURGE_LEFTOVERS` implies the config purge; neither touches player data, and both restore the game's `net.ini` from `openshim\stock-backup\`.
 
+### Setup failed or the game does not start: which logs to send
+
+All paths are relative to the game folder.
+
+- `logs\openshim_update.log` and `openshim_update.status`: the in-game Workshop setup (Campaign Reimagined's **SETUP / REPAIR**) and the OpenShim updater record every file they replace here. Older single-file updates used `logs\winmm_replace.log` and `winmm_update.status`; current setup does not write those.
+- `logs\openshim.log`: OpenShim at runtime. If `winmm.dll` is installed but this file is missing, OpenShim never started.
+- `BZLogger.txt` (game folder on Steam, `logs\` on GOG) and the Ogre log.
+- If the game closes with no window, no error dialog and no `openshim.log`: open **Event Viewer > Windows Logs > Application** and copy the **Application Error** entry for `battlezone98redux.exe` (faulting module and exception code). No entry at all usually means security software stopped `winmm.dll`; see the next section.
+
+To get back to the stock game while troubleshooting, delete or rename `winmm.dll` in the game folder.
+
 ### Defender and SmartScreen warnings
 
 OpenShimSetup.exe is unsigned and native proxy DLLs can trigger security heuristics. A warning is **not proof** of a false positive. Compare hashes with the published `SHA256SUMS.txt`, review the release source/build information, and investigate detections before restoring a quarantined file or creating a narrow exclusion. Do not disable protection globally.
