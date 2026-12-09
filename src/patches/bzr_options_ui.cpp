@@ -23,6 +23,7 @@
 #include "native_ui.h"
 #include "openshim_assets.h"
 #include "openshim_ini.h"
+#include "d3d_compile_cache.h"
 #include "openshim_updater.h"
 #include "openshim_l10n_text.h"
 #include "options_ui_l10n.h"
@@ -6442,6 +6443,8 @@ namespace BZROpenShim
             // First title menu of the process: start the automatic update
             // check. Latched inside; later passes return immediately.
             TickOpenShimAutoStage(&OnAutoStageNotice);
+            // Back on the title menu: let the shader prewarm worker run.
+            NotifyShaderPrewarmShell(Hooks::g_MissionSeamInstalled);
             // Once per process: match Launcher\d3d9.dll to [Steam] SkipRebellionLauncher.
             static bool s_LauncherProxySynced = false;
             if (!s_LauncherProxySynced)

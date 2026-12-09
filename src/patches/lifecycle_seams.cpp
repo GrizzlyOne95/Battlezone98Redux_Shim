@@ -70,6 +70,7 @@
 #include "bzn_load_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "d3d_compile_cache.h"
 #include "perf_telemetry.h"
 #include <Windows.h>
 #include <objidl.h>
@@ -722,6 +723,7 @@ namespace BZROpenShim
                 NotifyExuMissionSimulationState(true);
             }
             TerrainProxyMissionRunStateChanged(previous, current);
+            NotifyShaderPrewarmMissionRunState(current == kBzrRunStateStarted);
             PerfTelemetryMissionRunStateChanged(previous, current);
         }
 

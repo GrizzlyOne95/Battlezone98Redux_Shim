@@ -437,6 +437,10 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "General/EditorSaveToSourceFolder",
     # Acts only after a GPU reset, to keep the recreated D3D11 device alive.
     "Graphics/D3D11DeviceLossRecovery",
+    # Background DXBC prewarm: one lowest-priority worker in the shell only,
+    # compiling shaders the cache lacks; stops between compiles once a mission
+    # starts. Changes no rendering; a miss falls back to the stock compile.
+    "Graphics/ShaderPrewarm",
     # Only redirects the DX11 window's "no position" monitor lookup to the
     # primary monitor; every other lookup is forwarded unchanged.
     "Graphics/D3D11PrimaryMonitor",
@@ -737,6 +741,7 @@ $shippingPolicyChecks = @{
     "Network/ReliableRetryAdaptToPing" = "1"
     "Network/LuaMapObjectHandles" = "1"
     "Graphics/D3D11DeviceLossRecovery" = "1"
+    "Graphics/ShaderPrewarm" = "1"
     "Graphics/D3D11PrimaryMonitor" = "1"
     "Graphics/ResolutionListFilter" = "1"
     "Graphics/ResolutionDropdown" = "1"

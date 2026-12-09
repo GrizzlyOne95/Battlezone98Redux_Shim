@@ -1467,6 +1467,18 @@ RenderProfile = Enhanced
 ;   Kill switch: OPENSHIM_DISABLE_D3D11_DEVICE_LOSS_RECOVERY=1.
 D3D11DeviceLossRecovery = 1
 
+; Background shader prewarm. Accepted: boolean. Default: 1.
+;   DX11 only. Every shader compile the game asks for is recorded next to the
+;   DXBC cache (openshim\cache\shaders\dxbc_prewarm.manifest). On the main menu
+;   one lowest-priority background thread re-reads those shader sources from
+;   disk and compiles only programs whose source changed since (a mod edit, an
+;   OpenShim update without a fresh seed pack), so the next mission load does
+;   not stall compiling them. It never touches the device or game state, pauses
+;   at once when a mission starts loading, and does nothing when no source has
+;   changed. Logged under [DXBC-PREWARM].
+;   Kill switch: OPENSHIM_DISABLE_SHADER_PREWARM=1.
+ShaderPrewarm = 1
+
 ; DX11 window on the primary monitor. Accepted: boolean. Default: 1.
 ;   With no saved position, Ogre's DX11 window opens on the monitor furthest
 ;   right and down, which on a multi-monitor desk is a side monitor (DX9 uses

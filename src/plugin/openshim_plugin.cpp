@@ -73,6 +73,7 @@
 #include "walker_cockpit_trace.h"
 #include "openshim_sdk_v2.h"
 #include "openshim_asset_sync.h"
+#include "d3d_compile_cache.h"
 #include "openshim_updater.h"
 #include "gog_workshop_download.h"
 #include "render_profile_runtime.h"
@@ -569,6 +570,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownThreadScheduling();
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
+        BZROpenShim::ShutdownShaderPrewarm();
         BZROpenShim::Hooks::ShutdownGogWorkshopDownload();
         BZROpenShim::ShutdownOpenShimSdkV2();
         BZROpenShim::ShutdownWalkerCockpitTrace();
