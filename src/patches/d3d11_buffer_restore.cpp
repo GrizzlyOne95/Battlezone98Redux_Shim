@@ -19,8 +19,14 @@
 // buffer (d3d11_buffer_mirror_policy.h); GPU-side copies between buffers are
 // mirrored too. When handleDeviceLost reaches the mesh reload, each buffer
 // that still belongs to the old device gets a new ID3D11Buffer on the new one,
-// created from its copy, and the reload is skipped. Constant and stream-output
-// buffers are left alone. If a live buffer predates the hooks, or any buffer
+// created from its copy, and the reload is skipped. Dynamic buffers are
+// mostly rewritten every frame and come back empty, except small ones (up to
+// 1 KB), whose write locks go through a RAM copy that becomes the new buffer's
+// contents: Ogre's compositor quad (CompositorManager's Rectangle2D) is
+// dynamic and writes its normals and UVs only once, so without the copy every
+// compositor pass sampled UV (0,0) after a restore and the world was gone
+// (Glow's combine drew one flat colour under the HUD). Constant and
+// stream-output buffers are left alone. If a live buffer predates the hooks, or any buffer
 // came back empty or could not be recreated, the copies did not restore
 // everything and the stock reload runs as before.
 //
@@ -49,6 +55,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -116,11 +123,22 @@ namespace BZROpenShim
             uint32_t lockLength;
             uint32_t lockOptions;
             bool valid;          // backing store matches the buffer's contents (or dynamic)
-            bool dynamic;        // D3D11_USAGE_DYNAMIC: pass lock/unlock through, recreate empty
+            bool dynamic;        // D3D11_USAGE_DYNAMIC: recreated empty unless dynCopy is valid
             bool hasWritten;     // at least one write landed in the backing file
             bool locked;         // lockBuf is currently handed out to the caller
             bool late;           // predates the hooks; counted in g_LateBuffers
+            // Small dynamic buffers only: a RAM copy of the last write, so a
+            // buffer written once (the compositor's full-screen quad keeps its
+            // normals and UVs from construction) comes back with its contents.
+            uint8_t* dynCopy;    // kDynamicCopyMaxBytes or smaller; null otherwise
+            void* dynMapped;     // the driver's mapped pointer while dynCopy is handed out
+            bool dynCopyValid;   // dynCopy holds every byte the buffer was last given
         };
+
+        // Dynamic buffers up to this size keep a RAM copy. Write locks go
+        // through it (one small memcpy into the mapped memory at unlock, no
+        // reads from write-combined memory).
+        constexpr size_t kDynamicCopyMaxBytes = 1024;
 
         // Never destroyed: the renderer frees buffers during process exit,
         // after static destructors would have run.
@@ -304,6 +322,8 @@ namespace BZROpenShim
                 g_LateBuffers.fetch_sub(1);
             if (mirror->lockBuf)
                 HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
+            if (mirror->dynCopy)
+                HeapFree(GetProcessHeap(), 0, mirror->dynCopy);
             if (mirror->fileOffset != SlotAllocator::kInvalidOffset)
             {
                 g_MirrorBytes.fetch_sub(mirror->size);
@@ -358,7 +378,10 @@ namespace BZROpenShim
                 fileOffset = g_Allocator->Alloc(size);
                 ReleaseSRWLockExclusive(&g_MapLock);
             }
-            auto* mirror = new Mirror{fileOffset, size, nullptr, 0, 0, 0, true, isDynamic, false, false, false};
+            auto* mirror = new Mirror{fileOffset, size, nullptr, 0, 0, 0, true, isDynamic, false, false, false,
+                                      nullptr, nullptr, false};
+            if (isDynamic && size <= kDynamicCopyMaxBytes)
+                mirror->dynCopy = static_cast<uint8_t*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size));
             Insert(buffer, mirror);
             if (!isDynamic)
             {
@@ -410,6 +433,8 @@ namespace BZROpenShim
                 g_LateBuffers.fetch_sub(1);
             if (mirror->lockBuf)
                 HeapFree(GetProcessHeap(), 0, mirror->lockBuf);
+            if (mirror->dynCopy)
+                HeapFree(GetProcessHeap(), 0, mirror->dynCopy);
             delete mirror;
         }
 
@@ -490,6 +515,26 @@ namespace BZROpenShim
             Mirror* mirror = Find(self);
             if (!mirror)
                 mirror = TrackLate(self);
+            if (mirror && mirror->dynamic && mirror->dynCopy && !mirror->locked)
+            {
+                const bool writeOnly = options == LockDiscard || options == LockNoOverwrite || options == LockWriteOnly;
+                if (!writeOnly || length == 0 || !RangeFits(offset, length, mirror->size) ||
+                    Field<uint32_t>(self, kOffSizeInBytes) != mirror->size)
+                {
+                    // A read or odd lock: the copy can no longer vouch for the contents.
+                    mirror->dynCopyValid = false;
+                    return g_RealLockImpl(self, nullptr, offset, length, options);
+                }
+                void* const mapped = g_RealLockImpl(self, nullptr, offset, length, options);
+                if (!mapped)
+                    return mapped;
+                mirror->locked = true;
+                mirror->dynMapped = mapped;
+                mirror->lockOffset = offset;
+                mirror->lockLength = length;
+                mirror->lockOptions = options;
+                return mirror->dynCopy + offset;
+            }
             if (mirror && !mirror->dynamic && mirror->valid && !mirror->locked &&
                 mirror->fileOffset != SlotAllocator::kInvalidOffset && length > 0)
             {
@@ -545,6 +590,18 @@ namespace BZROpenShim
                 g_RealUnlockImpl(self, nullptr);
                 return;
             }
+            if (mirror->dynMapped)
+            {
+                std::memcpy(mirror->dynMapped, mirror->dynCopy + mirror->lockOffset, mirror->lockLength);
+                mirror->dynMapped = nullptr;
+                mirror->locked = false;
+                // A whole-buffer write makes the copy complete; a partial one
+                // keeps whatever completeness it had.
+                if (mirror->lockOffset == 0 && mirror->lockLength == mirror->size)
+                    mirror->dynCopyValid = true;
+                g_RealUnlockImpl(self, nullptr);
+                return;
+            }
             uint8_t* const lockBuf = mirror->lockBuf;
             const uint32_t lockOffset = mirror->lockOffset;
             const uint32_t lockLength = mirror->lockLength;
@@ -570,6 +627,8 @@ namespace BZROpenShim
                 Mirror* target = Find(self);
                 if (!target)
                     target = TrackLate(self);
+                if (target && target->dynamic)
+                    target->dynCopyValid = false;
                 if (target && !target->dynamic && target->valid &&
                     target->fileOffset != SlotAllocator::kInvalidOffset)
                 {
@@ -597,6 +656,7 @@ namespace BZROpenShim
             unsigned withoutData = 0;
             unsigned current = 0;
             unsigned failed = 0;
+            unsigned dynamicFromCopy = 0;
             uint64_t bytes = 0;
             HRESULT firstFailure = S_OK;
         };
@@ -637,8 +697,15 @@ namespace BZROpenShim
                 bool missingData = false;
                 if (mirror.dynamic)
                 {
-                    // Dynamic buffers are rewritten by Ogre/BZR on subsequent frames.
-                    hasInitial = false;
+                    // Most dynamic buffers are rewritten every frame; a small one
+                    // with a complete RAM copy (written once, like the compositor
+                    // quad's UVs) is recreated with it.
+                    if (mirror.dynCopy && mirror.dynCopyValid)
+                    {
+                        scratch.assign(mirror.dynCopy, mirror.dynCopy + mirror.size);
+                        hasInitial = true;
+                        ++summary.dynamicFromCopy;
+                    }
                 }
                 else if (mirror.valid && mirror.fileOffset != SlotAllocator::kInvalidOffset &&
                          desc.ByteWidth == mirror.size)
@@ -686,8 +753,9 @@ namespace BZROpenShim
                 const RestoreSummary s = RestoreBuffers();
                 const uint32_t late = g_LateBuffers.load();
                 LogShimA(LogLevel::Info, kComponent,
-                         "[DX11 Buffers] device restore: %u buffers recreated in place (%llu MB from CPU copies, %u empty), %u already current, %u failed",
-                         s.restored, static_cast<unsigned long long>(s.bytes >> 20), s.withoutData, s.current, s.failed);
+                         "[DX11 Buffers] device restore: %u buffers recreated in place (%llu MB from CPU copies, %u empty, %u small dynamic from RAM copies), %u already current, %u failed",
+                         s.restored, static_cast<unsigned long long>(s.bytes >> 20), s.withoutData, s.dynamicFromCopy,
+                         s.current, s.failed);
                 if (s.failed)
                     LogShimA(LogLevel::Warn, kComponent,
                              "[DX11 Buffers] first CreateBuffer failure hr=0x%08lX; the next device loss retries them",
