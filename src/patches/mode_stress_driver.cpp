@@ -607,7 +607,10 @@ namespace BZROpenShim
         const UiControl kSkirmishControls[] = {
             { "button", "OpenShimSkirmish_Button", UiProbeKind::Click, ShellScreens::kSkirmishScreenId, false },
             { "prev0", "OpenShimSkirmish_Prev0", UiProbeKind::Hit, 0, false },
-            { "next6", "OpenShimSkirmish_Next6", UiProbeKind::Hit, 0, false },
+            { "next7", "OpenShimSkirmish_Next7", UiProbeKind::Hit, 0, false },  // last settings row
+            { "prev8", "OpenShimSkirmish_Prev8", UiProbeKind::Hit, 0, false },  // map picker
+            { "next8", "OpenShimSkirmish_Next8", UiProbeKind::Hit, 0, false },
+            { "next9", "OpenShimSkirmish_Next9", UiProbeKind::Hit, 0, false },  // ship picker
             { "launch", "OpenShimSkirmish_Launch", UiProbeKind::Hit, 0, false },
             { "back", "OpenShimSkirmish_Back", UiProbeKind::Click, kUiOpenedScreen, false },
         };

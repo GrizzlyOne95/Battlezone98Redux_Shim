@@ -9176,6 +9176,12 @@
       "identity": "Set_View, cdecl(view, int): MultSTMission::Respawn passes the new user's +0x18 interface vtable +0x2C(1) result and 1."
     },
     {
+      "name": "SkirmishAlly",
+      "address": "0x005C9470",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 50 E8 41 77 01 00 83 C4 04 89 45 FC",
+      "identity": "Ally, void cdecl(int teamA, int teamB): what the Lua Ally handler 0x00501CF0 calls. Sets bit (1<<b) in team a's ally mask (Team+0x17C) and (1<<a) in team b's (GetTeam 0x005E0BC0 inside), then one direction of the radar relation table. The masks drive unit AI enemy checks and HUD colours and are saved per team (dwAllies). skirmish.cpp calls it both ways after the mission file has loaded."
+    },
+    {
       "name": "SkirmishSetAiControl",
       "address": "0x006A3780",
       "expected": "55 8B EC 69 45 08 E0 01 00 00 8A 4D 0C 88 88",
