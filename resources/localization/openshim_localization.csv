@@ -1018,7 +1018,16 @@ openshim_ui:skirmish_note_nocr~Needs Campaign Reimagined: plan used.~~~~~~
 openshim_ui:skirmish_note_basic~Classic AI that follows its build plan.~~~~~~
 openshim_ui:skirmish_note_dynamic~Plan builds the base; aiCore leads units.~~~~~~
 openshim_ui:skirmish_note_advanced~aiCore builds, expands and attacks.~~~~~~
-openshim_ui:skirmish_plan_auto~Automatic~~~~~~
+openshim_ui:skirmish_diff_0~Very Easy~~~~~~
+openshim_ui:skirmish_diff_1~Easy~~~~~~
+openshim_ui:skirmish_diff_2~Normal~~~~~~
+openshim_ui:skirmish_diff_3~Hard~~~~~~
+openshim_ui:skirmish_diff_4~Very Hard~~~~~~
+openshim_ui:skirmish_diff_game~Game setting~~~~~~
+openshim_ui:skirmish_note_ai2_spawns~This map has 2 spawns: no second AI.~~~~~~
+openshim_ui:skirmish_ai2_ally~Ally~~~~~~
+openshim_ui:skirmish_ai2_enemy~Enemy~~~~~~
+openshim_ui:skirmish_ai2_off~Off~~~~~~
 openshim_ui:skirmish_ship_default~Map default~~~~~~
 openshim_ui:skirmish_map_no_scrap~No scrap pools on this map: slow economy.~~~~~~
 openshim_ui:skirmish_off~Skirmish is off: set [Skirmish] Enabled = 1 and restart~~~~~~
@@ -1027,13 +1036,15 @@ openshim_ui:skirmish_write_failed~Could not save openshim.ini.~~~~~~
 openshim_ui:skirmish_row_map~Map~~~~~~
 openshim_ui:skirmish_row_player~Your faction~~~~~~
 openshim_ui:skirmish_row_ai~AI faction~~~~~~
+openshim_ui:skirmish_row_ai_diff~AI difficulty~~~~~~
 openshim_ui:skirmish_row_mode~AI mode~~~~~~
-openshim_ui:skirmish_row_plan~Build plan~~~~~~
+openshim_ui:skirmish_row_ai2~Second AI~~~~~~
+openshim_ui:skirmish_row_ai2_faction~Second AI faction~~~~~~
+openshim_ui:skirmish_row_ai2_diff~Second AI difficulty~~~~~~
 openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~
 openshim_ui:skirmish_settings~BATTLE~~~~~~
-openshim_ui:skirmish_map_header~Map layout~~~~~~
 openshim_ui:skirmish_launch~LAUNCH~~~~~~
 openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~

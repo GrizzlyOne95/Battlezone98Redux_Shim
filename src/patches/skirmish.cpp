@@ -113,6 +113,16 @@ namespace BZROpenShim
                 // units = plan builds, CR's aiCore manages the units; full = aiCore
                 // does everything and no plan is set. units/full need CR.
                 enum class AiMode { Aip, Units, Full } aiMode = AiMode::Units;
+                // [Skirmish] AiDifficulty / Ai2Difficulty: 0..4, -1 = game
+                // difficulty. CR's aiCore reads the same keys; here they scale
+                // the AI's start scrap.
+                int aiDifficulty = -1;
+                // [Skirmish] Ai2: a second AI team. off, ally (with the player)
+                // or enemy (allied with the first AI, against the player).
+                enum class Ai2 { Off, Ally, Enemy } ai2 = Ai2::Off;
+                int ai2Team = 3;
+                char ai2Recycler[16] = "cvrecy";
+                int ai2Difficulty = -1;
             };
 
             enum class Phase { Idle, WaitWorld, Spawned, Ended, Off };
@@ -164,6 +174,13 @@ namespace BZROpenShim
             ULONGLONG g_SpawnMs = 0;
             bool g_PlanSet = false;
             bool g_AiDeployHandled = false;
+            // Second AI: spawned (or found in a loaded save) this mission.
+            bool g_Ai2Active = false;
+            bool g_Ai2DeployHandled = false;
+            bool g_SeenAi2Producer = false;
+            int g_PeakAi2 = 0;
+            using FnAlly = void (__cdecl*)(int, int);
+            FnAlly g_Ally = nullptr;
             // The objective is added once per fresh skirmish; a loaded game
             // restores its own from the save.
             bool g_ObjectiveDone = false;
@@ -248,6 +265,34 @@ namespace BZROpenShim
                     g_Config.aiMode = Config::AiMode::Full;
                 else
                     g_Config.aiMode = Config::AiMode::Units;
+                const auto difficulty = [&](const char* key) {
+                    const int d = static_cast<int>(GetPrivateProfileIntA("Skirmish", key, -1, ini.c_str()));
+                    return (d >= 0 && d <= 4) ? d : -1;
+                };
+                g_Config.aiDifficulty = difficulty("AiDifficulty");
+                g_Config.ai2Difficulty = difficulty("Ai2Difficulty");
+                char ai2[16] = {};
+                ReadString(ini.c_str(), "Ai2", "off", ai2);
+                g_Config.ai2 = _stricmp(ai2, "ally") == 0    ? Config::Ai2::Ally
+                             : _stricmp(ai2, "enemy") == 0   ? Config::Ai2::Enemy
+                                                             : Config::Ai2::Off;
+                const int team2 = static_cast<int>(GetPrivateProfileIntA("Skirmish", "Ai2Team", 3, ini.c_str()));
+                g_Config.ai2Team = (team2 >= 2 && team2 <= 15 && team2 != g_Config.aiTeam) ? team2
+                                 : (g_Config.aiTeam == 3 ? 4 : 3);
+                ReadString(ini.c_str(), "Ai2Recycler", "cvrecy", g_Config.ai2Recycler);
+            }
+
+            bool Ai2On() { return g_Config.ai2 != Config::Ai2::Off; }
+            bool Ai2Enemy() { return g_Config.ai2 == Config::Ai2::Enemy; }
+
+            // Start scrap by difficulty (as DiffUtils' enemy scale): Very Easy
+            // half, Very Hard double; -1 (game difficulty) unscaled.
+            int AiStartScrap(int difficulty)
+            {
+                static const float kScale[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+                if (difficulty < 0 || difficulty > 4)
+                    return g_Config.startScrap;
+                return static_cast<int>(static_cast<float>(g_Config.startScrap) * kScale[difficulty] + 0.5f);
             }
 
             // Full mode leaves the team without a plan, so it needs aiCore:
@@ -263,19 +308,31 @@ namespace BZROpenShim
             // units only): the AI Recycler's faction plan, skirm_<xx>.aip,
             // when this DLL serves them; inst01.aip otherwise. Any other
             // value is the player's own plan.
-            const char* ResolvedPlan()
+            const char* ResolvedPlanFor(const char* recycler, char (&plan)[16])
             {
-                static char plan[16];
                 const char* configured = g_Config.aiPlan;
                 if (configured[0] && _stricmp(configured, "auto") != 0 && _stricmp(configured, "inst01.aip") != 0)
                     return configured;
-                const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(g_Config.aiRecycler[0])));
-                const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(g_Config.aiRecycler[1])));
+                const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(recycler[0])));
+                const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(recycler[1])));
                 const bool known = b == 'v' && (a == 'a' || a == 's' || a == 'c' || a == 'b');
                 if (!known || !Hooks::AreSkirmishAipsServed())
                     return "inst01.aip";
                 sprintf_s(plan, "skirm_%c%c.aip", a, b);
                 return plan;
+            }
+
+            const char* ResolvedPlan()
+            {
+                static char plan[16];
+                return ResolvedPlanFor(g_Config.aiRecycler, plan);
+            }
+
+            // The second AI's own faction plan (an explicit AiPlan applies to both).
+            const char* ResolvedPlan2()
+            {
+                static char plan[16];
+                return ResolvedPlanFor(g_Config.ai2Recycler, plan);
             }
 
             const char* AiModeName()
@@ -873,21 +930,55 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "%s: no flat open spot near the spawn; stock offset", odf);
             }
 
+            // Stock Ally (0x005C9470, what Lua Ally calls) sets both teams' ally
+            // masks, which unit AI targeting and the HUD colours read, and one
+            // direction of the radar relation table: called both ways. After
+            // the mission file has loaded (its dwAllies would overwrite it).
+            bool SafeAlly(int a, int b)
+            {
+                if (!g_Ally)
+                    return false;
+                __try
+                {
+                    g_Ally(a, b);
+                    g_Ally(b, a);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            bool ApplyAlliances()
+            {
+                if (g_Config.ai2 == Config::Ai2::Ally)
+                    return SafeAlly(kPlayerTeam, g_Config.ai2Team);
+                if (g_Config.ai2 == Config::Ai2::Enemy)
+                    return SafeAlly(g_Config.aiTeam, g_Config.ai2Team);
+                return true;
+            }
+
             bool Spawn()
             {
                 // A loaded save keeps what it has: no spawn, no scrap/pilot
                 // reset, no second objective. A save whose AI already lost
                 // every producer then ends through the kNeverSeenMs rule.
-                bool aiHasProducer = false;
+                bool aiHasProducer = false, ai2HasProducer = false;
                 ForEachObject([&](const ObjectView& v) {
                     if (v.team == g_Config.aiTeam && IsProducer(v))
                         aiHasProducer = true;
+                    else if (Ai2On() && v.team == g_Config.ai2Team && IsProducer(v))
+                        ai2HasProducer = true;
                 });
                 const float gameTime = SafeGameTime();
                 if (aiHasProducer || gameTime > kLoadedGameTime)
                 {
                     g_SpawnMs = GetTickCount64();
                     g_AiDeployHandled = true;
+                    // The save holds the alliances (per-team dwAllies).
+                    g_Ai2Active = ai2HasProducer;
+                    g_Ai2DeployHandled = true;
                     g_ObjectiveDone = true;
                     g_Phase = Phase::Spawned;
                     LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
@@ -947,6 +1038,26 @@ namespace BZROpenShim
                         farIdx = candidates[static_cast<size_t>(GetTickCount64() / 7) % candidateCount];
                 }
 
+                // Second AI: an ally starts at the free spawn nearest the
+                // player, a second enemy at the one nearest the first AI.
+                // Needs a third spawn point.
+                size_t ai2Idx = spawnCount;
+                if (Ai2On())
+                {
+                    const size_t anchor = Ai2Enemy() ? farIdx : ownIdx;
+                    for (size_t i = 0; i < spawnCount; ++i)
+                    {
+                        if (i == ownIdx || i == farIdx)
+                            continue;
+                        if (ai2Idx == spawnCount ||
+                            DistanceSq(spawns[i].posit, spawns[anchor].posit) < DistanceSq(spawns[ai2Idx].posit, spawns[anchor].posit))
+                            ai2Idx = i;
+                    }
+                    if (ai2Idx == spawnCount)
+                        LogShimA(LogLevel::Warn, kComponent, "second AI off: the map has %u spawn points, it needs 3",
+                                 static_cast<unsigned>(spawnCount));
+                }
+
                 // Stock MultSTMission::Init builds the Recycler at the spawn
                 // point + 20 m in x and z (RE note Q1). That spot can be a cliff
                 // on a tight map: take the first offset whose ground is near
@@ -975,10 +1086,22 @@ namespace BZROpenShim
                          g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2]);
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
                 const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
+                if (ai2Idx < spawnCount)
+                {
+                    g_Ai2Active = buildAt(spawns[ai2Idx], g_Config.ai2Recycler, g_Config.ai2Team);
+                    const bool allyOk = g_Ai2Active && ApplyAlliances();
+                    const bool ai2ScrapOk = g_Ai2Active &&
+                                            SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
+                                            SafeSetPilot(g_Config.ai2Team, kStartPilots);
+                    LogShimA(LogLevel::Info, kComponent, "second AI (%s): team %d %s at spawn %u (%s), alliances %s, scrap %d (%s)",
+                             Ai2Enemy() ? "enemy" : "ally", g_Config.ai2Team, g_Config.ai2Recycler,
+                             static_cast<unsigned>(ai2Idx), g_Ai2Active ? "ok" : "FAILED", allyOk ? "set" : "NOT set",
+                             AiStartScrap(g_Config.ai2Difficulty), ai2ScrapOk ? "ok" : "FAILED");
+                }
                 // After the Recyclers: scrap is clamped to the team's max
                 // scrap, which the Recycler's scrapHold raises (RE note 0b Q4).
                 const bool scrapOk = SafeSetScrap(kPlayerTeam, g_Config.startScrap) &&
-                                     SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                                     SafeSetScrap(g_Config.aiTeam, AiStartScrap(g_Config.aiDifficulty)) &&
                                      SafePilotsBoth();
                 LogShimA(LogLevel::Info, kComponent,
                          "spawned: player ship %s (%s), player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), "
@@ -993,11 +1116,11 @@ namespace BZROpenShim
 
             bool ReadDeployState(void* object, int& state);
 
-            bool AiProducerDeployed()
+            bool AiProducerDeployed(int team)
             {
                 bool deployed = false;
                 ForEachObject([&](const ObjectView& v) {
-                    if (deployed || v.team != g_Config.aiTeam || !IsProducer(v))
+                    if (deployed || v.team != team || !IsProducer(v))
                         return;
                     int state = 0;
                     if (ReadDeployState(v.object, state) && state == 2)
@@ -1225,7 +1348,13 @@ namespace BZROpenShim
             // Rewrites skirmw.des / skirml.des in the served folder (they are
             // in the VFS index from the load's rebuild) and returns the name
             // to pass to the end call, or "" when it cannot.
-            const char* WriteDebrief(bool won, float gameTime, int playerLeft, int aiLeft, bool aiNeverHad,
+            const char* DifficultyLabel(int d)
+            {
+                static const char* const kNames[] = { "Very Easy", "Easy", "Normal", "Hard", "Very Hard" };
+                return (d >= 0 && d <= 4) ? kNames[d] : "game difficulty";
+            }
+
+            const char* WriteDebrief(bool won, float gameTime, int playerLeft, int aiLeft, int ai2Left, bool aiNeverHad,
                                      bool playerNeverHad)
             {
                 const std::string dir = Hooks::SkirmishServedDirNarrow();
@@ -1256,8 +1385,16 @@ namespace BZROpenShim
                 }
                 n += sprintf_s(text + n, sizeof(text) - n, "You: %s. Units and buildings left: %d (peak %d)\r\n",
                                you ? you : g_Config.playerRecycler, playerLeft, g_PeakPlayer);
-                n += sprintf_s(text + n, sizeof(text) - n, "AI: %s, %s. Units and buildings left: %d (peak %d)\r\n",
-                               ai ? ai : g_Config.aiRecycler, AiModeLabel(), aiLeft, g_PeakAi);
+                n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                               g_Ai2Active ? "Enemy AI" : "AI", ai ? ai : g_Config.aiRecycler, AiModeLabel(),
+                               DifficultyLabel(g_Config.aiDifficulty), aiLeft, g_PeakAi);
+                if (g_Ai2Active)
+                {
+                    const char* ai2 = FactionName(g_Config.ai2Recycler);
+                    n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                                   Ai2Enemy() ? "Second enemy AI" : "Allied AI", ai2 ? ai2 : g_Config.ai2Recycler,
+                                   DifficultyLabel(g_Config.ai2Difficulty), ai2Left, g_PeakAi2);
+                }
                 if (g_RespawnBound)
                     n += sprintf_s(text + n, sizeof(text) - n, "Respawns: %u\r\n", g_Respawns);
                 if (n <= 0)
@@ -1278,8 +1415,9 @@ namespace BZROpenShim
             void CheckEnd(ULONGLONG now)
             {
                 LogStatus(now);
-                int playerProducers = 0, aiProducers = 0;
-                int playerForces = 0, aiForces = 0;
+                int playerProducers = 0, aiProducers = 0, ai2Producers = 0;
+                int playerForces = 0, aiForces = 0, ai2Forces = 0;
+                const int ai2Team = g_Ai2Active ? g_Config.ai2Team : -1;
                 void* killTargets[8] = {};
                 size_t killCount = 0;
                 const int killTeam = TestKillTeam();
@@ -1288,12 +1426,16 @@ namespace BZROpenShim
                         ++playerForces;
                     else if (v.team == g_Config.aiTeam)
                         ++aiForces;
+                    else if (v.team == ai2Team)
+                        ++ai2Forces;
                     if (!IsProducer(v))
                         return;
                     if (v.team == kPlayerTeam)
                         ++playerProducers;
                     else if (v.team == g_Config.aiTeam)
                         ++aiProducers;
+                    else if (v.team == ai2Team)
+                        ++ai2Producers;
                     if (killTeam && v.team == killTeam && killCount < 8)
                         killTargets[killCount++] = v.object;
                 });
@@ -1304,6 +1446,9 @@ namespace BZROpenShim
                     g_PeakPlayer = playerForces;
                 if (aiForces > g_PeakAi)
                     g_PeakAi = aiForces;
+                if (ai2Forces > g_PeakAi2)
+                    g_PeakAi2 = ai2Forces;
+                g_SeenAi2Producer = g_SeenAi2Producer || ai2Producers > 0;
                 g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
                 g_PlayerProducersNow = playerProducers;
@@ -1317,15 +1462,18 @@ namespace BZROpenShim
                 const bool neverDeadline = sinceSpawn >= kNeverSeenMs;
                 if ((!g_SeenPlayerProducer || !g_SeenAiProducer) && !neverDeadline)
                     return;
-                if (playerProducers > 0 && aiProducers > 0)
+                // A second enemy counts toward the win; an allied AI does not
+                // count either way (losing your own producers loses).
+                const int enemyProducers = aiProducers + ((g_Ai2Active && Ai2Enemy()) ? ai2Producers : 0);
+                if (playerProducers > 0 && enemyProducers > 0)
                     return;
-                const bool won = aiProducers == 0 && playerProducers > 0;
+                const bool won = enemyProducers == 0 && playerProducers > 0;
                 const float gameTime = SafeGameTime();
-                const char* des = WriteDebrief(won, gameTime, playerForces, aiForces, !g_SeenAiProducer,
+                const char* des = WriteDebrief(won, gameTime, playerForces, aiForces, ai2Forces, !g_SeenAiProducer,
                                                !g_SeenPlayerProducer);
                 LogShimA(LogLevel::Info, kComponent,
-                         "mission end: %s (player producers %d, team %d producers %d%s; time %.0f s, debrief %s)",
-                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers,
+                         "mission end: %s (player producers %d, team %d producers %d, second AI producers %d%s; time %.0f s, debrief %s)",
+                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers, ai2Producers,
                          (!g_SeenAiProducer || !g_SeenPlayerProducer) ? ", a side never had one" : "", gameTime,
                          des[0] ? des : "none");
                 const bool endOk = SafeEnd(won, gameTime + kEndDelaySeconds, des);
@@ -1374,6 +1522,8 @@ namespace BZROpenShim
                 __try
                 {
                     g_SetAiControl(g_Config.aiTeam, true);
+                    if (Ai2On())
+                        g_SetAiControl(g_Config.ai2Team, true);
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -1425,6 +1575,12 @@ namespace BZROpenShim
                         const bool ok = RegisterAiClass(g_Config.aiRecycler);
                         LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
                                  g_Config.aiRecycler, ok ? "registered" : "NOT registered (class not found or faulted)");
+                        if (Ai2On() && _stricmp(g_Config.ai2Recycler, g_Config.aiRecycler) != 0)
+                        {
+                            const bool ok2 = RegisterAiClass(g_Config.ai2Recycler);
+                            LogShimA(ok2 ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
+                                     g_Config.ai2Recycler, ok2 ? "registered" : "NOT registered (class not found or faulted)");
+                        }
                     }
                 }
                 g_OrigAiInitTail();
@@ -1473,7 +1629,8 @@ namespace BZROpenShim
                     g_Mission = mission;
                     g_SeenGen = g_MissionGen;
                     g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = g_ObjectiveDone = false;
-                    g_PeakPlayer = g_PeakAi = 0;
+                    g_PeakPlayer = g_PeakAi = g_PeakAi2 = 0;
+                    g_Ai2Active = g_Ai2DeployHandled = g_SeenAi2Producer = false;
                     g_PlayerProducersNow = 0;
                     g_RespawnDueMs = 0;
                     g_Respawns = 0;
@@ -1526,6 +1683,12 @@ namespace BZROpenShim
                             const bool ok = SafeSetAip(ResolvedPlan(), g_Config.aiTeam);
                             LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", ResolvedPlan(),
                                      g_Config.aiTeam, ok ? "called" : "faulted", AiModeName());
+                            if (g_Ai2Active)
+                            {
+                                const bool ok2 = SafeSetAip(ResolvedPlan2(), g_Config.ai2Team);
+                                LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", ResolvedPlan2(),
+                                         g_Config.ai2Team, ok2 ? "called" : "faulted");
+                            }
                         }
                         else
                         {
@@ -1537,11 +1700,22 @@ namespace BZROpenShim
                     // (live, 2026-12-07). Scrap set before that is clamped to
                     // the undeployed max, and a plan set before it may be
                     // dropped: give both again once it is deployed.
-                    if (!g_AiDeployHandled && AiProducerDeployed())
+                    if (g_Ai2Active && !g_Ai2DeployHandled && AiProducerDeployed(g_Config.ai2Team))
+                    {
+                        g_Ai2DeployHandled = true;
+                        const bool usePlan = UsePlan();
+                        const bool ok = SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
+                                        SafeSetPilot(g_Config.ai2Team, kStartPilots) &&
+                                        (!usePlan || SafeSetAip(ResolvedPlan2(), g_Config.ai2Team));
+                        LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
+                                 g_Config.ai2Team, usePlan ? " and " : "", usePlan ? ResolvedPlan2() : "",
+                                 ok ? "ok" : "faulted");
+                    }
+                    if (!g_AiDeployHandled && AiProducerDeployed(g_Config.aiTeam))
                     {
                         g_AiDeployHandled = true;
                         const bool usePlan = UsePlan();
-                        const bool ok = SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                        const bool ok = SafeSetScrap(g_Config.aiTeam, AiStartScrap(g_Config.aiDifficulty)) &&
                                         SafeSetPilot(g_Config.aiTeam, kStartPilots) &&
                                         (!usePlan || SafeSetAip(ResolvedPlan(), g_Config.aiTeam));
                         LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
@@ -1619,6 +1793,12 @@ namespace BZROpenShim
                 if (!g_FloorQuery)
                     LogShimA(LogLevel::Warn, kComponent, "Terrain::FloorQuery unresolved: Recycler spots unchecked");
                 uint32_t addObjective = 0;
+                uint32_t ally = 0;
+                const HookEngine::EngineRow allyRows[] = { { "SkirmishAlly", &ally } };
+                if (HookEngine::BindEngineRows("SkirmishAlly", allyRows))
+                    g_Ally = reinterpret_cast<FnAlly>(ally);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "Ally not bound: a second AI has no alliances");
                 const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
                 if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
                     g_AddObjective = reinterpret_cast<FnAddObjective>(addObjective);
