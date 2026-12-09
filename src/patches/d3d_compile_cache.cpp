@@ -548,9 +548,21 @@ namespace BZROpenShim
         // mission start/end both save, through one temp file.
         std::mutex g_ManifestSaveMutex;
 
-        void SaveManifestIfDirty()
+        // `fromGameThread`: never wait for the worker's save (it writes at
+        // background I/O priority, during the load); the dirty flag stays set
+        // and the next save writes it.
+        void SaveManifestIfDirty(bool fromGameThread = false)
         {
-            std::lock_guard<std::mutex> saveLock(g_ManifestSaveMutex);
+            std::unique_lock<std::mutex> saveLock(g_ManifestSaveMutex, std::defer_lock);
+            if (fromGameThread)
+            {
+                if (!saveLock.try_lock())
+                    return;
+            }
+            else
+            {
+                saveLock.lock();
+            }
             std::vector<DxbcPrewarm::Record> records;
             std::unordered_map<uint64_t, std::string> sources;
             {
@@ -568,11 +580,20 @@ namespace BZROpenShim
             {
                 std::error_code ec;
                 std::filesystem::create_directories(std::filesystem::path(MemorySourcePath(0)).parent_path(), ec);
-                for (const auto& kv : sources)
+                std::unordered_map<uint64_t, std::string> failed;
+                for (auto& kv : sources)
                 {
                     const std::wstring path = MemorySourcePath(kv.first);
-                    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
-                        WriteFileAtomic(path, kv.second);
+                    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES &&
+                        !WriteFileAtomic(path, kv.second))
+                        failed.emplace(kv.first, std::move(kv.second));
+                }
+                if (!failed.empty())
+                {
+                    std::lock_guard<std::mutex> lock(g_ManifestMutex);
+                    for (auto& kv : failed)
+                        g_PendingSources.emplace(kv.first, std::move(kv.second));
+                    g_ManifestDirty = true;
                 }
             }
             if (!WriteFileAtomic(g_ManifestPath, DxbcPrewarm::Serialize(records)))
@@ -593,11 +614,12 @@ namespace BZROpenShim
             try
             {
                 const bool nameless = !sourceName || !*sourceName;
+                const uint64_t rawHash = DxbcPrewarm::RawHash(src, srcSize);
                 DxbcPrewarm::Record probe;
                 if (nameless)
                 {
                     char name[17];
-                    DxbcCachePolicy::HexName(DxbcPrewarm::RawHash(src, srcSize), name);
+                    DxbcCachePolicy::HexName(rawHash, name);
                     probe.source = std::string(kMemorySourcePrefix) + std::string(name, 16);
                 }
                 else
@@ -614,7 +636,6 @@ namespace BZROpenShim
                 probe.flags1 = flags1;
                 probe.flags2 = flags2;
                 const uint64_t id = DxbcPrewarm::RequestId(probe);
-                const uint64_t rawHash = DxbcPrewarm::RawHash(src, srcSize);
                 bool refuted = false;
                 {
                     // Never wait on the background worker (priority inversion
@@ -628,8 +649,9 @@ namespace BZROpenShim
                     {
                         if (nameless)
                         {
-                            probe.path = Utf8(MemorySourcePath(rawHash));
-                            if (GetFileAttributesW(MemorySourcePath(rawHash).c_str()) == INVALID_FILE_ATTRIBUTES)
+                            const std::wstring keptPath = MemorySourcePath(rawHash);
+                            probe.path = Utf8(keptPath);
+                            if (GetFileAttributesW(keptPath.c_str()) == INVALID_FILE_ATTRIBUTES)
                                 g_PendingSources.emplace(rawHash, std::string(static_cast<const char*>(src), srcSize));
                         }
                         it = g_Records.emplace(id, std::move(probe)).first;
@@ -1457,7 +1479,7 @@ namespace BZROpenShim
         // here too: at mission start the load's compiles are recorded, at the
         // end any compiled mid-mission. A few hundred KB, written once each.
         if (g_PrewarmEnabled)
-            SaveManifestIfDirty();
+            SaveManifestIfDirty(true);
     }
 
     void ShutdownShaderPrewarm()
