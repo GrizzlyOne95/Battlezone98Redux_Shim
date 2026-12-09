@@ -885,9 +885,9 @@ namespace BZROpenShim
                     n += sprintf_s(text + n, sizeof(text) - n, "Time played: %u:%02u:%02u\r\n", total / 3600,
                                    (total / 60) % 60, total % 60);
                 }
-                n += sprintf_s(text + n, sizeof(text) - n, "You: %s, %d units and buildings left (peak %d)\r\n",
+                n += sprintf_s(text + n, sizeof(text) - n, "You: %s. Units and buildings left: %d (peak %d)\r\n",
                                you ? you : g_Config.playerRecycler, playerLeft, g_PeakPlayer);
-                n += sprintf_s(text + n, sizeof(text) - n, "AI: %s, %s, %d units and buildings left (peak %d)\r\n",
+                n += sprintf_s(text + n, sizeof(text) - n, "AI: %s, %s. Units and buildings left: %d (peak %d)\r\n",
                                ai ? ai : g_Config.aiRecycler, AiModeLabel(), aiLeft, g_PeakAi);
                 if (n <= 0)
                     return "";
@@ -937,6 +937,10 @@ namespace BZROpenShim
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
                 const ULONGLONG sinceSpawn = now - g_SpawnMs;
                 if (sinceSpawn < kEndGraceMs)
+                    return;
+                // Neither side ever seen: the class read is wrong, not the game
+                // over. Never end on that.
+                if (!g_SeenPlayerProducer && !g_SeenAiProducer)
                     return;
                 const bool neverDeadline = sinceSpawn >= kNeverSeenMs;
                 if ((!g_SeenPlayerProducer || !g_SeenAiProducer) && !neverDeadline)
