@@ -55,7 +55,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <cstring>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -595,11 +594,13 @@ namespace BZROpenShim
                 std::memcpy(mirror->dynMapped, mirror->dynCopy + mirror->lockOffset, mirror->lockLength);
                 mirror->dynMapped = nullptr;
                 mirror->locked = false;
-                // A whole-buffer write makes the copy complete; a partial one
-                // keeps whatever completeness it had.
+                g_RealUnlockImpl(self, nullptr);
+                // After the real unlock: a WriteOnly lock's staging copy goes
+                // through copyDataImpl, which clears the flag. A whole-buffer
+                // write makes the copy complete; a partial one keeps whatever
+                // completeness it had.
                 if (mirror->lockOffset == 0 && mirror->lockLength == mirror->size)
                     mirror->dynCopyValid = true;
-                g_RealUnlockImpl(self, nullptr);
                 return;
             }
             uint8_t* const lockBuf = mirror->lockBuf;
