@@ -422,6 +422,31 @@ namespace BZROpenShim
         std::mutex g_ManifestMutex;
         std::unordered_map<uint64_t, DxbcPrewarm::Record> g_Records;
         bool g_ManifestDirty = false;
+
+        // Programs built from text in memory reach D3DCompile with no source
+        // name (OpenShim's generated Enhanced and terrain programs; Ogre passes
+        // its empty file name). They are the slow compiles: a changed include
+        // made the Enhanced terrain fragment programs compile for 1-7 s each at
+        // mission load. Their text is kept beside the manifest, named by its
+        // hash, and recorded under that name; the worker preprocesses the kept
+        // text against today's include files, so an edited include still gives
+        // the new key. The text itself is the generator's output, so a change
+        // to the generator (a new OpenShim build) is not foreseen.
+        constexpr char kMemorySourcePrefix[] = "@memory:";
+        std::unordered_map<uint64_t, std::string> g_PendingSources; // raw hash -> text, under g_ManifestMutex
+
+        bool IsMemorySource(const std::string& source)
+        {
+            return source.rfind(kMemorySourcePrefix, 0) == 0;
+        }
+
+        std::wstring MemorySourcePath(uint64_t rawHash)
+        {
+            char name[17];
+            DxbcCachePolicy::HexName(rawHash, name);
+            return (std::filesystem::path(g_ManifestPath).parent_path() / L"prewarm_sources" /
+                    (std::wstring(name, name + 16) + L".hlsl")).wstring();
+        }
         std::atomic<uint64_t> g_LastGameCompileMs{ 0 };
         std::atomic<bool> g_ShellSeen{ false };
         std::atomic<bool> g_MissionActive{ false };
@@ -527,6 +552,7 @@ namespace BZROpenShim
         {
             std::lock_guard<std::mutex> saveLock(g_ManifestSaveMutex);
             std::vector<DxbcPrewarm::Record> records;
+            std::unordered_map<uint64_t, std::string> sources;
             {
                 // Copy only: the game thread must not find this held for long.
                 std::lock_guard<std::mutex> lock(g_ManifestMutex);
@@ -535,7 +561,19 @@ namespace BZROpenShim
                 records.reserve(g_Records.size());
                 for (const auto& kv : g_Records)
                     records.push_back(kv.second);
+                sources.swap(g_PendingSources);
                 g_ManifestDirty = false;
+            }
+            if (!sources.empty())
+            {
+                std::error_code ec;
+                std::filesystem::create_directories(std::filesystem::path(MemorySourcePath(0)).parent_path(), ec);
+                for (const auto& kv : sources)
+                {
+                    const std::wstring path = MemorySourcePath(kv.first);
+                    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+                        WriteFileAtomic(path, kv.second);
+                }
             }
             if (!WriteFileAtomic(g_ManifestPath, DxbcPrewarm::Serialize(records)))
             {
@@ -550,12 +588,22 @@ namespace BZROpenShim
                                   LPCSTR target, UINT flags1, UINT flags2, uint64_t key,
                                   LPCVOID src, SIZE_T srcSize)
         {
-            if (!g_PrewarmEnabled || !sourceName || !*sourceName)
+            if (!g_PrewarmEnabled || !src || srcSize == 0)
                 return;
             try
             {
+                const bool nameless = !sourceName || !*sourceName;
                 DxbcPrewarm::Record probe;
-                probe.source = sourceName;
+                if (nameless)
+                {
+                    char name[17];
+                    DxbcCachePolicy::HexName(DxbcPrewarm::RawHash(src, srcSize), name);
+                    probe.source = std::string(kMemorySourcePrefix) + std::string(name, 16);
+                }
+                else
+                {
+                    probe.source = sourceName;
+                }
                 if (defines)
                 {
                     for (const D3D_SHADER_MACRO* m = defines; m->Name; ++m)
@@ -577,7 +625,16 @@ namespace BZROpenShim
                         return;
                     auto it = g_Records.find(id);
                     if (it == g_Records.end())
+                    {
+                        if (nameless)
+                        {
+                            probe.path = Utf8(MemorySourcePath(rawHash));
+                            if (GetFileAttributesW(MemorySourcePath(rawHash).c_str()) == INVALID_FILE_ATTRIBUTES)
+                                g_PendingSources.emplace(rawHash, std::string(static_cast<const char*>(src), srcSize));
+                        }
                         it = g_Records.emplace(id, std::move(probe)).first;
+                        g_ManifestDirty = true;
+                    }
                     if (DxbcPrewarm::ObserveCompile(it->second, key, rawHash,
                                                     static_cast<uint32_t>(srcSize), nullptr, &refuted))
                         g_ManifestDirty = true;
@@ -586,7 +643,7 @@ namespace BZROpenShim
                 {
                     LogShimA(LogLevel::Warn, kPrewarmComponent,
                         "[DXBC-PREWARM] game key differs from prewarmed key for source=%s entry=%s; "
-                        "this program is no longer prewarmed", sourceName, entry ? entry : "");
+                        "this program is no longer prewarmed", sourceName ? sourceName : "", entry ? entry : "");
                 }
             }
             catch (...)
@@ -872,7 +929,10 @@ namespace BZROpenShim
                 DiskInclude includes(mainPath.parent_path(), index, indexBuilt);
                 ID3DBlob* pre = nullptr;
                 ID3DBlob* preErrors = nullptr;
-                const HRESULT preHr = PreprocessGuarded(text.data(), text.size(), rec.source.c_str(),
+                // A kept text had no name in the game's call; #line output
+                // depends on the name, so the key does too.
+                const char* const passName = IsMemorySource(rec.source) ? nullptr : rec.source.c_str();
+                const HRESULT preHr = PreprocessGuarded(text.data(), text.size(), passName,
                                                         macros.data(), &includes, &pre, &preErrors);
                 if (preErrors)
                     preErrors->Release();
@@ -898,7 +958,7 @@ namespace BZROpenShim
                             break;
                         }
                         // Same call shape as the hook's own worker compile.
-                        CompileJob job{ pre->GetBufferPointer(), preSize, rec.source.c_str(), nullptr,
+                        CompileJob job{ pre->GetBufferPointer(), preSize, passName, nullptr,
                                         nullptr, rec.entry.c_str(), rec.target.c_str(), rec.flags1,
                                         rec.flags2 };
                         RunCompileGuarded(&job);
