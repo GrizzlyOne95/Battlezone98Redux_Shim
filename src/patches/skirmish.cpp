@@ -2121,7 +2121,11 @@ namespace BZROpenShim
             }
             if (_strnicmp(stem, "multst", 6) == 0)
             {
-                MountStockStrategyMap(workshop, stem);
+                // An Instant Action item of that name was mounted by stock
+                // (its own folder); keep it.
+                char iaFolder[MAX_PATH];
+                if (!FindMapItem(workshop, kWorkshopIaList, stem, iaFolder))
+                    MountStockStrategyMap(workshop, stem);
                 return;
             }
             if (!BindMountRows())
