@@ -11,6 +11,26 @@ and is Windows GOG / single player only. Its INI key is:
 VehicleGeometryContact = 0
 ```
 
+## Status: shelved (2026-12-08)
+
+The feature stays in the build, default OFF, with no further optimization planned.
+Stock COLP boxes remain the vehicle-contact shape. For shots,
+`[SinglePlayer] MeshAccurateHits` already tests the same LOD `11` GEO parts
+through its own triangle BVH.
+
+- **Cost when ON:** about 1.8 ms per frame in a 120-tank `fourteam_fire` scene
+  (CPU sampling), about 1.5 ms of it inside the engine's CarHierarchyCheck.
+- **Why it is expensive:** the engine culls each part with a swept sphere test
+  (0x443370). For parts that pass, it tests 8 points sampled on the source box
+  against every face of the Cgeom (0x444580/0x444690), with no per-face cull.
+  The cost therefore scales with the LOD0 face count.
+- **Options considered:**
+  - A sphere pre-reject duplicates the engine's own test.
+  - Hulls from LOD group `31` would cut the faces to about 40% on avtank.
+    That gives a coarser contact shape, and not every model has every LOD part.
+  - Merging coplanar faces or adding a per-node box pre-reject would be exact,
+    but complex for an uncertain gain.
+
 The permanent mission does not turn this preference on. `COLP` describes a
 box/sphere, so rewriting VDF bounds cannot express polygon hull contact.
 

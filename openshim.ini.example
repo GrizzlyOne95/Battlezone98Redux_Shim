@@ -3083,6 +3083,14 @@ LobbyTeamButtons = 1
 ;                     BZR_ENABLE_LOBBY_SHOW_TEAMS, BZR_DISABLE_LOBBY_SHOW_TEAMS
 LobbyShowTeams = 1
 
+; Lobby "Player Status" list marks OpenShim players: '*' runs this build,
+; '~' another OpenShim build. Each OpenShim player publishes its build hash as
+; lobby player metadata ("openshim"); the host also publishes it as lobby
+; data. Needs LobbyShowTeams. Off until a two-client test confirms the
+; matchmaking server accepts the extra metadata key.
+; Accepted: boolean. Default: OFF. Restart required.
+LobbyOpenShimMarkers = 0
+
 ; Multiplayer pre-lobby: clicking Multiplayer on the title screen opens a setup
 ; screen (nickname, flag, matchmaking server) before the lobby. Continue applies a
 ; changed nickname -- reconnecting to the server so it takes effect -- and then
@@ -3186,15 +3194,6 @@ CommunityIdentityKey = 1
 ; Accepted: boolean. Default: ON. Restart required after changing.
 ; Legacy env alias: OPENSHIM_LUA_MAPOBJECT_HANDLES
 LuaMapObjectHandles = 1
-
-; Native BZRNet lobby-integration patch gate.
-; Canonical:
-;   Auto = preserve current platform default (GOG ON, Steam OFF)
-; Boolean values are also accepted:
-;   ON/true/1  = explicitly enable
-;   OFF/false/0 = explicitly disable
-; Default: Auto. Auto is recommended until the Steam hook path is revalidated.
-LobbyBzrnetIntegration = Auto
 
 ; Restrict the multiplayer starting-vehicle list to the stock balanced
 ; factions. This restores the useful half of the Battlezone 1.5 "Any Nation"
@@ -3882,6 +3881,9 @@ StatsTracking = 1
 [SinglePlayer]
 ; Experimental legacy-GEO vehicle contact for all supported craft. GOG only.
 ; Stock fallback for unsupported/changed models. Restart required. Default OFF.
+; Shelved (2026-12-08): costs about 1.5-1.8 ms per frame in a 120-tank battle
+; (8 sample points against every LOD0 hull face). Stock COLP boxes are kept for
+; vehicle contact; MeshAccurateHits covers shots.
 VehicleGeometryContact = 0
 ; Trial: shots hit the craft's real mesh. A shot that passes between parts (a
 ; cannon and the body) misses and keeps flying; a hit lands on the hull. GOG

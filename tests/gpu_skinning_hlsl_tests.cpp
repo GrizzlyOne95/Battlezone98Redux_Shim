@@ -302,6 +302,33 @@ int main()
         Check(Contains(inst.source, "in float osGpuInstBase : TEXCOORD15,"),
               "instanced global-uniform shader adds TEXCOORD15 input");
     }
+    {
+        // Enhanced fragment variants: per-instance world-to-local rows.
+        const SkinnedSourceResult skinned = MakeSkinnedVertexSource(kBaseLike, "base_vertex", 2, 64);
+        const SkinnedSourceResult plain = MakeInstancedSkinnedVertexSource(skinned.source, 256);
+        Check(plain.ok && !Contains(plain.source, "osGpuInstWorldToLocal"), "rows only when asked for");
+        const SkinnedSourceResult r = MakeInstancedSkinnedVertexSource(skinned.source, 256, true);
+        Check(r.ok, "skinned source gets a world-to-local instanced twin");
+        Check(Contains(r.source, "out float4 osGpuInstWorldToLocal0 : TEXCOORD12,") &&
+              Contains(r.source, "out float4 osGpuInstWorldToLocal2 : TEXCOORD14,"),
+              "adds the three row outputs");
+        Check(r.source.find("osGpuInstWorldToLocal0 : TEXCOORD12") < r.source.find("out float4 oPosition") &&
+              r.source.find("osGpuInstBase : TEXCOORD15") < r.source.find("osGpuInstWorldToLocal0 : TEXCOORD12"),
+              "rows are the first outputs");
+        Check(Contains(r.source, "uint osGpuInstRow = (uint)osGpuInstBase * 3;") &&
+              Contains(r.source, "float4 osGpuInstM2 = osGpuSkinBones[osGpuInstRow + 2];"),
+              "rows read the instance's bone 0");
+        Check(r.source.find("osGpuInstWorldToLocal1 = float4(osGpuInstA1, -dot(osGpuInstA1, osGpuInstT));") <
+                  r.source.find("// OpenShim GPU skinning: same blend"),
+              "rows are written before the skinning block");
+        Check(CountOf(r.source, "+ (uint)osGpuInstBase) * 3;") == 2, "blend rows are still offset");
+        const std::string uses14 =
+            "void vs(float4 p : POSITION, out float4 o : SV_POSITION, out float4 t : TEXCOORD14) { o = p; t = p; }\n";
+        const SkinnedSourceResult skinned14 = MakeSkinnedVertexSource(uses14, "vs", 1, 8);
+        Check(skinned14.ok && MakeInstancedSkinnedVertexSource(skinned14.source, 256).ok &&
+              !MakeInstancedSkinnedVertexSource(skinned14.source, 256, true).ok,
+              "an existing row TEXCOORD refuses only the world-to-local twin");
+    }
     Check(!MakeInstancedSkinnedVertexSource(kTexturedLike, 256).ok, "unskinned source is refused");
     Check(!MakeInstancedSkinnedVertexSource(
               MakeSkinnedVertexSource(kTexturedLike, "textured_vertex", 1, 8).source, 257).ok,

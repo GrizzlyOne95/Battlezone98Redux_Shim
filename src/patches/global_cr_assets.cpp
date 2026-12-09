@@ -49,6 +49,8 @@
 #include "os_version_handshake.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "skirmish.h"
+#include "skirmish_aip_resources.h"
 
 #include <Windows.h>
 #include <intrin.h>
@@ -56,6 +58,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -187,6 +192,10 @@ namespace BZROpenShim
             // VfsRebuildIndex -> VfsScanSources on the main/mount thread.
             bool g_LastBuildWasMp = false;
             int g_InjectedCrSourceIndex = -1;
+            // Skirmish on a workshop map: "<stem>.lua" while its stub is
+            // served this build, and the source index of the stub folder.
+            std::string g_MapLua;
+            int g_StubSourceIndex = -1;
             // What the injected source may expose in this build.
             bool g_FilterAssets = false;
             bool g_FilterSkirmish = false;
@@ -338,9 +347,111 @@ namespace BZROpenShim
                          GlobalCrAssetsPolicy::kOverlayPriority, isMp ? 1 : 0, g_CrRootNarrow.c_str());
             }
 
+            // A VFS record holds only a name and a source index, and the file
+            // opens as <source folder>\<name>, so CR's multst01.lua cannot be
+            // served under another name. This copies it to
+            // openshim\_generated\skirmish\<mapLua> and returns that folder
+            // (empty on failure).
+            std::string WriteSkirmishStub(const std::string& mapLua)
+            {
+                try
+                {
+                    const fs::path dir = GetGameDirectory() / L"openshim" / L"_generated" / L"skirmish";
+                    std::error_code ec;
+                    fs::create_directories(dir, ec);
+                    fs::copy_file(fs::path(g_CrRootNarrow) / L"multst01.lua", dir / mapLua,
+                                  fs::copy_options::overwrite_existing, ec);
+                    if (ec)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent, "skirmish stub %s not written: %s", mapLua.c_str(),
+                                 ec.message().c_str());
+                        return {};
+                    }
+                    std::string narrow = dir.string();
+                    return narrow.size() < kEnginePathLimit ? narrow : std::string();
+                }
+                catch (...)
+                {
+                    return {};
+                }
+            }
+
+            // The skirmish build plans ship inside this DLL (skirmish_aip.rc).
+            // Written once per process to openshim\_generated\skirmish_aip,
+            // a folder of their own so nothing else there is ever served.
+            // Set only inside the call_once below, so readers that passed it see it complete.
+            std::string g_AipDirNarrow;
+            std::once_flag g_AipsOnce;
+
+            // A second client on the same install may be reading these: leave
+            // a file that already holds the same bytes untouched.
+            bool AipFileMatches(const fs::path& file, const void* data, DWORD size)
+            {
+                std::ifstream in(file, std::ios::binary);
+                if (!in)
+                    return false;
+                std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                return existing.size() == size && std::memcmp(existing.data(), data, size) == 0;
+            }
+
+            bool WriteSkirmishAipsOnce()
+            {
+                HMODULE module = nullptr;
+                if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                        reinterpret_cast<LPCSTR>(&g_AipDirNarrow), &module))
+                    return false;
+                try
+                {
+                    const fs::path dir = GetGameDirectory() / L"openshim" / L"_generated" / L"skirmish_aip";
+                    std::error_code ec;
+                    fs::create_directories(dir, ec);
+                    for (const SkirmishAipResource& aip : kSkirmishAipResources)
+                    {
+                        HRSRC res = FindResourceA(module, MAKEINTRESOURCEA(aip.id), RT_RCDATA);
+                        HGLOBAL loaded = res ? LoadResource(module, res) : nullptr;
+                        const void* data = loaded ? LockResource(loaded) : nullptr;
+                        const DWORD size = res ? SizeofResource(module, res) : 0;
+                        if (data && size && AipFileMatches(dir / aip.name, data, size))
+                            continue;
+                        std::ofstream out(dir / aip.name, std::ios::binary | std::ios::trunc);
+                        if (!data || size == 0 || !out.write(static_cast<const char*>(data), size))
+                        {
+                            LogShimA(LogLevel::Warn, kComponent, "skirmish plan %s not written", aip.name);
+                            return false;
+                        }
+                    }
+                    const std::string narrow = dir.string();
+                    if (narrow.size() >= kEnginePathLimit)
+                        return false;
+                    g_AipDirNarrow = narrow;
+                    LogShimA(LogLevel::Info, kComponent, "skirmish plans written to %s", narrow.c_str());
+                    return true;
+                }
+                catch (...)
+                {
+                    return false;
+                }
+            }
+
+            bool WriteSkirmishAips()
+            {
+                std::call_once(g_AipsOnce, [] { WriteSkirmishAipsOnce(); });
+                return !g_AipDirNarrow.empty();
+            }
+
             int __cdecl Detour_VfsRebuildIndex()
             {
+                // Skirmish build plans: single-player loads only, CR or not.
+                if (g_SkirmishScripts && !g_LastBuildWasMp && g_RegisterSource && WriteSkirmishAips())
+                {
+                    SetSuppressModSubfolderExpansion(true);
+                    g_RegisterSource(g_AipDirNarrow.c_str());
+                    SetSuppressModSubfolderExpansion(false);
+                }
+
                 g_InjectedCrSourceIndex = -1;
+                g_StubSourceIndex = -1;
+                g_MapLua.clear();
                 g_FilterAssets = ShouldInjectNow(g_LastBuildWasMp);
                 g_FilterSkirmish = ShouldInjectSkirmishNow(g_LastBuildWasMp);
 
@@ -366,8 +477,31 @@ namespace BZROpenShim
                     }
                 }
 
+                // A workshop/addon strategy map launched from the Skirmish
+                // screen: its own <stem>.lua never runs (every copy is dropped
+                // in the scan); CR's skirmish stub is served under that name
+                // from the stub folder when it can be written and registered.
+                if (g_FilterSkirmish && Skirmish::LaunchedMap()[0])
+                {
+                    g_MapLua = std::string(Skirmish::LaunchedMap()) + ".lua";
+                    if (g_MapLua.size() >= sizeof(VfsScanRecord::name))
+                        g_MapLua.clear();
+                    const std::string stubDir = g_MapLua.empty() ? std::string() : WriteSkirmishStub(g_MapLua);
+                    if (!stubDir.empty() && g_RegisterSource && g_ExtraSourceCountPtr)
+                    {
+                        SetSuppressModSubfolderExpansion(true);
+                        const unsigned char added = g_RegisterSource(stubDir.c_str());
+                        SetSuppressModSubfolderExpansion(false);
+                        const int count = *g_ExtraSourceCountPtr;
+                        if (added != 0 && count > 0 && count <= 0x800)
+                            g_StubSourceIndex = count;
+                    }
+                }
+
                 const int result = g_OrigVfsRebuild();
                 g_InjectedCrSourceIndex = -1;
+                g_StubSourceIndex = -1;
+                g_MapLua.clear();
                 return result;
             }
 
@@ -375,19 +509,41 @@ namespace BZROpenShim
             {
                 void* raw = g_OrigVfsScan(outCount);
                 const int crSrc = g_InjectedCrSourceIndex;
-                if (!raw || !outCount || *outCount == 0 || crSrc <= 0)
+                const int stubSrc = g_StubSourceIndex;
+                const std::string& mapLua = g_MapLua;
+                if (!raw || !outCount || *outCount == 0 || (crSrc <= 0 && mapLua.empty()))
                     return raw;
 
                 auto* records = static_cast<VfsScanRecord*>(raw);
                 const size_t total = *outCount;
-                const uint16_t targetSource = static_cast<uint16_t>(crSrc);
                 size_t kept = 0;
                 size_t crKept = 0;
                 size_t crDropped = 0;
 
+                const auto nameIs = [](const VfsScanRecord& r, const std::string& want) {
+                    const size_t len = strnlen(r.name, sizeof(r.name));
+                    return len == want.size() && _strnicmp(r.name, want.c_str(), len) == 0;
+                };
+                unsigned mapLuaDropped = 0;
+                bool mapLuaServed = false;
+
                 for (size_t i = 0; i < total; ++i)
                 {
-                    if (records[i].sourceIndex == targetSource)
+                    const int src = records[i].sourceIndex;
+                    if (stubSrc > 0 && src == stubSrc)
+                    {
+                        // The stub folder serves only this map's stub.
+                        if (!nameIs(records[i], mapLua))
+                            continue;
+                        mapLuaServed = true;
+                    }
+                    else if (!mapLua.empty() && nameIs(records[i], mapLua))
+                    {
+                        // Never the map's own script, from any source.
+                        ++mapLuaDropped;
+                        continue;
+                    }
+                    else if (crSrc > 0 && src == crSrc)
                     {
                         const std::string_view key(records[i].name, sizeof(records[i].name));
                         const bool allowed =
@@ -406,9 +562,14 @@ namespace BZROpenShim
                 }
 
                 *outCount = kept;
-                LogShimA(LogLevel::Info, kComponent,
-                         "VFS filter (source=%d, assets=%d, skirmish=%d): kept %u CR file(s), dropped %u",
-                         crSrc, g_FilterAssets ? 1 : 0, g_FilterSkirmish ? 1 : 0, static_cast<unsigned>(crKept), static_cast<unsigned>(crDropped));
+                if (!mapLua.empty())
+                    LogShimA(LogLevel::Info, kComponent,
+                             "skirmish map %s: dropped %u own copy(ies), CR stub %s",
+                             mapLua.c_str(), mapLuaDropped, mapLuaServed ? "served" : "MISSING (no script runs)");
+                if (crSrc > 0)
+                    LogShimA(LogLevel::Info, kComponent,
+                             "VFS filter (source=%d, assets=%d, skirmish=%d): kept %u CR file(s), dropped %u",
+                             crSrc, g_FilterAssets ? 1 : 0, g_FilterSkirmish ? 1 : 0, static_cast<unsigned>(crKept), static_cast<unsigned>(crDropped));
                 return raw;
             }
 
@@ -530,7 +691,10 @@ namespace BZROpenShim
                     else
                         LogShimA(LogLevel::Info, kComponent,
                                  "Skirmish: Campaign Reimagined not found; native AI only (no aiCore)");
-                    return;
+                    // Skirmish still needs the VFS hook for its build plans;
+                    // every CR channel stands down without a CR root.
+                    if (!skirmish)
+                        return;
                 }
 
                 InstallHooks();
@@ -557,6 +721,11 @@ namespace BZROpenShim
         bool AreSkirmishScriptsServed()
         {
             return g_SkirmishScripts && g_HooksInstalled && !g_CrRootNarrow.empty();
+        }
+
+        bool AreSkirmishAipsServed()
+        {
+            return g_SkirmishScripts && g_HooksInstalled && WriteSkirmishAips();
         }
     }
 }

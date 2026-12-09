@@ -1844,6 +1844,10 @@ namespace BZROpenShim
         void InstallCampaignResetIfPossible();
         // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).
         void InstallSkirmishScreenIfPossible();
+        // True when the Skirmish screen offers <stem> as a workshop/addon map
+        // (MultSTMission, spawn points, geysers, not co-op). Builds the list
+        // on first use.
+        bool IsSkirmishWorkshopMap(const char* stem);
         // Mode stress ui step: the first stock campaign screen id that gets the
         // RESET PROGRESS button (installed and the campaign has progress), or 0
         // with `why` set. Reads progress only.

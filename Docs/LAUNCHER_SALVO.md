@@ -29,7 +29,7 @@ A salvo stops early when:
 ## Limits
 
 - RadarLauncher (Comet) uses different code and is not covered.
-- Salvo rounds use the muzzle of the tick they fire on; they do not re-check the aim gate (Cannon's salvo rounds do not either).
+- Salvo rounds are back-dated within the tick as Cannon's are: a round that fell due t seconds before the end of the tick starts where the launcher was then (position only, from the holder's velocity; the spin over that time is not undone) and flies t on its first update, so rounds closer together than a frame leave spaced along the path. They do not re-check the aim gate (Cannon's salvo rounds do not either).
 - Salvo state is not saved: a salvo in flight during a save is not resumed on load.
 - The fire sound plays once per salvo.
 
@@ -55,3 +55,9 @@ The first 64 diagnostic lines of a session are logged under `[LAUNCHER_SALVO]`: 
 - 8: passed. With the kill switch the same ODF fires one 125-ammo round per release, as stock.
 - 2: not observed. The stock `ghornet` control never locked in this layout (it does not fire with or without the hook), a fixture limit.
 - 4-7: not run. Spread needs a visual check; target death, running dry and multiplayer are covered by code review only.
+
+### Sub-frame back-dating (2026-12-08, Steam 2.2.301, CR `sxshow.bzn`)
+
+- Installed and opted in (`zhrnsalv`: salvoCount 6, salvoDelay 0.004); no fault in 3 runs.
+- Not observed: the AI fighter (CR `avfigh` with miniguns removed) never locked with the launcher, so no salvo fired. Back-dating is covered by code review against the Cannon/ChargeGun salvo (`0x0048EFE0`, `0x0048FEC0`) only.
+
