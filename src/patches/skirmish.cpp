@@ -765,6 +765,44 @@ namespace BZROpenShim
                 return g_BuildSingleIa && g_MountSkipFlag;
             }
 
+            // Stock mounts a single-player mission's content in the mission
+            // mount 0x0076E6C0: a stock campaign mission gets the main set
+            // (BZ_ASSETS and the enabled mods, setter 0x0076A030), an Instant
+            // Action item its own folder. A stock strategy map is neither
+            // (stock never loads one offline), so no setter runs and the
+            // mission keeps the Instant Action screen's set: every map pack in
+            // addon\, mods\ and the Workshop (live 2026-12-09: Resurgence's
+            // HUD in a multst01 skirmish). Mount the main set, as stock does
+            // for its own campaign missions.
+            using FnMountSetter = void(__thiscall*)(void* workshop);
+            FnMountSetter g_MainMountSetter = nullptr;
+
+            bool SafeMountMain(void* workshop)
+            {
+                __try { g_MainMountSetter(workshop); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            void MountStockStrategyMap(void* workshop, const char* stem)
+            {
+                if (!g_MainMountSetter)
+                    g_MainMountSetter = reinterpret_cast<FnMountSetter>(
+                        static_cast<uintptr_t>(HookEngine::EngineAddress("UiPerfBuildMainResources")));
+                if (!g_MainMountSetter || !BindMountRows())
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "map %s: main content set not mounted (rows unbound)", stem);
+                    return;
+                }
+                if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "map %s: main content set not mounted: engine mount skip flag set", stem);
+                    return;
+                }
+                const bool ok = SafeMountMain(workshop);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "map %s: stock map, main content set mounted (%s)", stem,
+                         ok ? "ok" : "FAILED");
+            }
+
             // Live-test aid: OPENSHIM_SKIRMISH_TEST_MAP=<stem> stands in for a
             // Skirmish-screen launch of that map (the harness cannot click LAUNCH).
             const char* TestMap()
@@ -959,6 +997,10 @@ namespace BZROpenShim
                 return true;
             }
 
+            // How far from its spawn point an AI Recycler may start, beside a
+            // geyser (Spawn). Stock strategy spawns are 100-500 m from one.
+            constexpr double kAiGeyserStartMaxM = 800.0;
+
             bool Spawn()
             {
                 // A loaded save keeps what it has: no spawn, no scrap/pilot
@@ -1062,12 +1104,12 @@ namespace BZROpenShim
                 // point + 20 m in x and z (RE note Q1). That spot can be a cliff
                 // on a tight map: take the first offset whose ground is near
                 // the spawn's and flat, else the stock one.
-                const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
+                const auto buildAt = [](const ObjectView& spawn, const char* odf, int team, const double* at = nullptr) {
                     uint8_t matrix[kMatrixBytes] = {};
                     if (!ReadMatrix(spawn.object, matrix))
                         return false;
                     double posit[3];
-                    std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
+                    std::memcpy(posit, at ? static_cast<const void*>(at) : matrix + kMatrixPosit, sizeof(posit));
                     double ground = 0.0;
                     PickRecyclerOffset(posit[0], posit[1], posit[2], ground, odf);
                     posit[0] += g_PickedDx;
@@ -1085,10 +1127,49 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "player spawn point at %.0f, %.0f, %.0f (player craft at %.0f, %.0f, %.0f)",
                          g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2]);
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
-                const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
+                // The AI drives its Recycler to a geyser before deploying it,
+                // minutes from a spawn point far from one (multst01: 451 m,
+                // deployed after 2 min). Start an AI Recycler beside the geyser
+                // nearest its spawn point, when that geyser is within
+                // kAiGeyserStartMaxM and nearer that spawn than any other
+                // team's, so it never takes a contested one.
+                ObjectView geysers[64];
+                size_t geyserCount = 0;
+                ForEachObject([&](const ObjectView& v) {
+                    if ((std::strstr(v.odf, "geiz") || std::strstr(v.odf, "geys")) && geyserCount < 64)
+                        geysers[geyserCount++] = v;
+                });
+                const size_t used[3] = { ownIdx, farIdx, ai2Idx };
+                const auto aiStart = [&](size_t idx, double (&at)[3]) -> const double* {
+                    const ObjectView* best = nullptr;
+                    double bestSq = kAiGeyserStartMaxM * kAiGeyserStartMaxM;
+                    for (size_t g = 0; g < geyserCount; ++g)
+                    {
+                        const double dSq = DistanceSq(geysers[g].posit, spawns[idx].posit);
+                        if (dSq >= bestSq)
+                            continue;
+                        bool contested = false;
+                        for (size_t u : used)
+                            if (u < spawnCount && u != idx && DistanceSq(geysers[g].posit, spawns[u].posit) <= dSq)
+                                contested = true;
+                        if (!contested)
+                        {
+                            best = &geysers[g];
+                            bestSq = dSq;
+                        }
+                    }
+                    if (!best)
+                        return nullptr;
+                    std::memcpy(at, best->posit, 3 * sizeof(double));
+                    LogShimA(LogLevel::Info, kComponent, "AI Recycler at spawn %u starts beside a geyser %.0f m away",
+                             static_cast<unsigned>(idx), std::sqrt(bestSq));
+                    return at;
+                };
+                double aiAt[3], ai2At[3];
+                const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam, aiStart(farIdx, aiAt));
                 if (ai2Idx < spawnCount)
                 {
-                    g_Ai2Active = buildAt(spawns[ai2Idx], g_Config.ai2Recycler, g_Config.ai2Team);
+                    g_Ai2Active = buildAt(spawns[ai2Idx], g_Config.ai2Recycler, g_Config.ai2Team, aiStart(ai2Idx, ai2At));
                     const bool allyOk = g_Ai2Active && ApplyAlliances();
                     const bool ai2ScrapOk = g_Ai2Active &&
                                             SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
@@ -2030,12 +2111,17 @@ namespace BZROpenShim
             char stem[16];
             if (latchedLoad)
                 strncpy_s(stem, CurrentLaunchedMap(), _TRUNCATE);
-            else if (!name || !StemOfMountName(name, stem) || _strnicmp(stem, "multst", 6) == 0)
-                return; // stock strategy maps are in the stock archives
+            else if (!name || !StemOfMountName(name, stem))
+                return;
             if (!IsSinglePlayerNow())
             {
                 if (latchedLoad)
                     LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
+                return;
+            }
+            if (_strnicmp(stem, "multst", 6) == 0)
+            {
+                MountStockStrategyMap(workshop, stem);
                 return;
             }
             if (!BindMountRows())
