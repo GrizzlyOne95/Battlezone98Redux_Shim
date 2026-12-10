@@ -1708,6 +1708,7 @@ namespace BZROpenShim
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
+            {"InitializePowerupAiNameConfig", &InitializePowerupAiNameConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},
             {"InitializeGlobalCrAssetsConfig", &InitializeGlobalCrAssetsConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},

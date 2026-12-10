@@ -8,7 +8,9 @@ up and hash-restored), puts the lcbench_luaguards fixture over the lcbench world
 with one path added, and launches lcbench.bzn windowed. -Arm On runs every case
 in one launch. -Arm Off sets OPENSHIM_DISABLE_LUA_API_GUARDS=1 and launches once
 per entry of -Cases, because a stock failure usually ends the game; an entry may
-be a comma-separated list. Prints each case's verdict, whether the game died and
+be a comma-separated list. -Fixture luaevents checks LuaDeleteObjectInfo and
+ArmoryPowerupTargeting instead, with their own switches and all cases at once
+(give it -RunSeconds 260). Prints each case's verdict, whether the game died and
 the number of objectives left.
 
 .EXAMPLE
@@ -20,6 +22,7 @@ param(
     [ValidateSet('On', 'Off')][string]$Arm = 'On',
     [string[]]$Cases = @('all'),
     [string]$GameRoot = "C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux",
+    [ValidateSet('luaguards', 'luaevents')][string]$Fixture = 'luaguards',
     [int]$RunSeconds = 120
 )
 $ErrorActionPreference = 'Stop'
@@ -30,16 +33,17 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $gameExe = Join-Path $GameRoot 'battlezone98redux.exe'
 $missionRoot = Join-Path $GameRoot 'addon\lcbench'
 $worldSource = Join-Path $repoRoot 'reverse_engineering\test_missions\live_combat_scaling'
-$fixture = Join-Path $repoRoot 'reverse_engineering\test_missions\lcbench_luaguards\luaguards.lua'
+$fixturePath = Join-Path $repoRoot "reverse_engineering\test_missions\lcbench_luaguards\$Fixture.lua"
 $plan = Join-Path $repoRoot 'reverse_engineering\test_missions\lcbench_roadmap\allc.aip'
 $files = @(
     @{ Src = (Join-Path $repoRoot 'bin\Release\plugins\openshim.dll'); Dst = (Join-Path $GameRoot 'plugins\openshim.dll') },
     @{ Src = (Join-Path $repoRoot 'scripts\patches.json'); Dst = (Join-Path $GameRoot 'openshim\patches.json') }
 )
-foreach ($p in @($gameExe, $worldSource, $fixture, $plan) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
+foreach ($p in @($gameExe, $worldSource, $fixturePath, $plan) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
 
 $env:BZR_FORCE_WINDOWED = '1'
-if ($Arm -eq 'Off') { $env:OPENSHIM_DISABLE_LUA_API_GUARDS = '1' } else { Remove-Item Env:OPENSHIM_DISABLE_LUA_API_GUARDS -ErrorAction SilentlyContinue }
+$switches = if ($Fixture -eq 'luaevents') { 'OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO', 'OPENSHIM_DISABLE_ARMORY_POWERUP_TARGETING' } else { 'OPENSHIM_DISABLE_LUA_API_GUARDS' }
+foreach ($s in $switches) { [Environment]::SetEnvironmentVariable($s, $(if ($Arm -eq 'Off') { '1' } else { $null })) }
 
 $bak = Join-Path $out 'bak'; New-Item -ItemType Directory -Force -Path $bak | Out-Null
 $lock = Join-Path $GameRoot 'bzr_livetest.lock'
@@ -65,7 +69,7 @@ try {
     Write-Host "[luaguards] deployed $(($deployed | ForEach-Object { Split-Path $_.Dst -Leaf }) -join ', ') from $repoRoot"
 
     if (-not (Test-Path -LiteralPath $missionRoot)) { New-Item -ItemType Directory -Force -Path $missionRoot | Out-Null; $createdMissionRoot = $true }
-    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixture; Name = 'lcbench.lua' }, @{ Src = $plan; Name = 'allc.aip' }, @{ Src = $plan; Name = 'luaguard_15.aip' }, @{ Src = $plan; Name = 'luaguard_long_plan.aip' })
+    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixturePath; Name = 'lcbench.lua' }, @{ Src = $plan; Name = 'allc.aip' }, @{ Src = $plan; Name = 'luaguard_15.aip' }, @{ Src = $plan; Name = 'luaguard_long_plan.aip' })
     foreach ($i in $items) {
         $live = Join-Path $missionRoot $i.Name
         if ((Test-Path -LiteralPath $live) -and -not (Test-Path -LiteralPath (Join-Path $bak $i.Name))) { Copy-Item -LiteralPath $live -Destination (Join-Path $bak $i.Name) -Force }
@@ -82,7 +86,7 @@ try {
     $empty = "[AiPaths]`r`ncount [1] =`r`n0`r`n"
     if (-not $world.Contains($empty)) { throw 'lcbench.bzn no longer has an empty path list' }
     [IO.File]::WriteAllText($bzn, $world.Replace($empty, $path))
-    $lua = [IO.File]::ReadAllText($fixture)
+    $lua = [IO.File]::ReadAllText($fixturePath)
 
     if (-not ('LuaGuardMem' -as [type])) {
         Add-Type 'using System;using System.Runtime.InteropServices;public static class LuaGuardMem{[DllImport("kernel32.dll")]public static extern bool ReadProcessMemory(IntPtr h,IntPtr a,byte[] b,int n,out IntPtr r);}'
@@ -117,7 +121,7 @@ try {
         $saved = Join-Path $out "$tag-BZLogger.txt"
         if (Test-Path -LiteralPath $saved) { [regex]::Matches([IO.File]::ReadAllText($saved), '(\[LUAG\] (START|END|player)|AudioMessage |Could not load)[^\r\n]*') | ForEach-Object { Write-Host "  $($_.Value)" } }
         $saved = Join-Path $out "$tag-openshim.log"
-        if (Test-Path -LiteralPath $saved) { Select-String -LiteralPath $saved -Pattern 'LUAGUARD|EXCEPTION_ACCESS|crash.*0x|fault' | Select-Object -First 70 | ForEach-Object { Write-Host "  shim: $($_.Line.Substring(0, [Math]::Min(190, $_.Line.Length)))" } }
+        if (Test-Path -LiteralPath $saved) { Select-String -LiteralPath $saved -Pattern 'LUAGUARD|PUPAI|EXCEPTION_ACCESS|crash.*0x|fault' | Select-Object -First 70 | ForEach-Object { Write-Host "  shim: $($_.Line.Substring(0, [Math]::Min(190, $_.Line.Length)))" } }
     }
 }
 finally {

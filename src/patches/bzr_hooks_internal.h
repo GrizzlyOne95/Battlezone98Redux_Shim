@@ -2630,6 +2630,13 @@ namespace BZROpenShim
         // Mission end / EXU reset: clears the opt-in and the per-team stall clocks.
         void ResetAiStrandedCreditMission();
 
+        // --- Armory powerup targeting (powerup_ai_name.cpp) -------------------
+        // [Fixes] ArmoryPowerupTargeting, default ON.
+        void InitializePowerupAiNameConfig();
+        // Mission-scoped network-game opt-in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled).
+        bool SetPowerupAiNameNetworkAllowed(bool allowed);
+        void ResetPowerupAiNameMission();
+
         // --- AI build ledger trace (ai_build_ledger_trace.cpp) ---------------
         // [Diagnostics] TraceAIBuildLedger, default OFF, read-only.
         void InitializeAiBuildLedgerTraceConfig();

@@ -8901,6 +8901,30 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
     },
     {
+      "name": "AiProcessAttachEnemyName",
+      "address": "0x004614C6",
+      "expected": "8B 4D F8 81 C1 A4 00 00 00 89 4D F0 8B 55 F0 52 E8 55 5D 17 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). In AiProcess::Attach(mission, object) 0x00461440: takes class+0xA4 (aiName2) as the AI name for an object on neither team 0 nor the local player's. [ebp-8] is the class, [ebp-10h] the name passed to the lookup."
+    },
+    {
+      "name": "LuaPCall",
+      "address": "0x0082CB8C",
+      "expected": "55 8B EC 51 51 83 7D 14 00 57 8B 7D 08 75 04 33 D2 EB 10 FF 75 14 57 E8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pcall(L, nargs, nresults, errfunc), cdecl."
+    },
+    {
+      "name": "LuaDeleteObjectPCallCall",
+      "address": "0x0050AEC1",
+      "expected": "E8 C6 1C 32 00 83 C4 10",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_pcall in the Lua mission DeleteObject dispatch 0x0050AE40, with the object's handle on top of the stack."
+    },
+    {
+      "name": "GameObjectHandleGetObjRaw",
+      "address": "0x004DA060",
+      "expected": "55 8B EC 83 EC 08 83 7D 08 00 75 04 33 C0 EB 39 8B 45 08 89 45 FC 8B 4D",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Handle to GameObject*, cdecl, 0 when stale. 0x00462630 calls it and then refuses an object whose OBJ flags have 0x200 (destroyed)."
+    },
+    {
       "name": "LuaMissionReceive",
       "address": "0x0050B310",
       "expected": "55 8B EC 83 EC 14 89 4D FC C7 45 EC 00 00 00 00 8B 45 FC 83 78 04 00 75",

@@ -228,6 +228,7 @@ namespace BZROpenShim
     void ResetCoopProductionSharing();
     void TickCoopProductionSharing();
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed);
+    bool SetArmoryPowerupTargetingNetworkFromBridge(bool allowed);
     bool SetHowitzerVolleyEnabledFromBridge(bool enabled);
     bool SetWeaponMaskCarrierBiasEnabledFromBridge(bool enabled);
     bool SetAiOdfGameplayTuningEnabledFromBridge(bool enabled);

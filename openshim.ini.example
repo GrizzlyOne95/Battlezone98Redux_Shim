@@ -878,6 +878,26 @@ LuaGetIndependenceGuard = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_LUA_API_GUARDS
 LuaApiGuards = 1
 
+; In a script's DeleteObject(h), stock hides a killed object from every getter:
+; no ODF or label, team 0, position 0,0. The object still exists at that point, so
+; GetOdf, GetBase, GetLabel, GetClassLabel, GetClassSig, GetNation, GetPilotClass,
+; GetTeamNum, GetPosition, GetTransform, GetVelocity and GetWhoShotMe now answer for
+; it there. IsValid and IsAlive still return false for a killed object and true for a
+; removed one; use them, not a missing ODF name, to tell the two apart.
+; Needs LuaApiGuards. Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO
+LuaDeleteObjectInfo = 1
+
+; A powerup (including a Day Wrecker) launched by an Armory on a team other than the
+; local player's, allied or not, got no AI to steer it and landed short, because stock
+; powerup ODFs name no aiName2. It now uses the ODF's aiName. ODFs with an aiName2 are
+; unchanged. Enemy Armories hit their targets too.
+; Accepted: boolean. Default: ON. In a network game it runs only when the mission opts
+; in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled) or the host lifts the gates
+; ([Multiplayer] LiftGatesWhenAllOpenShim). Log tag [PUPAI].
+; Env switch to force it off: OPENSHIM_DISABLE_ARMORY_POWERUP_TARGETING
+ArmoryPowerupTargeting = 1
+
 ; Keep the objective list inside its 10 entries. Stock Add writes the 11th
 ; objective (Lua AddObjective, a mission DLL, or a save holding 11 or more)
 ; past the end of the list and corrupts the memory behind it. With this on, a

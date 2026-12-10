@@ -229,6 +229,7 @@
     <ClCompile Include="src\patches\ai_construction_counter_repair.cpp" />
     <ClCompile Include="src\patches\ai_build_ledger_trace.cpp" />
     <ClCompile Include="src\patches\ai_stranded_credit.cpp" />
+    <ClCompile Include="src\patches\powerup_ai_name.cpp" />
     <ClCompile Include="src\patches\mod_subfolders.cpp" />
     <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
@@ -486,6 +487,7 @@
   <ItemGroup>
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
+    <ClInclude Include="include\powerup_ai_name.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
     <ClInclude Include="include\campaign_reset_policy.h" />
     <ClInclude Include="include\lobby_briefing_policy.h" />

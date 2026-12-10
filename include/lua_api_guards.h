@@ -29,6 +29,7 @@ namespace BZROpenShim
 
         // Lua 5.1 type tags.
         constexpr int kLuaNil = 0;
+        constexpr int kLuaLightUserdata = 2; // an object handle
         constexpr int kLuaNumber = 3;
         constexpr int kLuaString = 4;
         constexpr int kLuaUserdata = 7;
@@ -40,6 +41,7 @@ namespace BZROpenShim
             String,     // convertible to a string (stock dereferences null otherwise)
             PathExists, // names an existing path
             ClassSig,   // a live object of class signature `limit`
+            NotPowerup, // a live object of any kind but a powerup
             LocalUser,  // a place (not a handle) needs a local player object to compare with
         };
 
@@ -55,6 +57,7 @@ namespace BZROpenShim
             CutMessage, // argument 1 is printed into 1024 bytes, unterminated when full
             TimerStart, // the script now owns the cockpit timer
             TimerHide,  // the script gave it up
+            ReadDeleted, // works on the object a DeleteObject callback is about
         };
 
         struct ArgCheck
@@ -80,6 +83,7 @@ namespace BZROpenShim
             bool (*pathExists)(const char* name);
             uint32_t (*classSig)(void* L, int index); // 0 when the handle names no live object
             bool (*hasLocalUser)();
+            bool (*isPowerup)(void* L, int index);
         };
 
 #define OPENSHIM_LUA_TEAM(arg) { Check::Below, arg, kTeamCount }
@@ -138,6 +142,22 @@ namespace BZROpenShim
             { "GetNearestFriend", Result::Nil, { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Reads 8 name bytes, so a shorter name carries what follows it.
             { "MakeExplosion", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::PadName },
+            // Writes past the 24-byte AI of a powerup.
+            { "SetIndependence", Result::Nothing, { { Check::NotPowerup, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // Read-only. IsValid, IsAlive and IsCraft stay stock: scripts use them in
+            // DeleteObject to tell a killed object from a removed one.
+            { "GetOdf", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetBase", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetLabel", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetClassLabel", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetClassSig", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetNation", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetPilotClass", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetTeamNum", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetPosition", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetTransform", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetVelocity", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetWhoShotMe", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
             // A cut name finds no file, and the game goes on as for any missing sound:
             // AudioMessage still returns a message that a script can wait for.
             { "StartSound", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
@@ -183,6 +203,8 @@ namespace BZROpenShim
                 const uint32_t sig = engine.classSig(L, c.arg);
                 return sig == 0 || sig == c.limit;
             }
+            case Check::NotPowerup:
+                return !engine.isPowerup(L, c.arg);
             case Check::LocalUser:
             {
                 const int type = engine.type(L, c.arg);

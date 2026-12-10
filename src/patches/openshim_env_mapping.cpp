@@ -427,6 +427,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "LuaApiGuards", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO") ||
+            Equals(name, "BZR_DISABLE_LUA_DELETE_OBJECT_INFO"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaDeleteObjectInfo", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_OBJECTIVE_CAP_GUARD") ||
             Equals(name, "BZR_DISABLE_OBJECTIVE_CAP_GUARD"))
         {

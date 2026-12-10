@@ -285,6 +285,10 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Bad script arguments are skipped instead of crashing; valid calls run the
     # stock function unchanged.
     "Fixes/LuaApiGuards",
+    # Read-only getters answer for the object a DeleteObject callback is about.
+    "Fixes/LuaDeleteObjectInfo",
+    # Confirmed stock miss; stands down in network games without an opt-in.
+    "Fixes/ArmoryPowerupTargeting",
     # The objective list stays inside its 10 entries: a full list drops its
     # oldest objective instead of writing the 11th past the array.
     "Fixes/ObjectiveCapGuard",
@@ -691,6 +695,8 @@ $shippingPolicyChecks = @{
     "Fixes/LuaFormationBinding" = "1"
     "Fixes/LuaGetIndependenceGuard" = "1"
     "Fixes/LuaApiGuards" = "1"
+    "Fixes/LuaDeleteObjectInfo" = "1"
+    "Fixes/ArmoryPowerupTargeting" = "1"
     "Fixes/ObjectiveCapGuard" = "1"
     "Fixes/AnchorDragGuard" = "1"
     "Fixes/TerrainZoneTableGuard" = "1"
