@@ -51,6 +51,8 @@ namespace BZROpenShim
         {
             None,
             PadName,    // argument 1 is read as exactly 8 bytes
+            CutSound,   // argument 1 is copied into a 16-byte field with no limit
+            CutMessage, // argument 1 is printed into 1024 bytes, unterminated when full
             TimerStart, // the script now owns the cockpit timer
             TimerHide,  // the script gave it up
         };
@@ -136,6 +138,12 @@ namespace BZROpenShim
             { "GetNearestFriend", Result::Nil, { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Reads 8 name bytes, so a shorter name carries what follows it.
             { "MakeExplosion", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::PadName },
+            // A cut name finds no file, and the game goes on as for any missing sound:
+            // AudioMessage still returns a message that a script can wait for.
+            { "StartSound", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "StopSound", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "AudioMessage", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "DisplayMessage", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutMessage },
             // See CockpitTimerOwner.
             { "StartCockpitTimer", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
             { "StartCockpitTimerUp", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
@@ -143,6 +151,12 @@ namespace BZROpenShim
         };
 #undef OPENSHIM_LUA_TEAM
 #undef OPENSHIM_LUA_NO_CHECK
+        // Longest first argument, or 0 for no limit.
+        constexpr std::size_t MaxTextLength(Extra extra)
+        {
+            return extra == Extra::CutSound ? 15 : extra == Extra::CutMessage ? 1023 : 0;
+        }
+
         constexpr std::size_t kGuardCount = sizeof(kGuards) / sizeof(kGuards[0]);
 
         inline bool Passes(const ArgCheck& c, void* L, const Engine& engine)
