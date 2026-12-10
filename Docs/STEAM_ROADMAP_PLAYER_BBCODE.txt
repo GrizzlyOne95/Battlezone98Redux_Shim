@@ -1,6 +1,6 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-09. Current version: Campaign Reimagined with OpenShim 1.0.0.90, EXU 1.3.5 and bzfile 1.1.0.[/b]
+[b]Updated 2026-12-10. Current version: Campaign Reimagined with OpenShim 1.0.0.91, EXU 1.3.6 and bzfile 1.1.0.[/b]
 
 [b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
@@ -22,9 +22,9 @@
 [*] [b]Co-op[/b] - every CR mission is also a 2-4 player co-op map, with respawns near a teammate and a co-op PDA.
 [*] [b]Multiplayer[/b] - Steam friends hosting with no port forwarding, a public Steam list, password invites that work, custom server addresses, map search, favourites and filters, mutes and bans, host controls and match modifiers, a version check between players, and many sync fixes (splinters, scoreboard kills, host leaving, mission wins). See [url=https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/blob/main/Docs/PLAYER_CONNECTION_GUIDE.md]How to play multiplayer[/url].
 [*] [b]Career stats[/b] - kills, accuracy and sniper kills across your games.
-[*] [b]Install and updates[/b] - one-click setup from inside the game or a standalone installer, then automatic updates from the Workshop.
+[*] [b]Install and updates[/b] - one-click setup from inside the game or a standalone installer, then automatic updates from the Workshop. No Visual C++ redistributable needed.
 [*] [b]For modders[/b] - Lua tools for custom HUD/UI, cameras, materials, radar, AI, production, music, file saving and multi-page briefings.
-[*] [b]Skirmish[/b] - a SKIRMISH screen on Single Player: fight an AI that builds a base on stock or workshop strategy maps, with Basic, Dynamic or Advanced AI and per-faction build plans. Destroy its Recycler and Factory to win (offline).
+[*] [b]Skirmish[/b] - a SKIRMISH screen on Single Player: fight an AI that builds a base on stock or workshop strategy maps, with Basic, Dynamic or Advanced AI and per-faction build plans. Add a second AI as an ally or enemy, set each AI's difficulty, and respawn while you still own a Recycler or Factory. Destroy the enemy Recyclers and Factories to win (offline).
 [*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog.
 [*] [b]GOG Workshop downloads[/b] - GOG players can opt in to downloading Steam Workshop mods automatically.
 [/list]
