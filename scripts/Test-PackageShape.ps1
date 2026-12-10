@@ -178,6 +178,22 @@ foreach ($name in $chain.Keys) {
 }
 if ($Layout -eq 'Build') {
     $staticCrt['launcher\d3d9.dll'] = Join-Path $binDir 'launcher\d3d9.dll'
+
+    # A new project is covered without anyone adding it here. With no
+    # RuntimeLibrary, MSBuild uses /MD. Test-only projects are never shipped.
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $testProjects = 'BZLoaderHostTest.vcxproj', 'Plugin_BZLoaderTest.vcxproj'
+    $projects = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.vcxproj' -File) +
+        @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'installer') -Filter '*.vcxproj' -File -Recurse)
+    foreach ($project in $projects | Where-Object { $testProjects -notcontains $_.Name }) {
+        $runtimes = @([regex]::Matches([IO.File]::ReadAllText($project.FullName), '<RuntimeLibrary[^>]*>([^<]*)<') |
+            ForEach-Object { $_.Groups[1].Value })
+        if ($runtimes.Count -eq 0 -or $runtimes -match 'DLL$') {
+            Add-Failure "$($project.Name) does not link the VC++ runtime statically; set RuntimeLibrary to MultiThreaded (/MT)"
+        } else {
+            Add-Pass "$($project.Name) links the VC++ runtime statically"
+        }
+    }
 }
 foreach ($name in $staticCrt.Keys) {
     if (-not (Test-Path -LiteralPath $staticCrt[$name] -PathType Leaf)) {
