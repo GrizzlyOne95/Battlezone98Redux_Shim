@@ -1,3 +1,6 @@
+// Release builds define NDEBUG, which would compile every assert() out.
+#undef NDEBUG
+
 #include "gog_workshop_download_policy.h"
 
 #include <cassert>
@@ -146,7 +149,7 @@ namespace
         const std::vector<uint8_t> expectedHello(hello.begin(), hello.end());
         const uint32_t helloCrc = Detail::ComputeCrc32(expectedHello.data(), expectedHello.size());
         const std::vector<uint8_t> deflatedHello = {
-            0xCB, 0x48, 0xCD, 0xC9, 0xC9, 0x57, 0xC8, 0x40, 0xA2, 0x54, 0x04, 0x00
+            0xCB, 0x48, 0xCD, 0xC9, 0xC9, 0x57, 0xC8, 0x40, 0x90, 0x8A, 0x00
         };
         const auto deflateZip = BuildSingleFileZip(
             "bin/steamcmd.exe", 8, deflatedHello, static_cast<uint32_t>(expectedHello.size()), helloCrc);
