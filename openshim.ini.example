@@ -854,14 +854,14 @@ LuaGetIndependenceGuard = 1
 ; Skipped and logged instead of crashing or corrupting memory:
 ;   - team numbers outside 0-15 (scrap, pilot, team slot, ally and AI functions,
 ;     BuildObject, BuildObjectAtPortal, SetTeamNum)
-;   - SetCloaked, SetDecloaked, EnableCloaking and IsCloaked on buildings, powerups
-;     and other objects that are not vehicles, people or gun towers
+;   - GetWeaponClass slots outside 0-4
 ;   - GetCargo on anything but a tug; portal functions on anything but a portal
 ;   - nil names in IsIn, IsAtEndOfPath, IsInsideArea, GetWindingNumber,
 ;     CameraPathPath, SetName and Send; a missing path in CameraPath
 ;   - GetNearestEnemy / GetNearestFriend at a place while there is no player object
-; Also repairs SetAIP with a name of 16+ characters (GetAIP then returns the first
-; 15), OpenODF with a 12+ character name, UpdateObjective / RemoveObjective
+; Also repairs AudioMessage with a name built at run time, SetAIP with a name of
+; 16+ characters (GetAIP then returns the first 15), OpenODF with a 12+ character
+; name, UpdateObjective / RemoveObjective
 ; with names of 16+ characters, MakeExplosion with short names, and Send with a
 ; function (sent as false, where stock shifted every later value). In multiplayer
 ; the match clock no longer overwrites a cockpit timer the mission script started.

@@ -1,7 +1,7 @@
 // lua_api_guards.cpp -- stops stock Lua functions from passing bad script
 // arguments to native code that does not check them. Rules: lua_api_guards.h.
 //
-// Six independent parts:
+// Seven independent parts:
 //   1. Argument guards. The Lua registration table ({ name, lua_CFunction }
 //      rows) has the function pointer of each guarded row swapped for a wrapper
 //      that checks the arguments and then calls the stock binding, as the
@@ -13,6 +13,8 @@
 //   4. Send: a value the receiver cannot read is sent as `false`.
 //   5. The multiplayer match clock no longer overwrites a script's cockpit timer.
 //   6. SetAIP: the plan name copy stops at its 16-byte field.
+//   7. AudioMessage: the queue keeps the name pointer and reads it on a later
+//      update, when Lua may have freed the string. It gets a lasting copy.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -27,6 +29,8 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <unordered_set>
 #include <utility>
 
 namespace BZROpenShim
@@ -63,6 +67,7 @@ namespace BZROpenShim
             CockpitTimerOwner g_TimerOwner; // game thread only
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
+            int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
             uint32_t(__cdecl* g_PackValue)(char** cursor, char* end, void* L, int index) = nullptr;
 
             uint32_t ArgClassSig(void* L, int index)
@@ -77,24 +82,6 @@ namespace BZROpenShim
                 return cls ? *reinterpret_cast<const uint32_t*>(cls + kClassSigOffset) : 0;
             }
 
-            // Walks the object's MSVC type information for the Craft base class.
-            bool ArgIsCraft(void* L, int index)
-            {
-                struct TypeDescriptor { const void* vtable; void* spare; char name[1]; };
-                struct BaseClass { const TypeDescriptor* type; };
-                struct Hierarchy { uint32_t signature, attributes, baseCount; const BaseClass* const* bases; };
-                struct Locator { uint32_t signature, offset, ctorOffset; const TypeDescriptor* type; const Hierarchy* hierarchy; };
-
-                void* object = g_GetObject(g_GetHandle(L, index));
-                if (!object)
-                    return true;
-                const Hierarchy* h = (*static_cast<const Locator* const* const*>(object))[-1]->hierarchy;
-                for (uint32_t i = 0; i < h->baseCount; ++i)
-                    if (std::strcmp(h->bases[i]->type->name, ".?AVCraft@@") == 0)
-                        return true;
-                return false;
-            }
-
             const Engine kEngine = {
                 [](void* L, int i) { return g_Type(L, i); },
                 [](void* L, int i) { return g_ToInteger(L, i); },
@@ -102,7 +89,6 @@ namespace BZROpenShim
                 [](const char* name) { return g_FindPath(name) != nullptr; },
                 ArgClassSig,
                 []() { return g_GetUser() != nullptr; },
-                ArgIsCraft,
             };
 
             int PushResult(void* L, Result result)
@@ -192,6 +178,13 @@ namespace BZROpenShim
             {
                 g_TimerOwner.OnMissionStart();
                 g_ScriptSetup(mission);
+            }
+
+            int __cdecl AudioMessageHook(const char* name)
+            {
+                // One copy per distinct name, never freed: the queue can outlive the script.
+                static auto* names = new std::unordered_set<std::string>();
+                return g_AudioMessage(names->emplace(name).first->c_str());
             }
 
             bool IsEnabled()
@@ -368,6 +361,21 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            void InstallAudioMessageName()
+            {
+                uint32_t play = 0, site = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "AudioMessagePlay", &play },
+                    { "LuaAudioMessageCall", &site },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards AudioMessage", rows) || !AllCall(&site, 1, play))
+                    return;
+                Assign(g_AudioMessage, play);
+                const bool ok = Redirect(site, &AudioMessageHook);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AudioMessage name copy %s",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallTimerOwnership()
             {
                 uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
@@ -405,6 +413,7 @@ namespace BZROpenShim
             InstallAipNameCopy();
             InstallObjectiveNameCompare();
             InstallSendValueGuard();
+            InstallAudioMessageName();
             InstallTimerOwnership();
         }
     }

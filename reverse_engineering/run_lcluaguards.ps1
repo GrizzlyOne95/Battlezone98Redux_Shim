@@ -65,7 +65,7 @@ try {
     Write-Host "[luaguards] deployed $(($deployed | ForEach-Object { Split-Path $_.Dst -Leaf }) -join ', ') from $repoRoot"
 
     if (-not (Test-Path -LiteralPath $missionRoot)) { New-Item -ItemType Directory -Force -Path $missionRoot | Out-Null; $createdMissionRoot = $true }
-    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixture; Name = 'lcbench.lua' }, @{ Src = $plan; Name = 'allc.aip' }, @{ Src = $plan; Name = 'luaguard_long_plan.aip' })
+    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixture; Name = 'lcbench.lua' }, @{ Src = $plan; Name = 'allc.aip' }, @{ Src = $plan; Name = 'luaguard_15.aip' }, @{ Src = $plan; Name = 'luaguard_long_plan.aip' })
     foreach ($i in $items) {
         $live = Join-Path $missionRoot $i.Name
         if ((Test-Path -LiteralPath $live) -and -not (Test-Path -LiteralPath (Join-Path $bak $i.Name))) { Copy-Item -LiteralPath $live -Destination (Join-Path $bak $i.Name) -Force }
@@ -115,7 +115,7 @@ try {
         foreach ($log in 'BZLogger.txt', 'openshim.log') { $s = Join-Path $GameRoot "logs\$log"; if ((Test-Path -LiteralPath $s) -and (Get-Item -LiteralPath $s).LastWriteTime -gt $t0) { Copy-Item -LiteralPath $s -Destination (Join-Path $out "$tag-$log") -Force } }
         Write-Host "[luaguards] RESULT arm=$Arm case=$case state=$state objectives=$left"
         $saved = Join-Path $out "$tag-BZLogger.txt"
-        if (Test-Path -LiteralPath $saved) { [regex]::Matches([IO.File]::ReadAllText($saved), '\[LUAG\] (START|END|player)[^\r\n]*') | ForEach-Object { Write-Host "  $($_.Value)" } }
+        if (Test-Path -LiteralPath $saved) { [regex]::Matches([IO.File]::ReadAllText($saved), '(\[LUAG\] (START|END|player)|AudioMessage |Could not load)[^\r\n]*') | ForEach-Object { Write-Host "  $($_.Value)" } }
         $saved = Join-Path $out "$tag-openshim.log"
         if (Test-Path -LiteralPath $saved) { Select-String -LiteralPath $saved -Pattern 'LUAGUARD|EXCEPTION_ACCESS|crash.*0x|fault' | Select-Object -First 70 | ForEach-Object { Write-Host "  shim: $($_.Line.Substring(0, [Math]::Min(190, $_.Line.Length)))" } }
     }

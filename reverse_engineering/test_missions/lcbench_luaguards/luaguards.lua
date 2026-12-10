@@ -24,7 +24,7 @@ case("ctl_cargo", "nil", function() return GetCargo(tug) end)
 case("ctl_odf", "true", function() return OpenODF("avtank") ~= nil end)
 case("ctl_player", "true", function() return GetPlayerHandle(1) == player end)
 case("ctl_setteam", "3", function() SetTeamNum(tank, 3) local t = GetTeamNum(tank) SetTeamNum(tank, 1) return t end)
-case("ctl_cloak", "false", function() SetDecloaked(tank) return IsCloaked(tank) end)
+case("ctl_weapon", "true", function() return GetWeaponClass(tank, 0) ~= nil end)
 case("ctl_explosion", "nil", function() return MakeExplosion("xpltrsa", here) end)
 
 case("portal_tank", "false", function() ActivatePortal(tank) return IsPortalActive(tank) end)
@@ -60,16 +60,23 @@ case("player_99", "nil", function() return GetPlayerHandle(99) end)
 case("ally_99", "nil", function() return Ally(1, 99) end)
 case("aicontrol_big", "nil", function() return SetAIControl(1000000, true) end)
 case("aip_team", "nil", function() return SetAIP("allc.aip", 1000000) end)
--- The runner supplies this plan file. Its name is cut to 15 characters in the list.
-case("aip_long", "luaguard_long_p", function() SetAIP("luaguard_long_plan.aip", 2) return GetAIP(2) end)
+-- The runner supplies these plan files. A plan that does not load opens a
+-- modal error box, so the long name is left out of "all".
+case("ctl_aip", "allc.aip", function() SetAIP("allc.aip", 2) return GetAIP(2) end)
+case("aip_15", "luaguard_15.aip", function() SetAIP("luaguard_15.aip", 2) return GetAIP(2) end)
+case("x_aip_long", "luaguard_long_p", function() SetAIP("luaguard_long_plan.aip", 2) return GetAIP(2) end)
 case("build_99", "nil", function() return BuildObject("avtank", 99, here) end)
 case("buildportal_99", "nil", function() return BuildObjectAtPortal("avtank", 99, portal) end)
 case("setteam_99", "1", function() SetTeamNum(tank, 99) return GetTeamNum(tank) end)
-case("cloak_building", "false", function()
-    EnableCloaking(portal, true)
-    SetCloaked(portal)
-    SetDecloaked(portal)
-    return IsCloaked(portal)
+case("weapon_slot32", "nil", function() return GetWeaponClass(tank, 32) end)
+-- The engine reads the name on a later update and logs "AudioMessage <name> -
+-- not played". The runner prints that line; the name must be intact.
+case("audio_freed", "nil", function()
+    local function play() AudioMessage("lgfreed" .. tostring(math.floor(GetTime())) .. ".wav") end
+    play()
+    collectgarbage("collect")
+    local junk = {}
+    for i = 1, 5000 do junk[i] = "junkjunk" .. (10000 + i) .. ".x" end
 end)
 -- The runner reads the objective count from memory: 1 left means both matched.
 case("objective_names", "nil", function()
@@ -79,8 +86,12 @@ case("objective_names", "nil", function()
     UpdateObjective(LONG, "green")
     return RemoveObjective(LONG)
 end)
--- Last: leaves the mission without a player object.
-case("nearest_nouser", "nil", function() return GetNearestEnemy(here) end)
+-- Last, and in one tick: the game gives the player a new object soon after.
+case("nearest_nouser", "nil", function()
+    RemoveObject(player)
+    print("[LUAG] player now " .. tostring(GetPlayerHandle()))
+    return GetNearestEnemy(here)
+end)
 
 local queue, nextTime, finished = {}, 3, false
 
@@ -94,7 +105,9 @@ function Start()
     print("[LUAG] START tank=" .. tostring(IsValid(tank)) .. " tug=" .. tostring(IsValid(tug)) ..
         " portal=" .. tostring(IsValid(portal)) .. " paths=" .. tostring(GetPathPointCount("path_1")))
     if LUAGUARD_CASES == "all" then
-        for _, name in ipairs(order) do queue[#queue + 1] = name end
+        for _, name in ipairs(order) do
+            if string.sub(name, 1, 2) ~= "x_" then queue[#queue + 1] = name end
+        end
     else
         for name in string.gmatch(LUAGUARD_CASES, "[^,]+") do queue[#queue + 1] = name end
     end
@@ -109,14 +122,6 @@ function Update()
         return
     end
     nextTime = GetTime() + 0.3
-    if name == "nearest_nouser" and player then
-        RemoveObject(player)
-        player = nil
-        table.insert(queue, 1, name)
-        nextTime = GetTime() + 1
-        return
-    end
-    if name == "nearest_nouser" then print("[LUAG] player now " .. tostring(GetPlayerHandle())) end
     local c = cases[name]
     print("[LUAG] BEGIN " .. name)
     local ok, r = pcall(c.fn)

@@ -20,7 +20,6 @@ namespace
         uint32_t sig;
         bool pathExists;
         bool user;
-        bool craft;
     };
     FakeEngine g;
 
@@ -31,7 +30,6 @@ namespace
         [](const char*) { return g.pathExists; },
         [](void*, int) { return g.sig; },
         []() { return g.user; },
-        [](void*, int) { return g.craft; },
     };
 
     const GuardRow& Row(const char* name)
@@ -52,7 +50,6 @@ namespace
             a = Arg{ -1, 0, nullptr };
         g.pathExists = true;
         g.user = true;
-        g.craft = true;
     }
 
     void TestTeams()
@@ -114,14 +111,15 @@ namespace
         CHECK(Bad("SetAIP") == 0); // loads by full name; the copy is bounded instead
     }
 
-    void TestCloaking()
+    void TestWeaponSlots()
     {
-        for (const char* name : { "SetCloaked", "SetDecloaked", "EnableCloaking", "IsCloaked" })
+        Reset();
+        g.args[2].integer = 4;
+        CHECK(Bad("GetWeaponClass") == 0);
+        for (int slot : { -32, 5, 32 })
         {
-            Reset();
-            CHECK(Bad(name) == 0);
-            g.craft = false;
-            CHECK(Bad(name) == 1);
+            g.args[2].integer = slot;
+            CHECK(Bad("GetWeaponClass") == 2);
         }
     }
 
@@ -199,7 +197,7 @@ int main()
     TestTeams();
     TestStringsAndPaths();
     TestObjectTeams();
-    TestCloaking();
+    TestWeaponSlots();
     TestClasses();
     TestNearestWithoutPlayer();
     TestTable();

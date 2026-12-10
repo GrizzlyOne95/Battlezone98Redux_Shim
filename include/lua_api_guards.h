@@ -22,6 +22,7 @@ namespace BZROpenShim
     {
         constexpr int kTeamCount = 16;      // Team* table, filled by the engine's 16-pass loop
         constexpr int kTeamSlotCount = 91;  // Team::slots, cleared by the same constructor loop
+        constexpr int kWeaponSlotCount = 5;
         constexpr uint32_t kSigPortal = 0x504F5254u; // 'PORT'
         constexpr uint32_t kSigTug = 0x54554700u;    // 'TUG\0'
         constexpr std::size_t kExplosionNameLength = 8;
@@ -39,7 +40,6 @@ namespace BZROpenShim
             PathExists, // names an existing path
             ClassSig,   // a live object of class signature `limit`
             LocalUser,  // a place (not a handle) needs a local player object to compare with
-            Craft,      // a live object of a Craft class (vehicles, people, gun towers)
         };
 
         // What the script gets when a check fails.
@@ -77,7 +77,6 @@ namespace BZROpenShim
             bool (*pathExists)(const char* name);
             uint32_t (*classSig)(void* L, int index); // 0 when the handle names no live object
             bool (*hasLocalUser)();
-            bool (*isCraft)(void* L, int index); // true when the handle names no live object
         };
 
 #define OPENSHIM_LUA_TEAM(arg) { Check::Below, arg, kTeamCount }
@@ -113,11 +112,8 @@ namespace BZROpenShim
             { "BuildObject", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "BuildObjectAtPortal", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "SetTeamNum", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            // The cloak fields lie past the end of a smaller, non-Craft object.
-            { "SetCloaked", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetDecloaked", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "EnableCloaking", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "IsCloaked", Result::False, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // Tests bit (slot & 31), so slot 32 passes as slot 0 and reads far past the list.
+            { "GetWeaponClass", Result::Nothing, { { Check::Below, 2, kWeaponSlotCount }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // These read or write class-specific fields of whatever object they get.
             { "GetCargo", Result::Nil, { { Check::ClassSig, 1, kSigTug }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "ActivatePortal", Result::Nothing, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
@@ -179,8 +175,6 @@ namespace BZROpenShim
                 const bool place = type == kLuaNumber || type == kLuaString || type == kLuaUserdata;
                 return !place || engine.hasLocalUser();
             }
-            case Check::Craft:
-                return engine.isCraft(L, c.arg);
             }
             return true;
         }

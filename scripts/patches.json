@@ -8889,6 +8889,18 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). The only call to 0x005090A0, in the LuaMission constructor 0x00508E50, which the multiplayer missions also run. Reached once per mission, with or without a script."
     },
     {
+      "name": "AudioMessagePlay",
+      "address": "0x00437D30",
+      "expected": "55 8B EC 8B 45 08 50 68 1C 40 87 00 E8 2F ED 39 00 83 C4 08 8B 4D 08 51",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). AudioMessage, cdecl(const char* name), returns the message id. Queues the name pointer without copying it; the audio update 0x00438550 reads it later."
+    },
+    {
+      "name": "LuaAudioMessageCall",
+      "address": "0x004FF8AB",
+      "expected": "E8 80 84 F3 FF 83 C4 04 50",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
+    },
+    {
       "name": "AipNameCopy",
       "address": "0x005CB3B3",
       "expected": "8B 45 E8 8A 08 88 4D FF 8B 55 EC 8A 45 FF 88 02 8B 4D E8 83 C1 01 89 4D E8 8B 55 EC 83 C2 01 89 55 EC 80 7D FF 00 75 D8",
