@@ -698,7 +698,6 @@ namespace BZROpenShim
         void __cdecl ShimTerminate() { OnTerminate(g_ShimCrt, _ReturnAddress()); }
         void __cdecl ShimAbortSignal(int signalNumber) { OnAbortSignal(g_ShimCrt, signalNumber, _ReturnAddress()); }
 
-        void __cdecl SharedPurecall() { OnPurecall(g_SharedCrt, _ReturnAddress()); }
         void __cdecl SharedInvalidParameter(const wchar_t* e, const wchar_t* f, const wchar_t* file, unsigned line, uintptr_t r)
         {
             OnInvalidParameter(g_SharedCrt, _ReturnAddress(), e, f, file, line, r);
@@ -717,7 +716,9 @@ namespace BZROpenShim
         };
         constexpr CrtHooks kGameHooks = { &GamePurecall, &GameInvalidParameter, &GameTerminate, &GameAbortSignal,
                                           "?set_terminate@@YAP6AXXZP6AXXZ@Z" };
-        constexpr CrtHooks kSharedHooks = { &SharedPurecall, &SharedInvalidParameter, &SharedTerminate,
+        // No purecall: companion DLLs take theirs from vcruntime140.dll, which
+        // may not be loaded yet. Its default calls abort(), reported as "abort".
+        constexpr CrtHooks kSharedHooks = { nullptr, &SharedInvalidParameter, &SharedTerminate,
                                             &SharedAbortSignal, "set_terminate" };
 
         // terminate handlers are per thread in every CRT: this covers the
@@ -738,7 +739,7 @@ namespace BZROpenShim
                 GetProcAddress(crt, hooks.setTerminateExport));
             const auto setSignal = reinterpret_cast<FnSetSignal>(GetProcAddress(crt, "signal"));
             previousHandlers.abort = reinterpret_cast<FnAbort>(GetProcAddress(crt, "abort"));
-            if (setPurecall)
+            if (setPurecall && hooks.purecall)
             {
                 previousHandlers.purecall = setPurecall(hooks.purecall);
                 AppendString(summary, capacity, offset, "purecall ");
