@@ -1,7 +1,7 @@
 // lua_api_guards.cpp -- stops stock Lua functions from passing bad script
 // arguments to native code that does not check them. Rules: lua_api_guards.h.
 //
-// Five independent parts:
+// Six independent parts:
 //   1. Argument guards. The Lua registration table ({ name, lua_CFunction }
 //      rows) has the function pointer of each guarded row swapped for a wrapper
 //      that checks the arguments and then calls the stock binding, as the
@@ -12,6 +12,7 @@
 //      list stores cut to 15, so longer names never matched.
 //   4. Send: a value the receiver cannot read is sent as `false`.
 //   5. The multiplayer match clock no longer overwrites a script's cockpit timer.
+//   6. SetAIP: the plan name copy stops at its 16-byte field.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -61,7 +62,7 @@ namespace BZROpenShim
             void*(__cdecl* g_FindPath)(const char* name) = nullptr;
             CockpitTimerOwner g_TimerOwner; // game thread only
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
-            void(__cdecl* g_RegisterGlobals)(void* L, uint32_t table, int upvalues) = nullptr;
+            void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             uint32_t(__cdecl* g_PackValue)(char** cursor, char* end, void* L, int index) = nullptr;
 
             uint32_t ArgClassSig(void* L, int index)
@@ -76,6 +77,24 @@ namespace BZROpenShim
                 return cls ? *reinterpret_cast<const uint32_t*>(cls + kClassSigOffset) : 0;
             }
 
+            // Walks the object's MSVC type information for the Craft base class.
+            bool ArgIsCraft(void* L, int index)
+            {
+                struct TypeDescriptor { const void* vtable; void* spare; char name[1]; };
+                struct BaseClass { const TypeDescriptor* type; };
+                struct Hierarchy { uint32_t signature, attributes, baseCount; const BaseClass* const* bases; };
+                struct Locator { uint32_t signature, offset, ctorOffset; const TypeDescriptor* type; const Hierarchy* hierarchy; };
+
+                void* object = g_GetObject(g_GetHandle(L, index));
+                if (!object)
+                    return true;
+                const Hierarchy* h = (*static_cast<const Locator* const* const*>(object))[-1]->hierarchy;
+                for (uint32_t i = 0; i < h->baseCount; ++i)
+                    if (std::strcmp(h->bases[i]->type->name, ".?AVCraft@@") == 0)
+                        return true;
+                return false;
+            }
+
             const Engine kEngine = {
                 [](void* L, int i) { return g_Type(L, i); },
                 [](void* L, int i) { return g_ToInteger(L, i); },
@@ -83,6 +102,7 @@ namespace BZROpenShim
                 [](const char* name) { return g_FindPath(name) != nullptr; },
                 ArgClassSig,
                 []() { return g_GetUser() != nullptr; },
+                ArgIsCraft,
             };
 
             int PushResult(void* L, Result result)
@@ -167,10 +187,11 @@ namespace BZROpenShim
                     g_TimerStartUp(timer, start, warn, alert);
             }
 
-            void __cdecl RegisterGlobalsHook(void* L, uint32_t table, int upvalues)
+            // Replaces a __thiscall with no stack arguments; edx is unused.
+            void __fastcall ScriptSetupHook(void* mission, void*)
             {
-                g_TimerOwner.OnScriptLoad();
-                g_RegisterGlobals(L, table, upvalues);
+                g_TimerOwner.OnMissionStart();
+                g_ScriptSetup(mission);
             }
 
             bool IsEnabled()
@@ -276,6 +297,17 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            void InstallAipNameCopy()
+            {
+                uint32_t site = 0;
+                const HookEngine::EngineRow rows[] = { { "AipNameCopy", &site } };
+                if (!HookEngine::BindEngineRows("LuaApiGuards SetAIP", rows))
+                    return;
+                const bool ok = HookEngine::WriteMemory(site, kAipNameCopy, sizeof(kAipNameCopy));
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "SetAIP name copy %s",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallObjectiveNameCompare()
             {
                 uint32_t update = 0, remove = 0;
@@ -338,21 +370,21 @@ namespace BZROpenShim
 
             void InstallTimerOwnership()
             {
-                uint32_t startUp = 0, registerGlobals = 0, registerCall = 0, clocks[2] = {};
+                uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
                 const HookEngine::EngineRow rows[] = {
                     { "CockpitTimerStartUp", &startUp },
-                    { "LuaRegisterGlobals", &registerGlobals },
-                    { "LuaRegisterGlobalsCall", &registerCall },
+                    { "LuaMissionScriptSetup", &scriptSetup },
+                    { "LuaMissionScriptSetupCall", &setupCall },
                     { "MultSTMissionClockCall", &clocks[0] },
                     { "MultDMEventClockCall", &clocks[1] },
                 };
                 if (!HookEngine::BindEngineRows("LuaApiGuards timer", rows) || !AllCall(clocks, 2, startUp) ||
-                    !AllCall(&registerCall, 1, registerGlobals))
+                    !AllCall(&setupCall, 1, scriptSetup))
                     return;
                 Assign(g_TimerStartUp, startUp);
-                Assign(g_RegisterGlobals, registerGlobals);
+                Assign(g_ScriptSetup, scriptSetup);
                 // The reset goes in first: without it ownership could outlive its mission.
-                const bool ok = Redirect(registerCall, &RegisterGlobalsHook) && Redirect(clocks[0], &MatchClockHook) &&
+                const bool ok = Redirect(setupCall, &ScriptSetupHook) && Redirect(clocks[0], &MatchClockHook) &&
                                 Redirect(clocks[1], &MatchClockHook);
                 LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "script cockpit timer in multiplayer %s",
                          ok ? "installed" : "write failed");
@@ -370,6 +402,7 @@ namespace BZROpenShim
             }
             InstallArgumentGuards();
             InstallOpenOdfBound();
+            InstallAipNameCopy();
             InstallObjectiveNameCompare();
             InstallSendValueGuard();
             InstallTimerOwnership();

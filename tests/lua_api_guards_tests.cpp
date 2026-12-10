@@ -20,6 +20,7 @@ namespace
         uint32_t sig;
         bool pathExists;
         bool user;
+        bool craft;
     };
     FakeEngine g;
 
@@ -30,6 +31,7 @@ namespace
         [](const char*) { return g.pathExists; },
         [](void*, int) { return g.sig; },
         []() { return g.user; },
+        [](void*, int) { return g.craft; },
     };
 
     const GuardRow& Row(const char* name)
@@ -50,6 +52,7 @@ namespace
             a = Arg{ -1, 0, nullptr };
         g.pathExists = true;
         g.user = true;
+        g.craft = true;
     }
 
     void TestTeams()
@@ -94,14 +97,32 @@ namespace
         CHECK(Bad("CameraPath") == 0); // stock raises its own error
     }
 
-    void TestAipName()
+    void TestObjectTeams()
     {
+        for (const char* name : { "BuildObject", "BuildObjectAtPortal", "SetTeamNum", "SetAIP" })
+        {
+            Reset();
+            g.args[2].integer = 15;
+            CHECK(Bad(name) == 0);
+            g.args[2].integer = 16;
+            CHECK(Bad(name) == 2);
+            g.args[2].integer = -1;
+            CHECK(Bad(name) == 2);
+        }
         Reset();
-        g.args[1].text = "nineteen_chars_.aip";
-        CHECK(std::strlen(g.args[1].text) == 19);
-        CHECK(Bad("SetAIP") == 0);
-        g.args[1].text = "twenty_characters.aip";
-        CHECK(Bad("SetAIP") == 1);
+        g.args[1].text = "a_plan_name_longer_than_its_field.aip";
+        CHECK(Bad("SetAIP") == 0); // loads by full name; the copy is bounded instead
+    }
+
+    void TestCloaking()
+    {
+        for (const char* name : { "SetCloaked", "SetDecloaked", "EnableCloaking", "IsCloaked" })
+        {
+            Reset();
+            CHECK(Bad(name) == 0);
+            g.craft = false;
+            CHECK(Bad(name) == 1);
+        }
     }
 
     void TestClasses()
@@ -157,7 +178,7 @@ namespace
         owner.Apply(Row("HideCockpitTimer").extra);
         CHECK(owner.ClockMayWrite());
         owner.Apply(Row("StartCockpitTimerUp").extra);
-        owner.OnScriptLoad();
+        owner.OnMissionStart();
         CHECK(owner.ClockMayWrite());
     }
 
@@ -177,7 +198,8 @@ int main()
 {
     TestTeams();
     TestStringsAndPaths();
-    TestAipName();
+    TestObjectTeams();
+    TestCloaking();
     TestClasses();
     TestNearestWithoutPlayer();
     TestTable();

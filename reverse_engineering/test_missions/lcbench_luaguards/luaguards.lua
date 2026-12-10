@@ -23,6 +23,8 @@ case("ctl_portal", "true", function() ActivatePortal(portal) return portal ~= ni
 case("ctl_cargo", "nil", function() return GetCargo(tug) end)
 case("ctl_odf", "true", function() return OpenODF("avtank") ~= nil end)
 case("ctl_player", "true", function() return GetPlayerHandle(1) == player end)
+case("ctl_setteam", "3", function() SetTeamNum(tank, 3) local t = GetTeamNum(tank) SetTeamNum(tank, 1) return t end)
+case("ctl_cloak", "false", function() SetDecloaked(tank) return IsCloaked(tank) end)
 case("ctl_explosion", "nil", function() return MakeExplosion("xpltrsa", here) end)
 
 case("portal_tank", "false", function() ActivatePortal(tank) return IsPortalActive(tank) end)
@@ -58,10 +60,17 @@ case("player_99", "nil", function() return GetPlayerHandle(99) end)
 case("ally_99", "nil", function() return Ally(1, 99) end)
 case("aicontrol_big", "nil", function() return SetAIControl(1000000, true) end)
 case("aip_team", "nil", function() return SetAIP("allc.aip", 1000000) end)
-case("aip_long", "nil", function() return SetAIP(string.rep("a", 200) .. ".aip", 2) end)
--- Not guarded: shows whether these need it.
-case("x_build_99", "?", function() return BuildObject("avtank", 99, here) ~= nil end)
-case("x_setteam_99", "?", function() SetTeamNum(tank, 99) return GetTeamNum(tank) end)
+-- The runner supplies this plan file. Its name is cut to 15 characters in the list.
+case("aip_long", "luaguard_long_p", function() SetAIP("luaguard_long_plan.aip", 2) return GetAIP(2) end)
+case("build_99", "nil", function() return BuildObject("avtank", 99, here) end)
+case("buildportal_99", "nil", function() return BuildObjectAtPortal("avtank", 99, portal) end)
+case("setteam_99", "1", function() SetTeamNum(tank, 99) return GetTeamNum(tank) end)
+case("cloak_building", "false", function()
+    EnableCloaking(portal, true)
+    SetCloaked(portal)
+    SetDecloaked(portal)
+    return IsCloaked(portal)
+end)
 -- The runner reads the objective count from memory: 1 left means both matched.
 case("objective_names", "nil", function()
     ClearObjectives()
@@ -85,9 +94,7 @@ function Start()
     print("[LUAG] START tank=" .. tostring(IsValid(tank)) .. " tug=" .. tostring(IsValid(tug)) ..
         " portal=" .. tostring(IsValid(portal)) .. " paths=" .. tostring(GetPathPointCount("path_1")))
     if LUAGUARD_CASES == "all" then
-        for _, name in ipairs(order) do
-            if string.sub(name, 1, 2) ~= "x_" then queue[#queue + 1] = name end
-        end
+        for _, name in ipairs(order) do queue[#queue + 1] = name end
     else
         for name in string.gmatch(LUAGUARD_CASES, "[^,]+") do queue[#queue + 1] = name end
     end

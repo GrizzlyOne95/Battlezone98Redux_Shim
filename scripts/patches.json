@@ -8877,16 +8877,22 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). CockpitTimer start counting up, __thiscall(timer, start, warn, alert), ret 0Ch: rate +1.0 at +18h, value +1Ch, limits +20h/+24h, running flag +29h. Called by the Lua StartCockpitTimerUp path 0x004FF120 and the two match clocks."
     },
     {
-      "name": "LuaRegisterGlobals",
-      "address": "0x004FF260",
-      "expected": "55 8B EC 51 68 BC BC 87 00 8B 45 10 50 8B 4D 08 51 E8 13 C9 32 00 83 C4",
-      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Registers a { name, fn } table as Lua globals, cdecl(lua_State*, table, upvalue count). Its call with the global registration table runs once for each mission script state."
+      "name": "LuaMissionScriptSetup",
+      "address": "0x005090A0",
+      "expected": "55 8B EC 83 EC 50 A1 00 70 8E 00 33 C5 89 45 FC 56 57 89 4D E8 33 C0 89",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). LuaMission script setup, thiscall(LuaMission*) with no stack arguments. Creates the script state when the map has a .lua file and returns early when it has none."
     },
     {
-      "name": "LuaRegisterGlobalsCall",
-      "address": "0x0050933A",
-      "expected": "E8 21 5F FF FF 83 C4 0C",
-      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x004FF260 with the global registration table 0x00871BC8 and the mission lua_State at +58h, while a LuaMission sets up its script."
+      "name": "LuaMissionScriptSetupCall",
+      "address": "0x00508EBD",
+      "expected": "E8 DE 01 00 00 E8 29 CB 25 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). The only call to 0x005090A0, in the LuaMission constructor 0x00508E50, which the multiplayer missions also run. Reached once per mission, with or without a script."
+    },
+    {
+      "name": "AipNameCopy",
+      "address": "0x005CB3B3",
+      "expected": "8B 45 E8 8A 08 88 4D FF 8B 55 EC 8A 45 FF 88 02 8B 4D E8 83 C1 01 89 4D E8 8B 55 EC 83 C2 01 89 55 EC 80 7D FF 00 75 D8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). SetAIP 0x005CB2D0: inline strcpy of the plan name (source at ebp-18h, destination at ebp-14h) into a new list entry of 16 name bytes and the plan pointer. Only its own loop branches here, and eax, ecx and edx are reloaded after it. Replaced by a copy of at most 15 characters."
     },
     {
       "name": "MultSTMissionClockCall",

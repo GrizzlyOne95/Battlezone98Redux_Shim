@@ -22,7 +22,6 @@ namespace BZROpenShim
     {
         constexpr int kTeamCount = 16;      // Team* table, filled by the engine's 16-pass loop
         constexpr int kTeamSlotCount = 91;  // Team::slots, cleared by the same constructor loop
-        constexpr int kMaxAipNameLength = 19; // the 0x14-byte AIP entry, with its terminator
         constexpr uint32_t kSigPortal = 0x504F5254u; // 'PORT'
         constexpr uint32_t kSigTug = 0x54554700u;    // 'TUG\0'
         constexpr std::size_t kExplosionNameLength = 8;
@@ -40,7 +39,7 @@ namespace BZROpenShim
             PathExists, // names an existing path
             ClassSig,   // a live object of class signature `limit`
             LocalUser,  // a place (not a handle) needs a local player object to compare with
-            MaxLength,  // string no longer than `limit`
+            Craft,      // a live object of a Craft class (vehicles, people, gun towers)
         };
 
         // What the script gets when a check fails.
@@ -78,6 +77,7 @@ namespace BZROpenShim
             bool (*pathExists)(const char* name);
             uint32_t (*classSig)(void* L, int index); // 0 when the handle names no live object
             bool (*hasLocalUser)();
+            bool (*isCraft)(void* L, int index); // true when the handle names no live object
         };
 
 #define OPENSHIM_LUA_TEAM(arg) { Check::Below, arg, kTeamCount }
@@ -108,8 +108,16 @@ namespace BZROpenShim
             { "SetAIControl", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "GetAIControl", Result::False, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "GetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            // The name is copied into its list entry with no length limit.
-            { "SetAIP", Result::Nothing, { { Check::MaxLength, 1, kMaxAipNameLength }, OPENSHIM_LUA_TEAM(2) }, Extra::None },
+            { "SetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // Setting an object's team looks the team up in the same table.
+            { "BuildObject", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "BuildObjectAtPortal", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetTeamNum", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // The cloak fields lie past the end of a smaller, non-Craft object.
+            { "SetCloaked", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetDecloaked", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "EnableCloaking", Result::Nothing, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "IsCloaked", Result::False, { { Check::Craft, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // These read or write class-specific fields of whatever object they get.
             { "GetCargo", Result::Nil, { { Check::ClassSig, 1, kSigTug }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "ActivatePortal", Result::Nothing, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
@@ -171,11 +179,8 @@ namespace BZROpenShim
                 const bool place = type == kLuaNumber || type == kLuaString || type == kLuaUserdata;
                 return !place || engine.hasLocalUser();
             }
-            case Check::MaxLength:
-            {
-                const char* text = engine.toString(L, c.arg);
-                return !text || std::strlen(text) <= c.limit;
-            }
+            case Check::Craft:
+                return engine.isCraft(L, c.arg);
             }
             return true;
         }
@@ -193,7 +198,7 @@ namespace BZROpenShim
         // once a second, while it is shown, they restart it at the game time.
         // That also replaced a timer the mission script had started or stopped.
         // The clock write is skipped from a script's start until its hide or
-        // the next script load.
+        // the next mission, whether or not that one has a script.
         class CockpitTimerOwner
         {
         public:
@@ -204,11 +209,33 @@ namespace BZROpenShim
                 else if (extra == Extra::TimerHide)
                     script_ = false;
             }
-            void OnScriptLoad() { script_ = false; }
+            void OnMissionStart() { script_ = false; }
             bool ClockMayWrite() const { return !script_; }
 
         private:
             bool script_ = false;
+        };
+
+        // An AIP list entry is 16 name bytes followed by the plan pointer, and
+        // stock copies the name with strcpy: longer names ran into the pointer
+        // and the next entry. This stands in for that inline copy and keeps 15
+        // characters. The plan itself is still loaded by its full name.
+        constexpr uint8_t kAipNameCopy[40] = {
+            0x8B, 0x45, 0xE8,       //       mov eax, [ebp-18h]  ; source
+            0x8B, 0x55, 0xEC,       //       mov edx, [ebp-14h]  ; entry name
+            0xB1, 0x0F,             //       mov cl, 15
+            0x8A, 0x28,             // next: mov ch, [eax]
+            0x88, 0x2A,             //       mov [edx], ch
+            0x40,                   //       inc eax
+            0x42,                   //       inc edx
+            0x84, 0xED,             //       test ch, ch
+            0x74, 0x07,             //       je done
+            0xFE, 0xC9,             //       dec cl
+            0x75, 0xF2,             //       jne next
+            0xC6, 0x02, 0x00,       //       mov byte ptr [edx], 0
+            0x90, 0x90, 0x90, 0x90, 0x90, // done:
+            0x90, 0x90, 0x90, 0x90, 0x90,
+            0x90, 0x90, 0x90, 0x90, 0x90,
         };
 
         // Lua Send writes `type << 5` for every value, but the receiver pushes

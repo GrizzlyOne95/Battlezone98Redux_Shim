@@ -31,11 +31,12 @@ $gameExe = Join-Path $GameRoot 'battlezone98redux.exe'
 $missionRoot = Join-Path $GameRoot 'addon\lcbench'
 $worldSource = Join-Path $repoRoot 'reverse_engineering\test_missions\live_combat_scaling'
 $fixture = Join-Path $repoRoot 'reverse_engineering\test_missions\lcbench_luaguards\luaguards.lua'
+$plan = Join-Path $repoRoot 'reverse_engineering\test_missions\lcbench_roadmap\allc.aip'
 $files = @(
     @{ Src = (Join-Path $repoRoot 'bin\Release\plugins\openshim.dll'); Dst = (Join-Path $GameRoot 'plugins\openshim.dll') },
     @{ Src = (Join-Path $repoRoot 'scripts\patches.json'); Dst = (Join-Path $GameRoot 'openshim\patches.json') }
 )
-foreach ($p in @($gameExe, $worldSource, $fixture) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
+foreach ($p in @($gameExe, $worldSource, $fixture, $plan) + ($files | ForEach-Object { $_.Src })) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
 
 $env:BZR_FORCE_WINDOWED = '1'
 if ($Arm -eq 'Off') { $env:OPENSHIM_DISABLE_LUA_API_GUARDS = '1' } else { Remove-Item Env:OPENSHIM_DISABLE_LUA_API_GUARDS -ErrorAction SilentlyContinue }
@@ -64,7 +65,7 @@ try {
     Write-Host "[luaguards] deployed $(($deployed | ForEach-Object { Split-Path $_.Dst -Leaf }) -join ', ') from $repoRoot"
 
     if (-not (Test-Path -LiteralPath $missionRoot)) { New-Item -ItemType Directory -Force -Path $missionRoot | Out-Null; $createdMissionRoot = $true }
-    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixture; Name = 'lcbench.lua' })
+    $items = @(Get-ChildItem -LiteralPath $worldSource -File | ForEach-Object { @{ Src = $_.FullName; Name = $_.Name } }) + @(@{ Src = $fixture; Name = 'lcbench.lua' }, @{ Src = $plan; Name = 'allc.aip' }, @{ Src = $plan; Name = 'luaguard_long_plan.aip' })
     foreach ($i in $items) {
         $live = Join-Path $missionRoot $i.Name
         if ((Test-Path -LiteralPath $live) -and -not (Test-Path -LiteralPath (Join-Path $bak $i.Name))) { Copy-Item -LiteralPath $live -Destination (Join-Path $bak $i.Name) -Force }
