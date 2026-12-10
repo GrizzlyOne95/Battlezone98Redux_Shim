@@ -66,6 +66,7 @@ $messages = [ordered]@{
     handlekey = @{ Lua = 'local h for o in AllObjects() do if GetClassLabel(o) == "geyser" then h = o break end end local old = GetLabel(h) SetLabel(h, "luaguard_hostonly") local ok = Send(0, "~", 1, 2, "after", { [h] = 1, x = 2 }, 3) SetLabel(h, old or "") return ok'; Want = '5|1|2|after|x=2|3' }
     # Needs a host with Fixes.LuaSendLengthUnsigned=0 too. The length wraps to 44; the
     # bytes after it read as nested tables that run past the message. Dropped whole.
+    # Stock gets nothing either, but the guest then hangs on exit (so does handlekey).
     wrapped   = @{ Lua = 'return Send(0, "~", string.rep("x", 44) .. "\191\255" .. string.rep("\33\191\255", 84) .. "!!")'; Want = 'nothing' }
 }
 foreach ($name in $Send) {
@@ -93,7 +94,7 @@ return true
         foreach ($g in $guests) {
             $got = Invoke-CRFlow $g 'return _G.LuaGuardGot or "nothing"'
             if ($fixed) { Add-CRFlowCheck "c$g ${name}: every value in order" ($got -eq $message.Want) @{ got = $got; want = $message.Want } }
-            else { Add-CRFlowCheck "c$g ${name}: stock gets it wrong" ($got -ne $message.Want) @{ got = $got; want = $message.Want } }
+            elseif ($name -ne 'wrapped') { Add-CRFlowCheck "c$g ${name}: stock gets it wrong" ($got -ne $message.Want) @{ got = $got; want = $message.Want } }
             $out["c$g"] = $got
         }
         $out
