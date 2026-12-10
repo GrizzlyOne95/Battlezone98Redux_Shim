@@ -28,6 +28,7 @@ namespace BZROpenShim
         constexpr std::size_t kExplosionNameLength = 8;
 
         // Lua 5.1 type tags.
+        constexpr int kLuaNil = 0;
         constexpr int kLuaNumber = 3;
         constexpr int kLuaString = 4;
         constexpr int kLuaUserdata = 7;

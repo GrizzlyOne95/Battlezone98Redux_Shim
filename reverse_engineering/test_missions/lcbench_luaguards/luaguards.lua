@@ -68,7 +68,8 @@ case("ally_99", "nil", function() return Ally(1, 99) end)
 case("aicontrol_big", "nil", function() return SetAIControl(1000000, true) end)
 case("aip_team", "nil", function() return SetAIP("allc.aip", 1000000) end)
 -- The runner supplies these plan files. A plan that does not load opens a
--- modal error box, so the long name is left out of "all".
+-- modal error box, so the long name is left out of "all". Stock cannot open a
+-- plan file with a name that long either.
 case("ctl_aip", "allc.aip", function() SetAIP("allc.aip", 2) return GetAIP(2) end)
 case("aip_15", "luaguard_15.aip", function() SetAIP("luaguard_15.aip", 2) return GetAIP(2) end)
 case("x_aip_long", "luaguard_long_p", function() SetAIP("luaguard_long_plan.aip", 2) return GetAIP(2) end)
@@ -91,8 +92,9 @@ case("objective_names", "nil", function()
     UpdateObjective(LONG, "green")
     return RemoveObjective(LONG)
 end)
--- Last, and in one tick: the game gives the player a new object soon after.
-case("nearest_nouser", "nil", function()
+-- Not a test of the guard: the game replaces a removed player object at once,
+-- so this never reaches the state without one.
+case("x_nearest_nouser", "?", function()
     RemoveObject(player)
     print("[LUAG] player now " .. tostring(GetPlayerHandle()))
     return GetNearestEnemy(here)

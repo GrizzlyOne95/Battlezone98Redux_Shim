@@ -2,10 +2,15 @@
 #   * Cockpit timer: the MultSTMission match clock must not replace a timer the
 #     mission script started or stopped, and must still run once the script
 #     hides its timer.
-#   * Send: a function argument must not shift the values after it.
+#   * Send: a function, 200 values or a table keyed by an object the receiver
+#     lacks must arrive in order and must not crash the receiver.
 # Any CR co-op mission. -ScenarioArgs @{ Expect = 'Stock' } with
-# OPENSHIM_DISABLE_LUA_API_GUARDS=1 in the environment shows the stock defects.
-param([ValidateSet('Stock', 'Fixed')][string]$Expect = 'Fixed', [int]$HostClient = 0)
+# OPENSHIM_DISABLE_LUA_API_GUARDS=1 in the environment shows the stock defects; a
+# stock receiver crashes, so give it one message: Send = 'many'. For an unpatched
+# host and a patched guest, set BZRCOOP_INI_SET_C0=Fixes.LuaApiGuards=0 and pass
+# SkipTimer = $true.
+param([ValidateSet('Stock', 'Fixed')][string]$Expect = 'Fixed', [int]$HostClient = 0,
+    [string[]]$Send = @('function', 'many', 'handlekey'), [switch]$SkipTimer)
 $H = $HostClient
 $C = @(Get-CRFlowClientIndices)
 $guests = @($C | Where-Object { $_ -ne $H })
@@ -30,7 +35,7 @@ Invoke-CRFlowStep 'mission running on every client' {
     'ready'
 }
 
-foreach ($i in $C) {
+foreach ($i in @($C | Where-Object { -not $SkipTimer })) {
     Invoke-CRFlowStep "c${i}: script timer" {
         [void](Invoke-CRFlow $i 'StartCockpitTimer(5000) return true')
         Start-Sleep -Seconds 5
@@ -52,29 +57,40 @@ foreach ($i in $C) {
     }
 }
 
-Invoke-CRFlowStep 'Send with a function, top level and inside a table' {
-    foreach ($g in $guests) {
-        [void](Invoke-CRFlow $g @'
-local old = _G.Receive
-_G.Receive = function(from, kind, ...)
-    if kind ~= "~" then if old then return old(from, kind, ...) end return end
-    local a, b, c, t, e = ...
-    local isTable = type(t) == "table"
-    _G.LuaGuardGot = { n = select("#", ...), a = tostring(a), b = tostring(b), c = tostring(c), e = tostring(e),
-        ta = isTable and tostring(t.a) or "-", tb = isTable and tostring(t.b) or "-" }
+# Each message once crashed a stock receiver or shifted its values.
+$messages = [ordered]@{
+    function  = @{ Lua = 'return Send(0, "~", 1, print, "after", { a = print, x = 2 }, 3)'; Want = '5|1|false|after|x=2|3' }
+    many      = @{ Lua = 'local t = {} for i = 1, 200 do t[i] = i % 100 + 1 end return Send(0, "~", unpack(t))'; Want = '200|2|3|4|x=-|1' }
+    handlekey = @{ Lua = 'local h = BuildObject("avtank", 0, GetPosition(GetPlayerHandle())) local ok = Send(0, "~", 1, 2, "after", { [h] = 1, x = 2 }, 3) RemoveObject(h) return ok'; Want = '5|1|2|after|x=2|3' }
+}
+foreach ($name in $Send) {
+    $message = $messages[$name]
+    Invoke-CRFlowStep "Send: $name" {
+        foreach ($g in $guests) {
+            [void](Invoke-CRFlow $g @'
+_G.LuaGuardGot = nil
+if not _G.LuaGuardOld then
+    _G.LuaGuardOld = _G.Receive or function() end
+    _G.Receive = function(from, kind, ...)
+        if kind ~= "~" then return _G.LuaGuardOld(from, kind, ...) end
+        local n = select("#", ...)
+        local a, b, c, t = ...
+        _G.LuaGuardGot = table.concat({ n, tostring(a), tostring(b), tostring(c),
+            "x=" .. (type(t) == "table" and tostring(t.x) or "-"), tostring((select(n, ...))) }, "|")
+    end
 end
 return true
 '@)
+        }
+        $sent = Invoke-CRFlow $H $message.Lua
+        Start-Sleep -Seconds 3
+        $out = @{ sent = $sent }
+        foreach ($g in $guests) {
+            $got = Invoke-CRFlow $g 'return _G.LuaGuardGot or "nothing"'
+            if ($fixed) { Add-CRFlowCheck "c$g ${name}: every value in order" ($got -eq $message.Want) @{ got = $got; want = $message.Want } }
+            else { Add-CRFlowCheck "c$g ${name}: stock gets it wrong" ($got -ne $message.Want) @{ got = $got; want = $message.Want } }
+            $out["c$g"] = $got
+        }
+        $out
     }
-    [void](Invoke-CRFlow $H 'return Send(0, "~", 1, print, "after", { a = print, b = 2 }, 3)')
-    Start-Sleep -Seconds 3
-    $out = @{}
-    foreach ($g in $guests) {
-        $got = Invoke-CRFlow $g 'return _G.LuaGuardGot or { n = -1 }'
-        $inOrder = $got.n -eq 5 -and $got.a -eq '1' -and $got.b -eq 'false' -and $got.c -eq 'after' -and $got.ta -eq 'false' -and $got.tb -eq '2' -and $got.e -eq '3'
-        if ($fixed) { Add-CRFlowCheck "c$g received every value in order" $inOrder $got }
-        else { Add-CRFlowCheck "c$g shows the stock shift" (-not $inOrder) $got }
-        $out["c$g"] = $got
-    }
-    $out
 }

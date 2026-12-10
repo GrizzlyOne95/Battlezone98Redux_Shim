@@ -1,7 +1,7 @@
 // lua_api_guards.cpp -- stops stock Lua functions from passing bad script
 // arguments to native code that does not check them. Rules: lua_api_guards.h.
 //
-// Seven independent parts:
+// Eight independent parts:
 //   1. Argument guards. The Lua registration table ({ name, lua_CFunction }
 //      rows) has the function pointer of each guarded row swapped for a wrapper
 //      that checks the arguments and then calls the stock binding, as the
@@ -15,6 +15,9 @@
 //   6. SetAIP: the plan name copy stops at its 16-byte field.
 //   7. AudioMessage: the queue keeps the name pointer and reads it on a later
 //      update, when Lua may have freed the string. It gets a lasting copy.
+//   8. Receive: a message from any sender, patched or not, can no longer crash
+//      the receiver with a value it cannot read, a table key whose object does
+//      not exist here, or more values than the Lua stack has room for.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -65,6 +68,14 @@ namespace BZROpenShim
             void*(__cdecl* g_GetUser)() = nullptr;
             void*(__cdecl* g_FindPath)(const char* name) = nullptr;
             CockpitTimerOwner g_TimerOwner; // game thread only
+            void(__cdecl* g_UnpackValue)(char** cursor, void* L) = nullptr;
+            void(__cdecl* g_RawSet)(void* L, int index) = nullptr;
+            int(__cdecl* g_CheckStack)(void* L, int extra) = nullptr;
+            int(__cdecl* g_GetTop)(void* L) = nullptr;
+            void(__cdecl* g_SetTop)(void* L, int index) = nullptr;
+            int(__cdecl* g_ReceiveType)(void* L, int index) = nullptr;
+            void(__cdecl* g_ReceivePushBoolean)(void* L, int value) = nullptr;
+            volatile long g_ReceiveLogs = 0;
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
@@ -164,6 +175,34 @@ namespace BZROpenShim
                                  "Send: a function or unsupported userdata cannot be sent; sent false instead");
                 }
                 return packed;
+            }
+
+            void LogReceive(const char* what)
+            {
+                if (InterlockedIncrement(&g_ReceiveLogs) <= kRejectLogsPerFunction)
+                    LogShimA(LogLevel::Warn, kComponent, "Receive: %s", what);
+            }
+
+            void __cdecl UnpackValueHook(char** cursor, void* L)
+            {
+                g_CheckStack(L, 4); // the value, plus a nested table's first key and value
+                const int top = g_GetTop(L);
+                g_UnpackValue(cursor, L);
+                if (g_GetTop(L) != top)
+                    return;
+                g_ReceivePushBoolean(L, 0); // what a patched sender sends in its place
+                LogReceive("a value of a type that cannot be received; read as false");
+            }
+
+            void __cdecl UnpackRawSetHook(void* L, int index)
+            {
+                if (g_ReceiveType(L, -2) != kLuaNil)
+                {
+                    g_RawSet(L, index);
+                    return;
+                }
+                g_SetTop(L, -3); // drop the key and value
+                LogReceive("a table key names an object that does not exist here; entry dropped");
             }
 
             // Replaces the missions' __thiscall clock calls; edx is unused.
@@ -361,6 +400,40 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            void InstallReceiveGuard()
+            {
+                uint32_t unpack = 0, rawSet = 0, rawSetCall = 0, checkStack = 0, getTop = 0, setTop = 0, type = 0,
+                         pushBoolean = 0, sites[3] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "LuaUnpackValue", &unpack },
+                    { "LuaUnpackTableKeyCall", &sites[0] },
+                    { "LuaUnpackTableValueCall", &sites[1] },
+                    { "LuaReceiveUnpackCall", &sites[2] },
+                    { "LuaRawSet", &rawSet },
+                    { "LuaUnpackTableRawSetCall", &rawSetCall },
+                    { "LuaCheckStack", &checkStack },
+                    { "LuaGetTop", &getTop },
+                    { "LuaSetTop", &setTop },
+                    { "LuaType", &type },
+                    { "LuaPushBoolean", &pushBoolean },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards Receive", rows) || !AllCall(sites, 3, unpack) ||
+                    !AllCall(&rawSetCall, 1, rawSet))
+                    return;
+                Assign(g_UnpackValue, unpack);
+                Assign(g_RawSet, rawSet);
+                Assign(g_CheckStack, checkStack);
+                Assign(g_GetTop, getTop);
+                Assign(g_SetTop, setTop);
+                Assign(g_ReceiveType, type);
+                Assign(g_ReceivePushBoolean, pushBoolean);
+                bool ok = Redirect(rawSetCall, &UnpackRawSetHook);
+                for (const uint32_t site : sites)
+                    ok = Redirect(site, &UnpackValueHook) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "Receive guard %s",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallAudioMessageName()
             {
                 uint32_t play = 0, site = 0;
@@ -413,6 +486,7 @@ namespace BZROpenShim
             InstallAipNameCopy();
             InstallObjectiveNameCompare();
             InstallSendValueGuard();
+            InstallReceiveGuard();
             InstallAudioMessageName();
             InstallTimerOwnership();
         }

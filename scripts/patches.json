@@ -8901,6 +8901,60 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
     },
     {
+      "name": "LuaUnpackValue",
+      "address": "0x00506010",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 8B 08 0F B6 11 C1 FA 05 89 55 F8 8B 45 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Reads one packed Lua Send value, cdecl(char** cursor, lua_State*), and pushes it. Pushes nothing for a function, an unknown userdata subtype or an unknown number size, and never grows the Lua stack."
+    },
+    {
+      "name": "LuaUnpackTableKeyCall",
+      "address": "0x00505BB5",
+      "expected": "E8 56 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table key in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaUnpackTableValueCall",
+      "address": "0x00505BC5",
+      "expected": "E8 46 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table value in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaReceiveUnpackCall",
+      "address": "0x0050B3C2",
+      "expected": "E8 49 AC FF FF 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for each top-level value in the mission Receive dispatch 0x0050B310, before its lua_pcall."
+    },
+    {
+      "name": "LuaUnpackTableRawSetCall",
+      "address": "0x00505BD3",
+      "expected": "E8 FC 72 32 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_rawset(L, -3) with the unpacked key and value in 0x00505B50. Runs outside any pcall; a handle key whose object is missing here is nil, which rawset rejects with an error."
+    },
+    {
+      "name": "LuaRawSet",
+      "address": "0x0082CED4",
+      "expected": "55 8B EC 53 56 57 FF 75 0C 8B 7D 08 57 E8 C0 F5 FF FF 8B 77 08 8B D8 8D",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_rawset(L, index), cdecl."
+    },
+    {
+      "name": "LuaCheckStack",
+      "address": "0x0082C5BE",
+      "expected": "55 8B EC 8B 4D 0C BA 40 1F 00 00 56 57 33 FF 47 3B CA 7F 42 8B 75 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_checkstack(L, extra), cdecl; limit 8000 slots."
+    },
+    {
+      "name": "LuaGetTop",
+      "address": "0x0082C8F6",
+      "expected": "55 8B EC 8B 4D 08 8B 41 08 2B 41 0C C1 F8 04 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_gettop(L), cdecl."
+    },
+    {
+      "name": "LuaSetTop",
+      "address": "0x0082D226",
+      "expected": "55 8B EC 8B 4D 0C 85 C9 78 27 8B 55 08 C1 E1 04 EB 0B 8B 42 08 83 60 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_settop(L, index), cdecl."
+    },
+    {
       "name": "AipNameCopy",
       "address": "0x005CB3B3",
       "expected": "8B 45 E8 8A 08 88 4D FF 8B 55 EC 8A 45 FF 88 02 8B 4D E8 83 C1 01 89 4D E8 8B 55 EC 83 C2 01 89 55 EC 80 7D FF 00 75 D8",

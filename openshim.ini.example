@@ -860,7 +860,7 @@ LuaGetIndependenceGuard = 1
 ;     CameraPathPath, SetName and Send; a missing path in CameraPath
 ;   - GetNearestEnemy / GetNearestFriend at a place while there is no player object
 ; Also repairs AudioMessage with a name built at run time, SetAIP with a name of
-; 16+ characters (GetAIP then returns the first 15), OpenODF with a 12+ character
+; 16+ characters (no longer overruns its list entry), OpenODF with a 12+ character
 ; name, UpdateObjective / RemoveObjective
 ; with names of 16+ characters, MakeExplosion with short names, and Send with a
 ; function (sent as false, where stock shifted every later value). In multiplayer
