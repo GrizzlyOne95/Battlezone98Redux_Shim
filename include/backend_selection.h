@@ -116,6 +116,13 @@ namespace BZROpenShim::BackendSelection
     // Returns an empty string for an empty subsystem name (refuse-to-write).
     std::string BuildMinimalConfigImage(std::string_view subsystemName);
 
+    // Sets the DX9 section's "Floating-point mode" to Consistent, adding the
+    // key or section when missing. With Ogre's own default (Fastest), creating
+    // the D3D9 device drops the main thread to 24-bit x87 precision. Lua's bit
+    // library then fails its self-test on mission load and the game exits.
+    // Returns true when cfgText changed; non-ASCII or empty text is left alone.
+    bool ForceDx9PreciseFloatingPoint(std::string& cfgText);
+
     // Process-unique transport temporary filename:
     //   "Ogre.cfg.openshim-<pid>.tmp"
     // Two concurrent game processes therefore never write the same temp file,
