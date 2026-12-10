@@ -413,50 +413,6 @@ void TestCarryDisplayMode()
     ExpectStr(sparse, sparseCopy, "sparse untouched");
 }
 
-void TestForceDx9PreciseFloatingPoint()
-{
-    std::printf("TestForceDx9PreciseFloatingPoint\n");
-    // Only the DX9 section changes.
-    std::string cfg =
-        "Render System=Direct3D9 Rendering Subsystem\n\n"
-        "[Direct3D11 Rendering Subsystem]\nFloating-point mode=Fastest\n\n"
-        "[Direct3D9 Rendering Subsystem]\nFSAA=0\nFloating-point mode=Fastest\nVSync=No\n";
-    Check(ForceDx9PreciseFloatingPoint(cfg), "Fastest replaced");
-    ExpectStr(cfg,
-        "Render System=Direct3D9 Rendering Subsystem\n\n"
-        "[Direct3D11 Rendering Subsystem]\nFloating-point mode=Fastest\n\n"
-        "[Direct3D9 Rendering Subsystem]\nFSAA=0\nFloating-point mode=Consistent\nVSync=No\n",
-        "only the DX9 value changed");
-    Check(!ForceDx9PreciseFloatingPoint(cfg), "second pass changes nothing");
-
-    std::string noKey = "[Direct3D9 Rendering Subsystem]\r\nFSAA=0\r\n";
-    Check(ForceDx9PreciseFloatingPoint(noKey), "missing key added");
-    ExpectStr(noKey,
-        "[Direct3D9 Rendering Subsystem]\r\nFloating-point mode=Consistent\r\nFSAA=0\r\n",
-        "key added inside the section");
-
-    std::string headerOnly = "[Direct3D9 Rendering Subsystem]";
-    Check(ForceDx9PreciseFloatingPoint(headerOnly), "header without newline handled");
-    ExpectStr(headerOnly,
-        "[Direct3D9 Rendering Subsystem]\nFloating-point mode=Consistent\n",
-        "key starts on its own line");
-
-    // The first-run image names a renderer only, so Ogre would use Fastest.
-    std::string minimal = BuildMinimalConfigImage("Direct3D9 Rendering Subsystem");
-    Check(ForceDx9PreciseFloatingPoint(minimal), "minimal image gains the section");
-    ExpectStr(minimal,
-        "Render System=Direct3D9 Rendering Subsystem\r\n\r\n"
-        "[Direct3D9 Rendering Subsystem]\r\nFloating-point mode=Consistent\r\n",
-        "minimal image with precise DX9");
-
-    std::string empty;
-    Check(!ForceDx9PreciseFloatingPoint(empty) && empty.empty(), "empty text left alone");
-    std::string nonAscii = "Render System=\xC3\xA9\n";
-    const std::string nonAsciiCopy = nonAscii;
-    Check(!ForceDx9PreciseFloatingPoint(nonAscii), "non-ASCII refused");
-    ExpectStr(nonAscii, nonAsciiCopy, "non-ASCII untouched");
-}
-
 int main()
 {
     std::printf("backend_selection_tests\n");
@@ -466,7 +422,6 @@ int main()
     TestSubsystemNames();
     TestTransportImage();
     TestCarryDisplayMode();
-    TestForceDx9PreciseFloatingPoint();
     TestOutcomeClassification();
     TestReasonNames();
     TestMinimalConfigImage();

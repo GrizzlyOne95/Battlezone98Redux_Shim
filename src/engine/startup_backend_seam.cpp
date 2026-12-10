@@ -327,16 +327,7 @@ namespace BZROpenShim::RenderProfiles
             }
 
             std::string updated;
-            if (subsystemName == nullptr)
-            {
-                // Auto: the player's renderer choice stays as it is.
-                if (!haveExistingImage)
-                {
-                    return true;
-                }
-                updated = text;
-            }
-            else if (haveExistingImage)
+            if (haveExistingImage)
             {
                 updated = text;
                 if (!BackendSelection::ApplyTransportToConfigImage(
@@ -368,12 +359,6 @@ namespace BZROpenShim::RenderProfiles
                 {
                     return false;
                 }
-            }
-            if (BackendSelection::ForceDx9PreciseFloatingPoint(updated))
-            {
-                LogShimA(LogLevel::Info, kLogTag,
-                         "transport: DX9 'Floating-point mode' set to Consistent "
-                         "(Fastest makes Lua missions exit the game)");
             }
             if (haveExistingImage && updated == text)
             {
@@ -484,16 +469,11 @@ namespace BZROpenShim::RenderProfiles
             const char* subsystemName =
                 BackendSelection::SubsystemNameFor(s_bootRequest.backend);
 
-            // Auto request (or explicit GL override): stock renderer choice.
-            // Only the DX9 precision fix applies; clear stale marker evidence.
+            // Auto request (or explicit GL override): exact stock behavior.
+            // Touch nothing; clear stale marker evidence.
             if (s_bootRequest.backend == RendererBackend::Auto)
             {
                 s_transportWrittenThisBoot = false;
-                if (s_backendTransportEnabled)
-                {
-                    std::string ignored;
-                    WriteOgreConfigTransport(nullptr, ignored);
-                }
                 LogShimA(LogLevel::Info, kLogTag,
                          "backend.boot: requested=Auto source=stock transport=untouched");
                 ClearPendingMarker();
