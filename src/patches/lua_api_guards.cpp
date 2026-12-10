@@ -76,7 +76,7 @@ namespace BZROpenShim
             void(__cdecl* g_SetTop)(void* L, int index) = nullptr;
             int(__cdecl* g_ReceiveType)(void* L, int index) = nullptr;
             void(__cdecl* g_ReceivePushBoolean)(void* L, int value) = nullptr;
-            volatile long g_ReceiveLogs = 0;
+            volatile long g_ReceiveLogs[3] = {}; // dropped message, unreadable value, missing key
             int g_MaxExtension = 127;
             InlineDetour32 g_ReceiveDetour = {};
             void* volatile g_ReceiveStock = nullptr;
@@ -181,9 +181,9 @@ namespace BZROpenShim
                 return packed;
             }
 
-            void LogReceive(const char* what)
+            void LogReceive(int kind, const char* what)
             {
-                if (InterlockedIncrement(&g_ReceiveLogs) <= kRejectLogsPerFunction)
+                if (InterlockedIncrement(&g_ReceiveLogs[kind]) <= kRejectLogsPerFunction)
                     LogShimA(LogLevel::Warn, kComponent, "Receive: %s", what);
             }
 
@@ -193,7 +193,7 @@ namespace BZROpenShim
             {
                 if (!IsWellFormedMessage(message, length, g_MaxExtension))
                 {
-                    LogReceive("a malformed message; dropped");
+                    LogReceive(0, "a malformed message; dropped");
                     return;
                 }
                 using FnReceive = void(__thiscall*)(void*, void*, uint32_t, const uint8_t*, uint32_t);
@@ -216,7 +216,7 @@ namespace BZROpenShim
                 if (g_GetTop(L) != top)
                     return;
                 g_ReceivePushBoolean(L, 0); // what a patched sender sends in its place
-                LogReceive("a value of a type that cannot be received; read as false");
+                LogReceive(1, "a value of a type that cannot be received; read as false");
             }
 
             void __cdecl UnpackRawSetHook(void* L, int index)
@@ -227,7 +227,7 @@ namespace BZROpenShim
                     return;
                 }
                 g_SetTop(L, -3); // drop the key and value
-                LogReceive("a table key names an object that does not exist here; entry dropped");
+                LogReceive(2, "a table key names an object that does not exist here; entry dropped");
             }
 
             // Replaces the missions' __thiscall clock calls; edx is unused.
