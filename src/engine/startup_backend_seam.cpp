@@ -29,6 +29,7 @@
 
 #include "backend_selection.h"
 #include "early_addresses.h"
+#include "iat_patch.h"
 #include "render_profile.h"
 #include "render_profile_runtime.h"
 #include "openshim_layout.h"
@@ -864,40 +865,59 @@ namespace BZROpenShim::RenderProfiles
             return hr;
         }
 
-        // Every IDirect3D9 from one d3d9.dll shares a vtable, so patching it
-        // through a temporary object also covers the one Ogre holds. Runs on
-        // the main thread before the render window is created.
-        void InstallD3D9FpuPreserve()
+        using Direct3DCreate9Fn = IDirect3D9*(WINAPI*)(UINT);
+        Direct3DCreate9Fn s_direct3DCreate9 = nullptr;
+
+        // The patch has to follow Ogre's own call: Windows' compatibility layer
+        // (apphelp.dll) rewrites the shared vtable's CreateDevice entry on every
+        // Direct3DCreate9, which undoes a patch made earlier.
+        IDirect3D9* WINAPI Direct3DCreate9FpuPreserve(UINT sdkVersion)
         {
-            constexpr size_t kCreateDeviceSlot = 16;
-            // Same search order as RenderSystem_Direct3D9.dll's import, so a
-            // wrapper in the game folder is the module patched. Never freed.
-            const HMODULE d3d9 = LoadLibraryW(L"d3d9.dll");
-            const auto create = d3d9 == nullptr ? nullptr
-                : reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
-                      GetProcAddress(d3d9, "Direct3DCreate9"));
-            IDirect3D9* const object =
-                create == nullptr ? nullptr : create(D3D_SDK_VERSION);
+            IDirect3D9* const object = s_direct3DCreate9(sdkVersion);
             if (object == nullptr)
             {
-                LogShimA(LogLevel::Info, kLogTag,
-                         "D3D9 precision guard off: Direct3D 9 unavailable");
-                return;
+                return object;
             }
+            constexpr size_t kCreateDeviceSlot = 16;
             void** const slot = *reinterpret_cast<void***>(object) + kCreateDeviceSlot;
+            void* const hook = reinterpret_cast<void*>(CreateDeviceFpuPreserve);
             DWORD oldProtect = 0;
-            const bool writable = VirtualProtect(
-                slot, sizeof(*slot), PAGE_EXECUTE_READWRITE, &oldProtect) != FALSE;
-            if (writable)
+            if (*slot == hook)
             {
-                s_d3d9CreateDevice = reinterpret_cast<CreateDeviceFn>(*slot);
-                InterlockedExchangePointer(
-                    slot, reinterpret_cast<void*>(CreateDeviceFpuPreserve));
-                VirtualProtect(slot, sizeof(*slot), oldProtect, &oldProtect);
+                return object;
             }
-            object->Release();
-            LogShimA(writable ? LogLevel::Info : LogLevel::Warn, kLogTag,
-                     "D3D9 precision guard %s", writable ? "installed" : "off: vtable not writable");
+            // One original is kept, so a different one is left unpatched.
+            if ((s_d3d9CreateDevice != nullptr &&
+                 reinterpret_cast<void*>(s_d3d9CreateDevice) != *slot) ||
+                !VirtualProtect(slot, sizeof(*slot), PAGE_EXECUTE_READWRITE, &oldProtect))
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "D3D9 precision guard off: CreateDevice not patched");
+                return object;
+            }
+            s_d3d9CreateDevice = reinterpret_cast<CreateDeviceFn>(*slot);
+            InterlockedExchangePointer(slot, hook);
+            VirtualProtect(slot, sizeof(*slot), oldProtect, &oldProtect);
+            return object;
+        }
+
+        // The game loads this plugin by name right after the Ogre.cfg read, and
+        // the plugin creates its IDirect3D9 then. Loading it here first (never
+        // freed) lets its import be patched in time, on the same thread.
+        void InstallD3D9FpuPreserve()
+        {
+            const std::filesystem::path plugin =
+                GetMainModuleDirectory() / "RenderSystem_Direct3D9.dll";
+            const HMODULE module = LoadLibraryExW(
+                plugin.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+            const bool patched = module != nullptr &&
+                IatPatch::PatchImport(
+                    module, "d3d9.dll", "Direct3DCreate9",
+                    reinterpret_cast<void*>(Direct3DCreate9FpuPreserve),
+                    reinterpret_cast<void**>(&s_direct3DCreate9)) ==
+                    IatPatch::Result::Patched;
+            LogShimA(LogLevel::Info, kLogTag, "D3D9 precision guard %s",
+                     patched ? "armed" : "off: plugin or import unavailable");
         }
 
         void TransportGateImpl(uintptr_t returnAddress, const void* arg0)
