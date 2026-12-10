@@ -1878,6 +1878,11 @@ namespace BZROpenShim
         void InstallMultiCreatePreviewFixIfPossible();
 
         // --- Craft bounds and frustum cull (ogre_entity_frustum_cull.cpp) ------
+
+        // AnimationRateLod detours Obj76::SyncNode (0x00681A00). When it has,
+        // puts `hook` between that detour and the stock function, stores the
+        // stock function in *original and returns true. False: not detoured.
+        bool ChainObj76SyncNodeHook(void* hook, void** original);
         extern bool g_EntityFrustumCullEnabled;
         extern bool g_FrustumCullCensusEnabled;
         extern bool g_RestoreCraftBoundsEnabled;

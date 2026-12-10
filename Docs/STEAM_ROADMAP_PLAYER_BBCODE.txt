@@ -1,6 +1,6 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-10. Current version: Campaign Reimagined with OpenShim 1.0.0.91, EXU 1.3.6 and bzfile 1.1.0.[/b]
+[b]Updated 2026-12-10. Current version: Campaign Reimagined with OpenShim 1.0.0.92, EXU 1.3.6 and bzfile 1.1.0.[/b]
 
 [b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
