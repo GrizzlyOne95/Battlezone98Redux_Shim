@@ -8793,6 +8793,192 @@
       "identity": "Lua registration table row { \"Formation\" (0x0087CF64), 0x005079B0 } on exact GOG Redux 2.2.301, in .rdata between { Recycle, 0x00507970 } at 0x00872368 and { 0x0087D02C, 0x00507A00 } at 0x00872378. The installer reads the row at patch time and requires the name string to read Formation and the function pointer to equal the byte-guarded stock binding before it rewrites the pointer at +4."
     },
     {
+      "name": "LuaGlobalRegistrationTable",
+      "address": "0x00871BC8",
+      "kind": "data",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua global registration table in .rdata: 247 { const char* name; lua_CFunction fn } rows ending in a null row at 0x00872380. Its only code reference is the push at 0x0050932E, passed to the register helper 0x004FF260. lua_api_guards.cpp requires row 0 to name RepeatAudioMessage, finds each guarded function by name and swaps the pointer at +4."
+    },
+    {
+      "name": "LuaToInteger",
+      "address": "0x0082D338",
+      "expected": "55 8B EC 83 EC 1C FF 75 0C FF 75 08 E8 5D F1 FF FF 59 59 83 78 08 03 74 10 8D 4D E4 51 50 E8 D3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_tointeger(L, index) cdecl; 0 for a value that is not a number. Read by the GetRecyclerHandle binding after lua_isnumber."
+    },
+    {
+      "name": "LuaPushNil",
+      "address": "0x0082CD45",
+      "expected": "55 8B EC 8B 4D 08 8B 41 08 83 60 08 00 83 41 08 10 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushnil(L) cdecl: writes type tag 0 at L->top and advances it by 16. The handle pusher 0x004FF770 calls it for handle 0."
+    },
+    {
+      "name": "LuaPushBoolean",
+      "address": "0x0082CBF5",
+      "expected": "55 8B EC 8B 55 08 33 C0 39 45 0C 0F 95 C0 8B 4A 08 89 01 C7 41 08 01 00 00 00 83 42 08 10 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushboolean(L, b) cdecl: stores b != 0 with type tag 1. Called by the HasCargo and IsIn bindings for their result."
+    },
+    {
+      "name": "LuaPushLString",
+      "address": "0x0082CD08",
+      "expected": "55 8B EC 56 57 8B 7D 08 8B 4F 10 8B 41 44 3B 41 40 72 07 57 E8 01 35 00 00 59 FF 75 10 8B 77 08 FF 75 0C 57 E8 C3 3C 00 00 83",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushlstring(L, s, len) cdecl: runs the GC check, interns the string and pushes it. Target of the three calls the bounded string fix rewrites (GetBase, GetPilotClass, GetWeaponClass)."
+    },
+    {
+      "name": "LuaReplace",
+      "address": "0x0082CFD8",
+      "expected": "55 8B EC 53 BB EF D8 FF FF 56 8B 75 08 39 5D 0C 75 15 8B 46 14 3B 46 28 75 0D 68 70 EB 86 00 56",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_replace(L, index) cdecl: special-cases LUA_ENVIRONINDEX (-10001 = 0xFFFFD8EF), then copies the top value to index and pops it."
+    },
+    {
+      "name": "LuaOpenODFExtensionBound",
+      "address": "0x005063B1",
+      "expected": "8B 55 D8 2B 55 C0 89 55 BC B8 10 00 00 00 2B 45 BC 50 68 18 84 87 00 8D 4D E0 51 FF 15 2C 95 86 00 83 C4 0C",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). OpenODF binding 0x00506310: strncat(buffer, \".odf\", 16 - strlen(buffer)) on a 16-byte stack buffer. strncat adds a terminator after n characters, so a name of 12 or more characters writes one byte past the buffer onto the stack cookie. `mov eax,10h` at +9 becomes 0Fh."
+    },
+    {
+      "name": "ObjectiveUpdateNameCompare",
+      "address": "0x004F3D75",
+      "expected": "89 55 F8 6A 10 8B 45 08 50 8B 4D F8 51 FF 15 C8 94 86 00 83 C4 0C 85 C0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Objective list update 0x004F3D40: compares 16 characters (`push 10h` at +3) of the stored name, which Add cuts to 15 plus a terminator. Becomes 0Fh."
+    },
+    {
+      "name": "ObjectiveRemoveNameCompare",
+      "address": "0x004F3EA5",
+      "expected": "89 55 F4 6A 10 8B 45 08 50 8B 4D F4 51 FF 15 C8 94 86 00 83 C4 0C 85 C0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Objective list remove 0x004F3E70: same 16-character compare as the update (`push 10h` at +3). Becomes 0Fh."
+    },
+    {
+      "name": "LuaPackValue",
+      "address": "0x00505EA0",
+      "expected": "55 8B EC 83 EC 08 83 7D 14 00 7D 16 8B 45 10 50 E8 41 6A 32 00 83 C4 04 8B 4D 14 8D 54 01 01 89 55 14 8B 45 08 8B 08 83",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua Send value packer, cdecl bool(char** cursor, char* end, lua_State*, int index): writes type << 5, then the payload. Types without a case return true with only the tag written."
+    },
+    {
+      "name": "LuaPackTableKeyCall",
+      "address": "0x00505AE7",
+      "expected": "E8 B4 03 00 00 83 C4 10 0F B6 C8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for a table key (index -2) inside the table packer 0x00505A10."
+    },
+    {
+      "name": "LuaPackTableValueCall",
+      "address": "0x00505B04",
+      "expected": "E8 97 03 00 00 83 C4 10 0F B6 D0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for a table value (index -1) inside the table packer 0x00505A10."
+    },
+    {
+      "name": "LuaSendPackValueCall",
+      "address": "0x00506202",
+      "expected": "E8 99 FC FF FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for each argument from 3 up inside the Send binding 0x005060F0."
+    },
+    {
+      "name": "CockpitTimerStartUp",
+      "address": "0x004FF080",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 05 04 26 8A 00 F3 0F 11 40 18 8B 4D FC 8B 55 08 89 51 1C 8B 45 FC 8B 4D 0C 89 48 20 8B 55",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). CockpitTimer start counting up, __thiscall(timer, start, warn, alert), ret 0Ch: rate +1.0 at +18h, value +1Ch, limits +20h/+24h, running flag +29h. Called by the Lua StartCockpitTimerUp path 0x004FF120 and the two match clocks."
+    },
+    {
+      "name": "LuaMissionScriptSetup",
+      "address": "0x005090A0",
+      "expected": "55 8B EC 83 EC 50 A1 00 70 8E 00 33 C5 89 45 FC 56 57 89 4D E8 33 C0 89",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). LuaMission script setup, thiscall(LuaMission*) with no stack arguments. Creates the script state when the map has a .lua file and returns early when it has none."
+    },
+    {
+      "name": "LuaMissionScriptSetupCall",
+      "address": "0x00508EBD",
+      "expected": "E8 DE 01 00 00 E8 29 CB 25 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). The only call to 0x005090A0, in the LuaMission constructor 0x00508E50, which the multiplayer missions also run. Reached once per mission, with or without a script."
+    },
+    {
+      "name": "AudioMessagePlay",
+      "address": "0x00437D30",
+      "expected": "55 8B EC 8B 45 08 50 68 1C 40 87 00 E8 2F ED 39 00 83 C4 08 8B 4D 08 51",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). AudioMessage, cdecl(const char* name), returns the message id. Queues the name pointer without copying it; the audio update 0x00438550 reads it later."
+    },
+    {
+      "name": "LuaAudioMessageCall",
+      "address": "0x004FF8AB",
+      "expected": "E8 80 84 F3 FF 83 C4 04 50",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
+    },
+    {
+      "name": "LuaMissionReceive",
+      "address": "0x0050B310",
+      "expected": "55 8B EC 83 EC 14 89 4D FC C7 45 EC 00 00 00 00 8B 45 FC 83 78 04 00 75",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua mission Receive dispatch, __thiscall(net, uint16 from, const uint8* message, uint32 length), ret 0x10. Virtual. message[0] is '#', message[1] the type character, values follow; length covers all of it. Unpacks until the cursor reaches the end, then lua_pcall."
+    },
+    {
+      "name": "LuaUnpackValue",
+      "address": "0x00506010",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 8B 08 0F B6 11 C1 FA 05 89 55 F8 8B 45 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Reads one packed Lua Send value, cdecl(char** cursor, lua_State*), and pushes it. Pushes nothing for a function, an unknown userdata subtype or an unknown number size, and never grows the Lua stack."
+    },
+    {
+      "name": "LuaUnpackTableKeyCall",
+      "address": "0x00505BB5",
+      "expected": "E8 56 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table key in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaUnpackTableValueCall",
+      "address": "0x00505BC5",
+      "expected": "E8 46 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table value in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaReceiveUnpackCall",
+      "address": "0x0050B3C2",
+      "expected": "E8 49 AC FF FF 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for each top-level value in the mission Receive dispatch 0x0050B310, before its lua_pcall."
+    },
+    {
+      "name": "LuaUnpackTableRawSetCall",
+      "address": "0x00505BD3",
+      "expected": "E8 FC 72 32 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_rawset(L, -3) with the unpacked key and value in 0x00505B50. Runs outside any pcall; a handle key whose object is missing here is nil, which rawset rejects with an error."
+    },
+    {
+      "name": "LuaRawSet",
+      "address": "0x0082CED4",
+      "expected": "55 8B EC 53 56 57 FF 75 0C 8B 7D 08 57 E8 C0 F5 FF FF 8B 77 08 8B D8 8D",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_rawset(L, index), cdecl."
+    },
+    {
+      "name": "LuaCheckStack",
+      "address": "0x0082C5BE",
+      "expected": "55 8B EC 8B 4D 0C BA 40 1F 00 00 56 57 33 FF 47 3B CA 7F 42 8B 75 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_checkstack(L, extra), cdecl; limit 8000 slots."
+    },
+    {
+      "name": "LuaGetTop",
+      "address": "0x0082C8F6",
+      "expected": "55 8B EC 8B 4D 08 8B 41 08 2B 41 0C C1 F8 04 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_gettop(L), cdecl."
+    },
+    {
+      "name": "LuaSetTop",
+      "address": "0x0082D226",
+      "expected": "55 8B EC 8B 4D 0C 85 C9 78 27 8B 55 08 C1 E1 04 EB 0B 8B 42 08 83 60 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_settop(L, index), cdecl."
+    },
+    {
+      "name": "AipNameCopy",
+      "address": "0x005CB3B3",
+      "expected": "8B 45 E8 8A 08 88 4D FF 8B 55 EC 8A 45 FF 88 02 8B 4D E8 83 C1 01 89 4D E8 8B 55 EC 83 C2 01 89 55 EC 80 7D FF 00 75 D8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). SetAIP 0x005CB2D0: inline strcpy of the plan name (source at ebp-18h, destination at ebp-14h) into a new list entry of 16 name bytes and the plan pointer. Only its own loop branches here, and eax, ecx and edx are reloaded after it. Replaced by a copy of at most 15 characters."
+    },
+    {
+      "name": "MultSTMissionClockCall",
+      "address": "0x0056F43C",
+      "expected": "E8 3F FC F8 FF 8B 45 E0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the cockpit timer count-up start 0x004FF080 in the MultSTMission update 0x0056F3A0 (vtable slot 13, after it runs the LuaMission update 0x0050AA10): once a second while the timer is shown, restarts it at game time / 1000."
+    },
+    {
+      "name": "MultDMEventClockCall",
+      "address": "0x0056BD65",
+      "expected": "E8 16 33 F9 FF 8B 45 D8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the cockpit timer count-up start 0x004FF080 in the MultDMEvent update 0x0056BCD0 (vtable slot 7): the same once-a-second match clock."
+    },
+    {
       "name": "LuaGetIndependenceBinding",
       "address": "0x005041F0",
       "expected": "55 8B EC 51 6A 01 8B 45 08 50 E8 51 B5 FF FF 83 C4 08 89 45 FC 8B 4D FC 51 E8 52 74 0C 00 83 C4 04 50 8B 55 08 52 E8 AF 8A 32 00 83 C4 08",

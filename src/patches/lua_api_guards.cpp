@@ -1,0 +1,526 @@
+// lua_api_guards.cpp -- stops stock Lua functions from passing bad script
+// arguments to native code that does not check them. Rules: lua_api_guards.h.
+//
+// Eight independent parts:
+//   1. Argument guards. The Lua registration table ({ name, lua_CFunction }
+//      rows) has the function pointer of each guarded row swapped for a wrapper
+//      that checks the arguments and then calls the stock binding, as the
+//      Formation and GetIndependence fixes do. No code byte is rewritten.
+//   2. OpenODF: the ".odf" strncat bound is one too large for its 16-byte stack
+//      buffer, so a 12+ character name without a dot overwrites the stack cookie.
+//   3. UpdateObjective / RemoveObjective compare 16 characters of a name the
+//      list stores cut to 15, so longer names never matched.
+//   4. Send: a value the receiver cannot read is sent as `false`.
+//   5. The multiplayer match clock no longer overwrites a script's cockpit timer.
+//   6. SetAIP: the plan name copy stops at its 16-byte field.
+//   7. AudioMessage: the queue keeps the name pointer and reads it on a later
+//      update, when Lua may have freed the string. It gets a lasting copy.
+//   8. Receive: a message from any sender, patched or not, can no longer crash
+//      the receiver with a value it cannot read, a table key whose object does
+//      not exist here, or more values than the Lua stack has room for. A message
+//      whose lengths do not fit its size is dropped whole.
+
+#include "lua_api_guards.h"
+#include "lua_api_guards_install.h"
+
+#include "bzr_options_ui.h"
+#include "env_switch_table.h"
+#include "hook_engine.h"
+#include "lua_api_fixes.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <unordered_set>
+#include <utility>
+
+namespace BZROpenShim
+{
+    namespace LuaApiGuards
+    {
+        namespace
+        {
+            constexpr const char* kComponent = "LUAGUARD";
+            constexpr std::size_t kMaxTableRows = 512;
+            constexpr std::size_t kObjectInterfaceOffset = 0x18; // vtable whose slot 0 returns the class
+            constexpr std::size_t kClassSigOffset = 0x14;
+            constexpr long kRejectLogsPerFunction = 3;
+
+            using LuaCFunction = int(__cdecl*)(void* L);
+
+            std::atomic<bool> g_Done{ false };
+            LuaCFunction g_Stock[kGuardCount] = {};
+            volatile long g_RejectLogs[kGuardCount] = {};
+            volatile long g_UnreadableSendLogs = 0;
+
+            int(__cdecl* g_Type)(void* L, int index) = nullptr;
+            int(__cdecl* g_ToInteger)(void* L, int index) = nullptr;
+            const char*(__cdecl* g_ToLString)(void* L, int index, std::size_t* length) = nullptr;
+            void(__cdecl* g_PushNil)(void* L) = nullptr;
+            void(__cdecl* g_PushInteger)(void* L, int value) = nullptr;
+            void(__cdecl* g_PushBoolean)(void* L, int value) = nullptr;
+            void(__cdecl* g_PushLString)(void* L, const char* text, std::size_t length) = nullptr;
+            void(__cdecl* g_Replace)(void* L, int index) = nullptr;
+            int(__cdecl* g_GetHandle)(void* L, int index) = nullptr;
+            void*(__cdecl* g_GetObject)(int handle) = nullptr;
+            void*(__cdecl* g_GetUser)() = nullptr;
+            void*(__cdecl* g_FindPath)(const char* name) = nullptr;
+            CockpitTimerOwner g_TimerOwner; // game thread only
+            void(__cdecl* g_UnpackValue)(char** cursor, void* L) = nullptr;
+            void(__cdecl* g_RawSet)(void* L, int index) = nullptr;
+            int(__cdecl* g_CheckStack)(void* L, int extra) = nullptr;
+            int(__cdecl* g_GetTop)(void* L) = nullptr;
+            void(__cdecl* g_SetTop)(void* L, int index) = nullptr;
+            int(__cdecl* g_ReceiveType)(void* L, int index) = nullptr;
+            void(__cdecl* g_ReceivePushBoolean)(void* L, int value) = nullptr;
+            volatile long g_ReceiveLogs[3] = {}; // dropped message, unreadable value, missing key
+            int g_MaxExtension = 127;
+            InlineDetour32 g_ReceiveDetour = {};
+            void* volatile g_ReceiveStock = nullptr;
+            void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
+            void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
+            int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
+            uint32_t(__cdecl* g_PackValue)(char** cursor, char* end, void* L, int index) = nullptr;
+
+            uint32_t ArgClassSig(void* L, int index)
+            {
+                auto* object = static_cast<uint8_t*>(g_GetObject(g_GetHandle(L, index)));
+                if (!object)
+                    return 0;
+                // The same virtual call HasCargo makes for its own class test.
+                void* self = object + kObjectInterfaceOffset;
+                using FnGetClass = const uint8_t*(__thiscall*)(void* self);
+                const uint8_t* cls = (**reinterpret_cast<FnGetClass**>(self))(self);
+                return cls ? *reinterpret_cast<const uint32_t*>(cls + kClassSigOffset) : 0;
+            }
+
+            const Engine kEngine = {
+                [](void* L, int i) { return g_Type(L, i); },
+                [](void* L, int i) { return g_ToInteger(L, i); },
+                [](void* L, int i) { return g_ToLString(L, i, nullptr); },
+                [](const char* name) { return g_FindPath(name) != nullptr; },
+                ArgClassSig,
+                []() { return g_GetUser() != nullptr; },
+            };
+
+            int PushResult(void* L, Result result)
+            {
+                switch (result)
+                {
+                case Result::Nothing: return 0;
+                case Result::Nil: g_PushNil(L); return 1;
+                case Result::Zero: g_PushInteger(L, 0); return 1;
+                case Result::False: g_PushBoolean(L, 0); return 1;
+                case Result::True: g_PushBoolean(L, 1); return 1;
+                }
+                return 0;
+            }
+
+            void PadExplosionName(void* L)
+            {
+                const char* name = g_ToLString(L, 1, nullptr);
+                if (!name || std::strlen(name) >= kExplosionNameLength)
+                    return;
+                char padded[kExplosionNameLength] = {};
+                std::memcpy(padded, name, std::strlen(name));
+                g_PushLString(L, padded, sizeof(padded));
+                g_Replace(L, 1);
+            }
+
+            // Lua errors longjmp out of the stock calls made here, so this frame
+            // must hold nothing that needs unwinding.
+            int RunGuarded(std::size_t index, void* L)
+            {
+                const GuardRow& row = kGuards[index];
+                const int bad = FirstBadArgument(row, L, kEngine);
+                if (bad != 0)
+                {
+                    if (InterlockedIncrement(&g_RejectLogs[index]) <= kRejectLogsPerFunction)
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "%s: argument %d is not usable (bad team or slot number, missing name or "
+                                 "path, or wrong kind of object); call skipped",
+                                 row.name, bad);
+                    return PushResult(L, row.onReject);
+                }
+                if (row.extra == Extra::PadName)
+                    PadExplosionName(L);
+                const int results = g_Stock[index](L);
+                g_TimerOwner.Apply(row.extra);
+                return results;
+            }
+
+            // A lua_CFunction has no context argument, so each row gets its own.
+            template <std::size_t Index>
+            int __cdecl GuardedBinding(void* L)
+            {
+                return RunGuarded(Index, L);
+            }
+
+            template <std::size_t... Index>
+            void FillBindings(LuaCFunction (&out)[kGuardCount], std::index_sequence<Index...>)
+            {
+                const LuaCFunction all[] = { &GuardedBinding<Index>... };
+                std::memcpy(out, all, sizeof(out));
+            }
+
+            uint32_t __cdecl PackValueHook(char** cursor, char* end, void* L, int index)
+            {
+                char* const start = *cursor;
+                const uint32_t packed = g_PackValue(cursor, end, L, index);
+                if ((packed & 0xFFu) != 0 &&
+                    IsUnreadablePackedValue(static_cast<uint8_t>(*start), static_cast<std::size_t>(*cursor - start)))
+                {
+                    *start = static_cast<char>(kPackedFalse);
+                    if (InterlockedIncrement(&g_UnreadableSendLogs) <= kRejectLogsPerFunction)
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "Send: a function or unsupported userdata cannot be sent; sent false instead");
+                }
+                return packed;
+            }
+
+            void LogReceive(int kind, const char* what)
+            {
+                if (InterlockedIncrement(&g_ReceiveLogs[kind]) <= kRejectLogsPerFunction)
+                    LogShimA(LogLevel::Warn, kComponent, "Receive: %s", what);
+            }
+
+            // __thiscall in stock; edx is unused.
+            void __fastcall ReceiveHook(void* self, void*, void* net, uint32_t from, const uint8_t* message,
+                                        uint32_t length)
+            {
+                if (!IsWellFormedMessage(message, length, g_MaxExtension))
+                {
+                    LogReceive(0, "a malformed message; dropped");
+                    return;
+                }
+                using FnReceive = void(__thiscall*)(void*, void*, uint32_t, const uint8_t*, uint32_t);
+                reinterpret_cast<FnReceive>(g_ReceiveStock)(self, net, from, message, length);
+            }
+
+            // LuaSendLengthUnsigned, installed earlier, turns both movsx into movzx.
+            bool ReadsExtensionUnsigned(uint32_t address)
+            {
+                uint8_t code[3] = {};
+                return address && HookEngine::ReadMemory(address, code, sizeof(code)) && code[0] == 0x0F &&
+                       code[1] == 0xB6 && code[2] == 0x11;
+            }
+
+            void __cdecl UnpackValueHook(char** cursor, void* L)
+            {
+                g_CheckStack(L, 4); // the value, plus a nested table's first key and value
+                const int top = g_GetTop(L);
+                g_UnpackValue(cursor, L);
+                if (g_GetTop(L) != top)
+                    return;
+                g_ReceivePushBoolean(L, 0); // what a patched sender sends in its place
+                LogReceive(1, "a value of a type that cannot be received; read as false");
+            }
+
+            void __cdecl UnpackRawSetHook(void* L, int index)
+            {
+                if (g_ReceiveType(L, -2) != kLuaNil)
+                {
+                    g_RawSet(L, index);
+                    return;
+                }
+                g_SetTop(L, -3); // drop the key and value
+                LogReceive(2, "a table key names an object that does not exist here; entry dropped");
+            }
+
+            // Replaces the missions' __thiscall clock calls; edx is unused.
+            void __fastcall MatchClockHook(void* timer, void*, int start, int warn, int alert)
+            {
+                if (g_TimerOwner.ClockMayWrite())
+                    g_TimerStartUp(timer, start, warn, alert);
+            }
+
+            // Replaces a __thiscall with no stack arguments; edx is unused.
+            void __fastcall ScriptSetupHook(void* mission, void*)
+            {
+                g_TimerOwner.OnMissionStart();
+                g_ScriptSetup(mission);
+            }
+
+            int __cdecl AudioMessageHook(const char* name)
+            {
+                // One copy per distinct name, never freed: the queue can outlive the script.
+                static auto* names = new std::unordered_set<std::string>();
+                return g_AudioMessage(names->emplace(name).first->c_str());
+            }
+
+            bool IsEnabled()
+            {
+                bool enabled = true;
+                static const EnvSwitches::EnvSwitch rows[] = {
+                    { &enabled, EnvSwitches::Kind::KillSwitch,
+                      "OPENSHIM_DISABLE_LUA_API_GUARDS", "BZR_DISABLE_LUA_API_GUARDS" },
+                };
+                EnvSwitches::Apply(rows, EnvFlagEnabled);
+                return enabled;
+            }
+
+            template <typename Fn>
+            void Assign(Fn& out, uint32_t address)
+            {
+                out = reinterpret_cast<Fn>(static_cast<uintptr_t>(address));
+            }
+
+            void InstallArgumentGuards()
+            {
+                uint32_t table = 0, type = 0, toInteger = 0, toLString = 0, pushNil = 0, pushInteger = 0,
+                         pushBoolean = 0, pushLString = 0, replace = 0, getHandle = 0, getObject = 0, getUser = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "LuaGlobalRegistrationTable", &table }, { "LuaType", &type },
+                    { "LuaToInteger", &toInteger },           { "LuaToLString", &toLString },
+                    { "LuaPushNil", &pushNil },               { "LuaPushInteger", &pushInteger },
+                    { "LuaPushBoolean", &pushBoolean },       { "LuaPushLString", &pushLString },
+                    { "LuaReplace", &replace },               { "LuaGetHandle", &getHandle },
+                    { "GameObjectHandleGetObj", &getObject }, { "HudFadeGetPlayer", &getUser },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards", rows))
+                    return;
+                const uint32_t findPath = HookEngine::ResolveNamedAddress("AiPath::Find");
+                if (findPath == 0)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "AiPath::Find did not resolve; argument guards not installed");
+                    return;
+                }
+                Assign(g_Type, type);
+                Assign(g_ToInteger, toInteger);
+                Assign(g_ToLString, toLString);
+                Assign(g_PushNil, pushNil);
+                Assign(g_PushInteger, pushInteger);
+                Assign(g_PushBoolean, pushBoolean);
+                Assign(g_PushLString, pushLString);
+                Assign(g_Replace, replace);
+                Assign(g_GetHandle, getHandle);
+                Assign(g_GetObject, getObject);
+                Assign(g_GetUser, getUser);
+                Assign(g_FindPath, findPath);
+
+                LuaCFunction bindings[kGuardCount] = {};
+                FillBindings(bindings, std::make_index_sequence<kGuardCount>{});
+
+                std::size_t installed = 0;
+                for (std::size_t r = 0; r < kMaxTableRows; ++r)
+                {
+                    const uint32_t rowAddress = table + static_cast<uint32_t>(r * 8);
+                    uint32_t row[2] = {};
+                    char name[32] = {};
+                    if (!HookEngine::ReadMemory(rowAddress, row, sizeof(row)) || row[0] == 0 ||
+                        !HookEngine::ReadMemory(row[0], name, sizeof(name) - 1))
+                        break;
+                    if (r == 0 && std::strcmp(name, "RepeatAudioMessage") != 0)
+                        break;
+                    for (std::size_t i = 0; i < kGuardCount; ++i)
+                    {
+                        if (std::strcmp(name, kGuards[i].name) != 0)
+                            continue;
+                        static constexpr uint8_t kPrologue[3] = { 0x55, 0x8B, 0xEC };
+                        uint8_t code[3] = {};
+                        if (g_Stock[i] || !HookEngine::ReadMemory(row[1], code, sizeof(code)) ||
+                            std::memcmp(code, kPrologue, sizeof(code)) != 0)
+                            break;
+                        Assign(g_Stock[i], row[1]);
+                        const uint32_t replacement =
+                            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(bindings[i]));
+                        if (HookEngine::WriteMemory(rowAddress + 4, &replacement, sizeof(replacement)))
+                            ++installed;
+                        break;
+                    }
+                }
+                LogShimA(installed == kGuardCount ? LogLevel::Info : LogLevel::Warn, kComponent,
+                         "argument guards installed on %u of %u Lua functions (table 0x%08X)",
+                         static_cast<unsigned>(installed), static_cast<unsigned>(kGuardCount), table);
+            }
+
+            // Rewrites one byte inside an already byte-guarded row.
+            bool PatchByte(uint32_t address, uint8_t value)
+            {
+                return HookEngine::WriteMemory(address, &value, sizeof(value));
+            }
+
+            void InstallOpenOdfBound()
+            {
+                uint32_t site = 0;
+                const HookEngine::EngineRow rows[] = { { "LuaOpenODFExtensionBound", &site } };
+                if (!HookEngine::BindEngineRows("LuaApiGuards OpenODF", rows))
+                    return;
+                const bool ok = PatchByte(site + 10, 0x0F); // mov eax, 10h -> 0Fh
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "OpenODF name bound %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            void InstallAipNameCopy()
+            {
+                uint32_t site = 0;
+                const HookEngine::EngineRow rows[] = { { "AipNameCopy", &site } };
+                if (!HookEngine::BindEngineRows("LuaApiGuards SetAIP", rows))
+                    return;
+                const bool ok = HookEngine::WriteMemory(site, kAipNameCopy, sizeof(kAipNameCopy));
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "SetAIP name copy %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            void InstallObjectiveNameCompare()
+            {
+                uint32_t update = 0, remove = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "ObjectiveUpdateNameCompare", &update },
+                    { "ObjectiveRemoveNameCompare", &remove },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards objectives", rows))
+                    return;
+                const bool ok = PatchByte(update + 4, 0x0F) && PatchByte(remove + 4, 0x0F); // push 10h -> 0Fh
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "objective name compare %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            // True when every site is a rel32 call to `target`.
+            bool AllCall(const uint32_t* sites, std::size_t count, uint32_t target)
+            {
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    uint8_t call[5] = {};
+                    uint32_t found = 0;
+                    if (!HookEngine::ReadMemory(sites[i], call, sizeof(call)) ||
+                        !LuaApiFixes::DecodeRel32CallTarget(sites[i], call, found) || found != target)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent, "0x%08X does not call 0x%08X", sites[i], target);
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            template <typename Fn>
+            bool Redirect(uint32_t site, Fn* hook)
+            {
+                uint8_t call[5] = {};
+                LuaApiFixes::EncodeRel32Call(site, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hook)), call);
+                return HookEngine::WriteMemory(site, call, sizeof(call));
+            }
+
+            void InstallSendValueGuard()
+            {
+                uint32_t pack = 0, sites[3] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "LuaPackValue", &pack },
+                    { "LuaPackTableKeyCall", &sites[0] },
+                    { "LuaPackTableValueCall", &sites[1] },
+                    { "LuaSendPackValueCall", &sites[2] },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards Send", rows))
+                    return;
+                if (!AllCall(sites, 3, pack))
+                    return;
+                Assign(g_PackValue, pack);
+                bool ok = true;
+                for (const uint32_t site : sites)
+                    ok = Redirect(site, &PackValueHook) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "Send value guard %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            void InstallReceiveGuard()
+            {
+                uint32_t receive = 0, unpack = 0, rawSet = 0, rawSetCall = 0, checkStack = 0, getTop = 0, setTop = 0, type = 0,
+                         pushBoolean = 0, sites[3] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "LuaMissionReceive", &receive },
+                    { "LuaUnpackValue", &unpack },
+                    { "LuaUnpackTableKeyCall", &sites[0] },
+                    { "LuaUnpackTableValueCall", &sites[1] },
+                    { "LuaReceiveUnpackCall", &sites[2] },
+                    { "LuaRawSet", &rawSet },
+                    { "LuaUnpackTableRawSetCall", &rawSetCall },
+                    { "LuaCheckStack", &checkStack },
+                    { "LuaGetTop", &getTop },
+                    { "LuaSetTop", &setTop },
+                    { "LuaType", &type },
+                    { "LuaPushBoolean", &pushBoolean },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards Receive", rows) || !AllCall(sites, 3, unpack) ||
+                    !AllCall(&rawSetCall, 1, rawSet))
+                    return;
+                Assign(g_UnpackValue, unpack);
+                Assign(g_RawSet, rawSet);
+                Assign(g_CheckStack, checkStack);
+                Assign(g_GetTop, getTop);
+                Assign(g_SetTop, setTop);
+                Assign(g_ReceiveType, type);
+                Assign(g_ReceivePushBoolean, pushBoolean);
+                bool ok = Redirect(rawSetCall, &UnpackRawSetHook);
+                for (const uint32_t site : sites)
+                    ok = Redirect(site, &UnpackValueHook) && ok;
+                if (ReadsExtensionUnsigned(HookEngine::ResolveNamedAddress("Lua::UnpackString length extension load")) &&
+                    ReadsExtensionUnsigned(HookEngine::ResolveNamedAddress("Lua::UnpackTable count extension load")))
+                    g_MaxExtension = 255;
+                static constexpr uint8_t kPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14 };
+                ok = InstallInlineDetour32(g_ReceiveDetour, receive, reinterpret_cast<void*>(&ReceiveHook),
+                                           sizeof(kPrologue), kPrologue, sizeof(kPrologue), &g_ReceiveStock) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "Receive guard %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            void InstallAudioMessageName()
+            {
+                uint32_t play = 0, site = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "AudioMessagePlay", &play },
+                    { "LuaAudioMessageCall", &site },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards AudioMessage", rows) || !AllCall(&site, 1, play))
+                    return;
+                Assign(g_AudioMessage, play);
+                const bool ok = Redirect(site, &AudioMessageHook);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AudioMessage name copy %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            void InstallTimerOwnership()
+            {
+                uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "CockpitTimerStartUp", &startUp },
+                    { "LuaMissionScriptSetup", &scriptSetup },
+                    { "LuaMissionScriptSetupCall", &setupCall },
+                    { "MultSTMissionClockCall", &clocks[0] },
+                    { "MultDMEventClockCall", &clocks[1] },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards timer", rows) || !AllCall(clocks, 2, startUp) ||
+                    !AllCall(&setupCall, 1, scriptSetup))
+                    return;
+                Assign(g_TimerStartUp, startUp);
+                Assign(g_ScriptSetup, scriptSetup);
+                // The reset goes in first: without it ownership could outlive its mission.
+                const bool ok = Redirect(setupCall, &ScriptSetupHook) && Redirect(clocks[0], &MatchClockHook) &&
+                                Redirect(clocks[1], &MatchClockHook);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "script cockpit timer in multiplayer %s",
+                         ok ? "installed" : "write failed");
+            }
+        }
+
+        void InstallLuaApiGuardsIfPossible()
+        {
+            if (g_Done.exchange(true))
+                return;
+            if (!IsEnabled())
+            {
+                LogShimA(LogLevel::Info, kComponent, "disabled ([Fixes] LuaApiGuards = 0)");
+                return;
+            }
+            InstallArgumentGuards();
+            InstallOpenOdfBound();
+            InstallAipNameCopy();
+            InstallObjectiveNameCompare();
+            InstallSendValueGuard();
+            InstallReceiveGuard();
+            InstallAudioMessageName();
+            InstallTimerOwnership();
+        }
+    }
+}

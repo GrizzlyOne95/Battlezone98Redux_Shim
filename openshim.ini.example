@@ -850,6 +850,30 @@ LuaFormationBinding = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_GETINDEPENDENCE_GUARD
 LuaGetIndependenceGuard = 1
 
+; Check script arguments that stock Lua functions pass to native code unchecked.
+; Skipped and logged instead of crashing or corrupting memory:
+;   - team numbers outside 0-15 (scrap, pilot, team slot, ally and AI functions,
+;     SetTeamNum)
+;   - GetWeaponClass slots outside 0-4
+;   - GetCargo on anything but a tug; portal functions on anything but a portal
+;   - nil names in IsIn, IsAtEndOfPath, IsInsideArea, GetWindingNumber,
+;     CameraPathPath, SetName and Send; a missing path in CameraPath
+;   - GetNearestEnemy / GetNearestFriend at a place while there is no player object
+; Also repairs AudioMessage with a name built at run time, SetAIP with a name of
+; 16+ characters (no longer overruns its list entry), OpenODF with a 12+ character
+; name, UpdateObjective / RemoveObjective
+; with names of 16+ characters, MakeExplosion with short names, and Send with a
+; function (sent as false, where stock shifted every later value). In multiplayer
+; the match clock no longer overwrites a cockpit timer the mission script started,
+; and a script message another player sends can no longer crash this game: a value
+; that cannot be read arrives as false, a table entry whose key is an object that
+; does not exist here is left out, and a message whose lengths do not fit its size
+; is dropped.
+; Calls with valid arguments run the stock function unchanged.
+; Accepted: boolean. Default: ON.
+; Legacy env alias to force it off: OPENSHIM_DISABLE_LUA_API_GUARDS
+LuaApiGuards = 1
+
 ; Keep the objective list inside its 10 entries. Stock Add writes the 11th
 ; objective (Lua AddObjective, a mission DLL, or a save holding 11 or more)
 ; past the end of the list and corrupts the memory behind it. With this on, a
