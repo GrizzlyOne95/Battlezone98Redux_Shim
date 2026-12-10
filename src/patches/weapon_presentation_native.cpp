@@ -1446,9 +1446,13 @@ namespace BZROpenShim::Hooks
             if (!InstallInlineDetour32(g_SlotDetour, slot, reinterpret_cast<void*>(SetWeaponHook), 7,
                     slotBytes, sizeof(slotBytes))) return false;
             g_SetWeapon = reinterpret_cast<SetWeapon>(g_SlotDetour.trampoline);
-            if (!InstallInlineDetour32(g_ModelDetour, model, reinterpret_cast<void*>(ModelPoseHook), 6,
-                    modelBytes, sizeof(modelBytes))) return false;
-            g_ModelPose = reinterpret_cast<ModelPose>(g_ModelDetour.trampoline);
+            // AnimationRateLod may already own this function's prologue.
+            if (!ChainObj76SyncNodeHook(reinterpret_cast<void*>(ModelPoseHook), reinterpret_cast<void**>(&g_ModelPose)))
+            {
+                if (!InstallInlineDetour32(g_ModelDetour, model, reinterpret_cast<void*>(ModelPoseHook), 6,
+                        modelBytes, sizeof(modelBytes))) return false;
+                g_ModelPose = reinterpret_cast<ModelPose>(g_ModelDetour.trampoline);
+            }
             if ((!g_ClassReady && !ReplaceCall(weaponPop, reinterpret_cast<void*>(Bridges::WeaponClassScopePopBridge), reinterpret_cast<void*>(pop))) ||
                 (!g_CraftScopeSite && !ReplaceCall(craftPop, reinterpret_cast<void*>(Bridges::CraftClassScopePopBridge), reinterpret_cast<void*>(pop)))) return false;
             g_CraftScopeSite = craftPop;
