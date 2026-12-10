@@ -527,8 +527,9 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
     {
+        // No DisableThreadLibraryCalls: the static CRT (/MT) needs the thread
+        // notifications to set up and free its per-thread data.
         g_Module = module;
-        DisableThreadLibraryCalls(module);
     }
     return TRUE;
 }
