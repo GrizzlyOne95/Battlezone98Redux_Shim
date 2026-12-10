@@ -35,6 +35,7 @@ Key = first cell of the row up to its first ` (`.
 | Legacy | none:LegacyMissionTimer defaults off and needs ScrapPilotHud = Legacy; the plan sets neither |
 | ASCII save float precision | none:the plan never saves a game |
 | Lua callback alert deferral | smoke:mission |
+| Lua argument guards | smoke:mission |
 | CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
 | Unit loadouts M1 | none:default off and the stress config does not enable it |
 | Producer rally points | none:needs a player issuing a rally command; plan has no input |

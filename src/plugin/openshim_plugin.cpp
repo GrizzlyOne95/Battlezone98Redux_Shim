@@ -95,6 +95,7 @@
 #include "lua_send_length_install.h"
 #include "objective_objects_fix_install.h"
 #include "lua_api_fixes_install.h"
+#include "lua_api_guards_install.h"
 #include "mp_mission_end_sync_install.h"
 #include "os_version_handshake.h"
 #include "mp_splinter_sync_install.h"
@@ -322,6 +323,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // GetPlayerHandle(team) reading the unpopulated Team::slots[0]. Each fix is
     // byte-guarded and fail-closed; [Fixes] LuaApiStockFixes = 0 disables them.
     PATCH_STAGE(BZROpenShim::LuaApiFixes::InstallLuaApiFixesIfPossible());
+
+    // Stock Lua functions pass bad team numbers, missing names and wrong-class
+    // objects to native code that does not check them. Byte-guarded and
+    // fail-closed; [Fixes] LuaApiGuards = 0 leaves the engine untouched.
+    PATCH_STAGE(BZROpenShim::LuaApiGuards::InstallLuaApiGuardsIfPossible());
 
     // Stock multiplayer carries no mission-end message: when only the host's
     // script calls SucceedMission/FailMission, guests run on forever. The host

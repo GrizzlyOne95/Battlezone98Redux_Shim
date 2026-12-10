@@ -677,6 +677,10 @@ openshim_add_test(lua_getindependence_guard_tests STD 14 SOURCES
     lua_getindependence_guard_tests.cpp
 )
 
+openshim_add_test(lua_api_guards_tests STD 14 SOURCES
+    lua_api_guards_tests.cpp
+)
+
 openshim_add_test(objective_cap_guard_tests STD 14 SOURCES
     objective_cap_guard_tests.cpp
 )
