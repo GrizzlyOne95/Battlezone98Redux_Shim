@@ -77,6 +77,16 @@ case("setteam_99", "1", function() SetTeamNum(tank, 99) return GetTeamNum(tank) 
 case("weapon_slot32", "nil", function() return GetWeaponClass(tank, 32) end)
 -- The engine reads the name on a later update and logs "AudioMessage <name> -
 -- not played". The runner prints that line; the name must be intact.
+case("sound_15", "nil", function() StartSound("cheekpuppet.wav", player) return StopSound("cheekpuppet.wav", player) end)
+case("sound_long", "nil", function()
+    StartSound(string.rep("s", 120) .. ".wav", player)
+    return StopSound(string.rep("s", 120) .. ".wav", player)
+end)
+case("display_long", "nil", function() return DisplayMessage(string.rep("d", 5000)) end)
+case("audio_long", "true", function()
+    longMessage = AudioMessage(string.rep("a", 120) .. ".wav")
+    return longMessage ~= nil
+end)
 case("audio_freed", "nil", function()
     local function play() AudioMessage("lgfreed" .. tostring(math.floor(GetTime())) .. ".wav") end
     play()
@@ -92,6 +102,8 @@ case("objective_names", "nil", function()
     UpdateObjective(LONG, "green")
     return RemoveObjective(LONG)
 end)
+-- A script that waits for the missing sound must not wait for ever.
+case("audio_long_done", "true", function() return IsAudioMessageDone(longMessage) end)
 -- Not a test of the guard: the game replaces a removed player object at once,
 -- so this never reaches the state without one.
 case("x_nearest_nouser", "?", function()

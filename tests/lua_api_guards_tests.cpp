@@ -166,6 +166,15 @@ namespace
         }
     }
 
+    void TestTextLimits()
+    {
+        for (const char* name : { "StartSound", "StopSound", "AudioMessage" })
+            CHECK(MaxTextLength(Row(name).extra) == 15);
+        CHECK(MaxTextLength(Row("DisplayMessage").extra) == 1023);
+        CHECK(MaxTextLength(Row("MakeExplosion").extra) == 0);
+        CHECK(MaxTextLength(Row("GetScrap").extra) == 0);
+    }
+
     void TestTimerOwner()
     {
         CockpitTimerOwner owner;
@@ -268,6 +277,7 @@ int main()
     TestTable();
     TestPackedValues();
     TestReceivedMessages();
+    TestTextLimits();
     TestTimerOwner();
     return OpenShimTest::ExitCode();
 }

@@ -869,6 +869,10 @@ LuaGetIndependenceGuard = 1
 ; that cannot be read arrives as false, a table entry whose key is an object that
 ; does not exist here is left out, and a message whose lengths do not fit its size
 ; is dropped.
+; Sound file names in StartSound, StopSound and AudioMessage can have 15 characters
+; including the extension. A longer one overwrote the sound's settings and played
+; only sometimes; it now never plays, and the log names it. DisplayMessage text is
+; cut at 1023 characters.
 ; Calls with valid arguments run the stock function unchanged.
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_LUA_API_GUARDS

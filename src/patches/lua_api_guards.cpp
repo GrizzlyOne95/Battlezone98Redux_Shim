@@ -130,6 +130,22 @@ namespace BZROpenShim
                 g_Replace(L, 1);
             }
 
+            void CutText(std::size_t index, void* L)
+            {
+                const std::size_t limit = MaxTextLength(kGuards[index].extra);
+                if (limit == 0 || g_Type(L, 1) != kLuaString)
+                    return;
+                const char* text = g_ToLString(L, 1, nullptr);
+                if (std::strlen(text) <= limit)
+                    return;
+                if (InterlockedIncrement(&g_RejectLogs[index]) <= kRejectLogsPerFunction)
+                    LogShimA(LogLevel::Warn, kComponent, "%s: \"%.60s\" is over %u characters; cut%s", kGuards[index].name,
+                             text, static_cast<unsigned>(limit),
+                             kGuards[index].extra == Extra::CutSound ? ", so no sound will be found" : "");
+                g_PushLString(L, text, limit);
+                g_Replace(L, 1);
+            }
+
             // Lua errors longjmp out of the stock calls made here, so this frame
             // must hold nothing that needs unwinding.
             int RunGuarded(std::size_t index, void* L)
@@ -147,6 +163,7 @@ namespace BZROpenShim
                 }
                 if (row.extra == Extra::PadName)
                     PadExplosionName(L);
+                CutText(index, L);
                 const int results = g_Stock[index](L);
                 g_TimerOwner.Apply(row.extra);
                 return results;
