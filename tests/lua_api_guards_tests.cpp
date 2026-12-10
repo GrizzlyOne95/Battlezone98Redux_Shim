@@ -96,7 +96,7 @@ namespace
 
     void TestObjectTeams()
     {
-        for (const char* name : { "BuildObject", "BuildObjectAtPortal", "SetTeamNum", "SetAIP" })
+        for (const char* name : { "SetTeamNum", "SetAIP" })
         {
             Reset();
             g.args[2].integer = 15;

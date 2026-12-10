@@ -108,9 +108,8 @@ namespace BZROpenShim
             { "GetAIControl", Result::False, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "GetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             { "SetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            // Setting an object's team looks the team up in the same table.
-            { "BuildObject", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "BuildObjectAtPortal", Result::Nil, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // Looks the team up in the same table. BuildObject does not need this: the
+            // object constructor masks its team to 0-15.
             { "SetTeamNum", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Tests bit (slot & 31), so slot 32 passes as slot 0 and reads far past the list.
             { "GetWeaponClass", Result::Nothing, { { Check::Below, 2, kWeaponSlotCount }, OPENSHIM_LUA_NO_CHECK }, Extra::None },

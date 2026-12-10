@@ -853,7 +853,7 @@ LuaGetIndependenceGuard = 1
 ; Check script arguments that stock Lua functions pass to native code unchecked.
 ; Skipped and logged instead of crashing or corrupting memory:
 ;   - team numbers outside 0-15 (scrap, pilot, team slot, ally and AI functions,
-;     BuildObject, BuildObjectAtPortal, SetTeamNum)
+;     SetTeamNum)
 ;   - GetWeaponClass slots outside 0-4
 ;   - GetCargo on anything but a tug; portal functions on anything but a portal
 ;   - nil names in IsIn, IsAtEndOfPath, IsInsideArea, GetWindingNumber,

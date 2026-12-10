@@ -24,6 +24,13 @@ case("ctl_cargo", "nil", function() return GetCargo(tug) end)
 case("ctl_odf", "true", function() return OpenODF("avtank") ~= nil end)
 case("ctl_player", "true", function() return GetPlayerHandle(1) == player end)
 case("ctl_setteam", "3", function() SetTeamNum(tank, 3) local t = GetTeamNum(tank) SetTeamNum(tank, 1) return t end)
+-- Stock masks this team to 0, so the call must keep working.
+case("ctl_build_16", "0", function()
+    local h = BuildObject("avtank", 16, here + SetVector(0, 0, -60))
+    local team = GetTeamNum(h)
+    RemoveObject(h)
+    return team
+end)
 case("ctl_weapon", "true", function() return GetWeaponClass(tank, 0) ~= nil end)
 case("ctl_explosion", "nil", function() return MakeExplosion("xpltrsa", here) end)
 
@@ -65,8 +72,6 @@ case("aip_team", "nil", function() return SetAIP("allc.aip", 1000000) end)
 case("ctl_aip", "allc.aip", function() SetAIP("allc.aip", 2) return GetAIP(2) end)
 case("aip_15", "luaguard_15.aip", function() SetAIP("luaguard_15.aip", 2) return GetAIP(2) end)
 case("x_aip_long", "luaguard_long_p", function() SetAIP("luaguard_long_plan.aip", 2) return GetAIP(2) end)
-case("build_99", "nil", function() return BuildObject("avtank", 99, here) end)
-case("buildportal_99", "nil", function() return BuildObjectAtPortal("avtank", 99, portal) end)
 case("setteam_99", "1", function() SetTeamNum(tank, 99) return GetTeamNum(tank) end)
 case("weapon_slot32", "nil", function() return GetWeaponClass(tank, 32) end)
 -- The engine reads the name on a later update and logs "AudioMessage <name> -
