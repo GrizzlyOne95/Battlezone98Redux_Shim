@@ -754,10 +754,10 @@ extern "C" BZLOADER_API void BZLOADER_CALL BZPlugin_Shutdown(void)
                           "OpenShim runtime shutdown complete");
 }
 
-BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
 {
     // Minimal by contract: this module initialises only from BZPlugin_Load.
-    if (reason == DLL_PROCESS_ATTACH)
-        DisableThreadLibraryCalls(module);
+    // No DisableThreadLibraryCalls: the static CRT (/MT) needs the thread
+    // notifications to set up and free its per-thread data.
     return TRUE;
 }

@@ -176,7 +176,8 @@ BOOL WINAPI DllMain(HINSTANCE hModule, DWORD reason, LPVOID reserved)
         BZROpenShim::Layout::DrainMigrationLog([](const char* line) {
             BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "layout", "%s", line);
         });
-        DisableThreadLibraryCalls(hModule);
+        // No DisableThreadLibraryCalls: the static CRT (/MT) needs the thread
+        // notifications to set up and free its per-thread data.
 
         if (!LoadRealWinmm())
         {

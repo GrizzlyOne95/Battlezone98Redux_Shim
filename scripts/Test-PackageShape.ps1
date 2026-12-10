@@ -84,6 +84,40 @@ function Get-BinaryText([string]$path) {
     }
 }
 
+# Imported and delay-imported DLL names of a 32-bit PE, read from its import
+# directories. A text search will not do: openshim.dll holds CRT DLL names as
+# ordinary strings.
+function Get-PeImport([string]$path) {
+    $b = [System.IO.File]::ReadAllBytes($path)
+    $pe = [BitConverter]::ToInt32($b, 0x3C)
+    if ([BitConverter]::ToUInt16($b, $pe + 24) -ne 0x10B) { throw "$path is not a 32-bit PE" }
+    $sectionCount = [BitConverter]::ToUInt16($b, $pe + 6)
+    $sectionTable = $pe + 24 + [BitConverter]::ToUInt16($b, $pe + 20)
+    $toOffset = {
+        param([uint32]$rva)
+        for ($i = 0; $i -lt $sectionCount; $i++) {
+            $s = $sectionTable + 40 * $i
+            $va = [BitConverter]::ToUInt32($b, $s + 12)
+            $rawSize = [BitConverter]::ToUInt32($b, $s + 16)
+            if ($rva -ge $va -and $rva -lt $va + $rawSize) {
+                return [int]($rva - $va + [BitConverter]::ToUInt32($b, $s + 20))
+            }
+        }
+        throw "RVA $rva is outside every section of $path"
+    }
+    # Directory index, descriptor size, offset of the name RVA in a descriptor.
+    foreach ($table in @(@(1, 20, 12), @(13, 32, 4))) {
+        $dir = [BitConverter]::ToUInt32($b, $pe + 24 + 96 + 8 * $table[0])
+        if ($dir -eq 0) { continue }
+        for ($d = & $toOffset $dir; ; $d += $table[1]) {
+            $nameRva = [BitConverter]::ToUInt32($b, $d + $table[2])
+            if ($nameRva -eq 0) { break }
+            $start = & $toOffset $nameRva
+            [System.Text.Encoding]::ASCII.GetString($b, $start, [Array]::IndexOf($b, [byte]0, $start) - $start)
+        }
+    }
+}
+
 Write-Host "Validating $Layout layout under $Root"
 
 $chain = [ordered]@{
@@ -132,6 +166,32 @@ if ($present.ContainsKey('plugins\openshim.dll')) {
         } else {
             Add-Pass "plugins\openshim.dll exports $entry"
         }
+    }
+}
+
+# Every shipped DLL links its CRT statically (/MT), so players need no VC++
+# redistributable. The launcher proxy ships embedded in openshim.dll; only a
+# build tree has it as a file.
+$staticCrt = [ordered]@{}
+foreach ($name in $chain.Keys) {
+    if ($present.ContainsKey($name)) { $staticCrt[$name] = $chain[$name] }
+}
+if ($Layout -eq 'Build') {
+    $staticCrt['launcher\d3d9.dll'] = Join-Path $binDir 'launcher\d3d9.dll'
+}
+foreach ($name in $staticCrt.Keys) {
+    if (-not (Test-Path -LiteralPath $staticCrt[$name] -PathType Leaf)) {
+        Add-Failure "cannot check the CRT imports of ${name}: file is missing"
+        continue
+    }
+    $imports = @(Get-PeImport $staticCrt[$name])
+    $crt = @($imports | Where-Object { $_ -match '^(msvcp\d|vcruntime\d|concrt\d|ucrtbase|api-ms-win-crt-)' })
+    if ($imports.Count -eq 0) {
+        Add-Failure "$name has no readable imports"
+    } elseif ($crt) {
+        Add-Failure "$name imports the VC++ runtime ($($crt -join ', ')); build it with /MT"
+    } else {
+        Add-Pass "$name needs no VC++ runtime"
     }
 }
 
