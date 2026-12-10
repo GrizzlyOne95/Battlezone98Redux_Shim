@@ -855,8 +855,13 @@ namespace BZROpenShim::RenderProfiles
             }
             if (getRenderSystem == nullptr || getRenderSystemByName == nullptr)
             {
-                LogShimA(LogLevel::Warn, kLogTag,
-                         "observation: Root render-system exports unresolved");
+                static bool warned = false;
+                if (!warned)
+                {
+                    warned = true;
+                    LogShimA(LogLevel::Warn, kLogTag,
+                             "observation: Root render-system exports unresolved");
+                }
                 return 0;
             }
             return GuardedIdentifyActiveBackend(
@@ -867,12 +872,14 @@ namespace BZROpenShim::RenderProfiles
         {
             LogShimA(LogLevel::Info, kLogTag, "backend observation thread started");
             constexpr DWORD pollMs = 250;
-            constexpr DWORD timeoutMs = 90000;
+            constexpr DWORD slowStartWarnMs = 90000;
             DWORD waited = 0;
-            bool decided = false;
             bool dx11 = false;
 
-            while (waited < timeoutMs)
+            // No deadline: a slow PC can take minutes to create its render
+            // system, and giving up left Enhanced and the DX11 guards off for
+            // the whole session on a Direct3D 11 device.
+            for (;;)
             {
                 // Authoritative signal only: pointer-identity comparison of the
                 // engine's ACTIVE render system against the known subsystems
@@ -883,7 +890,6 @@ namespace BZROpenShim::RenderProfiles
                 if (identified == 1)
                 {
                     dx11 = true;
-                    decided = true;
                     LogShimA(LogLevel::Info, kLogTag,
                              "backend identified: active render system is Direct3D11");
                     break;
@@ -891,7 +897,6 @@ namespace BZROpenShim::RenderProfiles
                 if (identified == 2)
                 {
                     dx11 = false;
-                    decided = true;
                     LogShimA(LogLevel::Info, kLogTag,
                              "backend identified: active render system is Direct3D9");
                     break;
@@ -913,19 +918,20 @@ namespace BZROpenShim::RenderProfiles
                     return 0;
                 }
                 Sleep(pollMs);
-                waited += pollMs;
-            }
-
-            if (!decided)
-            {
-                LogShimA(LogLevel::Warn, kLogTag,
-                         "backend detection timed out after %lu ms; conservative DX9 assumptions stay active",
-                         static_cast<unsigned long>(timeoutMs));
-                // No establishment observed; the pending marker deliberately
-                // survives so an abnormal exit after this point is still
-                // attributed on the next launch.
-                ReportSelectionOutcome(false, false);
-                return 0;
+                if (waited < slowStartWarnMs)
+                {
+                    waited += pollMs;
+                    if (waited >= slowStartWarnMs)
+                    {
+                        // The pending marker survives until a backend is
+                        // identified, so an abnormal exit before that is still
+                        // attributed on the next launch.
+                        LogShimA(LogLevel::Warn, kLogTag,
+                                 "no active render system after %lu ms; still waiting, "
+                                 "conservative DX9 assumptions until then",
+                                 static_cast<unsigned long>(slowStartWarnMs));
+                    }
+                }
             }
 
             AcquireSRWLockExclusive(&s_stateLock);
