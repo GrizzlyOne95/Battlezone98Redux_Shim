@@ -17,7 +17,8 @@
 //      update, when Lua may have freed the string. It gets a lasting copy.
 //   8. Receive: a message from any sender, patched or not, can no longer crash
 //      the receiver with a value it cannot read, a table key whose object does
-//      not exist here, or more values than the Lua stack has room for.
+//      not exist here, or more values than the Lua stack has room for. A message
+//      whose lengths do not fit its size is dropped whole.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -76,6 +77,9 @@ namespace BZROpenShim
             int(__cdecl* g_ReceiveType)(void* L, int index) = nullptr;
             void(__cdecl* g_ReceivePushBoolean)(void* L, int value) = nullptr;
             volatile long g_ReceiveLogs = 0;
+            int g_MaxExtension = 127;
+            InlineDetour32 g_ReceiveDetour = {};
+            void* volatile g_ReceiveStock = nullptr;
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
@@ -181,6 +185,27 @@ namespace BZROpenShim
             {
                 if (InterlockedIncrement(&g_ReceiveLogs) <= kRejectLogsPerFunction)
                     LogShimA(LogLevel::Warn, kComponent, "Receive: %s", what);
+            }
+
+            // __thiscall in stock; edx is unused.
+            void __fastcall ReceiveHook(void* self, void*, void* net, uint32_t from, const uint8_t* message,
+                                        uint32_t length)
+            {
+                if (!IsWellFormedMessage(message, length, g_MaxExtension))
+                {
+                    LogReceive("a malformed message; dropped");
+                    return;
+                }
+                using FnReceive = void(__thiscall*)(void*, void*, uint32_t, const uint8_t*, uint32_t);
+                reinterpret_cast<FnReceive>(g_ReceiveStock)(self, net, from, message, length);
+            }
+
+            // LuaSendLengthUnsigned, installed earlier, turns both movsx into movzx.
+            bool ReadsExtensionUnsigned(uint32_t address)
+            {
+                uint8_t code[3] = {};
+                return address && HookEngine::ReadMemory(address, code, sizeof(code)) && code[0] == 0x0F &&
+                       code[1] == 0xB6 && code[2] == 0x11;
             }
 
             void __cdecl UnpackValueHook(char** cursor, void* L)
@@ -402,9 +427,10 @@ namespace BZROpenShim
 
             void InstallReceiveGuard()
             {
-                uint32_t unpack = 0, rawSet = 0, rawSetCall = 0, checkStack = 0, getTop = 0, setTop = 0, type = 0,
+                uint32_t receive = 0, unpack = 0, rawSet = 0, rawSetCall = 0, checkStack = 0, getTop = 0, setTop = 0, type = 0,
                          pushBoolean = 0, sites[3] = {};
                 const HookEngine::EngineRow rows[] = {
+                    { "LuaMissionReceive", &receive },
                     { "LuaUnpackValue", &unpack },
                     { "LuaUnpackTableKeyCall", &sites[0] },
                     { "LuaUnpackTableValueCall", &sites[1] },
@@ -430,6 +456,12 @@ namespace BZROpenShim
                 bool ok = Redirect(rawSetCall, &UnpackRawSetHook);
                 for (const uint32_t site : sites)
                     ok = Redirect(site, &UnpackValueHook) && ok;
+                if (ReadsExtensionUnsigned(HookEngine::ResolveNamedAddress("Lua::UnpackString length extension load")) &&
+                    ReadsExtensionUnsigned(HookEngine::ResolveNamedAddress("Lua::UnpackTable count extension load")))
+                    g_MaxExtension = 255;
+                static constexpr uint8_t kPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14 };
+                ok = InstallInlineDetour32(g_ReceiveDetour, receive, reinterpret_cast<void*>(&ReceiveHook),
+                                           sizeof(kPrologue), kPrologue, sizeof(kPrologue), &g_ReceiveStock) && ok;
                 LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "Receive guard %s",
                          ok ? "installed" : "write failed");
             }

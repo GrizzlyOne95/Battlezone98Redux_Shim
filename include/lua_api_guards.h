@@ -242,5 +242,76 @@ namespace BZROpenShim
         {
             return bytesWritten == 1 && (tag == (6u << 5) || tag == (7u << 5));
         }
+
+        // The receiver reads a Send message with no end check inside a value, so
+        // a wrong length (a stock sender wraps 256+) runs it past the buffer.
+        // This walks the message first, consuming exactly what the receiver does.
+        constexpr int kMaxMessageDepth = 100;          // the receiver recurses per nested table
+        constexpr std::size_t kMaxMessageValues = 4096; // Send's buffer holds under 1152; Lua's stack limit is 8000
+
+        // maxExtension: 255, or 127 where the receiver reads that byte as signed.
+        inline bool SkipPackedValue(const uint8_t*& p, const uint8_t* end, int maxExtension, int depth, bool isKey)
+        {
+            if (p >= end || depth > kMaxMessageDepth)
+                return false;
+            const int type = *p >> 5;
+            std::size_t low = *p & 0x1F;
+            ++p;
+            std::size_t payload = 0;
+            switch (type)
+            {
+            case 2: payload = low ? 4 : 0; break;                                   // handle
+            case 3: payload = low == 1 || low == 2 || low == 4 || low == 8 ? low : 0; break; // number
+            case 7: payload = low == 1 ? 12 : low == 2 ? 14 : 0; break;             // vector, matrix
+            case 4: // string
+            case 5: // table
+                if (low == 31)
+                {
+                    if (p >= end || *p > maxExtension)
+                        return false;
+                    low = *p++;
+                }
+                if (type == 4)
+                {
+                    payload = low;
+                    break;
+                }
+                for (; low != 0; --low)
+                {
+                    if (!SkipPackedValue(p, end, maxExtension, depth + 1, true) ||
+                        !SkipPackedValue(p, end, maxExtension, depth + 1, false))
+                        return false;
+                }
+                return true;
+            default: break; // nil, boolean, function: the tag only
+            }
+            if (static_cast<std::size_t>(end - p) < payload)
+                return false;
+            if (isKey && type == 3 && low == 8)
+            {
+                // Lua raises an error for a NaN key, outside any protected call.
+                uint64_t bits = 0;
+                std::memcpy(&bits, p, sizeof(bits));
+                if ((bits & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull)
+                    return false;
+            }
+            p += payload;
+            return true;
+        }
+
+        // The message starts with '#' and the type character.
+        inline bool IsWellFormedMessage(const uint8_t* message, std::size_t length, int maxExtension)
+        {
+            if (!message || length < 2)
+                return false;
+            const uint8_t* p = message + 2;
+            const uint8_t* end = message + length;
+            for (std::size_t values = 0; p < end; ++values)
+            {
+                if (values == kMaxMessageValues || !SkipPackedValue(p, end, maxExtension, 0, false))
+                    return false;
+            }
+            return true;
+        }
     }
 }

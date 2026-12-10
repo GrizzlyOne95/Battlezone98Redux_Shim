@@ -8901,6 +8901,12 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
     },
     {
+      "name": "LuaMissionReceive",
+      "address": "0x0050B310",
+      "expected": "55 8B EC 83 EC 14 89 4D FC C7 45 EC 00 00 00 00 8B 45 FC 83 78 04 00 75",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua mission Receive dispatch, __thiscall(net, uint16 from, const uint8* message, uint32 length), ret 0x10. Virtual. message[0] is '#', message[1] the type character, values follow; length covers all of it. Unpacks until the cursor reaches the end, then lua_pcall."
+    },
+    {
       "name": "LuaUnpackValue",
       "address": "0x00506010",
       "expected": "55 8B EC 83 EC 08 8B 45 08 8B 08 0F B6 11 C1 FA 05 89 55 F8 8B 45 08 8B",
