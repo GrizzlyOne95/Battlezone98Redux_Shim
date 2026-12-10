@@ -422,6 +422,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "LuaGetIndependenceGuard", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_API_GUARDS") ||
+            Equals(name, "BZR_DISABLE_LUA_API_GUARDS"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaApiGuards", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_OBJECTIVE_CAP_GUARD") ||
             Equals(name, "BZR_DISABLE_OBJECTIVE_CAP_GUARD"))
         {

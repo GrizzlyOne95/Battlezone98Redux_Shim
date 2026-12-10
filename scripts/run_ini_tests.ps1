@@ -282,6 +282,9 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Lua GetIndependence returns 0 instead of faulting on a save-load
     # placeholder AI process; real processes keep the stock path.
     "Fixes/LuaGetIndependenceGuard",
+    # Bad script arguments are skipped instead of crashing; valid calls run the
+    # stock function unchanged.
+    "Fixes/LuaApiGuards",
     # The objective list stays inside its 10 entries: a full list drops its
     # oldest objective instead of writing the 11th past the array.
     "Fixes/ObjectiveCapGuard",
@@ -687,6 +690,7 @@ $shippingPolicyChecks = @{
     "Fixes/ScavengerNetProcessGuard" = "1"
     "Fixes/LuaFormationBinding" = "1"
     "Fixes/LuaGetIndependenceGuard" = "1"
+    "Fixes/LuaApiGuards" = "1"
     "Fixes/ObjectiveCapGuard" = "1"
     "Fixes/AnchorDragGuard" = "1"
     "Fixes/TerrainZoneTableGuard" = "1"

@@ -1,0 +1,283 @@
+#include "lua_api_guards.h"
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+#include "test_check.h"
+
+namespace
+{
+    using namespace BZROpenShim::LuaApiGuards;
+
+    struct Arg
+    {
+        int type;
+        int integer;
+        const char* text;
+    };
+    struct FakeEngine
+    {
+        Arg args[5]; // 1-based
+        uint32_t sig;
+        bool pathExists;
+        bool user;
+    };
+    FakeEngine g;
+
+    const Engine kFake = {
+        [](void*, int i) { return g.args[i].type; },
+        [](void*, int i) { return g.args[i].integer; },
+        [](void*, int i) { return g.args[i].text; },
+        [](const char*) { return g.pathExists; },
+        [](void*, int) { return g.sig; },
+        []() { return g.user; },
+    };
+
+    const GuardRow& Row(const char* name)
+    {
+        for (const GuardRow& row : kGuards)
+            if (std::strcmp(row.name, name) == 0)
+                return row;
+        CHECK(!"no such guard");
+        return kGuards[0];
+    }
+
+    int Bad(const char* name) { return FirstBadArgument(Row(name), nullptr, kFake); }
+
+    void Reset()
+    {
+        g = FakeEngine{};
+        for (Arg& a : g.args)
+            a = Arg{ -1, 0, nullptr };
+        g.pathExists = true;
+        g.user = true;
+    }
+
+    void TestTeams()
+    {
+        Reset();
+        CHECK(Bad("GetScrap") == 0); // missing argument: stock raises its own error
+        for (int team : { 0, 1, 15 })
+        {
+            g.args[1].integer = team;
+            CHECK(Bad("GetScrap") == 0);
+        }
+        for (int team : { -1, 16, 99, INT32_MIN, INT32_MAX })
+        {
+            g.args[1].integer = team;
+            CHECK(Bad("GetScrap") == 1);
+        }
+        Reset();
+        g.args[1].integer = 90;
+        g.args[2].integer = 15;
+        CHECK(Bad("GetTeamSlot") == 0);
+        g.args[1].integer = 91;
+        CHECK(Bad("GetTeamSlot") == 1);
+        g.args[1].integer = 1;
+        g.args[2].integer = 16;
+        CHECK(Bad("GetTeamSlot") == 2);
+        CHECK(Bad("Ally") == 2);
+    }
+
+    void TestStringsAndPaths()
+    {
+        Reset();
+        CHECK(Bad("IsIn") == 2);
+        g.args[2].text = "path_1";
+        CHECK(Bad("IsIn") == 0);
+        g.args[1].text = "path_1";
+        CHECK(Bad("CameraPathPath") == 4);
+        CHECK(Bad("CameraPath") == 0);
+        g.pathExists = false;
+        CHECK(Bad("CameraPath") == 1);
+        CHECK(Bad("IsIn") == 0); // stock reports a missing path itself
+        g.args[1].text = nullptr;
+        CHECK(Bad("CameraPath") == 0); // stock raises its own error
+    }
+
+    void TestObjectTeams()
+    {
+        for (const char* name : { "SetTeamNum", "SetAIP" })
+        {
+            Reset();
+            g.args[2].integer = 15;
+            CHECK(Bad(name) == 0);
+            g.args[2].integer = 16;
+            CHECK(Bad(name) == 2);
+            g.args[2].integer = -1;
+            CHECK(Bad(name) == 2);
+        }
+        Reset();
+        g.args[1].text = "a_plan_name_longer_than_its_field.aip";
+        CHECK(Bad("SetAIP") == 0); // loads by full name; the copy is bounded instead
+    }
+
+    void TestWeaponSlots()
+    {
+        Reset();
+        g.args[2].integer = 4;
+        CHECK(Bad("GetWeaponClass") == 0);
+        for (int slot : { -32, 5, 32 })
+        {
+            g.args[2].integer = slot;
+            CHECK(Bad("GetWeaponClass") == 2);
+        }
+    }
+
+    void TestClasses()
+    {
+        Reset();
+        for (uint32_t sig : { 0u, kSigPortal })
+        {
+            g.sig = sig;
+            CHECK(Bad("ActivatePortal") == 0);
+        }
+        g.sig = kSigTug;
+        CHECK(Bad("ActivatePortal") == 1);
+        CHECK(Bad("isPortalActive") == 1);
+        CHECK(Bad("GetCargo") == 0);
+        g.sig = kSigPortal;
+        CHECK(Bad("GetCargo") == 1);
+    }
+
+    void TestNearestWithoutPlayer()
+    {
+        Reset();
+        g.user = false;
+        g.args[1].type = 2; // handle: stock compares with that object instead
+        CHECK(Bad("GetNearestEnemy") == 0);
+        for (int type : { kLuaString, kLuaUserdata })
+        {
+            g.args[1].type = type;
+            CHECK(Bad("GetNearestEnemy") == 1);
+            CHECK(Bad("GetNearestFriend") == 1);
+        }
+        g.user = true;
+        CHECK(Bad("GetNearestEnemy") == 0);
+    }
+
+    void TestTable()
+    {
+        for (std::size_t i = 0; i < kGuardCount; ++i)
+        {
+            CHECK(std::strlen(kGuards[i].name) < 31);
+            for (std::size_t j = i + 1; j < kGuardCount; ++j)
+                CHECK(std::strcmp(kGuards[i].name, kGuards[j].name) != 0);
+        }
+    }
+
+    void TestTextLimits()
+    {
+        for (const char* name : { "StartSound", "StopSound", "AudioMessage" })
+            CHECK(MaxTextLength(Row(name).extra) == 15);
+        CHECK(MaxTextLength(Row("DisplayMessage").extra) == 1023);
+        CHECK(MaxTextLength(Row("MakeExplosion").extra) == 0);
+        CHECK(MaxTextLength(Row("GetScrap").extra) == 0);
+    }
+
+    void TestTimerOwner()
+    {
+        CockpitTimerOwner owner;
+        CHECK(owner.ClockMayWrite());
+        owner.Apply(Row("StartCockpitTimer").extra);
+        CHECK(!owner.ClockMayWrite());
+        owner.Apply(Row("GetScrap").extra);
+        CHECK(!owner.ClockMayWrite());
+        owner.Apply(Row("HideCockpitTimer").extra);
+        CHECK(owner.ClockMayWrite());
+        owner.Apply(Row("StartCockpitTimerUp").extra);
+        owner.OnMissionStart();
+        CHECK(owner.ClockMayWrite());
+    }
+
+    void TestPackedValues()
+    {
+        CHECK(IsUnreadablePackedValue(0xC0, 1));  // function
+        CHECK(IsUnreadablePackedValue(0xE0, 1));  // userdata with no subtype
+        CHECK(!IsUnreadablePackedValue(0xE1, 13)); // vector
+        CHECK(!IsUnreadablePackedValue(0xE2, 15)); // matrix
+        CHECK(!IsUnreadablePackedValue(0x00, 1));  // nil
+        CHECK(!IsUnreadablePackedValue(0x21, 1));  // true
+        CHECK(kPackedFalse == 0x20);
+    }
+
+    bool WellFormed(std::vector<uint8_t> values, int maxExtension = 255)
+    {
+        values.insert(values.begin(), { '#', '~' });
+        return IsWellFormedMessage(values.data(), values.size(), maxExtension);
+    }
+
+    std::vector<uint8_t> Sized(std::vector<uint8_t> head, std::size_t total)
+    {
+        head.resize(total, 0);
+        return head;
+    }
+
+    void TestReceivedMessages()
+    {
+        const uint8_t header[2] = { '#', '~' };
+        CHECK(!IsWellFormedMessage(header, 1, 255));
+        CHECK(IsWellFormedMessage(header, 2, 255));
+
+        // Every form takes exactly the bytes the receiver reads: whole it
+        // passes, one byte short it does not.
+        const struct { uint8_t tag; std::size_t size; } forms[] = {
+            { 0x00, 1 }, { 0x21, 1 }, { 0x40, 1 }, { 0x44, 5 }, { 0x60, 1 },  { 0x61, 2 },  { 0x62, 3 },
+            { 0x64, 5 }, { 0x68, 9 }, { 0x63, 1 }, { 0x85, 6 }, { 0xC0, 1 },  { 0xE0, 1 },  { 0xE1, 13 },
+            { 0xE2, 15 },
+        };
+        for (const auto& form : forms)
+        {
+            CHECK(WellFormed(Sized({ form.tag }, form.size)));
+            if (form.size > 1)
+                CHECK(!WellFormed(Sized({ form.tag }, form.size - 1)));
+        }
+
+        CHECK(WellFormed(Sized({ 0x9F, 200 }, 202)));
+        CHECK(!WellFormed(Sized({ 0x9F, 200 }, 201)));
+        CHECK(!WellFormed(Sized({ 0x9F, 200 }, 202), 127));
+        CHECK(WellFormed(Sized({ 0x9F, 127 }, 129), 127));
+        CHECK(!WellFormed({ 0x9F }));
+
+        CHECK(WellFormed({ 0xA1, 0x61, 1, 0x21 }));
+        CHECK(!WellFormed({ 0xA1, 0x61, 1 }));
+        CHECK(!WellFormed({ 0xBF }));
+        CHECK(WellFormed({ 0xA1, 0x68, 0, 0, 0, 0, 0, 0, 0xF0, 0x7F, 0x21 }));  // infinity as a key
+        CHECK(!WellFormed({ 0xA1, 0x68, 0, 0, 0, 0, 0, 0, 0xF8, 0x7F, 0x21 })); // NaN as a key
+        CHECK(WellFormed({ 0xA1, 0x21, 0x68, 0, 0, 0, 0, 0, 0, 0xF8, 0x7F }));  // NaN as a value
+
+        // { true = { true = ... {} } }, nested to and past the limit.
+        for (int extra = 0; extra < 2; ++extra)
+        {
+            std::vector<uint8_t> nested;
+            for (int i = 0; i < kMaxMessageDepth + extra; ++i)
+                nested.insert(nested.end(), { 0xA1, 0x21 });
+            nested.push_back(0xA0);
+            CHECK(WellFormed(nested) == (extra == 0));
+        }
+        CHECK(WellFormed(std::vector<uint8_t>(kMaxMessageValues, 0x21)));
+        CHECK(!WellFormed(std::vector<uint8_t>(kMaxMessageValues + 1, 0x21)));
+
+        // A 300-byte string from a stock sender: length 44, then loose text.
+        std::vector<uint8_t> wrapped(302, 0x9E);
+        wrapped[0] = 0x9F;
+        wrapped[1] = 300 & 0xFF;
+        CHECK(!WellFormed(wrapped));
+    }
+}
+
+int main()
+{
+    TestTeams();
+    TestStringsAndPaths();
+    TestObjectTeams();
+    TestWeaponSlots();
+    TestClasses();
+    TestNearestWithoutPlayer();
+    TestTable();
+    TestPackedValues();
+    TestReceivedMessages();
+    TestTextLimits();
+    TestTimerOwner();
+    return OpenShimTest::ExitCode();
+}
