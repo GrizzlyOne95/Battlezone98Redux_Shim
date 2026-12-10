@@ -38,6 +38,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include <d3d9.h>
 
 #include <atomic>
 #include <cstdio>
@@ -837,6 +838,68 @@ namespace BZROpenShim::RenderProfiles
             return EarlyAddresses::MatchesAt(s_startupCfgLoadCall);
         }
 
+        // ---- DX9: keep full x87 precision ------------------------------------
+        // Without D3DCREATE_FPU_PRESERVE (Ogre's "Floating-point mode =
+        // Fastest"), CreateDevice drops the main thread to 24-bit precision.
+        // Lua's bit library then fails its self-test during mission load,
+        // outside any protected call, and the game exits with code 1. The flag
+        // is added to the call, so the player's Ogre.cfg is left alone.
+        // "Allow DirectX9Ex = Yes" uses CreateDeviceEx and is not covered.
+        using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(
+            IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
+            IDirect3DDevice9**);
+        CreateDeviceFn s_d3d9CreateDevice = nullptr;
+
+        HRESULT STDMETHODCALLTYPE CreateDeviceFpuPreserve(
+            IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND window,
+            DWORD flags, D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device)
+        {
+            const HRESULT hr = s_d3d9CreateDevice(
+                self, adapter, type, window, flags | D3DCREATE_FPU_PRESERVE,
+                params, device);
+            LogShimA(LogLevel::Info, kLogTag,
+                     "D3D9 CreateDevice flags=0x%08lX + FPU_PRESERVE hr=0x%08lX",
+                     static_cast<unsigned long>(flags),
+                     static_cast<unsigned long>(hr));
+            return hr;
+        }
+
+        // Every IDirect3D9 from one d3d9.dll shares a vtable, so patching it
+        // through a temporary object also covers the one Ogre holds. Runs on
+        // the main thread before the render window is created.
+        void InstallD3D9FpuPreserve()
+        {
+            constexpr size_t kCreateDeviceSlot = 16;
+            // Same search order as RenderSystem_Direct3D9.dll's import, so a
+            // wrapper in the game folder is the module patched. Never freed.
+            const HMODULE d3d9 = LoadLibraryW(L"d3d9.dll");
+            const auto create = d3d9 == nullptr ? nullptr
+                : reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(
+                      GetProcAddress(d3d9, "Direct3DCreate9"));
+            IDirect3D9* const object =
+                create == nullptr ? nullptr : create(D3D_SDK_VERSION);
+            if (object == nullptr)
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "D3D9 precision guard off: Direct3D 9 unavailable");
+                return;
+            }
+            void** const slot = *reinterpret_cast<void***>(object) + kCreateDeviceSlot;
+            DWORD oldProtect = 0;
+            const bool writable = VirtualProtect(
+                slot, sizeof(*slot), PAGE_EXECUTE_READWRITE, &oldProtect) != FALSE;
+            if (writable)
+            {
+                s_d3d9CreateDevice = reinterpret_cast<CreateDeviceFn>(*slot);
+                InterlockedExchangePointer(
+                    slot, reinterpret_cast<void*>(CreateDeviceFpuPreserve));
+                VirtualProtect(slot, sizeof(*slot), oldProtect, &oldProtect);
+            }
+            object->Release();
+            LogShimA(writable ? LogLevel::Info : LogLevel::Warn, kLogTag,
+                     "D3D9 precision guard %s", writable ? "installed" : "off: vtable not writable");
+        }
+
         void TransportGateImpl(uintptr_t returnAddress, const void* arg0)
         {
             if (returnAddress != s_startupCfgLoadCall.address + kStartupCallLength)
@@ -895,6 +958,8 @@ namespace BZROpenShim::RenderProfiles
             RunStartupBackendSelection();
             PublishResultLocked();
             ReleaseSRWLockExclusive(&s_stateLock);
+
+            InstallD3D9FpuPreserve();
         }
 
         __declspec(noinline) static void GuardedTransportGate(
