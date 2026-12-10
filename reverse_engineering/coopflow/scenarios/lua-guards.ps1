@@ -61,10 +61,12 @@ foreach ($i in @($C | Where-Object { -not $SkipTimer })) {
 $messages = [ordered]@{
     function  = @{ Lua = 'return Send(0, "~", 1, print, "after", { a = print, x = 2 }, 3)'; Want = '5|1|false|after|x=2|3' }
     many      = @{ Lua = 'local t = {} for i = 1, 200 do t[i] = i % 100 + 1 end return Send(0, "~", unpack(t))'; Want = '200|2|3|4|x=-|1' }
-    handlekey = @{ Lua = 'local h = BuildObject("avtank", 0, GetPosition(GetPlayerHandle())) local ok = Send(0, "~", 1, 2, "after", { [h] = 1, x = 2 }, 3) RemoveObject(h) return ok'; Want = '5|1|2|after|x=2|3' }
-    # Needs a host with Fixes.LuaSendLengthUnsigned=0 too. The length wraps to 44;
-    # the bytes after it read as a table with a NaN key. Dropped whole.
-    wrapped   = @{ Lua = 'local s = string.rep("x", 44) .. "\161\104\0\0\0\0\0\0\248\127\33" return Send(0, "~", s .. string.rep("!", 300 - #s))'; Want = 'nothing' }
+    # Map objects have no network id and resolve by label, so one relabelled on the
+    # host alone does not exist for the guest: its key arrives as nil.
+    handlekey = @{ Lua = 'local h for o in AllObjects() do if GetClassLabel(o) == "geyser" then h = o break end end local old = GetLabel(h) SetLabel(h, "luaguard_hostonly") local ok = Send(0, "~", 1, 2, "after", { [h] = 1, x = 2 }, 3) SetLabel(h, old or "") return ok'; Want = '5|1|2|after|x=2|3' }
+    # Needs a host with Fixes.LuaSendLengthUnsigned=0 too. The length wraps to 44; the
+    # bytes after it read as nested tables that run past the message. Dropped whole.
+    wrapped   = @{ Lua = 'return Send(0, "~", string.rep("x", 44) .. "\191\255" .. string.rep("\33\191\255", 84) .. "!!")'; Want = 'nothing' }
 }
 foreach ($name in $Send) {
     $message = $messages[$name]

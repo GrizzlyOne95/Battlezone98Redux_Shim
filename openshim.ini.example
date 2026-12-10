@@ -864,7 +864,11 @@ LuaGetIndependenceGuard = 1
 ; name, UpdateObjective / RemoveObjective
 ; with names of 16+ characters, MakeExplosion with short names, and Send with a
 ; function (sent as false, where stock shifted every later value). In multiplayer
-; the match clock no longer overwrites a cockpit timer the mission script started.
+; the match clock no longer overwrites a cockpit timer the mission script started,
+; and a script message another player sends can no longer crash this game: a value
+; that cannot be read arrives as false, a table entry whose key is an object that
+; does not exist here is left out, and a message whose lengths do not fit its size
+; is dropped.
 ; Calls with valid arguments run the stock function unchanged.
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_LUA_API_GUARDS
