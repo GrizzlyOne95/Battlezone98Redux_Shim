@@ -33,6 +33,7 @@
 #include "crash_av_classify.h"
 #include "crash_dump_retention.h"
 #include "memory_access.h"
+#include "shared_ucrt.h"
 #include "shim_log.h"
 #include "shim_log_sink.h"
 
@@ -612,7 +613,9 @@ namespace BZROpenShim
 
         // ---- CRT handlers -------------------------------------------------
         // Each is set in the game's msvcr120.dll (resolved by name, so a
-        // missing export just skips it) and in OpenShim's own UCRT.
+        // missing export just skips it), in openshim.dll's own static CRT, and
+        // in the shared ucrtbase.dll that EXU and other companion DLLs use.
+        // winmm.dll and bzloader.dll have their own static CRTs, not covered.
 
         using FnPurecall = void(__cdecl*)();
         using FnInvalidParameter = void(__cdecl*)(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t);
@@ -633,7 +636,8 @@ namespace BZROpenShim
             FnAbort abort = nullptr;
         };
         CrtHandlers g_GameCrt;  // previous handlers in msvcr120.dll
-        CrtHandlers g_ShimCrt;  // previous handlers in OpenShim's UCRT
+        CrtHandlers g_ShimCrt;  // previous handlers in openshim.dll's static CRT
+        CrtHandlers g_SharedCrt; // previous handlers in ucrtbase.dll
 
         bool IsRealSignalHandler(FnSignal handler)
         {
@@ -694,14 +698,36 @@ namespace BZROpenShim
         void __cdecl ShimTerminate() { OnTerminate(g_ShimCrt, _ReturnAddress()); }
         void __cdecl ShimAbortSignal(int signalNumber) { OnAbortSignal(g_ShimCrt, signalNumber, _ReturnAddress()); }
 
-        // terminate handlers are per thread in both CRTs: this covers the
-        // thread that installs the logger (the plugin load thread).
-        void InstallGameCrtHandlers(char* summary, size_t capacity)
+        void __cdecl SharedPurecall() { OnPurecall(g_SharedCrt, _ReturnAddress()); }
+        void __cdecl SharedInvalidParameter(const wchar_t* e, const wchar_t* f, const wchar_t* file, unsigned line, uintptr_t r)
         {
-            HMODULE crt = GetModuleHandleA("msvcr120.dll");
+            OnInvalidParameter(g_SharedCrt, _ReturnAddress(), e, f, file, line, r);
+        }
+        void __cdecl SharedTerminate() { OnTerminate(g_SharedCrt, _ReturnAddress()); }
+        void __cdecl SharedAbortSignal(int signalNumber) { OnAbortSignal(g_SharedCrt, signalNumber, _ReturnAddress()); }
+
+        // Our handlers for one CRT DLL, and that DLL's set_terminate export.
+        struct CrtHooks
+        {
+            FnPurecall purecall;
+            FnInvalidParameter invalidParameter;
+            FnTerminate terminate;
+            FnSignal abortSignal;
+            const char* setTerminateExport;
+        };
+        constexpr CrtHooks kGameHooks = { &GamePurecall, &GameInvalidParameter, &GameTerminate, &GameAbortSignal,
+                                          "?set_terminate@@YAP6AXXZP6AXXZ@Z" };
+        constexpr CrtHooks kSharedHooks = { &SharedPurecall, &SharedInvalidParameter, &SharedTerminate,
+                                            &SharedAbortSignal, "set_terminate" };
+
+        // terminate handlers are per thread in every CRT: this covers the
+        // thread that installs the logger (the plugin load thread).
+        void InstallCrtDllHandlers(HMODULE crt, const CrtHooks& hooks, CrtHandlers& previousHandlers,
+                                   char* summary, size_t capacity)
+        {
             if (!crt)
             {
-                lstrcpynA(summary, "msvcr120.dll not loaded", static_cast<int>(capacity));
+                lstrcpynA(summary, "not loaded", static_cast<int>(capacity));
                 return;
             }
             size_t offset = 0;
@@ -709,30 +735,30 @@ namespace BZROpenShim
             const auto setInvalid = reinterpret_cast<FnSetInvalidParameter>(
                 GetProcAddress(crt, "_set_invalid_parameter_handler"));
             const auto setTerminate = reinterpret_cast<FnSetTerminate>(
-                GetProcAddress(crt, "?set_terminate@@YAP6AXXZP6AXXZ@Z"));
+                GetProcAddress(crt, hooks.setTerminateExport));
             const auto setSignal = reinterpret_cast<FnSetSignal>(GetProcAddress(crt, "signal"));
-            g_GameCrt.abort = reinterpret_cast<FnAbort>(GetProcAddress(crt, "abort"));
+            previousHandlers.abort = reinterpret_cast<FnAbort>(GetProcAddress(crt, "abort"));
             if (setPurecall)
             {
-                g_GameCrt.purecall = setPurecall(&GamePurecall);
+                previousHandlers.purecall = setPurecall(hooks.purecall);
                 AppendString(summary, capacity, offset, "purecall ");
             }
             if (setInvalid)
             {
-                g_GameCrt.invalidParameter = setInvalid(&GameInvalidParameter);
+                previousHandlers.invalidParameter = setInvalid(hooks.invalidParameter);
                 AppendString(summary, capacity, offset, "invalid-parameter ");
             }
             if (setTerminate)
             {
-                g_GameCrt.terminate = setTerminate(&GameTerminate);
+                previousHandlers.terminate = setTerminate(hooks.terminate);
                 AppendString(summary, capacity, offset, "terminate ");
             }
             if (setSignal)
             {
-                const FnSignal previous = setSignal(SIGABRT, &GameAbortSignal);
+                const FnSignal previous = setSignal(SIGABRT, hooks.abortSignal);
                 if (previous != SIG_ERR)
                 {
-                    g_GameCrt.abortSignal = previous;
+                    previousHandlers.abortSignal = previous;
                     AppendString(summary, capacity, offset, "abort");
                 }
             }
@@ -977,22 +1003,25 @@ namespace BZROpenShim
             g_VectoredHandle = AddVectoredExceptionHandler(0, FirstChanceLogger);
 
         char gameCrt[96] = "off";
+        char sharedCrt[96] = "off";
         const bool crtHandlers = !EnvDisabled("OPENSHIM_DISABLE_CRASH_CRT_HANDLERS");
         if (crtHandlers)
         {
-            InstallGameCrtHandlers(gameCrt, sizeof(gameCrt));
+            InstallCrtDllHandlers(GetModuleHandleA("msvcr120.dll"), kGameHooks, g_GameCrt, gameCrt, sizeof(gameCrt));
+            InstallCrtDllHandlers(AcquireSharedUcrt(), kSharedHooks, g_SharedCrt, sharedCrt, sizeof(sharedCrt));
             InstallShimCrtHandlers();
         }
 
         LogShimA(LogLevel::Info, "crash",
                  "Crash logger installed log=%s dump=%s minidumps=%s veh=%s stack-overflow=%s "
-                 "crt(game)=%s crt(shim)=%s previousFilter=0x%p",
+                 "crt(game)=%s crt(shared)=%s crt(shim)=%s previousFilter=0x%p",
                  g_CrashLogPath,
                  g_MiniDumpWriteDump ? "available" : "unavailable",
                  g_CrashDumpDisabled ? "off" : "on (normal+threads, keep 3)",
                  g_VectoredHandle ? "on" : "off",
                  overflowHandle ? "on" : "off",
                  gameCrt,
+                 sharedCrt,
                  crtHandlers ? "on" : "off",
                  reinterpret_cast<void*>(g_PreviousFilter));
     }

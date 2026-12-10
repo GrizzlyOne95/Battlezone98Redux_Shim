@@ -70,7 +70,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)third_party\ogre-1.10.0-bzr;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\OgreMain\include;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\Components\Overlay\include;$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)third_party;$(ProjectDir)..\BZRModInterop\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <ForcedIncludeFiles>openshim_env_config.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
       <EnableEnhancedInstructionSet>NoExtensions</EnableEnhancedInstructionSet>
     </ClCompile>
@@ -97,7 +97,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)third_party\ogre-1.10.0-bzr;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\OgreMain\include;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\Components\Overlay\include;$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)third_party;$(ProjectDir)..\BZRModInterop\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <ForcedIncludeFiles>openshim_env_config.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
       <EnableEnhancedInstructionSet>NoExtensions</EnableEnhancedInstructionSet>
     </ClCompile>
@@ -718,6 +718,7 @@
     <ClInclude Include="src\patches\bzr_hooks_internal.h" />
     <ClInclude Include="include\engine_globals.h" />
     <ClInclude Include="include\iat_patch.h" />
+    <ClInclude Include="include\shared_ucrt.h" />
     <ClInclude Include="include\lua_formation_fix.h" />
     <ClInclude Include="include\lua_api_fixes.h" />
     <ClInclude Include="include\lua_api_fixes_install.h" />
