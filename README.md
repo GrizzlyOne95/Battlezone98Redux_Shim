@@ -20,7 +20,7 @@ An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.
    - **Uninstall:** restore the game files saved in `openshim\stock-backup\`, then remove OpenShim's DLLs and the `openshim\` folder; keep `openshim\openshim.ini`, player data and logs by default. By hand: delete `winmm.dll`, `bzloader.dll`, `plugins\openshim.dll`, `openshim\` and `logs\` (optionally copy `openshim\stock-backup\*` back to the game folder first). An unchecked cleanup option can also remove OpenShim settings, logs, dumps, and uploader data.
 3. Close the game before any of these actions. Start Redux normally afterward; no Windows launch option is needed.
 
-OpenShim 1.0.0.91 and newer need no Visual C++ redistributable. Version 1.0.0.90 and older, and Campaign Reimagined's companion DLLs, still need the x86 [Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe).
+OpenShim 1.0.0.91 and newer need no Visual C++ redistributable. Version 1.0.0.90 and older, and Extra Utilities (EXU) 1.3.5 and older, still need the x86 [Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe).
 
 **Note:** Normal Install/Update can replace `net.ini` after backing up the old file; Repair preserves an existing one. The full cleanup option removes current-user OpenShim data shared across installations, but retains shared `net.ini`, `BZLogger.txt`, and unrelated mods.
 

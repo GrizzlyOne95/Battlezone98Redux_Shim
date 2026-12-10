@@ -28,6 +28,7 @@ Native `winmm.dll` shim for Battlezone 98 Redux. This repository owns low-level 
 - Before writing a naked `__asm` hook or thunk at a game address, grep the sibling ExtraUtilities repo (`%USERPROFILE%\Documents\GIT\ExtraUtilities`) for the same address; it may already have a verified contract (example: EXU `TurboGateThunk.h` for 0x00601C92).
 - Write the entry contract in a comment, verified against the bytes before the site: which registers and stack slots hold what. Never assume eax/ecx hold the object; a preceding call leaves them as garbage.
 - Run the stolen instructions first, and check that nothing branches into the overwritten range.
+- Shipped native binaries link the VC++ runtime statically (`/MT`, Debug `/MTd`), so players never need a redistributable. `scripts/Test-PackageShape.ps1` checks the projects and the built DLLs; add each new shipped binary to it. Never pass CRT objects (`FILE*`, `std::` types, memory one side frees) between our DLLs.
 - System DLLs such as `ws2_32.dll` and `gdiplus.dll` remain delay-loaded.
 - Preserve ownership and lifetime boundaries. Consult the relevant architecture document for the subsystem rather than loading unrelated historical research.
 - For Steam/GOG executable comparisons, allow SteamStub/runtime bytes to settle before declaring a mismatch. GOG remains valid for static reverse engineering unless concrete divergence is found.
@@ -42,6 +43,7 @@ Native `winmm.dll` shim for Battlezone 98 Redux. This repository owns low-level 
 - `origin/main` is not always the newest code: open integration PRs and other agents' branches can hold days of work it lacks. Before cutting a branch, run `gh pr list --state open` and `git log --all --since="3 weeks ago" --oneline -- <files you will touch>`. If an open PR or recent branch changes those files, base on it as a stacked PR or ask the user; otherwise branch from `origin/main`. Tell the user which base you chose and why.
 - Never leave pushed work invisible. A workstream ends with a PR (draft is fine), or a line in the handoff or final report naming the branch and why it has no PR. Abandoned experiments are deleted or labelled as such, not left looking like pending work.
 - Start with the smallest implementation and targeted checks. Expand validation only when the change, a failure, or a release gate requires it. A green build does not replace the task-specific pre-build checks listed in `Docs/AGENT_PATCH_WORKFLOW.md`.
+- Before asking to merge a risky native change (hooks, D3D state, memory, threads, shutdown, multiplayer), get an independent review from an agent that sees only the diff and the touched files.
 - Stage only task-owned files. Never blanket-stage, clean, restore, or overwrite unrelated changes. Do not rewrite shared history or force-push unless explicitly requested.
 - Agents may commit and push coherent task-owned checkpoints. PR merges, releases/tags, Workshop publication, and public deployment require explicit user instruction.
 - Do not commit secrets, credentials, transient build/runtime output, crash dumps, or scratch reverse-engineering artifacts.
@@ -49,6 +51,7 @@ Native `winmm.dll` shim for Battlezone 98 Redux. This repository owns low-level 
 ## Policy decisions
 
 - New gameplay options ship off by default; the player opts in.
+- Never overwrite a player's existing config values in an update, installer or migration; only the defaults of absent keys may change.
 - Balance-changing features run in a network game only when the mission script opts in (an SDK/EXU call), or when the host sets `[Multiplayer] LiftGatesWhenAllOpenShim = 1` and the version handshake reports every peer on the same OpenShim build (`MpGateLiftActive()`, host-authoritative so all peers agree). No other ini setting enables them there. Without either, they stay gated to single player via `IsSinglePlayerSession()`.
   Exception: the MP match modifiers (scrap/damage, `Docs/MP_MATCH_MODIFIERS.md`) are multiplayer-only by design; the host's explicit pick (lobby button or `[Network]` ini) is their opt-in, applied only when every peer confirms the same active values through the handshake, never via `MpGateLiftActive()`.
 - Campaign Reimagined does not force OpenShim options from Lua; the ini owns them. Exception: gameplay fixes that are gated in multiplayer expose a mission opt-in (e.g. `exu.AllowAiStrandedCredit`), and CR's shared co-op code turns them on globally, because CR always ships OpenShim. Once a mission opts in, the network game ignores the per-player ini value so peers stay in step.
