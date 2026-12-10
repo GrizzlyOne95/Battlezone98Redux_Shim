@@ -614,7 +614,7 @@ namespace BZROpenShim
         // ---- CRT handlers -------------------------------------------------
         // Each is set in the game's msvcr120.dll (resolved by name, so a
         // missing export just skips it), in openshim.dll's own static CRT, and
-        // in the shared ucrtbase.dll that EXU and other companion DLLs use.
+        // in the shared ucrtbase.dll that /MD companion DLLs (EXU up to 1.3.5) use.
         // winmm.dll and bzloader.dll have their own static CRTs, not covered.
 
         using FnPurecall = void(__cdecl*)();
