@@ -1,7 +1,9 @@
 #pragma once
 
-// Opt-in XInput controller navigation for shell, pause, lobby, and OpenShim
-// native UI screens (#1229). Off by default ([Controls] ControllerUi = 0).
+// Opt-in XInput controller support (#1229): phase 1 navigates shell, pause,
+// lobby, and OpenShim native UI screens; phase 2 drives the vehicle in
+// mission. Both off by default ([General] ControllerUi = 0,
+// ControllerMission = 0).
 
 namespace BZROpenShim
 {
