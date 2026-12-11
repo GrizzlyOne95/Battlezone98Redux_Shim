@@ -435,6 +435,11 @@ static FnOgreEntityGetSkeletonPtr g_OgreFn_EntityGetSkeleton = nullptr;
 static FnOgreEntityGetNumBoneMatrices g_OgreFn_EntityGetNumBoneMatrices = nullptr;
 static FnOgreRootGetSingletonPtr g_OgreFn_RootGetSingletonPtr = nullptr;
 static FnOgreRootGetNextFrameNumber g_OgreFn_RootGetNextFrameNumber = nullptr;
+using FnAnimLodEntityBoolQuery = bool(__thiscall*)(void*);
+using FnAnimLodEntityIntQuery = int(__thiscall*)(const void*);
+static FnAnimLodEntityBoolQuery g_OgreFn_EntityIsHardwareAnimationEnabled = nullptr;
+static FnOgreEntityHasSkeleton g_OgreFn_EntityHasVertexAnimation = nullptr;
+static FnAnimLodEntityIntQuery g_OgreFn_EntityGetSoftwareAnimationRequests = nullptr;
 static FnObj76SyncNode g_Fn_Obj76SyncNodeOriginal = nullptr;
 static FnOgrePrepareShadowTextures g_OgreFn_PrepareShadowTexturesOriginal = nullptr;
 static FnOgrePssmGetShadowCamera g_OgreFn_PssmGetShadowCameraOriginal = nullptr;
@@ -465,7 +470,9 @@ static InlineDetour32 g_PrepareShadowTexturesDetour{};
 static InlineDetour32 g_PssmGetShadowCameraDetour{};
 static InlineDetour32 g_RenderTargetUpdateDetour{};
 static bool g_CulledBoneSyncActive = false;
-static thread_local bool t_EntityAnimLodSkip = false;
+// The one Entity whose updateAnimation may be skipped while the original
+// processVisibleObject runs (child entities rendered from inside it still update).
+static thread_local void* t_EntityAnimLodSkip = nullptr;
 static thread_local bool t_InPrepareShadowTextures = false;
 static thread_local bool t_SkipNextShadowTargetUpdate = false;
 static openshim::animlod::Tracker<1024> g_AnimLodTracker{};
@@ -1235,12 +1242,72 @@ static openshim::fogcull::Decision DecideFxFogDistanceCull(
     }
 }
 
+// Ogre::Entity fields AnimationRateLod reads and writes (GOG OgreMain.dll; each
+// offset is proved at install from Entity::updateAnimation's own instructions,
+// see AnimationRateLodLayoutMatches).
+constexpr uint32_t kEntityBoneWorldMatricesOffset = 0x158u;  // Matrix4*
+constexpr uint32_t kEntityBoneMatricesOffset = 0x15Cu;       // Matrix4*
+constexpr uint32_t kEntityNumBoneMatricesOffset = 0x160u;    // unsigned short
+constexpr uint32_t kEntityCurrentHwAnimOffset = 0x180u;      // bool
+constexpr uint32_t kEntityLastParentXformOffset = 0x1C4u;    // Matrix4
+constexpr uint32_t kEntityChildObjectCountOffset = 0x20Cu;   // map size
+constexpr uint32_t kMovableParentFullTransformSlot = 0xB4u;  // vtable byte offset
+
+template <typename T>
+static T& EntityField(void* entity, uint32_t offset)
+{
+    return *reinterpret_cast<T*>(static_cast<uint8_t*>(entity) + offset);
+}
+
+// True when Entity::updateAnimation (protected core) at `body` reads the
+// fields above at the expected instruction offsets. Opcode and displacement
+// are assembled separately so byte scanners do not mistake them for engine
+// address literals.
+static bool AnimationRateLodLayoutMatches(const uint8_t* body)
+{
+    struct Probe
+    {
+        uint32_t at;
+        uint8_t opcode[4];
+        uint32_t opcodeLength;
+        uint32_t displacement;
+    };
+    static const Probe kProbes[] = {
+        { 0x042u, { 0x80, 0xBB }, 2u, kEntityCurrentHwAnimOffset },          // cmp byte [ebx+disp], 0
+        { 0x468u, { 0x83, 0xBB }, 2u, kEntityChildObjectCountOffset },       // cmp dword [ebx+disp], 0
+        { 0x4CFu, { 0xFF, 0x90 }, 2u, kMovableParentFullTransformSlot },     // call [eax+disp]
+        { 0x4DFu, { 0xF3, 0x0F, 0x7F, 0x83 }, 4u, kEntityLastParentXformOffset }, // movdqu [ebx+disp], xmm0
+        { 0x5A4u, { 0x0F, 0xB7, 0x83 }, 3u, kEntityNumBoneMatricesOffset },  // movzx eax, word [ebx+disp]
+        { 0x5B2u, { 0xFF, 0xB3 }, 2u, kEntityBoneWorldMatricesOffset },      // push [ebx+disp]
+        { 0x5B8u, { 0x8D, 0x83 }, 2u, kEntityLastParentXformOffset },        // lea eax, [ebx+disp]
+        { 0x5BEu, { 0xFF, 0xB3 }, 2u, kEntityBoneMatricesOffset },           // push [ebx+disp]
+    };
+    __try
+    {
+        for (const Probe& probe : kProbes)
+        {
+            uint8_t expected[8] = {};
+            std::memcpy(expected, probe.opcode, probe.opcodeLength);
+            std::memcpy(expected + probe.opcodeLength, &probe.displacement, sizeof(uint32_t));
+            if (std::memcmp(body + probe.at, expected, probe.opcodeLength + sizeof(uint32_t)) != 0)
+                return false;
+        }
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 static bool DecideAnimationRateLodSkip(
-    void* entity, void* camera, bool hasCachedDepth, float cachedNearestDepth)
+    void* entity, void* camera, bool shadowPass, bool hasCachedDepth, float cachedNearestDepth)
 {
     __try
     {
         if (!g_OgreFn_EntityHasSkeleton || !g_OgreFn_EntityGetNumBoneMatrices ||
+            !g_OgreFn_EntityIsHardwareAnimationEnabled || !g_OgreFn_EntityHasVertexAnimation ||
+            !g_OgreFn_EntityGetSoftwareAnimationRequests ||
             !g_OgreFn_RootGetSingletonPtr || !g_OgreFn_RootGetNextFrameNumber)
         {
             return false;
@@ -1249,12 +1316,32 @@ static bool DecideAnimationRateLodSkip(
             return false;
         if (g_OgreFn_EntityGetNumBoneMatrices(entity) == 0)
             return false;
+        // Hardware skinning only (GpuSkinning). Software-skinned entities
+        // blend into per-frame temp buffers that Ogre recycles at frame end, so
+        // a skipped frame could draw another entity's vertices. The last update
+        // must also have run the hardware path (bone world matrices allocated),
+        // and child objects on bones need the full update to follow.
+        if (!g_OgreFn_EntityIsHardwareAnimationEnabled(entity) ||
+            g_OgreFn_EntityHasVertexAnimation(entity) ||
+            g_OgreFn_EntityGetSoftwareAnimationRequests(entity) != 0 ||
+            !EntityField<bool>(entity, kEntityCurrentHwAnimOffset) ||
+            !EntityField<void*>(entity, kEntityBoneWorldMatricesOffset) ||
+            !EntityField<void*>(entity, kEntityBoneMatricesOffset) ||
+            EntityField<uint32_t>(entity, kEntityChildObjectCountOffset) != 0)
+        {
+            return false;
+        }
 
         void* const root = g_OgreFn_RootGetSingletonPtr();
         if (!root)
             return false;
         const uint32_t frameIndex =
             static_cast<uint32_t>(g_OgreFn_RootGetNextFrameNumber(root));
+        if (shadowPass)
+        {
+            return g_AnimLodTracker.ShouldSkipUpdateAtLastDepth(
+                reinterpret_cast<uintptr_t>(entity), frameIndex);
+        }
 
         float nearestDepth = cachedNearestDepth;
         if (!hasCachedDepth)
@@ -1286,12 +1373,58 @@ static bool DecideAnimationRateLodSkip(
     }
 }
 
+// The part of Entity::updateAnimation that a skipped frame still needs.
+// Under hardware skinning every vertex is placed by mBoneWorldMatrices
+// (parent full transform * cached bone matrix), so a moving unit would
+// render at last update's position. Recompute them from the current node
+// transform; only the bone pose itself (cacheBoneMatrices) stays cached.
+static void RefreshSkippedEntityBoneWorldMatrices(void* entity)
+{
+    using FnGetParentFull = const float*(__thiscall*)(const void*);
+    void** const vtable = *static_cast<void***>(entity);
+    const auto getParentFull = reinterpret_cast<FnGetParentFull>(
+        vtable[kMovableParentFullTransformSlot / sizeof(void*)]);
+    const float* const parent = getParentFull(entity);
+    float* const world = EntityField<float*>(entity, kEntityBoneWorldMatricesOffset);
+    const float* const bones = EntityField<const float*>(entity, kEntityBoneMatricesOffset);
+    const unsigned count = EntityField<unsigned short>(entity, kEntityNumBoneMatricesOffset);
+    if (!parent || !world || !bones)
+        return;
+    std::memcpy(&EntityField<float>(entity, kEntityLastParentXformOffset), parent, 16 * sizeof(float));
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const float* const b = bones + i * 16u;
+        float* const out = world + i * 16u;
+        for (int r = 0; r < 3; ++r)
+        {
+            const float* const p = parent + r * 4;
+            for (int c = 0; c < 4; ++c)
+            {
+                out[r * 4 + c] = p[0] * b[c] + p[1] * b[4 + c] + p[2] * b[8 + c] +
+                    (c == 3 ? p[3] : 0.0f);
+            }
+        }
+        out[12] = 0.0f;
+        out[13] = 0.0f;
+        out[14] = 0.0f;
+        out[15] = 1.0f;
+    }
+}
+
 static void __fastcall EntityUpdateAnimationHook(void* entity, void* /*unusedEdx*/)
 {
-    if (t_EntityAnimLodSkip)
+    if (entity && entity == t_EntityAnimLodSkip)
     {
-        ++g_AnimLodSkipped;
-        return;
+        __try
+        {
+            RefreshSkippedEntityBoneWorldMatrices(entity);
+            ++g_AnimLodSkipped;
+            return;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            // Fall through to a full update.
+        }
     }
     if (g_OgreFn_EntityUpdateAnimationOriginal)
         g_OgreFn_EntityUpdateAnimationOriginal(entity);
@@ -2686,22 +2819,24 @@ static void __fastcall ProcessVisibleObjectHook(
         NoteEntitySkeletonVisibility(movableObject, !cull);
     }
 
-    // Distance-based animation update-rate LOD: for visible, non-shadow
-    // skeletal entities, throttle Entity::_updateAnimation on distant frames
-    // so cached bone matrices are reused.
+    // Distance-based animation update-rate LOD: for visible hardware-skinned
+    // entities, throttle Entity::updateAnimation on distant frames so cached
+    // bone matrices are reused. Shadow-caster passes run first in a frame and
+    // would otherwise do the full update, so they use the depth the main pass
+    // last recorded for the entity.
     const bool skipAnim =
-        g_AnimationRateLodActive && !cull && !onlyShadowCasters &&
+        g_AnimationRateLodActive && !cull &&
         movableObject && camera && isEntity() &&
         DecideAnimationRateLodSkip(
-            movableObject, camera, hasCachedNearestDepth, cachedNearestDepth);
+            movableObject, camera, onlyShadowCasters, hasCachedNearestDepth, cachedNearestDepth);
 
     // The original always runs, so _notifyCurrentCamera and the visibleBounds
     // bookkeeping that feeds PSSM cascade fitting are unchanged. Only
     // Entity::_updateRenderQueue is suppressed, and only for this object.
     const bool previous = t_EntityFrustumCullSuppress;
-    const bool previousAnimSkip = t_EntityAnimLodSkip;
+    void* const previousAnimSkip = t_EntityAnimLodSkip;
     t_EntityFrustumCullSuppress = cull;
-    t_EntityAnimLodSkip = skipAnim;
+    t_EntityAnimLodSkip = skipAnim ? movableObject : nullptr;
     const int previousPoolKind = t_PoolCensusTraversalKind;
     if (g_PoolSubmitCensusEnabled && movableObject)
     {
@@ -3139,12 +3274,20 @@ void InstallEntityFrustumCullingIfEnabled()
 
     assignOriginals();
 
-    // Optional AnimationRateLod detour on Entity::_updateAnimation (fails
-    // closed independently if OgreMain.dll prologue doesn't match).
+    // Optional AnimationRateLod detour on Entity::updateAnimation, the
+    // protected core that Entity::_updateRenderQueue calls directly (the public
+    // _updateAnimation wrapper is never on the render path). Fails closed
+    // independently if OgreMain.dll's prologue or field layout doesn't match.
     if (g_AnimationRateLodEnabled)
     {
         void* const entityUpdateAnimBody =
-            ResolveOgreExportBody("?_updateAnimation@Entity@Ogre@@QAEXXZ");
+            ResolveOgreExportBody("?updateAnimation@Entity@Ogre@@IAEXXZ");
+        g_OgreFn_EntityIsHardwareAnimationEnabled = reinterpret_cast<FnAnimLodEntityBoolQuery>(
+            ResolveOgreExportBody("?isHardwareAnimationEnabled@Entity@Ogre@@QAE_NXZ"));
+        g_OgreFn_EntityHasVertexAnimation = reinterpret_cast<FnOgreEntityHasSkeleton>(
+            ResolveOgreExportBody("?hasVertexAnimation@Entity@Ogre@@QBE_NXZ"));
+        g_OgreFn_EntityGetSoftwareAnimationRequests = reinterpret_cast<FnAnimLodEntityIntQuery>(
+            ResolveOgreExportBody("?getSoftwareAnimationRequests@Entity@Ogre@@QBEHXZ"));
         g_OgreFn_EntityHasSkeleton = reinterpret_cast<FnOgreEntityHasSkeleton>(
             ResolveOgreExportBody("?hasSkeleton@Entity@Ogre@@QBE_NXZ"));
         g_OgreFn_EntityGetNumBoneMatrices = reinterpret_cast<FnOgreEntityGetNumBoneMatrices>(
@@ -3158,25 +3301,24 @@ void InstallEntityFrustumCullingIfEnabled()
             g_OgreFn_CameraGetViewMatrix = reinterpret_cast<FnOgreCameraGetViewMatrix>(
                 ResolveOgreExportBody("?getViewMatrix@Camera@Ogre@@QBEABVMatrix4@2@_N@Z"));
         }
-        // push esi; mov esi,ecx; cmp dword ptr [esi+0x1BC], 0 -- 10 bytes
-        // Assembled from opcode + struct offset so byte-array scanners do not
-        // mistake [83 BE BC 01] for an engine address literal.
-        uint8_t expectedEntityUpdateAnim[10] = { 0x56, 0x8B, 0xF1, 0x83, 0xBE };
-        const uint32_t kEntitySkeletonInstanceOffset = 0x01BCu;
-        std::memcpy(expectedEntityUpdateAnim + 5, &kEntitySkeletonInstanceOffset, sizeof(uint32_t));
-        expectedEntityUpdateAnim[9] = 0x00;
+        // push ebp; mov ebp,esp; sub esp,424h -- 9 bytes
+        static const uint8_t expectedEntityUpdateAnim[9] =
+            { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x24, 0x04, 0x00, 0x00 };
         // When the Ogre profiler already detoured the entry, its trampoline
-        // starts with the same 10 original bytes: detour that instead, so a
+        // starts with the same 9 original bytes: detour that instead, so a
         // profiled run chains profiler -> AnimationRateLod -> original and
         // measures what players get. The expected bytes still guard it.
         void* animDetourTarget = entityUpdateAnimBody;
-        if (void* const profilerTrampoline = OgreAnimationProfilerUpdateAnimationTrampoline())
+        if (void* const profilerTrampoline = OgreAnimationProfilerUpdateAnimationCoreTrampoline())
         {
             animDetourTarget = profilerTrampoline;
             LogShimA(LogLevel::Info, "frustumcull",
-                     "[FRUSTUMCULL] AnimationRateLod chains behind the Ogre profiler's _updateAnimation detour");
+                     "[FRUSTUMCULL] AnimationRateLod chains behind the Ogre profiler's updateAnimation detour");
         }
         if (animDetourTarget && g_OgreFn_EntityHasSkeleton &&
+            g_OgreFn_EntityIsHardwareAnimationEnabled && g_OgreFn_EntityHasVertexAnimation &&
+            g_OgreFn_EntityGetSoftwareAnimationRequests &&
+            AnimationRateLodLayoutMatches(static_cast<const uint8_t*>(entityUpdateAnimBody)) &&
             g_OgreFn_EntityGetNumBoneMatrices && g_OgreFn_RootGetSingletonPtr &&
             g_OgreFn_RootGetNextFrameNumber && g_OgreFn_CameraGetViewMatrix &&
             InstallInlineDetour32(
@@ -3194,7 +3336,7 @@ void InstallEntityFrustumCullingIfEnabled()
         else
         {
             LogShimA(LogLevel::Warn, "frustumcull",
-                     "[FRUSTUMCULL] AnimationRateLod stood down (Entity::_updateAnimation guard/export miss)");
+                     "[FRUSTUMCULL] AnimationRateLod stood down (Entity::updateAnimation guard/layout/export miss)");
         }
 
         // Optional culled-entity bone-pose sync throttling on Obj76::SyncNode

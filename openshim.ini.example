@@ -1204,7 +1204,9 @@ FogDistanceCull = 0
 ; and bone hierarchy matrices on the CPU for every visible animated entity.
 ; When enabled, distant visible entities update their skeleton every 2nd frame
 ; past 80 m and every 4th frame past 150 m, reusing cached bone matrices in
-; between (first frame always updates). See include/animation_rate_lod.h.
+; between (first frame always updates). Only hardware-skinned entities are
+; throttled, so it needs [Experimental] GpuSkinning = 1; positions stay per-frame.
+; See include/animation_rate_lod.h.
 ; Accepted: boolean. Default: OFF.
 ; Env alias: OPENSHIM_ENABLE_ANIMATION_RATE_LOD
 AnimationRateLod = 0
