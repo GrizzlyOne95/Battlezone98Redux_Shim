@@ -3138,6 +3138,7 @@ namespace BZROpenShim
         constexpr size_t kShimPseudoRowDebrisGibs = kShimSettingsRegistryCount + 17;
         constexpr size_t kShimPseudoRowRanges = kShimSettingsRegistryCount + 18;
         constexpr size_t kShimPseudoRowLobby = kShimSettingsRegistryCount + 19;
+        constexpr size_t kShimPseudoRowController = kShimSettingsRegistryCount + 20;
         constexpr size_t kShimNoRow = static_cast<size_t>(-1);
         // Stock cUI_OptionsInput (key bindings), as the stock Input button uses.
         constexpr uint32_t kStockOptionsInputScreenId = 0x15;
@@ -3148,7 +3149,7 @@ namespace BZROpenShim
         constexpr size_t kShimSettingsCategoryCount =
             sizeof(kShimSettingsCategories) / sizeof(kShimSettingsCategories[0]);
         // The nine hub categories come first; every subpage after them is reached from a link row.
-        constexpr size_t kShimSubpageCount = 16;
+        constexpr size_t kShimSubpageCount = 17;
         constexpr size_t kShimHubCategoryCount = kShimSettingsCategoryCount - kShimSubpageCount;
         constexpr size_t kShimReticleCategory = kShimHubCategoryCount + 0;
         constexpr size_t kShimPaletteCategory = kShimHubCategoryCount + 1;
@@ -3166,6 +3167,7 @@ namespace BZROpenShim
         constexpr size_t kShimDebrisGibsCategory = kShimHubCategoryCount + 13;
         constexpr size_t kShimRangesCategory = kShimHubCategoryCount + 14;
         constexpr size_t kShimLobbyCategory = kShimHubCategoryCount + 15;
+        constexpr size_t kShimControllerCategory = kShimHubCategoryCount + 16;
         static_assert(kShimHubCategoryCount == 9, "the hub is a 3x3 grid of nine tiles");
         // Category screen ids are kOptionsCategoryScreenIdBase + index, and src/engine/shell_screens.cpp
         // only treats kOptionsCategoryScreenIdCount consecutive ids as category screens.
@@ -3312,6 +3314,8 @@ namespace BZROpenShim
                 return kShimPseudoRowRanges;
             if (std::strcmp(label, kShimRowLobby) == 0)
                 return kShimPseudoRowLobby;
+            if (std::strcmp(label, kShimRowController) == 0)
+                return kShimPseudoRowController;
             for (size_t index = 0; index < kShimSettingsRegistryCount; ++index)
             {
                 if (std::strcmp(g_ShimSettingsRegistry[index].label, label) == 0)
@@ -3583,7 +3587,8 @@ namespace BZROpenShim
             if (row == kShimPseudoRowReticle || row == kShimPseudoRowPalette || row == kShimPseudoRowDamage || row == kShimPseudoRowFading || row == kShimPseudoRowMeters || row == kShimPseudoRowRadar || row == kShimPseudoRowMenuTheme || row == kShimPseudoRowEffects || row == kShimPseudoRowBans ||
                 row == kShimPseudoRowRtsCommands || row == kShimPseudoRowRtsOverlays || row == kShimPseudoRowExperimental ||
                 row == kShimPseudoRowPerformance || row == kShimPseudoRowAiBehavior || row == kShimPseudoRowScreenFx ||
-                row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby)
+                row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby ||
+                row == kShimPseudoRowController)
                 return ShimText("openshim_ui:value_open", "Open");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (ShimSettingUnavailableReason(setting))
@@ -3678,6 +3683,8 @@ namespace BZROpenShim
                 return ShimPseudoRowLabel(kShimRowRanges);
             if (row == kShimPseudoRowLobby)
                 return ShimPseudoRowLabel(kShimRowLobby);
+            if (row == kShimPseudoRowController)
+                return ShimPseudoRowLabel(kShimRowController);
             return ShimSettingLabel(g_ShimSettingsRegistry[row]);
         }
 
@@ -3723,6 +3730,8 @@ namespace BZROpenShim
                 return ShimText("openshim_ui:row:Ranges:desc", "Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.");
             if (row == kShimPseudoRowLobby)
                 return ShimText("openshim_ui:row:Lobby:desc", "Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.");
+            if (row == kShimPseudoRowController)
+                return ShimText("openshim_ui:row:Controller:desc", "Gamepad in-mission driving/fighting and menu-cursor speed, deadzone and D-pad focus tuning.");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (const char* reason = ShimSettingUnavailableReason(setting))
                 return reason;
@@ -4069,6 +4078,12 @@ namespace BZROpenShim
             {
                 DisarmShimSettingsAction();
                 Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimLobbyCategory));
+                return;
+            }
+            if (row == kShimPseudoRowController)
+            {
+                DisarmShimSettingsAction();
+                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimControllerCategory));
                 return;
             }
             if (row == kShimPseudoRowRtsCommands)

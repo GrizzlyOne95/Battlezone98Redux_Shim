@@ -69,12 +69,24 @@ namespace BZROpenShim::UiController
         uint8_t rightTrigger = 0;
     };
 
+    // Coarse cUI class flavour for widget-specific D-pad/Y behaviour.
+    // Collected by the runtime from the live vtable; Other covers buttons
+    // and anything not classified.
+    enum class WidgetKind : uint8_t
+    {
+        Other = 0,
+        Slider,
+        Editbox,
+        ComboBox,
+    };
+
     struct WidgetRect
     {
         float x = 0.0f;
         float y = 0.0f;
         float w = 0.0f;
         float h = 0.0f;
+        WidgetKind kind = WidgetKind::Other;
 
         float CenterX() const noexcept { return x + w * 0.5f; }
         float CenterY() const noexcept { return y + h * 0.5f; }
@@ -103,6 +115,8 @@ namespace BZROpenShim::UiController
         bool pagePrevPressed = false;
         bool pageNextPressed = false;
         bool filterPressed = false;
+        // View/Back button edge: toggles the on-screen button legend.
+        bool backPressed = false;
 
         int wheelDelta = 0;
         InputSource activeSource = InputSource::MouseKeyboard;
@@ -287,6 +301,59 @@ namespace BZROpenShim::UiController
             }
         }
         return bestIdx;
+    }
+
+    // Nearest widget of `kind` to (px, py): a containing widget wins,
+    // otherwise the closest center. Returns -1 when none of that kind exist.
+    inline int FindNearestOfKind(const WidgetRect* widgets, size_t count,
+                                 float px, float py, WidgetKind kind) noexcept
+    {
+        if (!widgets || count == 0)
+            return -1;
+        int containing = -1;
+        float containingArea = 1e30f;
+        int nearest = -1;
+        float nearestDistSq = 1e30f;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const WidgetRect& r = widgets[i];
+            if (r.kind != kind)
+                continue;
+            if (r.Contains(px, py))
+            {
+                const float area = r.w * r.h;
+                if (area < containingArea)
+                {
+                    containingArea = area;
+                    containing = static_cast<int>(i);
+                }
+            }
+            const float dx = r.CenterX() - px;
+            const float dy = r.CenterY() - py;
+            const float distSq = dx * dx + dy * dy;
+            if (distSq < nearestDistSq)
+            {
+                nearestDistSq = distSq;
+                nearest = static_cast<int>(i);
+            }
+        }
+        return containing >= 0 ? containing : nearest;
+    }
+
+    // Slider adjustment step: D-pad Left/Right on the slider under the cursor
+    // slides the (synthetic) click point along the track by 1/8 of its width
+    // instead of moving focus. The runtime posts a down/move/up pulse at the
+    // returned point, which is how the stock cUI_Slider takes a new value.
+    inline void SliderStepPoint(const WidgetRect& slider, float cursorX,
+                                Direction dir, float& outX, float& outY) noexcept
+    {
+        const float step = slider.w / 8.0f;
+        float nx = cursorX + (dir == Direction::Right ? step : -step);
+        const float lo = slider.x + step * 0.5f;
+        const float hi = slider.x + slider.w - step * 0.5f;
+        nx = hi >= lo ? std::clamp(nx, lo, hi) : slider.CenterX();
+        outX = nx;
+        outY = slider.CenterY();
     }
 
     class ButtonRepeater
@@ -481,6 +548,11 @@ namespace BZROpenShim::UiController
                 out.filterPressed = true;
                 activeSource_ = InputSource::Controller;
             }
+            if (pressed & kBtnBack)
+            {
+                out.backPressed = true;
+                activeSource_ = InputSource::Controller;
+            }
 
             // 4. Right stick Y -> smooth wheel scroll; LT/RT -> fast scroll (3 notches).
             float rx = 0.0f;
@@ -527,6 +599,14 @@ namespace BZROpenShim::UiController
             cursorX_ = x;
             cursorY_ = y;
             cursorInitialized_ = true;
+        }
+
+        // Seed the edge detector with the buttons held *right now*, so a
+        // button held across a context switch (e.g. Start held while Esc
+        // opens pause) does not re-fire as a fresh press on re-entry.
+        void SeedPrevButtons(uint16_t buttons) noexcept
+        {
+            prevButtons_ = buttons;
         }
 
         InputSource ActiveSource() const noexcept { return activeSource_; }
