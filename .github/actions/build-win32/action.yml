@@ -174,7 +174,7 @@ runs:
     #
     # The tag is the promise; the binaries have to keep it. v1.0.0.31 shipped
     # binaries reporting 1.0.0.30 because the tag moved for a workflow-only
-    # fix and version.rc did not. On a v<a.b.c.d> tag the expected version is
+    # fix and version.rc did not. On a v<a.b.c.d> (or v<a.b.c.d>-test) tag the expected version is
     # derived from the tag and checked against both the string and numeric
     # version fields plus each module's self-identification. Pull requests,
     # main and release dry runs have no version tag, so the version assertion
@@ -187,7 +187,7 @@ runs:
         OPENSHIM_REF_TYPE: ${{ github.ref_type }}
       run: |
         $ref = $env:OPENSHIM_REF_NAME
-        if ($env:OPENSHIM_REF_TYPE -eq 'tag' -and $ref -match '^v(\d+\.\d+\.\d+\.\d+)$') {
+        if ($env:OPENSHIM_REF_TYPE -eq 'tag' -and $ref -match '^v(\d+\.\d+\.\d+\.\d+)(-test)?$') {
           $expected = $Matches[1]
           Write-Host "tag $ref requires binary version $expected"
           ./scripts/Test-PackageShape.ps1 -Root . -Layout Build -ExpectedVersion $expected
