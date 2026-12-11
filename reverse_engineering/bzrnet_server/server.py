@@ -22,6 +22,8 @@ from typing import Any
 
 import websockets
 
+import community_games
+
 
 LOG = logging.getLogger("bzrnet_server")
 
@@ -568,11 +570,40 @@ class EndpointProbeProtocol(asyncio.DatagramProtocol):
             self.transport.sendto(response, address)
 
 
+GAMES_PATHS = frozenset({"/games", "/games.json"})
+
+
+def games_http_response(
+    state: ProtocolState, path: str, community: str
+) -> tuple[int, list[tuple[str, str]], bytes] | None:
+    """The read-only /games answer for a plain HTTP GET, or None to go on to the WebSocket upgrade."""
+    if path.split("?", 1)[0] not in GAMES_PATHS:
+        return None
+    doc = community_games.document(community_games.redux_entries(state.lobby_list(), community))
+    body = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    headers = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Cache-Control", "no-store"),
+        ("Access-Control-Allow-Origin", "*"),
+        ("Content-Length", str(len(body))),
+    ]
+    return 200, headers, body
+
+
 class WebSocketServer:
-    def __init__(self, server_name: str = "") -> None:
+    def __init__(self, server_name: str = "", serve_games: bool = False, community: str = "") -> None:
         self.state = ProtocolState(server_name)
         self.websockets: dict[str, Any] = {}
         self.next_connection = 1
+        self.serve_games = serve_games
+        self.community = community or "local"
+
+    async def process_request(self, path: str, request_headers: Any) -> Any:
+        # Off unless --serve-games: GET /games answers with the game list;
+        # every other path is the game's WebSocket upgrade, unchanged.
+        if not self.serve_games:
+            return None
+        return games_http_response(self.state, path, self.community)
 
     async def deliver(self, deliveries: list[Delivery]) -> None:
         for delivery in deliveries:
@@ -616,9 +647,14 @@ class WebSocketServer:
             await self.deliver(self.state.disconnect(connection))
 
 
-async def run(host: str, port: int, probe_port: int | None, server_name: str = "") -> None:
-    server = WebSocketServer(server_name)
+async def run(
+    host: str, port: int, probe_port: int | None, server_name: str = "",
+    serve_games: bool = False, community: str = "",
+) -> None:
+    server = WebSocketServer(server_name, serve_games, community)
     LOG.info("Listening on ws://%s:%d", host, port)
+    if serve_games:
+        LOG.info("Serving the game list on http://%s:%d/games", host, port)
     loop = asyncio.get_running_loop()
     probe_transport: asyncio.DatagramTransport | None = None
     if probe_port is not None:
@@ -631,7 +667,8 @@ async def run(host: str, port: int, probe_port: int | None, server_name: str = "
         # loads, and websockets' default 20 s ping timeout then drops a
         # launched game. The client sends its own pings.
         async with websockets.serve(
-            server.handler, host, port, max_size=2**20, ping_interval=None
+            server.handler, host, port, max_size=2**20, ping_interval=None,
+            process_request=server.process_request,
         ):
             await asyncio.Future()
     finally:
@@ -648,12 +685,19 @@ def main() -> None:
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--name", default=f"local server {socket.gethostname()}",
                         help="announced in lobby chat on join; empty to disable")
+    parser.add_argument("--serve-games", action="store_true",
+                        help="answer GET /games on the WebSocket port with the read-only game list (games.schema.json)")
+    parser.add_argument("--community", default="",
+                        help="community name in the game list (default: 'local')")
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s:%(name)s:%(message)s",
     )
-    asyncio.run(run(args.host, args.port, None if args.disable_probe else args.probe_port, args.name))
+    asyncio.run(run(
+        args.host, args.port, None if args.disable_probe else args.probe_port, args.name,
+        args.serve_games, args.community,
+    ))
 
 
 if __name__ == "__main__":
