@@ -23,6 +23,11 @@ int main()
     for (const auto value : { "\"bad", "bad\"", "bad\n", "\"a\"b\"" })
         Require(!Policy::Name(value), "malformed native name accepted");
     Require(Policy::Duration(" +1.25e-1 ") == 0.125f, "valid native duration rejected");
+    const auto sniperProfile = Policy::HardcodedPersonAnimationProfile("FireRecoilSniper");
+    Require(sniperProfile && sniperProfile->playbackRate == 0.5f &&
+        sniperProfile->completionLimit == 0.967f && sniperProfile->holdAtEnd,
+        "stock hardcoded sniper animation profile changed");
+    Require(!Policy::HardcodedPersonAnimationProfile("fireRecoil"), "unrelated person clip got the sniper profile");
     for (const auto value : { "", " ", "0", "-1", "NaN", "inf", "1seconds", "1,25", "1e999" })
         Require(!std::isfinite(Policy::Duration(value)), "malformed present duration inherited");
     const WP::FlashConfig parent{ "Parent.Sprite", 0.2f };

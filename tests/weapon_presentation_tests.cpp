@@ -665,6 +665,35 @@ namespace
         partial.InvalidateResources();
     }
 
+    void TestHardcodedAnimationEndpointHold()
+    {
+        FakeBackend backend;
+        WP::Runtime runtime;
+        Start(runtime, false, true);
+        auto request = Request();
+        request.animation = WP::AnimationBinding{"fireRecoilSniper", 0.033333f, 0.5f, true};
+        request.animation->completionLimit = 0.967f;
+        request.animation->holdAtEnd = true;
+        const auto token = Bind(runtime, request);
+        runtime.Fire(token, 1, WC::Identity());
+        runtime.SynchronizeVisuals(backend);
+        runtime.BeginSimulationStep(1, 1.934f);
+        runtime.SynchronizeVisuals(backend);
+        Require(backend.animationCalls.back().active, "hardcoded pilot clip restored at the Ogre resource endpoint");
+        Near(backend.animationCalls.back().time, 0.967f, "hardcoded completion limit was not used");
+        const auto endpointCalls = backend.animationCalls.size();
+        runtime.BeginSimulationStep(2, 0.25f);
+        runtime.SynchronizeVisuals(backend);
+        Require(backend.animationCalls.size() == endpointCalls, "held endpoint was rewritten every simulation step");
+        runtime.Fire(token, 2, WC::Identity());
+        runtime.SynchronizeVisuals(backend);
+        Near(backend.animationCalls.back().time, 0, "new sniper shot did not restart the held clip");
+        runtime.Release(token);
+        runtime.SynchronizeVisuals(backend);
+        Require(!backend.animationCalls.back().active, "released held endpoint was not restored");
+        runtime.InvalidateResources();
+    }
+
     void TestConfigurationAndIds()
     {
         const WP::FlashConfig parent = { "CaseSensitive/Flash", 0.07f };
@@ -1265,6 +1294,7 @@ int main()
     TestFlashRequiresCraftOffsetForVehicles();
     TestCockpitFlashOffset();
     TestAnimationRecoil();
+    TestHardcodedAnimationEndpointHold();
     TestConfigurationAndIds();
     TestBoundedMeshLookup();
     TestNodeWorldComposition();

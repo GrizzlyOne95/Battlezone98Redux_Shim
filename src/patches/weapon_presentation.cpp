@@ -24,7 +24,8 @@ namespace BZROpenShim::WeaponPresentation
             std::all_of(clip.begin(), clip.end(), [](unsigned char c) { return c >= 0x21 && c <= 0x7e; }) &&
             std::isfinite(length) && length > 0 && length <= 60 &&
             std::isfinite(playbackRate) && playbackRate > 0 && playbackRate <= 50 &&
-            std::isfinite(hold) && hold > 0 && hold <= 2;
+            std::isfinite(hold) && hold > 0 && hold <= 2 &&
+            std::isfinite(completionLimit) && completionLimit >= 0 && completionLimit <= 60;
     }
 
     bool MuzzleRenderConfig::Valid() const noexcept
@@ -442,6 +443,8 @@ namespace BZROpenShim::WeaponPresentation
                     it->second.config.cockpit != request.animation->cockpit ||
                     it->second.config.spin != request.animation->spin ||
                     it->second.config.hold != request.animation->hold ||
+                    it->second.config.completionLimit != request.animation->completionLimit ||
+                    it->second.config.holdAtEnd != request.animation->holdAtEnd ||
                     (it->second.references == 0 && it->second.presented)))
                 { impl_->weapons.erase(inserted.first); return std::nullopt; }
                 // Copy the key before incrementing references (allocation can throw).
@@ -636,13 +639,20 @@ namespace BZROpenShim::WeaponPresentation
                 // A new shot renews the hold without snapping the angular phase.
                 anim.active = anim.remainingHold > 0 || next < anim.config.length;
                 anim.time = anim.active ? static_cast<float>(std::fmod(next, anim.config.length)) : 0;
+                anim.dirty = true;
             }
             else
             {
-                anim.time = static_cast<float>(std::min<double>(anim.config.length, next));
-                anim.active = anim.time < anim.config.length;
+                const float completionLimit = anim.config.completionLimit > 0
+                    ? anim.config.completionLimit : anim.config.length;
+                if (anim.time < completionLimit)
+                {
+                    anim.time = static_cast<float>(std::min<double>(completionLimit, next));
+                    if (anim.time >= completionLimit && !anim.config.holdAtEnd)
+                        anim.active = false;
+                    anim.dirty = true;
+                }
             }
-            anim.dirty = true;
         }
         for (auto& entry : impl_->recoils)
         {
