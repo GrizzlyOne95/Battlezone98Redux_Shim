@@ -7,6 +7,7 @@
 #include "openshim_layout.h"
 #include "scene_mutation_drain.h"
 #include "shim_log.h"
+#include "skirmish_policy.h"
 
 #include <Windows.h>
 #include <cctype>
@@ -29,7 +30,9 @@
 //
 // Everything runs on the frame thread: object creation from the frameStarted
 // drain (RunDeferred), or the world render tick when no drain is installed.
-// Off unless [Skirmish] Enabled = 1; single player only.
+// [Skirmish] Enabled defaults to 1 (owner decision 2026-12-07); single player
+// only. The pure rules (clamps, alliances, second AI spawn, won/lost) are in
+// include/skirmish_policy.h.
 
 namespace BZROpenShim
 {
@@ -117,9 +120,10 @@ namespace BZROpenShim
                 // difficulty. CR's aiCore reads the same keys; here they scale
                 // the AI's start scrap.
                 int aiDifficulty = -1;
-                // [Skirmish] Ai2: a second AI team. off, ally (with the player)
-                // or enemy (allied with the first AI, against the player).
-                enum class Ai2 { Off, Ally, Enemy } ai2 = Ai2::Off;
+                // [Skirmish] Ai2: a second AI team. off, ally (with the player),
+                // enemy (allied with the first AI, against the player) or ffa
+                // (free-for-all: against the player and the first AI).
+                SkirmishPolicy::Ai2Mode ai2 = SkirmishPolicy::Ai2Mode::Off;
                 int ai2Team = 3;
                 char ai2Recycler[16] = "cvrecy";
                 int ai2Difficulty = -1;
@@ -246,10 +250,10 @@ namespace BZROpenShim
                 g_Config = {};
                 // On by default: it only ever acts offline (IsSinglePlayerNow).
                 g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 1, ini.c_str()) != 0;
-                const int team = static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", 2, ini.c_str()));
-                g_Config.aiTeam = (team >= 2 && team <= 15) ? team : 2;
-                const int scrap = static_cast<int>(GetPrivateProfileIntA("Skirmish", "StartScrap", 40, ini.c_str()));
-                g_Config.startScrap = (scrap >= 0 && scrap <= 1000) ? scrap : 40;
+                g_Config.aiTeam = SkirmishPolicy::ClampAiTeam(
+                    static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", SkirmishPolicy::kDefaultAiTeam, ini.c_str())));
+                g_Config.startScrap = SkirmishPolicy::ClampStartScrap(static_cast<int>(
+                    GetPrivateProfileIntA("Skirmish", "StartScrap", SkirmishPolicy::kDefaultStartScrap, ini.c_str())));
                 ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
                 // Offline respawn while the player still has a Recycler or
                 // Factory (as a network strategy game does). Skirmish only.
@@ -266,34 +270,37 @@ namespace BZROpenShim
                 else
                     g_Config.aiMode = Config::AiMode::Units;
                 const auto difficulty = [&](const char* key) {
-                    const int d = static_cast<int>(GetPrivateProfileIntA("Skirmish", key, -1, ini.c_str()));
-                    return (d >= 0 && d <= 4) ? d : -1;
+                    return SkirmishPolicy::ClampDifficulty(
+                        static_cast<int>(GetPrivateProfileIntA("Skirmish", key, SkirmishPolicy::kGameDifficulty, ini.c_str())));
                 };
                 g_Config.aiDifficulty = difficulty("AiDifficulty");
                 g_Config.ai2Difficulty = difficulty("Ai2Difficulty");
                 char ai2[16] = {};
                 ReadString(ini.c_str(), "Ai2", "off", ai2);
-                g_Config.ai2 = _stricmp(ai2, "ally") == 0    ? Config::Ai2::Ally
-                             : _stricmp(ai2, "enemy") == 0   ? Config::Ai2::Enemy
-                                                             : Config::Ai2::Off;
-                const int team2 = static_cast<int>(GetPrivateProfileIntA("Skirmish", "Ai2Team", 3, ini.c_str()));
-                g_Config.ai2Team = (team2 >= 2 && team2 <= 15 && team2 != g_Config.aiTeam) ? team2
-                                 : (g_Config.aiTeam == 3 ? 4 : 3);
+                g_Config.ai2 = SkirmishPolicy::ParseAi2(ai2);
+                g_Config.ai2Team = SkirmishPolicy::ResolveAi2Team(
+                    static_cast<int>(GetPrivateProfileIntA("Skirmish", "Ai2Team", SkirmishPolicy::kDefaultAi2Team, ini.c_str())),
+                    g_Config.aiTeam);
                 ReadString(ini.c_str(), "Ai2Recycler", "cvrecy", g_Config.ai2Recycler);
             }
 
-            bool Ai2On() { return g_Config.ai2 != Config::Ai2::Off; }
-            bool Ai2Enemy() { return g_Config.ai2 == Config::Ai2::Enemy; }
+            bool Ai2On() { return g_Config.ai2 != SkirmishPolicy::Ai2Mode::Off; }
+            // The second AI fights the player (enemy or free-for-all).
+            bool Ai2Enemy() { return SkirmishPolicy::Ai2AgainstPlayer(g_Config.ai2); }
 
-            // Start scrap by difficulty (as DiffUtils' enemy scale): Very Easy
-            // half, Very Hard double; -1 (game difficulty) unscaled.
-            int AiStartScrap(int difficulty)
+            const char* Ai2Label()
             {
-                static const float kScale[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
-                if (difficulty < 0 || difficulty > 4)
-                    return g_Config.startScrap;
-                return static_cast<int>(static_cast<float>(g_Config.startScrap) * kScale[difficulty] + 0.5f);
+                switch (g_Config.ai2)
+                {
+                case SkirmishPolicy::Ai2Mode::Ally: return "ally";
+                case SkirmishPolicy::Ai2Mode::Enemy: return "enemy";
+                case SkirmishPolicy::Ai2Mode::Ffa: return "free-for-all";
+                default: return "off";
+                }
             }
+
+            // Start scrap by difficulty (SkirmishPolicy::AiStartScrap).
+            int AiStartScrap(int difficulty) { return SkirmishPolicy::AiStartScrap(g_Config.startScrap, difficulty); }
 
             // Full mode leaves the team without a plan, so it needs aiCore:
             // without CR's scripts the native plan stays on.
@@ -303,6 +310,10 @@ namespace BZROpenShim
                     return true;
                 return !Hooks::AreSkirmishScriptsServed();
             }
+
+            // A free-for-all second AI keeps its plan in full mode too:
+            // CR's aiCore does not take that team (SkirmishPolicy::Ai2UsesPlan).
+            bool UsePlan2() { return SkirmishPolicy::Ai2UsesPlan(UsePlan(), g_Config.ai2); }
 
             // AiPlan "auto" (or the old default inst01.aip, which builds CCA
             // units only): the AI Recycler's faction plan, skirm_<xx>.aip,
@@ -988,12 +999,14 @@ namespace BZROpenShim
                 }
             }
 
+            // Teams start as enemies: free-for-all allies nobody.
             bool ApplyAlliances()
             {
-                if (g_Config.ai2 == Config::Ai2::Ally)
-                    return SafeAlly(kPlayerTeam, g_Config.ai2Team);
-                if (g_Config.ai2 == Config::Ai2::Enemy)
-                    return SafeAlly(g_Config.aiTeam, g_Config.ai2Team);
+                SkirmishPolicy::AllyPair pairs[1];
+                const size_t n = SkirmishPolicy::AlliancePairs(g_Config.ai2, g_Config.aiTeam, g_Config.ai2Team, pairs);
+                for (size_t i = 0; i < n; ++i)
+                    if (!SafeAlly(pairs[i].a, pairs[i].b))
+                        return false;
                 return true;
             }
 
@@ -1081,20 +1094,19 @@ namespace BZROpenShim
                 }
 
                 // Second AI: an ally starts at the free spawn nearest the
-                // player, a second enemy at the one nearest the first AI.
-                // Needs a third spawn point.
+                // player, a second enemy at the one nearest the first AI, a
+                // free-for-all AI at the one farthest from both
+                // (SkirmishPolicy::PickAi2Spawn). Needs a third spawn point.
                 size_t ai2Idx = spawnCount;
                 if (Ai2On())
                 {
-                    const size_t anchor = Ai2Enemy() ? farIdx : ownIdx;
+                    double toPlayer[16], toAi[16];
                     for (size_t i = 0; i < spawnCount; ++i)
                     {
-                        if (i == ownIdx || i == farIdx)
-                            continue;
-                        if (ai2Idx == spawnCount ||
-                            DistanceSq(spawns[i].posit, spawns[anchor].posit) < DistanceSq(spawns[ai2Idx].posit, spawns[anchor].posit))
-                            ai2Idx = i;
+                        toPlayer[i] = DistanceSq(spawns[i].posit, spawns[ownIdx].posit);
+                        toAi[i] = DistanceSq(spawns[i].posit, spawns[farIdx].posit);
                     }
+                    ai2Idx = SkirmishPolicy::PickAi2Spawn(g_Config.ai2, toPlayer, toAi, spawnCount, ownIdx, farIdx);
                     if (ai2Idx == spawnCount)
                         LogShimA(LogLevel::Warn, kComponent, "second AI off: the map has %u spawn points, it needs 3",
                                  static_cast<unsigned>(spawnCount));
@@ -1175,7 +1187,7 @@ namespace BZROpenShim
                                             SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
                                             SafeSetPilot(g_Config.ai2Team, kStartPilots);
                     LogShimA(LogLevel::Info, kComponent, "second AI (%s): team %d %s at spawn %u (%s), alliances %s, scrap %d (%s)",
-                             Ai2Enemy() ? "enemy" : "ally", g_Config.ai2Team, g_Config.ai2Recycler,
+                             Ai2Label(), g_Config.ai2Team, g_Config.ai2Recycler,
                              static_cast<unsigned>(ai2Idx), g_Ai2Active ? "ok" : "FAILED", allyOk ? "set" : "NOT set",
                              AiStartScrap(g_Config.ai2Difficulty), ai2ScrapOk ? "ok" : "FAILED");
                 }
@@ -1473,7 +1485,10 @@ namespace BZROpenShim
                 {
                     const char* ai2 = FactionName(g_Config.ai2Recycler);
                     n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s. Units and buildings left: %d (peak %d)\r\n",
-                                   Ai2Enemy() ? "Second enemy AI" : "Allied AI", ai2 ? ai2 : g_Config.ai2Recycler,
+                                   g_Config.ai2 == SkirmishPolicy::Ai2Mode::Ffa ? "Rival AI (free-for-all)"
+                                   : Ai2Enemy()                                 ? "Second enemy AI"
+                                                                                : "Allied AI",
+                                   ai2 ? ai2 : g_Config.ai2Recycler,
                                    DifficultyLabel(g_Config.ai2Difficulty), ai2Left, g_PeakAi2);
                 }
                 if (g_RespawnBound)
@@ -1534,21 +1549,34 @@ namespace BZROpenShim
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
                 g_PlayerProducersNow = playerProducers;
                 const ULONGLONG sinceSpawn = now - g_SpawnMs;
-                if (sinceSpawn < kEndGraceMs)
+                // Every enemy side (the first AI, a second enemy or a
+                // free-for-all AI) must have no producer left to win; an
+                // allied AI does not count either way (losing your own
+                // producers loses). Never ends when neither you nor the first
+                // AI was ever seen with one (SkirmishPolicy::DecideEnd).
+                SkirmishPolicy::Side sides[3];
+                sides[0].team = kPlayerTeam;
+                sides[0].producers = playerProducers;
+                sides[0].seen = g_SeenPlayerProducer;
+                sides[0].required = true;
+                sides[1].team = g_Config.aiTeam;
+                sides[1].producers = aiProducers;
+                sides[1].seen = g_SeenAiProducer;
+                sides[1].required = true;
+                size_t sideCount = 2;
+                if (g_Ai2Active)
+                {
+                    sides[2].team = g_Config.ai2Team;
+                    sides[2].producers = ai2Producers;
+                    sides[2].seen = g_SeenAi2Producer;
+                    sideCount = 3;
+                }
+                const SkirmishPolicy::EndResult result =
+                    SkirmishPolicy::DecideEnd(sides, sideCount, g_Config.ai2, g_Config.aiTeam, g_Config.ai2Team,
+                                              sinceSpawn >= kEndGraceMs, sinceSpawn >= kNeverSeenMs);
+                if (result == SkirmishPolicy::EndResult::Continue)
                     return;
-                // Neither side ever seen: the class read is wrong, not the game
-                // over. Never end on that.
-                if (!g_SeenPlayerProducer && !g_SeenAiProducer)
-                    return;
-                const bool neverDeadline = sinceSpawn >= kNeverSeenMs;
-                if ((!g_SeenPlayerProducer || !g_SeenAiProducer) && !neverDeadline)
-                    return;
-                // A second enemy counts toward the win; an allied AI does not
-                // count either way (losing your own producers loses).
-                const int enemyProducers = aiProducers + ((g_Ai2Active && Ai2Enemy()) ? ai2Producers : 0);
-                if (playerProducers > 0 && enemyProducers > 0)
-                    return;
-                const bool won = enemyProducers == 0 && playerProducers > 0;
+                const bool won = result == SkirmishPolicy::EndResult::Won;
                 const float gameTime = SafeGameTime();
                 const char* des = WriteDebrief(won, gameTime, playerForces, aiForces, ai2Forces, !g_SeenAiProducer,
                                                !g_SeenPlayerProducer);
@@ -1764,17 +1792,18 @@ namespace BZROpenShim
                             const bool ok = SafeSetAip(ResolvedPlan(), g_Config.aiTeam);
                             LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", ResolvedPlan(),
                                      g_Config.aiTeam, ok ? "called" : "faulted", AiModeName());
-                            if (g_Ai2Active)
-                            {
-                                const bool ok2 = SafeSetAip(ResolvedPlan2(), g_Config.ai2Team);
-                                LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", ResolvedPlan2(),
-                                         g_Config.ai2Team, ok2 ? "called" : "faulted");
-                            }
                         }
                         else
                         {
                             LogShimA(LogLevel::Info, kComponent, "AI mode full: no plan for team %d (aiCore builds)",
                                      g_Config.aiTeam);
+                        }
+                        if (g_Ai2Active && UsePlan2())
+                        {
+                            const bool ok2 = SafeSetAip(ResolvedPlan2(), g_Config.ai2Team);
+                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s%s", ResolvedPlan2(), g_Config.ai2Team,
+                                     ok2 ? "called" : "faulted",
+                                     UsePlan() ? "" : " (free-for-all: aiCore does not run this team)");
                         }
                     }
                     // The AI drives its Recycler to a geyser and deploys it
@@ -1784,7 +1813,7 @@ namespace BZROpenShim
                     if (g_Ai2Active && !g_Ai2DeployHandled && AiProducerDeployed(g_Config.ai2Team))
                     {
                         g_Ai2DeployHandled = true;
-                        const bool usePlan = UsePlan();
+                        const bool usePlan = UsePlan2();
                         const bool ok = SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
                                         SafeSetPilot(g_Config.ai2Team, kStartPilots) &&
                                         (!usePlan || SafeSetAip(ResolvedPlan2(), g_Config.ai2Team));

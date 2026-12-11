@@ -175,8 +175,9 @@ namespace BZROpenShim
             constexpr int kDiffCount = 6;
             const char* DiffLabel(int i);
             // Second AI: Off, Ally (with you), Enemy (with the first AI).
-            constexpr int kAi2Count = 3;
-            const char* const kAi2Keys[] = { "off", "ally", "enemy" };
+            // [Skirmish] Ai2 values (SkirmishPolicy::ParseAi2); ffa = free-for-all.
+            constexpr int kAi2Count = 4;
+            const char* const kAi2Keys[] = { "off", "ally", "enemy", "ffa" };
 
             struct State
             {
@@ -540,6 +541,7 @@ namespace BZROpenShim
                 case RowAi2:
                     return s.ai2 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
                            : s.ai2 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
+                           : s.ai2 == 3 ? ShimText("openshim_ui:skirmish_ai2_ffa", "Free-for-all")
                                         : ShimText("openshim_ui:skirmish_ai2_off", "Off");
                 case RowAi2Faction: return s.ai2 == 0 ? std::string("-") : std::string(s.factions[s.ai2Faction].name);
                 case RowAi2Diff: return s.ai2 == 0 ? std::string("-") : std::string(DiffLabel(s.ai2Diff));
