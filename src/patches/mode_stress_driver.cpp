@@ -53,6 +53,15 @@
 // (QuickSave::Request), so the shipped gates apply. qsave waits for
 // Save\quick.sav's write time to change; qload waits for the sim loop to stop
 // and run again. The last step of the chain leaves the mission.
+//
+// display posts Alt+Enter to the game window (WM_SYSKEYDOWN/UP VK_RETURN with
+// the Alt context bit, as reverse_engineering/Run-BZRDisplayStress.ps1
+// -InputMode Post does), twice per cycle, from the main menu or, inside a
+// qsave/qload chain, from the running mission. After each post it waits
+// kDisplaySettleMs and checks that the window's caption came or went (the
+// stock fullscreen window has none, d3d11_fullscreen_toggle.cpp) and that the
+// mission or main menu is still there. No engine row: the window is found by
+// its title on this thread, as quicksave.cpp finds it.
 
 #include "mode_stress_driver.h"
 
@@ -150,6 +159,8 @@ namespace BZROpenShim
             QSaveWait,
             QLoadWaitStop,
             QLoadWaitReady,
+            DisplayWaitMenu,
+            DisplaySettle,
             Hold,
             Leave,
             LeaveWaitMenu,
@@ -195,6 +206,12 @@ namespace BZROpenShim
         constexpr uint64_t kQuickLoadStopTimeoutMs = 15000;  // request to the sim loop stopping
         bool g_QuickSaveHadFile = false;
         std::filesystem::file_time_type g_QuickSaveBaseline{};
+
+        // display
+        constexpr uint64_t kDisplaySettleMs = 3000;  // after each Alt+Enter
+        HWND g_DisplayWindow = nullptr;
+        uint32_t g_DisplayPosts = 0;      // Alt+Enter posts so far in this step
+        bool g_DisplayWasWindowed = false; // mode before the last post
 
         std::atomic<bool> g_Enabled{false};
         std::atomic<bool> g_Shutdown{false};
@@ -524,6 +541,48 @@ namespace BZROpenShim
             LogShimA(LogLevel::Info, kComponent, "[MODESTRESS] mp_host LAN host stopped");
         }
 
+        // --- display step -------------------------------------------------------
+        struct FindWindowCtx
+        {
+            HWND found = nullptr;
+        };
+
+        BOOL CALLBACK FindGameWindowCb(HWND h, LPARAM context)
+        {
+            char title[256] = {};
+            GetWindowTextA(h, title, sizeof(title));
+            if (std::strstr(title, "Battlezone 98 Redux"))
+            {
+                reinterpret_cast<FindWindowCtx*>(context)->found = h;
+                return FALSE;
+            }
+            return TRUE;
+        }
+
+        HWND FindGameWindow()
+        {
+            FindWindowCtx ctx;
+            EnumThreadWindows(GetCurrentThreadId(), FindGameWindowCb, reinterpret_cast<LPARAM>(&ctx));
+            return ctx.found;
+        }
+
+        // Windowed has a caption; the stock fullscreen window has none.
+        bool WindowIsWindowed(HWND hwnd)
+        {
+            const LONG_PTR style = GetWindowLongPtrA(hwnd, GWL_STYLE);
+            return (style & WS_CAPTION) == WS_CAPTION;
+        }
+
+        // Alt+Enter as Run-BZRDisplayStress.ps1 posts it (context bit 29 = Alt
+        // held, scan code 0x1C; the key-up adds the previous-state and
+        // transition bits).
+        bool PostAltEnter(HWND hwnd)
+        {
+            const BOOL down = PostMessageA(hwnd, WM_SYSKEYDOWN, VK_RETURN, static_cast<LPARAM>(0x201C0001));
+            const BOOL up = PostMessageA(hwnd, WM_SYSKEYUP, VK_RETURN, static_cast<LPARAM>(0xE01C0001u));
+            return down && up;
+        }
+
         // --- Logging ------------------------------------------------------------
         const char* StepArg(const Step& step) { return step.arg.empty() ? "-" : step.arg.c_str(); }
 
@@ -560,6 +619,28 @@ namespace BZROpenShim
         }
 
         bool PhaseTimedOut(uint64_t limitMs) { return NowMs() - g_PhaseStartMs >= limitMs; }
+
+        // The next step runs inside the mission this one leaves running.
+        bool NextContinuesMission() { return g_Index + 1 < g_Steps.size() && g_Steps[g_Index + 1].inMission; }
+
+        // Posts the next Alt+Enter of a display step and waits for it to settle.
+        void DisplayPost(const Snapshot& s)
+        {
+            if (!g_DisplayWindow || !IsWindow(g_DisplayWindow))
+                g_DisplayWindow = FindGameWindow();
+            if (!g_DisplayWindow)
+                return Fail("display: game window not found", s);
+            g_DisplayWasWindowed = WindowIsWindowed(g_DisplayWindow);
+            if (!PostAltEnter(g_DisplayWindow))
+                return Fail("display: PostMessage failed", s);
+            ++g_DisplayPosts;
+            char extra[64];
+            std::snprintf(extra, sizeof(extra), "post=%u/%u from=%s", static_cast<unsigned>(g_DisplayPosts),
+                          static_cast<unsigned>(g_Steps[g_Index].cycles * 2),
+                          g_DisplayWasWindowed ? "windowed" : "fullscreen");
+            LogStep("toggle", s, extra);
+            SetPhase(Phase::DisplaySettle);
+        }
 
         // --- ui step ------------------------------------------------------------
         // A registry row: how to reach the screen from the main menu, and the
@@ -1134,7 +1215,60 @@ namespace BZROpenShim
                     SetPhase(Phase::QLoadWaitStop);
                     break;
                 }
+                case StepKind::Display:
+                    g_DisplayPosts = 0;
+                    if (!step.inMission)
+                    {
+                        SetPhase(Phase::DisplayWaitMenu);
+                        break;
+                    }
+                    if (!MissionLive(s))
+                        return Fail("display: no running mission", s);
+                    LogStep("ready", s);
+                    DisplayPost(s);
+                    break;
                 }
+                return;
+            }
+
+            case Phase::DisplayWaitMenu:
+                if (MenuSettled(s))
+                {
+                    LogStep("ready", s);
+                    DisplayPost(s);
+                }
+                else if (PhaseTimedOut(kMenuTimeoutMs))
+                {
+                    Fail("display: main menu not reached", s);
+                }
+                return;
+
+            case Phase::DisplaySettle:
+            {
+                if (!PhaseTimedOut(kDisplaySettleMs))
+                    return;
+                const Step& step = g_Steps[g_Index];
+                if (step.inMission ? !MissionLive(s) : !AtMainMenu(s))
+                    return Fail(step.inMission ? "display: mission lost after Alt+Enter"
+                                               : "display: main menu lost after Alt+Enter",
+                                s);
+                if (!IsWindow(g_DisplayWindow))
+                    return Fail("display: game window gone after Alt+Enter", s);
+                const bool windowed = WindowIsWindowed(g_DisplayWindow);
+                if (windowed == g_DisplayWasWindowed)
+                    return Fail("display: window mode did not change after Alt+Enter", s);
+                LogStep("settled", s, windowed ? "now=windowed" : "now=fullscreen");
+                if (g_DisplayPosts < step.cycles * 2)
+                    return DisplayPost(s);
+                if (step.inMission && !NextContinuesMission())
+                {
+                    // Last step of the chain: leave as a mission step does
+                    // (LeaveWaitMenu logs "end").
+                    SetPhase(Phase::Leave);
+                    return;
+                }
+                LogStep("end", s);
+                NextStep();
                 return;
             }
 
@@ -1488,11 +1622,8 @@ namespace BZROpenShim
                 }
                 if (NowMs() - g_ReadyMs >= static_cast<uint64_t>(g_Steps[g_Index].seconds) * 1000)
                 {
-                    // A following qsave/qload runs in this mission: no leave.
-                    const bool nextQuick = g_Index + 1 < g_Steps.size() &&
-                                           (g_Steps[g_Index + 1].kind == StepKind::QuickSave ||
-                                            g_Steps[g_Index + 1].kind == StepKind::QuickLoad);
-                    if (nextQuick)
+                    // A following qsave/qload/display runs in this mission: no leave.
+                    if (NextContinuesMission())
                     {
                         LogStep("end", s);
                         NextStep();

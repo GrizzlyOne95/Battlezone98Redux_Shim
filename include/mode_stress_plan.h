@@ -19,18 +19,25 @@
 //                                            ; hold <seconds>
 //   qload <seconds>                          ; QuickLoad Save\quick.sav, wait for
 //                                            ; the reload, then hold <seconds>
+//   display <cycles>                         ; post Alt+Enter to the game window
+//                                            ; twice per cycle (1-100), so it ends
+//                                            ; in the mode it started in
 //   loop <n>                                 ; run the whole list n times
 //
-// qsave and qload come only right after a mission, ia, qsave or qload step:
-// the mission step before them does not leave, and the last of the chain
-// leaves the mission as a mission step does.
+// qsave and qload come only right after a mission, ia, qsave or qload step,
+// or a display step inside such a chain: the mission step before them does
+// not leave, and the last of the chain leaves the mission as a mission step
+// does. A display step anywhere else runs on the main menu (after an mp_host
+// step too, which leaves first); Step::inMission says which.
 //
 // <seconds> counts from "ready" (the sim loop running) for mission/ia, from
 // "saved" for qsave and "reloaded" for qload, and from the main menu for shell. For ui it is the step's time limit, from
 // "begin" until it is back on the main menu; <screen> names a row of the
 // driver's UI registry (mode_stress_driver.cpp, e.g. campaign_reset), which
-// the driver checks when it loads the plan. Fail-closed: any bad line rejects
-// the plan.
+// the driver checks when it loads the plan. display has no hold time: the
+// driver waits a few seconds after each Alt+Enter, and fails the step when the
+// window mode did not change or the mission or main menu it ran on was lost.
+// Fail-closed: any bad line rejects the plan.
 
 #include <cstdint>
 #include <cstdlib>
@@ -51,6 +58,7 @@ namespace ModeStress
         Ui,
         QuickSave,
         QuickLoad,
+        Display,
     };
 
     struct Step
@@ -59,6 +67,8 @@ namespace ModeStress
         std::string arg;       // bzn name or ui screen id; empty for shell
         std::string campaign;  // mission only; empty = leave the current one
         uint32_t seconds = 0;
+        uint32_t cycles = 0;     // display only
+        bool inMission = false;  // qsave/qload always; display inside a chain
         int line = 0;
     };
 
@@ -83,6 +93,7 @@ namespace ModeStress
     inline constexpr size_t kMaxUiScreenChars = 31;
     inline constexpr uint32_t kMaxSeconds = 3600;
     inline constexpr uint32_t kMaxLoops = 100;
+    inline constexpr uint32_t kMaxDisplayCycles = 100;
     inline constexpr size_t kMaxSteps = 64;
 
     inline const char* KindName(StepKind kind)
@@ -96,6 +107,7 @@ namespace ModeStress
         case StepKind::Ui: return "ui";
         case StepKind::QuickSave: return "qsave";
         case StepKind::QuickLoad: return "qload";
+        case StepKind::Display: return "display";
         }
         return "?";
     }
@@ -186,6 +198,14 @@ namespace ModeStress
             return result;
         };
 
+        // The previous step leaves a single-player mission running for this one.
+        auto continuesMission = [&]() {
+            if (result.plan.steps.empty())
+                return false;
+            const Step& last = result.plan.steps.back();
+            return last.kind == StepKind::Mission || last.kind == StepKind::InstantAction || last.inMission;
+        };
+
         size_t pos = 0;
         while (pos <= text.size())
         {
@@ -268,15 +288,17 @@ namespace ModeStress
                 if (tok.size() != 2 || !ParseUnsigned(tok[1], 1, kMaxSeconds, step.seconds))
                     return fail(save ? "qsave takes <seconds> 1-3600" : "qload takes <seconds> 1-3600");
                 // Only inside a running single-player mission.
-                const bool afterMission =
-                    !result.plan.steps.empty() &&
-                    (result.plan.steps.back().kind == StepKind::Mission ||
-                     result.plan.steps.back().kind == StepKind::InstantAction ||
-                     result.plan.steps.back().kind == StepKind::QuickSave ||
-                     result.plan.steps.back().kind == StepKind::QuickLoad);
-                if (!afterMission)
-                    return fail(save ? "qsave must follow a mission, ia, qsave or qload step"
-                                     : "qload must follow a mission, ia, qsave or qload step");
+                if (!continuesMission())
+                    return fail(save ? "qsave must follow a mission, ia, qsave, qload or in-mission display step"
+                                     : "qload must follow a mission, ia, qsave, qload or in-mission display step");
+                step.inMission = true;
+            }
+            else if (kind == "display")
+            {
+                step.kind = StepKind::Display;
+                if (tok.size() != 2 || !ParseUnsigned(tok[1], 1, kMaxDisplayCycles, step.cycles))
+                    return fail("display takes <cycles> 1-100");
+                step.inMission = continuesMission();
             }
             else
             {
