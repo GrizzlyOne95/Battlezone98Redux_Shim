@@ -21,6 +21,7 @@ namespace
         uint32_t sig;
         bool pathExists;
         bool user;
+        bool powerup;
     };
     FakeEngine g;
 
@@ -31,6 +32,7 @@ namespace
         [](const char*) { return g.pathExists; },
         [](void*, int) { return g.sig; },
         []() { return g.user; },
+        [](void*, int) { return g.powerup; },
     };
 
     const GuardRow& Row(const char* name)
@@ -166,6 +168,23 @@ namespace
         }
     }
 
+    void TestDeletedObjectAndPowerups()
+    {
+        Reset();
+        CHECK(Bad("SetIndependence") == 0);
+        g.powerup = true;
+        CHECK(Bad("SetIndependence") == 1);
+        for (const char* name : { "GetOdf", "GetLabel", "GetTeamNum", "GetPosition" })
+        {
+            CHECK(Row(name).extra == Extra::ReadDeleted);
+            CHECK(Bad(name) == 0);
+        }
+        // Scripts use these in DeleteObject to tell killed from removed.
+        for (const GuardRow& row : kGuards)
+            for (const char* name : { "IsValid", "IsAlive", "IsCraft", "RemoveObject" })
+                CHECK(std::strcmp(row.name, name) != 0);
+    }
+
     void TestTextLimits()
     {
         for (const char* name : { "StartSound", "StopSound", "AudioMessage" })
@@ -278,6 +297,7 @@ int main()
     TestPackedValues();
     TestReceivedMessages();
     TestTextLimits();
+    TestDeletedObjectAndPowerups();
     TestTimerOwner();
     return OpenShimTest::ExitCode();
 }

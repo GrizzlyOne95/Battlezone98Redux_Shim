@@ -993,6 +993,10 @@ openshim_add_test(ai_stranded_credit_policy_tests STD 20 SOURCES
     ai_stranded_credit_policy_tests.cpp
 )
 
+openshim_add_test(powerup_ai_name_tests STD 17 SOURCES
+    powerup_ai_name_tests.cpp
+)
+
 openshim_add_test(log_rate_limit_tests STD 17 SOURCES
     log_rate_limit_tests.cpp
 )

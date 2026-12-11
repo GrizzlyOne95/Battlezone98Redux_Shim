@@ -1,7 +1,7 @@
 // lua_api_guards.cpp -- stops stock Lua functions from passing bad script
 // arguments to native code that does not check them. Rules: lua_api_guards.h.
 //
-// Eight independent parts:
+// Nine independent parts:
 //   1. Argument guards. The Lua registration table ({ name, lua_CFunction }
 //      rows) has the function pointer of each guarded row swapped for a wrapper
 //      that checks the arguments and then calls the stock binding, as the
@@ -19,6 +19,13 @@
 //      the receiver with a value it cannot read, a table key whose object does
 //      not exist here, or more values than the Lua stack has room for. A message
 //      whose lengths do not fit its size is dropped whole.
+//   9. DeleteObject ([Fixes] LuaDeleteObjectInfo): stock hides an object from
+//      every getter once it is marked destroyed, though it still exists while
+//      the callback runs. The read-only getters work on that one object.
+//  10. DeletePlayer on kick ([Fixes] LuaKickDeletePlayer): leaving normally
+//      fires the mission's DeletePlayer event, but the four kick paths (host
+//      kick, host auto-kick, and the two messages they send) delete the
+//      NetPlayer without it. Those delete calls fire the event first.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -47,6 +54,11 @@ namespace BZROpenShim
             constexpr std::size_t kMaxTableRows = 512;
             constexpr std::size_t kObjectInterfaceOffset = 0x18; // vtable whose slot 0 returns the class
             constexpr std::size_t kClassSigOffset = 0x14;
+            constexpr std::size_t kClassKindOffset = 0x1C;
+            constexpr int32_t kKindPowerup = 3;
+            constexpr std::size_t kObjectObjOffset = 0xF4; // OBJ, whose flags are at +0x14
+            constexpr std::size_t kObjFlagsOffset = 0x14;
+            constexpr uint32_t kObjDestroyed = 0x200;
             constexpr long kRejectLogsPerFunction = 3;
 
             using LuaCFunction = int(__cdecl*)(void* L);
@@ -76,25 +88,42 @@ namespace BZROpenShim
             void(__cdecl* g_SetTop)(void* L, int index) = nullptr;
             int(__cdecl* g_ReceiveType)(void* L, int index) = nullptr;
             void(__cdecl* g_ReceivePushBoolean)(void* L, int value) = nullptr;
+            int(__cdecl* g_PCall)(void* L, int args, int results, int handler) = nullptr;
+            void*(__cdecl* g_GetObjectRaw)(int handle) = nullptr; // also finds a destroyed object
+            int g_DeletingHandle = 0; // game thread only
             volatile long g_ReceiveLogs[3] = {}; // dropped message, unreadable value, missing key
             int g_MaxExtension = 127;
             InlineDetour32 g_ReceiveDetour = {};
             void* volatile g_ReceiveStock = nullptr;
+            void*(__thiscall* g_DeletingDtor)(void* player, int flags) = nullptr;
+            void*(__cdecl* g_MissionGetCurrent)() = nullptr;
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
             uint32_t(__cdecl* g_PackValue)(char** cursor, char* end, void* L, int index) = nullptr;
 
-            uint32_t ArgClassSig(void* L, int index)
+            const uint8_t* ArgClass(void* L, int index)
             {
                 auto* object = static_cast<uint8_t*>(g_GetObject(g_GetHandle(L, index)));
                 if (!object)
-                    return 0;
+                    return nullptr;
                 // The same virtual call HasCargo makes for its own class test.
                 void* self = object + kObjectInterfaceOffset;
                 using FnGetClass = const uint8_t*(__thiscall*)(void* self);
                 const uint8_t* cls = (**reinterpret_cast<FnGetClass**>(self))(self);
+                return cls;
+            }
+
+            uint32_t ArgClassSig(void* L, int index)
+            {
+                const uint8_t* cls = ArgClass(L, index);
                 return cls ? *reinterpret_cast<const uint32_t*>(cls + kClassSigOffset) : 0;
+            }
+
+            bool ArgIsPowerup(void* L, int index)
+            {
+                const uint8_t* cls = g_Type(L, index) == kLuaLightUserdata ? ArgClass(L, index) : nullptr;
+                return cls && *reinterpret_cast<const int32_t*>(cls + kClassKindOffset) == kKindPowerup;
             }
 
             const Engine kEngine = {
@@ -104,6 +133,7 @@ namespace BZROpenShim
                 [](const char* name) { return g_FindPath(name) != nullptr; },
                 ArgClassSig,
                 []() { return g_GetUser() != nullptr; },
+                ArgIsPowerup,
             };
 
             int PushResult(void* L, Result result)
@@ -146,6 +176,29 @@ namespace BZROpenShim
                 g_Replace(L, 1);
             }
 
+            // The flags of the object being deleted, if argument 1 is that object and
+            // it is marked destroyed.
+            uint32_t* DeletedObjectFlags(void* L)
+            {
+                if (g_DeletingHandle == 0 || g_Type(L, 1) != kLuaLightUserdata || g_GetHandle(L, 1) != g_DeletingHandle)
+                    return nullptr;
+                auto* object = static_cast<uint8_t*>(g_GetObjectRaw(g_DeletingHandle));
+                auto* obj = object ? *reinterpret_cast<uint8_t**>(object + kObjectObjOffset) : nullptr;
+                auto* flags = obj ? reinterpret_cast<uint32_t*>(obj + kObjFlagsOffset) : nullptr;
+                return flags && (*flags & kObjDestroyed) ? flags : nullptr;
+            }
+
+            // Stands in for the lua_pcall that runs the script's DeleteObject(handle).
+            // A callback that removes another object nests.
+            int __cdecl DeleteObjectPCallHook(void* L, int args, int results, int handler)
+            {
+                const int outer = g_DeletingHandle;
+                g_DeletingHandle = g_Type(L, -1) == kLuaLightUserdata ? g_GetHandle(L, -1) : 0;
+                const int status = g_PCall(L, args, results, handler);
+                g_DeletingHandle = outer;
+                return status;
+            }
+
             // Lua errors longjmp out of the stock calls made here, so this frame
             // must hold nothing that needs unwinding.
             int RunGuarded(std::size_t index, void* L)
@@ -164,7 +217,14 @@ namespace BZROpenShim
                 if (row.extra == Extra::PadName)
                     PadExplosionName(L);
                 CutText(index, L);
+                // These getters raise no error once argument 1 is a handle. If Lua ran
+                // out of memory in one, the engine sets the mark again after the callback.
+                uint32_t* const flags = row.extra == Extra::ReadDeleted ? DeletedObjectFlags(L) : nullptr;
+                if (flags)
+                    *flags &= ~kObjDestroyed;
                 const int results = g_Stock[index](L);
+                if (flags)
+                    *flags |= kObjDestroyed;
                 g_TimerOwner.Apply(row.extra);
                 return results;
             }
@@ -498,6 +558,96 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            void InstallDeleteObjectInfo()
+            {
+                bool enabled = true;
+                static const EnvSwitches::EnvSwitch switches[] = {
+                    { &enabled, EnvSwitches::Kind::KillSwitch,
+                      "OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO", "BZR_DISABLE_LUA_DELETE_OBJECT_INFO" },
+                };
+                EnvSwitches::Apply(switches, EnvFlagEnabled);
+                if (!enabled)
+                {
+                    LogShimA(LogLevel::Info, kComponent, "DeleteObject info disabled ([Fixes] LuaDeleteObjectInfo = 0)");
+                    return;
+                }
+                uint32_t pcall = 0, site = 0, getObject = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "LuaPCall", &pcall },
+                    { "LuaDeleteObjectPCallCall", &site },
+                    { "GameObjectHandleGetObjRaw", &getObject },
+                };
+                // g_GetHandle is bound with the argument guards, which hold the getters.
+                if (!g_GetHandle || !HookEngine::BindEngineRows("LuaApiGuards DeleteObject", rows) ||
+                    !AllCall(&site, 1, pcall))
+                    return;
+                Assign(g_PCall, pcall);
+                Assign(g_GetObjectRaw, getObject);
+                const bool ok = Redirect(site, &DeleteObjectPCallHook);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "DeleteObject info %s",
+                         ok ? "installed" : "write failed");
+            }
+
+            // Fires the mission's DeletePlayer (vtable slot +0x2C) for a player
+            // about to be deleted, exactly as the leave path at 0x0057676F does:
+            // get the current mission, skip the call when there is none. The
+            // dispatch itself (0x0050B0B0) checks the Lua state and pcalls, so a
+            // script error cannot longjmp out of the delete.
+            void FireKickDeletePlayer(void* player)
+            {
+                void* const mission = g_MissionGetCurrent();
+                if (!mission || !player)
+                    return;
+                using FnDeletePlayer = void(__thiscall*)(void* mission, void* player);
+                const FnDeletePlayer fn = (*reinterpret_cast<FnDeletePlayer**>(mission))[0x2C / sizeof(void*)];
+                if (fn)
+                    fn(mission, player);
+            }
+
+            // Entry contract, verified at the four sites in patches.json
+            // (LuaKickDeletePlayer*Call): push 1; mov ecx, <NetPlayer*>; call
+            // 0x005715A0. __thiscall(player, flags), ret 4, returns the player.
+            // __thiscall in stock; edx is unused.
+            void* __fastcall KickDeleteHook(void* player, void*, int flags)
+            {
+                FireKickDeletePlayer(player);
+                return g_DeletingDtor(player, flags);
+            }
+
+            void InstallKickDeletePlayer()
+            {
+                bool enabled = true;
+                static const EnvSwitches::EnvSwitch switches[] = {
+                    { &enabled, EnvSwitches::Kind::KillSwitch,
+                      "OPENSHIM_DISABLE_LUA_KICK_DELETE_PLAYER", "BZR_DISABLE_LUA_KICK_DELETE_PLAYER" },
+                };
+                EnvSwitches::Apply(switches, EnvFlagEnabled);
+                if (!enabled)
+                {
+                    LogShimA(LogLevel::Info, kComponent, "kick DeletePlayer events disabled ([Fixes] LuaKickDeletePlayer = 0)");
+                    return;
+                }
+                uint32_t dtor = 0, missionGet = 0, sites[4] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "NetPlayerDeletingDtor", &dtor },
+                    { "LuaKickDeletePlayerHostCall", &sites[0] },
+                    { "LuaKickDeletePlayerAutoHostCall", &sites[1] },
+                    { "LuaKickDeletePlayerMessageCall", &sites[2] },
+                    { "LuaKickDeletePlayerAutoMessageCall", &sites[3] },
+                    { "AiMissionGetCurrent", &missionGet },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards kick DeletePlayer", rows) ||
+                    !AllCall(sites, 4, dtor))
+                    return;
+                Assign(g_DeletingDtor, dtor);
+                Assign(g_MissionGetCurrent, missionGet);
+                bool ok = true;
+                for (const uint32_t site : sites)
+                    ok = Redirect(site, &KickDeleteHook) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "kick DeletePlayer events %s",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallTimerOwnership()
             {
                 uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
@@ -537,6 +687,8 @@ namespace BZROpenShim
             InstallSendValueGuard();
             InstallReceiveGuard();
             InstallAudioMessageName();
+            InstallDeleteObjectInfo();
+            InstallKickDeletePlayer();
             InstallTimerOwnership();
         }
     }

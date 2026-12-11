@@ -43,6 +43,9 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed the Lua Formation(unit, leader, priority) binding. Stock registered a copy of Recycle, which rejected the leader handle.
 [*] Fixed a crash when a mission script calls GetIndependence while a save is still loading. Stock only checks for a missing AI, not the temporary stand-in used while a save loads.
 [*] Fixed crashes and memory corruption when a mission script passes a bad team number, a missing name or path, or the wrong kind of object to Lua functions such as GetScrap, IsIn, CameraPath, GetCargo and ActivatePortal. Stock passes these on without checking them.
+[*] Fixed the Lua DeleteObject event giving no ODF name, label, team or position for a unit that was killed. Stock hides a destroyed object from scripts before it runs the event.
+[*] Fixed a kicked player never reaching the host script's DeletePlayer event. Leaving normally fired it; being kicked, by the host or by the host's ping/loss auto-kick, did not, so scripts never cleaned up that player's state.
+[*] Fixed powerups and Day Wreckers launched by an allied or enemy Armory landing well short of their target. Stock gives them no guidance unless the Armory is on the local player's team. [i](SP)[/i]
 [*] Fixed a multiplayer crash when another player's mission script sends a message with many values or a function in it.
 [*] Fixed the Lua CanBuild and IsBusy checks giving wrong answers for base producers. Stock only recognises the four specific producer types, not the base producer. [i](SP)[/i]
 [*] Fixed the multiplayer map list jumping or resetting while browsing (Steam). Stock rebuilds the list on refresh without keeping your selection or scroll position.

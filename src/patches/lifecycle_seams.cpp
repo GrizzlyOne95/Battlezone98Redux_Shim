@@ -675,6 +675,8 @@ namespace BZROpenShim
                 ResetRemotePoseHolds();
                 // The AIStrandedCredit co-op opt-in is mission scoped too.
                 ResetAiStrandedCreditMission();
+                // So is the Armory powerup one.
+                ResetPowerupAiNameMission();
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();

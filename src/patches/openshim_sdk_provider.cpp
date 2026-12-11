@@ -239,6 +239,11 @@ extern "C" BOOL WINAPI OpenShimImpl_SetAiStrandedCreditAllowedInNetwork(BOOL all
     return BZROpenShim::SetAiStrandedCreditAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
 }
 
+extern "C" BOOL WINAPI OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled(BOOL enabled)
+{
+    return BZROpenShim::SetArmoryPowerupTargetingNetworkFromBridge(enabled != FALSE) ? TRUE : FALSE;
+}
+
 extern "C" BOOL WINAPI OpenShimImpl_SetHowitzerVolleyEnabled(BOOL enabled)
 {
     return BZROpenShim::SetHowitzerVolleyEnabledFromBridge(enabled != FALSE) ? TRUE : FALSE;
@@ -941,6 +946,7 @@ namespace
         .OpenShimImpl_MpGateLiftActive = OpenShimImpl_MpGateLiftActive,
         .OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled = OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled,
         .OpenShimImpl_SetTechBuildingNetworkEnabled = OpenShimImpl_SetTechBuildingNetworkEnabled,
+        .OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled = OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

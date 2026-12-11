@@ -36,6 +36,9 @@ Key = first cell of the row up to its first ` (`.
 | ASCII save float precision | none:the plan never saves a game |
 | Lua callback alert deferral | smoke:mission |
 | Lua argument guards | smoke:mission |
+| DeleteObject object info | smoke:mission |
+| Kicked-player DeletePlayer | none:needs a second client kicked in a network game; the stress plan is single-client (coopflow kick-event.ps1 covers it) |
+| Armory powerup targeting | none:the plan launches no powerup from an Armory on another team |
 | CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
 | Unit loadouts M1 | none:default off and the stress config does not enable it |
 | Producer rally points | none:needs a player issuing a rally command; plan has no input |
