@@ -1,5 +1,6 @@
 // Opt-in WebSocket snapshots for external live-world spectators.
 #include "game_state_broadcast.h"
+#include "game_state_broadcast_policy.h"
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -17,6 +18,9 @@
 #include <climits>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
+#include <deque>
 #include <iomanip>
 #include <locale>
 #include <memory>
@@ -25,12 +29,19 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace BZROpenShim
 {
     namespace
     {
+        namespace Policy = GameStateBroadcastPolicy;
+
         constexpr size_t kMaxObjects = 4096;
+        // Objects a delayed feed may hold across all its frames (128 bytes
+        // each, so about 24 MB). A new frame that would pass it is dropped,
+        // so the held ones still go out on time and the feed shows a gap.
+        constexpr size_t kMaxDelayedObjects = 196608;
         constexpr ULONGLONG kSampleIntervalMs = 100;
         constexpr size_t kQueueCapacity = 2;
         constexpr const char* kComponent = "game_state_broadcast";
@@ -52,6 +63,9 @@ namespace BZROpenShim
         {
             uint64_t sequence = 0;
             uint64_t tickMs = 0;
+            Policy::View view = Policy::View::OwnTeam;
+            uint32_t delayMs = 0;
+            int32_t localTeam = 0; // own-team view only
             uint32_t objectCount = 0;
             uint64_t droppedSnapshots = 0;
             std::array<ObjectSample, kMaxObjects> objects = {};
@@ -72,8 +86,24 @@ namespace BZROpenShim
         bool g_ConfigRead = false;
         bool g_Enabled = false;
         std::string g_Url;
+        bool g_MultiplayerAllTeams = false;
+        uint32_t g_MultiplayerDelaySec = Policy::kDefaultMultiplayerDelaySec;
         ULONGLONG g_LastSampleMs = 0;
         uint64_t g_NextSequence = 1;
+
+        // Game thread only: the plan the last sample used, and the frames a
+        // delayed feed holds until their delay has passed.
+        struct DelayedFrame
+        {
+            uint64_t sequence = 0;
+            uint64_t tickMs = 0;
+            Policy::Plan plan;
+            std::vector<ObjectSample> objects;
+        };
+        bool g_HavePlan = false;
+        Policy::Plan g_LastPlan;
+        std::deque<DelayedFrame> g_Delayed;
+        size_t g_DelayedObjects = 0;
 
         void AppendJsonString(std::ostringstream& out, const char* value)
         {
@@ -111,7 +141,11 @@ namespace BZROpenShim
             out << "{\"schema\":\"openshim.game_state\",\"version\":1,\"sequence\":"
                 << snapshot.sequence << ",\"tick_ms\":" << snapshot.tickMs
                 << ",\"dropped_snapshots\":" << snapshot.droppedSnapshots
-                << ",\"objects\":[";
+                << ",\"view\":\"" << Policy::ViewName(snapshot.view) << '"'
+                << ",\"delay_ms\":" << snapshot.delayMs;
+            if (snapshot.view == Policy::View::OwnTeam)
+                out << ",\"local_team\":" << snapshot.localTeam;
+            out << ",\"objects\":[";
             for (uint32_t i = 0; i < snapshot.objectCount; ++i)
             {
                 const ObjectSample& object = snapshot.objects[i];
@@ -460,6 +494,102 @@ namespace BZROpenShim
         }
     }
 
+    namespace
+    {
+        bool ReadMultiplayerDelaySec(uint32_t& out)
+        {
+            std::string text;
+            long long seconds = 0;
+            if (!TryGetUserConfigString("Diagnostics", "GameStateBroadcastMultiplayerDelaySeconds", text) ||
+                !Policy::ParseDelaySeconds(text, seconds))
+                return false;
+            out = Policy::ClampMultiplayerDelaySec(seconds);
+            return true;
+        }
+
+        // The local player's team, or INT_MIN when no player object is
+        // readable (the own-team view then sends no objects).
+        int LocalPlayerTeam()
+        {
+            void* const user = Hooks::TryGetHeadlightPlayerObject();
+            return user ? Hooks::GetGameObjectActualTeam(user) : INT_MIN;
+        }
+
+        // Fills out[] with the objects the plan allows; returns the count.
+        uint32_t SampleObjects(const Policy::Plan& plan, int localTeam, ObjectSample* out, size_t capacity)
+        {
+            if (plan.view == Policy::View::OwnTeam && !Policy::IsRealTeam(localTeam))
+                return 0;
+            void* objects[kMaxObjects] = {};
+            const size_t count = Hooks::CollectLiveGameObjectsFromArena(objects, kMaxObjects);
+            uint32_t written = 0;
+            for (size_t i = 0; i < count && written < capacity; ++i)
+            {
+                void* const objectPtr = objects[i];
+                float position[3] = {};
+                float forward[3] = {};
+                int handle = 0;
+                const int team = Hooks::GetGameObjectActualTeam(objectPtr);
+                if (team == INT_MIN || !Policy::IncludeObject(plan.view, team, localTeam))
+                    continue;
+                if (!Hooks::TryGetGameObjectHandleValue(objectPtr, handle) ||
+                    !Hooks::TryGetGameObjectWorldPose(objectPtr, position, forward))
+                    continue;
+                if (!std::isfinite(position[0]) || !std::isfinite(position[1]) || !std::isfinite(position[2]) ||
+                    !std::isfinite(forward[0]) || !std::isfinite(forward[1]) || !std::isfinite(forward[2]))
+                    continue;
+
+                ObjectSample sample = {};
+                sample.handle = handle;
+                sample.team = team;
+                sample.x = position[0];
+                sample.y = position[1];
+                sample.z = position[2];
+                sample.forwardX = forward[0];
+                sample.forwardY = forward[1];
+                sample.forwardZ = forward[2];
+                Hooks::TryGetRttiClassName(objectPtr, sample.className, sizeof(sample.className));
+                out[written++] = sample;
+            }
+            return written;
+        }
+
+        void ClearDelayedFrames()
+        {
+            g_Delayed.clear();
+            g_DelayedObjects = 0;
+        }
+
+        void StampDroppedAndQueue(Snapshot& snapshot)
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_QueueMutex);
+                snapshot.droppedSnapshots = g_DroppedSnapshots;
+            }
+            QueueSnapshot(snapshot);
+        }
+
+        // Sends every held frame whose delay has passed, oldest first.
+        void SendDueDelayedFrames(ULONGLONG now, Snapshot& scratch)
+        {
+            while (!g_Delayed.empty() &&
+                   Policy::DueForSend(g_Delayed.front().tickMs, now, g_Delayed.front().plan.delayMs))
+            {
+                DelayedFrame& frame = g_Delayed.front();
+                scratch.sequence = frame.sequence;
+                scratch.tickMs = frame.tickMs;
+                scratch.view = frame.plan.view;
+                scratch.delayMs = frame.plan.delayMs;
+                scratch.localTeam = 0;
+                scratch.objectCount = static_cast<uint32_t>(frame.objects.size());
+                std::copy(frame.objects.begin(), frame.objects.end(), scratch.objects.begin());
+                g_DelayedObjects -= frame.objects.size();
+                g_Delayed.pop_front();
+                StampDroppedAndQueue(scratch);
+            }
+        }
+    }
+
     void TickGameStateBroadcast() noexcept
     {
         if (g_ShutdownRequested.load(std::memory_order_acquire))
@@ -475,8 +605,13 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Warn, kComponent,
                          "GameStateBroadcast is enabled, but GameStateBroadcastUrl is empty; sender disabled");
             }
-            LogShimA(LogLevel::Info, kComponent, "configured=%d intervalMs=%llu",
-                     g_Enabled ? 1 : 0, static_cast<unsigned long long>(kSampleIntervalMs));
+            g_MultiplayerAllTeams =
+                TryGetUserConfigBool("Diagnostics", "GameStateBroadcastMultiplayerAllTeams", g_MultiplayerAllTeams) &&
+                g_MultiplayerAllTeams;
+            ReadMultiplayerDelaySec(g_MultiplayerDelaySec);
+            LogShimA(LogLevel::Info, kComponent, "configured=%d intervalMs=%llu mpAllTeams=%d mpDelaySec=%u",
+                     g_Enabled ? 1 : 0, static_cast<unsigned long long>(kSampleIntervalMs),
+                     g_MultiplayerAllTeams ? 1 : 0, static_cast<unsigned>(g_MultiplayerDelaySec));
         }
         if (!g_Enabled || !HookEngine::IsKnownBuild())
             return;
@@ -486,46 +621,67 @@ namespace BZROpenShim
             return;
         g_LastSampleMs = now;
 
+        const Policy::Plan plan =
+            Policy::ChoosePlan(Hooks::IsSinglePlayerSession(), g_MultiplayerAllTeams, g_MultiplayerDelaySec);
+        if (!g_HavePlan || plan != g_LastPlan)
+        {
+            // A change of view or delay (a session switch) drops what the old
+            // plan held, so nothing sampled under one rule goes out under another.
+            ClearDelayedFrames();
+            g_HavePlan = true;
+            g_LastPlan = plan;
+            LogShimA(LogLevel::Info, kComponent, "view=%s delayMs=%u", Policy::ViewName(plan.view),
+                     static_cast<unsigned>(plan.delayMs));
+        }
+
         std::unique_ptr<Snapshot> snapshot(new (std::nothrow) Snapshot());
         if (!snapshot)
             return;
-        snapshot->sequence = g_NextSequence++;
-        snapshot->tickMs = now;
-        void* objects[kMaxObjects] = {};
-        const size_t count = Hooks::CollectLiveGameObjectsFromArena(objects, kMaxObjects);
-        for (size_t i = 0; i < count; ++i)
+        try
         {
-            void* const objectPtr = objects[i];
-            ObjectSample sample = {};
-            float position[3] = {};
-            float forward[3] = {};
-            int handle = 0;
-            if (!Hooks::TryGetGameObjectHandleValue(objectPtr, handle) ||
-                !Hooks::TryGetGameObjectWorldPose(objectPtr, position, forward))
-                continue;
-            const int team = Hooks::GetGameObjectActualTeam(objectPtr);
-            if (team == INT_MIN || !std::isfinite(position[0]) || !std::isfinite(position[1]) ||
-                !std::isfinite(position[2]) || !std::isfinite(forward[0]) ||
-                !std::isfinite(forward[1]) || !std::isfinite(forward[2]))
-                continue;
+            if (plan.delayMs == 0)
+            {
+                const int localTeam = plan.view == Policy::View::OwnTeam ? LocalPlayerTeam() : 0;
+                snapshot->sequence = g_NextSequence++;
+                snapshot->tickMs = now;
+                snapshot->view = plan.view;
+                snapshot->delayMs = 0;
+                snapshot->localTeam = Policy::IsRealTeam(localTeam) ? localTeam : 0;
+                snapshot->objectCount = SampleObjects(plan, localTeam, snapshot->objects.data(), kMaxObjects);
+                StampDroppedAndQueue(*snapshot);
+                return;
+            }
 
-            sample.handle = handle;
-            sample.team = team;
-            sample.x = position[0];
-            sample.y = position[1];
-            sample.z = position[2];
-            sample.forwardX = forward[0];
-            sample.forwardY = forward[1];
-            sample.forwardZ = forward[2];
-            Hooks::TryGetRttiClassName(objectPtr, sample.className, sizeof(sample.className));
-            snapshot->objects[snapshot->objectCount++] = sample;
+            // Delayed full view: sample into the held frames (at most
+            // kMaxDelayedFrames across the delay), then send the due ones.
+            if (g_Delayed.empty() || now - g_Delayed.back().tickMs >= Policy::DelayedSampleIntervalMs(plan.delayMs))
+            {
+                const uint32_t count = SampleObjects(plan, 0, snapshot->objects.data(), kMaxObjects);
+                const uint64_t sequence = g_NextSequence++;
+                if (!g_Delayed.empty() && g_DelayedObjects + count > kMaxDelayedObjects)
+                {
+                    NoteDroppedSnapshot();
+                }
+                else
+                {
+                    DelayedFrame frame;
+                    frame.sequence = sequence;
+                    frame.tickMs = now;
+                    frame.plan = plan;
+                    frame.objects.assign(snapshot->objects.begin(),
+                                         snapshot->objects.begin() + static_cast<std::ptrdiff_t>(count));
+                    g_Delayed.push_back(std::move(frame));
+                    g_DelayedObjects += count;
+                }
+            }
+            SendDueDelayedFrames(now, *snapshot);
         }
-
+        catch (...)
         {
-            std::lock_guard<std::mutex> lock(g_QueueMutex);
-            snapshot->droppedSnapshots = g_DroppedSnapshots;
+            // Out of memory for the held frames: drop them rather than stall.
+            ClearDelayedFrames();
+            NoteDroppedSnapshot();
         }
-        QueueSnapshot(*snapshot);
     }
 
     void ShutdownGameStateBroadcast() noexcept
