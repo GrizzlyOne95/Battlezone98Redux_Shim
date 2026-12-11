@@ -3375,6 +3375,15 @@ GogWorkshopAutoDownload = 0
 ; Exposed on the OpenShim Settings page as "Attack Neutrals".
 AllowNeutralAttackOrders = 0
 
+; Tugs pick up piloted craft (#1308). With your tug selected and empty,
+; pointing it at one of your own team's piloted vehicles (not your own ship,
+; not a pilot) offers Pick Up instead of Follow, as stock does for an empty
+; vehicle. Experimental: what the carried craft's own AI does while it hangs
+; from the tug is not tested yet. Read once at startup. Single player only.
+; Env kill switch: OPENSHIM_DISABLE_TUG_PILOTED=1.
+; Accepted: boolean. Default: OFF.
+TugPiloted = 0
+
 ; Producer rally points. With a Recycler or Factory selected, V enters rally
 ; mode: the stock ground reticle and order line preview the point exactly like
 ; a Go order, the Reticle Command key (menu_press, normally Space) sets the
