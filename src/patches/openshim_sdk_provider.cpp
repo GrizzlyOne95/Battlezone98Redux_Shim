@@ -244,6 +244,17 @@ extern "C" BOOL WINAPI OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled(BOOL
     return BZROpenShim::SetArmoryPowerupTargetingNetworkFromBridge(enabled != FALSE) ? TRUE : FALSE;
 }
 
+extern "C" BOOL WINAPI OpenShimImpl_SetCompanionVersionHash(DWORD hash)
+{
+    BZROpenShim::OsVersionHandshake::SetCompanionVersionHash(static_cast<uint32_t>(hash));
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_AllPeersMatchCompanion(void)
+{
+    return BZROpenShim::OsVersionHandshake::AllPeersMatchCompanion() ? TRUE : FALSE;
+}
+
 extern "C" BOOL WINAPI OpenShimImpl_SetHowitzerVolleyEnabled(BOOL enabled)
 {
     return BZROpenShim::SetHowitzerVolleyEnabledFromBridge(enabled != FALSE) ? TRUE : FALSE;
@@ -947,6 +958,8 @@ namespace
         .OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled = OpenShimImpl_SetDepotMultiUnitServiceNetworkEnabled,
         .OpenShimImpl_SetTechBuildingNetworkEnabled = OpenShimImpl_SetTechBuildingNetworkEnabled,
         .OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled = OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled,
+        .OpenShimImpl_SetCompanionVersionHash = OpenShimImpl_SetCompanionVersionHash,
+        .OpenShimImpl_AllPeersMatchCompanion = OpenShimImpl_AllPeersMatchCompanion,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

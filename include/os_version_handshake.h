@@ -30,6 +30,16 @@ namespace BZROpenShim
         // This machine hosts the current network game.
         bool LocalIsSessionHost();
 
+        // Version hash of a companion DLL (Extra Utilities) that this machine
+        // announces in the companion field of its 'OV' message; 0 (the
+        // default) announces none. A change re-opens the resend window. Any
+        // thread.
+        void SetCompanionVersionHash(uint32_t hash);
+        // Network game, a companion hash registered here, and every current
+        // remote player announced that same companion hash (whatever its
+        // OpenShim build). False when the handshake is not installed.
+        bool AllPeersMatchCompanion();
+
         // Match-modifier state this machine announces (mp_match_modifiers.cpp)
         // in the trailing field of its 'OV' message. Until called, it announces
         // "not active". A change re-opens the resend window. Any thread.
