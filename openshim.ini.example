@@ -2371,9 +2371,10 @@ Ai2Difficulty = -1
 
 ; Offline strategy-style respawn: when your ship is lost, a pilot comes back
 ; at your spawn point while you still own a Recycler or Factory, as in a
-; network strategy game. Skirmish only.
+; network strategy game. Skirmish only. Absent = on (the shipped openshim.ini
+; leaves it out); set Respawn = 0 to turn it off.
 ; Accepted: 0 = OFF, non-zero = ON. Default: 1.
-Respawn = 1
+; Respawn = 1
 
 ; Last map picked on the Skirmish screen (without .bzn). Written by its LAUNCH button.
 ; Accepted: multst01 .. multst35 (the stock strategy maps). Default: multst01.
