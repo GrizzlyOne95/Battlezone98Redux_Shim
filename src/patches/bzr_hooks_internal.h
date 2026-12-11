@@ -1477,6 +1477,8 @@ namespace BZROpenShim
 
         // --- Turret tank attack orders (turret_attack_orders.cpp) --------------
         void InstallTurretAttackOrdersHooksIfPossible();
+        // [Gameplay] TugPiloted (#1308): tug_piloted_pickup.cpp.
+        void InstallTugPilotedPickupIfPossible();
         void RefreshTurretAttackOrdersState();
         void ResetTurretAttackOrders();
         void InstallHowitzerAttackApproachHooksIfPossible();

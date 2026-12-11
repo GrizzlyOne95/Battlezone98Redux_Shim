@@ -5577,6 +5577,18 @@
       "identity": "Tug::PostLoad, TugVtable slot 22"
     },
     {
+      "name": "TugGetCommandSlot",
+      "address": "0x0088903C",
+      "expected": "B0 D0 5E 00 80 BC 4D 00",
+      "identity": "TugVtable 0x00889008 slot 13 (+0x34), the GetCommand(GameObject* target) responder; holds Tug::GetCommand 0x005ED0B0 (bytes B0 D0 5E 00), slot 14 holds the shared CanCommand 0x004DBC80. TugPiloted ([Gameplay], #1308) writes its wrapper here. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-11."
+    },
+    {
+      "name": "TugGetCommand",
+      "address": "0x005ED0B0",
+      "expected": "55 8B EC 83 EC 14 89 4D F8 83 7D 08 00 75 07 33 C0",
+      "identity": "Tug::GetCommand(GameObject* target), thiscall ret 4 (c2 04 00 at 0x005ED1DE); TugVtable slot 13. Same control flow as the 1.5 symbol Tug::GetCommand 0x004B3148: class = [target+0x18] vtable slot 0 (ecx = target+0x18), sig [class+0x14], category [class+0x1C]; GetActiveMode 0x0046FC10 must be 1; CMD_PICKUP (7) when the tug cargo [this+0x300] is 0 and either category 2/5 with a portable target (vtable +0x28) or category 1/6 with no AI process ([target+0xFC] via 0x0045BDF0); otherwise CMD_FOLLOW (5) when FriendP 0x004DB510. TugPiloted calls it first and turns that CMD_FOLLOW into CMD_PICKUP for a piloted own-team craft. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), disassembled from the shipped image 2026-12-11."
+    },
+    {
       "name": "GameObjectHandleGetObj",
       "address": "0x00462630",
       "expected": "55 8B EC 51 8B 45 08 50 E8 23 7A 07 00",

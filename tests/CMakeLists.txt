@@ -1000,6 +1000,10 @@ openshim_add_test(skirmish_policy_tests STD 17 SOURCES
     skirmish_policy_tests.cpp
 )
 
+openshim_add_test(tug_pickup_policy_tests STD 17 SOURCES
+    tug_pickup_policy_tests.cpp
+)
+
 openshim_add_test(powerup_ai_name_tests STD 17 SOURCES
     powerup_ai_name_tests.cpp
 )
