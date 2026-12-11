@@ -1037,6 +1037,10 @@ namespace BZROpenShim
         bool SelectCreateScreenMapByFile(const char* mapFile, char* selected, size_t selectedSize);
         bool IsWidgetLiveChildOfParent(void* parent, void* widget);
         const char* EnsureInvalidThumbnailTextureName();
+        // Re-encodes `source` as the PNG `textureName` in OpenShim's registered UI
+        // image folder, so SetTextureOff can show an image no mounted content
+        // holds. False when it cannot be decoded or written. lobby_ui.cpp.
+        bool WriteUiImageCopy(const std::filesystem::path& source, const std::string& textureName);
         void ShowNicknameApplyConfirmation(void* entry, BzrNetNicknameResult result);
 
         // --- Vehicle list mod fix (vehicle_list_mod_fix.cpp) -------------------
