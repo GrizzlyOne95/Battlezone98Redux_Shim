@@ -170,6 +170,15 @@ QuickLoad keys, so `[QuickSave] QuickSaveEnabled` must be on. `qsave` waits up t
 write time to change and logs `saved`; `qload` logs `load-requested`, waits for the sim loop to stop and run
 again, and logs `reloaded`. Each then holds `<seconds>`. The runner backs up the player's `Save\quick.sav` and puts it back afterwards (or deletes the run's save when there was none). Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
 
+A `display <cycles>` step posts Alt+Enter to the game window twice per cycle (`WM_SYSKEYDOWN`/`UP`
+`VK_RETURN` with the Alt context bit, as `Run-BZRDisplayStress.ps1 -InputMode Post` does), so the window ends
+in the mode it started in. It runs on the main menu, or inside the running mission when it follows a
+`mission` or `ia` step or sits in a `qsave`/`qload` chain (which may then go on after it). It logs `ready`,
+then `toggle` for each post and `settled` 3 s later, and fails (`[MODESTRESS] FAIL display:`) when the
+window's caption did not come or go, the window is gone, or the mission or main menu it ran on was lost.
+On DX11 each toggle should also log `[DX11 Fullscreen] setFullscreen(...) applied`. It does not check the
+window geometry; `Run-BZRDisplayStress.ps1` does.
+
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
 before launch, and only the new content is scanned. Error, exception, fail, assert, crash, first-chance and
