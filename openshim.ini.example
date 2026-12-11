@@ -310,8 +310,8 @@ ControllerUiCursorSpeed = 900
 ControllerUiDeadzone = 20
 ; D-pad steps between menu buttons and adjusts a focused slider left/right (1 = on).
 ControllerUiDpadFocus = 1
-; Drive/fight in mission with the XInput controller against the stock default
-; binds (input.map). Opt-in. If Steam Input also maps the pad to
+; Drive/fight in mission with the XInput controller, using your key binds
+; (input.map, or input_bz2.map with Bz2ControlScheme). Opt-in. If Steam Input also maps the pad to
 ; keyboard/mouse, inputs fire twice - remove those legacy bindings.
 ; Env overrides: OPENSHIM_CONTROLLER_MISSION / OPENSHIM_DISABLE_CONTROLLER_MISSION
 ControllerMission = 0

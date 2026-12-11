@@ -1401,8 +1401,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::ReadOnNextUse,
       "Drive and fight in mission with the gamepad: left stick throttle/strafe, right stick "
-      "aims, RT fires, LT cycles weapon, A jumps, B deploys, Start pauses. Uses the stock "
-      "default keybinds. If Steam Input also maps the pad to keyboard/mouse, inputs fire "
+      "aims, RT fires, LT cycles weapon, A jumps, B deploys, Start pauses. Follows your "
+      "key binds. If Steam Input also maps the pad to keyboard/mouse, inputs fire "
       "twice - remove those bindings. Off by default." },
     { "Net Tuning", "Network", "GovernorTuning", nullptr, 0,
       kShimSettingsGovernorTuningValues, kShimSettingsGovernorTuningValues, 2, 0,
