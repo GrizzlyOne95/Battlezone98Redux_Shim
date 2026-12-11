@@ -131,6 +131,10 @@ namespace BZROpenShim::WeaponPresentation
         bool cockpit = true;
         bool spin = false; // maintain phase while accepted shots renew the hold
         float hold = 0.15f;
+        // Optional animation-time completion limit, independent of Ogre's
+        // resource length. Short resources can hold their final pose to it.
+        float completionLimit = 0.0f; // 0 = length
+        bool holdAtEnd = false;
         bool Valid() const noexcept;
     };
 
