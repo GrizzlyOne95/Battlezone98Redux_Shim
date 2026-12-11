@@ -21,8 +21,10 @@ in the record for the audit trail only.
       record (default Docs/qualification/v<version>.json, the version read from
       the run's [BUILD] line). Refuses a run whose verdict is not PASS.
   check   --ref-name <name> [--ref-type tag|branch] [--ref <git rev>]
-      Exits 0 for a ref that is not a v<a.b.c.d> tag (nothing to publish) and
-      for a tag whose record passes; 1 with every problem listed otherwise.
+      Exits 0 for a ref that is not a v* tag (nothing to publish) and for a
+      tag whose record passes; 1 with every problem listed otherwise,
+      including a v* tag that is not v<a.b.c.d> (release.yml publishes every
+      v* tag).
 
 Stdlib only.
 """
@@ -166,9 +168,14 @@ def check_identity(repo, commit, ref):
 
 def cmd_check(a):
     m = TAG_RE.match(a.ref_name or "")
-    if a.ref_type != "tag" or not m:
-        print(f"ref '{a.ref_name}' is not a v<a.b.c.d> tag; no release qualification record is required")
+    if a.ref_type != "tag" or not (a.ref_name or "").startswith("v"):
+        print(f"ref '{a.ref_name}' is not a v* tag; release.yml publishes nothing and needs no record")
         return 0
+    if not m:
+        # release.yml publishes every v* tag, so a malformed one must not slip past the gate.
+        print(f"release qualification FAILED for {a.ref_name}:\n  a v* tag must be v<a.b.c.d>; "
+              f"release.yml would publish this one with no version check and no record")
+        return 1
     version = m.group(1)
     path = record_path(a.repo, version)
     rel = path.relative_to(a.repo).as_posix()

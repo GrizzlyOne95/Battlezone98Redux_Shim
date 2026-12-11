@@ -93,7 +93,15 @@ class ReleaseQualificationTests(unittest.TestCase):
 
     def test_non_tag_refs_need_no_record(self):
         self.assertEqual(self.check("main", "branch")[0], 0)
-        self.assertEqual(self.check("v1.0.0.93-test")[0], 0)
+        self.assertEqual(self.check("v1.0.0.93", "branch")[0], 0)
+        self.assertEqual(self.check("cr-sync", "tag")[0], 0)
+
+    def test_malformed_v_tag_is_refused(self):
+        for tag in ("v1.0.0.93-rc1", "v1.0.93", "vnext"):
+            with self.subTest(tag=tag):
+                code, out = self.check(tag)
+                self.assertEqual(code, 1)
+                self.assertIn("must be v<a.b.c.d>", out)
 
     def test_missing_record_blocks_the_tag(self):
         code, out = self.check()
