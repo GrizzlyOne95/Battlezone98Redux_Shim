@@ -338,10 +338,12 @@ category or command-bar slot (their team slot stays -1).
   same contract: row `PersonOrdersOverViewGetCommandCall` (OverView
   FUN_00587EF0, `push ecx; mov ecx,0x0091553F; call 0x0045BBE0` at
   0x00588574, result to OverView +0x14, then SelectOne 0x004A6CD0 /
-  SelectAdd 0x004A6C70 on CMD_SELECT) goes to the same hook
-  (`SelectGetCommandHook`), so own persons are click-selectable in the
-  satellite view too. OverView's other caller (0x005DEC4C) stays stock.
-  The satellite entry is its own hook (`OverViewSelectGetCommandHook`):
+  SelectAdd 0x004A6C70 on CMD_SELECT) is redirected to its own hook
+  (`OverViewSelectGetCommandHook`, sharing `SelectGetCommandCore` with
+  the reticle's `SelectGetCommandHook`), so own persons are
+  click-selectable in the satellite view too. OverView's other caller
+  (0x005DEC4C) stays stock. With nothing selected the satellite answer
+  matches the reticle's; in addition,
   while the stock multi-select modifier (`cmd_multi`, byte 0x00919875,
   Ctrl by default) is held it also answers CMD_SELECT with a selection
   already standing (`SatelliteSelectCommand`), so Ctrl+click adds a
@@ -434,9 +436,10 @@ their attack).
   at priority 1 (Lua `Attack(me, him)` without a priority) makes the tower
   uncommandable again, as for any unit.
 - **Select.** Stock GetCommand also needs a team slot >= 0 and byte
-  [obj+0x9C]; the shared select hook (reticle 0x005BA9F3 and satellite
-  0x00588574, see Person orders) answers CMD_SELECT for an own commandable
-  tower when stock answers 0 with nothing selected. X and J do not take
+  [obj+0x9C]; the select hooks (reticle 0x005BA9F3 and satellite
+  0x00588574, see Person orders) answer CMD_SELECT for an own commandable
+  tower when stock answers 0 with nothing selected, and the satellite one
+  also with a selection standing while `cmd_multi` is held. X and J do not take
   towers (`ClassifyFamily` has no tower family). The satellite extras
   apply to towers too: Ctrl+click adds a powered tower to a standing
   selection (`SatelliteSelectCommand`), and a satellite drag appends
