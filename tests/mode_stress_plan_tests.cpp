@@ -83,6 +83,45 @@ namespace
         check(ParsePlan("ia a.bzn 5\nqsave 3600\nloop 2\n").ok, "a chain with a loop parses");
     }
 
+    void TestDisplaySteps()
+    {
+        const ParseResult r = ParsePlan(
+            "display 2\n"                 // 1: main menu
+            "mission a.bzn 30\n"          // 2
+            "display 3   # in mission\n"  // 3: in the mission
+            "qsave 5\n"                   // 4: still in it
+            "display 1\n"                 // 5: in it
+            "qload 5\n"                   // 6
+            "shell 2\n"                   // 7
+            "display 100\n"               // 8: main menu
+            "mp_host dm01.bzn 30\n"       // 9
+            "display 1\n");               // 10: after mp_host leaves
+        check(r.ok, "a plan with display steps parses");
+        check(r.plan.steps.size() == 10, "display is a step of its own");
+        if (r.plan.steps.size() != 10)
+            return;
+        const Step& first = r.plan.steps[0];
+        check(first.kind == StepKind::Display && first.cycles == 2 && first.seconds == 0 && first.arg.empty() &&
+                  first.line == 1,
+              "display keeps its cycle count and line");
+        check(!first.inMission, "a first display step runs on the main menu");
+        check(r.plan.steps[2].inMission && r.plan.steps[2].cycles == 3, "display after mission runs in it");
+        check(r.plan.steps[3].inMission, "qsave after an in-mission display is in the mission");
+        check(r.plan.steps[4].inMission, "display after qsave stays in the mission");
+        check(r.plan.steps[5].inMission, "qload after an in-mission display");
+        check(!r.plan.steps[7].inMission && r.plan.steps[7].cycles == 100, "display after shell is on the menu");
+        check(!r.plan.steps[9].inMission, "display after mp_host is on the menu (mp_host leaves)");
+        check(!r.plan.steps[1].inMission && !r.plan.steps[6].inMission && !r.plan.steps[8].inMission,
+              "launch and shell steps are not in-mission");
+        check(std::string(KindName(StepKind::Display)) == "display", "the display kind name matches the plan word");
+
+        const ParseResult chain = ParsePlan("ia a.bzn 5\ndisplay 1\ndisplay 1\nqload 3\n");
+        check(chain.ok && chain.plan.steps.size() == 4 && chain.plan.steps[1].inMission &&
+                  chain.plan.steps[2].inMission && chain.plan.steps[3].inMission,
+              "two display steps chain inside an ia mission");
+        check(ParsePlan("display 1\nloop 3\n").ok, "a display-only plan with a loop parses");
+    }
+
     void TestDefaults()
     {
         const ParseResult r = ParsePlan("ia a.bzn 1");
@@ -159,6 +198,15 @@ namespace
         ExpectError("luacheck a.bzn 0 TAG\n", 1, "luacheck refuses zero seconds");
         ExpectError("luacheck a.bzn 5 bad]tag\n", 1, "luacheck refuses a tag that would break the [tag] match");
         ExpectError("luacheck a.bzn 5 a2345678901234567890123456789012\n", 1, "luacheck refuses a 32-char tag");
+        ExpectError("display\n", 1, "display needs a cycle count");
+        ExpectError("display 0\n", 1, "display refuses zero cycles");
+        ExpectError("display 101\n", 1, "display refuses over 100 cycles");
+        ExpectError("display 2 extra\n", 1, "display takes one argument");
+        ExpectError("display -1\n", 1, "display refuses a negative count");
+        ExpectError("display 2x\n", 1, "display refuses trailing junk");
+        ExpectError("display 1\nqsave 5\n", 2, "qsave cannot follow a main-menu display");
+        ExpectError("shell 1\ndisplay 1\nqload 5\n", 3, "qload cannot follow a display after shell");
+        ExpectError("mp_host dm01.bzn 30\ndisplay 1\nqsave 5\n", 3, "qsave cannot follow a display after mp_host");
         ExpectError("shell\n", 1, "shell needs seconds");
         ExpectError("shell 1\nloop 2\nloop 3\n", 3, "loop twice is refused");
         ExpectError("shell 1\nloop 0\n", 2, "loop 0 is refused");
@@ -177,6 +225,7 @@ int main()
     TestUiStep();
     TestQuickSaveSteps();
     TestLuaCheckStep();
+    TestDisplaySteps();
     TestDefaults();
     TestErrors();
     if (g_failures == 0)

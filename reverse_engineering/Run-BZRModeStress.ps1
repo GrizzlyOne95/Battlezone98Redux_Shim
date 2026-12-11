@@ -141,6 +141,10 @@ function Get-ModeStressPlan([string]$Path) {
             { $_ -in @('shell', 'qsave', 'qload') } {
                 $steps += [pscustomobject]@{ kind = $tok[0]; arg = '-'; seconds = [int]$tok[1] }
             }
+            # display <cycles>: two Alt+Enter posts per cycle, about 3 s each.
+            'display' {
+                $steps += [pscustomobject]@{ kind = 'display'; arg = '-'; seconds = 6 * [int]$tok[1] }
+            }
             { $_ -in @('mission', 'ia', 'mp_host', 'ui') } {
                 $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2] }
             }

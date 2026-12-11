@@ -5,7 +5,7 @@ Every `Docs/ACTIVE_PATCHES.md` row and every `scripts/patches.json` `patches[]` 
 Coverage values:
 
 - `assert:<check>`: the stress run checks this feature's result and fails when it is wrong. Checks: `api-check` (plan step `luacheck`: a check mission's own Lua prints `[<tag>] ... PASS` lines, and the step fails as FAIL-CHECK without one or as FAIL-LOG on a FAIL or Lua error line; for script APIs such as EXU's, whose `tests/runtime` scripts print such lines), `flame-check` (per-ODF `[FLAME-CHECK]` lines: the sprite each faction flame draws, with faction jet flames turned on; it does not cover the construction blobs, which nothing exercises yet), `patch-status` (per-patch applied/failed `[PATCH-STATUS]` lines), `ui-click` (stock-routed click-through of an OpenShim shell screen, plan step `ui`).
-- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`, `qsave`, `qload`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
+- `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`, `qsave`, `qload`, `display`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
 - `manual:<section>`: covered by a manual step under that heading of `Docs/RELEASE_QUALIFICATION.md`.
 - `none:<reason>`: nothing exercises it today; say why.
 
