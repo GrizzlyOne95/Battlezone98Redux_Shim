@@ -330,3 +330,5 @@ OpenShimHoldRemotePose@12
 OpenShimSetAiStrandedCreditAllowedInNetwork@4
 OpenShimAllPeersMatch@0
 OpenShimMpGateLiftActive@0
+OpenShimSetCompanionVersionHash@4
+OpenShimAllPeersMatchCompanion@0

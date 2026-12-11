@@ -65,13 +65,95 @@ int main()
         check(a.versionHash == 0x11223344u && a.flags == kFlagHostLiftsGates, "base fields with mods");
         check(a.hasMods && (a.modsFlags & kModsActive) && a.modsScrap == 50000 && a.modsDamage == 117,
               "mods fields round-trip");
-        check(DecodePacket(pkt, kPacketLenWithMods + 4, a) && a.hasMods, "longer packet: extra bytes ignored");
+        uint8_t longer[kPacketLenWithMods + 2] = {};
+        for (unsigned i = 0; i < kPacketLenWithMods; ++i)
+            longer[i] = pkt[i];
+        check(DecodePacket(longer, sizeof(longer), a) && a.hasMods && !a.hasCompanion,
+              "longer packet without a whole companion field: extra bytes ignored");
         check(!DecodePacket(pkt, kPacketLenWithMods - 1, a), "truncated mods field rejected");
         EncodePacketWithMods(1, 0, false, 200, 117, pkt);
         check(DecodePacket(pkt, kPacketLenWithMods, a) && a.hasMods && !(a.modsFlags & kModsActive),
               "inactive flag round-trips");
         // A pre-field 8-byte decode of the same buffer still reads the base.
         check(DecodePacket(pkt, kPacketLen, a) && !a.hasMods && a.versionHash == 1, "base prefix decodes alone");
+    }
+
+    {
+        // Trailing companion (EXU) field.
+        uint8_t pkt[kPacketLenWithCompanion] = {};
+        EncodePacketWithCompanion(0x11223344u, kFlagHostLiftsGates, true, 500, 300, 0xCAFEF00Du, pkt);
+        Announcement a;
+        check(DecodePacket(pkt, kPacketLenWithCompanion, a), "17-byte packet decodes");
+        check(a.versionHash == 0x11223344u && a.flags == kFlagHostLiftsGates, "base fields with companion");
+        check(a.hasMods && (a.modsFlags & kModsActive) && a.modsScrap == 500 && a.modsDamage == 300,
+              "mods fields with companion");
+        check(a.hasCompanion && a.companionHash == 0xCAFEF00Du, "companion field round-trips");
+        check(pkt[13] == 0x0D && pkt[16] == 0xCA, "companion hash is little-endian");
+        // What a build with only the mods field sees: the first 13 bytes.
+        check(DecodePacket(pkt, kPacketLenWithMods, a) && a.hasMods && !a.hasCompanion && a.companionHash == 0,
+              "13-byte prefix of the 17-byte message decodes without the companion field");
+        check(DecodePacket(pkt, kPacketLen, a) && !a.hasMods && !a.hasCompanion && a.versionHash == 0x11223344u,
+              "8-byte prefix of the 17-byte message decodes");
+        uint8_t longer[kPacketLenWithCompanion + 3] = {};
+        for (unsigned i = 0; i < kPacketLenWithCompanion; ++i)
+            longer[i] = pkt[i];
+        check(DecodePacket(longer, sizeof(longer), a) && a.hasCompanion && a.companionHash == 0xCAFEF00Du,
+              "longer packet: bytes after the companion field ignored");
+        EncodePacketWithCompanion(1, 0, false, 200, 117, 0, pkt);
+        check(DecodePacket(pkt, kPacketLenWithCompanion, a) && a.hasCompanion && a.companionHash == 0,
+              "no companion registered announces 0");
+    }
+
+    {
+        // Companion match.
+        const uint32_t exu = HashVersionString("1.3.6");
+        const uint32_t exuOther = HashVersionString("1.3.7");
+        auto Comp = [](uint32_t hash, bool field, uint32_t companion) {
+            Announcement a;
+            a.versionHash = hash;
+            a.hasMods = field;
+            a.hasCompanion = field;
+            a.companionHash = companion;
+            return a;
+        };
+        PeerTable t;
+        const uint16_t ids[] = { 2, 3 };
+        CompanionMatch c = t.EvaluateCompanion(true, exu, ids, 2);
+        check(c.peers == 2 && c.matched == 0 && !c.all, "companion: nobody announced");
+        t.Record(2, Comp(mine, true, exu));
+        t.Record(3, Ann(mine));
+        c = t.EvaluateCompanion(true, exu, ids, 2);
+        check(c.matched == 1 && !c.all, "companion: a peer with no field does not match");
+        t.Record(3, Comp(mine, true, 0));
+        c = t.EvaluateCompanion(true, exu, ids, 2);
+        check(c.matched == 1 && !c.all, "companion: a peer that registered none does not match");
+        t.Record(3, Comp(mine, true, exuOther));
+        c = t.EvaluateCompanion(true, exu, ids, 2);
+        check(c.matched == 1 && !c.all, "companion: other companion version");
+        MatchResult r = t.Evaluate(true, mine, ids, 2, 0);
+        check(r.all, "same OpenShim, other companion: the OpenShim match still holds");
+        t.Record(3, Comp(mine, true, exu));
+        c = t.EvaluateCompanion(true, exu, ids, 2);
+        check(c.matched == 2 && c.all, "companion: every peer matches");
+        t.Record(3, Comp(other, true, exu));
+        c = t.EvaluateCompanion(true, exu, ids, 2);
+        r = t.Evaluate(true, mine, ids, 2, 0);
+        check(c.all && !r.all, "companion match is independent of the OpenShim build");
+        c = t.EvaluateCompanion(false, exu, ids, 2);
+        check(!c.all, "companion: not a network game");
+        c = t.EvaluateCompanion(true, exu, ids, 0);
+        check(!c.all, "companion: no remote players");
+        c = t.EvaluateCompanion(true, 0, ids, 2);
+        check(!c.all && c.matched == 0, "companion: none registered here never matches");
+        t.Record(2, Comp(mine, true, 0));
+        t.Record(3, Comp(mine, true, 0));
+        c = t.EvaluateCompanion(true, 0, ids, 2);
+        check(!c.all, "companion: nobody registered one is not a match");
+        const uint16_t three[] = { 2, 3, 4 };
+        t.Record(2, Comp(mine, true, exu));
+        t.Record(3, Comp(mine, true, exu));
+        c = t.EvaluateCompanion(true, exu, three, 3);
+        check(c.matched == 2 && !c.all, "companion: silent newcomer breaks the match");
     }
 
     {
