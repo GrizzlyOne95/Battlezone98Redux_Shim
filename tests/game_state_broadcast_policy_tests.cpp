@@ -84,7 +84,7 @@ int main()
     Check(CopyToken("MULTST01.BZN", token, sizeof(token)), "token: upper case kept");
     StripBznSuffix(token);
     Check(std::strcmp(token, "MULTST01") == 0, "stem: .BZN removed without case");
-    std::strcpy(token, ".bzn");
+    std::memcpy(token, ".bzn", sizeof(".bzn"));
     StripBznSuffix(token);
     Check(std::strcmp(token, ".bzn") == 0, "stem: a bare .bzn is left alone");
     Check(CopyToken("ab\"cd", token, sizeof(token)) && std::strcmp(token, "ab") == 0,
