@@ -2404,6 +2404,13 @@ SoakTelemetry = 0
 ; Env override: OPENSHIM_SOAK_GPU_STALL_MS
 SoakGpuStallMs = 1000
 
+; Send read-only live object snapshots to a spectator WebSocket receiver.
+; Captures at 10 Hz; disconnected snapshots may be dropped. Default: OFF.
+GameStateBroadcast = 0
+; Receiver URL, for example wss://spectators.example/game-state. Keep empty
+; until a receiver is configured. Use wss:// for public Internet endpoints.
+GameStateBroadcastUrl =
+
 ; Floating-point trap log: finds the instructions that produce NaN or infinity.
 ; Redux masks every floating-point exception, so a NaN appears silently and is
 ; only noticed later as a broken transform. When on, the main thread unmasks

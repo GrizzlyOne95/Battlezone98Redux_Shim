@@ -345,6 +345,7 @@
     <ClCompile Include="src\patches\sp_player_paint.cpp" />
     <ClCompile Include="src\patches\ogre_entity_liveness.cpp" />
     <ClCompile Include="src\patches\game_state.cpp" />
+    <ClCompile Include="src\patches\game_state_broadcast.cpp" />
     <ClCompile Include="src\patches\campaign_manifest_id.cpp" />
     <ClCompile Include="src\patches\lua_formation_fix.cpp" />
     <ClCompile Include="src\patches\lua_getindependence_guard.cpp" />

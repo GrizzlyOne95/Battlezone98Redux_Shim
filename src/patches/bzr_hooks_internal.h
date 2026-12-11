@@ -883,6 +883,9 @@ namespace BZROpenShim
             void* currentCamera = nullptr,
             bool allowManualSubmit = true);
         bool TryGetGameObjectWorldPosition(void* gameObject, float (&outPosition)[3]);
+        bool TryGetGameObjectWorldPose(void* gameObject,
+                                       float (&outPosition)[3],
+                                       float (&outForward)[3]);
         extern int g_EngineFlamePrimaryBlackDogTexture;
         extern int g_EngineFlamePrimaryBlueTexture;
         extern int g_EngineFlamePrimaryGreenTexture;

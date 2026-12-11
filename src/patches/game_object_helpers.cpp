@@ -514,6 +514,38 @@ namespace BZROpenShim
                    TryGetObjectWorldPositionFromObj76(obj76, outPosition);
         }
 
+        bool TryGetGameObjectWorldPose(void* gameObject,
+                                       float (&outPosition)[3],
+                                       float (&outForward)[3])
+        {
+            outPosition[0] = outPosition[1] = outPosition[2] = 0.0f;
+            outForward[0] = outForward[1] = outForward[2] = 0.0f;
+            void* obj76 = nullptr;
+            if (!TryGetGameObjectObj76(gameObject, obj76))
+                return false;
+
+            __try
+            {
+                const auto* transform = reinterpret_cast<const LegacyMat3*>(
+                    reinterpret_cast<const uint8_t*>(obj76) + kObj76TransformOffset);
+                outPosition[0] = static_cast<float>(transform->posit_x);
+                outPosition[1] = static_cast<float>(transform->posit_y);
+                outPosition[2] = static_cast<float>(transform->posit_z);
+                outForward[0] = transform->front_x;
+                outForward[1] = transform->front_y;
+                outForward[2] = transform->front_z;
+                return std::isfinite(outPosition[0]) && std::isfinite(outPosition[1]) &&
+                       std::isfinite(outPosition[2]) && std::isfinite(outForward[0]) &&
+                       std::isfinite(outForward[1]) && std::isfinite(outForward[2]);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                outPosition[0] = outPosition[1] = outPosition[2] = 0.0f;
+                outForward[0] = outForward[1] = outForward[2] = 0.0f;
+                return false;
+            }
+        }
+
         // The advisory-PDB "object list" global (removed; it landed in string
         // data on the live exe) never produced objects from pointer-array
         // walks. Enumerate the verified GameObject arena instead:
