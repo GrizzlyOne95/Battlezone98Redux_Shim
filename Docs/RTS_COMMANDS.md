@@ -345,7 +345,9 @@ category or command-bar slot (their team slot stays -1).
   while the stock multi-select modifier (`cmd_multi`, byte 0x00919875,
   Ctrl by default) is held it also answers CMD_SELECT with a selection
   already standing (`SatelliteSelectCommand`), so Ctrl+click adds a
-  person to the selection the way it adds a vehicle; a plain click with
+  person to the selection the way it adds a vehicle (never past the
+  selection capacity, and never a unit already selected, since stock
+  SelectAdd checks neither); a plain click with
   a selection standing, and the reticle path, keep the stock answer.
   Dragging a box in the satellite view releases into
   `ControlPanel::SelectRect` (0x004A6B00, sole caller 0x005888A8), which

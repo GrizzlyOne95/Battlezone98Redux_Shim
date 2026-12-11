@@ -234,24 +234,32 @@ namespace
 
         // Satellite click: multi-select (modifier held) may add to a
         // standing selection; a plain click with one standing may not.
-        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, false, false) == kCmdSelect,
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, false, false, false) == kCmdSelect,
               "satellite: own person selects with nothing standing");
-        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, true) == kCmdSelect,
+        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, true, false) == kCmdSelect,
               "satellite: modifier adds a person to a standing selection");
-        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, false) == 0,
+        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, false, false) == 0,
               "satellite: plain click with a selection stays stock");
-        Check(SatelliteSelectCommand(0, true, 0, 1, true, true, false, true) == 0,
+        Check(SatelliteSelectCommand(0, true, 0, 1, true, true, false, true, false) == 0,
               "satellite: panel mode stays stock");
-        Check(SatelliteSelectCommand(0, false, 0, 0, true, true, false, true) == 0,
+        Check(SatelliteSelectCommand(0, false, 0, 0, true, true, false, true, false) == 0,
               "satellite: inactive stays stock");
-        Check(SatelliteSelectCommand(0, true, 0, 0, false, true, false, true) == 0,
+        Check(SatelliteSelectCommand(0, true, 0, 0, false, true, false, true, false) == 0,
               "satellite: not an own person or tower");
-        Check(SatelliteSelectCommand(0, true, 0, 0, true, false, false, true) == 0,
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, false, false, true, false) == 0,
               "satellite: not commandable");
-        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, true, true) == 0,
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, true, true, false) == 0,
               "satellite: the player's own pilot");
-        Check(SatelliteSelectCommand(4, true, 3, 0, true, true, false, true) == 4,
+        Check(SatelliteSelectCommand(4, true, 3, 0, true, true, false, true, false) == 4,
               "satellite: a stock order answer is kept");
+        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, true, true) == 0,
+              "satellite: modifier never adds an already-selected person or tower");
+        Check(SatelliteSelectCommand(0, true, kSelectCapacity, 0, true, true, false, true, false) == 0,
+              "satellite: modifier never adds past the selection capacity");
+        Check(SatelliteSelectCommand(0, true, kSelectCapacity - 1, 0, true, true, false, true, false) == kCmdSelect,
+              "satellite: modifier adds into the last free slot");
+        Check(SatelliteSelectCommand(0, true, -1, 0, true, true, false, true, false) == 0,
+              "satellite: an invalid selection count stays stock");
 
         // SelectRect point test: inclusive on every edge.
         Check(PointInSelectRect(10, 20, 10, 20, 30, 40), "rect: top-left corner inside");

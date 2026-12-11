@@ -1533,10 +1533,23 @@ namespace BZROpenShim::Hooks
             const bool ownPerson = persons && playerTeam && IsPersonObject(target);
             const bool ownTower = !ownPerson && towers && playerTeam && IsGunTowerObject(target);
             const bool commandable = (ownPerson || ownTower) && SafeCanCommand(target);
+            bool alreadySelected = false;
+            if (satellite && commandable && selectNum > 0)
+            {
+                const uint32_t handle = SafeGetHandle(target);
+                uint32_t selected[Policy::kSelectCapacity];
+                const int count = ReadSelection(selected);
+                // An unreadable handle or selection counts as selected, so the
+                // add is refused rather than risking a duplicate entry.
+                alreadySelected = handle == 0 || count != selectNum;
+                for (int s = 0; !alreadySelected && s < count; ++s)
+                    alreadySelected = selected[s] == handle;
+            }
             const int result =
                 satellite
                     ? Policy::SatelliteSelectCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
-                                                     commandable, target == UserObject(), MultiSelectHeld())
+                                                     commandable, target == UserObject(), MultiSelectHeld(),
+                                                     alreadySelected)
                     : Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
                                                    commandable, target == UserObject());
             static void* s_lastLogged = nullptr;

@@ -1309,12 +1309,18 @@ namespace BZROpenShim
         // (a stock order, an armed panel pick, the player's own pilot, an
         // uncommandable or unpowered tower) stays stock, so a plain click
         // on an own person with units selected still orders nothing.
+        // The modifier add is also refused when the selection is full or
+        // already holds the target: the click then runs stock SelectAdd
+        // 0x004A6C70, which checks neither (the drag supplement checks both).
         inline int SatelliteSelectCommand(int stockCommand, bool active, int selectNum, int panelMode,
-                                          bool ownEligible, bool commandable, bool isUser, bool multiHeld)
+                                          bool ownEligible, bool commandable, bool isUser, bool multiHeld,
+                                          bool alreadySelected)
         {
             if (stockCommand != 0 || !active || panelMode != 0 || !ownEligible || !commandable || isUser)
                 return stockCommand;
-            if (selectNum == 0 || multiHeld)
+            if (selectNum == 0)
+                return kCmdSelect;
+            if (multiHeld && selectNum > 0 && selectNum < kSelectCapacity && !alreadySelected)
                 return kCmdSelect;
             return stockCommand;
         }
