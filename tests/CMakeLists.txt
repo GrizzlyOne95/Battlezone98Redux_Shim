@@ -129,6 +129,9 @@ if(Python3_Interpreter_FOUND)
     # Every ACTIVE_PATCHES row and patches.json patch needs a Docs/STRESS_COVERAGE.md row.
     add_test(NAME stress_coverage_manifest_check
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_stress_coverage.py")
+    # The record release.yml needs before it publishes a v* tag (#1311).
+    add_test(NAME release_qualification_tests
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/release_qualification_tests.py")
     # Ratchet: no new bare engine-address literals (scripts/engine_literal_allowlist.txt).
     add_test(NAME engine_literal_ratchet
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_engine_literals.py")
