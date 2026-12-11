@@ -4650,7 +4650,7 @@
       "name": "CommandMenuUnitBranchInput",
       "address": "0x00919875",
       "kind": "data",
-      "identity": "Input byte at +5 of the native command action block (HudFadeCommandInputs 0x00919870). ControlPanel::Render 0x004A08E0 takes its unit-command branch (writes +0x11A0 = 4) only while it is 0 and the selection is non-empty (FUN_004a08e0.c line 1313); with it set the unit-type branch at line 1500 runs instead. Also read by OverView 0x00587EF0 and Reticle::Simulate 0x005BA560. Meaning beyond that gate UNVERIFIED. Read only, by ProducerRallyPoints."
+      "identity": "Input byte at +5 of the native command action block (HudFadeCommandInputs 0x00919870). ControlPanel::Render 0x004A08E0 takes its unit-command branch (writes +0x11A0 = 4) only while it is 0 and the selection is non-empty (FUN_004a08e0.c line 1313); with it set the unit-type branch at line 1500 runs instead. Also read by OverView 0x00587EF0 (its click path tests it at 0x00588710 to pick SelectAdd over SelectOne, so it reads as the cmd_multi modifier, Ctrl by default) and Reticle::Simulate 0x005BA560. Meaning beyond those reads UNVERIFIED live. Read only, by ProducerRallyPoints and by RtsPersonOrders/RtsGunTowerOrders (satellite Ctrl+click add)."
     },
     {
       "name": "BuildScrapCost",
@@ -8377,6 +8377,24 @@
       "address": "0x0058856E",
       "expected": "51 B9 3F 55 91 00 E8 67 36 ED FF 8B 55 84 89 42 14",
       "identity": "OverView (satellite) object-click path in FUN_00587EF0: push ecx ([[ebp-0x7C]+0x30], the object under the cursor), mov ecx,0x0091553F, `call 0x0045BBE0` at +0x6 = 0x00588574 (thiscall ret 4), then mov edx,[ebp-0x7C]; mov [edx+0x14],eax (the satellite command) and ControlPanel 0x004A7230(cmd, obj); the click then runs SelectOne 0x004A6CD0 / SelectAdd 0x004A6C70 when the command is CMD_SELECT (1). Same contract as PersonOrdersReticleGetCommandCall; RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to the same hook so satellite clicks select own persons and gun towers. The third caller 0x005DEC4C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
+    },
+    {
+      "name": "OverViewSelectRectCall",
+      "address": "0x00588887",
+      "expected": "83 EC 10 8B C4 8B 4D EC 89 08 8B 55 F0 89 50 04 8B 4D F4 89 48 08 8B 55 F8 89 50 0C B9 20 8E 97 00 E8 53 E2 F1 FF",
+      "identity": "OverView (satellite) drag-release path in FUN_00587EF0 (decompile lines 226-245): the mouse press anchors at OverView+0x18, FUN_005872E0 normalises the anchor/current screen points into a rectangle (left,top,right,bottom at [ebp-0x14]), FUN_00587360 requires its pixel area over 100, and the rectangle is copied by value with `mov ecx,0x00978E20` (the ControlPanel) and `call 0x004A6B00` at +0x21 = 0x005888A8 (thiscall ret 0x10, ControlPanel::SelectRect). Whole-image E8 scan 2026-12-10: this is the sole caller of 0x004A6B00. RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to run the stock SelectRect, then append own persons and gun towers the stock gates skipped. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
+    },
+    {
+      "name": "ControlPanelSelectRect",
+      "address": "0x004A6B00",
+      "expected": "55 8B EC 83 EC 38 A1 00 70 8E 00 33 C5 89 45 FC 89 4D E8 8B 4D E8 E8 35 02 00 00 E8 10 A9 FB FF",
+      "identity": "ControlPanel::SelectRect(int left, int top, int right, int bottom), thiscall ret 0x10 (0x004A6C6B): stores this at [ebp-0x18], SelectNone 0x004A6D50, local team from FUN_00461430 ([0x00917B00]), then walks the object list. Per object: [[obj+0x18] vtable +4]() == local team (0x004A6B7E), FUN_0045BBA0 [obj+0x178] teamSlot >= 0 or skip (test/jl at 0x004A6B8D/0x004A6B8F), CanCommand vtable +0x38, position via [obj+0x18] vtable +0xC, screen point from FUN_00497780(&pos, [0x00917594], 0) (call 0x004A6BD6; the camera global is the imm32 operand of `mov ecx,[0x00917594]` at +0xCB, after `6A 00`), inclusive point test FUN_0049F100(x, y, &rect) with &rect = &ebp+8, then SetSelected(1) and the handle appended at [this+0x1C+4*selectNum] with no capacity check. Sole caller is OverViewSelectRectCall. RtsPersonOrders/RtsGunTowerOrders call this as the stock half of a drag, then append the persons (teamSlot -1) and gun towers (ctor-record CanCommand) it skipped. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
+    },
+    {
+      "name": "SelectRectWorldToScreen",
+      "address": "0x00497780",
+      "expected": "55 8B EC 83 EC 18 A1 00 70 8E 00 33 C5 89 45 FC 8B 45 0C 83 C0 40 50 6A 01 8B 4D 08 51 8D 55 F0",
+      "identity": "World-to-screen projection called by ControlPanel::SelectRect at 0x004A6BD6 (and 19 other sites). Cdecl (const VECTOR_3D* pos at [ebp+8], camera at [ebp+0xC], float* outDepth at [ebp+0x10], null from SelectRect): transforms the point through the camera port at camera+0x40 (call 0x00820180), then x = trunc(camera[+8] * tx / w + camera[+0]) and y = trunc(camera[+0xC] * ty / w + camera[+4]), returned as an 8-byte point (x in eax, y in edx). The prologue pattern (stack cookie global wildcarded in the scan) matches this one function in the image (whole-image scan 2026-12-10). RtsPersonOrders/RtsGunTowerOrders call it with the same [0x00917594] current camera SelectRect uses, so the drag supplement's rect test matches the stock one bit for bit. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
     },
     {
       "name": "TurretCraftGetCommandSlot",
