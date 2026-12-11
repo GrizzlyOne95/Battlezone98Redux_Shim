@@ -105,6 +105,22 @@ namespace
         q.targetHasAiProcess = false;
         Check(P::Decide(q) == P::kCmdFollow, "an empty craft is stock's own case");
     }
+
+    void TestTuggableBuildings()
+    {
+        namespace B = TuggableBuildingPolicy;
+        // Single player: `tuggable = 1` alone is enough, as before.
+        Check(B::OpenShimSetsHitch(true, false, true), "SP: tuggable");
+        Check(B::OpenShimSetsHitch(true, true, true), "SP: tuggable + MP key");
+        // Network game: only with the extra ODF key.
+        Check(!B::OpenShimSetsHitch(true, false, false), "MP: tuggable alone is not enough");
+        Check(B::OpenShimSetsHitch(true, true, false), "MP: tuggableInMultiplayer allows it");
+        // The MP key never makes an ODF tuggable by itself.
+        Check(!B::OpenShimSetsHitch(false, true, false), "MP: MP key without tuggable");
+        Check(!B::OpenShimSetsHitch(false, true, true), "SP: MP key without tuggable");
+        Check(!B::OpenShimSetsHitch(false, false, true), "SP: neither key");
+        Check(!B::OpenShimSetsHitch(false, false, false), "MP: neither key");
+    }
 }
 
 int main()
@@ -114,6 +130,7 @@ int main()
     TestStockResultKept();
     TestGates();
     TestTargets();
+    TestTuggableBuildings();
     if (OpenShimTest::ExitCode() != 0)
         return 1;
     std::printf("tug_pickup_policy_tests: all checks passed\n");

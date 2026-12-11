@@ -68,4 +68,30 @@ namespace BZROpenShim
             return PilotedPickupAllowed(q) ? kCmdPickup : q.stockCommand;
         }
     }
+
+    // Rule for OpenShim's tuggable-building ODF keys (src/patches/
+    // pond_class_label.cpp, TuggableBuildingCtorHook). A tug can carry a
+    // building only while its hitch (Building +0x220) is set; stock
+    // Tug::GetCommand reads that field. Three things can set it:
+    // - stock Building::Building, for the hardcoded ODF `abstor` (untouched);
+    // - EXU `exu.SetPortable(h, true)` from a mission script, the same field
+    //   `exu.IsPortable(h)` reads (EXU optional: without it nothing sets it);
+    // - OpenShim, after construction, for an ODF with
+    //   `[BuildingClass] tuggable = 1`.
+    // OpenShim only ever sets the hitch, never clears it, so the first two
+    // keep working everywhere. This rule decides the third one: always in
+    // single player, but in a network game only when the ODF also says
+    // `tuggableInMultiplayer = 1` (default 0). Both keys are inherited from
+    // the ODF's parent like other BuildingClass keys.
+    namespace TuggableBuildingPolicy
+    {
+        inline bool OpenShimSetsHitch(bool odfTuggable,
+                                      bool odfTuggableInMultiplayer,
+                                      bool singlePlayer)
+        {
+            if (!odfTuggable)
+                return false;
+            return singlePlayer || odfTuggableInMultiplayer;
+        }
+    }
 }
