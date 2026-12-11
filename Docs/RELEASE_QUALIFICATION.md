@@ -31,6 +31,8 @@ The candidate must pass the repository's normal Build Win32 workflow, including:
 
 A tagged GitHub release must pass the same gates before publication.
 
+It also needs a passing qualification record in the tagged tree (see "Qualification record" under the mode-transition stress below); `release.yml` does not publish a `v*` tag without one.
+
 ## DXBC seed pack
 
 Before freezing the candidate, rebuild `resources/renderer/enhanced/openshim_dxbc_seed.pack` with the release DLL: `pwsh -NoProfile -File tools/Build-DxbcSeedPack.ps1 -Dll <release openshim.dll> -Verify` (about an hour on GOG; it warms the shell, Instant Action, the LAN game room and every Campaign Reimagined mission from an empty cache). Seed entries only hit when the DLL and shader sources match the build that produced them, so any shader or D3DCompile change since the last pack makes it stale. Commit the new pack when its verify line shows the CR mission compiling few or no shaders. If only the verify step failed, rerun it alone with `-VerifyOnly` (a few minutes).
@@ -216,6 +218,30 @@ Acceptance:
 
 What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
 
+#### Qualification record
+
+A GitHub release used to publish with only CI behind it, which is how 1.0.0.89 (its Skirmish hook broke every
+Campaign Reimagined mission, #1276) reached players through OpenShimSetup and `install_linux.sh` while CR's
+own release stress kept it off the Workshop (#1311). `release.yml` now publishes a `v<a.b.c.d>` tag only when
+the tagged tree has `Docs/qualification/v<a.b.c.d>.json`, written from passing mode-stress runs of that
+candidate:
+
+```powershell
+python scripts\check_release_qualification.py record --commit <candidate SHA> `
+  --report openshim_test_results\modestress_DX11_<stamp> --report openshim_test_results\modestress_DX9_<stamp>
+```
+
+`record` refuses a run whose verdict is not PASS, a report without its `plan.txt`, runs of different DLL
+versions and a set with no PASS `mission` step from a CR campaign (`cr_*`). Build the candidate with its
+version already bumped, since each run's `[BUILD]` line must name the version the tag will carry. Commit the
+record, then tag. The workflow's `qualification` job (`check_release_qualification.py check`) fails the
+release when the record is missing, names another version, holds a non-PASS run or step, or when the tag
+changes any file outside `Docs/` and `*.md` since the recorded commit: qualify a new candidate after a code,
+patch-table or config change. The record keeps each run's DLL and exe SHA-256 for the audit trail, but the
+gate compares commits, not DLL hashes, because the tag build relinks the DLLs and an MSVC link is not
+byte-identical (PE timestamp, PDB GUID). A branch dispatch (dry run) needs no record. CTest
+`release_qualification_tests` covers the script.
+
 ## Steam 2.2.301
 
 Test the exact same release candidate files on the supported Steam executable.
@@ -302,5 +328,6 @@ A candidate is releasable when:
 - the multiplayer matrix passes or any untested multiplayer surface is explicitly excluded from the release
 - no new crash, hang, signature mismatch, or state leak remains unexplained
 - the exact tested hashes match the files being uploaded to GitHub/Workshop
+- `Docs/qualification/v<a.b.c.d>.json` is committed and names the tagged commit or a docs-only ancestor of it
 
 If code changes after qualification, create a new candidate and rerun the affected matrix. Do not carry forward a release PASS across a changed DLL or patch table.

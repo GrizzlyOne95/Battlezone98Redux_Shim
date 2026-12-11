@@ -8,6 +8,12 @@ name: Build and Release
 # refs/tags/v* tag, and it is the only job holding a write token. Neither job
 # creates or moves a tag. Dispatching on an existing v* tag publishes that
 # tag's release, exactly as the tag push would have.
+#
+# A v* tag publishes only when its tree carries a passing release
+# qualification record, Docs/qualification/v<a.b.c.d>.json (job
+# qualification, scripts/check_release_qualification.py; #1311): a
+# Run-BZRModeStress.ps1 PASS that loaded a Campaign Reimagined mission, made
+# from the tagged commit or from one that differs from it only in docs.
 on:
   push:
     tags:
@@ -18,6 +24,30 @@ permissions:
   contents: read
 
 jobs:
+  # 1.0.0.89 broke every CR mission and still reached players through
+  # OpenShimSetup and install_linux.sh, because nothing before publication
+  # loaded one. On a branch dispatch (a dry run) this reports that no record
+  # is needed and passes.
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        # The record names the qualified commit; the check needs its history.
+        fetch-depth: 0
+
+    - name: Check the release qualification record
+      env:
+        OPENSHIM_REF_NAME: ${{ github.ref_name }}
+        OPENSHIM_REF_TYPE: ${{ github.ref_type }}
+      run: |
+        python3 -I scripts/check_release_qualification.py check \
+          --ref-name "$OPENSHIM_REF_NAME" --ref-type "$OPENSHIM_REF_TYPE"
+
   build:
     runs-on: windows-2022
     timeout-minutes: 45
@@ -260,7 +290,7 @@ jobs:
         path: release_assets/
 
   publish:
-    needs: build
+    needs: [qualification, build]
     # The only way anything is published. A branch dispatch never gets here.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
