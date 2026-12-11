@@ -6,6 +6,7 @@
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
+#include "openshim_layout.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -20,7 +21,9 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
+#include <filesystem>
 #include <iomanip>
 #include <locale>
 #include <memory>
@@ -38,8 +41,8 @@ namespace BZROpenShim
         namespace Policy = GameStateBroadcastPolicy;
 
         constexpr size_t kMaxObjects = 4096;
-        // Objects a delayed feed may hold across all its frames (128 bytes
-        // each, so about 24 MB). A new frame that would pass it is dropped,
+        // Objects a delayed feed may hold across all its frames (148 bytes
+        // each, so about 28 MB). A new frame that would pass it is dropped,
         // so the held ones still go out on time and the feed shows a gap.
         constexpr size_t kMaxDelayedObjects = 196608;
         constexpr ULONGLONG kSampleIntervalMs = 100;
@@ -56,8 +59,16 @@ namespace BZROpenShim
             float forwardX = 0.0f;
             float forwardY = 0.0f;
             float forwardZ = 0.0f;
+            // GameObject healthRatio clamped to 0..1; hasHealth false when unreadable.
+            float health = 0.0f;
+            bool hasHealth = false;
             char className[96] = {};
+            // The object's ODF name (e.g. "avtank"); empty when unreadable.
+            char odf[Hooks::kProducerBuildMenuTokenLen + 1] = {};
         };
+
+        // The current mission's short name buffer holds 16 characters.
+        constexpr size_t kMapNameLen = 16;
 
         struct Snapshot
         {
@@ -66,6 +77,7 @@ namespace BZROpenShim
             Policy::View view = Policy::View::OwnTeam;
             uint32_t delayMs = 0;
             int32_t localTeam = 0; // own-team view only
+            char map[kMapNameLen + 1] = {}; // mission stem; empty when unreadable
             uint32_t objectCount = 0;
             uint64_t droppedSnapshots = 0;
             std::array<ObjectSample, kMaxObjects> objects = {};
@@ -86,6 +98,10 @@ namespace BZROpenShim
         bool g_ConfigRead = false;
         bool g_Enabled = false;
         std::string g_Url;
+        // [Diagnostics] GameStateBroadcastFile: the same frames as JSON Lines
+        // in logs\game_state_broadcast.jsonl.
+        bool g_FileSink = false;
+        std::wstring g_FilePath;
         bool g_MultiplayerAllTeams = false;
         uint32_t g_MultiplayerDelaySec = Policy::kDefaultMultiplayerDelaySec;
         ULONGLONG g_LastSampleMs = 0;
@@ -98,6 +114,7 @@ namespace BZROpenShim
             uint64_t sequence = 0;
             uint64_t tickMs = 0;
             Policy::Plan plan;
+            char map[kMapNameLen + 1] = {};
             std::vector<ObjectSample> objects;
         };
         bool g_HavePlan = false;
@@ -145,6 +162,11 @@ namespace BZROpenShim
                 << ",\"delay_ms\":" << snapshot.delayMs;
             if (snapshot.view == Policy::View::OwnTeam)
                 out << ",\"local_team\":" << snapshot.localTeam;
+            if (snapshot.map[0])
+            {
+                out << ",\"map\":";
+                AppendJsonString(out, snapshot.map);
+            }
             out << ",\"objects\":[";
             for (uint32_t i = 0; i < snapshot.objectCount; ++i)
             {
@@ -156,6 +178,13 @@ namespace BZROpenShim
                     << "],\"forward\":[" << object.forwardX << ',' << object.forwardY << ','
                     << object.forwardZ << "],\"class\":";
                 AppendJsonString(out, object.className);
+                if (object.odf[0])
+                {
+                    out << ",\"odf\":";
+                    AppendJsonString(out, object.odf);
+                }
+                if (object.hasHealth)
+                    out << ",\"health\":" << object.health;
                 out << '}';
             }
             out << "]}";
@@ -355,21 +384,95 @@ namespace BZROpenShim
             ++g_DroppedSnapshots;
         }
 
-        void WaitReconnectDelay(DWORD milliseconds)
+        // JSON Lines file sink, written by the worker thread only.
+        struct FileSink
         {
-            std::unique_lock<std::mutex> lock(g_QueueMutex);
-            g_QueueChanged.wait_for(lock, std::chrono::milliseconds(milliseconds),
-                                    [] { return g_StopWriter.load(std::memory_order_acquire); });
-        }
+            std::wstring path;
+            HANDLE file = INVALID_HANDLE_VALUE;
+            uint64_t bytes = 0;
+            bool failed = false;
 
-        void WriterMain(std::string url)
-        {
-            WinHttpApi api;
-            if (!api.Load())
+            ~FileSink() { Close(); }
+
+            void Close() noexcept
             {
-                LogShimA(LogLevel::Warn, kComponent, "WinHTTP WebSocket support is unavailable");
-                return;
+                if (file != INVALID_HANDLE_VALUE)
+                {
+                    CloseHandle(file);
+                    file = INVALID_HANDLE_VALUE;
+                }
             }
+
+            bool WriteRaw(const std::string& line)
+            {
+                DWORD written = 0;
+                if (!WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written, nullptr) ||
+                    written != line.size())
+                    return false;
+                bytes += written;
+                return true;
+            }
+
+            // A new file each session (and on rotation) starts with stream_start.
+            bool Open(const char* map)
+            {
+                Close();
+                const std::filesystem::path target(path);
+                Layout::Detail::EnsureDirectory(target.parent_path());
+                file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                    return false;
+                bytes = 0;
+                return WriteRaw(Policy::FormatStreamStart(GetCurrentProcessId(), map) + "\n");
+            }
+
+            void Write(const std::string& message, const char* map)
+            {
+                if (failed || path.empty())
+                    return;
+                const std::string line = message + "\n";
+                if (file != INVALID_HANDLE_VALUE &&
+                    Policy::ShouldRotateFile(bytes, line.size(), Policy::kMaxFileSinkBytes))
+                {
+                    Close();
+                    const std::wstring previous = path + L".1";
+                    MoveFileExW(path.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING);
+                }
+                if (file == INVALID_HANDLE_VALUE && !Open(map))
+                {
+                    const DWORD error = GetLastError();
+                    failed = true;
+                    Close();
+                    LogShimA(LogLevel::Warn, kComponent, "could not open the game-state file (%lu); file output off",
+                             static_cast<unsigned long>(error));
+                    return;
+                }
+                if (!WriteRaw(line))
+                {
+                    const DWORD error = GetLastError();
+                    failed = true;
+                    Close();
+                    LogShimA(LogLevel::Warn, kComponent, "game-state file write failed (%lu); file output off",
+                             static_cast<unsigned long>(error));
+                }
+            }
+        };
+
+        // One worker: formats each queued snapshot once, writes it to the file
+        // sink (when on) and sends it to the receiver (when a URL is set).
+        // While the receiver is down the worker does not sleep: it keeps
+        // draining the queue for the file and only retries the connection once
+        // the reconnect delay has passed, dropping the receiver's copy meanwhile.
+        void WriterMain(std::string url, std::wstring filePath)
+        {
+            const bool useSocket = !url.empty();
+            WinHttpApi api;
+            const bool socketAvailable = useSocket && api.Load();
+            if (useSocket && !socketAvailable)
+                LogShimA(LogLevel::Warn, kComponent, "WinHTTP WebSocket support is unavailable");
+            if (!socketAvailable && filePath.empty())
+                return;
             std::unique_ptr<Snapshot> snapshot(new (std::nothrow) Snapshot());
             if (!snapshot)
             {
@@ -377,8 +480,11 @@ namespace BZROpenShim
                 return;
             }
 
+            FileSink sink;
+            sink.path = std::move(filePath);
             WinHttpWebSocket socket(api);
-            DWORD reconnectDelay = 1000;
+            uint32_t reconnectDelay = Policy::kFirstReconnectDelayMs;
+            ULONGLONG nextConnectMs = 0;
             bool connected = false;
             for (;;)
             {
@@ -392,62 +498,63 @@ namespace BZROpenShim
                     --g_QueueCount;
                 }
 
-                std::string error;
-                if (!connected)
-                {
-                    if (!socket.Connect(url, error))
-                    {
-                        NoteDroppedSnapshot();
-                        LogShimA(LogLevel::Warn, kComponent, "WebSocket connect failed: %s", error.c_str());
-                        if (g_StopWriter.load(std::memory_order_acquire))
-                            break;
-                        WaitReconnectDelay(reconnectDelay);
-                        reconnectDelay = (std::min<DWORD>)(reconnectDelay * 2, 30000);
-                        continue;
-                    }
-                    const std::string start =
-                        "{\"schema\":\"openshim.game_state\",\"version\":1,\"kind\":\"stream_start\",\"pid\":" +
-                        std::to_string(GetCurrentProcessId()) + "}";
-                    if (!socket.SendText(start, error))
-                    {
-                        NoteDroppedSnapshot();
-                        LogShimA(LogLevel::Warn, kComponent, "WebSocket start frame failed: %s", error.c_str());
-                        socket.Close();
-                        if (g_StopWriter.load(std::memory_order_acquire))
-                            break;
-                        WaitReconnectDelay(reconnectDelay);
-                        reconnectDelay = (std::min<DWORD>)(reconnectDelay * 2, 30000);
-                        continue;
-                    }
-                    connected = true;
-                    reconnectDelay = 1000;
-                    LogShimA(LogLevel::Info, kComponent, "connected to spectator receiver");
-                }
-
+                std::string message;
                 try
                 {
-                    const std::string message = FormatSnapshot(*snapshot);
-                    if (!socket.SendText(message, error))
-                    {
-                        NoteDroppedSnapshot();
-                        LogShimA(LogLevel::Warn, kComponent, "WebSocket send failed: %s", error.c_str());
-                        socket.Close();
-                        connected = false;
-                        if (g_StopWriter.load(std::memory_order_acquire))
-                            break;
-                        WaitReconnectDelay(reconnectDelay);
-                        reconnectDelay = (std::min<DWORD>)(reconnectDelay * 2, 30000);
-                    }
+                    message = FormatSnapshot(*snapshot);
                 }
                 catch (...)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "snapshot formatting failed; stopping sender");
                     break;
                 }
+
+                sink.Write(message, snapshot->map);
+                if (!socketAvailable)
+                    continue;
+
+                std::string error;
+                if (!connected)
+                {
+                    if (GetTickCount64() < nextConnectMs)
+                    {
+                        NoteDroppedSnapshot();
+                        continue;
+                    }
+                    bool ok = socket.Connect(url, error);
+                    if (!ok)
+                        LogShimA(LogLevel::Warn, kComponent, "WebSocket connect failed: %s", error.c_str());
+                    if (ok && !socket.SendText(Policy::FormatStreamStart(GetCurrentProcessId(), snapshot->map), error))
+                    {
+                        LogShimA(LogLevel::Warn, kComponent, "WebSocket start frame failed: %s", error.c_str());
+                        socket.Close();
+                        ok = false;
+                    }
+                    if (!ok)
+                    {
+                        NoteDroppedSnapshot();
+                        nextConnectMs = GetTickCount64() + reconnectDelay;
+                        reconnectDelay = Policy::NextReconnectDelayMs(reconnectDelay);
+                        continue;
+                    }
+                    connected = true;
+                    reconnectDelay = Policy::kFirstReconnectDelayMs;
+                    LogShimA(LogLevel::Info, kComponent, "connected to spectator receiver");
+                }
+
+                if (!socket.SendText(message, error))
+                {
+                    NoteDroppedSnapshot();
+                    LogShimA(LogLevel::Warn, kComponent, "WebSocket send failed: %s", error.c_str());
+                    socket.Close();
+                    connected = false;
+                    nextConnectMs = GetTickCount64() + reconnectDelay;
+                    reconnectDelay = Policy::NextReconnectDelayMs(reconnectDelay);
+                }
             }
         }
 
-        bool StartWriter(const std::string& url)
+        bool StartWriter(const std::string& url, const std::wstring& filePath)
         {
             std::lock_guard<std::mutex> lifecycleLock(g_LifecycleMutex);
             if (g_ShutdownRequested.load(std::memory_order_acquire))
@@ -463,7 +570,7 @@ namespace BZROpenShim
                     g_QueueCount = 0;
                     g_DroppedSnapshots = 0;
                 }
-                g_Writer = std::thread(WriterMain, url);
+                g_Writer = std::thread(WriterMain, url, filePath);
                 g_WriterStarted = true;
                 return true;
             }
@@ -505,6 +612,56 @@ namespace BZROpenShim
                 return false;
             out = Policy::ClampMultiplayerDelaySec(seconds);
             return true;
+        }
+
+        // GameObject healthRatio: the float GameObject::Save writes as
+        // "healthRatio" at complete+0x200 (career_stats.cpp FIELD EVIDENCE;
+        // also read by mru_class.cpp and local_damage.cpp). It is the value
+        // the network keeps in step. NaN when unreadable.
+        constexpr size_t kGameObjectHealthRatioOffset = 0x200;
+
+        float ReadHealthRatio(const void* object) noexcept
+        {
+            __try
+            {
+                return *reinterpret_cast<const volatile float*>(static_cast<const uint8_t*>(object) +
+                                                                kGameObjectHealthRatioOffset);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return NAN;
+            }
+        }
+
+        // The current mission's short name (the buffer the shell fills when a
+        // mission is queued for load; autosave.cpp reads it for save labels),
+        // as a stem without ".bzn". Empty when the row is unbound or unreadable.
+        void ReadMapStemRaw(char (&raw)[kMapNameLen + 1]) noexcept
+        {
+            raw[0] = '\0';
+            const uintptr_t address = Hooks::QueuedLoadNameBufferAddr();
+            if (!address)
+                return;
+            __try
+            {
+                const auto* text = reinterpret_cast<const volatile char*>(address);
+                size_t i = 0;
+                for (; i < kMapNameLen && text[i]; ++i)
+                    raw[i] = text[i];
+                raw[i] = '\0';
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                raw[0] = '\0';
+            }
+        }
+
+        void ReadMapStem(char (&out)[kMapNameLen + 1])
+        {
+            char raw[kMapNameLen + 1] = {};
+            ReadMapStemRaw(raw);
+            Policy::CopyToken(raw, out, sizeof(out));
+            Policy::StripBznSuffix(out);
         }
 
         // The local player's team, or INT_MIN when no player object is
@@ -549,6 +706,10 @@ namespace BZROpenShim
                 sample.forwardY = forward[1];
                 sample.forwardZ = forward[2];
                 Hooks::TryGetRttiClassName(objectPtr, sample.className, sizeof(sample.className));
+                char odf[Hooks::kProducerBuildMenuTokenLen + 1] = {};
+                if (Hooks::TryGetObjectOdfToken(objectPtr, odf))
+                    Policy::CopyToken(odf, sample.odf, sizeof(sample.odf));
+                sample.hasHealth = Policy::HealthFraction(ReadHealthRatio(objectPtr), sample.health);
                 out[written++] = sample;
             }
             return written;
@@ -581,6 +742,7 @@ namespace BZROpenShim
                 scratch.view = frame.plan.view;
                 scratch.delayMs = frame.plan.delayMs;
                 scratch.localTeam = 0;
+                std::memcpy(scratch.map, frame.map, sizeof(scratch.map));
                 scratch.objectCount = static_cast<uint32_t>(frame.objects.size());
                 std::copy(frame.objects.begin(), frame.objects.end(), scratch.objects.begin());
                 g_DelayedObjects -= frame.objects.size();
@@ -598,26 +760,37 @@ namespace BZROpenShim
         {
             g_ConfigRead = true;
             g_Enabled = TryGetUserConfigBool("Diagnostics", "GameStateBroadcast", g_Enabled) && g_Enabled;
-            if (g_Enabled &&
-                (!TryGetUserConfigString("Diagnostics", "GameStateBroadcastUrl", g_Url) || g_Url.empty()))
+            g_FileSink = TryGetUserConfigBool("Diagnostics", "GameStateBroadcastFile", g_FileSink) && g_FileSink;
+            if (!TryGetUserConfigString("Diagnostics", "GameStateBroadcastUrl", g_Url))
+                g_Url.clear();
+            if (g_Enabled && g_Url.empty() && !g_FileSink)
             {
                 g_Enabled = false;
                 LogShimA(LogLevel::Warn, kComponent,
-                         "GameStateBroadcast is enabled, but GameStateBroadcastUrl is empty; sender disabled");
+                         "GameStateBroadcast is enabled, but GameStateBroadcastUrl is empty and "
+                         "GameStateBroadcastFile is off; sender disabled");
+            }
+            if (g_Enabled && g_FileSink)
+            {
+                g_FilePath = (Layout::LogsDirectory() / L"game_state_broadcast.jsonl").wstring();
+                if (Layout::GameRoot().empty())
+                    g_FilePath.clear();
             }
             g_MultiplayerAllTeams =
                 TryGetUserConfigBool("Diagnostics", "GameStateBroadcastMultiplayerAllTeams", g_MultiplayerAllTeams) &&
                 g_MultiplayerAllTeams;
             ReadMultiplayerDelaySec(g_MultiplayerDelaySec);
-            LogShimA(LogLevel::Info, kComponent, "configured=%d intervalMs=%llu mpAllTeams=%d mpDelaySec=%u",
+            LogShimA(LogLevel::Info, kComponent,
+                     "configured=%d intervalMs=%llu mpAllTeams=%d mpDelaySec=%u receiver=%d file=%d",
                      g_Enabled ? 1 : 0, static_cast<unsigned long long>(kSampleIntervalMs),
-                     g_MultiplayerAllTeams ? 1 : 0, static_cast<unsigned>(g_MultiplayerDelaySec));
+                     g_MultiplayerAllTeams ? 1 : 0, static_cast<unsigned>(g_MultiplayerDelaySec),
+                     g_Url.empty() ? 0 : 1, (g_Enabled && !g_FilePath.empty()) ? 1 : 0);
         }
         if (!g_Enabled || !HookEngine::IsKnownBuild())
             return;
 
         const ULONGLONG now = GetTickCount64();
-        if (now - g_LastSampleMs < kSampleIntervalMs || !StartWriter(g_Url))
+        if (now - g_LastSampleMs < kSampleIntervalMs || !StartWriter(g_Url, g_FilePath))
             return;
         g_LastSampleMs = now;
 
@@ -637,6 +810,8 @@ namespace BZROpenShim
         std::unique_ptr<Snapshot> snapshot(new (std::nothrow) Snapshot());
         if (!snapshot)
             return;
+        char map[kMapNameLen + 1] = {};
+        ReadMapStem(map);
         try
         {
             if (plan.delayMs == 0)
@@ -647,6 +822,7 @@ namespace BZROpenShim
                 snapshot->view = plan.view;
                 snapshot->delayMs = 0;
                 snapshot->localTeam = Policy::IsRealTeam(localTeam) ? localTeam : 0;
+                std::memcpy(snapshot->map, map, sizeof(snapshot->map));
                 snapshot->objectCount = SampleObjects(plan, localTeam, snapshot->objects.data(), kMaxObjects);
                 StampDroppedAndQueue(*snapshot);
                 return;
@@ -668,6 +844,7 @@ namespace BZROpenShim
                     frame.sequence = sequence;
                     frame.tickMs = now;
                     frame.plan = plan;
+                    std::memcpy(frame.map, map, sizeof(frame.map));
                     frame.objects.assign(snapshot->objects.begin(),
                                          snapshot->objects.begin() + static_cast<std::ptrdiff_t>(count));
                     g_Delayed.push_back(std::move(frame));
