@@ -239,7 +239,7 @@ release when the record is missing, names another version, holds a non-PASS run 
 changes any file outside `Docs/` and `*.md` since the recorded commit: qualify a new candidate after a code,
 patch-table or config change. The record keeps each run's DLL and exe SHA-256 for the audit trail, but the
 gate compares commits, not DLL hashes, because the tag build relinks the DLLs and an MSVC link is not
-byte-identical (PE timestamp, PDB GUID). A branch dispatch (dry run) needs no record. CTest
+byte-identical (PE timestamp, PDB GUID). A branch dispatch (dry run) needs no record, and neither does a `v<a.b.c.d>-test` tag: that is the test channel (#1310, `[Updater] Channel = test`), published as a prerelease, which GitHub's `releases/latest` (OpenShimSetup `--update`, `install_windows.ps1`, `install_linux.sh`) skips. Any other `v*` tag form fails the job. CTest
 `release_qualification_tests` covers the script.
 
 ## Steam 2.2.301

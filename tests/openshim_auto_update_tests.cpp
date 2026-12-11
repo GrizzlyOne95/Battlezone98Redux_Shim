@@ -1,6 +1,8 @@
 #include "openshim_auto_update.h"
 #include "test_check.h"
 
+#include <cstring>
+
 using namespace BZROpenShim;
 using OpenShimTest::Check;
 
@@ -29,6 +31,46 @@ int main()
     Check(FormatAutoStageNotice("1.2.3.4") ==
               "Version 1.2.3.4 installs when you quit the game.",
           "notice text");
+
+    // [Updater] Channel (#1310).
+    bool recognized = false;
+    Check(ParseUpdateChannel("stable", &recognized) == UpdateChannel::Stable && recognized, "stable parses");
+    Check(ParseUpdateChannel("  Test\r\n", &recognized) == UpdateChannel::Test && recognized,
+          "test parses, case and blanks ignored");
+    Check(ParseUpdateChannel("beta", &recognized) == UpdateChannel::Stable && !recognized,
+          "an unknown channel is stable and reported");
+    Check(ParseUpdateChannel("", &recognized) == UpdateChannel::Stable && !recognized, "empty is stable");
+    Check(ParseUpdateChannel("testing") == UpdateChannel::Stable, "no prefix match");
+    Check(std::strcmp(UpdateChannelName(UpdateChannel::Stable), "stable") == 0 &&
+              std::strcmp(UpdateChannelName(UpdateChannel::Test), "test") == 0,
+          "channel names round-trip");
+
+    const char* stableItem = WorkshopItemForChannel(UpdateChannel::Stable);
+    Check(stableItem && std::strcmp(stableItem, "3686673790") == 0,
+          "stable is the Workshop item every player already stages from");
+    bool fallback = true;
+    Check(ResolveWorkshopItem(UpdateChannel::Stable, fallback) == stableItem && !fallback,
+          "stable resolves to itself");
+    const char* testItem = WorkshopItemForChannel(UpdateChannel::Test);
+    const char* resolvedTest = ResolveWorkshopItem(UpdateChannel::Test, fallback);
+    if (!testItem)
+    {
+        Check(resolvedTest == stableItem && fallback, "test without its own item stages from stable");
+    }
+    else
+    {
+        bool digits = *testItem != '\0';
+        for (const char* p = testItem; *p; ++p)
+            digits = digits && *p >= '0' && *p <= '9';
+        Check(digits, "test item id is decimal digits");
+        Check(std::strcmp(testItem, stableItem) != 0, "test item differs from stable");
+        Check(resolvedTest == testItem && !fallback, "test resolves to its own item");
+    }
+
+    Check(FormatNoDowngradeNotice("1.0.0.94", "1.0.0.93", UpdateChannel::Stable) ==
+              "Installed OpenShim 1.0.0.94 is newer than the stable channel's 1.0.0.93; nothing was staged. "
+              "It stays installed until the stable channel passes it.",
+          "no-downgrade notice names the channel");
 
     std::wstring script;
     Check(BuildUpdateRestartWatcherScript(

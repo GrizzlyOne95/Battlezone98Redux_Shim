@@ -41,8 +41,6 @@ namespace BZROpenShim
     namespace
     {
         constexpr char kComponent[] = "updater";
-        constexpr char kWorkshopItemId[] = "3686673790";
-        constexpr wchar_t kWorkshopItemIdW[] = L"3686673790";
         constexpr wchar_t kSteamAppIdW[] = L"301650";
         constexpr ULONGLONG kWorkshopTimeoutMs = 2 * 60 * 1000;
         constexpr ULONGLONG kWorkshopPollIntervalMs = 500;
@@ -89,6 +87,41 @@ namespace BZROpenShim
         ULONGLONG g_CheckStartTick = 0;
         ULONGLONG g_LastWorkshopPollTick = 0;
         unsigned g_ReadyPollCount = 0;
+
+        // [Updater] Channel (#1310), read on every use so a changed ini takes
+        // effect at the next check. A missing or unknown value is stable.
+        UpdateChannel ReadUpdateChannel()
+        {
+            std::string text;
+            if (!TryGetUserConfigString("Updater", "Channel", text))
+                return UpdateChannel::Stable;
+            bool recognized = false;
+            const UpdateChannel channel = ParseUpdateChannel(text, &recognized);
+            static std::atomic<bool> s_Reported{ false };
+            if (!recognized && !s_Reported.exchange(true))
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[Updater] Channel = %s is not stable or test; using stable", text.c_str());
+            return channel;
+        }
+
+        // The Workshop item this install stages from, as decimal digits.
+        std::string ActiveWorkshopItemId()
+        {
+            const UpdateChannel channel = ReadUpdateChannel();
+            bool fallback = false;
+            const char* item = ResolveWorkshopItem(channel, fallback);
+            static std::atomic<bool> s_Reported{ false };
+            if (fallback && channel != UpdateChannel::Stable && !s_Reported.exchange(true))
+                LogShimA(LogLevel::Info, kComponent,
+                         "[Updater] Channel = %s has no Workshop item yet; staging from stable item %s",
+                         UpdateChannelName(channel), item);
+            return item;
+        }
+
+        std::wstring WidenDigits(const std::string& digits)
+        {
+            return std::wstring(digits.begin(), digits.end());
+        }
 
         bool IsBusy(OpenShimUpdateState state)
         {
@@ -173,9 +206,12 @@ namespace BZROpenShim
             return true;
         }
 
-        bool InvokeWorkshopEnsure(bool requestDownload,
-                                  bool& ready,
-                                  std::string& error)
+        // No local with a destructor here: the __try below needs a function
+        // without object unwinding (C2712), so the caller owns the id string.
+        bool InvokeWorkshopEnsureItem(const std::string& workshopItem,
+                                      bool requestDownload,
+                                      bool& ready,
+                                      std::string& error)
         {
             void* manager = nullptr;
             FnEnsureWorkshopItem ensureItem = nullptr;
@@ -185,7 +221,7 @@ namespace BZROpenShim
 
             BzrString itemId = {};
             BzrStringInitEmpty(&itemId);
-            BzrStringAssign(&itemId, kWorkshopItemId, sizeof(kWorkshopItemId) - 1);
+            BzrStringAssign(&itemId, workshopItem.c_str(), workshopItem.size());
 
             bool succeeded = true;
             __try
@@ -201,6 +237,13 @@ namespace BZROpenShim
             }
             BzrStringFree(&itemId);
             return succeeded;
+        }
+
+        bool InvokeWorkshopEnsure(bool requestDownload,
+                                  bool& ready,
+                                  std::string& error)
+        {
+            return InvokeWorkshopEnsureItem(ActiveWorkshopItemId(), requestDownload, ready, error);
         }
 
         std::wstring ReadRegistryString(HKEY root,
@@ -290,6 +333,8 @@ namespace BZROpenShim
                                        std::string& error)
         {
             itemDirectory.clear();
+            const std::string workshopItem = ActiveWorkshopItemId();
+            const std::wstring workshopItemW = WidenDigits(workshopItem);
             std::filesystem::file_time_type newest =
                 std::filesystem::file_time_type::min();
             // GOG has no Workshop client: the item is unpacked into the game's
@@ -298,7 +343,7 @@ namespace BZROpenShim
             const std::filesystem::path gameRoot = GetGameRoot();
             if (!gameRoot.empty() && gameRoot.parent_path().parent_path().filename() != L"steamapps")
             {
-                const std::filesystem::path local = gameRoot / L"mods" / kWorkshopItemIdW;
+                const std::filesystem::path local = gameRoot / L"mods" / workshopItemW;
                 std::error_code localError;
                 if (std::filesystem::is_regular_file(local / L"OpenShimManifest.lua", localError) &&
                     !localError)
@@ -310,7 +355,7 @@ namespace BZROpenShim
             for (const auto& library : FindSteamLibraries())
             {
                 const std::filesystem::path candidate = library / L"steamapps" /
-                    L"workshop" / L"content" / kSteamAppIdW / kWorkshopItemIdW;
+                    L"workshop" / L"content" / kSteamAppIdW / workshopItemW;
                 std::error_code fileError;
                 const std::filesystem::path manifest = candidate / L"OpenShimManifest.lua";
                 if (!std::filesystem::is_regular_file(manifest, fileError) || fileError)
@@ -324,7 +369,8 @@ namespace BZROpenShim
             }
             if (itemDirectory.empty())
             {
-                error = "Workshop item 3686673790 is not installed in a Steam library or the game's mods folder";
+                error = "Workshop item " + workshopItem +
+                    " is not installed in a Steam library or the game's mods folder";
                 return false;
             }
             return true;
@@ -861,8 +907,7 @@ namespace BZROpenShim
             if (order > 0)
             {
                 SetState(OpenShimUpdateState::UpToDate,
-                         "Installed OpenShim " + installedVersion +
-                         " is newer than Workshop " + manifest.version + "; no downgrade was staged.");
+                         FormatNoDowngradeNotice(installedVersion, manifest.version, ReadUpdateChannel()));
                 return;
             }
 
@@ -911,7 +956,7 @@ namespace BZROpenShim
             }
             LogShimA(LogLevel::Info, kComponent,
                      "OpenShim suite %s staged from Workshop item %s",
-                     manifest.version.c_str(), kWorkshopItemId);
+                     manifest.version.c_str(), ActiveWorkshopItemId().c_str());
         }
 
         // The worker parses untrusted text with std::regex, builds paths and
@@ -1006,8 +1051,8 @@ namespace BZROpenShim
                  ready ? "Checking Steam Workshop for OpenShim updates..."
                        : "Downloading the latest OpenShim package from Steam Workshop...");
         LogShimA(LogLevel::Info, kComponent,
-                 "Requested Workshop item %s; initiallyReady=%u",
-                 kWorkshopItemId, ready ? 1u : 0u);
+                 "Requested Workshop item %s (%s channel); initiallyReady=%u",
+                 ActiveWorkshopItemId().c_str(), UpdateChannelName(ReadUpdateChannel()), ready ? 1u : 0u);
         return true;
     }
 
@@ -1256,6 +1301,11 @@ namespace BZROpenShim
         bool ReadFileVersion(const std::filesystem::path& path, std::string& version)
         {
             return ::BZROpenShim::ReadFileVersion(path, version);
+        }
+
+        std::wstring ActiveWorkshopItemIdW()
+        {
+            return WidenDigits(::BZROpenShim::ActiveWorkshopItemId());
         }
     }
 }
