@@ -282,6 +282,14 @@ namespace
         wrapped[0] = 0x9F;
         wrapped[1] = 300 & 0xFF;
         CHECK(!WellFormed(wrapped));
+
+        // Known limit (#1288, won't fix): with ASCII text the loose bytes read
+        // as valid tags ('a' is a one-byte number), so the message parses and
+        // arrives as wrong values. The true length is gone from the wire.
+        std::vector<uint8_t> ascii(302, 'a');
+        ascii[0] = 0x9F;
+        ascii[1] = 300 & 0xFF;
+        CHECK(WellFormed(ascii));
     }
 }
 
