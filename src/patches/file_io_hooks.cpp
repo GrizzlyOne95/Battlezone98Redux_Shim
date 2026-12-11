@@ -1204,7 +1204,9 @@ namespace BZROpenShim
         else
             Log(L"[TRN] Module msvcr120.dll was not loaded during hook watch window\n");
 
-        // For companion DLLs; OpenShim's own CRT is static and stays unhooked.
+        // For /MD companion DLLs (an older EXU, other mods). OpenShim's own CRT
+        // is static and stays unhooked, and so do static EXU and bzfile
+        // (shared_ucrt.h says what that leaves out).
         if (HMODULE sharedCrt = AcquireSharedUcrt())
             patched += PatchTrackedFunctionsForModule(sharedCrt, L"ucrtbase.dll");
         else
