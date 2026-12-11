@@ -54,6 +54,7 @@
 #include "native_cpu_sampler.h"
 #include "perf_telemetry.h"
 #include "soak_telemetry.h"
+#include "game_state_broadcast.h"
 #include "fp_trap_log.h"
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
@@ -570,6 +571,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownNativeCpuSampler();
         BZROpenShim::ShutdownPerfTelemetry();
         BZROpenShim::ShutdownSoakTelemetry();
+        BZROpenShim::ShutdownGameStateBroadcast();
         BZROpenShim::ShutdownFpTrapLog("plugin shutdown");
         BZROpenShim::ShutdownModeStressDriver();
         BZROpenShim::ShutdownUiController();

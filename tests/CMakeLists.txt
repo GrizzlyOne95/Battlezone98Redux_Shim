@@ -1464,3 +1464,4 @@ openshim_add_test(startup_preflight_policy_tests STD 17 SOURCES startup_prefligh
 openshim_add_test(ui_controller_policy_tests STD 17 SOURCES ui_controller_policy_tests.cpp)
 openshim_add_test(tro_parity_tests STD 17 SOURCES tro_parity_tests.cpp)
 openshim_add_test(benchmark_mode_tests STD 17 SOURCES benchmark_mode_tests.cpp)
+openshim_add_test(game_state_broadcast_policy_tests STD 17 SOURCES game_state_broadcast_policy_tests.cpp)

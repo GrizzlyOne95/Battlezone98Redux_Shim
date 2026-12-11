@@ -2434,6 +2434,21 @@ SoakTelemetry = 0
 ; Env override: OPENSHIM_SOAK_GPU_STALL_MS
 SoakGpuStallMs = 1000
 
+; Send read-only live object snapshots to a spectator WebSocket receiver.
+; Captures at 10 Hz; disconnected snapshots may be dropped. Default: OFF.
+GameStateBroadcast = 0
+; Receiver URL, for example wss://spectators.example/game-state. Keep empty
+; until a receiver is configured. Use wss:// for public Internet endpoints.
+GameStateBroadcastUrl =
+; Single player sends every team at once. Multiplayer sends only your own
+; team at once, so the feed never shows enemies. Set this to 1 to send
+; every team in multiplayer instead, held back by the delay below.
+; Default: OFF.
+GameStateBroadcastMultiplayerAllTeams = 0
+; Delay for that multiplayer all-teams feed, in seconds (30..600; lower
+; values are raised to 30). Default: 30.
+GameStateBroadcastMultiplayerDelaySeconds = 30
+
 ; Floating-point trap log: finds the instructions that produce NaN or infinity.
 ; Redux masks every floating-point exception, so a NaN appears silently and is
 ; only noticed later as a broken transform. When on, the main thread unmasks
