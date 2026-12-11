@@ -101,6 +101,22 @@ namespace
         check(r.plan.steps.empty(), what);
     }
 
+    void TestLuaCheckStep()
+    {
+        const ParseResult r = ParsePlan("shell 3\nluacheck exuapi.bzn 120 CAPABILITIES  # EXU check\nqsave 5\nshell 3\n");
+        check(r.ok, "a plan with a luacheck step parses");
+        check(r.plan.steps.size() == 4, "luacheck is a step of its own");
+        if (r.plan.steps.size() != 4)
+            return;
+        const Step& lc = r.plan.steps[1];
+        check(lc.kind == StepKind::InstantAction && lc.arg == "exuapi.bzn" && lc.seconds == 120 &&
+                  lc.checkTag == "CAPABILITIES" && lc.campaign.empty() && lc.line == 2,
+              "luacheck is an Instant Action load that keeps the check tag");
+        check(r.plan.steps[2].kind == StepKind::QuickSave, "qsave may follow a luacheck step");
+        check(r.plan.steps[0].checkTag.empty() && r.plan.steps[3].checkTag.empty(), "other steps carry no tag");
+        check(ParsePlan("luacheck a.bzn 5 a234567890123456789012345678901").ok, "a 31-char tag fits");
+    }
+
     void TestErrors()
     {
         ExpectError("", 0, "an empty plan is refused");
@@ -137,6 +153,12 @@ namespace
         ExpectError("mission a.bzn 5\nqload 0\n", 2, "qload refuses zero seconds");
         ExpectError("mission a.bzn 5\nqsave 3601\n", 2, "qsave refuses over an hour");
         ExpectError("mission a.bzn 5\nqsave 5 extra\n", 2, "qsave takes one argument");
+        ExpectError("luacheck a.bzn 5\n", 1, "luacheck needs a tag");
+        ExpectError("luacheck a.bzn 5 TAG extra\n", 1, "luacheck takes three arguments");
+        ExpectError("luacheck a 5 TAG\n", 1, "luacheck needs a .bzn map");
+        ExpectError("luacheck a.bzn 0 TAG\n", 1, "luacheck refuses zero seconds");
+        ExpectError("luacheck a.bzn 5 bad]tag\n", 1, "luacheck refuses a tag that would break the [tag] match");
+        ExpectError("luacheck a.bzn 5 a2345678901234567890123456789012\n", 1, "luacheck refuses a 32-char tag");
         ExpectError("shell\n", 1, "shell needs seconds");
         ExpectError("shell 1\nloop 2\nloop 3\n", 3, "loop twice is refused");
         ExpectError("shell 1\nloop 0\n", 2, "loop 0 is refused");
@@ -154,6 +176,7 @@ int main()
     TestFullPlan();
     TestUiStep();
     TestQuickSaveSteps();
+    TestLuaCheckStep();
     TestDefaults();
     TestErrors();
     if (g_failures == 0)

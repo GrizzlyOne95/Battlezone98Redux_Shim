@@ -32,7 +32,13 @@
 # lines that are not allowlisted noise are echoed as [LIVE] the first time
 # they appear, so whoever watches the output sees them within seconds.
 #
-# Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CRASH (new crash dump or
+# A luacheck step (plan: luacheck <file.bzn> <seconds> <tag>) is an Instant
+# Action load of a check mission whose own Lua prints "[<tag>] ... PASS" lines
+# (for example an EXU tests/runtime script). It fails as FAIL-CHECK when no
+# such line falls inside the step's window in any log the run wrote; a FAIL,
+# assert or Lua error line in it already fails the step as FAIL-LOG (#1316).
+#
+# Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CHECK, FAIL-CRASH (new crash dump or
 # the process died), FAIL-STALL (a main-loop stall of -StallFailSeconds or
 # more) or FAIL-LOG. FAIL-LOG means a line in ANY log the run wrote (OpenShim,
 # stock BZLogger, the Ogre log, EXU, first-chance crash log, mod logs) matched
@@ -137,6 +143,11 @@ function Get-ModeStressPlan([string]$Path) {
             }
             { $_ -in @('mission', 'ia', 'mp_host', 'ui') } {
                 $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2] }
+            }
+            'luacheck' {
+                # The driver parses this as an ia step; the tag is the runner's to check.
+                if ($tok.Count -ne 4 -or $tok[3] -notmatch '^[A-Za-z0-9_-]{1,31}$') { throw "Plan line ${n}: luacheck takes <file.bzn> <seconds> <tag>" }
+                $steps += [pscustomobject]@{ kind = 'luacheck'; arg = $tok[1]; seconds = [int]$tok[2]; tag = $tok[3] }
             }
             default { throw "Plan line ${n}: unknown step '$($tok[0])' (the driver would refuse it too)" }
         }
@@ -378,6 +389,29 @@ function Invoke-LogScan([string]$Dir, $Segments, $Timeline, [int]$StepCount, $Ru
     return , @($findings.Values | Sort-Object step, log, sample)
 }
 
+# luacheck steps: "[<tag>] ... PASS" lines per step index, from every log
+# segment, attributed by the same timestamps as the log scan.
+function Get-CheckPassCounts([string]$Dir, $Segments, $Timeline, $Steps, [datetime]$RunStartLocal) {
+    $counts = @{}
+    $tags = @($Steps | Where-Object { $_.kind -eq 'luacheck' } | ForEach-Object { $_.tag } | Sort-Object -Unique)
+    if (-not $tags.Count) { return $counts }
+    $rx = [regex]::new('\[(' + (($tags | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\][^\r\n]*\bPASS\b')
+    foreach ($seg in $Segments) {
+        $lastTime = $null
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
+            $t = ConvertTo-LineTime $line $RunStartLocal
+            if ($t) { $lastTime = $t }
+            $m = $rx.Match($line)
+            if (-not $m.Success) { continue }
+            $step = Get-StepForTime $Timeline $Steps.Count $lastTime
+            if ($null -eq $step -or $step -lt 1) { continue }
+            if ($Steps[$step - 1].kind -ne 'luacheck' -or $Steps[$step - 1].tag -cne $m.Groups[1].Value) { continue }
+            $counts[$step] = 1 + $(if ($counts.ContainsKey($step)) { $counts[$step] } else { 0 })
+        }
+    }
+    return $counts
+}
+
 function Get-StepName([int]$Index, $Steps) {
     if ($Index -eq 0) { return 'startup' }
     if ($Index -eq -1) { return 'shutdown' }
@@ -395,6 +429,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     $shimLines = if ($shim.Count) { [IO.File]::ReadAllLines((Join-Path $Dir $shim[0].file)) } else { @() }
     $tl = Get-MarkerTimeline $shimLines
     $findings = Invoke-LogScan $Dir $segments $tl $steps.Count $rules $runStartLocal
+    $checkPasses = Get-CheckPassCounts $Dir $segments $tl $steps $runStartLocal
 
     $crashes = @($meta.crashDumps | Where-Object { $_ } | ForEach-Object {
         $t = [datetime]::Parse($_.timeUtc, [Globalization.CultureInfo]::InvariantCulture,
@@ -436,6 +471,11 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         elseif (-not $ev.Contains('begin')) { $status = 'NOT-RUN'; $reasons += 'no begin marker' }
         elseif (-not $ev.Contains('end')) { $status = 'FAIL'; $reasons += 'no end marker' }
         elseif (-not $ev.Contains($readyMarker)) { $status = 'FAIL'; $reasons += "no $readyMarker marker" }
+        $checkPass = $null
+        if ($s.kind -eq 'luacheck') {
+            $checkPass = if ($checkPasses.ContainsKey($i)) { $checkPasses[$i] } else { 0 }
+            if (-not $checkPass -and $status -eq 'PASS') { $status = 'FAIL-CHECK'; $reasons += "no [$($s.tag)] ... PASS line in the step" }
+        }
         $stepCrash = @($crashes | Where-Object { $_.step -eq $i })
         if ($stepCrash.Count) { $status = 'FAIL-CRASH'; $reasons += @($stepCrash | ForEach-Object { "crash dump $($_.file)" }) }
         $limitMs = $StallFailSeconds * 1000
@@ -460,6 +500,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         if ($ev.Contains($loadStart) -and $ev.Contains($readyMarker)) { $loadSeconds = [Math]::Round(($ev[$readyMarker] - $ev[$loadStart]).TotalSeconds, 1) }
         $results += [pscustomobject]@{
             index = $i; kind = $s.kind; arg = $s.arg; seconds = $s.seconds; status = $status
+            checkTag = $s.tag; checkPassLines = $checkPass
             loadSeconds = $loadSeconds; readyToEndSeconds = $holdSeconds; earlyEnd = $ev.Contains('early-end')
             flames = $flames
             markers = @($ev.Keys | ForEach-Object { "$_@$($ev[$_].ToString('HH:mm:ss.fff'))Z" })
@@ -507,7 +548,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     elseif ($patchFailed.Count) { $globalReasons += "FAIL-PATCH $($patchFailed.Count) patch site(s) did not apply: $($patchSites.failedNames -join '; ')" }
     $flameOutside = @($flameLines | Where-Object { $_.step -le 0 -and -not $_.ok })
     if ($flameOutside.Count) { $globalReasons += "FAIL-FLAME $($flameOutside.Count) flame check(s) failed outside the steps" }
-    $loadStepsRan = @($results | Where-Object { $_.kind -in @('mission', 'ia') -and $_.markers -match '^ready@' }).Count
+    $loadStepsRan = @($results | Where-Object { $_.kind -in @('mission', 'ia', 'luacheck') -and $_.markers -match '^ready@' }).Count
     if ($loadStepsRan -and -not $flameLines.Count) { $globalReasons += "FAIL-FLAME $loadStepsRan mission/ia step(s) reached ready but no [FLAME-CHECK] line appeared" }
     # The DLL that ran: hashed before launch and after exit, plus the shim's own startup line.
     $buildLine = @($shimLines | Where-Object { $_ -match '\[BUILD\] OpenShim version=' } | Select-Object -First 1)
@@ -627,7 +668,7 @@ if (-not (Test-Path -LiteralPath $gameExe)) { throw "Game not found: $gameExe" }
 $PlanPath = (Resolve-Path -LiteralPath $PlanPath).Path
 $steps = @(Get-ModeStressPlan $PlanPath)
 $liveRules = Read-NoiseRules $NoisePath  # a malformed allowlist fails before launch
-$missingMaps = @($steps | Where-Object { $_.kind -in @('mission', 'ia', 'mp_host') } | ForEach-Object { $_.arg } |
+$missingMaps = @($steps | Where-Object { $_.kind -in @('mission', 'ia', 'luacheck', 'mp_host') } | ForEach-Object { $_.arg } |
     Sort-Object -Unique | Where-Object { -not (Test-ModeStressMapPresent $GameRoot $_) })
 if ($missingMaps.Count) {
     Write-Host "FAIL-FIXTURE plan map(s) not found in $GameRoot (loose, Workshop or .zfs): $($missingMaps -join ', ')"
@@ -635,7 +676,7 @@ if ($missingMaps.Count) {
 }
 if ($TimeoutMinutes -eq 0) {
     $sec = 300
-    foreach ($s in $steps) { $sec += $s.seconds + $(if ($s.kind -in @('mission', 'ia', 'mp_host', 'qload')) { 180 } else { 30 }) }
+    foreach ($s in $steps) { $sec += $s.seconds + $(if ($s.kind -in @('mission', 'ia', 'luacheck', 'mp_host', 'qload')) { 180 } else { 30 }) }
     $TimeoutMinutes = [int][Math]::Ceiling($sec / 60.0)
 }
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
