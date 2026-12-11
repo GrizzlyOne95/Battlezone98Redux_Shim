@@ -2156,11 +2156,11 @@ namespace BZROpenShim
         // the preview PNG by bare name from a mod-owned folder instead of the
         // core UI tree. Best-effort: if Ogre is not ready the preview simply
         // will not show (cosmetic), and the write path stays out of core.
-        static void EnsureFlagPreviewResourceLocationRegistered()
+        static bool EnsureFlagPreviewResourceLocationRegistered()
         {
             static bool s_Registered = false;
             if (s_Registered)
-                return;
+                return true;
 
             auto getResourceGroupManager = ResolveOgreProc<FnOgreGetResourceGroupManager>(
                 "?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
@@ -2180,7 +2180,7 @@ namespace BZROpenShim
                         getResourceGroupManager ? "ok" : "null",
                         addResourceLocation ? "ok" : "null");
                 }
-                return;
+                return false;
             }
 
             const std::string dir = GetFlagPreviewUiDirectory().string();
@@ -2195,7 +2195,7 @@ namespace BZROpenShim
                 if (!manager)
                 {
                     Log(L"[FLAG] preview resource location: ResourceGroupManager singleton is null\n");
-                    return;
+                    return false;
                 }
                 addResourceLocation(manager, dir, type, group, false, false);
             }
@@ -2207,12 +2207,13 @@ namespace BZROpenShim
                 // hid the failure entirely.
                 Log(L"[FLAG] preview resource location: addResourceLocation threw dir=%hs group=%hs\n",
                     dir.c_str(), group.c_str());
-                return;
+                return false;
             }
 
             s_Registered = true;
             Log(L"[FLAG] registered lobby preview resource location dir=%hs group=%hs\n",
                 dir.c_str(), group.c_str());
+            return true;
         }
 
         static std::string SanitizeForFileName(const std::string& value)
@@ -2393,6 +2394,52 @@ namespace BZROpenShim
                 kInvalidThumbnailTextureName,
                 outPath.string().c_str());
             return kInvalidThumbnailTextureName;
+        }
+
+        // An image Ogre's resource groups do not hold (a Workshop map's
+        // <stem>.bmp: the single-player shell never mounts multiplayer map
+        // folders), re-encoded as `textureName` in the same registered folder
+        // so SetTextureOff shows it by bare name. GDI+ decodes the source, so
+        // Ogre only ever loads a plain PNG written here; a source GDI+ cannot
+        // decode, or one larger than any thumbnail, returns false.
+        bool WriteUiImageCopy(const std::filesystem::path& source, const std::string& textureName)
+        {
+            constexpr UINT kMaxSide = 2048;
+            if (textureName.empty() || textureName.find_first_of("/\\:") != std::string::npos)
+                return false;
+            if (!EnsureFlagPreviewResourceLocationRegistered())
+                return false;
+            std::string gdiplusError;
+            if (!EnsureGdiplusInitialized(gdiplusError))
+            {
+                Log(L"[UIIMAGE] GDI+ init failed: %hs\n", gdiplusError.c_str());
+                return false;
+            }
+            CLSID pngClsid = {};
+            if (!GetPngEncoderClsid(pngClsid))
+                return false;
+            const std::filesystem::path outPath = GetFlagPreviewUiDirectory() / textureName;
+            Gdiplus::Status saved = Gdiplus::GenericError;
+            {
+                // Scoped: GDI+ keeps the source file open until the bitmap goes.
+                Gdiplus::Bitmap image(source.wstring().c_str());
+                const UINT width = image.GetLastStatus() == Gdiplus::Ok ? image.GetWidth() : 0;
+                const UINT height = width ? image.GetHeight() : 0;
+                if (!width || !height || width > kMaxSide || height > kMaxSide)
+                {
+                    Log(L"[UIIMAGE] not copied (undecodable or %ux%u) source=%ls\n", width, height,
+                        source.wstring().c_str());
+                    return false;
+                }
+                saved = image.Save(outPath.wstring().c_str(), &pngClsid, nullptr);
+            }
+            if (saved != Gdiplus::Ok)
+            {
+                Log(L"[UIIMAGE] PNG save failed path=%ls status=%d\n", outPath.wstring().c_str(),
+                    static_cast<int>(saved));
+                return false;
+            }
+            return true;
         }
 
         // Render the packed 64x32 1-bpp flag mask into a PNG the lobby widget
