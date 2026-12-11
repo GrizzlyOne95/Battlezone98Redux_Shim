@@ -1,6 +1,9 @@
 #include "game_state_broadcast_policy.h"
 
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <cstdlib>
 
 namespace
@@ -70,6 +73,56 @@ int main()
     Check(DelayedSampleIntervalMs(30000) == 100, "interval: 30 s keeps 10 Hz");
     Check(DelayedSampleIntervalMs(600000) == 2000, "interval: 600 s samples every 2 s");
     Check(600000 / DelayedSampleIntervalMs(600000) <= kMaxDelayedFrames, "interval: frame budget held at the ceiling");
+
+    // Tokens (map and ODF names) and the map stem.
+    char token[16] = {};
+    Check(CopyToken("avtank", token, sizeof(token)) && std::strcmp(token, "avtank") == 0, "token: plain ODF kept");
+    Check(CopyToken("misn04.bzn", token, sizeof(token)) && std::strcmp(token, "misn04.bzn") == 0,
+          "token: dots kept");
+    StripBznSuffix(token);
+    Check(std::strcmp(token, "misn04") == 0, "stem: .bzn removed");
+    Check(CopyToken("MULTST01.BZN", token, sizeof(token)), "token: upper case kept");
+    StripBznSuffix(token);
+    Check(std::strcmp(token, "MULTST01") == 0, "stem: .BZN removed without case");
+    std::strcpy(token, ".bzn");
+    StripBznSuffix(token);
+    Check(std::strcmp(token, ".bzn") == 0, "stem: a bare .bzn is left alone");
+    Check(CopyToken("ab\"cd", token, sizeof(token)) && std::strcmp(token, "ab") == 0,
+          "token: stops at a quote so the JSON cannot break");
+    Check(!CopyToken("\x01junk", token, sizeof(token)) && token[0] == '\0', "token: control character first gives nothing");
+    Check(!CopyToken(nullptr, token, sizeof(token)) && token[0] == '\0', "token: null gives nothing");
+    char tiny[4] = {};
+    Check(CopyToken("abcdef", tiny, sizeof(tiny)) && std::strcmp(tiny, "abc") == 0, "token: cut to the buffer");
+
+    // Health fraction.
+    float health = -1.0f;
+    Check(HealthFraction(0.75f, health) && health == 0.75f, "health: in range kept");
+    Check(HealthFraction(-0.2f, health) && health == 0.0f, "health: below zero (dying) sent as 0");
+    Check(HealthFraction(3.0f, health) && health == 1.0f, "health: above one sent as 1");
+    Check(!HealthFraction(NAN, health), "health: NaN omitted");
+    Check(!HealthFraction(INFINITY, health), "health: infinity omitted");
+
+    // File sink rotation.
+    Check(!ShouldRotateFile(0, kMaxFileSinkBytes + 10, kMaxFileSinkBytes), "rotate: an empty file always takes the line");
+    Check(!ShouldRotateFile(100, 50, 200), "rotate: under the cap");
+    Check(!ShouldRotateFile(150, 50, 200), "rotate: exactly at the cap");
+    Check(ShouldRotateFile(151, 50, 200), "rotate: past the cap");
+
+    // Reconnect delay.
+    Check(NextReconnectDelayMs(0) == kFirstReconnectDelayMs, "reconnect: starts at 1 s");
+    Check(NextReconnectDelayMs(1000) == 2000, "reconnect: doubles");
+    Check(NextReconnectDelayMs(16000) == kMaxReconnectDelayMs, "reconnect: capped at 30 s");
+    Check(NextReconnectDelayMs(kMaxReconnectDelayMs) == kMaxReconnectDelayMs, "reconnect: stays at 30 s");
+
+    // stream_start.
+    Check(FormatStreamStart(1234, "misn04") ==
+              "{\"schema\":\"openshim.game_state\",\"version\":1,\"kind\":\"stream_start\",\"pid\":1234,\"map\":\"misn04\"}",
+          "stream_start: map included");
+    Check(FormatStreamStart(7, "") ==
+              "{\"schema\":\"openshim.game_state\",\"version\":1,\"kind\":\"stream_start\",\"pid\":7}",
+          "stream_start: no map, no field");
+    Check(FormatStreamStart(7, "a\"b").find("\"map\":\"a\"}") != std::string::npos,
+          "stream_start: map cut at a quote");
 
     if (g_Failures != 0)
     {
