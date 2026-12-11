@@ -5,6 +5,8 @@
 // is sent. Kept engine-free so tests/game_state_broadcast_policy_tests.cpp can
 // check them on any platform.
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -109,5 +111,93 @@ namespace BZROpenShim::GameStateBroadcastPolicy
     inline bool DueForSend(uint64_t sampledMs, uint64_t nowMs, uint32_t delayMs)
     {
         return nowMs >= sampledMs && nowMs - sampledMs >= delayMs;
+    }
+
+    // ---- Frame fields added for viewers (#1282) ----------------------------
+
+    // Copies a map or ODF name into out[] for the JSON: letters, digits and
+    // _ . - only, stopping at the first other character, so engine text can
+    // never break the frame. False (and out empty) when nothing usable is left.
+    inline bool CopyToken(const char* in, char* out, size_t outSize)
+    {
+        if (!out || outSize == 0)
+            return false;
+        out[0] = '\0';
+        if (!in)
+            return false;
+        size_t n = 0;
+        for (; in[n] && n + 1 < outSize; ++n)
+        {
+            const char c = in[n];
+            const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                            c == '_' || c == '.' || c == '-';
+            if (!ok)
+                break;
+            out[n] = c;
+        }
+        out[n] = '\0';
+        return n != 0;
+    }
+
+    // The engine's mission-name buffer may hold "misn04" or "misn04.bzn";
+    // frames carry the stem. Works in place on a CopyToken result.
+    inline void StripBznSuffix(char* name)
+    {
+        if (!name)
+            return;
+        size_t len = 0;
+        while (name[len])
+            ++len;
+        if (len > 4 && name[len - 4] == '.' &&
+            (name[len - 3] | 0x20) == 'b' && (name[len - 2] | 0x20) == 'z' && (name[len - 1] | 0x20) == 'n')
+            name[len - 4] = '\0';
+    }
+
+    // GameObject healthRatio as sent: clamped to 0..1 (a dying object reads
+    // below 0). False when the value is not a finite number.
+    inline bool HealthFraction(float raw, float& out)
+    {
+        if (!std::isfinite(raw))
+            return false;
+        out = raw < 0.0f ? 0.0f : (raw > 1.0f ? 1.0f : raw);
+        return true;
+    }
+
+    // ---- Optional JSON Lines file sink (#1282) -----------------------------
+
+    // The file sink starts a new file past this size and keeps one previous
+    // file (".1"), so a long session holds at most twice this on disk.
+    inline constexpr uint64_t kMaxFileSinkBytes = 64ull * 1024ull * 1024ull;
+
+    inline bool ShouldRotateFile(uint64_t currentBytes, uint64_t lineBytes, uint64_t maxBytes)
+    {
+        return currentBytes != 0 && currentBytes + lineBytes > maxBytes;
+    }
+
+    // WebSocket reconnect wait: doubles from 1 s up to 30 s.
+    inline constexpr uint32_t kFirstReconnectDelayMs = 1000;
+    inline constexpr uint32_t kMaxReconnectDelayMs = 30000;
+    inline uint32_t NextReconnectDelayMs(uint32_t currentMs)
+    {
+        if (currentMs < kFirstReconnectDelayMs)
+            return kFirstReconnectDelayMs;
+        return currentMs >= kMaxReconnectDelayMs / 2 ? kMaxReconnectDelayMs : currentMs * 2;
+    }
+
+    // The stream_start frame: sent first on every connection and written
+    // first in every sink file. map is omitted when unknown.
+    inline std::string FormatStreamStart(unsigned long pid, const char* map)
+    {
+        std::string out = "{\"schema\":\"openshim.game_state\",\"version\":1,\"kind\":\"stream_start\",\"pid\":";
+        out += std::to_string(pid);
+        char token[64] = {};
+        if (CopyToken(map, token, sizeof(token)))
+        {
+            out += ",\"map\":\"";
+            out += token;
+            out += '"';
+        }
+        out += '}';
+        return out;
     }
 }
