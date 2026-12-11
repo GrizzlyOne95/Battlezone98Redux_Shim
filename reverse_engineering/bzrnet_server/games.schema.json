@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Battlezone community game list (games.json)",
+  "description": "Read-only list of open games from one or more Battlezone communities. Served by bzrnet_server at GET /games with --serve-games. Version 1. community_games.validate_document checks the same rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "generated", "games"],
+  "properties": {
+    "schema": {"const": "battlezone.community_games"},
+    "version": {"const": 1},
+    "generated": {"type": "string", "description": "UTC time the list was made, ISO 8601 with Z."},
+    "games": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["game", "community", "title", "map", "players", "max_players", "version", "state", "join"],
+        "properties": {
+          "game": {"enum": ["bzr", "bz98_15", "bz28"], "description": "Which game: Redux, 1.5 or BZ28. Cross-play is not possible."},
+          "community": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The server or community that lists the game."},
+          "title": {"type": "string", "minLength": 1, "maxLength": 64},
+          "map": {"type": ["string", "null"], "minLength": 1, "maxLength": 64, "description": "Map file name without .bzn, or null when unknown."},
+          "players": {"type": "integer", "minimum": 0},
+          "max_players": {"type": "integer", "minimum": 0, "description": "0 when unknown."},
+          "version": {"type": ["string", "null"], "minLength": 1, "maxLength": 64, "description": "Game version the host advertises, or null."},
+          "state": {"enum": ["open", "locked", "full", "launched"]},
+          "join": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "lobby_id"],
+            "properties": {
+              "kind": {"enum": ["bzrnet_lobby"], "description": "bzrnet_lobby: a lobby id on the community's Redux lobby server."},
+              "lobby_id": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    }
+  }
+}
