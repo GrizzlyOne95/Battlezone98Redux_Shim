@@ -553,8 +553,8 @@ namespace BZROpenShim
             { MissionController::kKeyCenter,        0x2E, false }, // C
             { MissionController::kKeyFrontalTarget, 0x14, false }, // T
             { MissionController::kKeyBeacon,        0x19, false }, // P
-            { MissionController::kKeyZoomIn,        0x4E, true },  // GreyPlus
-            { MissionController::kKeyZoomOut,       0x4A, true },  // GreyMinus
+            { MissionController::kKeyZoomIn,        0x4E, false }, // GreyPlus (numpad +, not an E0 key)
+            { MissionController::kKeyZoomOut,       0x4A, false }, // GreyMinus (numpad -, not an E0 key)
             { MissionController::kKeyZoomReset,     0x52, true },  // GreyInsert
             { MissionController::kKeyTrackYawLeft,  0x4B, true },  // GreyLeft
             { MissionController::kKeyTrackYawRight, 0x4D, true },  // GreyRight
