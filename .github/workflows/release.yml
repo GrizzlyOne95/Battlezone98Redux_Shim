@@ -9,7 +9,9 @@ name: Build and Release
 # creates or moves a tag. Dispatching on an existing v* tag publishes that
 # tag's release, exactly as the tag push would have.
 #
-# A v* tag publishes only when its tree carries a passing release
+# A v<a.b.c.d>-test tag publishes a prerelease for the test channel (#1310),
+# with the same build gates and no qualification record. Any other v* tag
+# publishes a full release only when its tree carries a passing release
 # qualification record, Docs/qualification/v<a.b.c.d>.json (job
 # qualification, scripts/check_release_qualification.py; #1311): a
 # Run-BZRModeStress.ps1 PASS that loaded a Campaign Reimagined mission, made
@@ -208,7 +210,7 @@ jobs:
         $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
         "OpenShimSetup.exe: $($info.ProductName) $($info.FileVersion), $((Get-Item -LiteralPath $exe).Length) bytes"
         $ref = "${{ github.ref_name }}"
-        if ($ref -match '^v(\d+\.\d+\.\d+\.\d+)$' -and $info.FileVersion -ne $Matches[1]) {
+        if ($ref -match '^v(\d+\.\d+\.\d+\.\d+)(-test)?$' -and $info.FileVersion -ne $Matches[1]) {
           throw "OpenShimSetup.exe reports $($info.FileVersion), expected $($Matches[1])"
         }
         Copy-Item -LiteralPath $exe -Destination $assets -Force
@@ -235,7 +237,7 @@ jobs:
         # claims about itself: a release_metadata.json nobody checks is a
         # comment, not a record.
         $ref = "${{ github.ref_name }}"
-        if ($ref -match '^v(\d+\.\d+\.\d+\.\d+)$') {
+        if ($ref -match '^v(\d+\.\d+\.\d+\.\d+)(-test)?$') {
           ./scripts/Test-PackageShape.ps1 -Root $extracted -Layout Suite `
             -ExpectedVersion $Matches[1] -ExpectedTag $ref -ExpectedCommit "${{ github.sha }}"
         } else {
@@ -341,7 +343,10 @@ jobs:
           release_assets/OpenShimSetup.exe
           release_assets/OpenShim-Suite.zip.sha256
         draft: false
-        prerelease: false
+        # A v<a.b.c.d>-test tag is the test channel (#1310): a prerelease,
+        # which GitHub's releases/latest skips, so OpenShimSetup --update,
+        # install_windows.ps1 and install_linux.sh stay on stable.
+        prerelease: ${{ endsWith(github.ref_name, '-test') }}
         # Auto-generated notes prevent successful tagged releases from landing
         # with an empty body while keeping the release process deterministic.
         # They are appended after this block.
