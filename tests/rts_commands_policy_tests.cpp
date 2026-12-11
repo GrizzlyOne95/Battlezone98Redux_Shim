@@ -232,6 +232,36 @@ namespace
         Check(PersonReticleCommand(0, true, 0, 0, true, true, true) == 0, "the player's own pilot");
         Check(PersonReticleCommand(4, true, 0, 0, true, true, false) == 4, "a stock answer is kept");
 
+        // Satellite click: multi-select (modifier held) may add to a
+        // standing selection; a plain click with one standing may not.
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, false, false) == kCmdSelect,
+              "satellite: own person selects with nothing standing");
+        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, true) == kCmdSelect,
+              "satellite: modifier adds a person to a standing selection");
+        Check(SatelliteSelectCommand(0, true, 3, 0, true, true, false, false) == 0,
+              "satellite: plain click with a selection stays stock");
+        Check(SatelliteSelectCommand(0, true, 0, 1, true, true, false, true) == 0,
+              "satellite: panel mode stays stock");
+        Check(SatelliteSelectCommand(0, false, 0, 0, true, true, false, true) == 0,
+              "satellite: inactive stays stock");
+        Check(SatelliteSelectCommand(0, true, 0, 0, false, true, false, true) == 0,
+              "satellite: not an own person or tower");
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, false, false, true) == 0,
+              "satellite: not commandable");
+        Check(SatelliteSelectCommand(0, true, 0, 0, true, true, true, true) == 0,
+              "satellite: the player's own pilot");
+        Check(SatelliteSelectCommand(4, true, 3, 0, true, true, false, true) == 4,
+              "satellite: a stock order answer is kept");
+
+        // SelectRect point test: inclusive on every edge.
+        Check(PointInSelectRect(10, 20, 10, 20, 30, 40), "rect: top-left corner inside");
+        Check(PointInSelectRect(30, 40, 10, 20, 30, 40), "rect: bottom-right corner inside");
+        Check(PointInSelectRect(20, 30, 10, 20, 30, 40), "rect: centre inside");
+        Check(!PointInSelectRect(9, 30, 10, 20, 30, 40), "rect: left of the rect outside");
+        Check(!PointInSelectRect(31, 30, 10, 20, 30, 40), "rect: right of the rect outside");
+        Check(!PointInSelectRect(20, 19, 10, 20, 30, 40), "rect: above the rect outside");
+        Check(!PointInSelectRect(20, 41, 10, 20, 30, 40), "rect: below the rect outside");
+
         Check(GunTowerOrdersAvailable(true, true, true), "towers on in single player");
         Check(!GunTowerOrdersAvailable(true, true, false), "towers off online");
         Check(!GunTowerOrdersAvailable(true, false, true), "towers off without hooks");

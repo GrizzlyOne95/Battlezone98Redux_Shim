@@ -129,6 +129,17 @@ namespace BZROpenShim::Hooks
         using FnObjectAimGetCommand = int(__thiscall*)(void* self, void* target);
         using FnGetEmptyVehicle = void*(__cdecl*)(void* owner, const float* rangeSq, void* exclude);
         using FnThisVoid = void(__thiscall*)(void* self);
+        // ControlPanel::SelectRect (0x004A6B00, thiscall ret 0x10): rebuilds
+        // the selection from a screen rectangle.
+        using FnSelectRect = void(__thiscall*)(void* panel, int left, int top, int right, int bottom);
+        // The projection SelectRect calls (0x00497780, cdecl): an 8-byte
+        // screen point comes back in eax:edx (x, y).
+        struct ScreenPoint
+        {
+            int x;
+            int y;
+        };
+        using FnWorldToScreen = ScreenPoint(__cdecl*)(const float* pos, void* camera, float* outDepth);
 
         // ControlPanel fields (FUN_004a7140, FUN_004a6c70; ControlPanelGlobal row).
         constexpr size_t kSelectListOffset = 0x1C;
@@ -167,6 +178,11 @@ namespace BZROpenShim::Hooks
         constexpr uint32_t kPersonReticleCallOffset = 0xC;  // object-aim GetCommand, 0x005BA9F3
         constexpr uint32_t kPersonDoWaitCallOffset = 0xC;   // GetEmptyVehicle, 0x005A4559
         constexpr uint32_t kOverViewSelectCallOffset = 0x6; // OverView click GetCommand, 0x00588574
+        constexpr uint32_t kOverViewSelectRectCallOffset = 0x21; // OverView drag SelectRect, 0x005888A8
+        // In ControlPanel::SelectRect (0x004A6B00): `push 0; mov ecx,[camera]`
+        // at +0xC9, the current-camera global address at +0xCD.
+        constexpr size_t kSelectRectCameraLoadOffset = 0xC9;
+        constexpr size_t kSelectRectCameraOperandOffset = 0xCD;
         // GameObject fields CanCommand 0x004DBC80 tests (bytes 0x004DBC8A-
         // 0x004DBCC7): [obj+0xF4]+0x14 flags (0x200 refuses), +0xFC the AI
         // process (null refuses), +0xA8 the current command record's first
@@ -265,6 +281,14 @@ namespace BZROpenShim::Hooks
         uint32_t g_PersonReticleRowAddr = 0;
         uint32_t g_PersonDoWaitRowAddr = 0;
         uint32_t g_OverViewSelectRowAddr = 0; // OverView click GetCommand (persons and gun towers)
+        uint32_t g_CmdMultiAddr = 0;          // cmd_multi byte (satellite multi-select modifier)
+        // Satellite drag select: the OverView call into SelectRect, the
+        // SelectRect entry, its projection helper and the current-camera
+        // global SelectRect loads (read from its bytes at install).
+        uint32_t g_OverViewSelectRectRowAddr = 0;
+        uint32_t g_SelectRectAddr = 0;
+        uint32_t g_WorldToScreenAddr = 0;
+        uint32_t g_CurrentCameraAddr = 0;
         // Gun tower orders.
         uint32_t g_TowerVtableAddr = 0;
         uint32_t g_TowerGetCommandSlotAddr = 0;
@@ -301,6 +325,8 @@ namespace BZROpenShim::Hooks
         FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
         FnObjectAimGetCommand g_FnTowerGetCommand = nullptr;  // stock TurretCraft slot 13, 0x00435A40
         FnObjectAimGetCommand g_FnCraftGetCommand = nullptr;  // Craft::GetCommand 0x004AE110
+        FnSelectRect g_FnSelectRect = nullptr;                // stock SelectRect 0x004A6B00
+        FnWorldToScreen g_FnWorldToScreen = nullptr;          // stock projection 0x00497780
 
         // Config ([Gameplay]); main thread.
         bool g_ConfigRead = false;
@@ -337,6 +363,7 @@ namespace BZROpenShim::Hooks
         bool g_PersonReticleReady = false; // reticle GetCommand call
         bool g_PersonDoWaitReady = false;  // DoWait GetEmptyVehicle call
         bool g_OverViewSelectReady = false; // OverView click GetCommand call (persons and gun towers)
+        bool g_OverViewDragReady = false;   // OverView drag SelectRect call (persons and gun towers)
         bool g_TowerCanCommandReady = false; // TurretCraft slot 14
         bool g_TowerGetCommandReady = false; // TurretCraft slot 13
 
@@ -1364,9 +1391,10 @@ namespace BZROpenShim::Hooks
 
         bool PersonHooksReady()
         {
-            // The satellite click (g_OverViewSelectReady) is an optional extra
-            // for both features: without it, selection still works from the
-            // reticle, only not by clicking in satellite view.
+            // The satellite click (g_OverViewSelectReady) and drag
+            // (g_OverViewDragReady) are optional extras for both features:
+            // without them, selection still works from the reticle, only not
+            // by clicking or dragging in satellite view.
             return g_SharedReady && g_PersonMenuReady && g_PersonReticleReady && g_PersonDoWaitReady;
         }
 
@@ -1469,11 +1497,23 @@ namespace BZROpenShim::Hooks
                 FillPersonModeList(self);
         }
 
-        // Entered in place of `call 0x0045BBE0` at 0x005BA9F3 (Reticle::Simulate,
-        // every frame) and at 0x00588574 (the OverView satellite click path),
-        // game thread. Offers CMD_SELECT for an own person (RtsPersonOrders)
-        // or gun tower (RtsGunTowerOrders) that stock GetCommand refuses.
-        int __fastcall SelectGetCommandHook(void* self, void* /*edx*/, void* target)
+        // The stock multi-select modifier byte (cmd_multi, Ctrl by default),
+        // the byte OverView's click path tests for SelectAdd vs SelectOne
+        // (0x00588710). An unreadable byte counts as not held.
+        bool MultiSelectHeld()
+        {
+            uint8_t held = 0;
+            return g_CmdMultiAddr != 0 && ReadBytes(g_CmdMultiAddr, &held, 1) && held != 0;
+        }
+
+        // Shared core of the two object-click GetCommand redirects (reticle
+        // at 0x005BA9F3, satellite at 0x00588574), game thread. Offers
+        // CMD_SELECT for an own person (RtsPersonOrders) or gun tower
+        // (RtsGunTowerOrders) that stock GetCommand refuses. The reticle
+        // keeps the selectNum == 0 rule; the satellite additionally answers
+        // CMD_SELECT for a standing selection while cmd_multi is held, the
+        // stock Ctrl+click add (Policy::SatelliteSelectCommand).
+        int SelectGetCommandCore(void* self, void* target, bool satellite)
         {
             const int stock = g_FnObjectAimGetCommand(self, target);
             const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
@@ -1482,9 +1522,8 @@ namespace BZROpenShim::Hooks
                 return stock;
             // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
             // GetCommand delegates to the first selected unit's vtable+0x34
-            // when it is > 0 (FUN_0045bbe0.c lines 10-13).
-            // PersonReticleCommand requires selectNum == 0, so that delegate
-            // answer is never overridden.
+            // when it is > 0 (FUN_0045bbe0.c lines 10-13). The delegate answer
+            // is never overridden except by the satellite multi-select rule.
             int selectNum = -1;
             int panelMode = -1;
             if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) ||
@@ -1494,8 +1533,12 @@ namespace BZROpenShim::Hooks
             const bool ownPerson = persons && playerTeam && IsPersonObject(target);
             const bool ownTower = !ownPerson && towers && playerTeam && IsGunTowerObject(target);
             const bool commandable = (ownPerson || ownTower) && SafeCanCommand(target);
-            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
-                                                            commandable, target == UserObject());
+            const int result =
+                satellite
+                    ? Policy::SatelliteSelectCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
+                                                     commandable, target == UserObject(), MultiSelectHeld())
+                    : Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
+                                                   commandable, target == UserObject());
             static void* s_lastLogged = nullptr;
             if (result != stock)
             {
@@ -1510,6 +1553,16 @@ namespace BZROpenShim::Hooks
             }
             s_lastLogged = result != stock ? target : nullptr;
             return result;
+        }
+
+        int __fastcall SelectGetCommandHook(void* self, void* /*edx*/, void* target)
+        {
+            return SelectGetCommandCore(self, target, false);
+        }
+
+        int __fastcall OverViewSelectGetCommandHook(void* self, void* /*edx*/, void* target)
+        {
+            return SelectGetCommandCore(self, target, true);
         }
 
         // TurretCraft vtable slot 14 (CanCommand, +0x38), game thread: every
@@ -1550,6 +1603,116 @@ namespace BZROpenShim::Hooks
             if (stock != 0 || !self || !target || !g_GunTowerOrdersActive.load(std::memory_order_acquire))
                 return stock;
             return Policy::GunTowerTargetCommand(stock, true, g_FnCraftGetCommand(self, target));
+        }
+
+        // ---- satellite drag select (persons and gun towers) -------------------
+        //
+        // Entered in place of the sole `call 0x004A6B00` (ControlPanel::
+        // SelectRect) at 0x005888A8, OverView's drag-release path, game
+        // thread. Stock SelectRect skips every person (teamSlot [obj+0x178]
+        // is -1) and every gun tower still on its ctor record (CanCommand
+        // refuses, hook or not for an unpowered tower). Run it first, then
+        // append the eligible own persons and gun towers inside the same
+        // rectangle: same team and CanCommand tests, the same stock
+        // projection (0x00497780 with the [0x00917594] current camera
+        // SelectRect itself loads) and the same inclusive point test, no
+        // duplicates, never past the selection capacity SelectAdd does not
+        // check. Persons are prepared exactly as the click and X/J paths
+        // prepare them (menu filled, touched mark for the seat search).
+
+        bool SafeWorldToScreen(const float* pos, int& x, int& y)
+        {
+            if (!g_FnWorldToScreen || !pos || g_CurrentCameraAddr == 0)
+                return false;
+            void* const camera = ReadPtr(g_CurrentCameraAddr);
+            if (!camera)
+                return false;
+            ScreenPoint point{};
+            __try
+            {
+                point = g_FnWorldToScreen(pos, camera, nullptr);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            x = point.x;
+            y = point.y;
+            return true;
+        }
+
+        void AppendSatelliteDragEligible(void* panel, int left, int top, int right, int bottom)
+        {
+            const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
+            const bool towers = g_GunTowerOrdersActive.load(std::memory_order_acquire);
+            if ((!persons && !towers) || !panel)
+                return;
+            void* const user = UserObject();
+            const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
+            if (n == 0)
+                return;
+            uint32_t selected[Policy::kSelectCapacity];
+            int selectedCount = ReadSelection(selected);
+            int addedPersons = 0;
+            int addedTowers = 0;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj || obj == user || !IsPlayerTeam(obj))
+                    continue;
+                const bool isPerson = persons && IsPersonObject(obj);
+                const bool isTower = !isPerson && towers && IsGunTowerObject(obj);
+                if (!isPerson && !isTower)
+                    continue;
+                if (!SafeCanCommand(obj))
+                    continue;
+                const uint32_t handle = SafeGetHandle(obj);
+                if (handle == 0)
+                    continue;
+                bool already = false;
+                for (int s = 0; s < selectedCount; ++s)
+                    if (selected[s] == handle)
+                    {
+                        already = true;
+                        break;
+                    }
+                if (already)
+                    continue;
+                float pos[3] = {};
+                if (!SafeGetPosition(obj, pos))
+                    continue;
+                int sx = 0;
+                int sy = 0;
+                if (!SafeWorldToScreen(pos, sx, sy) || !Policy::PointInSelectRect(sx, sy, left, top, right, bottom))
+                    continue;
+                // SelectAdd appends with no room check; re-read before each.
+                int now = 0;
+                if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, now) || now < 0 ||
+                    now >= Policy::kSelectCapacity)
+                    break;
+                if (isPerson)
+                    PrepareSelect(obj, Policy::Family::Person);
+                if (SafeSelectAdd(panel, obj))
+                {
+                    if (selectedCount < Policy::kSelectCapacity)
+                        selected[selectedCount++] = handle;
+                    if (isPerson)
+                        ++addedPersons;
+                    else
+                        ++addedTowers;
+                }
+            }
+            if (addedPersons + addedTowers > 0)
+                PersonLog(L"[RTS] satellite drag select: %d person(s), %d gun tower(s) added\n", addedPersons,
+                          addedTowers);
+        }
+
+        void __fastcall OverViewSelectRectHook(void* panel, void* /*edx*/, int left, int top, int right, int bottom)
+        {
+            if (!g_FnSelectRect)
+                return;
+            g_FnSelectRect(panel, left, top, right, bottom);
+            AppendSatelliteDragEligible(panel, left, top, right, bottom);
         }
 
         // Entered in place of `call GetEmptyVehicle` at 0x005A4559
@@ -2915,6 +3078,17 @@ namespace BZROpenShim::Hooks
                 };
                 s_overViewBound = HookEngine::BindEngineRows("RTS satellite select call", rows);
             }
+            // The cmd_multi byte only widens the satellite click to a
+            // standing selection; bind it on its own so its failure leaves
+            // the satellite click exactly as it was (selectNum == 0 only).
+            static bool s_cmdMultiBound = false;
+            if (!s_cmdMultiBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "CommandMenuUnitBranchInput", &g_CmdMultiAddr },
+                };
+                s_cmdMultiBound = HookEngine::BindEngineRows("RTS satellite multi-select byte", rows);
+            }
             if (s_selectBound)
             {
                 // The callees come from the call bytes the rows just guarded.
@@ -2930,14 +3104,63 @@ namespace BZROpenShim::Hooks
                                          "Reticle::Simulate/GetCommand (rts select)") != 0;
                     }
                 }
-                // Same callee as the reticle call, so one original serves both.
+                // Same callee as the reticle call, so one original serves both;
+                // the satellite entry is its own hook so Ctrl+click can add
+                // to a standing selection (cmd_multi row bound above).
                 if (g_PersonReticleReady && s_overViewBound && !g_OverViewSelectReady)
                 {
                     const uint32_t site = g_OverViewSelectRowAddr + kOverViewSelectCallOffset;
                     const uint32_t callee = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_FnObjectAimGetCommand));
                     g_OverViewSelectReady =
-                        RedirectCall(site, reinterpret_cast<const void*>(&SelectGetCommandHook), callee,
+                        RedirectCall(site, reinterpret_cast<const void*>(&OverViewSelectGetCommandHook), callee,
                                      "OverView click/GetCommand (rts select)") != 0;
+                }
+            }
+            // Satellite drag select: optional like the satellite click. Its
+            // rows bind on their own, and the call must reach the guarded
+            // SelectRect entry and SelectRect must load its camera global
+            // the guarded way, or the drag stays stock.
+            static bool s_dragBound = false;
+            if (!s_dragBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "OverViewSelectRectCall", &g_OverViewSelectRectRowAddr },
+                    { "ControlPanelSelectRect", &g_SelectRectAddr },
+                    { "SelectRectWorldToScreen", &g_WorldToScreenAddr },
+                };
+                if (HookEngine::BindEngineRows("RTS satellite drag select", rows))
+                {
+                    s_dragBound = true;
+                    const uint32_t site = g_OverViewSelectRectRowAddr + kOverViewSelectRectCallOffset;
+                    const uint32_t callee = CallTarget(site);
+                    uint8_t load[0x10] = {};
+                    uint32_t cameraGlobal = 0;
+                    if (ReadBytes(g_SelectRectAddr + kSelectRectCameraLoadOffset, load, sizeof(load)) &&
+                        load[0] == 0x6A && load[1] == 0x00 && load[2] == 0x8B && load[3] == 0x0D)
+                    {
+                        std::memcpy(&cameraGlobal,
+                                    load + (kSelectRectCameraOperandOffset - kSelectRectCameraLoadOffset),
+                                    sizeof(cameraGlobal));
+                    }
+                    if (callee == g_SelectRectAddr && cameraGlobal != 0 && g_WorldToScreenAddr != 0)
+                    {
+                        g_CurrentCameraAddr = cameraGlobal;
+                        g_FnSelectRect = reinterpret_cast<FnSelectRect>(g_SelectRectAddr);
+                        g_FnWorldToScreen = reinterpret_cast<FnWorldToScreen>(g_WorldToScreenAddr);
+                        g_OverViewDragReady =
+                            RedirectCall(site, reinterpret_cast<const void*>(&OverViewSelectRectHook), callee,
+                                         "OverView drag/SelectRect (rts select)") != 0;
+                        if (g_OverViewDragReady)
+                            Log(L"[RTS] satellite drag select: OverView SelectRect call 0x%08X hooked (stock "
+                                L"0x%08X, projection 0x%08X, camera global 0x%08X)\n",
+                                site, callee, g_WorldToScreenAddr, g_CurrentCameraAddr);
+                    }
+                    else if (InterlockedDecrement(&g_InstallLogBudget) >= 0)
+                    {
+                        Log(L"[RTS] satellite drag select: OverView call reaches 0x%08X (SelectRect row 0x%08X), "
+                            L"camera global 0x%08X; left stock\n",
+                            callee, g_SelectRectAddr, cameraGlobal);
+                    }
                 }
             }
             if (!s_personBound)
@@ -3227,6 +3450,8 @@ namespace BZROpenShim::Hooks
                     g_OverViewSelectReady ? "yes" : "no", g_PersonDoWaitReady ? "yes" : "no");
             if (!g_OverViewSelectReady)
                 Log(L"[RTS] satellite select click did not hook; persons and gun towers select from the reticle only\n");
+            if (!g_OverViewDragReady)
+                Log(L"[RTS] satellite drag select did not hook; persons and gun towers drag-select goes stock only\n");
             if (!TowerHooksReady())
                 Log(L"[RTS] gun tower orders: hooks did not bind (reticle %hs, satellite %hs, CanCommand %hs, "
                     L"GetCommand %hs); RtsGunTowerOrders stays off\n",
