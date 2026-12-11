@@ -287,6 +287,20 @@ namespace
         Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROLLER_UI") == "1",
               "ControllerUi = 0 reads as DISABLE=1");
 
+        // ControllerMission: same opt-in pattern as ControllerUi.
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_MISSION") == "<none>",
+              "unset ControllerMission keeps the code default");
+        ini.Set("General", "ControllerMission", "1");
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_MISSION") == "1",
+              "ControllerMission = 1 reads as OPENSHIM_CONTROLLER_MISSION=1");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROLLER_MISSION") == "0",
+              "ControllerMission = 1 reads as DISABLE=0");
+        ini.Set("General", "ControllerMission", "0");
+        Check(Mapped(ini, "OPENSHIM_CONTROLLER_MISSION") == "0",
+              "ControllerMission = 0 reads as OPENSHIM_CONTROLLER_MISSION=0");
+        Check(Mapped(ini, "OPENSHIM_DISABLE_CONTROLLER_MISSION") == "1",
+              "ControllerMission = 0 reads as DISABLE=1");
+
         // PathBlockFaces: inverted switch, trace from [Diagnostics].
         Check(Mapped(ini, "OPENSHIM_DISABLE_PATH_BLOCK_FACES") == "<none>", "unset PathBlockFaces keeps the code default");
         ini.Set("General", "PathBlockFaces", "0");

@@ -576,7 +576,11 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Skirmish, on at the owner's request on 2026-12-07 (#1227). Offline only:
     # it acts only on a multst* map loaded with no network game (network-game
     # flag and session both checked), which stock leaves empty.
-    "Skirmish/Enabled"
+    "Skirmish/Enabled",
+
+    # ControllerUiDpadFocus is a sub-toggle of the opt-in ControllerUi master
+    # switch: inert until ControllerUi = 1, so its own default may be on.
+    "General/ControllerUiDpadFocus"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(

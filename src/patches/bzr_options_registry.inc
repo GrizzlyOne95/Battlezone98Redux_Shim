@@ -51,6 +51,16 @@ static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Ene
 // Index 1 (1.0) is stock and leaves the wrapper inert.
 static const char* const kShimSettingsGameSpeedValues[] = { "0.5", "1.0", "1.5", "2.0", "3.0", "4.0" };
 static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x", "2x", "3x", "4x" };
+// Controller menu cursor speed (px/sec at 1080p) and stick deadzone percent.
+// The strings match the ini defaults (900 / 20).
+static const char* const kShimSettingsControllerSpeedValues[] =
+    { "300", "450", "600", "900", "1200", "1600", "2200", "3000" };
+static const char* const kShimSettingsControllerSpeedLabels[] =
+    { "300", "450", "600", "900", "1200", "1600", "2200", "3000" };
+static const char* const kShimSettingsControllerDeadzoneValues[] =
+    { "5", "10", "15", "20", "25", "30", "40" };
+static const char* const kShimSettingsControllerDeadzoneLabels[] =
+    { "5%", "10%", "15%", "20%", "25%", "30%", "40%" };
 // Screen-space AO and Cinematic Look ([DX11Enhanced]). The strings match the
 // ini defaults, and ShimSettingIndexFromText reads them numerically.
 static const char* const kShimSettingsSsaoStrengthValues[] = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
@@ -1369,6 +1379,31 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Navigate shell, pause, lobby and OpenShim menus with an XInput gamepad or Steam "
       "Controller (via Steam Input): left stick moves cursor, D-pad steps buttons, A clicks, "
       "B backs out, right stick scrolls. Off by default." },
+    // defaultIndex 3 selects "900", the ini/code default.
+    { "Controller Cursor Speed", "General", "ControllerUiCursorSpeed", nullptr, 0,
+      kShimSettingsControllerSpeedValues, kShimSettingsControllerSpeedLabels, 8, 3,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "How fast the left stick moves the menu cursor. Refreshed live." },
+    // defaultIndex 3 selects "20", the ini/code default.
+    { "Controller Deadzone", "General", "ControllerUiDeadzone", nullptr, 0,
+      kShimSettingsControllerDeadzoneValues, kShimSettingsControllerDeadzoneLabels, 7, 3,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Stick deadzone (percent) for menu cursor and in-mission driving. Refreshed live." },
+    // Read once per refresh; absent key = on, so defaultIndex 0 selects "1".
+    { "Controller D-pad Focus", "General", "ControllerUiDpadFocus", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "D-pad steps between menu buttons (and adjusts a focused slider left/right). "
+      "Off leaves D-pad unused; the left stick cursor still works." },
+    // Opt-in (defaultIndex 1 selects "0" / Off). SendInput synthesis against
+    // the stock default binds (input.map); refreshed live on the frame tick.
+    { "Controller Mission", "General", "ControllerMission", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Drive and fight in mission with the gamepad: left stick throttle/strafe, right stick "
+      "aims, RT fires, LT cycles weapon, A jumps, B deploys, Start pauses. Uses the stock "
+      "default keybinds. If Steam Input also maps the pad to keyboard/mouse, inputs fire "
+      "twice - remove those bindings. Off by default." },
     { "Net Tuning", "Network", "GovernorTuning", nullptr, 0,
       kShimSettingsGovernorTuningValues, kShimSettingsGovernorTuningValues, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1533,7 +1568,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
-    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ControllerUi", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
+    { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ControllerUi", "0" }, { "ControllerUiCursorSpeed", "900" }, { "ControllerUiDeadzone", "20" }, { "ControllerUiDpadFocus", "1" }, { "ControllerMission", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },
     { "D3D11PrimaryMonitor", "0" }, { "ResolutionListFilter", "0" }, { "ResolutionDropdown", "0" },
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },

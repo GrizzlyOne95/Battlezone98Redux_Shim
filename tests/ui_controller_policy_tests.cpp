@@ -141,6 +141,70 @@ namespace
         proc.Step(clampPad, cfg, 0.10f, 1280, 720, out);
         Check(out.cursorMoved && Near(out.cursorX, 1279.0f), "cursor clamps to right viewport edge");
     }
+
+    void TestBackButtonAndKindHelpers()
+    {
+        using namespace BZROpenShim::UiController;
+        Config cfg{};
+        cfg.enabled = true;
+
+        Processor proc;
+        GamepadSnapshot pad{};
+        pad.connected = true;
+        pad.buttons = kBtnBack | kBtnY;
+        FrameOutput out{};
+        proc.Step(pad, cfg, 0.016f, 1280, 720, out);
+        Check(out.backPressed, "View/Back edge sets backPressed (legend toggle)");
+        Check(out.filterPressed, "Y edge sets filterPressed (text-field focus)");
+        proc.Step(pad, cfg, 0.016f, 1280, 720, out);
+        Check(!out.backPressed && !out.filterPressed, "held Back/Y do not re-fire");
+
+        // dpadFocusEnabled = false suppresses stepping entirely.
+        cfg.dpadFocusEnabled = false;
+        pad.buttons = kBtnDpadDown;
+        proc.Step(pad, cfg, 0.016f, 1280, 720, out);
+        Check(!out.dpadStepped, "dpadFocusEnabled=false suppresses D-pad stepping");
+
+        // Context re-entry: a button held across the switch (seeded after
+        // Reset) must not re-fire as a fresh edge.
+        cfg.dpadFocusEnabled = true;
+        Processor reentered;
+        GamepadSnapshot held{};
+        held.connected = true;
+        held.buttons = kBtnA;
+        FrameOutput rout{};
+        reentered.Reset(rout);
+        reentered.SeedPrevButtons(held.buttons);
+        reentered.Step(held, cfg, 0.016f, 1280, 720, rout);
+        Check(!rout.leftMouseDown && !reentered.IsLeftMouseHeld(),
+              "seeded held A does not click on UI re-entry");
+        held.buttons = 0;
+        reentered.Step(held, cfg, 0.016f, 1280, 720, rout);
+        Check(!rout.leftMouseUp, "seeded A release does not emit a phantom up");
+
+        // Kind-aware lookup: nearest editbox, containing wins over near.
+        const WidgetRect widgets[] = {
+            { 100.0f, 100.0f, 200.0f, 40.0f, WidgetKind::Other },
+            { 500.0f, 100.0f, 300.0f, 40.0f, WidgetKind::Editbox },
+            { 500.0f, 300.0f, 300.0f, 40.0f, WidgetKind::Slider },
+        };
+        constexpr size_t n = sizeof(widgets) / sizeof(widgets[0]);
+        Check(FindNearestOfKind(widgets, n, 520.0f, 310.0f, WidgetKind::Editbox) == 1,
+              "nearest editbox found from slider area");
+        Check(FindNearestOfKind(widgets, n, 650.0f, 390.0f, WidgetKind::Slider) == 2,
+              "nearest slider found below the editbox");
+        Check(FindNearestOfKind(widgets, n, 100.0f, 100.0f, WidgetKind::ComboBox) == -1,
+              "no combo box returns -1");
+
+        // Slider step: 1/8 track per press, clamped inside the track.
+        float sx = 0.0f, sy = 0.0f;
+        SliderStepPoint(widgets[2], 650.0f, Direction::Right, sx, sy);
+        Check(Near(sx, 687.5f) && Near(sy, 320.0f), "slider right step moves 1/8 width");
+        SliderStepPoint(widgets[2], 760.0f, Direction::Right, sx, sy);
+        Check(Near(sx, 781.25f), "slider step clamps to track end");
+        SliderStepPoint(widgets[2], sx, Direction::Left, sx, sy);
+        Check(Near(sx, 743.75f), "slider left step reverses");
+    }
 }
 
 int main()
@@ -148,6 +212,7 @@ int main()
     TestDeadzoneAndCursorDelta();
     TestSpatialNeighborNavigation();
     TestButtonsRepeatScrollAndReset();
+    TestBackButtonAndKindHelpers();
     std::printf("ui_controller_policy_tests: %d checks, %d failures\n", g_Checks, g_Failures);
     return g_Failures == 0 ? 0 : 1;
 }

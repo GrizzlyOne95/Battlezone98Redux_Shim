@@ -114,6 +114,7 @@ static void CheckShippedTable()
         Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
         Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
         Registry::kShimRowDebrisGibs, Registry::kShimRowRanges, Registry::kShimRowLobby,
+        Registry::kShimRowController,
     };
     for (const char* row : pseudoRows)
     {
@@ -226,6 +227,7 @@ static void CheckCategoryCoverage()
         Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
         Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
         Registry::kShimRowDebrisGibs, Registry::kShimRowRanges, Registry::kShimRowLobby,
+        Registry::kShimRowController,
     };
     std::set<std::string> registryLabels;
     for (const auto& setting : Registry::g_ShimSettingsRegistry)

@@ -498,6 +498,14 @@ openshim_opt:MissionListWheelScroll:label~List Wheel Scroll~~~~~~
 openshim_opt:MissionListWheelScroll:desc~The mouse wheel scrolls the list under the cursor in Instant Action, custom campaign and other mission lists. Restart required.~~~~~~
 openshim_opt:ControllerUi:label~Controller UI~~~~~~
 openshim_opt:ControllerUi:desc~Navigate shell, pause, lobby and OpenShim menus with an XInput gamepad or Steam Controller (via Steam Input): left stick moves cursor, D-pad steps buttons, A clicks, B backs out, right stick scrolls. Off by default.~~~~~~
+openshim_opt:ControllerUiCursorSpeed:label~Controller Cursor Speed~~~~~~
+openshim_opt:ControllerUiCursorSpeed:desc~How fast the left stick moves the menu cursor. Refreshed live.~~~~~~
+openshim_opt:ControllerUiDeadzone:label~Controller Deadzone~~~~~~
+openshim_opt:ControllerUiDeadzone:desc~Stick deadzone (percent) for menu cursor and in-mission driving. Refreshed live.~~~~~~
+openshim_opt:ControllerUiDpadFocus:label~Controller D-pad Focus~~~~~~
+openshim_opt:ControllerUiDpadFocus:desc~D-pad steps between menu buttons (and adjusts a focused slider left/right). Off leaves D-pad unused; the left stick cursor still works.~~~~~~
+openshim_opt:ControllerMission:label~Controller Mission~~~~~~
+openshim_opt:ControllerMission:desc~Drive and fight in mission with the gamepad: left stick throttle/strafe, right stick aims, RT fires, LT cycles weapon, A jumps, B deploys, Start pauses. Uses the stock default keybinds. If Steam Input also maps the pad to keyboard/mouse, inputs fire twice - remove those bindings. Off by default.~~~~~~
 openshim_opt:GovernorTuning:label~Net Tuning~Rйglage rйseau~Netzwerk-Tuning~Ajuste de red~Taratura Rete~Настройка сети~Ajuste de Rede
 openshim_opt:GovernorTuning:desc~Bandwidth governor and host auto-kick. Stock matches players who are not running OpenShim; net.ini still overrides per value.~Rйgulateur de bande passante et expulsion auto de l'hфte. Stock correspond aux joueurs n'utilisant pas OpenShim ; net.ini remplace toujours chaque valeur.~Bandbreitenregler und Host-Auto-Kick. Standard passt zu Spielern ohne OpenShim; net.ini ьberschreibt weiterhin einzelne Werte.~Regulador de ancho de banda y expulsiуn automбtica del anfitriуn. Original coincide con los jugadores que no usan OpenShim; net.ini sigue imponiйndose por valor.~Regolatore di banda e auto-kick dell'host. Originale corrisponde ai giocatori che non usano OpenShim; net.ini sovrascrive comunque ogni valore.~Регулятор пропускной способности и автокик хоста. Штатно подходит игрокам без OpenShim; net.ini по-прежнему переопределяет отдельные значения.~Regulador de banda e expulsгo automбtica do host. Original corresponde a jogadores que nгo usam o OpenShim; net.ini ainda sobrescreve cada valor.
 openshim_opt:StockFactionsOnly:label~Stock Factions~Factions d'origine~Standardfraktionen~Facciones originales~Fazioni Originali~Штатные фракции~Facзхes Originais
@@ -670,6 +678,16 @@ openshim_value:50 ms~50 ms~50 ms~50 ms~50 ms~50 ms~50 мс~50 ms
 openshim_value:100 ms~100 ms~100 ms~100 ms~100 ms~100 ms~100 мс~100 ms
 openshim_value:150 ms~150 ms~150 ms~150 ms~150 ms~150 ms~150 мс~150 ms
 openshim_value:200 ms~200 ms~200 ms~200 ms~200 ms~200 ms~200 мс~200 ms
+openshim_value:450~450~~~~~~
+openshim_value:600~600~~~~~~
+openshim_value:900~900~~~~~~
+openshim_value:1200~1200~~~~~~
+openshim_value:1600~1600~~~~~~
+openshim_value:2200~2200~~~~~~
+openshim_value:3000~3000~~~~~~
+openshim_value:5%~5%~~~~~~
+openshim_value:10%~10%~~~~~~
+openshim_value:40%~40%~~~~~~
 openshim_value:OpenShim~OpenShim~OpenShim~OpenShim~OpenShim~OpenShim~OpenShim~OpenShim
 openshim_value:Reset~Reset~Rйinit.~Zurьcksetzen~Reiniciar~Azzera~Сброс~Zerar
 openshim_value:Confirm?~Confirm?~Confirmer ?~Bestдtigen?~їConfirmar?~Confermi?~Точно?~Confirmar?
@@ -698,6 +716,7 @@ openshim_ui:row:ScreenFX:label~Screen FX~~~~~~
 openshim_ui:row:DebrisGibs:label~Debris & Gibs~~~~~~
 openshim_ui:row:Ranges:label~Ranges~~~~~~
 openshim_ui:row:Lobby:label~Lobby~~~~~~
+openshim_ui:row:Controller:label~Controller~~~~~~
 openshim_cat:Video:name~Video~Vidйo~Video~Vнdeo~Video~Видео~Vнdeo
 openshim_cat:Video:title~VIDEO~VIDЙO~VIDEO~VНDEO~VIDEO~ВИДЕО~VНDEO
 openshim_cat:Video:blurb~Renderer, render profile, the DX11 Enhanced passes, shadows and terrain; visual effects open from here.~Moteur de rendu, profil de rendu, passes DX11 Enhanced, ombres et terrain ; les effets visuels s'ouvrent d'ici.~Renderer, Render-Profil, die DX11-Enhanced-Durchgдnge, Schatten und Gelдnde; visuelle Effekte цffnen sich von hier.~Renderizador, perfil grбfico, las pasadas DX11 Mejorado, sombras y terreno; desde aquн se abren los efectos visuales.~Renderer, profilo grafico, passaggi DX11 Enhanced, ombre e terreno; da qui si aprono gli effetti visivi.~Рендерер, профиль графики, проходы DX11 Enhanced, тени и местность; отсюда открываются визуальные эффекты.~Renderizador, perfil grбfico, os passes DX11 Enhanced, sombras e terreno; os efeitos visuais abrem a partir daqui.
@@ -773,6 +792,9 @@ openshim_cat:Ranges:blurb~Weapon, radar, mine and artillery range rings, arc lab
 openshim_cat:Lobby:name~Lobby~~~~~~
 openshim_cat:Lobby:title~LOBBY~~~~~~
 openshim_cat:Lobby:blurb~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
+openshim_cat:Controller:name~Controller~~~~~~
+openshim_cat:Controller:title~CONTROLLER~~~~~~
+openshim_cat:Controller:blurb~Gamepad in-mission controls and menu-cursor tuning.~~~~~~
 ~~~~~~~
 openshim_ui:bans_unnamed~(unnamed)~(sans nom)~(unbenannt)~(sin nombre)~(senza nome)~(без имени)~(sem nome)
 openshim_ui:bans_confirm~Confirm~Confirmer~Bestдtigen~Confirmar~Conferma~Подтвердить~Confirmar
@@ -816,6 +838,7 @@ openshim_ui:row:ScreenFX:desc~Screen-space ambient occlusion and the cinematic l
 openshim_ui:row:DebrisGibs:desc~Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.~~~~~~
 openshim_ui:row:Ranges:desc~Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.~~~~~~
 openshim_ui:row:Lobby:desc~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
+openshim_ui:row:Controller:desc~Gamepad in-mission driving/fighting and menu-cursor speed, deadzone and D-pad focus tuning.~~~~~~
 openshim_ui:render_profile_dx9_desc~Enhanced requires DX11; on DX9 it falls back to Redux (Stock). Retro and Redux work on both. Your choice is kept for DX11.~Enhanced nйcessite DX11 ; sous DX9 il revient а Redux (Stock). Retro et Redux fonctionnent sur les deux. Votre choix est conservй pour DX11.~Enhanced benцtigt DX11; unter DX9 fдllt es auf Redux (Standard) zurьck. Retro und Redux laufen auf beiden. Ihre Wahl bleibt fьr DX11 erhalten.~Mejorado requiere DX11; en DX9 recurre a Redux (Original). Retro y Redux funcionan en ambos. Tu elecciуn se conserva para DX11.~Enhanced richiede DX11; su DX9 ripiega su Redux (Originale). Retro e Redux funzionano su entrambi. La tua scelta resta per DX11.~Enhanced требует DX11; на DX9 он переключается на Redux (Stock). Retro и Redux работают на обоих. Ваш выбор сохраняется для DX11.~Enhanced exige DX11; no DX9 volta para Redux (Original). Retro e Redux funcionam nos dois. Sua escolha й mantida para o DX11.
 openshim_ui:category_hint~Click a value to change it. Point at a setting to read what it does.~Cliquez sur une valeur pour la changer. Pointez un rйglage pour lire son effet.~Klicken Sie auf einen Wert, um ihn zu дndern. Zeigen Sie auf eine Einstellung, um ihre Wirkung zu lesen.~Haz clic en un valor para cambiarlo. Apunta a un ajuste para leer quй hace.~Clicca un valore per cambiarlo. Punta un'impostazione per leggere cosa fa.~Нажмите на значение, чтобы изменить его. Наведите на параметр, чтобы прочитать, что он делает.~Clique em um valor para alterб-lo. Aponte para uma opзгo para ver o que ela faz.
 openshim_ui:restart_note~* Takes effect after restarting Battlezone.~* Prend effet aprиs le redйmarrage de Battlezone.~* Wirkt nach einem Neustart von Battlezone.~* Surte efecto tras reiniciar Battlezone.~* Ha effetto dopo il riavvio di Battlezone.~* Вступает в силу после перезапуска Battlezone.~* Vale apуs reiniciar o Battlezone.
