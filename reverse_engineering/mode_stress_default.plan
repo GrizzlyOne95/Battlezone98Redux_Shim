@@ -22,7 +22,10 @@
 # harness's NoAuthLan and Sync Join settings (Run-BZRModeStress.ps1 header).
 # ui campaign_reset needs a stock campaign with progress (the RESET PROGRESS
 # button is built only then); it never resets anything. Its <seconds> is the
-# step's time limit.
+# step's time limit. multst01.bzn is a stock strategy map: an Instant Action
+# load of it runs OpenShim's native skirmish ([Skirmish] Enabled, on by
+# default; src/patches/skirmish.cpp), which spawns both Recyclers and starts
+# the AI team (#1311).
 
 shell 5
 ui campaign_reset 60
@@ -33,6 +36,8 @@ shell 3
 mission bd01cr.bzn 60 cr_blackdog
 shell 3
 ia call2arm.bzn 60
+shell 3
+ia multst01.bzn 60
 shell 3
 mp_host multdm11.bzn 30
 mission misn04cr.bzn 60 cr_campaign

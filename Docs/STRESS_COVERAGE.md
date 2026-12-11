@@ -69,7 +69,7 @@ Key = first cell of the row up to its first ` (`.
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
 | MP match modifiers | smoke:mp_host |
-| Native skirmish on stock strategy maps | none:needs an offline multst* map loaded from Instant Action; no stress plan loads one |
+| Native skirmish on stock strategy maps | smoke:ia |
 | Stock campaign reset | assert:ui-click |
 | Database screen | assert:ui-click |
 | Skirmish screen | assert:ui-click |
