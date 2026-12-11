@@ -888,10 +888,20 @@ LuaApiGuards = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO
 LuaDeleteObjectInfo = 1
 
+; A player who leaves normally fires the mission script's DeletePlayer event,
+; but a kicked player never did: not for a host kick, not for the host's
+; auto-kick, and not on the other machines that get the kick messages, so
+; scripts never cleaned up that player's state. Kicked players now get the
+; same event, with the same id, name and team.
+; Needs LuaApiGuards. Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_LUA_KICK_DELETE_PLAYER
+LuaKickDeletePlayer = 1
+
 ; A powerup (including a Day Wrecker) launched by an Armory on a team other than the
 ; local player's, allied or not, got no AI to steer it and landed short, because stock
 ; powerup ODFs name no aiName2. It now uses the ODF's aiName. ODFs with an aiName2 are
-; unchanged. Enemy Armories hit their targets too.
+; unchanged. Enemy Armories hit their targets too. Keep LuaApiGuards on with this: it
+; stops a script's SetIndependence on these powerups from corrupting memory.
 ; Accepted: boolean. Default: ON. In a network game it runs only when the mission opts
 ; in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled) or the host lifts the gates
 ; ([Multiplayer] LiftGatesWhenAllOpenShim). Log tag [PUPAI].

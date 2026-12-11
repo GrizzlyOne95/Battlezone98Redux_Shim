@@ -22,6 +22,10 @@
 //   9. DeleteObject ([Fixes] LuaDeleteObjectInfo): stock hides an object from
 //      every getter once it is marked destroyed, though it still exists while
 //      the callback runs. The read-only getters work on that one object.
+//  10. DeletePlayer on kick ([Fixes] LuaKickDeletePlayer): leaving normally
+//      fires the mission's DeletePlayer event, but the four kick paths (host
+//      kick, host auto-kick, and the two messages they send) delete the
+//      NetPlayer without it. Those delete calls fire the event first.
 
 #include "lua_api_guards.h"
 #include "lua_api_guards_install.h"
@@ -91,6 +95,8 @@ namespace BZROpenShim
             int g_MaxExtension = 127;
             InlineDetour32 g_ReceiveDetour = {};
             void* volatile g_ReceiveStock = nullptr;
+            void*(__thiscall* g_DeletingDtor)(void* player, int flags) = nullptr;
+            void*(__cdecl* g_MissionGetCurrent)() = nullptr;
             void(__thiscall* g_TimerStartUp)(void* timer, int start, int warn, int alert) = nullptr;
             void(__thiscall* g_ScriptSetup)(void* mission) = nullptr;
             int(__cdecl* g_AudioMessage)(const char* name) = nullptr;
@@ -211,8 +217,8 @@ namespace BZROpenShim
                 if (row.extra == Extra::PadName)
                     PadExplosionName(L);
                 CutText(index, L);
-                // These getters raise no error once argument 1 is a handle, so the mark
-                // always goes back.
+                // These getters raise no error once argument 1 is a handle. If Lua ran
+                // out of memory in one, the engine sets the mark again after the callback.
                 uint32_t* const flags = row.extra == Extra::ReadDeleted ? DeletedObjectFlags(L) : nullptr;
                 if (flags)
                     *flags &= ~kObjDestroyed;
@@ -582,6 +588,66 @@ namespace BZROpenShim
                          ok ? "installed" : "write failed");
             }
 
+            // Fires the mission's DeletePlayer (vtable slot +0x2C) for a player
+            // about to be deleted, exactly as the leave path at 0x0057676F does:
+            // get the current mission, skip the call when there is none. The
+            // dispatch itself (0x0050B0B0) checks the Lua state and pcalls, so a
+            // script error cannot longjmp out of the delete.
+            void FireKickDeletePlayer(void* player)
+            {
+                void* const mission = g_MissionGetCurrent();
+                if (!mission || !player)
+                    return;
+                using FnDeletePlayer = void(__thiscall*)(void* mission, void* player);
+                const FnDeletePlayer fn = (*reinterpret_cast<FnDeletePlayer**>(mission))[0x2C / sizeof(void*)];
+                if (fn)
+                    fn(mission, player);
+            }
+
+            // Entry contract, verified at the four sites in patches.json
+            // (LuaKickDeletePlayer*Call): push 1; mov ecx, <NetPlayer*>; call
+            // 0x005715A0. __thiscall(player, flags), ret 4, returns the player.
+            // __thiscall in stock; edx is unused.
+            void* __fastcall KickDeleteHook(void* player, void*, int flags)
+            {
+                FireKickDeletePlayer(player);
+                return g_DeletingDtor(player, flags);
+            }
+
+            void InstallKickDeletePlayer()
+            {
+                bool enabled = true;
+                static const EnvSwitches::EnvSwitch switches[] = {
+                    { &enabled, EnvSwitches::Kind::KillSwitch,
+                      "OPENSHIM_DISABLE_LUA_KICK_DELETE_PLAYER", "BZR_DISABLE_LUA_KICK_DELETE_PLAYER" },
+                };
+                EnvSwitches::Apply(switches, EnvFlagEnabled);
+                if (!enabled)
+                {
+                    LogShimA(LogLevel::Info, kComponent, "kick DeletePlayer events disabled ([Fixes] LuaKickDeletePlayer = 0)");
+                    return;
+                }
+                uint32_t dtor = 0, missionGet = 0, sites[4] = {};
+                const HookEngine::EngineRow rows[] = {
+                    { "NetPlayerDeletingDtor", &dtor },
+                    { "LuaKickDeletePlayerHostCall", &sites[0] },
+                    { "LuaKickDeletePlayerAutoHostCall", &sites[1] },
+                    { "LuaKickDeletePlayerMessageCall", &sites[2] },
+                    { "LuaKickDeletePlayerAutoMessageCall", &sites[3] },
+                    { "AiMissionGetCurrent", &missionGet },
+                };
+                if (!HookEngine::BindEngineRows("LuaApiGuards kick DeletePlayer", rows) ||
+                    !AllCall(sites, 4, dtor))
+                    return;
+                Assign(g_DeletingDtor, dtor);
+                Assign(g_MissionGetCurrent, missionGet);
+                bool ok = true;
+                for (const uint32_t site : sites)
+                    ok = Redirect(site, &KickDeleteHook) && ok;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "kick DeletePlayer events %s",
+                         ok ? "installed" : "write failed");
+            }
+
             void InstallTimerOwnership()
             {
                 uint32_t startUp = 0, scriptSetup = 0, setupCall = 0, clocks[2] = {};
@@ -622,6 +688,7 @@ namespace BZROpenShim
             InstallReceiveGuard();
             InstallAudioMessageName();
             InstallDeleteObjectInfo();
+            InstallKickDeletePlayer();
             InstallTimerOwnership();
         }
     }

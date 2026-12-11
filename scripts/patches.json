@@ -8919,6 +8919,36 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_pcall in the Lua mission DeleteObject dispatch 0x0050AE40, with the object's handle on top of the stack."
     },
     {
+      "name": "NetPlayerDeletingDtor",
+      "address": "0x005715A0",
+      "expected": "55 8B EC 51 89 4D FC 8B 4D FC E8 41 46 00 00 8B 45 08 83 E0 01 74 0D 8B 4D FC",
+      "identity": "NetPlayer scalar deleting destructor on exact GOG Redux 2.2.301, __thiscall(NetPlayer* this, int flags), ret 4, returns this: calls the destructor 0x00575BF0, then operator delete ([0x00869424]) when flags & 1. Every NetPlayer removal goes through one of its six call sites; lua_api_guards.cpp redirects the four kick sites (LuaKickDeletePlayer*Call) through a wrapper that fires DeletePlayer first, as the leave path at 0x00576797 already does."
+    },
+    {
+      "name": "LuaKickDeletePlayerHostCall",
+      "address": "0x00573041",
+      "expected": "E8 5A E5 FF FF 89 45 D8 EB 07",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the host kick FUN_00572f50, not-self branch: push 1; mov ecx,[ebp-0x1C] (the kicked player's NetPlayer); call. Stock deletes the player with no DeletePlayer event; a later lobby left callback finds no NetPlayer and does nothing."
+    },
+    {
+      "name": "LuaKickDeletePlayerAutoHostCall",
+      "address": "0x00576B55",
+      "expected": "E8 46 AA FF FF 89 45 D8 EB 07",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) at the end of the host auto-kick FUN_00576a70 (message 0x5341 broadcast just before): push 1; mov ecx,[ebp-0x1C]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
+      "name": "LuaKickDeletePlayerMessageCall",
+      "address": "0x005713EC",
+      "expected": "E8 AF 01 00 00 89 85 E8 FD FF FF EB 0A C7",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the network message handler FUN_00570500 for the host kick message 0x534B on the other machines: push 1; mov ecx,[ebp-0x1F0]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
+      "name": "LuaKickDeletePlayerAutoMessageCall",
+      "address": "0x005714D7",
+      "expected": "E8 C4 00 00 00 89 85 D8 FD FF FF EB 0A C7",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the network message handler FUN_00570500 for the host auto-kick message 0x5341 on the other machines: push 1; mov ecx,[ebp-0x1F4]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
       "name": "GameObjectHandleGetObjRaw",
       "address": "0x004DA060",
       "expected": "55 8B EC 83 EC 08 83 7D 08 00 75 04 33 C0 EB 39 8B 45 08 89 45 FC 8B 4D",
