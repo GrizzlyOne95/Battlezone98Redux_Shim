@@ -357,12 +357,14 @@ SKIRMISH_LAYOUT = {
     'title': (470, 132, 500, 56),
     'cap_y': 828,
     'settings_box': (168, 228, 600, 600),
-    'rows': [(184, 288 + 76 * k) for k in range(6)],
-    'row_h': 56,
+    'rows': [(184, 288 + 58 * k) for k in range(8)],
+    'row_h': 50,
     'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
     'note': (184, 752, 568, 56),
     'map_box': (800, 228, 472, 244),
     'thumb': (928, 284, 216, 178),     # the map's 108x89 <map>.bmp at 2x
+    'map_prev': (856, 345, 56, 56),    # map picker arrows either side of it
+    'map_next': (1160, 345, 56, 56),
     'ship_box': (800, 488, 472, 340),
     'preview': (928, 540, 216, 216),
     'ship_prev': (856, 764, 56, 56),
@@ -398,6 +400,8 @@ def skirmish_center():
         slot(d, *nxt)
     text_well(d, *L['note'])
     text_well(d, *L['thumb'])
+    slot(d, *L['map_prev'])
+    slot(d, *L['map_next'])
     text_well(d, *L['preview'])
     slot(d, *L['ship_prev'])
     text_well(d, *L['ship_name'])

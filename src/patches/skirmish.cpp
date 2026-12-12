@@ -7,12 +7,15 @@
 #include "openshim_layout.h"
 #include "scene_mutation_drain.h"
 #include "shim_log.h"
+#include "skirmish_policy.h"
 
 #include <Windows.h>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 // Native skirmish, phase 0 (issue #1227,
@@ -27,7 +30,9 @@
 //
 // Everything runs on the frame thread: object creation from the frameStarted
 // drain (RunDeferred), or the world render tick when no drain is installed.
-// Off unless [Skirmish] Enabled = 1; single player only.
+// [Skirmish] Enabled defaults to 1 (owner decision 2026-12-07); single player
+// only. The pure rules (clamps, alliances, second AI spawn, won/lost) are in
+// include/skirmish_policy.h.
 
 namespace BZROpenShim
 {
@@ -46,13 +51,24 @@ namespace BZROpenShim
             constexpr size_t kMatrixBytes = 0x40;
             constexpr size_t kMatrixPosit = 0x28;   // doubles x, y, z
             constexpr size_t kClassOdfName = 0x30;  // char[8], may be unterminated
+            // GameObjectClass sig, set by each class constructor (RecyclerClass
+            // 'RCYC', FactoryClass 'FACT'; auto_group_policy.h IsProducerClassSig).
+            constexpr size_t kClassSig = 0x14;
+            constexpr uint32_t kSigRecycler = 0x52435943u;  // 'RCYC'
+            constexpr uint32_t kSigFactory = 0x46414354u;   // 'FACT'
             constexpr size_t kOdfNameMax = 8;
 
             constexpr int kPlayerTeam = 1;
             constexpr ULONGLONG kTickMs = 500;
             // Seconds after the spawn before a side may lose (both producers
-            // must have been seen first in any case).
+            // must have been seen first, or kNeverSeenMs must have passed).
             constexpr ULONGLONG kEndGraceMs = 10000;
+            // A side with no producer this long after the spawn (its Recycler
+            // failed to build) counts as having had one, so the game can end.
+            constexpr ULONGLONG kNeverSeenMs = 60000;
+            // Seconds between the last producer dying and the end screen, as
+            // stock missions pass GetTime() + 5.
+            constexpr float kEndDelaySeconds = 5.0f;
 
             using FnFindClassByName = void* (__cdecl*)(const char*);
             using FnBuild = void* (__thiscall*)(void*, const void*, int, int, int, void*);
@@ -61,14 +77,23 @@ namespace BZROpenShim
             using FnSetScrap = void (__cdecl*)(int, int);
             using FnSetAip = void (__cdecl*)(const char*, int);
             using FnEndMission = void (__thiscall*)(void*, float, const char*);
+            using FnGetGameTime = float (__cdecl*)();
+            using FnAddObjective = void (__cdecl*)(const char*, uint32_t, float, const char*);
+            // Terrain::FloorQuery: terrain plus object floors below y + 1, as
+            // stock HoverCraft::Simulate and Lua GetFloorHeightAndNormal use it.
+            struct FloorNormal { float x, y, z; };
+            using FnFloorQuery = void (__cdecl*)(int ignore, double x, double y, double z, float* floorY,
+                                                 FloorNormal* normal, int* floorObject);
             using FnSetAiControl = void (__cdecl*)(int, bool);
             using FnSetPilot = void (__cdecl*)(int, int);
             // PlayerShip swap: GameObject::SetAsUser (thiscall, no args) and
             // the native mission RemoveObject(Handle) stock Lua calls.
             using FnSetAsUser = void (__thiscall*)(void*);
             using FnRemoveObject = void (__cdecl*)(uint32_t);
-            // MultSTMission vtable slot 1 (SkirmishMissionLoad), thiscall ret 4.
-            using FnMissionLoad = void (__thiscall*)(void*, void*);
+            // MultSTMission vtable slot 1 (LuaMission Load 0x0050A060), thiscall
+            // ret 4. Its EAX result is the load verdict: RtimeClass::Load quits
+            // with "failed to load game files" when it is false.
+            using FnMissionLoad = uint32_t (__thiscall*)(void*, void*);
             // AI class registry (RE note, Phase 0d). AddObjectClass(cls, maker):
             // registers a class and walks its build tree; maker 0 for a root;
             // a class already registered is a no-op.
@@ -84,13 +109,24 @@ namespace BZROpenShim
                 int startScrap = 40;
                 char playerRecycler[16] = "avrecy";
                 char aiRecycler[16] = "svrecy";
-                char aiPlan[16] = "inst01.aip";
+                char aiPlan[16] = "auto";
                 // Empty: keep the craft the map gives the player.
                 char playerShip[16] = "";
                 // [Skirmish] AiMode: who runs the AI team. aip = native plan only;
                 // units = plan builds, CR's aiCore manages the units; full = aiCore
                 // does everything and no plan is set. units/full need CR.
                 enum class AiMode { Aip, Units, Full } aiMode = AiMode::Units;
+                // [Skirmish] AiDifficulty / Ai2Difficulty: 0..4, -1 = game
+                // difficulty. CR's aiCore reads the same keys; here they scale
+                // the AI's start scrap.
+                int aiDifficulty = -1;
+                // [Skirmish] Ai2: a second AI team. off, ally (with the player),
+                // enemy (allied with the first AI, against the player) or ffa
+                // (free-for-all: against the player and the first AI).
+                SkirmishPolicy::Ai2Mode ai2 = SkirmishPolicy::Ai2Mode::Off;
+                int ai2Team = 3;
+                char ai2Recycler[16] = "cvrecy";
+                int ai2Difficulty = -1;
             };
 
             enum class Phase { Idle, WaitWorld, Spawned, Ended, Off };
@@ -106,6 +142,16 @@ namespace BZROpenShim
             FnSetAip g_SetAip = nullptr;
             FnEndMission g_Succeed = nullptr;
             FnEndMission g_Fail = nullptr;
+            // Optional: unbound, the end screen comes at once and the debrief
+            // has no time played.
+            FnGetGameTime g_GetGameTime = nullptr;
+            // Optional: unbound, no objective is shown.
+            FnAddObjective g_AddObjective = nullptr;
+            // Optional: unbound, Recyclers go at the stock +20 m offset unchecked.
+            FnFloorQuery g_FloorQuery = nullptr;
+            // Mission time past this at the first tick means a loaded save
+            // (a fresh load ticks within a second or two of time 0).
+            constexpr float kLoadedGameTime = 10.0f;
             FnSetAiControl g_SetAiControl = nullptr;
             FnSetPilot g_SetPilot = nullptr;
             FnMissionLoad g_OrigMissionLoad = nullptr;
@@ -132,8 +178,56 @@ namespace BZROpenShim
             ULONGLONG g_SpawnMs = 0;
             bool g_PlanSet = false;
             bool g_AiDeployHandled = false;
+            // Second AI: spawned (or found in a loaded save) this mission.
+            bool g_Ai2Active = false;
+            bool g_Ai2DeployHandled = false;
+            bool g_SeenAi2Producer = false;
+            int g_PeakAi2 = 0;
+            using FnAlly = void (__cdecl*)(int, int);
+            FnAlly g_Ally = nullptr;
+            // The objective is added once per fresh skirmish; a loaded game
+            // restores its own from the save.
+            bool g_ObjectiveDone = false;
+
+            // ---- offline respawn ([Skirmish] Respawn, default 1) -------------
+            // Offline, the mission tick (0x0045BF90) fails the mission once the
+            // user has no UserProcess, unless IsNetGame says network; a network
+            // strategy game respawns the player instead (MultSTMission::Respawn
+            // 0x0056F180, which needs Net::theNet and so cannot run offline).
+            // Skirmish answers that one IsNetGame call as "network" while the
+            // player still owns a Recycler or Factory, and respawns the pilot
+            // itself the way stock Respawn does.
+            using FnIntVoid = int (__cdecl*)();
+            using FnVoidVoid = void (__cdecl*)();
+            using FnSetTeamIface = void (__thiscall*)(void*, int);
+            bool g_RespawnEnabled = true;
+            bool g_RespawnBound = false;
+            FnIntVoid g_OrigLossIsNet = nullptr;
+            FnIntVoid g_CameraPop = nullptr;
+            FnVoidVoid g_EnableInputs = nullptr;
+            void* g_SetView = nullptr;  // cdecl(view), called from the thunk
+            uintptr_t g_LossCheckCall = 0;
+            constexpr ULONGLONG kRespawnDelayMs = 2000;  // stock: now + 2 s
+            constexpr unsigned kMaxRespawnFailures = 3;
+            constexpr size_t kObjProcess = 0xFC;          // UserProcess / AiProcess
+            constexpr uint32_t kSigPerson = 0x50455253u;  // 'PERS'
+            constexpr size_t kClassPilotClass = 0xD4;     // vehicle class -> its pilot class
+            int g_PlayerProducersNow = 0;
+            ULONGLONG g_RespawnDueMs = 0;
+            unsigned g_Respawns = 0;
+            unsigned g_RespawnFailures = 0;   // 3 in a row: give up, stock loss
+            bool g_EndedWon = false;          // CheckEnd handed a win to the mission
+            void* g_PilotClass = nullptr;
+            double g_PlayerSpawn[3] = {};
+            bool g_HasPlayerSpawn = false;
+            uint8_t g_PlayerSpawnMatrix[kMatrixBytes] = {};
+            bool g_HasSpawnMatrix = false;
             bool g_SeenPlayerProducer = false;
             bool g_SeenAiProducer = false;
+            // Debrief numbers for this mission.
+            char g_MapStem[17] = {};
+            int g_PeakPlayer = 0;
+            int g_PeakAi = 0;
 
             void ReadString(const char* ini, const char* key, const char* fallback, char (&out)[16])
             {
@@ -156,13 +250,16 @@ namespace BZROpenShim
                 g_Config = {};
                 // On by default: it only ever acts offline (IsSinglePlayerNow).
                 g_Config.enabled = GetPrivateProfileIntA("Skirmish", "Enabled", 1, ini.c_str()) != 0;
-                const int team = static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", 2, ini.c_str()));
-                g_Config.aiTeam = (team >= 2 && team <= 15) ? team : 2;
-                const int scrap = static_cast<int>(GetPrivateProfileIntA("Skirmish", "StartScrap", 40, ini.c_str()));
-                g_Config.startScrap = (scrap >= 0 && scrap <= 1000) ? scrap : 40;
+                g_Config.aiTeam = SkirmishPolicy::ClampAiTeam(
+                    static_cast<int>(GetPrivateProfileIntA("Skirmish", "AiTeam", SkirmishPolicy::kDefaultAiTeam, ini.c_str())));
+                g_Config.startScrap = SkirmishPolicy::ClampStartScrap(static_cast<int>(
+                    GetPrivateProfileIntA("Skirmish", "StartScrap", SkirmishPolicy::kDefaultStartScrap, ini.c_str())));
                 ReadString(ini.c_str(), "PlayerRecycler", "avrecy", g_Config.playerRecycler);
+                // Offline respawn while the player still has a Recycler or
+                // Factory (as a network strategy game does). Skirmish only.
+                g_RespawnEnabled = GetPrivateProfileIntA("Skirmish", "Respawn", 1, ini.c_str()) != 0;
                 ReadString(ini.c_str(), "AiRecycler", "svrecy", g_Config.aiRecycler);
-                ReadString(ini.c_str(), "AiPlan", "inst01.aip", g_Config.aiPlan);
+                ReadString(ini.c_str(), "AiPlan", "auto", g_Config.aiPlan);
                 ReadString(ini.c_str(), "PlayerShip", "", g_Config.playerShip);
                 char mode[16] = {};
                 ReadString(ini.c_str(), "AiMode", "units", mode);
@@ -172,7 +269,38 @@ namespace BZROpenShim
                     g_Config.aiMode = Config::AiMode::Full;
                 else
                     g_Config.aiMode = Config::AiMode::Units;
+                const auto difficulty = [&](const char* key) {
+                    return SkirmishPolicy::ClampDifficulty(
+                        static_cast<int>(GetPrivateProfileIntA("Skirmish", key, SkirmishPolicy::kGameDifficulty, ini.c_str())));
+                };
+                g_Config.aiDifficulty = difficulty("AiDifficulty");
+                g_Config.ai2Difficulty = difficulty("Ai2Difficulty");
+                char ai2[16] = {};
+                ReadString(ini.c_str(), "Ai2", "off", ai2);
+                g_Config.ai2 = SkirmishPolicy::ParseAi2(ai2);
+                g_Config.ai2Team = SkirmishPolicy::ResolveAi2Team(
+                    static_cast<int>(GetPrivateProfileIntA("Skirmish", "Ai2Team", SkirmishPolicy::kDefaultAi2Team, ini.c_str())),
+                    g_Config.aiTeam);
+                ReadString(ini.c_str(), "Ai2Recycler", "cvrecy", g_Config.ai2Recycler);
             }
+
+            bool Ai2On() { return g_Config.ai2 != SkirmishPolicy::Ai2Mode::Off; }
+            // The second AI fights the player (enemy or free-for-all).
+            bool Ai2Enemy() { return SkirmishPolicy::Ai2AgainstPlayer(g_Config.ai2); }
+
+            const char* Ai2Label()
+            {
+                switch (g_Config.ai2)
+                {
+                case SkirmishPolicy::Ai2Mode::Ally: return "ally";
+                case SkirmishPolicy::Ai2Mode::Enemy: return "enemy";
+                case SkirmishPolicy::Ai2Mode::Ffa: return "free-for-all";
+                default: return "off";
+                }
+            }
+
+            // Start scrap by difficulty (SkirmishPolicy::AiStartScrap).
+            int AiStartScrap(int difficulty) { return SkirmishPolicy::AiStartScrap(g_Config.startScrap, difficulty); }
 
             // Full mode leaves the team without a plan, so it needs aiCore:
             // without CR's scripts the native plan stays on.
@@ -181,6 +309,41 @@ namespace BZROpenShim
                 if (g_Config.aiMode != Config::AiMode::Full)
                     return true;
                 return !Hooks::AreSkirmishScriptsServed();
+            }
+
+            // A free-for-all second AI keeps its plan in full mode too:
+            // CR's aiCore does not take that team (SkirmishPolicy::Ai2UsesPlan).
+            bool UsePlan2() { return SkirmishPolicy::Ai2UsesPlan(UsePlan(), g_Config.ai2); }
+
+            // AiPlan "auto" (or the old default inst01.aip, which builds CCA
+            // units only): the AI Recycler's faction plan, skirm_<xx>.aip,
+            // when this DLL serves them; inst01.aip otherwise. Any other
+            // value is the player's own plan.
+            const char* ResolvedPlanFor(const char* recycler, char (&plan)[16])
+            {
+                const char* configured = g_Config.aiPlan;
+                if (configured[0] && _stricmp(configured, "auto") != 0 && _stricmp(configured, "inst01.aip") != 0)
+                    return configured;
+                const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(recycler[0])));
+                const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(recycler[1])));
+                const bool known = b == 'v' && (a == 'a' || a == 's' || a == 'c' || a == 'b');
+                if (!known || !Hooks::AreSkirmishAipsServed())
+                    return "inst01.aip";
+                sprintf_s(plan, "skirm_%c%c.aip", a, b);
+                return plan;
+            }
+
+            const char* ResolvedPlan()
+            {
+                static char plan[16];
+                return ResolvedPlanFor(g_Config.aiRecycler, plan);
+            }
+
+            // The second AI's own faction plan (an explicit AiPlan applies to both).
+            const char* ResolvedPlan2()
+            {
+                static char plan[16];
+                return ResolvedPlanFor(g_Config.ai2Recycler, plan);
             }
 
             const char* AiModeName()
@@ -199,6 +362,7 @@ namespace BZROpenShim
             {
                 void* object = nullptr;
                 int team = 0;
+                uint32_t sig = 0;
                 char odf[kOdfNameMax + 1] = {};
                 double posit[3] = {};
             };
@@ -215,6 +379,7 @@ namespace BZROpenShim
                         return false;
                     view.object = object;
                     std::memcpy(&view.team, p + kObjTeam, sizeof(view.team));
+                    std::memcpy(&view.sig, cls + kClassSig, sizeof(view.sig));
                     std::memcpy(view.odf, cls + kClassOdfName, kOdfNameMax);
                     view.odf[kOdfNameMax] = '\0';
                     std::memcpy(view.posit, obj76 + kObj76Matrix + kMatrixPosit, sizeof(view.posit));
@@ -277,10 +442,10 @@ namespace BZROpenShim
 
             bool OdfIs(const char* odf, const char* name) { return _stricmp(odf, name) == 0; }
 
-            // Recycler (stock and MP "remp" variants) or Factory ("muf").
-            bool IsProducerOdf(const char* odf)
+            // Recycler or Factory, by class (any ODF name, modded ones too).
+            bool IsProducer(const ObjectView& v)
             {
-                return std::strstr(odf, "recy") || std::strstr(odf, "remp") || std::strstr(odf, "muf");
+                return v.sig == kSigRecycler || v.sig == kSigFactory;
             }
 
             double DistanceSq(const double (&a)[3], const double (&b)[3])
@@ -330,6 +495,177 @@ namespace BZROpenShim
                     return false;
                 }
             }
+
+            bool IsSinglePlayerNow();
+
+            // The user object, or null; alive = it still has its process
+            // (the offline loss test in 0x0045BF90 reads the same field).
+            void* ReadUser(bool& alive)
+            {
+                alive = false;
+                const uintptr_t slot = EngineGlobals::UserObjectSlot();
+                if (!slot)
+                    return nullptr;
+                __try
+                {
+                    void* user = *reinterpret_cast<void* const*>(slot);
+                    if (user)
+                        alive = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(user) + kObjProcess) != nullptr;
+                    return user;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return nullptr;
+                }
+            }
+
+            // While the user drives a craft, remember the pilot class that craft
+            // carries (as stock Respawn builds Net::odfName's class +0xD4), so a
+            // modded faction respawns its own pilot.
+            void NotePilotClass(void* user)
+            {
+                __try
+                {
+                    const auto* cls = *reinterpret_cast<const uint8_t* const*>(static_cast<const uint8_t*>(user) + kObjClass);
+                    if (!cls || *reinterpret_cast<const uint32_t*>(cls + kClassSig) == kSigPerson)
+                        return;
+                    void* pilot = *reinterpret_cast<void* const*>(cls + kClassPilotClass);
+                    if (pilot && *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(pilot) + kClassSig) == kSigPerson)
+                        g_PilotClass = pilot;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            const char* FactionPilotOdf()
+            {
+                switch (std::tolower(static_cast<unsigned char>(g_Config.playerRecycler[0])))
+                {
+                case 's': return "sspilo";
+                case 'c': return "cspilo";
+                case 'b': return "bspilo";
+                default: return "aspilo";
+                }
+            }
+
+            // Stock Respawn's tail (0x0056F2E5-0x0056F2FE): push 1, ecx = the
+            // object's +0x18 interface, call its vtable +0x2C, push the result,
+            // call Set_View 0x0061D120, then one add esp, 8 for both pushes.
+            void __declspec(noinline) SetCockpitView(void* iface)
+            {
+                void* setView = g_SetView;
+                __asm
+                {
+                    push 1
+                    mov ecx, iface
+                    mov eax, [ecx]
+                    call dword ptr [eax + 0x2C]
+                    push eax
+                    call setView
+                    add esp, 8
+                }
+            }
+
+            // Builds the pilot at the player's spawn (stock: start location,
+            // +/-20 m in x and z, +50 m up), makes it the user, and restores the
+            // camera and inputs as stock Respawn does. No net id (FUN_004b8460).
+            bool SafeRespawnPilot(void* pilotClass, uint8_t (&matrix)[kMatrixBytes])
+            {
+                __try
+                {
+                    void* obj = g_Build(pilotClass, matrix, kPlayerTeam, 0, -1, nullptr);
+                    if (!obj)
+                        return false;
+                    if (void* mission = g_GetMission())
+                    {
+                        const auto add = reinterpret_cast<FnAiMissionAdd>(
+                            (*reinterpret_cast<void* const* const*>(mission))[7]);
+                        add(mission, obj);
+                    }
+                    const auto setAsUser = reinterpret_cast<FnSetAsUser>((*reinterpret_cast<void* const* const*>(obj))[3]);
+                    setAsUser(obj);
+                    void* iface = static_cast<uint8_t*>(obj) + 0x18;
+                    const auto setTeam = reinterpret_cast<FnSetTeamIface>((*reinterpret_cast<void* const* const*>(iface))[2]);
+                    setTeam(iface, kPlayerTeam);
+                    for (int i = 0; i < 16 && g_CameraPop(); ++i)
+                    {
+                    }
+                    g_EnableInputs();
+                    SetCockpitView(iface);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // Where the pilot comes back: the player's spawn point, or for a
+            // loaded save (no spawn recorded) a player Recycler/Factory.
+            bool RespawnOrigin(double (&posit)[3])
+            {
+                if (g_HasPlayerSpawn)
+                {
+                    std::memcpy(posit, g_PlayerSpawn, sizeof(posit));
+                    return true;
+                }
+                bool found = false;
+                ForEachObject([&](const ObjectView& v) {
+                    if (!found && v.team == kPlayerTeam && IsProducer(v))
+                    {
+                        std::memcpy(posit, v.posit, sizeof(posit));
+                        found = true;
+                    }
+                });
+                return found;
+            }
+
+            void Respawn()
+            {
+                void* cls = g_PilotClass;
+                const char* source = "craft's pilot";
+                if (!cls)
+                {
+                    __try { cls = g_FindClass(FactionPilotOdf()); }
+                    __except (EXCEPTION_EXECUTE_HANDLER) { cls = nullptr; }
+                    source = FactionPilotOdf();
+                }
+                double posit[3];
+                if (!cls || !RespawnOrigin(posit))
+                {
+                    ++g_RespawnFailures;
+                    LogShimA(LogLevel::Warn, kComponent, "respawn: %s", cls ? "no spawn point or producer to respawn at" : "no pilot class");
+                    return;
+                }
+                const ULONGLONG r = GetTickCount64();
+                posit[0] += static_cast<double>(static_cast<int>(r % 41) - 20);
+                posit[2] += static_cast<double>(static_cast<int>((r / 41) % 41) - 20);
+                posit[1] += 50.0;
+                // Orientation from the spawn point (as stock copies a template
+                // matrix); identity rows if it cannot be read.
+                uint8_t matrix[kMatrixBytes] = {};
+                if (g_HasPlayerSpawn && g_HasSpawnMatrix)
+                    std::memcpy(matrix, g_PlayerSpawnMatrix, sizeof(matrix));
+                else
+                {
+                    const float identity[9] = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+                    std::memset(matrix, 0, sizeof(matrix));
+                    std::memcpy(matrix, identity, sizeof(identity));
+                }
+                std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
+                const bool ok = SafeRespawnPilot(cls, matrix);
+                if (ok)
+                {
+                    ++g_Respawns;
+                    g_RespawnFailures = 0;
+                }
+                else
+                    ++g_RespawnFailures;
+                LogShimA(LogLevel::Info, kComponent, "respawn %u: pilot (%s) at %.0f, %.0f, %.0f %s", g_Respawns, source,
+                         posit[0], posit[1], posit[2], ok ? "ok" : "FAILED");
+            }
+
 
             // The player's chosen starting ship ([Skirmish] PlayerShip): build
             // it where the map's craft stands, make it the user craft, then
@@ -389,14 +725,23 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             }
 
-            bool SafeEnd(bool won)
+            float SafeGameTime()
+            {
+                if (!g_GetGameTime)
+                    return 0.0f;
+                __try { return g_GetGameTime(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return 0.0f; }
+            }
+
+            // End time is absolute mission time, as stock passes GetTime() + 5.
+            bool SafeEnd(bool won, float endTime, const char* des)
             {
                 __try
                 {
                     void* mission = g_GetMission();
                     if (!mission)
                         return false;
-                    (won ? g_Succeed : g_Fail)(mission, 5.0f, "");
+                    (won ? g_Succeed : g_Fail)(mission, endTime, des);
                     return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -407,12 +752,120 @@ namespace BZROpenShim
 
             // ---- state machine --------------------------------------------------
 
-            bool IsStrategyMap()
+            // Set only by the Skirmish screen (main thread), read on load/tick.
+            char g_LaunchedMap[16] = {};
+            // "<stem>.lua" must fit a 16-byte VFS record name with its NUL.
+            constexpr size_t kMaxLaunchedStem = 11;
+            // The latched map was mounted for a load; the next main menu
+            // clears the latch (a later Load Game must not inherit it).
+            bool g_LaunchedMapUsed = false;
+
+            // Workshop strategy map mount (MountLaunchedMap).
+            using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
+            FnBuildSingleIa g_BuildSingleIa = nullptr;
+            uint32_t g_MountSkipFlag = 0;
+
+            bool BindMountRows()
             {
-                char name[17] = {};
+                if (!g_BuildSingleIa || !g_MountSkipFlag)
+                {
+                    g_BuildSingleIa = reinterpret_cast<FnBuildSingleIa>(
+                        static_cast<uintptr_t>(HookEngine::EngineAddress("BuildSingleIAResource")));
+                    g_MountSkipFlag = HookEngine::EngineAddress("WorkshopMountSkipFlag");
+                }
+                return g_BuildSingleIa && g_MountSkipFlag;
+            }
+
+            // Stock mounts a single-player mission's content in the mission
+            // mount 0x0076E6C0: a stock campaign mission gets the main set
+            // (BZ_ASSETS and the enabled mods, setter 0x0076A030), an Instant
+            // Action item its own folder. A stock strategy map is neither
+            // (stock never loads one offline), so no setter runs and the
+            // mission keeps the Instant Action screen's set: every map pack in
+            // addon\, mods\ and the Workshop (live 2026-12-09: Resurgence's
+            // HUD in a multst01 skirmish). Mount the main set, as stock does
+            // for its own campaign missions.
+            using FnMountSetter = void(__thiscall*)(void* workshop);
+            FnMountSetter g_MainMountSetter = nullptr;
+
+            bool SafeMountMain(void* workshop)
+            {
+                __try { g_MainMountSetter(workshop); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            void MountStockStrategyMap(void* workshop, const char* stem)
+            {
+                if (!g_MainMountSetter)
+                    g_MainMountSetter = reinterpret_cast<FnMountSetter>(
+                        static_cast<uintptr_t>(HookEngine::EngineAddress("UiPerfBuildMainResources")));
+                if (!g_MainMountSetter || !BindMountRows())
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "map %s: main content set not mounted (rows unbound)", stem);
+                    return;
+                }
+                if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "map %s: main content set not mounted: engine mount skip flag set", stem);
+                    return;
+                }
+                const bool ok = SafeMountMain(workshop);
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "map %s: stock map, main content set mounted (%s)", stem,
+                         ok ? "ok" : "FAILED");
+            }
+
+            // Live-test aid: OPENSHIM_SKIRMISH_TEST_MAP=<stem> stands in for a
+            // Skirmish-screen launch of that map (the harness cannot click LAUNCH).
+            const char* TestMap()
+            {
+                static char s_Map[16] = {};
+                static bool s_Read = false;
+                if (!s_Read)
+                {
+                    s_Read = true;
+                    char v[32] = {};
+                    const DWORD n = GetEnvironmentVariableA("OPENSHIM_SKIRMISH_TEST_MAP", v, sizeof(v));
+                    if (n > 0 && n <= kMaxLaunchedStem)
+                        for (DWORD i = 0; i < n; ++i)
+                            s_Map[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(v[i])));
+                }
+                return s_Map;
+            }
+
+            const char* CurrentLaunchedMap()
+            {
+                return g_LaunchedMap[0] ? g_LaunchedMap : TestMap();
+            }
+
+            bool ReadQueuedName(char (&name)[17])
+            {
+                std::memset(name, 0, sizeof(name));
                 __try { std::memcpy(name, reinterpret_cast<const void*>(g_QueuedName), 16); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                return _strnicmp(name, "multst", 6) == 0;
+                return true;
+            }
+
+            // The queued load is "<latched stem>.bzn".
+            bool QueuedIsLaunchedMap()
+            {
+                char name[17];
+                if (!ReadQueuedName(name))
+                    return false;
+                const char* launched = CurrentLaunchedMap();
+                if (!launched[0])
+                    return false;
+                const size_t n = std::strlen(launched);
+                return _strnicmp(name, launched, n) == 0 && _stricmp(name + n, ".bzn") == 0;
+            }
+
+            bool IsStrategyMap()
+            {
+                char name[17];
+                if (!ReadQueuedName(name))
+                    return false;
+                if (_strnicmp(name, "multst", 6) == 0)
+                    return true;
+                return QueuedIsLaunchedMap();
             }
 
             // Offline only, failing closed. The network-game byte is set by the
@@ -461,21 +914,130 @@ namespace BZROpenShim
             uint32_t g_MissionGen = 0;
             uint32_t g_SeenGen = 0;
 
+            bool SafeFloor(double x, double y, double z, double& height, double& normalY, int& floorObject)
+            {
+                if (!g_FloorQuery)
+                    return false;
+                float floorY = 0.0f;
+                FloorNormal n{ 0.0f, 1.0f, 0.0f };
+                floorObject = 0;
+                __try
+                {
+                    g_FloorQuery(0, x, y, z, &floorY, &n, &floorObject);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                if (!std::isfinite(floorY) || std::fabs(floorY) >= 1.0e6f || !std::isfinite(n.y))
+                    return false;
+                height = floorY;
+                normalY = n.y;
+                return true;
+            }
+
+            double g_PickedDx = 20.0;
+            double g_PickedDz = 20.0;
+
+            // Sets g_PickedDx/Dz to the first offset (stock +20/+20 first)
+            // whose floor is open ground (no object floor), within 4 m of the
+            // spawn's and no steeper than about 20 degrees (normal y >= 0.94);
+            // ground gets its height (0 when unknown). Unbound or no fit: the
+            // stock offset.
+            void PickRecyclerOffset(double x, double y, double z, double& ground, const char* odf)
+            {
+                static const double kOffsets[][2] = {
+                    { 20.0, 20.0 }, { -20.0, -20.0 }, { 20.0, -20.0 }, { -20.0, 20.0 },
+                    { 28.0, 0.0 }, { -28.0, 0.0 }, { 0.0, 28.0 }, { 0.0, -28.0 },
+                };
+                constexpr double kProbeUp = 200.0;  // start above any hill lip
+                g_PickedDx = 20.0;
+                g_PickedDz = 20.0;
+                ground = 0.0;
+                double base = 0.0, ny = 1.0;
+                int object = 0;
+                if (!SafeFloor(x, y + kProbeUp, z, base, ny, object))
+                {
+                    LogShimA(LogLevel::Info, kComponent, "%s: floor query %s; stock offset", odf,
+                             g_FloorQuery ? "failed at the spawn" : "unbound");
+                    return;
+                }
+                for (size_t i = 0; i < sizeof(kOffsets) / sizeof(kOffsets[0]); ++i)
+                {
+                    double h = 0.0;
+                    if (!SafeFloor(x + kOffsets[i][0], y + kProbeUp, z + kOffsets[i][1], h, ny, object))
+                        continue;
+                    if (object != 0 || std::fabs(h - base) > 4.0 || ny < 0.94)
+                        continue;
+                    g_PickedDx = kOffsets[i][0];
+                    g_PickedDz = kOffsets[i][1];
+                    ground = h;
+                    LogShimA(LogLevel::Info, kComponent, "%s: offset %+.0f/%+.0f%s (floor %.1f m, spawn %.1f m, normal y %.2f)",
+                             odf, g_PickedDx, g_PickedDz, i ? " (stock spot rough)" : " (stock)", h, base, ny);
+                    return;
+                }
+                LogShimA(LogLevel::Info, kComponent, "%s: no flat open spot near the spawn; stock offset", odf);
+            }
+
+            // Stock Ally (0x005C9470, what Lua Ally calls) sets both teams' ally
+            // masks, which unit AI targeting and the HUD colours read, and one
+            // direction of the radar relation table: called both ways. After
+            // the mission file has loaded (its dwAllies would overwrite it).
+            bool SafeAlly(int a, int b)
+            {
+                if (!g_Ally)
+                    return false;
+                __try
+                {
+                    g_Ally(a, b);
+                    g_Ally(b, a);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // Teams start as enemies: free-for-all allies nobody.
+            bool ApplyAlliances()
+            {
+                SkirmishPolicy::AllyPair pairs[1];
+                const size_t n = SkirmishPolicy::AlliancePairs(g_Config.ai2, g_Config.aiTeam, g_Config.ai2Team, pairs);
+                for (size_t i = 0; i < n; ++i)
+                    if (!SafeAlly(pairs[i].a, pairs[i].b))
+                        return false;
+                return true;
+            }
+
+            // How far from its spawn point an AI Recycler may start, beside a
+            // geyser (Spawn). Stock strategy spawns are 100-500 m from one.
+            constexpr double kAiGeyserStartMaxM = 800.0;
+
             bool Spawn()
             {
-                // A loaded save already has the producers: keep them.
-                bool aiHasProducer = false;
+                // A loaded save keeps what it has: no spawn, no scrap/pilot
+                // reset, no second objective. A save whose AI already lost
+                // every producer then ends through the kNeverSeenMs rule.
+                bool aiHasProducer = false, ai2HasProducer = false;
                 ForEachObject([&](const ObjectView& v) {
-                    if (v.team == g_Config.aiTeam && IsProducerOdf(v.odf))
+                    if (v.team == g_Config.aiTeam && IsProducer(v))
                         aiHasProducer = true;
+                    else if (Ai2On() && v.team == g_Config.ai2Team && IsProducer(v))
+                        ai2HasProducer = true;
                 });
-                if (aiHasProducer)
+                const float gameTime = SafeGameTime();
+                if (aiHasProducer || gameTime > kLoadedGameTime)
                 {
                     g_SpawnMs = GetTickCount64();
-                    g_AiDeployHandled = true;  // no scrap/pilot reset on a loaded game
+                    g_AiDeployHandled = true;
+                    // The save holds the alliances (per-team dwAllies).
+                    g_Ai2Active = ai2HasProducer;
+                    g_Ai2DeployHandled = true;
+                    g_ObjectiveDone = true;
                     g_Phase = Phase::Spawned;
-                    LogShimA(LogLevel::Info, kComponent, "team %d already has a producer (loaded game): no spawn",
-                             g_Config.aiTeam);
+                    LogShimA(LogLevel::Info, kComponent, "loaded game (team %d producer %s, mission time %.0f s): no spawn",
+                             g_Config.aiTeam, aiHasProducer ? "present" : "none", gameTime);
                     return true;
                 }
 
@@ -518,28 +1080,121 @@ namespace BZROpenShim
                     if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) > DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit))
                         farIdx = i;
                 }
+                // Variety on maps with 3+ spawns: any spawn at least 80% as far
+                // as the farthest (squared: 0.64) can be the AI's.
+                {
+                    const double farSq = DistanceSq(spawns[farIdx].posit, spawns[ownIdx].posit);
+                    size_t candidates[16];
+                    size_t candidateCount = 0;
+                    for (size_t i = 0; i < spawnCount; ++i)
+                        if (i != ownIdx && DistanceSq(spawns[i].posit, spawns[ownIdx].posit) >= 0.64 * farSq)
+                            candidates[candidateCount++] = i;
+                    if (candidateCount > 1)
+                        farIdx = candidates[static_cast<size_t>(GetTickCount64() / 7) % candidateCount];
+                }
+
+                // Second AI: an ally starts at the free spawn nearest the
+                // player, a second enemy at the one nearest the first AI, a
+                // free-for-all AI at the one farthest from both
+                // (SkirmishPolicy::PickAi2Spawn). Needs a third spawn point.
+                size_t ai2Idx = spawnCount;
+                if (Ai2On())
+                {
+                    double toPlayer[16], toAi[16];
+                    for (size_t i = 0; i < spawnCount; ++i)
+                    {
+                        toPlayer[i] = DistanceSq(spawns[i].posit, spawns[ownIdx].posit);
+                        toAi[i] = DistanceSq(spawns[i].posit, spawns[farIdx].posit);
+                    }
+                    ai2Idx = SkirmishPolicy::PickAi2Spawn(g_Config.ai2, toPlayer, toAi, spawnCount, ownIdx, farIdx);
+                    if (ai2Idx == spawnCount)
+                        LogShimA(LogLevel::Warn, kComponent, "second AI off: the map has %u spawn points, it needs 3",
+                                 static_cast<unsigned>(spawnCount));
+                }
 
                 // Stock MultSTMission::Init builds the Recycler at the spawn
-                // point + 20 m in x and z (RE note Q1).
-                const auto buildAt = [](const ObjectView& spawn, const char* odf, int team) {
+                // point + 20 m in x and z (RE note Q1). That spot can be a cliff
+                // on a tight map: take the first offset whose ground is near
+                // the spawn's and flat, else the stock one.
+                const auto buildAt = [](const ObjectView& spawn, const char* odf, int team, const double* at = nullptr) {
                     uint8_t matrix[kMatrixBytes] = {};
                     if (!ReadMatrix(spawn.object, matrix))
                         return false;
                     double posit[3];
-                    std::memcpy(posit, matrix + kMatrixPosit, sizeof(posit));
-                    posit[0] += 20.0;
-                    posit[2] += 20.0;
+                    std::memcpy(posit, at ? static_cast<const void*>(at) : matrix + kMatrixPosit, sizeof(posit));
+                    double ground = 0.0;
+                    PickRecyclerOffset(posit[0], posit[1], posit[2], ground, odf);
+                    posit[0] += g_PickedDx;
+                    posit[2] += g_PickedDz;
+                    if (ground > posit[1])
+                        posit[1] = ground;
                     std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
                     return SafeBuild(odf, team, matrix) != nullptr;
                 };
 
                 const char* ship = SwapPlayerShip(player);
+                g_HasSpawnMatrix = ReadMatrix(spawns[ownIdx].object, g_PlayerSpawnMatrix);
+                std::memcpy(g_PlayerSpawn, spawns[ownIdx].posit, sizeof(g_PlayerSpawn));
+                g_HasPlayerSpawn = true;
+                LogShimA(LogLevel::Info, kComponent, "player spawn point at %.0f, %.0f, %.0f (player craft at %.0f, %.0f, %.0f)",
+                         g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2]);
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
-                const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam);
+                // The AI drives its Recycler to a geyser before deploying it,
+                // minutes from a spawn point far from one (multst01: 451 m,
+                // deployed after 2 min). Start an AI Recycler beside the geyser
+                // nearest its spawn point, when that geyser is within
+                // kAiGeyserStartMaxM and nearer that spawn than any other
+                // team's, so it never takes a contested one.
+                ObjectView geysers[64];
+                size_t geyserCount = 0;
+                ForEachObject([&](const ObjectView& v) {
+                    if ((std::strstr(v.odf, "geiz") || std::strstr(v.odf, "geys")) && geyserCount < 64)
+                        geysers[geyserCount++] = v;
+                });
+                const size_t used[3] = { ownIdx, farIdx, ai2Idx };
+                const auto aiStart = [&](size_t idx, double (&at)[3]) -> const double* {
+                    const ObjectView* best = nullptr;
+                    double bestSq = kAiGeyserStartMaxM * kAiGeyserStartMaxM;
+                    for (size_t g = 0; g < geyserCount; ++g)
+                    {
+                        const double dSq = DistanceSq(geysers[g].posit, spawns[idx].posit);
+                        if (dSq >= bestSq)
+                            continue;
+                        bool contested = false;
+                        for (size_t u : used)
+                            if (u < spawnCount && u != idx && DistanceSq(geysers[g].posit, spawns[u].posit) <= dSq)
+                                contested = true;
+                        if (!contested)
+                        {
+                            best = &geysers[g];
+                            bestSq = dSq;
+                        }
+                    }
+                    if (!best)
+                        return nullptr;
+                    std::memcpy(at, best->posit, 3 * sizeof(double));
+                    LogShimA(LogLevel::Info, kComponent, "AI Recycler at spawn %u starts beside a geyser %.0f m away",
+                             static_cast<unsigned>(idx), std::sqrt(bestSq));
+                    return at;
+                };
+                double aiAt[3], ai2At[3];
+                const bool aiOk = buildAt(spawns[farIdx], g_Config.aiRecycler, g_Config.aiTeam, aiStart(farIdx, aiAt));
+                if (ai2Idx < spawnCount)
+                {
+                    g_Ai2Active = buildAt(spawns[ai2Idx], g_Config.ai2Recycler, g_Config.ai2Team, aiStart(ai2Idx, ai2At));
+                    const bool allyOk = g_Ai2Active && ApplyAlliances();
+                    const bool ai2ScrapOk = g_Ai2Active &&
+                                            SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
+                                            SafeSetPilot(g_Config.ai2Team, kStartPilots);
+                    LogShimA(LogLevel::Info, kComponent, "second AI (%s): team %d %s at spawn %u (%s), alliances %s, scrap %d (%s)",
+                             Ai2Label(), g_Config.ai2Team, g_Config.ai2Recycler,
+                             static_cast<unsigned>(ai2Idx), g_Ai2Active ? "ok" : "FAILED", allyOk ? "set" : "NOT set",
+                             AiStartScrap(g_Config.ai2Difficulty), ai2ScrapOk ? "ok" : "FAILED");
+                }
                 // After the Recyclers: scrap is clamped to the team's max
                 // scrap, which the Recycler's scrapHold raises (RE note 0b Q4).
                 const bool scrapOk = SafeSetScrap(kPlayerTeam, g_Config.startScrap) &&
-                                     SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                                     SafeSetScrap(g_Config.aiTeam, AiStartScrap(g_Config.aiDifficulty)) &&
                                      SafePilotsBoth();
                 LogShimA(LogLevel::Info, kComponent,
                          "spawned: player ship %s (%s), player %s at spawn %u (%s), team %d %s at spawn %u (%s), scrap %d (%s), "
@@ -554,11 +1209,11 @@ namespace BZROpenShim
 
             bool ReadDeployState(void* object, int& state);
 
-            bool AiProducerDeployed()
+            bool AiProducerDeployed(int team)
             {
                 bool deployed = false;
                 ForEachObject([&](const ObjectView& v) {
-                    if (deployed || v.team != g_Config.aiTeam || !IsProducerOdf(v.odf))
+                    if (deployed || v.team != team || !IsProducer(v))
                         return;
                     int state = 0;
                     if (ReadDeployState(v.object, state) && state == 2)
@@ -616,13 +1271,13 @@ namespace BZROpenShim
                     if (v.team == kPlayerTeam)
                     {
                         ++playerCount;
-                        if (IsProducerOdf(v.odf) && !playerRecycler.object)
+                        if (IsProducer(v) && !playerRecycler.object)
                             playerRecycler = v;
                     }
                     else if (v.team == g_Config.aiTeam)
                     {
                         ++aiCount;
-                        if (IsProducerOdf(v.odf) && !aiRecycler.object)
+                        if (IsProducer(v) && !aiRecycler.object)
                             aiRecycler = v;
                         if (aiOdfs.size() < 200)
                         {
@@ -660,7 +1315,10 @@ namespace BZROpenShim
             // side's producers to death, kTestKillMs after the spawn, so
             // win/loss can be checked without input. Unset: no-op.
             constexpr ULONGLONG kTestKillMs = 40000;
-            int g_TestKillTeam = -1;  // -1 unread, 0 off
+            int g_TestKillTeam = -1;  // -1 unread, 0 off, -2 "user" (kills the player's body)
+            bool g_TestKillUser = false;
+            ULONGLONG g_TestKillUserLastMs = 0;
+            unsigned g_TestKillUserCount = 0;
 
             int TestKillTeam()
             {
@@ -668,7 +1326,9 @@ namespace BZROpenShim
                 {
                     char v[16] = {};
                     GetEnvironmentVariableA("OPENSHIM_SKIRMISH_TEST_KILL", v, sizeof(v));
-                    g_TestKillTeam = _stricmp(v, "player") == 0 ? kPlayerTeam
+                    g_TestKillUser = _stricmp(v, "user") == 0;
+                    g_TestKillTeam = g_TestKillUser                 ? -2
+                                   : _stricmp(v, "player") == 0 ? kPlayerTeam
                                    : _stricmp(v, "ai") == 0     ? g_Config.aiTeam
                                                                 : 0;
                 }
@@ -698,38 +1358,257 @@ namespace BZROpenShim
                          ok ? "damaged to death" : "FAILED");
             }
 
+            // Frame thread, every skirmish tick while the game is on.
+            void RespawnTick(ULONGLONG now)
+            {
+                if (!g_RespawnBound || !g_RespawnEnabled || g_RespawnFailures >= kMaxRespawnFailures)
+                    return;
+                bool alive = false;
+                void* user = ReadUser(alive);
+                if (user && alive)
+                {
+                    g_RespawnDueMs = 0;
+                    NotePilotClass(user);
+                    // Test only: kill whatever the player is in, every 12 s from
+                    // kTestKillMs after the spawn, three times.
+                    if (TestKillTeam() == -2 && g_TestKillUserCount < 3 && now - g_SpawnMs >= kTestKillMs &&
+                        now - g_TestKillUserLastMs >= 12000)
+                    {
+                        g_TestKillUserLastMs = now;
+                        ++g_TestKillUserCount;
+                        TestKill(user);
+                    }
+                    return;
+                }
+                if (g_PlayerProducersNow <= 0)
+                    return;  // no base: CheckEnd ends the game as lost
+                if (!g_RespawnDueMs)
+                {
+                    g_RespawnDueMs = now + kRespawnDelayMs;
+                    LogShimA(LogLevel::Info, kComponent, "player died: respawn in %llu s", kRespawnDelayMs / 1000);
+                    return;
+                }
+                if (now >= g_RespawnDueMs)
+                {
+                    g_RespawnDueMs = 0;
+                    Respawn();
+                }
+            }
+
+            // Redirect target of the IsNetGame call at 0x0045BFD1 (offline loss
+            // test in the mission tick). "Network" only for an offline skirmish
+            // in play whose player still has a producer; otherwise stock.
+            int __cdecl LossCheckIsNetGame()
+            {
+                if (g_RespawnBound && g_RespawnEnabled && IsSinglePlayerNow())
+                {
+                    // A win already handed to the mission (SafeEnd) must not
+                    // turn into a loss because the player is dead right then.
+                    if (g_Phase == Phase::Ended && g_EndedWon)
+                        return 1;
+                    if (g_Phase == Phase::Spawned && g_PlayerProducersNow > 0 &&
+                        g_RespawnFailures < kMaxRespawnFailures)
+                        return 1;
+                }
+                return g_OrigLossIsNet();
+            }
+
+            const char* FactionName(const char* recycler)
+            {
+                if (std::tolower(static_cast<unsigned char>(recycler[1])) != 'v')
+                    return nullptr;
+                switch (std::tolower(static_cast<unsigned char>(recycler[0])))
+                {
+                case 'a': return "NSDF";
+                case 's': return "CCA";
+                case 'c': return "CRA";
+                case 'b': return "Black Dogs";
+                default: return nullptr;
+                }
+            }
+
+            const char* AiModeLabel()
+            {
+                switch (g_Config.aiMode)
+                {
+                case Config::AiMode::Aip: return "Basic AI";
+                case Config::AiMode::Full: return UsePlan() ? "Advanced AI (no Campaign Reimagined: build plan)" : "Advanced AI";
+                default: return UsePlan() && !Hooks::AreSkirmishScriptsServed() ? "Dynamic AI (no Campaign Reimagined: build plan)"
+                                                                                  : "Dynamic AI";
+                }
+            }
+
+            // Rewrites skirmw.des / skirml.des in the served folder (they are
+            // in the VFS index from the load's rebuild) and returns the name
+            // to pass to the end call, or "" when it cannot.
+            const char* DifficultyLabel(int d)
+            {
+                static const char* const kNames[] = { "Very Easy", "Easy", "Normal", "Hard", "Very Hard" };
+                return (d >= 0 && d <= 4) ? kNames[d] : "game difficulty";
+            }
+
+            const char* WriteDebrief(bool won, float gameTime, int playerLeft, int aiLeft, int ai2Left, bool aiNeverHad,
+                                     bool playerNeverHad)
+            {
+                const std::string dir = Hooks::SkirmishServedDirNarrow();
+                if (dir.empty())
+                    return "";
+                const char* name = won ? "skirmw.des" : "skirml.des";
+                const char* you = FactionName(g_Config.playerRecycler);
+                const char* ai = FactionName(g_Config.aiRecycler);
+                char text[1024];
+                int n = sprintf_s(text, "%s\r\n\r\n", won ? "SKIRMISH WON" : "SKIRMISH LOST");
+                if (aiNeverHad)
+                    n += sprintf_s(text + n, sizeof(text) - n,
+                                   "The AI never had a Recycler or Factory: it failed to spawn on this map.\r\n\r\n");
+                else if (playerNeverHad)
+                    n += sprintf_s(text + n, sizeof(text) - n,
+                                   "You never had a Recycler or Factory: it failed to spawn on this map.\r\n\r\n");
+                else
+                    n += sprintf_s(text + n, sizeof(text) - n, "%s\r\n\r\n",
+                                   won ? "Every enemy Recycler and Factory has been destroyed."
+                                       : "Your last Recycler and Factory have been destroyed.");
+                if (g_MapStem[0])
+                    n += sprintf_s(text + n, sizeof(text) - n, "Map: %s\r\n", g_MapStem);
+                if (g_GetGameTime && gameTime > 0.0f)
+                {
+                    const unsigned total = static_cast<unsigned>(gameTime);
+                    n += sprintf_s(text + n, sizeof(text) - n, "Time played: %u:%02u:%02u\r\n", total / 3600,
+                                   (total / 60) % 60, total % 60);
+                }
+                n += sprintf_s(text + n, sizeof(text) - n, "You: %s. Units and buildings left: %d (peak %d)\r\n",
+                               you ? you : g_Config.playerRecycler, playerLeft, g_PeakPlayer);
+                n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                               g_Ai2Active ? "Enemy AI" : "AI", ai ? ai : g_Config.aiRecycler, AiModeLabel(),
+                               DifficultyLabel(g_Config.aiDifficulty), aiLeft, g_PeakAi);
+                if (g_Ai2Active)
+                {
+                    const char* ai2 = FactionName(g_Config.ai2Recycler);
+                    n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                                   g_Config.ai2 == SkirmishPolicy::Ai2Mode::Ffa ? "Rival AI (free-for-all)"
+                                   : Ai2Enemy()                                 ? "Second enemy AI"
+                                                                                : "Allied AI",
+                                   ai2 ? ai2 : g_Config.ai2Recycler,
+                                   DifficultyLabel(g_Config.ai2Difficulty), ai2Left, g_PeakAi2);
+                }
+                if (g_RespawnBound)
+                    n += sprintf_s(text + n, sizeof(text) - n, "Respawns: %u\r\n", g_Respawns);
+                if (n <= 0)
+                    return "";
+                try
+                {
+                    std::ofstream out(dir + "\\" + name, std::ios::binary | std::ios::trunc);
+                    if (!out.write(text, n))
+                        return "";
+                }
+                catch (...)
+                {
+                    return "";
+                }
+                return name;
+            }
+
             void CheckEnd(ULONGLONG now)
             {
                 LogStatus(now);
-                int playerProducers = 0, aiProducers = 0;
+                int playerProducers = 0, aiProducers = 0, ai2Producers = 0;
+                int playerForces = 0, aiForces = 0, ai2Forces = 0;
+                const int ai2Team = g_Ai2Active ? g_Config.ai2Team : -1;
                 void* killTargets[8] = {};
                 size_t killCount = 0;
                 const int killTeam = TestKillTeam();
                 ForEachObject([&](const ObjectView& v) {
-                    if (!IsProducerOdf(v.odf))
+                    if (v.team == kPlayerTeam)
+                        ++playerForces;
+                    else if (v.team == g_Config.aiTeam)
+                        ++aiForces;
+                    else if (v.team == ai2Team)
+                        ++ai2Forces;
+                    if (!IsProducer(v))
                         return;
                     if (v.team == kPlayerTeam)
                         ++playerProducers;
                     else if (v.team == g_Config.aiTeam)
                         ++aiProducers;
+                    else if (v.team == ai2Team)
+                        ++ai2Producers;
                     if (killTeam && v.team == killTeam && killCount < 8)
                         killTargets[killCount++] = v.object;
                 });
                 if (now - g_SpawnMs >= kTestKillMs)
                     for (size_t i = 0; i < killCount; ++i)
                         TestKill(killTargets[i]);
+                if (playerForces > g_PeakPlayer)
+                    g_PeakPlayer = playerForces;
+                if (aiForces > g_PeakAi)
+                    g_PeakAi = aiForces;
+                if (ai2Forces > g_PeakAi2)
+                    g_PeakAi2 = ai2Forces;
+                g_SeenAi2Producer = g_SeenAi2Producer || ai2Producers > 0;
                 g_SeenPlayerProducer = g_SeenPlayerProducer || playerProducers > 0;
                 g_SeenAiProducer = g_SeenAiProducer || aiProducers > 0;
-                if (!g_SeenPlayerProducer || !g_SeenAiProducer || now - g_SpawnMs < kEndGraceMs)
+                g_PlayerProducersNow = playerProducers;
+                const ULONGLONG sinceSpawn = now - g_SpawnMs;
+                // Every enemy side (the first AI, a second enemy or a
+                // free-for-all AI) must have no producer left to win; an
+                // allied AI does not count either way (losing your own
+                // producers loses). Never ends when neither you nor the first
+                // AI was ever seen with one (SkirmishPolicy::DecideEnd).
+                SkirmishPolicy::Side sides[3];
+                sides[0].team = kPlayerTeam;
+                sides[0].producers = playerProducers;
+                sides[0].seen = g_SeenPlayerProducer;
+                sides[0].required = true;
+                sides[1].team = g_Config.aiTeam;
+                sides[1].producers = aiProducers;
+                sides[1].seen = g_SeenAiProducer;
+                sides[1].required = true;
+                size_t sideCount = 2;
+                if (g_Ai2Active)
+                {
+                    sides[2].team = g_Config.ai2Team;
+                    sides[2].producers = ai2Producers;
+                    sides[2].seen = g_SeenAi2Producer;
+                    sideCount = 3;
+                }
+                const SkirmishPolicy::EndResult result =
+                    SkirmishPolicy::DecideEnd(sides, sideCount, g_Config.ai2, g_Config.aiTeam, g_Config.ai2Team,
+                                              sinceSpawn >= kEndGraceMs, sinceSpawn >= kNeverSeenMs);
+                if (result == SkirmishPolicy::EndResult::Continue)
                     return;
-                if (playerProducers > 0 && aiProducers > 0)
-                    return;
-                const bool won = aiProducers == 0 && playerProducers > 0;
-                LogShimA(LogLevel::Info, kComponent, "mission end: %s (player producers %d, team %d producers %d)",
-                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers);
-                if (!SafeEnd(won))
+                const bool won = result == SkirmishPolicy::EndResult::Won;
+                const float gameTime = SafeGameTime();
+                const char* des = WriteDebrief(won, gameTime, playerForces, aiForces, ai2Forces, !g_SeenAiProducer,
+                                               !g_SeenPlayerProducer);
+                LogShimA(LogLevel::Info, kComponent,
+                         "mission end: %s (player producers %d, team %d producers %d, second AI producers %d%s; time %.0f s, debrief %s)",
+                         won ? "won" : "lost", playerProducers, g_Config.aiTeam, aiProducers, ai2Producers,
+                         (!g_SeenAiProducer || !g_SeenPlayerProducer) ? ", a side never had one" : "", gameTime,
+                         des[0] ? des : "none");
+                const bool endOk = SafeEnd(won, gameTime + kEndDelaySeconds, des);
+                if (!endOk)
                     LogShimA(LogLevel::Warn, kComponent, "mission end call faulted");
                 g_Phase = Phase::Ended;
+                g_EndedWon = won && endOk;
+            }
+
+            void AddSkirmishObjective()
+            {
+                g_ObjectiveDone = true;
+                if (!g_AddObjective)
+                    return;
+                bool ok = false;
+                __try
+                {
+                    g_AddObjective("skirmish.otf", 0xFFFFFFFFu, 8.0f,
+                                   "Destroy every enemy Recycler and Factory.\r\nKeep at least one of yours alive.");
+                    ok = true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ok = false;
+                }
+                LogShimA(LogLevel::Info, kComponent, "objective %s", ok ? "added" : "FAULTED");
             }
 
             bool SafePilotsBoth()
@@ -741,21 +1620,27 @@ namespace BZROpenShim
             // init (RtimeClass::Load). The constructor cleared team 2's AI
             // control byte (SetAIControl(2,0)); without the byte DR_AI_Init
             // creates no AI team and SetAIP does nothing (RE note 0b Q2-Q3).
-            void __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
+            // Must return the stock result unchanged: as a void hook it handed
+            // back whatever EAX held last, so every non-skirmish MultSTMission
+            // load (all Campaign Reimagined missions) read as failed (1.0.0.89).
+            uint32_t __fastcall MissionLoadHook(void* self, void* /*edx*/, void* arg)
             {
-                g_OrigMissionLoad(self, arg);
+                const uint32_t result = g_OrigMissionLoad(self, arg);
                 if (!IsSinglePlayerNow() || !IsStrategyMap())
-                    return;
+                    return result;
                 __try
                 {
                     g_SetAiControl(g_Config.aiTeam, true);
+                    if (Ai2On())
+                        g_SetAiControl(g_Config.ai2Team, true);
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "SetAIControl(%d) faulted", g_Config.aiTeam);
-                    return;
+                    return result;
                 }
                 LogShimA(LogLevel::Info, kComponent, "AI control on for team %d before AI init", g_Config.aiTeam);
+                return result;
             }
 
             // The AI unit-type registry is built once, in the AiMission
@@ -799,6 +1684,12 @@ namespace BZROpenShim
                         const bool ok = RegisterAiClass(g_Config.aiRecycler);
                         LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
                                  g_Config.aiRecycler, ok ? "registered" : "NOT registered (class not found or faulted)");
+                        if (Ai2On() && _stricmp(g_Config.ai2Recycler, g_Config.aiRecycler) != 0)
+                        {
+                            const bool ok2 = RegisterAiClass(g_Config.ai2Recycler);
+                            LogShimA(ok2 ? LogLevel::Info : LogLevel::Warn, kComponent, "AI registry: %s %s",
+                                     g_Config.ai2Recycler, ok2 ? "registered" : "NOT registered (class not found or faulted)");
+                        }
                     }
                 }
                 g_OrigAiInitTail();
@@ -846,13 +1737,31 @@ namespace BZROpenShim
                     // A new mission (or none): start over.
                     g_Mission = mission;
                     g_SeenGen = g_MissionGen;
-                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = false;
+                    g_PlanSet = g_SeenPlayerProducer = g_SeenAiProducer = g_AiDeployHandled = g_ObjectiveDone = false;
+                    g_PeakPlayer = g_PeakAi = g_PeakAi2 = 0;
+                    g_Ai2Active = g_Ai2DeployHandled = g_SeenAi2Producer = false;
+                    g_PlayerProducersNow = 0;
+                    g_RespawnDueMs = 0;
+                    g_Respawns = 0;
+                    g_RespawnFailures = 0;
+                    g_EndedWon = false;
+                    g_PilotClass = nullptr;
+                    g_HasPlayerSpawn = false;
+                    g_HasSpawnMatrix = false;
+                    g_MapStem[0] = '\0';
                     g_Phase = Phase::Idle;
                     if (mission && IsSinglePlayerNow() && IsStrategyMap())
                     {
                         g_Phase = Phase::WaitWorld;
+                        char queued[17];
+                        if (ReadQueuedName(queued))
+                        {
+                            if (char* dot = std::strrchr(queued, '.'))
+                                *dot = '\0';
+                            strncpy_s(g_MapStem, queued, _TRUNCATE);
+                        }
                         LogShimA(LogLevel::Info, kComponent, "strategy map in single player: skirmish armed (team %d, plan %s)",
-                                 g_Config.aiTeam, g_Config.aiPlan);
+                                 g_Config.aiTeam, ResolvedPlan());
                     }
                 }
                 if (!mission)
@@ -873,13 +1782,15 @@ namespace BZROpenShim
                 case Phase::Spawned:
                     // AIP after the spawn, from a later frame, as stock inst01
                     // does from its first Execute (RE note Q2).
+                    if (!g_ObjectiveDone)
+                        AddSkirmishObjective();
                     if (!g_PlanSet)
                     {
                         g_PlanSet = true;
                         if (UsePlan())
                         {
-                            const bool ok = SafeSetAip(g_Config.aiPlan, g_Config.aiTeam);
-                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", g_Config.aiPlan,
+                            const bool ok = SafeSetAip(ResolvedPlan(), g_Config.aiTeam);
+                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s (AI mode %s)", ResolvedPlan(),
                                      g_Config.aiTeam, ok ? "called" : "faulted", AiModeName());
                         }
                         else
@@ -887,23 +1798,43 @@ namespace BZROpenShim
                             LogShimA(LogLevel::Info, kComponent, "AI mode full: no plan for team %d (aiCore builds)",
                                      g_Config.aiTeam);
                         }
+                        if (g_Ai2Active && UsePlan2())
+                        {
+                            const bool ok2 = SafeSetAip(ResolvedPlan2(), g_Config.ai2Team);
+                            LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s%s", ResolvedPlan2(), g_Config.ai2Team,
+                                     ok2 ? "called" : "faulted",
+                                     UsePlan() ? "" : " (free-for-all: aiCore does not run this team)");
+                        }
                     }
                     // The AI drives its Recycler to a geyser and deploys it
                     // (live, 2026-12-07). Scrap set before that is clamped to
                     // the undeployed max, and a plan set before it may be
                     // dropped: give both again once it is deployed.
-                    if (!g_AiDeployHandled && AiProducerDeployed())
+                    if (g_Ai2Active && !g_Ai2DeployHandled && AiProducerDeployed(g_Config.ai2Team))
+                    {
+                        g_Ai2DeployHandled = true;
+                        const bool usePlan = UsePlan2();
+                        const bool ok = SafeSetScrap(g_Config.ai2Team, AiStartScrap(g_Config.ai2Difficulty)) &&
+                                        SafeSetPilot(g_Config.ai2Team, kStartPilots) &&
+                                        (!usePlan || SafeSetAip(ResolvedPlan2(), g_Config.ai2Team));
+                        LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
+                                 g_Config.ai2Team, usePlan ? " and " : "", usePlan ? ResolvedPlan2() : "",
+                                 ok ? "ok" : "faulted");
+                    }
+                    if (!g_AiDeployHandled && AiProducerDeployed(g_Config.aiTeam))
                     {
                         g_AiDeployHandled = true;
                         const bool usePlan = UsePlan();
-                        const bool ok = SafeSetScrap(g_Config.aiTeam, g_Config.startScrap) &&
+                        const bool ok = SafeSetScrap(g_Config.aiTeam, AiStartScrap(g_Config.aiDifficulty)) &&
                                         SafeSetPilot(g_Config.aiTeam, kStartPilots) &&
-                                        (!usePlan || SafeSetAip(g_Config.aiPlan, g_Config.aiTeam));
+                                        (!usePlan || SafeSetAip(ResolvedPlan(), g_Config.aiTeam));
                         LogShimA(LogLevel::Info, kComponent, "team %d Recycler deployed: scrap, pilots%s%s re-applied (%s)",
-                                 g_Config.aiTeam, usePlan ? " and " : "", usePlan ? g_Config.aiPlan : "",
+                                 g_Config.aiTeam, usePlan ? " and " : "", usePlan ? ResolvedPlan() : "",
                                  ok ? "ok" : "faulted");
                     }
                     CheckEnd(now);
+                    if (g_Phase == Phase::Spawned)
+                        RespawnTick(now);
                     break;
                 default:
                     break;
@@ -964,6 +1895,55 @@ namespace BZROpenShim
             g_SetAip = reinterpret_cast<FnSetAip>(setAip);
             g_Succeed = reinterpret_cast<FnEndMission>(succeed);
             g_Fail = reinterpret_cast<FnEndMission>(fail);
+            {
+                uint32_t gameTime = 0;
+                const HookEngine::EngineRow timeRows[] = { { "GetGameTime", &gameTime } };
+                g_FloorQuery = reinterpret_cast<FnFloorQuery>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("Terrain::FloorQuery")));
+                if (!g_FloorQuery)
+                    LogShimA(LogLevel::Warn, kComponent, "Terrain::FloorQuery unresolved: Recycler spots unchecked");
+                uint32_t addObjective = 0;
+                uint32_t ally = 0;
+                const HookEngine::EngineRow allyRows[] = { { "SkirmishAlly", &ally } };
+                if (HookEngine::BindEngineRows("SkirmishAlly", allyRows))
+                    g_Ally = reinterpret_cast<FnAlly>(ally);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "Ally not bound: a second AI has no alliances");
+                const HookEngine::EngineRow objectiveRows[] = { { "SkirmishAddObjective", &addObjective } };
+                if (HookEngine::BindEngineRows("SkirmishObjective", objectiveRows))
+                    g_AddObjective = reinterpret_cast<FnAddObjective>(addObjective);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "AddObjective not bound: no skirmish objective");
+                if (g_RespawnEnabled)
+                {
+                    uint32_t lossCall = 0, camPop = 0, inputs = 0, setView = 0;
+                    const HookEngine::EngineRow respawnRows[] = {
+                        { "SkirmishLossIsNetCall", &lossCall },
+                        { "SkirmishCameraPop", &camPop },
+                        { "SkirmishEnableInputs", &inputs },
+                        { "SkirmishSetView", &setView },
+                    };
+                    if (HookEngine::BindEngineRows("SkirmishRespawn", respawnRows))
+                    {
+                        // The call's stock target (IsNetGame), read from the E8
+                        // rel32 the row's expected bytes pinned.
+                        const uintptr_t kIsNetGame = lossCall + 5 +
+                            static_cast<uintptr_t>(*reinterpret_cast<const int32_t*>(static_cast<uintptr_t>(lossCall) + 1));
+                        g_CameraPop = reinterpret_cast<FnIntVoid>(camPop);
+                        g_EnableInputs = reinterpret_cast<FnVoidVoid>(inputs);
+                        g_SetView = reinterpret_cast<void*>(setView);
+                        g_OrigLossIsNet = reinterpret_cast<FnIntVoid>(kIsNetGame);
+                        g_LossCheckCall = lossCall;
+                        g_RespawnBound = Hooks::RedirectCallTarget(lossCall, kIsNetGame,
+                                                                   reinterpret_cast<uintptr_t>(&LossCheckIsNetGame));
+                    }
+                    LogShimA(LogLevel::Info, kComponent, "offline respawn %s", g_RespawnBound ? "on" : "NOT bound (death ends the game)");
+                }
+                if (HookEngine::BindEngineRows("SkirmishGameTime", timeRows))
+                    g_GetGameTime = reinterpret_cast<FnGetGameTime>(gameTime);
+                else
+                    LogShimA(LogLevel::Warn, kComponent, "GetGameTime not bound: no end delay, no time in the debrief");
+            }
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;
             g_QueuedName = queuedName;
@@ -1024,13 +2004,209 @@ namespace BZROpenShim
             }
             g_Bound = true;
             LogShimA(LogLevel::Info, kComponent, "installed: player %s, team %d %s with %s, scrap %d, AI mode %s",
-                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.playerRecycler, g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
                      g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 
         bool IsActive()
         {
             return g_Bound;
+        }
+
+        void SetLaunchedMap(const char* stem)
+        {
+            char next[sizeof(g_LaunchedMap)] = {};
+            if (stem && std::strlen(stem) <= kMaxLaunchedStem)
+                for (size_t i = 0; stem[i]; ++i)
+                    next[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(stem[i])));
+            if (std::strcmp(next, g_LaunchedMap) != 0)
+                LogShimA(LogLevel::Info, kComponent, "launched map %s", next[0] ? next : "(cleared)");
+            std::memcpy(g_LaunchedMap, next, sizeof(next));
+            g_LaunchedMapUsed = false;
+        }
+
+        void OnMainMenuBuilt()
+        {
+            if (g_LaunchedMapUsed)
+                SetLaunchedMap("");
+        }
+
+        bool CanMountWorkshopMaps()
+        {
+            return BindMountRows();
+        }
+
+        const char* LaunchedMap()
+        {
+            return CurrentLaunchedMap();
+        }
+
+        namespace
+        {
+            // cWorkshop ([MapManagerSlot]) keeps its map lists as
+            // std::deque<MapItem> (MSVC120: block map +0x04, map size +0x08,
+            // first offset +0x0C, size +0x10; one item per block, so element
+            // i is map[(offset + i) % mapSize]): Instant Action maps at +0x04,
+            // multiplayer maps at +0x18 (live 2026-12-08: 167 and 209 items).
+            // MapItem: .bzn name std::string at +0x00, display name at +0x20;
+            // mount part at +0x6C with folder at +0x18 and key at +0x30, which
+            // buildSingleIAResource reads (0x0076A600; it reads nothing else
+            // of it). The mount part's own name is empty in multiplayer items.
+            constexpr uint32_t kWorkshopMpList = 0x18;
+            constexpr uint32_t kMapItemMount = 0x6C;
+
+            const char* MsvcCStr(const uint8_t* s)
+            {
+                // MSVC120 std::string: inline buffer while capacity < 16.
+                return *reinterpret_cast<const uint32_t*>(s + 0x14) >= 16
+                           ? *reinterpret_cast<const char* const*>(s)
+                           : reinterpret_cast<const char*>(s);
+            }
+
+            constexpr uint32_t kWorkshopIaList = 0x04;
+
+            // The mount part of the entry named "<stem>" or "<stem>.<ext>" in
+            // the list at `listOffset`, or null; `folder` gets its folder.
+            uint8_t* FindMapItem(void* workshop, uint32_t listOffset, const char* stem, char (&folder)[MAX_PATH])
+            {
+                folder[0] = '\0';
+                const size_t n = std::strlen(stem);
+                __try
+                {
+                    const uint8_t* dq = static_cast<const uint8_t*>(workshop) + listOffset;
+                    uint8_t** map = *reinterpret_cast<uint8_t** const*>(dq + 0x04);
+                    const uint32_t mapSize = *reinterpret_cast<const uint32_t*>(dq + 0x08);
+                    const uint32_t off = *reinterpret_cast<const uint32_t*>(dq + 0x0C);
+                    const uint32_t size = *reinterpret_cast<const uint32_t*>(dq + 0x10);
+                    if (!map || mapSize == 0 || size > mapSize)
+                        return nullptr;
+                    for (uint32_t i = 0; i < size; ++i)
+                    {
+                        uint8_t* entry = map[(off + i) % mapSize];
+                        if (!entry)
+                            continue;
+                        const char* name = MsvcCStr(entry);
+                        if (*reinterpret_cast<const uint32_t*>(entry + 0x10) < n || _strnicmp(name, stem, n) != 0 ||
+                            (name[n] != '\0' && name[n] != '.'))
+                            continue;
+                        uint8_t* item = entry + kMapItemMount;
+                        strncpy_s(folder, MsvcCStr(item + 0x18), _TRUNCATE);
+                        return item;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+                return nullptr;
+            }
+
+            // "<stem>.bzn" (or a bare stem) -> lowercase stem of at most
+            // kMaxLaunchedStem characters.
+            bool StemOfMountName(const char* name, char (&stem)[16])
+            {
+                std::memset(stem, 0, sizeof(stem));
+                char raw[32] = {};
+                size_t n = 0;
+                __try
+                {
+                    // Byte by byte: a short name near a page end must not fault.
+                    while (n < sizeof(raw) - 1 && name[n] != '\0')
+                    {
+                        raw[n] = name[n];
+                        ++n;
+                    }
+                    if (name[n] != '\0')
+                        return false; // longer than any stem we accept
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+                if (n > 4 && _stricmp(raw + n - 4, ".bzn") == 0)
+                    n -= 4;
+                if (n == 0 || n > kMaxLaunchedStem || std::memchr(raw, '.', n) || std::memchr(raw, '\\', n))
+                    return false;
+                for (size_t i = 0; i < n; ++i)
+                    stem[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(raw[i])));
+                return true;
+            }
+        }
+
+        void MountLaunchedMap(void* workshop, int mode, const char* name)
+        {
+            if (!g_Bound || !g_Config.enabled || mode != 0 || !workshop)
+                return;
+            // A Skirmish-screen launch: only a load of exactly the latched
+            // map (a stock multst load with a stale latch must not mount the
+            // workshop folder).
+            const bool latchedLoad = CurrentLaunchedMap()[0] && QueuedIsLaunchedMap();
+            char stem[16];
+            if (latchedLoad)
+                strncpy_s(stem, CurrentLaunchedMap(), _TRUNCATE);
+            else if (!name || !StemOfMountName(name, stem))
+                return;
+            if (!IsSinglePlayerNow())
+            {
+                if (latchedLoad)
+                    LogShimA(LogLevel::Info, kComponent, "map %s not mounted: not an offline load", stem);
+                return;
+            }
+            if (_strnicmp(stem, "multst", 6) == 0)
+            {
+                // An Instant Action item of that name was mounted by stock
+                // (its own folder); keep it.
+                char iaFolder[MAX_PATH];
+                if (!FindMapItem(workshop, kWorkshopIaList, stem, iaFolder))
+                    MountStockStrategyMap(workshop, stem);
+                return;
+            }
+            if (!BindMountRows())
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: mount rows unbound", stem);
+                return;
+            }
+            char folder[MAX_PATH];
+            if (!latchedLoad)
+            {
+                // No Skirmish-screen latch: a saved workshop skirmish loaded
+                // later (Load Game, a new session). Stock cannot load a
+                // multiplayer-only map in single player at all, so such a
+                // load is resumed as skirmish, when CR's scripts can stand in
+                // for the map's own Lua. A map in the Instant Action list was
+                // mounted by stock and is left alone. Latch only once the
+                // mount is certain to run, so a latch never outlives a load
+                // whose map Lua went unfiltered.
+                // Only a map the Skirmish screen offers: a co-op or scripted
+                // mission's save must not lose its own Lua to the stub.
+                if (FindMapItem(workshop, kWorkshopIaList, stem, folder) || !Hooks::AreSkirmishScriptsServed() ||
+                    !Hooks::IsSkirmishWorkshopMap(stem))
+                    return;
+                uint8_t* resumeItem = FindMapItem(workshop, kWorkshopMpList, stem, folder);
+                if (!resumeItem || !folder[0] || *reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
+                    return;
+                SetLaunchedMap(stem);
+                LogShimA(LogLevel::Info, kComponent, "map %s: multiplayer-only map loaded offline; resumed as skirmish", stem);
+                g_BuildSingleIa(workshop, resumeItem);
+                g_LaunchedMapUsed = true;
+                LogShimA(LogLevel::Info, kComponent, "mounted map %s from %s", stem, folder);
+                return;
+            }
+            if (*reinterpret_cast<const volatile int*>(g_MountSkipFlag) != 0)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: engine mount skip flag set", stem);
+                return;
+            }
+            uint8_t* item = FindMapItem(workshop, kWorkshopMpList, stem, folder);
+            if (!item)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: not in the multiplayer map list", stem);
+                return;
+            }
+            if (!folder[0])
+            {
+                LogShimA(LogLevel::Warn, kComponent, "map %s not mounted: its list entry has no folder", stem);
+                return;
+            }
+            g_BuildSingleIa(workshop, item);
+            g_LaunchedMapUsed = true;
+            LogShimA(LogLevel::Info, kComponent, "mounted map %s from %s", stem, folder);
         }
 
         void ReloadConfig()
@@ -1043,7 +2219,7 @@ namespace BZROpenShim
             g_Config.enabled = enabled;
             LogShimA(LogLevel::Info, kComponent, "config reloaded: player %s ship %s, team %d %s with %s, scrap %d, AI mode %s",
                      g_Config.playerRecycler, g_Config.playerShip[0] ? g_Config.playerShip : "map craft",
-                     g_Config.aiTeam, g_Config.aiRecycler, g_Config.aiPlan, g_Config.startScrap,
+                     g_Config.aiTeam, g_Config.aiRecycler, ResolvedPlan(), g_Config.startScrap,
                      g_Config.aiMode == Config::AiMode::Aip ? "aip" : g_Config.aiMode == Config::AiMode::Full ? "full" : "units");
         }
 

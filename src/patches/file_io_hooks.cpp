@@ -22,6 +22,7 @@
 #include "trn_codec.h"
 #include "terrain_atlas_rect_repair.h"
 #include "planet_environment.h"
+#include "shared_ucrt.h"
 
 #include <Windows.h>
 
@@ -1190,32 +1191,26 @@ namespace BZROpenShim
 
         int patched = PatchTrackedFunctionsForModule(mainModule, L"battlezone98redux.exe");
 
-        const wchar_t* modulesToWatch[] =
+        HMODULE gameCrt = nullptr;
+        for (int attempt = 0; attempt < 200; ++attempt)
         {
-            L"msvcr120.dll",
-            L"ucrtbase.dll"
-        };
-
-        for (const wchar_t* moduleName : modulesToWatch)
-        {
-            HMODULE module = nullptr;
-            for (int attempt = 0; attempt < 200; ++attempt)
-            {
-                module = GetModuleHandleW(moduleName);
-                if (module)
-                    break;
-                Sleep(25);
-            }
-
-            if (module)
-            {
-                patched += PatchTrackedFunctionsForModule(module, moduleName);
-            }
-            else
-            {
-                Log(L"[TRN] Module %ls was not loaded during hook watch window\n", moduleName);
-            }
+            gameCrt = GetModuleHandleW(L"msvcr120.dll");
+            if (gameCrt)
+                break;
+            Sleep(25);
         }
+        if (gameCrt)
+            patched += PatchTrackedFunctionsForModule(gameCrt, L"msvcr120.dll");
+        else
+            Log(L"[TRN] Module msvcr120.dll was not loaded during hook watch window\n");
+
+        // For /MD companion DLLs (an older EXU, other mods). OpenShim's own CRT
+        // is static and stays unhooked, and so do static EXU and bzfile
+        // (shared_ucrt.h says what that leaves out).
+        if (HMODULE sharedCrt = AcquireSharedUcrt())
+            patched += PatchTrackedFunctionsForModule(sharedCrt, L"ucrtbase.dll");
+        else
+            Log(L"[TRN] Module ucrtbase.dll is not available\n");
 
         Log(L"[TRN] Automatic save normalization %hs\n", patched > 0 ? "enabled" : "not installed");
     }

@@ -129,6 +129,9 @@ if(Python3_Interpreter_FOUND)
     # Every ACTIVE_PATCHES row and patches.json patch needs a Docs/STRESS_COVERAGE.md row.
     add_test(NAME stress_coverage_manifest_check
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_stress_coverage.py")
+    # The record release.yml needs before it publishes a v* tag (#1311).
+    add_test(NAME release_qualification_tests
+        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/release_qualification_tests.py")
     # Ratchet: no new bare engine-address literals (scripts/engine_literal_allowlist.txt).
     add_test(NAME engine_literal_ratchet
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/check_engine_literals.py")
@@ -137,6 +140,8 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/gen_early_addresses.py" --check)
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
+    add_test(NAME game_state_receiver_tests
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/game_state_receiver_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/frame_bridge_scene_layer_inspection_tests.py")
     execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import PIL"
@@ -213,6 +218,7 @@ target_compile_definitions(dx11_ssao_tests PRIVATE
     OPENSHIM_ENHANCED_TERRAIN_SM4="${CMAKE_CURRENT_SOURCE_DIR}/../resources/renderer/enhanced/openshim_enhanced_terrain-sm4.hlsl")
 openshim_add_test(briefing_pages_policy_tests STD 17 SOURCES briefing_pages_policy_tests.cpp)
 openshim_add_test(lobby_briefing_policy_tests STD 17 SOURCES lobby_briefing_policy_tests.cpp)
+openshim_add_test(skirmish_thumb_policy_tests STD 17 SOURCES skirmish_thumb_policy_tests.cpp)
 openshim_add_test(mp_match_modifiers_policy_tests STD 17 SOURCES mp_match_modifiers_policy_tests.cpp)
 openshim_add_test(save_label_policy_tests STD 17 SOURCES save_label_policy_tests.cpp)
 openshim_add_test(database_policy_tests STD 17 SOURCES database_policy_tests.cpp)
@@ -261,6 +267,7 @@ openshim_add_test(faction_vfx_setting_tests STD 17 SOURCES faction_vfx_setting_t
 openshim_add_test(ui_screen_fit_tests STD 17 SOURCES ui_screen_fit_tests.cpp)
 openshim_add_test(shader_source_fingerprint_tests STD 17 SOURCES shader_source_fingerprint_tests.cpp)
 openshim_add_test(dxbc_cache_policy_tests STD 17 SOURCES dxbc_cache_policy_tests.cpp)
+openshim_add_test(dxbc_prewarm_policy_tests STD 17 SOURCES dxbc_prewarm_policy_tests.cpp)
 
 add_executable(startup_sha256_tests startup_sha256_tests.cpp)
 target_include_directories(startup_sha256_tests PRIVATE ../include)
@@ -581,6 +588,8 @@ openshim_add_test(sun_flash_tests STD 20 SOURCES
     sun_flash_tests.cpp
 )
 
+openshim_add_test(lobby_openshim_marker_tests STD 17 SOURCES lobby_openshim_marker_tests.cpp)
+
 openshim_add_test(lobby_team_commands_tests STD 17 SOURCES
     lobby_team_commands_tests.cpp
 )
@@ -672,6 +681,10 @@ openshim_add_test(lua_formation_fix_tests STD 14 SOURCES
 
 openshim_add_test(lua_getindependence_guard_tests STD 14 SOURCES
     lua_getindependence_guard_tests.cpp
+)
+
+openshim_add_test(lua_api_guards_tests STD 14 SOURCES
+    lua_api_guards_tests.cpp
 )
 
 openshim_add_test(objective_cap_guard_tests STD 14 SOURCES
@@ -984,6 +997,18 @@ openshim_add_test(ai_range_policy_tests STD 20 SOURCES
 
 openshim_add_test(ai_stranded_credit_policy_tests STD 20 SOURCES
     ai_stranded_credit_policy_tests.cpp
+)
+
+openshim_add_test(skirmish_policy_tests STD 17 SOURCES
+    skirmish_policy_tests.cpp
+)
+
+openshim_add_test(tug_pickup_policy_tests STD 17 SOURCES
+    tug_pickup_policy_tests.cpp
+)
+
+openshim_add_test(powerup_ai_name_tests STD 17 SOURCES
+    powerup_ai_name_tests.cpp
 )
 
 openshim_add_test(log_rate_limit_tests STD 17 SOURCES
@@ -1451,5 +1476,7 @@ openshim_add_test(music_restore_buffer_policy_tests STD 17 SOURCES music_restore
 openshim_add_test(bzrnet_json_utf8_policy_tests STD 17 SOURCES bzrnet_json_utf8_policy_tests.cpp)
 openshim_add_test(startup_preflight_policy_tests STD 17 SOURCES startup_preflight_policy_tests.cpp)
 openshim_add_test(ui_controller_policy_tests STD 17 SOURCES ui_controller_policy_tests.cpp)
+openshim_add_test(mission_controller_policy_tests STD 17 SOURCES mission_controller_policy_tests.cpp)
 openshim_add_test(tro_parity_tests STD 17 SOURCES tro_parity_tests.cpp)
 openshim_add_test(benchmark_mode_tests STD 17 SOURCES benchmark_mode_tests.cpp)
+openshim_add_test(game_state_broadcast_policy_tests STD 17 SOURCES game_state_broadcast_policy_tests.cpp)

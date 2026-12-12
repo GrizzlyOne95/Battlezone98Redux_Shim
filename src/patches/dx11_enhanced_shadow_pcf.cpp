@@ -303,6 +303,26 @@ namespace BZROpenShim
             return;
         if (g_RegisteredSceneManager)
             return;
+        // Identify the ACTIVE render system before touching any D3D11 export.
+        // RenderSystem_Direct3D11.dll is loaded in D3D9 and OpenGL processes
+        // too, so ResolveOgreApi() succeeds there; D3D11RenderSystem::_getDevice
+        // on a D3D9RenderSystem then returns a non-null pointer that is not an
+        // ID3D11DeviceContext, and Bind()'s GetType() call faults on the first
+        // frame. Same gate as dx11_ssao.cpp / dx11_enhanced_refraction.cpp.
+        static int s_backend = 0;
+        if (s_backend == 0 || s_backend == -1)
+        {
+            s_backend = RenderProfiles::IdentifyActiveRenderSystem();
+            if (s_backend == 0 || s_backend == -1)
+                return;
+            if (s_backend != 1)
+            {
+                g_ListenerFailed = true;
+                LogShimA(LogLevel::Info, kComponent,
+                    "[HW-PCF] renderer is not Direct3D 11 (backend=%d); hardware PCF stays off", s_backend);
+                return;
+            }
+        }
         if (!ResolveOgreApi())
             return;
         void* sceneManager = ReadSceneManagerGuarded();

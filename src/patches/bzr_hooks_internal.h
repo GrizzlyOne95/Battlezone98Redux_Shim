@@ -883,6 +883,9 @@ namespace BZROpenShim
             void* currentCamera = nullptr,
             bool allowManualSubmit = true);
         bool TryGetGameObjectWorldPosition(void* gameObject, float (&outPosition)[3]);
+        bool TryGetGameObjectWorldPose(void* gameObject,
+                                       float (&outPosition)[3],
+                                       float (&outForward)[3]);
         extern int g_EngineFlamePrimaryBlackDogTexture;
         extern int g_EngineFlamePrimaryBlueTexture;
         extern int g_EngineFlamePrimaryGreenTexture;
@@ -1037,6 +1040,10 @@ namespace BZROpenShim
         bool SelectCreateScreenMapByFile(const char* mapFile, char* selected, size_t selectedSize);
         bool IsWidgetLiveChildOfParent(void* parent, void* widget);
         const char* EnsureInvalidThumbnailTextureName();
+        // Re-encodes `source` as the PNG `textureName` in OpenShim's registered UI
+        // image folder, so SetTextureOff can show an image no mounted content
+        // holds. False when it cannot be decoded or written. lobby_ui.cpp.
+        bool WriteUiImageCopy(const std::filesystem::path& source, const std::string& textureName);
         void ShowNicknameApplyConfirmation(void* entry, BzrNetNicknameResult result);
 
         // --- Vehicle list mod fix (vehicle_list_mod_fix.cpp) -------------------
@@ -1474,6 +1481,8 @@ namespace BZROpenShim
 
         // --- Turret tank attack orders (turret_attack_orders.cpp) --------------
         void InstallTurretAttackOrdersHooksIfPossible();
+        // [Gameplay] TugPiloted (#1308): tug_piloted_pickup.cpp.
+        void InstallTugPilotedPickupIfPossible();
         void RefreshTurretAttackOrdersState();
         void ResetTurretAttackOrders();
         void InstallHowitzerAttackApproachHooksIfPossible();
@@ -1844,6 +1853,10 @@ namespace BZROpenShim
         void InstallCampaignResetIfPossible();
         // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).
         void InstallSkirmishScreenIfPossible();
+        // True when the Skirmish screen offers <stem> as a workshop/addon map
+        // (MultSTMission, spawn points, geysers, not co-op). Builds the list
+        // on first use.
+        bool IsSkirmishWorkshopMap(const char* stem);
         // Mode stress ui step: the first stock campaign screen id that gets the
         // RESET PROGRESS button (installed and the campaign has progress), or 0
         // with `why` set. Reads progress only.
@@ -1874,6 +1887,11 @@ namespace BZROpenShim
         void InstallMultiCreatePreviewFixIfPossible();
 
         // --- Craft bounds and frustum cull (ogre_entity_frustum_cull.cpp) ------
+
+        // AnimationRateLod detours Obj76::SyncNode (0x00681A00). When it has,
+        // puts `hook` between that detour and the stock function, stores the
+        // stock function in *original and returns true. False: not detoured.
+        bool ChainObj76SyncNodeHook(void* hook, void** original);
         extern bool g_EntityFrustumCullEnabled;
         extern bool g_FrustumCullCensusEnabled;
         extern bool g_RestoreCraftBoundsEnabled;
@@ -2620,6 +2638,13 @@ namespace BZROpenShim
         bool SetAiStrandedCreditNetworkAllowed(bool allowed);
         // Mission end / EXU reset: clears the opt-in and the per-team stall clocks.
         void ResetAiStrandedCreditMission();
+
+        // --- Armory powerup targeting (powerup_ai_name.cpp) -------------------
+        // [Fixes] ArmoryPowerupTargeting, default ON.
+        void InitializePowerupAiNameConfig();
+        // Mission-scoped network-game opt-in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled).
+        bool SetPowerupAiNameNetworkAllowed(bool allowed);
+        void ResetPowerupAiNameMission();
 
         // --- AI build ledger trace (ai_build_ledger_trace.cpp) ---------------
         // [Diagnostics] TraceAIBuildLedger, default OFF, read-only.

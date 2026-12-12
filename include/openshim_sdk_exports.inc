@@ -153,6 +153,9 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetDepotMultiUnitServiceNetwork
 // Mission-scoped network-game (co-op) opt-in for classLabel = "techbuilding" (Docs/TECHBUILDING.md).
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetTechBuildingNetworkEnabled, OpenShimImpl_SetTechBuildingNetworkEnabled, (BOOL enabled), (enabled), FALSE)
 
+// Mission-scoped network-game (co-op) opt-in for [Fixes] ArmoryPowerupTargeting.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetArmoryPowerupTargetingNetworkEnabled, OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled, (BOOL enabled), (enabled), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED

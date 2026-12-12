@@ -1,0 +1,9 @@
+#include "include/skirmish_aip_resources.h"
+#include <windows.h>
+
+// Skirmish build plans (Skirmish screen "Automatic"), written to
+// openshim\_generated\skirmish_aip at runtime (global_cr_assets.cpp).
+IDR_OPENSHIM_SKIRMISH_AIP_AV RCDATA "resources/skirmish/skirm_av.aip"
+IDR_OPENSHIM_SKIRMISH_AIP_SV RCDATA "resources/skirmish/skirm_sv.aip"
+IDR_OPENSHIM_SKIRMISH_AIP_CV RCDATA "resources/skirmish/skirm_cv.aip"
+IDR_OPENSHIM_SKIRMISH_AIP_BV RCDATA "resources/skirmish/skirm_bv.aip"

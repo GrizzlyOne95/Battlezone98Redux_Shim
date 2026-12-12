@@ -173,6 +173,7 @@ namespace BZROpenShim::Hooks
             std::optional<WP::MeshId> node;
             bool animationPresent = false;
             WP::AnimationBinding animation;
+            bool playbackRatePresent = false;
             float distance = WP::kRecoilKick;
             float returnSpeed = WP::kRecoilReturnSpeed;
             std::optional<WeaponConvergence::Vec3> flashOffset; // craft override, valid only
@@ -460,9 +461,12 @@ namespace BZROpenShim::Hooks
                     };
                     slot.distance = readNumber("recoilDistance", WP::kRecoilKick);
                     slot.returnSpeed = readNumber("recoilReturn", WP::kRecoilReturnSpeed);
-                    slot.animation.playbackRate = readNumber("recoilPlaybackRate", 1);
-                    slot.animation.hold = readNumber("recoilHold", 0.15f);
                     char value[kMaxValueBytes] = {};
+                    const auto playbackRateStatus = readKey("recoilPlaybackRate" + suffix, value);
+                    slot.playbackRatePresent = playbackRateStatus != ValueStatus::Missing;
+                    slot.animation.playbackRate = playbackRateStatus == ValueStatus::Missing
+                        ? 1.0f : Policy::Duration(value);
+                    slot.animation.hold = readNumber("recoilHold", 0.15f);
                     if (readKey("recoilSpin" + suffix, value) != ValueStatus::Missing)
                     {
                         const auto flag = Policy::CockpitFlag(Policy::Trim(value));
@@ -758,6 +762,15 @@ namespace BZROpenShim::Hooks
                 const bool cockpitOk = !worldOk && animation.cockpit &&
                     ExuAnimation(state.owner, animation.clip, true, 0, 0, &animation.length) != 0;
                 if (!worldOk && !cockpitOk) return;
+                if (person)
+                {
+                    if (const auto stock = Policy::HardcodedPersonAnimationProfile(animation.clip))
+                    {
+                        animation.completionLimit = stock->completionLimit;
+                        animation.holdAtEnd = stock->holdAtEnd;
+                        if (!slot.playbackRatePresent) animation.playbackRate = stock->playbackRate;
+                    }
+                }
                 if (animation.Valid()) request.animation = std::move(animation);
                 return;
             }
@@ -1446,9 +1459,13 @@ namespace BZROpenShim::Hooks
             if (!InstallInlineDetour32(g_SlotDetour, slot, reinterpret_cast<void*>(SetWeaponHook), 7,
                     slotBytes, sizeof(slotBytes))) return false;
             g_SetWeapon = reinterpret_cast<SetWeapon>(g_SlotDetour.trampoline);
-            if (!InstallInlineDetour32(g_ModelDetour, model, reinterpret_cast<void*>(ModelPoseHook), 6,
-                    modelBytes, sizeof(modelBytes))) return false;
-            g_ModelPose = reinterpret_cast<ModelPose>(g_ModelDetour.trampoline);
+            // AnimationRateLod may already own this function's prologue.
+            if (!ChainObj76SyncNodeHook(reinterpret_cast<void*>(ModelPoseHook), reinterpret_cast<void**>(&g_ModelPose)))
+            {
+                if (!InstallInlineDetour32(g_ModelDetour, model, reinterpret_cast<void*>(ModelPoseHook), 6,
+                        modelBytes, sizeof(modelBytes))) return false;
+                g_ModelPose = reinterpret_cast<ModelPose>(g_ModelDetour.trampoline);
+            }
             if ((!g_ClassReady && !ReplaceCall(weaponPop, reinterpret_cast<void*>(Bridges::WeaponClassScopePopBridge), reinterpret_cast<void*>(pop))) ||
                 (!g_CraftScopeSite && !ReplaceCall(craftPop, reinterpret_cast<void*>(Bridges::CraftClassScopePopBridge), reinterpret_cast<void*>(pop)))) return false;
             g_CraftScopeSite = craftPop;

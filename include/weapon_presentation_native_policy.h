@@ -322,6 +322,30 @@ namespace BZROpenShim::WeaponPresentation::NativePolicy
         return OdfValue(values, "PersonClass", key);
     }
 
+    struct StockPersonAnimationProfile
+    {
+        float playbackRate;
+        float completionLimit;
+        bool holdAtEnd;
+    };
+
+    inline std::optional<StockPersonAnimationProfile> HardcodedPersonAnimationProfile(std::string_view clip) noexcept
+    {
+        constexpr std::string_view sniper = "fireRecoilSniper";
+        if (clip.size() != sniper.size()) return std::nullopt;
+        for (size_t i = 0; i < clip.size(); ++i)
+        {
+            char c = clip[i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+            char expected = sniper[i];
+            if (expected >= 'A' && expected <= 'Z') expected = static_cast<char>(expected + ('a' - 'A'));
+            if (c != expected) return std::nullopt;
+        }
+        // Pilot animation ID 3 uses a 0.5 channel scale and a compiled 0.967
+        // animation-time completion limit, independent of Ogre resource length.
+        return StockPersonAnimationProfile{ 0.5f, 0.967f, true };
+    }
+
     // Activation succeeds when either the world entity or the requested
     // cockpit/first-person entity accepts the clip (supports FP-only pilot
     // clips). Restoration must succeed on every target that could have been

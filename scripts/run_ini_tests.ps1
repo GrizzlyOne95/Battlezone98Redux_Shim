@@ -282,6 +282,15 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Lua GetIndependence returns 0 instead of faulting on a save-load
     # placeholder AI process; real processes keep the stock path.
     "Fixes/LuaGetIndependenceGuard",
+    # Bad script arguments are skipped instead of crashing; valid calls run the
+    # stock function unchanged.
+    "Fixes/LuaApiGuards",
+    # Read-only getters answer for the object a DeleteObject callback is about.
+    "Fixes/LuaDeleteObjectInfo",
+    # A kicked player reaches DeletePlayer, like a normal leave.
+    "Fixes/LuaKickDeletePlayer",
+    # Confirmed stock miss; stands down in network games without an opt-in.
+    "Fixes/ArmoryPowerupTargeting",
     # The objective list stays inside its 10 entries: a full list drops its
     # oldest objective instead of writing the 11th past the array.
     "Fixes/ObjectiveCapGuard",
@@ -437,6 +446,10 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "General/EditorSaveToSourceFolder",
     # Acts only after a GPU reset, to keep the recreated D3D11 device alive.
     "Graphics/D3D11DeviceLossRecovery",
+    # Background DXBC prewarm: one lowest-priority worker in the shell only,
+    # compiling shaders the cache lacks; stops between compiles once a mission
+    # starts. Changes no rendering; a miss falls back to the stock compile.
+    "Graphics/ShaderPrewarm",
     # Only redirects the DX11 window's "no position" monitor lookup to the
     # primary monitor; every other lookup is forwarded unchanged.
     "Graphics/D3D11PrimaryMonitor",
@@ -563,7 +576,11 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Skirmish, on at the owner's request on 2026-12-07 (#1227). Offline only:
     # it acts only on a multst* map loaded with no network game (network-game
     # flag and session both checked), which stock leaves empty.
-    "Skirmish/Enabled"
+    "Skirmish/Enabled",
+
+    # ControllerUiDpadFocus is a sub-toggle of the opt-in ControllerUi master
+    # switch: inert until ControllerUi = 1, so its own default may be on.
+    "General/ControllerUiDpadFocus"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(
@@ -683,6 +700,10 @@ $shippingPolicyChecks = @{
     "Fixes/ScavengerNetProcessGuard" = "1"
     "Fixes/LuaFormationBinding" = "1"
     "Fixes/LuaGetIndependenceGuard" = "1"
+    "Fixes/LuaApiGuards" = "1"
+    "Fixes/LuaDeleteObjectInfo" = "1"
+    "Fixes/LuaKickDeletePlayer" = "1"
+    "Fixes/ArmoryPowerupTargeting" = "1"
     "Fixes/ObjectiveCapGuard" = "1"
     "Fixes/AnchorDragGuard" = "1"
     "Fixes/TerrainZoneTableGuard" = "1"
@@ -737,6 +758,7 @@ $shippingPolicyChecks = @{
     "Network/ReliableRetryAdaptToPing" = "1"
     "Network/LuaMapObjectHandles" = "1"
     "Graphics/D3D11DeviceLossRecovery" = "1"
+    "Graphics/ShaderPrewarm" = "1"
     "Graphics/D3D11PrimaryMonitor" = "1"
     "Graphics/ResolutionListFilter" = "1"
     "Graphics/ResolutionDropdown" = "1"
@@ -745,9 +767,12 @@ $shippingPolicyChecks = @{
     "Network/LobbyBanButton" = "0"
     "Network/LobbyTeamButtons" = "1"
     "Network/LobbyShowTeams" = "1"
+    "Network/LobbyOpenShimMarkers" = "0"
     "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
+    # Release channel (#1310): every player stays on the stable Workshop item unless they opt in.
+    "Updater/Channel" = "stable"
     "Career/StatsTracking" = "0"
     "SinglePlayer/JumpSnipeCrouch" = "1"
     "SinglePlayer/AttackRevealPerceivedTeam" = "0"

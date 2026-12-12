@@ -308,6 +308,13 @@ ControllerUi = 0
 ControllerUiCursorSpeed = 900
 ; Radial stick deadzone in percent (5-60).
 ControllerUiDeadzone = 20
+; D-pad steps between menu buttons and adjusts a focused slider left/right (1 = on).
+ControllerUiDpadFocus = 1
+; Drive/fight in mission with the XInput controller, using your key binds
+; (input.map, or input_bz2.map with Bz2ControlScheme). Opt-in. If Steam Input also maps the pad to
+; keyboard/mouse, inputs fire twice - remove those legacy bindings.
+; Env overrides: OPENSHIM_CONTROLLER_MISSION / OPENSHIM_DISABLE_CONTROLLER_MISSION
+ControllerMission = 0
 
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
@@ -849,6 +856,64 @@ LuaFormationBinding = 1
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_GETINDEPENDENCE_GUARD
 LuaGetIndependenceGuard = 1
+
+; Check script arguments that stock Lua functions pass to native code unchecked.
+; Skipped and logged instead of crashing or corrupting memory:
+;   - team numbers outside 0-15 (scrap, pilot, team slot, ally and AI functions,
+;     SetTeamNum)
+;   - GetWeaponClass slots outside 0-4
+;   - GetCargo on anything but a tug; portal functions on anything but a portal
+;   - nil names in IsIn, IsAtEndOfPath, IsInsideArea, GetWindingNumber,
+;     CameraPathPath, SetName and Send; a missing path in CameraPath
+;   - GetNearestEnemy / GetNearestFriend at a place while there is no player object
+; Also repairs AudioMessage with a name built at run time, SetAIP with a name of
+; 16+ characters (no longer overruns its list entry), OpenODF with a 12+ character
+; name, UpdateObjective / RemoveObjective
+; with names of 16+ characters, MakeExplosion with short names, and Send with a
+; function (sent as false, where stock shifted every later value). In multiplayer
+; the match clock no longer overwrites a cockpit timer the mission script started,
+; and a script message another player sends can no longer crash this game: a value
+; that cannot be read arrives as false, a table entry whose key is an object that
+; does not exist here is left out, and a message whose lengths do not fit its size
+; is dropped.
+; Sound file names in StartSound, StopSound and AudioMessage can have 15 characters
+; including the extension. A longer one overwrote the sound's settings and played
+; only sometimes; it now never plays, and the log names it. DisplayMessage text is
+; cut at 1023 characters.
+; Calls with valid arguments run the stock function unchanged.
+; Accepted: boolean. Default: ON.
+; Legacy env alias to force it off: OPENSHIM_DISABLE_LUA_API_GUARDS
+LuaApiGuards = 1
+
+; In a script's DeleteObject(h), stock hides a killed object from every getter:
+; no ODF or label, team 0, position 0,0. The object still exists at that point, so
+; GetOdf, GetBase, GetLabel, GetClassLabel, GetClassSig, GetNation, GetPilotClass,
+; GetTeamNum, GetPosition, GetTransform, GetVelocity and GetWhoShotMe now answer for
+; it there. IsValid and IsAlive still return false for a killed object and true for a
+; removed one; use them, not a missing ODF name, to tell the two apart.
+; Needs LuaApiGuards. Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO
+LuaDeleteObjectInfo = 1
+
+; A player who leaves normally fires the mission script's DeletePlayer event,
+; but a kicked player never did: not for a host kick, not for the host's
+; auto-kick, and not on the other machines that get the kick messages, so
+; scripts never cleaned up that player's state. Kicked players now get the
+; same event, with the same id, name and team.
+; Needs LuaApiGuards. Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_LUA_KICK_DELETE_PLAYER
+LuaKickDeletePlayer = 1
+
+; A powerup (including a Day Wrecker) launched by an Armory on a team other than the
+; local player's, allied or not, got no AI to steer it and landed short, because stock
+; powerup ODFs name no aiName2. It now uses the ODF's aiName. ODFs with an aiName2 are
+; unchanged. Enemy Armories hit their targets too. Keep LuaApiGuards on with this: it
+; stops a script's SetIndependence on these powerups from corrupting memory.
+; Accepted: boolean. Default: ON. In a network game it runs only when the mission opts
+; in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled) or the host lifts the gates
+; ([Multiplayer] LiftGatesWhenAllOpenShim). Log tag [PUPAI].
+; Env switch to force it off: OPENSHIM_DISABLE_ARMORY_POWERUP_TARGETING
+ArmoryPowerupTargeting = 1
 
 ; Keep the objective list inside its 10 entries. Stock Add writes the 11th
 ; objective (Lua AddObjective, a mission DLL, or a save holding 11 or more)
@@ -1468,6 +1533,18 @@ RenderProfile = Enhanced
 ;   and DX9 is untouched. Logged under [DX11 Recovery].
 ;   Kill switch: OPENSHIM_DISABLE_D3D11_DEVICE_LOSS_RECOVERY=1.
 D3D11DeviceLossRecovery = 1
+
+; Background shader prewarm. Accepted: boolean. Default: 1.
+;   DX11 only. Every shader compile the game asks for is recorded next to the
+;   DXBC cache (openshim\cache\shaders\dxbc_prewarm.manifest). On the main menu
+;   one lowest-priority background thread re-reads those shader sources from
+;   disk and compiles only programs whose source changed since (a mod edit, an
+;   OpenShim update without a fresh seed pack), so the next mission load does
+;   not stall compiling them. It never touches the device or game state, pauses
+;   at once when a mission starts loading, and does nothing when no source has
+;   changed. Logged under [DXBC-PREWARM].
+;   Kill switch: OPENSHIM_DISABLE_SHADER_PREWARM=1.
+ShaderPrewarm = 1
 
 ; DX11 window on the primary monitor. Accepted: boolean. Default: 1.
 ;   With no saved position, Ogre's DX11 window opens on the monitor furthest
@@ -2253,8 +2330,11 @@ StartScrap = 40
 PlayerRecycler = avrecy
 AiRecycler = svrecy
 
-; The AI team's plan file (at most 15 characters). Default: inst01.aip.
-AiPlan = inst01.aip
+; The AI teams' plan file (at most 15 characters). auto = each AI Recycler's
+; faction plan (skirm_av/sv/cv/bv.aip, which OpenShim serves), or inst01.aip
+; when those are not served. inst01.aip (the old default) counts as auto. Any
+; other name is used for both AI teams. Default: auto.
+AiPlan = auto
 
 ; Your starting ship: an ODF name (at most 15 characters) built at your start
 ; point in place of the map's craft, e.g. avtank. Empty = keep the map's craft.
@@ -2270,6 +2350,40 @@ PlayerShip =
 ;           production and attacks. Without CR it falls back to AiPlan.
 ; Accepted: aip, units, full. Default: units.
 AiMode = units
+
+; AI difficulty: scales the AI's start scrap (Very Easy x0.5, Easy x0.75,
+; Normal x1, Hard x1.5, Very Hard x2); CR's aiCore reads it too.
+; Accepted: -1 = the game difficulty, 0..4 = Very Easy .. Very Hard. Default: -1.
+AiDifficulty = -1
+
+; A second AI team, on maps with 3 or more spawn points.
+;   off   = none.
+;   ally  = on your side; starts at the free spawn nearest you.
+;   enemy = allied with the first AI, against you; starts nearest the first AI.
+;   ffa   = free-for-all: against you and against the first AI; starts at the
+;           free spawn farthest from both. You win when every enemy side has
+;           no Recycler or Factory left. CR's aiCore does not run a
+;           free-for-all team yet, so it always runs its plan (AiPlan), also
+;           in AiMode = full.
+; Accepted: off, ally, enemy, ffa. Default: off.
+Ai2 = off
+
+; Second AI team number. Accepted: 2..15, not AiTeam. Default: 3 (4 when
+; AiTeam is 3).
+Ai2Team = 3
+
+; Second AI Recycler ODF (at most 15 characters). Default: cvrecy (CRA).
+Ai2Recycler = cvrecy
+
+; Second AI difficulty, as AiDifficulty. Accepted: -1, 0..4. Default: -1.
+Ai2Difficulty = -1
+
+; Offline strategy-style respawn: when your ship is lost, a pilot comes back
+; at your spawn point while you still own a Recycler or Factory, as in a
+; network strategy game. Skirmish only. Absent = on (the shipped openshim.ini
+; leaves it out); set Respawn = 0 to turn it off.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+; Respawn = 1
 
 ; Last map picked on the Skirmish screen (without .bzn). Written by its LAUNCH button.
 ; Accepted: multst01 .. multst35 (the stock strategy maps). Default: multst01.
@@ -2365,6 +2479,27 @@ SoakTelemetry = 0
 ; GPU stall threshold in milliseconds (200..60000). Default: 1000.
 ; Env override: OPENSHIM_SOAK_GPU_STALL_MS
 SoakGpuStallMs = 1000
+
+; Send read-only live object snapshots to a spectator WebSocket receiver.
+; Captures at 10 Hz; disconnected snapshots may be dropped. Default: OFF.
+GameStateBroadcast = 0
+; Receiver URL, for example wss://spectators.example/game-state. Keep empty
+; until a receiver is configured. Use wss:// for public Internet endpoints.
+GameStateBroadcastUrl =
+; Also write every frame to logs\game_state_broadcast.jsonl (JSON Lines, one
+; frame per line, replaced each game start; at 64 MB it moves to .jsonl.1
+; and a new file starts). Works with or without a receiver URL and keeps
+; frames while a receiver is down.
+; Default: OFF.
+GameStateBroadcastFile = 0
+; Single player sends every team at once. Multiplayer sends only your own
+; team at once, so the feed never shows enemies. Set this to 1 to send
+; every team in multiplayer instead, held back by the delay below.
+; Default: OFF.
+GameStateBroadcastMultiplayerAllTeams = 0
+; Delay for that multiplayer all-teams feed, in seconds (30..600; lower
+; values are raised to 30). Default: 30.
+GameStateBroadcastMultiplayerDelaySeconds = 30
 
 ; Floating-point trap log: finds the instructions that produce NaN or infinity.
 ; Redux masks every floating-point exception, so a NaN appears silently and is
@@ -3073,6 +3208,14 @@ LobbyTeamButtons = 1
 ;                     BZR_ENABLE_LOBBY_SHOW_TEAMS, BZR_DISABLE_LOBBY_SHOW_TEAMS
 LobbyShowTeams = 1
 
+; Lobby "Player Status" list marks OpenShim players: '*' runs this build,
+; '~' another OpenShim build. Each OpenShim player publishes its build hash as
+; lobby player metadata ("openshim"); the host also publishes it as lobby
+; data. Needs LobbyShowTeams. Off until a two-client test confirms the
+; matchmaking server accepts the extra metadata key.
+; Accepted: boolean. Default: OFF. Restart required.
+LobbyOpenShimMarkers = 0
+
 ; Multiplayer pre-lobby: clicking Multiplayer on the title screen opens a setup
 ; screen (nickname, flag, matchmaking server) before the lobby. Continue applies a
 ; changed nickname -- reconnecting to the server so it takes effect -- and then
@@ -3298,6 +3441,15 @@ GogWorkshopAutoDownload = 0
 ; Accepted: boolean. Default: OFF (exact legacy behavior).
 ; Exposed on the OpenShim Settings page as "Attack Neutrals".
 AllowNeutralAttackOrders = 0
+
+; Tugs pick up piloted craft (#1308). With your tug selected and empty,
+; pointing it at one of your own team's piloted vehicles (not your own ship,
+; not a pilot) offers Pick Up instead of Follow, as stock does for an empty
+; vehicle. Experimental: what the carried craft's own AI does while it hangs
+; from the tug is not tested yet. Read once at startup. Single player only.
+; Env kill switch: OPENSHIM_DISABLE_TUG_PILOTED=1.
+; Accepted: boolean. Default: OFF.
+TugPiloted = 0
 
 ; Producer rally points. With a Recycler or Factory selected, V enters rally
 ; mode: the stock ground reticle and order line preview the point exactly like
@@ -3811,6 +3963,10 @@ RtsFollowCameraKey = C
 [Updater]
 ; Stage a newer OpenShim from the Steam Workshop when the main menu first appears (Steam builds, never in multiplayer); it installs when you quit. 0 = manual "Check for Updates" only. Default: 1.
 AutoStage = 1
+; Where updates come from. stable (default) = the Workshop release every player gets. test = opt-in fast
+; builds for testers; it has no Workshop item yet, so until it does it stages from stable. Nothing is ever
+; downgraded: after you switch back to stable you keep your build until stable passes it. Default: stable.
+Channel = stable
 
 [Steam]
 ; Start the game directly instead of Rebellion's launcher (Steam on Windows only). OpenShim writes Launcher\d3d9.dll while this is 1 and removes it at 0. Hold Shift while launching to see the launcher; the first launch (no Ogre.cfg yet) always shows it. Default: 0.
@@ -3863,6 +4019,9 @@ StatsTracking = 1
 [SinglePlayer]
 ; Experimental legacy-GEO vehicle contact for all supported craft. GOG only.
 ; Stock fallback for unsupported/changed models. Restart required. Default OFF.
+; Shelved (2026-12-08): costs about 1.5-1.8 ms per frame in a 120-tank battle
+; (8 sample points against every LOD0 hull face). Stock COLP boxes are kept for
+; vehicle contact; MeshAccurateHits covers shots.
 VehicleGeometryContact = 0
 ; Trial: shots hit the craft's real mesh. A shot that passes between parts (a
 ; cannon and the body) misses and keeps flying; a hit lands on the hull. GOG

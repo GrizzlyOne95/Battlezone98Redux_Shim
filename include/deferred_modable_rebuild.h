@@ -66,5 +66,9 @@ namespace BZROpenShim
         // After FinalizeSites succeeded: the campaign pair's own checks. False
         // stands down only that pair.
         bool FinalizeCampaignSites();
+
+        // The mission mount bridge (`call 0x0076E6C0` in 0x007647C0) is armed.
+        // Skirmish mounts workshop strategy maps from it.
+        bool MissionMountArmed();
     }
 }

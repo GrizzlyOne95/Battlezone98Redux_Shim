@@ -112,6 +112,27 @@ measures the whole row, so the vehicle column stays aligned. The header is
 the `UiLocalize("multi_common","player")` call at `0x0079821C`
 (`LobbyPlayerHeaderLocalizeCall`). Any guard mismatch leaves the stock list.
 
+## OpenShim markers
+
+`[Network] LobbyOpenShimMarkers` (default off, restart required; needs the
+team column) puts a mark in that prefix: `*` for a player on this OpenShim
+build, `~` for another OpenShim build, nothing for stock players. The waiting
+room has no Net session, so the in-game version handshake cannot run there.
+Instead every OpenShim player publishes its build hash (8 hex digits, a JSON
+string) under the player metadata key `openshim` through the lobby's own
+`SetPlayerData` (vtable +0x1C), and the host also publishes it as lobby data
+(`SetLobbyData`, +0x20) for a later browser tag. Rows read it back with
+`GetPlayerData` (+0x28). Publishing happens from the row writer, at most
+every 5 s while the local cache does not show the value yet. Each slot must
+hold its `BzrNetLobby*` row address in `scripts/patches.json`, or the feature
+stays quiet.
+
+Live behaviour is UNVERIFIED: stock clients ignore unknown metadata keys
+(static analysis), but whether Rebellion's server relays them needs the
+two-client test: both peers on, both rows show `*`; one peer off, its row
+shows no mark; `openshim.log` shows `[LOBBY] OpenShim marker: player data sent`
+once and the lobby stays connected. Turn the default on only after that.
+
 ## Fail-closed guards
 
 `scripts/patches.json` `engine_addresses` gives each call and struct offset

@@ -3336,6 +3336,12 @@
       "identity": "buildSingleIAResource (__thiscall, one stack arg, ret 4): logs \"buildSingleIAResource for %s started/complete\", re-registers every Modable resource location through FUN_006679c0 -> FUN_00667ed0 (recursive std::tr2::sys walk) and then calls ResourceGroupManager::clearResourceGroup/initialiseResourceGroup(\"Modable\"). Called from FUN_0076e6c0. Skips everything when the requested mod set equals the last built set and this+0x8C is clear."
     },
     {
+      "name": "WorkshopMountSkipFlag",
+      "address": "0x00915568",
+      "kind": "data",
+      "identity": "int flag: every cWorkshop mount setter (0x0076A030..0x0076B350) and 0x00764980/0x007649C0 return early while it is non-zero; set to 1 only by 0x004344B0 when its run-mode argument is 2. Skirmish reads it before mounting a workshop strategy map."
+    },
+    {
       "name": "VehicleListSet",
       "address": "0x0076B7A0",
       "expected": "55 8B EC 6A FF 68 0B D8 85 00 64 A1 00 00 00 00"
@@ -4644,7 +4650,7 @@
       "name": "CommandMenuUnitBranchInput",
       "address": "0x00919875",
       "kind": "data",
-      "identity": "Input byte at +5 of the native command action block (HudFadeCommandInputs 0x00919870). ControlPanel::Render 0x004A08E0 takes its unit-command branch (writes +0x11A0 = 4) only while it is 0 and the selection is non-empty (FUN_004a08e0.c line 1313); with it set the unit-type branch at line 1500 runs instead. Also read by OverView 0x00587EF0 and Reticle::Simulate 0x005BA560. Meaning beyond that gate UNVERIFIED. Read only, by ProducerRallyPoints."
+      "identity": "Input byte at +5 of the native command action block (HudFadeCommandInputs 0x00919870). ControlPanel::Render 0x004A08E0 takes its unit-command branch (writes +0x11A0 = 4) only while it is 0 and the selection is non-empty (FUN_004a08e0.c line 1313); with it set the unit-type branch at line 1500 runs instead. Also read by OverView 0x00587EF0 (its click path tests it at 0x00588710 to pick SelectAdd over SelectOne, so it reads as the cmd_multi modifier, Ctrl by default) and Reticle::Simulate 0x005BA560. Meaning beyond those reads UNVERIFIED live. Read only, by ProducerRallyPoints and by RtsPersonOrders/RtsGunTowerOrders (satellite Ctrl+click add)."
     },
     {
       "name": "BuildScrapCost",
@@ -5569,6 +5575,18 @@
       "address": "0x005EC430",
       "expected": "55 8B EC 51 89 4D FC 8B 45 FC",
       "identity": "Tug::PostLoad, TugVtable slot 22"
+    },
+    {
+      "name": "TugGetCommandSlot",
+      "address": "0x0088903C",
+      "expected": "B0 D0 5E 00 80 BC 4D 00",
+      "identity": "TugVtable 0x00889008 slot 13 (+0x34), the GetCommand(GameObject* target) responder; holds Tug::GetCommand 0x005ED0B0 (bytes B0 D0 5E 00), slot 14 holds the shared CanCommand 0x004DBC80. TugPiloted ([Gameplay], #1308) writes its wrapper here. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-11."
+    },
+    {
+      "name": "TugGetCommand",
+      "address": "0x005ED0B0",
+      "expected": "55 8B EC 83 EC 14 89 4D F8 83 7D 08 00 75 07 33 C0",
+      "identity": "Tug::GetCommand(GameObject* target), thiscall ret 4 (c2 04 00 at 0x005ED1DE); TugVtable slot 13. Same control flow as the 1.5 symbol Tug::GetCommand 0x004B3148: class = [target+0x18] vtable slot 0 (ecx = target+0x18), sig [class+0x14], category [class+0x1C]; GetActiveMode 0x0046FC10 must be 1; CMD_PICKUP (7) when the tug cargo [this+0x300] is 0 and either category 2/5 with a portable target (vtable +0x28) or category 1/6 with no AI process ([target+0xFC] via 0x0045BDF0); otherwise CMD_FOLLOW (5) when FriendP 0x004DB510. TugPiloted calls it first and turns that CMD_FOLLOW into CMD_PICKUP for a piloted own-team craft. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), disassembled from the shipped image 2026-12-11."
     },
     {
       "name": "GameObjectHandleGetObj",
@@ -7347,6 +7365,36 @@
       "identity": "CNetGameLobby::IsOwner, __thiscall; GetLobbyOwner (+0x68) of this+0x28 (current lobby id, the add ecx,0x28 here) compared with GetMyID (+0x38). Called first by AssignTeam 0x007468F8"
     },
     {
+      "name": "BzrNetLobbySetPlayerData",
+      "address": "0x0074BF60",
+      "expected": "55 8B EC 83 EC 14 89 4D F4 8B 45 08 50 8D 4D FC",
+      "identity": "BZRNetLobby::SetPlayerData (vtable 0x89ADDC +0x1C), __thiscall(const LobbyId* = lobby+0x28, const std::string* key, const std::string* value), ret 0xC; updates the local member cache when the local user is a member, then sends SetPlayerData on the websocket (inline, bails when not connected). Lobby OpenShim markers publish their key through the live vtable slot only while it holds this address"
+    },
+    {
+      "name": "BzrNetLobbySetLobbyData",
+      "address": "0x0074C0C0",
+      "expected": "55 8B EC 83 EC 0C 89 4D F8 8B 45 08 50 8D 4D FC",
+      "identity": "BZRNetLobby::SetLobbyData (vtable 0x89ADDC +0x20), same signature as SetPlayerData; stock republishes gameSettings through it (FUN_0073D020). Lobby OpenShim markers call it only while IsOwner"
+    },
+    {
+      "name": "BzrNetLobbyGetPlayerData",
+      "address": "0x0074BE70",
+      "expected": "55 8B EC 83 EC 20 89 4D F0 8B 45 08 50 8D 4D EC",
+      "identity": "BZRNetLobby::GetPlayerData (vtable 0x89ADDC +0x28), __thiscall(const LobbyId*, const UserId* = cUser+0x08, const std::string* key), ret 0xC; returns const std::string* into the member cache (lobby map 0x0260B1C0) or the static empty string"
+    },
+    {
+      "name": "BzrNetLobbyGetLobbyData",
+      "address": "0x0074C020",
+      "expected": "55 8B EC 83 EC 18 89 4D F4 8B 45 08 50 8D 4D F0",
+      "identity": "BZRNetLobby::GetLobbyData (vtable 0x89ADDC +0x2C), __thiscall(const LobbyId*, const std::string* key), ret 8; returns const std::string* or the static empty string 0x008A1AD8"
+    },
+    {
+      "name": "BzrNetLobbyGetMyId",
+      "address": "0x0074B670",
+      "expected": "55 8B EC 51 89 4D FC 68 C8 B1 60 02 8B 4D 08 E8",
+      "identity": "BZRNetLobby::GetMyID (vtable 0x89ADDC +0x38), __thiscall(StableId* out), ret 4: copy-constructs the local user id from the global at the push operand (0x0260B1C8). IsOwner compares two such ids with no destructor call, so the global is passed directly as the local UserId*"
+    },
+    {
       "name": "StagingChatSend",
       "address": "0x00745FA0",
       "expected": "55 8B EC 6A FF 68 D0 B6 85 00 64 A1 00 00 00 00",
@@ -8343,6 +8391,24 @@
       "identity": "OverView (satellite) object-click path in FUN_00587EF0: push ecx ([[ebp-0x7C]+0x30], the object under the cursor), mov ecx,0x0091553F, `call 0x0045BBE0` at +0x6 = 0x00588574 (thiscall ret 4), then mov edx,[ebp-0x7C]; mov [edx+0x14],eax (the satellite command) and ControlPanel 0x004A7230(cmd, obj); the click then runs SelectOne 0x004A6CD0 / SelectAdd 0x004A6C70 when the command is CMD_SELECT (1). Same contract as PersonOrdersReticleGetCommandCall; RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to the same hook so satellite clicks select own persons and gun towers. The third caller 0x005DEC4C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
     },
     {
+      "name": "OverViewSelectRectCall",
+      "address": "0x00588887",
+      "expected": "83 EC 10 8B C4 8B 4D EC 89 08 8B 55 F0 89 50 04 8B 4D F4 89 48 08 8B 55 F8 89 50 0C B9 20 8E 97 00 E8 53 E2 F1 FF",
+      "identity": "OverView (satellite) drag-release path in FUN_00587EF0 (decompile lines 226-245): the mouse press anchors at OverView+0x18, FUN_005872E0 normalises the anchor/current screen points into a rectangle (left,top,right,bottom at [ebp-0x14]), FUN_00587360 requires its pixel area over 100, and the rectangle is copied by value with `mov ecx,0x00978E20` (the ControlPanel) and `call 0x004A6B00` at +0x21 = 0x005888A8 (thiscall ret 0x10, ControlPanel::SelectRect). Whole-image E8 scan 2026-12-10: this is the sole caller of 0x004A6B00. RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to run the stock SelectRect, then append own persons and gun towers the stock gates skipped. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
+    },
+    {
+      "name": "ControlPanelSelectRect",
+      "address": "0x004A6B00",
+      "expected": "55 8B EC 83 EC 38 A1 00 70 8E 00 33 C5 89 45 FC 89 4D E8 8B 4D E8 E8 35 02 00 00 E8 10 A9 FB FF",
+      "identity": "ControlPanel::SelectRect(int left, int top, int right, int bottom), thiscall ret 0x10 (0x004A6C6B): stores this at [ebp-0x18], SelectNone 0x004A6D50, local team from FUN_00461430 ([0x00917B00]), then walks the object list. Per object: [[obj+0x18] vtable +4]() == local team (0x004A6B7E), FUN_0045BBA0 [obj+0x178] teamSlot >= 0 or skip (test/jl at 0x004A6B8D/0x004A6B8F), CanCommand vtable +0x38, position via [obj+0x18] vtable +0xC, screen point from FUN_00497780(&pos, [0x00917594], 0) (call 0x004A6BD6; the camera global is the imm32 operand of `mov ecx,[0x00917594]` at +0xCB, after `6A 00`), inclusive point test FUN_0049F100(x, y, &rect) with &rect = &ebp+8, then SetSelected(1) and the handle appended at [this+0x1C+4*selectNum] with no capacity check. Sole caller is OverViewSelectRectCall. RtsPersonOrders/RtsGunTowerOrders call this as the stock half of a drag, then append the persons (teamSlot -1) and gun towers (ctor-record CanCommand) it skipped. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
+    },
+    {
+      "name": "SelectRectWorldToScreen",
+      "address": "0x00497780",
+      "expected": "55 8B EC 83 EC 18 A1 00 70 8E 00 33 C5 89 45 FC 8B 45 0C 83 C0 40 50 6A 01 8B 4D 08 51 8D 55 F0",
+      "identity": "World-to-screen projection called by ControlPanel::SelectRect at 0x004A6BD6 (and 19 other sites). Cdecl (const VECTOR_3D* pos at [ebp+8], camera at [ebp+0xC], float* outDepth at [ebp+0x10], null from SelectRect): transforms the point through the camera port at camera+0x40 (call 0x00820180), then x = trunc(camera[+8] * tx / w + camera[+0]) and y = trunc(camera[+0xC] * ty / w + camera[+4]), returned as an 8-byte point (x in eax, y in edx). The prologue pattern (stack cookie global wildcarded in the scan) matches this one function in the image (whole-image scan 2026-12-10). RtsPersonOrders/RtsGunTowerOrders call it with the same [0x00917594] current camera SelectRect uses, so the drag supplement's rect test matches the stock one bit for bit. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-10."
+    },
+    {
       "name": "TurretCraftGetCommandSlot",
       "address": "0x008893B4",
       "expected": "40 5A 43 00 80 BC 4D 00",
@@ -8757,6 +8823,246 @@
       "identity": "Lua registration table row { \"Formation\" (0x0087CF64), 0x005079B0 } on exact GOG Redux 2.2.301, in .rdata between { Recycle, 0x00507970 } at 0x00872368 and { 0x0087D02C, 0x00507A00 } at 0x00872378. The installer reads the row at patch time and requires the name string to read Formation and the function pointer to equal the byte-guarded stock binding before it rewrites the pointer at +4."
     },
     {
+      "name": "LuaGlobalRegistrationTable",
+      "address": "0x00871BC8",
+      "kind": "data",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua global registration table in .rdata: 247 { const char* name; lua_CFunction fn } rows ending in a null row at 0x00872380. Its only code reference is the push at 0x0050932E, passed to the register helper 0x004FF260. lua_api_guards.cpp requires row 0 to name RepeatAudioMessage, finds each guarded function by name and swaps the pointer at +4."
+    },
+    {
+      "name": "LuaToInteger",
+      "address": "0x0082D338",
+      "expected": "55 8B EC 83 EC 1C FF 75 0C FF 75 08 E8 5D F1 FF FF 59 59 83 78 08 03 74 10 8D 4D E4 51 50 E8 D3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_tointeger(L, index) cdecl; 0 for a value that is not a number. Read by the GetRecyclerHandle binding after lua_isnumber."
+    },
+    {
+      "name": "LuaPushNil",
+      "address": "0x0082CD45",
+      "expected": "55 8B EC 8B 4D 08 8B 41 08 83 60 08 00 83 41 08 10 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushnil(L) cdecl: writes type tag 0 at L->top and advances it by 16. The handle pusher 0x004FF770 calls it for handle 0."
+    },
+    {
+      "name": "LuaPushBoolean",
+      "address": "0x0082CBF5",
+      "expected": "55 8B EC 8B 55 08 33 C0 39 45 0C 0F 95 C0 8B 4A 08 89 01 C7 41 08 01 00 00 00 83 42 08 10 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushboolean(L, b) cdecl: stores b != 0 with type tag 1. Called by the HasCargo and IsIn bindings for their result."
+    },
+    {
+      "name": "LuaPushLString",
+      "address": "0x0082CD08",
+      "expected": "55 8B EC 56 57 8B 7D 08 8B 4F 10 8B 41 44 3B 41 40 72 07 57 E8 01 35 00 00 59 FF 75 10 8B 77 08 FF 75 0C 57 E8 C3 3C 00 00 83",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pushlstring(L, s, len) cdecl: runs the GC check, interns the string and pushes it. Target of the three calls the bounded string fix rewrites (GetBase, GetPilotClass, GetWeaponClass)."
+    },
+    {
+      "name": "LuaReplace",
+      "address": "0x0082CFD8",
+      "expected": "55 8B EC 53 BB EF D8 FF FF 56 8B 75 08 39 5D 0C 75 15 8B 46 14 3B 46 28 75 0D 68 70 EB 86 00 56",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_replace(L, index) cdecl: special-cases LUA_ENVIRONINDEX (-10001 = 0xFFFFD8EF), then copies the top value to index and pops it."
+    },
+    {
+      "name": "LuaOpenODFExtensionBound",
+      "address": "0x005063B1",
+      "expected": "8B 55 D8 2B 55 C0 89 55 BC B8 10 00 00 00 2B 45 BC 50 68 18 84 87 00 8D 4D E0 51 FF 15 2C 95 86 00 83 C4 0C",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). OpenODF binding 0x00506310: strncat(buffer, \".odf\", 16 - strlen(buffer)) on a 16-byte stack buffer. strncat adds a terminator after n characters, so a name of 12 or more characters writes one byte past the buffer onto the stack cookie. `mov eax,10h` at +9 becomes 0Fh."
+    },
+    {
+      "name": "ObjectiveUpdateNameCompare",
+      "address": "0x004F3D75",
+      "expected": "89 55 F8 6A 10 8B 45 08 50 8B 4D F8 51 FF 15 C8 94 86 00 83 C4 0C 85 C0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Objective list update 0x004F3D40: compares 16 characters (`push 10h` at +3) of the stored name, which Add cuts to 15 plus a terminator. Becomes 0Fh."
+    },
+    {
+      "name": "ObjectiveRemoveNameCompare",
+      "address": "0x004F3EA5",
+      "expected": "89 55 F4 6A 10 8B 45 08 50 8B 4D F4 51 FF 15 C8 94 86 00 83 C4 0C 85 C0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Objective list remove 0x004F3E70: same 16-character compare as the update (`push 10h` at +3). Becomes 0Fh."
+    },
+    {
+      "name": "LuaPackValue",
+      "address": "0x00505EA0",
+      "expected": "55 8B EC 83 EC 08 83 7D 14 00 7D 16 8B 45 10 50 E8 41 6A 32 00 83 C4 04 8B 4D 14 8D 54 01 01 89 55 14 8B 45 08 8B 08 83",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua Send value packer, cdecl bool(char** cursor, char* end, lua_State*, int index): writes type << 5, then the payload. Types without a case return true with only the tag written."
+    },
+    {
+      "name": "LuaPackTableKeyCall",
+      "address": "0x00505AE7",
+      "expected": "E8 B4 03 00 00 83 C4 10 0F B6 C8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for a table key (index -2) inside the table packer 0x00505A10."
+    },
+    {
+      "name": "LuaPackTableValueCall",
+      "address": "0x00505B04",
+      "expected": "E8 97 03 00 00 83 C4 10 0F B6 D0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for a table value (index -1) inside the table packer 0x00505A10."
+    },
+    {
+      "name": "LuaSendPackValueCall",
+      "address": "0x00506202",
+      "expected": "E8 99 FC FF FF 83 C4 10 0F B6",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the value packer 0x00505EA0 for each argument from 3 up inside the Send binding 0x005060F0."
+    },
+    {
+      "name": "CockpitTimerStartUp",
+      "address": "0x004FF080",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 05 04 26 8A 00 F3 0F 11 40 18 8B 4D FC 8B 55 08 89 51 1C 8B 45 FC 8B 4D 0C 89 48 20 8B 55",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). CockpitTimer start counting up, __thiscall(timer, start, warn, alert), ret 0Ch: rate +1.0 at +18h, value +1Ch, limits +20h/+24h, running flag +29h. Called by the Lua StartCockpitTimerUp path 0x004FF120 and the two match clocks."
+    },
+    {
+      "name": "LuaMissionScriptSetup",
+      "address": "0x005090A0",
+      "expected": "55 8B EC 83 EC 50 A1 00 70 8E 00 33 C5 89 45 FC 56 57 89 4D E8 33 C0 89",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). LuaMission script setup, thiscall(LuaMission*) with no stack arguments. Creates the script state when the map has a .lua file and returns early when it has none."
+    },
+    {
+      "name": "LuaMissionScriptSetupCall",
+      "address": "0x00508EBD",
+      "expected": "E8 DE 01 00 00 E8 29 CB 25 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). The only call to 0x005090A0, in the LuaMission constructor 0x00508E50, which the multiplayer missions also run. Reached once per mission, with or without a script."
+    },
+    {
+      "name": "AudioMessagePlay",
+      "address": "0x00437D30",
+      "expected": "55 8B EC 8B 45 08 50 68 1C 40 87 00 E8 2F ED 39 00 83 C4 08 8B 4D 08 51",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). AudioMessage, cdecl(const char* name), returns the message id. Queues the name pointer without copying it; the audio update 0x00438550 reads it later."
+    },
+    {
+      "name": "LuaAudioMessageCall",
+      "address": "0x004FF8AB",
+      "expected": "E8 80 84 F3 FF 83 C4 04 50",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00437D30 in the AudioMessage Lua binding 0x004FF890, with the pointer lua_tolstring returned. The native missions pass string literals."
+    },
+    {
+      "name": "AiProcessAttachEnemyName",
+      "address": "0x004614C6",
+      "expected": "8B 4D F8 81 C1 A4 00 00 00 89 4D F0 8B 55 F0 52 E8 55 5D 17 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). In AiProcess::Attach(mission, object) 0x00461440: takes class+0xA4 (aiName2) as the AI name for an object on neither team 0 nor the local player's. [ebp-8] is the class, [ebp-10h] the name passed to the lookup."
+    },
+    {
+      "name": "LuaPCall",
+      "address": "0x0082CB8C",
+      "expected": "55 8B EC 51 51 83 7D 14 00 57 8B 7D 08 75 04 33 D2 EB 10 FF 75 14 57 E8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_pcall(L, nargs, nresults, errfunc), cdecl."
+    },
+    {
+      "name": "LuaDeleteObjectPCallCall",
+      "address": "0x0050AEC1",
+      "expected": "E8 C6 1C 32 00 83 C4 10",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_pcall in the Lua mission DeleteObject dispatch 0x0050AE40, with the object's handle on top of the stack."
+    },
+    {
+      "name": "NetPlayerDeletingDtor",
+      "address": "0x005715A0",
+      "expected": "55 8B EC 51 89 4D FC 8B 4D FC E8 41 46 00 00 8B 45 08 83 E0 01 74 0D 8B 4D FC",
+      "identity": "NetPlayer scalar deleting destructor on exact GOG Redux 2.2.301, __thiscall(NetPlayer* this, int flags), ret 4, returns this: calls the destructor 0x00575BF0, then operator delete ([0x00869424]) when flags & 1. Every NetPlayer removal goes through one of its six call sites; lua_api_guards.cpp redirects the four kick sites (LuaKickDeletePlayer*Call) through a wrapper that fires DeletePlayer first, as the leave path at 0x00576797 already does."
+    },
+    {
+      "name": "LuaKickDeletePlayerHostCall",
+      "address": "0x00573041",
+      "expected": "E8 5A E5 FF FF 89 45 D8 EB 07",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the host kick FUN_00572f50, not-self branch: push 1; mov ecx,[ebp-0x1C] (the kicked player's NetPlayer); call. Stock deletes the player with no DeletePlayer event; a later lobby left callback finds no NetPlayer and does nothing."
+    },
+    {
+      "name": "LuaKickDeletePlayerAutoHostCall",
+      "address": "0x00576B55",
+      "expected": "E8 46 AA FF FF 89 45 D8 EB 07",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) at the end of the host auto-kick FUN_00576a70 (message 0x5341 broadcast just before): push 1; mov ecx,[ebp-0x1C]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
+      "name": "LuaKickDeletePlayerMessageCall",
+      "address": "0x005713EC",
+      "expected": "E8 AF 01 00 00 89 85 E8 FD FF FF EB 0A C7",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the network message handler FUN_00570500 for the host kick message 0x534B on the other machines: push 1; mov ecx,[ebp-0x1F0]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
+      "name": "LuaKickDeletePlayerAutoMessageCall",
+      "address": "0x005714D7",
+      "expected": "E8 C4 00 00 00 89 85 D8 FD FF FF EB 0A C7",
+      "identity": "Call to the NetPlayer scalar deleting destructor (0x005715A0) in the network message handler FUN_00570500 for the host auto-kick message 0x5341 on the other machines: push 1; mov ecx,[ebp-0x1F4]; call. Stock deletes the player with no DeletePlayer event."
+    },
+    {
+      "name": "GameObjectHandleGetObjRaw",
+      "address": "0x004DA060",
+      "expected": "55 8B EC 83 EC 08 83 7D 08 00 75 04 33 C0 EB 39 8B 45 08 89 45 FC 8B 4D",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Handle to GameObject*, cdecl, 0 when stale. 0x00462630 calls it and then refuses an object whose OBJ flags have 0x200 (destroyed)."
+    },
+    {
+      "name": "LuaMissionReceive",
+      "address": "0x0050B310",
+      "expected": "55 8B EC 83 EC 14 89 4D FC C7 45 EC 00 00 00 00 8B 45 FC 83 78 04 00 75",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Lua mission Receive dispatch, __thiscall(net, uint16 from, const uint8* message, uint32 length), ret 0x10. Virtual. message[0] is '#', message[1] the type character, values follow; length covers all of it. Unpacks until the cursor reaches the end, then lua_pcall."
+    },
+    {
+      "name": "LuaUnpackValue",
+      "address": "0x00506010",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 8B 08 0F B6 11 C1 FA 05 89 55 F8 8B 45 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Reads one packed Lua Send value, cdecl(char** cursor, lua_State*), and pushes it. Pushes nothing for a function, an unknown userdata subtype or an unknown number size, and never grows the Lua stack."
+    },
+    {
+      "name": "LuaUnpackTableKeyCall",
+      "address": "0x00505BB5",
+      "expected": "E8 56 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table key in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaUnpackTableValueCall",
+      "address": "0x00505BC5",
+      "expected": "E8 46 04 00 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for a table value in the table unpacker 0x00505B50."
+    },
+    {
+      "name": "LuaReceiveUnpackCall",
+      "address": "0x0050B3C2",
+      "expected": "E8 49 AC FF FF 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to 0x00506010 for each top-level value in the mission Receive dispatch 0x0050B310, before its lua_pcall."
+    },
+    {
+      "name": "LuaUnpackTableRawSetCall",
+      "address": "0x00505BD3",
+      "expected": "E8 FC 72 32 00 83 C4 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to lua_rawset(L, -3) with the unpacked key and value in 0x00505B50. Runs outside any pcall; a handle key whose object is missing here is nil, which rawset rejects with an error."
+    },
+    {
+      "name": "LuaRawSet",
+      "address": "0x0082CED4",
+      "expected": "55 8B EC 53 56 57 FF 75 0C 8B 7D 08 57 E8 C0 F5 FF FF 8B 77 08 8B D8 8D",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_rawset(L, index), cdecl."
+    },
+    {
+      "name": "LuaCheckStack",
+      "address": "0x0082C5BE",
+      "expected": "55 8B EC 8B 4D 0C BA 40 1F 00 00 56 57 33 FF 47 3B CA 7F 42 8B 75 08 8B",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_checkstack(L, extra), cdecl; limit 8000 slots."
+    },
+    {
+      "name": "LuaGetTop",
+      "address": "0x0082C8F6",
+      "expected": "55 8B EC 8B 4D 08 8B 41 08 2B 41 0C C1 F8 04 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_gettop(L), cdecl."
+    },
+    {
+      "name": "LuaSetTop",
+      "address": "0x0082D226",
+      "expected": "55 8B EC 8B 4D 0C 85 C9 78 27 8B 55 08 C1 E1 04 EB 0B 8B 42 08 83 60 08",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_settop(L, index), cdecl."
+    },
+    {
+      "name": "AipNameCopy",
+      "address": "0x005CB3B3",
+      "expected": "8B 45 E8 8A 08 88 4D FF 8B 55 EC 8A 45 FF 88 02 8B 4D E8 83 C1 01 89 4D E8 8B 55 EC 83 C2 01 89 55 EC 80 7D FF 00 75 D8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). SetAIP 0x005CB2D0: inline strcpy of the plan name (source at ebp-18h, destination at ebp-14h) into a new list entry of 16 name bytes and the plan pointer. Only its own loop branches here, and eax, ecx and edx are reloaded after it. Replaced by a copy of at most 15 characters."
+    },
+    {
+      "name": "MultSTMissionClockCall",
+      "address": "0x0056F43C",
+      "expected": "E8 3F FC F8 FF 8B 45 E0",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the cockpit timer count-up start 0x004FF080 in the MultSTMission update 0x0056F3A0 (vtable slot 13, after it runs the LuaMission update 0x0050AA10): once a second while the timer is shown, restarts it at game time / 1000."
+    },
+    {
+      "name": "MultDMEventClockCall",
+      "address": "0x0056BD65",
+      "expected": "E8 16 33 F9 FF 8B 45 D8",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). Call to the cockpit timer count-up start 0x004FF080 in the MultDMEvent update 0x0056BCD0 (vtable slot 7): the same once-a-second match clock."
+    },
+    {
       "name": "LuaGetIndependenceBinding",
       "address": "0x005041F0",
       "expected": "55 8B EC 51 6A 01 8B 45 08 50 E8 51 B5 FF FF 83 C4 08 89 45 FC 8B 4D FC 51 E8 52 74 0C 00 83 C4 04 50 8B 55 08 52 E8 AF 8A 32 00 83 C4 08",
@@ -9108,6 +9414,42 @@
       "address": "0x0045BE30",
       "expected": "55 8B EC 51 89 4D FC 6A 01 8B 45 0C 50 51 F3 0F",
       "identity": "FailMission, thiscall(AiMission*, float time, const char* des), ret 8: same body as SucceedMission 0x0045BE60 with failed=1 (the 6A 01), into AiMission::End 0x0045DAF0. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-07. skirmish.cpp (issue #1227, reverse_engineering/notes/skirmish_phase0_re_20261207.md)."
+    },
+    {
+      "name": "SkirmishAddObjective",
+      "address": "0x004F6AB0",
+      "expected": "55 8B EC 8B 45 14 50 51 F3 0F 10 45 10 F3 0F 11 04 24 8B 4D 0C 51 8B 55 08 52 B9 98 79 9B 00 E8",
+      "identity": "AddObjective wrapper, cdecl(const char* name, uint32 color, float duration, const char* text): mov ecx, 0x009B7998 (the objective list, the B9 98 79 9B 00 in the guard) and calls ObjectiveListAdd 0x004F39B0 (row ObjectiveListAdd, which objective_cap_guard.cpp detours). Lua AddObjective 0x00503A40 calls it with the text argument. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-09. skirmish.cpp adds the skirmish objective once per fresh skirmish."
+    },
+    {
+      "name": "SkirmishLossIsNetCall",
+      "address": "0x0045BFD1",
+      "expected": "E8 9A 6A 11 00 85 C0 75 50",
+      "identity": "CALL 0x00572A70 (IsNetGame) in the mission tick 0x0045BF90, right after the mission vtable +0x30/+0x34 calls; when it returns 0 the tick fails the mission once the user object has no process (+0xFC). The guard covers the call and the test/jnz after it. skirmish.cpp redirects this call for offline respawn."
+    },
+    {
+      "name": "SkirmishCameraPop",
+      "address": "0x0061A080",
+      "expected": "55 8B EC 56 57 83 3D 14 AD 8E 00 08",
+      "identity": "Camera stack pop, int cdecl(): MultSTMission::Respawn 0x0056F180 loops on it until it returns 0."
+    },
+    {
+      "name": "SkirmishEnableInputs",
+      "address": "0x006217A0",
+      "expected": "55 8B EC E8 28 5B E9 FF C7 05 6C AD 8E 00 01",
+      "identity": "EnableInputs, void cdecl(): called by MultSTMission::Respawn after the camera pops."
+    },
+    {
+      "name": "SkirmishSetView",
+      "address": "0x0061D120",
+      "expected": "55 8B EC 51 83 3D D8 AA 8E 00 05 75 05",
+      "identity": "Set_View, cdecl(view, int): MultSTMission::Respawn passes the new user's +0x18 interface vtable +0x2C(1) result and 1."
+    },
+    {
+      "name": "SkirmishAlly",
+      "address": "0x005C9470",
+      "expected": "55 8B EC 83 EC 08 8B 45 08 50 E8 41 77 01 00 83 C4 04 89 45 FC",
+      "identity": "Ally, void cdecl(int teamA, int teamB): what the Lua Ally handler 0x00501CF0 calls. Sets bit (1<<b) in team a's ally mask (Team+0x17C) and (1<<a) in team b's (GetTeam 0x005E0BC0 inside), then one direction of the radar relation table. The masks drive unit AI enemy checks and HUD colours and are saved per team (dwAllies). skirmish.cpp calls it both ways after the mission file has loaded."
     },
     {
       "name": "SkirmishSetAiControl",
