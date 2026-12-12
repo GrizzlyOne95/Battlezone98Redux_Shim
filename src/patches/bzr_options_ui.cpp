@@ -6882,6 +6882,22 @@ namespace BZROpenShim
         return g_InputBindingUiPopulateHookInstalled && g_InputBindingUiKeyReleasedHookInstalled;
     }
 
+    bool IsInputBindingCaptureActive()
+    {
+        return !g_InputBindingUiPendingCommand.empty();
+    }
+
+    std::wstring ActiveInputMapPathForController()
+    {
+        // The Options scaffold fills the folder on first use; the controller
+        // can enter a mission before Options was ever opened.
+        if (g_InputBindingInstallDirectory.empty())
+            g_InputBindingInstallDirectory = ResolveInputBindingInstallDirectory();
+        if (g_InputBindingInstallDirectory.empty() && Hooks::Bz2ActiveInputMapPath().empty())
+            return {};
+        return ActiveInputMapPath().wstring();
+    }
+
     bool ReloadInputMapTablesLive()
     {
         return TryLiveReloadInputMapTables();

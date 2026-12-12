@@ -356,6 +356,20 @@ namespace BZROpenShim::UiController
         outY = slider.CenterY();
     }
 
+    // While Options -> Controls waits for a key to bind, the pad must not
+    // post one: LB/RB/Start become PageUp/PageDown/Enter and would be stored
+    // as the binding. Only B passes; it posts Escape, which cancels the
+    // capture. Triggers (fast scroll) are cleared with the other buttons;
+    // the sticks still move the cursor and scroll, which posts no key.
+    inline GamepadSnapshot FilterPadDuringCapture(const GamepadSnapshot& pad) noexcept
+    {
+        GamepadSnapshot filtered = pad;
+        filtered.buttons = static_cast<uint16_t>(pad.buttons & kBtnB);
+        filtered.leftTrigger = 0;
+        filtered.rightTrigger = 0;
+        return filtered;
+    }
+
     class ButtonRepeater
     {
     public:

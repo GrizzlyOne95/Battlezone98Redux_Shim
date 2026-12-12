@@ -41,6 +41,7 @@
 
 #include "ui_controller.h"
 #include "mission_controller_policy.h"
+#include "mission_key_map_policy.h"
 #include "ui_controller_policy.h"
 
 #include "autosave_notice.h"
@@ -57,9 +58,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace BZROpenShim
@@ -116,6 +119,7 @@ namespace BZROpenShim
         UiController::Processor g_Processor{};
         MissionController::Config g_MissionConfig{};
         MissionController::Processor g_MissionProcessor{};
+        bool g_BindingCaptureWasActive = false;
         // What SendInput has actually sent for the mission processor, so
         // each frame only emits the diff (downs for newly held keys,
         // ups the moment a key/mouse button is desired released).
@@ -540,25 +544,92 @@ namespace BZROpenShim
             WORD scancode;
             bool extended;
         };
-        constexpr MissionKeyBinding kMissionKeys[] = {
-            { MissionController::kKeyThrottleUp,    0x10, false }, // Q
-            { MissionController::kKeyThrottleDown,  0x1F, false }, // S
-            { MissionController::kKeyTurbo,         0x11, false }, // W
-            { MissionController::kKeyStrafeLeft,    0x1E, false }, // A
-            { MissionController::kKeyStrafeRight,   0x20, false }, // D
-            { MissionController::kKeyJump,          0x12, false }, // E
-            { MissionController::kKeyDeploy,        0x25, false }, // K
-            { MissionController::kKeyLink,          0x26, false }, // L
-            { MissionController::kKeyCloak,         0x22, false }, // G
-            { MissionController::kKeyCenter,        0x2E, false }, // C
-            { MissionController::kKeyFrontalTarget, 0x14, false }, // T
-            { MissionController::kKeyBeacon,        0x19, false }, // P
-            { MissionController::kKeyZoomIn,        0x4E, false }, // GreyPlus (numpad +, not an E0 key)
-            { MissionController::kKeyZoomOut,       0x4A, false }, // GreyMinus (numpad -, not an E0 key)
-            { MissionController::kKeyZoomReset,     0x52, true },  // GreyInsert
-            { MissionController::kKeyTrackYawLeft,  0x4B, true },  // GreyLeft
-            { MissionController::kKeyTrackYawRight, 0x4D, true },  // GreyRight
-        };
+        // One row per MissionController::kMissionKeyDefs entry. Starts on the
+        // stock defaults; ResolveMissionKeyBindings() re-reads the live key
+        // map on each mission entry, while nothing is held, so a key is always
+        // released with the scancode it was pressed with. scancode 0 means the
+        // action is bound to something one key cannot replay: nothing is sent.
+        MissionKeyBinding g_MissionKeys[MissionController::kMissionKeyDefs.size()] = {};
+        bool g_MissionKeysInitialized = false;
+
+        void SetMissionKeysToDefaults()
+        {
+            for (size_t i = 0; i < MissionController::kMissionKeyDefs.size(); ++i)
+            {
+                const auto& def = MissionController::kMissionKeyDefs[i];
+                g_MissionKeys[i] = { def.bit, def.defaultKey.scancode, def.defaultKey.extended };
+            }
+            g_MissionKeysInitialized = true;
+        }
+
+        bool ReadSmallTextFile(const std::wstring& path, std::string& out)
+        {
+            out.clear();
+            if (path.empty())
+                return false;
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return false;
+            LARGE_INTEGER size{};
+            bool ok = GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= (1 << 20);
+            if (ok)
+            {
+                out.resize(static_cast<size_t>(size.QuadPart));
+                DWORD read = 0;
+                ok = ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &read, nullptr) &&
+                     read == out.size();
+            }
+            CloseHandle(file);
+            if (!ok)
+                out.clear();
+            return ok;
+        }
+
+        void ResolveMissionKeyBindings()
+        {
+            std::string text;
+            const std::wstring path = ActiveInputMapPathForController();
+            const bool readable = ReadSmallTextFile(path, text);
+            const std::string_view view(text);
+            const auto resolved = MissionController::ResolveMissionKeys(readable ? &view : nullptr);
+
+            std::string summary;
+            int fromMap = 0;
+            int unbound = 0;
+            for (size_t i = 0; i < resolved.size(); ++i)
+            {
+                const auto& r = resolved[i];
+                g_MissionKeys[i] = { r.bit, r.key.scancode, r.key.extended };
+                if (r.source == MissionController::KeySource::InputMap)
+                    ++fromMap;
+                if (r.source == MissionController::KeySource::Unbound)
+                {
+                    ++unbound;
+                    if (!summary.empty())
+                        summary += ", ";
+                    summary += MissionController::kMissionKeyDefs[i].command;
+                    summary += "=";
+                    summary += r.keyName.empty() ? "(chord/mouse)" : r.keyName;
+                }
+            }
+            g_MissionKeysInitialized = true;
+
+            // Mission entry repeats after every pause menu: log only changes.
+            char line[512] = {};
+            std::snprintf(line, sizeof(line),
+                          "[UiController] mission keys: %d from %s, %d stock default, %d unbound%s%s",
+                          fromMap, readable ? "the live key map" : "(no readable key map)",
+                          static_cast<int>(resolved.size()) - fromMap - unbound, unbound,
+                          unbound ? ": " : "", summary.c_str());
+            static std::string s_LastLine;
+            if (s_LastLine != line)
+            {
+                s_LastLine = line;
+                LogShimA(LogLevel::Info, kComponent, "%s", line);
+            }
+        }
+
         constexpr WORD kScancodeEscape = 0x01;
 
         // Returns true only when the OS accepted the input. Held-state
@@ -566,6 +637,10 @@ namespace BZROpenShim
         // is retried next frame instead of leaving the game stuck.
         bool SendScancodeKey(WORD scancode, bool extended, bool down)
         {
+            // An unbound action (scancode 0) sends nothing; reporting success
+            // keeps the held-state bookkeeping consistent.
+            if (scancode == 0)
+                return true;
             INPUT input{};
             input.type = INPUT_KEYBOARD;
             input.ki.wScan = scancode;
@@ -599,7 +674,7 @@ namespace BZROpenShim
         {
             if (!g_TapPending)
                 return;
-            for (const MissionKeyBinding& binding : kMissionKeys)
+            for (const MissionKeyBinding& binding : g_MissionKeys)
             {
                 if (g_PendingTapKeys & binding.bit)
                     SendScancodeKey(binding.scancode, binding.extended, false);
@@ -623,7 +698,7 @@ namespace BZROpenShim
                 FlushPendingTaps();
 
             bool anyTapDown = false;
-            for (const MissionKeyBinding& binding : kMissionKeys)
+            for (const MissionKeyBinding& binding : g_MissionKeys)
             {
                 if ((out.tapKeys & binding.bit) && SendScancodeKey(binding.scancode, binding.extended, true))
                 {
@@ -653,7 +728,7 @@ namespace BZROpenShim
             const uint32_t newlyHeld = out.heldKeys & ~g_MissionSentKeys;
             const uint32_t released = g_MissionSentKeys & ~out.heldKeys;
             uint32_t nextSent = g_MissionSentKeys;
-            for (const MissionKeyBinding& binding : kMissionKeys)
+            for (const MissionKeyBinding& binding : g_MissionKeys)
             {
                 if ((newlyHeld & binding.bit) && SendScancodeKey(binding.scancode, binding.extended, true))
                     nextSent |= binding.bit;
@@ -887,7 +962,15 @@ namespace BZROpenShim
                 // not re-fire, and the UI processor (reset above) must not
                 // see a held button as fresh when UI context returns.
                 if (!g_MissionContextWasActive)
+                {
                     g_MissionProcessor.SeedPrevButtons(pad.buttons);
+                    // Nothing is held on entry (leaving the mission released
+                    // it all), so the key table can change here.
+                    if (g_MissionSentKeys == 0 && !g_TapPending)
+                        ResolveMissionKeyBindings();
+                    else if (!g_MissionKeysInitialized)
+                        SetMissionKeysToDefaults();
+                }
                 g_Processor.SeedPrevButtons(pad.buttons);
                 g_MissionContextWasActive = true;
                 g_UiContextWasActive = false;
@@ -937,6 +1020,20 @@ namespace BZROpenShim
 
             UiController::GamepadSnapshot pad{};
             PollGamepad(pad, nowMs);
+
+            // Key binding capture: hold every pad key back except B (Escape
+            // cancels the capture), before the edge detectors see the pad.
+            const bool bindingCapture = IsInputBindingCaptureActive();
+            if (bindingCapture)
+                pad = UiController::FilterPadDuringCapture(pad);
+            if (bindingCapture != g_BindingCaptureWasActive)
+            {
+                g_BindingCaptureWasActive = bindingCapture;
+                LogShimA(LogLevel::Info, kComponent,
+                         bindingCapture
+                             ? "[UiController] key binding capture: pad keys held back except B (cancel)"
+                             : "[UiController] key binding capture ended: pad keys restored");
+            }
 
             // On UI entry, buttons held since the mission (e.g. Start used
             // to open pause) must not re-fire; keep the mission processor's

@@ -205,10 +205,60 @@ namespace
         SliderStepPoint(widgets[2], sx, Direction::Left, sx, sy);
         Check(Near(sx, 743.75f), "slider left step reverses");
     }
+
+    void TestFilterPadDuringCapture()
+    {
+        using namespace BZROpenShim::UiController;
+        GamepadSnapshot pad{};
+        pad.connected = true;
+        pad.buttons = static_cast<uint16_t>(kBtnLeftShoulder | kBtnRightShoulder | kBtnStart |
+                                            kBtnA | kBtnX | kBtnY | kBtnBack | kBtnDpadDown | kBtnB);
+        pad.leftTrigger = 255;
+        pad.rightTrigger = 255;
+        pad.leftX = 12000;
+        pad.rightY = -9000;
+        const GamepadSnapshot filtered = FilterPadDuringCapture(pad);
+        Check(filtered.buttons == kBtnB, "capture keeps only B of the buttons");
+        Check(filtered.leftTrigger == 0 && filtered.rightTrigger == 0, "capture clears both triggers");
+        Check(filtered.connected && filtered.leftX == 12000 && filtered.rightY == -9000,
+              "capture leaves the sticks and the connection alone");
+
+        GamepadSnapshot noB = pad;
+        noB.buttons = static_cast<uint16_t>(kBtnRightShoulder | kBtnStart);
+        Check(FilterPadDuringCapture(noB).buttons == 0, "capture without B passes no button");
+
+        // Through the processor: RB, LB and Start post nothing during capture,
+        // B still posts Escape (the cancel).
+        Config cfg{};
+        cfg.enabled = true;
+        Processor proc{};
+        FrameOutput out{};
+        GamepadSnapshot shoulders{};
+        shoulders.connected = true;
+        shoulders.buttons = static_cast<uint16_t>(kBtnLeftShoulder | kBtnRightShoulder | kBtnStart);
+        proc.Step(FilterPadDuringCapture(shoulders), cfg, 0.016f, 1280, 720, out);
+        Check(!out.pagePrevPressed && !out.pageNextPressed && !out.enterPressed,
+              "LB/RB/Start post no PageUp/PageDown/Enter during capture");
+        GamepadSnapshot cancel = shoulders;
+        cancel.buttons = static_cast<uint16_t>(cancel.buttons | kBtnB);
+        proc.Step(FilterPadDuringCapture(cancel), cfg, 0.016f, 1280, 720, out);
+        Check(out.escapePressed && !out.pageNextPressed, "B still posts Escape during capture");
+
+        // A held when capture starts is released (no stuck synthetic click).
+        Processor clicker{};
+        GamepadSnapshot a{};
+        a.connected = true;
+        a.buttons = kBtnA;
+        clicker.Step(a, cfg, 0.016f, 1280, 720, out);
+        Check(out.leftMouseDown && clicker.IsLeftMouseHeld(), "A press before capture clicks");
+        clicker.Step(FilterPadDuringCapture(a), cfg, 0.016f, 1280, 720, out);
+        Check(out.leftMouseUp && !clicker.IsLeftMouseHeld(), "capture start releases the held A click");
+    }
 }
 
 int main()
 {
+    TestFilterPadDuringCapture();
     TestDeadzoneAndCursorDelta();
     TestSpatialNeighborNavigation();
     TestButtonsRepeatScrollAndReset();

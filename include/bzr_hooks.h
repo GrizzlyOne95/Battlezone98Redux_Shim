@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include "bzr_string.h"
 
 namespace BZROpenShim
@@ -54,6 +55,14 @@ namespace BZROpenShim
     // or REL32 hook replaces a stock call it cannot forward.
     const char* FindUnboundEngineHelperForPatch(const char* patchName);
     bool AreInputBindingUiHooksInstalled();
+    // True while Options -> Controls waits for the next key to bind. The UI
+    // controller holds its own keys back then (#1229), so LB/RB/Start cannot
+    // be captured as PageUp/PageDown/Enter bindings.
+    bool IsInputBindingCaptureActive();
+    // The key map the engine reads now: input.map, or input_bz2.map under
+    // [Gameplay] Bz2ControlScheme. Read by the in-mission controller (#1229)
+    // to follow the player's rebinds. Empty when the folder is unknown.
+    std::wstring ActiveInputMapPathForController();
     // Re-runs the stock ReadMappingTable so the active key map takes effect
     // now. False when the reload is unavailable or faulted.
     bool ReloadInputMapTablesLive();

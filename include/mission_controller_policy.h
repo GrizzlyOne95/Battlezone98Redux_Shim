@@ -2,10 +2,11 @@
 
 // Pure, engine-independent in-mission gamepad policy (#1229 phase 2).
 // Maps an XInput snapshot to the *desired* held-key/mouse state for the
-// stock default binds (input.map): the runtime diffs this state into
-// SendInput scancodes and relative mouse moves, because Redux reads
-// in-mission keys through DirectInput/OIS, which window messages do not
-// reach. Defaults assumed (rebinds are not read in v1):
+// actions below: the runtime diffs this state into SendInput scancodes and
+// relative mouse moves, because Redux reads in-mission keys through
+// DirectInput/OIS, which window messages do not reach. The runtime looks up
+// each action's key in the live input.map (mission_key_map_policy.h), so
+// rebinds are followed; the stock defaults are:
 //   Q/S throttle, W turbo, A/D strafe, E jump, K deploy, L link weapons,
 //   G cloak, C center view, T frontal target, P drop beacon,
 //   grey +/- zoom, grey Left/Right track yaw, LMB fire, RMB weapon cycle,
