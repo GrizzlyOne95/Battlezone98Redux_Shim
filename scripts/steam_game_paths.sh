@@ -24,11 +24,18 @@ _bzr_add_game_path() {
     [[ -d "$candidate" ]] || return 0
     _bzr_game_exe_present "$candidate" || return 0
 
-    local existing
-    for existing in "${BZR_GAME_PATHS[@]:-}"; do
-        [[ "$existing" == "$candidate" ]] && return 0
+    # SteamOS and most distros keep ~/.steam/steam and ~/.steam/root as links
+    # to ~/.local/share/Steam, so one install is reachable by several spellings.
+    # Compare the resolved folders, keep the first spelling seen: installing
+    # the same folder twice in one second overwrites the first run's .bak-<stamp>
+    # copy of the previous DLL with the DLL that run just deployed.
+    local resolved existing
+    resolved="$(cd -P -- "$candidate" 2>/dev/null && pwd -P)" || resolved="$candidate"
+    for existing in "${BZR_GAME_PATHS_RESOLVED[@]:-}"; do
+        [[ "$existing" == "$resolved" ]] && return 0
     done
     BZR_GAME_PATHS+=("$candidate")
+    BZR_GAME_PATHS_RESOLVED+=("$resolved")
 }
 
 _bzr_add_library_root() {
@@ -62,6 +69,7 @@ _bzr_add_steam_root() {
 
 detect_bzr_game_paths() {
     BZR_GAME_PATHS=()
+    BZR_GAME_PATHS_RESOLVED=()
 
     local candidates=(
         "$HOME/.local/share/Steam/steamapps/common/$BZR_GAME_NAME"

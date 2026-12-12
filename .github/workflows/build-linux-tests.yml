@@ -43,3 +43,6 @@ jobs:
 
       - name: Test the Linux uninstaller against a fixture install
         run: bash tests/uninstall_linux_tests.sh
+
+      - name: Test the Linux installer against a Steam Deck fixture layout
+        run: bash tests/install_linux_tests.sh
