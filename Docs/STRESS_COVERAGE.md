@@ -66,6 +66,8 @@ Key = first cell of the row up to its first ` (`.
 | Walker free-turning head | none:needs the player in a walker; plan has no input |
 | Mobile repair unit class | none:default off; needs an MRU ODF in a loaded mission |
 | Tech building class | none:needs a techbuilding ODF and a requireName-gated ODF in a loaded mission; none in the plan |
+| Tugs pick up piloted craft | none:default off; needs a player tug ordered onto a piloted craft |
+| Tuggable buildings | none:needs a tuggable ODF and a tug pickup in a loaded mission; none in the plan |
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
 | MP match modifiers | smoke:mp_host |

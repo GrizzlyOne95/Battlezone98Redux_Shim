@@ -9,6 +9,7 @@
 #include "shim_log.h"
 #include "techbuilding.h"
 #include "tracked_vehicle_class.h"
+#include "tug_pickup_policy.h"
 
 #include <Windows.h>
 #include <cstddef>
@@ -19,6 +20,11 @@
 
 namespace BZROpenShim
 {
+    namespace Hooks
+    {
+        bool IsSinglePlayerSession();
+    }
+
     namespace
     {
         constexpr uint32_t kPondSignature = 0x504F4E44u; // 'POND'
@@ -43,6 +49,9 @@ namespace BZROpenShim
         constexpr uint32_t kBuildingClassSectionHash = 0x91E9360Fu;
         constexpr uint32_t kBuildingSoundAmbientKeyHash = 0xF1AAD7DCu;
         constexpr uint32_t kTuggableKeyHash = 0x93392C60u; // "tuggable"
+        // "tuggableInMultiplayer": lets a `tuggable` ODF stay tuggable in a
+        // network game (include/tug_pickup_policy.h, TuggableBuildingPolicy).
+        constexpr uint32_t kTuggableInMultiplayerKeyHash = 0x254AC76Du;
 
         constexpr size_t kGameObjectClassPackedNameOffset = 0x30;
         constexpr size_t kBuildingClassSoundAmbientOffset = 0x150;
@@ -79,12 +88,15 @@ namespace BZROpenShim
         bool g_LabelCompareCallPatched = false;
         bool g_InstallFailureLogged = false;
         bool g_TuggableInstallLogged = false;
+        bool g_TuggableNetGameSkipLogged = false;
 
         // The cache is keyed by Redux's own packed eight-character ODF name.
         // That avoids retaining class pointers across mission teardown and
         // mirrors the identity stock uses for its hardcoded `abstor` check.
         SRWLOCK g_TuggableNamesLock = SRWLOCK_INIT;
         std::unordered_set<uint64_t> g_TuggableBuildingNames;
+        // ODFs whose `tuggableInMultiplayer` is on (same lock, same key).
+        std::unordered_set<uint64_t> g_TuggableMultiplayerNames;
 
         uint64_t PackOdfName(uint32_t lo, uint32_t hi)
         {
@@ -125,7 +137,8 @@ namespace BZROpenShim
             }
         }
 
-        void SetOdfTuggable(uint32_t lo, uint32_t hi, bool enabled)
+        void SetOdfTuggable(uint32_t lo, uint32_t hi, bool enabled,
+                            bool multiplayer)
         {
             const uint64_t packed = PackOdfName(lo, hi);
             AcquireSRWLockExclusive(&g_TuggableNamesLock);
@@ -133,6 +146,10 @@ namespace BZROpenShim
                 g_TuggableBuildingNames.insert(packed);
             else
                 g_TuggableBuildingNames.erase(packed);
+            if (multiplayer)
+                g_TuggableMultiplayerNames.insert(packed);
+            else
+                g_TuggableMultiplayerNames.erase(packed);
             ReleaseSRWLockExclusive(&g_TuggableNamesLock);
         }
 
@@ -142,6 +159,16 @@ namespace BZROpenShim
             AcquireSRWLockShared(&g_TuggableNamesLock);
             const bool found = g_TuggableBuildingNames.find(packed) !=
                 g_TuggableBuildingNames.end();
+            ReleaseSRWLockShared(&g_TuggableNamesLock);
+            return found;
+        }
+
+        bool IsOdfTuggableInMultiplayer(uint32_t lo, uint32_t hi)
+        {
+            const uint64_t packed = PackOdfName(lo, hi);
+            AcquireSRWLockShared(&g_TuggableNamesLock);
+            const bool found = g_TuggableMultiplayerNames.find(packed) !=
+                g_TuggableMultiplayerNames.end();
             ReleaseSRWLockShared(&g_TuggableNamesLock);
             return found;
         }
@@ -177,6 +204,7 @@ namespace BZROpenShim
                 if (TryReadPackedOdfName(objectClass, odfNameLo, odfNameHi))
                 {
                     int inherited = 0;
+                    int inheritedMultiplayer = 0;
                     if (defaultValue)
                     {
                         auto* parentClass = reinterpret_cast<uint8_t*>(defaultValue) -
@@ -185,10 +213,13 @@ namespace BZROpenShim
                         uint32_t parentNameHi = 0;
                         if (TryReadPackedOdfName(parentClass,
                                                  parentNameLo,
-                                                 parentNameHi) &&
-                            IsOdfTuggable(parentNameLo, parentNameHi))
+                                                 parentNameHi))
                         {
-                            inherited = 1;
+                            inherited =
+                                IsOdfTuggable(parentNameLo, parentNameHi) ? 1 : 0;
+                            inheritedMultiplayer =
+                                IsOdfTuggableInMultiplayer(parentNameLo,
+                                                           parentNameHi) ? 1 : 0;
                         }
                     }
 
@@ -199,15 +230,25 @@ namespace BZROpenShim
                                             kTuggableKeyHash,
                                             &enabled,
                                             inherited);
-                    SetOdfTuggable(odfNameLo, odfNameHi, enabled != 0);
+                    int multiplayer = inheritedMultiplayer;
+                    const bool explicitMultiplayerKey =
+                        g_ParameterDbGetInt(parameterDb,
+                                            kBuildingClassSectionHash,
+                                            kTuggableInMultiplayerKeyHash,
+                                            &multiplayer,
+                                            inheritedMultiplayer);
+                    SetOdfTuggable(odfNameLo, odfNameHi, enabled != 0,
+                                   multiplayer != 0);
 
-                    if (explicitKey)
+                    if (explicitKey || explicitMultiplayerKey)
                     {
                         char odfName[9] = {};
                         FormatPackedOdfName(odfNameLo, odfNameHi, odfName);
                         LogShimA(LogLevel::Info, "TUGODF",
-                            "ODF %.8s BuildingClass tuggable=%d",
-                            odfName, enabled != 0 ? 1 : 0);
+                            "ODF %.8s BuildingClass tuggable=%d "
+                            "tuggableInMultiplayer=%d",
+                            odfName, enabled != 0 ? 1 : 0,
+                            multiplayer != 0 ? 1 : 0);
                     }
                 }
             }
@@ -223,6 +264,11 @@ namespace BZROpenShim
         // packed class name is exactly `abstor`. For opted-in ODFs, reproduce
         // that one assignment after the stock constructor has initialized the
         // object. Tug's existing dying/attached checks remain stock.
+        // In a network game only ODFs that also say tuggableInMultiplayer = 1
+        // get it (TuggableBuildingPolicy). Peers load the same ODF content and
+        // the network-game byte is set before the mission's objects are
+        // built, so every OpenShim peer decides alike. The hook never clears
+        // the hitch, so stock abstor and EXU SetPortable are untouched.
         void* __fastcall TuggableBuildingCtorHook(void* thisPtr,
                                                   void* /*edx*/,
                                                   void* objectArg,
@@ -239,6 +285,24 @@ namespace BZROpenShim
             if (!TryReadPackedOdfName(objectClass, odfNameLo, odfNameHi) ||
                 !IsOdfTuggable(odfNameLo, odfNameHi))
             {
+                return result;
+            }
+            const bool singlePlayer = Hooks::IsSinglePlayerSession();
+            if (!TuggableBuildingPolicy::OpenShimSetsHitch(
+                    true,
+                    IsOdfTuggableInMultiplayer(odfNameLo, odfNameHi),
+                    singlePlayer))
+            {
+                if (!g_TuggableNetGameSkipLogged)
+                {
+                    char odfName[9] = {};
+                    FormatPackedOdfName(odfNameLo, odfNameHi, odfName);
+                    LogShimA(LogLevel::Info, "TUGODF",
+                        "network game: ODF %.8s tuggable=1 not applied "
+                        "(needs tuggableInMultiplayer = 1 or EXU SetPortable); "
+                        "logged once", odfName);
+                    g_TuggableNetGameSkipLogged = true;
+                }
                 return result;
             }
 
@@ -334,7 +398,8 @@ namespace BZROpenShim
             if (!g_TuggableInstallLogged)
             {
                 LogShimA(LogLevel::Info, "TUGODF",
-                    "installed [BuildingClass] tuggable=1 compatibility support; "
+                    "installed [BuildingClass] tuggable=1 compatibility support "
+                    "(network games also need tuggableInMultiplayer=1); "
                     "stock abstor behavior remains unchanged");
                 g_TuggableInstallLogged = true;
             }
