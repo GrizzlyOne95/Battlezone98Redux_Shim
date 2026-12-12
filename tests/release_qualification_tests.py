@@ -96,8 +96,13 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(self.check("v1.0.0.93", "branch")[0], 0)
         self.assertEqual(self.check("cr-sync", "tag")[0], 0)
 
+    def test_test_channel_tag_needs_no_record(self):
+        code, out = self.check("v1.0.0.93-test")
+        self.assertEqual(code, 0, out)
+        self.assertIn("prerelease", out)
+
     def test_malformed_v_tag_is_refused(self):
-        for tag in ("v1.0.0.93-rc1", "v1.0.93", "vnext"):
+        for tag in ("v1.0.0.93-rc1", "v1.0.93", "vnext", "v1.0.0.93-testing"):
             with self.subTest(tag=tag):
                 code, out = self.check(tag)
                 self.assertEqual(code, 1)

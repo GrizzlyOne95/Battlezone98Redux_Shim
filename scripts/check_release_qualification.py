@@ -23,8 +23,8 @@ in the record for the audit trail only.
   check   --ref-name <name> [--ref-type tag|branch] [--ref <git rev>]
       Exits 0 for a ref that is not a v* tag (nothing to publish) and for a
       tag whose record passes; 1 with every problem listed otherwise,
-      including a v* tag that is not v<a.b.c.d> (release.yml publishes every
-      v* tag).
+      including a v* tag that is neither v<a.b.c.d> nor a v<a.b.c.d>-test
+      prerelease (release.yml publishes every v* tag).
 
 Stdlib only.
 """
@@ -37,6 +37,9 @@ from pathlib import Path
 
 FORMAT = 1
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+\.\d+)$")
+# The test channel (#1310): release.yml publishes these as prereleases, which
+# GitHub's releases/latest (OpenShimSetup --update, the install scripts) skips.
+TEST_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+\.\d+-test$")
 # [BUILD] OpenShim version="2.2.301 + BZR Open Shim 1.0.0.92" module=...
 BUILD_VERSION_RE = re.compile(r'version="[^"]*?(\d+\.\d+\.\d+\.\d+)"')
 # Paths a commit may change after qualification without invalidating it:
@@ -171,9 +174,12 @@ def cmd_check(a):
     if a.ref_type != "tag" or not (a.ref_name or "").startswith("v"):
         print(f"ref '{a.ref_name}' is not a v* tag; release.yml publishes nothing and needs no record")
         return 0
+    if TEST_TAG_RE.match(a.ref_name):
+        print(f"test-channel tag '{a.ref_name}' publishes a prerelease; no release qualification record is required")
+        return 0
     if not m:
         # release.yml publishes every v* tag, so a malformed one must not slip past the gate.
-        print(f"release qualification FAILED for {a.ref_name}:\n  a v* tag must be v<a.b.c.d>; "
+        print(f"release qualification FAILED for {a.ref_name}:\n  a v* tag must be v<a.b.c.d> or v<a.b.c.d>-test; "
               f"release.yml would publish this one with no version check and no record")
         return 1
     version = m.group(1)

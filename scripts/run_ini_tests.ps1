@@ -767,6 +767,8 @@ $shippingPolicyChecks = @{
     "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
+    # Release channel (#1310): every player stays on the stable Workshop item unless they opt in.
+    "Updater/Channel" = "stable"
     "Career/StatsTracking" = "0"
     "SinglePlayer/JumpSnipeCrouch" = "1"
     "SinglePlayer/AttackRevealPerceivedTeam" = "0"
