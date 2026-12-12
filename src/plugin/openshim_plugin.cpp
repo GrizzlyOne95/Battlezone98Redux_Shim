@@ -54,6 +54,7 @@
 #include "native_cpu_sampler.h"
 #include "perf_telemetry.h"
 #include "soak_telemetry.h"
+#include "game_state_broadcast.h"
 #include "fp_trap_log.h"
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
@@ -73,6 +74,7 @@
 #include "walker_cockpit_trace.h"
 #include "openshim_sdk_v2.h"
 #include "openshim_asset_sync.h"
+#include "d3d_compile_cache.h"
 #include "openshim_updater.h"
 #include "gog_workshop_download.h"
 #include "render_profile_runtime.h"
@@ -94,6 +96,7 @@
 #include "lua_send_length_install.h"
 #include "objective_objects_fix_install.h"
 #include "lua_api_fixes_install.h"
+#include "lua_api_guards_install.h"
 #include "mp_mission_end_sync_install.h"
 #include "os_version_handshake.h"
 #include "mp_splinter_sync_install.h"
@@ -321,6 +324,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // GetPlayerHandle(team) reading the unpopulated Team::slots[0]. Each fix is
     // byte-guarded and fail-closed; [Fixes] LuaApiStockFixes = 0 disables them.
     PATCH_STAGE(BZROpenShim::LuaApiFixes::InstallLuaApiFixesIfPossible());
+
+    // Stock Lua functions pass bad team numbers, missing names and wrong-class
+    // objects to native code that does not check them. Byte-guarded and
+    // fail-closed; [Fixes] LuaApiGuards = 0 leaves the engine untouched.
+    PATCH_STAGE(BZROpenShim::LuaApiGuards::InstallLuaApiGuardsIfPossible());
 
     // Stock multiplayer carries no mission-end message: when only the host's
     // script calls SucceedMission/FailMission, guests run on forever. The host
@@ -563,12 +571,14 @@ namespace BZROpenShim
         BZROpenShim::ShutdownNativeCpuSampler();
         BZROpenShim::ShutdownPerfTelemetry();
         BZROpenShim::ShutdownSoakTelemetry();
+        BZROpenShim::ShutdownGameStateBroadcast();
         BZROpenShim::ShutdownFpTrapLog("plugin shutdown");
         BZROpenShim::ShutdownModeStressDriver();
         BZROpenShim::ShutdownUiController();
         BZROpenShim::ShutdownThreadScheduling();
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
+        BZROpenShim::ShutdownShaderPrewarm();
         BZROpenShim::Hooks::ShutdownGogWorkshopDownload();
         BZROpenShim::ShutdownOpenShimSdkV2();
         BZROpenShim::ShutdownWalkerCockpitTrace();
@@ -746,10 +756,10 @@ extern "C" BZLOADER_API void BZLOADER_CALL BZPlugin_Shutdown(void)
                           "OpenShim runtime shutdown complete");
 }
 
-BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
+BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
 {
     // Minimal by contract: this module initialises only from BZPlugin_Load.
-    if (reason == DLL_PROCESS_ATTACH)
-        DisableThreadLibraryCalls(module);
+    // No DisableThreadLibraryCalls: the static CRT (/MT) needs the thread
+    // notifications to set up and free its per-thread data.
     return TRUE;
 }

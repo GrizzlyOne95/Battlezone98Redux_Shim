@@ -1373,6 +1373,17 @@ static void __cdecl Obj76SyncNodeHook(void* node, void* localMat)
         g_Fn_Obj76SyncNodeOriginal(node, localMat);
 }
 
+bool ChainObj76SyncNodeHook(void* hook, void** original)
+{
+    if (!hook || !original || !g_CulledBoneSyncActive || !g_Fn_Obj76SyncNodeOriginal)
+        return false;
+    // The hook can run as soon as it is published, so *original comes first.
+    *original = reinterpret_cast<void*>(g_Fn_Obj76SyncNodeOriginal);
+    InterlockedExchangePointer(
+        reinterpret_cast<void* volatile*>(&g_Fn_Obj76SyncNodeOriginal), hook);
+    return true;
+}
+
 // ------------------------------------------- half-rate far shadow cascades ---
 //
 // Inside SceneManager::prepareShadowTextures, Ogre calls

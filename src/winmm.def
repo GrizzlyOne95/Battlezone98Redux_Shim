@@ -313,3 +313,4 @@ EXPORTS
     OpenShimMpGateLiftActive
     OpenShimSetDepotMultiUnitServiceNetworkEnabled
     OpenShimSetTechBuildingNetworkEnabled
+    OpenShimSetArmoryPowerupTargetingNetworkEnabled

@@ -70,6 +70,7 @@
 #include "bzn_load_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "d3d_compile_cache.h"
 #include "perf_telemetry.h"
 #include <Windows.h>
 #include <objidl.h>
@@ -674,6 +675,8 @@ namespace BZROpenShim
                 ResetRemotePoseHolds();
                 // The AIStrandedCredit co-op opt-in is mission scoped too.
                 ResetAiStrandedCreditMission();
+                // So is the Armory powerup one.
+                ResetPowerupAiNameMission();
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();
@@ -722,6 +725,7 @@ namespace BZROpenShim
                 NotifyExuMissionSimulationState(true);
             }
             TerrainProxyMissionRunStateChanged(previous, current);
+            NotifyShaderPrewarmMissionRunState(current == kBzrRunStateStarted);
             PerfTelemetryMissionRunStateChanged(previous, current);
         }
 

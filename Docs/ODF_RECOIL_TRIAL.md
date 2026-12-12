@@ -103,6 +103,13 @@ is non-looping, weight one, and uses simulation time. A new accepted shot
 restarts it. The cockpit copy is optional and is resolved again when drawn.
 Missing cockpit art does not suppress world playback.
 
+For a person using `fireRecoilSniper`, OpenShim matches Redux's hardcoded pilot
+profile when no `recoilPlaybackRate<N>` is authored: 0.5 animation-time units
+per simulation second, a 0.967 animation-time completion limit, and the final
+pose held after a shorter Ogre resource reaches its endpoint. This preserves
+the stock sniper pose until the pilot controller replaces that animation.
+An explicit playback-rate key still overrides the stock rate.
+
 A present `recoilAnimationN` wins over `recoilNameN`. An empty, malformed or
 unavailable explicit clip does not silently fall back to moving a node. Clips
 already enabled by another controller are refused on acquisition. Remove the

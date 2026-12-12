@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace BZROpenShim
 {
     namespace Hooks
@@ -19,5 +21,14 @@ namespace BZROpenShim
         // CR found, skirmish scripts on and the VFS hook installed: CR's
         // CRSkirmish.lua (aiCore) will run on an offline multst load.
         bool AreSkirmishScriptsServed();
+        // Skirmish on and the VFS hook installed (with or without CR): the
+        // per-faction build plans skirm_<av|sv|cv|bv>.aip, embedded in this
+        // DLL, are served on single-player loads.
+        bool AreSkirmishAipsServed();
+        // The folder those plans are served from (empty when not served). It
+        // also holds the skirmish debriefs skirmw.des / skirml.des, which
+        // exist from the first rebuild so the index has them; Skirmish
+        // rewrites them with the game's numbers right before the mission ends.
+        std::string SkirmishServedDirNarrow();
     }
 }

@@ -272,6 +272,10 @@ namespace
             return TryReadMappedBool(ini, "General", "ControllerUi", false, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROLLER_UI"))
             return TryReadMappedBool(ini, "General", "ControllerUi", true, out);
+        if (Equals(name, "OPENSHIM_CONTROLLER_MISSION"))
+            return TryReadMappedBool(ini, "General", "ControllerMission", false, out);
+        if (Equals(name, "OPENSHIM_DISABLE_CONTROLLER_MISSION"))
+            return TryReadMappedBool(ini, "General", "ControllerMission", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_GLOBAL_FOCUS"))
             return TryReadMappedBool(ini, "General", "MusicGlobalFocus", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROL_SMOOTHING") ||
@@ -421,6 +425,21 @@ namespace
             Equals(name, "BZR_DISABLE_GETINDEPENDENCE_GUARD"))
         {
             return TryReadMappedBool(ini, "Fixes", "LuaGetIndependenceGuard", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_API_GUARDS") ||
+            Equals(name, "BZR_DISABLE_LUA_API_GUARDS"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaApiGuards", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_DELETE_OBJECT_INFO") ||
+            Equals(name, "BZR_DISABLE_LUA_DELETE_OBJECT_INFO"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaDeleteObjectInfo", true, out);
+        }
+        if (Equals(name, "OPENSHIM_DISABLE_LUA_KICK_DELETE_PLAYER") ||
+            Equals(name, "BZR_DISABLE_LUA_KICK_DELETE_PLAYER"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "LuaKickDeletePlayer", true, out);
         }
         if (Equals(name, "OPENSHIM_DISABLE_OBJECTIVE_CAP_GUARD") ||
             Equals(name, "BZR_DISABLE_OBJECTIVE_CAP_GUARD"))

@@ -9,7 +9,7 @@ This guide supplements the [quick start](../README.md). It covers the complete m
 - Close Battlezone 98 Redux completely before installing, repairing, updating, or uninstalling.
 - Back up custom `openshim\openshim.ini` (older installs: `openshim.ini` in the game folder) and `net.ini` if you have modified them. The first time OpenShim replaces `net.ini` it keeps the game's own copy in `openshim\stock-backup\`. Normal Install/Update can deploy `net.ini` (backing up the previous file); Repair preserves an existing one.
 - OpenShim requires the **matched** `winmm.dll`, `bzloader.dll`, `plugins/openshim.dll`, and `openshim/patches.json` set. Installing only the proxy DLL does not enable the runtime.
-- **Windows prerequisite:** the **x86 (32-bit)** [Microsoft Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe) (`winget install --id Microsoft.VCRedist.2015+.x86 -e`). The load-chain DLLs import `MSVCP140.dll` and `VCRUNTIME140.dll`; without them the game closes as soon as you press Play and writes no `logs\openshim.log`. The x64 package does not satisfy this. The installer warns when it is missing. Proton/Wine provide these DLLs themselves.
+- OpenShim 1.0.0.91 and newer need no Visual C++ redistributable: the runtime is built into the DLLs. OpenShim 1.0.0.90 and older, and Extra Utilities (EXU) 1.3.5 and older, which came with Campaign Reimagined, still need the **x86 (32-bit)** [Microsoft Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe) (the x64 package does not satisfy this). Proton/Wine provide it themselves.
 - The game executable is not rewritten. Supported game folders may contain `battlezone98redux.exe` (Steam) or `BZR.exe` (GOG); the Windows installer recognizes either filename.
 - Windows may warn about the unsigned setup executable or hooking DLLs. Verify the published release and SHA-256 checksum before trusting the files. Do not disable antivirus globally.
 
@@ -86,6 +86,17 @@ $env:OPENSHIM_PURGE_LEFTOVERS = '1'  # Full OpenShim-only cleanup, including upl
 ```
 
 Use only the setting(s) you intend. Remove the temporary environment settings afterward if you will run other installer actions from the same shell. `OPENSHIM_PURGE_LEFTOVERS` implies the config purge; neither touches player data, and both restore the game's `net.ini` from `openshim\stock-backup\`.
+
+### Setup failed or the game does not start: which logs to send
+
+All paths are relative to the game folder.
+
+- `logs\openshim_update.log` and `openshim_update.status`: the in-game Workshop setup (Campaign Reimagined's **SETUP / REPAIR**) and the OpenShim updater record every file they replace here. Older single-file updates used `logs\winmm_replace.log` and `winmm_update.status`; current setup does not write those.
+- `logs\openshim.log`: OpenShim at runtime. If `winmm.dll` is installed but this file is missing, OpenShim never started.
+- `BZLogger.txt` (game folder on Steam, `logs\` on GOG) and the Ogre log.
+- If the game closes with no window, no error dialog and no `openshim.log`: open **Event Viewer > Windows Logs > Application** and copy the **Application Error** entry for `battlezone98redux.exe` (faulting module and exception code). No entry at all usually means security software stopped `winmm.dll`; see the next section.
+
+To get back to the stock game while troubleshooting, delete or rename `winmm.dll` in the game folder.
 
 ### Defender and SmartScreen warnings
 

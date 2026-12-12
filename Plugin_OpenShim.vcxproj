@@ -70,7 +70,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)third_party\ogre-1.10.0-bzr;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\OgreMain\include;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\Components\Overlay\include;$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)third_party;$(ProjectDir)..\BZRModInterop\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <ForcedIncludeFiles>openshim_env_config.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
       <EnableEnhancedInstructionSet>NoExtensions</EnableEnhancedInstructionSet>
     </ClCompile>
@@ -97,7 +97,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)third_party\ogre-1.10.0-bzr;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\OgreMain\include;$(ProjectDir)third_party\ogre-1.10.0-bzr\_work\Components\Overlay\include;$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)third_party;$(ProjectDir)..\BZRModInterop\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <ForcedIncludeFiles>openshim_env_config.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
       <EnableEnhancedInstructionSet>NoExtensions</EnableEnhancedInstructionSet>
     </ClCompile>
@@ -159,6 +159,7 @@
     <ClCompile Include="src\patches\ai_nearest_vehicle_lazy.cpp" />
     <ClCompile Include="src\patches\ai_native_orders.cpp" />
     <ClCompile Include="src\patches\turret_attack_orders.cpp" />
+    <ClCompile Include="src\patches\tug_piloted_pickup.cpp" />
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
@@ -229,6 +230,7 @@
     <ClCompile Include="src\patches\ai_construction_counter_repair.cpp" />
     <ClCompile Include="src\patches\ai_build_ledger_trace.cpp" />
     <ClCompile Include="src\patches\ai_stranded_credit.cpp" />
+    <ClCompile Include="src\patches\powerup_ai_name.cpp" />
     <ClCompile Include="src\patches\mod_subfolders.cpp" />
     <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
@@ -345,6 +347,7 @@
     <ClCompile Include="src\patches\sp_player_paint.cpp" />
     <ClCompile Include="src\patches\ogre_entity_liveness.cpp" />
     <ClCompile Include="src\patches\game_state.cpp" />
+    <ClCompile Include="src\patches\game_state_broadcast.cpp" />
     <ClCompile Include="src\patches\campaign_manifest_id.cpp" />
     <ClCompile Include="src\patches\lua_formation_fix.cpp" />
     <ClCompile Include="src\patches\lua_getindependence_guard.cpp" />
@@ -361,6 +364,7 @@
     <ClCompile Include="src\patches\lua_send_length.cpp" />
     <ClCompile Include="src\patches\objective_objects_fix.cpp" />
     <ClCompile Include="src\patches\lua_api_fixes.cpp" />
+    <ClCompile Include="src\patches\lua_api_guards.cpp" />
     <ClCompile Include="src\patches\mp_mission_end_sync.cpp" />
     <ClCompile Include="src\patches\mp_splinter_sync.cpp" />
     <ClCompile Include="src\patches\mp_lives_infinite.cpp" />
@@ -485,6 +489,8 @@
   <ItemGroup>
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
+    <ClInclude Include="include\tug_pickup_policy.h" />
+    <ClInclude Include="include\powerup_ai_name.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
     <ClInclude Include="include\campaign_reset_policy.h" />
     <ClInclude Include="include\lobby_briefing_policy.h" />
@@ -560,6 +566,8 @@
     <ClInclude Include="include\pond_class_label.h" />
     <ClInclude Include="include\mru_class.h" />
     <ClInclude Include="include\skirmish.h" />
+    <ClInclude Include="include\skirmish_policy.h" />
+    <ClInclude Include="include\skirmish_thumb_policy.h" />
     <ClInclude Include="include\mru_class_policy.h" />
     <ClInclude Include="include\convoy_class.h" />
     <ClInclude Include="include\convoy_class_policy.h" />
@@ -718,9 +726,12 @@
     <ClInclude Include="src\patches\bzr_hooks_internal.h" />
     <ClInclude Include="include\engine_globals.h" />
     <ClInclude Include="include\iat_patch.h" />
+    <ClInclude Include="include\shared_ucrt.h" />
     <ClInclude Include="include\lua_formation_fix.h" />
     <ClInclude Include="include\lua_api_fixes.h" />
     <ClInclude Include="include\lua_api_fixes_install.h" />
+    <ClInclude Include="include\lua_api_guards.h" />
+    <ClInclude Include="include\lua_api_guards_install.h" />
     <ClInclude Include="include\lua_formation_fix_install.h" />
     <ClInclude Include="include\lua_getindependence_guard.h" />
     <ClInclude Include="include\lua_getindependence_guard_install.h" />
@@ -811,6 +822,7 @@
     <ResourceCompile Include="dx11_enhanced_refraction.rc" />
     <ResourceCompile Include="options_ui_l10n.rc" />
     <ResourceCompile Include="database_content.rc" />
+    <ResourceCompile Include="skirmish_aip.rc" />
     <ResourceCompile Include="fracture_interior_textures.rc" />
     <ResourceCompile Include="launcher_proxy.rc">
       <AdditionalIncludeDirectories>$(SolutionDir)bin\$(Configuration);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

@@ -29,6 +29,7 @@
 
 #include "backend_selection.h"
 #include "early_addresses.h"
+#include "iat_patch.h"
 #include "render_profile.h"
 #include "render_profile_runtime.h"
 #include "openshim_layout.h"
@@ -38,6 +39,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include <d3d9.h>
 
 #include <atomic>
 #include <cstdio>
@@ -837,6 +839,87 @@ namespace BZROpenShim::RenderProfiles
             return EarlyAddresses::MatchesAt(s_startupCfgLoadCall);
         }
 
+        // ---- DX9: keep full x87 precision ------------------------------------
+        // Without D3DCREATE_FPU_PRESERVE (Ogre's "Floating-point mode =
+        // Fastest"), CreateDevice drops the main thread to 24-bit precision.
+        // Lua's bit library then fails its self-test during mission load,
+        // outside any protected call, and the game exits with code 1. The flag
+        // is added to the call, so the player's Ogre.cfg is left alone.
+        // "Allow DirectX9Ex = Yes" uses CreateDeviceEx and is not covered.
+        using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(
+            IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
+            IDirect3DDevice9**);
+        CreateDeviceFn s_d3d9CreateDevice = nullptr;
+
+        HRESULT STDMETHODCALLTYPE CreateDeviceFpuPreserve(
+            IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND window,
+            DWORD flags, D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device)
+        {
+            const HRESULT hr = s_d3d9CreateDevice(
+                self, adapter, type, window, flags | D3DCREATE_FPU_PRESERVE,
+                params, device);
+            LogShimA(LogLevel::Info, kLogTag,
+                     "D3D9 CreateDevice flags=0x%08lX + FPU_PRESERVE hr=0x%08lX",
+                     static_cast<unsigned long>(flags),
+                     static_cast<unsigned long>(hr));
+            return hr;
+        }
+
+        using Direct3DCreate9Fn = IDirect3D9*(WINAPI*)(UINT);
+        Direct3DCreate9Fn s_direct3DCreate9 = nullptr;
+
+        // The patch has to follow Ogre's own call: Windows' compatibility layer
+        // (apphelp.dll) rewrites the shared vtable's CreateDevice entry on every
+        // Direct3DCreate9, which undoes a patch made earlier.
+        IDirect3D9* WINAPI Direct3DCreate9FpuPreserve(UINT sdkVersion)
+        {
+            IDirect3D9* const object = s_direct3DCreate9(sdkVersion);
+            if (object == nullptr)
+            {
+                return object;
+            }
+            constexpr size_t kCreateDeviceSlot = 16;
+            void** const slot = *reinterpret_cast<void***>(object) + kCreateDeviceSlot;
+            void* const hook = reinterpret_cast<void*>(CreateDeviceFpuPreserve);
+            DWORD oldProtect = 0;
+            if (*slot == hook)
+            {
+                return object;
+            }
+            // One original is kept, so a different one is left unpatched.
+            if ((s_d3d9CreateDevice != nullptr &&
+                 reinterpret_cast<void*>(s_d3d9CreateDevice) != *slot) ||
+                !VirtualProtect(slot, sizeof(*slot), PAGE_EXECUTE_READWRITE, &oldProtect))
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "D3D9 precision guard off: CreateDevice not patched");
+                return object;
+            }
+            s_d3d9CreateDevice = reinterpret_cast<CreateDeviceFn>(*slot);
+            InterlockedExchangePointer(slot, hook);
+            VirtualProtect(slot, sizeof(*slot), oldProtect, &oldProtect);
+            return object;
+        }
+
+        // The game loads this plugin by name right after the Ogre.cfg read, and
+        // the plugin creates its IDirect3D9 then. Loading it here first (never
+        // freed) lets its import be patched in time, on the same thread.
+        void InstallD3D9FpuPreserve()
+        {
+            const std::filesystem::path plugin =
+                GetMainModuleDirectory() / "RenderSystem_Direct3D9.dll";
+            const HMODULE module = LoadLibraryExW(
+                plugin.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+            const bool patched = module != nullptr &&
+                IatPatch::PatchImport(
+                    module, "d3d9.dll", "Direct3DCreate9",
+                    reinterpret_cast<void*>(Direct3DCreate9FpuPreserve),
+                    reinterpret_cast<void**>(&s_direct3DCreate9)) ==
+                    IatPatch::Result::Patched;
+            LogShimA(LogLevel::Info, kLogTag, "D3D9 precision guard %s",
+                     patched ? "armed" : "off: plugin or import unavailable");
+        }
+
         void TransportGateImpl(uintptr_t returnAddress, const void* arg0)
         {
             if (returnAddress != s_startupCfgLoadCall.address + kStartupCallLength)
@@ -895,6 +978,8 @@ namespace BZROpenShim::RenderProfiles
             RunStartupBackendSelection();
             PublishResultLocked();
             ReleaseSRWLockExclusive(&s_stateLock);
+
+            InstallD3D9FpuPreserve();
         }
 
         __declspec(noinline) static void GuardedTransportGate(
