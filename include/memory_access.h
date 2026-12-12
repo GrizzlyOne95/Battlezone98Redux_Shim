@@ -81,6 +81,7 @@ namespace MemoryAccess
         size_t size = 0;
         uint32_t state = 0;
         uint32_t protect = 0;
+        uintptr_t allocationBase = 0; // 0 when unknown (cached image regions)
     };
 
     // True when every byte of [start, start + length) sits in committed memory
@@ -211,6 +212,7 @@ namespace MemoryAccess
         out.size = mbi.RegionSize;
         out.state = mbi.State;
         out.protect = mbi.Protect;
+        out.allocationBase = reinterpret_cast<uintptr_t>(mbi.AllocationBase);
 
         if (mbi.State == MEM_COMMIT &&
             mbi.Type == MEM_IMAGE &&
@@ -244,7 +246,7 @@ namespace MemoryAccess
     inline bool IsReadableWithinEpoch(const void* address, size_t length,
                                       uint64_t epoch) noexcept
     {
-        static thread_local RecentReadableRegions<4> t_recent = {};
+        static thread_local RecentReadableRegions<16> t_recent = {};
         const uintptr_t start = reinterpret_cast<uintptr_t>(address);
         if (t_recent.Covers(start, length, epoch))
             return true;
@@ -253,7 +255,16 @@ namespace MemoryAccess
             region.state == kMemCommit && ProtectionAllows(region.protect, Access::Read) &&
             RegionContains(region, start, length))
         {
-            t_recent.Remember(region, epoch);
+            // VirtualQuery reports from the queried page onward, so objects
+            // lower in the same heap segment would miss. Remember the run
+            // from the allocation base instead when it covers this range.
+            Region wide{};
+            if (region.allocationBase != 0 && region.allocationBase < region.base &&
+                QueryRegion(region.allocationBase, wide) && wide.state == kMemCommit &&
+                ProtectionAllows(wide.protect, Access::Read) && RegionContains(wide, start, length))
+                t_recent.Remember(wide, epoch);
+            else
+                t_recent.Remember(region, epoch);
             return true;
         }
         return RangeAllows(address, length, Access::Read);
