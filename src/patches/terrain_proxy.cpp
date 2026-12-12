@@ -2305,9 +2305,12 @@ namespace BZROpenShim
             {
                 const PrefetchedReadback entry = prefetched->second;
                 g_prefetchedReadbacks.erase(prefetched);
+                // A fault leaves COM state unknown: leak the staging buffer then,
+                // as GuardedReadD3D11Buffer does; a clean miss still releases it.
                 const bool ok = entry.bytes >= byteCount &&
                     GuardedFinishD3D11Readback(entry.staging, bytes.data(), byteCount);
-                GuardedReleaseD3D11Buffer(entry.staging);
+                if (ok || entry.bytes < byteCount)
+                    GuardedReleaseD3D11Buffer(entry.staging);
                 if (ok)
                     return true;
             }
