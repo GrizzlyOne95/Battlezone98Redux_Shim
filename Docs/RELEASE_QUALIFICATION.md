@@ -172,6 +172,16 @@ QuickLoad keys, so `[QuickSave] QuickSaveEnabled` must be on. `qsave` waits up t
 write time to change and logs `saved`; `qload` logs `load-requested`, waits for the sim loop to stop and run
 again, and logs `reloaded`. Each then holds `<seconds>`. The runner backs up the player's `Save\quick.sav` and puts it back afterwards (or deletes the run's save when there was none). Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
 
+A `luacheck <map.bzn> <seconds> <tag>` step automates a script-API check (#1316). The driver loads the map as an
+Instant Action step (`include/mode_stress_plan.h` keeps the tag and nothing else changes natively); the map's
+own mission Lua runs the check, for example an EXU `tests/runtime/*.lua` script, and prints `[<tag>] ... PASS`
+lines. The runner reads the tag from the plan and fails the step as FAIL-CHECK when no such line falls inside
+the step's window in any log the run wrote (attributed by timestamp, as the log scan does); a `FAIL`, assert or
+Lua error line already fails it as FAIL-LOG, and a missing mission Lua as FAIL-FIXTURE. The report's step entry
+carries `checkTag` and `checkPassLines`. No check mission ships yet, so the default plan has no `luacheck`
+step; UNVERIFIED: which log a mission's `print` reaches and whether its lines carry a timestamp the runner can
+attribute (a line with no timestamp counts for the step of the last timestamped line before it).
+
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
 before launch, and only the new content is scanned. Error, exception, fail, assert, crash, first-chance and
@@ -207,6 +217,7 @@ Acceptance:
 - no FAIL-CRASH (new `.dmp`, process exit or first-chance AV), FAIL-STALL (heartbeat gap or main-loop stall
   over `-StallFailSeconds`) or driver `[MODESTRESS] FAIL`
 - no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
+- no FAIL-CHECK: every `luacheck` step logged at least one `[<tag>] ... PASS` line
 - no FAIL-FLAME: every `[FLAME-CHECK]` line is `result=ok`, and the run has at least one when a mission or
   Instant Action step reached ready
 - no FAIL-DLL: `shimSha256` equals `shimSha256After`, and `shimBuild` names the DLL you deployed

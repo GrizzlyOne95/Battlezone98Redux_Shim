@@ -3,6 +3,8 @@
 #
 #   mission <file.bzn> <seconds> [campaign]   campaign-mode load
 #   ia <file.bzn> <seconds>                   Instant Action load
+#   luacheck <file.bzn> <seconds> <tag>       Instant Action load of a check mission;
+#                                             the step needs a "[<tag>] ... PASS" log line
 #   mp_host <file.bzn> <seconds>              host a one-player LAN game in this process
 #   shell <seconds>                           idle on the main menu
 #   ui <screen> <seconds>                     click an OpenShim screen's controls
