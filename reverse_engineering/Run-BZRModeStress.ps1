@@ -38,7 +38,8 @@
 # such line falls inside the step's window in any log the run wrote; a FAIL,
 # assert or Lua error line in it already fails the step as FAIL-LOG (#1316).
 #
-# Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CHECK, FAIL-CRASH (new crash dump or
+# Per step it reports PASS, FAIL (driver FAIL line or missing markers), FAIL-CHECK, FAIL-LEAK (a mission step in a non-cr_* campaign
+# built resources from the CR Workshop folder, Get-CrLeakLines), FAIL-CRASH (new crash dump or
 # the process died), FAIL-STALL (a main-loop stall of -StallFailSeconds or
 # more) or FAIL-LOG. FAIL-LOG means a line in ANY log the run wrote (OpenShim,
 # stock BZLogger, the Ogre log, EXU, first-chance crash log, mod logs) matched
@@ -146,7 +147,8 @@ function Get-ModeStressPlan([string]$Path) {
                 $steps += [pscustomobject]@{ kind = 'display'; arg = '-'; seconds = 6 * [int]$tok[1] }
             }
             { $_ -in @('mission', 'ia', 'mp_host', 'ui') } {
-                $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2] }
+                $campaign = if ($tok[0] -eq 'mission' -and $tok.Count -ge 4) { $tok[3] } else { '' }
+                $steps += [pscustomobject]@{ kind = $tok[0]; arg = $tok[1]; seconds = [int]$tok[2]; campaign = $campaign }
             }
             'luacheck' {
                 # The driver parses this as an ia step; the tag is the runner's to check.
@@ -416,6 +418,31 @@ function Get-CheckPassCounts([string]$Dir, $Segments, $Timeline, $Steps, [dateti
     return $counts
 }
 
+# A mission step in a campaign that is not Campaign Reimagined's (campaign id not cr_*, e.g. the bundled
+# "Battlezone: A Chronology", bzcmpgns) must never build its resources from the CR Workshop folder: the engine
+# resolves a mission BZN by name across every mod folder, so a CR file with a stock name replaced the stock map
+# (CR misn01.bzn bounced Chronology mission 1 to the menu). Returns the offending lines per step index.
+function Get-CrLeakLines([string]$Dir, $Segments, $Timeline, $Steps, [datetime]$RunStartLocal) {
+    $leaks = @{}
+    if (-not @($Steps | Where-Object { $_.kind -eq 'mission' -and $_.campaign -and $_.campaign -notlike 'cr_*' }).Count) { return $leaks }
+    $rx = [regex]::new('build\w*Resource for .*\\3686673790\\', 'IgnoreCase')
+    foreach ($seg in $Segments) {
+        $lastTime = $null
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
+            $t = ConvertTo-LineTime $line $RunStartLocal
+            if ($t) { $lastTime = $t }
+            if (-not $rx.IsMatch($line)) { continue }
+            $step = Get-StepForTime $Timeline $Steps.Count $lastTime
+            if ($null -eq $step -or $step -lt 1) { continue }
+            $s = $Steps[$step - 1]
+            if ($s.kind -ne 'mission' -or -not $s.campaign -or $s.campaign -like 'cr_*') { continue }
+            if (-not $leaks.ContainsKey($step)) { $leaks[$step] = @() }
+            $leaks[$step] += $line.Trim()
+        }
+    }
+    return $leaks
+}
+
 function Get-StepName([int]$Index, $Steps) {
     if ($Index -eq 0) { return 'startup' }
     if ($Index -eq -1) { return 'shutdown' }
@@ -434,6 +461,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     $tl = Get-MarkerTimeline $shimLines
     $findings = Invoke-LogScan $Dir $segments $tl $steps.Count $rules $runStartLocal
     $checkPasses = Get-CheckPassCounts $Dir $segments $tl $steps $runStartLocal
+    $crLeaks = Get-CrLeakLines $Dir $segments $tl $steps $runStartLocal
 
     $crashes = @($meta.crashDumps | Where-Object { $_ } | ForEach-Object {
         $t = [datetime]::Parse($_.timeUtc, [Globalization.CultureInfo]::InvariantCulture,
@@ -479,6 +507,10 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         if ($s.kind -eq 'luacheck') {
             $checkPass = if ($checkPasses.ContainsKey($i)) { $checkPasses[$i] } else { 0 }
             if (-not $checkPass -and $status -eq 'PASS') { $status = 'FAIL-CHECK'; $reasons += "no [$($s.tag)] ... PASS line in the step" }
+        }
+        if ($crLeaks.ContainsKey($i)) {
+            if ($status -eq 'PASS') { $status = 'FAIL-LEAK' }
+            $reasons += @($crLeaks[$i] | Select-Object -First 3 | ForEach-Object { "CR folder used outside CR: $_" })
         }
         $stepCrash = @($crashes | Where-Object { $_.step -eq $i })
         if ($stepCrash.Count) { $status = 'FAIL-CRASH'; $reasons += @($stepCrash | ForEach-Object { "crash dump $($_.file)" }) }
