@@ -182,6 +182,15 @@ carries `checkTag` and `checkPassLines`. No check mission ships yet, so the defa
 step; UNVERIFIED: which log a mission's `print` reaches and whether its lines carry a timestamp the runner can
 attribute (a line with no timestamp counts for the step of the last timestamped line before it).
 
+A `display <cycles>` step posts Alt+Enter to the game window twice per cycle (`WM_SYSKEYDOWN`/`UP`
+`VK_RETURN` with the Alt context bit, as `Run-BZRDisplayStress.ps1 -InputMode Post` does), so the window ends
+in the mode it started in. It runs on the main menu, or inside the running mission when it follows a
+`mission` or `ia` step or sits in a `qsave`/`qload` chain (which may then go on after it). It logs `ready`,
+then `toggle` for each post and `settled` 3 s later, and fails (`[MODESTRESS] FAIL display:`) when the
+window's caption did not come or go, the window is gone, or the mission or main menu it ran on was lost.
+On DX11 each toggle should also log `[DX11 Fullscreen] setFullscreen(...) applied`. It does not check the
+window geometry; `Run-BZRDisplayStress.ps1` does.
+
 Every log the game writes (`logs\*.log`/`*.txt` including `openshim.log`, `BZLogger.txt`,
 `BZOgreLogfile.log`, `exu.log` and `openshim_crash.log`, plus the root `BZLogger.txt`) is snapshotted
 before launch, and only the new content is scanned. Error, exception, fail, assert, crash, first-chance and

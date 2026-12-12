@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-KINDS = {"assert": {"api-check", "flame-check", "patch-status", "ui-click"}, "smoke": {"mission", "ia", "mp_host", "shell", "qsave", "qload"}}
+KINDS = {"assert": {"api-check", "flame-check", "patch-status", "ui-click"}, "smoke": {"mission", "ia", "mp_host", "shell", "qsave", "qload", "display"}}
 ACTIVE_HDR = "## ACTIVE_PATCHES rows"
 JSON_HDR = "## patches.json patches"
 
