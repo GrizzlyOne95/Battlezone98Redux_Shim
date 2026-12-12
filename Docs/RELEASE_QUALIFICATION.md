@@ -316,8 +316,9 @@ While in a network game, verify `[SinglePlayer]` features remain inactive, espec
 
 - `AttackRevealPerceivedTeam`
 - `AiOdfGameplayTuning` (includes bomber range)
-- `SatelliteVisibilityFix`
 - other feature-registry entries intended to hard-disable online
+
+`SatelliteVisibilityFix` (Satellite Fog) is the exception that stays on: it is client-side rendering that only hides enemies from its own user, so it runs online by design.
 
 Where a feature had been active in single-player immediately before entering multiplayer, verify its network transition cleanup restores any modified state.
 
