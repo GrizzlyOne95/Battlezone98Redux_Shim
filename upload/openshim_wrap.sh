@@ -716,11 +716,16 @@ post_file() {
     if command -v curl >/dev/null 2>&1; then
         log "upload: curl, $(basename "$file") ($sz bytes)"
         # --fail so a 4xx is an error rather than a silently discarded body.
-        clean_env curl --fail --silent --show-error --max-time 300 \
+        local code
+        code="$(clean_env curl --fail --silent --show-error --max-time 300 \
+             -o /dev/null -w '%{http_code}' \
              -F "payload_json=$payload" \
              -F "file1=@$file" \
-             "$OPENSHIM_WEBHOOK" >/dev/null
+             "$OPENSHIM_WEBHOOK")"
         rc=$?
+        # The server answered and refused this bundle (4xx): retrying the
+        # same bytes will not help. flush_outbox counts these.
+        if [[ $rc -eq 22 && "$code" == 4* ]]; then UPLOAD_REJECTED=1; fi
         log "upload: curl finished rc=$rc after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s"
         return $rc
     fi
@@ -728,7 +733,7 @@ post_file() {
         log "upload: python3 stdlib, $(basename "$file") ($sz bytes)"
         BZW_URL="$OPENSHIM_WEBHOOK" BZW_FILE="$file" BZW_PAYLOAD="$payload" \
         clean_env python3 - <<'PYEOF'
-import os, sys, uuid, urllib.request
+import os, sys, uuid, urllib.error, urllib.request
 
 url = os.environ['BZW_URL']
 path = os.environ['BZW_FILE']
@@ -752,11 +757,15 @@ req = urllib.request.Request(
     headers={'Content-Type': 'multipart/form-data; boundary=' + boundary})
 try:
     urllib.request.urlopen(req, timeout=300).read()
+except urllib.error.HTTPError as e:
+    print('[openshim_wrap] python3 upload failed: HTTP %s' % e.code, file=sys.stderr)
+    sys.exit(22 if 400 <= e.code < 500 else 1)
 except Exception as e:
     print('[openshim_wrap] python3 upload failed: %s' % e, file=sys.stderr)
     sys.exit(1)
 PYEOF
         rc=$?
+        if [[ $rc -eq 22 ]]; then UPLOAD_REJECTED=1; fi
         log "upload: python3 finished rc=$rc after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s"
         return $rc
     fi
@@ -777,17 +786,32 @@ park() {
     log "upload failed; parked in $OUTBOX (retried on the next wrapped launch)"
 }
 
+# A bundle the server refuses (HTTP 4xx) this many times is deleted, so one
+# bad bundle cannot block the queue forever (2026-12: one parked since
+# 2026-11-22 was retried, and refused, on every launch).
+OUTBOX_MAX_REJECTIONS=3
+
 flush_outbox() {
     [[ -d "$OUTBOX" ]] || return 0
-    local f msg
+    local f msg tries
     for f in "$OUTBOX"/*.tar.xz "$OUTBOX"/*.tar.gz "$OUTBOX"/*.tar.xz.part* "$OUTBOX"/*.tar.gz.part*; do
         [[ -e "$f" ]] || continue
-        [[ "$f" == *.msg ]] && continue
+        [[ "$f" == *.msg || "$f" == *.tries ]] && continue
         msg="(retry) $(basename "$f")"
         [[ -f "$f.msg" ]] && msg="$(cat "$f.msg")"
+        UPLOAD_REJECTED=0
         if post_file "$f" "$msg"; then
             log "uploaded parked bundle $(basename "$f")"
-            rm -f "$f" "$f.msg"
+            rm -f "$f" "$f.msg" "$f.tries"
+        elif [[ $UPLOAD_REJECTED -eq 1 ]]; then
+            tries=$(( $(cat "$f.tries" 2>/dev/null || echo 0) + 1 ))
+            if (( tries >= OUTBOX_MAX_REJECTIONS )); then
+                log "parked bundle $(basename "$f") refused $tries times; deleting it"
+                rm -f "$f" "$f.msg" "$f.tries"
+            else
+                echo "$tries" >"$f.tries"
+                log "parked bundle $(basename "$f") refused ($tries/$OUTBOX_MAX_REJECTIONS); trying the next one"
+            fi
         else
             log "parked bundle still not uploadable; leaving it"
             return 0

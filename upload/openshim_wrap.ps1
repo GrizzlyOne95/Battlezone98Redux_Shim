@@ -353,7 +353,10 @@ function Send-Bundle {
         $mp.Add($bc)
         $resp = $client.PostAsync($conf.Webhook, $mp).GetAwaiter().GetResult()
         if (-not $resp.IsSuccessStatusCode) {
-            Write-WrapLog "upload failed: HTTP $([int]$resp.StatusCode)"
+            $code = [int]$resp.StatusCode
+            Write-WrapLog "upload failed: HTTP $code"
+            # The server answered and refused this bundle: Clear-Outbox counts these.
+            $script:UploadRejected = ($code -ge 400 -and $code -lt 500)
             return $false
         }
         return $true
@@ -374,16 +377,32 @@ function Move-ToOutbox {
     Write-WrapLog "upload failed; parked in $Outbox (retried on the next wrapped launch)"
 }
 
+# A bundle the server refuses (HTTP 4xx) this many times is deleted, so one
+# bad bundle cannot block the queue forever.
+$OutboxMaxRejections = 3
+
 function Clear-Outbox {
     if (-not (Test-Path $Outbox)) { return }
     $parked = Get-ChildItem -File $Outbox -ErrorAction SilentlyContinue |
-              Where-Object { $_.Name -like "*.zip" -or ($_.Name -like "*.zip.part*" -and $_.Name -notlike "*.msg") }
+              Where-Object { $_.Name -like "*.zip" -or ($_.Name -like "*.zip.part*" -and $_.Name -notlike "*.msg" -and $_.Name -notlike "*.tries") }
     foreach ($f in $parked) {
         $msgFile = "$($f.FullName).msg"
         $msg = if (Test-Path $msgFile) { Get-Content $msgFile -Raw } else { "(retry) $($f.Name)" }
+        $triesFile = "$($f.FullName).tries"
+        $script:UploadRejected = $false
         if (Send-Bundle -FilePath $f.FullName -Message $msg) {
             Write-WrapLog "uploaded parked bundle $($f.Name)"
-            Remove-Item -Force $f.FullName, $msgFile -ErrorAction SilentlyContinue
+            Remove-Item -Force $f.FullName, $msgFile, $triesFile -ErrorAction SilentlyContinue
+        } elseif ($script:UploadRejected) {
+            $tries = 1
+            if (Test-Path $triesFile) { $tries += [int](Get-Content $triesFile -Raw) }
+            if ($tries -ge $OutboxMaxRejections) {
+                Write-WrapLog "parked bundle $($f.Name) refused $tries times; deleting it"
+                Remove-Item -Force $f.FullName, $msgFile, $triesFile -ErrorAction SilentlyContinue
+            } else {
+                Set-Content -Path $triesFile -Value $tries
+                Write-WrapLog "parked bundle $($f.Name) refused ($tries/$OutboxMaxRejections); trying the next one"
+            }
         } else {
             Write-WrapLog "parked bundle still not uploadable; leaving it"
             return

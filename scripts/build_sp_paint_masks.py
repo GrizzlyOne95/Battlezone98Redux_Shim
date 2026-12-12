@@ -13,8 +13,12 @@ read as .r by OSE_TEAM_MASK_R). A DXT5 alpha block is bit-identical to a BC4
 block, so the conversion copies the first 8 bytes of every 16-byte block, mips
 included, and is lossless.
 
-It also writes the neutral openshim_team_off.dds (4x4 BC4, all zero) the stock
-import binds by default, and include/sp_player_paint_masks.inc, the
+It also writes the neutral openshim_team_off.dds (4x4 A8R8G8B8, all zero) the
+stock import binds by default. That one stays uncompressed: the import binds it
+on every backend, and Ogre's D3D9 path loads DDS through D3DX, which under
+Wine/Proton refuses ATI1 (BC4), so the material, and every fracture-gib entity
+using it, failed to load on Linux. The BC4 masks are DX11-only (GatePasses).
+It also writes include/sp_player_paint_masks.inc, the
 material -> mask table include/sp_player_paint_policy.h compiles in.
 
 Usage:
@@ -38,7 +42,8 @@ PREFIX = "openshim_paint_"
 
 DDSD_CAPS, DDSD_HEIGHT, DDSD_WIDTH, DDSD_PIXELFORMAT = 0x1, 0x2, 0x4, 0x1000
 DDSD_MIPMAPCOUNT, DDSD_LINEARSIZE = 0x20000, 0x80000
-DDPF_FOURCC = 0x4
+DDPF_FOURCC, DDPF_RGB, DDPF_ALPHAPIXELS = 0x4, 0x40, 0x1
+DDSD_PITCH = 0x8
 DDSCAPS_COMPLEX, DDSCAPS_TEXTURE, DDSCAPS_MIPMAP = 0x8, 0x1000, 0x400000
 
 
@@ -115,7 +120,15 @@ def dxt5_to_bc4(data, source):
 
 
 def off_texture():
-    return dds_header(4, 4, 1, 8, b"ATI1") + b"\0" * 8
+    # Uncompressed 32-bit BGRA (D3DFMT_A8R8G8B8): loads on D3D9 (also Wine's
+    # d3dx9) and D3D11 alike; .r reads 0 everywhere, as the BC4 version did.
+    flags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT | DDSD_PITCH
+    pixel_format = struct.pack("<II4s5I", 32, DDPF_RGB | DDPF_ALPHAPIXELS, b"\0" * 4, 32,
+                               0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000)
+    header = struct.pack("<7I", 124, flags, 4, 4, 4 * 4, 0, 1) + b"\0" * 44
+    header += pixel_format + struct.pack("<5I", DDSCAPS_TEXTURE, 0, 0, 0, 0)
+    assert len(header) == 124
+    return b"DDS " + header + b"\0" * (4 * 4 * 4)
 
 
 def build(game_dir, cr_dir):
