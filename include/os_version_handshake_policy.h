@@ -27,6 +27,17 @@
 // exactly 8 bytes, so they drop the 13-byte message and see this peer as not
 // announced; that changes nothing in practice because two builds only ever
 // match when their version strings hash alike.
+//
+// Second optional field (17 bytes in all), after the mods field: the version
+// hash a companion DLL (Extra Utilities) registered through the SDK export
+// OpenShimSetCompanionVersionHash, 0 when none did:
+//
+//   ... u32 companionHash (LE)
+//
+// Builds with the mods field but not this one decode the first 13 bytes and
+// ignore the rest, so their own matching is unchanged. A peer whose message
+// stops before this field announced no companion, and never counts as a
+// companion match (EvaluateCompanion).
 
 #pragma once
 
@@ -46,6 +57,8 @@ namespace BZROpenShim
         constexpr unsigned kModsFieldLen = 1 + 2 + 2;
         constexpr unsigned kPacketLenWithMods = kPacketLen + kModsFieldLen; // 13
         constexpr uint8_t kModsActive = 0x01;
+        constexpr unsigned kCompanionFieldLen = 4;
+        constexpr unsigned kPacketLenWithCompanion = kPacketLenWithMods + kCompanionFieldLen; // 17
 
         // Re-send cadence after any change in the session's player count
         // (including the session starting): every 2 s for 30 s, then silence.
@@ -80,6 +93,8 @@ namespace BZROpenShim
             uint8_t modsFlags = 0;
             uint16_t modsScrap = 0;   // hundredths
             uint16_t modsDamage = 0;  // hundredths
+            bool hasCompanion = false;  // the companion field was present
+            uint32_t companionHash = 0; // 0 = the sender registered none
         };
 
         inline void EncodePacket(uint32_t versionHash, uint8_t flags, uint8_t (&out)[kPacketLen])
@@ -109,9 +124,24 @@ namespace BZROpenShim
             out[12] = static_cast<uint8_t>(damageCenti >> 8);
         }
 
+        // The base message, the match-modifier field and the companion field.
+        inline void EncodePacketWithCompanion(uint32_t versionHash, uint8_t flags, bool modsActive,
+                                              uint16_t scrapCenti, uint16_t damageCenti, uint32_t companionHash,
+                                              uint8_t (&out)[kPacketLenWithCompanion])
+        {
+            uint8_t withMods[kPacketLenWithMods] = {};
+            EncodePacketWithMods(versionHash, flags, modsActive, scrapCenti, damageCenti, withMods);
+            for (unsigned i = 0; i < kPacketLenWithMods; ++i)
+                out[i] = withMods[i];
+            out[13] = static_cast<uint8_t>(companionHash & 0xFF);
+            out[14] = static_cast<uint8_t>((companionHash >> 8) & 0xFF);
+            out[15] = static_cast<uint8_t>((companionHash >> 16) & 0xFF);
+            out[16] = static_cast<uint8_t>((companionHash >> 24) & 0xFF);
+        }
+
         // False for anything that is not a proto-1 'OV' message of 8 bytes
-        // (no mods field) or of 13 bytes or more (mods field; the rest is
-        // ignored).
+        // (no mods field) or of 13 bytes or more (mods field; from 17 bytes
+        // also the companion field; the rest is ignored).
         inline bool DecodePacket(const unsigned char* buf, unsigned len, Announcement& out)
         {
             if (!buf || (len != kPacketLen && len < kPacketLenWithMods) || buf[0] != kTag0 || buf[1] != kTag1 ||
@@ -127,6 +157,12 @@ namespace BZROpenShim
                 a.modsFlags = buf[8];
                 a.modsScrap = static_cast<uint16_t>(buf[9] | (buf[10] << 8));
                 a.modsDamage = static_cast<uint16_t>(buf[11] | (buf[12] << 8));
+            }
+            if (len >= kPacketLenWithCompanion)
+            {
+                a.hasCompanion = true;
+                a.companionHash = static_cast<uint32_t>(buf[13]) | (static_cast<uint32_t>(buf[14]) << 8) |
+                                  (static_cast<uint32_t>(buf[15]) << 16) | (static_cast<uint32_t>(buf[16]) << 24);
             }
             out = a;
             return true;
@@ -175,6 +211,13 @@ namespace BZROpenShim
             unsigned matched = 0;  // of those, announced our hash
             bool all = false;      // net game, >= 1 remote, all matched
             bool hostLift = false; // the host peer announced kFlagHostLiftsGates
+        };
+
+        struct CompanionMatch
+        {
+            unsigned peers = 0;   // remote players in the engine's list
+            unsigned matched = 0; // of those, announced our companion hash
+            bool all = false;     // net game, >= 1 remote, all matched
         };
 
         class PeerTable
@@ -282,6 +325,27 @@ namespace BZROpenShim
                 }
                 r.all = true;
                 r.reason = ModsReason::Agree;
+                return r;
+            }
+
+            // Every remote player now in the session announced the companion
+            // field with our companion hash. Independent of the OpenShim build
+            // hash. Never a match when this machine registered no companion
+            // (localCompanion 0), or for a peer with no field or with 0.
+            CompanionMatch EvaluateCompanion(bool netGame, uint32_t localCompanion, const uint16_t* remoteIds,
+                                             std::size_t n) const
+            {
+                CompanionMatch r;
+                r.peers = static_cast<unsigned>(n);
+                if (localCompanion == 0)
+                    return r;
+                for (std::size_t i = 0; i < n; ++i)
+                {
+                    const Announcement* a = Find(remoteIds[i]);
+                    if (a && a->hasCompanion && a->companionHash == localCompanion)
+                        ++r.matched;
+                }
+                r.all = netGame && n > 0 && r.matched == n;
                 return r;
             }
 

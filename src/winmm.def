@@ -314,3 +314,5 @@ EXPORTS
     OpenShimSetDepotMultiUnitServiceNetworkEnabled
     OpenShimSetTechBuildingNetworkEnabled
     OpenShimSetArmoryPowerupTargetingNetworkEnabled
+    OpenShimSetCompanionVersionHash
+    OpenShimAllPeersMatchCompanion

@@ -2,9 +2,9 @@
 // all-OpenShim features can tell when every player in a network game runs the
 // same OpenShim version.
 //
-// Wire: one 13-byte 'O','V' message (os_version_handshake_policy.h: the 8-byte
-// base plus the match-modifier field) broadcast through
-// Net::BroadcastSend(buf, 13, 1, 1), the reliable broadcast the Lua Send
+// Wire: one 17-byte 'O','V' message (os_version_handshake_policy.h: the 8-byte
+// base, the match-modifier field and the companion field) broadcast through
+// Net::BroadcastSend(buf, 17, 1, 1), the reliable broadcast the Lua Send
 // binding and mp_mission_end_sync.cpp use. Sent when this machine enters a
 // network game and every 2 s for 30 s after any change in the session's player
 // count (late joiners) or in the announced content, then not at all.
@@ -89,7 +89,10 @@ namespace BZROpenShim
             // Match-modifier state to announce: (scrap << 16) | damage, 0 =
             // not active (a valid value is never 0).
             std::atomic<uint32_t> g_LocalMods{ 0 };
-            uint8_t g_LastSent[kPacketLenWithMods] = {};
+            // Companion (EXU) version hash to announce; 0 = none registered.
+            std::atomic<uint32_t> g_LocalCompanion{ 0 };
+            std::atomic<bool> g_AllCompanion{ false };
+            uint8_t g_LastSent[kPacketLenWithCompanion] = {};
             bool g_HaveLastSent = false;
 
             // The remote ids of the last Tick, for QueryMatchMods (under
@@ -106,6 +109,10 @@ namespace BZROpenShim
             unsigned g_LoggedMatched = 0;
             int g_LoggedAll = 0;
             int g_LoggedLift = 0;
+            bool g_LoggedCompanionValid = false;
+            unsigned g_LoggedCompanionMatched = 0;
+            int g_LoggedCompanionAll = 0;
+            uint32_t g_LoggedCompanionLocal = 0;
 
             bool IsEnabled()
             {
@@ -201,6 +208,28 @@ namespace BZROpenShim
                 }
             }
 
+            // Change-only, and only inside a network game in which this
+            // machine registered a companion, so builds without EXU and menus
+            // log nothing new.
+            void PublishCompanion(const CompanionMatch& c, bool netGame, uint32_t localCompanion)
+            {
+                g_AllCompanion.store(c.all, std::memory_order_release);
+                if (!netGame || localCompanion == 0)
+                {
+                    g_LoggedCompanionValid = false;
+                    return;
+                }
+                if (g_LoggedCompanionValid && c.matched == g_LoggedCompanionMatched &&
+                    static_cast<int>(c.all) == g_LoggedCompanionAll && localCompanion == g_LoggedCompanionLocal)
+                    return;
+                g_LoggedCompanionValid = true;
+                g_LoggedCompanionMatched = c.matched;
+                g_LoggedCompanionAll = c.all ? 1 : 0;
+                g_LoggedCompanionLocal = localCompanion;
+                LogShimA(LogLevel::Info, kComponent, "companion peers=%u matched=%u all=%d local=%08X", c.peers,
+                         c.matched, g_LoggedCompanionAll, localCompanion);
+            }
+
             // Per-peer status for the log. state: 0 no OpenShim message,
             // 1 other build (hash kept), 2 matched.
             struct PeerStatus
@@ -208,6 +237,7 @@ namespace BZROpenShim
                 uint16_t id = 0;
                 uint8_t state = 0;
                 uint32_t hash = 0;
+                uint32_t companion = 0; // the peer's companion hash, 0 = none or no field
             };
             PeerStatus g_LoggedStatus[kMaxPeers];
             std::size_t g_LoggedStatusCount = 0;
@@ -220,7 +250,7 @@ namespace BZROpenShim
                 bool same = g_LoggedStatusValid && n == g_LoggedStatusCount;
                 for (std::size_t i = 0; same && i < n; ++i)
                     same = st[i].id == g_LoggedStatus[i].id && st[i].state == g_LoggedStatus[i].state &&
-                           st[i].hash == g_LoggedStatus[i].hash;
+                           st[i].hash == g_LoggedStatus[i].hash && st[i].companion == g_LoggedStatus[i].companion;
                 if (same)
                     return;
                 g_LoggedStatusValid = true;
@@ -233,12 +263,13 @@ namespace BZROpenShim
                     if (!LobbyNameForMiniId(st[i].id, name, sizeof(name)))
                         std::snprintf(name, sizeof(name), "?");
                     if (st[i].state == 2)
-                        LogShimA(LogLevel::Info, kComponent, "peer id=%u name=\"%s\": matched (build %08X)",
-                                 static_cast<unsigned>(st[i].id), name, st[i].hash);
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "peer id=%u name=\"%s\": matched (build %08X) companion %08X",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash, st[i].companion);
                     else if (st[i].state == 1)
                         LogShimA(LogLevel::Info, kComponent,
-                                 "peer id=%u name=\"%s\": OpenShim build %08X (mismatch, ours %08X)",
-                                 static_cast<unsigned>(st[i].id), name, st[i].hash, g_LocalHash);
+                                 "peer id=%u name=\"%s\": OpenShim build %08X (mismatch, ours %08X) companion %08X",
+                                 static_cast<unsigned>(st[i].id), name, st[i].hash, g_LocalHash, st[i].companion);
                     else
                         LogShimA(LogLevel::Info, kComponent,
                                  "peer id=%u name=\"%s\": no OpenShim message received (stock game or older OpenShim)",
@@ -371,6 +402,7 @@ namespace BZROpenShim
                     g_LoggedStatusValid = false;
                 }
                 Publish(MatchResult{}, false, false);
+                PublishCompanion(CompanionMatch{}, false, 0);
                 return;
             }
 
@@ -392,14 +424,16 @@ namespace BZROpenShim
             }
 
             const uint32_t mods = g_LocalMods.load(std::memory_order_acquire);
-            uint8_t packet[kPacketLenWithMods] = {};
-            EncodePacketWithMods(g_LocalHash, LocalFlags(isHost, g_IniLift), mods != 0,
-                                 static_cast<uint16_t>(mods >> 16), static_cast<uint16_t>(mods & 0xFFFF), packet);
+            const uint32_t companion = g_LocalCompanion.load(std::memory_order_acquire);
+            uint8_t packet[kPacketLenWithCompanion] = {};
+            EncodePacketWithCompanion(g_LocalHash, LocalFlags(isHost, g_IniLift), mods != 0,
+                                      static_cast<uint16_t>(mods >> 16), static_cast<uint16_t>(mods & 0xFFFF),
+                                      companion, packet);
             if (g_HaveLastSent && std::memcmp(packet, g_LastSent, sizeof(packet)) != 0)
-                g_Schedule.Restart(); // e.g. the match-modifier state changed
+                g_Schedule.Restart(); // e.g. the match-modifier state or the companion changed
             if (g_Schedule.Tick(n, now))
             {
-                SafeSend(packet, kPacketLenWithMods);
+                SafeSend(packet, kPacketLenWithCompanion);
                 std::memcpy(g_LastSent, packet, sizeof(packet));
                 g_HaveLastSent = true;
             }
@@ -408,6 +442,7 @@ namespace BZROpenShim
             g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
             StoreIds(true, ids, static_cast<std::size_t>(n));
             const MatchResult r = g_Table.Evaluate(true, g_LocalHash, ids, static_cast<std::size_t>(n), hostId);
+            const CompanionMatch c = g_Table.EvaluateCompanion(true, companion, ids, static_cast<std::size_t>(n));
             PeerStatus status[kMaxPeers];
             for (int i = 0; i < n; ++i)
             {
@@ -415,16 +450,30 @@ namespace BZROpenShim
                 status[i].id = ids[i];
                 status[i].hash = a ? a->versionHash : 0;
                 status[i].state = !a ? 0 : (a->versionHash == g_LocalHash ? 2 : 1);
+                status[i].companion = (a && a->hasCompanion) ? a->companionHash : 0;
             }
             ReleaseSRWLockExclusive(&g_Lock);
 
             Publish(r, isHost, GateLiftActive(r.all, isHost, g_IniLift, r.hostLift));
+            PublishCompanion(c, true, companion);
             LogPeerStatuses(status, static_cast<std::size_t>(n));
         }
 
         bool AllPeersMatchOpenShim()
         {
             return g_AllMatch.load(std::memory_order_acquire);
+        }
+
+        void SetCompanionVersionHash(uint32_t hash)
+        {
+            const uint32_t previous = g_LocalCompanion.exchange(hash, std::memory_order_acq_rel);
+            if (previous != hash)
+                LogShimA(LogLevel::Info, kComponent, "companion version hash 0x%08X", hash);
+        }
+
+        bool AllPeersMatchCompanion()
+        {
+            return g_AllCompanion.load(std::memory_order_acquire);
         }
 
         bool MpGateLiftActive()

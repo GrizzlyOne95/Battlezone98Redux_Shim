@@ -156,6 +156,12 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetTechBuildingNetworkEnabled, 
 // Mission-scoped network-game (co-op) opt-in for [Fixes] ArmoryPowerupTargeting.
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetArmoryPowerupTargetingNetworkEnabled, OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled, (BOOL enabled), (enabled), FALSE)
 
+// Companion (Extra Utilities) version match over the same handshake (#1320). SetCompanionVersionHash:
+// the hash this machine announces, 0 = none. AllPeersMatchCompanion: network game and every remote
+// player announced that same companion hash; a peer on an OpenShim build without the field never matches.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetCompanionVersionHash, OpenShimImpl_SetCompanionVersionHash, (DWORD hash), (hash), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimAllPeersMatchCompanion, OpenShimImpl_AllPeersMatchCompanion, (void), (), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
