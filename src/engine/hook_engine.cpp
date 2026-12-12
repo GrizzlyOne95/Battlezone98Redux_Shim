@@ -78,11 +78,11 @@ namespace HookEngine
             CloseHandle(info);
             if (status < 0 || start == 0)
                 return false;
-            HMODULE owner = nullptr;
-            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                    reinterpret_cast<LPCWSTR>(start), &owner) || !owner)
-                return false;
-            const DWORD length = GetModuleFileNameW(owner, path, MAX_PATH);
+            // The mapped-file name, not GetModuleFileNameW: callers hold the
+            // code-patch lock, and the loader lock that GetModuleFileNameW
+            // takes may be held by a thread waiting for that same lock. The
+            // NT path (\Device\HarddiskVolumeN\...) still names the folder.
+            const DWORD length = K32GetMappedFileNameW(GetCurrentProcess(), reinterpret_cast<LPVOID>(start), path, MAX_PATH);
             if (length == 0 || length >= MAX_PATH)
             {
                 path[0] = L'\0';
@@ -129,6 +129,7 @@ namespace HookEngine
                     return;
                 const DWORD processId = GetCurrentProcessId();
                 const DWORD self = GetCurrentThreadId();
+                unsigned driverThreads = 0;
                 THREADENTRY32 entry = {};
                 entry.dwSize = sizeof(entry);
                 if (Thread32First(snapshot, &entry))
@@ -137,14 +138,25 @@ namespace HookEngine
                     {
                         if (entry.th32OwnerProcessID != processId || entry.th32ThreadID == self)
                             continue;
-                        if (IsExcludedThread(entry.th32ThreadID) || IsGraphicsDriverThread(entry.th32ThreadID))
+                        if (IsExcludedThread(entry.th32ThreadID))
                             continue;
+                        if (IsGraphicsDriverThread(entry.th32ThreadID))
+                        {
+                            ++driverThreads;
+                            continue;
+                        }
                         HANDLE handle = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, entry.th32ThreadID);
                         if (handle)
                             m_threads.push_back({ handle, entry.th32ThreadID, false, 0 });
                     } while (Thread32Next(snapshot, &entry));
                 }
                 CloseHandle(snapshot);
+                // Once per process: proof the driver filter matched something.
+                static std::atomic<bool> s_loggedDrivers{ false };
+                if (driverThreads > 0 && !s_loggedDrivers.exchange(true))
+                    BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "PATCH",
+                        "[HOLD] code writes leave %u graphics-driver thread(s) running; holding %u",
+                        driverThreads, static_cast<unsigned>(m_threads.size()));
             }
 
             ~OtherThreads()
