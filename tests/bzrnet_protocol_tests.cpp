@@ -451,6 +451,16 @@ int main()
     Check(TryExtractBzrNetJsonInt(R"({"data":{"reasonCode":5}})", "reasonCode", reason) && reason == 5, "nested integer");
     bool success = true;
     Check(TryExtractBzrNetJsonBool(R"({"data":{"success":false}})", "success", success) && !success, "nested bool");
+    {
+        std::string refusal;
+        Check(TryExtractBzrNetJsonString(R"({"type":"OnAuthorization","data":{"success":false,"id":"S1","reason":"community key mismatch"}})",
+                                         "reason", refusal) && refusal == "community key mismatch", "refusal reason string");
+        Check(!TryExtractBzrNetJsonString(R"({"data":{"success":false}})", "reason", refusal), "no reason field");
+        Check(!TryExtractBzrNetJsonString(R"({"data":{"reason":5}})", "reason", refusal), "non-string reason refused");
+        Check(SanitizeBzrNetAuthRefusalReason("  too\tmany\n\x01login   attempts  ") == "too many login attempts",
+              "refusal reason: control bytes dropped, spaces collapsed");
+        Check(SanitizeBzrNetAuthRefusalReason(std::string(200, 'x')).size() == 80, "refusal reason capped");
+    }
 
     ResetBzrNetSanitizationAliases();
     auto safe = SanitizeBzrNetJson(

@@ -41,6 +41,9 @@ jobs:
       - name: Test Linux session-file harvest
         run: bash tests/openshim_wrap_harvest_tests.sh
 
+      - name: Test Linux parked-bundle queue
+        run: bash tests/openshim_wrap_outbox_tests.sh
+
       - name: Test the Linux uninstaller against a fixture install
         run: bash tests/uninstall_linux_tests.sh
 
