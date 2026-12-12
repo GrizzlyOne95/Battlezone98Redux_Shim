@@ -159,6 +159,7 @@
     <ClCompile Include="src\patches\ai_nearest_vehicle_lazy.cpp" />
     <ClCompile Include="src\patches\ai_native_orders.cpp" />
     <ClCompile Include="src\patches\turret_attack_orders.cpp" />
+    <ClCompile Include="src\patches\tug_piloted_pickup.cpp" />
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
@@ -346,6 +347,7 @@
     <ClCompile Include="src\patches\sp_player_paint.cpp" />
     <ClCompile Include="src\patches\ogre_entity_liveness.cpp" />
     <ClCompile Include="src\patches\game_state.cpp" />
+    <ClCompile Include="src\patches\game_state_broadcast.cpp" />
     <ClCompile Include="src\patches\campaign_manifest_id.cpp" />
     <ClCompile Include="src\patches\lua_formation_fix.cpp" />
     <ClCompile Include="src\patches\lua_getindependence_guard.cpp" />
@@ -487,6 +489,7 @@
   <ItemGroup>
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
+    <ClInclude Include="include\tug_pickup_policy.h" />
     <ClInclude Include="include\powerup_ai_name.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
     <ClInclude Include="include\campaign_reset_policy.h" />
@@ -563,6 +566,7 @@
     <ClInclude Include="include\pond_class_label.h" />
     <ClInclude Include="include\mru_class.h" />
     <ClInclude Include="include\skirmish.h" />
+    <ClInclude Include="include\skirmish_thumb_policy.h" />
     <ClInclude Include="include\mru_class_policy.h" />
     <ClInclude Include="include\convoy_class.h" />
     <ClInclude Include="include\convoy_class_policy.h" />

@@ -31,6 +31,8 @@ The candidate must pass the repository's normal Build Win32 workflow, including:
 
 A tagged GitHub release must pass the same gates before publication.
 
+It also needs a passing qualification record in the tagged tree (see "Qualification record" under the mode-transition stress below); `release.yml` does not publish a `v*` tag without one.
+
 ## DXBC seed pack
 
 Before freezing the candidate, rebuild `resources/renderer/enhanced/openshim_dxbc_seed.pack` with the release DLL: `pwsh -NoProfile -File tools/Build-DxbcSeedPack.ps1 -Dll <release openshim.dll> -Verify` (about an hour on GOG; it warms the shell, Instant Action, the LAN game room and every Campaign Reimagined mission from an empty cache). Seed entries only hit when the DLL and shader sources match the build that produced them, so any shader or D3DCompile change since the last pack makes it stale. Commit the new pack when its verify line shows the CR mission compiling few or no shaders. If only the verify step failed, rerun it alone with `-VerifyOnly` (a few minutes).
@@ -170,6 +172,16 @@ QuickLoad keys, so `[QuickSave] QuickSaveEnabled` must be on. `qsave` waits up t
 write time to change and logs `saved`; `qload` logs `load-requested`, waits for the sim loop to stop and run
 again, and logs `reloaded`. Each then holds `<seconds>`. The runner backs up the player's `Save\quick.sav` and puts it back afterwards (or deletes the run's save when there was none). Failures log `[MODESTRESS] FAIL qsave:`/`qload:`.
 
+A `luacheck <map.bzn> <seconds> <tag>` step automates a script-API check (#1316). The driver loads the map as an
+Instant Action step (`include/mode_stress_plan.h` keeps the tag and nothing else changes natively); the map's
+own mission Lua runs the check, for example an EXU `tests/runtime/*.lua` script, and prints `[<tag>] ... PASS`
+lines. The runner reads the tag from the plan and fails the step as FAIL-CHECK when no such line falls inside
+the step's window in any log the run wrote (attributed by timestamp, as the log scan does); a `FAIL`, assert or
+Lua error line already fails it as FAIL-LOG, and a missing mission Lua as FAIL-FIXTURE. The report's step entry
+carries `checkTag` and `checkPassLines`. No check mission ships yet, so the default plan has no `luacheck`
+step; UNVERIFIED: which log a mission's `print` reaches and whether its lines carry a timestamp the runner can
+attribute (a line with no timestamp counts for the step of the last timestamped line before it).
+
 A `display <cycles>` step posts Alt+Enter to the game window twice per cycle (`WM_SYSKEYDOWN`/`UP`
 `VK_RETURN` with the Alt context bit, as `Run-BZRDisplayStress.ps1 -InputMode Post` does), so the window ends
 in the mode it started in. It runs on the main menu, or inside the running mission when it follows a
@@ -214,6 +226,7 @@ Acceptance:
 - no FAIL-CRASH (new `.dmp`, process exit or first-chance AV), FAIL-STALL (heartbeat gap or main-loop stall
   over `-StallFailSeconds`) or driver `[MODESTRESS] FAIL`
 - no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
+- no FAIL-CHECK: every `luacheck` step logged at least one `[<tag>] ... PASS` line
 - no FAIL-FLAME: every `[FLAME-CHECK]` line is `result=ok`, and the run has at least one when a mission or
   Instant Action step reached ready
 - no FAIL-DLL: `shimSha256` equals `shimSha256After`, and `shimBuild` names the DLL you deployed
@@ -224,6 +237,30 @@ Acceptance:
   blanket pattern; review any change in allowlisted counts against the previous candidate
 
 What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
+
+#### Qualification record
+
+A GitHub release used to publish with only CI behind it, which is how 1.0.0.89 (its Skirmish hook broke every
+Campaign Reimagined mission, #1276) reached players through OpenShimSetup and `install_linux.sh` while CR's
+own release stress kept it off the Workshop (#1311). `release.yml` now publishes a `v<a.b.c.d>` tag only when
+the tagged tree has `Docs/qualification/v<a.b.c.d>.json`, written from passing mode-stress runs of that
+candidate:
+
+```powershell
+python scripts\check_release_qualification.py record --commit <candidate SHA> `
+  --report openshim_test_results\modestress_DX11_<stamp> --report openshim_test_results\modestress_DX9_<stamp>
+```
+
+`record` refuses a run whose verdict is not PASS, a report without its `plan.txt`, runs of different DLL
+versions and a set with no PASS `mission` step from a CR campaign (`cr_*`). Build the candidate with its
+version already bumped, since each run's `[BUILD]` line must name the version the tag will carry. Commit the
+record, then tag. The workflow's `qualification` job (`check_release_qualification.py check`) fails the
+release when the record is missing, names another version, holds a non-PASS run or step, or when the tag
+changes any file outside `Docs/` and `*.md` since the recorded commit: qualify a new candidate after a code,
+patch-table or config change. The record keeps each run's DLL and exe SHA-256 for the audit trail, but the
+gate compares commits, not DLL hashes, because the tag build relinks the DLLs and an MSVC link is not
+byte-identical (PE timestamp, PDB GUID). A branch dispatch (dry run) needs no record, and neither does a `v<a.b.c.d>-test` tag: that is the test channel (#1310, `[Updater] Channel = test`), published as a prerelease, which GitHub's `releases/latest` (OpenShimSetup `--update`, `install_windows.ps1`, `install_linux.sh`) skips. Any other `v*` tag form fails the job. CTest
+`release_qualification_tests` covers the script.
 
 ## Steam 2.2.301
 
@@ -311,5 +348,6 @@ A candidate is releasable when:
 - the multiplayer matrix passes or any untested multiplayer surface is explicitly excluded from the release
 - no new crash, hang, signature mismatch, or state leak remains unexplained
 - the exact tested hashes match the files being uploaded to GitHub/Workshop
+- `Docs/qualification/v<a.b.c.d>.json` is committed and names the tagged commit or a docs-only ancestor of it
 
 If code changes after qualification, create a new candidate and rerun the affected matrix. Do not carry forward a release PASS across a changed DLL or patch table.
