@@ -250,9 +250,13 @@ namespace BZROpenShim::CareerAccuracy
             // SprayBuilding payload call 0x005DAB73. Optional: once the
             // splinter payload fix has redirected it the row no longer
             // matches, and that fix's bridge opens a ChildOrdnanceScope.
-            if (const uint32_t spray = HookEngine::EngineAddress("CareerAccuracySprayPayloadBuild"))
-                if (ResolveRel32Target(reinterpret_cast<uint8_t*>(spray)) == g_factoryAddr)
-                    g_excludedReturns[4] = spray + 5;
+            // Resolved quietly: the expected mismatch is not worth a WARN.
+            uint32_t spray = 0;
+            const HookEngine::EngineAddressStatus sprayStatus =
+                HookEngine::ResolveEngineAddress("CareerAccuracySprayPayloadBuild", spray);
+            if ((sprayStatus == HookEngine::EngineAddressStatus::Bound) && spray &&
+                ResolveRel32Target(reinterpret_cast<uint8_t*>(spray)) == g_factoryAddr)
+                g_excludedReturns[4] = spray + 5;
             HMODULE self = nullptr;
             if (!ModuleRange(GetModuleHandleW(nullptr), g_exeBegin, g_exeEnd) ||
                 !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

@@ -26,6 +26,7 @@
 #include "nan_transform_guard.h"
 #include "nan_transform_guard_install.h"
 
+#include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
 #include "hook_engine.h"
@@ -69,15 +70,26 @@ namespace BZROpenShim
                 return *reinterpret_cast<uint8_t**>(obj + kObjGameObjectOffset);
             }
 
+            // ODF name for the warning, so a player report names the unit.
+            const char* OdfNameFor(uint8_t* go, char (&buf)[16])
+            {
+                if (!go || !BZROpenShim::Hooks::TryGetCraftOdfName(go, buf, sizeof(buf)) || !buf[0])
+                    std::strcpy(buf, "?");
+                return buf;
+            }
+
             __declspec(noinline) void RepairMotionBeforeStep(uint8_t* obj, uint8_t* go)
             {
                 ZeroMotion(go + kGoPhysicsOffset);
                 if (InterlockedDecrement(&g_MotionLogBudget) >= 0)
+                {
+                    char odf[16];
                     LogShimA(LogLevel::Warn, kComponent,
-                             "object 0x%08X (GameObject 0x%08X): speed/velocity/omega not finite before the "
-                             "step; zeroed",
+                             "object 0x%08X (GameObject 0x%08X odf=%s): speed/velocity/omega not finite before "
+                             "the step; zeroed",
                              static_cast<unsigned>(reinterpret_cast<uintptr_t>(obj)),
-                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(go)));
+                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(go)), OdfNameFor(go, odf));
+                }
             }
 
             __declspec(noinline) void RepairAfterStep(uint8_t* obj, const uint8_t* snapshot)
@@ -98,11 +110,15 @@ namespace BZROpenShim
                         g_UpdatePosition(go);
                 }
                 if (InterlockedDecrement(&g_TransformLogBudget) >= 0)
+                {
+                    char odf[16];
                     LogShimA(LogLevel::Warn, kComponent,
-                             "object 0x%08X (GameObject 0x%08X): transform not finite after the step; %s; "
-                             "motion zeroed",
+                             "object 0x%08X (GameObject 0x%08X odf=%s): transform not finite after the step; "
+                             "%s; motion zeroed",
                              static_cast<unsigned>(reinterpret_cast<uintptr_t>(obj)),
-                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(go)), RepairName(r));
+                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(go)), OdfNameFor(go, odf),
+                             RepairName(r));
+                }
             }
 
             void __cdecl SimulateHook(void* objArg)
