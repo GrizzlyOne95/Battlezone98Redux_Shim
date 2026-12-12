@@ -883,6 +883,9 @@ namespace BZROpenShim
             void* currentCamera = nullptr,
             bool allowManualSubmit = true);
         bool TryGetGameObjectWorldPosition(void* gameObject, float (&outPosition)[3]);
+        bool TryGetGameObjectWorldPose(void* gameObject,
+                                       float (&outPosition)[3],
+                                       float (&outForward)[3]);
         extern int g_EngineFlamePrimaryBlackDogTexture;
         extern int g_EngineFlamePrimaryBlueTexture;
         extern int g_EngineFlamePrimaryGreenTexture;
@@ -1037,6 +1040,10 @@ namespace BZROpenShim
         bool SelectCreateScreenMapByFile(const char* mapFile, char* selected, size_t selectedSize);
         bool IsWidgetLiveChildOfParent(void* parent, void* widget);
         const char* EnsureInvalidThumbnailTextureName();
+        // Re-encodes `source` as the PNG `textureName` in OpenShim's registered UI
+        // image folder, so SetTextureOff can show an image no mounted content
+        // holds. False when it cannot be decoded or written. lobby_ui.cpp.
+        bool WriteUiImageCopy(const std::filesystem::path& source, const std::string& textureName);
         void ShowNicknameApplyConfirmation(void* entry, BzrNetNicknameResult result);
 
         // --- Vehicle list mod fix (vehicle_list_mod_fix.cpp) -------------------
@@ -1474,6 +1481,8 @@ namespace BZROpenShim
 
         // --- Turret tank attack orders (turret_attack_orders.cpp) --------------
         void InstallTurretAttackOrdersHooksIfPossible();
+        // [Gameplay] TugPiloted (#1308): tug_piloted_pickup.cpp.
+        void InstallTugPilotedPickupIfPossible();
         void RefreshTurretAttackOrdersState();
         void ResetTurretAttackOrders();
         void InstallHowitzerAttackApproachHooksIfPossible();

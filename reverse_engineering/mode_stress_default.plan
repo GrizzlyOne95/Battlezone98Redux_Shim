@@ -3,6 +3,8 @@
 #
 #   mission <file.bzn> <seconds> [campaign]   campaign-mode load
 #   ia <file.bzn> <seconds>                   Instant Action load
+#   luacheck <file.bzn> <seconds> <tag>       Instant Action load of a check mission;
+#                                             the step needs a "[<tag>] ... PASS" log line
 #   mp_host <file.bzn> <seconds>              host a one-player LAN game in this process
 #   shell <seconds>                           idle on the main menu
 #   ui <screen> <seconds>                     click an OpenShim screen's controls
@@ -22,7 +24,12 @@
 # harness's NoAuthLan and Sync Join settings (Run-BZRModeStress.ps1 header).
 # ui campaign_reset needs a stock campaign with progress (the RESET PROGRESS
 # button is built only then); it never resets anything. Its <seconds> is the
-# step's time limit.
+# step's time limit. multst01.bzn is a stock strategy map: an Instant Action
+# load of it runs OpenShim's native skirmish ([Skirmish] Enabled, on by
+# default; src/patches/skirmish.cpp), which spawns both Recyclers and starts
+# the AI team (#1311). misn01.bzn in bzcmpgns is mission 1 of the bundled "Battlezone: A
+# Chronology" (packaged_mods/819834262): it must load the stock map, never a CR file of
+# the same name (FAIL-LEAK; a stale CR misn01.bzn bounced it to the menu).
 
 shell 5
 ui campaign_reset 60
@@ -34,10 +41,14 @@ mission bd01cr.bzn 60 cr_blackdog
 shell 3
 ia call2arm.bzn 60
 shell 3
+ia multst01.bzn 60
+shell 3
 mp_host multdm11.bzn 30
 mission misn04cr.bzn 60 cr_campaign
 shell 3
 mp_host multdm11.bzn 30
 mission ch01cr.bzn 60 cr_chinese
+shell 3
+mission misn01.bzn 60 bzcmpgns
 shell 5
 loop 2

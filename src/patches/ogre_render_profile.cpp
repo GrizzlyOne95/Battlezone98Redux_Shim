@@ -5170,14 +5170,12 @@ namespace BZROpenShim::RenderProfiles
             {
                 if (rewritten)
                 {
-                    // Rate-limited visibility: one line per distinct final
-                    // scheme, not per call (~1 Hz reassert loop otherwise).
-                    // Held as std::string so the comparison can never read
-                    // past the logical end of either side.
-                    static std::string s_lastLogged;
-                    if (s_lastLogged != finalScheme)
+                    // One line per distinct final scheme, not per call. Two
+                    // viewports on different schemes alternate, so a single
+                    // "last logged" slot re-logged every call (~355 each).
+                    static std::unordered_set<std::string> s_logged;
+                    if (s_logged.size() < 64 && s_logged.insert(finalScheme).second)
                     {
-                        s_lastLogged = finalScheme;
                         LogShimA(LogLevel::Info, kLogTag,
                                  "scheme rewrite incoming=%hs final=%hs",
                                  incomingRaw,

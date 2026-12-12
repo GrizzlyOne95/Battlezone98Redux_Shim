@@ -48,6 +48,7 @@
 // CRT's ExitProcess import while it runs and joins its worker before letting
 // exit proceed. The worker also gets to write its end chunk that way.
 
+#include "hook_engine.h"
 #include "native_cpu_sampler.h"
 #include "bool_token.h"
 #include "diagnostic_output_cap.h"
@@ -887,6 +888,9 @@ namespace BZROpenShim
 
         unsigned __stdcall SamplerThreadProc(void*)
         {
+            // Never runs game code; holding it during a code write while it
+            // holds a sampled thread suspended only stalls both.
+            const HookEngine::CodeHoldExclusion holdExclusion;
             const DWORD selfThreadId = GetCurrentThreadId();
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
             g_Buffer.reserve(kBufferReserveBytes);

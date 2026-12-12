@@ -272,6 +272,10 @@ namespace
             return TryReadMappedBool(ini, "General", "ControllerUi", false, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROLLER_UI"))
             return TryReadMappedBool(ini, "General", "ControllerUi", true, out);
+        if (Equals(name, "OPENSHIM_CONTROLLER_MISSION"))
+            return TryReadMappedBool(ini, "General", "ControllerMission", false, out);
+        if (Equals(name, "OPENSHIM_DISABLE_CONTROLLER_MISSION"))
+            return TryReadMappedBool(ini, "General", "ControllerMission", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_MUSIC_GLOBAL_FOCUS"))
             return TryReadMappedBool(ini, "General", "MusicGlobalFocus", true, out);
         if (Equals(name, "OPENSHIM_DISABLE_CONTROL_SMOOTHING") ||

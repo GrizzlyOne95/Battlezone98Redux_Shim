@@ -28,6 +28,69 @@ namespace BZROpenShim
         return "Version " + version + " installs when you quit the game.";
     }
 
+    namespace
+    {
+        // Campaign Reimagined's Workshop item, which carries the OpenShim suite.
+        constexpr char kStableWorkshopItemId[] = "3686673790";
+        // No test item exists yet. When it does, put its id here (and in CR's
+        // upload target list); until then the test channel stages from stable.
+        constexpr const char* kTestWorkshopItemId = nullptr;
+
+        std::string TrimLowerAscii(const std::string& text)
+        {
+            size_t begin = 0;
+            size_t end = text.size();
+            while (begin < end && (text[begin] == ' ' || text[begin] == '\t'))
+                ++begin;
+            while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' ||
+                                   text[end - 1] == '\r' || text[end - 1] == '\n'))
+                --end;
+            std::string out = text.substr(begin, end - begin);
+            for (char& ch : out)
+            {
+                if (ch >= 'A' && ch <= 'Z')
+                    ch = static_cast<char>(ch - 'A' + 'a');
+            }
+            return out;
+        }
+    }
+
+    UpdateChannel ParseUpdateChannel(const std::string& text, bool* recognized)
+    {
+        const std::string value = TrimLowerAscii(text);
+        const bool known = value == "stable" || value == "test";
+        if (recognized)
+            *recognized = known;
+        return value == "test" ? UpdateChannel::Test : UpdateChannel::Stable;
+    }
+
+    const char* UpdateChannelName(UpdateChannel channel)
+    {
+        return channel == UpdateChannel::Test ? "test" : "stable";
+    }
+
+    const char* WorkshopItemForChannel(UpdateChannel channel)
+    {
+        return channel == UpdateChannel::Test ? kTestWorkshopItemId : kStableWorkshopItemId;
+    }
+
+    const char* ResolveWorkshopItem(UpdateChannel channel, bool& usedStableFallback)
+    {
+        const char* item = WorkshopItemForChannel(channel);
+        usedStableFallback = item == nullptr || *item == '\0';
+        return usedStableFallback ? kStableWorkshopItemId : item;
+    }
+
+    std::string FormatNoDowngradeNotice(const std::string& installedVersion,
+                                        const std::string& workshopVersion,
+                                        UpdateChannel channel)
+    {
+        return "Installed OpenShim " + installedVersion + " is newer than the " +
+            UpdateChannelName(channel) + " channel's " + workshopVersion +
+            "; nothing was staged. It stays installed until the " + UpdateChannelName(channel) +
+            " channel passes it.";
+    }
+
     bool BuildUpdateRestartWatcherScript(const std::wstring& statusFile,
                                          const std::wstring& appId,
                                          unsigned timeoutSeconds,

@@ -339,6 +339,44 @@ bool ProvideNativeHdCell(void* opaque, int x, int z, TerrainSemantic::Cell& cell
     return true;
 }
 
+// Queue the staging copies UpdateNativeHdZone is about to read, so its reads
+// wait for the GPU once instead of once per buffer (#1340). Best effort: a
+// cluster it cannot resolve is read synchronously as before.
+void PrefetchNativeHdZone(void* zone, bool dirty)
+{
+    if (!dirty && g_HdCleanZones.count(zone) != 0)
+        return;
+    int zoneX = 0, zoneZ = 0;
+    if (!SafeReadZoneInt(zone, kZoneXOffset, zoneX) || !SafeReadZoneInt(zone, kZoneZOffset, zoneZ))
+        return;
+    for (int clusterX = 0; clusterX < kClusterAxisCount; ++clusterX)
+    for (int clusterZ = 0; clusterZ < kClusterAxisCount; ++clusterZ)
+    {
+        ClusterCandidate candidate; bool abort = false;
+        if (!ResolveClusterCandidate(zone, zoneX, zoneZ, clusterX, clusterZ, candidate, abort))
+        {
+            if (abort) return;
+            continue;
+        }
+        RenderOperation operation = {}; void* sub = nullptr; void* stock = nullptr;
+        if (!GetEntityOperation(candidate.entity, operation, sub) || !GetVertexBuffer(operation, 1, stock))
+            continue;
+        const auto found = g_HdStreams.find(candidate.meshName);
+        if (!dirty && found != g_HdStreams.end() && found->second.mesh == candidate.mesh &&
+            found->second.data == operation.vertexData)
+            continue;
+        PrefetchD3D11VertexBuffer(stock, uint32_t(TerrainSemantic::kVertexCount * 4));
+        if (g_HdPaint.enabled)
+        {
+            void* buffer = nullptr; void* heightBuffer = nullptr;
+            if (GetVertexBuffer(operation, 0, buffer) && g_ogre.getVertexSize(buffer) == 16)
+                PrefetchD3D11VertexBuffer(buffer, uint32_t(TerrainSemantic::kVertexCount * 16));
+            if (GetVertexBuffer(operation, 2, heightBuffer) && g_ogre.getVertexSize(heightBuffer) == 4)
+                PrefetchD3D11VertexBuffer(heightBuffer, uint32_t(TerrainSemantic::kVertexCount * 4));
+        }
+    }
+}
+
 void UpdateNativeHdZone(void* zone, bool dirty)
 {
     if (dirty)
@@ -457,14 +495,15 @@ void UpdateNativeHdZone(void* zone, bool dirty)
 void RefreshNativeTerrainHd(void* zone, bool dirty)
 {
     if (!g_HdActive) return;
-    try { UpdateNativeHdZone(zone, dirty); }
+    try { PrefetchNativeHdZone(zone, dirty); UpdateNativeHdZone(zone, dirty); DropD3D11Prefetches(); }
     catch (const std::exception& error)
     {
+        DropD3D11Prefetches();
         LogShimA(LogLevel::Warn, "terrain-hd", "[TERRAIN-HD] refresh declined: %s", error.what());
         RestoreNativeTerrainTessellationTest(); RestoreNativeTerrainHd();
         g_HdDeclined = true;
     }
-    catch (...) { RestoreNativeTerrainTessellationTest(); RestoreNativeTerrainHd(); g_HdDeclined = true; }
+    catch (...) { DropD3D11Prefetches(); RestoreNativeTerrainTessellationTest(); RestoreNativeTerrainHd(); g_HdDeclined = true; }
 }
 
 // Live paint ([Terrain] TerrainPaintLive=1, or OPENSHIM_TERRAIN_PAINT_LIVE=1): a
@@ -1036,7 +1075,18 @@ bool InstallNativeTerrainHd()
             if (g_HdChannelEnabled[c] && std::none_of(g_HdPasses.begin(), g_HdPasses.end(),
                 [c](const NativeHdPass& pass){return pass.channels[c];}))
                 throw std::runtime_error("HD material channel has no compatible shader pass");
-        for (const auto& zone : g_zoneOrdinals) UpdateNativeHdZone(zone.first, false);
+        try
+        {
+            // One zone per batch: ~3.6 MB of staging and one GPU wait each.
+            for (const auto& zone : g_zoneOrdinals)
+            {
+                PrefetchNativeHdZone(zone.first, false);
+                UpdateNativeHdZone(zone.first, false);
+                DropD3D11Prefetches();
+            }
+        }
+        catch (...) { DropD3D11Prefetches(); throw; }
+        DropD3D11Prefetches();
         if (g_HdStreams.empty()) throw std::runtime_error("native HD compatible clusters unavailable");
         g_HdSourceMaterial = g_proxy.materialName; // rollback before first write
         const unsigned anisotropy = TerrainAnisotropyRequested();

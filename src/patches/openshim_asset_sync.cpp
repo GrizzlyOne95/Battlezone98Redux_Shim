@@ -1,3 +1,4 @@
+#include "hook_engine.h"
 #include "openshim_asset_sync.h"
 
 #include "openshim_asset_sets.h"
@@ -51,7 +52,8 @@ namespace BZROpenShim
             return UpdaterDetail::ReadFileVersion(path, version);
         }
 
-        // The Steam Workshop copy, or the game's own mods\3686673790 when that
+        // The Steam Workshop copy, or the game's own mods\<item> (the
+        // [Updater] Channel's item; stable: 3686673790) when that
         // holds a newer manifest. GOG has no Workshop, so the mod is installed
         // there by hand; without it a GOG install with Steam present would read
         // whatever stale copy sits in the Steam cache. The version gate below
@@ -62,7 +64,7 @@ namespace BZROpenShim
             const std::filesystem::path gameRoot = UpdaterDetail::GetGameRoot();
             if (gameRoot.empty())
                 return haveWorkshop;
-            const std::filesystem::path localDir = gameRoot / L"mods" / L"3686673790";
+            const std::filesystem::path localDir = gameRoot / L"mods" / UpdaterDetail::ActiveWorkshopItemIdW();
             std::error_code fileError;
             const auto localTime = std::filesystem::last_write_time(localDir / L"OpenShimManifest.lua", fileError);
             if (fileError)
@@ -167,6 +169,7 @@ namespace BZROpenShim
 
         unsigned __stdcall SyncThreadProc(void*)
         {
+            const HookEngine::CodeHoldExclusion holdExclusion; // file copies only
             try
             {
                 RunSync();

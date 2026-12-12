@@ -25,6 +25,7 @@ constexpr const char* kShimRowScreenFx = "Screen FX";
 constexpr const char* kShimRowDebrisGibs = "Debris & Gibs";
 constexpr const char* kShimRowRanges = "Ranges";
 constexpr const char* kShimRowLobby = "Lobby";
+constexpr const char* kShimRowController = "Controller";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
@@ -76,7 +77,7 @@ static const char* const kShimCategoryPalette[] = {
 static const char* const kShimCategoryControls[] = {
     kShimRowKeyBindings, "Custom Keybinds", "Raw Mouse Input", "Input Smoothing",
     "Satellite Zoom", "Satellite Pan", "Editor Placement", "Background Mouse", "List Wheel Scroll",
-    "Controller UI",
+    "Controller UI", kShimRowController,
     "Auto Group", "Group Member Menu", "Group Strip", "BZ2 Control Scheme",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
@@ -120,6 +121,8 @@ static const char* const kShimCategorySystem[] = {
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
     "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
+static const char* const kShimCategoryController[] = {
+    "Controller Mission", "Controller Cursor Speed", "Controller Deadzone", "Controller D-pad Focus" };
 
 struct ShimSettingsCategory
 {
@@ -206,5 +209,9 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("Lobby", "LOBBY",
         "Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.",
         kShimCategoryLobby),
+    // Subpage reached from Controls.
+    BZR_SHIM_CATEGORY("Controller", "CONTROLLER",
+        "Gamepad in-mission controls and menu-cursor tuning.",
+        kShimCategoryController),
 };
 #undef BZR_SHIM_CATEGORY
