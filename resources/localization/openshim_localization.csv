@@ -1050,6 +1050,7 @@ openshim_ui:skirmish_diff_game~Game setting~~~~~~
 openshim_ui:skirmish_note_ai2_spawns~This map has 2 spawns: no second AI.~~~~~~
 openshim_ui:skirmish_ai2_ally~Ally~~~~~~
 openshim_ui:skirmish_ai2_enemy~Enemy~~~~~~
+openshim_ui:skirmish_ai2_ffa~Free-for-all~~~~~~
 openshim_ui:skirmish_ai2_off~Off~~~~~~
 openshim_ui:skirmish_ship_default~Map default~~~~~~
 openshim_ui:skirmish_map_no_scrap~No scrap pools on this map: slow economy.~~~~~~

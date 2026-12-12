@@ -2,12 +2,14 @@
 
 namespace BZROpenShim
 {
-    // Native skirmish (issue #1227, phase 0): with [Skirmish] Enabled = 1, a
-    // stock strategy map (multst*.bzn) started in single player gets a
-    // Recycler and scrap for the player and for an AI team, the AI team's
-    // AIP, and a win/loss when one side has no Recycler or Factory left.
+    // Native skirmish (issue #1227): with [Skirmish] Enabled = 1 (the
+    // default, owner decision 2026-12-07), a stock strategy map (multst*.bzn)
+    // started in single player gets a Recycler and scrap for the player and
+    // for an AI team (and an optional second AI: ally, enemy or
+    // free-for-all), the AI teams' AIPs, and a win/loss when you or every
+    // enemy side has no Recycler or Factory left (include/skirmish_policy.h).
     // The stock MultSTMission already builds the player's craft offline.
-    // Off by default; never runs in a network game.
+    // Never runs in a network game.
     namespace Skirmish
     {
         // Binds the engine rows once. Safe to call from the deferred-hook

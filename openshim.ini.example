@@ -2328,8 +2328,11 @@ StartScrap = 40
 PlayerRecycler = avrecy
 AiRecycler = svrecy
 
-; The AI team's plan file (at most 15 characters). Default: inst01.aip.
-AiPlan = inst01.aip
+; The AI teams' plan file (at most 15 characters). auto = each AI Recycler's
+; faction plan (skirm_av/sv/cv/bv.aip, which OpenShim serves), or inst01.aip
+; when those are not served. inst01.aip (the old default) counts as auto. Any
+; other name is used for both AI teams. Default: auto.
+AiPlan = auto
 
 ; Your starting ship: an ODF name (at most 15 characters) built at your start
 ; point in place of the map's craft, e.g. avtank. Empty = keep the map's craft.
@@ -2345,6 +2348,40 @@ PlayerShip =
 ;           production and attacks. Without CR it falls back to AiPlan.
 ; Accepted: aip, units, full. Default: units.
 AiMode = units
+
+; AI difficulty: scales the AI's start scrap (Very Easy x0.5, Easy x0.75,
+; Normal x1, Hard x1.5, Very Hard x2); CR's aiCore reads it too.
+; Accepted: -1 = the game difficulty, 0..4 = Very Easy .. Very Hard. Default: -1.
+AiDifficulty = -1
+
+; A second AI team, on maps with 3 or more spawn points.
+;   off   = none.
+;   ally  = on your side; starts at the free spawn nearest you.
+;   enemy = allied with the first AI, against you; starts nearest the first AI.
+;   ffa   = free-for-all: against you and against the first AI; starts at the
+;           free spawn farthest from both. You win when every enemy side has
+;           no Recycler or Factory left. CR's aiCore does not run a
+;           free-for-all team yet, so it always runs its plan (AiPlan), also
+;           in AiMode = full.
+; Accepted: off, ally, enemy, ffa. Default: off.
+Ai2 = off
+
+; Second AI team number. Accepted: 2..15, not AiTeam. Default: 3 (4 when
+; AiTeam is 3).
+Ai2Team = 3
+
+; Second AI Recycler ODF (at most 15 characters). Default: cvrecy (CRA).
+Ai2Recycler = cvrecy
+
+; Second AI difficulty, as AiDifficulty. Accepted: -1, 0..4. Default: -1.
+Ai2Difficulty = -1
+
+; Offline strategy-style respawn: when your ship is lost, a pilot comes back
+; at your spawn point while you still own a Recycler or Factory, as in a
+; network strategy game. Skirmish only. Absent = on (the shipped openshim.ini
+; leaves it out); set Respawn = 0 to turn it off.
+; Accepted: 0 = OFF, non-zero = ON. Default: 1.
+; Respawn = 1
 
 ; Last map picked on the Skirmish screen (without .bzn). Written by its LAUNCH button.
 ; Accepted: multst01 .. multst35 (the stock strategy maps). Default: multst01.
