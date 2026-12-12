@@ -60,6 +60,10 @@ namespace BZROpenShim
     bool ExtractBzrNetMessageType(std::string_view json, std::string& outType);
     bool TryExtractBzrNetJsonInt(std::string_view json, std::string_view key, int64_t& outValue);
     bool TryExtractBzrNetJsonBool(std::string_view json, std::string_view key, bool& outValue);
+    bool TryExtractBzrNetJsonString(std::string_view json, std::string_view key, std::string& outValue);
+    // A lobby server's login-refusal reason is shown on the title screen:
+    // keep printable ASCII only, collapse runs of spaces, cap the length.
+    std::string SanitizeBzrNetAuthRefusalReason(std::string_view reason);
     const char* BzrNetEvidenceName(BzrNetEvidence evidence);
     const char* BzrNetDirectionName(BzrNetMessageDirection direction);
 

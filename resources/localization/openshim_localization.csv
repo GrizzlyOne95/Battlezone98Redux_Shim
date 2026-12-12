@@ -872,6 +872,8 @@ openshim_ui:career_already_empty~Career statistics were already empty; nothing c
 openshim_ui:career_reset_failed~Career reset failed; existing statistics were kept - see openshim.log~Échec de la réinitialisation ; les statistiques existantes ont été conservées - voir openshim.log~Zurücksetzen der Karriere fehlgeschlagen; vorhandene Statistik blieb erhalten - siehe openshim.log~Error al reiniciar las estadísticas; se conservaron las existentes - consulta openshim.log~Azzeramento carriera non riuscito; le statistiche esistenti sono state conservate - vedi openshim.log~Íå óäàëîñü ñáğîñèòü êàğüåğó; ïğåæíÿÿ ñòàòèñòèêà ñîõğàíåíà - ñì. openshim.log~Falha ao zerar a carreira; as estatísticas existentes foram mantidas - veja openshim.log
 openshim_ui:action_unwired~%s: no action is wired up for this row.~%s : aucune action n'est liée à cette ligne.~%s: Für diese Zeile ist keine Aktion hinterlegt.~%s: esta fila no tiene ninguna acción asignada.~%s: nessuna azione è collegata a questa riga.~%s: äëÿ ıòîé ñòğîêè íå çàäàíî äåéñòâèå.~%s: nenhuma ação está ligada a esta linha.
 openshim_ui:options_button~OpenShim Options~Options OpenShim~OpenShim-Optionen~Opciones OpenShim~Opzioni OpenShim~Ïàğàìåòğû OpenShim~Opções do OpenShim
+openshim_ui:auth_refused_key_hint~Ask a server admin to reset it.~~~~~~
+openshim_ui:auth_refused_title~Multiplayer login refused~~~~~~
 openshim_ui:update_notice_title~OpenShim update ready~Mise à jour OpenShim prête~OpenShim-Update bereit~Actualización de OpenShim lista~Aggiornamento OpenShim pronto~Îáíîâëåíèå OpenShim ãîòîâî~Atualização do OpenShim pronta
 openshim_ui:campaign_reset_name_usa~Stars and Stripes~~~~~~
 openshim_ui:campaign_reset_name_ussr~Red Brigade~~~~~~

@@ -120,6 +120,29 @@ namespace
     volatile LONG g_ProcessExitShutdown = 0;
 
     SRWLOCK g_WsLock = SRWLOCK_INIT;
+    SRWLOCK g_AuthRefusalLock = SRWLOCK_INIT;
+    std::string g_AuthRefusalReason; // guarded by g_AuthRefusalLock
+
+    // OnAuthorization success:false + "reason" -> remembered for the title
+    // screen; success:true clears it. Logged once per change, since a refused
+    // client retries every 5 s.
+    void ObserveAuthorization(std::string_view json)
+    {
+        bool success = true;
+        if (!TryExtractBzrNetJsonBool(json, "success", success)) return;
+        std::string reason;
+        if (!success && TryExtractBzrNetJsonString(json, "reason", reason))
+            reason = SanitizeBzrNetAuthRefusalReason(reason);
+        AcquireSRWLockExclusive(&g_AuthRefusalLock);
+        const bool changed = reason != g_AuthRefusalReason;
+        if (changed) g_AuthRefusalReason = reason;
+        ReleaseSRWLockExclusive(&g_AuthRefusalLock);
+        if (!changed) return;
+        if (reason.empty())
+            LogShimA(LogLevel::Info, "bzrnet", "Lobby login accepted; refusal notice cleared");
+        else
+            LogShimA(LogLevel::Warn, "bzrnet", "Lobby server refused the login: %s", reason.c_str());
+    }
     std::unordered_map<SOCKET, WsState> g_Ws;
     SRWLOCK g_PendingLock = SRWLOCK_INIT;
     std::unordered_map<LPWSAOVERLAPPED, PendingIo> g_Pending;
@@ -389,6 +412,8 @@ namespace
         const std::string json(payload.begin(), payload.end());
         std::string type;
         const bool hasType = ExtractBzrNetMessageType(json, type);
+        if (hasType && !outbound && type == "OnAuthorization")
+            ObserveAuthorization(json);
         if (hasType && !outbound)
         {
             sockaddr_storage server = {}; int serverLen = 0;
@@ -887,6 +912,14 @@ namespace
             ",\"allUdp\":" + (g_Config.allUdp ? "true" : "false") + ",\"queueRecords\":" + std::to_string(g_Config.queueRecords) + '}');
         return TRUE;
     }
+}
+
+bool GetBzrNetAuthRefusalReason(std::string& reason)
+{
+    AcquireSRWLockShared(&g_AuthRefusalLock);
+    reason = g_AuthRefusalReason;
+    ReleaseSRWLockShared(&g_AuthRefusalLock);
+    return !reason.empty();
 }
 
 void InitializeBzrNetInstrumentation()
