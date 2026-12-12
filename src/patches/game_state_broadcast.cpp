@@ -93,7 +93,14 @@ namespace BZROpenShim
         std::atomic<bool> g_StopWriter{ false };
         bool g_WriterStarted = false;
         std::atomic<bool> g_ShutdownRequested{ false };
-        std::thread g_Writer;
+        // Heap-held and never destroyed at process exit on purpose. When the
+        // game leaves through exit() without the plugin shutdown having run,
+        // Windows kills the worker first and the CRT then runs this module's
+        // atexit destructors during DLL_PROCESS_DETACH. A namespace-scope
+        // std::thread is still joinable there, and ~thread() calls
+        // std::terminate(): the fail-fast abort seen in every ingame-test
+        // session that had the broadcast on (dump 20368, 2026-12-11).
+        std::thread* g_Writer = nullptr;
 
         bool g_ConfigRead = false;
         bool g_Enabled = false;
@@ -570,7 +577,7 @@ namespace BZROpenShim
                     g_QueueCount = 0;
                     g_DroppedSnapshots = 0;
                 }
-                g_Writer = std::thread(WriterMain, url, filePath);
+                g_Writer = new std::thread(WriterMain, url, filePath);
                 g_WriterStarted = true;
                 return true;
             }
@@ -872,8 +879,10 @@ namespace BZROpenShim
             g_StopWriter.store(true, std::memory_order_release);
         }
         g_QueueChanged.notify_one();
-        if (g_Writer.joinable())
-            g_Writer.join();
+        if (g_Writer && g_Writer->joinable())
+            g_Writer->join();
+        delete g_Writer;
+        g_Writer = nullptr;
         g_WriterStarted = false;
     }
 }

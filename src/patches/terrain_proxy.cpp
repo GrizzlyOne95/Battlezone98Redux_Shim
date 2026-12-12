@@ -2094,6 +2094,138 @@ namespace BZROpenShim
             return ok;
         }
 
+        // Batched read-back. Each GuardedReadD3D11Buffer copies to a staging
+        // buffer and maps it at once, so the CPU waits for the GPU once per
+        // buffer; a native HD install reads ~100 buffers that way (~1.7 s on
+        // the first zone of a mission, #1340). Queuing every copy first makes
+        // the first Map the only wait. Same SEH rules as above.
+        __declspec(noinline) bool GuardedBeginD3D11Readback(
+            void* ogreBuffer, uint32_t byteCount, ID3D11Buffer** outStaging)
+        {
+            ID3D11Buffer* source = nullptr;
+            ID3D11Device* device = nullptr;
+            ID3D11DeviceContext* context = nullptr;
+            ID3D11Buffer* staging = nullptr;
+            bool ok = false;
+            __try
+            {
+                do
+                {
+                    source = GetD3D11Buffer(ogreBuffer);
+                    if (!source)
+                        break;
+                    D3D11_BUFFER_DESC sourceDesc = {};
+                    source->GetDesc(&sourceDesc);
+                    if (sourceDesc.ByteWidth < byteCount)
+                        break;
+                    source->GetDevice(&device);
+                    if (!device)
+                        break;
+                    device->GetImmediateContext(&context);
+                    if (!context)
+                        break;
+                    D3D11_BUFFER_DESC stagingDesc = sourceDesc;
+                    stagingDesc.Usage = D3D11_USAGE_STAGING;
+                    stagingDesc.BindFlags = 0;
+                    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                    stagingDesc.MiscFlags = 0;
+                    stagingDesc.StructureByteStride = 0;
+                    if (FAILED(device->CreateBuffer(&stagingDesc, nullptr, &staging)) || !staging)
+                        break;
+                    context->CopyResource(staging, source);
+                    *outStaging = staging;
+                    staging = nullptr;
+                    ok = true;
+                } while (false);
+                if (staging)
+                    staging->Release();
+                if (context)
+                    context->Release();
+                if (device)
+                    device->Release();
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            return ok;
+        }
+
+        __declspec(noinline) bool GuardedFinishD3D11Readback(
+            ID3D11Buffer* staging, uint8_t* destination, uint32_t byteCount)
+        {
+            ID3D11Device* device = nullptr;
+            ID3D11DeviceContext* context = nullptr;
+            bool mapped = false;
+            bool ok = false;
+            __try
+            {
+                do
+                {
+                    staging->GetDevice(&device);
+                    if (!device)
+                        break;
+                    device->GetImmediateContext(&context);
+                    if (!context)
+                        break;
+                    D3D11_MAPPED_SUBRESOURCE mapping = {};
+                    if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapping)) || !mapping.pData)
+                        break;
+                    mapped = true;
+                    memcpy(destination, mapping.pData, byteCount);
+                    ok = true;
+                } while (false);
+                if (mapped && context)
+                    context->Unmap(staging, 0);
+                if (context)
+                    context->Release();
+                if (device)
+                    device->Release();
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            return ok;
+        }
+
+        __declspec(noinline) void GuardedReleaseD3D11Buffer(ID3D11Buffer* buffer)
+        {
+            __try
+            {
+                buffer->Release();
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        struct PrefetchedReadback
+        {
+            ID3D11Buffer* staging;
+            uint32_t bytes;
+        };
+        // Keyed by Ogre buffer; filled and emptied within one HD update, so a
+        // staging copy never outlives the frame or the device it came from.
+        std::unordered_map<void*, PrefetchedReadback> g_prefetchedReadbacks;
+
+        void PrefetchD3D11VertexBuffer(void* ogreBuffer, uint32_t byteCount)
+        {
+            if (!ogreBuffer || byteCount == 0 || g_prefetchedReadbacks.count(ogreBuffer) ||
+                !ResolveD3D11VertexBufferApi())
+                return;
+            ID3D11Buffer* staging = nullptr;
+            if (GuardedBeginD3D11Readback(ogreBuffer, byteCount, &staging))
+                g_prefetchedReadbacks[ogreBuffer] = {staging, byteCount};
+        }
+
+        void DropD3D11Prefetches()
+        {
+            for (auto& entry : g_prefetchedReadbacks)
+                GuardedReleaseD3D11Buffer(entry.second.staging);
+            g_prefetchedReadbacks.clear();
+        }
+
         __declspec(noinline) bool GuardedWriteD3D11Buffer(
             void* ogreBuffer, const void* bytes, uint32_t byteCount)
         {
@@ -2168,6 +2300,20 @@ namespace BZROpenShim
             if (!ResolveD3D11VertexBufferApi())
                 return false;
             bytes.resize(byteCount);
+            const auto prefetched = g_prefetchedReadbacks.find(ogreBuffer);
+            if (prefetched != g_prefetchedReadbacks.end())
+            {
+                const PrefetchedReadback entry = prefetched->second;
+                g_prefetchedReadbacks.erase(prefetched);
+                // A fault leaves COM state unknown: leak the staging buffer then,
+                // as GuardedReadD3D11Buffer does; a clean miss still releases it.
+                const bool ok = entry.bytes >= byteCount &&
+                    GuardedFinishD3D11Readback(entry.staging, bytes.data(), byteCount);
+                if (ok || entry.bytes < byteCount)
+                    GuardedReleaseD3D11Buffer(entry.staging);
+                if (ok)
+                    return true;
+            }
             if (!GuardedReadD3D11Buffer(ogreBuffer, bytes.data(), byteCount))
             {
                 bytes.clear();

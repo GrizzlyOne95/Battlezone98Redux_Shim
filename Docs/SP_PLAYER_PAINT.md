@@ -46,7 +46,7 @@ Faults: SEH and C++ exceptions are caught per frame. A fault restores the ship, 
 `scripts/build_sp_paint_masks.py --game-dir "<Redux>" --cr-dir "<Campaign-Reimagined>" [--check]`:
 - reads CR's `Materials/CR_TeamSkins.material` (115 `<material>_tm` twins) and keeps the 71 whose `<material>` is a stock Redux material with the same DiffuseMap. The 44 CR-only twins (`*_nacjet`, `*_hpmount`, `avsav00`, `avsav14`) are skipped.
 - converts each used `crteam_<stem>_d.dds` (512x512 DXT5, full mips, weight in alpha) to `resources/renderer/enhanced/openshim_paint_<stem>.dds`, BC4 (FourCC `ATI1`), full mips. A DXT5 alpha block is bit-identical to a BC4 block, so the conversion is lossless (checked: the decoded BC4 matches CR's alpha exactly).
-- writes `openshim_team_off.dds` and `include/sp_player_paint_masks.inc` (material to mask table).
+- writes `openshim_team_off.dds` (4x4 uncompressed A8R8G8B8, all zero: the import binds it on every backend, and D3D9 under Wine/Proton cannot load BC4 through D3DX) and `include/sp_player_paint_masks.inc` (material to mask table).
 
 Output: 71 materials, 70 masks (one is shared), about 11.7 MB with the off texture. DXT5 would be about twice that. The masks are flat in `openshim/renderer/enhanced` because the deploy copy is not recursive.
 

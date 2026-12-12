@@ -62,6 +62,23 @@ namespace HookEngine
         CodePatchLock& operator=(const CodePatchLock&) = delete;
     };
 
+    // For OpenShim's own worker threads that only do I/O or compile work and
+    // never run game or Ogre code: code writes then stop holding them. Such
+    // threads often run at background priority, and on a busy CPU a suspend
+    // waits until they are scheduled, which stalled every write at boot.
+    // Scope object: construct it first thing in the worker's entry point so the
+    // thread id is released when the worker returns (ids are reused).
+    class CodeHoldExclusion
+    {
+    public:
+        CodeHoldExclusion();
+        ~CodeHoldExclusion();
+        CodeHoldExclusion(const CodeHoldExclusion&) = delete;
+        CodeHoldExclusion& operator=(const CodeHoldExclusion&) = delete;
+    private:
+        int m_slot;
+    };
+
     // Records the calling thread as the one that runs the frame (the world
     // render-queue callback). Called every frame; cheap.
     void NoteFrameThread();

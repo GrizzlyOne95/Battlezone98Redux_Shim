@@ -38,6 +38,7 @@
 // cache). A fresh install or a cleared cache then serves those programs
 // instead of compiling them (the cold MP game room spent ~19 s compiling 188).
 // A seed hit is copied into openshim/cache/shaders/dxbc. Stale seed entries simply miss.
+#include "hook_engine.h"
 #include "d3d_compile_cache.h"
 #include "diagnostic_switch.h"
 #include "dxbc_cache_policy.h"
@@ -353,6 +354,7 @@ namespace BZROpenShim
 
         DWORD WINAPI CompileThread(LPVOID param)
         {
+            const HookEngine::CodeHoldExclusion holdExclusion; // D3DCompile only
             RunCompileGuarded(static_cast<CompileJob*>(param));
             return 0;
         }
@@ -1062,7 +1064,16 @@ namespace BZROpenShim
             }
         }
 
+        DWORD PrewarmThreadBody();
+
         DWORD WINAPI PrewarmThread(LPVOID)
+        {
+            // Outside the SEH body: __try cannot share a frame with a destructor.
+            const HookEngine::CodeHoldExclusion holdExclusion; // cache files + D3DCompile only
+            return PrewarmThreadBody();
+        }
+
+        DWORD PrewarmThreadBody()
         {
             // Lowest CPU priority plus background I/O and memory priority.
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);

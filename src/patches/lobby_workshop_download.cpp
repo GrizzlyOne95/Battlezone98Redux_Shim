@@ -43,6 +43,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 
 using BZROpenShim::L10n::ShimFormat;
 using BZROpenShim::L10n::ShimText;
@@ -106,9 +108,12 @@ namespace BZROpenShim
 
             unsigned g_LinesLogged = 0;
 
-            // Change-only memory for each decision.
-            char g_LastPopulate[256] = {};
-            char g_LastEnsure[160] = {};
+            // Lines already logged. The lobby browser re-checks every listed
+            // game each tick, so remembering only the last line re-logged the
+            // whole list each pass (~114 lines/min in a player log).
+            std::unordered_set<std::string> g_SeenLines;
+            // Last Steam state per item, kept while the tracked item rotates.
+            std::unordered_map<uint64_t, uint32_t> g_ItemLastState;
             int g_LastTickDeferred = -1;
 
             // The Workshop item the current lobby names (0 = stock map / none).
@@ -124,6 +129,14 @@ namespace BZROpenShim
             bool g_ItemBusy = false;      // Steam reports downloading or download pending
             int g_DownloadPercent = -1;   // -1 = unknown
             std::string g_MapLineShown;
+
+            // True the first time a line is seen (bounded memory).
+            bool FirstSeen(const char* line)
+            {
+                if (g_SeenLines.size() >= 256)
+                    g_SeenLines.clear();
+                return g_SeenLines.insert(line).second;
+            }
 
             bool LineBudget()
             {
@@ -293,6 +306,7 @@ namespace BZROpenShim
                         FormatState(g_LastState, before, sizeof(before));
                     FormatState(state, after, sizeof(after));
                     g_LastState = state;
+                    g_ItemLastState[item] = state;
                     if (LineBudget())
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu (%s) Steam state %s -> %s",
                                  static_cast<unsigned long long>(item), g_TrackedMap, before, after);
@@ -363,7 +377,8 @@ namespace BZROpenShim
                 if (item != g_TrackedItem)
                 {
                     g_TrackedItem = item;
-                    g_LastState = 0xFFFFFFFFu;
+                    const auto known = g_ItemLastState.find(item);
+                    g_LastState = known != g_ItemLastState.end() ? known->second : 0xFFFFFFFFu;
                     g_LastProgressStep = -1;
                     g_LastPollMs = 0;
                     g_ItemBusy = false;
@@ -379,9 +394,8 @@ namespace BZROpenShim
                               mapFile[0] ? mapFile : "-", workshopId[0] ? workshopId : "-", ok,
                               static_cast<uint32_t>(localCrc), static_cast<uint32_t>(hostCrc),
                               localCrc == hostCrc ? 1 : 0);
-                if (std::strcmp(line, g_LastPopulate) != 0)
+                if (FirstSeen(line))
                 {
-                    std::memcpy(g_LastPopulate, line, sizeof(line));
                     if (LineBudget())
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] lobby map check: %s", line);
                 }
@@ -402,9 +416,8 @@ namespace BZROpenShim
                 char line[160] = {};
                 std::snprintf(line, sizeof(line), "item=%s download=%u -> ready=%d state=%s",
                               id[0] ? id : "-", download & 0xFF, result ? 1 : 0, stateText);
-                if (std::strcmp(line, g_LastEnsure) != 0)
+                if (FirstSeen(line))
                 {
-                    std::memcpy(g_LastEnsure, line, sizeof(line));
                     if (LineBudget())
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] ensureItem %s%s", line,
                                  (download & 0xFF) && !(state & kItemStateDownloading)

@@ -416,6 +416,7 @@ namespace BZROpenShim
 
         DWORD WINAPI PrefetchWorker(LPVOID)
         {
+            const HookEngine::CodeHoldExclusion holdExclusion; // file reads only
             // Background mode lowers I/O priority too; Wine may refuse it.
             if (!SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN))
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);

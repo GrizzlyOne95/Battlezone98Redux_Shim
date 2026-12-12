@@ -69,9 +69,11 @@ bool LoadRealWinmm()
         return false;
     }
 
+    // WOW-era exports the game never calls; Wine's winmm lacks most of them,
+    // so a missing one is Debug, not an error.
 #define RESOLVE_LEGACY_SLOT(name) \
-    g_fp_##name = ResolveRealWinmmProc(#name); \
-    if (!g_fp_##name) BZROpenShim::LogShimA(BZROpenShim::LogLevel::Warn, "winmm", "Legacy export %s was not found", #name);
+    g_fp_##name = GetProcAddress(g_hRealWinmm, #name); \
+    if (!g_fp_##name) BZROpenShim::LogShimA(BZROpenShim::LogLevel::Debug, "winmm", "Legacy export %s was not found (err=%lu)", #name, GetLastError());
     LEGACY_NAKED_EXPORTS(RESOLVE_LEGACY_SLOT)
 #undef RESOLVE_LEGACY_SLOT
 

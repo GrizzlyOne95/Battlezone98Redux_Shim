@@ -227,6 +227,9 @@ Acceptance:
   over `-StallFailSeconds`) or driver `[MODESTRESS] FAIL`
 - no FAIL-PATCH: every expected patch site applied (`patchSites.failed` is 0)
 - no FAIL-CHECK: every `luacheck` step logged at least one `[<tag>] ... PASS` line
+- no FAIL-LEAK: a `mission` step in a campaign that is not Campaign Reimagined's (id not `cr_*`, e.g. the
+  bundled Chronology `bzcmpgns`) built no resource from the CR Workshop folder (`3686673790`); a CR file with a
+  stock mission name would replace the stock map
 - no FAIL-FLAME: every `[FLAME-CHECK]` line is `result=ok`, and the run has at least one when a mission or
   Instant Action step reached ready
 - no FAIL-DLL: `shimSha256` equals `shimSha256After`, and `shimBuild` names the DLL you deployed
