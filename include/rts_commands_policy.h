@@ -1297,6 +1297,42 @@ namespace BZROpenShim
             return kCmdSelect;
         }
 
+        // The satellite (OverView) click has the same contract, plus the
+        // stock multi-select modifier (cmd_multi, Ctrl by default): with a
+        // selection already standing, stock GetCommand asks the first
+        // selected unit and answers 0 for an own person or gun tower (their
+        // team slot / CanCommand tests fail there), so Ctrl+click could
+        // never add one the way it adds a vehicle. While the modifier is
+        // held the satellite answer is CMD_SELECT for an own commandable
+        // person or gun tower; with nothing selected it is CMD_SELECT
+        // either way, exactly as PersonReticleCommand. Every other answer
+        // (a stock order, an armed panel pick, the player's own pilot, an
+        // uncommandable or unpowered tower) stays stock, so a plain click
+        // on an own person with units selected still orders nothing.
+        // The modifier add is also refused when the selection is full or
+        // already holds the target: the click then runs stock SelectAdd
+        // 0x004A6C70, which checks neither (the drag supplement checks both).
+        inline int SatelliteSelectCommand(int stockCommand, bool active, int selectNum, int panelMode,
+                                          bool ownEligible, bool commandable, bool isUser, bool multiHeld,
+                                          bool alreadySelected)
+        {
+            if (stockCommand != 0 || !active || panelMode != 0 || !ownEligible || !commandable || isUser)
+                return stockCommand;
+            if (selectNum == 0)
+                return kCmdSelect;
+            if (multiHeld && selectNum > 0 && selectNum < kSelectCapacity && !alreadySelected)
+                return kCmdSelect;
+            return stockCommand;
+        }
+
+        // ControlPanel::SelectRect's point test (0x0049F100, called with the
+        // drag rectangle at ebp+8): the projected point counts as inside
+        // when left <= x <= right and top <= y <= bottom, edges included.
+        inline bool PointInSelectRect(int x, int y, int left, int top, int right, int bottom)
+        {
+            return x >= left && x <= right && y >= top && y <= bottom;
+        }
+
         // PersonProcess::DoWait looks for an empty craft within 100 m every
         // wait tick. A player-team person this feature made selectable
         // (touched: the reticle offered it or X/J added it) with an order that

@@ -338,9 +338,30 @@ category or command-bar slot (their team slot stays -1).
   same contract: row `PersonOrdersOverViewGetCommandCall` (OverView
   FUN_00587EF0, `push ecx; mov ecx,0x0091553F; call 0x0045BBE0` at
   0x00588574, result to OverView +0x14, then SelectOne 0x004A6CD0 /
-  SelectAdd 0x004A6C70 on CMD_SELECT) goes to the same hook
-  (`SelectGetCommandHook`), so own persons are click-selectable in the
-  satellite view too. OverView's other caller (0x005DEC4C) stays stock.
+  SelectAdd 0x004A6C70 on CMD_SELECT) is redirected to its own hook
+  (`OverViewSelectGetCommandHook`, sharing `SelectGetCommandCore` with
+  the reticle's `SelectGetCommandHook`), so own persons are
+  click-selectable in the satellite view too. OverView's other caller
+  (0x005DEC4C) stays stock. With nothing selected the satellite answer
+  matches the reticle's; in addition,
+  while the stock multi-select modifier (`cmd_multi`, byte 0x00919875,
+  Ctrl by default) is held it also answers CMD_SELECT with a selection
+  already standing (`SatelliteSelectCommand`), so Ctrl+click adds a
+  person to the selection the way it adds a vehicle (never past the
+  selection capacity, and never a unit already selected, since stock
+  SelectAdd checks neither); a plain click with
+  a selection standing, and the reticle path, keep the stock answer.
+  Dragging a box in the satellite view releases into
+  `ControlPanel::SelectRect` (0x004A6B00, sole caller 0x005888A8), which
+  skips every person at its team-slot test ([obj+0x178] &lt; 0). That call
+  is redirected (`OverViewSelectRectCall`): stock SelectRect runs first,
+  then own commandable persons (and gun towers, below) inside the same
+  rectangle are appended with the same stock projection
+  (`SelectRectWorldToScreen` 0x00497780 with SelectRect's own
+  [0x00917594] current camera) and inclusive point test, capacity
+  checked and duplicate free. Both satellite extras follow
+  `RtsPersonOrders` / `RtsGunTowerOrders` respectively and stay off
+  with them; a row mismatch leaves the drag and the clicks stock.
   Area select (X) and idle select (J) treat persons as their own
   family (`ClassifyFamilyWithPersons`, family "person"); the idle alert
   skips them (`IdleAlertTracksFamily`), the ammo alert already did.
@@ -415,10 +436,16 @@ their attack).
   at priority 1 (Lua `Attack(me, him)` without a priority) makes the tower
   uncommandable again, as for any unit.
 - **Select.** Stock GetCommand also needs a team slot >= 0 and byte
-  [obj+0x9C]; the shared select hook (reticle 0x005BA9F3 and satellite
-  0x00588574, see Person orders) answers CMD_SELECT for an own commandable
-  tower when stock answers 0 with nothing selected. X and J do not take
-  towers (`ClassifyFamily` has no tower family).
+  [obj+0x9C]; the select hooks (reticle 0x005BA9F3 and satellite
+  0x00588574, see Person orders) answer CMD_SELECT for an own commandable
+  tower when stock answers 0 with nothing selected, and the satellite one
+  also with a selection standing while `cmd_multi` is held. X and J do not take
+  towers (`ClassifyFamily` has no tower family). The satellite extras
+  apply to towers too: Ctrl+click adds a powered tower to a standing
+  selection (`SatelliteSelectCommand`), and a satellite drag appends
+  powered towers inside the box after the stock SelectRect pass (the
+  supplement's CanCommand test is the slot-14 hook below, so an
+  unpowered tower is never added); both are UNVERIFIED live.
 - **Attack.** With a tower first in the selection, stock GetCommand asks
   its vtable +0x34. TurretCraft holds the shared return-0 stub 0x00435A40
   there. Row `TurretCraftGetCommandSlot` (entry 0x008893B4, guard
