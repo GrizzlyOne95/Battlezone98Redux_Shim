@@ -9,6 +9,10 @@
 //   mission <file.bzn> <seconds> [campaign]  ; campaign-mode load (optional
 //                                             ; campaign id, e.g. cr_campaign)
 //   ia <file.bzn> <seconds>                  ; Instant Action load
+//   luacheck <file.bzn> <seconds> <tag>      ; Instant Action load of a check
+//                                            ; mission whose own Lua prints
+//                                            ; "[<tag>] ... PASS" lines; the
+//                                            ; runner fails the step without one
 //   mp_host <file.bzn> <seconds>             ; host a one-player LAN game in this
 //                                            ; process (OpenShim no-sign-in host)
 //   shell <seconds>                          ; idle on the main menu
@@ -21,7 +25,12 @@
 //                                            ; the reload, then hold <seconds>
 //   loop <n>                                 ; run the whole list n times
 //
-// qsave and qload come only right after a mission, ia, qsave or qload step:
+// luacheck is an ia step to the driver (kind InstantAction, checkTag set):
+// the mission's own script runs the check (e.g. an EXU tests/runtime script),
+// and Run-BZRModeStress.ps1 reads the tag from the plan and asserts on it.
+// <tag> is 1-31 letters, digits, _ or -.
+//
+// qsave and qload come only right after a mission, ia, luacheck, qsave or qload step:
 // the mission step before them does not leave, and the last of the chain
 // leaves the mission as a mission step does.
 //
@@ -58,6 +67,7 @@ namespace ModeStress
         StepKind kind = StepKind::Shell;
         std::string arg;       // bzn name or ui screen id; empty for shell
         std::string campaign;  // mission only; empty = leave the current one
+        std::string checkTag;  // luacheck only (kind InstantAction); empty otherwise
         uint32_t seconds = 0;
         int line = 0;
     };
@@ -81,6 +91,7 @@ namespace ModeStress
     inline constexpr size_t kMaxBznChars = 15;
     inline constexpr size_t kMaxCampaignChars = 63;
     inline constexpr size_t kMaxUiScreenChars = 31;
+    inline constexpr size_t kMaxCheckTagChars = 31;
     inline constexpr uint32_t kMaxSeconds = 3600;
     inline constexpr uint32_t kMaxLoops = 100;
     inline constexpr size_t kMaxSteps = 64;
@@ -239,6 +250,20 @@ namespace ModeStress
                     step.campaign.assign(tok[3].data(), tok[3].size());
                 }
             }
+            else if (kind == "luacheck")
+            {
+                step.kind = StepKind::InstantAction;
+                if (tok.size() != 4)
+                    return fail("luacheck takes <file.bzn> <seconds> <tag>");
+                if (!ValidBzn(tok[1]))
+                    return fail("bad bzn name (letters, digits, _ or -, ending .bzn, at most 15 chars)");
+                if (!ParseUnsigned(tok[2], 1, kMaxSeconds, step.seconds))
+                    return fail("seconds must be 1-3600");
+                if (tok[3].size() > kMaxCheckTagChars || !ValidCampaign(tok[3]))
+                    return fail("bad check tag (letters, digits, _ or -, at most 31 chars)");
+                step.arg.assign(tok[1].data(), tok[1].size());
+                step.checkTag.assign(tok[3].data(), tok[3].size());
+            }
             else if (kind == "mp_host")
             {
                 step.kind = StepKind::MpHost;
@@ -275,8 +300,8 @@ namespace ModeStress
                      result.plan.steps.back().kind == StepKind::QuickSave ||
                      result.plan.steps.back().kind == StepKind::QuickLoad);
                 if (!afterMission)
-                    return fail(save ? "qsave must follow a mission, ia, qsave or qload step"
-                                     : "qload must follow a mission, ia, qsave or qload step");
+                    return fail(save ? "qsave must follow a mission, ia, luacheck, qsave or qload step"
+                                     : "qload must follow a mission, ia, luacheck, qsave or qload step");
             }
             else
             {
