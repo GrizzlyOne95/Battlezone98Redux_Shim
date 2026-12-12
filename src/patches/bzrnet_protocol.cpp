@@ -200,6 +200,26 @@ bool TryExtractBzrNetJsonBool(std::string_view json,std::string_view key,bool& o
     size_t s=0,e=0;if(!FindValue(json,key,s,e))return false;auto token=json.substr(s,e-s);if(token=="true"){out=true;return true;}if(token=="false"){out=false;return true;}return false;
 }
 
+bool TryExtractBzrNetJsonString(std::string_view json,std::string_view key,std::string& out)
+{
+    size_t s=0,e=0;std::string v;if(!FindValue(json,key,s,e,&v)||s>=e||json[s]!='"')return false;out=std::move(v);return true;
+}
+
+std::string SanitizeBzrNetAuthRefusalReason(std::string_view reason)
+{
+    constexpr size_t kMax = 80;
+    std::string out;
+    for (const char c : reason)
+    {
+        if (out.size() >= kMax) break;
+        const bool space = c == ' ' || c == '\t' || c == '\r' || c == '\n';
+        if (space) { if (!out.empty() && out.back() != ' ') out += ' '; continue; }
+        if (c > ' ' && c <= '~') out += c;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 const char* BzrNetEvidenceName(BzrNetEvidence e)
 {
     switch(e){case BzrNetEvidence::BinaryConfirmed:return "binary_confirmed";case BzrNetEvidence::CaptureConfirmed:return "capture_confirmed";case BzrNetEvidence::HighConfidence:return "high_confidence";case BzrNetEvidence::Inferred:return "inferred";case BzrNetEvidence::ReplacementOnly:return "replacement_only";default:return "unknown";}

@@ -7,6 +7,7 @@
 // helper files split out of it.
 #include "bzr_options_ui.h"
 #include "shell_screens.h"
+#include "bzrnet_instrumentation.h"
 #include "hook_engine.h"
 #include "openshim_layout.h"
 #include "bool_token.h"
@@ -6309,10 +6310,13 @@ namespace BZROpenShim
         // are created before the labels so they draw behind the text, and
         // their buttons are disabled (+0x148) so the hit walk skips them and
         // nothing under the box loses its clicks.
+        // The same box also tells the player why the lobby server refused
+        // their login (community servers send a reason; the stock client only
+        // reconnects silently). That takes priority, and the box hides again
+        // once a later login succeeds and no update is staged.
         static void EnsureUpdateNotice()
         {
-            std::string text;
-            if (!g_CareerUiOverlay || !GetOpenShimAutoStageNotice(text))
+            if (!g_CareerUiOverlay)
                 return;
             if (g_CareerUiUpdateNotice[kUpdateNoticeFill] &&
                 !UiViewHasChild(g_CareerUiOverlay, g_CareerUiUpdateNotice[kUpdateNoticeFill]))
@@ -6320,6 +6324,31 @@ namespace BZROpenShim
 
             // Already built for this text: nothing to re-apply this tick.
             static std::string s_builtText;
+            std::string text;
+            std::string reason;
+            const char* title = nullptr;
+            if (GetBzrNetAuthRefusalReason(reason))
+            {
+                reason[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(reason[0])));
+                text = reason + ".";
+                if (reason.find("ommunity key") != std::string::npos)
+                    text += std::string(" ") + ShimText("openshim_ui:auth_refused_key_hint", "Ask a server admin to reset it.");
+                title = ShimText("openshim_ui:auth_refused_title", "Multiplayer login refused");
+            }
+            else if (GetOpenShimAutoStageNotice(text))
+            {
+                title = ShimText("openshim_ui:update_notice_title", "OpenShim update ready");
+            }
+            else
+            {
+                if (!s_builtText.empty())
+                {
+                    for (void* part : g_CareerUiUpdateNotice)
+                        SetInputBindingUiViewActive(part, false);
+                    s_builtText.clear();
+                }
+                return;
+            }
             const bool allBuilt = std::all_of(g_CareerUiUpdateNotice.begin(), g_CareerUiUpdateNotice.end(),
                                               [](void* part) { return part != nullptr; });
             if (allBuilt && text == s_builtText)
@@ -6373,8 +6402,7 @@ namespace BZROpenShim
             const std::string body =
                 FitUiTextToWidth(text.c_str(), kTextW, 1.0f, kInputBindingUiLabelCharWidth);
             const struct { size_t part; const char* name; const char* text; float y; } labels[] = {
-                { kUpdateNoticeTitle, "OpenShimUpdateNotice_Title",
-                  ShimText("openshim_ui:update_notice_title", "OpenShim update ready"), kBoxY + 8.0f },
+                { kUpdateNoticeTitle, "OpenShimUpdateNotice_Title", title, kBoxY + 8.0f },
                 { kUpdateNoticeBody, "OpenShimUpdateNotice_Body", body.c_str(), kBoxY + 36.0f },
             };
             for (const auto& label : labels)
@@ -6386,6 +6414,8 @@ namespace BZROpenShim
                     ++created;
             }
 
+            for (void* part : g_CareerUiUpdateNotice)
+                SetInputBindingUiViewActive(part, true); // after a hide
             if (created == requested)
                 s_builtText = text;
             else
