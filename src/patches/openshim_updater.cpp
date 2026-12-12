@@ -965,6 +965,7 @@ namespace BZROpenShim
         // right shape (an SEH fault would still be a bug, not a bad package).
         unsigned __stdcall ValidationThreadProc(void*)
         {
+            const HookEngine::CodeHoldExclusion holdExclusion; // package files only
             try
             {
                 RunValidation();

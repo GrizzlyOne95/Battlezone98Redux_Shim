@@ -1,3 +1,4 @@
+#include "hook_engine.h"
 #include "openshim_asset_sync.h"
 
 #include "openshim_asset_sets.h"
@@ -168,6 +169,7 @@ namespace BZROpenShim
 
         unsigned __stdcall SyncThreadProc(void*)
         {
+            const HookEngine::CodeHoldExclusion holdExclusion; // file copies only
             try
             {
                 RunSync();

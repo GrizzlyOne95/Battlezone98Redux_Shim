@@ -31,9 +31,88 @@ namespace HookEngine
         // before giving up; each wait is a millisecond.
         constexpr int kBusySiteAttempts = 20;
 
+        // Boot-stall diagnostics: how long one hold of the other threads
+        // takes. Nothing here allocates or logs while threads are held.
+        double QpcMs(LONGLONG ticks)
+        {
+            static LARGE_INTEGER freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
+            return static_cast<double>(ticks) * 1000.0 / static_cast<double>(freq.QuadPart);
+        }
+        LONGLONG QpcNow()
+        {
+            LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart;
+        }
+
         bool IsExecutableProtection(DWORD protect)
         {
             return (protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+        }
+
+        // Threads registered by CodeHoldExclusion: OpenShim workers that only
+        // do I/O or compile work and never run game or Ogre code.
+        std::atomic<DWORD> g_ExcludedThreads[64] = {};
+
+        bool IsExcludedThread(DWORD threadId)
+        {
+            for (const auto& slot : g_ExcludedThreads)
+                if (slot.load(std::memory_order_acquire) == threadId)
+                    return true;
+            return false;
+        }
+
+        // Lower-cased path of the module holding the thread's start address,
+        // or false when it cannot be told.
+        bool ThreadStartModule(DWORD threadId, wchar_t (&path)[MAX_PATH], uintptr_t& start)
+        {
+            using FnNtQit = LONG(NTAPI*)(HANDLE, int, PVOID, ULONG, PULONG);
+            static const FnNtQit ntQit = reinterpret_cast<FnNtQit>(
+                GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
+            path[0] = L'\0';
+            start = 0;
+            if (!ntQit)
+                return false;
+            HANDLE info = OpenThread(THREAD_QUERY_INFORMATION, FALSE, threadId);
+            if (!info)
+                return false;
+            const LONG status = ntQit(info, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof(start), nullptr);
+            CloseHandle(info);
+            if (status < 0 || start == 0)
+                return false;
+            HMODULE owner = nullptr;
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                    reinterpret_cast<LPCWSTR>(start), &owner) || !owner)
+                return false;
+            const DWORD length = GetModuleFileNameW(owner, path, MAX_PATH);
+            if (length == 0 || length >= MAX_PATH)
+            {
+                path[0] = L'\0';
+                return false;
+            }
+            CharLowerBuffW(path, length);
+            return true;
+        }
+
+        // Graphics-driver worker threads (NVIDIA, AMD and Intel user-mode
+        // drivers live under DriverStore) and D3D runtime threads never run
+        // game code, so they can never be inside a site being written and
+        // need not be held. They must not be: while the driver is creating
+        // the device, GetThreadContext on one of its threads can block for
+        // seconds, and every thread already suspended - the game's main
+        // thread included - stays frozen meanwhile. Measured 2026-12-12 on a
+        // Steam boot: 14 writes held the whole process for 155 s, each time
+        // waiting on a thread in nvwgf2um.dll.
+        bool IsGraphicsDriverThread(DWORD threadId)
+        {
+            wchar_t path[MAX_PATH];
+            uintptr_t start = 0;
+            if (!ThreadStartModule(threadId, path, start))
+                return false;
+            if (wcsstr(path, L"\\driverstore\\") != nullptr)
+                return true;
+            const wchar_t* base = wcsrchr(path, L'\\');
+            base = base ? base + 1 : path;
+            return wcscmp(base, L"d3d11.dll") == 0 || wcscmp(base, L"dxgi.dll") == 0 ||
+                   wcscmp(base, L"d3d9.dll") == 0;
         }
 
         // The other threads of this process. They are enumerated and opened
@@ -57,6 +136,8 @@ namespace HookEngine
                     do
                     {
                         if (entry.th32OwnerProcessID != processId || entry.th32ThreadID == self)
+                            continue;
+                        if (IsExcludedThread(entry.th32ThreadID) || IsGraphicsDriverThread(entry.th32ThreadID))
                             continue;
                         HANDLE handle = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, entry.th32ThreadID);
                         if (handle)
@@ -82,25 +163,22 @@ namespace HookEngine
             // is about to execute.
             void Suspend()
             {
+                const LONGLONG suspendStart = QpcNow();
+                m_slowId = 0;
+                m_slowTicks = 0;
                 for (Entry& thread : m_threads)
                 {
-                    thread.ip = 0;
-                    // Even a future snapshot-cache mistake must not freeze
-                    // the thread responsible for resuming everyone else.
-                    if (thread.id == GetCurrentThreadId()) { thread.suspended = false; continue; }
-                    thread.suspended = SuspendThread(thread.handle) != static_cast<DWORD>(-1);
-                    if (!thread.suspended)
-                        continue;
-                    CONTEXT context = {};
-                    context.ContextFlags = CONTEXT_CONTROL;
-                    if (!GetThreadContext(thread.handle, &context))
-                        continue;
-#if defined(_M_IX86)
-                    thread.ip = context.Eip;
-#else
-                    thread.ip = static_cast<uintptr_t>(context.Rip);
-#endif
+                    const LONGLONG threadStart = QpcNow();
+                    SuspendOne(thread);
+                    const LONGLONG took = QpcNow() - threadStart;
+                    if (took > m_slowTicks)
+                    {
+                        m_slowTicks = took;
+                        m_slowId = thread.id;
+                    }
                 }
+                m_heldAt = QpcNow();
+                m_suspendTicks = m_heldAt - suspendStart;
             }
 
             // After Suspend(): the id of a thread about to execute inside
@@ -131,6 +209,11 @@ namespace HookEngine
 
             void Resume()
             {
+                if (m_heldAt != 0)
+                {
+                    m_heldTicks = QpcNow() - m_heldAt;
+                    m_heldAt = 0;
+                }
                 for (Entry& thread : m_threads)
                 {
                     if (!thread.suspended)
@@ -138,6 +221,26 @@ namespace HookEngine
                     ResumeThread(thread.handle);
                     thread.suspended = false;
                 }
+            }
+
+            // Call after Resume(): logs a hold that took long enough to be
+            // felt at boot, naming the thread that was slowest to suspend.
+            void ReportSlowHold(const char* where, uint32_t address) const
+            {
+                const double suspendMs = QpcMs(m_suspendTicks);
+                const double heldMs = QpcMs(m_heldTicks);
+                if (suspendMs < 100.0 && heldMs < 100.0)
+                    return;
+                wchar_t module[MAX_PATH];
+                uintptr_t start = 0;
+                if (!ThreadStartModule(m_slowId, module, start))
+                    wcscpy_s(module, L"?");
+                const wchar_t* base = wcsrchr(module, L'\\');
+                BZROpenShim::LogShimA(BZROpenShim::LogLevel::Warn, "PATCH",
+                    "[SLOWHOLD] %s site=0x%08X threads=%u suspendMs=%.1f heldMs=%.1f slowestThread=%lu slowestMs=%.1f start=0x%08X module=%ls",
+                    where, address, static_cast<unsigned>(m_threads.size()), suspendMs, heldMs,
+                    static_cast<unsigned long>(m_slowId), QpcMs(m_slowTicks), static_cast<unsigned>(start),
+                    base ? base + 1 : module);
             }
 
         private:
@@ -149,6 +252,34 @@ namespace HookEngine
                 uintptr_t ip;
             };
             std::vector<Entry> m_threads;
+
+            // GetThreadContext does not return until the suspension has
+            // taken effect; that wait is what a busy driver thread stretched.
+            static void SuspendOne(Entry& thread)
+            {
+                thread.ip = 0;
+                // Even a future snapshot-cache mistake must not freeze
+                // the thread responsible for resuming everyone else.
+                if (thread.id == GetCurrentThreadId()) { thread.suspended = false; return; }
+                thread.suspended = SuspendThread(thread.handle) != static_cast<DWORD>(-1);
+                if (!thread.suspended)
+                    return;
+                CONTEXT context = {};
+                context.ContextFlags = CONTEXT_CONTROL;
+                if (!GetThreadContext(thread.handle, &context))
+                    return;
+#if defined(_M_IX86)
+                thread.ip = context.Eip;
+#else
+                thread.ip = static_cast<uintptr_t>(context.Rip);
+#endif
+            }
+
+            LONGLONG m_heldAt = 0;
+            LONGLONG m_heldTicks = 0;
+            LONGLONG m_suspendTicks = 0;
+            LONGLONG m_slowTicks = 0;
+            DWORD m_slowId = 0;
         };
     }
 
@@ -220,6 +351,27 @@ namespace HookEngine
         {
             return t_FrameSitesDepth > 0;
         }
+    }
+
+    CodeHoldExclusion::CodeHoldExclusion() : m_slot(-1)
+    {
+        const DWORD self = GetCurrentThreadId();
+        for (int i = 0; i < static_cast<int>(std::size(g_ExcludedThreads)); ++i)
+        {
+            DWORD expected = 0;
+            if (g_ExcludedThreads[i].compare_exchange_strong(expected, self, std::memory_order_acq_rel))
+            {
+                m_slot = i;
+                return;
+            }
+        }
+        // Full: the thread is simply held like any other.
+    }
+
+    CodeHoldExclusion::~CodeHoldExclusion()
+    {
+        if (m_slot >= 0)
+            g_ExcludedThreads[m_slot].store(0, std::memory_order_release);
     }
 
     void NoteFrameThread()
@@ -304,6 +456,7 @@ namespace HookEngine
                 ok = WriteProcessMemory(hProc, ptr, data, len, &written) && written == len;
                 FlushInstructionCache(hProc, ptr, len);
                 threads.Resume();
+                threads.ReportSlowHold("write", address);
                 busyThread = 0;
                 break;
             }
@@ -436,6 +589,7 @@ namespace HookEngine
                     --codePending;
                 }
                 threads.Resume();
+                threads.ReportSlowHold("batch", sites.empty() ? 0u : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sites.front().ptr)));
             }
         }
 
