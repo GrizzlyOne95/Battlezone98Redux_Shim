@@ -69,6 +69,7 @@
 #include "memory_access.h"
 #include "ui_performance.h"
 #include "openshim_events.h"
+#include "game_state_broadcast.h"
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "os_version_handshake.h"
@@ -298,6 +299,7 @@ namespace BZROpenShim
             TickOdfIndexWorldEdge();
             TickCareerPendingVictims();
             DispatchPendingEvents();
+            TickGameStateBroadcast();
         }
 
     }

@@ -137,6 +137,8 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/gen_early_addresses.py" --check)
     add_test(NAME planet_video_catalog_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/planet_video_catalog_tests.py")
+    add_test(NAME game_state_receiver_tests
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/game_state_receiver_tests.py")
     add_test(NAME frame_bridge_scene_layer_inspection_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/frame_bridge_scene_layer_inspection_tests.py")
     execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import PIL"
@@ -1469,3 +1471,4 @@ openshim_add_test(startup_preflight_policy_tests STD 17 SOURCES startup_prefligh
 openshim_add_test(ui_controller_policy_tests STD 17 SOURCES ui_controller_policy_tests.cpp)
 openshim_add_test(tro_parity_tests STD 17 SOURCES tro_parity_tests.cpp)
 openshim_add_test(benchmark_mode_tests STD 17 SOURCES benchmark_mode_tests.cpp)
+openshim_add_test(game_state_broadcast_policy_tests STD 17 SOURCES game_state_broadcast_policy_tests.cpp)
