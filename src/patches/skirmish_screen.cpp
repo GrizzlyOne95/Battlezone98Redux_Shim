@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "shell_screens.h"
 #include "skirmish.h"
+#include "skirmish_thumb_policy.h"
 #include "vehicle_preview.h"
 
 #include <cstdint>
@@ -35,6 +36,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -235,6 +237,7 @@ namespace BZROpenShim
                 bool stock;
                 bool noScrap = false;  // no scrap pools found in the bzn
                 unsigned spawns = 2;   // pspwn_1 spawn points
+                std::filesystem::path folder;  // workshop/addon: where <stem>.bzn is
             };
             std::vector<MapChoice> g_Maps;
 
@@ -339,7 +342,7 @@ namespace BZROpenShim
                     if (label.size() > 18)
                         label = label.substr(0, 16) + "..";
                     seen.insert(stem);
-                    g_Maps.push_back({ stem, label, false, noScrap, spawns });
+                    g_Maps.push_back({ stem, label, false, noScrap, spawns, folder });
                 }
             }
 
@@ -564,18 +567,59 @@ namespace BZROpenShim
                     VehiclePreview::Hide();
             }
 
-            // The MP lobby's map picture: the stock <map>.bmp each map ships
-            // (the /shellmap render). Hidden when the map has none.
+            // The MP lobby's map picture: the <map>.bmp each map ships (the
+            // /shellmap render). The shell never mounts a workshop map's
+            // folder, so its picture is a PNG copy of the file there
+            // (SkirmishThumbPolicy). Hidden when the map has none.
             bool g_StatusIsScrapNote = false;
             bool g_StatusHasMessage = false;  // SetStatus text the note must not replace
+
+            // Workshop map stem -> its picture's texture name, empty when it
+            // has none or it could not be copied. Copied once per process.
+            std::map<std::string, std::string> g_FolderThumbs;
+
+            // The texture to show for `map`, or empty (SkirmishThumbPolicy).
+            std::string ThumbTexture(const MapChoice& map)
+            {
+                namespace Thumb = SkirmishThumbPolicy;
+                if (!map.stock)
+                {
+                    const auto cached = g_FolderThumbs.find(map.stem);
+                    if (cached != g_FolderThumbs.end())
+                        return cached->second;
+                }
+                std::error_code ec;
+                const std::filesystem::path bmp = map.folder / Thumb::BmpName(map.stem);
+                const bool mounted = map.stock && DesReader::ImageExists(Thumb::BmpName(map.stem));
+                const bool onDisk = !map.stock && !map.folder.empty() && std::filesystem::is_regular_file(bmp, ec);
+                std::string texture;
+                switch (Thumb::Pick(map.stock, mounted, onDisk))
+                {
+                case Thumb::Source::Mounted:
+                    texture = Thumb::BmpName(map.stem);
+                    break;
+                case Thumb::Source::MapFolder:
+                    if (Hooks::WriteUiImageCopy(bmp, Thumb::CopyTextureName(map.stem)))
+                        texture = Thumb::CopyTextureName(map.stem);
+                    break;
+                case Thumb::Source::None:
+                    break;
+                }
+                if (map.stock)
+                    return texture;
+                Log(L"[SKIRMISHUI] map %hs picture: %hs\n", map.stem.c_str(),
+                    !texture.empty() ? texture.c_str() : onDisk ? "copy failed, hidden" : "none in its folder");
+                g_FolderThumbs[map.stem] = texture;
+                return texture;
+            }
 
             void RefreshThumb()
             {
                 State& s = g_State;
                 if (!s.thumb)
                     return;
-                const std::string name = g_Maps[s.map].stem + ".bmp";
-                const bool have = g_BzrFn_SetTextureOff && DesReader::ImageExists(name);
+                const std::string name = g_BzrFn_SetTextureOff ? ThumbTexture(g_Maps[s.map]) : std::string();
+                const bool have = !name.empty();
                 if (have && s.thumbTexture != name)
                 {
                     g_BzrFn_SetTextureOff(s.thumb, name.c_str());

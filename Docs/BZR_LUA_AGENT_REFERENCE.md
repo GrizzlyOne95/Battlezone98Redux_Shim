@@ -529,6 +529,8 @@ Send(integer? to, string type, ...)
 
 The stock packet payload is approximately **244 bytes** after network headers, so keep custom messages compact.
 
+Keep every string and table in a `Send` at 127 bytes (or entries) or fewer when any player may run the stock game. The length byte for 31 or more is one extension byte: a stock receiver reads it as signed, so 128-255 make it fail, and a stock sender writes only the low byte of the length, so 256 or more arrives as wrong values. No receiver can recover the lost length, so treat a 256+ byte string from a stock sender as undefined.
+
 `SetLocal` must not be used as a casual synchronization primitive. Only one machine should attempt to claim a specific object at a time.
 
 ## Project-validated multiplayer behavior
@@ -936,9 +938,12 @@ SetPathLoop(string path)
 [2.0+] integer GetPathPointCount(string path)
 [2.0+] integer GetWindingNumber(string path, handle|vector|matrix target)
 [2.0+] boolean IsInsideArea(string path, handle|vector|matrix target)
+boolean IsIn(handle h, string path)
 ```
 
 A non-zero winding number means the target point is inside the path-defined polygonal area.
+
+`IsIn(h, path)` tests whether the object is inside the path's area. A missing path logs `Path not found <path>`.
 
 ## Unit command inspection
 
@@ -1166,16 +1171,22 @@ Angles are radians. Axis-rotation axes must be normalized. Bad/non-orthonormal t
 ## Portal — Redux 2.1+
 
 ```text
-PortalOut(handle portal)
-PortalIn(handle portal)
+PortalOut(handle portal, number? scale)
+PortalIn(handle portal, number? scale)
 DeactivatePortal(handle portal)
-ActivatePortal(handle portal)
-boolean IsIn(handle portal)
+ActivatePortal(handle portal, boolean? isIn)
+boolean IsPortalActive(handle portal)
 boolean isPortalActive(handle portal)
 handle BuildObjectAtPortal(string odfname, teamnum team, handle portal)
 ```
 
-`BuildObjectAtPortal` creates the object at the portal effect with an initial 50 m/s velocity.
+`PortalOut` and `PortalIn` draw one frame of the portal's puff (blue for out, orange for in) at `scale`, which is 0 when omitted. They do not change the portal's state, so call them every frame for a lasting effect.
+
+`ActivatePortal` opens the portal; `isIn` picks the direction and defaults to out. `DeactivatePortal` starts closing it. `IsPortalActive` and `isPortalActive` are the same function and return true only once the portal is fully open.
+
+There is no Lua function that reads a portal's direction. `IsIn` is not a portal function: see "Path type / area".
+
+`BuildObjectAtPortal` creates the object at the portal effect, facing the portal's front, with an initial 50 m/s velocity.
 
 ## Cloak — Redux 2.1+
 

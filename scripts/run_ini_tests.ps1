@@ -576,7 +576,11 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # Skirmish, on at the owner's request on 2026-12-07 (#1227). Offline only:
     # it acts only on a multst* map loaded with no network game (network-game
     # flag and session both checked), which stock leaves empty.
-    "Skirmish/Enabled"
+    "Skirmish/Enabled",
+
+    # ControllerUiDpadFocus is a sub-toggle of the opt-in ControllerUi master
+    # switch: inert until ControllerUi = 1, so its own default may be on.
+    "General/ControllerUiDpadFocus"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(
@@ -767,6 +771,8 @@ $shippingPolicyChecks = @{
     "Network/MpMatchModifiers" = "0"
     "Network/PreLobby" = "1"
     "Network/ForceIPv4Matchmaking" = "1"
+    # Release channel (#1310): every player stays on the stable Workshop item unless they opt in.
+    "Updater/Channel" = "stable"
     "Career/StatsTracking" = "0"
     "SinglePlayer/JumpSnipeCrouch" = "1"
     "SinglePlayer/AttackRevealPerceivedTeam" = "0"
