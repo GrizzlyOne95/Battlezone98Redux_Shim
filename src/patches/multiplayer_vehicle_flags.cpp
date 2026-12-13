@@ -74,6 +74,7 @@ namespace BZROpenShim
         bool g_MultiplayerFlagRenderHookInstalled = false;
         bool g_MultiplayerFlagRenderHookFailureLogged = false;
         bool g_MultiplayerFlagRendererLoggedReady = false;
+        bool g_MultiplayerFlagAllyColourLogged = false;
         std::unordered_map<uint64_t, MultiplayerFlagRenderSet> g_MultiplayerFlagRenderSets = {};
 
         // Master switch for the whole multiplayer vehicle-flag feature: the
@@ -142,6 +143,43 @@ namespace BZROpenShim
                 return true;
             }();
             return bound;
+        }
+
+        // GameObject::IsAlly (engine row RtsPowerIsAlly, resolved lazily
+        // and separately from the flag rows above: if it cannot bind, the
+        // ally colour below simply never fires and flags stay red/green).
+        using FnGameObjectIsAlly = uint8_t(__thiscall*)(void* object, void* other);
+        static FnGameObjectIsAlly g_FnIsAlly = nullptr;
+        static bool g_IsAllyResolveTried = false;
+
+        static FnGameObjectIsAlly ResolveFlagIsAlly()
+        {
+            if (!g_IsAllyResolveTried)
+            {
+                g_IsAllyResolveTried = true;
+                uint32_t addr = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "RtsPowerIsAlly", &addr },
+                };
+                if (HookEngine::BindEngineRows("Multiplayer vehicle flags ally colour", rows) && addr)
+                    g_FnIsAlly = reinterpret_cast<FnGameObjectIsAlly>(addr);
+            }
+            return g_FnIsAlly;
+        }
+
+        static bool SafeIsAlly(void* object, void* other)
+        {
+            FnGameObjectIsAlly fn = ResolveFlagIsAlly();
+            if (!fn || !object || !other || object == other)
+                return false;
+            __try
+            {
+                return fn(object, other) != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
         }
 
         constexpr size_t kNetPlayerFlagBufferOffset = 0x1C;
@@ -1075,11 +1113,23 @@ namespace BZROpenShim
                 }
 
                 // Legacy used green for the local team and red for enemies.
-                // The alpha-mask texture preserves each team's distinct pattern.
+                // Allies are a different team number friendly to this
+                // player (GameObject::IsAlly from the local craft): blue,
+                // not red (coop test 2026-12-12, #8: the guest saw the
+                // allied host's flags red). The alpha-mask texture
+                // preserves each team's distinct pattern.
+                const bool allied = (team != localTeam) && SafeIsAlly(userObject, gameObject);
                 const OgreColourValue colour =
                     (team == localTeam)
                         ? OgreColourValue{ 0.20f, 1.00f, 0.20f, 1.00f }
-                        : OgreColourValue{ 1.00f, 0.20f, 0.20f, 1.00f };
+                        : (allied
+                            ? OgreColourValue{ 0.20f, 0.20f, 1.00f, 1.00f }
+                            : OgreColourValue{ 1.00f, 0.20f, 0.20f, 1.00f });
+                if (allied && !g_MultiplayerFlagAllyColourLogged)
+                {
+                    g_MultiplayerFlagAllyColourLogged = true;
+                    Log(L"[FLAG] allied flag colour (blue) applied for team=%d\n", team);
+                }
 
                 void* billboard = nullptr;
                 if (renderSet.usedBillboards < renderSet.billboards.size())
