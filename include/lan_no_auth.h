@@ -9,6 +9,10 @@ namespace BZROpenShim::LanNoAuth
     // Installs only when Network/NoAuthLan was explicitly enabled. Every native
     // boundary is qualified before local identity/readiness can be enabled.
     void InstallIfPossible(bool authorizationHookReady);
+    // Whether the community-key authorization hook that
+    // InstallIfPossible gates on is installed (community_key_auth.cpp).
+    // Lets a runtime enable re-run InstallIfPossible correctly.
+    bool AuthorizationHookReady();
     bool Requested();
     bool Available();
     bool Ready();

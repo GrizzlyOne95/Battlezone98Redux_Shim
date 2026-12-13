@@ -141,7 +141,25 @@ namespace BZROpenShim
             { g_Note = ShimFormat("openshim_ui:lan_cannot_host_steam", "Cannot host for Steam: %s.", note); return; }
             if (forSteam && !(g_HostSteamId = SteamPublicListing::LocalSteamId()))
             { g_Note = ShimText("openshim_ui:lan_err_steam_not_ready", "Cannot host for Steam: Steam is not ready yet; try again."); return; }
-            g_JoinHostedWhenReady = LanSession::StartHost(GameRoot(), LanNoAuth::Enabled(),
+            // Pressing Start is the explicit opt-in (coop test 2026-12-12,
+            // #21): with no external helper installed, turn NoAuthLan on
+            // (lossless single-key write), install the local identity for
+            // it now, and host in-game instead of refusing.
+            bool noAuth = LanNoAuth::Enabled();
+            if (!forSteam && !noAuth && !LanSession::HelperInstalled(GameRoot()))
+            {
+                if (WriteShimUserConfigValue("Network", "NoAuthLan", "1"))
+                {
+                    LanNoAuth::InstallIfPossible(LanNoAuth::AuthorizationHookReady());
+                    noAuth = LanNoAuth::Enabled();
+                    Log(L"[LAN-HOST] NoAuthLan enabled at Start (helper missing); hosting in-game\n");
+                }
+                else
+                {
+                    Log(L"[LAN-HOST] could not enable NoAuthLan at Start; falling back to helper\n");
+                }
+            }
+            g_JoinHostedWhenReady = LanSession::StartHost(GameRoot(), noAuth,
                 forSteam ? std::string(kSteamHostAddress) : std::string(), forSteam ? SteamAdmission : nullptr);
             const auto status = LanSession::Status();
             Log(L"[LAN-HOST] start %hs: %hs\n", g_JoinHostedWhenReady ? "ok" : "failed", status.hostMessage.c_str());
