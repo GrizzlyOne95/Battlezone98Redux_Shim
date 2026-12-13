@@ -20,6 +20,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "des_reader.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -872,6 +873,20 @@ namespace BZROpenShim
             const auto found = g_ProducerMenuTrees.find(rootEntry.token);
             if (found != g_ProducerMenuTrees.end())
                 return found->second;
+
+            // The ODF index spans every mod folder on disk, not only what this
+            // session mounted (CR's assets injected without its ODFs, say), so
+            // a root found there can be absent from the game's file system.
+            // Asking the engine to build it then logs "Couldn't find file" and
+            // "GameObject ... not found" (issue 1341). Check first, silently.
+            if (DesReader::Bind() &&
+                !DesReader::ResourceExists(std::string(rootEntry.token) + ".odf"))
+            {
+                Log(L"[PRODMENU] Menu root %hs.odf is not in this session's game files; %hs keeps its stock list\n",
+                    rootEntry.token, producerOdf);
+                g_ProducerMenuTrees[rootEntry.token] = nullptr;
+                return nullptr;
+            }
 
             ProducerMenuTree* tree = BuildProducerMenuTree(rootEntry);
             g_ProducerMenuTrees[rootEntry.token] = tree;
