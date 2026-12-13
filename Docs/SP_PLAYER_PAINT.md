@@ -26,7 +26,7 @@ Shader (`openshim_enhanced_base-sm4.hlsl`):
 - `OSE_TEAM_MASK_R` reads the paint weight from `.r` instead of `.a`. The paint is skipped unless `teamPaint.a > 1.5`.
 - The `OSE_BaseIBLHigh*_fragmentHLSL4` programs define both and declare `teamPaint` (default 0, so off).
 
-Import: `scripts/generate_stock_enhanced_base.py` adds a `teamMap` unit after `brdfLut` in each `OSE_BaseIBLHigh*` pass of `openshim_stock_bzbase.import`. It is bound to `openshim_team_off.dds` (4x4 BC4, zero), which is a required Enhanced resource. Regenerate from CR commit `bc1487ac` Materials; later CR materials use `CR_ShimOrStock_*` programs the generator does not map yet.
+Import: `scripts/generate_stock_enhanced_base.py` adds a `teamMap` unit after `brdfLut` in each `OSE_BaseIBLHigh*` pass of `openshim_stock_bzbase.import`. It is bound to `openshim_team_off.dds` (4x4 uncompressed A8R8G8B8, zero: the uncompressed form loads on D3D9 too, where D3DX refuses BC4; Enhanced resources version 7), which is a required Enhanced resource. Regenerate from CR commit `bc1487ac` Materials; later CR materials use `CR_ShimOrStock_*` programs the generator does not map yet.
 
 Native (`src/patches/sp_player_paint.cpp`, render thread, frame start):
 1. At the first world render of a mission: read the setting, then gate on net game, DX11 Enhanced and the Ogre exports. Each outcome writes one `[PAINT]` line, only when it changes.
