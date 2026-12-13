@@ -23,6 +23,7 @@
 // written (Person+0x280 is left as stock computed it). Single player only:
 // see g_SniperEjectAimFixActive.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "bzr_options_ui.h"
@@ -244,7 +245,7 @@ namespace BZROpenShim
         void RefreshSniperEjectAimFixState()
         {
             g_SniperEjectAimFixActive =
-                g_SniperEjectAimFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_SniperEjectAimFixEnabled, CoopGameplay::SniperEjectAim);
         }
 
         void InstallSniperEjectAimFixIfPossible()

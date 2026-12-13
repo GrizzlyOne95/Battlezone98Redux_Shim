@@ -21,6 +21,7 @@
 //     +0x18C with 0x16C bytes (91 handles) per group. Written on the game
 //     thread from inside FinishBuild, the thread the group keys run on.
 #include "auto_group_policy.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
@@ -606,7 +607,8 @@ namespace BZROpenShim::Hooks
     void RefreshAutoGroupNewUnitsState()
     {
         // ExtendedUnitCap needs the grouping, so it switches this on as well.
-        const bool want = (g_Enabled || OffenseOverflowExtendsAutoGroup()) && g_Ready && IsSinglePlayerSession();
+        const bool want = (g_Enabled || OffenseOverflowExtendsAutoGroup()) && g_Ready &&
+                          CoopGameplay::LocalAllowed();
         if (want != g_Active.load(std::memory_order_acquire))
         {
             g_Active.store(want, std::memory_order_release);

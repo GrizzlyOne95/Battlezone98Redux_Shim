@@ -3,6 +3,7 @@
 // and reconcile), split out of bzr_hooks.cpp. Configured from its shared
 // initializer; shared helpers come from bzr_hooks_internal.h.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -517,7 +518,7 @@ namespace BZROpenShim
         void RefreshOrdnanceVelocityInheritanceState()
         {
             const bool wantActive =
-                g_OrdnanceVelocityInheritanceEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_OrdnanceVelocityInheritanceEnabled, CoopGameplay::OrdnanceVelocityInheritance);
             // Nothing wanted and nothing live: no need to know the sites.
             if (!wantActive && !g_OrdnanceSpawnVelocityDetourInstalled &&
                 !g_CannonLeadTolerancePatchActive)

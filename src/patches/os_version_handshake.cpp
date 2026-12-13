@@ -29,6 +29,7 @@
 // that Tick publishes, so net_optimizer's globals thread may call them.
 
 #include "os_version_handshake.h"
+#include "coop_gameplay_gate.h"
 #include "os_version_handshake_policy.h"
 
 #include "bzr_hooks.h"
@@ -116,6 +117,20 @@ namespace BZROpenShim
             int g_TurboLastSent = -1;
             int g_TurboLatchedMode = -1;     // host: first mode sent this session
             int g_TurboLastPeerCount = -1;
+            // 'C','G' co-op gameplay mask (coop_gameplay_gate.cpp): the host's
+            // latched feature mask, 8 bytes: tag, version 1, pad, mask (LE).
+            // Same flow as 'TB': the receive thread queues, Tick verifies the
+            // host sender and latches; the next MP-gate pass applies it.
+            constexpr uint16_t kCoopGateTag = static_cast<uint16_t>('C') |
+                (static_cast<uint16_t>('G') << 8);
+            constexpr uint8_t kCoopGateVersion = 1;
+            std::atomic<bool> g_CoopGatePending{ false };
+            std::atomic<uint32_t> g_CoopGatePendingMask{ 0 };
+            std::atomic<unsigned> g_CoopGatePendingSender{ 0 };
+            bool g_CoopGateSent = false;
+            ULONGLONG g_CoopGateLastSendTick = 0;
+            ULONGLONG g_CoopGateFirstSendTick = 0;
+            int g_CoopGateLastPeerCount = -1;
             uint8_t g_LastSent[kPacketLenWithCompanion] = {};
             bool g_HaveLastSent = false;
 
@@ -386,6 +401,35 @@ namespace BZROpenShim
                 }
             }
 
+            // 'CG' handler (Net::Execute thread): queue only.
+            bool CoopGateReceiveHandler(unsigned senderId, const unsigned char* buf, unsigned len)
+            {
+                if (len < 8 || buf[2] != kCoopGateVersion)
+                    return true;
+                const uint16_t id = static_cast<uint16_t>(senderId & 0xFFFF);
+                if (id == 0 || id == SafeLocalId())
+                    return true;
+                const uint32_t mask = static_cast<uint32_t>(buf[4]) | (static_cast<uint32_t>(buf[5]) << 8) |
+                                      (static_cast<uint32_t>(buf[6]) << 16) | (static_cast<uint32_t>(buf[7]) << 24);
+                g_CoopGatePendingMask.store(mask, std::memory_order_relaxed);
+                g_CoopGatePendingSender.store(id, std::memory_order_relaxed);
+                g_CoopGatePending.store(true, std::memory_order_release);
+                return true;
+            }
+
+            void ConsumePendingCoopGate()
+            {
+                if (!g_CoopGatePending.exchange(false, std::memory_order_acq_rel))
+                    return;
+                const unsigned sender = g_CoopGatePendingSender.load(std::memory_order_relaxed);
+                if (sender == 0 || !SafeIsPlayerHost(static_cast<uint16_t>(sender & 0xFFFF)))
+                    return;
+                // Applied by the next in-mission MP-gate pass (250 ms), never
+                // here: some features write code bytes, which must not happen
+                // in the lobby or while loading.
+                CoopGameplay::LatchGuestMask(g_CoopGatePendingMask.load(std::memory_order_relaxed));
+            }
+
             bool DoInstall()
             {
                 // Literal names so patch_registration_tests can check them
@@ -423,6 +467,9 @@ namespace BZROpenShim
                 }
                 if (!NetTagDispatch::RegisterNetTagHandler(kTurboTag, &TurboReceiveHandler))
                     LogShimA(LogLevel::Warn, kComponent, "co-op turbo ('TB') handler not registered; host turbo broadcast unavailable");
+                if (!NetTagDispatch::RegisterNetTagHandler(kCoopGateTag, &CoopGateReceiveHandler))
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "co-op gameplay ('CG') handler not registered; guests keep host-chosen features off");
                 g_Installed = true;
                 LogShimA(LogLevel::Info, kComponent, "installed: version \"%s\" hash 0x%08X", version, g_LocalHash);
                 return true;
@@ -473,6 +520,10 @@ namespace BZROpenShim
                     // the weapon-aim opt-in so neither carries into the next game.
                     InvalidateCoopTurboCache();
                     ClearWeaponAimNetworkOptIn();
+                    g_CoopGateSent = false;
+                    g_CoopGateLastPeerCount = -1;
+                    g_CoopGatePending.store(false, std::memory_order_relaxed);
+                    CoopGameplay::ResetSession();
                 }
                 if (g_WasNetGame)
                 {
@@ -524,6 +575,40 @@ namespace BZROpenShim
 
             g_PeerCount.store(n, std::memory_order_release);
             ConsumePendingTurbo();
+            ConsumePendingCoopGate();
+
+            // Host co-op gameplay mask: latched by the first in-mission
+            // MP-gate pass, then sent first, every 2 s for 30 s, every 10 s
+            // after that (a guest that lost the early packets still latches),
+            // and on peer-count change. The broadcast's return value does not
+            // mean "sent" (it reads 0 after a delivered send), so it is not
+            // used as a gate.
+            uint32_t coopMask = 0;
+            if (isHost && CoopGameplay::HostMaskToSend(coopMask))
+            {
+                const ULONGLONG gap = now - g_CoopGateFirstSendTick < 30000 ? 2000 : 10000;
+                const bool window = g_CoopGateSent && now - g_CoopGateLastSendTick >= gap;
+                if (!g_CoopGateSent || window || n != g_CoopGateLastPeerCount)
+                {
+                    const uint8_t pkt[8] = {
+                        static_cast<uint8_t>(kCoopGateTag & 0xFF),
+                        static_cast<uint8_t>(kCoopGateTag >> 8),
+                        kCoopGateVersion, 0,
+                        static_cast<uint8_t>(coopMask), static_cast<uint8_t>(coopMask >> 8),
+                        static_cast<uint8_t>(coopMask >> 16), static_cast<uint8_t>(coopMask >> 24) };
+                    SafeSend(pkt, sizeof(pkt));
+                    {
+                        if (!g_CoopGateSent)
+                        {
+                            g_CoopGateFirstSendTick = now;
+                            LogShimA(LogLevel::Info, kComponent, "host co-op gameplay mask 0x%08X sent", coopMask);
+                        }
+                        g_CoopGateSent = true;
+                        g_CoopGateLastSendTick = now;
+                        g_CoopGateLastPeerCount = n;
+                    }
+                }
+            }
 
             // Host co-op turbo broadcast: the mode is latched at the first
             // send of the session and never changes after (a mid-mission
@@ -551,7 +636,8 @@ namespace BZROpenShim
                             static_cast<uint8_t>(kTurboTag & 0xFF),
                             static_cast<uint8_t>(kTurboTag >> 8),
                             static_cast<uint8_t>(want), 0 };
-                        if (SafeSend(pkt, sizeof(pkt)) != 0)
+                        // Not gated on the return value (see the mask send above).
+                        SafeSend(pkt, sizeof(pkt));
                         {
                             if (first)
                                 LogShimA(LogLevel::Info, kComponent,

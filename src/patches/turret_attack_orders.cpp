@@ -12,6 +12,7 @@
 // never engaged. This borrows the hovercraft answers for the first two and
 // manages deploy/pack-up around the stock attack for the third.
 #include "bzr_hooks_internal.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "patcher.h"
@@ -620,7 +621,7 @@ namespace BZROpenShim::Hooks
     void RefreshTurretAttackOrdersState()
     {
         InitializeTurretAttackOrdersConfig();
-        const bool want = g_Enabled && g_HooksInstalled && IsSinglePlayerSession();
+        const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::TurretAttackOrders) && g_HooksInstalled;
         if (want != g_Active)
         {
             g_Active = want;

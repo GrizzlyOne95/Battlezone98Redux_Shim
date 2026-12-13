@@ -347,6 +347,7 @@
     <ClCompile Include="src\patches\gpu_skinning.cpp" />
     <ClCompile Include="src\patches\local_damage.cpp" />
     <ClCompile Include="src\patches\sp_player_paint.cpp" />
+    <ClCompile Include="src\patches\coop_gameplay_gate.cpp" />
     <ClCompile Include="src\patches\coop_map.cpp" />
     <ClCompile Include="src\patches\ogre_entity_liveness.cpp" />
     <ClCompile Include="src\patches\game_state.cpp" />

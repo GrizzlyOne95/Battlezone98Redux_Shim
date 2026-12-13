@@ -13,6 +13,7 @@
 // the craft with the stock UnitProcess GotoTask (the same task the goto state
 // uses), and once in reach it deploys and hands the tick back to stock.
 #include "bzr_hooks_internal.h"
+#include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -961,7 +962,7 @@ namespace BZROpenShim::Hooks
     void RefreshHowitzerAttackApproachState()
     {
         InitializeHowitzerAttackApproachConfig();
-        const bool want = g_Enabled && g_HooksInstalled && IsSinglePlayerSession();
+        const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::HowitzerAttackApproach) && g_HooksInstalled;
         if (want != g_Active)
         {
             g_Active = want;

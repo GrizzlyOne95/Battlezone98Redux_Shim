@@ -4,6 +4,7 @@
 // reconcilers, and the retired carrier-bias helpers and inert bridge
 // setters kept only as symbols, split out of bzr_hooks.cpp.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "engine_globals.h"
@@ -84,7 +85,7 @@ namespace BZROpenShim
         void RefreshAiWeaponMaskArtilleryState()
         {
             g_AiWeaponMaskArtilleryActive =
-                g_AiWeaponMaskArtilleryEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_AiWeaponMaskArtilleryEnabled, CoopGameplay::AiWeaponMaskArtillery);
         }
 
         void RevertAiWeaponMaskArtilleryToBaseline()
@@ -96,7 +97,7 @@ namespace BZROpenShim
         void RefreshAiWeaponMaskMinelayerState()
         {
             g_AiWeaponMaskMinelayerActive =
-                g_AiWeaponMaskMinelayerEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_AiWeaponMaskMinelayerEnabled, CoopGameplay::AiWeaponMaskMinelayer);
         }
 
         void RevertAiWeaponMaskMinelayerToBaseline()

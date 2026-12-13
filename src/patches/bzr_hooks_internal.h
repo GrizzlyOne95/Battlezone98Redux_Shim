@@ -1984,6 +1984,8 @@ namespace BZROpenShim
         void InitializeGlobalImprovementConfig();
         void RevertRegisteredFeaturesToBaseline();
         void TickMpGateReconcile();
+        // Classified co-op gate + every registered refresh (one pass).
+        void RefreshMpGatedFeaturesNow();
 
         // --- Chunk payload resolution (chunk_payload_resolve.cpp) --------------
         struct ChunkObjectLinkProbe;

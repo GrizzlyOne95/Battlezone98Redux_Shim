@@ -19,6 +19,7 @@
 // Producer::SetActiveMode 0x005AEAB0. Evidence and limits:
 // Docs/RTS_BUILD_QUEUE.md.
 #include "bzr_hooks_internal.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
@@ -488,7 +489,7 @@ namespace BZROpenShim::Hooks
             s_marked = ready ? 1 : 0;
             MarkParts();
         }
-        const bool sp = IsSinglePlayerSession();
+        const bool sp = CoopGameplay::LocalAllowed(); // own producers only; co-op too
         const bool want = g_Enabled && ready && sp;
         const bool was = g_Active.exchange(want, std::memory_order_acq_rel);
         if (was != want)

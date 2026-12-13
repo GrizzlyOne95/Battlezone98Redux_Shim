@@ -1,4 +1,5 @@
 #include "fog_wake_feature.h"
+#include "coop_gameplay_gate.h"
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -345,7 +346,8 @@ namespace BZROpenShim
         if (!g_Enabled.load(std::memory_order_relaxed))
             return false;
         const bool trnOptOut = g_TrnOptOut.load(std::memory_order_acquire);
-        const bool singlePlayer = Hooks::IsSinglePlayerSession();
+        // Co-op: allowed (allies, not opponents); a map's .trn can still opt out.
+        const bool singlePlayer = CoopGameplay::LocalAllowed();
         // A fading trail shows where craft went, including enemies out of
         // sight, so it is single player only; a map's .trn can also opt out.
         const bool allowed = FogWakeGateAllows(true, singlePlayer, trnOptOut);
