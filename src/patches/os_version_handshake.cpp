@@ -33,6 +33,7 @@
 
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
+#include "mp_loading_screen.h"
 #include "hook_engine.h"
 #include "lobby_team_commands.h"
 #include "net_tag_dispatch.h"
@@ -92,6 +93,7 @@ namespace BZROpenShim
             // Companion (EXU) version hash to announce; 0 = none registered.
             std::atomic<uint32_t> g_LocalCompanion{ 0 };
             std::atomic<bool> g_AllCompanion{ false };
+            std::atomic<int> g_PeerCount{ 0 };
             uint8_t g_LastSent[kPacketLenWithCompanion] = {};
             bool g_HaveLastSent = false;
 
@@ -383,6 +385,7 @@ namespace BZROpenShim
             if (now < g_NextTick)
                 return;
             g_NextTick = now + kTickIntervalMs;
+            MpLoadingScreen::Tick();
 
             const uint16_t localId = SessionInGame() ? SafeLocalId() : 0;
             uint16_t ids[kMaxPeers] = {};
@@ -390,6 +393,7 @@ namespace BZROpenShim
             if (n < 0)
             {
                 // Not in a network game (or the walk faulted): forget peers.
+                g_PeerCount.store(0, std::memory_order_release);
                 g_Schedule.Tick(-1, now);
                 if (g_WasNetGame)
                 {
@@ -438,6 +442,7 @@ namespace BZROpenShim
                 g_HaveLastSent = true;
             }
 
+            g_PeerCount.store(n, std::memory_order_release);
             AcquireSRWLockExclusive(&g_Lock);
             g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
             StoreIds(true, ids, static_cast<std::size_t>(n));
@@ -484,6 +489,11 @@ namespace BZROpenShim
         bool LocalIsSessionHost()
         {
             return g_IsHostSnapshot.load(std::memory_order_acquire);
+        }
+
+        int PeerCount()
+        {
+            return g_PeerCount.load(std::memory_order_acquire);
         }
 
         void SetLocalMatchMods(bool active, int scrapCenti, int damageCenti)

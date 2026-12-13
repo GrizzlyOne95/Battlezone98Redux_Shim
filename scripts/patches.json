@@ -7839,6 +7839,12 @@
       "identity": "MultiRenderClass ctor right after the ParameterDB read of rendercount: xor ecx,ecx; mov edx,[ebp-0x54]; mov eax,[edx+0x108] (exactly the 11 bytes the clamp displaces)"
     },
     {
+      "name": "LoadingScreenCtor",
+      "address": "0x0078BBA0",
+      "expected": "55 8B EC 6A FF 68 50 EA 85 00 64 A1 00 00 00 00 50 83 EC 70",
+      "identity": "Released GOG 2.2.301 cUI_Loading ctor thiscall(int), stores vtable 0x0089DBAC. Builds AdditionalInfo (this+0x148, design 900,32,400,43), the xofy label (this+0x14C) and TimeRemaining (this+0x150, design 980,922,400,43). MpLoadingScreen detours the entry to move the status/countdown widgets into the frame corners in network games and add a diagnostics label."
+    },
+    {
       "name": "LoadingScreenProgressIndexCall",
       "address": "0x0078BC85",
       "expected": "E8 36 D2 CF FF 83 C4 18 89 45 A0 0F B6 45 A0 50",

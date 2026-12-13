@@ -29,6 +29,9 @@ namespace BZROpenShim
         bool MpGateLiftActive();
         // This machine hosts the current network game.
         bool LocalIsSessionHost();
+        // Remote players in the session as of the last Tick (0 outside a
+        // network game); for the MP loading-screen diagnostics label.
+        int PeerCount();
 
         // Version hash of a companion DLL (Extra Utilities) that this machine
         // announces in the companion field of its 'OV' message; 0 (the

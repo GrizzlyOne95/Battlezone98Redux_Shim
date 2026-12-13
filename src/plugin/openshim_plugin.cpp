@@ -99,6 +99,7 @@
 #include "lua_api_guards_install.h"
 #include "mp_mission_end_sync_install.h"
 #include "os_version_handshake.h"
+#include "mp_loading_screen.h"
 #include "mp_splinter_sync_install.h"
 #include "mp_host_leave_install.h"
 #include "mp_invite_password_install.h"
@@ -342,6 +343,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // runs the same OpenShim version. Stock peers drop the tag silently.
     // Fail-closed; OPENSHIM_DISABLE_OS_VERSION_HANDSHAKE turns it off.
     PATCH_STAGE(BZROpenShim::OsVersionHandshake::InstallOsVersionHandshakeIfPossible());
+    PATCH_STAGE(BZROpenShim::MpLoadingScreen::InstallMpLoadingScreenIfPossible());
 
     // A thrown Splinter deploys independently on every peer and nothing
     // carries its death. The launcher broadcasts the deploy position and any
