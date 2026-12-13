@@ -9764,6 +9764,18 @@
       "identity": "Released GOG 2.2.301 cUI_Multiplayer_Create mouse wheel override (screen vtable slot 3), thiscall(int delta) ret 4: scrolls the map component's list (screen+0x1C8) per 120-unit notch and returns 1 without forwarding to children, so the filter dropdown (screen+0x17C) never sees the wheel. MapFilterExtras detours it to route the wheel to the open filter dropdown when hovered, else calls the trampoline."
     },
     {
+      "name": "CreateGameMouseUp",
+      "address": "0x00799700",
+      "expected": "55 8B EC 83 EC 08 89 4D F8 8B 45 F8 8B 88 68 01 00 00 E8 49 9C 03 00 88 45 FF 8B 4D 10 51 8B 55 0C 52 8B 45 08 50 8B 4D F8 E8 92 8F 03 00",
+      "identity": "Released GOG 2.2.301 cUI_Multiplayer_Create mouse-up override, thiscall(3 args) ret 0xC returns al: remembers whether the filter dropdown panel (screen+0x168) was visible, forwards to the base (children), and when a child handled the click and the panel is still visible calls CreateGameFilterToggle, so a page-arrow click (a child of the open list) closes the dropdown. MapFilterExtras detours it to reopen the dropdown after an arrow click."
+    },
+    {
+      "name": "CreateGameFilterToggle",
+      "address": "0x007997A0",
+      "expected": "55 8B EC 83 EC 08 89 4D F8 8B 45 F8 8B 88 64 01 00 00 E8 A9 9B 03 00 0F B6 C8 51 8B 55 F8 8B 82 68 01 00 00",
+      "identity": "Released GOG 2.2.301 cUI_Multiplayer_Create filter dropdown open/close toggle, thiscall(screen): sets the panel (+0x168) and filter list (+0x17C) visibility to the button's (+0x164), inverts the button, and moves the map description. A pure toggle; MapFilterExtras calls it once to reopen the dropdown after a page-arrow click."
+    },
+    {
       "name": "MapCompFilterToggle",
       "address": "0x007A3C30",
       "expected": "55 8B EC 83 EC 0C 89 4D FC 0F B6 45 08 8B 4D FC 0F B6 51 48 3B C2 0F 84 C7 00 00 00 0F B6",
