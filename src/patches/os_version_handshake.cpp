@@ -484,7 +484,7 @@ namespace BZROpenShim
             // Host co-op turbo broadcast: on change, plus every 2 s for
             // the first 30 s of the session (late joiners). Guests apply
             // the last value (global_turbo.cpp gates on the co-op map).
-            if (isHost && CoopMap::IsCurrentMapCoop())
+            if (isHost) // GetHostCoopTurboModeValue is -1 outside co-op (cached)
             {
                 const int want = GetHostCoopTurboModeValue();
                 if (want >= 0)

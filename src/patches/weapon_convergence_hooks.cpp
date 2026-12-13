@@ -12,6 +12,7 @@
 #include "patcher.h"
 #include "shim_log.h"
 #include "log_rate_limit.h"
+#include "os_version_handshake.h"
 #include "weapon_convergence.h"
 
 #include <Windows.h>
@@ -800,8 +801,9 @@ namespace BZROpenShim
         // target no barrel can converge on (inside the hardpoint reach or
         // past the deviation stop) falls back to the reticle, which is safe
         // only because the target pass then wrote nothing.
-        // Single player, or a CR co-op map (EXU's SetShotConvergence ran in
-        // network games without trouble; co-op test 2026-12-12). Decided in
+        // Single player, or a network game whose host lifted the SP gates for
+        // an all-OpenShim session (co-op; EXU's SetShotConvergence ran online
+        // without trouble, co-op test 2026-12-12). Decided in
         // RefreshShotConvergencePatchState, which the MP gate runs on mission
         // end and on its periodic tick, so the per-craft path reads one flag.
         static bool g_ConvergenceSessionAllowed = false;
@@ -989,7 +991,7 @@ namespace BZROpenShim
 
         void RefreshShotConvergencePatchState()
         {
-            const bool sessionAllowed = IsSinglePlayerSession() || CoopMap::IsCurrentMapCoop();
+            const bool sessionAllowed = IsSinglePlayerSession() || OsVersionHandshake::MpGateLiftActive();
             g_ConvergenceSessionAllowed = sessionAllowed;
             const bool wantConvergenceWrapper =
                 sessionAllowed &&

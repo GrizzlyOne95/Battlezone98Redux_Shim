@@ -15,7 +15,6 @@
 #include <Windows.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -99,24 +98,9 @@ namespace BZROpenShim
             return result;
         }
 
-        // Per-unit and per-frame callers (turbo's DecideUnitTurbo, the
-        // handshake tick) reach this, and an Unknown map (INI not readable)
-        // is never cached, so an unthrottled call would re-read the file
-        // each time. One real check per 500 ms; callers in between get the
-        // last answer. A map change is picked up within that window.
         bool IsCurrentMapCoop()
         {
-            constexpr uint64_t kRecheckMs = 500;
-            static std::atomic<uint64_t> lastCheckMs{ 0 };
-            static std::atomic<bool> lastCoop{ false };
-            const uint64_t now = GetTickCount64();
-            const uint64_t last = lastCheckMs.load(std::memory_order_relaxed);
-            if (last != 0 && now - last < kRecheckMs)
-                return lastCoop.load(std::memory_order_relaxed);
-            lastCheckMs.store(now, std::memory_order_relaxed);
-            const bool coop = ReadCurrentMap(nullptr, 0) == Read::Coop;
-            lastCoop.store(coop, std::memory_order_relaxed);
-            return coop;
+            return ReadCurrentMap(nullptr, 0) == Read::Coop;
         }
     }
 }
