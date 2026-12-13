@@ -4079,8 +4079,8 @@ SmartReticleRange = 500
 ; Paint your own ship. OpenShim repaints the ship you pilot (no mod needed) and
 ; puts its stock paint back when you leave it. Other units keep stock paint, and
 ; so does every ship on render quality below en-high or outside DX11 Enhanced.
-; Only you see it, so it also runs in network games; in co-op it replaces the
-; team paint on your own ship only. Applies live.
+; Only you see it, so it also runs in network games, except co-op maps, where
+; the team paint stays. Applies live.
 ; See Docs/SP_PLAYER_PAINT.md.
 ; Accepted: stock, t2 (red), t3 (blue), t4 (gold).
 ; Default: stock.

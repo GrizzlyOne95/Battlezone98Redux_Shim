@@ -71,6 +71,16 @@ namespace
               "en-high family");
         Check(!IsPaintScheme("en-medium") && !IsPaintScheme("high-pssm") && !IsPaintScheme(""), "nothing else");
     }
+
+    void CoopMaps()
+    {
+        Check(IsCoopMapIni("[DESCRIPTION]\r\nmapType = \"multiplayer\"\r\ncustomtags = \"coop, campaign reimagined\"\r\n"),
+              "CR co-op port");
+        Check(IsCoopMapIni("CustomTags=\"Co-Op\""), "co-op spelling, any case");
+        Check(!IsCoopMapIni("[DESCRIPTION]\nmapType = \"multiplayer\"\ncustomtags = \"deathmatch\"\n"), "deathmatch map");
+        Check(!IsCoopMapIni("description = \"a coop map\"\ncustomtags = \"strategy\""), "coop outside customtags");
+        Check(!IsCoopMapIni(""), "empty ini");
+    }
 }
 
 int main()
@@ -79,5 +89,6 @@ int main()
     Masks();
     Names();
     Schemes();
+    CoopMaps();
     return OpenShimTest::ExitCode();
 }
