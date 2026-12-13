@@ -32,11 +32,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <mutex>
+#include <process.h>
 #include <set>
 #include <string>
 #include <vector>
@@ -240,6 +243,11 @@ namespace BZROpenShim
                 std::filesystem::path folder;  // workshop/addon: where <stem>.bzn is
             };
             std::vector<MapChoice> g_Maps;
+            std::mutex g_MapScanMutex;
+            std::condition_variable g_MapScanCv;
+            bool g_MapScanStarted = false;
+            bool g_MapScanDone = false;
+            std::vector<MapChoice> g_ScannedWorkshopMaps;
 
             void LowerAsciiInPlace(std::string& s)
             {
@@ -301,7 +309,8 @@ namespace BZROpenShim
             // A strategy map: <stem>.bzn whose mission class is MultSTMission,
             // beside a map ini that is not a "mod". Scripted maps (LuaMission
             // and others) are left out; their own Lua never runs here anyway.
-            void AddWorkshopMapsIn(const std::filesystem::path& folder, std::set<std::string>& seen)
+            void AddWorkshopMapsIn(const std::filesystem::path& folder, std::set<std::string>& seen,
+                                   std::vector<MapChoice>& out)
             {
                 std::error_code ec;
                 std::string iniText, bznText;
@@ -358,7 +367,71 @@ namespace BZROpenShim
                     if (label.size() > 18)
                         label = label.substr(0, 16) + "..";
                     seen.insert(stem);
-                    g_Maps.push_back({ stem, label, false, noScrap, spawns, folder });
+                    out.push_back({ stem, label, false, noScrap, spawns, folder });
+                }
+            }
+
+            unsigned __stdcall WorkshopMapScanThreadProc(void*)
+            {
+                const HookEngine::CodeHoldExclusion holdExclusion;
+                std::set<std::string> seen;
+                for (int i = 0; i < kStockMapCount; ++i)
+                    seen.insert(kStockMaps[i]);
+                std::vector<MapChoice> found;
+                try
+                {
+                    // Not mission loads: keep them out of the BZN load trace.
+                    const BznLoadTraceQuietScope quiet;
+                    const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
+                    std::vector<std::filesystem::path> roots{ gameDir / "addon" };
+                    for (auto& root : Assets::GetContentRootCandidates(gameDir))
+                        roots.push_back(std::move(root));
+                    std::error_code ec;
+                    for (const auto& root : roots)
+                    {
+                        AddWorkshopMapsIn(root, seen, found);
+                        for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+                            if (it->is_directory(ec))
+                                AddWorkshopMapsIn(it->path(), seen, found);
+                    }
+                }
+                catch (...)
+                {
+                }
+                {
+                    std::lock_guard<std::mutex> lock(g_MapScanMutex);
+                    g_ScannedWorkshopMaps = std::move(found);
+                    g_MapScanDone = true;
+                }
+                g_MapScanCv.notify_all();
+                return 0;
+            }
+
+            // Start the workshop/addon scan off the main UI thread as soon as
+            // the shell reaches the main menu, so opening Skirmish does not
+            // stall for hundreds of milliseconds reading .ini/.bzn files.
+            void StartWorkshopMapPreScan()
+            {
+                if (!Hooks::AreSkirmishScriptsServed() ||
+                    !DeferredModableRebuild::MissionMountArmed() ||
+                    !Skirmish::CanMountWorkshopMaps())
+                {
+                    return;
+                }
+                std::lock_guard<std::mutex> lock(g_MapScanMutex);
+                if (g_MapScanStarted)
+                    return;
+                g_MapScanStarted = true;
+                HANDLE thread = reinterpret_cast<HANDLE>(
+                    _beginthreadex(nullptr, 0, &WorkshopMapScanThreadProc, nullptr, 0, nullptr));
+                if (thread)
+                {
+                    SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+                    CloseHandle(thread);
+                }
+                else
+                {
+                    g_MapScanStarted = false;
                 }
             }
 
@@ -366,12 +439,8 @@ namespace BZROpenShim
             {
                 if (!g_Maps.empty())
                     return;
-                std::set<std::string> seen;
                 for (int i = 0; i < kStockMapCount; ++i)
-                {
                     g_Maps.push_back({ kStockMaps[i], kStockMaps[i], true, false, kStockSpawns[i] });
-                    seen.insert(kStockMaps[i]);
-                }
                 // Without CR's skirmish scripts a workshop map's own Lua would
                 // run; offer workshop maps only when it can be replaced.
                 if (!Hooks::AreSkirmishScriptsServed())
@@ -386,26 +455,46 @@ namespace BZROpenShim
                     Log(L"[SKIRMISHUI] workshop maps not offered: the mission mount bridge or its rows are unavailable\n");
                     return;
                 }
-                try
+                StartWorkshopMapPreScan();
+                std::vector<MapChoice> workshopMaps;
+                bool usedBackground = false;
                 {
-                    // Not mission loads: keep them out of the BZN load trace.
-                    const BznLoadTraceQuietScope quiet;
-                    const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
-                    std::vector<std::filesystem::path> roots{ gameDir / "addon" };
-                    for (auto& root : Assets::GetContentRootCandidates(gameDir))
-                        roots.push_back(std::move(root));
-                    std::error_code ec;
-                    for (const auto& root : roots)
+                    std::unique_lock<std::mutex> lock(g_MapScanMutex);
+                    if (g_MapScanStarted)
                     {
-                        AddWorkshopMapsIn(root, seen);
-                        for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
-                            if (it->is_directory(ec))
-                                AddWorkshopMapsIn(it->path(), seen);
+                        g_MapScanCv.wait(lock, [] { return g_MapScanDone; });
+                        workshopMaps = g_ScannedWorkshopMaps;
+                        usedBackground = true;
                     }
                 }
-                catch (...)
+                if (!usedBackground)
                 {
+                    // Fallback if thread creation failed.
+                    std::set<std::string> seen;
+                    for (int i = 0; i < kStockMapCount; ++i)
+                        seen.insert(kStockMaps[i]);
+                    try
+                    {
+                        const BznLoadTraceQuietScope quiet;
+                        const auto gameDir = Assets::ResolveAssetRuntimeEnvironment().gameDir;
+                        std::vector<std::filesystem::path> roots{ gameDir / "addon" };
+                        for (auto& root : Assets::GetContentRootCandidates(gameDir))
+                            roots.push_back(std::move(root));
+                        std::error_code ec;
+                        for (const auto& root : roots)
+                        {
+                            AddWorkshopMapsIn(root, seen, workshopMaps);
+                            for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+                                if (it->is_directory(ec))
+                                    AddWorkshopMapsIn(it->path(), seen, workshopMaps);
+                        }
+                    }
+                    catch (...)
+                    {
+                    }
                 }
+                for (auto& m : workshopMaps)
+                    g_Maps.push_back(std::move(m));
                 Log(L"[SKIRMISHUI] maps: %u stock, %u workshop/addon\n", static_cast<unsigned>(kStockMapCount),
                     static_cast<unsigned>(g_Maps.size() - kStockMapCount));
             }
@@ -965,6 +1054,8 @@ namespace BZROpenShim
             void OnMainMenuBuilt(void* /*screen*/)
             {
                 Skirmish::OnMainMenuBuilt();
+                if (g_Active && !EnvFlagEnabled("OPENSHIM_DISABLE_SKIRMISH"))
+                    StartWorkshopMapPreScan();
             }
 
             void OnInstantActionBuilt(void* screen)
