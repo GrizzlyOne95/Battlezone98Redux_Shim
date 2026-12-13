@@ -40,7 +40,9 @@ namespace BZROpenShim
             constexpr const char* kLaunch = "Infinite Lives Launch Fill";
 
             // Static, never freed: the engine copies it into a std::string.
-            const char kInfiniteText[] = "Infinite";
+            // "Infinite" overran the lobby value box; the cp1252 font sheet
+            // has no infinity glyph, so the short form is used.
+            const char kInfiniteText[] = "Inf";
 
             uint32_t s_stringCtor = 0;
             uint32_t s_launchResume = 0;
