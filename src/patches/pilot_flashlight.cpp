@@ -13,6 +13,7 @@
 #include "planet_environment.h"
 #include "render_profile_runtime.h"
 #include "sun_baseline.h"
+#include "sun_watch_log.h"
 
 #include <Windows.h>
 
@@ -948,37 +949,10 @@ namespace BZROpenShim
         static void* g_LastSunLight = nullptr;
         static void* g_LastSunSceneManager = nullptr;
         static const void* g_LastRejectedSunLight = nullptr;
-        static constexpr uint32_t kSunReplacementLogLimit = 20;
-        static constexpr DWORD kSunLogQuietMs = 10000;
-
-        // The first kSunReplacementLogLimit events of a mission each log a
-        // line; after that one line at most every kSunLogQuietMs carries the
-        // count left out since. A mission start can rebuild the sun 20 times in
-        // a few seconds, and a cap per session then hid every later rebuild,
-        // including the one that left a long match without its sun.
-        struct SunLogThrottle
-        {
-            uint32_t seen = 0;
-            uint32_t skipped = 0;
-            DWORD lastTick = 0;
-
-            bool Take(uint32_t& skippedSinceLast)
-            {
-                ++seen;
-                const DWORD now = GetTickCount();
-                if (seen > kSunReplacementLogLimit && now - lastTick < kSunLogQuietMs)
-                {
-                    ++skipped;
-                    return false;
-                }
-                skippedSinceLast = skipped;
-                skipped = 0;
-                lastTick = now;
-                return true;
-            }
-        };
-        static SunLogThrottle g_SunReplacementLog;
-        static SunLogThrottle g_RejectedSunLog;
+        static SunWatchLog::Throttle g_SunReplacementLog;
+        static SunWatchLog::Throttle g_RejectedSunLog;
+        static SunWatchLog::Throttle g_NullSunLog;
+        static SunWatchLog::NullTracker g_SunNullTracker;
         // Set when the mission leaves simulation: Redux keeps one SceneManager
         // for the process, so the next mission's sun reads as a rebuild unless
         // the boundary is remembered.
@@ -1156,6 +1130,119 @@ namespace BZROpenShim
         static SunLightState g_SunSnapshot = {};
         static void* g_SunSnapshotLight = nullptr;
         static bool g_SunSnapshotValid = false;
+
+        // Read-only diagnostic probe for SUNWATCH log lines (#1391): resolved
+        // independently of SunRebuildRestore so a replacement or null-recovery
+        // line always carries the new light's visible flag, diffuse, power, and
+        // scene ambient even when restore is off.
+        using FnOgreIsVisible = bool(__thiscall*)(void*);
+        struct SunDiagApi
+        {
+            bool resolved = false;
+            FnOgreIsVisible isVisible = nullptr;
+            FnOgreGetLightColour getDiffuse = nullptr;
+            FnOgreGetLightFloat getPowerScale = nullptr;
+            FnOgreGetAmbientLight getAmbient = nullptr;
+        };
+        struct SunDiagState
+        {
+            int visible;  // 1 visible, 0 hidden, -1 unresolved
+            OgreColourValue diffuse;
+            float powerScale;
+            OgreColourValue ambient;
+            bool hasDiffuse;
+            bool hasPower;
+            bool hasAmbient;
+        };
+        static SunDiagApi g_SunDiagApi;
+
+        static void ResolveSunDiagApi()
+        {
+            if (g_SunDiagApi.resolved)
+                return;
+            g_SunDiagApi.resolved = true;
+            g_SunDiagApi.isVisible = ResolveOgreProc<FnOgreIsVisible>(
+                "?isVisible@MovableObject@Ogre@@UBE_NXZ");
+            g_SunDiagApi.getDiffuse = ResolveOgreProc<FnOgreGetLightColour>(
+                "?getDiffuseColour@Light@Ogre@@QBEABVColourValue@2@XZ");
+            g_SunDiagApi.getPowerScale = ResolveOgreProc<FnOgreGetLightFloat>(
+                "?getPowerScale@Light@Ogre@@QBEMXZ");
+            g_SunDiagApi.getAmbient = ResolveOgreProc<FnOgreGetAmbientLight>(
+                "?getAmbientLight@SceneManager@Ogre@@QBEABVColourValue@2@XZ");
+        }
+
+        __declspec(noinline) static bool ReadSunDiagStateGuarded(
+            void* light, void* sceneManager, SunDiagState* out)
+        {
+            __try
+            {
+                out->visible = g_SunDiagApi.isVisible ? (g_SunDiagApi.isVisible(light) ? 1 : 0) : -1;
+                out->hasDiffuse = false;
+                if (g_SunDiagApi.getDiffuse)
+                {
+                    const OgreColourValue* const d = g_SunDiagApi.getDiffuse(light);
+                    if (d)
+                    {
+                        out->diffuse = *d;
+                        out->hasDiffuse = true;
+                    }
+                }
+                out->hasPower = false;
+                if (g_SunDiagApi.getPowerScale)
+                {
+                    out->powerScale = g_SunDiagApi.getPowerScale(light);
+                    out->hasPower = true;
+                }
+                out->hasAmbient = false;
+                if (g_SunDiagApi.getAmbient && sceneManager)
+                {
+                    const OgreColourValue* const a = g_SunDiagApi.getAmbient(sceneManager);
+                    if (a)
+                    {
+                        out->ambient = *a;
+                        out->hasAmbient = true;
+                    }
+                }
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        static void FormatSunDiagDetail(void* light, void* sceneManager, wchar_t* out, size_t outCount)
+        {
+            ResolveSunDiagApi();
+            SunDiagState diag = {};
+            if (!ReadSunDiagStateGuarded(light, sceneManager, &diag))
+            {
+                swprintf_s(out, outCount, L"; state=fault");
+                return;
+            }
+            const wchar_t* const visStr = diag.visible > 0 ? L"1" : (diag.visible == 0 ? L"0" : L"?");
+            if (diag.hasDiffuse && diag.hasPower && diag.hasAmbient)
+            {
+                swprintf_s(out, outCount,
+                    L"; vis=%ls diff=(%.2f,%.2f,%.2f) pwr=%.2f amb=(%.2f,%.2f,%.2f)",
+                    visStr,
+                    diag.diffuse.r, diag.diffuse.g, diag.diffuse.b,
+                    diag.powerScale,
+                    diag.ambient.r, diag.ambient.g, diag.ambient.b);
+            }
+            else if (diag.hasDiffuse && diag.hasAmbient)
+            {
+                swprintf_s(out, outCount,
+                    L"; vis=%ls diff=(%.2f,%.2f,%.2f) amb=(%.2f,%.2f,%.2f)",
+                    visStr,
+                    diag.diffuse.r, diag.diffuse.g, diag.diffuse.b,
+                    diag.ambient.r, diag.ambient.g, diag.ambient.b);
+            }
+            else
+            {
+                swprintf_s(out, outCount, L"; vis=%ls", visStr);
+            }
+        }
 
         static bool BindSunRestore()
         {
@@ -1394,8 +1481,10 @@ namespace BZROpenShim
         static void NoteSunMissionBoundary()
         {
             g_SunMissionBoundaryPending = true;
-            g_SunReplacementLog = {};
-            g_RejectedSunLog = {};
+            g_SunReplacementLog.Reset();
+            g_RejectedSunLog.Reset();
+            g_NullSunLog.Reset();
+            g_SunNullTracker.Reset();
             g_BaselineApplied = false;
             g_BaselineGateLast = false;
         }
@@ -1615,16 +1704,36 @@ namespace BZROpenShim
                 return;
             void* const sceneManager = GetOgreSceneManagerRuntime();
             void* const sun = ReadSunLight();
+            const uint32_t nowMs = static_cast<uint32_t>(GetTickCount());
             // While the sun is null between destroy and rebuild, keep the last
-            // pointer so the rebuilt one still reads as a change.
+            // pointer so the rebuilt one still reads as a change. Also log a
+            // throttled mid-mission transition to null so #1391 can spot a sun
+            // that stays null mid-match.
             if (!sceneManager || !sun)
+            {
+                const bool activeMidMission =
+                    sceneManager && !sun && g_LastSunLight &&
+                    !g_SunMissionBoundaryPending && g_PilotFlashlightWorldRunning;
+                if (g_SunNullTracker.ObserveNull(activeMidMission, nowMs) ==
+                    SunWatchLog::NullTransition::BecameNull)
+                {
+                    uint32_t skipped = 0;
+                    if (g_NullSunLog.Take(nowMs, skipped))
+                    {
+                        Log(L"[SUNWATCH] sun global became null mid-mission (was 0x%08X) (#%u, %u not logged)\n",
+                            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_LastSunLight)),
+                            static_cast<unsigned>(g_NullSunLog.seen),
+                            static_cast<unsigned>(skipped));
+                    }
+                }
                 return;
+            }
             // A stale global is handled like a null one: keep the last pointer
             // and wait for the engine to name a live light again.
             if (!IsLiveOgreLight(sun))
             {
                 uint32_t skipped = 0;
-                if (sun != g_LastRejectedSunLight && g_RejectedSunLog.Take(skipped))
+                if (sun != g_LastRejectedSunLight && g_RejectedSunLog.Take(nowMs, skipped))
                 {
                     char type[96] = {};
                     const char* const name = TryGetRttiClassName(sun, type, sizeof(type));
@@ -1636,6 +1745,24 @@ namespace BZROpenShim
                 }
                 g_LastRejectedSunLight = sun;
                 return;
+            }
+            uint32_t nullDurationMs = 0;
+            if (g_SunNullTracker.ObserveLive(nowMs, nullDurationMs) ==
+                SunWatchLog::NullTransition::RestoredFromNull)
+            {
+                uint32_t skipped = 0;
+                if (g_NullSunLog.Take(nowMs, skipped))
+                {
+                    wchar_t stateDetail[160] = L"";
+                    FormatSunDiagDetail(sun, sceneManager, stateDetail,
+                        sizeof(stateDetail) / sizeof(stateDetail[0]));
+                    Log(L"[SUNWATCH] sun global restored from null -> 0x%08X (was null %u ms)%ls (#%u, %u not logged)\n",
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
+                        static_cast<unsigned>(nullDurationMs),
+                        stateDetail,
+                        static_cast<unsigned>(g_NullSunLog.seen),
+                        static_cast<unsigned>(skipped));
+                }
             }
             const bool restoreOn = BindSunRestore();
             InstallSunBuildHook();
@@ -1702,13 +1829,17 @@ namespace BZROpenShim
             if (restoreOn)
                 SnapshotSunLight(sun, sceneManager);
             uint32_t skipped = 0;
-            if (g_SunReplacementLog.Take(skipped))
+            if (g_SunReplacementLog.Take(nowMs, skipped))
             {
-                Log(L"[SUNWATCH] sun replaced 0x%08X -> 0x%08X; light lists %ls%ls (#%u, %u not logged)\n",
+                wchar_t stateDetail[160] = L"";
+                FormatSunDiagDetail(sun, sceneManager, stateDetail,
+                    sizeof(stateDetail) / sizeof(stateDetail[0]));
+                Log(L"[SUNWATCH] sun replaced 0x%08X -> 0x%08X; light lists %ls%ls%ls (#%u, %u not logged)\n",
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(previous)),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
                     notified ? L"marked dirty" : L"NOT marked (fault)",
                     restoreDetail,
+                    stateDetail,
                     static_cast<unsigned>(g_SunReplacementLog.seen),
                     static_cast<unsigned>(skipped));
             }
