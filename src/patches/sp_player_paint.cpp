@@ -21,7 +21,11 @@
 // clones the skinned material (same vertex programs) and hands the change to
 // OpenShimAdoptSurfaceVariant so GPU skinning keeps it.
 //
-// Render only: never in network games, no gameplay, sim or network state.
+// Render only: no gameplay, sim or network state. It also runs in network
+// games: it changes only how this player sees their own ship. Campaign
+// Reimagined's co-op skins (CRTeamSkins.lua) reapply only over their own
+// @crteam_ clones and leave this module's @ospaint_ clone alone, so the two
+// do not fight; with a paint chosen, the player's own ship shows it instead.
 #include "sp_player_paint.h"
 #include "sp_player_paint_policy.h"
 
@@ -804,11 +808,6 @@ namespace BZROpenShim
         g_variant = ReadVariant();
         if (g_failed.load(std::memory_order_acquire))
             return;
-        if (!Hooks::IsSinglePlayerSession())
-        {
-            Decide(kDecisionMission, "[PAINT] network game: player paint off (co-op keeps its own team paint)");
-            return;
-        }
         if (!GatePasses())
         {
             Decide(kDecisionMission, "[PAINT] render profile is not DX11 Enhanced: player paint off");

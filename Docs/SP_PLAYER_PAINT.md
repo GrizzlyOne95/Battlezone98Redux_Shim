@@ -7,7 +7,7 @@ Design: item 17 in `Docs/APPROVED_DESIGNS.md`. OpenShim paints the ship itself; 
 - Options > Video > Effects > **Paint** stores `[SinglePlayer] PlayerPaint` in `openshim.ini`. The row applies live.
 - Only the local player's own ship is painted. AI and other units keep stock paint.
 - When the player leaves a ship (hop out, switch craft), that ship gets its stock paint back and the new ship is painted.
-- Off in network games: co-op keeps Campaign Reimagined's own team paint.
+- Also runs in network games: only this player sees it. In co-op it replaces Campaign Reimagined's team paint on the player's own ship only; CR's skin sweep leaves the `@ospaint_` clone alone.
 - Visible only on DX11 Enhanced at the `en-high*` quality. Lower quality levels keep stock paint, because only the en-high programs read the mask.
 
 | Row choice | Ini value | teamPaint (sRGB r, g, b, on) |
@@ -59,7 +59,7 @@ Live checklist (CR off and on, DX11 Enhanced, en-high):
 2. Hop into another ship: the new ship is painted and the old one goes back to stock (`[PAINT] restored ...`).
 3. AI ships of the same type stay stock.
 4. Switch quality to en-medium: the ship shows stock paint and the log names the scheme.
-5. Network game: `[PAINT] network game: player paint off`, and co-op paint is unchanged.
+5. Network game (co-op): your own ship shows the chosen paint and does not flicker; other players' ships keep CR's co-op paint.
 6. Reload the mission and restart it twice: `[PAINT] removed N clone material(s)` each time, with no growth in the clone count and no stale paint.
 7. Change the row to Stock mid-mission: the ship goes back to stock at once.
 8. BC4 loads on D3D11: a painted ship, not a blank or fully painted hull. A load failure shows up in Ogre.log for `openshim_paint_*.dds`.
