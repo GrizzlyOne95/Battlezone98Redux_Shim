@@ -513,7 +513,11 @@ namespace BZROpenShim
             __try
             {
                 // (buf, len, 1, 1): the reliable broadcast Lua Send uses.
-                return g_NetSend(packet, len, 1, 1) != 0;
+                // Its return is not a success flag: run 5 saw 0 on packets the
+                // host received, so a 0 here resent the delta every frame.
+                // Like the other OpenShim senders, count any call that returns.
+                g_NetSend(packet, len, 1, 1);
+                return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
