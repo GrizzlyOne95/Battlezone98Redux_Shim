@@ -193,6 +193,7 @@ namespace BZROpenShim
             constexpr uint8_t kCreateMouseUpPrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
             // The dropdown panel the mouse-up override tests for visibility,
             // and the selectlist's first visible item (ScrollUp/Down's index).
+            constexpr uint32_t kScreenFilterButton = 0x164;
             constexpr uint32_t kScreenFilterPanel = 0x168;
             constexpr uint32_t kSelectlistTopIndex = 0x150;
             // Map component's description widget (ctor "chatText" at x 90)
@@ -808,7 +809,7 @@ namespace BZROpenShim
                     {
                         pre[0] = vis(screen, kScreenFilterPanel);
                         pre[1] = vis(screen, kScreenFilterList);
-                        pre[2] = vis(screen, 0x164);
+                        pre[2] = vis(screen, kScreenFilterButton);
                     }
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -819,7 +820,7 @@ namespace BZROpenShim
                 __try
                 {
                     const int post[3] = { vis(screen, kScreenFilterPanel), vis(screen, kScreenFilterList),
-                                          vis(screen, 0x164) };
+                                          vis(screen, kScreenFilterButton) };
                     bool toggled = false;
                     if (post[0] == 0)
                     {
@@ -832,8 +833,8 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Info, kComponent,
                              "[MAPFILTER] arrow click: panel/list/button pre=%d/%d/%d post=%d/%d/%d result=%d "
                              "reopen=%d after=%d/%d/%d",
-                             pre[0], pre[1], pre[2], post[0], post[1], post[2], result, toggled ? 1 : 0,
-                             vis(screen, kScreenFilterPanel), vis(screen, kScreenFilterList), vis(screen, 0x164));
+                             pre[0], pre[1], pre[2], post[0], post[1], post[2], static_cast<int>(static_cast<uint8_t>(result)), toggled ? 1 : 0,
+                             vis(screen, kScreenFilterPanel), vis(screen, kScreenFilterList), vis(screen, kScreenFilterButton));
                     }
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -994,7 +995,7 @@ namespace BZROpenShim
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                     LogShimA(LogLevel::Warn, kComponent,
-                             "[MAPFILTER] map description toggle faulted code=0x%08X; using stock",
+                             "[MAPFILTER] map description toggle faulted code=0x%08X; using stock (including the move)",
                              static_cast<uint32_t>(GetExceptionCode()));
                     if (g_MapCompToggleTrampoline)
                         g_MapCompToggleTrampoline(comp, edx, open);
