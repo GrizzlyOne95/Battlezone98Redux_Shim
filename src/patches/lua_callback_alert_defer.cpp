@@ -194,8 +194,29 @@ namespace BZROpenShim
                     _vsnprintf_s(text, sizeof(text), _TRUNCATE, fmt, args);
                     va_end(args);
                 }
+                // One log line: Lua errors span lines ("run error:\n\tno file ..."), and the
+                // bundle tools read only the [ALERT] line itself.
+                char flat[1024] = {};
+                size_t n = 0;
+                for (const char* p = text; *p && n + 3 < sizeof(flat); ++p)
+                {
+                    if (*p == '\r')
+                        continue;
+                    if (*p == '\n' || *p == '\t')
+                    {
+                        if (n > 0 && flat[n - 1] != ' ')
+                            flat[n++] = ' ';
+                        if (*p == '\n')
+                        {
+                            flat[n++] = '|';
+                            flat[n++] = ' ';
+                        }
+                        continue;
+                    }
+                    flat[n++] = *p;
+                }
                 const int state = g_GameState ? g_GameState() : -1;
-                LogShimA(LogLevel::Warn, kComponent, "[ALERT] engine error alert (game state %d): %s", state, text);
+                LogShimA(LogLevel::Warn, kComponent, "[ALERT] engine error alert (game state %d): %s", state, flat);
                 // The stock body formats again; "%s" keeps the text as logged.
                 g_OrigEngineAlert("%s", text);
             }
