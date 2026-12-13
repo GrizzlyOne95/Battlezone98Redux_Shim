@@ -34,4 +34,9 @@ namespace BZROpenShim
     // name. Lets map-folder lookups find Workshop items on another Steam
     // library drive, which the gameDir-derived roots never search.
     std::filesystem::path FindLoadedMapFolder(const std::string& base);
+
+    // Optional pre-close callback invoked by Hooked_CloseHandle before the
+    // real CloseHandle runs (used by the stock log sink limiter to flush and
+    // release its cached BZLogger.txt handle). Pointer-sized atomic store.
+    void SetCloseHandleObserver(void (*observer)(void* handle));
 }
