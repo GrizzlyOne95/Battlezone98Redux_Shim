@@ -1,13 +1,17 @@
 #include "BZROpenShim.h"
 #include "autosave.h"
+#include "bootstrap_file_io.h"
 #include "bzr_hooks_internal.h"
+#include "file_io_hooks.h"
 #include "hook_engine.h"
 #include "openshim_env_config.h"
 #include "patcher.h"
 #include "shim_log.h"
 #include "stock_log_repeat_policy.h"
 #include <Windows.h>
+#include <atomic>
 #include <cstdint>
+#include <cwctype>
 
 // The stock BZLogger.txt stream is unitbuf and every line also calls
 // ostream::flush, so each line is one synchronous WriteFile on the game
@@ -25,15 +29,15 @@
 // OutputDebugStringA, the console and BZLogger. During an OpenShim autosave or
 // QuickSave those calls are skipped; menu and mission saves still log.
 //
-// Every other repeated line is limited at the line writer itself
-// (StockLogWriteLine, which all stock log text goes through): mods that miss
-// an asset or a sound repeat one line several times a second. The first copy
-// is written, identical repeats within 5 s are counted, and the next copy
-// after that writes a "<line> xN in the last Ss" summary first. Any written
-// line also writes the summaries of other lines whose window has expired, so
-// a burst that never returns is still counted. Lua print() writes the text
-// and its newline as two calls; a held-back copy of that pair is dropped as
-// one (rules in include/stock_log_repeat_policy.h).
+// Every other repeated BZLogger.txt line is limited at the msvcr120!WriteFile
+// sink for the BZLogger.txt handle. Both StockLogWriteLine (0x0081E1E0) and
+// the 107 direct FUN_0081e660() std::ostream callers (including all three Ogre
+// Rendering Exception Seen* catch handlers) write through that one unbuffered
+// std::fstream. The first copy is written, identical repeats within 5 s are
+// counted, and the next copy after that writes a "<line> xN in the last Ss"
+// summary first. Any written line also writes the summaries of other lines
+// whose window has expired, so a burst that never returns is still counted.
+// Rules live in include/stock_log_repeat_policy.h.
 //
 // [Fixes] StockLogThrottle = 0 or OPENSHIM_STOCK_LOG_UNTHROTTLED=1 leaves the
 // stock behaviour alone.
@@ -61,18 +65,13 @@ namespace BZROpenShim::Hooks
 
         volatile LONG g_QuietedLuaSaveLines = 0;
 
-        // void __cdecl StockLogWriteLine(const char* text): writes the
-        // timestamp, then the text, then flushes (see its patches.json row).
-        using FnWriteLine = void(__cdecl*)(const char* text);
-        uint32_t g_WriteLineAddr = 0;
-        InlineDetour32 g_WriteLineDetour = {};
-        void* volatile g_WriteLineTrampoline = nullptr;
+        using PFN_WriteFile = BOOL(WINAPI*)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
+        PFN_WriteFile g_RealWriteFile = nullptr;
+        std::atomic<HANDLE> g_BzLoggerHandle{ nullptr };
+        std::atomic<HANDLE> g_LastNonLoggerHandle{ nullptr };
         SRWLOCK g_RepeatLock = SRWLOCK_INIT;
         StockLogRepeatPolicy::RepeatTable g_RepeatTable;
-        // Per thread, so another thread's fragment cannot make this thread's
-        // closing "...\n" look like a whole line, and a held print() fragment
-        // waits for its own thread's newline.
-        thread_local StockLogRepeatPolicy::ThreadLineState t_LineState;
+        StockLogRepeatPolicy::StreamLineLimiter g_StreamLimiter;
 
         bool g_Installed = false;
 
@@ -136,64 +135,182 @@ namespace BZROpenShim::Hooks
             }
         }
 
-        // Entry contract (detour at the function start, before its prologue):
-        // [esp] = caller's return address, [esp+4] = const char* text. cdecl,
-        // caller cleans; eax/ecx/edx are scratch.
-        // g_RepeatTable through g_RepeatLock, as ProcessCall expects it.
-        struct LockedRepeatTable
+        // g_RepeatTable adapter for StreamLineLimiter. Caller holds g_RepeatLock.
+        struct RepeatTableAdapter
         {
             StockLogRepeatPolicy::Decision Decide(const char* line, StockLogRepeatPolicy::SummaryLine* out,
                                                   size_t max, size_t& count)
             {
-                AcquireSRWLockExclusive(&g_RepeatLock);
                 const ULONGLONG now = GetTickCount64();
                 const StockLogRepeatPolicy::Decision decision = g_RepeatTable.Observe(line, now);
                 count = decision.write ? g_RepeatTable.CollectExpired(now, out, max) : 0;
-                ReleaseSRWLockExclusive(&g_RepeatLock);
                 return decision;
             }
 
             void Uncount(const char* line)
             {
-                AcquireSRWLockExclusive(&g_RepeatLock);
                 g_RepeatTable.Uncount(line);
-                ReleaseSRWLockExclusive(&g_RepeatLock);
             }
         };
 
-        void __cdecl WriteLineHook(const char* text)
+        bool IsBzLoggerPathSuffix(const wchar_t* path, DWORD len)
         {
-            const FnWriteLine original = reinterpret_cast<FnWriteLine>(g_WriteLineTrampoline);
-            namespace Policy = StockLogRepeatPolicy;
-            // Summaries are formatted under the lock and written after it,
-            // before the line: other lines' expired counts, then this one's.
-            // Nothing here allocates: crash and assert paths log too.
-            LockedRepeatTable table;
-            Policy::ProcessCall(t_LineState, text, table, [original](const char* out) { original(out); });
+            constexpr wchar_t kSuffix[] = L"bzlogger.txt";
+            constexpr DWORD kSuffixLen = static_cast<DWORD>(_countof(kSuffix) - 1);
+            if (!path || len < kSuffixLen)
+                return false;
+            if (len > kSuffixLen)
+            {
+                const wchar_t sep = path[len - kSuffixLen - 1];
+                if (sep != L'\\' && sep != L'/')
+                    return false;
+            }
+            for (DWORD i = 0; i < kSuffixLen; ++i)
+            {
+                if (std::towlower(path[len - kSuffixLen + i]) != kSuffix[i])
+                    return false;
+            }
+            return true;
+        }
+
+        bool ProbeIsBzLoggerHandle(HANDLE hFile)
+        {
+            if (!hFile || hFile == INVALID_HANDLE_VALUE)
+                return false;
+            if (GetFileType(hFile) != FILE_TYPE_DISK)
+                return false;
+            wchar_t pathBuf[512];
+            const DWORD n = GetFinalPathNameByHandleW(hFile, pathBuf, _countof(pathBuf), FILE_NAME_NORMALIZED);
+            if (n == 0 || n >= _countof(pathBuf))
+                return false;
+            return IsBzLoggerPathSuffix(pathBuf, n);
+        }
+
+        bool WriteAllRaw(HANDLE hFile, const char* data, size_t len, DWORD& failError)
+        {
+            size_t done = 0;
+            while (done < len)
+            {
+                DWORD chunk = static_cast<DWORD>(len - done);
+                DWORD wrote = 0;
+                if (!g_RealWriteFile(hFile, data + done, chunk, &wrote, nullptr) || wrote == 0)
+                {
+                    failError = GetLastError();
+                    return false;
+                }
+                done += wrote;
+            }
+            return true;
+        }
+
+        BOOL WINAPI Hooked_WriteFile(
+            HANDLE hFile,
+            LPCVOID lpBuffer,
+            DWORD nNumberOfBytesToWrite,
+            LPDWORD lpNumberOfBytesWritten,
+            LPOVERLAPPED lpOverlapped)
+        {
+            const PFN_WriteFile real = g_RealWriteFile;
+            if (!real)
+                return FALSE;
+
+            HANDLE target = g_BzLoggerHandle.load(std::memory_order_acquire);
+            if (target == nullptr)
+            {
+                if (lpOverlapped == nullptr && lpBuffer != nullptr && nNumberOfBytesToWrite > 0 &&
+                    hFile != g_LastNonLoggerHandle.load(std::memory_order_relaxed))
+                {
+                    if (ProbeIsBzLoggerHandle(hFile))
+                    {
+                        HANDLE expected = nullptr;
+                        if (g_BzLoggerHandle.compare_exchange_strong(expected, hFile, std::memory_order_acq_rel))
+                            Log(L"[STOCKLOG] Repeat limiter attached to BZLogger.txt handle=0x%p\n", hFile);
+                        target = g_BzLoggerHandle.load(std::memory_order_acquire);
+                    }
+                    else
+                    {
+                        g_LastNonLoggerHandle.store(hFile, std::memory_order_relaxed);
+                    }
+                }
+            }
+
+            if (target == nullptr || hFile != target || lpOverlapped != nullptr ||
+                lpBuffer == nullptr || nNumberOfBytesToWrite == 0)
+            {
+                return real(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped);
+            }
+
+            bool writeOk = true;
+            DWORD failError = ERROR_SUCCESS;
+            AcquireSRWLockExclusive(&g_RepeatLock);
+            RepeatTableAdapter table;
+            g_StreamLimiter.Feed(
+                static_cast<const char*>(lpBuffer),
+                static_cast<size_t>(nNumberOfBytesToWrite),
+                table,
+                [hFile, &writeOk, &failError](const char* out, size_t outLen) {
+                    if (writeOk && !WriteAllRaw(hFile, out, outLen, failError))
+                        writeOk = false;
+                });
+            ReleaseSRWLockExclusive(&g_RepeatLock);
+
+            if (!writeOk)
+            {
+                if (lpNumberOfBytesWritten)
+                    *lpNumberOfBytesWritten = 0;
+                SetLastError(failError);
+                return FALSE;
+            }
+            if (lpNumberOfBytesWritten)
+                *lpNumberOfBytesWritten = nNumberOfBytesToWrite;
+            return TRUE;
+        }
+
+        void OnHandleClosing(void* rawHandle)
+        {
+            const HANDLE handle = static_cast<HANDLE>(rawHandle);
+            if (!handle || handle == INVALID_HANDLE_VALUE)
+                return;
+            if (g_LastNonLoggerHandle.load(std::memory_order_relaxed) == handle)
+                g_LastNonLoggerHandle.store(nullptr, std::memory_order_relaxed);
+            if (g_BzLoggerHandle.load(std::memory_order_acquire) != handle)
+                return;
+
+            AcquireSRWLockExclusive(&g_RepeatLock);
+            if (g_BzLoggerHandle.load(std::memory_order_relaxed) == handle)
+            {
+                if (g_RealWriteFile)
+                {
+                    RepeatTableAdapter table;
+                    DWORD ignoredError = ERROR_SUCCESS;
+                    g_StreamLimiter.Flush(table, [handle, &ignoredError](const char* out, size_t outLen) {
+                        WriteAllRaw(handle, out, outLen, ignoredError);
+                    });
+                }
+                g_BzLoggerHandle.store(nullptr, std::memory_order_release);
+            }
+            ReleaseSRWLockExclusive(&g_RepeatLock);
         }
 
         bool InstallRepeatLimiter()
         {
-            const HookEngine::EngineRow rows[] = {
-                { "StockLogWriteLine", &g_WriteLineAddr },
-            };
-            if (!HookEngine::BindEngineRows("Stock log repeat limiter", rows))
+            HMODULE gameCrt = GetModuleHandleW(L"msvcr120.dll");
+            if (!gameCrt)
             {
-                Log(L"[STOCKLOG] Repeat limiter not installed: StockLogWriteLine did not bind\n");
+                Log(L"[STOCKLOG] Repeat limiter not installed: msvcr120.dll not loaded\n");
                 return false;
             }
-            // push ebp; mov ebp,esp; sub esp,8. The function has no internal
-            // branches and is only ever called, so nothing lands inside them.
-            static const uint8_t kStolen[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
-            if (!InstallInlineDetour32(g_WriteLineDetour, g_WriteLineAddr, reinterpret_cast<void*>(&WriteLineHook),
-                                       sizeof(kStolen), kStolen, sizeof(kStolen), &g_WriteLineTrampoline))
+            if (!BootstrapFileIo::PatchIATByFuncName(
+                    gameCrt, "WriteFile",
+                    reinterpret_cast<void*>(&Hooked_WriteFile),
+                    reinterpret_cast<void**>(&g_RealWriteFile)))
             {
-                Log(L"[STOCKLOG] Repeat limiter not installed: StockLogWriteLine 0x%08X failed its byte guard\n",
-                    g_WriteLineAddr);
+                Log(L"[STOCKLOG] Repeat limiter not installed: msvcr120.dll WriteFile IAT entry not found\n");
                 return false;
             }
-            Log(L"[STOCKLOG] Repeat limiter installed at StockLogWriteLine 0x%08X (window %llu ms, %u keys)\n",
-                g_WriteLineAddr, static_cast<unsigned long long>(StockLogRepeatPolicy::kWindowMs),
+            SetCloseHandleObserver(&OnHandleClosing);
+            Log(L"[STOCKLOG] Repeat limiter installed on msvcr120.dll!WriteFile sink (window %llu ms, %u keys)\n",
+                static_cast<unsigned long long>(StockLogRepeatPolicy::kWindowMs),
                 static_cast<unsigned>(StockLogRepeatPolicy::kMaxKeys));
             return true;
         }

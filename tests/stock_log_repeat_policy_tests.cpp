@@ -159,18 +159,57 @@ namespace
               "a long line's summary quotes a capped copy");
     }
 
-    // One thread's logger calls through ProcessCall, recording what reaches
-    // the stock writer.
-    struct CallHarness
+    // Feeds raw bytes through StreamLineLimiter, recording everything written
+    // to the underlying file sink.
+    struct StreamHarness
     {
         std::unique_ptr<RepeatTable> table = std::make_unique<RepeatTable>();
-        std::unique_ptr<ThreadLineState> state = std::make_unique<ThreadLineState>();
-        std::vector<std::string> written;
+        std::unique_ptr<StreamLineLimiter> limiter = std::make_unique<StreamLineLimiter>();
+        std::string output;
         uint64_t now = 0;
 
-        void Call(const char* text)
+        void Feed(const char* text)
         {
-            ProcessCall(*state, text, *this, [this](const char* out) { written.push_back(out ? out : "<null>"); });
+            FeedBytes(text, std::strlen(text));
+        }
+
+        void FeedBytes(const char* data, size_t len)
+        {
+            limiter->Feed(data, len, *this, [this](const char* out, size_t outLen) {
+                output.append(out, outLen);
+            });
+        }
+
+        void FeedOneByOne(const char* text)
+        {
+            const size_t len = std::strlen(text);
+            for (size_t i = 0; i < len; ++i)
+                FeedBytes(text + i, 1);
+        }
+
+        void Flush()
+        {
+            limiter->Flush(*this, [this](const char* out, size_t outLen) {
+                output.append(out, outLen);
+            });
+        }
+
+        std::string MakeTs() const
+        {
+            char buf[32];
+            const unsigned secs = static_cast<unsigned>((now / 1000) % 60);
+            const unsigned mins = static_cast<unsigned>((now / 60000) % 60);
+            const unsigned usec = static_cast<unsigned>((now % 1000) * 1000);
+            std::snprintf(buf, sizeof(buf), "2026-12-13 10:%02u:%02u.%06u ", mins, secs, usec);
+            return std::string(buf);
+        }
+
+        // Simulates one StockLogWriteLine(text) call (timestamp + text).
+        void StockCall(const char* text)
+        {
+            const std::string ts = MakeTs();
+            FeedBytes(ts.data(), ts.size());
+            Feed(text);
         }
 
         Decision Decide(const char* line, SummaryLine* out, size_t max, size_t& count)
@@ -182,132 +221,220 @@ namespace
 
         void Uncount(const char* line) { table->Uncount(line); }
 
-        bool Wrote(const std::vector<std::string>& expected) const { return written == expected; }
+        size_t CountOccurrences(const std::string& needle) const
+        {
+            size_t count = 0;
+            size_t pos = 0;
+            while ((pos = output.find(needle, pos)) != std::string::npos)
+            {
+                ++count;
+                pos += needle.size();
+            }
+            return count;
+        }
     };
+
+    void TestTimestampMatching()
+    {
+        Check(MatchTimestampPrefix("2026-12-13 10:41:05.997580 hi", 29) == 27, "27-byte microsecond timestamp");
+        Check(MatchTimestampPrefix("2026-12-13 10:41:05 hi", 22) == 20, "20-byte second timestamp");
+        Check(MatchTimestampPrefix("2026-12-13 10:41:05.99", 22) == 0, "truncated fractional timestamp does not match");
+        Check(MatchTimestampPrefix("not a timestamp at all here", 27) == 0, "plain text does not match");
+        Check(EndsWithNewline("x\n") && !EndsWithNewline("x"), "newline detection");
+    }
+
+    // Direct FUN_0081e660 ostream multi-<< chain (Catch_0068326e Ogre exception).
+    void TestDirectOstreamMultiPartLine()
+    {
+        const char* prefix = "Ogre Rendering Exception Seen: ";
+        const char* body =
+            "OGRE EXCEPTION(3:RenderingAPIException): Unable to set D3D11 vertex declaration in D3D11VertexDeclaration::getILayoutByShader";
+
+        StreamHarness h;
+        for (int i = 0; i < 1000; ++i)
+        {
+            h.now = static_cast<uint64_t>(i) * 4; // 0..3996 ms (all inside 5s window)
+            const std::string ts = h.MakeTs();
+            h.FeedBytes(ts.data(), ts.size());
+            h.Feed(prefix);
+            h.Feed(body);
+            h.Feed("\r\n");
+        }
+        Check(h.CountOccurrences("Ogre Rendering Exception Seen: ") == 1,
+              "1000 identical multi-<< ostream lines inside window write one copy");
+
+        h.now = 6000;
+        {
+            const std::string ts = h.MakeTs();
+            h.FeedBytes(ts.data(), ts.size());
+            h.Feed(prefix);
+            h.Feed(body);
+            h.Feed("\r\n");
+        }
+        Check(h.CountOccurrences(" x999 in the last 6s (OpenShim rate-limits repeats)\r\n") == 1,
+              "after window: one summary counting 999 repeats");
+        // Summary line + 2 actual lines = 3 occurrences of the prefix.
+        Check(h.CountOccurrences("Ogre Rendering Exception Seen: ") == 3,
+              "after window: original + summary + new copy");
+
+        // Same sequence delivered 1 byte at a time must behave identically.
+        StreamHarness byteByByte;
+        for (int i = 0; i < 10; ++i)
+        {
+            byteByByte.now = static_cast<uint64_t>(i) * 100;
+            const std::string full = byteByByte.MakeTs() + prefix + body + "\r\n";
+            byteByByte.FeedOneByOne(full.c_str());
+        }
+        Check(byteByByte.CountOccurrences("Ogre Rendering Exception Seen: ") == 1,
+              "1-byte-at-a-time WriteFile delivery still limits repeats");
+    }
+
+    // Two-part StockLogWriteLine calls: prefix (no newline), then tail ending in \r\n.
+    void TestTwoPartStockLines()
+    {
+        // Same prefix+tail 1,000 times inside window -> 1 pair written, 1 summary after window.
+        StreamHarness h;
+        for (int i = 0; i < 1000; ++i)
+        {
+            h.now = static_cast<uint64_t>(i) * 4;
+            h.StockCall("Ogre Rendering Exception Seen: ");
+            h.StockCall("Unable to set D3D11 vertex declaration\r\n");
+        }
+        Check(h.CountOccurrences("Ogre Rendering Exception Seen: ") == 1,
+              "1000 identical two-part pairs inside window write one prefix");
+        Check(h.CountOccurrences("Unable to set D3D11 vertex declaration\r\n") == 1,
+              "1000 identical two-part pairs inside window write one tail");
+
+        h.now = 6000;
+        h.StockCall("Ogre Rendering Exception Seen: ");
+        h.StockCall("Unable to set D3D11 vertex declaration\r\n");
+        Check(h.CountOccurrences("Ogre Rendering Exception Seen: Unable to set D3D11 vertex declaration x999 in the last 6s") == 1,
+              "after window: one summary for the combined two-part line");
+        Check(h.CountOccurrences("Unable to set D3D11 vertex declaration\r\n") == 2,
+              "after window: new pair written once");
+
+        // Alternating two different tails -> each pair limited independently.
+        StreamHarness alt;
+        for (int i = 0; i < 20; ++i)
+        {
+            alt.now = static_cast<uint64_t>(i) * 100;
+            alt.StockCall("Loading ");
+            alt.StockCall((i % 2 == 0) ? "abc\r\n" : "def\r\n");
+        }
+        Check(alt.CountOccurrences("abc\r\n") == 1 && alt.CountOccurrences("def\r\n") == 1,
+              "alternating two-part tails each write once inside window");
+        alt.now = 6000;
+        alt.StockCall("Loading ");
+        alt.StockCall("abc\r\n");
+        alt.now = 6010;
+        alt.StockCall("Loading ");
+        alt.StockCall("def\r\n");
+        Check(alt.CountOccurrences("Loading abc x9 in the last 6s") == 1,
+              "first alternating pair summarised with its own count");
+        // def's window opened at 100 ms and was flushed by CollectExpired at 6000 ms (5900 ms -> 5s).
+        Check(alt.CountOccurrences("Loading def x9 in the last 5s") == 1,
+              "second alternating pair summarised with its own count");
+        Check(alt.CountOccurrences("Loading  x") == 0,
+              "shared prefix never leaks its own summary");
+    }
 
     void TestPrintPairs()
     {
-        CallHarness h;
-        h.Call("[LOGSPAM] identical spam line");
-        h.Call("\n");
-        Check(h.Wrote({ "[LOGSPAM] identical spam line", "\n" }), "first print pair is written unchanged");
+        StreamHarness h;
+        h.StockCall("[LOGSPAM] identical spam line");
+        h.StockCall("\r\n");
+        Check(h.CountOccurrences("[LOGSPAM] identical spam line") == 1, "first print pair is written");
+        const size_t firstSize = h.output.size();
 
         for (int i = 1; i <= 3; ++i)
         {
             h.now = static_cast<uint64_t>(i) * 100;
-            h.Call("[LOGSPAM] identical spam line");
-            h.Call(i == 2 ? "\r\n" : "\n");
+            h.StockCall("[LOGSPAM] identical spam line");
+            h.StockCall(i == 2 ? "\n" : "\r\n");
         }
-        Check(h.written.size() == 2, "repeat pairs inside the window are swallowed (\\n and \\r\\n)");
+        Check(h.output.size() == firstSize, "repeat print pairs inside the window are swallowed");
 
         h.now = 6000;
-        h.Call("[LOGSPAM] identical spam line");
-        h.Call("\n");
-        Check(h.Wrote({ "[LOGSPAM] identical spam line", "\n",
-                        "[LOGSPAM] identical spam line x3 in the last 6s (OpenShim rate-limits repeats)\n",
-                        "[LOGSPAM] identical spam line", "\n" }),
-              "expired-window pair writes the summary (each pair counted once), then the pair");
-    }
-
-    void TestHeldFragmentThenContinuation()
-    {
-        CallHarness h;
-        h.Call("value=");
-        h.Call("\n");
-        h.now = 100;
-        h.Call("value=");
-        Check(h.written.size() == 2, "a held fragment is not written yet");
-        h.Call("42\n");
-        Check(h.Wrote({ "value=", "\n", "value=", "42\n" }), "held fragment then its continuation, in order");
-
-        h.Call("value=");
-        h.Call(nullptr);
-        Check(h.written.size() == 6 && h.written[4] == "value=" && h.written[5] == "<null>",
-              "a null call writes the held fragment first");
+        h.StockCall("[LOGSPAM] identical spam line");
+        h.StockCall("\r\n");
+        Check(h.CountOccurrences("[LOGSPAM] identical spam line x3 in the last 6s (OpenShim rate-limits repeats)\r\n") == 1,
+              "expired-window print pair writes one summary");
+        Check(h.CountOccurrences("[LOGSPAM] identical spam line") == 3,
+              "original + summary + new copy");
     }
 
     void TestMultiPartLineIsNotCounted()
     {
-        CallHarness h;
-        const char* names[] = { "abc\n", "def\n", "ghi\n", "jkl\n" };
+        StreamHarness h;
+        const char* names[] = { "abc\r\n", "def\r\n", "ghi\r\n", "jkl\r\n" };
         for (int i = 0; i < 4; ++i)
         {
             h.now = static_cast<uint64_t>(i) * 3000;
-            h.Call("Loading ");
-            h.Call(names[i]);
+            h.StockCall("Loading ");
+            h.StockCall(names[i]);
         }
         h.now = 20000;
-        h.Call("Loading ");
-        h.Call("mno\n");
-        Check(h.written.size() == 10, "every part of every multi-part line is written");
-        for (const std::string& w : h.written)
-            Check(w.find(" in the last ") == std::string::npos, "a written-out fragment is never summarised as dropped");
-    }
-
-    void TestLineStartRules()
-    {
-        CallHarness h;
-        h.Call("abc\n");
-        h.Call("abc\n");
-        Check(h.written.size() == 1, "a repeated whole line is held");
-        h.Call("prefix ");
-        h.Call("abc\n");
-        Check(h.Wrote({ "abc\n", "prefix ", "abc\n" }), "the tail of an unfinished line always passes");
-        h.Call("");
-        Check(h.written.size() == 4, "empty text passes");
-
-        std::string longFragment(kMaxDeferredFragment + 1, 'x');
-        h.Call(longFragment.c_str());
-        h.Call("\n");
-        h.Call(longFragment.c_str());
-        Check(h.written.size() == 7 && h.written.back() == longFragment, "an over-long fragment is never held");
-        Check(EndsWithNewline("x\n") && !EndsWithNewline("x"), "newline detection");
+        h.StockCall("Loading ");
+        h.StockCall("mno\r\n");
+        Check(h.CountOccurrences("Loading ") == 5, "every prefix of distinct multi-part lines is written");
+        Check(h.CountOccurrences("abc\r\n") == 1 && h.CountOccurrences("mno\r\n") == 1,
+              "every tail of distinct multi-part lines is written");
+        Check(h.CountOccurrences(" in the last ") == 0,
+              "a written-out fragment is never summarised as dropped");
     }
 
     // #1352: a stock line with no newline at all, logged back to back
-    // (each stock call is timestamped, so each call is a whole line).
+    // (each stock call is timestamped, so each timestamp starts a new record).
     void TestNewlinelessRepeatsAreLimited()
     {
         const char* spam = "Unit \"avtank_wingman\" tried to leave the world: x=0.000000 z=0.000000";
-        CallHarness h;
+        StreamHarness h;
         for (int i = 0; i < 100; ++i)
         {
             h.now = static_cast<uint64_t>(i) * 25;
-            h.Call(spam);
+            h.StockCall(spam);
         }
-        Check(h.Wrote({ spam }), "back-to-back newline-less copies write one copy");
+        Check(h.CountOccurrences(spam) == 1, "back-to-back newline-less copies write one copy");
 
         h.now = 2600;
-        h.Call("[RECORD START]::geyser\n");
-        Check(h.Wrote({ spam, spam, "[RECORD START]::geyser\n" }),
-              "a different line after a kept copy writes that copy first, as before");
+        h.StockCall("[RECORD START]::geyser\r\n");
+        Check(h.CountOccurrences(spam) == 2 && h.CountOccurrences("[RECORD START]::geyser\r\n") == 1,
+              "a different line after a kept copy writes that copy first");
 
         for (int i = 0; i < 50; ++i)
         {
             h.now = 3000 + static_cast<uint64_t>(i) * 25;
-            h.Call(spam);
+            h.StockCall(spam);
         }
-        Check(h.written.size() == 3, "copies after another whole line are limited again");
+        Check(h.CountOccurrences(spam) == 2, "copies after another whole line are limited again");
 
         h.now = 12000;
-        h.Call(spam);
-        Check(h.written.size() == 5 && h.written[3].find(" x148 in the last 12s") != std::string::npos &&
-                  h.written[4] == spam,
-              "after the window: one summary (the written-out copy uncounted), then the line");
+        h.StockCall(spam);
+        h.Flush();
+        // Copy 0 flushed at 25 ms (windowStart = 25), copy 99 was written out
+        // and uncounted at 2600 ms (98 held), copies 0..48 of the second burst
+        // were held (49 held -> 147 total), and copy 49 flushed at 12000 ms
+        // (11975 ms -> 11s), writing the summary and itself.
+        Check(h.CountOccurrences(" x147 in the last 11s (OpenShim rate-limits repeats)\r\n") == 1,
+              "after the window: one summary (the written-out copy uncounted)");
+        Check(h.CountOccurrences(spam) == 4, "2 prior + 1 summary + 1 new copy");
+    }
 
-        CallHarness m;
-        m.Call("Loading ");
-        m.Call("Loading ");
-        m.Call("abc\n");
-        Check(m.Wrote({ "Loading ", "Loading ", "abc\n" }),
-              "an identical opener is the only text taken as a new copy");
-        CallHarness c;
-        c.Call("Loading ");
-        c.Call("abc\n");
-        c.now = 100;
-        c.Call("Loading ");
-        c.Call("def\n");
-        Check(c.Wrote({ "Loading ", "abc\n", "Loading ", "def\n" }), "multi-part lines still write every part");
+    void TestOverlongLineAndFlush()
+    {
+        StreamHarness h;
+        std::string huge(kMaxBufferedLine + 500, 'x');
+        huge += "\r\n";
+        const std::string ts = h.MakeTs();
+        h.FeedBytes(ts.data(), ts.size());
+        h.FeedBytes(huge.data(), huge.size());
+        Check(h.output == ts + huge, "over-long line passes through intact without truncation");
+
+        StreamHarness f;
+        f.StockCall("final line without newline");
+        Check(f.output.empty(), "unterminated trailing line waits in buffer until newline, next ts, or flush");
+        f.Flush();
+        Check(f.CountOccurrences("final line without newline") == 1, "Flush emits buffered trailing line");
     }
 
     void TestSummaryText()
@@ -340,11 +467,13 @@ int main()
     TestNoSummaryWithoutHeldRepeats();
     TestEvictionDropsHeldCount();
     TestSummaryCapPerCall();
+    TestTimestampMatching();
+    TestDirectOstreamMultiPartLine();
+    TestTwoPartStockLines();
     TestPrintPairs();
-    TestHeldFragmentThenContinuation();
     TestMultiPartLineIsNotCounted();
     TestNewlinelessRepeatsAreLimited();
-    TestLineStartRules();
+    TestOverlongLineAndFlush();
     TestSummaryText();
     if (OpenShimTest::FailureCount() != 0)
     {

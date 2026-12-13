@@ -27,6 +27,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -903,6 +904,8 @@ namespace BZROpenShim
                 static_cast<unsigned>(desiredAccess));
         }
 
+        static std::atomic<void (*)(void*)> g_CloseHandleObserver{ nullptr };
+
         static BOOL WINAPI Hooked_CloseHandle(HANDLE object)
         {
             if (!g_RealCloseHandle)
@@ -916,6 +919,8 @@ namespace BZROpenShim
             // Windows); rewriting the recorded path then would corrupt an
             // unrelated file.
             const bool matches = tracked && TrackedHandleMatchesRecord(object, record);
+            if (auto observer = g_CloseHandleObserver.load(std::memory_order_acquire))
+                observer(object);
             const BOOL result = g_RealCloseHandle(object);
 
             if (tracked && result && matches)
@@ -1176,6 +1181,11 @@ namespace BZROpenShim
             source = g_LoadedMapSources.Lookup(std::filesystem::path(base + ".bzn"));
         }
         return source.empty() ? std::filesystem::path() : source.parent_path();
+    }
+
+    void SetCloseHandleObserver(void (*observer)(void* handle))
+    {
+        g_CloseHandleObserver.store(observer, std::memory_order_release);
     }
 
     void ApplyTrnSaveNormalizeHooks()
