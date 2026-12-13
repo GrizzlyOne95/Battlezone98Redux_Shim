@@ -103,7 +103,9 @@ namespace BZROpenShim::DiscordIpc
             {
                 const uint64_t now = NowMs();
                 if (now >= deadlineMs)
-                    return TransferResult::Timeout;
+                    // Part of the buffer already arrived: the stream is out
+                    // of frame sync, so only a reconnect recovers it.
+                    return done > 0 ? TransferResult::Broken : TransferResult::Timeout;
                 OVERLAPPED ov = {};
                 ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
                 if (!ov.hEvent)
@@ -139,9 +141,18 @@ namespace BZROpenShim::DiscordIpc
                     }
                     else
                     {
+                        // Reap the cancelled operation before ov (on this
+                        // stack) goes away: a timed wait could return with
+                        // the I/O still pending and the kernel would later
+                        // write into a dead frame. Pipe I/O completes
+                        // promptly once cancelled, so this blocking wait is
+                        // bounded. Bytes that raced in break the framing.
                         CancelIoEx(pipe, &ov);
-                        WaitForSingleObject(ov.hEvent, 1000);
-                        result = TransferResult::Timeout;
+                        DWORD transferred = 0;
+                        const BOOL reaped = GetOverlappedResult(pipe, &ov, &transferred, TRUE);
+                        result = (reaped != FALSE && transferred > 0) || done > 0
+                            ? TransferResult::Broken
+                            : TransferResult::Timeout;
                     }
                 }
                 CloseHandle(ov.hEvent);
@@ -432,11 +443,15 @@ namespace BZROpenShim::DiscordIpc
             SetEvent(g_StopEvent);
         if (g_WorkEvent)
             SetEvent(g_WorkEvent);
+        bool detached = false;
         if (g_Thread)
         {
             const DWORD wait = WaitForSingleObject(g_Thread, kShutdownJoinMs);
             if (wait != WAIT_OBJECT_0)
+            {
                 LogWarn("worker did not stop within %lu ms; detaching", static_cast<unsigned long>(kShutdownJoinMs));
+                detached = true;
+            }
             else
                 CloseHandle(g_Thread);
             g_Thread = nullptr;
@@ -444,6 +459,11 @@ namespace BZROpenShim::DiscordIpc
         // Publish() gates on g_Running before touching the events, so clear
         // it before closing them: no publisher can race a closed handle.
         InterlockedExchange(&g_Running, 0);
+        // A detached worker still waits on both events (and reads the stop
+        // event to decide to exit): leave them open and signalled rather
+        // than close handles a reused value could alias. Exit-time only.
+        if (detached)
+            return;
         if (g_StopEvent) CloseHandle(g_StopEvent);
         if (g_WorkEvent) CloseHandle(g_WorkEvent);
         g_StopEvent = g_WorkEvent = nullptr;

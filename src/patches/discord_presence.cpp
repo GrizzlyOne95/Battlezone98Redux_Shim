@@ -27,6 +27,7 @@
 
 #include <Windows.h>
 
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <ctime>
@@ -71,7 +72,7 @@ namespace BZROpenShim
         struct State
         {
             bool initialized = false;
-            bool active = false; // config on, id valid, worker started
+            std::atomic<bool> active{false}; // config on, id valid, worker started; set last
             Policy::Config config;
             std::string applicationId;
 
@@ -464,17 +465,17 @@ namespace BZROpenShim
             return;
         state.initialized = true;
 
-        state.config.showVehicle = ReadIniBool(kIniShowVehicleKey, true);
-        state.config.showMission = ReadIniBool(kIniShowMissionKey, true);
-        state.config.showTime = ReadIniBool(kIniShowTimeKey, true);
-        state.config.showParty = ReadIniBool(kIniShowPartyKey, true);
-        state.applicationId = ReadIniString(kIniApplicationIdKey, "");
-
         if (!ReadIniBool(kIniEnabledKey, false))
         {
             LogInfo("[Discord] rich presence off ([Discord] Enabled = 0)");
             return;
         }
+
+        state.config.showVehicle = ReadIniBool(kIniShowVehicleKey, true);
+        state.config.showMission = ReadIniBool(kIniShowMissionKey, true);
+        state.config.showTime = ReadIniBool(kIniShowTimeKey, true);
+        state.config.showParty = ReadIniBool(kIniShowPartyKey, true);
+        state.applicationId = ReadIniString(kIniApplicationIdKey, "");
         if (!Policy::IsValidApplicationId(state.applicationId))
         {
             LogWarn("[Discord] Enabled = 1 but ApplicationId is missing or not a Discord "
@@ -505,14 +506,18 @@ namespace BZROpenShim
             LogWarn("[Discord] IPC worker did not start; rich presence dormant");
             return;
         }
-        state.active = true;
         LogInfo("[Discord] rich presence on (vehicle=%d mission=%d time=%d party=%d)",
                 state.config.showVehicle ? 1 : 0, state.config.showMission ? 1 : 0,
                 state.config.showTime ? 1 : 0, state.config.showParty ? 1 : 0);
 
-        // Show the miner's-menu status immediately; the render tick may not
-        // run in the shell, and the first real sample replaces this.
-        PublishIfChanged(Policy::Snapshot());
+        // Show the menu status immediately; the render tick may not run in
+        // the shell, and the first real sample replaces this. Written while
+        // active is still false, so the render thread cannot be touching
+        // lastPublished yet; active is released last (review of #1369).
+        state.lastPublished = Policy::Snapshot();
+        state.hasPublished = true;
+        DiscordIpc::Publish(state.lastPublished, state.config);
+        state.active.store(true, std::memory_order_release);
     }
 
     void DiscordPresenceNotifyMissionRunStateChanged(bool entered)
