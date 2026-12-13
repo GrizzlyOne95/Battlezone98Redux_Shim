@@ -55,6 +55,7 @@ namespace BZROpenShim
             CutSound,   // argument 1 is copied into a 16-byte field with no limit
             CutMessage, // argument 1 is printed into 1024 bytes, unterminated when full
             TimerStart, // the script now owns the cockpit timer
+            TimerCountdown, // owns it too, unless the countdown is 0 seconds (argument 1)
             TimerHide,  // the script gave it up
             ReadDeleted, // works on the object a DeleteObject callback is about
         };
@@ -162,7 +163,7 @@ namespace BZROpenShim
             { "AudioMessage", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
             { "DisplayMessage", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutMessage },
             // See CockpitTimerOwner.
-            { "StartCockpitTimer", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
+            { "StartCockpitTimer", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerCountdown },
             { "StartCockpitTimerUp", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
             { "HideCockpitTimer", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerHide },
         };
@@ -251,12 +252,16 @@ namespace BZROpenShim
         // That also replaced a timer the mission script had started or stopped.
         // The clock write is skipped from a script's start until its hide or
         // the next mission, whether or not that one has a script.
+        // A 0-second countdown is not a timer of the script's own: BZP's mission
+        // scripts call StartCockpitTimer(0) at start only to show the timer and
+        // leave the match clock to run it, so that call leaves ownership as it is.
         class CockpitTimerOwner
         {
         public:
-            void Apply(Extra extra)
+            // seconds: argument 1 of the call; read only for TimerCountdown.
+            void Apply(Extra extra, int seconds = 0)
             {
-                if (extra == Extra::TimerStart)
+                if (extra == Extra::TimerStart || (extra == Extra::TimerCountdown && seconds > 0))
                     script_ = true;
                 else if (extra == Extra::TimerHide)
                     script_ = false;
