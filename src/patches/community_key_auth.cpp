@@ -205,6 +205,11 @@ namespace BZROpenShim
             }
         }
 
+        bool CommunityKeyAuthHookReady()
+        {
+            return g_OriginalSerialize != 0;
+        }
+
         void InstallCommunityKeyAuthHookIfPossible()
         {
             if (g_CommunityKeyHookDone)

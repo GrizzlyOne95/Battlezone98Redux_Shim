@@ -777,7 +777,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsReticleRangeValues, kShimSettingsReticleRangeLabels, 4, 3,
       ShimSettingApplyGroup::GlobalImprovement,
       "Smart-reticle targeting distance; Stock is Redux's 200. This value is single player "
-      "only; a mission calling EXU SetReticleRange (BZP, Reloaded) also sets it online." },
+      "and CR co-op only (per player); a mission calling EXU SetReticleRange (BZP, Reloaded) "
+      "also sets it online." },
     // Absent or unknown key = "stock", so defaultIndex 0 selects Stock.
     { "Paint", "SinglePlayer", "PlayerPaint", nullptr, 0,
       kShimSettingsPlayerPaintValues, kShimSettingsPlayerPaintLabels, 4, 0,
@@ -1133,7 +1134,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsTurboValues, kShimSettingsTurboLabels, 4, 0,
       ShimSettingApplyGroup::GlobalTurbo,
       "Turbo available on drivable units of all teams, enemy teams only or your team only. "
-      "A mission script's turbo setting wins. Single player only." },
+      "A mission script's turbo setting wins. Single player, plus CR co-op where the host "
+      "value is broadcast to every peer (2/3 run as every team)." },
     { "No Damage Slowdown", "SinglePlayer", "NoDamageSlowdown", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::NoDamageSlowdown,

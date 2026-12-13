@@ -4067,9 +4067,11 @@ PlayerReticleConvergence = 1
 ; Smart-reticle targeting distance.
 ; Accepted: finite decimal; clamped to 1..10000.
 ; Default: 500. Redux stock value: 200.
-; OpenShim's own value is single-player only. EXU SetReticleRange (BZP/BZP-T,
-; Reloaded, mission Lua) is honored in network games and is not forced back
-; to stock 200 -- those mods apply a longer reticle on every matched peer.
+; OpenShim's own value is single-player only, plus CR co-op maps (customtags
+; "coop"), where reticle range is local aim and applies per player. EXU
+; SetReticleRange (BZP/BZP-T, Reloaded, mission Lua) is honored in network
+; games and is not forced back to stock 200 -- those mods apply a longer
+; reticle on every matched peer.
 ; The OpenShim Settings page cycles Stock (200) / 300 / 400 / 500 and applies
 ; live; any other value set by hand here is honoured but clicking that row
 ; replaces it.
@@ -4259,7 +4261,11 @@ LegacyTankAi = 0
 ; exu.SetGlobalTurbo; then it applies when that mission ends.
 ; exu.GetGlobalTurbo returns true for any value other than 0.
 ;
-; Changes stock content, so it never runs in a network game.
+; Changes stock content, so it never runs in a network game -- except CR
+; co-op maps (customtags "coop"): there the HOST's value here is broadcast
+; at session start and every peer runs the same mode (2/3 are local-view
+; filters and run as 1 = every team in co-op; a guest's own value here is
+; ignored). A mission's exu.SetGlobalTurbo still wins on its own machine.
 ;
 ; Accepted: 0, 1, 2, 3. Default: 0 (OFF). Also on the options page as
 ; Global Turbo.

@@ -25,6 +25,9 @@ namespace BZROpenShim::LanSession
     // decides who each in-game host connection may log in as.
     bool StartHost(const std::wstring& gameRoot, bool inProcess = false,
         const std::string& bindAddress = {}, EmbeddedLan::AdmissionPolicy policy = nullptr);
+    // True when the optional external helper (openshim\tools\lan, falling
+    // back to the pre-migration tools\lan) is present as a regular file.
+    bool HelperInstalled(const std::wstring& gameRoot);
     void StopHost();
     bool StartScan();
     void StopScan();

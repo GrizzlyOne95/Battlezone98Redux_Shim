@@ -9,7 +9,10 @@ a qualified two-PC multiplayer implementation.
 ## Try the prototype
 
 On each PC, set `[Network] NoAuthLan=1` in the effective `openshim.ini` and
-restart the game. Open Multiplayer setup, then **LAN (no sign-in)**. **Start
+restart the game -- or just press **Start** on the local host tools screen
+with no helper installed: that writes the key (lossless single-key write),
+installs the local identity, and hosts in-game (coop test 2026-12-12, #21).
+Open Multiplayer setup, then **LAN (no sign-in)**. **Start
 local host** opens the session listeners inside the hosting game and selects
 its displayed private IPv4 address. Press **Continue** to enter the existing
 Redux lobby. Guests refresh the LAN browser and select that host, or enter its
