@@ -3580,6 +3580,11 @@ namespace BZROpenShim
                 char group[128] = {};
                 for (size_t index = 0; index < count && g_Prewarm.pendingPieces.empty(); ++index)
                 {
+                    if (elapsedMs() >= budgetMs)
+                    {
+                        ++deferred;
+                        break;
+                    }
                     void* const gameObject = s_objects[index];
                     const bool isPerson =
                         std::strcmp(TryGetRttiClassName(gameObject, className, sizeof(className)), kPersonRtti) == 0;
@@ -3597,11 +3602,6 @@ namespace BZROpenShim
                     const std::string mesh = meshName;
                     if (std::find(g_Prewarm.seen.begin(), g_Prewarm.seen.end(), mesh) != g_Prewarm.seen.end())
                         continue;
-                    if (elapsedMs() >= budgetMs)
-                    {
-                        ++deferred;
-                        continue;
-                    }
                     const auto warmPieces = [&](const SkinnedGibModelInfo& model) {
                         for (const SkinnedGibPieceInfo& piece : model.pieces)
                         {

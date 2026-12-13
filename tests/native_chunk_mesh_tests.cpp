@@ -1830,6 +1830,65 @@ int main(int argc, char **argv)
     }
     Require(!ReadCache(cache, index) && index.empty(), "same-size cache corruption is rejected");
     Require(WriteCache(cache, originalPieces, index) && ReadCache(cache, index), "corrupt cache regenerates");
+    // SizeAndMtime validation policy: accepts unmodified V5 entries without
+    // re-hashing content, rejects mtime or size changes, and upgrades legacy
+    // V4 manifests after content-hash verification.
+    Require(ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime) &&
+                index.size() == 1,
+            "V5 cache passes SizeAndMtime validation");
+    {
+        const auto recordedTime = std::filesystem::last_write_time(payload);
+        std::filesystem::last_write_time(payload, recordedTime - std::chrono::hours(2));
+        Require(!ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime) &&
+                    index.empty(),
+                "SizeAndMtime rejects mtime mismatch");
+        std::filesystem::last_write_time(payload, recordedTime);
+        Require(ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime),
+                "restoring recorded mtime passes SizeAndMtime");
+        // Modify a byte in place while restoring the recorded mtime: SizeAndMtime
+        // must accept (proving it does not re-hash content), while ContentHash
+        // must reject the corrupted payload.
+        {
+            std::fstream f(payload, std::ios::in | std::ios::out | std::ios::binary);
+            f.put('?');
+        }
+        std::filesystem::last_write_time(payload, recordedTime);
+        Require(ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime),
+                "SizeAndMtime does not re-hash content when size and mtime match");
+        Require(!ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::ContentHash),
+                "ContentHash still rejects same-size corruption with preserved mtime");
+        // Size change with preserved mtime must fail SizeAndMtime.
+        {
+            std::ofstream f(payload, std::ios::binary | std::ios::app);
+            f.put('X');
+        }
+        std::filesystem::last_write_time(payload, recordedTime);
+        Require(!ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime) &&
+                    index.empty(),
+                "SizeAndMtime rejects size mismatch even if mtime matches");
+        Require(WriteCache(cache, originalPieces, index), "restore V5 cache after policy checks");
+    }
+    // Legacy V4 manifest: verified by content hash and upgraded to V5 on
+    // SizeAndMtime read.
+    {
+        const auto v4Hash = Fingerprint(originalPieces[0].mesh);
+        uint32_t c0 = 0, c1 = 0, c2 = 0;
+        std::memcpy(&c0, &originalPieces[0].center[0], sizeof(c0));
+        std::memcpy(&c1, &originalPieces[0].center[1], sizeof(c1));
+        std::memcpy(&c2, &originalPieces[0].center[2], sizeof(c2));
+        {
+            std::ofstream f(cache / "pieces.cache", std::ios::binary | std::ios::trunc);
+            f << "OPENSHIM_NATIVE_CHUNKS_V4\n1\npiece " << originalPieces[0].triangles << ' '
+              << originalPieces[0].mesh.size() << ' ' << v4Hash << ' ' << c0 << ' ' << c1 << ' ' << c2 << '\n';
+        }
+        Require(ReadCache(cache, index, 128 * 1024 * 1024, nullptr, CacheValidationMode::SizeAndMtime) &&
+                    index.size() == 1,
+                "legacy V4 cache validates and loads under SizeAndMtime");
+        std::ifstream upgraded(cache / "pieces.cache");
+        std::string upgradedVer;
+        std::getline(upgraded, upgradedVer);
+        Require(upgradedVer == "OPENSHIM_NATIVE_CHUNKS_V5", "legacy V4 cache upgrades in-place to V5");
+    }
     const auto manifest = cache / "pieces.cache";
     const auto malformedIndex = [&](const std::string &data) {
         { std::ofstream f(manifest, std::ios::binary | std::ios::trunc); f << data; }
