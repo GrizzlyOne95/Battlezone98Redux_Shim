@@ -66,9 +66,14 @@ namespace BZROpenShim
             constexpr float kDesignH = 1080.0f;
 
             using FnLoadingCtor = void*(__thiscall*)(void* self, int arg);
+            // UiWidgetLayout (row UiWidgetLayout): lays out a view from its
+            // design rect, as the options column move does.
+            using FnUiWidgetLayout = void(__thiscall*)(void* view, float x, float y, float w, float h);
 
             InlineDetour32 g_CtorDetour = {};
             FnLoadingCtor g_CtorTrampoline = nullptr;
+            FnUiWidgetLayout g_Layout = nullptr;
+            uint32_t g_WrapperGlobalAddr = 0;
             bool g_Installed = false;
             bool g_Done = false;
 
@@ -88,18 +93,45 @@ namespace BZROpenShim
                 return *reinterpret_cast<const float*>(base + off);
             }
 
-            // Moves a widget's draw rect (and design copy when it still
-            // holds the expected stock design x/y) to (x, y).
+            // Re-set a text widget's current text so its glyphs rebuild at
+            // the new rect (the caption pattern in bzr_options_ui.cpp).
+            // Runs inside the caller's SEH.
+            void ResetWidgetText(uint8_t* widget)
+            {
+                char text[kTextBufferMax + 1] = {};
+                const char* src = reinterpret_cast<const char*>(widget + kTextBufferOffset);
+                size_t n = 0;
+                while (n < kTextBufferMax && src[n] != '\0')
+                    ++n;
+                std::memcpy(text, src, (std::min)(n, sizeof(text) - 1));
+                Shell::SetLabelText(widget, text);
+            }
+
+            // Moves a widget by rewriting its design rect and re-running
+            // the layout, as built widgets must be moved (see
+            // RespaceStockOptionsColumn). Only when the design x/y still
+            // hold the stock ctor values; otherwise leaves the widget.
             void MoveWidget(uint8_t* widget, float x, float y, float expectDesignX, float expectDesignY)
             {
-                *reinterpret_cast<float*>(widget + kViewRectX) = x;
-                *reinterpret_cast<float*>(widget + kViewRectY) = y;
-                if (ReadFloat(widget, kDesignRectX) == expectDesignX &&
-                    ReadFloat(widget, kDesignRectY) == expectDesignY)
-                {
-                    *reinterpret_cast<float*>(widget + kDesignRectX) = x;
-                    *reinterpret_cast<float*>(widget + kDesignRectY) = y;
-                }
+                if (ReadFloat(widget, kDesignRectX) != expectDesignX ||
+                    ReadFloat(widget, kDesignRectY) != expectDesignY)
+                    return;
+                float* design = reinterpret_cast<float*>(widget + kDesignRectX);
+                design[0] = x;
+                design[1] = y;
+                if (g_Layout)
+                    g_Layout(widget, design[0], design[1], design[2], design[3]);
+                ResetWidgetText(widget);
+            }
+
+            void MoveWidgetDelta(uint8_t* widget, float dx, float dy)
+            {
+                float* design = reinterpret_cast<float*>(widget + kDesignRectX);
+                design[0] += dx;
+                design[1] += dy;
+                if (g_Layout)
+                    g_Layout(widget, design[0], design[1], design[2], design[3]);
+                ResetWidgetText(widget);
             }
 
             void DressLoadingScreen(uint8_t* screen)
@@ -115,10 +147,7 @@ namespace BZROpenShim
                         const float dy = kCornerMargin - ReadFloat(info, kDesignRectY);
                         MoveWidget(info, kCornerMargin, kCornerMargin, 900.0f, 32.0f);
                         if (xofy)
-                        {
-                            *reinterpret_cast<float*>(xofy + kViewRectX) += dx;
-                            *reinterpret_cast<float*>(xofy + kViewRectY) += dy;
-                        }
+                            MoveWidgetDelta(xofy, dx, dy);
                     }
                     if (timeLeft)
                         MoveWidget(timeLeft, kDesignW - kCornerMargin - kInfoW,
@@ -138,6 +167,8 @@ namespace BZROpenShim
                 {
                     g_LoadingScreen = nullptr;
                     g_DiagLabel = nullptr;
+                    g_AdditionalInfo = nullptr;
+                    g_TimeRemaining = nullptr;
                     LogShimA(LogLevel::Warn, kComponent,
                              "[LOADSCREEN] loading screen dress faulted code=0x%08X; stock layout stays",
                              static_cast<uint32_t>(GetExceptionCode()));
@@ -176,14 +207,39 @@ namespace BZROpenShim
                 }
             }
 
+            void ClearLoadingState()
+            {
+                g_LoadingScreen = nullptr;
+                g_DiagLabel = nullptr;
+                g_AdditionalInfo = nullptr;
+                g_TimeRemaining = nullptr;
+                g_DiagText.clear();
+            }
+
+            // Live only while the shell wrapper's current screen (wrapper
+            // +0x14) is still the screen we dressed -- freed heap keeps
+            // its vtable, so the RTTI check alone is not enough.
             bool LoadingScreenLive()
             {
                 if (!g_LoadingScreen || !g_DiagLabel)
                     return false;
                 __try
                 {
-                    return Hooks::VtableTypeNameMatches(
-                        *reinterpret_cast<uintptr_t*>(g_LoadingScreen), ".?AVcUI_Loading@@");
+                    if (!Hooks::VtableTypeNameMatches(
+                        *reinterpret_cast<uintptr_t*>(g_LoadingScreen), ".?AVcUI_Loading@@"))
+                        return false;
+                    if (g_WrapperGlobalAddr)
+                    {
+                        void* wrapper = *reinterpret_cast<void**>(
+                            static_cast<uintptr_t>(g_WrapperGlobalAddr));
+                        if (!wrapper)
+                            return false;
+                        void* current = *reinterpret_cast<void**>(
+                            static_cast<uint8_t*>(wrapper) + 0x14);
+                        if (current != g_LoadingScreen)
+                            return false;
+                    }
+                    return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -203,14 +259,18 @@ namespace BZROpenShim
                 return;
             }
             uint32_t ctor = 0;
+            uint32_t layoutAddr = 0;
             const HookEngine::EngineRow rows[] = {
                 { "LoadingScreenCtor", &ctor },
+                { "UiWidgetLayout", &layoutAddr },
+                { "UiPerfShellWrapperGlobal", &g_WrapperGlobalAddr },
             };
-            if (!HookEngine::BindEngineRows("MP loading screen", rows) || !ctor)
+            if (!HookEngine::BindEngineRows("MP loading screen", rows) || !ctor || !layoutAddr)
             {
-                LogShimA(LogLevel::Warn, kComponent, "LoadingScreenCtor did not resolve; MP loading layout stays stock");
+                LogShimA(LogLevel::Warn, kComponent, "LoadingScreenCtor/UiWidgetLayout did not resolve; MP loading layout stays stock");
                 return;
             }
+            g_Layout = reinterpret_cast<FnUiWidgetLayout>(static_cast<uintptr_t>(layoutAddr));
             // push ebp; mov ebp,esp; push -1 -- instruction-complete, and
             // short on purpose: the full prologue's SEH-handler immediate
             // would spell an engine address as bytes (literal ratchet).
@@ -229,8 +289,13 @@ namespace BZROpenShim
 
         void Tick()
         {
-            if (!g_Installed || !LoadingScreenLive())
+            if (!g_Installed)
                 return;
+            if (!LoadingScreenLive())
+            {
+                ClearLoadingState();
+                return;
+            }
             char phase[kTextBufferMax + 1] = {};
             char timeout[kTextBufferMax + 1] = {};
             ReadWidgetText(g_AdditionalInfo, phase, sizeof(phase));
@@ -241,7 +306,17 @@ namespace BZROpenShim
             if (g_DiagText != text)
             {
                 g_DiagText = text;
-                Shell::SetLabelText(g_DiagLabel, text);
+                __try
+                {
+                    Shell::SetLabelText(g_DiagLabel, text);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    ClearLoadingState();
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[LOADSCREEN] diagnostics update faulted code=0x%08X; label forgotten",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                }
             }
         }
     }
