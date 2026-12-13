@@ -157,6 +157,8 @@ namespace BZROpenShim
             using FnReleaseQuery = bool(__cdecl*)(void* self, uint64_t handle);
             using FnDownloadItem = bool(__cdecl*)(void* self, uint64_t item, bool highPriority);
             using FnIsCallCompleted = bool(__cdecl*)(void* self, uint64_t call, bool* failed);
+            using FnGetCallResult = bool(__cdecl*)(void* self, uint64_t call, void* result, int resultSize,
+                                                   int expectedCallback, bool* failed);
             using FnGetInstallInfo = bool(__cdecl*)(void* self, uint64_t item, uint64_t* sizeOnDisk, char* folder,
                                                     uint32_t folderSize, uint32_t* timeStamp);
 
@@ -173,6 +175,7 @@ namespace BZROpenShim
                 FnDownloadItem downloadItem = nullptr;
                 FnIsCallCompleted isCallCompleted = nullptr;
                 FnGetInstallInfo getInstallInfo = nullptr;   // optional: map-script scan only
+                FnGetCallResult getCallResult = nullptr;     // optional: query EResult
             };
             SteamFlatApi g_Flat;
 
@@ -186,6 +189,16 @@ namespace BZROpenShim
             };
             std::unordered_map<uint64_t, DepRecord> g_Deps;   // parent item -> required items
             std::unordered_map<uint64_t, ULONGLONG> g_DepDownloadAskedMs;
+            // DownloadItem requests per required item. After kDepMaxAttempts that did not
+            // bring it in (deleted, private, or a script id that is no Workshop item) it
+            // stops holding the Map line at Downloading.
+            std::unordered_map<uint64_t, unsigned> g_DepDownloadAttempts;
+            constexpr unsigned kDepMaxAttempts = 2;
+            DWORD g_LobbyThreadId = 0;
+            using FnGameStateGet = int(__cdecl*)();
+            constexpr int kGameStateMissionRunning = 5;   // the state Lua mission load runs in
+            std::string g_LastDepsMission;
+            ULONGLONG g_LastDepsMs = 0;
 
             // One query in flight at a time.
             uint64_t g_DepQueryParent = 0;
@@ -366,6 +379,8 @@ namespace BZROpenShim
                 g_Flat.downloadItem = reinterpret_cast<FnDownloadItem>(GetProcAddress(steam, "SteamAPI_ISteamUGC_DownloadItem"));
                 g_Flat.isCallCompleted = reinterpret_cast<FnIsCallCompleted>(
                     GetProcAddress(steam, "SteamAPI_ISteamUtils_IsAPICallCompleted"));
+                g_Flat.getCallResult = reinterpret_cast<FnGetCallResult>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUtils_GetAPICallResult"));
                 g_Flat.getInstallInfo = reinterpret_cast<FnGetInstallInfo>(
                     GetProcAddress(steam, "SteamAPI_ISteamUGC_GetItemInstallInfo"));
                 g_Flat.usable = g_Flat.steamUtils && g_Flat.createDetailsQuery && g_Flat.setReturnChildren &&
@@ -408,7 +423,20 @@ namespace BZROpenShim
                     bool failed = false;
                     if (!g_Flat.isCallCompleted(utils, call, &failed))
                         return 0;
-                    return failed ? -1 : 1;
+                    if (failed)
+                        return -1;
+                    // SteamUGCQueryCompleted_t (k_iCallback 3401): handle, EResult, two counts
+                    // (and a bool in later SDKs); 24 bytes with Steam's 8-byte callback packing.
+                    if (g_Flat.getCallResult)
+                    {
+                        uint8_t result[24] = {};
+                        bool resultFailed = false;
+                        if (!g_Flat.getCallResult(utils, call, result, sizeof(result), 3401, &resultFailed) || resultFailed)
+                            return -1;
+                        if (*reinterpret_cast<const int*>(result + 8) != kEResultOK)
+                            return -1;
+                    }
+                    return 1;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
@@ -665,12 +693,34 @@ namespace BZROpenShim
                     const bool present = (state & kItemStateInstalled) && !(state & kItemStateNeedsUpdate);
                     if (present)
                         continue;
-                    busy = true;
+                    unsigned& attempts = g_DepDownloadAttempts[child];
                     const auto asked = g_DepDownloadAskedMs.find(child);
-                    if (asked != g_DepDownloadAskedMs.end() && now - asked->second < kDepDownloadRetryMs)
+                    const bool waiting = asked != g_DepDownloadAskedMs.end() && now - asked->second < kDepDownloadRetryMs;
+                    if (waiting)
+                    {
+                        busy = true;
                         continue;
+                    }
+                    if (attempts >= kDepMaxAttempts)
+                    {
+                        if (attempts == kDepMaxAttempts)
+                        {
+                            ++attempts;   // log once
+                            if (LineBudget())
+                                LogShimA(LogLevel::Warn, kComponent,
+                                         "[WSDL] required item %llu (of %llu) still %s after %u download requests; giving up",
+                                         static_cast<unsigned long long>(child), static_cast<unsigned long long>(parent),
+                                         (state & kItemStateInstalled) ? "out of date" : "absent", kDepMaxAttempts);
+                        }
+                        continue;
+                    }
+                    ++attempts;
                     g_DepDownloadAskedMs[child] = now;
                     const bool ok = RequestDownload(ugc, child);
+                    if (ok)
+                        busy = true;
+                    else
+                        attempts = kDepMaxAttempts;   // refused: no point holding the Map line
                     if (LineBudget())
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] required item %llu (of %llu) %s: DownloadItem %s",
                                  static_cast<unsigned long long>(child), static_cast<unsigned long long>(parent),
@@ -912,6 +962,7 @@ namespace BZROpenShim
 
             void __fastcall TickHook(uint8_t* workshop, void* edx)
             {
+                g_LobbyThreadId = GetCurrentThreadId();
                 const int pending = ReadPendingFlag(workshop);
                 g_OrigTick(workshop, edx);
                 if (pending > 0)
@@ -980,6 +1031,19 @@ namespace BZROpenShim
         {
             if (!missionFile || !missionFile[0])
                 return;
+            // g_Deps belongs to the shell thread that runs the lobby tick.
+            if (g_LobbyThreadId == 0 || GetCurrentThreadId() != g_LobbyThreadId)
+                return;
+            // Lobby, preview and CRC reads open the BZN too; only a mission that is
+            // loading counts, and each mission start is reported once.
+            static FnGameStateGet gameState = reinterpret_cast<FnGameStateGet>(
+                static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("GameState::Get")));
+            if (!gameState || gameState() != kGameStateMissionRunning)
+                return;
+            if (_stricmp(g_LastDepsMission.c_str(), missionFile) == 0 && GetTickCount64() - g_LastDepsMs < 60000)
+                return;
+            g_LastDepsMission = missionFile;
+            g_LastDepsMs = GetTickCount64();
             for (const auto& entry : g_Deps)
             {
                 const DepRecord& record = entry.second;

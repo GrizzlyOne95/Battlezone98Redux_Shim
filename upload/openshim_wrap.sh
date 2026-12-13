@@ -869,7 +869,7 @@ diagnosis_hints() {
     [[ -n "$deps" ]] && hints+=" **MISSING MOD** $deps"
     alert="$(grep -o '\[ALERT\] engine error alert (game state -\{0,1\}[0-9]*): .*' "$shim_log" 2>/dev/null | tail -1 | sed 's/^[^:]*): //')"
     if [[ -n "$alert" ]]; then
-        alert="$(printf '%s' "$alert" | sed -E 's#[A-Za-z]:\\Users\\[^\\]+#%USERPROFILE%#Ig; s#/home/[^/]+#~#g; s/[`*_~|]/ /g' | cut -c1-140)"
+        alert="$(printf '%s' "$alert" | sed -E 's#[A-Za-z]:[\\/](Users|home)[\\/][^\\/]+#%USERPROFILE%#Ig; s#/home/[^/]+#%HOME%#g; s/[`*_~|]/ /g' | cut -c1-140)"
         hints+=" **ALERT** \`$alert\`"
     fi
     code="$(grep -o '\[EXIT\] exit(-\{0,1\}[0-9]*)' "$shim_log" 2>/dev/null | tail -1 | grep -o -- '-\{0,1\}[0-9]*' | tail -1)"
@@ -1034,7 +1034,6 @@ collect_and_upload() {
     esac
     map="$(session_summary "$bundle/BZLogger.txt")"
     write_workshop_inventory "$game_dir" "$bundle/workshop_inventory.txt"
-    status_flag+="$(diagnosis_hints "$bundle/openshim.log")"
     duration="$(( $(date -u +%s) - $(date -u -d "$start_utc" +%s 2>/dev/null || date -u +%s) ))"
 
     # Menu-only sessions (no network game launched, no crash) teach nothing
@@ -1048,6 +1047,8 @@ collect_and_upload() {
         return 0
     fi
 
+    # Hints only after the menu-only gate, so they never turn a skipped session into an upload.
+    status_flag+="$(diagnosis_hints "$bundle/openshim.log")"
     local message
     message="$(printf '%s' "\
 **$player** on \`$host\` — map \`$map\`, $((duration / 60)) min, exit $exit_code$status_flag")"

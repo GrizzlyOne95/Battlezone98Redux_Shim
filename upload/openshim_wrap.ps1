@@ -332,7 +332,8 @@ function Write-WorkshopInventory {
             $lines += "[$($root.Label)] $((Resolve-Path -LiteralPath $root.Path).Path)"
             foreach ($dir in (Get-ChildItem -LiteralPath $root.Path -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
                 $files = @(Get-ChildItem -LiteralPath $dir.FullName -File -Recurse -ErrorAction SilentlyContinue)
-                $newest = ($files | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
+                # Sort, not Measure-Object -Maximum: Windows PowerShell 5.1 cannot measure DateTime.
+                $newest = ($files | Sort-Object LastWriteTimeUtc | Select-Object -Last 1).LastWriteTimeUtc
                 $stamp = if ($newest) { $newest.ToString("yyyy-MM-ddTHH:mm:ssZ") } else { "-" }
                 $lines += "$($dir.Name) files=$($files.Count) newest=$stamp"
             }
@@ -358,7 +359,8 @@ function Get-DiagnosisHints {
              Select-Object -Last 1
     if ($alert) {
         # No account name in a public channel line; Discord markup neutralised.
-        $text = ($alert.Matches[0].Groups[1].Value -replace '(?i)[A-Z]:\\Users\\[^\\]+', '%USERPROFILE%' `
+        $text = ($alert.Matches[0].Groups[1].Value -replace '(?i)[A-Z]:[\\/](Users|home)[\\/][^\\/]+', '%USERPROFILE%' `
+                                                   -replace '/home/[^/]+', '%HOME%' `
                                                    -replace '[`*_~|]', ' ').Trim()
         if ($text.Length -gt 140) { $text = $text.Substring(0, 140) + "..." }
         $hints += " **ALERT** ``$text``"
@@ -659,7 +661,6 @@ function New-BundleAndUpload {
     $map = Get-MapName (Join-Path $bundle "BZLogger.txt")
 
     Write-WorkshopInventory -GameDir $GameDir -OutPath (Join-Path $bundle "workshop_inventory.txt")
-    $statusFlag += Get-DiagnosisHints (Join-Path $bundle "openshim.log")
 
     # Menu-only sessions (no network game, no crash) teach nothing about the
     # netcode; a crash without a map line still goes.
@@ -669,6 +670,8 @@ function New-BundleAndUpload {
         return
     }
 
+    # Hints only after the menu-only gate, so they never turn a skipped session into an upload.
+    $statusFlag += Get-DiagnosisHints (Join-Path $bundle "openshim.log")
     $minutes = [int](((Get-Date).ToUniversalTime() - [datetime]::Parse($StartUtc).ToUniversalTime()).TotalMinutes)
     $message = "**$player** - map ``$map``, $minutes min, exit $ExitCode$statusFlag"
 
