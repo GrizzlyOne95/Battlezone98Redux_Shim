@@ -123,6 +123,10 @@ namespace BZROpenShim
             // bool thiscall(int delta), ret 4; declared __fastcall with a dummy
             // edx so the detour lines up, as in selectlist_wheel.cpp.
             using FnCreateWheel = bool(__fastcall*)(void* screen, void* edx, int delta);
+            // cUI_Multiplayer_Create mouse-up override (thiscall, 3 stack args,
+            // returns al) and its filter-dropdown open/close toggle (thiscall).
+            using FnCreateMouseUp = int(__fastcall*)(void* screen, void* edx, int a, int b, int c);
+            using FnCreateFilterToggle = void(__fastcall*)(void* screen, void* edx);
             // Map component filter-open setter (0x007A3C30): void thiscall(char
             // open), ret 4; declared __fastcall with a dummy edx.
             using FnMapCompToggle = void(__fastcall*)(void* comp, void* edx, char open);
@@ -186,6 +190,12 @@ namespace BZROpenShim
             constexpr int kWheelNotch = 120;
             constexpr int kMaxWheelSteps = 10;
             constexpr uint8_t kCreateWheelPrologue[] = { 0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC };
+            constexpr uint8_t kCreateMouseUpPrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+            // The dropdown panel the mouse-up override tests for visibility,
+            // and the selectlist's first visible item (ScrollUp/Down's index).
+            constexpr uint32_t kScreenFilterButton = 0x164;
+            constexpr uint32_t kScreenFilterPanel = 0x168;
+            constexpr uint32_t kSelectlistTopIndex = 0x150;
             // Map component's description widget (ctor "chatText" at x 90)
             // and the filter-toggle setter's prologue (push ebp; mov ebp,esp;
             // sub esp,0xC). The setter moves the description by -/+1000.
@@ -228,6 +238,13 @@ namespace BZROpenShim
             bool g_FilterWheelInstalled = false;
             bool g_FilterScrollFaulted = false;
             bool g_FilterWheelNoteLogged = false;
+            InlineDetour32 g_CreateMouseUpDetour = {};
+            FnCreateMouseUp g_CreateMouseUpTrampoline = nullptr;
+            FnCreateFilterToggle g_CreateFilterToggle = nullptr;
+            // Set by a page-arrow callback; the mouse-up hook reopens the
+            // dropdown the stock override then closes (game thread only).
+            bool g_FilterArrowClicked = false;
+            int g_FilterScrollDiagBudget = 8;
             InlineDetour32 g_PopulateListDetour = {};
             InlineDetour32 g_RefreshVisibleDetour = {};
             void* g_KeysBuiltTrampoline = nullptr;
@@ -751,8 +768,84 @@ namespace BZROpenShim
                 }
             }
 
-            void __cdecl OnFilterPageUp() { TryScrollFilterList(false); }
-            void __cdecl OnFilterPageDown() { TryScrollFilterList(true); }
+            // Any arrow press keeps the dropdown open, even one that cannot
+            // scroll further (at the top or bottom).
+            void __cdecl OnFilterPageUp()
+            {
+                g_FilterArrowClicked = true;
+                const bool moved = TryScrollFilterList(false);
+                if (g_FilterScrollDiagBudget > 0)
+                {
+                    --g_FilterScrollDiagBudget;
+                    LogShimA(LogLevel::Info, kComponent, "[MAPFILTER] page up moved=%d", moved ? 1 : 0);
+                }
+            }
+            void __cdecl OnFilterPageDown()
+            {
+                g_FilterArrowClicked = true;
+                const bool moved = TryScrollFilterList(true);
+                if (g_FilterScrollDiagBudget > 0)
+                {
+                    --g_FilterScrollDiagBudget;
+                    LogShimA(LogLevel::Info, kComponent, "[MAPFILTER] page down moved=%d", moved ? 1 : 0);
+                }
+            }
+
+            // The arrows are children of the open dropdown, so their click is
+            // "handled" and the stock override (0x00799700) then toggles the
+            // dropdown shut. After stock, reopen it once when an arrow made
+            // that click.
+            int __fastcall CreateMouseUpHook(void* screen, void* edx, int a, int b, int c)
+            {
+                g_FilterArrowClicked = false;
+                auto vis = [](void* s, uint32_t off) -> int {
+                    const uint8_t* w = *reinterpret_cast<uint8_t* const*>(static_cast<uint8_t*>(s) + off);
+                    return w ? *(w + kViewVisibleOffset) : -1;
+                };
+                int pre[3] = { -1, -1, -1 };
+                __try
+                {
+                    if (screen)
+                    {
+                        pre[0] = vis(screen, kScreenFilterPanel);
+                        pre[1] = vis(screen, kScreenFilterList);
+                        pre[2] = vis(screen, kScreenFilterButton);
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER) {}
+                const int result = g_CreateMouseUpTrampoline ? g_CreateMouseUpTrampoline(screen, edx, a, b, c) : 0;
+                if (!g_FilterArrowClicked || !screen || !g_CreateFilterToggle)
+                    return result;
+                g_FilterArrowClicked = false;
+                __try
+                {
+                    const int post[3] = { vis(screen, kScreenFilterPanel), vis(screen, kScreenFilterList),
+                                          vis(screen, kScreenFilterButton) };
+                    bool toggled = false;
+                    if (post[0] == 0)
+                    {
+                        g_CreateFilterToggle(screen, nullptr);
+                        toggled = true;
+                    }
+                    if (g_FilterScrollDiagBudget > 0)
+                    {
+                        --g_FilterScrollDiagBudget;
+                        LogShimA(LogLevel::Info, kComponent,
+                             "[MAPFILTER] arrow click: panel/list/button pre=%d/%d/%d post=%d/%d/%d result=%d "
+                             "reopen=%d after=%d/%d/%d",
+                             pre[0], pre[1], pre[2], post[0], post[1], post[2], static_cast<int>(static_cast<uint8_t>(result)), toggled ? 1 : 0,
+                             vis(screen, kScreenFilterPanel), vis(screen, kScreenFilterList), vis(screen, kScreenFilterButton));
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    g_CreateFilterToggle = nullptr;
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] filter dropdown reopen faulted code=0x%08X; arrows close it again",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                }
+                return result;
+            }
 
             unsigned InstallFilterArrows(uint8_t* list)
             {
@@ -823,8 +916,24 @@ namespace BZROpenShim
                         steps = 1;
                     if (steps > kMaxWheelSteps)
                         steps = kMaxWheelSteps;
+                    const int topBefore = *reinterpret_cast<const int*>(list + kSelectlistTopIndex);
                     for (int i = 0; i < steps; ++i)
                         reinterpret_cast<FnSelectlistScroll>(fn)(list);
+                    if (g_FilterScrollDiagBudget > 0)
+                    {
+                        --g_FilterScrollDiagBudget;
+                        const uint32_t rows = (*reinterpret_cast<const uint32_t*>(list + kSelectlistRowsEnd) -
+                                               *reinterpret_cast<const uint32_t*>(list + kSelectlistRowsBegin)) / 4;
+                        const uint32_t items = (*reinterpret_cast<const uint32_t*>(list + kSelectlistItemsEnd) -
+                                                *reinterpret_cast<const uint32_t*>(list + kSelectlistItemsBegin)) /
+                                               kSelectlistItemSize;
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[MAPFILTER] wheel delta=%d top %d->%d items=%u rows=%u cursor=(%.0f,%.0f) "
+                                 "rect=(%.0f,%.0f %.0fx%.0f)",
+                                 delta, topBefore, *reinterpret_cast<const int*>(list + kSelectlistTopIndex), items,
+                                 rows, x, y, left, top, *reinterpret_cast<const float*>(list + kViewRectW),
+                                 *reinterpret_cast<const float*>(list + kViewRectH));
+                    }
                     if (!g_FilterWheelNoteLogged)
                     {
                         g_FilterWheelNoteLogged = true;
@@ -852,56 +961,44 @@ namespace BZROpenShim
                 return g_CreateWheelTrampoline ? g_CreateWheelTrampoline(screen, edx, delta) : true;
             }
 
-            // Stock's filter-open setter (0x007A3C30) moves the description
-            // widget by -1000 when the dropdown opens (90 -> -910, off the
-            // left edge) and +1000 when it closes, relative to its current
-            // x and gated only by the cached +0x48 byte. Run stock, then put
-            // the stored x back exactly as it was; the gate byte and the map
-            // list active state stay stock. SetX's text reflow depends on
-            // the widget rect, which the move does not change.
+            // Stock's filter-open setter (0x007A3C30), thiscall(comp, bool open),
+            // does three things when open differs from the cached +0x48 byte:
+            // sets the map selectlist (+0x2C) active via vtable +0x24, moves the
+            // description (+0x44) by +/-1000 through its virtual SetPosition
+            // (vtable +0x28, which also re-lays its text lines), and stores open
+            // at +0x48. We keep the description where it is, so do the first and
+            // last steps ourselves and skip the move. Writing only the rect x back
+            // after stock ran left the text lines stranded 1000 px away.
             void __fastcall MapCompToggleHook(void* comp, void* edx, char open)
             {
-                uint8_t* chat = nullptr;
-                float before = 0.0f;
-                bool have = false;
+                using FnSetActive = void(__fastcall*)(void* self, void* edx, int on);
                 __try
                 {
                     uint8_t* c = static_cast<uint8_t*>(comp);
-                    chat = *reinterpret_cast<uint8_t**>(c + kComponentChatText);
-                    if (chat)
+                    if (!c || static_cast<uint8_t>(c[0x48]) == static_cast<uint8_t>(open))
+                        return;
+                    void* list = *reinterpret_cast<void**>(c + kComponentSelectlist);
+                    if (list)
                     {
-                        before = *reinterpret_cast<float*>(chat + kViewRectX);
-                        have = true;
+                        void** vtbl = *reinterpret_cast<void***>(list);
+                        reinterpret_cast<FnSetActive>(vtbl[0x24 / 4])(list, nullptr, open ? 1 : 0);
                     }
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    have = false;
-                }
-                if (g_MapCompToggleTrampoline)
-                    g_MapCompToggleTrampoline(comp, edx, open);
-                if (!have)
-                    return;
-                __try
-                {
-                    float* x = reinterpret_cast<float*>(chat + kViewRectX);
-                    if (*x != before)
+                    c[0x48] = static_cast<uint8_t>(open);
+                    if (!g_MapCompRestoreNoteLogged)
                     {
-                        *x = before;
-                        if (!g_MapCompRestoreNoteLogged)
-                        {
-                            g_MapCompRestoreNoteLogged = true;
-                            LogShimA(LogLevel::Info, kComponent,
-                                     "[MAPFILTER] map description kept in panel on filter toggle (open=%d)",
-                                     open ? 1 : 0);
-                        }
+                        g_MapCompRestoreNoteLogged = true;
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[MAPFILTER] map description kept in panel on filter toggle (open=%d)",
+                                 open ? 1 : 0);
                     }
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
                     LogShimA(LogLevel::Warn, kComponent,
-                             "[MAPFILTER] map description restore faulted code=0x%08X",
+                             "[MAPFILTER] map description toggle faulted code=0x%08X; using stock (including the move)",
                              static_cast<uint32_t>(GetExceptionCode()));
+                    if (g_MapCompToggleTrampoline)
+                        g_MapCompToggleTrampoline(comp, edx, open);
                 }
             }
 
@@ -1646,6 +1743,33 @@ namespace BZROpenShim
                         {
                             LogShimA(LogLevel::Warn, kComponent,
                                      "[MAPFILTER] filter dropdown wheel detour refused; stock wheel stays");
+                        }
+                    }
+                    // Page arrows keep the dropdown open: needs the Create
+                    // mouse-up override and the dropdown toggle. Without them
+                    // the arrows still scroll; the click just closes the list.
+                    uint32_t createMouseUp = 0;
+                    uint32_t filterToggle = 0;
+                    if (g_FilterScrollUpAddr && ResolveCode("CreateGameMouseUp", createMouseUp) &&
+                        ResolveCode("CreateGameFilterToggle", filterToggle))
+                    {
+                        g_CreateFilterToggle = reinterpret_cast<FnCreateFilterToggle>(filterToggle);
+                        if (InstallInlineDetour32(g_CreateMouseUpDetour, createMouseUp,
+                                                  reinterpret_cast<void*>(&CreateMouseUpHook),
+                                                  sizeof(kCreateMouseUpPrologue), kCreateMouseUpPrologue,
+                                                  sizeof(kCreateMouseUpPrologue),
+                                                  reinterpret_cast<void* volatile*>(&g_CreateMouseUpTrampoline)))
+                        {
+                            g_CreateMouseUpTrampoline =
+                                reinterpret_cast<FnCreateMouseUp>(g_CreateMouseUpDetour.trampoline);
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[MAPFILTER] filter dropdown arrows keep it open (mouse-up detour installed)");
+                        }
+                        else
+                        {
+                            g_CreateFilterToggle = nullptr;
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[MAPFILTER] filter mouse-up detour refused; arrow clicks close the dropdown");
                         }
                     }
                 }
