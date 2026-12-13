@@ -1213,8 +1213,12 @@ namespace BZROpenShim
         if (order != g_ScriptOrders.end() && order->second == buildClass)
             return false;
         RefreshTeamsIfDue();
-        const int unmet = FirstUnmetFor(team, buildClass);
-        if (unmet < 0)
+        // RefreshTeams can append to g_Requirements via nested
+        // RequirementsFor calls (ApplyAiGate on a newly seen class); a
+        // vector reallocation there frees the storage `req` points into,
+        // so re-fetch it through FirstUnmetFor before dereferencing (#1403).
+        const int unmet = FirstUnmetFor(team, buildClass, &req);
+        if (unmet < 0 || !req)
             return false;
         if (RateLimit(g_LastRejectLog))
         {
