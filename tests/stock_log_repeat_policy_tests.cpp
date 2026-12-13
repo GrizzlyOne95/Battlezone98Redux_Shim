@@ -264,6 +264,52 @@ namespace
         Check(EndsWithNewline("x\n") && !EndsWithNewline("x"), "newline detection");
     }
 
+    // #1352: a stock line with no newline at all, logged back to back
+    // (each stock call is timestamped, so each call is a whole line).
+    void TestNewlinelessRepeatsAreLimited()
+    {
+        const char* spam = "Unit \"avtank_wingman\" tried to leave the world: x=0.000000 z=0.000000";
+        CallHarness h;
+        for (int i = 0; i < 100; ++i)
+        {
+            h.now = static_cast<uint64_t>(i) * 25;
+            h.Call(spam);
+        }
+        Check(h.Wrote({ spam }), "back-to-back newline-less copies write one copy");
+
+        h.now = 2600;
+        h.Call("[RECORD START]::geyser\n");
+        Check(h.Wrote({ spam, spam, "[RECORD START]::geyser\n" }),
+              "a different line after a kept copy writes that copy first, as before");
+
+        for (int i = 0; i < 50; ++i)
+        {
+            h.now = 3000 + static_cast<uint64_t>(i) * 25;
+            h.Call(spam);
+        }
+        Check(h.written.size() == 3, "copies after another whole line are limited again");
+
+        h.now = 12000;
+        h.Call(spam);
+        Check(h.written.size() == 5 && h.written[3].find(" x148 in the last 12s") != std::string::npos &&
+                  h.written[4] == spam,
+              "after the window: one summary (the written-out copy uncounted), then the line");
+
+        CallHarness m;
+        m.Call("Loading ");
+        m.Call("Loading ");
+        m.Call("abc\n");
+        Check(m.Wrote({ "Loading ", "Loading ", "abc\n" }),
+              "an identical opener is the only text taken as a new copy");
+        CallHarness c;
+        c.Call("Loading ");
+        c.Call("abc\n");
+        c.now = 100;
+        c.Call("Loading ");
+        c.Call("def\n");
+        Check(c.Wrote({ "Loading ", "abc\n", "Loading ", "def\n" }), "multi-part lines still write every part");
+    }
+
     void TestSummaryText()
     {
         char out[256];
@@ -297,6 +343,7 @@ int main()
     TestPrintPairs();
     TestHeldFragmentThenContinuation();
     TestMultiPartLineIsNotCounted();
+    TestNewlinelessRepeatsAreLimited();
     TestLineStartRules();
     TestSummaryText();
     if (OpenShimTest::FailureCount() != 0)
