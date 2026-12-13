@@ -9752,6 +9752,12 @@
       "identity": "Released GOG 2.2.301 cUI_Selectlist scroll down thiscall(this): increments +0x150 while below item count (vector +0x168, 0x1C-byte elements) minus visible rows (vector +0x15C), then calls the refresh 0x007CB400."
     },
     {
+      "name": "CreateGameWheel",
+      "address": "0x00799770",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 08 50 8B 4D FC 8B 89 C8 01 00 00 E8 47 A4 00 00 B0 01 8B E5 5D",
+      "identity": "Released GOG 2.2.301 cUI_Multiplayer_Create mouse wheel override (screen vtable slot 3), thiscall(int delta) ret 4: scrolls the map component's list (screen+0x1C8) per 120-unit notch and returns 1 without forwarding to children, so the filter dropdown (screen+0x17C) never sees the wheel. MapFilterExtras detours it to route the wheel to the open filter dropdown when hovered, else calls the trampoline."
+    },
+    {
       "name": "SelectlistVtable",
       "address": "0x008A08B0",
       "kind": "data",

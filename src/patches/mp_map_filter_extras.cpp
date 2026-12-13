@@ -45,7 +45,15 @@
 // OPENSHIM_MAP_FILTER_EXTRAS=1. Every address comes from engine_addresses
 // with its guard bytes; a mismatch leaves the stock list untouched.
 //
-//   6. Letter jump. Ctrl+A..Ctrl+Z select the next map in the displayed list
+//   6. Dropdown scroll. Stock gives the filter selectlist NULL page-arrow
+//      callbacks (the Create caller pushes 0,0), and the screen's wheel
+//      override (0x00799770) never forwards to children, so topped-up rows
+//      were unreachable. The buttons at list+0x178/+0x17C get void(void)
+//      callbacks into button+0x154 at top-up time, and the wheel override
+//      is detoured to scroll the open, hovered dropdown (else trampoline).
+//      ScrollDown's clamp reads the live item/row vectors, so no count
+//      needs refreshing after the top-up appends.
+//   7. Letter jump. Ctrl+A..Ctrl+Z select the next map in the displayed list
 //      whose title starts with that letter. It needs only the screen capture
 //      (4) and the re-filter (5), not the filters or the search box, so it
 //      installs on its own: on by default, [General] MapListLetterJump = 0 or
@@ -107,6 +115,12 @@ namespace BZROpenShim
             using FnMapComponentVoid = void(__thiscall*)(void* component);
             // cUI_StaticText text-geometry rebuild after color update.
             using FnStaticTextRebuild = void(__thiscall*)(void* textWidget);
+            // cUI_Selectlist scroll step (thiscall, no stack args).
+            using FnSelectlistScroll = void(__thiscall*)(void* list);
+            // cUI_Multiplayer_Create wheel override (0x00799770), vtable slot 3:
+            // bool thiscall(int delta), ret 4; declared __fastcall with a dummy
+            // edx so the detour lines up, as in selectlist_wheel.cpp.
+            using FnCreateWheel = bool(__fastcall*)(void* screen, void* edx, int delta);
 
             // MapEntry (0xB4 bytes, confirmed from its copy constructor 0x00753550).
             constexpr uint32_t kMapEntryFileName = 0x00;
@@ -148,6 +162,25 @@ namespace BZROpenShim
             constexpr uint32_t kSelectlistItemsBegin = 0x168;
             constexpr uint32_t kSelectlistItemsEnd = 0x16C;
             constexpr uint32_t kSelectlistItemSize = 0x1C;
+            // Filter dropdown page-arrow buttons and their click callback
+            // (cUI_Selectlist ctor 0x007C9DE0 stores the buttons at +0x178/
+            // +0x17C and installs the caller's callbacks into button +0x154;
+            // the Create Game caller passes NULL, so stock arrows do nothing).
+            constexpr uint32_t kSelectlistPageUpButton = 0x178;
+            constexpr uint32_t kSelectlistPageDownButton = 0x17C;
+            constexpr uint32_t kButtonCallbackOffset = 0x154; // void(void)
+            // cUI_View visibility byte and screen-space rect (floats).
+            constexpr uint32_t kViewVisibleOffset = 0xE9;
+            constexpr uint32_t kViewRectX = 0x04;
+            constexpr uint32_t kViewRectY = 0x08;
+            constexpr uint32_t kViewRectW = 0x0C;
+            constexpr uint32_t kViewRectH = 0x10;
+            // UI root stored cursor ints (the stock hit test's values).
+            constexpr uint32_t kRootMouseX = 0x1C;
+            constexpr uint32_t kRootMouseY = 0x20;
+            constexpr int kWheelNotch = 120;
+            constexpr int kMaxWheelSteps = 10;
+            constexpr uint8_t kCreateWheelPrologue[] = { 0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC };
 
             // Search box, in the 1440x1080 design space: right of the Back
             // corner (x <= 342), under the error line (y <= 63) and above the
@@ -168,6 +201,19 @@ namespace BZROpenShim
 
             InlineDetour32 g_PredicateDetour = {};
             InlineDetour32 g_KeysBuiltDetour = {};
+            InlineDetour32 g_CreateWheelDetour = {};
+            FnCreateWheel g_CreateWheelTrampoline = nullptr;
+            uint32_t g_FilterScrollUpAddr = 0;
+            uint32_t g_FilterScrollDownAddr = 0;
+            uint32_t g_FilterSelectlistVtable = 0;
+            uint32_t g_FilterRootGlobal = 0;
+            // Screen whose filter dropdown the page-arrow callbacks drive.
+            // Set by every top-up (the screen is rebuilt per visit); clicks
+            // re-check it against the screen global and the list vtable.
+            uint8_t* g_FilterScreen = nullptr;
+            bool g_FilterWheelInstalled = false;
+            bool g_FilterScrollFaulted = false;
+            bool g_FilterWheelNoteLogged = false;
             InlineDetour32 g_PopulateListDetour = {};
             InlineDetour32 g_RefreshVisibleDetour = {};
             void* g_KeysBuiltTrampoline = nullptr;
@@ -644,6 +690,154 @@ namespace BZROpenShim
                 g_MapDequePushBack(filteredDeque, entry);
             }
 
+            // ---- Filter dropdown scroll (page arrows + wheel) ----
+            //
+            // Stock Create Game gives the filter selectlist NULL page-arrow
+            // callbacks: its ctor call site pushes 0,0 for cbUp/cbDn, so the
+            // arrows draw (SetActive shows them while items > rows) but a
+            // click runs no handler. And the screen's wheel override
+            // (0x00799770) scrolls only the map list and never forwards to
+            // children, so the dropdown cannot be wheeled either. The scroll
+            // clamp itself is live (ScrollDown recomputes items-rows from the
+            // vectors every call), so once anything calls ScrollUp/Down the
+            // topped-up rows are reachable. Wire the buttons to void(void)
+            // callbacks here (the resolution dropdown's pattern), and detour
+            // the wheel override to route to the open, hovered dropdown.
+
+            bool TryScrollFilterList(bool down)
+            {
+                if (g_FilterScrollFaulted || !g_FilterScreen)
+                    return false;
+                const uint32_t fn = down ? g_FilterScrollDownAddr : g_FilterScrollUpAddr;
+                if (!fn)
+                    return false;
+                __try
+                {
+                    // The screen is freed on close; the global naming the
+                    // live Create screen must still be ours.
+                    if (!g_CreateScreenSlot ||
+                        *reinterpret_cast<uint8_t**>(g_CreateScreenSlot) != g_FilterScreen)
+                        return false;
+                    uint8_t* list = *reinterpret_cast<uint8_t**>(g_FilterScreen + kScreenFilterList);
+                    if (!list)
+                        return false;
+                    if (g_FilterSelectlistVtable &&
+                        *reinterpret_cast<uint32_t*>(list) != g_FilterSelectlistVtable)
+                        return false;
+                    reinterpret_cast<FnSelectlistScroll>(fn)(list);
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    g_FilterScrollFaulted = true;
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] filter dropdown scroll faulted code=0x%08X; arrows/wheel stand down",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                    return false;
+                }
+            }
+
+            void __cdecl OnFilterPageUp() { TryScrollFilterList(false); }
+            void __cdecl OnFilterPageDown() { TryScrollFilterList(true); }
+
+            unsigned InstallFilterArrows(uint8_t* list)
+            {
+                unsigned wired = 0;
+                __try
+                {
+                    uint8_t* up = *reinterpret_cast<uint8_t**>(list + kSelectlistPageUpButton);
+                    uint8_t* dn = *reinterpret_cast<uint8_t**>(list + kSelectlistPageDownButton);
+                    if (up)
+                    {
+                        *reinterpret_cast<uint32_t*>(up + kButtonCallbackOffset) =
+                            reinterpret_cast<uint32_t>(&OnFilterPageUp);
+                        ++wired;
+                    }
+                    if (dn)
+                    {
+                        *reinterpret_cast<uint32_t*>(dn + kButtonCallbackOffset) =
+                            reinterpret_cast<uint32_t>(&OnFilterPageDown);
+                        ++wired;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] filter arrow wiring faulted code=0x%08X",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                }
+                return wired;
+            }
+
+            // True when the wheel went to the filter dropdown: it is the
+            // visible list and the stored cursor is inside its rect (the
+            // stock hit-test inclusivity, as in selectlist_wheel.cpp).
+            bool TryRouteFilterWheel(void* screenPtr, int delta)
+            {
+                if (!screenPtr || delta == 0 || g_FilterScrollFaulted)
+                    return false;
+                __try
+                {
+                    uint8_t* screen = static_cast<uint8_t*>(screenPtr);
+                    uint8_t* list = *reinterpret_cast<uint8_t**>(screen + kScreenFilterList);
+                    if (!list || !g_FilterRootGlobal)
+                        return false;
+                    if (g_FilterSelectlistVtable &&
+                        *reinterpret_cast<uint32_t*>(list) != g_FilterSelectlistVtable)
+                        return false;
+                    if (*reinterpret_cast<uint8_t*>(list + kViewVisibleOffset) == 0)
+                        return false;
+                    const uint8_t* root = *reinterpret_cast<uint8_t* const*>(
+                        static_cast<uintptr_t>(g_FilterRootGlobal));
+                    if (!root)
+                        return false;
+                    const float x = static_cast<float>(
+                        *reinterpret_cast<const int*>(root + kRootMouseX));
+                    const float y = static_cast<float>(
+                        *reinterpret_cast<const int*>(root + kRootMouseY));
+                    const float left = *reinterpret_cast<const float*>(list + kViewRectX);
+                    const float top = *reinterpret_cast<const float*>(list + kViewRectY);
+                    if (x < left || x > left + *reinterpret_cast<const float*>(list + kViewRectW) ||
+                        y < top || y > top + *reinterpret_cast<const float*>(list + kViewRectH))
+                        return false;
+                    g_FilterScreen = screen;
+                    const uint32_t fn = delta > 0 ? g_FilterScrollUpAddr : g_FilterScrollDownAddr;
+                    if (!fn)
+                        return false;
+                    int steps = (delta < 0 ? -delta : delta) / kWheelNotch;
+                    if (steps < 1)
+                        steps = 1;
+                    if (steps > kMaxWheelSteps)
+                        steps = kMaxWheelSteps;
+                    for (int i = 0; i < steps; ++i)
+                        reinterpret_cast<FnSelectlistScroll>(fn)(list);
+                    if (!g_FilterWheelNoteLogged)
+                    {
+                        g_FilterWheelNoteLogged = true;
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[MAPFILTER] filter dropdown wheel routed to scroll");
+                    }
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    g_FilterScrollFaulted = true;
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] filter dropdown wheel faulted code=0x%08X; falling through to stock",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                    return false;
+                }
+            }
+
+            bool __fastcall CreateWheelHook(void* screen, void* edx, int delta)
+            {
+                if (TryRouteFilterWheel(screen, delta))
+                    return true;
+                // Stock returns 1 unconditionally; keep that if the
+                // trampoline is somehow absent.
+                return g_CreateWheelTrampoline ? g_CreateWheelTrampoline(screen, edx, delta) : true;
+            }
+
             // ---- Filter dropdown top-up ----
 
             // The dropdown's constructor pre-builds as many rows as fit its
@@ -658,12 +852,15 @@ namespace BZROpenShim
                 unsigned items = 0;
                 unsigned labels = 0;
                 unsigned added = 0;
+                unsigned arrows = 0;
                 __try
                 {
                     uint8_t* list = *reinterpret_cast<uint8_t**>(screen + kScreenFilterList);
                     const uint8_t* component = *reinterpret_cast<uint8_t**>(screen + kScreenMapComponent);
                     if (!list || !component)
                         return;
+                    g_FilterScreen = screen;
+                    arrows = InstallFilterArrows(list);
                     rows = (*reinterpret_cast<uint32_t*>(list + kSelectlistRowsEnd) -
                             *reinterpret_cast<uint32_t*>(list + kSelectlistRowsBegin)) / 4;
                     const uint8_t* labelsBegin = *reinterpret_cast<const uint8_t* const*>(component + kComponentLabels);
@@ -689,8 +886,8 @@ namespace BZROpenShim
                     return;
                 }
                 LogShimA(LogLevel::Info, kComponent,
-                         "[MAPFILTER] filter list rows=%u labels=%u items=%u restored=%u",
-                         rows, labels, items, added);
+                         "[MAPFILTER] filter list rows=%u labels=%u items=%u restored=%u arrows=%u",
+                         rows, labels, items, added, arrows);
             }
 
             // ---- Search box ----
@@ -1142,6 +1339,7 @@ namespace BZROpenShim
                 // address.
                 ForgetSearchBox();
                 g_JumpScreen = nullptr;
+                g_FilterScreen = nullptr;
                 void* const screen = g_CreateScreenCtor(self, arg);
                 if (screen)
                 {
@@ -1341,6 +1539,49 @@ namespace BZROpenShim
                 // written. That is safe here because this runs in late init, long
                 // before the Create Game screen can exist to reach the stub.
                 g_KeysBuiltTrampoline = g_KeysBuiltDetour.trampoline;
+                // Filter dropdown scroll: arrow callbacks need the scroll
+                // entries and the list vtable; the wheel detour additionally
+                // needs the Create override site and the UI root. A failure
+                // here only leaves the stock (broken) arrows/wheel — the
+                // filters and search box above are unaffected.
+                if (!g_FilterWheelInstalled)
+                {
+                    uint32_t createWheel = 0;
+                    ResolveCode("ResDropListScrollUp", g_FilterScrollUpAddr);
+                    ResolveCode("ResDropListScrollDown", g_FilterScrollDownAddr);
+                    ResolveData("SelectlistVtable", g_FilterSelectlistVtable);
+                    ResolveData("UiPerfShellWrapperGlobal", g_FilterRootGlobal);
+                    if (!g_FilterScrollUpAddr || !g_FilterScrollDownAddr || !g_FilterSelectlistVtable)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[MAPFILTER] filter dropdown arrows unavailable: an engine address did not verify");
+                    }
+                    if (ResolveCode("CreateGameWheel", createWheel) && g_FilterRootGlobal &&
+                        g_FilterScrollUpAddr && g_FilterScrollDownAddr && g_FilterSelectlistVtable)
+                    {
+                        // publishedTrampoline: the helper publishes the
+                        // trampoline under InterlockedExchangePointer before
+                        // threads resume, so a wheel event in the install
+                        // window reaches stock instead of the null check.
+                        if (InstallInlineDetour32(g_CreateWheelDetour, createWheel,
+                                                  reinterpret_cast<void*>(&CreateWheelHook),
+                                                  sizeof(kCreateWheelPrologue), kCreateWheelPrologue,
+                                                  sizeof(kCreateWheelPrologue),
+                                                  reinterpret_cast<void* volatile*>(&g_CreateWheelTrampoline)))
+                        {
+                            g_CreateWheelTrampoline =
+                                reinterpret_cast<FnCreateWheel>(g_CreateWheelDetour.trampoline);
+                            g_FilterWheelInstalled = true;
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[MAPFILTER] filter dropdown wheel detour installed");
+                        }
+                        else
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[MAPFILTER] filter dropdown wheel detour refused; stock wheel stays");
+                        }
+                    }
+                }
                 LogShimA(LogLevel::Info, kComponent,
                          "[MAPFILTER] extra filters installed (Favorites, 5+ Players, Stock Maps, Stock BZ98/TRO, Mission/Action MPI, CR Co-op)");
                 return FiltersInstall::Done;
