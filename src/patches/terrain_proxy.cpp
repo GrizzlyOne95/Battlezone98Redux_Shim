@@ -5705,13 +5705,16 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
                     return false;
                 }
             }
-            // Renderer construction exposes an identity camera at the origin
-            // before the mission camera is placed. Do not select that cluster.
-            if (g_config.tessellationTest && (!followCamera ||
-                (cameraPosition.x == 0.0f && cameraPosition.y == 0.0f && cameraPosition.z == 0.0f)))
+            // Tessellation patches the shared terrain material, so the selected
+            // cluster is only a source handle, as it is for native HD. It used
+            // to wait out the identity camera at the origin that renderer
+            // construction exposes, which pushed tessellation and the whole HD
+            // install (texture arrays, semantics for every zone) out of the
+            // load screen into the first play frame: a ~1.4 s hitch with
+            // TerrainMicroRelief on (issue 1340). Select during load instead.
+            if (g_config.tessellationTest && !followCamera)
             {
-                NoteSelectionDeferred(followCamera ? "origin-camera" : "tess-needs-follow-camera",
-                    zoneOrdinal);
+                NoteSelectionDeferred("tess-needs-follow-camera", zoneOrdinal);
                 return false;
             }
 
