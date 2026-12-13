@@ -1,0 +1,78 @@
+# Co-op production sharing over the network (OpenShim #1054 + 'C','P' sync).
+# Any CR co-op mission whose host owns a deployed producer labelled $Producer
+# (misn03cr: the Montana). Run with OPENSHIM_TEST_COOPPROD_PICK=<BuildOdf> in
+# the environment: the guest's exu.SelectOne on the host producer then fires
+# the same SetActiveMode hook a player's build click reaches (no focused input).
+#   1. the host's Team 1 pool reaches the guest (Team 1 and the guest's team);
+#   2. a guest pick on the host's producer starts the build on the host and the
+#      shared pool pays for it;
+#   3. a guest's change to its own team reaches the host pool; a guest's change
+#      to Team 1 does not (the host owns Team 1).
+param([int]$HostClient = 0, [int]$GuestClient = 1,
+      [string]$Producer = 'avrec3-1_recycler', [string]$BuildOdf = 'avturr',
+      [int]$PoolScrap = 40)
+
+$H, $G = $HostClient, $GuestClient
+$script:CRFlowSkipParity = $true
+if ($env:OPENSHIM_TEST_COOPPROD_PICK -ne $BuildOdf) { throw "set OPENSHIM_TEST_COOPPROD_PICK=$BuildOdf before the run" }
+$exu = 'local x = package.loaded.exu or exu'
+
+Invoke-CRFlowStep 'probes attached and mission running' {
+    foreach ($i in @($H, $G)) {
+        [void](Wait-CRFlowEvent $i attach -TimeoutSeconds 120)
+        [void](Wait-CRFlow $i 'return role().ready and M ~= nil' -TimeoutSeconds 120)
+    }
+    $hr = Invoke-CRFlow $H 'return role()'
+    $gr = Invoke-CRFlow $G 'return role()'
+    if (-not $hr.authority -or $gr.authority) { throw "authority host=$($hr.authority) guest=$($gr.authority)" }
+    $script:GuestTeam = [int]$gr.team
+    @{ hostTeam = $hr.team; guestTeam = $gr.team }
+}
+
+Invoke-CRFlowStep 'sharing opted in on both clients' {
+    $h = Invoke-CRFlow $H "$exu return { ok = x and x.AllowCoopProductionSharing and x.AllowCoopProductionSharing(true) or false }"
+    $g = Invoke-CRFlow $G "$exu return { ok = x and x.AllowCoopProductionSharing and x.AllowCoopProductionSharing(true) or false }"
+    if (-not $h.ok -or -not $g.ok) { throw "AllowCoopProductionSharing host=$($h.ok) guest=$($g.ok) (fixture)" }
+    @{ host = $h.ok; guest = $g.ok }
+}
+
+Invoke-CRFlowStep 'fixture: host producer deployed and idle' {
+    $p = Wait-CRFlow $H "local r = GetHandle('$Producer') return IsAlive(r) and IsDeployed(r) and not IsBusy(r) and { team = GetTeamNum(r) }" -TimeoutSeconds 60
+    if ([int]$p.team -ne 1) { throw "producer team $($p.team), expected 1 (fixture)" }
+    $p
+}
+
+Invoke-CRFlowStep 'pool: host Team 1 reaches the guest' {
+    [void](Invoke-CRFlow $H "SetMaxScrap(1, 200) SetScrap(1, $PoolScrap) SetPilot(1, 10) return true")
+    $seen = Wait-CRFlow $G "local a, b = GetScrap(1), GetScrap($script:GuestTeam) return a == $PoolScrap and b == $PoolScrap and { team1 = a, own = b, pilots = GetPilot(1) }" -TimeoutSeconds 10
+    Add-CRFlowCheck "guest sees the host pool ($PoolScrap) on Team 1 and its own team" ($null -ne $seen) $seen
+    $seen
+}
+
+Invoke-CRFlowStep 'build: guest pick on the host producer, paid by the pool' {
+    $before = Invoke-CRFlow $H 'return { scrap = GetScrap(1) }'
+    [void](Invoke-CRFlow $G "$exu x.SelectOne(GetHandle('$Producer')) return true")
+    $after = Wait-CRFlow $H "local r = GetHandle('$Producer') return IsBusy(r) and { scrap = GetScrap(1) }" -TimeoutSeconds 10
+    $spent = if ($after) { [int]$before.scrap - [int]$after.scrap } else { 0 }
+    Add-CRFlowCheck 'host producer started the guest pick' ($null -ne $after) $after
+    Add-CRFlowCheck 'the shared pool paid for it' ($spent -gt 0) @{ before = $before.scrap; after = $after.scrap; spent = $spent }
+    Start-Sleep -Seconds 3
+    $guest = Invoke-CRFlow $G "return { team1 = GetScrap(1), own = GetScrap($script:GuestTeam) }"
+    Add-CRFlowCheck 'guest pool follows the spend' ([int]$guest.team1 -eq [int]$after.scrap -and [int]$guest.own -eq [int]$after.scrap) $guest
+    [void](Invoke-CRFlow $G "$exu if x.SelectNone then x.SelectNone() end return true")
+    @{ before = $before; after = $after; guest = $guest }
+}
+
+Invoke-CRFlowStep 'delta: guest own-team change reaches the host; a Team 1 change does not' {
+    Start-Sleep -Seconds 2
+    $base = [int](Invoke-CRFlow $H 'return { s = GetScrap(1) }').s
+    [void](Invoke-CRFlow $G "AddScrap($script:GuestTeam, 5) return true")
+    $up = Wait-CRFlow $H "return GetScrap(1) == $($base + 5) and { s = GetScrap(1) }" -TimeoutSeconds 10
+    Add-CRFlowCheck 'guest own-team +5 reaches the host pool' ($null -ne $up) @{ base = $base; now = (Invoke-CRFlow $H 'return { s = GetScrap(1) }').s }
+    [void](Invoke-CRFlow $G 'AddScrap(1, 7) return true')
+    Start-Sleep -Seconds 4
+    $host1 = [int](Invoke-CRFlow $H 'return { s = GetScrap(1) }').s
+    $guest1 = [int](Invoke-CRFlow $G 'return { s = GetScrap(1) }').s
+    Add-CRFlowCheck 'guest Team 1 change is not forwarded, and the host pool overwrites it' ($host1 -eq $base + 5 -and $guest1 -eq $host1) @{ host = $host1; guest = $guest1 }
+    @{ base = $base; host = $host1; guest = $guest1 }
+}

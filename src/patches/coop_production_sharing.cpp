@@ -1,4 +1,5 @@
 #include "coop_production_sharing_policy.h"
+#include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "game_state.h"
 #include "hook_engine.h"
@@ -652,6 +653,60 @@ namespace BZROpenShim
             return true;
         }
 
+        // Live-test seam (OPENSHIM_TEST_COOPPROD_PICK=<odf>): when the local
+        // selection changes to a producer, pick <odf> on it through the same
+        // SetActiveMode hook a player's click reaches, so a harness can drive
+        // a guest's pick with exu.SelectOne and no focused input.
+        using FnGetObj = void*(__cdecl*)(uint32_t handle);
+        constexpr uint32_t kControlPanelSelectListOffset = 0x1C;
+        char g_TestPickOdf[kClassOdfNameMax + 1] = {};
+        int g_TestPickState = -1; // -1 unread, 0 off, 1 armed
+        uint32_t g_TestPickLastHandle = 0;
+
+        void TickTestPick()
+        {
+            if (g_TestPickState < 0)
+            {
+                const DWORD n = GetEnvironmentVariableA("OPENSHIM_TEST_COOPPROD_PICK", g_TestPickOdf,
+                                                        sizeof(g_TestPickOdf));
+                g_TestPickState = (n > 0 && n < sizeof(g_TestPickOdf)) ? 1 : 0;
+                if (g_TestPickState)
+                    LogCoop(L"[COOPPROD] test pick armed: \"%hs\" on each newly selected producer\n", g_TestPickOdf);
+            }
+            if (g_TestPickState != 1)
+                return;
+            int32_t selected = 0;
+            uint32_t handle = 0;
+            if (!HookEngine::ReadMemory(g_ControlPanel + kControlPanelSelectionCountOffset, &selected, sizeof(selected)) ||
+                selected <= 0 ||
+                !HookEngine::ReadMemory(g_ControlPanel + kControlPanelSelectListOffset, &handle, sizeof(handle)))
+                handle = 0;
+            if (handle == g_TestPickLastHandle)
+                return;
+            g_TestPickLastHandle = handle;
+            const uint32_t getObj = HookEngine::EngineAddress("GameObjectHandleGetObj");
+            if (!handle || !getObj)
+                return;
+            void* object = nullptr;
+            void* cls = nullptr;
+            __try
+            {
+                object = reinterpret_cast<FnGetObj>(getObj)(handle);
+                cls = g_FindClass(g_TestPickOdf);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                object = nullptr;
+            }
+            const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(object));
+            if (!object || !cls || !IsProducerFamily(address))
+                return;
+            const bool result = ProducerSetActiveModeHook(object, nullptr,
+                                                          static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+            LogCoop(L"[COOPPROD] test pick \"%hs\" on handle 0x%08X returned %d\n", g_TestPickOdf, handle,
+                    result ? 1 : 0);
+        }
+
         // Game thread, every frame while sharing is active.
         void TickNetworkSync(const HumanTeams& teams)
         {
@@ -671,6 +726,7 @@ namespace BZROpenShim
                 }
                 LogCoop(L"[COOPPROD] network sync ready\n");
             }
+            TickTestPick();
 
             if (IsNetworkHost())
             {
