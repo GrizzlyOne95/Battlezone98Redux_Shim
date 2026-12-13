@@ -112,6 +112,10 @@ namespace BZROpenShim
         void* PrepareCoopProductionSharingHook(int index, uint32_t site);
         void NoteCoopProductionSharingHookInstalled(int index);
         bool CanSelectCoopAlliedProducer(void* target);
+        // ProducerSetActiveModeHook, build pick (mode >= 0x1b, the class
+        // pointer): true when the producer is another machine's copy and the
+        // pick was sent to its owner instead (co-op production sharing).
+        bool CoopProductionForwardBuildPick(void* producer, uint32_t mode);
         // Listener seam on the same BroadcastCommand detour (0x004A70C0, the
         // ground-point broadcaster), so no second detour is written there:
         // called on the game thread before the stock call, for every order

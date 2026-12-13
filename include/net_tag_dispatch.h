@@ -17,6 +17,7 @@ namespace BZROpenShim
     //   'T','Y' 0x5954  tracked turret batch   tracked_vehicle_class.cpp
     //   'O','V' 0x564F  OpenShim version       os_version_handshake.cpp
     //   'T','B' 0x4254  host co-op turbo mode  os_version_handshake.cpp
+    //   'C','P' 0x5043  co-op production pool  coop_production_sharing.cpp
     namespace NetTagDispatch
     {
         // Called on the thread that runs Net::Receive. `buf` holds at least

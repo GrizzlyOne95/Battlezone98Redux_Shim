@@ -26,5 +26,81 @@ int main()
     CHECK_POLICY(!CanSelectAlliedProducer(true, true, 1, 5, alliedTeams, alliedTeams, true));
     CHECK_POLICY(!CanSelectAlliedProducer(true, true, 1, 2, 1u << 2, 1u << 2, true));
     CHECK_POLICY(!CanSelectAlliedProducer(true, true, 1, 1, alliedTeams, alliedTeams, true));
+
+    CHECK_POLICY(NetMessageLength(kNetBuild) == 16);
+    CHECK_POLICY(NetMessageLength(kNetPool) == 56);
+    CHECK_POLICY(NetMessageLength(kNetDelta) == 28);
+    CHECK_POLICY(NetMessageLength(0) == 0);
+    CHECK_POLICY(NetMessageLength(9) == 0);
+
+    CHECK_POLICY(AcceptNetMessage(kNetBuild, true, false));
+    CHECK_POLICY(AcceptNetMessage(kNetBuild, false, true));
+    CHECK_POLICY(AcceptNetMessage(kNetPool, false, true));
+    CHECK_POLICY(!AcceptNetMessage(kNetPool, false, false)); // a guest cannot set the pool
+    CHECK_POLICY(!AcceptNetMessage(kNetPool, true, false));
+    CHECK_POLICY(AcceptNetMessage(kNetDelta, true, false));
+    CHECK_POLICY(!AcceptNetMessage(kNetDelta, false, false)); // only the host applies deltas
+    CHECK_POLICY(!AcceptNetMessage(kNetDelta, true, true));
+    CHECK_POLICY(!AcceptNetMessage(7, true, false));
+
+    CHECK_POLICY(ShouldForwardGuestChange(false, 2, 2));
+    CHECK_POLICY(!ShouldForwardGuestChange(true, 2, 2));  // the host owns the pool
+    CHECK_POLICY(!ShouldForwardGuestChange(false, 1, 1)); // Team 1 changes on the host
+    CHECK_POLICY(!ShouldForwardGuestChange(false, 3, 2)); // another guest's team
+    CHECK_POLICY(!ShouldForwardGuestChange(false, 5, 5)); // not a human team
+
+    CHECK_POLICY(ClampDelta(10, -4) == -4);
+    CHECK_POLICY(ClampDelta(10, -15) == -10);
+    CHECK_POLICY(ClampDelta(0, -5) == 0);
+    CHECK_POLICY(ClampDelta(-3, -5) == 0);
+    CHECK_POLICY(ClampDelta(10, 7) == 7);
+    CHECK_POLICY(ClampDelta(-5, INT32_MIN + 1) == 0); // no signed overflow
+
+    // One source per team: the host drops its copy of a guest team's change.
+    CHECK_POLICY(HostDiscardsTeamChange(true, 2, 1));
+    CHECK_POLICY(!HostDiscardsTeamChange(true, 1, 1));  // Team 1 is the host's
+    CHECK_POLICY(!HostDiscardsTeamChange(false, 2, 2)); // a guest keeps its own
+    CHECK_POLICY(!HostDiscardsTeamChange(true, 6, 1));  // not a human team
+
+    {
+        InFlightDeltas inFlight;
+        ResourceDelta spend{};
+        spend.scrap = -20;
+        ResourceDelta income{};
+        income.scrap = 5;
+        income.maxScrap = 10;
+        CHECK_POLICY(inFlight.Push(1, spend));
+        CHECK_POLICY(inFlight.Push(2, income));
+        CHECK_POLICY(inFlight.Sum().scrap == -15 && inFlight.Sum().maxScrap == 10);
+        inFlight.Ack(0); // a pool from before either arrived
+        CHECK_POLICY(inFlight.count == 2);
+        inFlight.Ack(1); // the spend is in the pool now
+        CHECK_POLICY(inFlight.count == 1 && inFlight.Sum().scrap == 5);
+        inFlight.Ack(7);
+        CHECK_POLICY(inFlight.count == 0 && inFlight.Sum().IsZero());
+        for (uint32_t i = 0; i < InFlightDeltas::kCapacity; ++i)
+            CHECK_POLICY(inFlight.Push(i + 1, spend));
+        CHECK_POLICY(!inFlight.Push(99, spend));
+    }
+
+    {
+        AckTable acks;
+        acks.Record(0xAAAA, 3);
+        acks.Record(0xBBBB, 1);
+        acks.Record(0xAAAA, 4);
+        acks.Record(0xAAAA, 2); // never moves back
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xAAAA) == 4);
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xBBBB) == 1);
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xCCCC) == 0);
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, 1, 0xBBBB) == 0); // count bounds the search
+        acks.Record(0, 9); // key 0 is never recorded
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0) == 0);
+        acks.Record(0xC1, 1);
+        acks.Record(0xC2, 1);
+        acks.Record(0xC3, 7); // full: evicts the least recently used (0xBBBB)
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xBBBB) == 0);
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xC3) == 7);
+        CHECK_POLICY(AckTable::Find(acks.key, acks.seq, kMaxAcks, 0xAAAA) == 4);
+    }
     return 0;
 }
