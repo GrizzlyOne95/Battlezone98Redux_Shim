@@ -125,6 +125,12 @@ try {
     }
 }
 finally {
+    # Stop-BZRGame can return while the game is still shutting down, and the
+    # DLL stays locked until it exits (and briefly after), so wait first.
+    if ($gamePid -and (Get-Process -Id $gamePid -ErrorAction SilentlyContinue)) {
+        try { Wait-Process -Id $gamePid -Timeout 30 -ErrorAction Stop }
+        catch { Write-Warning "game $gamePid still running after 30 s; forcing it"; Stop-BZRGame -Id $gamePid -Force }
+    }
     foreach ($log in 'BZLogger.txt', 'openshim.log') { $s = Join-Path $GameRoot "logs\$log"; if (Test-Path -LiteralPath $s) { try { Copy-Item -LiteralPath $s -Destination (Join-Path $out $log) -Force } catch { } } }
     foreach ($n in $missionNames) {
         $live = Join-Path $missionRoot $n; $saved = Join-Path $bak $n
@@ -133,7 +139,12 @@ finally {
     if ($createdMissionRoot -and (Test-Path -LiteralPath $missionRoot) -and -not (Get-ChildItem -LiteralPath $missionRoot -Force)) { Remove-Item -LiteralPath $missionRoot -Force }
     foreach ($f in $deployed) {
         try {
-            if ($f.Had) { Copy-Item -LiteralPath $f.Bak -Destination $f.Dst -Force; $ok = (Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash; Write-Host "[luaguards] restored $(Split-Path $f.Dst -Leaf) hashOk=$ok" }
+            if ($f.Had) {
+                for ($try = 1; ; $try++) {
+                    try { Copy-Item -LiteralPath $f.Bak -Destination $f.Dst -Force -ErrorAction Stop; break }
+                    catch { if ($try -ge 20) { throw }; Start-Sleep -Milliseconds 500 }
+                }
+                $ok = (Get-FileHash -LiteralPath $f.Dst).Hash -eq $f.Hash; Write-Host "[luaguards] restored $(Split-Path $f.Dst -Leaf) hashOk=$ok" }
             else { Remove-Item -LiteralPath $f.Dst -Force; Write-Host "[luaguards] removed $(Split-Path $f.Dst -Leaf) (was absent)" }
         } catch { Write-Warning "restore $($f.Dst): $_" }
     }
