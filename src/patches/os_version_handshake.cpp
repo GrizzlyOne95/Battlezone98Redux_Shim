@@ -578,13 +578,16 @@ namespace BZROpenShim
             ConsumePendingCoopGate();
 
             // Host co-op gameplay mask: latched by the first in-mission
-            // MP-gate pass, then sent with the turbo cadence (first, every
-            // 2 s for 30 s after it, and on peer-count change).
+            // MP-gate pass, then sent first, every 2 s for 30 s, every 10 s
+            // after that (a guest that lost the early packets still latches),
+            // and on peer-count change. The broadcast's return value does not
+            // mean "sent" (it reads 0 after a delivered send), so it is not
+            // used as a gate.
             uint32_t coopMask = 0;
             if (isHost && CoopGameplay::HostMaskToSend(coopMask))
             {
-                const bool window = g_CoopGateSent && now - g_CoopGateLastSendTick >= 2000 &&
-                    now - g_CoopGateFirstSendTick < 30000;
+                const ULONGLONG gap = now - g_CoopGateFirstSendTick < 30000 ? 2000 : 10000;
+                const bool window = g_CoopGateSent && now - g_CoopGateLastSendTick >= gap;
                 if (!g_CoopGateSent || window || n != g_CoopGateLastPeerCount)
                 {
                     const uint8_t pkt[8] = {
@@ -593,12 +596,13 @@ namespace BZROpenShim
                         kCoopGateVersion, 0,
                         static_cast<uint8_t>(coopMask), static_cast<uint8_t>(coopMask >> 8),
                         static_cast<uint8_t>(coopMask >> 16), static_cast<uint8_t>(coopMask >> 24) };
-                    if (SafeSend(pkt, sizeof(pkt)) != 0)
+                    SafeSend(pkt, sizeof(pkt));
                     {
                         if (!g_CoopGateSent)
+                        {
                             g_CoopGateFirstSendTick = now;
-                        if (!g_CoopGateSent)
                             LogShimA(LogLevel::Info, kComponent, "host co-op gameplay mask 0x%08X sent", coopMask);
+                        }
                         g_CoopGateSent = true;
                         g_CoopGateLastSendTick = now;
                         g_CoopGateLastPeerCount = n;
@@ -632,7 +636,8 @@ namespace BZROpenShim
                             static_cast<uint8_t>(kTurboTag & 0xFF),
                             static_cast<uint8_t>(kTurboTag >> 8),
                             static_cast<uint8_t>(want), 0 };
-                        if (SafeSend(pkt, sizeof(pkt)) != 0)
+                        // Not gated on the return value (see the mask send above).
+                        SafeSend(pkt, sizeof(pkt));
                         {
                             if (first)
                                 LogShimA(LogLevel::Info, kComponent,

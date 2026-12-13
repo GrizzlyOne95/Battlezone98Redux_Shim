@@ -3510,16 +3510,20 @@ namespace BZROpenShim::Hooks
             g_ScrapResetPending.store(true, std::memory_order_release);
         const bool sp = IsSinglePlayerSession();
         const bool holdSim = CoopGameplay::Sim(g_HoldMode != Policy::kHoldOff, CoopGameplay::RtsHold);
-        const bool holdKey = Policy::HoldAvailable(holdSim, HoldHooksReady(), holdSim);
+        // The hold order itself follows the host in co-op (holdSim); the key
+        // also needs this player's own opt-in.
+        const bool holdOptIn = holdSim && g_HoldMode != Policy::kHoldOff;
+        const bool holdKey = Policy::HoldAvailable(holdOptIn, HoldHooksReady(), holdOptIn);
         g_HoldKeyActive.store(holdKey, std::memory_order_release);
         g_QuickKeyActive.store(Policy::QuickCommandsAvailable(g_QuickEnabled, QuickHooksReady(),
                                                               CoopGameplay::LocalAllowed()),
                                std::memory_order_release);
         // Change-only decision line: the option and the single-player gate.
         static volatile long s_quickState = -1;
-        const long quickState = (g_QuickEnabled ? 1 : 0) | (sp ? 2 : 0);
+        const bool quickAllowed = CoopGameplay::LocalAllowed();
+        const long quickState = (g_QuickEnabled ? 1 : 0) | (quickAllowed ? 2 : 0);
         if (InterlockedExchange(&s_quickState, quickState) != quickState)
-            Log(L"[RTS] quick commands enabled=%d sp=%d\n", g_QuickEnabled ? 1 : 0, sp ? 1 : 0);
+            Log(L"[RTS] quick commands enabled=%d allowed=%d\n", g_QuickEnabled ? 1 : 0, quickAllowed ? 1 : 0);
         const bool personOrders = Policy::PersonOrdersAvailable(g_PersonOrdersEnabled, PersonHooksReady(), sp);
         g_PersonOrdersActive.store(personOrders, std::memory_order_release);
         static volatile long s_personState = -1;
