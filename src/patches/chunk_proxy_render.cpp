@@ -5220,27 +5220,53 @@ namespace BZROpenShim
         static ChunkBridgeSnapshot CaptureChunkBridgeSnapshotImpl(const uint8_t* objectBytes, bool useRootCache)
         {
             ChunkBridgeSnapshot snapshot = {};
-            if (!objectBytes)
+            if (!IsPointerShaped(objectBytes))
                 return snapshot;
 
-            __try
+            // Check readability before touching objectBytes+0xF0 / +0x8C:
+            // shorter objects near a page end can cross into an unmapped page
+            // at +0xF0 and raise a first-chance AV (#1392). The cached owner
+            // span probe covers the common case with no extra VirtualQuery.
+            const bool objectFullSpanOk =
+                IsOwnerSpanReadable(objectBytes, ChunkBridgeProbe::kDirectBridgeReadSpan, useRootCache);
+            const bool directSlotReadable = objectFullSpanOk ||
+                ChunkBridgeProbe::IsCandidateSpanReadable(
+                    objectBytes + ChunkBridgeProbe::kDirectBridgeRootOffset, sizeof(void*));
+            const bool ownerSlotReadable = objectFullSpanOk ||
+                ChunkBridgeProbe::IsCandidateSpanReadable(
+                    objectBytes + ChunkBridgeProbe::kLegacyOwnerOffset, sizeof(void*));
+
+            if (directSlotReadable)
             {
-                snapshot.directBridgeRoot = *reinterpret_cast<void* const*>(objectBytes + 0xF0);
-                if (!IsPointerShaped(snapshot.directBridgeRoot))
-                    snapshot.directBridgeRoot = nullptr;
-                if (snapshot.directBridgeRoot)
+                __try
                 {
-                    snapshot.directProbeOk = TryReadSnapshotOgreLinks(
-                        snapshot.directBridgeRoot, snapshot.directOgreEntity, snapshot.directOgreLight, useRootCache);
+                    snapshot.directBridgeRoot = *reinterpret_cast<void* const*>(objectBytes + 0xF0);
+                    if (!IsPointerShaped(snapshot.directBridgeRoot))
+                        snapshot.directBridgeRoot = nullptr;
+                    if (snapshot.directBridgeRoot)
+                    {
+                        snapshot.directProbeOk = TryReadSnapshotOgreLinks(
+                            snapshot.directBridgeRoot, snapshot.directOgreEntity, snapshot.directOgreLight, useRootCache);
+                    }
+                    else
+                    {
+                        snapshot.directProbeOk = true;
+                    }
                 }
-                else
+                __except (EXCEPTION_EXECUTE_HANDLER)
                 {
-                    snapshot.directProbeOk = true;
+                    snapshot.directProbeOk = false;
                 }
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            else
             {
-                snapshot.directProbeOk = false;
+                snapshot.directProbeOk = true;
+            }
+
+            if (!ownerSlotReadable)
+            {
+                snapshot.ownerProbeOk = true;
+                return snapshot;
             }
 
             __try

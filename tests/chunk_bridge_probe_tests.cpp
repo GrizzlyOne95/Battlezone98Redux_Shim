@@ -5,8 +5,12 @@
 #include <initializer_list>
 
 using BZROpenShim::ChunkBridgeProbe::IsCandidateSpanReadable;
+using BZROpenShim::ChunkBridgeProbe::kDirectBridgeReadSpan;
+using BZROpenShim::ChunkBridgeProbe::kDirectBridgeRootOffset;
+using BZROpenShim::ChunkBridgeProbe::kLegacyOwnerOffset;
 using BZROpenShim::ChunkBridgeProbe::kLegacyOwnerReadSpan;
 using BZROpenShim::ChunkBridgeProbe::kOwnerEntityNameSpan;
+using BZROpenShim::ChunkBridgeProbe::TryReadBridgeRoots;
 using BZROpenShim::ChunkBridgeProbe::TryReadOgreLinks;
 
 namespace
@@ -102,9 +106,62 @@ int main()
         kLegacyOwnerReadSpan));
     CHECK(g_accessViolations == 0);
 
+    // Bridge-root reads (#1392):
+    // 1. Normal object in readable page recovers both directRoot and ownerRoot.
+    uint8_t* const normalOwner = pages + 0x200;
+    void* expectedDirectRoot = pages + 0x400;
+    void* expectedOwnerRoot = pages + 0x500;
+    std::memcpy(pages + kDirectBridgeRootOffset, &expectedDirectRoot, sizeof(void*));
+    std::memcpy(pages + kLegacyOwnerOffset, &normalOwner, sizeof(void*));
+    std::memcpy(normalOwner + kDirectBridgeRootOffset, &expectedOwnerRoot, sizeof(void*));
+    void* directRoot = nullptr;
+    void* ownerRoot = nullptr;
+    TryReadBridgeRoots(pages, directRoot, ownerRoot);
+    CHECK(directRoot == expectedDirectRoot);
+    CHECK(ownerRoot == expectedOwnerRoot);
+    CHECK(g_accessViolations == 0);
+
+    // 2. Short object near page end (0xE8 before unmapped page, matching
+    //    base+0xF0 = unmapped+0x08 in #1392): directRoot is skipped without
+    //    faulting while ownerRoot is still recovered from readable +0x8C.
+    uint8_t* const shortObj = pages + pageSize - 0xE8;
+    std::memcpy(shortObj + kLegacyOwnerOffset, &normalOwner, sizeof(void*));
+    directRoot = reinterpret_cast<void*>(1);
+    ownerRoot = reinterpret_cast<void*>(2);
+    TryReadBridgeRoots(shortObj, directRoot, ownerRoot);
+    CHECK(directRoot == nullptr);
+    CHECK(ownerRoot == expectedOwnerRoot);
+    CHECK(g_accessViolations == 0);
+
+    // 3. Owner near page end whose +0xF0 crosses into the unmapped page:
+    //    ownerRoot is skipped without faulting.
+    std::memcpy(pages + kLegacyOwnerOffset, &shortObj, sizeof(void*));
+    directRoot = nullptr;
+    ownerRoot = reinterpret_cast<void*>(2);
+    TryReadBridgeRoots(pages, directRoot, ownerRoot);
+    CHECK(directRoot == expectedDirectRoot);
+    CHECK(ownerRoot == nullptr);
+    CHECK(g_accessViolations == 0);
+
+    // 4. Null / misaligned / unmapped obj76 raises no AV.
+    const uint8_t* const badObjects[] = {nullptr, pages + 2, pages + pageSize};
+    for (const uint8_t* bad : badObjects)
+    {
+        directRoot = reinterpret_cast<void*>(1);
+        ownerRoot = reinterpret_cast<void*>(2);
+        TryReadBridgeRoots(bad, directRoot, ownerRoot);
+        CHECK(directRoot == nullptr);
+        CHECK(ownerRoot == nullptr);
+    }
+    CHECK(g_accessViolations == 0);
+
     OpenShimTest::Require(VirtualProtect(pages, pageSize, PAGE_READWRITE | PAGE_GUARD,
         &oldProtect) != 0, "guard first page");
     CheckRejected(pages);
+    TryReadBridgeRoots(pages, directRoot, ownerRoot);
+    CHECK(directRoot == nullptr);
+    CHECK(ownerRoot == nullptr);
+    CHECK(g_accessViolations == 0);
     MEMORY_BASIC_INFORMATION region{};
     CHECK(VirtualQuery(pages, &region, sizeof(region)) == sizeof(region));
     CHECK((region.Protect & PAGE_GUARD) != 0);
