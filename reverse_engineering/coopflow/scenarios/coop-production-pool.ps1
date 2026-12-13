@@ -49,6 +49,15 @@ Invoke-CRFlowStep 'pool: host Team 1 reaches the guest' {
     $seen
 }
 
+Invoke-CRFlowStep 'fixture: clear the mission order (priority-1 orders block selection)' {
+    # GameObject::CanCommand (Redux 0x004DBC80, the selection gate) refuses a
+    # unit whose current command has priority != 0; misn03 orders the Montana.
+    [void](Invoke-CRFlow $H "Stop(GetHandle('$Producer'), 0) return true")
+    Start-Sleep -Seconds 2
+    @{ host = (Invoke-CRFlow $H "return { cmd = GetCurrentCommand(GetHandle('$Producer')) }").cmd
+       guest = (Invoke-CRFlow $G "return { cmd = GetCurrentCommand(GetHandle('$Producer')) }").cmd }
+}
+
 Invoke-CRFlowStep 'build: guest pick on the host producer, paid by the pool' {
     $before = Invoke-CRFlow $H 'return { scrap = GetScrap(1) }'
     $sel = Invoke-CRFlow $G "$exu local r = GetHandle('$Producer') x.SelectOne(r) return { found = r ~= nil, alive = IsAlive(r), team = GetTeamNum(r) }"
@@ -57,7 +66,15 @@ Invoke-CRFlowStep 'build: guest pick on the host producer, paid by the pool' {
     $spent = if ($after) { [int]$before.scrap - [int]$after.scrap } else { 0 }
     Add-CRFlowCheck 'host producer started the guest pick' ($null -ne $after) @{ after = $after; guestSelect = $sel }
     Add-CRFlowCheck 'the shared pool paid for it' ($spent -gt 0) @{ before = $before.scrap; after = $after.scrap; spent = $spent }
-    if (-not $after) { throw "the host producer never started the guest pick (guest select: $(ConvertTo-Json $sel -Compress))" }
+    if (-not $after) {
+        # Control: the host selects its own producer (the test pick then builds
+        # locally). Host builds + guest did not = the guest's remote copy fails
+        # the selection gate; neither = the fixture.
+        [void](Invoke-CRFlow $H "$exu x.SelectOne(GetHandle('$Producer')) return true")
+        $ctl = try { Wait-CRFlow $H "return IsBusy(GetHandle('$Producer')) and { scrap = GetScrap(1) }" -TimeoutSeconds 8 } catch { $null }
+        Add-CRFlowCheck 'control: host selecting its own producer starts the pick' ($null -ne $ctl) $ctl
+        throw "the host producer never started the guest pick (guest select: $(ConvertTo-Json $sel -Compress); host control built: $($null -ne $ctl))"
+    }
     Start-Sleep -Seconds 3
     $guest = Invoke-CRFlow $G "return { team1 = GetScrap(1), own = GetScrap($script:GuestTeam) }"
     Add-CRFlowCheck 'guest pool follows the spend' ([int]$guest.team1 -eq [int]$after.scrap -and [int]$guest.own -eq [int]$after.scrap) $guest
