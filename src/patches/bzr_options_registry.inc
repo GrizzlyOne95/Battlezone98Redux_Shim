@@ -782,8 +782,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Paint", "SinglePlayer", "PlayerPaint", nullptr, 0,
       kShimSettingsPlayerPaintValues, kShimSettingsPlayerPaintLabels, 4, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
-      "Paints your own ship in single player at the high Enhanced render quality (DX11); "
-      "other units and network games keep stock paint." },
+      "Paints your own ship at the high Enhanced render quality (DX11); other units keep "
+      "stock paint. Only you see it, so it also works online." },
     // Absent key = off, so defaultIndex 1 selects "0" (Off).
     { "Smart Scavengers", "SinglePlayer", "SmartScavengerPathing",
       kShimSettingsScavengerAltKeys, 1,

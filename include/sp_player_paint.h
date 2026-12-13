@@ -2,7 +2,7 @@
 // Single-player player paint ([SinglePlayer] PlayerPaint, Docs/SP_PLAYER_PAINT.md).
 // Render-only: the local player's own ship gets a per-variant clone of its
 // materials whose en-high passes bind a team mask and set teamPaint. Other
-// units keep stock paint. Off in network games and outside DX11 Enhanced.
+// units keep stock paint. Off outside DX11 Enhanced; also runs in network games.
 
 namespace BZROpenShim::SpPlayerPaint
 {
