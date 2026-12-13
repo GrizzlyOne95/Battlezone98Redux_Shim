@@ -22,8 +22,12 @@ same virtual addresses as GOG. Patch addresses extracted from GOG are valid for 
 
 OpenShim accounts for the timing by waiting on a 256-byte signature block at
 `0x00868300` (`DEFAULT_BZR_SIGNATURE_ADDR`) before it writes anything — see
-`WaitForSignature` in `src/engine/patcher.cpp`. On Steam those bytes only match once
-SteamStub has decrypted `.text`, so the wait doubles as a "game code is live" gate.
+`WaitForSignature` in `src/engine/patcher.cpp`. The signature bytes are read from
+the executable file on disk, so on Steam they are ciphertext: the wait polls until
+live memory *differs* from the file bytes, which is the sign SteamStub has
+decrypted that page. On GOG the file bytes are plaintext and the wait polls for
+equality instead. A timeout is logged and patching proceeds; the settle-retry
+scan behind it backstops pages SteamStub decrypts later.
 
 Related: `ResolveCallTargetWithFallback` in the same file exists because Steam decrypts
 `.text` lazily, so a single read of a call opcode can come back as ciphertext and resolve
