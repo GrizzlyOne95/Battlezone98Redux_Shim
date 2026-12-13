@@ -31,8 +31,11 @@
 #include "os_version_handshake.h"
 #include "os_version_handshake_policy.h"
 
+#include "bzr_hooks.h"
 #include "bzr_options_ui.h"
+#include "coop_map.h"
 #include "env_switch_table.h"
+#include "mp_loading_screen.h"
 #include "hook_engine.h"
 #include "lobby_team_commands.h"
 #include "net_tag_dispatch.h"
@@ -92,6 +95,26 @@ namespace BZROpenShim
             // Companion (EXU) version hash to announce; 0 = none registered.
             std::atomic<uint32_t> g_LocalCompanion{ 0 };
             std::atomic<bool> g_AllCompanion{ false };
+            std::atomic<int> g_PeerCount{ 0 };
+
+            // 'T','B' co-op turbo broadcast (global_turbo.cpp): the host
+            // sends its clamped effective mode (one byte); guests store
+            // the last value from a verified host sender. -1 = none yet.
+            constexpr uint16_t kTurboTag = static_cast<uint16_t>('T') |
+                (static_cast<uint16_t>('B') << 8);
+            std::atomic<int> g_HostTurboMode{ -1 };
+            // Pending 'TB' from the receive thread: sender + mode, verified
+            // and latched by Tick on the game thread (SafeIsPlayerHost is
+            // an engine call; peers must not flip sim state mid-tick).
+            std::atomic<int> g_TurboPendingMode{ -1 };
+            std::atomic<unsigned> g_TurboPendingSender{ 0 };
+            bool g_TurboLocked = false;      // Tick-owned
+            int g_TurboLogged = -1;
+            ULONGLONG g_TurboSessionStart = 0;
+            ULONGLONG g_TurboLastSendTick = 0;
+            int g_TurboLastSent = -1;
+            int g_TurboLatchedMode = -1;     // host: first mode sent this session
+            int g_TurboLastPeerCount = -1;
             uint8_t g_LastSent[kPacketLenWithCompanion] = {};
             bool g_HaveLastSent = false;
 
@@ -322,6 +345,43 @@ namespace BZROpenShim
                 return true;
             }
 
+            // 'TB' handler (Net::Execute thread): queue the mode only.
+            // Verification (host sender) and latching happen in Tick on
+            // the game thread, so no engine call runs here and peers
+            // cannot flip sim state on packet-arrival timing.
+            bool TurboReceiveHandler(unsigned senderId, const unsigned char* buf, unsigned len)
+            {
+                if (len < 4)
+                    return true;
+                const uint16_t id = static_cast<uint16_t>(senderId & 0xFFFF);
+                if (id == 0 || id == SafeLocalId())
+                    return true;
+                const int mode = buf[2];
+                if (mode > 3)
+                    return true;
+                g_TurboPendingSender.store(id, std::memory_order_release);
+                g_TurboPendingMode.store(mode, std::memory_order_release);
+                return true;
+            }
+
+            void ConsumePendingTurbo()
+            {
+                const int mode = g_TurboPendingMode.exchange(-1, std::memory_order_acq_rel);
+                if (mode < 0 || g_TurboLocked)
+                    return;
+                const unsigned sender = g_TurboPendingSender.load(std::memory_order_acquire);
+                if (sender == 0 || !SafeIsPlayerHost(static_cast<uint16_t>(sender & 0xFFFF)))
+                    return;
+                g_HostTurboMode.store(mode, std::memory_order_release);
+                g_TurboLocked = true;
+                if (g_TurboLogged != mode)
+                {
+                    g_TurboLogged = mode;
+                    LogShimA(LogLevel::Info, kComponent,
+                             "host co-op turbo mode=%u (latched)", static_cast<unsigned>(mode));
+                }
+            }
+
             bool DoInstall()
             {
                 // Literal names so patch_registration_tests can check them
@@ -357,6 +417,8 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Warn, kComponent, "Net::Receive handler not registered; version handshake not installed");
                     return false;
                 }
+                if (!NetTagDispatch::RegisterNetTagHandler(kTurboTag, &TurboReceiveHandler))
+                    LogShimA(LogLevel::Warn, kComponent, "co-op turbo ('TB') handler not registered; host turbo broadcast unavailable");
                 g_Installed = true;
                 LogShimA(LogLevel::Info, kComponent, "installed: version \"%s\" hash 0x%08X", version, g_LocalHash);
                 return true;
@@ -383,6 +445,7 @@ namespace BZROpenShim
             if (now < g_NextTick)
                 return;
             g_NextTick = now + kTickIntervalMs;
+            MpLoadingScreen::Tick();
 
             const uint16_t localId = SessionInGame() ? SafeLocalId() : 0;
             uint16_t ids[kMaxPeers] = {};
@@ -390,7 +453,19 @@ namespace BZROpenShim
             if (n < 0)
             {
                 // Not in a network game (or the walk faulted): forget peers.
+                g_PeerCount.store(0, std::memory_order_release);
+                // Turbo state resets only on a real session end, not on a
+                // transient walk fault mid-session.
                 g_Schedule.Tick(-1, now);
+                if (!SessionInGame())
+                {
+                    g_HostTurboMode.store(-1);
+                    g_TurboLocked = false;
+                    g_TurboLastSent = -1;
+                    g_TurboLatchedMode = -1;
+                    g_TurboLastPeerCount = -1;
+                    g_TurboSessionStart = 0;
+                }
                 if (g_WasNetGame)
                 {
                     g_WasNetGame = false;
@@ -409,6 +484,7 @@ namespace BZROpenShim
             if (!g_WasNetGame)
             {
                 g_WasNetGame = true;
+                g_TurboSessionStart = now;
                 bool lift = false;
                 TryGetUserConfigBool("Multiplayer", "LiftGatesWhenAllOpenShim", lift);
                 g_IniLift = lift;
@@ -438,6 +514,46 @@ namespace BZROpenShim
                 g_HaveLastSent = true;
             }
 
+            g_PeerCount.store(n, std::memory_order_release);
+            ConsumePendingTurbo();
+
+            // Host co-op turbo broadcast: the mode is latched at the first
+            // send of the session and never changes after (a mid-mission
+            // ini/EXU flip must not move peers on different sim ticks).
+            // Sent on latch, every 2 s for the first 30 s, and whenever
+            // the peer count changes (late joiners) -- the same latched
+            // value every time. Guests apply it latched too (above).
+            if (isHost && CoopMap::IsCurrentMapCoop())
+            {
+                if (g_TurboLatchedMode < 0)
+                    g_TurboLatchedMode = GetHostCoopTurboModeValue();
+                const int want = g_TurboLatchedMode;
+                if (want >= 0)
+                {
+                    const bool first = g_TurboLastSent < 0;
+                    const bool window = g_TurboSessionStart != 0 &&
+                        now - g_TurboSessionStart < 30000 &&
+                        now - g_TurboLastSendTick >= 2000;
+                    const bool peerChange = n != g_TurboLastPeerCount;
+                    if (first || window || peerChange)
+                    {
+                        const uint8_t pkt[4] = {
+                            static_cast<uint8_t>(kTurboTag & 0xFF),
+                            static_cast<uint8_t>(kTurboTag >> 8),
+                            static_cast<uint8_t>(want), 0 };
+                        if (SafeSend(pkt, sizeof(pkt)) != 0)
+                        {
+                            if (first)
+                                LogShimA(LogLevel::Info, kComponent,
+                                         "host co-op turbo mode=%d (latched)", want);
+                            g_TurboLastSent = want;
+                            g_TurboLastSendTick = now;
+                            g_TurboLastPeerCount = n;
+                        }
+                    }
+                }
+            }
+
             AcquireSRWLockExclusive(&g_Lock);
             g_Table.RetainOnly(ids, static_cast<std::size_t>(n));
             StoreIds(true, ids, static_cast<std::size_t>(n));
@@ -464,6 +580,11 @@ namespace BZROpenShim
             return g_AllMatch.load(std::memory_order_acquire);
         }
 
+        int HostTurboMode()
+        {
+            return g_HostTurboMode.load(std::memory_order_acquire);
+        }
+
         void SetCompanionVersionHash(uint32_t hash)
         {
             const uint32_t previous = g_LocalCompanion.exchange(hash, std::memory_order_acq_rel);
@@ -484,6 +605,11 @@ namespace BZROpenShim
         bool LocalIsSessionHost()
         {
             return g_IsHostSnapshot.load(std::memory_order_acquire);
+        }
+
+        int PeerCount()
+        {
+            return g_PeerCount.load(std::memory_order_acquire);
         }
 
         void SetLocalMatchMods(bool active, int scrapCenti, int damageCenti)

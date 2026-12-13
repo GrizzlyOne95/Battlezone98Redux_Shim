@@ -100,6 +100,7 @@
 #include "lua_api_guards_install.h"
 #include "mp_mission_end_sync_install.h"
 #include "os_version_handshake.h"
+#include "mp_loading_screen.h"
 #include "mp_splinter_sync_install.h"
 #include "mp_host_leave_install.h"
 #include "mp_invite_password_install.h"
@@ -155,6 +156,29 @@ static void RunPatchStage(const char* stage, Fn&& fn)
 
 static unsigned __stdcall PatchThreadProc(void*)
 {
+    // The [BUILD] line names the binary that actually loaded (dev builds
+    // often share the release FileVersion, so Run-BZRModeStress.ps1 pairs
+    // it with a hash of plugins\openshim.dll). It runs here, on the worker,
+    // because GetOpenShimBuildVersionTag queries the version resource --
+    // measured at 2.15 s of the 2026-12-12 co-op session's boot, on the
+    // loader thread between the "runtime loaded" line and this one (#20).
+    {
+        const ULONGLONG tagStart = GetTickCount64();
+        const char* version = BZROpenShim::GetOpenShimBuildVersionTag();
+        const ULONGLONG tagMs = GetTickCount64() - tagStart;
+        char modulePath[MAX_PATH] = {};
+        HMODULE self = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(&PatchThreadProc), &self) && self)
+            GetModuleFileNameA(self, modulePath, MAX_PATH);
+        BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
+                              "[BUILD] OpenShim version=\"%s\" module=%s",
+                              version, modulePath[0] ? modulePath : "<unknown>");
+        if (tagMs > 50)
+            BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
+                                  "[BUILD] version-tag query took %llu ms (worker thread)", tagMs);
+    }
     // Four-client cold starts can parse Modable before RunPatcher finishes.
     // Arm the import-only bootstrap first; no Ogre resource API is called
     // until the game itself initialises a resource group outside loader lock.
@@ -343,6 +367,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // runs the same OpenShim version. Stock peers drop the tag silently.
     // Fail-closed; OPENSHIM_DISABLE_OS_VERSION_HANDSHAKE turns it off.
     PATCH_STAGE(BZROpenShim::OsVersionHandshake::InstallOsVersionHandshakeIfPossible());
+    PATCH_STAGE(BZROpenShim::MpLoadingScreen::InstallMpLoadingScreenIfPossible());
 
     // A thrown Splinter deploys independently on every peer and nothing
     // carries its death. The launcher broadcasts the deploy position and any
@@ -700,21 +725,10 @@ extern "C" BZLOADER_API int32_t BZLOADER_CALL BZPlugin_Load(const BZHostApi* hos
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
                           "OpenShim runtime loaded by BZLoader (game=%u)",
                           host->gameId);
-    // Names the binary that actually loaded: dev builds often share the
-    // release FileVersion, so Run-BZRModeStress.ps1 pairs this line with a
-    // hash of plugins\openshim.dll (CR can ship its own copy).
-    {
-        char modulePath[MAX_PATH] = {};
-        HMODULE self = nullptr;
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCSTR>(&BZPlugin_Load), &self) && self)
-            GetModuleFileNameA(self, modulePath, MAX_PATH);
-        BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin",
-                              "[BUILD] OpenShim version=\"%s\" module=%s",
-                              BZROpenShim::GetOpenShimBuildVersionTag(),
-                              modulePath[0] ? modulePath : "<unknown>");
-    }
+    // The [BUILD] line (version tag + module path) is logged by the patch
+    // worker at its start: the version-resource query measured 2.15 s on
+    // this thread in the 2026-12-12 co-op session (#20), and the loader
+    // thread should not wait on it.
 
     // Create the worker before anything is installed into winmm.dll, but do
     // not let it run yet. The provider tables below hand winmm.dll function

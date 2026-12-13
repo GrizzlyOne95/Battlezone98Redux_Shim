@@ -306,6 +306,44 @@ namespace BZROpenShim
 #endif
         }
 
+        // Walks the frame-pointer chain (bounded, ascending ebp only) and
+        // reports each return address that lands in a loaded module. The
+        // stack scan above cannot tell callers from saved values; the ebp
+        // chain can (coop test 2026-12-12 #15: a survived first-chance AV
+        // in CRT memcpy whose scan-only trace was not symbolisable).
+        void AppendEbpChain(char* buffer, size_t capacity, size_t& offset, const CONTEXT* context)
+        {
+#if defined(_M_IX86)
+            AppendString(buffer, capacity, offset, "  ebp-chain:\r\n");
+            uint32_t ebp = context->Ebp;
+            for (int depth = 0; depth < 16 && ebp != 0; ++depth)
+            {
+                if (IsBadReadPtr(reinterpret_cast<LPCVOID>(static_cast<uintptr_t>(ebp)), sizeof(uint32_t) * 2))
+                    break;
+                const uint32_t* frame = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(ebp));
+                const uint32_t next = frame[0];
+                const uint32_t ret = frame[1];
+                MEMORY_BASIC_INFORMATION info = {};
+                if (VirtualQuery(reinterpret_cast<LPCVOID>(static_cast<uintptr_t>(ret)), &info, sizeof(info)) &&
+                    (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_WRITECOPY)))
+                {
+                    AppendString(buffer, capacity, offset, "    #");
+                    AppendDecimal(buffer, capacity, offset, depth);
+                    AppendString(buffer, capacity, offset, " 0x");
+                    AppendHex(buffer, capacity, offset, ret);
+                    AppendString(buffer, capacity, offset, " ");
+                    AppendModuleOffset(buffer, capacity, offset, ret);
+                    AppendString(buffer, capacity, offset, "\r\n");
+                }
+                if (next <= ebp)
+                    break;
+                ebp = next;
+            }
+#else
+            (void)buffer; (void)capacity; (void)offset; (void)context;
+#endif
+        }
+
         // <logdir>\openshim_crash_YYYYMMDD_HHMMSS, shared by the .dmp and the .log copy.
         size_t BuildCrashStem(char* path, size_t capacity)
         {
@@ -511,6 +549,7 @@ namespace BZROpenShim
             AppendExceptionHeader(buffer, sizeof(buffer), offset, pointers->ExceptionRecord, kind);
             AppendRegisters(buffer, sizeof(buffer), offset, pointers->ContextRecord);
             AppendStackScan(buffer, sizeof(buffer), offset, pointers->ContextRecord);
+            AppendEbpChain(buffer, sizeof(buffer), offset, pointers->ContextRecord);
             WriteToCrashLog(buffer, offset);
             if (!withDump || !g_DumpDirectory[0]) return;
             static char path[MAX_PATH];

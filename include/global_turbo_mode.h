@@ -73,6 +73,15 @@ namespace GlobalTurboMode
         return true;
     }
 
+    // The mode a co-op session may run: the host's mode is broadcast and
+    // every peer applies the same value, so the team-filtered modes (2/3,
+    // decided against each peer's own local player) would diverge between
+    // peers and clamp to AllTeams; Off stays Off.
+    inline Mode ClampForCoop(Mode mode)
+    {
+        return mode == Mode::Off ? Mode::Off : Mode::AllTeams;
+    }
+
     // Modes 2 and 3 decide per unit; 0 and 1 are one state for every unit.
     inline bool IsTeamFiltered(Mode mode)
     {
