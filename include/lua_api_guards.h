@@ -3,9 +3,11 @@
 //
 // Stock Redux hands many script arguments to native code unchecked. Each row
 // below names one Lua function, the arguments that must hold before the stock
-// binding may run, and what the script gets back when they do not. A call whose
-// arguments are fine always reaches the stock binding unchanged, and so does a
-// call stock already rejects itself (wrong type, stale handle).
+// binding may run. A call that breaks one raises a Lua error, as a wrong-type
+// argument does in stock, so the script stops at the bad line instead of the
+// game running on with corrupt state. A call whose arguments are fine always
+// reaches the stock binding unchanged, and so does a call stock already
+// rejects itself (wrong type, stale handle).
 //
 // Free of Windows and engine dependencies so tests/lua_api_guards_tests.cpp can
 // drive it with fakes.
@@ -45,9 +47,6 @@ namespace BZROpenShim
             LocalUser,  // a place (not a handle) needs a local player object to compare with
         };
 
-        // What the script gets when a check fails.
-        enum class Result : uint8_t { Nothing, Nil, Zero, False, True };
-
         // Work around the stock call besides checking arguments.
         enum class Extra : uint8_t
         {
@@ -70,7 +69,6 @@ namespace BZROpenShim
         struct GuardRow
         {
             const char* name;
-            Result onReject;
             ArgCheck checks[2];
             Extra extra;
         };
@@ -90,84 +88,83 @@ namespace BZROpenShim
 #define OPENSHIM_LUA_NO_CHECK { Check::None, 0, 0 }
         constexpr GuardRow kGuards[] = {
             // Team::Get indexes a 16-entry pointer table with no bounds check.
-            { "AddScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "AddMaxScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetMaxScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetMaxScrap", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "AddPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "AddMaxPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetMaxPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetMaxPilot", Result::Zero, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetPlayerHandle", Result::Nil, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetRecyclerHandle", Result::Nil, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetFactoryHandle", Result::Nil, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetArmoryHandle", Result::Nil, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetConstructorHandle", Result::Nil, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetTeamSlot", Result::Nil, { { Check::Below, 1, kTeamSlotCount }, OPENSHIM_LUA_TEAM(2) }, Extra::None },
-            { "Ally", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_TEAM(2) }, Extra::None },
-            { "UnAlly", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_TEAM(2) }, Extra::None },
+            { "AddScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "AddMaxScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetMaxScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetMaxScrap", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "AddPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "AddMaxPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetMaxPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetMaxPilot", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetPlayerHandle", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetRecyclerHandle", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetFactoryHandle", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetArmoryHandle", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetConstructorHandle", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetTeamSlot", { { Check::Below, 1, kTeamSlotCount }, OPENSHIM_LUA_TEAM(2) }, Extra::None },
+            { "Ally", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_TEAM(2) }, Extra::None },
+            { "UnAlly", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_TEAM(2) }, Extra::None },
             // Per-team AI state arrays, indexed the same way; the setters write.
-            { "SetAIControl", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetAIControl", Result::False, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "SetAIP", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetAIControl", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetAIControl", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetAIP", { OPENSHIM_LUA_TEAM(1), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetAIP", { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Looks the team up in the same table. BuildObject does not need this: the
             // object constructor masks its team to 0-15.
-            { "SetTeamNum", Result::Nothing, { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetTeamNum", { OPENSHIM_LUA_TEAM(2), OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Tests bit (slot & 31), so slot 32 passes as slot 0 and reads far past the list.
-            { "GetWeaponClass", Result::Nothing, { { Check::Below, 2, kWeaponSlotCount }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetWeaponClass", { { Check::Below, 2, kWeaponSlotCount }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // These read or write class-specific fields of whatever object they get.
-            { "GetCargo", Result::Nil, { { Check::ClassSig, 1, kSigTug }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "ActivatePortal", Result::Nothing, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "DeactivatePortal", Result::Nothing, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "IsPortalActive", Result::False, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "isPortalActive", Result::False, { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            // A null string reaches a string compare. The results are what stock
-            // answers for a path that does not exist.
-            { "IsIn", Result::False, { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "IsAtEndOfPath", Result::False, { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "IsInsideArea", Result::False, { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetWindingNumber", Result::Zero, { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "CameraPathPath", Result::True, { { Check::String, 1, 0 }, { Check::String, 4, 0 } }, Extra::None },
-            { "SetName", Result::Nothing, { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "Send", Result::False, { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetCargo", { { Check::ClassSig, 1, kSigTug }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "ActivatePortal", { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "DeactivatePortal", { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "IsPortalActive", { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "isPortalActive", { { Check::ClassSig, 1, kSigPortal }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            // A null string reaches a string compare.
+            { "IsIn", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "IsAtEndOfPath", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "IsInsideArea", { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetWindingNumber", { { Check::String, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "CameraPathPath", { { Check::String, 1, 0 }, { Check::String, 4, 0 } }, Extra::None },
+            { "SetName", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "Send", { { Check::String, 2, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Unlike CameraPathDir and CameraPathPath, stock follows a missing path.
-            { "CameraPath", Result::True, { { Check::PathExists, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "CameraPath", { { Check::PathExists, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Given a place, stock compares teams with the local player object.
-            { "GetNearestEnemy", Result::Nil, { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
-            { "GetNearestFriend", Result::Nil, { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetNearestEnemy", { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "GetNearestFriend", { { Check::LocalUser, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Reads 8 name bytes, so a shorter name carries what follows it.
-            { "MakeExplosion", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::PadName },
+            { "MakeExplosion", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::PadName },
             // Writes past the 24-byte AI of a powerup.
-            { "SetIndependence", Result::Nothing, { { Check::NotPowerup, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
+            { "SetIndependence", { { Check::NotPowerup, 1, 0 }, OPENSHIM_LUA_NO_CHECK }, Extra::None },
             // Read-only. IsValid, IsAlive and IsCraft stay stock: scripts use them in
             // DeleteObject to tell a killed object from a removed one.
-            { "GetOdf", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetBase", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetLabel", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetClassLabel", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetClassSig", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetNation", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetPilotClass", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetTeamNum", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetPosition", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetTransform", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetVelocity", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
-            { "GetWhoShotMe", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetOdf", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetBase", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetLabel", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetClassLabel", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetClassSig", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetNation", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetPilotClass", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetTeamNum", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetPosition", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetTransform", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetVelocity", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
+            { "GetWhoShotMe", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::ReadDeleted },
             // A cut name finds no file, and the game goes on as for any missing sound:
             // AudioMessage still returns a message that a script can wait for.
-            { "StartSound", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
-            { "StopSound", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
-            { "AudioMessage", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
-            { "DisplayMessage", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutMessage },
+            { "StartSound", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "StopSound", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "AudioMessage", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutSound },
+            { "DisplayMessage", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::CutMessage },
             // See CockpitTimerOwner.
-            { "StartCockpitTimer", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
-            { "StartCockpitTimerUp", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
-            { "HideCockpitTimer", Result::Nothing, { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerHide },
+            { "StartCockpitTimer", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
+            { "StartCockpitTimerUp", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerStart },
+            { "HideCockpitTimer", { OPENSHIM_LUA_NO_CHECK, OPENSHIM_LUA_NO_CHECK }, Extra::TimerHide },
         };
 #undef OPENSHIM_LUA_TEAM
 #undef OPENSHIM_LUA_NO_CHECK
@@ -215,13 +212,38 @@ namespace BZROpenShim
             return true;
         }
 
-        // The argument number of the first failed check, or 0 when stock may run.
-        inline int FirstBadArgument(const GuardRow& row, void* L, const Engine& engine)
+        // The first failed check, or null when stock may run.
+        inline const ArgCheck* FirstFailedCheck(const GuardRow& row, void* L, const Engine& engine)
         {
             for (const ArgCheck& c : row.checks)
                 if (!Passes(c, L, engine))
-                    return c.arg;
-            return 0;
+                    return &c;
+            return nullptr;
+        }
+
+        // The argument number of the first failed check, or 0 when stock may run.
+        inline int FirstBadArgument(const GuardRow& row, void* L, const Engine& engine)
+        {
+            const ArgCheck* c = FirstFailedCheck(row, L, engine);
+            return c ? c->arg : 0;
+        }
+
+        // No local player object is a game state, not a script bug: the script
+        // gets nil, which is "nothing found". Every other failed check raises.
+        constexpr bool RaisesError(Check check) { return check != Check::LocalUser; }
+
+        // The parenthesised part of "bad argument #N to 'Name' (...)".
+        constexpr const char* RejectReason(const ArgCheck& c)
+        {
+            return c.check == Check::Below    ? (c.limit == kTeamCount       ? "team number must be 0-15"
+                                                 : c.limit == kTeamSlotCount   ? "team slot must be 0-90"
+                                                 : c.limit == kWeaponSlotCount ? "weapon slot must be 0-4"
+                                                                               : "number out of range")
+                 : c.check == Check::String     ? "string expected"
+                 : c.check == Check::PathExists ? "no path of that name"
+                 : c.check == Check::ClassSig   ? (c.limit == kSigTug ? "object is not a tug" : "object is not a portal")
+                 : c.check == Check::NotPowerup ? "object is a powerup"
+                                                : "not usable";
         }
 
         // The stock multiplayer missions use the cockpit timer as a match clock:
@@ -270,10 +292,9 @@ namespace BZROpenShim
 
         // Lua Send writes `type << 5` for every value, but the receiver pushes
         // nothing for a function (6) or a userdata that is neither vector nor
-        // matrix (7, subtype 0), so every later value shifts by one. `false`
-        // has no payload, is legal as a table key, and every stock receiver
-        // reads it.
-        constexpr uint8_t kPackedFalse = 1u << 5;
+        // matrix (7, subtype 0), so every later value shifts by one. A patched
+        // sender raises a Lua error instead; a patched receiver reads such a
+        // value from a stock sender as `false`.
         inline bool IsUnreadablePackedValue(uint8_t tag, std::size_t bytesWritten)
         {
             return bytesWritten == 1 && (tag == (6u << 5) || tag == (7u << 5));
