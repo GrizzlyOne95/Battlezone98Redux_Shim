@@ -963,7 +963,13 @@ namespace BZROpenShim
                     // the cUI_View dtor on an object that may not be one.
                     return nullptr;
                 }
-                g_BzrFn_SetTextureOff(overlay, "blackui.png");
+                // No texture on the overlay root: a textureless view draws
+                // nothing, so the lobby's stock backdrop (the shared Top
+                // Screen background and borders, as on the SP briefing
+                // screen) shows around the centre backdrop panel. The
+                // solid blackui quad this carried before painted the
+                // full-width overlay rect black around the panels
+                // (coop test 2026-12-12, #6).
                 g_BzrFn_AddChild(screen, overlay, static_cast<int>(reinterpret_cast<intptr_t>(first)));
                 *reinterpret_cast<uintptr_t*>(overlay) = reinterpret_cast<uintptr_t>(&g_OverlayVtable[1]);
                 return overlay;
