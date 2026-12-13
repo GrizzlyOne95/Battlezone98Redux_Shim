@@ -86,8 +86,9 @@ namespace BZROpenShim
             // Render queue 0x3C + z: stock Middle_Overlay children sit at 1..6,
             // please_wait at 0xE and overlay messages at 0x10 stay on top.
             constexpr uint8_t kOverlayZ = 8;
-            constexpr uint8_t kBackgroundZ = 1;
-            constexpr uint8_t kContentZ = 2;
+            constexpr uint8_t kBackdropZ = 1;
+            constexpr uint8_t kBackgroundZ = 2;
+            constexpr uint8_t kContentZ = 3;
 
             // 1440x1080 design space, as the stock lobby ctor uses. The overlay
             // reaches kPadX past both sides of the design area so it also
@@ -115,6 +116,10 @@ namespace BZROpenShim
             const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
             constexpr float kBackTextOffset = 28.0f;
             constexpr char kBackgroundTexture[] = "msnbrfus_center.png";
+            // The shared shell backdrop photo (pc\ui\MainScreen), drawn behind the
+            // centre panel across the visible width: it covers the lobby's own
+            // widgets, which otherwise show through the panel art's gaps.
+            constexpr char kBackdropTexture[] = "bckground_1920x1080.png";
             // Campaign INIs are a few KiB; anything far larger is not one.
             constexpr uintmax_t kMaxCampaignIniBytes = 256 * 1024;
             const Shell::ButtonSkin kUpArrowSkin{ "uparroff.png", "uparrclk.png", "uparron.png" };
@@ -178,6 +183,7 @@ namespace BZROpenShim
                 uint8_t* screen = nullptr;
                 void* overlay = nullptr;
                 void* button = nullptr;
+                void* backdrop = nullptr;
                 void* background = nullptr;
                 void* text = nullptr;
                 void* sidebar = nullptr;
@@ -433,6 +439,7 @@ namespace BZROpenShim
                 ViewSetActive(s.text, false);
                 ViewSetActive(s.sidebar, false);
                 ViewSetActive(s.background, false);
+                ViewSetActive(s.backdrop, false);
                 ViewSetActive(s.overlay, false);
             }
 
@@ -678,6 +685,7 @@ namespace BZROpenShim
                 s.swallowEscRelease = false;
                 s.closePending = false;
                 ViewSetActive(s.overlay, true);
+                ShowDecor(s.backdrop, true);
                 ShowDecor(s.background, true);
                 ViewSetActive(s.text, true);
                 ShowDecor(s.title, true);
@@ -963,7 +971,13 @@ namespace BZROpenShim
                     // the cUI_View dtor on an object that may not be one.
                     return nullptr;
                 }
-                g_BzrFn_SetTextureOff(overlay, "blackui.png");
+                // No texture on the overlay root: a textureless view draws
+                // nothing, so the lobby's stock backdrop (the shared Top
+                // Screen background and borders, as on the SP briefing
+                // screen) shows around the centre backdrop panel. The
+                // solid blackui quad this carried before painted the
+                // full-width overlay rect black around the panels
+                // (coop test 2026-12-12, #6).
                 g_BzrFn_AddChild(screen, overlay, static_cast<int>(reinterpret_cast<intptr_t>(first)));
                 *reinterpret_cast<uintptr_t*>(overlay) = reinterpret_cast<uintptr_t>(&g_OverlayVtable[1]);
                 return overlay;
@@ -1003,6 +1017,19 @@ namespace BZROpenShim
                 return r;
             }
 
+            // The visible design width (see BackRect), in overlay space.
+            Shell::Rect BackdropRect()
+            {
+                float margin = 0.0f, width = 0.0f, height = 0.0f;
+                if (Shell::ClientSize(width, height) && height > 0.0f)
+                    margin = (width * 1080.0f / height - 1440.0f) * 0.5f;
+                if (margin < 0.0f)
+                    margin = 0.0f;
+                if (margin > kPadX)
+                    margin = kPadX;
+                return Shell::Rect{ kPadX - margin, 0.0f, 1440.0f + 2.0f * margin, 1080.0f };
+            }
+
             void BuildOnScreen(uint8_t* screen)
             {
                 void* middle = nullptr;
@@ -1032,6 +1059,8 @@ namespace BZROpenShim
                     return;
                 }
                 g_State.overlay = overlay;
+                g_State.backdrop = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Backdrop", BackdropRect(),
+                                                   kBackdropTexture, Shell::kControlFlags);
                 g_State.background = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Background",
                                                      kBackgroundRect, kBackgroundTexture, Shell::kControlFlags);
                 g_State.image = Shell::AddPanel(overlay, overlay, "OpenShimLobbyBrief_Image", kImageRect, nullptr,
@@ -1068,7 +1097,8 @@ namespace BZROpenShim
                                           g_State.back };
                 for (const void* widget : content)
                     SetZ(const_cast<void*>(widget), kContentZ);
-                SetZ(g_State.background, kBackgroundZ); // the backdrop under the rest
+                SetZ(g_State.background, kBackgroundZ); // the centre panel under the rest
+                SetZ(g_State.backdrop, kBackdropZ);     // the shell photo under the panel
                 SetZ(overlay, kOverlayZ); // re-applies every child's z on top
 
                 HideOverlay();
