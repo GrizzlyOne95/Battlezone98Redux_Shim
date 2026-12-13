@@ -1765,8 +1765,8 @@ TerrainPaintLive = 0
 
 ; Ice Depth (Options > OpenShim > Visual Effects). Parallax on the HD paint layers a pack
 ; marks with iceLayers, plus the refracted ground seen through clear ice; rock never
-; marches. A pack with iceLayers draws no paint parallax while this is off or in
-; multiplayer. DX11 Enhanced only; visual only. Accepted: integer flag 0/1. Default: 1.
+; marches. A pack with iceLayers draws no paint parallax while this is off. Visual
+; only, so it also runs in multiplayer. DX11 Enhanced only. Accepted: integer flag 0/1. Default: 1.
 ; Restart required. Env: OPENSHIM_TERRAIN_ICE_PARALLAX, when set, wins over this key.
 TerrainIceParallax = 1
 
@@ -3549,7 +3549,8 @@ GroupStrip = 1
 ;     overwritten; Options > Controls edits them while this is on, and its
 ;     Reset rebuilds both. Delete them to regenerate. L toggles headlights.
 ; Local UI/input only; orders use the stock commands, so it works in single
-; player, multiplayer and co-op.
+; player, multiplayer and co-op. Auto-grouping new units saves keypresses a stock
+; player must make, so it runs in single player only (as AutoGroupNewUnits does).
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "BZ2 Control Scheme".

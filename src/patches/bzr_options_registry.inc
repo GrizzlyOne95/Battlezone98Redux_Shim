@@ -525,7 +525,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Parallax depth on HD terrain ice layers only, with the ground seen through clear ice. Needs HD Terrain "
-      "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only. Single player only. Restart required." },
+      "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only, so it also runs online. Restart required." },
     { "Terrain Self-Shadow", "Terrain", "TerrainPaintSelfShadow", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -911,7 +911,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "4 Satellite, 5/` Navs; Offense/Defense/Utility/Constructor decoupled into F1-F10 "
       "(toggle add, Ctrl+F1-F10 move/split); BZ2 unit order slots; BZ2 keys from "
       "input_bz2.map (C deploy, K link, LeftShift multi-select), L headlights. "
-      "Works in multiplayer and co-op. Switch back to Off at any time." },
+      "Works in multiplayer and co-op; new units are auto-grouped in single player only. "
+      "Switch back to Off at any time." },
     // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
     { "Command Pings", "Gameplay", "RtsCommandPings", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,

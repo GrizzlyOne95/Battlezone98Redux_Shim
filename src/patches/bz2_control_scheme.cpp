@@ -1724,8 +1724,20 @@ namespace BZROpenShim::Hooks
 
         TickBz2NativeKeys();
 
+        // Auto-grouping saves its user keypresses a stock peer must make, so
+        // like [Gameplay] AutoGroupNewUnits it is single player only. The rest
+        // of the scheme (key map, group arrays, order menu) is a layout and
+        // stays on online.
+        const bool singlePlayer = IsSinglePlayerSession();
+        static int s_autoGroupLogged = -1;
+        if (s_autoGroupLogged != (singlePlayer ? 1 : 0))
+        {
+            s_autoGroupLogged = singlePlayer ? 1 : 0;
+            Log(singlePlayer ? L"[BZ2CTRL] auto-group on (single player)\n"
+                             : L"[BZ2CTRL] auto-group off: network game\n");
+        }
         const ULONGLONG now = GetTickCount64();
-        if (now - g_LastAutoGroupTick >= kAutoGroupPeriodMs)
+        if (singlePlayer && now - g_LastAutoGroupTick >= kAutoGroupPeriodMs)
         {
             g_LastAutoGroupTick = now;
             RunAutoGroupScan();
