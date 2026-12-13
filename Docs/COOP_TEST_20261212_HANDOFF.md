@@ -113,9 +113,10 @@ redoes them.
 
 ## Already handled (don't redo)
 - #1 DX11 setting ignored on Steam: OpenShim #1361 merged (updater installs `early_addresses.ini`).
-- #5 Player Lives "Infinite" overflow: label becomes "Inf" (branch `fix/lives-inf-label`).
-- #9 Team strip through the PDA: CR #755.
-- #10 Eagle's Nest vehicle shows ",": CR #753 (16 MP vxt files in the four-field form).
+- #5 Player Lives "Infinite" overflow: label becomes "Inf": OpenShim #1363 merged.
+- #9 Team strip through the PDA: CR #755 merged.
+- #10 Eagle's Nest vehicle shows ",": CR #753 merged (16 MP vxt files in the four-field form).
 - #12 Co-op difficulty follows the host: confirmed by design (`misn03cr.lua:1569`).
-- #16 Eagle's Nest evac wing attacks the launch pad: CR #754 (held for a play-test).
+- #16 Eagle's Nest evac wing attacks the launch pad: CR #754 merged (evac wing does Goto "base"). Not play-tested.
 - #19 Fighters attacking each other at the Eagle's Nest start: parked; the BZN and script check out.
+- #22 Eagle's Nest APC arrives after the evacuation starts: CR #756 merged (evac waits for the wave-4 APC to die, cap 650 s). Not play-tested.
