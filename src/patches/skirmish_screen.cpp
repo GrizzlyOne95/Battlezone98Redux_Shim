@@ -241,10 +241,15 @@ namespace BZROpenShim
             };
             std::vector<MapChoice> g_Maps;
 
-            std::string LowerAscii(std::string s)
+            void LowerAsciiInPlace(std::string& s)
             {
                 for (char& ch : s)
                     ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+
+            std::string LowerAscii(std::string s)
+            {
+                LowerAsciiInPlace(s);
                 return s;
             }
 
@@ -274,12 +279,22 @@ namespace BZROpenShim
 
             bool ReadSmallFile(const std::filesystem::path& path, std::string& out, size_t cap)
             {
-                std::ifstream in(path, std::ios::binary);
+                std::ifstream in(path, std::ios::binary | std::ios::ate);
                 if (!in)
                     return false;
-                out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-                if (out.size() > cap)
-                    out.resize(cap);
+                const std::streamoff endPos = in.tellg();
+                if (endPos < 0)
+                    return false;
+                const size_t toRead = std::min<size_t>(static_cast<size_t>(endPos), cap);
+                out.resize(toRead);
+                if (toRead == 0)
+                    return true;
+                in.seekg(0, std::ios::beg);
+                in.read(out.data(), static_cast<std::streamsize>(toRead));
+                const std::streamsize got = in.gcount();
+                if (got < 0)
+                    return false;
+                out.resize(static_cast<size_t>(got));
                 return true;
             }
 
@@ -289,6 +304,7 @@ namespace BZROpenShim
             void AddWorkshopMapsIn(const std::filesystem::path& folder, std::set<std::string>& seen)
             {
                 std::error_code ec;
+                std::string iniText, bznText;
                 for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
                 {
                     const std::filesystem::path& ini = it->path();
@@ -298,11 +314,8 @@ namespace BZROpenShim
                     // Queued names and VFS records hold 16 bytes: "<stem>.lua" + NUL.
                     if (stem.empty() || stem.size() > 11 || seen.count(stem))
                         continue;
-                    const std::filesystem::path bzn = folder / (stem + ".bzn");
-                    if (!std::filesystem::is_regular_file(bzn, ec))
-                        continue;
-                    std::string iniText, bznText;
-                    if (!ReadSmallFile(ini, iniText, 64 * 1024) || !ReadSmallFile(bzn, bznText, 8u * 1024 * 1024))
+                    // Filter on the small .ini before touching the .bzn.
+                    if (!ReadSmallFile(ini, iniText, 64 * 1024))
                         continue;
                     if (_stricmp(IniField(iniText, "mapType").c_str(), "mod") == 0)
                         continue;
@@ -311,21 +324,24 @@ namespace BZROpenShim
                     const std::string tags = LowerAscii(IniField(iniText, "customtags"));
                     if (tags.find("coop") != std::string::npos || tags.find("co-op") != std::string::npos)
                         continue;
+                    const std::filesystem::path bzn = folder / (stem + ".bzn");
+                    if (!ReadSmallFile(bzn, bznText, 8u * 1024 * 1024))
+                        continue;
                     if (bznText.find("MultSTMission") == std::string::npos)
                         continue;
                     // Object ODF names are plain text in the bzn. Skirmish needs
                     // two pspwn_1 spawn points (checked again at load) and a
                     // geyser for each Recycler; custom geyser/scrap ODFs usually
                     // carry the word in their name or label.
-                    const std::string lowerBzn = LowerAscii(bznText);
-                    const auto has = [&](const char* token) { return lowerBzn.find(token) != std::string::npos; };
+                    LowerAsciiInPlace(bznText);
+                    const auto has = [&](const char* token) { return bznText.find(token) != std::string::npos; };
                     // A spawn point's ODF name stands alone; its label starts with
                     // the same text but goes on (binary: "pspwn_18_spawnpnt").
                     unsigned spawns = 0;
-                    for (size_t at = lowerBzn.find("pspwn_1"); at != std::string::npos;
-                         at = lowerBzn.find("pspwn_1", at + 7))
+                    for (size_t at = bznText.find("pspwn_1"); at != std::string::npos;
+                         at = bznText.find("pspwn_1", at + 7))
                     {
-                        const char next = at + 7 < lowerBzn.size() ? lowerBzn[at + 7] : '\0';
+                        const char next = at + 7 < bznText.size() ? bznText[at + 7] : '\0';
                         if (!std::isalnum(static_cast<unsigned char>(next)) && next != '_')
                             ++spawns;
                     }
