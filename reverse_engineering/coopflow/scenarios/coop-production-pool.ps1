@@ -93,5 +93,15 @@ Invoke-CRFlowStep 'delta: guest own-team change reaches the host; a Team 1 chang
     $host1 = [int](Invoke-CRFlow $H 'return { s = GetScrap(1) }').s
     $guest1 = [int](Invoke-CRFlow $G 'return { s = GetScrap(1) }').s
     Add-CRFlowCheck 'guest Team 1 change is not forwarded, and the host pool overwrites it' ($host1 -eq $base + 5 -and $guest1 -eq $host1) @{ host = $host1; guest = $guest1 }
-    @{ base = $base; host = $host1; guest = $guest1 }
+    # A guest-team change that runs on every peer (mission Lua, a silo built
+    # on every machine) must count once: the guest's delta carries it and the
+    # host drops its own copy.
+    [void](Invoke-CRFlow $H "AddScrap($script:GuestTeam, 10) return true")
+    [void](Invoke-CRFlow $G "AddScrap($script:GuestTeam, 10) return true")
+    Start-Sleep -Seconds 4
+    $host2 = [int](Invoke-CRFlow $H 'return { s = GetScrap(1) }').s
+    $guest2 = [int](Invoke-CRFlow $G 'return { s = GetScrap(1) }').s
+    Add-CRFlowCheck 'a guest-team change run on both peers counts once' ($host2 -eq $host1 + 10 -and $guest2 -eq $host2) @{ before = $host1; host = $host2; guest = $guest2 }
+    if ($host2 -ne $host1 + 10) { throw "guest-team change on both peers moved the pool by $($host2 - $host1), not 10" }
+    @{ base = $base; host = $host1; guest = $guest1; bothPeers = $host2 }
 }

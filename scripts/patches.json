@@ -8435,20 +8435,20 @@
     {
       "name": "ProducerCanCommandSlot",
       "address": "0x008860FC",
-      "expected": "80 BC 4D 00",
-      "identity": "ProducerVtable 0x008860C4 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. Bytes read from the shipped GOG image 2026-12-13."
+      "expected": "80 BC 4D 00 80 C5 5A 00",
+      "identity": "ProducerVtable 0x008860C4 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. The guard also covers slot 15 (0x005AC580). Bytes read from the shipped GOG image 2026-12-13."
     },
     {
       "name": "RecyclerCanCommandSlot",
       "address": "0x0088648C",
-      "expected": "80 BC 4D 00",
-      "identity": "RecyclerVtable 0x00886454 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. Bytes read from the shipped GOG image 2026-12-13."
+      "expected": "80 BC 4D 00 50 2E 5B 00",
+      "identity": "RecyclerVtable 0x00886454 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. The guard also covers slot 15 (0x005B2E50). Bytes read from the shipped GOG image 2026-12-13."
     },
     {
       "name": "FactoryCanCommandSlot",
       "address": "0x008793C0",
-      "expected": "80 BC 4D 00",
-      "identity": "FactoryVtable 0x00879388 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. Bytes read from the shipped GOG image 2026-12-13."
+      "expected": "80 BC 4D 00 80 C5 5A 00",
+      "identity": "FactoryVtable 0x00879388 slot 14 (+0x38), CanCommand 0x004DBC80 (shared with every Craft, so the function itself is never patched; see TurretCraftCanCommandSlot for its tests). On a guest the host producer is a remote copy whose current command record is never refreshed (live 2026-12-13: host GetCurrentCommand 0 after Stop, guest copy still 3), so stock refuses it and SelectOne/BroadcastMode skip it. Co-op production sharing writes its wrapper here while sharing is active: stock first, then an allied human-team remote producer copy that is not dead is accepted. The guard also covers slot 15 (0x005AC580). Bytes read from the shipped GOG image 2026-12-13."
     },
     {
       "name": "RocketTankProcessVtable",

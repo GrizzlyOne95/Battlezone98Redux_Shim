@@ -6,6 +6,7 @@
 #include "net_tag_dispatch.h"
 #include "shim_log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -303,14 +304,7 @@ namespace BZROpenShim
 
         // A guest's change to its own team, waiting for the next tick to go
         // to the host (Policy::ShouldForwardGuestChange).
-        struct PendingDelta
-        {
-            int32_t scrap = 0;
-            int32_t maxScrap = 0;
-            int32_t pilots = 0;
-            int32_t maxPilots = 0;
-        };
-        PendingDelta g_PendingDelta;
+        Policy::ResourceDelta g_PendingDelta;
 
         bool IsNetworkHost();
         int LocalPlayerTeamNumber();
@@ -347,6 +341,18 @@ namespace BZROpenShim
             {
                 DisableForMirrorFailure();
                 original(team, amount);
+                return;
+            }
+            if (Policy::HostDiscardsTeamChange(IsNetworkHost(), teamNumber, LocalPlayerTeamNumber()))
+            {
+                // That guest's delta carries this change; run stock on the
+                // copy, then put the copy back to the pool.
+                {
+                    ResourceMutationScope scope;
+                    original(team, amount);
+                }
+                if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
+                    DisableForMirrorFailure();
                 return;
             }
             const uint32_t caller = teams.pointers[teamNumber - 1];
@@ -422,8 +428,13 @@ namespace BZROpenShim
         bool g_NetResolved = false;
         bool g_NetHandlerRegistered = false;
         bool g_NetFailureLogged = false;
-        TeamResources g_LastPoolSent{};
+        uint8_t g_LastPoolPacket[Policy::kNetPoolLen] = {};
         bool g_PoolSentOnce = false;
+        Policy::AckTable g_Acks;            // host: last delta applied per guest key
+        Policy::InFlightDeltas g_InFlight;  // guest: sent, not yet in a pool
+        uint32_t g_GuestKey = 0;
+        uint32_t g_DeltaSeq = 0;
+        int g_LastLocalTeam = 0;
         ULONGLONG g_NextPoolHeartbeat = 0;
         constexpr ULONGLONG kPoolHeartbeatMs = 2000;
         LONG g_NetLogBudget = 40;
@@ -501,9 +512,11 @@ namespace BZROpenShim
             uint32_t teamNumber = 0;
             if (!g_UserObjectGlobal ||
                 !HookEngine::ReadMemory(g_UserObjectGlobal, &localObject, sizeof(localObject)) ||
-                !ReadTeamField(localObject, kGameObjectTeamNumberOffset, teamNumber))
-                return 0;
-            return static_cast<int>(teamNumber);
+                !ReadTeamField(localObject, kGameObjectTeamNumberOffset, teamNumber) ||
+                !Policy::IsHumanTeam(static_cast<int>(teamNumber)))
+                return g_LastLocalTeam; // no user object while respawning: keep the last team
+            g_LastLocalTeam = static_cast<int>(teamNumber);
+            return g_LastLocalTeam;
         }
 
         bool NetSend(const uint8_t* packet, unsigned len)
@@ -595,6 +608,29 @@ namespace BZROpenShim
             HumanTeams teams{};
             TeamResources pool{};
             std::memcpy(&pool, buf + Policy::kNetHeaderLen, sizeof(pool));
+            uint32_t ackCount = 0;
+            uint32_t ackKeys[Policy::kMaxAcks] = {};
+            uint32_t ackSeqs[Policy::kMaxAcks] = {};
+            const uint8_t* acks = buf + Policy::kNetHeaderLen + sizeof(pool);
+            std::memcpy(&ackCount, acks, sizeof(ackCount));
+            for (unsigned i = 0; i < Policy::kMaxAcks; ++i)
+            {
+                std::memcpy(&ackKeys[i], acks + 4 + i * 8, 4);
+                std::memcpy(&ackSeqs[i], acks + 8 + i * 8, 4);
+            }
+            // Our deltas the host has not applied yet stay on top of its pool,
+            // so a pool sent before our spend arrived cannot refund it.
+            g_InFlight.Ack(Policy::AckTable::Find(ackKeys, ackSeqs, ackCount, g_GuestKey));
+            Policy::ResourceDelta mine = g_InFlight.Sum();
+            mine.Add(g_PendingDelta);
+            if (!mine.IsZero())
+            {
+                const int64_t scrap = static_cast<int64_t>(static_cast<int32_t>(pool.encodedScrap ^ kScrapXor)) + mine.scrap;
+                pool.encodedScrap = static_cast<uint32_t>(scrap < 0 ? 0 : static_cast<int32_t>(scrap)) ^ kScrapXor;
+                pool.maxScrap += mine.maxScrap;
+                pool.pilots = (std::max)(0, pool.pilots + mine.pilots);
+                pool.maxPilots += mine.maxPilots;
+            }
             if (!ReadHumanTeams(teams) || !WriteTeamResources(teams.pointers[0], pool) ||
                 !MirrorResourcesFromTeam(teams, 1))
                 DisableForMirrorFailure();
@@ -632,14 +668,25 @@ namespace BZROpenShim
                 }
             }
             MirrorAfterMutation(teams, 1);
+            uint32_t guestKey = 0;
+            uint32_t seq = 0;
+            std::memcpy(&guestKey, buf + Policy::kNetHeaderLen + sizeof(delta), sizeof(guestKey));
+            std::memcpy(&seq, buf + Policy::kNetHeaderLen + sizeof(delta) + 4, sizeof(seq));
+            g_Acks.Record(guestKey, seq);
             LogNet(L"[COOPPROD] player %u pool change: scrap %+d max %+d pilots %+d max %+d\n",
                    senderId & 0xFFFF, delta[0], delta[1], delta[2], delta[3]);
         }
 
         bool NetReceive(unsigned senderId, const unsigned char* buf, unsigned len)
         {
+            // Our tag: a short or other-version message is dropped, never
+            // passed on to the stock dispatcher.
             if (len < Policy::kNetHeaderLen || buf[2] != Policy::kNetVersion)
-                return false;
+            {
+                LogNet(L"[COOPPROD] dropped a 'CP' message from player %u: version %u, length %u (ours: %u)\n",
+                       senderId & 0xFFFF, len >= 3 ? buf[2] : 0u, len, static_cast<unsigned>(Policy::kNetVersion));
+                return true;
+            }
             const uint8_t kind = buf[3];
             const unsigned expected = Policy::NetMessageLength(kind);
             if (!expected || len < expected)
@@ -830,40 +877,65 @@ namespace BZROpenShim
                 TeamResources pool{};
                 if (!ReadTeamResources(teams.pointers[0], pool))
                     return;
-                const ULONGLONG now = GetTickCount64();
-                if (g_PoolSentOnce && now < g_NextPoolHeartbeat &&
-                    std::memcmp(&pool, &g_LastPoolSent, sizeof(pool)) == 0)
-                    return;
                 uint8_t packet[Policy::kNetPoolLen] = {};
                 WriteHeader(packet, Policy::kNetPool);
-                std::memcpy(packet + Policy::kNetHeaderLen, &pool, sizeof(pool));
+                uint8_t* body = packet + Policy::kNetHeaderLen;
+                std::memcpy(body, &pool, sizeof(pool));
+                const uint32_t ackCount = Policy::kMaxAcks;
+                std::memcpy(body + sizeof(pool), &ackCount, sizeof(ackCount));
+                for (unsigned i = 0; i < Policy::kMaxAcks; ++i)
+                {
+                    std::memcpy(body + sizeof(pool) + 4 + i * 8, &g_Acks.key[i], 4);
+                    std::memcpy(body + sizeof(pool) + 8 + i * 8, &g_Acks.seq[i], 4);
+                }
+                // On a change to the pool or an ack, else every 2 s.
+                const ULONGLONG now = GetTickCount64();
+                if (g_PoolSentOnce && now < g_NextPoolHeartbeat &&
+                    std::memcmp(packet, g_LastPoolPacket, sizeof(packet)) == 0)
+                    return;
                 if (NetSend(packet, sizeof(packet)))
                 {
-                    g_LastPoolSent = pool;
+                    std::memcpy(g_LastPoolPacket, packet, sizeof(packet));
                     g_PoolSentOnce = true;
                     g_NextPoolHeartbeat = now + kPoolHeartbeatMs;
                 }
                 return;
             }
 
-            const PendingDelta pending = g_PendingDelta;
-            if (!pending.scrap && !pending.maxScrap && !pending.pilots && !pending.maxPilots)
-                return;
+            const Policy::ResourceDelta pending = g_PendingDelta;
+            if (pending.IsZero() || g_InFlight.count == Policy::InFlightDeltas::kCapacity)
+                return; // nothing to send, or wait for the host to catch up
+            if (!g_GuestKey)
+            {
+                // Names this guest in the host's acks; no net id is needed.
+                g_GuestKey = static_cast<uint32_t>(GetTickCount64()) ^ (GetCurrentProcessId() * 2654435761u);
+                if (!g_GuestKey)
+                    g_GuestKey = 1;
+            }
+            const uint32_t seq = g_DeltaSeq + 1;
             uint8_t packet[Policy::kNetDeltaLen] = {};
             WriteHeader(packet, Policy::kNetDelta);
             const int32_t values[4] = { pending.scrap, pending.maxScrap, pending.pilots, pending.maxPilots };
             std::memcpy(packet + Policy::kNetHeaderLen, values, sizeof(values));
+            std::memcpy(packet + Policy::kNetHeaderLen + sizeof(values), &g_GuestKey, 4);
+            std::memcpy(packet + Policy::kNetHeaderLen + sizeof(values) + 4, &seq, 4);
             if (NetSend(packet, sizeof(packet)))
             {
-                g_PendingDelta = PendingDelta{};
-                LogNet(L"[COOPPROD] sent own-team change to host: scrap %+d max %+d pilots %+d max %+d\n",
-                       values[0], values[1], values[2], values[3]);
+                g_DeltaSeq = seq;
+                g_InFlight.Push(seq, pending);
+                g_PendingDelta = Policy::ResourceDelta{};
+                LogNet(L"[COOPPROD] sent own-team change %u to host: scrap %+d max %+d pilots %+d max %+d\n",
+                       seq, values[0], values[1], values[2], values[3]);
             }
         }
 
         void ResetNetworkSync()
         {
-            g_PendingDelta = PendingDelta{};
+            g_PendingDelta = Policy::ResourceDelta{};
+            g_InFlight = Policy::InFlightDeltas{};
+            g_Acks = Policy::AckTable{};
+            g_DeltaSeq = 0;
+            g_GuestKey = 0; // a fresh key, so a host's acks from before cannot match
             g_PoolSentOnce = false;
             g_NextPoolHeartbeat = 0;
         }
