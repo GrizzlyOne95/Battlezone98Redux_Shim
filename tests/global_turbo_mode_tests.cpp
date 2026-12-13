@@ -234,6 +234,18 @@ namespace
         CHECK(!EngineTurbo(1.0f, nan, off));
     }
 
+    void TestCoopClamp()
+    {
+        CHECK(ClampForCoop(Mode::Off) == Mode::Off);
+        CHECK(ClampForCoop(Mode::AllTeams) == Mode::AllTeams);
+        // Team-filtered modes are local-view decisions; in a broadcast
+        // co-op session they widen to every team so peers stay in step.
+        CHECK(ClampForCoop(Mode::EnemyTeams) == Mode::AllTeams);
+        CHECK(ClampForCoop(Mode::MyTeam) == Mode::AllTeams);
+        CHECK(!IsTeamFiltered(ClampForCoop(Mode::EnemyTeams)));
+        CHECK(!IsTeamFiltered(ClampForCoop(Mode::MyTeam)));
+    }
+
     void TestNames()
     {
         CHECK(std::strcmp(Name(Mode::Off), "off") == 0);
@@ -261,6 +273,7 @@ int main()
     TestNeedsPerUnit();
     TestChooseLayout();
     TestThresholdBits();
+    TestCoopClamp();
     TestNames();
     if (OpenShimTest::FailureCount() == 0)
         std::printf("global_turbo_mode_tests: all passed\n");
