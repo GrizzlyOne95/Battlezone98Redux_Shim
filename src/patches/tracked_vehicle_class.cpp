@@ -2688,7 +2688,7 @@ namespace BZROpenShim
         if (!g_BuildClassDetour.trampoline &&
             !InstallInlineDetour32(g_BuildClassDetour, buildClass,
                                    reinterpret_cast<void*>(&HoverBuildClassHook),
-                                   kDetourLength, kDetourPrologue, sizeof(kDetourPrologue)))
+                                   kDetourLength, kDetourPrologue, sizeof(kDetourPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalBuildClass)))
         {
             LogInstallFailure("HoverCraftClass::BuildClass detour failed");
             return;
@@ -2698,7 +2698,7 @@ namespace BZROpenShim
         if (!g_BuildDetour.trampoline &&
             !InstallInlineDetour32(g_BuildDetour, build,
                                    reinterpret_cast<void*>(&HoverBuildHook),
-                                   kDetourLength, kDetourPrologue, sizeof(kDetourPrologue)))
+                                   kDetourLength, kDetourPrologue, sizeof(kDetourPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalBuild)))
         {
             LogInstallFailure("HoverCraftClass::Build detour failed");
             return;

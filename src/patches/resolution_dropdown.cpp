@@ -639,12 +639,11 @@ namespace BZROpenShim
         uint8_t expected[kDetourLen] = {};
         std::memcpy(expected, reinterpret_cast<const void*>(static_cast<uintptr_t>(g_CtorAddr)), kDetourLen);
         if (!InstallInlineDetour32(g_Detour, g_CtorAddr, reinterpret_cast<void*>(CtorHook), kDetourLen, expected,
-                                   kDetourLen))
+                                   kDetourLen, PublishTrampolineSlot(g_OriginalCtor)))
         {
             LogShimA(LogLevel::Warn, kComponent, "[ResDrop] stands down: could not detour the screen ctor");
             return;
         }
-        g_OriginalCtor = reinterpret_cast<FnCtor>(g_Detour.trampoline);
         if (!g_OriginalCtor)
             return;
         g_Installed = true;

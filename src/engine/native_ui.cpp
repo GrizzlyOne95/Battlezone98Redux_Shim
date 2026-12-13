@@ -1401,7 +1401,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(MainScreenDtorHook),
                                        kMainScreenDetourLen,
                                        expectedDtor,
-                                       sizeof(expectedDtor)))
+                                       sizeof(expectedDtor), BZROpenShim::PublishTrampolineSlot(g_MainScreenDtorOriginal)))
             {
                 if (!g_MainScreenDtorMismatchLogged)
                 {
@@ -1459,15 +1459,14 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(MainScreenCtorHook),
                                        kMainScreenDetourLen,
                                        expectedCtor,
-                                       sizeof(expectedCtor)))
+                                       sizeof(expectedCtor),
+                                       PublishTrampolineSlot(g_MainScreenCtorOriginal)))
             {
                 LogShimA(LogLevel::Warn,
                          "native_ui_probe",
                          "Failed installing MainScreen constructor hook; probe disabled");
                 return;
             }
-            g_MainScreenCtorOriginal =
-                reinterpret_cast<FnMainScreenCtor>(g_MainScreenCtorDetour.trampoline);
             g_MainScreenHooksInstalled =
                 g_MainScreenCtorOriginal != nullptr && g_MainScreenDtorOriginal != nullptr;
             if (g_MainScreenHooksInstalled)

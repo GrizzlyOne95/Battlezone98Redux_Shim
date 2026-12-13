@@ -1406,7 +1406,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(AttackTaskDoStateTuningHook),
                                        kAttackTaskDoStateDetourLen,
                                        kExpectedAttackTaskDoStateBytes,
-                                       sizeof(kExpectedAttackTaskDoStateBytes)))
+                                       sizeof(kExpectedAttackTaskDoStateBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_AttackTaskDoState)))
             {
                 Log(L"[AIKITE] Failed installing AttackTask::DoState hook at 0x%08X\n",
                     static_cast<uint32_t>(g_AttackTaskDoStateEntryAddr));
@@ -2127,7 +2127,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(RecycleTaskDoGotoScrapHook),
                                        kRecycleTaskDoGotoScrapDetourLen,
                                        kExpectedBytes,
-                                       sizeof(kExpectedBytes)))
+                                       sizeof(kExpectedBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_RecycleTaskDoGotoScrap)))
             {
                 Log(L"[SCAVPATH] Failed installing RecycleTask::DoGotoScrap retarget hook at 0x%08X\n",
                     static_cast<uint32_t>(g_RecycleTaskDoGotoScrapAddr));
@@ -3100,7 +3100,7 @@ namespace BZROpenShim
                                                 reinterpret_cast<void*>(CalcRangeCraftHook),
                                                 kCalcRangeCraftDetourLen,
                                                 kExpectedCalcRangeCraftBytes,
-                                                sizeof(kExpectedCalcRangeCraftBytes)))
+                                                sizeof(kExpectedCalcRangeCraftBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_CalcRangeCraft)))
                 {
                     Log(L"[AIODF] Failed installing CalcRange(Craft) hook at 0x%08X\n",
                         static_cast<uint32_t>(calcRangeCraftEntryAddr));

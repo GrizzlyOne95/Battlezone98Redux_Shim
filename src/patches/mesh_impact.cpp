@@ -564,13 +564,13 @@ namespace BZROpenShim::MeshImpact
             if (!g_original)
             {
                 if (!InstallInlineDetour32(g_collisionDetour, g_collisionAddr, reinterpret_cast<void*>(&CollisionHook),
-                                           sizeof(kCollisionExpected), kCollisionExpected, sizeof(kCollisionExpected)))
+                                           sizeof(kCollisionExpected), kCollisionExpected, sizeof(kCollisionExpected), BZROpenShim::PublishTrampolineSlot(g_original)))
                     return false;
                 g_original = reinterpret_cast<CollisionFn>(g_collisionDetour.trampoline);
             }
             if (g_visualRequested && !g_effectResume &&
                 InstallInlineDetour32(g_effectDetour, g_effectAddr, reinterpret_cast<void*>(&EffectThunk),
-                                      sizeof(kEffectExpected), kEffectExpected, sizeof(kEffectExpected)))
+                                      sizeof(kEffectExpected), kEffectExpected, sizeof(kEffectExpected), BZROpenShim::PublishTrampolineSlot(g_effectResume)))
                 g_effectResume = g_effectDetour.trampoline;
             return true;
         }

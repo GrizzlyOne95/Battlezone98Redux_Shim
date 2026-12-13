@@ -421,7 +421,7 @@ namespace BZROpenShim::GeometryContactTest
             const auto address = HookEngine::ResolveNamedAddress("CollisionTest::CarEntityCheck");
             // Three whole instructions; no relative operands in the trampoline.
             const unsigned char expected[] = {0x55,0x8b,0xec,0x83,0xec,0x08};
-            if (!InstallInlineDetour32(g_detour, address, reinterpret_cast<void*>(ContactHook), sizeof(expected), expected, sizeof(expected))) return false;
+            if (!InstallInlineDetour32(g_detour, address, reinterpret_cast<void*>(ContactHook), sizeof(expected), expected, sizeof(expected), BZROpenShim::PublishTrampolineSlot(g_original))) return false;
             g_original = reinterpret_cast<ContactFn>(g_detour.trampoline);
             LogShimA(LogLevel::Info, "geometrycontact", "GOG vehicle contact test hook installed; inactive unless global mode or an explicit selection is enabled");
             return true;

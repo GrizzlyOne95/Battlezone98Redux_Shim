@@ -373,7 +373,7 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&TuggableBuildingClassString16Hook),
                     kBuildingString16DetourLength,
                     string16Prologue,
-                    sizeof(string16Prologue)))
+                    sizeof(string16Prologue), BZROpenShim::PublishTrampolineSlot(g_OriginalBuildingClassString16)))
             {
                 return false;
             }
@@ -388,7 +388,7 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&TuggableBuildingCtorHook),
                     kTuggableCtorDetourLength,
                     ctorPrologue,
-                    sizeof(ctorPrologue)))
+                    sizeof(ctorPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalBuildingCtor)))
             {
                 return false;
             }
@@ -606,7 +606,7 @@ namespace BZROpenShim
                 reinterpret_cast<void*>(&PondBuildingBuildClassHook),
                 kBuildClassDetourLength,
                 buildClassPrologue,
-                sizeof(buildClassPrologue)))
+                sizeof(buildClassPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalBuildClass)))
         {
             if (!g_InstallFailureLogged)
             {
@@ -628,7 +628,7 @@ namespace BZROpenShim
                 reinterpret_cast<void*>(&PondBuildingGetRankHook),
                 kBuildingGetRankDetourLength,
                 getRankPrologue,
-                sizeof(getRankPrologue)))
+                sizeof(getRankPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalGetRank)))
         {
             if (!g_InstallFailureLogged)
             {

@@ -5600,7 +5600,7 @@ namespace BZROpenShim
                         reinterpret_cast<void*>(ChunkEffectCreateChunkHook),
                         kChunkEffectCreateChunkDetourLen,
                         nullptr,
-                        0);
+                        0, BZROpenShim::PublishTrampolineSlot(g_BzrFn_ChunkEffectCreateChunk));
                 }
                 if (g_ChunkEffectCreateChunkDetour.trampoline)
                 {
@@ -5616,7 +5616,7 @@ namespace BZROpenShim
                         reinterpret_cast<void*>(ChunkEffectCreateChunkletHook),
                         kChunkEffectCreateChunkletDetourLen,
                         nullptr,
-                        0);
+                        0, BZROpenShim::PublishTrampolineSlot(g_BzrFn_ChunkEffectCreateChunklet));
                 }
                 if (g_ChunkEffectCreateChunkletDetour.trampoline)
                 {
@@ -5680,7 +5680,7 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(ChunkEffectPartialFragmentHook),
                     kChunkEffectFragmentDetourLen,
                     kExpectedPartialFragmentBytes,
-                    sizeof(kExpectedPartialFragmentBytes));
+                    sizeof(kExpectedPartialFragmentBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ChunkEffectPartialFragment));
             }
             if (g_ChunkEffectPartialFragmentDetour.trampoline)
             {
@@ -5696,7 +5696,7 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(ChunkEffectFullFragmentHook),
                     kChunkEffectFragmentDetourLen,
                     kExpectedFullFragmentBytes,
-                    sizeof(kExpectedFullFragmentBytes));
+                    sizeof(kExpectedFullFragmentBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ChunkEffectFullFragment));
             }
             if (g_ChunkEffectFullFragmentDetour.trampoline)
             {

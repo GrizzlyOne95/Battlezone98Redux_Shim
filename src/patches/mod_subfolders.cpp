@@ -322,12 +322,12 @@ namespace BZROpenShim
                     return;
                 }
                 if (!InstallInlineDetour32(g_RegisterDetour, addr, reinterpret_cast<void*>(RegisterSourceHook),
-                                           kRegisterPatchLen, kRegisterStock, sizeof(kRegisterStock)))
+                                           kRegisterPatchLen, kRegisterStock, sizeof(kRegisterStock),
+                                           PublishTrampolineSlot(g_OrigRegister)))
                 {
                     Log(L"[MODSUB] Detour install failed at 0x%08X\n", static_cast<uint32_t>(addr));
                     return;
                 }
-                g_OrigRegister = reinterpret_cast<FnRegisterSource>(g_RegisterDetour.trampoline);
                 Log(L"[MODSUB] Source registration hooked at 0x%08X\n", static_cast<uint32_t>(addr));
             }
         }

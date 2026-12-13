@@ -1182,7 +1182,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_RepairSimDetour, repairSimAddr,
                 reinterpret_cast<void*>(&RepairDepotSimulateHook),
-                sizeof(kRepairSimPrologue), kRepairSimPrologue, sizeof(kRepairSimPrologue)))
+                sizeof(kRepairSimPrologue), kRepairSimPrologue, sizeof(kRepairSimPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalRepairSim)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour RepairDepot::Simulate at 0x%08X",
                 static_cast<unsigned>(repairSimAddr));
@@ -1192,7 +1192,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_SupplySimDetour, supplySimAddr,
                 reinterpret_cast<void*>(&SupplyDepotSimulateHook),
-                sizeof(kSupplySimPrologue), kSupplySimPrologue, sizeof(kSupplySimPrologue)))
+                sizeof(kSupplySimPrologue), kSupplySimPrologue, sizeof(kSupplySimPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalSupplySim)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour SupplyDepot::Simulate at 0x%08X",
                 static_cast<unsigned>(supplySimAddr));
@@ -1202,7 +1202,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_RepairBuildClassDetour, repairBuildAddr,
                 reinterpret_cast<void*>(&RepairDepotClassBuildClassHook),
-                sizeof(kBuildClassPrologue), kBuildClassPrologue, sizeof(kBuildClassPrologue)))
+                sizeof(kBuildClassPrologue), kBuildClassPrologue, sizeof(kBuildClassPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalRepairBuildClass)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour RepairDepotClass::BuildClass at 0x%08X",
                 static_cast<unsigned>(repairBuildAddr));
@@ -1212,7 +1212,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_TeamFindSlotDetour, teamFindSlotAddr,
                 reinterpret_cast<void*>(&TeamFindSlotHook),
-                sizeof(kTeamFindSlotPrologue), kTeamFindSlotPrologue, sizeof(kTeamFindSlotPrologue)))
+                sizeof(kTeamFindSlotPrologue), kTeamFindSlotPrologue, sizeof(kTeamFindSlotPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalTeamFindSlot)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour Team::FindSlot at 0x%08X",
                 static_cast<unsigned>(teamFindSlotAddr));
@@ -1222,7 +1222,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_ReloadSelectDetour, reloadSelectAddr,
                 reinterpret_cast<void*>(&ReloadProcessSelectTargetHook),
-                sizeof(kReloadPrologue), kReloadPrologue, sizeof(kReloadPrologue)))
+                sizeof(kReloadPrologue), kReloadPrologue, sizeof(kReloadPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalReloadSelect)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour ReloadProcess::SelectTarget at 0x%08X",
                 static_cast<unsigned>(reloadSelectAddr));
@@ -1232,7 +1232,7 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_ReloadExecuteDetour, reloadExecuteAddr,
                 reinterpret_cast<void*>(&ReloadProcessExecuteHook),
-                sizeof(kReloadPrologue), kReloadPrologue, sizeof(kReloadPrologue)))
+                sizeof(kReloadPrologue), kReloadPrologue, sizeof(kReloadPrologue), BZROpenShim::PublishTrampolineSlot(g_OriginalReloadExecute)))
         {
             LogShimA(LogLevel::Warn, kComponent, "failed to detour ReloadProcess::Execute at 0x%08X",
                 static_cast<unsigned>(reloadExecuteAddr));

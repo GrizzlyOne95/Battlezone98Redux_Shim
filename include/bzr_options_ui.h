@@ -143,6 +143,16 @@ namespace BZROpenShim
         size_t len = 0;
     };
 
+    // Cast a typed function-pointer global to the void* volatile* slot that
+    // InstallInlineDetour32 publishes via InterlockedExchangePointer BEFORE
+    // writing the detour jump bytes.
+    template <typename Fn>
+    inline void* volatile* PublishTrampolineSlot(Fn& slot) noexcept
+    {
+        static_assert(sizeof(Fn) == sizeof(void*), "Detour trampoline slot must be pointer-sized");
+        return reinterpret_cast<void* volatile*>(&slot);
+    }
+
     bool InstallInlineDetour32(InlineDetour32& detour,
                                uintptr_t target,
                                void* hook,

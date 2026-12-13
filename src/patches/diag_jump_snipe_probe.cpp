@@ -415,7 +415,7 @@ namespace BZROpenShim
                                        kPersonSimulateDetourLen,
                                        kExpectedPersonSimulateBytes,
                                        sizeof(kExpectedPersonSimulateBytes),
-                                       nullptr,
+                                       BZROpenShim::PublishTrampolineSlot(g_BzrFn_PersonSimulate),
                                        kHandlerSkip))
             {
                 Log(L"[JUMPSNIPE] Failed to install Person::Simulate probe at 0x%08X\n",

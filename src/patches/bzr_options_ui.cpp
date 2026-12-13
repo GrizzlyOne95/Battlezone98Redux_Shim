@@ -5480,14 +5480,14 @@ namespace BZROpenShim
                                        hook,
                                        kOptionsScreenDtorDetourLen,
                                        kExpectedOptionsScreenDtorBytes,
-                                       sizeof(kExpectedOptionsScreenDtorBytes)))
+                                       sizeof(kExpectedOptionsScreenDtorBytes),
+                                       PublishTrampolineSlot(original)))
             {
                 Log(L"[%ls] Failed installing screen dtor hook at 0x%08X\n",
                     logTag, static_cast<uint32_t>(dtorAddr));
                 return;
             }
 
-            original = reinterpret_cast<FnOptionsScreenDtor>(detour.trampoline);
             installed = (original != nullptr);
             if (installed)
             {
@@ -6568,15 +6568,14 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(OptionsInputKeyReleasedHook),
                                        kOptionsInputKeyReleasedDetourLen,
                                        kExpectedOptionsInputKeyReleasedBytes,
-                                       sizeof(kExpectedOptionsInputKeyReleasedBytes)))
+                                       sizeof(kExpectedOptionsInputKeyReleasedBytes),
+                                       PublishTrampolineSlot(g_BzrFn_OptionsInputKeyReleased)))
             {
                 Log(L"[INPUTUI] Failed installing key-release hook at 0x%08X\n",
                     static_cast<uint32_t>(g_OptionsInputKeyReleasedAddr));
                 return;
             }
 
-            g_BzrFn_OptionsInputKeyReleased =
-                reinterpret_cast<FnOptionsInputKeyReleased>(g_OptionsInputKeyReleasedDetour.trampoline);
             g_InputBindingUiKeyReleasedHookInstalled = (g_BzrFn_OptionsInputKeyReleased != nullptr);
             if (!g_InputBindingUiKeyReleasedHookInstalled)
                 return;
@@ -6602,15 +6601,14 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(OptionsInputPopulateUiHook),
                                        kOptionsInputCtorDetourLen,
                                        kExpectedOptionsInputCtorBytes,
-                                       sizeof(kExpectedOptionsInputCtorBytes)))
+                                       sizeof(kExpectedOptionsInputCtorBytes),
+                                       PublishTrampolineSlot(g_BzrFn_OptionsInputCtor)))
             {
                 Log(L"[INPUTUI] Failed installing constructor hook at 0x%08X\n",
                     static_cast<uint32_t>(g_OptionsInputCtorAddr));
                 return;
             }
 
-            g_BzrFn_OptionsInputCtor =
-                reinterpret_cast<FnOptionsInputCtor>(g_OptionsInputPopulateUiDetour.trampoline);
             g_InputBindingUiPopulateHookInstalled = (g_BzrFn_OptionsInputCtor != nullptr);
             if (!g_InputBindingUiPopulateHookInstalled)
                 return;
@@ -6698,15 +6696,14 @@ namespace BZROpenShim
                                    reinterpret_cast<void*>(MainScreenCtorHook),
                                    kMainScreenCtorDetourLen,
                                    kExpectedMainScreenCtorBytes,
-                                   sizeof(kExpectedMainScreenCtorBytes)))
+                                   sizeof(kExpectedMainScreenCtorBytes),
+                                   PublishTrampolineSlot(g_BzrFn_MainScreenCtorOriginal)))
         {
             Log(L"[CAREERUI] Failed installing MainScreen ctor hook at 0x%08X\n",
                 static_cast<uint32_t>(g_MainScreenCtorAddr));
             return;
         }
 
-        g_BzrFn_MainScreenCtorOriginal =
-            reinterpret_cast<FnMainScreenSetup>(g_MainScreenCtorDetour.trampoline);
         g_MainScreenCtorHookInstalled = (g_BzrFn_MainScreenCtorOriginal != nullptr);
 
         Log(L"[CAREERUI] MainScreen setup hook installed entry=0x%08X trampoline=0x%08X\n",
@@ -6776,15 +6773,14 @@ namespace BZROpenShim
                                    reinterpret_cast<void*>(OptionsParentCtorHook),
                                    kOptionsParentCtorDetourLen,
                                    kExpectedOptionsParentCtorBytes,
-                                   sizeof(kExpectedOptionsParentCtorBytes)))
+                                   sizeof(kExpectedOptionsParentCtorBytes),
+                                   PublishTrampolineSlot(g_BzrFn_OptionsParentCtor)))
         {
             Log(L"[SETTINGSUI] Failed installing options ctor hook at 0x%08X\n",
                 static_cast<uint32_t>(g_OptionsParentCtorAddr));
             return;
         }
 
-        g_BzrFn_OptionsParentCtor =
-            reinterpret_cast<FnOptionsInputCtor>(g_OptionsParentCtorDetour.trampoline);
         g_OptionsParentHookInstalled = (g_BzrFn_OptionsParentCtor != nullptr);
         if (g_OptionsParentHookInstalled)
         {

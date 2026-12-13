@@ -713,7 +713,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_DayWreckerSimulateAddr, kExpectedDwSim, sizeof(kExpectedDwSim)))
                 {
                     if (InstallInlineDetour32(g_DayWreckerSimulateDetour, g_DayWreckerSimulateAddr,
-                        reinterpret_cast<void*>(MpauthDwSimulateHook), sizeof(kExpectedDwSim), kExpectedDwSim, sizeof(kExpectedDwSim)))
+                        reinterpret_cast<void*>(MpauthDwSimulateHook), sizeof(kExpectedDwSim), kExpectedDwSim, sizeof(kExpectedDwSim), BZROpenShim::PublishTrampolineSlot(g_MpauthDwSimOrig)))
                     {
                         g_MpauthDwSimOrig = reinterpret_cast<FnMpauthDwSim>(g_DayWreckerSimulateDetour.trampoline);
                         Log(L"[MPAUTH] Installed DayWrecker::Simulate hook at 0x%08X tramp=0x%08X\n",
@@ -734,7 +734,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_DayWreckerExplodeAddr, kExpectedDwExplode, sizeof(kExpectedDwExplode)))
                 {
                     if (InstallInlineDetour32(g_DayWreckerExplodeDetour, g_DayWreckerExplodeAddr,
-                        reinterpret_cast<void*>(MpauthDwExplodeHook), sizeof(kExpectedDwExplode), kExpectedDwExplode, sizeof(kExpectedDwExplode)))
+                        reinterpret_cast<void*>(MpauthDwExplodeHook), sizeof(kExpectedDwExplode), kExpectedDwExplode, sizeof(kExpectedDwExplode), BZROpenShim::PublishTrampolineSlot(g_MpauthDwExplodeOrig)))
                     {
                         g_MpauthDwExplodeOrig = reinterpret_cast<FnMpauthDwExplode>(g_DayWreckerExplodeDetour.trampoline);
                         Log(L"[MPAUTH] Installed DayWrecker::Explode hook at 0x%08X tramp=0x%08X\n",
@@ -749,7 +749,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_GameObjectRemoveAddr, kExpectedGoRemove, sizeof(kExpectedGoRemove)))
                 {
                     if (InstallInlineDetour32(g_GameObjectRemoveDetour, g_GameObjectRemoveAddr,
-                        reinterpret_cast<void*>(MpauthGoRemoveHook), sizeof(kExpectedGoRemove), kExpectedGoRemove, sizeof(kExpectedGoRemove)))
+                        reinterpret_cast<void*>(MpauthGoRemoveHook), sizeof(kExpectedGoRemove), kExpectedGoRemove, sizeof(kExpectedGoRemove), BZROpenShim::PublishTrampolineSlot(g_MpauthGoRemoveOrig)))
                     {
                         g_MpauthGoRemoveOrig = reinterpret_cast<FnMpauthGoRemove>(g_GameObjectRemoveDetour.trampoline);
                         Log(L"[MPAUTH] Installed GameObject::Remove hook at 0x%08X\n", (uint32_t)g_GameObjectRemoveAddr);
@@ -763,7 +763,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_DayWreckerSetRemoteAddr, kExpectedSetRemote, sizeof(kExpectedSetRemote)))
                 {
                     if (InstallInlineDetour32(g_DistributedCreateDetour, g_DayWreckerSetRemoteAddr,
-                        reinterpret_cast<void*>(MpauthSetRemoteHook), sizeof(kExpectedSetRemote), kExpectedSetRemote, sizeof(kExpectedSetRemote)))
+                        reinterpret_cast<void*>(MpauthSetRemoteHook), sizeof(kExpectedSetRemote), kExpectedSetRemote, sizeof(kExpectedSetRemote), BZROpenShim::PublishTrampolineSlot(g_MpauthSetRemoteOrig)))
                     {
                         g_MpauthSetRemoteOrig = reinterpret_cast<FnMpauthSetRemote>(g_DistributedCreateDetour.trampoline);
                         Log(L"[MPAUTH] Installed SetRemote hook at 0x%08X\n", (uint32_t)g_DayWreckerSetRemoteAddr);
@@ -778,7 +778,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_OrdnanceReceiverAddr, kExpectedOrdnRecv, sizeof(kExpectedOrdnRecv)))
                 {
                     if (InstallInlineDetour32(g_OrdnanceReceiverDetour, g_OrdnanceReceiverAddr,
-                        reinterpret_cast<void*>(MpauthOrdnanceReceiverHook), sizeof(kExpectedOrdnRecv), kExpectedOrdnRecv, sizeof(kExpectedOrdnRecv)))
+                        reinterpret_cast<void*>(MpauthOrdnanceReceiverHook), sizeof(kExpectedOrdnRecv), kExpectedOrdnRecv, sizeof(kExpectedOrdnRecv), BZROpenShim::PublishTrampolineSlot(g_MpauthOrdnReceiveOrig)))
                     {
                         g_MpauthOrdnReceiveOrig = reinterpret_cast<FnMpauthOrdnReceive>(g_OrdnanceReceiverDetour.trampoline);
                         Log(L"[MPAUTH] Installed Ordnance_Receive hook at 0x%08X\n", (uint32_t)g_OrdnanceReceiverAddr);
@@ -796,7 +796,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_SprayBombHitAddr, kExpectedHit, sizeof(kExpectedHit)))
                 {
                     if (InstallInlineDetour32(g_SprayBombHitDetour, g_SprayBombHitAddr,
-                        reinterpret_cast<void*>(MpauthSprayBombHitHook), sizeof(kExpectedHit), kExpectedHit, sizeof(kExpectedHit)))
+                        reinterpret_cast<void*>(MpauthSprayBombHitHook), sizeof(kExpectedHit), kExpectedHit, sizeof(kExpectedHit), BZROpenShim::PublishTrampolineSlot(g_MpauthSprayHitOrig)))
                     {
                         g_MpauthSprayHitOrig = reinterpret_cast<FnMpauthSprayHit>(g_SprayBombHitDetour.trampoline);
                         Log(L"[MPAUTH] Installed SprayBomb::Hit hook at 0x%08X\n", (uint32_t)g_SprayBombHitAddr);
@@ -810,7 +810,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_SprayBombSimulateAddr, kExpectedSim, sizeof(kExpectedSim)))
                 {
                     if (InstallInlineDetour32(g_SprayBombSimulateDetour, g_SprayBombSimulateAddr,
-                        reinterpret_cast<void*>(MpauthSprayBombSimulateHook), sizeof(kExpectedSim), kExpectedSim, sizeof(kExpectedSim)))
+                        reinterpret_cast<void*>(MpauthSprayBombSimulateHook), sizeof(kExpectedSim), kExpectedSim, sizeof(kExpectedSim), BZROpenShim::PublishTrampolineSlot(g_MpauthSpraySimOrig)))
                     {
                         g_MpauthSpraySimOrig = reinterpret_cast<FnMpauthSpraySim>(g_SprayBombSimulateDetour.trampoline);
                         Log(L"[MPAUTH] Installed SprayBomb::Simulate hook at 0x%08X\n", (uint32_t)g_SprayBombSimulateAddr);
@@ -826,7 +826,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_OrdinaryStateReaderAddr, kExpectedOrdinary, sizeof(kExpectedOrdinary)))
                 {
                     if (InstallInlineDetour32(g_OrdinaryStateReaderDetour, g_OrdinaryStateReaderAddr,
-                        reinterpret_cast<void*>(MpauthOrdinaryStateReaderHook), sizeof(kExpectedOrdinary), kExpectedOrdinary, sizeof(kExpectedOrdinary)))
+                        reinterpret_cast<void*>(MpauthOrdinaryStateReaderHook), sizeof(kExpectedOrdinary), kExpectedOrdinary, sizeof(kExpectedOrdinary), BZROpenShim::PublishTrampolineSlot(g_MpauthOrdinaryReaderOrig)))
                     {
                         g_MpauthOrdinaryReaderOrig = reinterpret_cast<FnMpauthOrdinaryReader>(g_OrdinaryStateReaderDetour.trampoline);
                         Log(L"[MPAUTH] Installed ordinary state reader hook at 0x%08X\n", (uint32_t)g_OrdinaryStateReaderAddr);
@@ -841,7 +841,7 @@ namespace BZROpenShim
                 if (ExpectedBytesMatchAt(g_PermanentStateReaderAddr, kExpectedPermanent, sizeof(kExpectedPermanent)))
                 {
                     if (InstallInlineDetour32(g_PermanentStateReaderDetour, g_PermanentStateReaderAddr,
-                        reinterpret_cast<void*>(MpauthPermanentStateReaderHook), sizeof(kExpectedPermanent), kExpectedPermanent, sizeof(kExpectedPermanent)))
+                        reinterpret_cast<void*>(MpauthPermanentStateReaderHook), sizeof(kExpectedPermanent), kExpectedPermanent, sizeof(kExpectedPermanent), BZROpenShim::PublishTrampolineSlot(g_MpauthPermanentReaderOrig)))
                     {
                         g_MpauthPermanentReaderOrig = reinterpret_cast<FnMpauthPermanentReader>(g_PermanentStateReaderDetour.trampoline);
                         Log(L"[MPAUTH] Installed permanent state reader hook at 0x%08X\n", (uint32_t)g_PermanentStateReaderAddr);

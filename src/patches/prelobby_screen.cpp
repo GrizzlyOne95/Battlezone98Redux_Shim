@@ -724,9 +724,9 @@ namespace BZROpenShim
                 else if (InstallInlineDetour32(g_ClickDetour, address,
                                                reinterpret_cast<void*>(PreLobbyClickMultiPlayerHook),
                                                sizeof(kExpectedClickBytes), kExpectedClickBytes,
-                                               sizeof(kExpectedClickBytes), nullptr, kClickSkip))
+                                               sizeof(kExpectedClickBytes),
+                                               PublishTrampolineSlot(g_ClickOriginal), kClickSkip))
                 {
-                    g_ClickOriginal = reinterpret_cast<FnClickMultiPlayer>(g_ClickDetour.trampoline);
                     g_ClickHookInstalled = g_ClickOriginal != nullptr;
                     Log(L"[PRELOBBY] Click_MultiPlayer hook installed entry=0x%08X\n", address);
                 }

@@ -312,14 +312,13 @@ namespace BZROpenShim
                     return false; // unbound, or SteamStub not finished: asked again later
                 const uint8_t* live = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(target));
                 if (!InstallInlineDetour32(g_EnterDetour, target, reinterpret_cast<void*>(&EnterHook), kEnterPatchLen,
-                                           live, kEnterPatchLen))
+                                           live, kEnterPatchLen, PublishTrampolineSlot(g_EnterOriginal)))
                 {
                     g_Guard = -1;
                     LogShimA(LogLevel::Warn, kComponent,
                              "could not guard the game's lobby-enter handler; hosting a listing is off");
                     return false;
                 }
-                g_EnterOriginal = reinterpret_cast<FnEnterRun>(g_EnterDetour.trampoline);
                 g_Guard = g_EnterOriginal ? 1 : -1;
                 LogShimA(LogLevel::Info, kComponent, "lobby-enter guard at 0x%08X", target);
                 return g_Guard > 0;

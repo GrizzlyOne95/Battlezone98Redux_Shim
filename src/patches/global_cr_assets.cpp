@@ -627,32 +627,32 @@ namespace BZROpenShim
                 if (!InstallInlineDetour32(
                         g_ClearOverlaysDetour, clearAddr,
                         reinterpret_cast<void*>(&Detour_Ogre76ArchiveClearOverlays),
-                        kClearOverlaysPatchLen, kClearOverlaysStock, sizeof(kClearOverlaysStock)))
+                        kClearOverlaysPatchLen, kClearOverlaysStock, sizeof(kClearOverlaysStock),
+                        PublishTrampolineSlot(g_OrigClearOverlays)))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "Failed to detour Ogre76ArchiveClearOverlays");
                     return false;
                 }
-                g_OrigClearOverlays = reinterpret_cast<FnClearOverlays>(g_ClearOverlaysDetour.trampoline);
 
                 if (!InstallInlineDetour32(
                         g_VfsRebuildDetour, rebuildAddr,
                         reinterpret_cast<void*>(&Detour_VfsRebuildIndex),
-                        kVfsRebuildPatchLen, kVfsRebuildStock, sizeof(kVfsRebuildStock)))
+                        kVfsRebuildPatchLen, kVfsRebuildStock, sizeof(kVfsRebuildStock),
+                        PublishTrampolineSlot(g_OrigVfsRebuild)))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsRebuildIndex");
                     return false;
                 }
-                g_OrigVfsRebuild = reinterpret_cast<FnVfsRebuildIndex>(g_VfsRebuildDetour.trampoline);
 
                 if (!InstallInlineDetour32(
                         g_VfsScanDetour, scanAddr,
                         reinterpret_cast<void*>(&Detour_VfsScanSources),
-                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock), nullptr, kVfsScanSkip))
+                        kVfsScanPatchLen, kVfsScanStock, sizeof(kVfsScanStock),
+                        PublishTrampolineSlot(g_OrigVfsScan), kVfsScanSkip))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "Failed to detour VfsScanSources");
                     return false;
                 }
-                g_OrigVfsScan = reinterpret_cast<FnVfsScanSources>(g_VfsScanDetour.trampoline);
 
                 g_HooksInstalled = true;
                 LogShimA(LogLevel::Info, kComponent,

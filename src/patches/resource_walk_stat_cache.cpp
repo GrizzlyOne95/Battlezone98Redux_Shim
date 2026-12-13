@@ -748,12 +748,12 @@ namespace BZROpenShim
 
         if (!InstallInlineDetour32(g_BuildDetour, address,
                                    reinterpret_cast<void*>(&BuildSingleIAResourceHook),
-                                   sizeof(kExpectedPrologue), kExpectedPrologue, sizeof(kExpectedPrologue)))
+                                   sizeof(kExpectedPrologue), kExpectedPrologue, sizeof(kExpectedPrologue),
+                                   PublishTrampolineSlot(g_BuildOriginal)))
         {
             LogFailureOnce("buildSingleIAResource detour failed (import hooks stay pass-through)");
             return;
         }
-        g_BuildOriginal = reinterpret_cast<FnBuildSingleIAResource>(g_BuildDetour.trampoline);
         g_Installed = true;
         LogShimA(LogLevel::Info, kComponent, "[WALKSTAT] installed at 0x%08X", address);
     }

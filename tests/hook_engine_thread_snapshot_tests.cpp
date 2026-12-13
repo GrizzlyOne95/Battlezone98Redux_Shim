@@ -13,13 +13,16 @@ namespace BZROpenShim {
 }
 namespace
 {
+    using FnTarget = DWORD(WINAPI*)(void*);
     void* volatile original = nullptr;
+    FnTarget typedOriginal = nullptr;
+    BZROpenShim::InlineDetour32 directDetour{};
     std::atomic<bool> badOriginal{false};
     struct Caller { void* target=nullptr; std::atomic<bool> stop{false}; std::atomic<unsigned> calls{0}; };
     DWORD WINAPI CallThread(void* argument)
     {
         auto& caller=*static_cast<Caller*>(argument);
-        auto* function=reinterpret_cast<DWORD(WINAPI*)(void*)>(caller.target);
+        auto* function=reinterpret_cast<FnTarget>(caller.target);
         while(!caller.stop.load())
         {
             if(function(nullptr)!=42) badOriginal.store(true);
@@ -29,8 +32,20 @@ namespace
     }
     DWORD WINAPI PublishedHook(void*)
     {
-        auto* function = reinterpret_cast<DWORD(WINAPI*)(void*)>(InterlockedCompareExchangePointer(&original,nullptr,nullptr));
+        auto* function = reinterpret_cast<FnTarget>(InterlockedCompareExchangePointer(&original,nullptr,nullptr));
         if (!function) { badOriginal.store(true); return 0; }
+        return function(nullptr);
+    }
+    DWORD WINAPI TypedPublishedHook(void*)
+    {
+        auto* function = reinterpret_cast<FnTarget>(
+            InterlockedCompareExchangePointer(BZROpenShim::PublishTrampolineSlot(typedOriginal), nullptr, nullptr));
+        void* const detourSlot = InterlockedCompareExchangePointer(&directDetour.trampoline, nullptr, nullptr);
+        if (!function || detourSlot != reinterpret_cast<void*>(function))
+        {
+            badOriginal.store(true);
+            return 0;
+        }
         return function(nullptr);
     }
     struct Writer
@@ -102,5 +117,33 @@ int main()
     Require(InterlockedCompareExchangePointer(&original,nullptr,nullptr)==detour.trampoline,"published original is owned trampoline");
     caller.stop.store(true); Require(WaitForSingleObject(callingThread,3000)==WAIT_OBJECT_0,"inline caller stopped");
     Require(!badOriginal.load(),"every concurrent target invocation retained its original"); CloseHandle(callingThread);
+
+    // Repeat with PublishTrampolineSlot(typedFn) and direct detour.trampoline
+    // read (#1396): both must already be published before the jump goes live.
+    auto* target2 = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    Require(target2 != nullptr, "typed inline publication target");
+    std::memcpy(target2, body, sizeof(body));
+    FlushInstructionCache(GetCurrentProcess(), target2, sizeof(body));
+    Caller caller2;
+    caller2.target = target2;
+    HANDLE callingThread2 = CreateThread(nullptr, 0, CallThread, &caller2, 0, nullptr);
+    Require(callingThread2 != nullptr, "second concurrent native target caller");
+    const auto deadline2 = GetTickCount64() + 3000;
+    while (!caller2.calls.load() && GetTickCount64() < deadline2) Sleep(1);
+    Require(caller2.calls.load() > 0, "second caller executing target before install");
+    Require(BZROpenShim::InstallInlineDetour32(
+                directDetour,
+                reinterpret_cast<uintptr_t>(target2),
+                reinterpret_cast<void*>(&TypedPublishedHook),
+                5, body, 5,
+                BZROpenShim::PublishTrampolineSlot(typedOriginal)),
+            "typed inline install publishes both slot and detour.trampoline");
+    auto* function2 = reinterpret_cast<FnTarget>(target2);
+    Require(function2(nullptr) == 42 && !badOriginal.load(), "typed hook invokes already published original");
+    Require(reinterpret_cast<void*>(typedOriginal) == directDetour.trampoline, "typed original matches detour.trampoline");
+    caller2.stop.store(true);
+    Require(WaitForSingleObject(callingThread2, 3000) == WAIT_OBJECT_0, "second inline caller stopped");
+    Require(!badOriginal.load(), "every concurrent typed target invocation saw non-null original");
+    CloseHandle(callingThread2);
     return OpenShimTest::ExitCode();
 }

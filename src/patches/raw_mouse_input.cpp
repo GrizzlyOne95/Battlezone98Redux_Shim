@@ -273,7 +273,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(ProcessMouseRawInputHook),
                                        sizeof(kExpectedPrologue),
                                        kExpectedPrologue,
-                                       sizeof(kExpectedPrologue)))
+                                       sizeof(kExpectedPrologue), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ProcessMouseRawInputOriginal)))
             {
                 // Not fatal. Without the hook the raw path still works for every
                 // ordinary relative mouse; only the absolute-mode guard and the

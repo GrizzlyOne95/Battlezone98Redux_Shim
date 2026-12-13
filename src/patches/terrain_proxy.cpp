@@ -6203,7 +6203,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
             }
             if (!InstallInlineDetour32(g_zoneConstructDetour, constructor,
                     reinterpret_cast<void*>(ZoneConstructHook), sizeof(expectedEntry),
-                    expectedEntry, sizeof(expectedEntry)))
+                    expectedEntry, sizeof(expectedEntry), BZROpenShim::PublishTrampolineSlot(g_originalZoneConstruct)))
             {
                 LogShimA(LogLevel::Warn, "terrain-proxy",
                     "[TERRAIN-PROXY] hook install failed; Phase 2 remains inert");
@@ -6216,7 +6216,7 @@ float3 OpenShimSemanticTileColor(uint tileIndex)
             // detour remains a transparent call-through while g_active is false.
             if (!InstallInlineDetour32(g_zoneProcessDetour, process,
                     reinterpret_cast<void*>(ZoneProcessHook), sizeof(expectedEntry),
-                    expectedEntry, sizeof(expectedEntry)))
+                    expectedEntry, sizeof(expectedEntry), BZROpenShim::PublishTrampolineSlot(g_originalZoneProcess)))
             {
                 LogShimA(LogLevel::Warn, "terrain-proxy",
                     "[TERRAIN-PROXY] rebuild hook install failed; constructor observation remains inert");

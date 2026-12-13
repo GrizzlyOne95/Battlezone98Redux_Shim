@@ -671,15 +671,14 @@ namespace BZROpenShim
             { 0x55, 0x8B, 0xEC, 0x6A, 0xFF };
         if (!InstallInlineDetour32(g_PopulateLightListDetour, target,
                 reinterpret_cast<void*>(PopulateLightListHook),
-                kPopulateHookLength, expected, sizeof(expected)))
+                kPopulateHookLength, expected, sizeof(expected),
+                PublishTrampolineSlot(g_OriginalPopulateLightList)))
         {
             LogShimA(LogLevel::Warn, "LIGHTSEL",
                 "Ogre _populateLightList prologue mismatch; feature failed closed");
             return;
         }
 
-        g_OriginalPopulateLightList = reinterpret_cast<FnPopulateLightList>(
-            g_PopulateLightListDetour.trampoline);
         LogShimA(LogLevel::Info, "LIGHTSEL",
             "installed Enhanced-only selector bodyRva=0x%08lX budgetHigh=%zu retention=%.1f%% mode=%s trace=%s",
             static_cast<unsigned long>(kPopulateLightListBodyRva),

@@ -1694,7 +1694,7 @@ namespace BZROpenShim
                 if (!InstallInlineDetour32(g_KeysBuiltDetour, keysBuilt,
                                            reinterpret_cast<void*>(&MapFilterKeysBuiltStub),
                                            sizeof(kKeysBuiltBytes), kKeysBuiltBytes,
-                                           sizeof(kKeysBuiltBytes)))
+                                           sizeof(kKeysBuiltBytes), BZROpenShim::PublishTrampolineSlot(g_KeysBuiltTrampoline)))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "[MAPFILTER] extra filters stand down: filter-list detour refused");
                     return FiltersInstall::Failed;

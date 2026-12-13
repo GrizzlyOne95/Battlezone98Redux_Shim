@@ -193,7 +193,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(ParticleCreateTemplateDedupeHook),
                                        sizeof(kExpectedCreateTemplateBytes),
                                        kExpectedCreateTemplateBytes,
-                                       sizeof(kExpectedCreateTemplateBytes)))
+                                       sizeof(kExpectedCreateTemplateBytes), BZROpenShim::PublishTrampolineSlot(g_OgreFn_ParticleCreateTemplateOriginal)))
             {
                 if (!g_ParticleTemplateDedupeFailureLogged)
                 {
@@ -373,7 +373,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(UiEnsureManualObjectDedupeHook),
                                        sizeof(kExpectedBytes),
                                        kExpectedBytes,
-                                       sizeof(kExpectedBytes)))
+                                       sizeof(kExpectedBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_UiEnsureManualObjectOriginal)))
             {
                 if (!g_UiManualObjectDedupeFailureLogged)
                 {

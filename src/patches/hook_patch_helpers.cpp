@@ -509,20 +509,23 @@ namespace BZROpenShim
         memcpy(patchImage + 1, &hookRel, sizeof(hookRel));
         for (size_t i = 5; i < patchLen; ++i)
             patchImage[i] = 0x90;
-        // Publish the original callable before making the detour reachable.
-        // WriteMemory resumes other threads before returning; assigning a
-        // hook's original only after this function returns leaves a race.
+        // Publish both detour.trampoline and any caller-owned slot before
+        // making the detour reachable. WriteMemory resumes other threads
+        // before returning; publishing only after this function returns leaves
+        // a window where a hook entered on another thread calls a null pointer
+        // (#1396).
+        void* previousDetourTrampoline = InterlockedExchangePointer(&detour.trampoline, trampolineBytes);
         void* previousTrampoline = publishedTrampoline ? InterlockedExchangePointer(publishedTrampoline, trampolineBytes) : nullptr;
         if (!HookEngine::WriteMemory(static_cast<uint32_t>(target), patchImage, patchLen))
         {
             if (publishedTrampoline) InterlockedExchangePointer(publishedTrampoline, previousTrampoline);
+            InterlockedExchangePointer(&detour.trampoline, previousDetourTrampoline);
             VirtualFree(trampolineBytes, 0, MEM_RELEASE);
             return false;
         }
 
         detour.target = target;
         detour.hook = hook;
-        detour.trampoline = trampolineBytes;
         detour.patchLen = patchLen;
         return true;
     }
