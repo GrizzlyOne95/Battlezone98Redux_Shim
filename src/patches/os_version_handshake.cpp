@@ -32,6 +32,7 @@
 #include "os_version_handshake_policy.h"
 
 #include "bzr_hooks.h"
+#include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "coop_map.h"
 #include "env_switch_table.h"
@@ -374,6 +375,9 @@ namespace BZROpenShim
                     return;
                 g_HostTurboMode.store(mode, std::memory_order_release);
                 g_TurboLocked = true;
+                // Re-cache now so this machine's units switch on this tick,
+                // not at the next MP-gate refresh.
+                ::BZROpenShim::Hooks::RefreshGlobalTurboPatchState();
                 if (g_TurboLogged != mode)
                 {
                     g_TurboLogged = mode;
@@ -465,6 +469,10 @@ namespace BZROpenShim
                     g_TurboLatchedMode = -1;
                     g_TurboLastPeerCount = -1;
                     g_TurboSessionStart = 0;
+                    // Cheap and idempotent: drop the cached co-op turbo mode and
+                    // the weapon-aim opt-in so neither carries into the next game.
+                    InvalidateCoopTurboCache();
+                    ClearWeaponAimNetworkOptIn();
                 }
                 if (g_WasNetGame)
                 {
@@ -523,7 +531,9 @@ namespace BZROpenShim
             // Sent on latch, every 2 s for the first 30 s, and whenever
             // the peer count changes (late joiners) -- the same latched
             // value every time. Guests apply it latched too (above).
-            if (isHost && CoopMap::IsCurrentMapCoop())
+            // GetHostCoopTurboModeValue is cached by the MP-gate tick and is
+            // -1 outside co-op, so this per-tick path reads no map state.
+            if (isHost)
             {
                 if (g_TurboLatchedMode < 0)
                     g_TurboLatchedMode = GetHostCoopTurboModeValue();

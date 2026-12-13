@@ -458,10 +458,16 @@ namespace BZROpenShim
         // redirected operands read. Data only; no code bytes change. Runs
         // with an x87 value pending (the displaced fstp), so it copies bit
         // patterns and does no float work.
+        // Decided once per RefreshGlobalTurboPatchState (MP-gate tick, bridge,
+        // options apply); the per-unit path and the handshake read only these.
+        std::atomic<int> g_CachedEffectiveMode{ 0 };
+        std::atomic<bool> g_CachedTurboAllowed{ false };
+        std::atomic<bool> g_CachedCoopSession{ false };
+
         static void DecideUnitTurbo(void* object)
         {
-            bool singlePlayer = false;
-            const Mode effectiveMode = EffectiveTurboMode(singlePlayer);
+            bool singlePlayer = g_CachedTurboAllowed.load(std::memory_order_relaxed);
+            const Mode effectiveMode = static_cast<Mode>(g_CachedEffectiveMode.load(std::memory_order_relaxed));
             uint32_t handle = 0;
             bool hasOverride = false;
             bool overrideValue = false;
@@ -649,6 +655,9 @@ namespace BZROpenShim
         {
             bool turboAllowed = false;
             const Mode effectiveMode = EffectiveTurboMode(turboAllowed);
+            g_CachedEffectiveMode.store(static_cast<int>(effectiveMode), std::memory_order_relaxed);
+            g_CachedTurboAllowed.store(turboAllowed, std::memory_order_relaxed);
+            g_CachedCoopSession.store(turboAllowed && !IsSinglePlayerSession(), std::memory_order_relaxed);
             const bool singlePlayer = turboAllowed;
             const bool anyOverride = !g_UnitTurboOverrides.empty();
             const bool wantsAnything =
@@ -754,12 +763,21 @@ namespace BZROpenShim
 
     using namespace Hooks;
 
+    void InvalidateCoopTurboCache()
+    {
+        if (g_CachedCoopSession.exchange(false, std::memory_order_relaxed))
+        {
+            g_CachedEffectiveMode.store(static_cast<int>(Mode::Off), std::memory_order_relaxed);
+            g_CachedTurboAllowed.store(false, std::memory_order_relaxed);
+        }
+    }
+
     int GetHostCoopTurboModeValue()
     {
         InitializeGlobalTurboConfig();
-        bool allowed = false;
-        const Mode effective = EffectiveTurboMode(allowed);
-        return allowed ? static_cast<int>(effective) : -1;
+        // Cached by the MP-gate tick: -1 outside a co-op session.
+        return g_CachedCoopSession.load(std::memory_order_relaxed)
+            ? g_CachedEffectiveMode.load(std::memory_order_relaxed) : -1;
     }
 
     // EXU's exu.GetGlobalTurbo: true for any mode other than off, so the

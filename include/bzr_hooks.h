@@ -287,6 +287,10 @@ namespace BZROpenShim
     // Host's co-op turbo mode value (0..3, ClampForCoop applied) for the
     // 'TB' broadcast in os_version_handshake.cpp; -1 when unavailable.
     int GetHostCoopTurboModeValue();
+    // Session end: forget the cached co-op turbo mode (idempotent, no-op in SP).
+    void InvalidateCoopTurboCache();
+    // Session end: drop the network weapon-aim opt-in (idempotent).
+    void ClearWeaponAimNetworkOptIn();
     bool HasUnitTurboHooksFromBridge();
     bool GetUnitTurboFromBridge(uint32_t handle);
     bool SetUnitTurboFromBridge(uint32_t handle, bool enabled);

@@ -12,6 +12,8 @@
 #include "coop_map_policy.h"
 #include "hook_engine.h"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -40,6 +42,8 @@ namespace BZROpenShim
                 return true;
             }
 
+            // ReadCurrentMap runs on the sim, render and net threads.
+            SRWLOCK g_Lock = SRWLOCK_INIT;
             std::string g_CachedName;
             Read g_CachedRead = Read::Unknown;
             bool g_CacheValid = false;
@@ -69,6 +73,8 @@ namespace BZROpenShim
 
         Read ReadCurrentMap(char* mapOut, size_t mapOutSize)
         {
+            AcquireSRWLockExclusive(&g_Lock);
+            struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_Lock); } } unlock;
             char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
             const uintptr_t queued = Hooks::QueuedLoadNameBufferAddr();
             if (!queued || !SafeCopyName(queued, map) || !map[0])
