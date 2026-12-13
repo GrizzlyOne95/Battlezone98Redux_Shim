@@ -715,7 +715,7 @@ namespace BZROpenShim
                 {
                     // The screen is freed on close; the global naming the
                     // live Create screen must still be ours.
-                    if (g_CreateScreenSlot &&
+                    if (!g_CreateScreenSlot ||
                         *reinterpret_cast<uint8_t**>(g_CreateScreenSlot) != g_FilterScreen)
                         return false;
                     uint8_t* list = *reinterpret_cast<uint8_t**>(g_FilterScreen + kScreenFilterList);
@@ -1339,6 +1339,7 @@ namespace BZROpenShim
                 // address.
                 ForgetSearchBox();
                 g_JumpScreen = nullptr;
+                g_FilterScreen = nullptr;
                 void* const screen = g_CreateScreenCtor(self, arg);
                 if (screen)
                 {
@@ -1555,12 +1556,18 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Warn, kComponent,
                                  "[MAPFILTER] filter dropdown arrows unavailable: an engine address did not verify");
                     }
-                    if (ResolveCode("CreateGameWheel", createWheel) && g_FilterRootGlobal)
+                    if (ResolveCode("CreateGameWheel", createWheel) && g_FilterRootGlobal &&
+                        g_FilterScrollUpAddr && g_FilterScrollDownAddr && g_FilterSelectlistVtable)
                     {
+                        // publishedTrampoline: the helper publishes the
+                        // trampoline under InterlockedExchangePointer before
+                        // threads resume, so a wheel event in the install
+                        // window reaches stock instead of the null check.
                         if (InstallInlineDetour32(g_CreateWheelDetour, createWheel,
                                                   reinterpret_cast<void*>(&CreateWheelHook),
                                                   sizeof(kCreateWheelPrologue), kCreateWheelPrologue,
-                                                  sizeof(kCreateWheelPrologue)))
+                                                  sizeof(kCreateWheelPrologue),
+                                                  reinterpret_cast<void* volatile*>(&g_CreateWheelTrampoline)))
                         {
                             g_CreateWheelTrampoline =
                                 reinterpret_cast<FnCreateWheel>(g_CreateWheelDetour.trampoline);
