@@ -1024,6 +1024,7 @@ namespace BZROpenShim
         bool TryApplyCachedFlagPayload(const char* source);
         void InstallBzrNetRouteObserverIfPossible();
         void InstallCommunityKeyAuthHookIfPossible();
+        bool CommunityKeyAuthHookReady();
         void InstallStockLogThrottleIfPossible();
         // Lua save-dump lines the stock log throttle skipped since the last
         // call (OpenShim autosave/QuickSave only).

@@ -3,6 +3,7 @@
 #include "lan_no_auth_policy.h"
 #include "bzr_options_ui.h"
 #include "bzr_hooks.h"
+#include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "net_optimizer.h"
 #include "patcher.h"
@@ -99,6 +100,14 @@ namespace
         std::memcpy(&relative,bytes+1,sizeof(relative));
         return site+5+uint32_t(relative);
     }
+}
+bool AuthorizationHookReady()
+{
+    return Hooks::CommunityKeyAuthHookReady();
+}
+bool Installed()
+{
+    return installed.load();
 }
 bool Enabled()
 {
