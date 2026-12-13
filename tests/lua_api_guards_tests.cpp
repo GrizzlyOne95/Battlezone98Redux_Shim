@@ -209,6 +209,33 @@ namespace
         CHECK(owner.ClockMayWrite());
     }
 
+    // Every rejection raises a Lua error with a reason, except a missing local
+    // player, which is a game state and reads nil.
+    void TestRejections()
+    {
+        for (const GuardRow& row : kGuards)
+            for (const ArgCheck& c : row.checks)
+                if (c.check != Check::None && c.check != Check::LocalUser)
+                {
+                    CHECK(RaisesError(c.check));
+                    CHECK(std::strcmp(RejectReason(c), "not usable") != 0);
+                }
+        CHECK(!RaisesError(Check::LocalUser));
+        CHECK(std::strcmp(RejectReason(Row("GetScrap").checks[0]), "team number must be 0-15") == 0);
+        CHECK(std::strcmp(RejectReason(Row("GetTeamSlot").checks[0]), "team slot must be 0-90") == 0);
+        CHECK(std::strcmp(RejectReason(Row("GetWeaponClass").checks[0]), "weapon slot must be 0-4") == 0);
+        CHECK(std::strcmp(RejectReason(Row("GetCargo").checks[0]), "object is not a tug") == 0);
+        CHECK(std::strcmp(RejectReason(Row("ActivatePortal").checks[0]), "object is not a portal") == 0);
+
+        Reset();
+        g.args[1].integer = 1;
+        g.args[2].integer = 16;
+        const ArgCheck* bad = FirstFailedCheck(Row("GetTeamSlot"), nullptr, kFake);
+        CHECK(bad && bad->arg == 2 && bad->check == Check::Below);
+        g.args[2].integer = 15;
+        CHECK(FirstFailedCheck(Row("GetTeamSlot"), nullptr, kFake) == nullptr);
+    }
+
     void TestPackedValues()
     {
         CHECK(IsUnreadablePackedValue(0xC0, 1));  // function
@@ -217,7 +244,6 @@ namespace
         CHECK(!IsUnreadablePackedValue(0xE2, 15)); // matrix
         CHECK(!IsUnreadablePackedValue(0x00, 1));  // nil
         CHECK(!IsUnreadablePackedValue(0x21, 1));  // true
-        CHECK(kPackedFalse == 0x20);
     }
 
     bool WellFormed(std::vector<uint8_t> values, int maxExtension = 255)
@@ -302,6 +328,7 @@ int main()
     TestClasses();
     TestNearestWithoutPlayer();
     TestTable();
+    TestRejections();
     TestPackedValues();
     TestReceivedMessages();
     TestTextLimits();

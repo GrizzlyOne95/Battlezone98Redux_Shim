@@ -6,11 +6,14 @@
 //      rows) has the function pointer of each guarded row swapped for a wrapper
 //      that checks the arguments and then calls the stock binding, as the
 //      Formation and GetIndependence fixes do. No code byte is rewritten.
+//      A call that fails a check raises a Lua error through the game's own
+//      luaL_error, so it shows like a stock "bad argument" error.
 //   2. OpenODF: the ".odf" strncat bound is one too large for its 16-byte stack
 //      buffer, so a 12+ character name without a dot overwrites the stack cookie.
 //   3. UpdateObjective / RemoveObjective compare 16 characters of a name the
 //      list stores cut to 15, so longer names never matched.
-//   4. Send: a value the receiver cannot read is sent as `false`.
+//   4. Send: a value the receiver cannot read raises a Lua error; nothing is
+//      sent.
 //   5. The multiplayer match clock no longer overwrites a script's cockpit timer.
 //   6. SetAIP: the plan name copy stops at its 16-byte field.
 //   7. AudioMessage: the queue keeps the name pointer and reads it on a later
@@ -66,14 +69,12 @@ namespace BZROpenShim
             std::atomic<bool> g_Done{ false };
             LuaCFunction g_Stock[kGuardCount] = {};
             volatile long g_RejectLogs[kGuardCount] = {};
-            volatile long g_UnreadableSendLogs = 0;
 
             int(__cdecl* g_Type)(void* L, int index) = nullptr;
             int(__cdecl* g_ToInteger)(void* L, int index) = nullptr;
             const char*(__cdecl* g_ToLString)(void* L, int index, std::size_t* length) = nullptr;
             void(__cdecl* g_PushNil)(void* L) = nullptr;
-            void(__cdecl* g_PushInteger)(void* L, int value) = nullptr;
-            void(__cdecl* g_PushBoolean)(void* L, int value) = nullptr;
+            int(__cdecl* g_Error)(void* L, const char* format, ...) = nullptr; // luaL_error; never returns
             void(__cdecl* g_PushLString)(void* L, const char* text, std::size_t length) = nullptr;
             void(__cdecl* g_Replace)(void* L, int index) = nullptr;
             int(__cdecl* g_GetHandle)(void* L, int index) = nullptr;
@@ -136,19 +137,6 @@ namespace BZROpenShim
                 ArgIsPowerup,
             };
 
-            int PushResult(void* L, Result result)
-            {
-                switch (result)
-                {
-                case Result::Nothing: return 0;
-                case Result::Nil: g_PushNil(L); return 1;
-                case Result::Zero: g_PushInteger(L, 0); return 1;
-                case Result::False: g_PushBoolean(L, 0); return 1;
-                case Result::True: g_PushBoolean(L, 1); return 1;
-                }
-                return 0;
-            }
-
             void PadExplosionName(void* L)
             {
                 const char* name = g_ToLString(L, 1, nullptr);
@@ -204,15 +192,18 @@ namespace BZROpenShim
             int RunGuarded(std::size_t index, void* L)
             {
                 const GuardRow& row = kGuards[index];
-                const int bad = FirstBadArgument(row, L, kEngine);
-                if (bad != 0)
+                if (const ArgCheck* bad = FirstFailedCheck(row, L, kEngine))
                 {
+                    if (!RaisesError(bad->check))
+                    {
+                        g_PushNil(L);
+                        return 1;
+                    }
+                    const char* reason = RejectReason(*bad);
                     if (InterlockedIncrement(&g_RejectLogs[index]) <= kRejectLogsPerFunction)
-                        LogShimA(LogLevel::Warn, kComponent,
-                                 "%s: argument %d is not usable (bad team or slot number, missing name or "
-                                 "path, or wrong kind of object); call skipped",
-                                 row.name, bad);
-                    return PushResult(L, row.onReject);
+                        LogShimA(LogLevel::Warn, kComponent, "%s: bad argument #%d (%s); Lua error raised", row.name,
+                                 bad->arg, reason);
+                    return g_Error(L, "bad argument #%d to '%s' (%s)", bad->arg, row.name, reason);
                 }
                 if (row.extra == Extra::PadName)
                     PadExplosionName(L);
@@ -243,6 +234,8 @@ namespace BZROpenShim
                 std::memcpy(out, all, sizeof(out));
             }
 
+            // Send packs into a stack buffer and sends after the loop, so an error
+            // here sends nothing and leaves nothing to clean up.
             uint32_t __cdecl PackValueHook(char** cursor, char* end, void* L, int index)
             {
                 char* const start = *cursor;
@@ -250,10 +243,10 @@ namespace BZROpenShim
                 if ((packed & 0xFFu) != 0 &&
                     IsUnreadablePackedValue(static_cast<uint8_t>(*start), static_cast<std::size_t>(*cursor - start)))
                 {
-                    *start = static_cast<char>(kPackedFalse);
-                    if (InterlockedIncrement(&g_UnreadableSendLogs) <= kRejectLogsPerFunction)
-                        LogShimA(LogLevel::Warn, kComponent,
-                                 "Send: a function or unsupported userdata cannot be sent; sent false instead");
+                    if (index > 0)
+                        return g_Error(L, "bad argument #%d to 'Send' (a function or this userdata cannot be sent)",
+                                       index);
+                    return g_Error(L, "Send: a table holds a function or userdata, which cannot be sent");
                 }
                 return packed;
             }
@@ -347,15 +340,15 @@ namespace BZROpenShim
 
             void InstallArgumentGuards()
             {
-                uint32_t table = 0, type = 0, toInteger = 0, toLString = 0, pushNil = 0, pushInteger = 0,
-                         pushBoolean = 0, pushLString = 0, replace = 0, getHandle = 0, getObject = 0, getUser = 0;
+                uint32_t table = 0, type = 0, toInteger = 0, toLString = 0, pushNil = 0, pushLString = 0, replace = 0,
+                         getHandle = 0, getObject = 0, getUser = 0, error = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "LuaGlobalRegistrationTable", &table }, { "LuaType", &type },
                     { "LuaToInteger", &toInteger },           { "LuaToLString", &toLString },
-                    { "LuaPushNil", &pushNil },               { "LuaPushInteger", &pushInteger },
-                    { "LuaPushBoolean", &pushBoolean },       { "LuaPushLString", &pushLString },
+                    { "LuaPushNil", &pushNil },               { "LuaPushLString", &pushLString },
                     { "LuaReplace", &replace },               { "LuaGetHandle", &getHandle },
                     { "GameObjectHandleGetObj", &getObject }, { "HudFadeGetPlayer", &getUser },
+                    { "LuaLError", &error },
                 };
                 if (!HookEngine::BindEngineRows("LuaApiGuards", rows))
                     return;
@@ -369,14 +362,13 @@ namespace BZROpenShim
                 Assign(g_ToInteger, toInteger);
                 Assign(g_ToLString, toLString);
                 Assign(g_PushNil, pushNil);
-                Assign(g_PushInteger, pushInteger);
-                Assign(g_PushBoolean, pushBoolean);
                 Assign(g_PushLString, pushLString);
                 Assign(g_Replace, replace);
                 Assign(g_GetHandle, getHandle);
                 Assign(g_GetObject, getObject);
                 Assign(g_GetUser, getUser);
                 Assign(g_FindPath, findPath);
+                Assign(g_Error, error);
 
                 LuaCFunction bindings[kGuardCount] = {};
                 FillBindings(bindings, std::make_index_sequence<kGuardCount>{});
@@ -483,9 +475,10 @@ namespace BZROpenShim
 
             void InstallSendValueGuard()
             {
-                uint32_t pack = 0, sites[3] = {};
+                uint32_t pack = 0, error = 0, sites[3] = {};
                 const HookEngine::EngineRow rows[] = {
                     { "LuaPackValue", &pack },
+                    { "LuaLError", &error },
                     { "LuaPackTableKeyCall", &sites[0] },
                     { "LuaPackTableValueCall", &sites[1] },
                     { "LuaSendPackValueCall", &sites[2] },
@@ -495,6 +488,7 @@ namespace BZROpenShim
                 if (!AllCall(sites, 3, pack))
                     return;
                 Assign(g_PackValue, pack);
+                Assign(g_Error, error);
                 bool ok = true;
                 for (const uint32_t site : sites)
                     ok = Redirect(site, &PackValueHook) && ok;

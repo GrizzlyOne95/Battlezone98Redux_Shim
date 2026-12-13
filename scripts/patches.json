@@ -8841,6 +8841,12 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). lua_tointeger(L, index) cdecl; 0 for a value that is not a number. Read by the GetRecyclerHandle binding after lua_isnumber."
     },
     {
+      "name": "LuaLError",
+      "address": "0x0082BC39",
+      "expected": "55 8B EC 6A 01 FF 75 08 E8 FB 06 00 00 8D 45 10 50 FF 75 0C FF 75 08 E8 A9 11 00 00 6A 02 FF 75 08 E8 BD 09 00 00 FF 75 08 E8 94 0A 00 00",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). luaL_error(L, fmt, ...) cdecl in the statically linked Lua 5.1: luaL_where(L, 1) 0x0082C341, lua_pushvfstring 0x0082CDFE, lua_concat(L, 2) 0x0082C61C, lua_error 0x0082C6FB; never returns. luaL_argerror 0x0082B8E4 calls it with \"bad argument #%d to '%s' (%s)\"."
+    },
+    {
       "name": "LuaPushNil",
       "address": "0x0082CD45",
       "expected": "55 8B EC 8B 4D 08 8B 41 08 83 60 08 00 83 41 08 10 5D C3",
