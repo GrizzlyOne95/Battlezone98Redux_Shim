@@ -234,12 +234,22 @@ namespace BZROpenShim
         // kept fragment first (uncounting it), then goes on as normal. A
         // fragment longer than kMaxDeferredFragment is always written. A kept
         // fragment is lost only if its thread never logs again.
+        //
+        // Some stock lines have no newline at all ("Unit ... tried to leave
+        // the world", #1352); the stock logger timestamps each call, so each
+        // call is a whole line. A newline-less call whose text is exactly the
+        // text that opened the unfinished line it follows is taken as another
+        // copy of that line, not as its tail: it starts a line and is limited,
+        // and a kept copy it follows stays counted instead of being written.
+        // A different continuation ("Loading " then "abc\n") still passes.
         constexpr size_t kMaxDeferredFragment = 1024;
 
         struct ThreadLineState
         {
             bool atLineStart = true;
             bool hasPending = false;
+            bool hasOpenerKey = false; // the unfinished line's first call is known
+            uint64_t openerKey = 0;    // HashText of that first call
             char pending[kMaxDeferredFragment + 1] = {};
         };
 
@@ -258,21 +268,28 @@ namespace BZROpenShim
         template <typename Table, typename Write>
         void ProcessCall(ThreadLineState& st, const char* text, Table& table, Write&& write)
         {
+            const bool endsLine = text && text[0] != '\0' && text[std::strlen(text) - 1] == '\n';
+            const bool repeatsOpener = text && !endsLine && st.hasOpenerKey && HashText(text) == st.openerKey;
             if (st.hasPending)
             {
                 st.hasPending = false;
                 if (IsBareNewline(text))
                 {
                     st.atLineStart = true;
+                    st.hasOpenerKey = false;
                     return;
                 }
-                table.Uncount(st.pending);
-                write(static_cast<const char*>(st.pending));
-                st.atLineStart = false;
+                if (!repeatsOpener)
+                {
+                    table.Uncount(st.pending);
+                    write(static_cast<const char*>(st.pending));
+                    st.atLineStart = false;
+                }
             }
             if (!text)
             {
                 write(text);
+                st.hasOpenerKey = false;
                 return;
             }
             const size_t len = std::strlen(text);
@@ -281,13 +298,22 @@ namespace BZROpenShim
                 write(text);
                 return;
             }
-            const bool endsLine = text[len - 1] == '\n';
-            if (!st.atLineStart || (!endsLine && len > kMaxDeferredFragment))
+            if ((!st.atLineStart && !repeatsOpener) || (!endsLine && len > kMaxDeferredFragment))
             {
+                if (st.atLineStart && !endsLine)
+                {
+                    st.hasOpenerKey = true;
+                    st.openerKey = HashText(text);
+                }
+                else if (endsLine)
+                    st.hasOpenerKey = false;
                 write(text);
                 st.atLineStart = endsLine;
                 return;
             }
+            st.hasOpenerKey = !endsLine;
+            if (!endsLine)
+                st.openerKey = HashText(text);
 
             SummaryLine summaries[kMaxSummariesPerCall];
             size_t summaryCount = 0;
