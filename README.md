@@ -2,7 +2,9 @@
 
 An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.2.301**. OpenShim fixes engine and gameplay bugs, restores selected Battlezone 1.5 behavior, improves multiplayer, and exposes functionality that normal Lua/ODF/Workshop mods cannot reach.
 
-<img src="https://github.com/user-attachments/assets/7da1eab5-50d1-417a-9d76-4004dcd11300" width="960" alt="Battlezone 98 Redux with OpenShim" />
+<p align="center">
+  <img src="Open_Community_Patch_rel.svg" alt="Open Community Patch" width="500">
+</p>
 
 **Get the current release:** [OpenShimSetup.exe](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest/download/OpenShimSetup.exe) · [Releases and checksums](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest)
 
