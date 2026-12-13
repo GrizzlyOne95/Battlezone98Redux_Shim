@@ -28,6 +28,15 @@
 //
 // Display aid: the guest's lobby net-info panel gets a "Map:" line (Ready,
 // Downloading N%, Missing) refreshed when it changes.
+//
+// Required items (local only): the engine downloads only the map's own item, never the
+// items its Workshop page lists as required (Steam pulls those only on a subscribe). A map
+// whose script requires another item's files (BZP-T maps need BZP) then fails its Lua load,
+// and a network game exits with no error. For a lobby map item that is installed or
+// downloading here, its required items are queried once (ISteamUGC details query with
+// children, steam_api.dll flat exports) and each one that is absent or needs an update gets
+// DownloadItem, at most once per 300 s per item. The Map line reads Downloading until they
+// are in. Nothing is sent to peers.
 #include "bzr_hooks.h"
 #include "gog_workshop_download.h"
 #include "hook_engine.h"
@@ -45,6 +54,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 using BZROpenShim::L10n::ShimFormat;
 using BZROpenShim::L10n::ShimText;
@@ -127,8 +137,55 @@ namespace BZROpenShim
             bool g_HaveMapCheck = false;
             bool g_MapReady = false;      // map OK flag set and local CRC == host CRC
             bool g_ItemBusy = false;      // Steam reports downloading or download pending
+            bool g_DepsBusy = false;      // a required item of the tracked map is not in yet
             int g_DownloadPercent = -1;   // -1 = unknown
             std::string g_MapLineShown;
+
+            // ---- Required items (steam_api.dll flat API, cdecl, self first) ----
+            constexpr uint64_t kInvalidHandle = 0xFFFFFFFFFFFFFFFFull;
+            constexpr uint32_t kMaxRequiredItems = 32;
+            constexpr ULONGLONG kDepDownloadRetryMs = 300000;
+            constexpr ULONGLONG kDepQueryTimeoutMs = 30000;
+            constexpr ULONGLONG kDepQueryRetryMs = 60000;
+
+            using FnSteamAccessor = void*(__cdecl*)();
+            using FnCreateDetailsQuery = uint64_t(__cdecl*)(void* self, uint64_t* ids, uint32_t count);
+            using FnSetReturnChildren = bool(__cdecl*)(void* self, uint64_t handle, bool value);
+            using FnSendQuery = uint64_t(__cdecl*)(void* self, uint64_t handle);
+            using FnGetChildren = bool(__cdecl*)(void* self, uint64_t handle, uint32_t index, uint64_t* out, uint32_t max);
+            using FnReleaseQuery = bool(__cdecl*)(void* self, uint64_t handle);
+            using FnDownloadItem = bool(__cdecl*)(void* self, uint64_t item, bool highPriority);
+            using FnIsCallCompleted = bool(__cdecl*)(void* self, uint64_t call, bool* failed);
+
+            struct SteamFlatApi
+            {
+                bool resolved = false;
+                bool usable = false;
+                FnSteamAccessor steamUtils = nullptr;
+                FnCreateDetailsQuery createDetailsQuery = nullptr;
+                FnSetReturnChildren setReturnChildren = nullptr;
+                FnSendQuery sendQuery = nullptr;
+                FnGetChildren getChildren = nullptr;
+                FnReleaseQuery releaseQuery = nullptr;
+                FnDownloadItem downloadItem = nullptr;
+                FnIsCallCompleted isCallCompleted = nullptr;
+            };
+            SteamFlatApi g_Flat;
+
+            struct DepRecord
+            {
+                bool known = false;            // children query finished (list may be empty)
+                ULONGLONG nextQueryMs = 0;     // retry time after a failed query
+                std::vector<uint64_t> children;
+            };
+            std::unordered_map<uint64_t, DepRecord> g_Deps;   // parent item -> required items
+            std::unordered_map<uint64_t, ULONGLONG> g_DepDownloadAskedMs;
+
+            // One query in flight at a time.
+            uint64_t g_DepQueryParent = 0;
+            uint64_t g_DepQueryHandle = kInvalidHandle;
+            uint64_t g_DepQueryCall = 0;
+            ULONGLONG g_DepQueryStartMs = 0;
 
             // True the first time a line is seen (bounded memory).
             bool FirstSeen(const char* line)
@@ -280,6 +337,252 @@ namespace BZROpenShim
                               (state & 0x3C) ? "" : "absent");
             }
 
+            bool ResolveFlatApi()
+            {
+                if (g_Flat.resolved)
+                    return g_Flat.usable;
+                g_Flat.resolved = true;
+                HMODULE steam = GetModuleHandleA("steam_api.dll");
+                if (!steam)
+                {
+                    LogShimA(LogLevel::Info, kComponent, "[WSDL] required items: steam_api.dll not loaded; not checked");
+                    return false;
+                }
+                g_Flat.steamUtils = reinterpret_cast<FnSteamAccessor>(GetProcAddress(steam, "SteamUtils"));
+                g_Flat.createDetailsQuery = reinterpret_cast<FnCreateDetailsQuery>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUGC_CreateQueryUGCDetailsRequest"));
+                g_Flat.setReturnChildren = reinterpret_cast<FnSetReturnChildren>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUGC_SetReturnChildren"));
+                g_Flat.sendQuery = reinterpret_cast<FnSendQuery>(GetProcAddress(steam, "SteamAPI_ISteamUGC_SendQueryUGCRequest"));
+                g_Flat.getChildren = reinterpret_cast<FnGetChildren>(GetProcAddress(steam, "SteamAPI_ISteamUGC_GetQueryUGCChildren"));
+                g_Flat.releaseQuery = reinterpret_cast<FnReleaseQuery>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUGC_ReleaseQueryUGCRequest"));
+                g_Flat.downloadItem = reinterpret_cast<FnDownloadItem>(GetProcAddress(steam, "SteamAPI_ISteamUGC_DownloadItem"));
+                g_Flat.isCallCompleted = reinterpret_cast<FnIsCallCompleted>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUtils_IsAPICallCompleted"));
+                g_Flat.usable = g_Flat.steamUtils && g_Flat.createDetailsQuery && g_Flat.setReturnChildren &&
+                                g_Flat.sendQuery && g_Flat.getChildren && g_Flat.releaseQuery &&
+                                g_Flat.downloadItem && g_Flat.isCallCompleted;
+                LogShimA(LogLevel::Info, kComponent, "[WSDL] required items: steam_api flat exports %s",
+                         g_Flat.usable ? "bound" : "missing; not checked");
+                return g_Flat.usable;
+            }
+
+            // SEH-guarded single calls (no C++ objects in these frames).
+            bool StartChildrenQuery(void* ugc, uint64_t parent, uint64_t& handle, uint64_t& call)
+            {
+                handle = kInvalidHandle;
+                call = 0;
+                __try
+                {
+                    uint64_t id = parent;
+                    handle = g_Flat.createDetailsQuery(ugc, &id, 1);
+                    if (handle == kInvalidHandle)
+                        return false;
+                    g_Flat.setReturnChildren(ugc, handle, true);
+                    call = g_Flat.sendQuery(ugc, handle);
+                    return call != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            // 1 = done, 0 = still running, -1 = failed.
+            int PollCallCompleted(uint64_t call)
+            {
+                __try
+                {
+                    void* utils = g_Flat.steamUtils();
+                    if (!utils)
+                        return -1;
+                    bool failed = false;
+                    if (!g_Flat.isCallCompleted(utils, call, &failed))
+                        return 0;
+                    return failed ? -1 : 1;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return -1;
+                }
+            }
+
+            uint32_t ReadChildren(void* ugc, uint64_t handle, uint64_t* out, uint32_t max)
+            {
+                for (uint32_t i = 0; i < max; ++i)
+                    out[i] = 0;
+                __try
+                {
+                    if (!g_Flat.getChildren(ugc, handle, 0, out, max))
+                        return 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 0;
+                }
+                uint32_t count = 0;
+                while (count < max && out[count] != 0)
+                    ++count;
+                return count;
+            }
+
+            void ReleaseQuery(void* ugc, uint64_t handle)
+            {
+                if (handle == kInvalidHandle)
+                    return;
+                __try
+                {
+                    g_Flat.releaseQuery(ugc, handle);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            bool RequestDownload(void* ugc, uint64_t item)
+            {
+                __try
+                {
+                    return g_Flat.downloadItem(ugc, item, true);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void FinishChildrenQuery(void* ugc, int outcome)
+            {
+                DepRecord& record = g_Deps[g_DepQueryParent];
+                if (outcome > 0)
+                {
+                    uint64_t children[kMaxRequiredItems];
+                    const uint32_t count = ReadChildren(ugc, g_DepQueryHandle, children, kMaxRequiredItems);
+                    record.known = true;
+                    record.children.assign(children, children + count);
+                    std::string list;
+                    for (uint32_t i = 0; i < count; ++i)
+                    {
+                        if (!list.empty())
+                            list += ",";
+                        list += std::to_string(static_cast<unsigned long long>(children[i]));
+                    }
+                    if (LineBudget())
+                        LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu requires %u item(s)%s%s",
+                                 static_cast<unsigned long long>(g_DepQueryParent), count,
+                                 count ? ": " : "", list.c_str());
+                }
+                else
+                {
+                    record.nextQueryMs = GetTickCount64() + kDepQueryRetryMs;
+                    if (LineBudget())
+                        LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu required-items query %s; retry in %llu s",
+                                 static_cast<unsigned long long>(g_DepQueryParent),
+                                 outcome < 0 ? "failed" : "timed out",
+                                 static_cast<unsigned long long>(kDepQueryRetryMs / 1000));
+                }
+                ReleaseQuery(ugc, g_DepQueryHandle);
+                g_DepQueryParent = 0;
+                g_DepQueryHandle = kInvalidHandle;
+                g_DepQueryCall = 0;
+            }
+
+            // Required items of a map item that is installed or downloading here: query them
+            // once, then download any that are absent or out of date. Returns true while one
+            // is not in yet.
+            bool PollRequiredItems(uint64_t parent, uint32_t parentState)
+            {
+                if (!parent || !ResolveFlatApi())
+                    return false;
+                void* ugc = GetUgc();
+                if (!ugc)
+                    return false;
+                const ULONGLONG now = GetTickCount64();
+
+                // The query in flight may be for a map the lobby browser has rotated away from.
+                if (g_DepQueryCall)
+                {
+                    const int outcome = PollCallCompleted(g_DepQueryCall);
+                    if (outcome != 0)
+                        FinishChildrenQuery(ugc, outcome);
+                    else if (now - g_DepQueryStartMs > kDepQueryTimeoutMs)
+                        FinishChildrenQuery(ugc, 0);
+                }
+
+                // Only maps this machine has or is fetching; browser rows for other maps never
+                // start a download (the engine's own rule for the map item).
+                if (!(parentState & (kItemStateInstalled | kItemStateDownloading | kItemStateDownloadPending)))
+                    return false;
+
+                DepRecord& record = g_Deps[parent];
+                if (!record.known)
+                {
+                    if (!g_DepQueryCall && now >= record.nextQueryMs)
+                    {
+                        uint64_t handle = kInvalidHandle, call = 0;
+                        if (StartChildrenQuery(ugc, parent, handle, call))
+                        {
+                            g_DepQueryParent = parent;
+                            g_DepQueryHandle = handle;
+                            g_DepQueryCall = call;
+                            g_DepQueryStartMs = now;
+                        }
+                        else
+                        {
+                            ReleaseQuery(ugc, handle);
+                            record.nextQueryMs = now + kDepQueryRetryMs;
+                            if (LineBudget())
+                                LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu required-items query not started",
+                                         static_cast<unsigned long long>(parent));
+                        }
+                    }
+                    return false;
+                }
+
+                bool busy = false;
+                for (const uint64_t child : record.children)
+                {
+                    uint32_t state = 0;
+                    if (!QueryItemState(child, state))
+                        continue;
+                    const auto last = g_ItemLastState.find(child);
+                    if (last == g_ItemLastState.end() || last->second != state)
+                    {
+                        char before[64] = "none";
+                        char after[64] = {};
+                        if (last != g_ItemLastState.end())
+                            FormatState(last->second, before, sizeof(before));
+                        FormatState(state, after, sizeof(after));
+                        g_ItemLastState[child] = state;
+                        if (LineBudget())
+                            LogShimA(LogLevel::Info, kComponent, "[WSDL] required item %llu (of %llu) Steam state %s -> %s",
+                                     static_cast<unsigned long long>(child), static_cast<unsigned long long>(parent),
+                                     before, after);
+                    }
+                    if (state & (kItemStateDownloading | kItemStateDownloadPending))
+                    {
+                        busy = true;
+                        continue;
+                    }
+                    const bool present = (state & kItemStateInstalled) && !(state & kItemStateNeedsUpdate);
+                    if (present)
+                        continue;
+                    busy = true;
+                    const auto asked = g_DepDownloadAskedMs.find(child);
+                    if (asked != g_DepDownloadAskedMs.end() && now - asked->second < kDepDownloadRetryMs)
+                        continue;
+                    g_DepDownloadAskedMs[child] = now;
+                    const bool ok = RequestDownload(ugc, child);
+                    if (LineBudget())
+                        LogShimA(LogLevel::Info, kComponent, "[WSDL] required item %llu (of %llu) %s: DownloadItem %s",
+                                 static_cast<unsigned long long>(child), static_cast<unsigned long long>(parent),
+                                 (state & kItemStateInstalled) ? "needs update" : "absent",
+                                 ok ? "requested" : "refused");
+                }
+                return busy;
+            }
+
             // Item state transitions and 25% download steps for the lobby's item.
             void PollTrackedItem()
             {
@@ -295,6 +598,7 @@ namespace BZROpenShim
                 if (!QueryItemState(item, state))
                 {
                     g_ItemBusy = IsGogWorkshopItemBusy(item);
+                    g_DepsBusy = false;
                     g_DownloadPercent = -1;
                     return;
                 }
@@ -311,6 +615,7 @@ namespace BZROpenShim
                         LogShimA(LogLevel::Info, kComponent, "[WSDL] item %llu (%s) Steam state %s -> %s",
                                  static_cast<unsigned long long>(item), g_TrackedMap, before, after);
                 }
+                g_DepsBusy = PollRequiredItems(item, state);
                 g_ItemBusy = (state & (kItemStateDownloading | kItemStateDownloadPending)) != 0;
                 if (!g_ItemBusy)
                     g_DownloadPercent = -1;
@@ -341,7 +646,7 @@ namespace BZROpenShim
                     return ShimText("openshim_ui:net_map_unknown", "Map: -");
                 if (g_ItemBusy && g_DownloadPercent >= 0)
                     return ShimFormat("openshim_ui:net_map_downloading", "Map: Downloading %s", std::to_string(g_DownloadPercent) + "%");
-                if (g_ItemBusy)
+                if (g_ItemBusy || (g_MapReady && g_DepsBusy))
                     return ShimFormat("openshim_ui:net_map_downloading", "Map: Downloading %s", "...");
                 if (g_MapReady)
                     return ShimText("openshim_ui:net_map_ready", "Map: Ready");
@@ -382,6 +687,7 @@ namespace BZROpenShim
                     g_LastProgressStep = -1;
                     g_LastPollMs = 0;
                     g_ItemBusy = false;
+                    g_DepsBusy = false;
                     g_DownloadPercent = -1;
                 }
                 g_HaveMapCheck = record != nullptr;
