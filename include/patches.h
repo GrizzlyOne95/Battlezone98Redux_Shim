@@ -93,6 +93,8 @@ namespace BZROpenShim
     // Helper functions (implemented in trampolines.cpp and the src/patches hook files)
     void InstallBriefingAssetOverrides();
     void InstallOgreMaterialCollisionGuard();
+    // Runs the latched Ogre installer requests on the main thread (#1409).
+    void RunPendingOgreInstallersOnMainThread();
 
     // -----------------------------------------------------------------------
     // Build the active hop-fix patch list.

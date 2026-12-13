@@ -282,6 +282,9 @@ namespace
 
     static OgreMaterialCollisionListener g_OgreMaterialCollisionListener;
     static volatile long g_OgreMaterialCollisionInstallerStarted = 0;
+    // #1409: latched by the patch-thread installer, consumed only on the
+    // main thread by RunPendingOgreInstallersOnMainThread.
+    static volatile long g_OgreMaterialCollisionPending = 0;
 
     constexpr const char* kBriefingOverrideDirectoryName = "OpenShimBriefingAssets";
     constexpr const char* kBriefingOverrideResourceGroup = "General";
@@ -289,6 +292,7 @@ namespace
     static std::filesystem::path g_BriefingOverrideDirectory;
     static volatile long g_BriefingOverrideInstallerStarted = 0;
     static volatile long g_BriefingOverrideMounted = 0;
+    static volatile long g_BriefingOverridePending = 0;
 
     static std::string TrimAscii(std::string value)
     {
@@ -343,6 +347,8 @@ namespace
         return overrideDirectory;
     }
 
+    // Main thread only (#1409): ResourceGroupManager has no thread support
+    // in BZR's Ogre 1.10, so this must never run on a polling thread.
     static bool TryMountBriefingAssetOverrides()
     {
         if (InterlockedCompareExchange(&g_BriefingOverrideMounted, 0, 0) != 0)
@@ -395,20 +401,7 @@ namespace
         }
     }
 
-    static DWORD WINAPI BriefingAssetOverrideInstallerThread(LPVOID)
-    {
-        for (int i = 0; i < 2400; ++i)
-        {
-            if (TryMountBriefingAssetOverrides())
-                return 0;
-            Sleep(50);
-        }
-
-        Log(L"[BRIEFING] Timed out waiting to mount enabled-mod overrides path=%hs\n",
-            g_BriefingOverrideDirectory.string().c_str());
-        return 0;
-    }
-
+    // Main thread only (#1409), same reasoning as the briefing mount above.
     static bool TryInstallOgreMaterialCollisionGuard()
     {
         using FnResourceGroupManagerGetSingletonPtr = void*(__cdecl*)();
@@ -446,19 +439,6 @@ namespace
         }
 
         return false;
-    }
-
-    static DWORD WINAPI OgreMaterialCollisionGuardInstallerThread(LPVOID)
-    {
-        for (int i = 0; i < 2400; ++i)
-        {
-            if (TryInstallOgreMaterialCollisionGuard())
-                return 0;
-            Sleep(50);
-        }
-
-        Log(L"[OgreMaterialCollision] timed out waiting for Ogre material manager\n");
-        return 0;
     }
 
     enum ManualRefreshSupportPhase : int
@@ -867,23 +847,61 @@ void __declspec(naked) __cdecl Trampoline_VehicleListModFix4()
     }
 }
 
+// #1409: BZR's Ogre 1.10 is built without thread support, so neither
+// installer may touch ResourceGroupManager off the main thread. The
+// patch-thread Install* entry points only latch the pending flags; this
+// runs the retries on the main thread (the frameStarted drain and the
+// shell factory hook are the call sites). Both are main-thread-only, so
+// the attempt counters are plain statics. The budget mirrors the old
+// polling threads (2400 x 50 ms ~= 2 minutes of attempts).
+void RunPendingOgreInstallersOnMainThread()
+{
+    static int s_GuardAttempts = 0;
+    static int s_BriefingAttempts = 0;
+    constexpr int kMaxMainThreadAttempts = 7200;
+
+    // The frameStarted caller is noexcept, so a C++ throw across the
+    // toolset boundary must not escape either installer.
+    if (InterlockedCompareExchange(&g_OgreMaterialCollisionPending, 0, 0) != 0)
+    {
+        bool guardOk = false;
+        try { guardOk = TryInstallOgreMaterialCollisionGuard(); } catch (...) { guardOk = false; }
+        if (guardOk)
+        {
+            InterlockedExchange(&g_OgreMaterialCollisionPending, 0);
+        }
+        else if (++s_GuardAttempts >= kMaxMainThreadAttempts)
+        {
+            InterlockedExchange(&g_OgreMaterialCollisionPending, 0);
+            Log(L"[OgreMaterialCollision] timed out waiting for Ogre material manager\n");
+        }
+    }
+
+    if (InterlockedCompareExchange(&g_BriefingOverridePending, 0, 0) != 0)
+    {
+        bool mounted = false;
+        try { mounted = TryMountBriefingAssetOverrides(); } catch (...) { mounted = false; }
+        if (mounted)
+        {
+            InterlockedExchange(&g_BriefingOverridePending, 0);
+        }
+        else if (++s_BriefingAttempts >= kMaxMainThreadAttempts)
+        {
+            InterlockedExchange(&g_BriefingOverridePending, 0);
+            Log(L"[BRIEFING] Timed out waiting to mount enabled-mod overrides path=%hs\n",
+                g_BriefingOverrideDirectory.string().c_str());
+        }
+    }
+}
+
 void InstallOgreMaterialCollisionGuard()
 {
     if (InterlockedCompareExchange(&g_OgreMaterialCollisionInstallerStarted, 1, 0) != 0)
         return;
 
-    if (TryInstallOgreMaterialCollisionGuard())
-        return;
-
-    HANDLE thread = CreateThread(nullptr, 0, OgreMaterialCollisionGuardInstallerThread, nullptr, 0, nullptr);
-    if (thread)
-    {
-        CloseHandle(thread);
-        return;
-    }
-
-    g_OgreMaterialCollisionInstallerStarted = 0;
-    Log(L"[OgreMaterialCollision] failed to start installer thread\n");
+    // Patch thread: never call into ResourceGroupManager from here. Latch
+    // the request; the main thread runs it (#1409).
+    InterlockedExchange(&g_OgreMaterialCollisionPending, 1);
 }
 
 void InstallBriefingAssetOverrides()
@@ -899,18 +917,10 @@ void InstallBriefingAssetOverrides()
         return;
     }
 
-    if (TryMountBriefingAssetOverrides())
-        return;
-
-    HANDLE thread = CreateThread(nullptr, 0, BriefingAssetOverrideInstallerThread, nullptr, 0, nullptr);
-    if (thread)
-    {
-        CloseHandle(thread);
-        return;
-    }
-
-    Log(L"[BRIEFING] Failed to start override installer thread path=%hs\n",
-        g_BriefingOverrideDirectory.string().c_str());
+    // The directory resolve above is filesystem/config reads only, which
+    // are safe here; mounting is not. Latch the request for the main
+    // thread (#1409).
+    InterlockedExchange(&g_BriefingOverridePending, 1);
 }
 
 // -----------------------------------------------------------------------
