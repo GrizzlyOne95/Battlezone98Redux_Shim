@@ -83,7 +83,7 @@ namespace
         if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(site), expected, sizeof(expected), &read) ||
             read != sizeof(expected) || expected[0] != 0xF3 || expected[1] != 0x0F ||
             expected[2] != 0x10 || expected[3] != 0x05) return false;
-        if (!BZROpenShim::InstallInlineDetour32(g_Detour, site, DamageThunk, sizeof(expected), expected, sizeof(expected))) return false;
+        if (!BZROpenShim::InstallInlineDetour32(g_Detour, site, DamageThunk, sizeof(expected), expected, sizeof(expected), BZROpenShim::PublishTrampolineSlot(g_Resume))) return false;
         g_Resume = g_Detour.trampoline; // replays MOVSS xmm0,[stock zero], resumes COMISS
         BZROpenShim::Log(L"[UNITDAMAGE] Craft effective-damage hook installed site=0x%08X trampoline=%p\n", site, g_Resume);
         return true;

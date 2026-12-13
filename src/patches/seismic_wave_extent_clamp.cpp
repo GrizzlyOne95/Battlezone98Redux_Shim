@@ -112,7 +112,7 @@ namespace BZROpenShim
             if (!InstallInlineDetour32(g_SeismicExtentsDetour, fn,
                                        reinterpret_cast<void*>(SeismicUpdateExtentsHook),
                                        kUpdateExtentsPatchLen,
-                                       kUpdateExtentsPrologue, sizeof(kUpdateExtentsPrologue)))
+                                       kUpdateExtentsPrologue, sizeof(kUpdateExtentsPrologue), BZROpenShim::PublishTrampolineSlot(g_StockSeismicUpdateExtents)))
             {
                 Log(L"[SEISMIC] Failed installing UpdateExtents hook at 0x%08X\n", fn);
                 return;

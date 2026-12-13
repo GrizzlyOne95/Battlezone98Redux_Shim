@@ -413,7 +413,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(ScriptCanBuildProducerHook),
                                        kScriptProducerPredicateDetourLen,
                                        kExpectedPredicateEntry,
-                                       sizeof(kExpectedPredicateEntry)))
+                                       sizeof(kExpectedPredicateEntry), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ScriptCanBuildOriginal)))
             {
                 return;
             }
@@ -427,7 +427,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(ScriptIsBusyProducerHook),
                                        kScriptProducerPredicateDetourLen,
                                        kExpectedPredicateEntry,
-                                       sizeof(kExpectedPredicateEntry)))
+                                       sizeof(kExpectedPredicateEntry), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ScriptIsBusyOriginal)))
             {
                 return;
             }
@@ -753,7 +753,7 @@ namespace BZROpenShim
 									   reinterpret_cast<void*>(RigProcessCleanUState2FixHook),
 									   kRigProcessCleanUState2DetourLen,
 									   kExpectedEntryBytes,
-									   sizeof(kExpectedEntryBytes)))
+									   sizeof(kExpectedEntryBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_RigProcessCleanUState2Original)))
 			{
 				Log(L"[RIGRECYCLE] Failed installing RigProcess::CleanUState2 detour at 0x%08X\n",
 					static_cast<uint32_t>(entry));
@@ -1014,7 +1014,7 @@ namespace BZROpenShim
 										  reinterpret_cast<void*>(RigProcessChangesStateFixHook),
 										  kRigProcessChangesStateDetourLen,
 										  kExpectedEntryBytes,
-										  sizeof(kExpectedEntryBytes)))
+										  sizeof(kExpectedEntryBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_RigProcessChangesStateOriginal)))
 				{
 					g_BzrFn_RigProcessChangesStateOriginal =
 						reinterpret_cast<FnRigProcessChangesState>(
@@ -1496,7 +1496,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(AIUnitRemoveConstructorCleanupHook),
                                        kAIUnitRemoveDetourLen,
                                        expectedAIUnitRemoveBytes,
-                                       sizeof(expectedAIUnitRemoveBytes)))
+                                       sizeof(expectedAIUnitRemoveBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_AIUnitRemove)))
             {
                 Log(L"[AICONSTRUCT] Failed installing AI_UnitRemove cleanup hook at 0x%08X\n",
                     g_AIUnitRemoveAddr);

@@ -1401,7 +1401,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(MainScreenDtorHook),
                                        kMainScreenDetourLen,
                                        expectedDtor,
-                                       sizeof(expectedDtor)))
+                                       sizeof(expectedDtor), BZROpenShim::PublishTrampolineSlot(g_MainScreenDtorOriginal)))
             {
                 if (!g_MainScreenDtorMismatchLogged)
                 {

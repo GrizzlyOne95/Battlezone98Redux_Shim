@@ -439,7 +439,7 @@ namespace BZROpenShim
                                       reinterpret_cast<void*>(&OrdnanceSpawnVelocityThunk),
                                       kOrdnanceSpawnVelocityPatchLen,
                                       kOrdnanceSpawnVelocityExpected,
-                                      sizeof(kOrdnanceSpawnVelocityExpected)))
+                                      sizeof(kOrdnanceSpawnVelocityExpected), BZROpenShim::PublishTrampolineSlot(g_OrdnanceSpawnVelocityResume)))
             {
                 g_OrdnanceSpawnVelocityResume = g_OrdnanceSpawnVelocityDetour.trampoline;
                 g_OrdnanceSpawnVelocityDetourInstalled = true;
@@ -454,7 +454,7 @@ namespace BZROpenShim
                                       reinterpret_cast<void*>(&CannonLeadVelocityThunk),
                                       kCannonLeadVelocityPatchLen,
                                       kCannonLeadVelocityExpected,
-                                      sizeof(kCannonLeadVelocityExpected)))
+                                      sizeof(kCannonLeadVelocityExpected), BZROpenShim::PublishTrampolineSlot(g_CannonLeadVelocityResume)))
             {
                 g_CannonLeadVelocityResume = g_CannonLeadVelocityDetour.trampoline;
                 g_CannonLeadVelocityDetourInstalled = true;

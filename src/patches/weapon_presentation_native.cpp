@@ -1448,22 +1448,22 @@ namespace BZROpenShim::Hooks
             constexpr uint8_t slotBytes[] = { 0x55, 0x8b, 0xec, 0x51, 0x89, 0x4d, 0xfc };
             constexpr uint8_t modelBytes[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x3c };
             if (!InstallInlineDetour32(g_CtorDetour, ctor, reinterpret_cast<void*>(WeaponCtorHook), 9,
-                    ctorBytes, sizeof(ctorBytes))) return false;
+                    ctorBytes, sizeof(ctorBytes), BZROpenShim::PublishTrampolineSlot(g_WeaponCtor))) return false;
             g_WeaponCtor = reinterpret_cast<WeaponCtor>(g_CtorDetour.trampoline);
             if (!InstallInlineDetour32(g_DtorDetour, dtor, reinterpret_cast<void*>(WeaponDtorHook), 6,
-                    dtorBytes, sizeof(dtorBytes))) return false;
+                    dtorBytes, sizeof(dtorBytes), BZROpenShim::PublishTrampolineSlot(g_WeaponDtor))) return false;
             g_WeaponDtor = reinterpret_cast<WeaponDtor>(g_DtorDetour.trampoline);
             if (!InstallInlineDetour32(g_SimDetour, sim, reinterpret_cast<void*>(SimulationHook), 6,
-                    commonBytes, sizeof(commonBytes))) return false;
+                    commonBytes, sizeof(commonBytes), BZROpenShim::PublishTrampolineSlot(g_Simulate))) return false;
             g_Simulate = reinterpret_cast<Simulate>(g_SimDetour.trampoline);
             if (!InstallInlineDetour32(g_SlotDetour, slot, reinterpret_cast<void*>(SetWeaponHook), 7,
-                    slotBytes, sizeof(slotBytes))) return false;
+                    slotBytes, sizeof(slotBytes), BZROpenShim::PublishTrampolineSlot(g_SetWeapon))) return false;
             g_SetWeapon = reinterpret_cast<SetWeapon>(g_SlotDetour.trampoline);
             // AnimationRateLod may already own this function's prologue.
             if (!ChainObj76SyncNodeHook(reinterpret_cast<void*>(ModelPoseHook), reinterpret_cast<void**>(&g_ModelPose)))
             {
                 if (!InstallInlineDetour32(g_ModelDetour, model, reinterpret_cast<void*>(ModelPoseHook), 6,
-                        modelBytes, sizeof(modelBytes))) return false;
+                        modelBytes, sizeof(modelBytes), BZROpenShim::PublishTrampolineSlot(g_ModelPose))) return false;
                 g_ModelPose = reinterpret_cast<ModelPose>(g_ModelDetour.trampoline);
             }
             if ((!g_ClassReady && !ReplaceCall(weaponPop, reinterpret_cast<void*>(Bridges::WeaponClassScopePopBridge), reinterpret_cast<void*>(pop))) ||

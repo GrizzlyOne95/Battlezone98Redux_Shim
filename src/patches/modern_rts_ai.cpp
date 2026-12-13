@@ -1046,7 +1046,7 @@ namespace BZROpenShim::Hooks
                     MarkOptionHookFailed(optionKey, "Unavailable: hook prologue did not match this game build.");
                 return false;
             }
-            if (!InstallInlineDetour32(slot, static_cast<uintptr_t>(targetAddr), detourFn, len, expected, len))
+            if (!InstallInlineDetour32(slot, static_cast<uintptr_t>(targetAddr), detourFn, len, expected, len, BZROpenShim::PublishTrampolineSlot(origOut)))
             {
                 Log(L"[MODERNRTS] %hs detour install failed at 0x%08X\n", tag, targetAddr);
                 if (optionKey)

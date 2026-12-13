@@ -277,7 +277,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(UpdateWeaponAimHook),
                                        sizeof(kExpectedEntry),
                                        kExpectedEntry,
-                                       sizeof(kExpectedEntry)))
+                                       sizeof(kExpectedEntry), BZROpenShim::PublishTrampolineSlot(g_UpdateWeaponAimOriginal)))
             {
                 s_bound = -1;
                 return;

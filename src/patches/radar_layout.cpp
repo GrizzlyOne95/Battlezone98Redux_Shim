@@ -222,7 +222,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(RadarRefreshLayoutHook),
                                        kRadarLayoutDetourLen,
                                        kRadarLayoutExpectedBytes,
-                                       sizeof(kRadarLayoutExpectedBytes)))
+                                       sizeof(kRadarLayoutExpectedBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_RadarRefreshLayoutOriginal)))
             {
                 if (!g_RadarLayoutMismatchLogged)
                 {

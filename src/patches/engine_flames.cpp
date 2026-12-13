@@ -703,7 +703,7 @@ namespace BZROpenShim
             const uintptr_t address = HookEngine::ResolveNamedAddress("EngineFlame::SpriteColour");
             constexpr uint8_t prologue[] = {0x55, 0x8B, 0xEC, 0x51, 0x8B, 0x45, 0x08};
             if (!address || !InstallInlineDetour32(g_FlameSpriteColourDetour, address,
-                    reinterpret_cast<void*>(FlameSpriteColourHook), sizeof(prologue), prologue, sizeof(prologue)))
+                    reinterpret_cast<void*>(FlameSpriteColourHook), sizeof(prologue), prologue, sizeof(prologue), BZROpenShim::PublishTrampolineSlot(g_OriginalFlameSpriteColour)))
             {
                 Log(L"[FLAME] RGB sprite color hook unavailable; keeping stock flames\n");
                 return false;

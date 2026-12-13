@@ -257,7 +257,7 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(TextEntryAppendCharNicknameHook),
                     sizeof(kExpectedBytes),
                     kExpectedBytes,
-                    sizeof(kExpectedBytes)))
+                    sizeof(kExpectedBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_TextEntryAppendCharOriginal)))
             {
                 if (!g_LobbyNicknameInputHookFailureLogged)
                 {

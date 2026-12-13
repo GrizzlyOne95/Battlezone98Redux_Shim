@@ -1675,7 +1675,7 @@ namespace BZROpenShim
             }
             // Further body check: should contain call to NetPlayer::RecordDeath (indirect). Validate that target calls 0x00577290 region.
             // For now install with trampoline len 6 (push ebp; mov ebp,esp plus one). Detailed delta check omitted; research hook fails closed if install fails.
-            if (!InstallInlineDetour32(g_DistributedRecordDeathIntDetour, target, reinterpret_cast<void*>(DistributedRecordDeathIntHook), kDistributedRecordDeathIntDetourLen, kExpectedProlog, sizeof(kExpectedProlog))) {
+            if (!InstallInlineDetour32(g_DistributedRecordDeathIntDetour, target, reinterpret_cast<void*>(DistributedRecordDeathIntHook), kDistributedRecordDeathIntDetourLen, kExpectedProlog, sizeof(kExpectedProlog), BZROpenShim::PublishTrampolineSlot(g_BzrFn_DistributedRecordDeathInt))) {
                 Log(L"[PKTRACE] Failed installing DistributedRecordDeathInt hook at 0x%08X\n", (uint32_t)target);
                 return;
             }
@@ -2152,12 +2152,12 @@ namespace BZROpenShim
             if (!g_BzrFn_SnipeNotify &&
                 InstallInlineDetour32(g_SnipeNotifyDetour, g_SnipeNotifyAddr,
                                       reinterpret_cast<void*>(SnipeNotifyHook), sizeof(kSnipeBytes),
-                                      kSnipeBytes, sizeof(kSnipeBytes)))
+                                      kSnipeBytes, sizeof(kSnipeBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_SnipeNotify)))
                 g_BzrFn_SnipeNotify = reinterpret_cast<FnSnipeNotify>(g_SnipeNotifyDetour.trampoline);
             if (!g_BzrFn_IncrementKills &&
                 InstallInlineDetour32(g_IncrementKillsDetour, g_IncrementKillsAddr,
                                       reinterpret_cast<void*>(IncrementKillsHook), sizeof(kIncBytes),
-                                      kIncBytes, sizeof(kIncBytes)))
+                                      kIncBytes, sizeof(kIncBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_IncrementKills)))
                 g_BzrFn_IncrementKills = reinterpret_cast<FnIncrementKills>(g_IncrementKillsDetour.trampoline);
             if (g_BzrFn_SnipeNotify && g_BzrFn_IncrementKills)
             {
@@ -2305,7 +2305,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(RecordDeathHook),
                                        kRecordDeathDetourLen,
                                        kExpectedRecordDeathBytes,
-                                       sizeof(kExpectedRecordDeathBytes)))
+                                       sizeof(kExpectedRecordDeathBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_RecordDeath)))
             {
                 Log(L"[CAREER] Failed installing RecordDeath hook at 0x%08X\n",
                     static_cast<uint32_t>(g_RecordDeathEntryAddr));

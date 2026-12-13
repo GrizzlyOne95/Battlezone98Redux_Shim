@@ -784,7 +784,7 @@ namespace BZROpenShim
                                        &ThumbnailMaterialGuardEntry,
                                        kThumbnailMaterialApplyDetourLen,
                                        kExpectedThumbApplyBytes,
-                                       sizeof(kExpectedThumbApplyBytes)))
+                                       sizeof(kExpectedThumbApplyBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_ThumbnailMaterialApplyOriginal)))
             {
                 if (!g_ThumbnailBmpGuardMismatchLogged)
                 {
@@ -945,7 +945,7 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(EarthQuakeSimulateReplayFadeHook),
                                        kEarthQuakeSimulateDetourLen,
                                        kExpectedSimulateEntry,
-                                       sizeof(kExpectedSimulateEntry)))
+                                       sizeof(kExpectedSimulateEntry), BZROpenShim::PublishTrampolineSlot(g_BzrFn_EarthQuakeSimulateOriginal)))
             {
                 return;
             }
