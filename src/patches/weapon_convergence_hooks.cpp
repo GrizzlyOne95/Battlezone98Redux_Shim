@@ -800,9 +800,15 @@ namespace BZROpenShim
         // target no barrel can converge on (inside the hardpoint reach or
         // past the deviation stop) falls back to the reticle, which is safe
         // only because the target pass then wrote nothing.
+        // Single player, or a CR co-op map (EXU's SetShotConvergence ran in
+        // network games without trouble; co-op test 2026-12-12). Decided in
+        // RefreshShotConvergencePatchState, which the MP gate runs on mission
+        // end and on its periodic tick, so the per-craft path reads one flag.
+        static bool g_ConvergenceSessionAllowed = false;
+
         static void ApplySelectedConvergence(void* craft)
         {
-            if (!IsSinglePlayerSession())
+            if (!g_ConvergenceSessionAllowed)
                 return;
 
             if (g_ShotConvergenceEnabled)
@@ -983,9 +989,10 @@ namespace BZROpenShim
 
         void RefreshShotConvergencePatchState()
         {
-            const bool singlePlayer = IsSinglePlayerSession();
+            const bool sessionAllowed = IsSinglePlayerSession() || CoopMap::IsCurrentMapCoop();
+            g_ConvergenceSessionAllowed = sessionAllowed;
             const bool wantConvergenceWrapper =
-                singlePlayer &&
+                sessionAllowed &&
                 (g_ShotConvergenceEnabled || g_PlayerReticleShotConvergenceEnabled);
 
             // Nothing installed and nothing wanted: the slots are stock, and a
@@ -1044,11 +1051,11 @@ namespace BZROpenShim
             // only extend coverage to those classes.
             g_ShotConvergencePatchActive =
                 g_ShotConvergenceEnabled &&
-                singlePlayer &&
+                sessionAllowed &&
                 g_WingmanWeaponAimWrapperActive;
             g_PlayerReticleShotConvergencePatchActive =
                 g_PlayerReticleShotConvergenceEnabled &&
-                singlePlayer &&
+                sessionAllowed &&
                 g_WingmanWeaponAimWrapperActive;
         }
 

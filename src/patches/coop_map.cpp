@@ -12,7 +12,10 @@
 #include "coop_map_policy.h"
 #include "hook_engine.h"
 
+#include <Windows.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -40,6 +43,8 @@ namespace BZROpenShim
                 return true;
             }
 
+            // ReadCurrentMap runs on the sim, render and net threads.
+            SRWLOCK g_Lock = SRWLOCK_INIT;
             std::string g_CachedName;
             Read g_CachedRead = Read::Unknown;
             bool g_CacheValid = false;
@@ -63,6 +68,8 @@ namespace BZROpenShim
 
         Read ReadCurrentMap(char* mapOut, size_t mapOutSize)
         {
+            AcquireSRWLockExclusive(&g_Lock);
+            struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_Lock); } } unlock;
             char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
             const uintptr_t queued = Hooks::QueuedLoadNameBufferAddr();
             if (!queued || !SafeCopyName(queued, map) || !map[0])
@@ -92,9 +99,24 @@ namespace BZROpenShim
             return result;
         }
 
+        // Per-unit and per-frame callers (turbo's DecideUnitTurbo, the
+        // handshake tick) reach this, and an Unknown map (INI not readable)
+        // is never cached, so an unthrottled call would re-read the file
+        // each time. One real check per 500 ms; callers in between get the
+        // last answer. A map change is picked up within that window.
         bool IsCurrentMapCoop()
         {
-            return ReadCurrentMap(nullptr, 0) == Read::Coop;
+            constexpr uint64_t kRecheckMs = 500;
+            static std::atomic<uint64_t> lastCheckMs{ 0 };
+            static std::atomic<bool> lastCoop{ false };
+            const uint64_t now = GetTickCount64();
+            const uint64_t last = lastCheckMs.load(std::memory_order_relaxed);
+            if (last != 0 && now - last < kRecheckMs)
+                return lastCoop.load(std::memory_order_relaxed);
+            lastCheckMs.store(now, std::memory_order_relaxed);
+            const bool coop = ReadCurrentMap(nullptr, 0) == Read::Coop;
+            lastCoop.store(coop, std::memory_order_relaxed);
+            return coop;
         }
     }
 }
