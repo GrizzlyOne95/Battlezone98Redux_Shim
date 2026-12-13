@@ -5,7 +5,6 @@
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
-#include "coop_map.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
 #include "memory_access.h"
@@ -801,11 +800,16 @@ namespace BZROpenShim
         // target no barrel can converge on (inside the hardpoint reach or
         // past the deviation stop) falls back to the reticle, which is safe
         // only because the target pass then wrote nothing.
-        // Single player, or a network game whose host lifted the SP gates for
-        // an all-OpenShim session (co-op; EXU's SetShotConvergence ran online
-        // without trouble, co-op test 2026-12-12). Decided in
-        // RefreshShotConvergencePatchState, which the MP gate runs on mission
-        // end and on its periodic tick, so the per-craft path reads one flag.
+        // Network-game opt-in by the running mission, as CR co-op once did with
+        // exu.SetShotConvergence(true) (EXU's convergence ran online without
+        // trouble; co-op test 2026-12-12). Online the call only opts in: the
+        // player's ini still decides. Cleared by RevertShotConvergenceToBaseline
+        // (mission end / mission-reset bridge).
+        static bool g_WeaponAimNetworkOptIn = false;
+
+        // Single player, the mission opt-in above, or MpGateLiftActive().
+        // Decided in RefreshShotConvergencePatchState (MP-gate tick, bridge),
+        // so the per-craft aim path reads one flag.
         static bool g_ConvergenceSessionAllowed = false;
 
         static void ApplySelectedConvergence(void* craft)
@@ -991,7 +995,8 @@ namespace BZROpenShim
 
         void RefreshShotConvergencePatchState()
         {
-            const bool sessionAllowed = IsSinglePlayerSession() || OsVersionHandshake::MpGateLiftActive();
+            const bool sessionAllowed = IsSinglePlayerSession() || g_WeaponAimNetworkOptIn ||
+                                        OsVersionHandshake::MpGateLiftActive();
             g_ConvergenceSessionAllowed = sessionAllowed;
             const bool wantConvergenceWrapper =
                 sessionAllowed &&
@@ -1252,12 +1257,12 @@ namespace BZROpenShim
                 desired = g_SmartReticleRange;
                 claimRange = true;
             }
-            else if (!networkGame || CoopMap::IsCurrentMapCoop())
+            else if (!networkGame || g_WeaponAimNetworkOptIn || OsVersionHandshake::MpGateLiftActive())
             {
                 // Reticle range is local aim only, so the ini value applies
-                // per-player in CR co-op too (coop test 2026-12-12, #13);
-                // other network games keep the stock range unless a
-                // mission sets it through the bridge above.
+                // per-player once a co-op mission opts in (exu.SetShotConvergence;
+                // coop test 2026-12-12, #13); other network games keep the stock
+                // range unless a mission sets it through the bridge above.
                 desired = g_SmartReticleRange;
                 claimRange = desired != kSmartReticleRangeStock;
             }
@@ -1311,7 +1316,9 @@ namespace BZROpenShim
             g_ShotConvergenceEnabled = g_ShotConvergenceBaselineEnabled;
             g_PlayerReticleShotConvergenceEnabled =
                 g_PlayerReticleShotConvergenceBaselineEnabled;
+            g_WeaponAimNetworkOptIn = false;
             RefreshShotConvergencePatchState();
+            RefreshSmartReticleRangeState();
         }
 
         void RevertSmartReticleRangeToBaseline()
@@ -1330,9 +1337,25 @@ namespace BZROpenShim
         return g_ShotConvergenceEnabled;
     }
 
+    // In a network game a mission's true is the co-op opt-in (see
+    // g_WeaponAimNetworkOptIn) and leaves the player's ini choice alone.
+    static bool RecordNetworkOptIn(bool enabled)
+    {
+        if (IsSinglePlayerSession())
+            return false;
+        if (enabled && !g_WeaponAimNetworkOptIn)
+        {
+            g_WeaponAimNetworkOptIn = true;
+            Log(L"[MISSIONHOOK] weapon convergence / reticle range opted in for this network mission (ini decides)\n");
+            RefreshSmartReticleRangeState();
+        }
+        return true;
+    }
+
     bool SetShotConvergenceFromBridge(bool enabled)
     {
-        g_ShotConvergenceEnabled = enabled;
+        if (!RecordNetworkOptIn(enabled) || !enabled)
+            g_ShotConvergenceEnabled = enabled;
         RefreshShotConvergencePatchState();
         Log(L"[MISSIONHOOK] all-craft weapon convergence %hs patch=%hs\n",
             enabled ? "enabled" : "disabled",
@@ -1347,7 +1370,8 @@ namespace BZROpenShim
 
     bool SetPlayerReticleShotConvergenceFromBridge(bool enabled)
     {
-        g_PlayerReticleShotConvergenceEnabled = enabled;
+        if (!RecordNetworkOptIn(enabled) || !enabled)
+            g_PlayerReticleShotConvergenceEnabled = enabled;
         RefreshShotConvergencePatchState();
         Log(L"[MISSIONHOOK] player smart-reticle convergence %hs patch=%hs\n",
             enabled ? "enabled" : "disabled",
