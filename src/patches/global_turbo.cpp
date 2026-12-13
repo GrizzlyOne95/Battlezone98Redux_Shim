@@ -763,6 +763,15 @@ namespace BZROpenShim
 
     using namespace Hooks;
 
+    void InvalidateCoopTurboCache()
+    {
+        if (g_CachedCoopSession.exchange(false, std::memory_order_relaxed))
+        {
+            g_CachedEffectiveMode.store(static_cast<int>(Mode::Off), std::memory_order_relaxed);
+            g_CachedTurboAllowed.store(false, std::memory_order_relaxed);
+        }
+    }
+
     int GetHostCoopTurboModeValue()
     {
         InitializeGlobalTurboConfig();

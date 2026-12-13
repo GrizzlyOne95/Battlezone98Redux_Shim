@@ -802,8 +802,9 @@ namespace BZROpenShim
         // only because the target pass then wrote nothing.
         // Network-game opt-in by the running mission, as CR co-op once did with
         // exu.SetShotConvergence(true) (EXU's convergence ran online without
-        // trouble; co-op test 2026-12-12). Online the call only opts in: the
-        // player's ini still decides. Cleared by RevertShotConvergenceToBaseline
+        // trouble; co-op test 2026-12-12). Online the call opts in; the player's
+        // own reticle pass keeps the ini, the all-craft pass takes the mission's
+        // value (same on every machine). Cleared by RevertShotConvergenceToBaseline
         // (mission end / mission-reset bridge).
         static bool g_WeaponAimNetworkOptIn = false;
 
@@ -1338,7 +1339,8 @@ namespace BZROpenShim
     }
 
     // In a network game a mission's true is the co-op opt-in (see
-    // g_WeaponAimNetworkOptIn) and leaves the player's ini choice alone.
+    // g_WeaponAimNetworkOptIn). The player-reticle pass (own craft only)
+    // keeps the player's ini choice; the all-craft pass takes the mission's.
     static bool RecordNetworkOptIn(bool enabled)
     {
         if (IsSinglePlayerSession())
@@ -1346,16 +1348,28 @@ namespace BZROpenShim
         if (enabled && !g_WeaponAimNetworkOptIn)
         {
             g_WeaponAimNetworkOptIn = true;
-            Log(L"[MISSIONHOOK] weapon convergence / reticle range opted in for this network mission (ini decides)\n");
+            Log(L"[MISSIONHOOK] weapon convergence / reticle range opted in for this network mission\n");
             RefreshSmartReticleRangeState();
         }
         return true;
     }
 
+    void ClearWeaponAimNetworkOptIn()
+    {
+        if (!g_WeaponAimNetworkOptIn)
+            return;
+        g_WeaponAimNetworkOptIn = false;
+        RefreshShotConvergencePatchState();
+        RefreshSmartReticleRangeState();
+    }
+
     bool SetShotConvergenceFromBridge(bool enabled)
     {
-        if (!RecordNetworkOptIn(enabled) || !enabled)
-            g_ShotConvergenceEnabled = enabled;
+        // The all-craft pass changes AI and wingman aim, so online it must be
+        // the same on every machine: the mission's value applies (as with EXU),
+        // not each player's ini. RevertShotConvergenceToBaseline restores it.
+        RecordNetworkOptIn(enabled);
+        g_ShotConvergenceEnabled = enabled;
         RefreshShotConvergencePatchState();
         Log(L"[MISSIONHOOK] all-craft weapon convergence %hs patch=%hs\n",
             enabled ? "enabled" : "disabled",
