@@ -29,6 +29,9 @@ namespace BZROpenShim
         bool MpGateLiftActive();
         // This machine hosts the current network game.
         bool LocalIsSessionHost();
+        // Remote players in the session as of the last Tick (0 outside a
+        // network game); for the MP loading-screen diagnostics label.
+        int PeerCount();
         // Host's co-op turbo mode broadcast ('TB' tag; global_turbo.cpp
         // applies it): 0..3 as sent by the host, or -1 when none received
         // in this session.
