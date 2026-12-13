@@ -51,11 +51,13 @@ Invoke-CRFlowStep 'pool: host Team 1 reaches the guest' {
 
 Invoke-CRFlowStep 'build: guest pick on the host producer, paid by the pool' {
     $before = Invoke-CRFlow $H 'return { scrap = GetScrap(1) }'
-    [void](Invoke-CRFlow $G "$exu x.SelectOne(GetHandle('$Producer')) return true")
-    $after = Wait-CRFlow $H "local r = GetHandle('$Producer') return IsBusy(r) and { scrap = GetScrap(1) }" -TimeoutSeconds 10
+    $sel = Invoke-CRFlow $G "$exu local r = GetHandle('$Producer') x.SelectOne(r) return { found = r ~= nil, alive = IsAlive(r), team = GetTeamNum(r) }"
+    if (-not $sel.found) { throw "guest cannot resolve '$Producer' (fixture)" }
+    $after = try { Wait-CRFlow $H "local r = GetHandle('$Producer') return IsBusy(r) and { scrap = GetScrap(1) }" -TimeoutSeconds 10 } catch { $null }
     $spent = if ($after) { [int]$before.scrap - [int]$after.scrap } else { 0 }
-    Add-CRFlowCheck 'host producer started the guest pick' ($null -ne $after) $after
+    Add-CRFlowCheck 'host producer started the guest pick' ($null -ne $after) @{ after = $after; guestSelect = $sel }
     Add-CRFlowCheck 'the shared pool paid for it' ($spent -gt 0) @{ before = $before.scrap; after = $after.scrap; spent = $spent }
+    if (-not $after) { throw "the host producer never started the guest pick (guest select: $(ConvertTo-Json $sel -Compress))" }
     Start-Sleep -Seconds 3
     $guest = Invoke-CRFlow $G "return { team1 = GetScrap(1), own = GetScrap($script:GuestTeam) }"
     Add-CRFlowCheck 'guest pool follows the spend' ([int]$guest.team1 -eq [int]$after.scrap -and [int]$guest.own -eq [int]$after.scrap) $guest

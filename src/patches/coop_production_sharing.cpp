@@ -684,6 +684,7 @@ namespace BZROpenShim
             if (handle == g_TestPickLastHandle)
                 return;
             g_TestPickLastHandle = handle;
+            LogCoop(L"[COOPPROD] test pick: selection now %d, first handle 0x%08X\n", selected, handle);
             const uint32_t getObj = HookEngine::EngineAddress("GameObjectHandleGetObj");
             if (!handle || !getObj)
                 return;
@@ -700,7 +701,11 @@ namespace BZROpenShim
             }
             const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(object));
             if (!object || !cls || !IsProducerFamily(address))
+            {
+                LogCoop(L"[COOPPROD] test pick skipped: object=%p class=%p producer=%d\n", object, cls,
+                        object ? (IsProducerFamily(address) ? 1 : 0) : 0);
                 return;
+            }
             const bool result = ProducerSetActiveModeHook(object, nullptr,
                                                           static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
             LogCoop(L"[COOPPROD] test pick \"%hs\" on handle 0x%08X returned %d\n", g_TestPickOdf, handle,
@@ -921,10 +926,16 @@ namespace BZROpenShim
         if (!IsProducerFamily(address) ||
             !HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
             ownership != kRemoteCopyOwnership)
+        {
+            LogNet(L"[COOPPROD] pick on 0x%08X stays local (ownership %u)\n", address, ownership);
             return false; // our own producer: the stock pick builds it here
+        }
         if (!HookEngine::ReadMemory(address + kGameObjectNetIdOffset, &id, sizeof(id)) || id == 0 ||
             !HookEngine::ReadMemory(mode + kClassOdfNameOffset, odf, sizeof(odf)) || odf[0] == '\0')
+        {
+            LogNet(L"[COOPPROD] pick on remote 0x%08X not sent: net id 0x%08X or class name unreadable\n", address, id);
             return false;
+        }
 
         uint8_t packet[Policy::kNetBuildLen] = {};
         WriteHeader(packet, Policy::kNetBuild);
