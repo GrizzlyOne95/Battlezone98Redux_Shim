@@ -1721,6 +1721,7 @@ namespace BZROpenShim
             {"InitializeSeismicWalkerVelocityScale", &InitializeSeismicWalkerVelocityScale},
             {"InitializeDynamicAllocGuardConfig", &InitializeDynamicAllocGuardConfig},
             {"InitializeDeferLuaCallbackAlertConfig", &InitializeDeferLuaCallbackAlertConfig},
+            {"InstallEngineAlertLogIfPossible", &InstallEngineAlertLogIfPossible},
             {"InitializeHeadlightConfig", &InitializeHeadlightConfig},
             {"InitializePilotFlashlightConfig", &InitializePilotFlashlightConfig},
             {"InitializeVehicleGeometryContact", &GeometryContactTest::InitializeGlobal},

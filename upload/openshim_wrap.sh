@@ -838,6 +838,45 @@ flush_outbox() {
 #
 # The in-game troubleshooting bundle (src/engine/troubleshooting_bundle.cpp)
 # already collects all of these; this keeps the uploader in step with it.
+# Installed mods, so a bundle shows at once whether a map's dependency is on
+# disk (2026-12-12: a BZP-T player without BZP exited at map load with nothing
+# logged). Keep in step with Write-WorkshopInventory in openshim_wrap.ps1.
+write_workshop_inventory() {
+    local game_dir="$1" out="$2" label root dir count newest
+    {
+        for label in steam mods; do
+            if [[ "$label" == steam ]]; then root="$game_dir/../../workshop/content/301650"; else root="$game_dir/mods"; fi
+            if [[ ! -d "$root" ]]; then echo "[$label] (none)"; continue; fi
+            echo "[$label] $(cd "$root" && pwd)"
+            for dir in "$root"/*/; do
+                [[ -d "$dir" ]] || continue
+                # One walk per folder: file count and newest mtime together.
+                read -r count newest < <(find "$dir" -type f -printf '%T@\n' 2>/dev/null |
+                    awk '{ n++; t = int($1); if (t > m) m = t } END { print n + 0, (m ? m : "") }')
+                if [[ -n "$newest" ]]; then newest="$(date -u -d "@$newest" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo -)"; else newest="-"; fi
+                echo "$(basename "$dir") files=$count newest=$newest"
+            done
+        done
+    } >"$out" 2>/dev/null || log "workshop inventory failed"
+}
+
+# Short causes for the Discord line from OpenShim's markers ([DEPS], [ALERT],
+# [EXIT]). Keep in step with Get-DiagnosisHints in openshim_wrap.ps1.
+diagnosis_hints() {
+    local shim_log="$1" hints="" deps alert code
+    [[ -f "$shim_log" ]] || return 0
+    deps="$(grep -o 'starts without required Workshop item [0-9]*' "$shim_log" 2>/dev/null | awk '{print $NF}' | sort -u | paste -sd, - | sed 's/,/, /g')"
+    [[ -n "$deps" ]] && hints+=" **MISSING MOD** $deps"
+    alert="$(grep -o '\[ALERT\] engine error alert (game state -\{0,1\}[0-9]*): .*' "$shim_log" 2>/dev/null | tail -1 | sed 's/^[^:]*): //')"
+    if [[ -n "$alert" ]]; then
+        alert="$(printf '%s' "$alert" | sed -E 's#[A-Za-z]:[\\/](Users|home)[\\/][^\\/]+#%USERPROFILE%#Ig; s#/home/[^/]+#%HOME%#g; s/[`*_~|]/ /g' | cut -c1-140)"
+        hints+=" **ALERT** \`$alert\`"
+    fi
+    code="$(grep -o '\[EXIT\] exit(-\{0,1\}[0-9]*)' "$shim_log" 2>/dev/null | tail -1 | grep -o -- '-\{0,1\}[0-9]*' | tail -1)"
+    [[ -n "$code" && "$code" != "0" ]] && hints+=" exit($code)"
+    printf '%s' "$hints"
+}
+
 SESSION_LOG_FILES=(
     bz_buffer_log.bin bz_buffer_log.meta.txt capture_verify.txt
     BZOgreLogfile.log crc32host.log crc32mission.log
@@ -994,6 +1033,7 @@ collect_and_upload() {
             status_flag=" **ABRUPT EXIT** (no clean-exit marker or crash evidence)" ;;
     esac
     map="$(session_summary "$bundle/BZLogger.txt")"
+    write_workshop_inventory "$game_dir" "$bundle/workshop_inventory.txt"
     duration="$(( $(date -u +%s) - $(date -u -d "$start_utc" +%s 2>/dev/null || date -u +%s) ))"
 
     # Menu-only sessions (no network game launched, no crash) teach nothing
@@ -1007,6 +1047,8 @@ collect_and_upload() {
         return 0
     fi
 
+    # Hints only after the menu-only gate, so they never turn a skipped session into an upload.
+    status_flag+="$(diagnosis_hints "$bundle/openshim.log")"
     local message
     message="$(printf '%s' "\
 **$player** on \`$host\` — map \`$map\`, $((duration / 60)) min, exit $exit_code$status_flag")"
