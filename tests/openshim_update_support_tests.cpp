@@ -92,6 +92,24 @@ int main()
           "failed promotion preserves the installed files");
     Check(!fs::exists(fs::path(assets.wstring() + L".pending")), "failed staged copy is removed");
 
+    // early_addresses.ini is installed and kept current only when the package attests it.
+    const auto early = game / "openshim" / "early_addresses.ini";
+    Check(!fs::exists(early), "no earlyAddresses payload installs nothing");
+    manifest.hasEarlyAddresses = true;
+    manifest.earlyAddresses.sha256 = "early rows";
+    Put(workshop / "openshim_early_addresses.ini.payload", manifest.earlyAddresses.sha256);
+    Check(RepairOpenShimUpdateSupport(workshop, game, manifest, verify, changed, error) && changed,
+          "a current suite still installs a missing early_addresses.ini");
+    Check(Read(early) == "early rows", "early_addresses.ini installed below openshim");
+    Put(early, "stale rows");
+    Check(RepairOpenShimUpdateSupport(workshop, game, manifest, verify, changed, error) && changed &&
+              Read(early) == "early rows",
+          "a stale early_addresses.ini is replaced");
+    Put(workshop / "openshim_early_addresses.ini.payload", "corrupt download");
+    Put(early, "stale rows");
+    Check(!RepairOpenShimUpdateSupport(workshop, game, manifest, verify, changed, error) && !changed &&
+              Read(early) == "stale rows",
+          "a corrupt earlyAddresses source changes nothing");
     fs::remove_all(root);
     return OpenShimTest::ExitCode();
 }
