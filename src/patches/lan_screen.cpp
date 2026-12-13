@@ -148,15 +148,25 @@ namespace BZROpenShim
             bool noAuth = LanNoAuth::Enabled();
             if (!forSteam && !noAuth && !LanSession::HelperInstalled(GameRoot()))
             {
-                if (WriteShimUserConfigValue("Network", "NoAuthLan", "1"))
+                if (LanNoAuth::AuthorizationHookReady() &&
+                    WriteShimUserConfigValue("Network", "NoAuthLan", "1"))
                 {
-                    LanNoAuth::InstallIfPossible(LanNoAuth::AuthorizationHookReady());
-                    noAuth = LanNoAuth::Enabled();
-                    Log(L"[LAN-HOST] NoAuthLan enabled at Start (helper missing); hosting in-game\n");
+                    LanNoAuth::InstallIfPossible(true);
+                    if (LanNoAuth::Installed())
+                    {
+                        noAuth = true;
+                        Log(L"[LAN-HOST] NoAuthLan enabled at Start (helper missing); hosting in-game\n");
+                    }
+                    else
+                    {
+                        // Do not leave a dangling opt-in that cannot admit.
+                        WriteShimUserConfigValue("Network", "NoAuthLan", "0");
+                        Log(L"[LAN-HOST] NoAuthLan install failed at Start; reverted, helper path used\n");
+                    }
                 }
                 else
                 {
-                    Log(L"[LAN-HOST] could not enable NoAuthLan at Start; falling back to helper\n");
+                    Log(L"[LAN-HOST] NoAuthLan cannot be enabled at Start (auth hook unavailable or ini write failed); helper path used\n");
                 }
             }
             g_JoinHostedWhenReady = LanSession::StartHost(GameRoot(), noAuth,

@@ -105,6 +105,10 @@ bool AuthorizationHookReady()
 {
     return Hooks::CommunityKeyAuthHookReady();
 }
+bool Installed()
+{
+    return installed.load();
+}
 bool Enabled()
 {
     bool enabled = false;

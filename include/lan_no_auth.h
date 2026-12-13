@@ -13,6 +13,8 @@ namespace BZROpenShim::LanNoAuth
     // InstallIfPossible gates on is installed (community_key_auth.cpp).
     // Lets a runtime enable re-run InstallIfPossible correctly.
     bool AuthorizationHookReady();
+    // InstallIfPossible has completed its detours (admission identity live).
+    bool Installed();
     bool Requested();
     bool Available();
     bool Ready();
