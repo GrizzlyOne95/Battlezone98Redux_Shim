@@ -531,28 +531,12 @@ bool IceParallaxRequested()
     return !(length == 1 && value[0] == '0');
 }
 
-// The engine's net-game byte: set for a multiplayer mission before its terrain
-// loads, so it holds at paint-map accept even while the local net id is still 0.
-// Unresolved or unreadable reads as multiplayer (fail closed).
-bool IceReadNetFlag(uintptr_t flag)
-{
-    __try { return *reinterpret_cast<volatile const uint8_t*>(flag) != 0; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
-}
-
-bool IceNetGameFlag()
-{
-    static const uintptr_t flag = HookEngine::EngineAddress("IsNetGameFlag");
-    return !flag || IceReadNetFlag(flag);
-}
-
 void GateIceParallax(TerrainPaint::Config& paint)
 {
     static int s_logged = -1;
     if (!paint.Ice()) return;
-    const bool requested = IceParallaxRequested();
-    const bool singlePlayer = !IceNetGameFlag() && Hooks::IsSinglePlayerSession();
-    const bool on = requested && singlePlayer;
+    // Visual only and local, so it also runs in network games.
+    const bool on = IceParallaxRequested();
     if (!on)
     {
         paint.iceLayers = {};
@@ -562,7 +546,7 @@ void GateIceParallax(TerrainPaint::Config& paint)
     {
         s_logged = on ? 1 : 0;
         LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] ice parallax %s reason=%s", on ? "on" : "off",
-            on ? "TerrainIceParallax on" : (!requested ? "TerrainIceParallax=0" : "multiplayer"));
+            on ? "TerrainIceParallax on" : "TerrainIceParallax=0");
     }
 }
 

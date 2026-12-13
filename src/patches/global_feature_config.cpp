@@ -783,6 +783,8 @@ namespace BZROpenShim
             // live in the local ControlPanel; orders go out through the stock
             // ControlPanel dispatch; input_bz2.map is a local file. Nothing is
             // networked or CRC'd, so it stays on in multiplayer and co-op.
+            // Auto-grouping new units is an edge over stock players, so the
+            // tick skips it outside single player.
             { "Bz2ControlScheme", FeatureTier::Display,
               &ResetBz2ControlScheme, &RefreshBz2ControlSchemeState },
             // [Gameplay] Rts*: the menu, target and area parts pick which
