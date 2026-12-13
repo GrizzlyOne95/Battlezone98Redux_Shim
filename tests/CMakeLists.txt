@@ -1065,6 +1065,10 @@ openshim_add_test(fps_overlay_policy_tests STD 17 SOURCES
     fps_overlay_policy_tests.cpp
 )
 
+openshim_add_test(discord_presence_policy_tests STD 17 SOURCES
+    discord_presence_policy_tests.cpp
+)
+
 openshim_add_test(native_save_flag_tests STD 20 SOURCES
     native_save_flag_tests.cpp
 )

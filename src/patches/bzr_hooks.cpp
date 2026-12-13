@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "fog_wake_feature.h"
 #include "planet_environment.h"
+#include "discord_presence.h"
 #include "gpu_instancing.h"
 #include "gpu_skinning.h"
 #include "local_damage.h"
@@ -2048,6 +2049,9 @@ namespace BZROpenShim
         GpuInstancingRenderFrameTick();
         AttackTaskLazyNearestRenderFrameTick();
         PlanetEnvironmentRenderFrameTick();
+        // Discord Rich Presence sampler ([Discord] off by default): one
+        // branch when inactive, 1 Hz sampling when on.
+        DiscordPresenceRenderFrameTick();
         // Arms the opt-in special refraction scene listener once per
         // SceneManager; one branch when [DX11Enhanced] SpecialRefraction is off.
         Dx11EnhancedRefractionRenderFrameTick();

@@ -580,7 +580,15 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
 
     # ControllerUiDpadFocus is a sub-toggle of the opt-in ControllerUi master
     # switch: inert until ControllerUi = 1, so its own default may be on.
-    "General/ControllerUiDpadFocus"
+    "General/ControllerUiDpadFocus",
+
+    # Discord Show* are sub-toggles of the opt-in [Discord] Enabled master
+    # switch: inert until Enabled = 1 with a valid ApplicationId, so their
+    # own defaults may be on.
+    "Discord/ShowVehicle",
+    "Discord/ShowMission",
+    "Discord/ShowTime",
+    "Discord/ShowParty"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(

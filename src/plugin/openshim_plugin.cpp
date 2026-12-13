@@ -53,6 +53,7 @@
 #include "ogre_animation_profiler.h"
 #include "native_cpu_sampler.h"
 #include "perf_telemetry.h"
+#include "discord_presence.h"
 #include "soak_telemetry.h"
 #include "game_state_broadcast.h"
 #include "fp_trap_log.h"
@@ -461,6 +462,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // unless OPENSHIM_PERF_TELEMETRY, OPENSHIM_PROFILE_NATIVE_CPU or
     // [Diagnostics] PerfTelemetry / HitchLog asks.
     PATCH_STAGE(BZROpenShim::InitializePerfTelemetry());
+    // Opt-in Discord Rich Presence ([Discord] Enabled, default off). Dormant
+    // without a valid application id; publishes only, never blocks the game.
+    PATCH_STAGE(BZROpenShim::InitializeDiscordPresence());
     // Opt-in soak telemetry ([Diagnostics] SoakTelemetry): GPU-stall
     // watchdog, heartbeat and lighting-change lines. Dormant unless asked.
     PATCH_STAGE(BZROpenShim::InitializeSoakTelemetry());
@@ -595,6 +599,7 @@ namespace BZROpenShim
         BZROpenShim::UiFileScan::Shutdown();
         BZROpenShim::ShutdownNativeCpuSampler();
         BZROpenShim::ShutdownPerfTelemetry();
+        BZROpenShim::ShutdownDiscordPresence();
         BZROpenShim::ShutdownSoakTelemetry();
         BZROpenShim::ShutdownGameStateBroadcast();
         BZROpenShim::ShutdownFpTrapLog("plugin shutdown");

@@ -72,6 +72,7 @@
 #include "pond_class_label.h"
 #include "d3d_compile_cache.h"
 #include "perf_telemetry.h"
+#include "discord_presence.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -658,6 +659,7 @@ namespace BZROpenShim
                 LocalDamageNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
                 NotifyExuMissionSimulationState(false);
+                DiscordPresenceNotifyMissionRunStateChanged(false);
                 NativeHud::Runtime::ResetMission();
                 HudFeedback::ResetMission();
                 // A Ctrl+= hidden HUD does not outlive its mission.
@@ -723,6 +725,7 @@ namespace BZROpenShim
                 RequestTerrainTileBlendAtFirstSimTick();
                 ApplyPlanetEnvironmentForCurrentMission();
                 NotifyExuMissionSimulationState(true);
+                DiscordPresenceNotifyMissionRunStateChanged(true);
             }
             TerrainProxyMissionRunStateChanged(previous, current);
             NotifyShaderPrewarmMissionRunState(current == kBzrRunStateStarted);

@@ -1,186 +1,137 @@
-# Scope: Discord Rich Presence in BZR-OpenShim
+# Discord Rich Presence in BZR-OpenShim
 
-Native Discord Rich Presence (RPC) integration for Battlezone 98 Redux, surfacing live match state, campaign/mission names, planet environments, player vehicles, factions, multiplayer player counts, and elapsed mission timers.
+Detailed Discord status for Battlezone 98 Redux: the mission or map, planet,
+vehicle and faction, Workshop mod, elapsed mission time and multiplayer
+player count. Issue: #1366. This doc records what stock BZR actually does,
+what was verified in the engine sources behind the first draft of this
+scope (2026-11-17, unmerged), and the design as built.
 
----
+## 1. Stock BZR has no Discord RPC
 
-## 1. Executive Summary & Architectural Decisions
+Verified 2026-12-13 against the GOG install (`battlezone98redux.exe`,
+Redux 2.2.301) and the private source corpus:
 
-1. **Lightweight Win32 Named Pipe Client (Zero Third-Party DLLs)**:
-   - The integration communicates directly with Discord Desktop via its local named pipe (`\\.\pipe\discord-ipc-0` through `\\.\pipe\discord-ipc-9`).
-   - **No Discord GameSDK or `discord-rpc.dll`**: Distributing a 32-bit external SDK DLL violates OpenShim's architecture guardrail (*"System DLLs remain delay-loaded. Preserve ownership and lifetime boundaries"*). The official Discord GameSDK is heavy and largely deprecated, while the old `discord-rpc` library was archived and was itself only a small wrapper around this exact named pipe.
-   - Standard Win32 calls (`CreateFileA`, `ReadFile`, `WriteFile`, `CloseHandle`) live in `kernel32.dll`, which is already loaded by the process.
+- The exe contains **zero** occurrences of `discord`, `discord-ipc`,
+  `SET_ACTIVITY` or `discord-rpc`, and imports no Discord DLL. Its only
+  `RichPresence` string is the Steam callback type
+  `CCallback@VcNetFriendsSteam@@UGameRichPresenceJoinRequested_t`.
+- Presence in stock is **Steam** (`ISteamFriends::SetRichPresence` in
+  `steam_api.dll`; the game-side class is `cNetFriendsSteam`) and
+  **Galaxy** (`Galaxy.dll`/`GalaxyPeer.dll`). OpenShim already reuses the
+  Steam keys for its tunnel join (`Docs/STEAM_TUNNEL.md`).
+- `Battlezone_Source\BZ1\Redux\Raw .C` has no Discord code; the only
+  presence class is `cNetFriendsSteam`.
+- There is no official BZR Discord application whose id or art could be
+  reused.
 
-2. **Native Linux / Steam Deck / Proton / Wine Compatibility**:
-   - Under Proton and modern Wine, Windows games opening `\\.\pipe\discord-ipc-*` have their requests automatically bridged by Wine's named-pipe subsystem to the Linux host's Unix domain socket (`$XDG_RUNTIME_DIR/discord-ipc-0` or `/tmp/discord-ipc-0`).
-   - A standard Win32 named pipe client therefore works seamlessly across Windows 10/11 and Linux/Proton without requiring platform-specific branching or Unix sockets.
+Discord still shows "Playing Battlezone 98 Redux" through its own automatic
+game detection (running process matched against its known-games database
+when activity sharing is on). That path carries only the game name — no
+state/details lines, elapsed timer, custom art or party size — and no
+per-mission information can enter it.
 
-3. **Asynchronous & Fail-Closed**:
-   - The Discord IPC client operates on an independent background worker thread (`discord_rpc_worker`).
-   - If Discord is not running (`CreateFileA` fails with `ERROR_FILE_NOT_FOUND`), the worker sleeps and backs off with a quiet periodic retry timer (e.g. 15 seconds).
-   - Discord connection drops, malformed responses, or closed pipes never block the engine render thread, simulation loop, or frame rate, and emit no user-facing error dialogues.
+## 2. Approach: raw IPC pipe, no SDK DLL
 
----
+- Transport is Discord's local IPC named pipe
+  (`\\.\pipe\discord-ipc-0` … `-9`), opcode 0 handshake
+  (`{"v":1,"client_id":…}`), opcode 1 `SET_ACTIVITY` frames. This is the
+  wire format the archived `discord-rpc` library wrapped; shipping the
+  GameSDK/Social SDK instead would mean a 32-bit Discord DLL plus its
+  overlay hooks inside the game process, against the repo guardrails
+  (system DLLs stay delay-loaded; no extra shipped/native-loaded DLLs
+  without an import check).
+- One worker thread (`src/engine/discord_ipc.cpp`) owns the pipe with
+  overlapped I/O and timeouts: reconnect backoff 15 s when Discord is
+  absent, drain + PING/PONG replies while idle, best-effort clear-activity
+  on shutdown. Discord's limit is 5 `SET_ACTIVITY` per 20 s, so sends are
+  gated to ≥5 s and coalesced to the latest snapshot
+  (`DiscordPresencePolicy::RateGateAllows`).
+- The game thread only publishes snapshots
+  (`src/patches/discord_presence.cpp`): the `BzrSetRunningHook` mission
+  seam both ways (the house `*NotifyMissionRunStateChanged` pattern in
+  `lifecycle_seams.cpp`) plus a 1 Hz sample from the render-frame tick
+  list in `bzr_hooks.cpp`. **No new detour, no new `patches.json` row, no
+  engine writes.** Publishing is deduped by snapshot equality, so the
+  steady state costs one compare per second.
+- Windows: the pipe works directly. Linux/Proton: only when a Wine IPC
+  bridge is present (newer Proton integrations or a
+  `wine-discord-ipc-bridge`-style daemon); without one the pipe open fails
+  and the feature stays silent, exactly as a stock game's SDK would.
 
-## 2. Engine Data Sources & Mapping
+## 3. Data sources (verified against `origin/main`)
 
-Battlezone 98 Redux exposes all relevant match and player state through globals and accessor thunks already mapped or resolvable in OpenShim:
+| Field | Source | Notes / corrections to the 2026-11-17 draft |
+| :--- | :--- | :--- |
+| In mission | `Hooks::TryReadBzrRunState()` == `kBzrRunStateStarted` (5), `src/patches/lifecycle_seams.cpp` | Draft correct. |
+| Mission transitions | `BzrSetRunningHook` notify lines | Add next to `NotifyExuMissionSimulationState`. |
+| Paused | `IsPauseMenuOpen()` (`include/game_state.h`) | Appends `(Paused)` to the state line. |
+| Loading | `ReadShellUiState()` screen type `0x17` (`kScreenTypeLoading`) | Draft correct. |
+| SP vs MP | `Hooks::IsSinglePlayerSession()` (`game_object_helpers.cpp`) | Draft's `netId==0` shorthand is **wrong**: the live predicate also requires the network-game byte clear / no session, and fails closed to "network". Use the function. |
+| Map stem | `QueuedLoadNameBuffer` (`0x00915540`, 16 chars), fallback `QueuedLoadPathBuffer` (`0x00945708`) | Career-stats pattern: refuse the `"auto"` autosave stem. |
+| Friendly mission name | `LobbyBriefingPolicy::FindCampaignEntry()` → `missionName` from the campaign INI beside the map (`lobby_briefing.cpp` `FolderHoldingBzn` roots) | The draft's "parse the `.des`" guess is unnecessary; the parser and folder search already exist. Live-verified limitation: the lookup is a disk scan, so loose mod maps resolve but stock maps packed in `bzone.zfs` do not (the live misn01 run showed the stem). Same limitation as the lobby briefing's campaign look; a game-FS read fallback is a follow-up. |
+| Planet | `PlanetEnvironment::LastTerrainWorldCode()` (`planet_environment_core.h` codes `mn ma ve io eu ti ga ac el`) | Display names: Moon, Mars, Venus, Io, Europa, Titan, Ganymede, Achilles, Elysium. No `planet_earth` in stock worlds. |
+| Vehicle ODF | `GetPlayerHandle` (engine_addresses row) → `GameObjectFromHandleGog()` → `Hooks::TryGetCraftOdfName()` (`engine_flames.cpp`) | Draft cited `odf_helpers.cpp`; the reader lives in `engine_flames.cpp` and is declared in `bzr_hooks_internal.h`. Handle→object must use `GameObjectFromHandleGog` (arena + generation round-trip), never call the old `GetObjByHandle` address. |
+| Vehicle display name | `.inf` header (`DatabasePolicy::ParseInfHeader`) else ODF `unitName`, via `UnitCaption` | Draft's hard-coded table used **BZ2** names/prefixes (`ivtank` "Grizzly"). BZ1 Redux stock prefixes are `av/sv/bv/cv` (e.g. `avtank`, whose ODF `unitName` is just `"Tank"` — the `.inf` model is the useful caption). |
+| On foot | `Hooks::TryGetCraftClassLabel()` == `"person"` | State line reads `On Foot` instead of "Piloting Pilot". |
+| Faction | ODF prefix `av`=NSDF, `sv`=CCA, `bv`=Black Dogs, `cv`=CRA | Pilots and mod-only prefixes claim no faction. |
+| Workshop mod | Ancestors of the queued `.bzn` path: `mods\<seg>`, `packaged_mods\<seg>`, `addon\<seg>`, `…\workshop\content\301650\<id>` | Same mod-root rule as `mod_subfolders.cpp`. Steam app id is 301650; item `3686673790` displays as "Campaign Reimagined" (the id `global_cr_assets.cpp` uses). |
+| Elapsed time | Wall-clock anchor at mission entry | Draft cited `FnGetGameTime 0x00822D60`: that address is the **TimeStep getter** (0x00822D80 is `GetGameTime`). A wall-clock Unix anchor is what Discord's `timestamps.start` wants and is pause/speed-proof. |
+| Party size | `Net::NextPlayer` walk (cap 64, SEH) | Max is the stock 8-player lobby ceiling; the party is omitted if the walk exceeds it. No lobby-limit field is readable in-mission, so a host-set smaller limit shows as `/8` (cosmetic only). No `secrets`/Join in v1. |
 
-| Presence Field | Engine Source | Mechanism & Resolves | Notes |
-| :--- | :--- | :--- | :--- |
-| **Run State** *(Menu / Sim)* | `TryReadBzrRunState()` / `BzrSetRunningHook` | `SetShellState` / `RunStateNameTable` rows in `src/patches/lifecycle_seams.cpp`. | State 5 (`kBzrRunStateStarted`) indicates active simulation; state changes trigger immediate RPC refreshes. |
-| **Pause State** | `IsPauseMenuOpen()`, `IsSingleplayerPauseMenuOpen()` | Probes `MultiplayerPauseFlag`, `MultiplayerPauseRoot`, `SingleplayerPauseRoot`, `UiWrapperActive` (`include/game_state.h`). | Appends `"(Paused)"` to the state string or details when open. |
-| **Loading State** | `ReadShellUiState()` | Checks `UiCurrentScreenType == kScreenTypeLoading` (`0x17`). | Reports `"Loading Mission..."`. |
-| **Session Mode** *(SP vs MP)* | `IsSinglePlayerSession()` | `ReadLocalPlayerNetIdValue() == 0` (`src/patches/game_object_helpers.cpp`). | `netId == 0` is single player; `netId != 0` is multiplayer. |
-| **Mission / Map Path** | `QueuedLoadPathBuffer` (`0x00945708`), `0x00915540`, `BznLoadTraceOnOpen` | `QueuedLoadPathBuffer` in `scripts/patches.json`; `BznLoadTraceOnOpen` in `include/bzn_load_trace.h`. | Captures active `.bzn` filename (e.g. `misn01.bzn`, `scav01.bzn`, `canyon.bzn`). |
-| **World / Planet** | `PlanetEnvironment::LastTerrainWorldCode()` | World code extracted from terrain atlas in `src/patches/planet_environment.cpp`. | Maps two-letter codes (`ma` -> Mars, `mn` -> Moon, `ve` -> Venus, `io` -> Io, `eu` -> Europa, `ti` -> Titan, `ga` -> Ganymede, `ac` -> Achilles, `el` -> Elysium). |
-| **Player Vehicle** | `g_BzrFn_GetPlayerHandle()`, `TryGetCraftOdfName()` | `GetPlayerHandle` -> `GameObjectFromHandle` -> `TryGetCraftOdfName` (`src/patches/odf_helpers.cpp`). | Resolves player craft object and ODF (e.g. `ivtank` -> *"Grizzly Tank"*, `svscav` -> *"Scavenger"*, `bvtank` -> *"Thunderhead"*, `ispilo` -> *"Pilot (On Foot)"*). |
-| **Player Faction** | ODF prefix & `ObjectLayout::kGameObjectActualTeam` | ODF prefix check (`iv*` = NSDF, `sv*` = CCA / Soviet, `bv*` = Black Dogs, `cv*` = CRA / Chinese) and team offset `+0x174`. | Displays faction name and selects faction badge asset. |
-| **Elapsed Time** | `g_BzrFn_GetGameTime()` & transition timestamp | `FnGetGameTime` (`0x00822D60`) or wall-clock anchor at `BzrSetRunningHook`. | Supplies Unix epoch start timestamp for Discord's native elapsed timer display. |
-| **Multiplayer Party Size** | `P2PAdaptiveRetry::NextPlayer` | Peer map iteration (`0x00577B50`, `src/patches/lobby_drop_keeps_match.cpp`). | Counts active peers for `party.size: [current_players, max_players]`. |
+Presence examples (state | details):
 
----
+- Menu: `In Menus` | `Battlezone 98 Redux`
+- SP campaign: `Piloting GRIZZLY (NSDF)` | `Welcome to Mars`
+- SP custom map from CR: `Piloting <unit> (<faction>)` |
+  `<stem> (<planet>) - Campaign Reimagined`
+- MP: `Piloting <unit> (<faction>)` | `<stem> (<planet>)`, party `[n, 8]`,
+  elapsed timer running
 
-## 3. Presence Visual Layouts
+Art keys are named only for known worlds/factions (`planet_ma`,
+`faction_nsdf`, …); an unknown key would render nothing and mislead.
 
-### A. Singleplayer Campaign
-- **State**: `Piloting Grizzly Tank (NSDF)` *(or `Piloting Czar Heavy Tank (CCA)`)*
-- **Details**: `Campaign: Mars - Mission 01` *(or friendly title parsed from `.des`)*
-- **Elapsed Time**: `12:45 elapsed`
-- **Large Image**: `planet_mars` (Hover: `Mars`)
-- **Small Image**: `faction_nsdf` (Hover: `NSDF`)
-
-### B. Singleplayer Instant Action
-- **State**: `Piloting Bobcat Scout (NSDF)`
-- **Details**: `Instant Action: Dune (Mars)`
-- **Elapsed Time**: `05:20 elapsed`
-- **Large Image**: `planet_mars` (Hover: `Mars`)
-- **Small Image**: `faction_nsdf` (Hover: `NSDF`)
-
-### C. Multiplayer Match
-- **State**: `Piloting Thunderhead (Black Dogs)`
-- **Details**: `Strategy - Death Valley (Host)` *(or `(Guest)`)*
-- **Party**: `(4 of 8 Players)`
-- **Elapsed Time**: `18:10 elapsed`
-- **Large Image**: `planet_moon` (Hover: `The Moon`)
-- **Small Image**: `faction_blackdogs` (Hover: `Black Dogs`)
-
-### D. Main Menu / Pre-Game Shell
-- **State**: `In Menus`
-- **Details**: `Battlezone 98 Redux`
-- **Large Image**: `bzr_main` (Hover: `Battlezone 98 Redux`)
-
----
-
-## 4. Discord IPC Wire Protocol
-
-Communication with Discord takes place over `\\\\.\\pipe\\discord-ipc-0` (falling back up to `discord-ipc-9`).
-
-### Packet Header
-Every frame begins with an 8-byte little-endian header:
-```cpp
-#pragma pack(push, 1)
-struct DiscordIpcHeader
-{
-    uint32_t opcode; // 0 = HANDSHAKE, 1 = FRAME, 2 = CLOSE, 3 = PING, 4 = PONG
-    uint32_t length; // Length of JSON payload in bytes
-};
-#pragma pack(pop)
-```
-
-### Handshake (Opcode 0)
-Sent immediately upon connecting:
-```json
-{
-  "v": 1,
-  "client_id": "<APPLICATION_ID>"
-}
-```
-Discord replies with an Opcode 1 `READY` dispatch containing user/app details.
-
-### Activity Update (Opcode 1)
-Sent every 5–10 seconds or on state change:
-```json
-{
-  "cmd": "SET_ACTIVITY",
-  "args": {
-    "pid": 12345,
-    "activity": {
-      "state": "Piloting Grizzly Tank (NSDF)",
-      "details": "Campaign: Mars - Welcome to Mars",
-      "timestamps": {
-        "start": 1700000000
-      },
-      "assets": {
-        "large_image": "planet_mars",
-        "large_text": "Mars",
-        "small_image": "faction_nsdf",
-        "small_text": "NSDF"
-      },
-      "party": {
-        "id": "match_session_id",
-        "size": [4, 8]
-      }
-    }
-  },
-  "nonce": "1"
-}
-```
-
----
-
-## 5. Configuration & INI Settings (`openshim.ini`)
-
-A new `[Discord]` section allows players to disable presence or selectively hide vehicle, mission, or time details:
+## 4. Configuration
 
 ```ini
 [Discord]
-Enabled = 1                            ; 1 = enable Discord Rich Presence, 0 = disabled
-ApplicationId = 123456789012345678     ; Discord Application Client ID
-ShowVehicle = 1                        ; 1 = show current craft/vehicle name, 0 = hide
-ShowMission = 1                        ; 1 = show mission/map name, 0 = generic "In Game"
-ShowTime = 1                           ; 1 = display elapsed mission timer, 0 = hide
-ShowParty = 1                          ; 1 = display player count in multiplayer
+Enabled = 0            ; default off; ini ships conservative
+ApplicationId =        ; Developer Portal client id (17-20 digits)
+ShowVehicle = 1
+ShowMission = 1
+ShowTime = 1
+ShowParty = 1
 ```
 
----
+These keys are ini-only (like `[Diagnostics]`): the Options-UI registry and
+its localization/stock tables key rows by bare key name, and `Enabled`
+already belongs to `[AutoSave] Enabled`. Adding Options rows would need a
+renamed key; that is a deliberate follow-up, not v1.
 
-## 6. Implementation Plan & Work Breakdown
+## 5. Blocker: the Discord Developer Portal application
 
-### Phase 1: IPC Transport & Background Worker
-- Implement `src/engine/discord_ipc.cpp` and `include/discord_ipc.h`.
-- Worker thread lifecycle: non-blocking pipe connection, exponential backoff on disconnect, and clean pipe teardown.
-- Lightweight, zero-allocation JSON formatting for the handshake and activity payloads.
+The app name shown behind the status and every art key belong to a
+Developer Portal application. The project owner must create one (suggested
+name: *Battlezone 98 Redux*), upload `planet_<code>` (9) and
+`faction_<name>` (4) art, and put its client id in `openshim.ini`. The
+shim ships dormant (no/invalid id ⇒ the worker never starts, one log
+line), so the code can land before the app exists. While RPC is active,
+Discord shows this app instead of its auto-detected BZR entry — the same
+tradeoff every RPC game makes.
 
-### Phase 2: Game State Sampler & Friendly Mapping
-- Implement `src/patches/discord_presence.cpp`.
-- Read and sanitize engine globals:
-  - `BzrRunState` & `IsPauseMenuOpen`
-  - `QueuedLoadPathBuffer` & `PlanetEnvironment::LastTerrainWorldCode`
-  - Player craft resolution via `GetPlayerHandle` -> `GameObjectFromHandle` -> `TryGetCraftOdfName`
-  - Peer count via `NextPlayer` walk
-- Provide clean name translation tables for stock missions (`misn01` -> *"Welcome to Mars"*, `scav01` -> *"A Little Scrap"*), stock vehicles (`ivtank` -> *"Grizzly Tank"*, `ivscout` -> *"Bobcat Scout"*), and planets (`ma` -> *"Mars"*).
+Until a real app id exists, the transport is verified against a mock IPC
+pipe server (handshake acceptance, `SET_ACTIVITY` frames, clear on
+shutdown) in a live GOG run.
 
-### Phase 3: Lifecycle Integration
-- Hook `BzrSetRunningHook` in `src/patches/lifecycle_seams.cpp`:
-  - Mission entered (`previous != kBzrRunStateStarted && current == kBzrRunStateStarted`): signal worker, anchor start timestamp, trigger immediate RPC frame.
-  - Mission exited (`previous == kBzrRunStateStarted && current != kBzrRunStateStarted`): signal worker, switch activity back to `"In Menus"`.
-- Clean shutdown in `src/dllmain.cpp` on `DLL_PROCESS_DETACH`.
+## 6. Follow-ups considered and deferred
 
-### Phase 4: Discord Developer Portal Assets
-- Register the Battlezone 98 Redux community application ID on the Discord Developer Portal.
-- Upload standard image assets:
-  - Default: `bzr_main` (app logo)
-  - Planets: `planet_mars`, `planet_moon`, `planet_venus`, `planet_io`, `planet_europa`, `planet_titan`, `planet_ganymede`, `planet_achilles`, `planet_elysium`, `planet_earth`
-  - Factions: `faction_nsdf`, `faction_cca`, `faction_blackdogs`, `faction_chinese`
-
-### Phase 5: Test & Qualification Matrix
-1. **Windows 10/11 (GOG & Steam)**:
-   - Validate live activity updates in single player campaign, Instant Action, and multiplayer lobby/match.
-   - Verify quiet fail-closed behavior when Discord Desktop is not launched.
-2. **Linux / Steam Deck / Proton**:
-   - Verify Wine named-pipe bridging to host Discord socket.
-3. **Edge Cases**:
-   - Mission pause / unpause toggling `(Paused)`.
-   - In-game vehicle switching (e.g. ejecting to pilot, hopping into scavenger/turret).
-   - Instant restart / mission quit / mission failure transitions.
+- **Join Game / Ask to Join**: needs `secrets.match_secret` plus a join
+  request path into the lobby (the Steam tunnel already solved the lobby
+  half for Steam presence; Discord's pipe join callback would need its own
+  `LobbyOnRichPresenceJoinRequested`-style plumbing). Also needs lobby data
+  a joiner can act on without trusting the inviter's presence.
+- **Options-UI rows**: rename the ini keys for global uniqueness first.
+- **Buttons**: `activity.buttons` with a URL (store page / community
+  Discord) is cheap once an app exists; deliberately not in v1 so the
+  shipped status never points anywhere surprising by default.
+- **Proton**: test with a bridge daemon on Linux; nothing to change in the
+  Win32 pipe client.

@@ -117,6 +117,7 @@
   <ItemGroup>
     <ClCompile Include="src\engine\backend_selection.cpp" />
     <ClCompile Include="src\engine\crash_logger.cpp" />
+    <ClCompile Include="src\engine\discord_ipc.cpp" />
     <ClCompile Include="src\engine\troubleshooting_bundle.cpp" />
     <ClCompile Include="src\engine\dx11_legacy_material_compat.cpp" />
     <ClCompile Include="src\engine\enhanced_light_selection.cpp" />
@@ -291,6 +292,7 @@
     <ClCompile Include="src\patches\des_reader.cpp" />
     <ClCompile Include="src\patches\campaign_reset.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
+    <ClCompile Include="src\patches\discord_presence.cpp" />
     <ClCompile Include="src\patches\skirmish_screen.cpp" />
     <ClCompile Include="src\patches\vehicle_preview.cpp" />
     <ClCompile Include="src\patches\tro_menu_movie.cpp" />
@@ -498,6 +500,9 @@
     <ClInclude Include="include\lobby_briefing_policy.h" />
     <ClInclude Include="include\des_reader.h" />
     <ClInclude Include="include\database_policy.h" />
+    <ClInclude Include="include\discord_presence_policy.h" />
+    <ClInclude Include="include\discord_ipc.h" />
+    <ClInclude Include="include\discord_presence.h" />
     <ClInclude Include="include\database_content_resources.h" />
     <ClInclude Include="include\ordnance_entity_leak_policy.h" />
     <ClInclude Include="include\live_object_gate.h" />
