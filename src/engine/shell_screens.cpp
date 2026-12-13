@@ -148,12 +148,22 @@ namespace BZROpenShim::ShellScreens
         bool g_BindAttempted = false;
         bool g_DetourInstalled = false;
 
+        // #1408: registration/bind run on the patch thread while the factory
+        // hook and screen callbacks run on the main UI thread. One SRWLOCK
+        // guards the bind state, the screen-def table and the stock-observer
+        // table. It is never held across InstallInlineDetour32 (which takes
+        // CodePatchLock, already held by RetryDeferredRuntimeHooks when it
+        // registers screens), and callbacks/builds always run on copies
+        // taken under the lock, never under it.
+        SRWLOCK g_TablesLock = SRWLOCK_INIT;
+
         void* __fastcall CustomScreenDeletingDtor(void* self, void* /*edx*/, unsigned flags);
         void __fastcall CustomScreenUpdate(void* self, void* /*edx*/);
         uint8_t __fastcall CustomScreenChar(void* self, void* /*edx*/, uint8_t ch);
         void* __fastcall ShellFactoryHook(void* manager, void* /*edx*/, int id);
 
-        bool BindShellRows()
+        // Caller holds g_TablesLock exclusively.
+        bool BindShellRowsLocked()
         {
             if (g_BindAttempted)
                 return g_Bound;
@@ -210,14 +220,33 @@ namespace BZROpenShim::ShellScreens
             return g_Bound;
         }
 
+        bool BindShellRows()
+        {
+            AcquireSRWLockExclusive(&g_TablesLock);
+            const bool bound = BindShellRowsLocked();
+            ReleaseSRWLockExclusive(&g_TablesLock);
+            return bound;
+        }
+
         bool EnsureFactoryDetour()
         {
-            if (g_DetourInstalled)
-                return true;
+            {
+                AcquireSRWLockShared(&g_TablesLock);
+                const bool installed = g_DetourInstalled;
+                ReleaseSRWLockShared(&g_TablesLock);
+                if (installed)
+                    return true;
+            }
             if (!BindShellRows())
                 return false;
 
-            // The row's guard has already verified these bytes.
+            // The row's guard has already verified these bytes. The detour
+            // install runs WITHOUT g_TablesLock: InstallInlineDetour32 takes
+            // CodePatchLock, which RetryDeferredRuntimeHooks already holds
+            // on the patch thread when it registers screens, so holding the
+            // tables lock across it would invert that order (#1408). The
+            // installer is idempotent under CodePatchLock, so two racing
+            // callers still install exactly once.
             const uint8_t* live = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(g_FactoryAddr));
             if (!InstallInlineDetour32(g_FactoryDetour, g_FactoryAddr,
                                        reinterpret_cast<void*>(&ShellFactoryHook),
@@ -227,17 +256,35 @@ namespace BZROpenShim::ShellScreens
                 Log(L"[SHELLUI] could not detour the screen factory at 0x%08X\n", g_FactoryAddr);
                 return false;
             }
-            g_DetourInstalled = g_FactoryOriginal != nullptr;
+            const bool installed = g_FactoryOriginal != nullptr;
+            {
+                AcquireSRWLockExclusive(&g_TablesLock);
+                g_DetourInstalled = installed;
+                ReleaseSRWLockExclusive(&g_TablesLock);
+            }
             Log(L"[SHELLUI] screen factory detoured at 0x%08X\n", g_FactoryAddr);
-            return g_DetourInstalled;
+            return installed;
         }
 
-        const ScreenDef* FindDef(uint32_t id)
+        // Copies under the shared lock: callers invoke build/tick/char/closed
+        // callbacks from the copy after releasing it, so a concurrent
+        // RegisterScreen can neither tear the def nor deadlock against a
+        // callback that registers a screen (#1408).
+        bool CopyDef(uint32_t id, ScreenDef& out)
         {
+            AcquireSRWLockShared(&g_TablesLock);
+            bool found = false;
             for (size_t i = 0; i < g_DefCount; ++i)
+            {
                 if (g_Defs[i].id == id)
-                    return &g_Defs[i];
-            return nullptr;
+                {
+                    out = g_Defs[i];
+                    found = true;
+                    break;
+                }
+            }
+            ReleaseSRWLockShared(&g_TablesLock);
+            return found;
         }
 
         void SetLive(uint32_t id, void* screen)
@@ -334,12 +381,23 @@ namespace BZROpenShim::ShellScreens
         {
             if (!screen)
                 return;
+            // Snapshot the matching observers under the lock; the callbacks
+            // run after releasing it, so one that registers a screen or an
+            // observer cannot deadlock against the table it was read from
+            // (#1408).
+            StockBuiltFn matching[kMaxStockObservers] = {};
+            size_t matchingCount = 0;
+            AcquireSRWLockShared(&g_TablesLock);
             for (size_t i = 0; i < g_StockObserverCount; ++i)
             {
-                if (g_StockObservers[i].id != static_cast<uint32_t>(id))
-                    continue;
+                if (g_StockObservers[i].id == static_cast<uint32_t>(id))
+                    matching[matchingCount++] = g_StockObservers[i].built;
+            }
+            ReleaseSRWLockShared(&g_TablesLock);
+            for (size_t i = 0; i < matchingCount; ++i)
+            {
                 DWORD fault = 0;
-                if (!RunStockObserverGuarded(g_StockObservers[i].built, screen, fault))
+                if (!RunStockObserverGuarded(matching[i], screen, fault))
                     Log(L"[SHELLUI] observer for stock screen 0x%X faulted (0x%08X); screen left as built\n",
                         static_cast<uint32_t>(id), fault);
             }
@@ -356,21 +414,22 @@ namespace BZROpenShim::ShellScreens
             ModeStressRenderTick();
             Benchmark::RenderTick();
             UiControllerRenderTick();
-            const ScreenDef* def = FindDef(static_cast<uint32_t>(id));
-            void* screen = def ? CreateCustomScreen(manager, *def, id) : g_FactoryOriginal(manager, id);
-            if (!def)
+            ScreenDef def{};
+            const bool custom = CopyDef(static_cast<uint32_t>(id), def);
+            void* screen = custom ? CreateCustomScreen(manager, def, id) : g_FactoryOriginal(manager, id);
+            if (!custom)
                 NotifyStockObservers(screen, id);
             g_LastBuiltScreen = screen;
             g_LastBuiltId = static_cast<uint32_t>(id);
             return screen;
         }
 
-        const ScreenDef* DefForScreen(void* self)
+        bool DefForScreen(void* self, ScreenDef& out)
         {
             for (const auto& entry : g_Live)
                 if (entry.screen == self && entry.id != 0)
-                    return FindDef(entry.id);
-            return nullptr;
+                    return CopyDef(entry.id, out);
+            return false;
         }
 
         // The callbacks run under SEH, as the build does: a fault logs once
@@ -409,32 +468,32 @@ namespace BZROpenShim::ShellScreens
         void __fastcall CustomScreenUpdate(void* self, void* /*edx*/)
         {
             g_StockUpdate(self);
-            const ScreenDef* def = DefForScreen(self);
-            if (!def || !def->tick)
+            ScreenDef def{};
+            if (!DefForScreen(self, def) || !def.tick)
                 return;
             DWORD fault = 0;
-            if (!RunTickGuarded(def->tick, self, fault) && !g_TickFaultLogged)
+            if (!RunTickGuarded(def.tick, self, fault) && !g_TickFaultLogged)
             {
                 g_TickFaultLogged = true;
                 Log(L"[SHELLUI] %hs tick faulted (0x%08X); further faults are not logged\n",
-                    def->name, fault);
+                    def.name, fault);
             }
         }
 
         uint8_t __fastcall CustomScreenChar(void* self, void* /*edx*/, uint8_t ch)
         {
-            const ScreenDef* def = DefForScreen(self);
-            if (def && def->onChar)
+            ScreenDef def{};
+            if (DefForScreen(self, def) && def.onChar)
             {
                 bool consumed = false;
                 DWORD fault = 0;
-                if (!RunCharGuarded(def->onChar, self, ch, consumed, fault))
+                if (!RunCharGuarded(def.onChar, self, ch, consumed, fault))
                 {
                     if (!g_CharFaultLogged)
                     {
                         g_CharFaultLogged = true;
                         Log(L"[SHELLUI] %hs char handler faulted (0x%08X); further faults are not logged\n",
-                            def->name, fault);
+                            def.name, fault);
                     }
                 }
                 else if (consumed)
@@ -451,11 +510,12 @@ namespace BZROpenShim::ShellScreens
                     continue;
                 entry.screen = nullptr;
                 entry.panel = nullptr;
-                if (const ScreenDef* def = FindDef(entry.id))
+                ScreenDef def{};
+                if (CopyDef(entry.id, def))
                 {
-                    Log(L"[SHELLUI] closing screen %hs\n", def->name);
-                    if (def->closed)
-                        def->closed(self);
+                    Log(L"[SHELLUI] closing screen %hs\n", def.name);
+                    if (def.closed)
+                        def.closed(self);
                 }
             }
             return g_StockDeletingDtor(self, flags);
@@ -512,15 +572,33 @@ namespace BZROpenShim::ShellScreens
     {
         if (!EnsureFactoryDetour())
             return false;
-        if (FindDef(def.id))
+        // Duplicate/capacity check and append are one critical section: two
+        // racing registrants used to double-increment past the table (#1408).
+        int outcome = 0; // 0 added, 1 duplicate, 2 table full, 3 id below range
+        {
+            AcquireSRWLockExclusive(&g_TablesLock);
+            bool duplicate = false;
+            for (size_t i = 0; i < g_DefCount; ++i)
+                if (g_Defs[i].id == def.id)
+                    duplicate = true;
+            if (duplicate)
+                outcome = 1;
+            else if (def.id < kCustomScreenIdBase)
+                outcome = 3;
+            else if (g_DefCount >= kMaxScreens)
+                outcome = 2;
+            else
+                g_Defs[g_DefCount++] = def;
+            ReleaseSRWLockExclusive(&g_TablesLock);
+        }
+        if (outcome == 1)
             return true;
-        if (g_DefCount >= kMaxScreens || def.id < kCustomScreenIdBase)
+        if (outcome != 0)
         {
             Log(L"[SHELLUI] cannot register screen %hs (id 0x%08X): %ls\n", def.name, def.id,
-                def.id < kCustomScreenIdBase ? L"id below the custom range" : L"screen table full");
+                outcome == 3 ? L"id below the custom range" : L"screen table full");
             return false;
         }
-        g_Defs[g_DefCount++] = def;
         Log(L"[SHELLUI] registered screen %hs (id 0x%08X)\n", def.name, def.id);
         return true;
     }
@@ -529,15 +607,28 @@ namespace BZROpenShim::ShellScreens
     {
         if (!built || stockId >= kCustomScreenIdBase || !EnsureFactoryDetour())
             return false;
-        for (size_t i = 0; i < g_StockObserverCount; ++i)
-            if (g_StockObservers[i].id == stockId && g_StockObservers[i].built == built)
-                return true;
-        if (g_StockObserverCount >= kMaxStockObservers)
+        int outcome = 0; // 0 added, 1 duplicate, 2 table full
+        {
+            AcquireSRWLockExclusive(&g_TablesLock);
+            bool duplicate = false;
+            for (size_t i = 0; i < g_StockObserverCount; ++i)
+                if (g_StockObservers[i].id == stockId && g_StockObservers[i].built == built)
+                    duplicate = true;
+            if (duplicate)
+                outcome = 1;
+            else if (g_StockObserverCount >= kMaxStockObservers)
+                outcome = 2;
+            else
+                g_StockObservers[g_StockObserverCount++] = { stockId, built };
+            ReleaseSRWLockExclusive(&g_TablesLock);
+        }
+        if (outcome == 1)
+            return true;
+        if (outcome == 2)
         {
             Log(L"[SHELLUI] cannot observe stock screen 0x%X: observer table full\n", stockId);
             return false;
         }
-        g_StockObservers[g_StockObserverCount++] = { stockId, built };
         Log(L"[SHELLUI] observing stock screen 0x%X\n", stockId);
         return true;
     }
@@ -545,7 +636,10 @@ namespace BZROpenShim::ShellScreens
     bool RequestScreen(void* fromScreen, uint32_t id)
     {
         void* manager = ScreenManager(fromScreen);
-        if (!g_Bound || !manager)
+        AcquireSRWLockShared(&g_TablesLock);
+        const bool bound = g_Bound;
+        ReleaseSRWLockShared(&g_TablesLock);
+        if (!bound || !manager)
             return false;
         reinterpret_cast<FnRequest>(static_cast<uintptr_t>(g_RequestAddr))(manager, static_cast<int>(id));
         return true;
@@ -554,7 +648,10 @@ namespace BZROpenShim::ShellScreens
     bool Back(void* fromScreen)
     {
         void* manager = ScreenManager(fromScreen);
-        if (!g_Bound || !manager)
+        AcquireSRWLockShared(&g_TablesLock);
+        const bool bound = g_Bound;
+        ReleaseSRWLockShared(&g_TablesLock);
+        if (!bound || !manager)
             return false;
         reinterpret_cast<FnBack>(static_cast<uintptr_t>(g_BackAddr))(manager);
         return true;
