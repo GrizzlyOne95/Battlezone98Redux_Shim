@@ -13,7 +13,10 @@
 // colorspace held it, so picking one rule for all needs real chaining first.
 //
 // The write is made writable with VirtualProtect, done under SEH, restored and
-// flushed. Callers hold their own lock around the call and keep their own
+// flushed. The initial vtable/slot reads are SEH-guarded too: a caller may hand
+// in an object that is already gone (device loss freed it between capture and
+// the call), and that must come back as NoObject, not an access violation
+// (#1407). Callers hold their own lock around the call and keep their own
 // bookkeeping (the profiler records the slot so it can restore it).
 //
 // Windows-only.
@@ -63,6 +66,31 @@ namespace ComVtablePatch
                 return false;
             }
         }
+
+        inline void** ReadVtableGuarded(void* object)
+        {
+            __try
+            {
+                return *reinterpret_cast<void***>(object);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        inline bool ReadSlotGuarded(void** slot, void*& value)
+        {
+            __try
+            {
+                value = *slot;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
     }
 
     // `original` is the entry the hook forwards to. The first successful
@@ -74,14 +102,16 @@ namespace ComVtablePatch
         if (!object || !hook)
             return Result::NoObject;
 
-        void** vtable = *reinterpret_cast<void***>(object);
+        void** vtable = Detail::ReadVtableGuarded(object);
         if (!vtable)
             return Result::NoObject;
 
         void** slot = &vtable[index];
         if (outSlot)
             *outSlot = slot;
-        void* current = *slot;
+        void* current = nullptr;
+        if (!Detail::ReadSlotGuarded(slot, current))
+            return Result::NoObject;
         if (current == hook)
             return Result::AlreadyHooked;
         if (original && current != original && onForeign == OnForeignWrapper::Refuse)
