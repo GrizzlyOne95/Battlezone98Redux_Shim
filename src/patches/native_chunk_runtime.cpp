@@ -195,8 +195,10 @@ bool prepare(void *entity, char *sourceName, size_t capacity)
     const auto root = GetNativeChunkCacheDirectory();
     std::vector<NativeChunks::CachedPiece> cached;
     const auto ready = readyCaches.find(folder);
-    const bool reused = ready != readyCaches.end() ? (cached = ready->second, true)
-                                                  : NativeChunks::ReadCache(root / folder, cached);
+    const bool reused = ready != readyCaches.end()
+                            ? (cached = ready->second, true)
+                            : NativeChunks::ReadCache(root / folder, cached, 128 * 1024 * 1024, nullptr,
+                                                      NativeChunks::CacheValidationMode::SizeAndMtime);
     NativeChunks::ChunkCapStats capStats;
     if (!reused)
     {
@@ -390,7 +392,8 @@ void WarmNativeChunkCaches()
                 continue;
             std::vector<NativeChunks::CachedPiece> pieces;
             uintmax_t bytes = 0;
-            const bool valid = NativeChunks::ReadCache(directories->path(), pieces, remainingBytes, &bytes);
+            const bool valid = NativeChunks::ReadCache(directories->path(), pieces, remainingBytes, &bytes,
+                                                       NativeChunks::CacheValidationMode::SizeAndMtime);
             remainingBytes -= std::min(remainingBytes, bytes);
             if (!valid || pieces.size() > maxReadyPieces - readyPieceCount)
                 continue;
@@ -695,7 +698,8 @@ bool prepareGibs(const std::string &meshName, const std::string &group, BZROpenS
     const std::string folder = std::string(kGibFolder) + hex.str();
     const auto root = GetNativeChunkCacheDirectory();
     std::vector<NativeChunks::CachedGib> cached;
-    const bool reused = NativeChunks::ReadGibCache(root / folder, cached);
+    const bool reused =
+        NativeChunks::ReadGibCache(root / folder, cached, NativeChunks::CacheValidationMode::SizeAndMtime);
     if (!reused)
     {
         std::vector<NativeChunks::GibPiece> gibs;
@@ -876,7 +880,7 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     }
     std::vector<NativeChunks::CachedGib> cached;
     int capLoops = -1, openLoops = -1, islandSplits = -1;
-    bool reused = NativeChunks::ReadGibCache(directory, cached);
+    bool reused = NativeChunks::ReadGibCache(directory, cached, NativeChunks::CacheValidationMode::SizeAndMtime);
     if (reused)
     {
         std::ifstream stats(directory / "fracture.txt");

@@ -1,4 +1,13 @@
 #include "native_chunk_cache.h"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,7 +24,8 @@ constexpr uintmax_t maxPieceBytes = 64 * 1024 * 1024;
 constexpr uintmax_t maxCacheBytes = 128 * 1024 * 1024;
 constexpr size_t maxPieces = 4096;
 constexpr const char *manifestName = "pieces.cache";
-constexpr const char *manifestVersion = "OPENSHIM_NATIVE_CHUNKS_V4";
+constexpr const char *manifestVersion = "OPENSHIM_NATIVE_CHUNKS_V5";
+constexpr const char *legacyManifestVersion = "OPENSHIM_NATIVE_CHUNKS_V4";
 // Centres round-trip as their exact IEEE bit patterns, not decimal text.
 uint32_t bits(float value)
 {
@@ -68,6 +78,54 @@ bool matches(const std::filesystem::path &file, uintmax_t bytes, uint64_t expect
     }
     return input.eof() && read == bytes && hash == expectedHash;
 }
+bool fileMtimeTicks(const std::filesystem::path &file, int64_t &ticks)
+{
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &data))
+        return false;
+    ULARGE_INTEGER ui{};
+    ui.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    ui.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    ticks = static_cast<int64_t>(ui.QuadPart);
+    return true;
+#else
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(file, ec);
+    if (ec)
+        return false;
+    ticks = static_cast<int64_t>(mtime.time_since_epoch().count());
+    return true;
+#endif
+}
+bool matchesMetadata(const std::filesystem::path &file, uintmax_t bytes, int64_t expectedMtimeTicks)
+{
+    if (!bytes || bytes > maxPieceBytes)
+        return false;
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &data))
+        return false;
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        return false;
+    ULARGE_INTEGER size{};
+    size.LowPart = data.nFileSizeLow;
+    size.HighPart = data.nFileSizeHigh;
+    if (static_cast<uintmax_t>(size.QuadPart) != bytes)
+        return false;
+    ULARGE_INTEGER mtime{};
+    mtime.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    mtime.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    return static_cast<int64_t>(mtime.QuadPart) == expectedMtimeTicks;
+#else
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || ec ||
+        std::filesystem::file_size(file, ec) != bytes || ec)
+        return false;
+    int64_t actualMtimeTicks = 0;
+    return fileMtimeTicks(file, actualMtimeTicks) && actualMtimeTicks == expectedMtimeTicks;
+#endif
+}
 } // namespace
 uint64_t Fingerprint(const std::vector<uint8_t> &bytes)
 {
@@ -80,7 +138,7 @@ uint64_t Fingerprint(const std::vector<uint8_t> &bytes)
     return hash;
 }
 bool ReadCache(const std::filesystem::path &directory, std::vector<CachedPiece> &pieces, uintmax_t byteBudget,
-               uintmax_t *validatedBytes)
+               uintmax_t *validatedBytes, CacheValidationMode validation)
 {
     pieces.clear();
     if (validatedBytes)
@@ -95,20 +153,34 @@ bool ReadCache(const std::filesystem::path &directory, std::vector<CachedPiece> 
         std::ifstream input(path);
         std::string version;
         size_t count = 0;
-        if (!std::getline(input, version) || version != manifestVersion || !(input >> count) || !count ||
-            count > maxPieces)
+        if (!std::getline(input, version))
+            return false;
+        if (!version.empty() && version.back() == '\r')
+            version.pop_back();
+        const bool isV5 = (version == manifestVersion);
+        const bool isV4 = (version == legacyManifestVersion);
+        if ((!isV5 && !isV4) || !(input >> count) || !count || count > maxPieces)
             return false;
         std::vector<CachedPiece> result;
         std::set<std::string> names;
         uintmax_t total = 0;
+        std::ostringstream upgradedManifest;
+        bool canUpgradeV4 = isV4 && validation == CacheValidationMode::SizeAndMtime;
+        if (canUpgradeV4)
+            upgradedManifest << manifestVersion << '\n' << count << '\n';
         for (size_t i = 0; i < count; ++i)
         {
             CachedPiece piece;
             uintmax_t bytes = 0;
             uint64_t hash = 0;
+            int64_t mtimeTicks = 0;
             uint32_t center[3] = {};
-            if (!(input >> piece.name >> piece.triangles >> bytes >> hash >> center[0] >> center[1] >> center[2]) ||
-                !safeName(piece.name) || !piece.triangles || !names.insert(piece.name).second || !bytes ||
+            const bool parsed = isV5
+                                    ? static_cast<bool>(input >> piece.name >> piece.triangles >> bytes >> hash >>
+                                                        mtimeTicks >> center[0] >> center[1] >> center[2])
+                                    : static_cast<bool>(input >> piece.name >> piece.triangles >> bytes >> hash >>
+                                                        center[0] >> center[1] >> center[2]);
+            if (!parsed || !safeName(piece.name) || !piece.triangles || !names.insert(piece.name).second || !bytes ||
                 bytes > maxPieceBytes || bytes > byteBudget - total)
                 return false;
             for (int axis = 0; axis < 3; ++axis)
@@ -120,13 +192,37 @@ bool ReadCache(const std::filesystem::path &directory, std::vector<CachedPiece> 
             total += bytes;
             if (validatedBytes)
                 *validatedBytes = total;
-            if (!matches(directory / (piece.name + ".mesh"), bytes, hash))
+            const auto pieceFile = directory / (piece.name + ".mesh");
+            const bool ok = (isV5 && validation == CacheValidationMode::SizeAndMtime)
+                                ? matchesMetadata(pieceFile, bytes, mtimeTicks)
+                                : matches(pieceFile, bytes, hash);
+            if (!ok)
                 return false;
+            if (canUpgradeV4)
+            {
+                int64_t currentMtime = 0;
+                if (fileMtimeTicks(pieceFile, currentMtime))
+                {
+                    upgradedManifest << piece.name << ' ' << piece.triangles << ' ' << bytes << ' ' << hash << ' '
+                                     << currentMtime << ' ' << center[0] << ' ' << center[1] << ' ' << center[2]
+                                     << '\n';
+                }
+                else
+                {
+                    canUpgradeV4 = false;
+                }
+            }
             result.push_back(std::move(piece));
         }
         input >> std::ws;
         if (!input.eof())
             return false;
+        if (canUpgradeV4)
+        {
+            input.close();
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            out << upgradedManifest.str();
+        }
         pieces = std::move(result);
         if (validatedBytes)
             *validatedBytes = total;
@@ -162,7 +258,7 @@ bool SerializeCache(const std::vector<Piece> &pieces, CacheImage &image)
                     return false;
             total += piece.mesh.size();
             const auto hash = Fingerprint(piece.mesh);
-            manifest << name << ' ' << piece.triangles << ' ' << piece.mesh.size() << ' ' << hash << ' '
+            manifest << name << ' ' << piece.triangles << ' ' << piece.mesh.size() << ' ' << hash << " 0 "
                      << bits(piece.center[0]) << ' ' << bits(piece.center[1]) << ' ' << bits(piece.center[2])
                      << '\n';
             result.push_back({name, piece.triangles, {piece.center[0], piece.center[1], piece.center[2]}});
@@ -192,23 +288,32 @@ bool WriteCache(const std::filesystem::path &directory, const std::vector<Piece>
         std::filesystem::create_directories(directory, ec);
         if (ec)
             return false;
+        std::ostringstream manifest;
+        manifest << manifestVersion << '\n' << pieces.size() << '\n';
         for (size_t i = 0; i < pieces.size(); ++i)
         {
             const auto &piece = pieces[i];
             const auto file = directory / (image.cached[i].name + ".mesh");
-            if (matches(file, piece.mesh.size(), image.hashes[i]))
-                continue;
-            std::ofstream output(file, std::ios::binary | std::ios::trunc);
-            output.write(reinterpret_cast<const char *>(piece.mesh.data()),
-                         static_cast<std::streamsize>(piece.mesh.size()));
-            output.close();
-            if (!output)
+            if (!matches(file, piece.mesh.size(), image.hashes[i]))
+            {
+                std::ofstream output(file, std::ios::binary | std::ios::trunc);
+                output.write(reinterpret_cast<const char *>(piece.mesh.data()),
+                             static_cast<std::streamsize>(piece.mesh.size()));
+                output.close();
+                if (!output)
+                    return false;
+            }
+            int64_t mtimeTicks = 0;
+            if (!fileMtimeTicks(file, mtimeTicks))
                 return false;
+            manifest << image.cached[i].name << ' ' << image.cached[i].triangles << ' ' << piece.mesh.size() << ' '
+                     << image.hashes[i] << ' ' << mtimeTicks << ' ' << bits(image.cached[i].center[0]) << ' '
+                     << bits(image.cached[i].center[1]) << ' ' << bits(image.cached[i].center[2]) << '\n';
         }
         // Publish the index last. Interrupted writes never make a partial
-        // cache usable: readers also validate each file's size and content.
+        // cache usable: readers also validate each file's size and mtime/content.
         std::ofstream output(directory / manifestName, std::ios::binary | std::ios::trunc);
-        output << image.manifest;
+        output << manifest.str();
         output.close();
         if (!output)
             return false;
@@ -263,13 +368,13 @@ bool unhexName(const std::string &hex, std::string &out)
     return true;
 }
 } // namespace
-bool ReadGibCache(const std::filesystem::path &directory, std::vector<CachedGib> &gibs)
+bool ReadGibCache(const std::filesystem::path &directory, std::vector<CachedGib> &gibs, CacheValidationMode validation)
 {
     gibs.clear();
     try
     {
         std::vector<CachedPiece> pieces;
-        if (!ReadCache(directory, pieces))
+        if (!ReadCache(directory, pieces, maxCacheBytes, nullptr, validation))
             return false;
         std::error_code ec;
         const auto path = directory / gibManifestName;
