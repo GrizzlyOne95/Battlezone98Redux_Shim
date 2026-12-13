@@ -2961,6 +2961,33 @@ TracePlayerKills = 0
 ; Legacy env aliases: OPENSHIM_TRACE_KILL_CREDIT, BZR_TRACE_KILL_CREDIT
 TraceKillCredit = 0
 
+[Discord]
+; Discord Rich Presence (opt-in): shows detailed status on your Discord
+; profile - the mission or map, planet, vehicle and faction, the Workshop
+; mod a map came from, elapsed mission time, and the multiplayer player
+; count. Discord Desktop must be running; status updates are rate-limited
+; by Discord to one every few seconds and nothing is sent while Discord is
+; closed. Requires an application id from the Discord Developer Portal for
+; the community Rich Presence app (its planet/faction art is uploaded
+; there); with no valid id the feature stays dormant. Restart required.
+; Accepted: boolean. Default: OFF.
+Enabled = 0
+; Discord Developer Portal application (client) id: 17-20 digits.
+; Accepted: digits. Default: empty (dormant).
+ApplicationId =
+; Show the piloted vehicle and faction in the status line.
+; Accepted: boolean. Default: ON.
+ShowVehicle = 1
+; Show the mission/map name (and Workshop mod) in the status details.
+; Accepted: boolean. Default: ON.
+ShowMission = 1
+; Show Discord's elapsed-time counter for the current mission.
+; Accepted: boolean. Default: ON.
+ShowTime = 1
+; Show the multiplayer player count.
+; Accepted: boolean. Default: ON.
+ShowParty = 1
+
 [Network]
 ; In-process LAN host and local identities; no Steam/Galaxy sign-in or helper.
 ; Requires an explicit LAN selection and numeric private IPv4. Development opt-in.
