@@ -181,11 +181,23 @@ namespace BZROpenShim
 
             struct DepRecord
             {
-                bool known = false;            // children query finished (list may be empty)
-                bool scriptScanned = false;    // the map's own .lua read for RequireFix ids
+                bool known = false;            // Steam children query finished (list may be empty)
                 ULONGLONG nextQueryMs = 0;     // retry time after a failed query
-                std::vector<uint64_t> children;
-                std::string mapFile;           // e.g. xthilwar.bzn, for the script scan and [DEPS]
+                std::vector<uint64_t> children;        // Steam Required Items
+                // A map pack holds many maps under one item, so the script scan is per map:
+                // mapFile is the last lobby map scanned (e.g. xthilwar.bzn), scriptChildren its ids.
+                std::string mapFile;
+                std::vector<uint64_t> scriptChildren;
+                std::vector<uint64_t> scriptLogged;    // ids already logged for this item (one line each)
+
+                std::vector<uint64_t> All() const
+                {
+                    std::vector<uint64_t> all = children;
+                    for (const uint64_t id : scriptChildren)
+                        if (std::find(all.begin(), all.end(), id) == all.end())
+                            all.push_back(id);
+                    return all;
+                }
             };
             std::unordered_map<uint64_t, DepRecord> g_Deps;   // parent item -> required items
             std::unordered_map<uint64_t, ULONGLONG> g_DepDownloadAskedMs;
@@ -617,6 +629,36 @@ namespace BZROpenShim
                     return false;
 
                 DepRecord& record = g_Deps[parent];
+
+                // The map's own script, independent of the Steam query (which can fail or list nothing).
+                const bool parentReady = (parentState & kItemStateInstalled) &&
+                    !(parentState & (kItemStateNeedsUpdate | kItemStateDownloading | kItemStateDownloadPending));
+                if (parentReady && g_TrackedMap[0] && std::strcmp(g_TrackedMap, "-") != 0 &&
+                    _stricmp(record.mapFile.c_str(), g_TrackedMap) != 0)
+                {
+                    record.mapFile = g_TrackedMap;
+                    record.scriptChildren.clear();
+                    char folder[MAX_PATH] = {};
+                    if (ReadInstallFolder(ugc, parent, folder, sizeof(folder)))
+                    {
+                        for (const uint64_t id : ScanMapScriptForItems(folder, record.mapFile))
+                        {
+                            if (id == parent ||
+                                std::find(record.scriptChildren.begin(), record.scriptChildren.end(), id) != record.scriptChildren.end())
+                                continue;
+                            record.scriptChildren.push_back(id);
+                            if (std::find(record.scriptLogged.begin(), record.scriptLogged.end(), id) != record.scriptLogged.end())
+                                continue;
+                            record.scriptLogged.push_back(id);
+                            if (LineBudget())
+                                LogShimA(LogLevel::Info, kComponent,
+                                         "[WSDL] %s (item %llu) script names item %llu (RequireFix); treated as required",
+                                         record.mapFile.c_str(), static_cast<unsigned long long>(parent),
+                                         static_cast<unsigned long long>(id));
+                        }
+                    }
+                }
+
                 if (!record.known)
                 {
                     if (!g_DepQueryCall && now >= record.nextQueryMs)
@@ -638,35 +680,10 @@ namespace BZROpenShim
                                          static_cast<unsigned long long>(parent));
                         }
                     }
-                    return false;
-                }
-
-                if (record.mapFile.empty() && g_TrackedMap[0] && std::strcmp(g_TrackedMap, "-") != 0)
-                    record.mapFile = g_TrackedMap;
-                if (!record.scriptScanned && !record.mapFile.empty() && (parentState & kItemStateInstalled) &&
-                    !(parentState & (kItemStateNeedsUpdate | kItemStateDownloading | kItemStateDownloadPending)))
-                {
-                    record.scriptScanned = true;
-                    char folder[MAX_PATH] = {};
-                    if (ReadInstallFolder(ugc, parent, folder, sizeof(folder)))
-                    {
-                        for (const uint64_t id : ScanMapScriptForItems(folder, record.mapFile))
-                        {
-                            if (id == parent ||
-                                std::find(record.children.begin(), record.children.end(), id) != record.children.end())
-                                continue;
-                            record.children.push_back(id);
-                            if (LineBudget())
-                                LogShimA(LogLevel::Info, kComponent,
-                                         "[WSDL] %s (item %llu) script names item %llu (RequireFix); treated as required",
-                                         record.mapFile.c_str(), static_cast<unsigned long long>(parent),
-                                         static_cast<unsigned long long>(id));
-                        }
-                    }
                 }
 
                 bool busy = false;
-                for (const uint64_t child : record.children)
+                for (const uint64_t child : record.All())
                 {
                     uint32_t state = 0;
                     if (!QueryItemState(child, state))
@@ -1047,10 +1064,11 @@ namespace BZROpenShim
             for (const auto& entry : g_Deps)
             {
                 const DepRecord& record = entry.second;
-                if (!record.known || record.mapFile.empty() || _stricmp(record.mapFile.c_str(), missionFile) != 0)
+                if (record.mapFile.empty() || _stricmp(record.mapFile.c_str(), missionFile) != 0)
                     continue;
+                const std::vector<uint64_t> required = record.All();
                 unsigned missing = 0;
-                for (const uint64_t child : record.children)
+                for (const uint64_t child : required)
                 {
                     uint32_t state = 0;
                     if (!QueryItemState(child, state))
@@ -1066,9 +1084,9 @@ namespace BZROpenShim
                              missionFile, static_cast<unsigned long long>(entry.first),
                              static_cast<unsigned long long>(child), stateText);
                 }
-                if (missing == 0 && !record.children.empty())
+                if (missing == 0 && !required.empty())
                     LogShimA(LogLevel::Info, kComponent, "[DEPS] mission %s: all %u required Workshop item(s) installed",
-                             missionFile, static_cast<unsigned>(record.children.size()));
+                             missionFile, static_cast<unsigned>(required.size()));
                 return;
             }
         }
