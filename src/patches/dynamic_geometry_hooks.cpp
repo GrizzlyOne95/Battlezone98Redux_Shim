@@ -585,10 +585,8 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&DgBeginByMaterialHook),
                     sizeof(kByMaterialPrologue),
                     kByMaterialPrologue,
-                    sizeof(kByMaterialPrologue));
-                if (byMaterial)
-                    g_DgBeginByMaterialOriginal = reinterpret_cast<FnDgBeginByMaterial>(
-                        g_DgBeginByMaterialDetour.trampoline);
+                    sizeof(kByMaterialPrologue),
+                    PublishTrampolineSlot(g_DgBeginByMaterialOriginal));
                 // The by-name hook forwards cache hits to the by-material
                 // original, so it is installed only after that one.
                 const bool byName = byMaterial && InstallInlineDetour32(
@@ -597,10 +595,8 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&DgBeginByNameHook),
                     sizeof(kByNamePrologue),
                     kByNamePrologue,
-                    sizeof(kByNamePrologue));
-                if (byName)
-                    g_DgBeginByNameOriginal = reinterpret_cast<FnDgBeginByName>(
-                        g_DgBeginByNameDetour.trampoline);
+                    sizeof(kByNamePrologue),
+                    PublishTrampolineSlot(g_DgBeginByNameOriginal));
                 if (!byName)
                     g_DgMaterialCacheEnabled = false;
                 if (!byMaterial)
@@ -623,20 +619,16 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&DgSortLessHook),
                     sizeof(kSortPrologue),
                     kSortPrologue,
-                    sizeof(kSortPrologue));
-                if (mainSort)
-                    g_DgSortLessOriginal =
-                        reinterpret_cast<FnDgSortLess>(g_DgSortLessDetour.trampoline);
+                    sizeof(kSortPrologue),
+                    PublishTrampolineSlot(g_DgSortLessOriginal));
                 const bool opaqueSort = InstallInlineDetour32(
                     g_DgOpaqueSortLessDetour,
                     s_OpaqueSortLess,
                     reinterpret_cast<void*>(&DgOpaqueSortLessHook),
                     sizeof(kSortPrologue),
                     kSortPrologue,
-                    sizeof(kSortPrologue));
-                if (opaqueSort)
-                    g_DgOpaqueSortLessOriginal =
-                        reinterpret_cast<FnDgSortLess>(g_DgOpaqueSortLessDetour.trampoline);
+                    sizeof(kSortPrologue),
+                    PublishTrampolineSlot(g_DgOpaqueSortLessOriginal));
                 g_DgFastSortEnabled = mainSort || opaqueSort;
                 wantPrepareHook = wantPrepareHook || (g_DgSortVerify && g_DgFastSortEnabled);
             }
@@ -700,11 +692,9 @@ namespace BZROpenShim
                         &DynamicGeometrySetSquaredViewDepthHook),
                     sizeof(kDynamicGeometryDepthPrologue),
                     kDynamicGeometryDepthPrologue,
-                    sizeof(kDynamicGeometryDepthPrologue)))
+                    sizeof(kDynamicGeometryDepthPrologue),
+                    PublishTrampolineSlot(g_BzrFn_DynamicGeometrySetSquaredViewDepth)))
             {
-                g_BzrFn_DynamicGeometrySetSquaredViewDepth =
-                    reinterpret_cast<FnDynamicGeometrySetSquaredViewDepth>(
-                        g_DynamicGeometrySetSquaredViewDepthDetour.trampoline);
                 LogShimA(
                     LogLevel::Info,
                     "render",
@@ -744,11 +734,9 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(&DynamicGeometryPrepareHook),
                     sizeof(kDynamicGeometryPreparePrologue),
                     kDynamicGeometryPreparePrologue,
-                    sizeof(kDynamicGeometryPreparePrologue)))
+                    sizeof(kDynamicGeometryPreparePrologue),
+                    PublishTrampolineSlot(g_BzrFn_DynamicGeometryPrepare)))
             {
-                g_BzrFn_DynamicGeometryPrepare =
-                    reinterpret_cast<FnDynamicGeometryPrepare>(
-                        g_DynamicGeometryPrepareDetour.trampoline);
                 LogShimA(
                     LogLevel::Info,
                     "ogre-profile",

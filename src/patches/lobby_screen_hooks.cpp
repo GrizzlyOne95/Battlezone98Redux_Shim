@@ -699,14 +699,14 @@ namespace BZROpenShim
                     reinterpret_cast<void*>(StagingChatSendHook),
                     sizeof(kExpectedBytes),
                     kExpectedBytes,
-                    sizeof(kExpectedBytes)))
+                    sizeof(kExpectedBytes),
+                    PublishTrampolineSlot(g_StagingChatSendOriginal)))
             {
                 g_StagingChatHookGaveUp = true;
                 Log(L"[LOBBY] Staging chat send bytes mismatch at 0x%08X; staging chat commands off\n",
                     static_cast<uint32_t>(target));
                 return;
             }
-            g_StagingChatSendOriginal = reinterpret_cast<FnStagingChatSend>(g_StagingChatSendDetour.trampoline);
             g_StagingChatHookInstalled = g_StagingChatSendOriginal != nullptr;
             if (g_StagingChatHookInstalled)
                 Log(L"[LOBBY] Installed staging chat command hook at 0x%08X\n", static_cast<uint32_t>(target));

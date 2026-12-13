@@ -118,12 +118,12 @@ namespace BZROpenShim
                     return;
                 }
                 if (!InstallInlineDetour32(g_MatcherDetour, addr, reinterpret_cast<void*>(MatcherHook),
-                                           kMatcherPatchLen, kMatcherStock, sizeof(kMatcherStock), nullptr, kMatcherSkip))
+                                           kMatcherPatchLen, kMatcherStock, sizeof(kMatcherStock),
+                                           PublishTrampolineSlot(g_OrigMatcher), kMatcherSkip))
                 {
                     Log(L"[MPTGA] Detour install failed at 0x%08X\n", static_cast<uint32_t>(addr));
                     return;
                 }
-                g_OrigMatcher = reinterpret_cast<FnWhitelistMatch>(g_MatcherDetour.trampoline);
                 Log(L"[MPTGA] Whitelist matcher hooked at 0x%08X\n", static_cast<uint32_t>(addr));
             }
         }

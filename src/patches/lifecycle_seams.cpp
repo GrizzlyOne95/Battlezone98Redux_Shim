@@ -387,14 +387,10 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(SceneManagerClearSceneHook),
                                        sizeof(kExpectedClearSceneBytes),
                                        kExpectedClearSceneBytes,
-                                       sizeof(kExpectedClearSceneBytes)))
+                                       sizeof(kExpectedClearSceneBytes),
+                                       PublishTrampolineSlot(g_OgreFn_ClearSceneOriginal)))
             {
                 anyFailed = true;
-            }
-            else
-            {
-                g_OgreFn_ClearSceneOriginal =
-                    reinterpret_cast<FnOgreSceneManagerVoidMethod>(g_SceneClearSceneDetour.trampoline);
             }
 
             if (!InstallInlineDetour32(g_SceneDestroyAllMovablesDetour,
@@ -402,14 +398,10 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(SceneManagerDestroyAllMovablesHook),
                                        sizeof(kExpectedDestroyAllMovablesBytes),
                                        kExpectedDestroyAllMovablesBytes,
-                                       sizeof(kExpectedDestroyAllMovablesBytes)))
+                                       sizeof(kExpectedDestroyAllMovablesBytes),
+                                       PublishTrampolineSlot(g_OgreFn_DestroyAllMovablesOriginal)))
             {
                 anyFailed = true;
-            }
-            else
-            {
-                g_OgreFn_DestroyAllMovablesOriginal =
-                    reinterpret_cast<FnOgreSceneManagerVoidMethod>(g_SceneDestroyAllMovablesDetour.trampoline);
             }
 
             if (anyFailed)
@@ -773,15 +765,14 @@ namespace BZROpenShim
                                        reinterpret_cast<void*>(BzrSetRunningHook),
                                        sizeof(kExpectedSetRunningBytes),
                                        kExpectedSetRunningBytes,
-                                       sizeof(kExpectedSetRunningBytes)))
+                                       sizeof(kExpectedSetRunningBytes),
+                                       PublishTrampolineSlot(g_BzrFn_SetRunningOriginal)))
             {
                 Log(L"[MISSION] Mission transition seam install failed at 0x%08X\n",
                     static_cast<uint32_t>(g_BzrSetRunningAddr));
                 g_MissionSeamFailureLogged = true;
                 return;
             }
-            g_BzrFn_SetRunningOriginal =
-                reinterpret_cast<FnBzrSetRunning>(g_BzrSetRunningDetour.trampoline);
             g_MissionSeamInstalled = true;
             int initial = kBzrRunStateUnknown;
             TryReadBzrRunState(initial);

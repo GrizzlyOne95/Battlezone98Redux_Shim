@@ -221,12 +221,12 @@ namespace BZROpenShim::ShellScreens
             const uint8_t* live = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(g_FactoryAddr));
             if (!InstallInlineDetour32(g_FactoryDetour, g_FactoryAddr,
                                        reinterpret_cast<void*>(&ShellFactoryHook),
-                                       kFactoryDetourLen, live, kFactoryDetourLen))
+                                       kFactoryDetourLen, live, kFactoryDetourLen,
+                                       PublishTrampolineSlot(g_FactoryOriginal)))
             {
                 Log(L"[SHELLUI] could not detour the screen factory at 0x%08X\n", g_FactoryAddr);
                 return false;
             }
-            g_FactoryOriginal = reinterpret_cast<FnFactory>(g_FactoryDetour.trampoline);
             g_DetourInstalled = g_FactoryOriginal != nullptr;
             Log(L"[SHELLUI] screen factory detoured at 0x%08X\n", g_FactoryAddr);
             return g_DetourInstalled;

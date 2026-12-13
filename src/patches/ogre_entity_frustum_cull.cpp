@@ -3185,10 +3185,9 @@ void InstallEntityFrustumCullingIfEnabled()
                 reinterpret_cast<void*>(EntityUpdateAnimationHook),
                 sizeof(expectedEntityUpdateAnim),
                 expectedEntityUpdateAnim,
-                sizeof(expectedEntityUpdateAnim)))
+                sizeof(expectedEntityUpdateAnim),
+                PublishTrampolineSlot(g_OgreFn_EntityUpdateAnimationOriginal)))
         {
-            g_OgreFn_EntityUpdateAnimationOriginal =
-                reinterpret_cast<FnOgreEntityUpdateAnimation>(g_EntityUpdateAnimationDetour.trampoline);
             g_AnimationRateLodActive = true;
         }
         else
@@ -3236,10 +3235,9 @@ void InstallEntityFrustumCullingIfEnabled()
                 reinterpret_cast<void*>(Obj76SyncNodeHook),
                 sizeof(kExpectedObj76SyncNode),
                 kExpectedObj76SyncNode,
-                sizeof(kExpectedObj76SyncNode)))
+                sizeof(kExpectedObj76SyncNode),
+                PublishTrampolineSlot(g_Fn_Obj76SyncNodeOriginal)))
         {
-            g_Fn_Obj76SyncNodeOriginal =
-                reinterpret_cast<FnObj76SyncNode>(g_Obj76SyncNodeDetour.trampoline);
             g_CulledBoneSyncActive = true;
         }
         else
@@ -3291,27 +3289,24 @@ void InstallEntityFrustumCullingIfEnabled()
                 reinterpret_cast<void*>(PrepareShadowTexturesHook),
                 sizeof(kExpectedPrepareShadow),
                 kExpectedPrepareShadow,
-                sizeof(kExpectedPrepareShadow)) &&
+                sizeof(kExpectedPrepareShadow),
+                PublishTrampolineSlot(g_OgreFn_PrepareShadowTexturesOriginal)) &&
             InstallInlineDetour32(
                 g_PssmGetShadowCameraDetour,
                 reinterpret_cast<uintptr_t>(pssmGetCamBody),
                 reinterpret_cast<void*>(PssmGetShadowCameraHook),
                 sizeof(kExpectedPssmGetCam),
                 kExpectedPssmGetCam,
-                sizeof(kExpectedPssmGetCam)) &&
+                sizeof(kExpectedPssmGetCam),
+                PublishTrampolineSlot(g_OgreFn_PssmGetShadowCameraOriginal)) &&
             InstallInlineDetour32(
                 g_RenderTargetUpdateDetour,
                 reinterpret_cast<uintptr_t>(rtUpdateBody),
                 reinterpret_cast<void*>(RenderTargetUpdateHook),
                 sizeof(kExpectedRtUpdate),
                 kExpectedRtUpdate,
-                sizeof(kExpectedRtUpdate));
-        g_OgreFn_PrepareShadowTexturesOriginal = reinterpret_cast<FnOgrePrepareShadowTextures>(
-            g_PrepareShadowTexturesDetour.trampoline);
-        g_OgreFn_PssmGetShadowCameraOriginal = reinterpret_cast<FnOgrePssmGetShadowCamera>(
-            g_PssmGetShadowCameraDetour.trampoline);
-        g_OgreFn_RenderTargetUpdateOriginal = reinterpret_cast<FnOgreRenderTargetUpdate>(
-            g_RenderTargetUpdateDetour.trampoline);
+                sizeof(kExpectedRtUpdate),
+                PublishTrampolineSlot(g_OgreFn_RenderTargetUpdateOriginal));
         if (shadowHooksOk)
         {
             g_HalfRateFarShadowsActive = true;

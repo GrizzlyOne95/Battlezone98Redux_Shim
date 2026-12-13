@@ -205,12 +205,12 @@ namespace BZROpenShim::Hooks
             return;
         }
         if (!InstallInlineDetour32(g_initialiseDetour, reinterpret_cast<std::uintptr_t>(body),
-            reinterpret_cast<void*>(EntityInitialiseHook), sizeof(prologue), prologue, sizeof(prologue)))
+            reinterpret_cast<void*>(EntityInitialiseHook), sizeof(prologue), prologue, sizeof(prologue),
+            PublishTrampolineSlot(g_initialise)))
         {
             Log(L"[ENTITY-RELOAD] Entity::_initialise detour failed; hook skipped\n");
             return;
         }
-        g_initialise = reinterpret_cast<Initialise>(g_initialiseDetour.trampoline);
         Log(L"[ENTITY-RELOAD] Installed verified Entity::_initialise lifetime guard at %p\n", body);
     }
 }
