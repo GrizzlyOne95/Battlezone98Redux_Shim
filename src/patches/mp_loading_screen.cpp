@@ -300,9 +300,34 @@ namespace BZROpenShim
             char timeout[kTextBufferMax + 1] = {};
             ReadWidgetText(g_AdditionalInfo, phase, sizeof(phase));
             ReadWidgetText(g_TimeRemaining, timeout, sizeof(timeout));
+            // Show only what is known. Stock's countdown widget is empty until
+            // the game starts counting, and the handshake has no peer list
+            // until the session is in game (it reads 0 for the whole load), so
+            // an empty timeout or zero peers is left out rather than shown as
+            // "?" / 0. The stock phase text ("Connecting: n of m") already
+            // carries the connect progress.
             char text[320] = {};
-            std::snprintf(text, sizeof(text), "Timeout: %s | Peers: %d | %s",
-                          timeout[0] ? timeout : "?", OsVersionHandshake::PeerCount(), phase);
+            int used = 0;
+            auto append = [&](const char* part) {
+                if (!part[0] || used >= static_cast<int>(sizeof(text)) - 1)
+                    return;
+                const int w = std::snprintf(text + used, sizeof(text) - used, "%s%s", used ? " | " : "", part);
+                if (w > 0)
+                    used = (std::min)(used + w, static_cast<int>(sizeof(text)) - 1);
+            };
+            char part[96] = {};
+            if (timeout[0])
+            {
+                std::snprintf(part, sizeof(part), "Timeout: %s", timeout);
+                append(part);
+            }
+            const int peers = OsVersionHandshake::PeerCount();
+            if (peers > 0)
+            {
+                std::snprintf(part, sizeof(part), "Peers: %d", peers);
+                append(part);
+            }
+            append(phase);
             if (g_DiagText != text)
             {
                 g_DiagText = text;
