@@ -52,7 +52,9 @@
 //      callbacks into button+0x154 at top-up time, and the wheel override
 //      is detoured to scroll the open, hovered dropdown (else trampoline).
 //      ScrollDown's clamp reads the live item/row vectors, so no count
-//      needs refreshing after the top-up appends.
+//      needs refreshing after the top-up appends. The same toggle's setter
+//      (0x007A3C30) also moves the map description by -/+1000 (off the left
+//      edge while open); it is detoured to restore the description x.
 //   7. Letter jump. Ctrl+A..Ctrl+Z select the next map in the displayed list
 //      whose title starts with that letter. It needs only the screen capture
 //      (4) and the re-filter (5), not the filters or the search box, so it
@@ -121,6 +123,9 @@ namespace BZROpenShim
             // bool thiscall(int delta), ret 4; declared __fastcall with a dummy
             // edx so the detour lines up, as in selectlist_wheel.cpp.
             using FnCreateWheel = bool(__fastcall*)(void* screen, void* edx, int delta);
+            // Map component filter-open setter (0x007A3C30): void thiscall(char
+            // open), ret 4; declared __fastcall with a dummy edx.
+            using FnMapCompToggle = void(__fastcall*)(void* comp, void* edx, char open);
 
             // MapEntry (0xB4 bytes, confirmed from its copy constructor 0x00753550).
             constexpr uint32_t kMapEntryFileName = 0x00;
@@ -181,6 +186,11 @@ namespace BZROpenShim
             constexpr int kWheelNotch = 120;
             constexpr int kMaxWheelSteps = 10;
             constexpr uint8_t kCreateWheelPrologue[] = { 0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC };
+            // Map component's description widget (ctor "chatText" at x 90)
+            // and the filter-toggle setter's prologue (push ebp; mov ebp,esp;
+            // sub esp,0xC). The setter moves the description by -/+1000.
+            constexpr uint32_t kComponentChatText = 0x44;
+            constexpr uint8_t kMapCompTogglePrologue[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
 
             // Search box, in the 1440x1080 design space: right of the Back
             // corner (x <= 342), under the error line (y <= 63) and above the
@@ -203,6 +213,10 @@ namespace BZROpenShim
             InlineDetour32 g_KeysBuiltDetour = {};
             InlineDetour32 g_CreateWheelDetour = {};
             FnCreateWheel g_CreateWheelTrampoline = nullptr;
+            InlineDetour32 g_MapCompToggleDetour = {};
+            FnMapCompToggle g_MapCompToggleTrampoline = nullptr;
+            bool g_MapCompToggleInstalled = false;
+            bool g_MapCompRestoreNoteLogged = false;
             uint32_t g_FilterScrollUpAddr = 0;
             uint32_t g_FilterScrollDownAddr = 0;
             uint32_t g_FilterSelectlistVtable = 0;
@@ -836,6 +850,59 @@ namespace BZROpenShim
                 // Stock returns 1 unconditionally; keep that if the
                 // trampoline is somehow absent.
                 return g_CreateWheelTrampoline ? g_CreateWheelTrampoline(screen, edx, delta) : true;
+            }
+
+            // Stock's filter-open setter (0x007A3C30) moves the description
+            // widget by -1000 when the dropdown opens (90 -> -910, off the
+            // left edge) and +1000 when it closes, relative to its current
+            // x and gated only by the cached +0x48 byte. Run stock, then put
+            // the stored x back exactly as it was; the gate byte and the map
+            // list active state stay stock. SetX's text reflow depends on
+            // the widget rect, which the move does not change.
+            void __fastcall MapCompToggleHook(void* comp, void* edx, char open)
+            {
+                uint8_t* chat = nullptr;
+                float before = 0.0f;
+                bool have = false;
+                __try
+                {
+                    uint8_t* c = static_cast<uint8_t*>(comp);
+                    chat = *reinterpret_cast<uint8_t**>(c + kComponentChatText);
+                    if (chat)
+                    {
+                        before = *reinterpret_cast<float*>(chat + kViewRectX);
+                        have = true;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    have = false;
+                }
+                if (g_MapCompToggleTrampoline)
+                    g_MapCompToggleTrampoline(comp, edx, open);
+                if (!have)
+                    return;
+                __try
+                {
+                    float* x = reinterpret_cast<float*>(chat + kViewRectX);
+                    if (*x != before)
+                    {
+                        *x = before;
+                        if (!g_MapCompRestoreNoteLogged)
+                        {
+                            g_MapCompRestoreNoteLogged = true;
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[MAPFILTER] map description kept in panel on filter toggle (open=%d)",
+                                     open ? 1 : 0);
+                        }
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[MAPFILTER] map description restore faulted code=0x%08X",
+                             static_cast<uint32_t>(GetExceptionCode()));
+                }
             }
 
             // ---- Filter dropdown top-up ----
@@ -1573,6 +1640,30 @@ namespace BZROpenShim
                             LogShimA(LogLevel::Warn, kComponent,
                                      "[MAPFILTER] filter dropdown wheel detour refused; stock wheel stays");
                         }
+                    }
+                }
+                // Map description guard: independent of the wheel/arrows;
+                // failure leaves the stock +-1000 move (and the description
+                // off the left edge while the dropdown is open).
+                if (!g_MapCompToggleInstalled)
+                {
+                    uint32_t toggleSite = 0;
+                    if (ResolveCode("MapCompFilterToggle", toggleSite) &&
+                        InstallInlineDetour32(g_MapCompToggleDetour, toggleSite,
+                                              reinterpret_cast<void*>(&MapCompToggleHook),
+                                              sizeof(kMapCompTogglePrologue), kMapCompTogglePrologue,
+                                              sizeof(kMapCompTogglePrologue)))
+                    {
+                        g_MapCompToggleTrampoline =
+                            reinterpret_cast<FnMapCompToggle>(g_MapCompToggleDetour.trampoline);
+                        g_MapCompToggleInstalled = true;
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[MAPFILTER] map description toggle guard installed");
+                    }
+                    else
+                    {
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[MAPFILTER] map description toggle guard unavailable; stock move stays");
                     }
                 }
                 LogShimA(LogLevel::Info, kComponent,
