@@ -22,16 +22,16 @@
 // OpenShimAdoptSurfaceVariant so GPU skinning keeps it.
 //
 // Render only: no gameplay, sim or network state. It also runs in network
-// games: it changes only how this player sees their own ship. Campaign
-// Reimagined's co-op skins (CRTeamSkins.lua) reapply only over their own
-// @crteam_ clones and leave this module's @ospaint_ clone alone, so the two
-// do not fight; with a paint chosen, the player's own ship shows it instead.
+// games: it changes only how this player sees their own ship. Co-op maps
+// (customtags "coop") are the exception: there the team paint, e.g. Campaign
+// Reimagined's CRTeamSkins.lua, stays, so player paint is off.
 #include "sp_player_paint.h"
 #include "sp_player_paint_policy.h"
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "gpu_skinning.h"
+#include "hook_engine.h"
 #include "ogre_entity_liveness.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
@@ -184,6 +184,53 @@ namespace BZROpenShim
                 return;
             g_lastDecision[slot] = text;
             LogShimA(LogLevel::Info, kComponent, "%s", text);
+        }
+
+        // Network games: is the loaded map a co-op map (its INI customtags)?
+        // The INI is read through the engine file system (PathBlock::ReadFile,
+        // as kill_ticker does), so Workshop folders and archives resolve as
+        // they do for the game. Anything unreadable counts as Unknown, which
+        // keeps paint off: co-op must never show it.
+        enum class CoopRead { NotCoop, Coop, Unknown };
+        using ReadFileFn = int(__cdecl*)(const char* name, int* size, void* buffer, int capacity);
+
+        bool SafeEngineRead(ReadFileFn read, const char* name, int& size, void* buffer, int capacity)
+        {
+            __try { return read(name, &size, buffer, capacity) != 0; }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        bool SafeCopyName(uintptr_t address, char (&out)[Hooks::kQueuedLoadNameBufferLen + 1])
+        {
+            __try { std::memcpy(out, reinterpret_cast<const void*>(address), Hooks::kQueuedLoadNameBufferLen); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            out[Hooks::kQueuedLoadNameBufferLen] = '\0';
+            return true;
+        }
+
+        CoopRead ReadMapIsCoop(char (&map)[Hooks::kQueuedLoadNameBufferLen + 1])
+        {
+            const uintptr_t queued = Hooks::QueuedLoadNameBufferAddr();
+            if (!queued || !SafeCopyName(queued, map) || !map[0])
+                strncpy_s(map, Hooks::g_LastKnownQueuedMissionName, _TRUNCATE);
+            std::string stem(map);
+            const size_t dot = stem.rfind('.');
+            if (dot != std::string::npos)
+                stem.resize(dot);
+            if (stem.empty())
+                return CoopRead::Unknown;
+            static const ReadFileFn read = reinterpret_cast<ReadFileFn>(
+                static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("PathBlock::ReadFile")));
+            if (!read)
+                return CoopRead::Unknown;
+            std::vector<char> buffer(64 * 1024);
+            int size = 0;
+            const std::string ini = stem + ".ini";
+            if (!SafeEngineRead(read, ini.c_str(), size, buffer.data(), static_cast<int>(buffer.size())) ||
+                size <= 0 || static_cast<size_t>(size) > buffer.size())
+                return CoopRead::Unknown;
+            return Policy::IsCoopMapIni(std::string_view(buffer.data(), static_cast<size_t>(size)))
+                ? CoopRead::Coop : CoopRead::NotCoop;
         }
 
         // Once per material per mission.
@@ -808,6 +855,18 @@ namespace BZROpenShim
         g_variant = ReadVariant();
         if (g_failed.load(std::memory_order_acquire))
             return;
+        if (!Hooks::IsSinglePlayerSession())
+        {
+            char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
+            const CoopRead coop = ReadMapIsCoop(map);
+            if (coop != CoopRead::NotCoop)
+            {
+                Decide(kDecisionMission, coop == CoopRead::Coop
+                    ? "[PAINT] co-op map %s: player paint off (co-op keeps its own team paint)"
+                    : "[PAINT] network map %s: INI unreadable, player paint off", map[0] ? map : "?");
+                return;
+            }
+        }
         if (!GatePasses())
         {
             Decide(kDecisionMission, "[PAINT] render profile is not DX11 Enhanced: player paint off");
