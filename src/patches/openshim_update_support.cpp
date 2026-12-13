@@ -1,5 +1,7 @@
 #include "openshim_update_support.h"
 
+#include <vector>
+
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -20,9 +22,11 @@ namespace BZROpenShim
         error.clear();
         const auto configSource = itemDirectory / "openshim.ini.payload";
         const auto assetSource = itemDirectory / "OpenShimAssets.ini.payload";
-        // Validate both before changing anything, even if player settings exist.
+        const auto earlySource = itemDirectory / "openshim_early_addresses.ini.payload";
+        // Validate all before changing anything, even if player settings exist.
         if (!verify(configSource, manifest.playerConfig, error) ||
-            !verify(assetSource, manifest.assetManifest, error))
+            !verify(assetSource, manifest.assetManifest, error) ||
+            (manifest.hasEarlyAddresses && !verify(earlySource, manifest.earlyAddresses, error)))
             return false;
 
         struct SupportFile
@@ -35,11 +39,16 @@ namespace BZROpenShim
             // destination at startup, so its presence also counts as settings.
             std::filesystem::path legacy;
         };
-        const SupportFile files[] = {
+        std::vector<SupportFile> files = {
             { configSource, gameRoot / "openshim" / "openshim.ini", &manifest.playerConfig, true,
               gameRoot / "openshim.ini" },
             { assetSource, gameRoot / "openshim" / "OpenShimAssets.ini", &manifest.assetManifest, false, {} },
         };
+        // winmm.dll reads it with GetPrivateProfileString, so no handle stays
+        // open and it can be replaced while the game runs; it applies next launch.
+        if (manifest.hasEarlyAddresses)
+            files.push_back({ earlySource, gameRoot / "openshim" / "early_addresses.ini",
+                              &manifest.earlyAddresses, false, {} });
         for (const auto& file : files)
         {
             std::error_code ec;

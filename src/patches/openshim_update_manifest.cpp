@@ -225,6 +225,18 @@ namespace BZROpenShim
             return false;
         }
 
+        // Optional, but a present entry must be exactly the shape CR emits.
+        manifest.hasEarlyAddresses = ReadPayload(text, "earlyAddresses", manifest.earlyAddresses);
+        if (manifest.hasEarlyAddresses &&
+            (manifest.earlyAddresses.source != "openshim_early_addresses.ini.payload" ||
+             manifest.earlyAddresses.destination != "openshim\\early_addresses.ini" ||
+             !manifest.earlyAddresses.overwrite || manifest.earlyAddresses.size == 0 ||
+             !IsSha256(manifest.earlyAddresses.sha256)))
+        {
+            error = "manifest earlyAddresses payload metadata is invalid";
+            return false;
+        }
+
         return true;
     }
 

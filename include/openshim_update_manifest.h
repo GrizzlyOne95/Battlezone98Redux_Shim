@@ -31,6 +31,11 @@ namespace BZROpenShim
         OpenShimUpdatePayloadManifest patches;
         OpenShimUpdatePayloadManifest playerConfig;
         OpenShimUpdatePayloadManifest assetManifest;
+        // openshim\early_addresses.ini: the winmm.dll address rows (renderer
+        // override, CLI parser, editor view, log redirect stand down without
+        // it). Optional because packages built before it was bundled lack it.
+        OpenShimUpdatePayloadManifest earlyAddresses;
+        bool hasEarlyAddresses = false;
         // The replacement helper the updater launches from the Workshop item.
         // It is not installed anywhere, so only source, sha256 and size are
         // attested; destination stays empty.

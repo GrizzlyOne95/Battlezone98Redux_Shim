@@ -62,7 +62,27 @@ return {
         Check(!manifest.playerConfig.overwrite, "player settings must never be overwritten");
         Check(manifest.assetManifest.destination == "openshim\\OpenShimAssets.ini",
               "asset manifest installs where runtime detection reads it");
-        for (const auto& mutation : std::vector<std::pair<std::string, std::string>> {
+        Check(!manifest.hasEarlyAddresses, "a package without earlyAddresses still parses");
+        {
+            const std::string earlyLine =
+                "        earlyAddresses = { source = \"openshim_early_addresses.ini.payload\", destination = \"openshim\\\\early_addresses.ini\", sha256 = \"9999999999999999999999999999999999999999999999999999999999999999\", size = 1315 },\n";
+            const std::string withEarly = Replace(kValidManifest, kHelperLine, earlyLine + kHelperLine);
+            Check(ParseOpenShimUpdateManifest(withEarly, manifest, error) && manifest.hasEarlyAddresses,
+                  "an earlyAddresses payload is parsed");
+            Check(manifest.earlyAddresses.destination == "openshim\\early_addresses.ini" &&
+                      manifest.earlyAddresses.overwrite && manifest.earlyAddresses.size == 1315,
+                  "earlyAddresses installs below openshim and is replaced when stale");
+            for (const auto& mutation : std::vector<std::pair<std::string, std::string>> {
+                { "openshim_early_addresses.ini.payload", "../early.payload" },
+                { "openshim\\\\early_addresses.ini", "early_addresses.ini" },
+                { "size = 1315", "size = 0" },
+                { "size = 1315", "size = 1315, overwrite = false" },
+            })
+            {
+                Check(!ParseOpenShimUpdateManifest(Replace(withEarly, mutation.first, mutation.second), manifest, error),
+                      "a malformed earlyAddresses payload must be rejected");
+            }
+        }        for (const auto& mutation : std::vector<std::pair<std::string, std::string>> {
             { "formatVersion = 3", "formatVersion = 2" },
             { "loader =", "missingLoader =" },
             { "plugin =", "missingPlugin =" },
