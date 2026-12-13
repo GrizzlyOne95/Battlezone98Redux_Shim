@@ -28,7 +28,15 @@ namespace BZROpenShim::RenderProfiles
     //    and per-planet IBL maps (openshim_env_<world>_*.dds). A v4 deployment
     //    next to a v5 DLL would silently drop stock materials back to Redux
     //    shading and every planet to the neutral environment.
-    constexpr char kEnhancedResourcesVersion[] = "6";
+    // 6: single-player player paint (teamMap units, mask payload).
+    // 7: neutral teamMap openshim_team_off.dds became uncompressed A8R8G8B8
+    //    (#1350; a content change that shipped without the bump). A v6
+    //    deployment still carries the 4x4 BC4 (ATI1) file, which Ogre's D3D9
+    //    path refuses through D3DX, so every en-high entity creation threw
+    //    (3026 exceptions in one 2026-12-12 co-op session). A v6 payload next
+    //    to a v7 DLL must fail validation (Enhanced declines) instead of
+    //    pairing, until the updater/installer refreshes the set.
+    constexpr char kEnhancedResourcesVersion[] = "7";
 
     // Repository-relative name of the mandatory resource directory, as laid
     // out under the game install.
