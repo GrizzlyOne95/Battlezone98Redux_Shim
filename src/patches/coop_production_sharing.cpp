@@ -653,6 +653,94 @@ namespace BZROpenShim
             return true;
         }
 
+        // --- Selection gate for host producers on a guest ---------------------
+        // Every Craft's vtable slot 14 (+0x38) is CanCommand 0x004DBC80, which
+        // gates SelectOne/SelectAdd/BroadcastMode. A guest's remote copy of a
+        // host producer keeps a stale current-command record (its priority at
+        // +0xA8 is never refreshed), so stock refuses it and the guest can
+        // neither select it nor pick a build. While sharing is active the
+        // Producer/Recycler/Factory slots accept an allied human team's remote
+        // copy that is alive; everything else stays stock.
+        using FnCanCommand = bool(__thiscall*)(void* object);
+        constexpr uint32_t kObj76Offset = 0xF4;
+        constexpr uint32_t kObj76FlagsOffset = 0x14;
+        constexpr uint32_t kObj76DeadFlag = 0x200;
+        constexpr const char* kCanCommandSlotRows[3] = {
+            "ProducerCanCommandSlot", "RecyclerCanCommandSlot", "FactoryCanCommandSlot" };
+        FnCanCommand g_StockCanCommand = nullptr;
+        bool g_CanCommandSlotsTried = false;
+
+        bool __fastcall CoopCanCommandHook(void* self, void* /*edx*/)
+        {
+            const bool stock = g_StockCanCommand && g_StockCanCommand(self);
+            if (stock || !self || !g_Active.load(std::memory_order_acquire))
+                return stock;
+            const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(self));
+            uint8_t ownership = 0;
+            uint32_t obj76 = 0;
+            uint32_t flags = kObj76DeadFlag;
+            uint32_t teamNumber = 0;
+            uint32_t localObject = 0;
+            if (!HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
+                ownership != kRemoteCopyOwnership ||
+                !ReadTeamField(address, kObj76Offset, obj76) ||
+                !ReadTeamField(obj76, kObj76FlagsOffset, flags) || (flags & kObj76DeadFlag) != 0 ||
+                !ReadTeamField(address, kGameObjectTeamNumberOffset, teamNumber) ||
+                !Policy::IsHumanTeam(static_cast<int>(teamNumber)) ||
+                !HookEngine::ReadMemory(g_UserObjectGlobal, &localObject, sizeof(localObject)) ||
+                localObject == address)
+                return false;
+            HumanTeams teams{};
+            const int localTeam = LocalPlayerTeamNumber();
+            if (!Policy::IsHumanTeam(localTeam) || localTeam == static_cast<int>(teamNumber) || !ReadHumanTeams(teams))
+                return false;
+            uint32_t localAllies = 0;
+            uint32_t targetAllies = 0;
+            return ReadTeamField(teams.pointers[localTeam - 1], kTeamAlliesOffset, localAllies) &&
+                ReadTeamField(teams.pointers[teamNumber - 1], kTeamAlliesOffset, targetAllies) &&
+                Policy::AreMutuallyAllied(localTeam, static_cast<int>(teamNumber), localAllies, targetAllies);
+        }
+
+        // Game thread, first activation. Binds all three slots before writing
+        // any, and writes only a slot that still holds stock CanCommand.
+        void InstallCanCommandSlots()
+        {
+            if (g_CanCommandSlotsTried)
+                return;
+            g_CanCommandSlotsTried = true;
+            uint32_t slots[3] = {};
+            const HookEngine::EngineRow rows[] = {
+                { kCanCommandSlotRows[0], &slots[0] },
+                { kCanCommandSlotRows[1], &slots[1] },
+                { kCanCommandSlotRows[2], &slots[2] },
+            };
+            if (!HookEngine::BindEngineRows("CoopProductionCanCommand", rows) ||
+                slots[0] != g_ProducerVtable + 0x38 || slots[1] != g_RecyclerVtable + 0x38 ||
+                slots[2] != g_FactoryVtable + 0x38)
+            {
+                LogCoop(L"[COOPPROD] CanCommand slots unbound; guests cannot select host producers\n");
+                return;
+            }
+            uint32_t stock = 0;
+            if (!HookEngine::ReadMemory(slots[0], &stock, sizeof(stock)) || stock < 0x10000)
+                return;
+            g_StockCanCommand = reinterpret_cast<FnCanCommand>(static_cast<uintptr_t>(stock));
+            int written = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                uint32_t current = 0;
+                if (!HookEngine::ReadMemory(slots[i], &current, sizeof(current)) || current != stock)
+                {
+                    LogCoop(L"[COOPPROD] %hs holds 0x%08X, not stock 0x%08X; left alone\n", kCanCommandSlotRows[i],
+                            current, stock);
+                    continue;
+                }
+                if (Hooks::WritePointerValue(slots[i], reinterpret_cast<void*>(&CoopCanCommandHook)))
+                    ++written;
+            }
+            LogCoop(L"[COOPPROD] allied producer selection gate on %d of 3 producer vtables\n", written);
+        }
+
         // Live-test seam (OPENSHIM_TEST_COOPPROD_PICK=<odf>): when the local
         // selection changes to a producer, pick <odf> on it through the same
         // SetActiveMode hook a player's click reaches, so a harness can drive
@@ -813,6 +901,7 @@ namespace BZROpenShim
         }
         g_StatusLogWritten.store(false, std::memory_order_release);
         g_Active.store(true, std::memory_order_release);
+        InstallCanCommandSlots();
         TickNetworkSync(teams);
     }
 
