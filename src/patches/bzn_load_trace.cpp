@@ -13,6 +13,7 @@
 #include "bzn_analysis.h"
 #include "bzn_failure_log.h"
 #include "bzn_filename_identity.h"
+#include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "game_log_path.h"
 #include "patcher.h"
@@ -486,6 +487,13 @@ namespace BZROpenShim
 
         if ((desiredAccess & GENERIC_WRITE) != 0)
             return;  // the editor save path owns writes
+
+        // Same (main) thread as the lobby that recorded the map's required items.
+        {
+            char narrow[MAX_PATH] = {};
+            if (WideCharToMultiByte(CP_ACP, 0, BaseName(absolutePath), -1, narrow, sizeof(narrow), nullptr, nullptr) > 0)
+                Hooks::LogMissingWorkshopRequirementsForMission(narrow);
+        }
         // Invalidate before the report cap or an unreadable BZN can prevent a
         // fresh capture. An unavailable table is safer than a stale one.
         ClearMissionSnapshot();

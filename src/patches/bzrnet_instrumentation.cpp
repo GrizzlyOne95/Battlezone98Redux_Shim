@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <intrin.h>
 #include <iterator>
 #include <string>
 #include <unordered_map>
@@ -773,6 +774,10 @@ namespace
         // normal execution context so both capture writers can finish first.
         if (InterlockedCompareExchange(&g_ProcessExitShutdown, 1, 0) == 0)
         {
+            // Who ended the process: a player bundle with no clean-exit marker and no
+            // crash record otherwise says nothing (0x71 = engine error alert quit).
+            LogShimA(LogLevel::Info, "exit", "[EXIT] exit(%d) called from 0x%08X", exitCode,
+                     static_cast<unsigned>(reinterpret_cast<uintptr_t>(_ReturnAddress())));
             ShutdownD3D11BufferRestore();
             ShutdownBzrNetInstrumentation();
             ShutdownNetworkOptimizer();

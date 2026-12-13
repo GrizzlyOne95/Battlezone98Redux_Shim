@@ -7104,7 +7104,7 @@
       "name": "EngineErrorAlert",
       "address": "0x007D6830",
       "expected": "55 8B EC 81 EC 14 04 00 00 A1 00 70 8E 00 33 C5 89 45 FC 8D 45 0C 89 85",
-      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) engine error alert, void __cdecl(const char* fmt, ...): _vsnprintf into a 1024-byte buffer, logs it with 0x007D6A70, prints it to the console in colour 0xC, then calls the modal alert 0x005D4A60(text, 1); a 0 return is exit(0x71). The second call in the Lua status check 0x004FF600. Called by [Fixes] DeferLuaCallbackAlert to show a deferred alert."
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413) engine error alert, void __cdecl(const char* fmt, ...): _vsnprintf into a 1024-byte buffer, logs it with 0x007D6A70, prints it to the console in colour 0xC, then calls the modal alert 0x005D4A60(text, 1); a 0 return is exit(0x71). The second call in the Lua status check 0x004FF600. Called by [Fixes] DeferLuaCallbackAlert to show a deferred alert; detoured at entry (stolen 9 bytes `push ebp; mov ebp,esp; sub esp,0x414`) by the always-on engine alert log, which writes the text to openshim.log as [ALERT] and calls the stock body with (\"%s\", text)."
     },
     {
       "name": "GameLoop::Frame",

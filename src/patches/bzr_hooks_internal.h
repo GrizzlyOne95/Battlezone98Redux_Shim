@@ -2617,6 +2617,9 @@ namespace BZROpenShim
         void ShutdownGogWorkshopDownload();
         // Guest net-info "Map:" line: Ready, Downloading N%, Missing, or "-" before the map check.
         std::string FormatLobbyWorkshopMapLine();
+        // Warns in openshim.log when a lobby map starts without one of its required
+        // Workshop items (lobby_workshop_download.cpp). missionFile: e.g. "xthilwar.bzn".
+        void LogMissingWorkshopRequirementsForMission(const char* missionFile);
         // --- SeismicWave extent clamp (seismic_wave_extent_clamp.cpp) --------
         void InitializeSeismicWaveExtentClampConfig();
         // --- SeismicWave walkerVelocityScale (seismic_walker_velocity_scale.cpp)
@@ -2627,6 +2630,7 @@ namespace BZROpenShim
 
         // --- Lua callback alert deferral (lua_callback_alert_defer.cpp) ------
         void InitializeDeferLuaCallbackAlertConfig();
+        void InstallEngineAlertLogIfPossible();
 
         // --- AI construction counter repair (ai_construction_counter_repair.cpp)
         void InitializeAiConstructionCounterRepairConfig();

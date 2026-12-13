@@ -314,6 +314,60 @@ function Get-TerminationKind {
     return "abrupt-exit"
 }
 
+# Installed mods, so a bundle shows at once whether a map's dependency is on
+# disk (2026-12-12: a BZP-T player without BZP exited at map load with nothing
+# logged). Steam: the library's workshop\content\301650; GOG: <game>\mods.
+# One line per item: id, file count, newest file time (UTC). Keep in step with
+# write_workshop_inventory in openshim_wrap.sh.
+function Write-WorkshopInventory {
+    param([string]$GameDir, [string]$OutPath)
+    try {
+        $lines = @()
+        $roots = @(
+            @{ Label = "steam"; Path = Join-Path $GameDir "..\..\workshop\content\301650" },
+            @{ Label = "mods";  Path = Join-Path $GameDir "mods" }
+        )
+        foreach ($root in $roots) {
+            if (-not (Test-Path -LiteralPath $root.Path)) { $lines += "[$($root.Label)] (none)"; continue }
+            $lines += "[$($root.Label)] $((Resolve-Path -LiteralPath $root.Path).Path)"
+            foreach ($dir in (Get-ChildItem -LiteralPath $root.Path -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                $files = @(Get-ChildItem -LiteralPath $dir.FullName -File -Recurse -ErrorAction SilentlyContinue)
+                $newest = ($files | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
+                $stamp = if ($newest) { $newest.ToString("yyyy-MM-ddTHH:mm:ssZ") } else { "-" }
+                $lines += "$($dir.Name) files=$($files.Count) newest=$stamp"
+            }
+        }
+        $lines | Out-File -FilePath $OutPath -Encoding utf8
+    } catch {
+        Write-WrapLog "workshop inventory failed: $($_.Exception.Message)"
+    }
+}
+
+# Short causes for the Discord line, read from OpenShim's own markers:
+# [DEPS] a mission started without a required Workshop item, [ALERT] the
+# engine's error alert text, [EXIT] the exit code the game passed to exit().
+# Keep in step with diagnosis_hints in openshim_wrap.sh.
+function Get-DiagnosisHints {
+    param([string]$ShimLog)
+    if (-not (Test-Path -LiteralPath $ShimLog)) { return "" }
+    $hints = ""
+    $deps = @(Select-String -LiteralPath $ShimLog -Pattern 'starts without required Workshop item (\d+)' -ErrorAction SilentlyContinue |
+              ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
+    if ($deps.Count -gt 0) { $hints += " **MISSING MOD** $($deps -join ', ')" }
+    $alert = Select-String -LiteralPath $ShimLog -Pattern '\[ALERT\] engine error alert \(game state -?\d+\): (.*)' -ErrorAction SilentlyContinue |
+             Select-Object -Last 1
+    if ($alert) {
+        # No account name in a public channel line; Discord markup neutralised.
+        $text = ($alert.Matches[0].Groups[1].Value -replace '(?i)[A-Z]:\\Users\\[^\\]+', '%USERPROFILE%' `
+                                                   -replace '[`*_~|]', ' ').Trim()
+        if ($text.Length -gt 140) { $text = $text.Substring(0, 140) + "..." }
+        $hints += " **ALERT** ``$text``"
+    }
+    $exit = Select-String -LiteralPath $ShimLog -Pattern '\[EXIT\] exit\((-?\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($exit -and $exit.Matches[0].Groups[1].Value -ne "0") { $hints += " exit($($exit.Matches[0].Groups[1].Value))" }
+    return $hints
+}
+
 function Get-MapName {
     param([string]$LogPath)
     if (-not (Test-Path $LogPath)) { return "unknown" }
@@ -603,6 +657,9 @@ function New-BundleAndUpload {
         default                { " **ABRUPT EXIT** (no clean-exit marker or crash evidence)" }
     }
     $map = Get-MapName (Join-Path $bundle "BZLogger.txt")
+
+    Write-WorkshopInventory -GameDir $GameDir -OutPath (Join-Path $bundle "workshop_inventory.txt")
+    $statusFlag += Get-DiagnosisHints (Join-Path $bundle "openshim.log")
 
     # Menu-only sessions (no network game, no crash) teach nothing about the
     # netcode; a crash without a map line still goes.

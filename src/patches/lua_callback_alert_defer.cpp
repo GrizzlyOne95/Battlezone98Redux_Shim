@@ -49,6 +49,7 @@
 #include "lua_alert_queue.h"
 #include "shim_log.h"
 
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 
@@ -172,6 +173,53 @@ namespace BZROpenShim
                 }
                 FlushDeferredAlerts();
             }
+
+            // ---- Engine alert log (always on) ----
+            // 0x007D6830 logs through the BZRNet logger, which a player bundle does not
+            // always carry, and may then exit(0x71) with nothing else said (a Lua
+            // script that fails to load in a network game). The alert text goes to
+            // openshim.log first, then the stock function runs on the same text.
+            constexpr uint8_t kEngineAlertPrologue[9] = { 0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x14, 0x04, 0x00, 0x00 };
+            InlineDetour32 g_EngineAlertDetour;
+            FnEngineErrorAlert g_OrigEngineAlert = nullptr;
+            bool g_EngineAlertLogAttempted = false;
+
+            void __cdecl EngineAlertLogHook(const char* fmt, ...)
+            {
+                char text[1024] = {};
+                if (fmt)
+                {
+                    va_list args;
+                    va_start(args, fmt);
+                    _vsnprintf_s(text, sizeof(text), _TRUNCATE, fmt, args);
+                    va_end(args);
+                }
+                const int state = g_GameState ? g_GameState() : -1;
+                LogShimA(LogLevel::Warn, kComponent, "[ALERT] engine error alert (game state %d): %s", state, text);
+                // The stock body formats again; "%s" keeps the text as logged.
+                g_OrigEngineAlert("%s", text);
+            }
+        }
+
+        void InstallEngineAlertLogIfPossible()
+        {
+            if (g_EngineAlertLogAttempted)
+                return;
+            g_EngineAlertLogAttempted = true;
+
+            uint32_t errorAlert = 0;
+            const HookEngine::EngineRow rows[] = { {"EngineErrorAlert", &errorAlert} };
+            if (!HookEngine::BindEngineRows("Engine alert log", rows))
+                return;
+            if (!g_GameState)
+                g_GameState = reinterpret_cast<FnGameState>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("GameState::Get")));
+            const bool ok = InstallInlineDetour32(g_EngineAlertDetour, errorAlert, reinterpret_cast<void*>(EngineAlertLogHook),
+                                                  sizeof(kEngineAlertPrologue), kEngineAlertPrologue,
+                                                  sizeof(kEngineAlertPrologue),
+                                                  reinterpret_cast<void* volatile*>(&g_OrigEngineAlert));
+            LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent, "[ALERT] engine error alert log %s",
+                     ok ? "installed" : "not installed (detour refused)");
         }
 
         void InitializeDeferLuaCallbackAlertConfig()

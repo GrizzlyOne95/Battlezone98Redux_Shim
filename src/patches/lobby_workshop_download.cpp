@@ -47,6 +47,7 @@
 #include "openshim_l10n_text.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -156,6 +157,8 @@ namespace BZROpenShim
             using FnReleaseQuery = bool(__cdecl*)(void* self, uint64_t handle);
             using FnDownloadItem = bool(__cdecl*)(void* self, uint64_t item, bool highPriority);
             using FnIsCallCompleted = bool(__cdecl*)(void* self, uint64_t call, bool* failed);
+            using FnGetInstallInfo = bool(__cdecl*)(void* self, uint64_t item, uint64_t* sizeOnDisk, char* folder,
+                                                    uint32_t folderSize, uint32_t* timeStamp);
 
             struct SteamFlatApi
             {
@@ -169,14 +172,17 @@ namespace BZROpenShim
                 FnReleaseQuery releaseQuery = nullptr;
                 FnDownloadItem downloadItem = nullptr;
                 FnIsCallCompleted isCallCompleted = nullptr;
+                FnGetInstallInfo getInstallInfo = nullptr;   // optional: map-script scan only
             };
             SteamFlatApi g_Flat;
 
             struct DepRecord
             {
                 bool known = false;            // children query finished (list may be empty)
+                bool scriptScanned = false;    // the map's own .lua read for RequireFix ids
                 ULONGLONG nextQueryMs = 0;     // retry time after a failed query
                 std::vector<uint64_t> children;
+                std::string mapFile;           // e.g. xthilwar.bzn, for the script scan and [DEPS]
             };
             std::unordered_map<uint64_t, DepRecord> g_Deps;   // parent item -> required items
             std::unordered_map<uint64_t, ULONGLONG> g_DepDownloadAskedMs;
@@ -360,6 +366,8 @@ namespace BZROpenShim
                 g_Flat.downloadItem = reinterpret_cast<FnDownloadItem>(GetProcAddress(steam, "SteamAPI_ISteamUGC_DownloadItem"));
                 g_Flat.isCallCompleted = reinterpret_cast<FnIsCallCompleted>(
                     GetProcAddress(steam, "SteamAPI_ISteamUtils_IsAPICallCompleted"));
+                g_Flat.getInstallInfo = reinterpret_cast<FnGetInstallInfo>(
+                    GetProcAddress(steam, "SteamAPI_ISteamUGC_GetItemInstallInfo"));
                 g_Flat.usable = g_Flat.steamUtils && g_Flat.createDetailsQuery && g_Flat.setReturnChildren &&
                                 g_Flat.sendQuery && g_Flat.getChildren && g_Flat.releaseQuery &&
                                 g_Flat.downloadItem && g_Flat.isCallCompleted;
@@ -452,6 +460,71 @@ namespace BZROpenShim
                 }
             }
 
+            bool ReadInstallFolder(void* ugc, uint64_t item, char* folder, uint32_t folderSize)
+            {
+                folder[0] = '\0';
+                if (!g_Flat.getInstallInfo)
+                    return false;
+                __try
+                {
+                    uint64_t size = 0;
+                    uint32_t stamp = 0;
+                    if (!g_Flat.getInstallInfo(ugc, item, &size, folder, folderSize, &stamp))
+                        return false;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    folder[0] = '\0';
+                    return false;
+                }
+                folder[folderSize - 1] = '\0';
+                return folder[0] != '\0';
+            }
+
+            // Workshop ids a map script names with RequireFix.Initialize("<id>") (the
+            // BZP/BZP-T pattern): the items whose folders its require() calls read.
+            // Authors often do not list them as required items on the Workshop page.
+            std::vector<uint64_t> ScanMapScriptForItems(const char* folder, const std::string& mapFile)
+            {
+                std::vector<uint64_t> ids;
+                const size_t dot = mapFile.find_last_of('.');
+                const std::string base = dot == std::string::npos ? mapFile : mapFile.substr(0, dot);
+                if (base.empty() || base.find_first_of("\\/:") != std::string::npos)
+                    return ids;
+                const std::string path = std::string(folder) + "\\" + base + ".lua";
+                FILE* file = nullptr;
+                if (fopen_s(&file, path.c_str(), "rb") != 0 || !file)
+                    return ids;
+                std::string text(512 * 1024, '\0');
+                text.resize(std::fread(&text[0], 1, text.size(), file));
+                std::fclose(file);
+
+                const std::string key = "RequireFix.Initialize";
+                for (size_t at = text.find(key); at != std::string::npos; at = text.find(key, at + key.size()))
+                {
+                    size_t i = at + key.size();
+                    while (i < text.size() && (text[i] == ' ' || text[i] == '\t'))
+                        ++i;
+                    if (i >= text.size() || text[i] != '(')
+                        continue;
+                    ++i;
+                    while (i < text.size() && (text[i] == ' ' || text[i] == '\t'))
+                        ++i;
+                    if (i >= text.size() || (text[i] != '"' && text[i] != '\''))
+                        continue;
+                    const char quote = text[i++];
+                    const size_t start = i;
+                    while (i < text.size() && text[i] >= '0' && text[i] <= '9')
+                        ++i;
+                    if (i >= text.size() || text[i] != quote || i - start < 6 || i - start > 20)
+                        continue;
+                    const uint64_t id = ParseItemId(text.substr(start, i - start).c_str());
+                    if (id && std::find(ids.begin(), ids.end(), id) == ids.end())
+                        ids.push_back(id);
+                }
+                return ids;
+            }
+
             void FinishChildrenQuery(void* ugc, int outcome)
             {
                 DepRecord& record = g_Deps[g_DepQueryParent];
@@ -538,6 +611,30 @@ namespace BZROpenShim
                         }
                     }
                     return false;
+                }
+
+                if (record.mapFile.empty() && g_TrackedMap[0] && std::strcmp(g_TrackedMap, "-") != 0)
+                    record.mapFile = g_TrackedMap;
+                if (!record.scriptScanned && !record.mapFile.empty() && (parentState & kItemStateInstalled) &&
+                    !(parentState & (kItemStateNeedsUpdate | kItemStateDownloading | kItemStateDownloadPending)))
+                {
+                    record.scriptScanned = true;
+                    char folder[MAX_PATH] = {};
+                    if (ReadInstallFolder(ugc, parent, folder, sizeof(folder)))
+                    {
+                        for (const uint64_t id : ScanMapScriptForItems(folder, record.mapFile))
+                        {
+                            if (id == parent ||
+                                std::find(record.children.begin(), record.children.end(), id) != record.children.end())
+                                continue;
+                            record.children.push_back(id);
+                            if (LineBudget())
+                                LogShimA(LogLevel::Info, kComponent,
+                                         "[WSDL] %s (item %llu) script names item %llu (RequireFix); treated as required",
+                                         record.mapFile.c_str(), static_cast<unsigned long long>(parent),
+                                         static_cast<unsigned long long>(id));
+                        }
+                    }
                 }
 
                 bool busy = false;
@@ -876,6 +973,39 @@ namespace BZROpenShim
                     return false;
                 }
                 return true;
+            }
+        }
+
+        void LogMissingWorkshopRequirementsForMission(const char* missionFile)
+        {
+            if (!missionFile || !missionFile[0])
+                return;
+            for (const auto& entry : g_Deps)
+            {
+                const DepRecord& record = entry.second;
+                if (!record.known || record.mapFile.empty() || _stricmp(record.mapFile.c_str(), missionFile) != 0)
+                    continue;
+                unsigned missing = 0;
+                for (const uint64_t child : record.children)
+                {
+                    uint32_t state = 0;
+                    if (!QueryItemState(child, state))
+                        continue;
+                    if ((state & kItemStateInstalled) && !(state & kItemStateNeedsUpdate))
+                        continue;
+                    ++missing;
+                    char stateText[64] = {};
+                    FormatState(state, stateText, sizeof(stateText));
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[DEPS] mission %s (item %llu) starts without required Workshop item %llu, state %s; "
+                             "a script that needs it will fail to load",
+                             missionFile, static_cast<unsigned long long>(entry.first),
+                             static_cast<unsigned long long>(child), stateText);
+                }
+                if (missing == 0 && !record.children.empty())
+                    LogShimA(LogLevel::Info, kComponent, "[DEPS] mission %s: all %u required Workshop item(s) installed",
+                             missionFile, static_cast<unsigned>(record.children.size()));
+                return;
             }
         }
 
