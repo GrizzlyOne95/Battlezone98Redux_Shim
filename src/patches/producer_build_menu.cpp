@@ -1162,6 +1162,9 @@ namespace BZROpenShim
         // an int, so compare unsigned as stock does.
         if (static_cast<uint32_t>(mode) >= 0x1b)
         {
+            // Co-op: a pick on another machine's producer goes to its owner.
+            if (CoopProductionForwardBuildPick(self, static_cast<uint32_t>(mode)))
+                return true;
             if (RtsBuildQueueOnPick(self, mode))
                 return true;
         }

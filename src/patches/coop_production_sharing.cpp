@@ -2,6 +2,7 @@
 #include "bzr_hooks_internal.h"
 #include "game_state.h"
 #include "hook_engine.h"
+#include "net_tag_dispatch.h"
 #include "shim_log.h"
 
 #include <atomic>
@@ -18,7 +19,18 @@ namespace BZROpenShim
         constexpr uint32_t kTeamResourceOffset = 0x16C;
         constexpr uint32_t kTeamAlliesOffset = 0x17C;
         constexpr uint32_t kTeamNumberOffset = 0x180;
-        constexpr uint32_t kGameObjectTeamOffset = 0x18;
+        // GameObject's Team* (rts_build_queue.cpp, unit_loadouts.cpp). +0x18 is
+        // the DistributedObject sub-object, never a Team.
+        constexpr uint32_t kGameObjectTeamOffset = 0x17C;
+        constexpr uint32_t kGameObjectTeamNumberOffset = 0x174;
+        // DistributedObject at +0x18: ownership byte +0x68 (2 = another
+        // machine's copy), dwLocalID +0x64 (the id every peer shares).
+        constexpr uint32_t kGameObjectOwnershipOffset = 0x18 + 0x68;
+        constexpr uint8_t kRemoteCopyOwnership = 2;
+        constexpr uint32_t kGameObjectNetIdOffset = 0x18 + 0x64;
+        constexpr uint32_t kClassOdfNameOffset = 0x30;
+        constexpr size_t kClassOdfNameMax = 8;
+        constexpr uint32_t kScrapXor = 0x33333333;
         constexpr uint32_t kGameObjectSelectionBlockedOffset = 0x9C;
         constexpr uint32_t kObjectCanSelectVtableOffset = 0x38;
         constexpr uint32_t kControlPanelSelectionCountOffset = 0x188;
@@ -288,129 +300,88 @@ namespace BZROpenShim
                 DisableForMirrorFailure();
         }
 
-        void __fastcall AddScrapDetour(void* team, void*, int amount)
+        // A guest's change to its own team, waiting for the next tick to go
+        // to the host (Policy::ShouldForwardGuestChange).
+        struct PendingDelta
+        {
+            int32_t scrap = 0;
+            int32_t maxScrap = 0;
+            int32_t pilots = 0;
+            int32_t maxPilots = 0;
+        };
+        PendingDelta g_PendingDelta;
+
+        bool IsNetworkHost();
+        int LocalPlayerTeamNumber();
+
+        void NoteGuestChange(int teamNumber, const TeamResources& before, const TeamResources& after)
+        {
+            if (!Policy::ShouldForwardGuestChange(IsNetworkHost(), teamNumber, LocalPlayerTeamNumber()))
+                return;
+            g_PendingDelta.scrap += static_cast<int32_t>((after.encodedScrap ^ kScrapXor) -
+                                                         (before.encodedScrap ^ kScrapXor));
+            g_PendingDelta.maxScrap += after.maxScrap - before.maxScrap;
+            g_PendingDelta.pilots += after.pilots - before.pilots;
+            g_PendingDelta.maxPilots += after.maxPilots - before.maxPilots;
+        }
+
+        // Every resource detour: sync the caller Team from the shared pool,
+        // run the stock method on it, note a guest's own change, then mirror.
+        template <typename Fn, typename Amount>
+        void RouteResourceMutation(Fn original, void* team, Amount amount)
         {
             if (g_ResourceMutationDepth != 0)
             {
-                g_OriginalAddScrap(team, amount);
+                original(team, amount);
                 return;
             }
             HumanTeams teams{};
             int teamNumber = 0;
             if (!CanRouteFrom(team, teams, teamNumber))
             {
-                g_OriginalAddScrap(team, amount);
+                original(team, amount);
                 return;
             }
             if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
             {
                 DisableForMirrorFailure();
-                g_OriginalAddScrap(team, amount);
+                original(team, amount);
                 return;
             }
+            const uint32_t caller = teams.pointers[teamNumber - 1];
+            TeamResources before{};
+            const bool haveBefore = ReadTeamResources(caller, before);
             ResourceMutationScope scope;
-            g_OriginalAddScrap(team, amount);
+            original(team, amount);
+            TeamResources after{};
+            if (haveBefore && ReadTeamResources(caller, after))
+                NoteGuestChange(teamNumber, before, after);
             MirrorAfterMutation(teams, teamNumber);
+        }
+
+        void __fastcall AddScrapDetour(void* team, void*, int amount)
+        {
+            RouteResourceMutation(g_OriginalAddScrap, team, amount);
         }
 
         void __fastcall SetScrapDetour(void* team, void*, uint32_t amount)
         {
-            if (g_ResourceMutationDepth != 0)
-            {
-                g_OriginalSetScrap(team, amount);
-                return;
-            }
-            HumanTeams teams{};
-            int teamNumber = 0;
-            if (!CanRouteFrom(team, teams, teamNumber))
-            {
-                g_OriginalSetScrap(team, amount);
-                return;
-            }
-            if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
-            {
-                DisableForMirrorFailure();
-                g_OriginalSetScrap(team, amount);
-                return;
-            }
-            ResourceMutationScope scope;
-            g_OriginalSetScrap(team, amount);
-            MirrorAfterMutation(teams, teamNumber);
+            RouteResourceMutation(g_OriginalSetScrap, team, amount);
         }
 
         void __fastcall AddMaxScrapDetour(void* team, void*, int amount)
         {
-            if (g_ResourceMutationDepth != 0)
-            {
-                g_OriginalAddMaxScrap(team, amount);
-                return;
-            }
-            HumanTeams teams{};
-            int teamNumber = 0;
-            if (!CanRouteFrom(team, teams, teamNumber))
-            {
-                g_OriginalAddMaxScrap(team, amount);
-                return;
-            }
-            if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
-            {
-                DisableForMirrorFailure();
-                g_OriginalAddMaxScrap(team, amount);
-                return;
-            }
-            ResourceMutationScope scope;
-            g_OriginalAddMaxScrap(team, amount);
-            MirrorAfterMutation(teams, teamNumber);
+            RouteResourceMutation(g_OriginalAddMaxScrap, team, amount);
         }
 
         void __fastcall AddPilotDetour(void* team, void*, int amount)
         {
-            if (g_ResourceMutationDepth != 0)
-            {
-                g_OriginalAddPilot(team, amount);
-                return;
-            }
-            HumanTeams teams{};
-            int teamNumber = 0;
-            if (!CanRouteFrom(team, teams, teamNumber))
-            {
-                g_OriginalAddPilot(team, amount);
-                return;
-            }
-            if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
-            {
-                DisableForMirrorFailure();
-                g_OriginalAddPilot(team, amount);
-                return;
-            }
-            ResourceMutationScope scope;
-            g_OriginalAddPilot(team, amount);
-            MirrorAfterMutation(teams, teamNumber);
+            RouteResourceMutation(g_OriginalAddPilot, team, amount);
         }
 
         void __fastcall AddMaxPilotDetour(void* team, void*, int amount)
         {
-            if (g_ResourceMutationDepth != 0)
-            {
-                g_OriginalAddMaxPilot(team, amount);
-                return;
-            }
-            HumanTeams teams{};
-            int teamNumber = 0;
-            if (!CanRouteFrom(team, teams, teamNumber))
-            {
-                g_OriginalAddMaxPilot(team, amount);
-                return;
-            }
-            if (!SynchronizeTeamFromSharedPool(teams, teamNumber))
-            {
-                DisableForMirrorFailure();
-                g_OriginalAddMaxPilot(team, amount);
-                return;
-            }
-            ResourceMutationScope scope;
-            g_OriginalAddMaxPilot(team, amount);
-            MirrorAfterMutation(teams, teamNumber);
+            RouteResourceMutation(g_OriginalAddMaxPilot, team, amount);
         }
 
         void* const kDetours[kResourceHookCount] = {
@@ -428,6 +399,321 @@ namespace BZROpenShim
             reinterpret_cast<void**>(&g_OriginalAddPilot),
             reinterpret_cast<void**>(&g_OriginalAddMaxPilot),
         };
+
+        // --- Network sync ('C','P', Policy::kNetTag) ----------------------------
+        // Team resources are per machine and the engine never sends them, and a
+        // build pick on another machine's producer only writes that copy's
+        // nextCmd (Producer::SetActiveMode 0x005AEAB0 -> SetCommand 0x004DBF90,
+        // no DistributedObject::SendCommand). So the host's Team 1 is the pool:
+        // the host broadcasts it, guests send their own team's changes as
+        // deltas, and a guest's pick on a host producer is sent to its owner.
+        using FnBroadcastSend = char(__cdecl*)(const void* buf, unsigned len, int p3, char p4);
+        using FnIsHost = unsigned char(__cdecl*)();
+        using FnIsPlayerHost = unsigned char(__cdecl*)(int playerId);
+        using FnGetGameObject = void*(__cdecl*)(uint32_t id);
+        using FnFindClass = void*(__cdecl*)(const char* odf);
+
+        FnBroadcastSend g_NetSend = nullptr;
+        FnIsHost g_NetIsHost = nullptr;
+        FnIsPlayerHost g_NetIsPlayerHost = nullptr;
+        FnGetGameObject g_NetGetGameObject = nullptr;
+        FnFindClass g_FindClass = nullptr;
+        bool g_NetResolved = false;
+        bool g_NetHandlerRegistered = false;
+        bool g_NetFailureLogged = false;
+        TeamResources g_LastPoolSent{};
+        bool g_PoolSentOnce = false;
+        ULONGLONG g_NextPoolHeartbeat = 0;
+        constexpr ULONGLONG kPoolHeartbeatMs = 2000;
+        LONG g_NetLogBudget = 40;
+
+        void LogNet(const wchar_t* fmt, ...)
+        {
+            if (InterlockedDecrement(&g_NetLogBudget) < 0)
+                return;
+            va_list args;
+            va_start(args, fmt);
+            LogShimVW(LogLevel::Info, kLogComponent, fmt, args);
+            va_end(args);
+        }
+
+        bool ResolveNetAddresses()
+        {
+            if (g_NetResolved)
+                return true;
+            // Literal names so patch_registration_tests can check them.
+            const uint32_t send = HookEngine::ResolveNamedAddress("Net::BroadcastSend");
+            const uint32_t isPlayerHost = HookEngine::ResolveNamedAddress("Net::IsPlayerHost");
+            const uint32_t getGameObject = HookEngine::ResolveNamedAddress("DistributedObject::GetGameObject");
+            const uint32_t isHost = HookEngine::EngineAddress("IsHost");
+            const uint32_t findClass = HookEngine::EngineAddress("GameObjectClassFindByName");
+            if (!send || !isPlayerHost || !getGameObject || !isHost || !findClass)
+            {
+                if (!g_NetFailureLogged)
+                {
+                    g_NetFailureLogged = true;
+                    LogCoop(L"[COOPPROD] network sync unavailable: an engine address did not resolve; "
+                            L"each machine keeps its own pool\n");
+                }
+                return false;
+            }
+            g_NetSend = reinterpret_cast<FnBroadcastSend>(send);
+            g_NetIsPlayerHost = reinterpret_cast<FnIsPlayerHost>(isPlayerHost);
+            g_NetGetGameObject = reinterpret_cast<FnGetGameObject>(getGameObject);
+            g_NetIsHost = reinterpret_cast<FnIsHost>(isHost);
+            g_FindClass = reinterpret_cast<FnFindClass>(findClass);
+            g_NetResolved = true;
+            return true;
+        }
+
+        bool IsNetworkHost()
+        {
+            if (!g_NetIsHost)
+                return false;
+            __try
+            {
+                return g_NetIsHost() != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool IsSenderHost(unsigned senderId)
+        {
+            if (!g_NetIsPlayerHost)
+                return false;
+            __try
+            {
+                return g_NetIsPlayerHost(static_cast<int>(static_cast<short>(senderId))) != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        int LocalPlayerTeamNumber()
+        {
+            uint32_t localObject = 0;
+            uint32_t teamNumber = 0;
+            if (!g_UserObjectGlobal ||
+                !HookEngine::ReadMemory(g_UserObjectGlobal, &localObject, sizeof(localObject)) ||
+                !ReadTeamField(localObject, kGameObjectTeamNumberOffset, teamNumber))
+                return 0;
+            return static_cast<int>(teamNumber);
+        }
+
+        bool NetSend(const uint8_t* packet, unsigned len)
+        {
+            if (!g_NetSend)
+                return false;
+            __try
+            {
+                // (buf, len, 1, 1): the reliable broadcast Lua Send uses.
+                return g_NetSend(packet, len, 1, 1) != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void WriteHeader(uint8_t* packet, uint8_t kind)
+        {
+            std::memcpy(packet, &Policy::kNetTag, sizeof(Policy::kNetTag));
+            packet[2] = Policy::kNetVersion;
+            packet[3] = kind;
+        }
+
+        bool IsProducerFamily(uint32_t object)
+        {
+            uint32_t vtable = 0;
+            return ReadTeamField(object, 0, vtable) &&
+                (vtable == g_ProducerVtable || vtable == g_RecyclerVtable || vtable == g_FactoryVtable);
+        }
+
+        // Owner side of a forwarded pick: the stock SetActiveMode on our own
+        // copy, so the stock StartBuild charges the producer's Team (and, through
+        // the resource hooks, the shared pool).
+        void ApplyBuild(unsigned senderId, const uint8_t* buf)
+        {
+            uint32_t id = 0;
+            std::memcpy(&id, buf + Policy::kNetHeaderLen, sizeof(id));
+            char odf[kClassOdfNameMax + 1] = {};
+            std::memcpy(odf, buf + Policy::kNetHeaderLen + 4, kClassOdfNameMax);
+
+            void* object = nullptr;
+            __try
+            {
+                object = g_NetGetGameObject(id);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                object = nullptr;
+            }
+            const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(object));
+            uint8_t ownership = 0;
+            uint32_t teamNumber = 0;
+            if (!object || !IsProducerFamily(address) ||
+                !HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
+                ownership == kRemoteCopyOwnership ||
+                !ReadTeamField(address, kGameObjectTeamNumberOffset, teamNumber) ||
+                !Policy::IsHumanTeam(static_cast<int>(teamNumber)))
+                return; // not ours to build on (another peer owns it, or it is gone)
+
+            void* cls = nullptr;
+            __try
+            {
+                cls = g_FindClass(odf);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                cls = nullptr;
+            }
+            if (!cls || !g_BzrFn_ProducerSetActiveMode)
+            {
+                LogNet(L"[COOPPROD] build \"%hs\" from player %u: class or SetActiveMode unavailable\n",
+                       odf, senderId & 0xFFFF);
+                return;
+            }
+            const int mode = static_cast<int>(reinterpret_cast<uintptr_t>(cls));
+            // The owner's build queue takes it when the producer is busy.
+            if (!Hooks::RtsBuildQueueOnPick(object, mode))
+                g_BzrFn_ProducerSetActiveMode(object, mode);
+            LogNet(L"[COOPPROD] build \"%hs\" on producer 0x%08X for player %u\n", odf, id, senderId & 0xFFFF);
+        }
+
+        void ApplyPool(const uint8_t* buf)
+        {
+            HumanTeams teams{};
+            TeamResources pool{};
+            std::memcpy(&pool, buf + Policy::kNetHeaderLen, sizeof(pool));
+            if (!ReadHumanTeams(teams) || !WriteTeamResources(teams.pointers[0], pool) ||
+                !MirrorResourcesFromTeam(teams, 1))
+                DisableForMirrorFailure();
+        }
+
+        void ApplyDelta(unsigned senderId, const uint8_t* buf)
+        {
+            int32_t delta[4] = {};
+            std::memcpy(delta, buf + Policy::kNetHeaderLen, sizeof(delta));
+            HumanTeams teams{};
+            TeamResources pool{};
+            if (!ReadHumanTeams(teams) || !ReadTeamResources(teams.pointers[0], pool))
+            {
+                DisableForMirrorFailure();
+                return;
+            }
+            void* const team1 = reinterpret_cast<void*>(static_cast<uintptr_t>(teams.pointers[0]));
+            {
+                // Through the stock methods on Team 1, in the order that keeps a
+                // raised cap ahead of the scrap it admits.
+                ResourceMutationScope scope;
+                if (delta[1])
+                    g_OriginalAddMaxScrap(team1, delta[1]);
+                if (delta[3])
+                    g_OriginalAddMaxPilot(team1, delta[3]);
+                const int32_t scrap = Policy::ClampDelta(static_cast<int32_t>(pool.encodedScrap ^ kScrapXor), delta[0]);
+                if (scrap)
+                    g_OriginalAddScrap(team1, scrap);
+                TeamResources now{};
+                if (delta[2] && ReadTeamResources(teams.pointers[0], now))
+                {
+                    const int32_t pilots = Policy::ClampDelta(now.pilots, delta[2]);
+                    if (pilots)
+                        g_OriginalAddPilot(team1, pilots);
+                }
+            }
+            MirrorAfterMutation(teams, 1);
+            LogNet(L"[COOPPROD] player %u pool change: scrap %+d max %+d pilots %+d max %+d\n",
+                   senderId & 0xFFFF, delta[0], delta[1], delta[2], delta[3]);
+        }
+
+        bool NetReceive(unsigned senderId, const unsigned char* buf, unsigned len)
+        {
+            if (len < Policy::kNetHeaderLen || buf[2] != Policy::kNetVersion)
+                return false;
+            const uint8_t kind = buf[3];
+            const unsigned expected = Policy::NetMessageLength(kind);
+            if (!expected || len < expected)
+                return true; // our tag, but malformed: drop it
+            if (!g_Active.load(std::memory_order_acquire) ||
+                !Policy::AcceptNetMessage(kind, IsNetworkHost(), IsSenderHost(senderId)))
+                return true;
+            switch (kind)
+            {
+            case Policy::kNetBuild: ApplyBuild(senderId, buf); break;
+            case Policy::kNetPool: ApplyPool(buf); break;
+            case Policy::kNetDelta: ApplyDelta(senderId, buf); break;
+            default: break;
+            }
+            return true;
+        }
+
+        // Game thread, every frame while sharing is active.
+        void TickNetworkSync(const HumanTeams& teams)
+        {
+            if (!ResolveNetAddresses())
+                return;
+            if (!g_NetHandlerRegistered)
+            {
+                g_NetHandlerRegistered = NetTagDispatch::RegisterNetTagHandler(Policy::kNetTag, &NetReceive);
+                if (!g_NetHandlerRegistered)
+                {
+                    if (!g_NetFailureLogged)
+                    {
+                        g_NetFailureLogged = true;
+                        LogCoop(L"[COOPPROD] network sync unavailable: tag handler not registered\n");
+                    }
+                    return;
+                }
+                LogCoop(L"[COOPPROD] network sync ready\n");
+            }
+
+            if (IsNetworkHost())
+            {
+                TeamResources pool{};
+                if (!ReadTeamResources(teams.pointers[0], pool))
+                    return;
+                const ULONGLONG now = GetTickCount64();
+                if (g_PoolSentOnce && now < g_NextPoolHeartbeat &&
+                    std::memcmp(&pool, &g_LastPoolSent, sizeof(pool)) == 0)
+                    return;
+                uint8_t packet[Policy::kNetPoolLen] = {};
+                WriteHeader(packet, Policy::kNetPool);
+                std::memcpy(packet + Policy::kNetHeaderLen, &pool, sizeof(pool));
+                if (NetSend(packet, sizeof(packet)))
+                {
+                    g_LastPoolSent = pool;
+                    g_PoolSentOnce = true;
+                    g_NextPoolHeartbeat = now + kPoolHeartbeatMs;
+                }
+                return;
+            }
+
+            const PendingDelta pending = g_PendingDelta;
+            if (!pending.scrap && !pending.maxScrap && !pending.pilots && !pending.maxPilots)
+                return;
+            uint8_t packet[Policy::kNetDeltaLen] = {};
+            WriteHeader(packet, Policy::kNetDelta);
+            const int32_t values[4] = { pending.scrap, pending.maxScrap, pending.pilots, pending.maxPilots };
+            std::memcpy(packet + Policy::kNetHeaderLen, values, sizeof(values));
+            if (NetSend(packet, sizeof(packet)))
+            {
+                g_PendingDelta = PendingDelta{};
+                LogNet(L"[COOPPROD] sent own-team change to host: scrap %+d max %+d pilots %+d max %+d\n",
+                       values[0], values[1], values[2], values[3]);
+            }
+        }
+
+        void ResetNetworkSync()
+        {
+            g_PendingDelta = PendingDelta{};
+            g_PoolSentOnce = false;
+            g_NextPoolHeartbeat = 0;
+        }
 
         bool ResourceHooksReady()
         {
@@ -457,6 +743,8 @@ namespace BZROpenShim
             LogFailureOnce(L"human teams 1-4 are not mutually allied");
             return;
         }
+        // A guest's Team 1 is the host's pool as last received; only the host
+        // mirrors its own Team 1 outward here.
         if (!MirrorResourcesFromTeam(teams, 1))
         {
             DisableForMirrorFailure();
@@ -464,6 +752,7 @@ namespace BZROpenShim
         }
         g_StatusLogWritten.store(false, std::memory_order_release);
         g_Active.store(true, std::memory_order_release);
+        TickNetworkSync(teams);
     }
 
     bool SetCoopProductionSharingNetworkAllowed(bool allowed)
@@ -497,6 +786,7 @@ namespace BZROpenShim
         g_MissionAllowsNetwork.store(false, std::memory_order_release);
         g_Active.store(false, std::memory_order_release);
         g_StatusLogWritten.store(false, std::memory_order_release);
+        ResetNetworkSync();
     }
 
     bool Hooks::CanSelectCoopAlliedProducer(void* target)
@@ -561,6 +851,34 @@ namespace BZROpenShim
         return Policy::CanSelectAlliedProducer(
             true, true, localTeamNumber, targetTeamNumber,
             localAllies, targetAllies, supportedProducer);
+    }
+
+    bool Hooks::CoopProductionForwardBuildPick(void* producer, uint32_t mode)
+    {
+        if (!producer || mode < 0x1b || !g_Active.load(std::memory_order_acquire) ||
+            !ResolveEngineAddresses() || !ResolveNetAddresses())
+            return false;
+        const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(producer));
+        uint8_t ownership = 0;
+        uint32_t id = 0;
+        char odf[kClassOdfNameMax] = {};
+        if (!IsProducerFamily(address) ||
+            !HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
+            ownership != kRemoteCopyOwnership)
+            return false; // our own producer: the stock pick builds it here
+        if (!HookEngine::ReadMemory(address + kGameObjectNetIdOffset, &id, sizeof(id)) || id == 0 ||
+            !HookEngine::ReadMemory(mode + kClassOdfNameOffset, odf, sizeof(odf)) || odf[0] == '\0')
+            return false;
+
+        uint8_t packet[Policy::kNetBuildLen] = {};
+        WriteHeader(packet, Policy::kNetBuild);
+        std::memcpy(packet + Policy::kNetHeaderLen, &id, sizeof(id));
+        std::memcpy(packet + Policy::kNetHeaderLen + 4, odf, sizeof(odf));
+        const bool sent = NetSend(packet, sizeof(packet));
+        LogNet(L"[COOPPROD] build \"%.8hs\" on remote producer 0x%08X %ls\n", odf, id,
+               sent ? L"sent to its owner" : L"could not be sent");
+        // Handled either way: a remote copy's own nextCmd builds nothing.
+        return true;
     }
 
     int Hooks::CoopProductionSharingHookIndex(const char* patchName)
