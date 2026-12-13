@@ -29,6 +29,10 @@ namespace BZROpenShim
         bool MpGateLiftActive();
         // This machine hosts the current network game.
         bool LocalIsSessionHost();
+        // Host's co-op turbo mode broadcast ('TB' tag; global_turbo.cpp
+        // applies it): 0..3 as sent by the host, or -1 when none received
+        // in this session.
+        int HostTurboMode();
 
         // Version hash of a companion DLL (Extra Utilities) that this machine
         // announces in the companion field of its 'OV' message; 0 (the

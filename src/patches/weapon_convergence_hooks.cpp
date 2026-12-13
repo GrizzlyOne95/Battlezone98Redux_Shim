@@ -5,6 +5,7 @@
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "coop_map.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
 #include "memory_access.h"
@@ -1242,8 +1243,12 @@ namespace BZROpenShim
                 desired = g_SmartReticleRange;
                 claimRange = true;
             }
-            else if (!networkGame)
+            else if (!networkGame || CoopMap::IsCurrentMapCoop())
             {
+                // Reticle range is local aim only, so the ini value applies
+                // per-player in CR co-op too (coop test 2026-12-12, #13);
+                // other network games keep the stock range unless a
+                // mission sets it through the bridge above.
                 desired = g_SmartReticleRange;
                 claimRange = desired != kSmartReticleRangeStock;
             }
@@ -1289,7 +1294,7 @@ namespace BZROpenShim
                 static_cast<double>(desired),
                 g_SmartReticleRangeOwnedByBridge
                     ? "exu/lua"
-                    : (networkGame ? "stock/network" : "single-player"));
+                    : (networkGame ? "co-op" : "single-player"));
         }
 
         void RevertShotConvergenceToBaseline()

@@ -6,7 +6,9 @@
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "coop_map.h"
 #include "global_turbo_mode.h"
+#include "os_version_handshake.h"
 #include "patcher.h"
 #include "shim_log.h"
 
@@ -147,6 +149,9 @@ namespace BZROpenShim
         // options change) instead of two engine calls per unit.
         static std::atomic<int> g_TurboPlayerTeam{ 1 };
         static std::atomic<uint32_t> g_TurboHostileMask{ 0 };
+
+        // Defined with RefreshGlobalTurboPatchState below.
+        Mode EffectiveTurboMode(bool& allowed);
 
         using FnGameObjectGetHandle = uint32_t(__thiscall*)(void* object);
         using FnExuUpdateCullingForUnit = void(__cdecl*)(void* object);
@@ -455,7 +460,8 @@ namespace BZROpenShim
         // patterns and does no float work.
         static void DecideUnitTurbo(void* object)
         {
-            const bool singlePlayer = IsSinglePlayerSession();
+            bool singlePlayer = false;
+            const Mode effectiveMode = EffectiveTurboMode(singlePlayer);
             uint32_t handle = 0;
             bool hasOverride = false;
             bool overrideValue = false;
@@ -470,7 +476,7 @@ namespace BZROpenShim
             }
 
             int unitTeam = INT_MIN;
-            if (singlePlayer && !hasOverride && GlobalTurboMode::IsTeamFiltered(g_GlobalTurboMode))
+            if (singlePlayer && !hasOverride && GlobalTurboMode::IsTeamFiltered(effectiveMode))
             {
                 unitTeam = GetGameObjectActualTeam(object);
                 // The direct read rejects anything that is not a GameObject;
@@ -483,7 +489,7 @@ namespace BZROpenShim
             }
 
             const bool turbo = GlobalTurboMode::UnitWantsTurbo(
-                g_GlobalTurboMode, singlePlayer, hasOverride, overrideValue,
+                effectiveMode, singlePlayer, hasOverride, overrideValue,
                 unitTeam != INT_MIN, unitTeam,
                 g_TurboPlayerTeam.load(std::memory_order_relaxed),
                 g_TurboHostileMask.load(std::memory_order_relaxed));
@@ -575,14 +581,52 @@ namespace BZROpenShim
                 static_cast<uint32_t>(g_UnitTurboBeginHookAddr));
         }
 
+        // The mode the sim actually runs under, and whether turbo may run
+        // at all this session. Single player: the live mode. CR co-op: the
+        // host's mode, broadcast ('TB' tag, os_version_handshake.cpp) and
+        // applied identically on every peer — the host from its ini
+        // baseline, guests from the broadcast — clamped by ClampForCoop.
+        // A mission's exu.SetGlobalTurbo wins over the broadcast on the
+        // machine it runs on, as in single player. Other network games:
+        // stock (allowed=false), exactly as before.
+        static int g_GlobalTurboCoopClampLogged = -1;
+        Mode EffectiveTurboMode(bool& allowed)
+        {
+            const bool singlePlayer = IsSinglePlayerSession();
+            allowed = singlePlayer;
+            if (singlePlayer || !CoopMap::IsCurrentMapCoop())
+                return g_GlobalTurboMode;
+            allowed = true;
+            Mode source = g_GlobalTurboMode;
+            if (!g_GlobalTurboExuGlobalActive)
+            {
+                source = OsVersionHandshake::LocalIsSessionHost()
+                    ? g_GlobalTurboBaselineMode
+                    : static_cast<Mode>(OsVersionHandshake::HostTurboMode());
+                if (static_cast<int>(source) < 0)
+                    source = Mode::Off;
+            }
+            const Mode effective = GlobalTurboMode::ClampForCoop(source);
+            if (effective != source &&
+                g_GlobalTurboCoopClampLogged != static_cast<int>(source))
+            {
+                g_GlobalTurboCoopClampLogged = static_cast<int>(source);
+                Log(L"[TURBO] co-op session: turbo mode %hs is local-view only; running %hs on every peer\n",
+                    GlobalTurboMode::Name(source), GlobalTurboMode::Name(effective));
+            }
+            return effective;
+        }
+
         // Reconciles the sites with the live mode, the overrides and the net
         // id. Called from the MP-gate tick, the bridge and options apply.
         void RefreshGlobalTurboPatchState()
         {
-            const bool singlePlayer = IsSinglePlayerSession();
+            bool turboAllowed = false;
+            const Mode effectiveMode = EffectiveTurboMode(turboAllowed);
+            const bool singlePlayer = turboAllowed;
             const bool anyOverride = !g_UnitTurboOverrides.empty();
             const bool wantsAnything =
-                singlePlayer && (g_GlobalTurboMode != Mode::Off || anyOverride);
+                turboAllowed && (effectiveMode != Mode::Off || anyOverride);
             if (!wantsAnything && g_GlobalTurboLayout == Layout::Stock)
                 return;
             if (!GlobalTurboAddressesBound())
@@ -591,11 +635,11 @@ namespace BZROpenShim
             // The per-unit path needs the begin hook; retry its install
             // here (it may have been deferred while Steam's bytes settled).
             const bool needsPerUnit =
-                GlobalTurboMode::NeedsPerUnit(g_GlobalTurboMode, singlePlayer, anyOverride);
+                GlobalTurboMode::NeedsPerUnit(effectiveMode, singlePlayer, anyOverride);
             if (needsPerUnit && !g_UnitTurboHooksInstalled)
                 InstallUnitTurboHooksIfPossible();
             const Layout layout = GlobalTurboMode::ChooseLayout(
-                g_GlobalTurboMode, singlePlayer, anyOverride, g_UnitTurboHooksInstalled);
+                effectiveMode, singlePlayer, anyOverride, g_UnitTurboHooksInstalled);
 
             const bool fallingBack = needsPerUnit && layout != Layout::PerUnit;
             if (fallingBack != g_UnitTurboFallbackLogged)
@@ -604,7 +648,7 @@ namespace BZROpenShim
                 if (fallingBack)
                 {
                     Log(L"[TURBO] Per-unit hook not installed; mode=%hs falls back to %hs%hs\n",
-                        GlobalTurboMode::Name(g_GlobalTurboMode), GlobalTurboMode::Name(layout),
+                        GlobalTurboMode::Name(effectiveMode), GlobalTurboMode::Name(layout),
                         anyOverride ? " (exu.SetUnitTurbo overrides ignored)" : "");
                     MarkOptionHookFailed("Turbo", "Unavailable: team-filtered turbo did not hook on this game build (see openshim.log).");
                 }
@@ -615,7 +659,7 @@ namespace BZROpenShim
                 uint32_t tolBits = 0;
                 std::memcpy(&tolBits, &g_GlobalTurboTolerance, sizeof(tolBits));
                 g_TurboToleranceBits = tolBits;
-                if (GlobalTurboMode::IsTeamFiltered(g_GlobalTurboMode))
+                if (GlobalTurboMode::IsTeamFiltered(effectiveMode))
                     RefreshTurboTeamCache();
             }
             ApplyGlobalTurboLayout(layout);
@@ -683,6 +727,14 @@ namespace BZROpenShim
     }
 
     using namespace Hooks;
+
+    int GetHostCoopTurboModeValue()
+    {
+        InitializeGlobalTurboConfig();
+        bool allowed = false;
+        const Mode effective = EffectiveTurboMode(allowed);
+        return allowed ? static_cast<int>(effective) : -1;
+    }
 
     // EXU's exu.GetGlobalTurbo: true for any mode other than off, so the
     // team filter modes (2, 3) read as true too.
