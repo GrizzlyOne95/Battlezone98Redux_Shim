@@ -44,6 +44,7 @@
 // ModeList at +0x113C is rebuilt from the unit every Render; orders still go
 // out through the stock ControlPanel dispatch. Nothing is sent or CRC'd.
 #include "bz2_control_scheme_policy.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "contextual_hud.h"
@@ -1728,7 +1729,7 @@ namespace BZROpenShim::Hooks
         // like [Gameplay] AutoGroupNewUnits it is single player only. The rest
         // of the scheme (key map, group arrays, order menu) is a layout and
         // stays on online.
-        const bool singlePlayer = IsSinglePlayerSession();
+        const bool singlePlayer = CoopGameplay::LocalAllowed(); // co-op too
         static int s_autoGroupLogged = -1;
         if (s_autoGroupLogged != (singlePlayer ? 1 : 0))
         {

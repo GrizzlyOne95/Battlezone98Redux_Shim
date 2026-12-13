@@ -1,4 +1,5 @@
 #include "bzr_hooks_internal.h"
+#include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "openshim_env_config.h"
 #include "patcher.h"
@@ -476,7 +477,8 @@ namespace BZROpenShim::Hooks
     void RefreshAttackTaskLazyNearestState()
     {
         g_CacheValid = false;
-        g_LazyActive.store(g_Installed && g_Mode == LazyNearestMode::Lazy && IsSinglePlayerSession(),
+        g_LazyActive.store(g_Installed && CoopGameplay::Sim(g_Mode == LazyNearestMode::Lazy,
+                                                            CoopGameplay::AttackTaskLazyNearest),
                            std::memory_order_relaxed);
     }
 

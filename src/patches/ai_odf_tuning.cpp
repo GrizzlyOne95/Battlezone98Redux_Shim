@@ -4,6 +4,7 @@
 // retarget, CalcRange(Craft) and the DoSubTask retarget period, with the
 // per-ODF readers behind them, split out of bzr_hooks.cpp.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "engine_globals.h"
@@ -1617,13 +1618,14 @@ namespace BZROpenShim
                 return kScrapRejectedScore;
             }
 
-            if (!IsSinglePlayerSession())
+            if (!CoopGameplay::SessionAllows(CoopGameplay::SmartScavengerPathing))
                 return threatModified ? threatAdjustedScore : straightSquared;
 
             AiTuningConfig tuning = {};
             const bool hasTuning =
                 g_AiOdfGameplayTuningActive && TryGetAiTuningForObject(craft, tuning);
-            bool pathingEnabled = g_SmartScavengerPathingEnabled;
+            // Co-op: SessionAllows above already found the host's bit set.
+            bool pathingEnabled = g_SmartScavengerPathingEnabled || CoopGameplay::CoopSession();
             if (g_AiOdfGameplayTuningActive && hasTuning && tuning.hasScrapPathingAI)
                 pathingEnabled = tuning.scrapPathingAI;
             if (!pathingEnabled)
@@ -1948,7 +1950,8 @@ namespace BZROpenShim
         static void ApplyScavengerRetargetAfterGotoScrap(void* recycleTask)
         {
             // Single-player only, before the per-ODF scrapPathingAI override.
-            if (!recycleTask || !g_BzrFn_GetGameTime || !IsSinglePlayerSession())
+            if (!recycleTask || !g_BzrFn_GetGameTime ||
+                !CoopGameplay::SessionAllows(CoopGameplay::SmartScavengerPathing))
                 return;
 
             auto* taskBytes = reinterpret_cast<uint8_t*>(recycleTask);
@@ -1973,7 +1976,8 @@ namespace BZROpenShim
             const bool hasTuning =
                 craft && g_AiOdfGameplayTuningActive &&
                 TryGetAiTuningForObject(craft, tuning);
-            bool pathingEnabled = g_SmartScavengerPathingEnabled;
+            // Co-op: SessionAllows above already found the host's bit set.
+            bool pathingEnabled = g_SmartScavengerPathingEnabled || CoopGameplay::CoopSession();
             if (g_AiOdfGameplayTuningActive && hasTuning && tuning.hasScrapPathingAI)
                 pathingEnabled = tuning.scrapPathingAI;
             if (!craft || !pathingEnabled)
@@ -2418,7 +2422,7 @@ namespace BZROpenShim
             if (!std::isfinite(retargetPeriod) ||
                 retargetPeriod <= 0.0f ||
                 !g_BzrFn_GetGameTime ||
-                (!hasUnitRetargetPeriod && !IsSinglePlayerSession()))
+                (!hasUnitRetargetPeriod && !CoopGameplay::SessionAllows(CoopGameplay::AiOdfGameplayTuning)))
             {
                 g_RetargetPeriodStateByProcess.erase(processKey);
                 return;
@@ -2928,7 +2932,7 @@ namespace BZROpenShim
         void RefreshScavengerInstantStartState()
         {
             const bool wantActive =
-                g_SmartScavengerPathingEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_SmartScavengerPathingEnabled, CoopGameplay::SmartScavengerPathing);
             ApplyScavengerInstantStart(
                 wantActive,
                 g_SmartScavengerPathingEnabled ? "network game" : "SmartScavengerPathing off");

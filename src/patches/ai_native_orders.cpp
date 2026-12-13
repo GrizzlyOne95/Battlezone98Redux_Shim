@@ -6,6 +6,7 @@
 // All three are off by default, stand down in multiplayer and are reset at
 // mission end.
 #include "bzr_hooks_internal.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "patcher.h"
@@ -655,7 +656,9 @@ namespace BZROpenShim::Hooks
     // also driven by the registered-feature tick.
     void RefreshAiNativeOrdersState()
     {
-        const bool singlePlayer = IsSinglePlayerSession();
+        // Mission-scripted (no ini option): co-op runs the same script on
+        // every machine, so the session check alone decides.
+        const bool singlePlayer = CoopGameplay::MissionAllowed();
         g_DefendActive = g_DefendEnabled && singlePlayer && g_DefendHookInstalled;
         if (!g_DefendActive)
             g_DefendTracks.clear();
@@ -702,7 +705,7 @@ namespace BZROpenShim::Hooks
         // Hold needs the SitTask hook to shoot and the DoSubTask hook to stop
         // the chase.
         if (!g_SitHookInstalled || !g_RetargetPeriodHooksInstalled ||
-            !IsSinglePlayerSession() || handle == 0 || !SafeGetObj(key))
+            !CoopGameplay::MissionAllowed() || handle == 0 || !SafeGetObj(key))
             return false;
 
         g_Held[key] = HeldEntry{ NowSeconds() + kHoldPendingSeconds, false };

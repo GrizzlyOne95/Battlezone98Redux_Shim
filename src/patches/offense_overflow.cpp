@@ -25,6 +25,7 @@
 // Every address is a scripts/patches.json row; each part binds its own rows
 // and stays stock (option marked unavailable) when they do not match.
 #include "auto_group_policy.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "contextual_hud.h"
@@ -957,7 +958,7 @@ namespace BZROpenShim::Hooks
     // Exported to auto_group_new_units.cpp and group_strip.cpp.
     bool OffenseOverflowExtendsAutoGroup()
     {
-        return g_ExtendedEnabled && ExtendedReady() && IsSinglePlayerSession();
+        return g_ExtendedActive.load(std::memory_order_acquire);
     }
 
     int OffenseOverflowMemberGroup()
@@ -1044,9 +1045,11 @@ namespace BZROpenShim::Hooks
 
     void RefreshOffenseOverflowState()
     {
-        const bool sp = IsSinglePlayerSession();
-        const bool extended = g_ExtendedEnabled && ExtendedReady() && sp;
-        const bool member = g_MemberEnabled && MemberPartsReady() && sp;
+        // ExtendedUnitCap changes how many units a team fields: co-op takes the
+        // host's choice. The member list is local UI: each player's own ini.
+        const bool extended =
+            CoopGameplay::Sim(g_ExtendedEnabled, CoopGameplay::ExtendedUnitCap) && ExtendedReady();
+        const bool member = g_MemberEnabled && MemberPartsReady() && CoopGameplay::LocalAllowed();
         if (extended != g_ExtendedActive.load(std::memory_order_acquire) ||
             member != g_MemberActive.load(std::memory_order_acquire))
             Log(L"[OVERFLOW] ExtendedUnitCap %hs, GroupMemberMenu %hs\n", extended ? "active" : "off",

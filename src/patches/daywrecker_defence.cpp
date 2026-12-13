@@ -27,6 +27,7 @@
 //
 // Rules: include/daywrecker_defence_policy.h (unit-tested).
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "com_vtable_patch.h"
@@ -337,7 +338,8 @@ namespace BZROpenShim
 
             bool SinglePlayerNow()
             {
-                return IsSinglePlayerSession();
+                // Single player, or co-op with the host's DaywreckerDefence on.
+                return CoopGameplay::SessionAllows(CoopGameplay::DaywreckerDefence);
             }
 
             // ---- 1. GetCommand ------------------------------------------
@@ -895,7 +897,7 @@ namespace BZROpenShim
         {
             InitializeConfig();
             const bool installed = g_GetCommandInstalled || g_DwSimulateInstalled || g_TorpedoSimulateInstalled;
-            const bool want = g_Enabled && installed && IsSinglePlayerSession();
+            const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::DaywreckerDefence) && installed;
             if (want != g_Active)
             {
                 g_Active = want;

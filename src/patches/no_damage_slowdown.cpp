@@ -2,6 +2,7 @@
 // BZR Open Shim - No Damage Slowdown (SinglePlayer tier): removes Redux's
 // low-health performance penalty from every unit.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -62,7 +63,7 @@ namespace BZROpenShim
         // since peers run the stock penalty and the sim must match.
         void RefreshNoDamageSlowdownState()
         {
-            const bool wantActive = g_NoDmgEnabled && IsSinglePlayerSession();
+            const bool wantActive = CoopGameplay::Sim(g_NoDmgEnabled, CoopGameplay::NoDamageSlowdown);
             if (!wantActive && !g_NoDmgPatchActive)
                 return;
             if (!NoDamageSlowdownBound())

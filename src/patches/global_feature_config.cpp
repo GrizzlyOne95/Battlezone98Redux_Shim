@@ -3,6 +3,7 @@
 // preference load (InitializeGlobalImprovementConfig), the per-feature
 // single-player gate reconcilers and baseline reverts, and the feature
 // registry that drives the multiplayer gate, split out of bzr_hooks.cpp.
+#include "coop_gameplay_gate.h"
 #include "bzr_hooks.h"
 #include "hud_feedback.h"
 #include "contextual_hud.h"
@@ -264,7 +265,7 @@ namespace BZROpenShim
         void RefreshAiOdfGameplayTuningState()
         {
             g_AiOdfGameplayTuningActive =
-                g_AiOdfGameplayTuningEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_AiOdfGameplayTuningEnabled, CoopGameplay::AiOdfGameplayTuning);
         }
 
         static void RevertAiOdfGameplayTuningToBaseline()
@@ -276,8 +277,9 @@ namespace BZROpenShim
         void RefreshLegacyTankAiState()
         {
             g_LegacyTankAiActive =
-                g_LegacyTankAiEnabled != 0 && IsSinglePlayerSession();
-            g_LegacyTankAiAiTeamsOnly = g_LegacyTankAiEnabled == 2;
+                CoopGameplay::Sim(g_LegacyTankAiEnabled != 0, CoopGameplay::LegacyTankAi);
+            g_LegacyTankAiAiTeamsOnly =
+                CoopGameplay::Sim(g_LegacyTankAiEnabled == 2, CoopGameplay::LegacyTankAiAiTeamsOnly);
         }
 
         static void RevertLegacyTankAiToBaseline()
@@ -295,44 +297,44 @@ namespace BZROpenShim
         void RefreshSplinterUndeadFixState()
         {
             g_SplinterUndeadFixActive =
-                g_SplinterUndeadFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_SplinterUndeadFixEnabled, CoopGameplay::SplinterUndead);
         }
 
         void RefreshTugCargoPostLoadFixState()
         {
             g_TugCargoPostLoadFixActive =
-                g_TugCargoPostLoadFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_TugCargoPostLoadFixEnabled, CoopGameplay::TugCargoPostLoad);
         }
 
         void RefreshConstructorRecycleStaleTargetFixState()
         {
             g_ConstructorRecycleStaleTargetFixActive =
-                g_ConstructorRecycleStaleTargetFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_ConstructorRecycleStaleTargetFixEnabled, CoopGameplay::ConstructorRecycleStaleTarget);
         }
 
         void RefreshHowitzerUndeployedRetaliationFixState()
         {
             g_HowitzerUndeployedRetaliationFixActive =
-                g_HowitzerUndeployedRetaliationFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_HowitzerUndeployedRetaliationFixEnabled, CoopGameplay::HowitzerUndeployedRetaliation);
         }
 
         void RefreshConstructorRemoteBuildFixState()
         {
             g_ConstructorRemoteBuildFixActive =
-                g_ConstructorRemoteBuildFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_ConstructorRemoteBuildFixEnabled, CoopGameplay::ConstructorRemoteBuild);
         }
 
         bool RefreshAiMultiProducerMakersState()
         {
             g_AiMultiProducerMakersActive =
-                g_AiMultiProducerMakersEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_AiMultiProducerMakersEnabled, CoopGameplay::AiMultiProducerMakers);
             return g_AiMultiProducerMakersActive;
         }
 
         bool RefreshProducerScriptPredicatesState()
         {
             g_ProducerScriptPredicatesActive =
-                g_ProducerScriptPredicateHooksEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_ProducerScriptPredicateHooksEnabled, CoopGameplay::ProducerScriptPredicates);
             return g_ProducerScriptPredicatesActive;
         }
 
@@ -949,7 +951,16 @@ namespace BZROpenShim
 
             s_LastNetId = netId;
             s_LastReconcileTick = now;
+            RefreshMpGatedFeaturesNow();
+        }
+
+        // One classified pass: the co-op gate is classified before the
+        // refreshes read it, and the host latches what they recorded after.
+        void RefreshMpGatedFeaturesNow()
+        {
+            CoopGameplay::BeginRefreshPass();
             RefreshRegisteredMpGatedFeatures();
+            CoopGameplay::EndRefreshPass();
         }
     }
 

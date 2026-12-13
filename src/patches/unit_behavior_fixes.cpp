@@ -4,6 +4,7 @@
 // constructor recycle stale target, APC allied-target deploy and the
 // constructor remote-build death cleanup, split out of bzr_hooks.cpp.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "engine_globals.h"
@@ -952,7 +953,7 @@ namespace BZROpenShim
 		void RefreshConstructorBuildOrderFixState()
 		{
 			g_ConstructorBuildOrderFixActive =
-				g_ConstructorBuildOrderFixEnabled && IsSinglePlayerSession();
+				CoopGameplay::Sim(g_ConstructorBuildOrderFixEnabled, CoopGameplay::ConstructorBuildOrder);
 
 			if (!g_ConstructorBuildOrderGoalFixInstalled)
 				return;
@@ -1145,7 +1146,7 @@ namespace BZROpenShim
 				return;
 
 			const bool wantActive =
-				g_ApcAlliedTargetDeployFixEnabled && IsSinglePlayerSession();
+				CoopGameplay::Sim(g_ApcAlliedTargetDeployFixEnabled, CoopGameplay::ApcAlliedTargetDeploy);
 			if (wantActive == g_ApcAlliedTargetDeployPatchActive)
 				return;
 

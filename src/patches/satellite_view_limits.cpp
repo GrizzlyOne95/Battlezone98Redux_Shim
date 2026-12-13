@@ -3,6 +3,7 @@
 // SinglePlayer tier), split out of bzr_hooks.cpp. Its baselines are parsed
 // by InitializeGlobalImprovementConfig there.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
@@ -144,7 +145,8 @@ namespace BZROpenShim
 
         void RefreshSatelliteViewState()
         {
-            const bool singlePlayer = IsSinglePlayerSession();
+            // Camera only: co-op follows each player's own ini.
+            const bool singlePlayer = CoopGameplay::LocalAllowed();
             const float zoomOut =
                 singlePlayer ? ClampSatelliteMultiplier(g_SatelliteZoomOutMultiplier) : 1.0f;
             const float panSpeed =

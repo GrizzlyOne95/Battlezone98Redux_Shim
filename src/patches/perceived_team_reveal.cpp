@@ -4,6 +4,7 @@
 // spray-emitter owner propagation and the SetDamageFlags probe that feed
 // it), split out of bzr_hooks.cpp.
 #include "bzr_hooks.h"
+#include "coop_gameplay_gate.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "engine_globals.h"
@@ -114,7 +115,7 @@ namespace BZROpenShim
         void RefreshAttackRevealState()
         {
             g_AttackRevealActive =
-                g_AttackRevealEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_AttackRevealEnabled, CoopGameplay::AttackReveal);
         }
 
         void RevertAttackRevealToBaseline()
@@ -126,7 +127,7 @@ namespace BZROpenShim
         void RefreshOwnedObjectRevealFixState()
         {
             g_OwnedObjectRevealFixActive =
-                g_OwnedObjectRevealFixEnabled && IsSinglePlayerSession();
+                CoopGameplay::Sim(g_OwnedObjectRevealFixEnabled, CoopGameplay::OwnedObjectReveal);
         }
 
         bool ShouldTraceOwnedObjectReveal()
@@ -789,10 +790,12 @@ namespace BZROpenShim
         {
             if (!BindTargetCoverSites())
                 return;
-            const bool singlePlayer = IsSinglePlayerSession();
-            ApplyTargetCoverSkip(g_PerceivedTeamTargetingFixEnabled && singlePlayer,
+            const bool allowed =
+                CoopGameplay::Sim(g_PerceivedTeamTargetingFixEnabled, CoopGameplay::PerceivedTeamTargeting);
+            ApplyTargetCoverSkip(allowed,
                                  !g_PerceivedTeamTargetingFixEnabled ? "PerceivedTeamTargeting off"
-                                 : singlePlayer ? "single-player" : "network game");
+                                 : allowed ? (CoopGameplay::CoopSession() ? "co-op (host's choice)" : "single-player")
+                                           : "network game");
         }
 
         // Mission end: stock bytes back before the next mission's gate runs,
