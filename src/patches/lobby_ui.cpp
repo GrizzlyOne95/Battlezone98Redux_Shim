@@ -3493,6 +3493,28 @@ namespace BZROpenShim
         }
     }
 
+    namespace
+    {
+        // The lobby list child can be null while the staging screen is
+        // being built or torn down, and GetSelected (0x007CB1A0) dereferences
+        // it unchecked; both the child read and the call sit under SEH here,
+        // matching ReadSelectedRowRaw below (#1410).
+        void* ReadBanSelectedRow(void* root, size_t listOffset)
+        {
+            __try
+            {
+                if (!root)
+                    return nullptr;
+                void* listObj = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + listOffset);
+                return listObj && g_BzrFn_GetSelected ? g_BzrFn_GetSelected(listObj) : nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+    }
+
     void __cdecl BanButtonOnClickHost()
     {
         Log(L"[BAN] Host ban button clicked\n");
@@ -3508,8 +3530,7 @@ namespace BZROpenShim
         if (!root)
             return;
 
-        auto listObj = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + 0x0C);
-        auto selected = g_BzrFn_GetSelected(listObj);
+        auto selected = ReadBanSelectedRow(root, 0x0C);
         if (!selected)
             return;
 
@@ -3663,8 +3684,7 @@ namespace BZROpenShim
         if (!root)
             return;
 
-        void* listObj = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + 0x194);
-        void* selected = g_BzrFn_GetSelected(listObj);
+        void* selected = ReadBanSelectedRow(root, 0x194);
         if (!selected)
             return;
 
