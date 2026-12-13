@@ -47,6 +47,12 @@ namespace BZROpenShim
             std::string g_CachedName;
             Read g_CachedRead = Read::Unknown;
             bool g_CacheValid = false;
+            // Unknown results (unreadable/oversized INI, no resolver yet)
+            // are negatively cached for a few seconds so hot callers (OV
+            // tick, turbo refresh, per-unit decisions) do not re-read the
+            // file system at frame rate; they retry after the TTL.
+            ULONGLONG g_UnknownRetryTick = 0;
+            constexpr ULONGLONG kUnknownRetryMs = 5000;
 
             Read Classify(const std::string& stem)
             {
@@ -85,16 +91,17 @@ namespace BZROpenShim
             if (stem.empty())
                 return Read::Unknown;
             if (g_CacheValid && g_CachedName == stem)
-                return g_CachedRead;
-            const Read result = Classify(stem);
-            // Only cache a settled answer: Unknown (unreadable right now)
-            // must not poison a later retry once the file resolves.
-            if (result != Read::Unknown)
             {
-                g_CachedName = stem;
-                g_CachedRead = result;
-                g_CacheValid = true;
+                if (g_CachedRead != Read::Unknown ||
+                    GetTickCount64() - g_UnknownRetryTick < kUnknownRetryMs)
+                    return g_CachedRead;
             }
+            const Read result = Classify(stem);
+            g_CachedName = stem;
+            g_CachedRead = result;
+            g_CacheValid = true;
+            if (result == Read::Unknown)
+                g_UnknownRetryTick = GetTickCount64();
             return result;
         }
 

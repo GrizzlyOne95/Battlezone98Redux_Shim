@@ -596,6 +596,16 @@ namespace BZROpenShim
         // machine it runs on, as in single player. Other network games:
         // stock (allowed=false), exactly as before.
         static int g_GlobalTurboCoopClampLogged = -1;
+        // Co-op mode is latched per map: every peer must run the same
+        // value from sim start, so a late TB packet or a mid-mission ini
+        // change must not flip this machine on a different tick than
+        // the others (fresh-eyes review of #1371). Guests latch only
+        // once the broadcast has arrived; before that they run Off
+        // without latching.
+        static Mode g_CoopLatchedMode = Mode::Off;
+        static bool g_CoopLatchValid = false;
+        static char g_CoopLatchMap[64] = {};
+        static bool g_CoopExuWarnLogged = false;
         Mode EffectiveTurboMode(bool& allowed)
         {
             const bool singlePlayer = IsSinglePlayerSession();
@@ -603,15 +613,28 @@ namespace BZROpenShim
             if (singlePlayer || !CoopMap::IsCurrentMapCoop())
                 return g_GlobalTurboMode;
             allowed = true;
-            Mode source = g_GlobalTurboMode;
-            if (!g_GlobalTurboExuGlobalActive)
+            if (g_GlobalTurboExuGlobalActive)
             {
-                source = OsVersionHandshake::LocalIsSessionHost()
-                    ? g_GlobalTurboBaselineMode
-                    : static_cast<Mode>(OsVersionHandshake::HostTurboMode());
-                if (static_cast<int>(source) < 0)
-                    source = Mode::Off;
+                // Mission opt-in wins locally (as in single player). In
+                // co-op the broadcast is then bypassed on this machine:
+                // logged once so a desync here is diagnosable.
+                if (!g_CoopExuWarnLogged)
+                {
+                    g_CoopExuWarnLogged = true;
+                    Log(L"[TURBO] exu.SetGlobalTurbo active in co-op: peers keep the broadcast mode\n");
+                }
+                return GlobalTurboMode::ClampForCoop(g_GlobalTurboMode);
             }
+            char mapName[64] = {};
+            CoopMap::ReadCurrentMap(mapName, sizeof(mapName));
+            if (g_CoopLatchValid && std::strcmp(mapName, g_CoopLatchMap) == 0)
+                return g_CoopLatchedMode;
+            const bool isHost = OsVersionHandshake::LocalIsSessionHost();
+            Mode source = isHost
+                ? g_GlobalTurboBaselineMode
+                : static_cast<Mode>(OsVersionHandshake::HostTurboMode());
+            if (!isHost && static_cast<int>(source) < 0)
+                return Mode::Off; // broadcast not arrived yet; do not latch
             const Mode effective = GlobalTurboMode::ClampForCoop(source);
             if (effective != source &&
                 g_GlobalTurboCoopClampLogged != static_cast<int>(source))
@@ -620,6 +643,9 @@ namespace BZROpenShim
                 Log(L"[TURBO] co-op session: turbo mode %hs is local-view only; running %hs on every peer\n",
                     GlobalTurboMode::Name(source), GlobalTurboMode::Name(effective));
             }
+            g_CoopLatchedMode = effective;
+            strncpy_s(g_CoopLatchMap, mapName, _TRUNCATE);
+            g_CoopLatchValid = true;
             return effective;
         }
 
@@ -750,7 +776,8 @@ namespace BZROpenShim
     bool GetGlobalTurboFromBridge()
     {
         InitializeGlobalTurboConfig();
-        return g_GlobalTurboMode != Mode::Off;
+        bool allowed = false;
+        return EffectiveTurboMode(allowed) != Mode::Off && allowed;
     }
 
     bool SetGlobalTurboFromBridge(bool enabled)
