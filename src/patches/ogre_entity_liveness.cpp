@@ -4,6 +4,7 @@
 #include "ogre_entity_liveness.h"
 
 #include "bzr_hooks_internal.h"
+#include "chunk_bridge_probe.h"
 #include "live_object_gate.h"
 #include "memory_access.h"
 
@@ -181,30 +182,7 @@ namespace BZROpenShim::OgreEntityLiveness
     // direct bridge root at +0xF0, and the legacy owner (+0x8C)'s +0xF0.
     void ReadBridgeRoots(const uint8_t* obj76, void*& directRoot, void*& ownerRoot)
     {
-        directRoot = nullptr;
-        ownerRoot = nullptr;
-        __try
-        {
-            void* const root = *reinterpret_cast<void* const*>(obj76 + 0xF0);
-            if (IsPointerShaped(root))
-                directRoot = root;
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-        }
-        __try
-        {
-            void* const owner = *reinterpret_cast<void* const*>(obj76 + 0x8C);
-            if (IsPointerShaped(owner))
-            {
-                void* const root = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(owner) + 0xF0);
-                if (IsPointerShaped(root))
-                    ownerRoot = root;
-            }
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-        }
+        ChunkBridgeProbe::TryReadBridgeRoots(obj76, directRoot, ownerRoot);
     }
 
     // Whether a pointer read out of engine memory is an Ogre::Entity, checked
