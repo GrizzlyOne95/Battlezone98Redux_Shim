@@ -51,14 +51,81 @@ namespace ChunkBridgeProbe
     // entity's +0xC4/+0xD4 (16 bytes each, plus the +0x84/+0x94 fallbacks).
     // Pointer shape alone let text (0x61657720) and 1.0f (0x3F800000) through
     // in a 1.0.0.66 player log; both faulted under SEH.
+    inline constexpr size_t kLegacyOwnerOffset = 0x8C;
+    inline constexpr size_t kDirectBridgeRootOffset = 0xF0;
+    inline constexpr size_t kDirectBridgeReadSpan = kDirectBridgeRootOffset + sizeof(void*);
     inline constexpr size_t kLegacyOwnerReadSpan = 0xF8 + sizeof(void*);
     inline constexpr size_t kOwnerEntityNameSpan = 0xD4 + 16;
 
-    inline bool IsCandidateSpanReadable(const void* candidate, size_t span) noexcept
+    inline bool IsPointerShaped(const void* candidate) noexcept
     {
         const uintptr_t address = reinterpret_cast<uintptr_t>(candidate);
-        return address >= 0x00010000 && address % sizeof(void*) == 0 &&
-               MemoryAccess::IsReadable(candidate, span);
+        return address >= 0x00010000 && address % sizeof(void*) == 0;
+    }
+
+    inline bool IsCandidateSpanReadable(const void* candidate, size_t span) noexcept
+    {
+        return IsPointerShaped(candidate) && MemoryAccess::IsReadable(candidate, span);
+    }
+
+    // Speculative OBJ76 bridge-root reads: direct root at +0xF0 and legacy
+    // owner (+0x8C)'s +0xF0. Shorter objects near a page end (observed at
+    // base+0xF0 crossing into an unmapped page in #1392) must not raise a
+    // first-chance AV. Check readability before each dereference, and keep
+    // SEH for a lifetime change between VirtualQuery and the read.
+    inline void TryReadBridgeRoots(const uint8_t* obj76, void*& directRoot, void*& ownerRoot) noexcept
+    {
+        directRoot = nullptr;
+        ownerRoot = nullptr;
+        if (!IsPointerShaped(obj76))
+            return;
+
+        constexpr size_t kBothSlotsSpan = (kDirectBridgeRootOffset - kLegacyOwnerOffset) + sizeof(void*);
+        const bool bothReadable = MemoryAccess::IsReadable(obj76 + kLegacyOwnerOffset, kBothSlotsSpan);
+        const bool directReadable = bothReadable ||
+            MemoryAccess::IsReadable(obj76 + kDirectBridgeRootOffset, sizeof(void*));
+        const bool ownerSlotReadable = bothReadable ||
+            MemoryAccess::IsReadable(obj76 + kLegacyOwnerOffset, sizeof(void*));
+
+        if (directReadable)
+        {
+            __try
+            {
+                void* const root = *reinterpret_cast<void* const*>(obj76 + kDirectBridgeRootOffset);
+                if (IsPointerShaped(root))
+                    directRoot = root;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        if (ownerSlotReadable)
+        {
+            void* owner = nullptr;
+            __try
+            {
+                owner = *reinterpret_cast<void* const*>(obj76 + kLegacyOwnerOffset);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                owner = nullptr;
+            }
+            if (IsPointerShaped(owner) &&
+                MemoryAccess::IsReadable(static_cast<const uint8_t*>(owner) + kDirectBridgeRootOffset, sizeof(void*)))
+            {
+                __try
+                {
+                    void* const root =
+                        *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(owner) + kDirectBridgeRootOffset);
+                    if (IsPointerShaped(root))
+                        ownerRoot = root;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+        }
     }
 }
 }
