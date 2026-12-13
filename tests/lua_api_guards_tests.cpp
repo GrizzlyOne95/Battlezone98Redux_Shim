@@ -198,7 +198,7 @@ namespace
     {
         CockpitTimerOwner owner;
         CHECK(owner.ClockMayWrite());
-        owner.Apply(Row("StartCockpitTimer").extra);
+        owner.Apply(Row("StartCockpitTimer").extra, 60);
         CHECK(!owner.ClockMayWrite());
         owner.Apply(Row("GetScrap").extra);
         CHECK(!owner.ClockMayWrite());
@@ -207,6 +207,18 @@ namespace
         owner.Apply(Row("StartCockpitTimerUp").extra);
         owner.OnMissionStart();
         CHECK(owner.ClockMayWrite());
+
+        // BZP shows the timer with StartCockpitTimer(0) and lets the match clock run it.
+        owner.Apply(Row("StartCockpitTimer").extra, 0);
+        CHECK(owner.ClockMayWrite());
+        owner.Apply(Row("StartCockpitTimer").extra, 300);
+        CHECK(!owner.ClockMayWrite());
+        // A 0 countdown after a real one leaves the script's timer in place.
+        owner.Apply(Row("StartCockpitTimer").extra, 0);
+        CHECK(!owner.ClockMayWrite());
+        owner.OnMissionStart();
+        owner.Apply(Row("StartCockpitTimerUp").extra, 0);
+        CHECK(!owner.ClockMayWrite());
     }
 
     // Every rejection raises a Lua error with a reason, except a missing local

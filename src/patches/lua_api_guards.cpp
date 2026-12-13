@@ -205,6 +205,8 @@ namespace BZROpenShim
                                  bad->arg, reason);
                     return g_Error(L, "bad argument #%d to '%s' (%s)", bad->arg, row.name, reason);
                 }
+                // Read before the stock call, which may change the stack.
+                const int timerSeconds = row.extra == Extra::TimerCountdown ? g_ToInteger(L, 1) : 0;
                 if (row.extra == Extra::PadName)
                     PadExplosionName(L);
                 CutText(index, L);
@@ -216,7 +218,7 @@ namespace BZROpenShim
                 const int results = g_Stock[index](L);
                 if (flags)
                     *flags |= kObjDestroyed;
-                g_TimerOwner.Apply(row.extra);
+                g_TimerOwner.Apply(row.extra, timerSeconds);
                 return results;
             }
 
