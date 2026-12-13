@@ -947,10 +947,38 @@ namespace BZROpenShim
         static int g_SunWatchBound = 0;  // 0 untried, 1 bound, -1 stood down
         static void* g_LastSunLight = nullptr;
         static void* g_LastSunSceneManager = nullptr;
-        static uint32_t g_SunReplacements = 0;
-        static uint32_t g_RejectedSunLights = 0;
         static const void* g_LastRejectedSunLight = nullptr;
         static constexpr uint32_t kSunReplacementLogLimit = 20;
+        static constexpr DWORD kSunLogQuietMs = 10000;
+
+        // The first kSunReplacementLogLimit events of a mission each log a
+        // line; after that one line at most every kSunLogQuietMs carries the
+        // count left out since. A mission start can rebuild the sun 20 times in
+        // a few seconds, and a cap per session then hid every later rebuild,
+        // including the one that left a long match without its sun.
+        struct SunLogThrottle
+        {
+            uint32_t seen = 0;
+            uint32_t skipped = 0;
+            DWORD lastTick = 0;
+
+            bool Take(uint32_t& skippedSinceLast)
+            {
+                ++seen;
+                const DWORD now = GetTickCount();
+                if (seen > kSunReplacementLogLimit && now - lastTick < kSunLogQuietMs)
+                {
+                    ++skipped;
+                    return false;
+                }
+                skippedSinceLast = skipped;
+                skipped = 0;
+                lastTick = now;
+                return true;
+            }
+        };
+        static SunLogThrottle g_SunReplacementLog;
+        static SunLogThrottle g_RejectedSunLog;
         // Set when the mission leaves simulation: Redux keeps one SceneManager
         // for the process, so the next mission's sun reads as a rebuild unless
         // the boundary is remembered.
@@ -1366,6 +1394,8 @@ namespace BZROpenShim
         static void NoteSunMissionBoundary()
         {
             g_SunMissionBoundaryPending = true;
+            g_SunReplacementLog = {};
+            g_RejectedSunLog = {};
             g_BaselineApplied = false;
             g_BaselineGateLast = false;
         }
@@ -1593,14 +1623,16 @@ namespace BZROpenShim
             // and wait for the engine to name a live light again.
             if (!IsLiveOgreLight(sun))
             {
-                if (sun != g_LastRejectedSunLight && ++g_RejectedSunLights <= kSunReplacementLogLimit)
+                uint32_t skipped = 0;
+                if (sun != g_LastRejectedSunLight && g_RejectedSunLog.Take(skipped))
                 {
                     char type[96] = {};
                     const char* const name = TryGetRttiClassName(sun, type, sizeof(type));
-                    Log(L"[SUNWATCH] sun global 0x%08X is not a live Ogre::Light (%hs); not touched (#%u)\n",
+                    Log(L"[SUNWATCH] sun global 0x%08X is not a live Ogre::Light (%hs); not touched (#%u, %u not logged)\n",
                         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
                         name ? name : "unknown type",
-                        static_cast<unsigned>(g_RejectedSunLights));
+                        static_cast<unsigned>(g_RejectedSunLog.seen),
+                        static_cast<unsigned>(skipped));
                 }
                 g_LastRejectedSunLight = sun;
                 return;
@@ -1669,14 +1701,16 @@ namespace BZROpenShim
             TickSunBaseline(sun, sceneManager, newMission, restoreOn);
             if (restoreOn)
                 SnapshotSunLight(sun, sceneManager);
-            if (++g_SunReplacements <= kSunReplacementLogLimit)
+            uint32_t skipped = 0;
+            if (g_SunReplacementLog.Take(skipped))
             {
-                Log(L"[SUNWATCH] sun replaced 0x%08X -> 0x%08X; light lists %ls%ls (#%u)\n",
+                Log(L"[SUNWATCH] sun replaced 0x%08X -> 0x%08X; light lists %ls%ls (#%u, %u not logged)\n",
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(previous)),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
                     notified ? L"marked dirty" : L"NOT marked (fault)",
                     restoreDetail,
-                    static_cast<unsigned>(g_SunReplacements));
+                    static_cast<unsigned>(g_SunReplacementLog.seen),
+                    static_cast<unsigned>(skipped));
             }
         }
 
