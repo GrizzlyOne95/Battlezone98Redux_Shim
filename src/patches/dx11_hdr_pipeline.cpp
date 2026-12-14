@@ -704,6 +704,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 g_Runtime.width = width;
                 g_Runtime.height = height;
                 g_Runtime.sampleCount = sampleCount;
+                // ReleaseSized resets skyFormat; restore it or the failure
+                // cache key above never matches and every frame retries (#1435).
+                g_Runtime.skyFormat = skyFormat;
                 g_Runtime.sizedFailed = true;
                 LogShimA(LogLevel::Warn, kComponent, "[HDR] sized resource alloc failed %ux%u samples=%u hr=0x%08X",
                     width, height, sampleCount, static_cast<unsigned>(hr));
@@ -727,6 +730,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             {
                 ctx->VSGetShader(&vs, vsInst, &vsInstCount);
                 ctx->PSGetShader(&ps, psInst, &psInstCount);
+                ctx->GSGetShader(&gs, gsInst, &gsInstCount);
+                ctx->HSGetShader(&hs, hsInst, &hsInstCount);
+                ctx->DSGetShader(&ds, dsInst, &dsInstCount);
                 ctx->PSGetShaderResources(0, 2, psSrvs);
                 ctx->PSGetSamplers(0, 1, &psSam);
                 ctx->PSGetConstantBuffers(0, 1, &psCb);
@@ -743,6 +749,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->PSSetShaderResources(0, 2, nullSrvs);
                 ctx->VSSetShader(vs, vsInst, vsInstCount);
                 ctx->PSSetShader(ps, psInst, psInstCount);
+                ctx->GSSetShader(gs, gsInst, gsInstCount);
+                ctx->HSSetShader(hs, hsInst, hsInstCount);
+                ctx->DSSetShader(ds, dsInst, dsInstCount);
                 ctx->PSSetShaderResources(0, 2, psSrvs);
                 ctx->PSSetSamplers(0, 1, &psSam);
                 ctx->PSSetConstantBuffers(0, 1, &psCb);
@@ -754,6 +763,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->IASetPrimitiveTopology(topo);
                 if (vs) vs->Release();
                 if (ps) ps->Release();
+                if (gs) gs->Release();
+                if (hs) hs->Release();
+                if (ds) ds->Release();
                 for (auto* s : psSrvs) if (s) s->Release();
                 if (psSam) psSam->Release();
                 if (psCb) psCb->Release();
@@ -763,14 +775,26 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 if (il) il->Release();
                 for (UINT i = 0; i < vsInstCount; ++i) if (vsInst[i]) vsInst[i]->Release();
                 for (UINT i = 0; i < psInstCount; ++i) if (psInst[i]) psInst[i]->Release();
+                for (UINT i = 0; i < gsInstCount; ++i) if (gsInst[i]) gsInst[i]->Release();
+                for (UINT i = 0; i < hsInstCount; ++i) if (hsInst[i]) hsInst[i]->Release();
+                for (UINT i = 0; i < dsInstCount; ++i) if (dsInst[i]) dsInst[i]->Release();
             }
             ID3D11DeviceContext* ctx;
             ID3D11VertexShader* vs = nullptr;
             ID3D11PixelShader* ps = nullptr;
+            ID3D11GeometryShader* gs = nullptr;
+            ID3D11HullShader* hs = nullptr;
+            ID3D11DomainShader* ds = nullptr;
             ID3D11ClassInstance* vsInst[D3D11_SHADER_MAX_INTERFACES] = {};
             ID3D11ClassInstance* psInst[D3D11_SHADER_MAX_INTERFACES] = {};
+            ID3D11ClassInstance* gsInst[D3D11_SHADER_MAX_INTERFACES] = {};
+            ID3D11ClassInstance* hsInst[D3D11_SHADER_MAX_INTERFACES] = {};
+            ID3D11ClassInstance* dsInst[D3D11_SHADER_MAX_INTERFACES] = {};
             UINT vsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT psInstCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT gsInstCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT hsInstCount = D3D11_SHADER_MAX_INTERFACES;
+            UINT dsInstCount = D3D11_SHADER_MAX_INTERFACES;
             ID3D11ShaderResourceView* psSrvs[2] = {};
             ID3D11SamplerState* psSam = nullptr;
             ID3D11Buffer* psCb = nullptr;
@@ -820,6 +844,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(g_Runtime.vs.Get(), nullptr, 0);
             ctx->PSSetShader(ps, nullptr, 0);
+            // A tessellated terrain draw leaves HS/DS (and possibly GS) bound;
+            // a TRIANGLELIST draw with them live is invalid D3D11 (#1435).
+            ctx->GSSetShader(nullptr, nullptr, 0);
+            ctx->HSSetShader(nullptr, nullptr, 0);
+            ctx->DSSetShader(nullptr, nullptr, 0);
             ctx->PSSetConstantBuffers(0, 1, &cbuf);
             ctx->PSSetSamplers(0, 1, &sam);
             ctx->PSSetShaderResources(0, 2, srvs);
