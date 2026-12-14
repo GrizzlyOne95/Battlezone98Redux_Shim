@@ -131,6 +131,13 @@ static const char* const kShimSettingsHeadlightBrightnessValues[] =
     { "0.50", "0.75", "1.00", "1.25", "1.50" };
 static const char* const kShimSettingsHeadlightBrightnessLabels[] =
     { "50%", "75%", "100%", "125%", "150%" };
+// [Graphics] Brightness (#1473). 1.0 is no change; ShimSettingIndexFromText
+// reads the strings numerically, and the runtime clamps to 0.5..2.0
+// (include/dx11_brightness_policy.h).
+static const char* const kShimSettingsBrightnessValues[] =
+    { "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.4", "1.5" };
+static const char* const kShimSettingsBrightnessLabels[] =
+    { "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%" };
 // Values are SpPlayerPaint::kVariants keys (include/sp_player_paint_policy.h),
 // the co-op tints of Campaign Reimagined: t2 red, t3 blue, t4 gold.
 static const char* const kShimSettingsPlayerPaintValues[] = { "stock", "t2", "t3", "t4" };
@@ -1163,6 +1170,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::LiveEngineToggle,
       "In satellite view, hide enemies your team has not lit up, as BZ 1.5 did. Also applies "
       "online, where you then see less than players without it." },
+    { "Brightness", "Graphics", "Brightness", nullptr, 0,
+      kShimSettingsBrightnessValues, kShimSettingsBrightnessLabels, 9, 3,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Brightens or darkens the 3D scene. 100% is the game's own image. The HUD and menus "
+      "are not changed. DirectX 11 only. Applies live." },
     { "Player Headlight", "SinglePlayer", "Headlights", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::Headlights,
@@ -1616,6 +1628,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
     { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ControllerUi", "0" }, { "ControllerUiCursorSpeed", "900" }, { "ControllerUiDeadzone", "20" }, { "ControllerUiDpadFocus", "1" }, { "ControllerMission", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },
+    { "Brightness", "1.0" },
     { "D3D11PrimaryMonitor", "0" }, { "ResolutionListFilter", "0" }, { "ResolutionDropdown", "0" },
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },
     { "LobbyReadouts", "0" }, { "BlockFreeCamInMultiplayer", "0" }, { "PreLobby", "0" },

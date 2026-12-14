@@ -1,6 +1,7 @@
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
 #include "iat_patch.h"
 #include "com_vtable_patch.h"
@@ -1016,6 +1017,9 @@ namespace BZROpenShim
             // The cinematic grade goes after FXAA (FXAA expects the game's
             // own encoded colour); a no-op when that pass is off.
             RunDx11CinematicLookAtSceneBoundary(queueGroup);
+            // [Graphics] Brightness goes last, on the finished world
+            // image; a no-op at 1.0.
+            RunDx11BrightnessAtSceneBoundary(queueGroup);
         }
 
         bool ResolveSceneListenerApis()

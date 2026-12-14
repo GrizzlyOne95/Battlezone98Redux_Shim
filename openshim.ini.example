@@ -1580,6 +1580,22 @@ ResolutionDropdown = 1
 ;   OPENSHIM_DXGI_FLIP_WAITABLE=0 keeps flip model without the waitable object.
 DxgiFlipModel = 0
 
+; Brightness of the 3D scene (DX11 only), in the OpenShim Lighting page as
+; Brightness. Applies live.
+; Accepted: a number from 0.5 to 2.0. Above 1.0 brightens, below 1.0 darkens.
+;   The Lighting page offers 0.7 to 1.5 (70% to 150%). Anything that is not a
+;   plain number (a trailing % included) reads as 1.0; a number outside the
+;   range is clamped to it.
+; Default: 1.0, which leaves the game's image untouched: the pass does not run.
+;   A gamma curve on the finished world image at the world/HUD seam, after
+;   FXAA, the HDR resolve and the Cinematic Look: out = in ^ (1 / Brightness),
+;   so black stays black and white stays white. The HUD, menus and text keep
+;   their colours. Works in every render profile; only the main view is
+;   adjusted. Only ordinary 8-bit targets are adjusted; anything else is left
+;   alone with one log line. DX9 is unaffected (the row is greyed out there).
+;   Logged under [Brightness].
+Brightness = 1.0
+
 ; Borderless fullscreen (DX11 only). Accepted: boolean. Default: 0.
 ;   Fullscreen (Alt-Enter or a fullscreen start) becomes a borderless,
 ;   non-topmost window covering the monitor exclusive mode would use (the one
