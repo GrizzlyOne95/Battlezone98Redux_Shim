@@ -196,7 +196,14 @@ namespace BZROpenShim
             for (UINT i = 0;; ++i)
             {
                 IDXGIAdapter1* adapter = nullptr;
-                if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND)
+                // Any failure ends enumeration: DXGI_ERROR_NOT_FOUND is the
+                // normal end of the list, but during a TDR/device removal
+                // EnumAdapters1 can also return DEVICE_REMOVED,
+                // SESSION_DISCONNECTED, etc. with adapter still null - the
+                // old loop only broke on NOT_FOUND and then dereferenced
+                // the null adapter (#1404).
+                const HRESULT hr = factory->EnumAdapters1(i, &adapter);
+                if (FAILED(hr) || !adapter)
                     break;
                 DXGI_ADAPTER_DESC1 desc = {};
                 if (SUCCEEDED(adapter->GetDesc1(&desc)) && !IsSoftwareAdapter(desc))
