@@ -3003,14 +3003,19 @@ NoAuthLan = 0
 ; Accepted: 0/1. Default: 1. Restart required after changing.
 AllowTgaInMultiplayerMods = 1
 
-; OpenShim's socket layer as a whole. Off installs none of it: no winsock
-; hooks, no bandwidth governor, no auto-kick relaxation, no packet
-; reorder/duplicate mitigation, no DSCP marking.
+; OpenShim's socket tuning as a whole. Off stands all of it down: no socket
+; option or buffer changes, no bandwidth governor, no auto-kick relaxation, no
+; packet reorder/duplicate mitigation, no DSCP marking.
+; Off does not remove the winsock hooks themselves. The matchmaking server
+; choice (Server / CustomServer), ForceIPv4Matchmaking, the shorter BZRNet
+; reconnect delay, sign-in ticket withholding, LAN and Steam tunnel joins and
+; network logging ride on those hooks and keep working, so turning this off
+; never locks a player out of a join (#1431).
 ; Accepted: boolean. Default: ON. Restart required after changing.
 ; This only supplies the DEFAULT for net.ini's [OpenShimSocket]
 ; EnableSocketOptimizer, so an explicit key there still wins and every granular
 ; net.ini value is unaffected either way.
-; Turn it off for a stock networking stack when diagnosing a connection
+; Turn it off to rule the socket tuning out when diagnosing a connection
 ; problem; GovernorTuning below is the narrower control if you only want the
 ; governor and auto-kick back at the game's own values.
 ; Legacy env aliases: OPENSHIM_NET_IMPROVEMENTS, BZ_NET_IMPROVEMENTS
@@ -3279,7 +3284,8 @@ ForceIPv4Matchmaking = 1
 ; i.e. whatever the /bzrserver= launch switch gives, else Rebellion's server.
 ; The multiplayer setup screen (PreLobby) edits this and CustomServer; Continue
 ; saves a changed choice and reconnects to it. Read at startup too, so the first
-; connection and invites use the saved server. Needs NetImprovements on.
+; connection and invites use the saved server. Works with NetImprovements on
+; or off.
 ; Precedence: net.ini MatchmakingRedirectAddress (test redirect) > this >
 ; /bzrserver= > Rebellion.
 ; SECURITY: your platform (Steam/GOG) sign-in ticket is sent only to

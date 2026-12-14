@@ -930,8 +930,11 @@ namespace
         // GovernorTuning above: it only supplies the DEFAULT, so an explicit
         // net.ini EnableSocketOptimizer still wins and every granular key is
         // untouched. Off makes InitializeNetworkOptimizerOnce install the
-        // observational/routing hooks with all mutations stood down, which is
-        // the wholesale "stock networking" switch (#1431).
+        // observational/routing hooks with all socket and governor mutations
+        // stood down. It is the switch for OpenShim's socket tuning, not for
+        // the hooks: server choice, ticket withholding and tunnel joins keep
+        // working so it never locks a player out (#1431, owner decision
+        // 2026-12-14).
         bool netImprovements = true;
         {
             char envValue[32] = {};

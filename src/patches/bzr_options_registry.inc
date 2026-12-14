@@ -1348,8 +1348,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Net Improvements", "Network", "NetImprovements", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
-      "OpenShim's socket layer as a whole. Off gives stock networking; "
-      "turn it off to rule the shim out of a connection problem." },
+      "OpenShim's socket tuning as a whole: socket options, bandwidth governor and auto-kick "
+      "relaxation. Off keeps the game's own socket behaviour, to rule the tuning out of a "
+      "connection problem. Server choice, LAN and Steam joins still work when it is off." },
     // Read once at startup (remote_object_smoothing.cpp); absent key = 50 ms, so defaultIndex 1.
     { "Remote Smoothing", "Network", "RemoteSmoothingMs", nullptr, 0,
       kShimSettingsRemoteSmoothingValues, kShimSettingsRemoteSmoothingLabels, 5, 1,
