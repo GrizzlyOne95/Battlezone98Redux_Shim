@@ -14,6 +14,7 @@
 //   3. Temporally accumulates via prevViewProj (3x3 clamp) for smooth results.
 //   4. Returns half-res SRV for additive grazing composite in PSTonemapComposite.
 #include "dx11_ssr.h"
+#include "dx11_shared_depth.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -378,14 +379,13 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         {
             ComPtr<ID3D11Device> device;
             ComPtr<ID3D11DeviceContext> context;
-            ComPtr<ID3D11ComputeShader> csDepthHalf, csDepthHalfMsaa, csTrace, csTemporal;
+            ComPtr<ID3D11ComputeShader> csDepthHalf, csTrace, csTemporal;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11SamplerState> linearClamp;
 
-            D3D11_TEXTURE2D_DESC depthDesc{};
             uint32_t halfW = 0, halfH = 0;
-            ComPtr<ID3D11Texture2D> depthCopy, depthHalf, ssrRaw, ssrHist[2];
-            ComPtr<ID3D11ShaderResourceView> depthCopySrv, depthHalfSrv, ssrRawSrv, ssrHistSrv[2];
+            ComPtr<ID3D11Texture2D> depthHalf, ssrRaw, ssrHist[2];
+            ComPtr<ID3D11ShaderResourceView> depthHalfSrv, ssrRawSrv, ssrHistSrv[2];
             ComPtr<ID3D11UnorderedAccessView> depthHalfUav, ssrRawUav, ssrHistUav[2];
 
             TimingSlot timing[kTimingRing];
@@ -401,9 +401,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
 
             void ReleaseSized()
             {
-                depthDesc = {};
                 halfW = halfH = 0;
-                depthCopySrv.Reset(); depthCopy.Reset();
                 depthHalfUav.Reset(); depthHalfSrv.Reset(); depthHalf.Reset();
                 ssrRawUav.Reset(); ssrRawSrv.Reset(); ssrRaw.Reset();
                 for (int i = 0; i < 2; ++i)
@@ -422,7 +420,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 }
                 timingCursor = 0; timingSumMs = 0.0; timingSamples = 0;
                 linearClamp.Reset(); constants.Reset();
-                csTemporal.Reset(); csTrace.Reset(); csDepthHalfMsaa.Reset(); csDepthHalf.Reset();
+                csTemporal.Reset(); csTrace.Reset(); csDepthHalf.Reset();
                 context.Reset(); device.Reset();
                 failed = false;
             }
@@ -488,7 +486,6 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             g_Runtime.device = dev;
             g_Runtime.context = ctx;
 
-            static const D3D_SHADER_MACRO kMsaaMacros[] = { { "MULTISAMPLED", "1" }, { nullptr, nullptr } };
             D3D11_BUFFER_DESC cbDesc{};
             cbDesc.ByteWidth = (sizeof(SsrCb) + 15u) & ~15u;
             cbDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -502,7 +499,6 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
 
             const bool ok =
                 CompileCS(dev.Get(), "CSDepthHalf", nullptr, g_Runtime.csDepthHalf) &&
-                CompileCS(dev.Get(), "CSDepthHalf", kMsaaMacros, g_Runtime.csDepthHalfMsaa) &&
                 CompileCS(dev.Get(), "CSSsrTrace", nullptr, g_Runtime.csTrace) &&
                 CompileCS(dev.Get(), "CSSsrTemporal", nullptr, g_Runtime.csTemporal) &&
                 SUCCEEDED(dev->CreateBuffer(&cbDesc, nullptr, &g_Runtime.constants)) &&
@@ -525,30 +521,6 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             return true;
         }
 
-        DXGI_FORMAT DepthTypeless(DXGI_FORMAT f)
-        {
-            switch (f)
-            {
-            case DXGI_FORMAT_R24G8_TYPELESS: case DXGI_FORMAT_D24_UNORM_S8_UINT: return DXGI_FORMAT_R24G8_TYPELESS;
-            case DXGI_FORMAT_R32_TYPELESS: case DXGI_FORMAT_D32_FLOAT: return DXGI_FORMAT_R32_TYPELESS;
-            case DXGI_FORMAT_R32G8X24_TYPELESS: case DXGI_FORMAT_D32_FLOAT_S8X24_UINT: return DXGI_FORMAT_R32G8X24_TYPELESS;
-            case DXGI_FORMAT_R16_TYPELESS: case DXGI_FORMAT_D16_UNORM: return DXGI_FORMAT_R16_TYPELESS;
-            default: return DXGI_FORMAT_UNKNOWN;
-            }
-        }
-
-        DXGI_FORMAT DepthSrvFmt(DXGI_FORMAT f)
-        {
-            switch (f)
-            {
-            case DXGI_FORMAT_R24G8_TYPELESS: case DXGI_FORMAT_D24_UNORM_S8_UINT: return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-            case DXGI_FORMAT_R32_TYPELESS: case DXGI_FORMAT_D32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
-            case DXGI_FORMAT_R32G8X24_TYPELESS: case DXGI_FORMAT_D32_FLOAT_S8X24_UINT: return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-            case DXGI_FORMAT_R16_TYPELESS: case DXGI_FORMAT_D16_UNORM: return DXGI_FORMAT_R16_UNORM;
-            default: return DXGI_FORMAT_UNKNOWN;
-            }
-        }
-
         bool CreateTex2D(ID3D11Device* dev, uint32_t w, uint32_t h, DXGI_FORMAT fmt,
                          ComPtr<ID3D11Texture2D>& tex, ComPtr<ID3D11ShaderResourceView>& srv, ComPtr<ID3D11UnorderedAccessView>& uav)
         {
@@ -561,46 +533,15 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                    SUCCEEDED(dev->CreateUnorderedAccessView(tex.Get(), nullptr, &uav));
         }
 
-        bool EnsureSized(ID3D11Device* dev, const D3D11_TEXTURE2D_DESC& srcDesc)
+        bool EnsureSized(ID3D11Device* dev, uint32_t fullWidth, uint32_t fullHeight)
         {
-            if (g_Runtime.depthCopy &&
-                g_Runtime.depthDesc.Width == srcDesc.Width &&
-                g_Runtime.depthDesc.Height == srcDesc.Height &&
-                g_Runtime.depthDesc.Format == srcDesc.Format &&
-                g_Runtime.depthDesc.SampleDesc.Count == srcDesc.SampleDesc.Count &&
-                g_Runtime.depthDesc.SampleDesc.Quality == srcDesc.SampleDesc.Quality)
-            {
+            const uint32_t hw = (std::max)(fullWidth / 2u, 1u);
+            const uint32_t hh = (std::max)(fullHeight / 2u, 1u);
+            if (g_Runtime.depthHalf && g_Runtime.halfW == hw && g_Runtime.halfH == hh)
                 return true;
-            }
             g_Runtime.ReleaseSized();
 
-            const DXGI_FORMAT typeless = DepthTypeless(srcDesc.Format);
-            const DXGI_FORMAT srvFmt = DepthSrvFmt(srcDesc.Format);
-            if (typeless == DXGI_FORMAT_UNKNOWN || srvFmt == DXGI_FORMAT_UNKNOWN)
-                return false;
-
-            D3D11_TEXTURE2D_DESC cd{};
-            cd.Width = srcDesc.Width; cd.Height = srcDesc.Height;
-            cd.MipLevels = 1; cd.ArraySize = 1;
-            cd.Format = typeless; cd.SampleDesc = srcDesc.SampleDesc;
-            cd.Usage = D3D11_USAGE_DEFAULT; cd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-            D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = srvFmt;
-            if (srcDesc.SampleDesc.Count > 1)
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
-            else
-            {
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                sd.Texture2D.MipLevels = 1;
-            }
-
-            const uint32_t hw = (std::max)(srcDesc.Width / 2u, 1u);
-            const uint32_t hh = (std::max)(srcDesc.Height / 2u, 1u);
-
             const bool ok =
-                SUCCEEDED(dev->CreateTexture2D(&cd, nullptr, &g_Runtime.depthCopy)) &&
-                SUCCEEDED(dev->CreateShaderResourceView(g_Runtime.depthCopy.Get(), &sd, &g_Runtime.depthCopySrv)) &&
                 CreateTex2D(dev, hw, hh, DXGI_FORMAT_R32_FLOAT, g_Runtime.depthHalf, g_Runtime.depthHalfSrv, g_Runtime.depthHalfUav) &&
                 CreateTex2D(dev, hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, g_Runtime.ssrRaw, g_Runtime.ssrRawSrv, g_Runtime.ssrRawUav) &&
                 CreateTex2D(dev, hw, hh, DXGI_FORMAT_R16G16B16A16_FLOAT, g_Runtime.ssrHist[0], g_Runtime.ssrHistSrv[0], g_Runtime.ssrHistUav[0]) &&
@@ -611,7 +552,6 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 g_Runtime.ReleaseSized();
                 return false;
             }
-            g_Runtime.depthDesc = srcDesc;
             g_Runtime.halfW = hw;
             g_Runtime.halfH = hh;
             return true;
@@ -704,6 +644,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                        ID3D11DepthStencilView* mainDsv,
                        uint32_t fullWidth,
                        uint32_t fullHeight,
+                       uint64_t frameToken,
                        SsrCompositeBinding& outBinding)
     {
         outBinding = {};
@@ -722,19 +663,13 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         if (!EnsureDevice(ctx))
             return false;
 
-        ComPtr<ID3D11Resource> dsvRes;
-        mainDsv->GetResource(&dsvRes);
-        ComPtr<ID3D11Texture2D> dsvTex;
-        if (!dsvRes || FAILED(dsvRes.As(&dsvTex)))
-            return false;
-        D3D11_TEXTURE2D_DESC dsvDesc{};
-        dsvTex->GetDesc(&dsvDesc);
-        if (dsvDesc.Width != fullWidth || dsvDesc.Height != fullHeight)
-            return false;
-        if (!EnsureSized(g_Runtime.device.Get(), dsvDesc))
+        SharedDepthView sharedDepth{};
+        if (!AcquireSharedSceneDepth(ctx, mainDsv, frameToken, sharedDepth) ||
+            sharedDepth.width != fullWidth || sharedDepth.height != fullHeight)
             return false;
 
-        ctx->CopyResource(g_Runtime.depthCopy.Get(), dsvTex.Get());
+        if (!EnsureSized(g_Runtime.device.Get(), sharedDepth.width, sharedDepth.height))
+            return false;
 
         float currVP[16]{}, invView[16]{}, currToPrev[16]{};
         MultiplyMat4(cam.projection, cam.view, currVP);
@@ -802,11 +737,11 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             const uint32_t gx = (g_Runtime.halfW + 7u) / 8u;
             const uint32_t gy = (g_Runtime.halfH + 7u) / 8u;
 
-            // Pass 1: half-res linear depth.
+            // Pass 1: half-res linear depth from shared single-sample depth SRV.
             {
-                ID3D11ShaderResourceView* srv = g_Runtime.depthCopySrv.Get();
+                ID3D11ShaderResourceView* srv = sharedDepth.singleSampleSrv;
                 ID3D11UnorderedAccessView* uav = g_Runtime.depthHalfUav.Get();
-                ctx->CSSetShader(dsvDesc.SampleDesc.Count > 1 ? g_Runtime.csDepthHalfMsaa.Get() : g_Runtime.csDepthHalf.Get(), nullptr, 0);
+                ctx->CSSetShader(g_Runtime.csDepthHalf.Get(), nullptr, 0);
                 ctx->CSSetShaderResources(0, 1, &srv);
                 ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
                 ctx->Dispatch(gx, gy, 1);

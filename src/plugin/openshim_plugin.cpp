@@ -51,6 +51,7 @@
 #include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
 #include "dx11_hdr_output.h"
+#include "dx11_shared_depth.h"
 #include "dx11_volumetric_fog.h"
 #include "dx11_ssr.h"
 #include "dx11_scene_depth.h"
@@ -657,6 +658,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11VolumetricFog();
         BZROpenShim::ShutdownDx11HdrPipeline();
         BZROpenShim::ShutdownDx11HdrOutput();
+        BZROpenShim::ShutdownSharedSceneDepth();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();
