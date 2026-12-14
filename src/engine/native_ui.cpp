@@ -199,6 +199,61 @@ namespace BZROpenShim
                    g_BzrFn_SetTooltip;
         }
 
+        // #1398: Redux frees screen children with MSVCR120's operator
+        // delete, so widgets handed to the cUI_View tree must come from the
+        // game's heap, not OpenShim's static-CRT operator new - a cross-heap
+        // free is STATUS_HEAP_CORRUPTION, which SEH cannot catch. Same
+        // resolution shell_screens.cpp uses for its screens; unresolved
+        // fails closed (no allocation, no fallback to our heap).
+        using FnGameOperatorNew = void*(__cdecl*)(size_t);
+        using FnGameOperatorDelete = void(__cdecl*)(void*);
+
+        FnGameOperatorNew GameOperatorNew()
+        {
+            static const FnGameOperatorNew fn = [] {
+                HMODULE crt = GetModuleHandleW(L"MSVCR120.dll");
+                return crt ? reinterpret_cast<FnGameOperatorNew>(
+                                 GetProcAddress(crt, "??2@YAPAXI@Z"))
+                           : nullptr;
+            }();
+            return fn;
+        }
+
+        FnGameOperatorDelete GameOperatorDelete()
+        {
+            static const FnGameOperatorDelete fn = [] {
+                HMODULE crt = GetModuleHandleW(L"MSVCR120.dll");
+                return crt ? reinterpret_cast<FnGameOperatorDelete>(
+                                 GetProcAddress(crt, "??3@YAXPAX@Z"))
+                           : nullptr;
+            }();
+            return fn;
+        }
+
+        void* AllocGameWidget(size_t size)
+        {
+            const FnGameOperatorNew gameNew = GameOperatorNew();
+            if (!gameNew)
+                return nullptr;
+            try
+            {
+                return gameNew(size);
+            }
+            catch (...)
+            {
+                return nullptr; // MSVCR120 operator new throws bad_alloc
+            }
+        }
+
+        void FreeGameWidget(void* memory)
+        {
+            if (memory)
+            {
+                if (const FnGameOperatorDelete gameDelete = GameOperatorDelete())
+                    gameDelete(memory);
+            }
+        }
+
         ptrdiff_t ReadUiChildCount(void* view)
         {
             if (!view)
@@ -981,7 +1036,7 @@ namespace BZROpenShim
             widgetSlot->kind = NativeWidgetKind::Label;
             ReleaseSRWLockExclusive(&g_NativeUiLock);
 
-            void* labelMem = ::operator new(kUiTextSize, std::nothrow);
+            void* labelMem = AllocGameWidget(kUiTextSize);
             if (!labelMem)
             {
                 AcquireSRWLockExclusive(&g_NativeUiLock);
@@ -1012,6 +1067,7 @@ namespace BZROpenShim
                                                   0);
             if (!label)
             {
+                FreeGameWidget(labelMem);
                 AcquireSRWLockExclusive(&g_NativeUiLock);
                 ReleaseReservedWidgetLocked(handle, -1);
                 ReleaseSRWLockExclusive(&g_NativeUiLock);
@@ -1080,7 +1136,7 @@ namespace BZROpenShim
             g_ActionSlots[actionSlot].actionId = desc->actionId;
             ReleaseSRWLockExclusive(&g_NativeUiLock);
 
-            void* buttonMem = ::operator new(kUiButtonSize, std::nothrow);
+            void* buttonMem = AllocGameWidget(kUiButtonSize);
             if (!buttonMem)
             {
                 AcquireSRWLockExclusive(&g_NativeUiLock);
@@ -1112,6 +1168,7 @@ namespace BZROpenShim
                                                     0);
             if (!button)
             {
+                FreeGameWidget(buttonMem);
                 AcquireSRWLockExclusive(&g_NativeUiLock);
                 ReleaseReservedWidgetLocked(handle, actionSlot);
                 ReleaseSRWLockExclusive(&g_NativeUiLock);
