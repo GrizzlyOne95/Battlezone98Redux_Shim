@@ -299,6 +299,11 @@ namespace BZROpenShim
         }
     }
 
+    bool LobbyOpenShimMarkersEnabled()
+    {
+        return Enabled();
+    }
+
     char LobbyOpenShimRowMark(const void* user)
     {
         if (!user || !Enabled())

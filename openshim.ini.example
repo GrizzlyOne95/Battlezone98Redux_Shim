@@ -3239,7 +3239,7 @@ LobbyShowTeams = 1
 ; Lobby "Player Status" list marks OpenShim players: '*' runs this build,
 ; '~' another OpenShim build. Each OpenShim player publishes its build hash as
 ; lobby player metadata ("openshim"); the host also publishes it as lobby
-; data. Needs LobbyShowTeams. Off until a two-client test confirms the
+; data. Works with LobbyShowTeams on or off. Off until a two-client test confirms the
 ; matchmaking server accepts the extra metadata key.
 ; Accepted: boolean. Default: OFF. Restart required.
 LobbyOpenShimMarkers = 0

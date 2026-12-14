@@ -550,15 +550,18 @@ namespace BZROpenShim
                 if (mark != ' ' && std::strlen(prefix) > 3)
                     prefix[3] = mark;
             }
+            else if (LobbyOpenShimMarkersEnabled())
+            {
+                // Teams hidden, markers on: a two-char field (mark or space,
+                // then a space) on every row so the names stay aligned.
+                prefix[0] = mark;
+                prefix[1] = ' ';
+                prefix[2] = '\0';
+            }
             else
             {
-                // Teams hidden: a four-char field (three spaces + mark/space)
-                // so the marker still shows and every name starts aligned.
-                prefix[0] = ' ';
-                prefix[1] = ' ';
-                prefix[2] = ' ';
-                prefix[3] = mark;
-                prefix[4] = '\0';
+                // Teams hidden and no markers: the stock row, no prefix.
+                return;
             }
             reinterpret_cast<FnOstreamWriteCStr>(static_cast<uintptr_t>(g_LobbyOstreamWriteCStr))(os, prefix);
         }
@@ -616,8 +619,8 @@ namespace BZROpenShim
             }
             const bool header = g_LobbyShowTeamsEnabled &&
                 RedirectCallTarget(headerCall, localize, reinterpret_cast<uintptr_t>(&LobbyPlayerHeaderLocalize));
-            Log(L"[LOBBY] Installed Player Status team column (row 0x%08X, header 0x%08X %hs)\n",
-                rowCall, headerCall, header ? "retitled" : "unchanged");
+            Log(L"[LOBBY] Installed Player Status row hook (team numbers %hs, row 0x%08X, header 0x%08X %hs)\n",
+                g_LobbyShowTeamsEnabled ? "on" : "off", rowCall, headerCall, header ? "retitled" : "unchanged");
         }
 
         // ---- Staging-lobby chat commands ----------------------------------

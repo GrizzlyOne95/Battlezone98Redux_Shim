@@ -8,4 +8,7 @@ namespace BZROpenShim
     // player's (and, as host, the lobby's) marker when it is missing.
     // UI thread only; `user` is the row's cUser.
     char LobbyOpenShimRowMark(const void* user);
+
+    // True when [Network] LobbyOpenShimMarkers is on (read once, on first use).
+    bool LobbyOpenShimMarkersEnabled();
 }
