@@ -180,6 +180,9 @@ if(Python3_Interpreter_FOUND)
     # The English column is generated from the C++ text; a stale table fails here.
     add_test(NAME options_ui_l10n_sync_check
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sync_options_localization.py" --check)
+    # The built-in subtitle table is generated; a hand edit that breaks its format fails here.
+    add_test(NAME subtitle_transcripts_check
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/sync_subtitle_transcripts.py" --check)
     add_test(NAME ui_tiles_consistency_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ui_tiles_consistency_tests.py")
     add_test(NAME weapon_presentation_live_capture_tests
@@ -1069,6 +1072,12 @@ openshim_add_test(kill_ticker_policy_tests STD 17 SOURCES
 openshim_add_test(offline_display_message_tests STD 17 SOURCES
     offline_display_message_tests.cpp
 )
+
+openshim_add_test(subtitles_policy_tests STD 17 SOURCES
+    subtitles_policy_tests.cpp
+)
+target_compile_definitions(subtitles_policy_tests PRIVATE
+    OPENSHIM_SUBTITLE_TABLE="${CMAKE_CURRENT_SOURCE_DIR}/../resources/subtitles/stock_voice_lines.txt")
 
 openshim_add_test(fps_overlay_policy_tests STD 17 SOURCES
     fps_overlay_policy_tests.cpp

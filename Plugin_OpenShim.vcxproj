@@ -179,6 +179,7 @@
     <ClCompile Include="src\patches\hud_visibility.cpp" />
     <ClCompile Include="src\patches\kill_ticker.cpp" />
     <ClCompile Include="src\patches\offline_display_message.cpp" />
+    <ClCompile Include="src\patches\subtitles.cpp" />
     <ClCompile Include="src\patches\autosave_restart.cpp" />
     <ClCompile Include="src\patches\quicksave.cpp" />
     <ClCompile Include="src\patches\bzrnet_settings.cpp" />
@@ -565,6 +566,9 @@
     <ClInclude Include="include\kill_ticker_policy.h" />
     <ClInclude Include="include\offline_display_message.h" />
     <ClInclude Include="include\offline_display_message_policy.h" />
+    <ClInclude Include="include\subtitles.h" />
+    <ClInclude Include="include\subtitles_policy.h" />
+    <ClInclude Include="include\subtitle_content_resources.h" />
     <ClInclude Include="include\bzr_hooks.h" />
     <ClInclude Include="include\unit_damage.h" />
     <ClInclude Include="include\unit_damage_policy.h" />
@@ -837,6 +841,7 @@
     <ResourceCompile Include="dx11_enhanced_refraction.rc" />
     <ResourceCompile Include="options_ui_l10n.rc" />
     <ResourceCompile Include="database_content.rc" />
+    <ResourceCompile Include="subtitle_content.rc" />
     <ResourceCompile Include="skirmish_aip.rc" />
     <ResourceCompile Include="fracture_interior_textures.rc" />
     <ResourceCompile Include="launcher_proxy.rc">
