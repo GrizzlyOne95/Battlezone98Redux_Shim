@@ -26,6 +26,7 @@
 // Strictly gated to DX11 + Enhanced profile. Retro, Redux/Default, DX9, and
 // OpenGL are completely untouched. Fails closed on any error.
 #include "dx11_hdr_pipeline.h"
+#include "dx11_hdr_output.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -1268,6 +1269,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                     g_Runtime.width, g_Runtime.height, false, heat);
                 g_HeatParams[0] = 0.0f;
             }
+
+            // [Graphics] HdrOutput (#1481): hand the linear inputs of the tonemap
+            // to the display-output pass. Returns at once unless HDR10 is live;
+            // saves and restores the state it touches.
+            Dx11HdrOutputSubmitScene(ctx, g_OrigRtv.Get(), g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
+                g_Runtime.width, g_Runtime.height, g_BloomStrength, g_Exposure);
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
             ID3D11RenderTargetView* origRtv = g_OrigRtv.Get();

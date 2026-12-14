@@ -51,6 +51,7 @@
 #include "dx11_cinematic_look.h"
 #include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
+#include "dx11_hdr_output.h"
 #include "chunk_batch_invalidation.h"
 #include "ai_range_policy.h"
 #include "lcbench_safety_policy.h"
@@ -1085,6 +1086,7 @@ namespace BZROpenShim
             ReloadDx11CinematicLookConfig();
             ReloadDx11BrightnessConfig();
             ReloadDx11HdrPipelineConfig();
+            ReloadDx11HdrOutputConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();

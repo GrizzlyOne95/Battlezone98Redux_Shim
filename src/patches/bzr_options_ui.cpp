@@ -3446,6 +3446,11 @@ namespace BZROpenShim
                 std::strcmp(setting.key, "Brightness") == 0 &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
                 return "Unavailable: needs DirectX 11.";
+            // HDR display output is done on the DXGI swap chain, so DX11 only.
+            if (setting.section && setting.key && std::strcmp(setting.section, "Graphics") == 0 &&
+                (std::strcmp(setting.key, "HdrOutput") == 0 || std::strcmp(setting.key, "HdrOutputPaperWhite") == 0) &&
+                BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
+                return "Unavailable: needs DirectX 11.";
             const auto caps = Assets::GetAssetCapabilities();
             if (caps.state == Assets::AssetPackState::Unknown || !setting.section || !setting.key)
                 return nullptr;
