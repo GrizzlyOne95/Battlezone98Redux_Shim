@@ -21,6 +21,7 @@ namespace BZROpenShim
                        ID3D11DepthStencilView* mainDsv,
                        uint32_t fullWidth,
                        uint32_t fullHeight,
+                       uint64_t frameToken,
                        SsrCompositeBinding& outBinding);
     void ShutdownDx11Ssr();
 }

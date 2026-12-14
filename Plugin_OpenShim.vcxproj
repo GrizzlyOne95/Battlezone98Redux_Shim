@@ -336,6 +336,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\patches\dx11_hdr_pipeline.cpp" />
+    <ClCompile Include="src\patches\dx11_shared_depth.cpp" />
     <ClCompile Include="src\patches\dx11_volumetric_fog.cpp" />
     <ClCompile Include="src\patches\dx11_ssr.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
@@ -664,6 +665,7 @@
     <ClInclude Include="include\dx11_cinematic_look.h" />
     <ClInclude Include="include\dx11_cinematic_look_policy.h" />
     <ClInclude Include="include\dx11_hdr_pipeline.h" />
+    <ClInclude Include="include\dx11_shared_depth.h" />
     <ClInclude Include="include\dx11_volumetric_fog.h" />
     <ClInclude Include="include\dx11_volumetric_fog_policy.h" />
     <ClInclude Include="include\dx11_ssr.h" />

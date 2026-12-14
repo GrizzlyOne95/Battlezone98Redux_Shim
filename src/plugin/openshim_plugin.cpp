@@ -48,6 +48,7 @@
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "dx11_hdr_pipeline.h"
+#include "dx11_shared_depth.h"
 #include "dx11_volumetric_fog.h"
 #include "dx11_ssr.h"
 #include "dx11_scene_depth.h"
@@ -628,6 +629,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11Ssr();
         BZROpenShim::ShutdownDx11VolumetricFog();
         BZROpenShim::ShutdownDx11HdrPipeline();
+        BZROpenShim::ShutdownSharedSceneDepth();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();

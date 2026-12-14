@@ -26,6 +26,7 @@
 // Strictly gated to DX11 + Enhanced profile. Retro, Redux/Default, DX9, and
 // OpenGL are completely untouched. Fails closed on any error.
 #include "dx11_hdr_pipeline.h"
+#include "dx11_shared_depth.h"
 #include "dx11_volumetric_fog.h"
 #include "dx11_ssr.h"
 #include "d3d_compile_cache.h"
@@ -70,8 +71,10 @@ namespace BZROpenShim
         constexpr char kIniSunKey[] = "HdrSun";
         constexpr char kIniShaftsKey[] = "HdrLightShafts";
         constexpr char kIniAutoExposureKey[] = "HdrAutoExposure";
+        constexpr char kIniTaaKey[] = "TemporalAA";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr char kEnvAutoExposureSwitch[] = "OPENSHIM_DX11_AUTO_EXPOSURE";
+        constexpr char kEnvTaaSwitch[] = "OPENSHIM_DX11_TAA";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
@@ -114,6 +117,14 @@ cbuffer HdrParams : register(b0)
     float4 volProjParams;   // P22, P23, P32, clearDepth
     float4 volFroxelParams; // nearZ, invNearZ, invLogRatio, intensity (0 = off)
     float4 extraParams;     // x = ssrStrength, y = autoExposure (0/1), z = dtSec, w = resetExposure
+};
+
+cbuffer TaaParams : register(b1)
+{
+    row_major float4x4 taaCurrToPrevClip;
+    float4 taaProj0;        // P00, P11, P22, P23
+    float4 taaProj1;        // P32, invW, invH, resetHistory
+    float4 taaSettings;     // sharpenStrength, baseAlpha, clearDepth, 0
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -377,6 +388,109 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     srgb = saturate(srgb + (ign - 0.5) / 255.0);
     return float4(srgb, scene.a);
 }
+
+float3 RgbToYCoCg(float3 c)
+{
+    return float3(
+         0.25 * c.r + 0.50 * c.g + 0.25 * c.b,
+         0.50 * c.r              - 0.50 * c.b,
+        -0.25 * c.r + 0.50 * c.g - 0.25 * c.b);
+}
+
+float3 YCoCgToRgb(float3 ycc)
+{
+    float tmp = ycc.x - ycc.z;
+    return float3(tmp + ycc.y, ycc.x + ycc.z, tmp - ycc.y);
+}
+
+struct TaaOut
+{
+    float4 displayOut : SV_Target0;
+    float4 historyOut : SV_Target1;
+};
+
+// Camera-reprojected TAA resolve with 3x3 YCoCg variance clamp and subtle CAS sharpen
+// on displayOut only (historyOut stays unsharpened so sharpening never compounds).
+TaaOut PSTaaResolve(VSOut i)
+{
+    TaaOut o;
+    int2 px = int2(i.pos.xy);
+    float2 invSz = taaProj1.yz;
+    float4 curr4 = inputTex.SampleLevel(linearClamp, i.uv, 0);
+    float3 curr = curr4.rgb;
+
+    // 3x3 neighborhood statistics in YCoCg + closest depth for foreground edge dilation.
+    float3 m1 = 0.0;
+    float3 m2 = 0.0;
+    float3 nbN = curr, nbS = curr, nbW = curr, nbE = curr;
+    float bestD = volDepthTex.Load(int3(px, 0));
+    int2 bestOff = int2(0, 0);
+
+    [unroll]
+    for (int dy = -1; dy <= 1; ++dy)
+    {
+        [unroll]
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            float3 s = inputTex.SampleLevel(linearClamp, i.uv + float2(dx, dy) * invSz, 0).rgb;
+            if (dx == 0 && dy == -1) nbN = s;
+            else if (dx == 0 && dy == 1) nbS = s;
+            else if (dx == -1 && dy == 0) nbW = s;
+            else if (dx == 1 && dy == 0) nbE = s;
+
+            float3 ycc = RgbToYCoCg(s);
+            m1 += ycc;
+            m2 += ycc * ycc;
+
+            float sd = volDepthTex.Load(int3(px + int2(dx, dy), 0));
+            if (sd < bestD)
+            {
+                bestD = sd;
+                bestOff = int2(dx, dy);
+            }
+        }
+    }
+    m1 /= 9.0;
+    m2 /= 9.0;
+    float3 sigma = sqrt(max(m2 - m1 * m1, 0.0));
+    float3 yccMin = m1 - 1.15 * sigma;
+    float3 yccMax = m1 + 1.15 * sigma;
+
+    float3 resolved = curr;
+    if (taaProj1.w < 0.5)
+    {
+        float2 dUv = i.uv + float2(bestOff) * invSz;
+        bool isSky = (abs(bestD - taaSettings.z) <= 1.0e-7);
+        float w = isSky ? 5000.0 : (taaProj1.x * (taaProj0.w / (bestD * taaProj1.x - taaProj0.z)));
+        if (w > 0.05)
+        {
+            float2 ndc = float2(dUv.x * 2.0 - 1.0, 1.0 - dUv.y * 2.0);
+            float3 viewPos = float3(ndc.x * w / taaProj0.x, ndc.y * w / taaProj0.y, w / taaProj1.x);
+            float4 prevClip = mul(taaCurrToPrevClip, float4(viewPos, 1.0));
+            if (prevClip.w > 1.0e-4)
+            {
+                float2 prevUv = float2(0.5 + 0.5 * (prevClip.x / prevClip.w), 0.5 - 0.5 * (prevClip.y / prevClip.w));
+                if (all(prevUv >= 0.0) && all(prevUv <= 1.0))
+                {
+                    float3 hist = bloomTex.SampleLevel(linearClamp, prevUv, 0).rgb;
+                    float3 histYcc = clamp(RgbToYCoCg(hist), yccMin, yccMax);
+                    float3 clampedHist = saturate(YCoCgToRgb(histYcc));
+                    float motionPx = length((prevUv - i.uv) / max(invSz, 1.0e-5));
+                    float alpha = lerp(taaSettings.y, 0.30, saturate(motionPx * 0.08));
+                    resolved = lerp(clampedHist, curr, alpha);
+                }
+            }
+        }
+    }
+
+    // Subtle contrast-adaptive sharpen on the display target only.
+    float3 blurCross = (nbN + nbS + nbW + nbE) * 0.25;
+    float3 sharp = saturate(resolved + (resolved - blurCross) * taaSettings.x);
+
+    o.displayOut = float4(sharp, curr4.a);
+    o.historyOut = float4(resolved, curr4.a);
+    return o;
+}
 )";
 
         struct HdrConstants
@@ -389,6 +503,15 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             float extraParams[4];
         };
         static_assert(sizeof(HdrConstants) == 96, "constant buffer layout");
+
+        struct TaaConstants
+        {
+            float currToPrevClip[16];
+            float proj0[4];
+            float proj1[4];
+            float settings[4];
+        };
+        static_assert(sizeof(TaaConstants) == 112, "TAA constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -436,13 +559,25 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
-            ComPtr<ID3D11PixelShader> psLightShafts, psAdaptExposure;
+            ComPtr<ID3D11PixelShader> psLightShafts, psAdaptExposure, psTaaResolve;
+            ComPtr<ID3D11Buffer> taaConstants;
             ComPtr<ID3D11Texture2D> exposureTex[2];
             ComPtr<ID3D11RenderTargetView> exposureRtv[2];
             ComPtr<ID3D11ShaderResourceView> exposureSrv[2];
             uint32_t exposureIdx = 0;
             bool exposureValid = false;
             ULONGLONG lastAdaptTickMs = 0;
+            uint64_t frameToken = 0;
+
+            UINT taaWidth = 0, taaHeight = 0;
+            DXGI_FORMAT taaFormat = DXGI_FORMAT_UNKNOWN;
+            ComPtr<ID3D11Texture2D> taaCurr, taaHist[2];
+            ComPtr<ID3D11RenderTargetView> taaCurrRtv, taaHistRtv[2];
+            ComPtr<ID3D11ShaderResourceView> taaCurrSrv, taaHistSrv[2];
+            uint32_t taaHistIdx = 0;
+            bool taaValid = false;
+            bool hasPrevViewProj = false;
+            float prevViewProj[16]{};
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -460,6 +595,19 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             bool failed = false;
             bool sizedFailed = false;
 
+            void ReleaseTaa()
+            {
+                taaWidth = taaHeight = 0;
+                taaFormat = DXGI_FORMAT_UNKNOWN;
+                taaCurrSrv.Reset(); taaCurrRtv.Reset(); taaCurr.Reset();
+                for (int i = 0; i < 2; ++i)
+                {
+                    taaHistSrv[i].Reset(); taaHistRtv[i].Reset(); taaHist[i].Reset();
+                }
+                taaValid = false;
+                hasPrevViewProj = false;
+            }
+
             void ReleaseSized()
             {
                 width = height = sampleCount = sampleQuality = 0;
@@ -472,6 +620,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 hdrColor.Reset();
                 for (BloomLevel& b : bloom)
                     b.Reset();
+                ReleaseTaa();
                 sizedFailed = false;
             }
 
@@ -488,6 +637,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 rasterizer.Reset();
                 constants.Reset();
                 linearClamp.Reset();
+                psTaaResolve.Reset();
+                taaConstants.Reset();
                 psAdaptExposure.Reset();
                 for (int i = 0; i < 2; ++i)
                 {
@@ -514,6 +665,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         bool g_SunEnabled = false;
         bool g_ShaftsEnabled = false;
         bool g_AutoExposureEnabled = false;
+        bool g_TaaEnabled = false;
+        bool g_LoggedTaa = false;
         // The sun's uv in g_SunParams[0..1] is valid for this frame.
         bool g_SunOnScreen = false;
         // Set before the sky seed each frame; zero (off) for every other draw.
@@ -698,7 +851,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                  CreatePS("PSUpsample", g_Runtime.psUpsample) &&
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap) &&
                  CreatePS("PSLightShafts", g_Runtime.psLightShafts) &&
-                 CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure);
+                 CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure) &&
+                 CreatePS("PSTaaResolve", g_Runtime.psTaaResolve);
 
             if (ok)
             {
@@ -716,7 +870,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 cb.ByteWidth = sizeof(HdrConstants);
                 cb.Usage = D3D11_USAGE_DEFAULT;
                 cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-                ok = SUCCEEDED(device->CreateBuffer(&cb, nullptr, &g_Runtime.constants));
+                D3D11_BUFFER_DESC taaCb{};
+                taaCb.ByteWidth = sizeof(TaaConstants);
+                taaCb.Usage = D3D11_USAGE_DEFAULT;
+                taaCb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+                ok = SUCCEEDED(device->CreateBuffer(&cb, nullptr, &g_Runtime.constants)) &&
+                     SUCCEEDED(device->CreateBuffer(&taaCb, nullptr, &g_Runtime.taaConstants));
             }
             if (ok)
             {
@@ -902,6 +1061,70 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             return true;
         }
 
+        void MultiplyMat4(const float a[16], const float b[16], float out[16])
+        {
+            float t[16]{};
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c)
+                    t[r * 4 + c] = a[r * 4 + 0] * b[0 * 4 + c] + a[r * 4 + 1] * b[1 * 4 + c] +
+                                   a[r * 4 + 2] * b[2 * 4 + c] + a[r * 4 + 3] * b[3 * 4 + c];
+            std::memcpy(out, t, sizeof(t));
+        }
+
+        void InvertRigidView(const float v[16], float out[16])
+        {
+            out[0] = v[0]; out[1] = v[4]; out[2] = v[8];
+            out[4] = v[1]; out[5] = v[5]; out[6] = v[9];
+            out[8] = v[2]; out[9] = v[6]; out[10] = v[10];
+            out[3] = -(out[0] * v[3] + out[1] * v[7] + out[2] * v[11]);
+            out[7] = -(out[4] * v[3] + out[5] * v[7] + out[6] * v[11]);
+            out[11] = -(out[8] * v[3] + out[9] * v[7] + out[10] * v[11]);
+            out[12] = 0.0f; out[13] = 0.0f; out[14] = 0.0f; out[15] = 1.0f;
+        }
+
+        bool EnsureTaaSized(UINT width, UINT height, DXGI_FORMAT fmt)
+        {
+            if (fmt == DXGI_FORMAT_B8G8R8X8_UNORM)
+                fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
+            if (g_Runtime.taaCurr && g_Runtime.taaWidth == width &&
+                g_Runtime.taaHeight == height && g_Runtime.taaFormat == fmt)
+                return true;
+
+            g_Runtime.ReleaseTaa();
+            ID3D11Device* device = g_Runtime.device.Get();
+            if (!device)
+                return false;
+
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = width;
+            td.Height = height;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = fmt;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+
+            HRESULT hr = device->CreateTexture2D(&td, nullptr, &g_Runtime.taaCurr);
+            if (SUCCEEDED(hr)) hr = device->CreateRenderTargetView(g_Runtime.taaCurr.Get(), nullptr, &g_Runtime.taaCurrRtv);
+            if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.taaCurr.Get(), nullptr, &g_Runtime.taaCurrSrv);
+            for (int i = 0; i < 2 && SUCCEEDED(hr); ++i)
+            {
+                hr = device->CreateTexture2D(&td, nullptr, &g_Runtime.taaHist[i]);
+                if (SUCCEEDED(hr)) hr = device->CreateRenderTargetView(g_Runtime.taaHist[i].Get(), nullptr, &g_Runtime.taaHistRtv[i]);
+                if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.taaHist[i].Get(), nullptr, &g_Runtime.taaHistSrv[i]);
+            }
+            if (FAILED(hr))
+            {
+                g_Runtime.ReleaseTaa();
+                return false;
+            }
+            g_Runtime.taaWidth = width;
+            g_Runtime.taaHeight = height;
+            g_Runtime.taaFormat = fmt;
+            return true;
+        }
+
         // Captures and restores D3D11 graphics state around the bloom/tonemap passes.
         struct DrawStateGuard
         {
@@ -914,7 +1137,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->DSGetShader(&ds, dsInst, &dsInstCount);
                 ctx->PSGetShaderResources(0, 6, psSrvs);
                 ctx->PSGetSamplers(0, 1, &psSam);
-                ctx->PSGetConstantBuffers(0, 1, &psCb);
+                ctx->PSGetConstantBuffers(0, 2, psCbs);
                 ctx->RSGetState(&rs);
                 ctx->RSGetViewports(&numVps, vps);
                 ctx->OMGetDepthStencilState(&dss, &stencilRef);
@@ -933,7 +1156,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->DSSetShader(ds, dsInst, dsInstCount);
                 ctx->PSSetShaderResources(0, 6, psSrvs);
                 ctx->PSSetSamplers(0, 1, &psSam);
-                ctx->PSSetConstantBuffers(0, 1, &psCb);
+                ctx->PSSetConstantBuffers(0, 2, psCbs);
                 ctx->RSSetState(rs);
                 ctx->RSSetViewports(numVps, vps);
                 ctx->OMSetDepthStencilState(dss, stencilRef);
@@ -947,7 +1170,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 if (ds) ds->Release();
                 for (auto* s : psSrvs) if (s) s->Release();
                 if (psSam) psSam->Release();
-                if (psCb) psCb->Release();
+                for (auto* b : psCbs) if (b) b->Release();
                 if (rs) rs->Release();
                 if (dss) dss->Release();
                 if (bs) bs->Release();
@@ -976,7 +1199,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             UINT dsInstCount = D3D11_SHADER_MAX_INTERFACES;
             ID3D11ShaderResourceView* psSrvs[6] = {};
             ID3D11SamplerState* psSam = nullptr;
-            ID3D11Buffer* psCb = nullptr;
+            ID3D11Buffer* psCbs[2] = {};
             ID3D11RasterizerState* rs = nullptr;
             D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
             UINT numVps = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
@@ -1198,13 +1421,28 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ID3D11RenderTargetView* nullRtv = nullptr;
             ctx->OMSetRenderTargets(1, &nullRtv, nullptr);
 
+            const uint64_t frameToken = ++g_Runtime.frameToken;
+
             VolumetricFogCompositeBinding volBinding{};
             const bool volActive = Dx11VolumetricFogRender(
-                ctx, g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, volBinding);
+                ctx, g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, frameToken, volBinding);
 
             SsrCompositeBinding ssrBinding{};
             const bool ssrActive = Dx11SsrRender(
-                ctx, g_Runtime.hdrSrv.Get(), g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, ssrBinding);
+                ctx, g_Runtime.hdrSrv.Get(), g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, frameToken, ssrBinding);
+
+            SharedDepthView taaDepth{};
+            FrameBridge::CameraSnapshot taaCam{};
+            const bool taaActive = g_TaaEnabled && g_Runtime.psTaaResolve && g_Runtime.taaConstants &&
+                                   EnsureTaaSized(g_Runtime.width, g_Runtime.height, g_Runtime.skyFormat) &&
+                                   AcquireSharedSceneDepth(ctx, g_OrigDsv.Get(), frameToken, taaDepth) &&
+                                   taaDepth.singleSampleSrv &&
+                                   FrameBridge::ObserveViewportCamera(taaCam);
+            if (!taaActive)
+            {
+                g_Runtime.taaValid = false;
+                g_Runtime.hasPrevViewProj = false;
+            }
 
             {
                 DrawStateGuard guard(ctx);
@@ -1265,14 +1503,97 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                         g_Runtime.bloom[m].width, g_Runtime.bloom[m].height, true);
                 }
 
-                // 4. Unified ACES tonemap + SSR + volumetric fog + bloom + auto-exposure into origRtv.
-                DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
+                // 4. Unified ACES tonemap + SSR + volumetric fog + bloom + auto-exposure.
+                ID3D11RenderTargetView* tonemapTarget = taaActive ? g_Runtime.taaCurrRtv.Get() : g_OrigRtv.Get();
+                DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), tonemapTarget,
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
                     g_Runtime.width, g_Runtime.height, false,
                     volActive ? &volBinding : nullptr,
                     ssrActive ? &ssrBinding : nullptr,
                     activeExposureSrv);
+
+                // 5. Optional camera-reprojected TAA resolve + subtle CAS sharpen (2-RTV MRT).
+                if (taaActive)
+                {
+                    float currVP[16]{}, invView[16]{}, currToPrev[16]{};
+                    MultiplyMat4(taaCam.projection, taaCam.view, currVP);
+                    InvertRigidView(taaCam.view, invView);
+                    if (g_Runtime.hasPrevViewProj)
+                        MultiplyMat4(g_Runtime.prevViewProj, invView, currToPrev);
+                    else
+                        std::memcpy(currToPrev, taaCam.projection, sizeof(currToPrev));
+
+                    TaaConstants tcb{};
+                    std::memcpy(tcb.currToPrevClip, currToPrev, sizeof(tcb.currToPrevClip));
+                    tcb.proj0[0] = taaCam.projection[0];
+                    tcb.proj0[1] = taaCam.projection[5];
+                    tcb.proj0[2] = taaCam.projection[10];
+                    tcb.proj0[3] = taaCam.projection[11];
+                    tcb.proj1[0] = taaCam.projection[14];
+                    tcb.proj1[1] = 1.0f / static_cast<float>((std::max)(g_Runtime.width, 1u));
+                    tcb.proj1[2] = 1.0f / static_cast<float>((std::max)(g_Runtime.height, 1u));
+                    tcb.proj1[3] = (g_Runtime.taaValid && g_Runtime.hasPrevViewProj) ? 0.0f : 1.0f;
+                    tcb.settings[0] = 0.22f; // subtle CAS sharpen on displayOut only
+                    tcb.settings[1] = 0.14f; // base temporal blend alpha
+                    tcb.settings[2] = 1.0f;  // clear depth
+                    tcb.settings[3] = 0.0f;
+                    ctx->UpdateSubresource(g_Runtime.taaConstants.Get(), 0, nullptr, &tcb, 0, 0);
+
+                    const uint32_t prevTaa = g_Runtime.taaHistIdx;
+                    const uint32_t currTaa = 1u - prevTaa;
+
+                    ID3D11ShaderResourceView* nullSrvs[6] = {};
+                    ctx->PSSetShaderResources(0, 6, nullSrvs);
+                    ID3D11RenderTargetView* mrt[2] = { g_OrigRtv.Get(), g_Runtime.taaHistRtv[currTaa].Get() };
+                    ctx->OMSetRenderTargets(2, mrt, nullptr);
+
+                    D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(g_Runtime.width), static_cast<float>(g_Runtime.height), 0.0f, 1.0f };
+                    ctx->RSSetViewports(1, &vp);
+                    ctx->RSSetState(g_Runtime.rasterizer.Get());
+                    ctx->OMSetDepthStencilState(g_Runtime.depthOff.Get(), 0);
+                    const FLOAT bf[4] = { 0, 0, 0, 0 };
+                    ctx->OMSetBlendState(g_Runtime.blendOpaque.Get(), bf, 0xFFFFFFFFu);
+
+                    ID3D11Buffer* cbufs[2] = { g_Runtime.constants.Get(), g_Runtime.taaConstants.Get() };
+                    ID3D11SamplerState* sam = g_Runtime.linearClamp.Get();
+                    ID3D11ShaderResourceView* srvs[6] = {
+                        g_Runtime.taaCurrSrv.Get(),
+                        g_Runtime.taaHistSrv[prevTaa].Get(),
+                        nullptr,
+                        taaDepth.singleSampleSrv,
+                        nullptr,
+                        nullptr,
+                    };
+                    ctx->IASetInputLayout(nullptr);
+                    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    ctx->VSSetShader(g_Runtime.vs.Get(), nullptr, 0);
+                    ctx->PSSetShader(g_Runtime.psTaaResolve.Get(), nullptr, 0);
+                    ctx->GSSetShader(nullptr, nullptr, 0);
+                    ctx->HSSetShader(nullptr, nullptr, 0);
+                    ctx->DSSetShader(nullptr, nullptr, 0);
+                    ctx->PSSetConstantBuffers(0, 2, cbufs);
+                    ctx->PSSetSamplers(0, 1, &sam);
+                    ctx->PSSetShaderResources(0, 6, srvs);
+                    ctx->Draw(3, 0);
+
+                    ctx->PSSetShaderResources(0, 6, nullSrvs);
+                    ID3D11RenderTargetView* nullMrt[2] = { nullptr, nullptr };
+                    ctx->OMSetRenderTargets(2, nullMrt, nullptr);
+
+                    std::memcpy(g_Runtime.prevViewProj, currVP, sizeof(currVP));
+                    g_Runtime.hasPrevViewProj = true;
+                    g_Runtime.taaHistIdx = currTaa;
+                    g_Runtime.taaValid = true;
+
+                    if (!g_LoggedTaa)
+                    {
+                        g_LoggedTaa = true;
+                        LogShimA(LogLevel::Info, kComponent,
+                            "[HDR] TemporalAA active %ux%u (camera-reprojected + YCoCg clamp + 0.22 CAS sharpen)",
+                            g_Runtime.width, g_Runtime.height);
+                    }
+                }
             }
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
@@ -1346,12 +1667,13 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
-        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outAutoExposure)
+        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outAutoExposure, bool& outTaa)
         {
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
             outAutoExposure = DiagnosticSwitch::Requested(kEnvAutoExposureSwitch, kIniSection, kIniAutoExposureKey);
+            outTaa = DiagnosticSwitch::Requested(kEnvTaaSwitch, kIniSection, kIniTaaKey);
         }
 
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
@@ -1383,8 +1705,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false, autoExp = false;
-        ReadHdrSun(sun, shafts, autoExp);
+        bool sun = false, shafts = false, autoExp = false, taa = false;
+        ReadHdrSun(sun, shafts, autoExp, taa);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -1392,13 +1714,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
             g_AutoExposureEnabled = autoExp;
+            g_TaaEnabled = taa;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d); waits for DX11 Enhanced",
-                bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f autoExp=%d taa=%d sun=%d lightShafts=%d); waits for DX11 Enhanced",
+                bloom, exposure, autoExp ? 1 : 0, taa ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
         }
     }
 
@@ -1408,8 +1731,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false, autoExp = false;
-        ReadHdrSun(sun, shafts, autoExp);
+        bool sun = false, shafts = false, autoExp = false, taa = false;
+        ReadHdrSun(sun, shafts, autoExp, taa);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -1417,13 +1740,19 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
             g_AutoExposureEnabled = autoExp;
+            g_TaaEnabled = taa;
             if (!autoExp)
                 g_Runtime.exposureValid = false;
+            if (!taa)
+            {
+                g_Runtime.taaValid = false;
+                g_Runtime.hasPrevViewProj = false;
+            }
         }
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
-            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d)",
-            requested ? "on" : "off", bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f autoExp=%d taa=%d sun=%d lightShafts=%d)",
+            requested ? "on" : "off", bloom, exposure, autoExp ? 1 : 0, taa ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
