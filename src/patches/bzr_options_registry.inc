@@ -61,6 +61,16 @@ static const char* const kShimSettingsControllerDeadzoneValues[] =
     { "5", "10", "15", "20", "25", "30", "40" };
 static const char* const kShimSettingsControllerDeadzoneLabels[] =
     { "5%", "10%", "15%", "20%", "25%", "30%", "40%" };
+// In-mission controller extras (#1476). Vibration writes a strength percent
+// (0 = off); look sensitivity is a percent of the built-in stick speed.
+static const char* const kShimSettingsControllerVibrationValues[] = { "0", "40", "70", "100" };
+static const char* const kShimSettingsControllerVibrationLabels[] = { "Off", "Light", "Medium", "Strong" };
+static const char* const kShimSettingsControllerLookValues[] =
+    { "25", "50", "75", "100", "125", "150", "200", "300" };
+static const char* const kShimSettingsControllerLookLabels[] =
+    { "25%", "50%", "75%", "100%", "125%", "150%", "200%", "300%" };
+static const char* const kShimSettingsControllerLayoutValues[] = { "default", "southpaw", "bumperjumper" };
+static const char* const kShimSettingsControllerLayoutLabels[] = { "Default", "Southpaw", "Bumper Jumper" };
 // Screen-space AO and Cinematic Look ([DX11Enhanced]). The strings match the
 // ini defaults, and ShimSettingIndexFromText reads them numerically.
 static const char* const kShimSettingsSsaoStrengthValues[] = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
@@ -1408,6 +1418,38 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "aims, RT fires, LT cycles weapon, A jumps, B deploys, Start pauses. Follows your "
       "key binds. If Steam Input also maps the pad to keyboard/mouse, inputs fire "
       "twice - remove those bindings. Off by default." },
+    // #1476. All five need Controller Mission on and are read live on the
+    // frame tick. defaultIndex 0 selects "0" (Off).
+    { "Controller Vibration", "General", "ControllerVibration", nullptr, 0,
+      kShimSettingsControllerVibrationValues, kShimSettingsControllerVibrationLabels, 4, 0,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Rumble the gamepad when your craft takes a hit and, lightly, when you fire. Needs "
+      "Controller Mission. Works in single player and multiplayer; nothing is sent to other "
+      "players. Off by default." },
+    // defaultIndex 3 selects "100", the built-in stick speed.
+    { "Controller Look Sensitivity", "General", "ControllerLookSensitivity", nullptr, 0,
+      kShimSettingsControllerLookValues, kShimSettingsControllerLookLabels, 8, 3,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "How fast the aim stick turns and pitches in mission, as a percentage of the built-in "
+      "speed. The game's own mouse sensitivity still applies on top. Refreshed live." },
+    { "Controller Invert Look", "General", "ControllerInvertLook", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Push the aim stick up to look down. Affects the gamepad only; the game's Reverse Mouse "
+      "option also flips the stick, so turn on one or the other. Off by default." },
+    // defaultIndex 0 selects "default", the layout Controller Mission shipped with.
+    { "Controller Layout", "General", "ControllerLayout", nullptr, 0,
+      kShimSettingsControllerLayoutValues, kShimSettingsControllerLayoutLabels, 3, 0,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "In-mission button layout. Southpaw swaps the sticks (right drives, left aims) and "
+      "their clicks. Bumper Jumper puts jump on LB and zoom out on A. Single buttons can be "
+      "changed with ControllerButtons in openshim.ini." },
+    { "Controller Hints", "General", "ControllerMissionHints", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "Show the gamepad buttons for your layout on screen for a few seconds when a mission "
+      "starts. Hold View to show or hide them at any time. Needs Controller Mission. Off by "
+      "default." },
     { "Net Tuning", "Network", "GovernorTuning", nullptr, 0,
       kShimSettingsGovernorTuningValues, kShimSettingsGovernorTuningValues, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1575,6 +1617,8 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
     { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ControllerUi", "0" }, { "ControllerUiCursorSpeed", "900" }, { "ControllerUiDeadzone", "20" }, { "ControllerUiDpadFocus", "1" }, { "ControllerMission", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
+    { "ControllerVibration", "0" }, { "ControllerLookSensitivity", "100" }, { "ControllerInvertLook", "0" },
+    { "ControllerLayout", "default" }, { "ControllerMissionHints", "0" },
     { "ScrapDrawDistance", "0" },
     { "D3D11PrimaryMonitor", "0" }, { "ResolutionListFilter", "0" }, { "ResolutionDropdown", "0" },
     { "StockFactionsOnly", "0" }, { "LobbyBanButton", "0" }, { "PersistentPlayerMute", "0" },

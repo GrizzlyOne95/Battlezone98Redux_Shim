@@ -34,12 +34,24 @@
 //   LB/RB zoom, D-pad target/beacon/track-yaw, Start pause, View center.
 //   With Steam Input active, do not also bind the legacy gamepad template
 //   to keyboard/mouse, or every input fires twice.
+// - In-mission extras (#1476, all [General], all off/neutral by default):
+//   ControllerLayout picks a preset button map (default, southpaw,
+//   bumperjumper) and ControllerButtons lays "input:action" overrides on
+//   top; ControllerLookSensitivity scales the aim stick and
+//   ControllerInvertLook flips its vertical axis; ControllerMissionHints
+//   shows the active map as HUD notice lines at mission start (hold View
+//   to show/hide); ControllerVibration drives XInputSetState from
+//   controller_rumble_policy.h, fed by a read-only sample of the local
+//   craft's hull and ammo through the HUD's accessor rows. The motors are
+//   zeroed on every exit from the mission context, and a 250 ms timer
+//   zeroes them if frames stop arriving mid-pulse (a blocking load).
 // - Config: [General] ControllerUi / ControllerMission (default 0, opt-in;
 //   ReadOnNextUse so toggling in Options takes effect immediately).
 //   Optional env overrides: OPENSHIM_CONTROLLER_UI=1 /
 //   OPENSHIM_DISABLE_CONTROLLER_UI=1 (and the _MISSION variants).
 
 #include "ui_controller.h"
+#include "controller_rumble_policy.h"
 #include "mission_controller_policy.h"
 #include "mission_key_map_policy.h"
 #include "ui_controller_policy.h"
@@ -90,7 +102,15 @@ namespace BZROpenShim
         };
         static_assert(sizeof(XInputStateRaw) == 16, "XINPUT_STATE ABI mismatch");
 
+        struct XInputVibrationRaw
+        {
+            WORD wLeftMotorSpeed;
+            WORD wRightMotorSpeed;
+        };
+        static_assert(sizeof(XInputVibrationRaw) == 4, "XINPUT_VIBRATION ABI mismatch");
+
         using FnXInputGetState = DWORD(WINAPI*)(DWORD dwUserIndex, XInputStateRaw* pState);
+        using FnXInputSetState = DWORD(WINAPI*)(DWORD dwUserIndex, XInputVibrationRaw* pVibration);
         using FnRootGet = void*(__cdecl*)();
         using FnRootAddFrameListener = void(__thiscall*)(void*, void*);
         using FnRootRemoveFrameListener = void(__thiscall*)(void*, void*);
@@ -111,6 +131,9 @@ namespace BZROpenShim
         bool g_XInputAttempted = false;
         HMODULE g_XInputModule = nullptr;
         FnXInputGetState g_XInputGetState = nullptr;
+        // Read by the vibration watchdog timer too, hence atomic. Null when
+        // the loaded XInput has no XInputSetState: vibration then stays off.
+        std::atomic<FnXInputSetState> g_XInputSetState{ nullptr };
 
         uint32_t g_UiCurrentScreenAddr = 0;
         uint32_t g_UiButtonVtableAddr = 0;
@@ -140,6 +163,44 @@ namespace BZROpenShim
         int g_MissionGateFrames = 0;
         bool g_LegendVisible = false;
         ULONGLONG g_LegendLastShownMs = 0;
+
+        // ---- #1476 in-mission extras ----
+        ControllerRumble::Config g_RumbleConfig{};
+        ControllerRumble::Processor g_RumbleProcessor{};
+        // Slot whose motors are non-zero right now, or -1. Written by the
+        // frame thread; the watchdog timer clears it when it zeroes them.
+        std::atomic<int> g_RumbleLiveSlot{ -1 };
+        std::atomic<ULONGLONG> g_RumbleLastFrameMs{ 0 };
+        HANDLE g_RumbleWatchdog = nullptr;
+        bool g_RumbleWatchdogFailed = false;
+        uint16_t g_RumbleSentLeft = 0;
+        uint16_t g_RumbleSentRight = 0;
+        // Accessor rows shared with the HUD (scripts/patches.json).
+        uint32_t g_RumbleGetPlayer = 0;
+        uint32_t g_RumbleHealth = 0;
+        uint32_t g_RumbleMaxHealth = 0;
+        uint32_t g_RumbleGetAmmo = 0;
+        int g_RumbleRowsBound = 0;   // 0 untried, 1 bound, -1 refused
+        bool g_LoggedRumbleActive = false;
+
+        // Set by the mission run-state seam (game thread), consumed by the
+        // frame listener: the hint lines show once per mission start.
+        std::atomic<bool> g_MissionStartPending{ false };
+        // Same seam: a mission starting or ending drops the vibration
+        // baseline, so a load that never leaves the mission context cannot
+        // read the loaded craft's lower hull as a hit.
+        std::atomic<bool> g_RumbleResetPending{ false };
+        bool g_HintsManualOn = false;
+        bool g_HintsShowing = false;
+        ULONGLONG g_HintsAutoHideAtMs = 0;
+        ULONGLONG g_HintsCycleStartMs = 0;
+        ULONGLONG g_HintsLastShownMs = 0;
+        int g_HintsShownPage = -1;
+        // AutoSaveNotice keeps the pointer it is given, so the lines live in
+        // static storage. Both the notice painter and this file's rebuild
+        // run on the frame thread.
+        char g_HintLines[MissionController::kHintPageCount][MissionController::kHintLineMax + 10] = {};
+        std::string g_LastLayoutLogLine;
         bool g_SteamTextInputAttempted = false;
         bool g_LoggedMissionActive = false;
         int g_ActiveSlot = -1;
@@ -220,6 +281,20 @@ namespace BZROpenShim
             return true;
         }
 
+        // TryGetUserConfigString stops at 127 characters; a ControllerButtons
+        // list naming every button is longer than that.
+        bool TryReadConfigLongString(const char* section, const char* key, std::string& out)
+        {
+            const auto path = GetUserConfigPath();
+            if (path.empty())
+                return false;
+            char buf[512] = {};
+            GetPrivateProfileStringA(section, key, "", buf, static_cast<DWORD>(sizeof(buf)),
+                                     path.string().c_str());
+            out.assign(buf);
+            return !out.empty();
+        }
+
         void RefreshConfig()
         {
             UiController::Config next{};
@@ -268,7 +343,59 @@ namespace BZROpenShim
                 if (TryGetUserConfigBool("General", "ControllerMission", enabled))
                     mission.enabled = enabled;
             }
+
+            // #1476: layout preset, per-button overrides, look tuning, hints
+            // and vibration. All of it needs Controller Mission, so with that
+            // off nothing more is read and every value stays at its default.
+            MissionController::Layout layout = MissionController::Layout::Default;
+            MissionController::OverrideResult overrideResult{};
+            int vibration = 0;
+            if (mission.enabled)
+            {
+                std::string layoutText;
+                if (TryGetUserConfigString("General", "ControllerLayout", layoutText))
+                    layout = MissionController::ParseLayout(layoutText);
+                mission.map = MissionController::MakeLayoutMap(layout);
+                std::string overrides;
+                if (TryReadConfigLongString("General", "ControllerButtons", overrides))
+                    overrideResult = MissionController::ApplyButtonOverrides(mission.map, overrides);
+
+                int lookPct = 100;
+                if (TryReadConfigInt("General", "ControllerLookSensitivity", lookPct))
+                    mission.lookSensitivity = MissionController::LookSensitivityFromPercent(lookPct);
+                TryGetUserConfigBool("General", "ControllerInvertLook", mission.invertLook);
+                TryGetUserConfigBool("General", "ControllerMissionHints", mission.hintsEnabled);
+                TryReadConfigInt("General", "ControllerVibration", vibration);
+            }
+
+            const bool mapChanged =
+                std::memcmp(&mission.map, &g_MissionConfig.map, sizeof(mission.map)) != 0;
             g_MissionConfig = mission;
+            g_RumbleConfig.strengthPercent = ControllerRumble::ClampStrengthPercent(vibration);
+            if (mission.enabled && (mapChanged || g_HintLines[0][0] == '\0'))
+            {
+                for (int page = 0; page < MissionController::kHintPageCount; ++page)
+                    MissionController::BuildHintLine(mission.map, page, g_HintLines[page],
+                                                     sizeof(g_HintLines[page]));
+            }
+
+            // Refreshed twice a second: log the settings only when they change.
+            if (mission.enabled)
+            {
+                char line[256] = {};
+                std::snprintf(line, sizeof(line),
+                              "[UiController] mission layout=%d overrides=%d rejected=%d look=%d%% "
+                              "invert=%d hints=%d vibration=%d",
+                              static_cast<int>(layout), overrideResult.applied, overrideResult.rejected,
+                              static_cast<int>(mission.lookSensitivity * 100.0f + 0.5f),
+                              mission.invertLook ? 1 : 0, mission.hintsEnabled ? 1 : 0,
+                              g_RumbleConfig.strengthPercent);
+                if (g_LastLayoutLogLine != line)
+                {
+                    g_LastLayoutLogLine = line;
+                    LogShimA(overrideResult.rejected ? LogLevel::Warn : LogLevel::Info, kComponent, "%s", line);
+                }
+            }
         }
 
         void EnsureXInputLoaded()
@@ -292,7 +419,13 @@ namespace BZROpenShim
                 {
                     g_XInputModule = mod;
                     g_XInputGetState = fn;
-                    LogShimA(LogLevel::Info, kComponent, "[UiController] loaded XInput from %s", dll);
+                    // Optional: every XInput since 9.1.0 exports it, but a
+                    // wrapper may not. Without it vibration simply stays off.
+                    const auto setState =
+                        reinterpret_cast<FnXInputSetState>(GetProcAddress(mod, "XInputSetState"));
+                    g_XInputSetState.store(setState, std::memory_order_release);
+                    LogShimA(LogLevel::Info, kComponent, "[UiController] loaded XInput from %s%s", dll,
+                             setState ? "" : " (no XInputSetState: vibration unavailable)");
                     return;
                 }
                 FreeLibrary(mod);
@@ -757,6 +890,219 @@ namespace BZROpenShim
             DispatchMission(empty, nowMs);
         }
 
+        // ---- Controller vibration (#1476) ----
+        // XInput keeps a motor at the last speed it was given until told
+        // otherwise, so everything here is built around getting back to
+        // zero: SetRumble sends only changes, StopRumble runs on every exit
+        // from the mission context, and the watchdog below covers the one
+        // case the frame thread cannot - frames stopping mid-pulse.
+        void CALLBACK RumbleWatchdogProc(PVOID, BOOLEAN)
+        {
+            const int slot = g_RumbleLiveSlot.load(std::memory_order_acquire);
+            if (slot < 0)
+                return;
+            const ULONGLONG last = g_RumbleLastFrameMs.load(std::memory_order_acquire);
+            if (GetTickCount64() - last < 400)
+                return;
+            const FnXInputSetState setState = g_XInputSetState.load(std::memory_order_acquire);
+            if (!setState)
+                return;
+            // Claim the slot first, then send zero. A frame that resumes in
+            // between publishes the slot again around its own send, so every
+            // interleaving ends with the motors off or the slot still live
+            // (and so still covered by StopRumble and by the next watchdog
+            // tick). The frame thread sees -1 and treats its sent state as
+            // zero.
+            int expected = slot;
+            if (!g_RumbleLiveSlot.compare_exchange_strong(expected, -1, std::memory_order_acq_rel))
+                return;
+            XInputVibrationRaw off{};
+            setState(static_cast<DWORD>(slot), &off);
+        }
+
+        void EnsureRumbleWatchdog()
+        {
+            if (g_RumbleWatchdog || g_RumbleWatchdogFailed)
+                return;
+            if (!CreateTimerQueueTimer(&g_RumbleWatchdog, nullptr, RumbleWatchdogProc, nullptr,
+                                       250, 250, WT_EXECUTEDEFAULT))
+            {
+                g_RumbleWatchdog = nullptr;
+                g_RumbleWatchdogFailed = true;
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[UiController] vibration watchdog timer unavailable (error %lu); vibration stays off",
+                         GetLastError());
+            }
+        }
+
+        void StopRumble()
+        {
+            const int slot = g_RumbleLiveSlot.exchange(-1, std::memory_order_acq_rel);
+            g_RumbleSentLeft = 0;
+            g_RumbleSentRight = 0;
+            if (slot < 0)
+                return;
+            if (const FnXInputSetState setState = g_XInputSetState.load(std::memory_order_acquire))
+            {
+                XInputVibrationRaw off{};
+                setState(static_cast<DWORD>(slot), &off);
+            }
+        }
+
+        void SetRumble(const ControllerRumble::Motors& motors, ULONGLONG nowMs)
+        {
+            g_RumbleLastFrameMs.store(nowMs, std::memory_order_release);
+            const FnXInputSetState setState = g_XInputSetState.load(std::memory_order_acquire);
+            if (!setState || g_ActiveSlot < 0 || g_ActiveSlot >= 4)
+            {
+                StopRumble();
+                return;
+            }
+            if (motors.left == 0 && motors.right == 0)
+            {
+                StopRumble();
+                return;
+            }
+            // No pulse may start without the watchdog that ends it.
+            EnsureRumbleWatchdog();
+            if (!g_RumbleWatchdog)
+            {
+                StopRumble();
+                return;
+            }
+            // The watchdog (or a slot change) may have zeroed the motors.
+            const int live = g_RumbleLiveSlot.load(std::memory_order_acquire);
+            if (live != g_ActiveSlot)
+            {
+                if (live >= 0)
+                    StopRumble();
+                g_RumbleSentLeft = 0;
+                g_RumbleSentRight = 0;
+            }
+            // 256 steps per motor is finer than anyone can feel and keeps a
+            // fading pulse from sending a new packet for every 1/65535 step.
+            const uint16_t left = static_cast<uint16_t>(motors.left & 0xFF00u);
+            const uint16_t right = static_cast<uint16_t>(motors.right & 0xFF00u);
+            if (left == 0 && right == 0)
+            {
+                StopRumble();
+                return;
+            }
+            if (live == g_ActiveSlot && left == g_RumbleSentLeft && right == g_RumbleSentRight)
+                return;
+            // Publish the slot before the motors start, so the watchdog can
+            // always see a live pulse.
+            g_RumbleLiveSlot.store(g_ActiveSlot, std::memory_order_release);
+            XInputVibrationRaw vibration{ left, right };
+            if (setState(static_cast<DWORD>(g_ActiveSlot), &vibration) == ERROR_SUCCESS)
+            {
+                g_RumbleSentLeft = left;
+                g_RumbleSentRight = right;
+                // Again after the send: had the watchdog fired in between,
+                // it would have cleared the slot with the motors now running.
+                g_RumbleLiveSlot.store(g_ActiveSlot, std::memory_order_release);
+            }
+            else
+            {
+                StopRumble();
+            }
+        }
+
+        bool EnsureRumbleRowsBound()
+        {
+            if (g_RumbleRowsBound == 0)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "HudFadeGetPlayer", &g_RumbleGetPlayer },
+                    { "HudFadeHealth", &g_RumbleHealth },
+                    { "HudFadeMaxHealth", &g_RumbleMaxHealth },
+                    { "HudFadeGetAmmo", &g_RumbleGetAmmo },
+                };
+                bool ok = HookEngine::BindEngineRows("Controller vibration", rows);
+                if (ok)
+                {
+                    // The rows only bind on the verified build, which is
+                    // what the player-handle lookup asks for.
+                    ResolveLocalPlayerLookupForVerifiedGogBuild();
+                    ok = g_GameObjectGetHandleAddr != 0 && g_BzrFn_GetPlayerHandle != nullptr;
+                }
+                g_RumbleRowsBound = ok ? 1 : -1;
+                LogShimA(ok ? LogLevel::Info : LogLevel::Warn, kComponent,
+                         ok ? "[UiController] vibration: craft hull/ammo accessors bound"
+                            : "[UiController] vibration unavailable on this build: craft accessors not bound");
+            }
+            return g_RumbleRowsBound > 0;
+        }
+
+        // Read-only sample of the craft the local player controls, with the
+        // same identity round trip the HUD sampler uses: the controlled
+        // object's handle must be the local player's handle and must
+        // resolve back to the same object. Any fault reads as "no craft".
+        bool SamplePlayerCraftSeh(ControllerRumble::Sample& out) noexcept
+        {
+            using FnCurrent = void*(__cdecl*)();
+            using FnHandle = int(__thiscall*)(void*);
+            using FnHealth = float(__thiscall*)(void*);
+            using FnValue = uint32_t(__thiscall*)(void*);
+            __try
+            {
+                void* player = reinterpret_cast<FnCurrent>(g_RumbleGetPlayer)();
+                if (!player)
+                    return false;
+                const int handle = reinterpret_cast<FnHandle>(g_GameObjectGetHandleAddr)(player);
+                if (!handle || g_BzrFn_GetPlayerHandle() != handle || GameObjectFromHandleGog(handle) != player)
+                    return false;
+                out.handle = static_cast<uint32_t>(handle);
+                out.health = reinterpret_cast<FnHealth>(g_RumbleHealth)(player);
+                out.maxHealth = reinterpret_cast<FnHealth>(g_RumbleMaxHealth)(player);
+                out.ammo = reinterpret_cast<FnValue>(g_RumbleGetAmmo)(player);
+                out.valid = true;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void TickRumble(const UiController::GamepadSnapshot& pad,
+                        const MissionController::FrameOutput& mout,
+                        float dtSec, ULONGLONG nowMs)
+        {
+            if (g_RumbleConfig.strengthPercent <= 0 || !pad.connected ||
+                !g_XInputSetState.load(std::memory_order_acquire) || !EnsureRumbleRowsBound())
+            {
+                g_RumbleProcessor.Reset();
+                StopRumble();
+                return;
+            }
+            if (g_RumbleResetPending.exchange(false, std::memory_order_acq_rel))
+            {
+                g_RumbleProcessor.Reset();
+                StopRumble();
+            }
+            ControllerRumble::Sample sample{};
+            if (!SamplePlayerCraftSeh(sample))
+                sample = ControllerRumble::Sample{};
+            const bool fireInput = mout.mouseLeftHeld || mout.middleTap;
+            const ControllerRumble::Motors motors =
+                g_RumbleProcessor.Step(sample, fireInput, dtSec, g_RumbleConfig);
+            if ((motors.left || motors.right) && !g_LoggedRumbleActive)
+            {
+                g_LoggedRumbleActive = true;
+                LogShimA(LogLevel::Info, kComponent,
+                         "[UiController] vibration active (slot=%d strength=%d%%)",
+                         g_ActiveSlot, g_RumbleConfig.strengthPercent);
+            }
+            SetRumble(motors, nowMs);
+        }
+
+        void LeaveRumbleContext()
+        {
+            g_RumbleProcessor.Reset();
+            StopRumble();
+        }
+
         // ---- Steam on-screen keyboard for focused text fields ----
         // The shipped flat export takes the ISteamUtils* as its first
         // argument: SteamAPI_ISteamUtils_ShowGamepadTextInput(self, mode,
@@ -870,6 +1216,78 @@ namespace BZROpenShim
             }
         }
 
+        // ---- In-mission hint lines (#1476, [General] ControllerMissionHints) ----
+        // Same HUD notice as the menu legend, with the active button map on
+        // three alternating lines. Shown for kHintsAutoShowSeconds when a
+        // mission starts, and until toggled off after a hold of View.
+        void HideMissionHints()
+        {
+            if (!g_HintsShowing)
+                return;
+            g_HintsShowing = false;
+            g_HintsShownPage = -1;
+            AutoSaveNotice::Hide();
+        }
+
+        void TickMissionHints(const UiController::GamepadSnapshot& pad,
+                              const MissionController::FrameOutput& mout, ULONGLONG nowMs)
+        {
+            if (!g_MissionConfig.hintsEnabled)
+            {
+                // Off: nothing shows, and an old toggle is forgotten. A
+                // mission start nobody saw stays pending, so turning the
+                // option on mid-mission shows the lines once.
+                g_HintsManualOn = false;
+                g_HintsAutoHideAtMs = 0;
+                HideMissionHints();
+                return;
+            }
+            if (!pad.connected)
+            {
+                HideMissionHints();
+                return;
+            }
+            if (g_MissionStartPending.exchange(false, std::memory_order_acq_rel))
+            {
+                g_HintsAutoHideAtMs = nowMs +
+                    static_cast<ULONGLONG>(MissionController::kHintsAutoShowSeconds * 1000.0f);
+                g_HintsCycleStartMs = nowMs;
+            }
+            if (mout.hintsToggle)
+            {
+                // A hold while the mission-start lines are up hides them.
+                const bool showing = g_HintsManualOn || nowMs < g_HintsAutoHideAtMs;
+                g_HintsManualOn = !showing;
+                g_HintsAutoHideAtMs = 0;
+                g_HintsCycleStartMs = nowMs;
+            }
+
+            if (!g_HintsManualOn && nowMs >= g_HintsAutoHideAtMs)
+            {
+                HideMissionHints();
+                return;
+            }
+            const ULONGLONG pageMs = static_cast<ULONGLONG>(MissionController::kHintsPageSeconds * 1000.0f);
+            const int page = static_cast<int>(((nowMs - g_HintsCycleStartMs) / pageMs) %
+                                              MissionController::kHintPageCount);
+            // The notice lives ~3 s per Show: re-show well inside that, and
+            // at once when the page turns.
+            if (!g_HintsShowing || page != g_HintsShownPage || nowMs - g_HintsLastShownMs >= 1500)
+            {
+                AutoSaveNotice::Show(g_HintLines[page]);
+                g_HintsShowing = true;
+                g_HintsShownPage = page;
+                g_HintsLastShownMs = nowMs;
+            }
+        }
+
+        // Leaving the mission context (pause, shell, focus loss): take the
+        // lines down but keep the toggle, so they return with the mission.
+        void LeaveMissionHintsContext()
+        {
+            HideMissionHints();
+        }
+
         // Collects the current screen's interactive widgets (empty when no
         // screen is readable). Used by D-pad steps, Y text focus, and the
         // click-on-editbox Steam keyboard check.
@@ -928,6 +1346,8 @@ namespace BZROpenShim
                 g_Processor.Reset(rel);
                 DispatchReleases(hwnd, rel);
                 ReleaseMissionInputs(nowMs);
+                LeaveRumbleContext();
+                LeaveMissionHintsContext();
                 HideLegend();
                 g_UiContextWasActive = false;
                 g_MissionContextWasActive = false;
@@ -939,6 +1359,8 @@ namespace BZROpenShim
             if (!g_XInputGetState)
             {
                 ReleaseMissionInputs(nowMs);
+                LeaveRumbleContext();
+                LeaveMissionHintsContext();
                 g_UiContextWasActive = false;
                 g_MissionContextWasActive = false;
                 return;
@@ -963,7 +1385,7 @@ namespace BZROpenShim
                 // see a held button as fresh when UI context returns.
                 if (!g_MissionContextWasActive)
                 {
-                    g_MissionProcessor.SeedPrevButtons(pad.buttons);
+                    g_MissionProcessor.SeedPrev(pad);
                     // Nothing is held on entry (leaving the mission released
                     // it all), so the key table can change here.
                     if (g_MissionSentKeys == 0 && !g_TapPending)
@@ -984,11 +1406,16 @@ namespace BZROpenShim
                              "[UiController] in-mission controller active (slot=%d)", g_ActiveSlot);
                 }
                 DispatchMission(mout, nowMs);
+                TickRumble(pad, mout, dtSec, nowMs);
+                TickMissionHints(pad, mout, nowMs);
                 return;
             }
 
-            // In UI context any held mission keys/mouse must be released now.
+            // In UI context any held mission keys/mouse must be released now,
+            // and the motors and mission hint lines go with them.
             ReleaseMissionInputs(nowMs);
+            LeaveRumbleContext();
+            LeaveMissionHintsContext();
 
             RECT client{};
             if (!GetClientRect(hwnd, &client))
@@ -1040,7 +1467,7 @@ namespace BZROpenShim
             // edge detector seeded too so its taps cannot bounce back.
             if (!g_UiContextWasActive)
                 g_Processor.SeedPrevButtons(pad.buttons);
-            g_MissionProcessor.SeedPrevButtons(pad.buttons);
+            g_MissionProcessor.SeedPrev(pad);
             g_UiContextWasActive = true;
             g_MissionContextWasActive = false;
 
@@ -1277,8 +1704,16 @@ namespace BZROpenShim
     {
         if (g_Shutdown.exchange(true, std::memory_order_acq_rel))
             return;
-        // Never leave a synthesized key or mouse button held down.
+        // Never leave a synthesized key or mouse button held down, or a
+        // motor running. The watchdog goes first (waiting out a callback in
+        // flight) so nothing can call into XInput after it is freed below.
         ReleaseMissionInputs(GetTickCount64());
+        if (g_RumbleWatchdog)
+        {
+            DeleteTimerQueueTimer(nullptr, g_RumbleWatchdog, INVALID_HANDLE_VALUE);
+            g_RumbleWatchdog = nullptr;
+        }
+        StopRumble();
         if (g_ListenerInstalled)
         {
             const auto rootGet = Hooks::ResolveOgreProc<FnRootGet>("?getSingletonPtr@Root@Ogre@@SAPAV12@XZ");
@@ -1302,6 +1737,15 @@ namespace BZROpenShim
             FreeLibrary(g_XInputModule);
             g_XInputModule = nullptr;
             g_XInputGetState = nullptr;
+            g_XInputSetState.store(nullptr, std::memory_order_release);
         }
+    }
+
+    void UiControllerNotifyMissionRunStateChanged(bool started)
+    {
+        // Game thread. The frame listener shows the hint lines once for this
+        // start; a mission ending withdraws a start nobody saw.
+        g_MissionStartPending.store(started, std::memory_order_release);
+        g_RumbleResetPending.store(true, std::memory_order_release);
     }
 }

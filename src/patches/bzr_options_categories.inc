@@ -122,7 +122,9 @@ static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
     "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 static const char* const kShimCategoryController[] = {
-    "Controller Mission", "Controller Cursor Speed", "Controller Deadzone", "Controller D-pad Focus" };
+    "Controller Mission", "Controller Cursor Speed", "Controller Deadzone", "Controller D-pad Focus",
+    "Controller Layout", "Controller Look Sensitivity", "Controller Invert Look",
+    "Controller Vibration", "Controller Hints" };
 
 struct ShimSettingsCategory
 {
