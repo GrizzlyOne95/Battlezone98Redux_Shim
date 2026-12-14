@@ -44,6 +44,46 @@ namespace BZROpenShim::HudPalette
         s.radarBackgroundOpacity = contrast ? 75 : -1;
         return s;
     }
+    // Colour-vision presets ([Display] HudColorVision, issue #1474). Each one
+    // fills the three contact roles and the six health roles with colours
+    // from the options list that stay apart for that type of colour vision.
+    // The other roles keep the base palette. Apply it after Preset() and
+    // before the per-role keys, so a player's own colour pick always wins.
+    // Allied teams and teamless powerups are never recoloured (ContactRole),
+    // so the picks also stay clear of the native ally blue and powerup
+    // yellow. Docs/HUD_PALETTE.md has the reasoning and measured distances.
+    enum class Vision { Off, Deuteranopia, Protanopia, Tritanopia };
+    inline Vision ParseVision(std::string_view name)
+    {
+        if (HudColors::Equals(name, "Deuteranopia")) return Vision::Deuteranopia;
+        if (HudColors::Equals(name, "Protanopia")) return Vision::Protanopia;
+        if (HudColors::Equals(name, "Tritanopia")) return Vision::Tritanopia;
+        return Vision::Off; // Off, absent and unknown text change nothing
+    }
+    inline void ApplyVision(Settings& s, Vision vision)
+    {
+        constexpr uint32_t white = 0xFFFFFFFFu, blue = 0xFF4080FFu, green = 0xFF40FF40u,
+                           amber = 0xFFFFC040u, red = 0xFFFF4040u, yellow = 0xFFFFFF40u;
+        uint32_t friendly = 0, enemy = 0, high = 0, medium = 0;
+        switch (vision)
+        {
+        // Red-green types see a blue-to-yellow axis plus brightness: blue is
+        // yours and healthy, yellow is damaged, red is critical.
+        case Vision::Deuteranopia: friendly = blue; enemy = red; high = blue; medium = yellow; break;
+        // Red looks dim to a protanope, so enemy blips take the brighter amber.
+        case Vision::Protanopia: friendly = blue; enemy = amber; high = blue; medium = yellow; break;
+        // Blue-yellow type: red against green still reads, yellow washes out
+        // towards white, so the damaged step is amber.
+        case Vision::Tritanopia: friendly = green; enemy = red; high = green; medium = amber; break;
+        default: return;
+        }
+        s[Role::RadarFriendly] = friendly;
+        s[Role::RadarEnemy] = enemy;
+        s[Role::RadarNeutral] = white;
+        s[Role::HullHigh] = s[Role::UnitHigh] = high;
+        s[Role::HullMedium] = s[Role::UnitMedium] = medium;
+        s[Role::HullLow] = s[Role::UnitLow] = red;
+    }
     inline Role HealthRole(float ratio, bool unit)
     {
         const auto offset = ratio < .25f ? 2u : ratio < .5f ? 1u : 0u;

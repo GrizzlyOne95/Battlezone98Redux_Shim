@@ -163,6 +163,7 @@ static const char* const kShimMeterColors[] = { "Default", "White", "Blue", "Gre
 static const char* const kShimPaletteColors[] = { "Default", "White", "Blue", "Green", "Cyan", "Amber", "Magenta", "Red", "Yellow" };
 static const char* const kShimPalettePresets[] = { "Stock", "Classic", "HighContrast" };
 static const char* const kShimPalettePresetLabels[] = { "Stock", "Classic", "High Contrast" };
+static const char* const kShimColorVisionValues[] = { "Off", "Deuteranopia", "Protanopia", "Tritanopia" };
 static const char* const kShimBackgroundOpacity[] = { "Default", "0", "25", "50", "75", "100" };
 static const char* const kShimReticleSizes[] = { "75", "100", "150" };
 static const char* const kShimReticleSizeLabels[] = { "Small", "Normal", "Large" };
@@ -364,6 +365,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimPalettePresets, kShimPalettePresetLabels, 3, 0, ShimSettingApplyGroup::HudPalette,
       "Base colors for Default rows. Classic: green/amber/red health, blue ammo. High Contrast: "
       "cyan/amber/magenta health, white ammo, darker radar. Explicit colors stay independent." },
+    { "Color Vision", "Display", "HudColorVision", nullptr, 0,
+      kShimColorVisionValues, kShimColorVisionValues, 4, 0, ShimSettingApplyGroup::HudPalette,
+      "Recolors friendly, enemy and neutral blips and the health bars so they stay apart for that type "
+      "of color vision. Deuteranopia and Protanopia use blue, yellow and red or amber; Tritanopia uses "
+      "green, amber and red. Rows you set yourself keep your color." },
     { "Radar Backdrop", "Display", "RadarBackgroundOpacity", nullptr, 0,
       kShimBackgroundOpacity, kShimBackgroundOpacity, 6, 0, ShimSettingApplyGroup::HudPalette,
       "Radar backdrop opacity (percent). Default follows the base palette. Terrain lines and contacts remain visible independently." },
@@ -1541,7 +1547,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
     { "ReactiveReticle", "0" }, { "ReticleWeaponRange", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "OfflineDisplayMessage", "0" }, { "FpsOverlay", "0" },
-    { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" },
+    { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" }, { "HudColorVision", "Off" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },
     { "RadarNeutralColor", "Default" }, { "HullHighColor", "Default" },
