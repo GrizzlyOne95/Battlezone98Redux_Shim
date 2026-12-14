@@ -90,6 +90,10 @@ namespace BZROpenShim
             unsigned lastParamsGeneration = 0;
             float lastCamSim[3] = { 0.0f, 0.0f, 0.0f };
             bool hasLastParams = false;
+            // steady_clock seconds of the last params upload; the drift terms
+            // are wall-clock based, so a stationary camera must still refresh
+            // them periodically or the fog freezes and then teleports (#1437).
+            double lastUploadTime = 0.0;
             bool bound = false;
         };
 
@@ -701,12 +705,19 @@ namespace BZROpenShim
             Unbind();
             return;
         }
+        const double now = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        // "Same params" must also be recent: UploadParams' drift is derived
+        // from wall-clock time, so skipping updates while the camera is still
+        // froze the drift and snapped it forward on the next camera move.
+        // 20 Hz refresh bounds the drift step to ~0.001 noise units (#1437).
         const bool sameParams =
             g_Gpu.bound && g_Gpu.hasLastParams &&
             g_Gpu.lastParamsGeneration == view.bankGeneration &&
             std::fabs(camSim[0] - g_Gpu.lastCamSim[0]) < 1e-4f &&
             std::fabs(camSim[1] - g_Gpu.lastCamSim[1]) < 1e-4f &&
-            std::fabs(camSim[2] - g_Gpu.lastCamSim[2]) < 1e-4f;
+            std::fabs(camSim[2] - g_Gpu.lastCamSim[2]) < 1e-4f &&
+            now - g_Gpu.lastUploadTime < 0.05;
         if (!sameParams)
         {
             if (!UploadParams(view, camSim))
@@ -719,6 +730,7 @@ namespace BZROpenShim
             g_Gpu.lastCamSim[1] = camSim[1];
             g_Gpu.lastCamSim[2] = camSim[2];
             g_Gpu.hasLastParams = true;
+            g_Gpu.lastUploadTime = now;
         }
 
         ID3D11ShaderResourceView* views[2] = { g_Gpu.paramsSrv, g_Gpu.bankSrv };
