@@ -2036,6 +2036,12 @@ HdrHeatHaze = 0
 ; off-screen or behind the camera, and scales to zero on airless worlds.
 ; Visual only. Accepted: 0/1. Default: OFF. Applies live.
 VolumetricFog = 0
+; Smooth eye adaptation (auto-exposure) from log-average HDR luminance
+; (needs HdrPipeline). Visual only. Accepted: 0/1. Default: OFF. Applies live.
+HdrAutoExposure = 0
+; Half-resolution Screen-Space Reflections for Europa ice, Titan flats, and
+; glossy metallic hulls (needs HdrPipeline). Visual only. Accepted: 0/1. Default: OFF. Applies live.
+ScreenSpaceReflections = 0
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
