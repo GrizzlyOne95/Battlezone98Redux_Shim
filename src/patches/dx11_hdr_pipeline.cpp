@@ -27,6 +27,7 @@
 // OpenGL are completely untouched. Fails closed on any error.
 #include "dx11_hdr_pipeline.h"
 #include "dx11_volumetric_fog.h"
+#include "dx11_ssr.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -68,7 +69,9 @@ namespace BZROpenShim
         constexpr char kIniExposureKey[] = "HdrExposure";
         constexpr char kIniSunKey[] = "HdrSun";
         constexpr char kIniShaftsKey[] = "HdrLightShafts";
+        constexpr char kIniAutoExposureKey[] = "HdrAutoExposure";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
+        constexpr char kEnvAutoExposureSwitch[] = "OPENSHIM_DX11_AUTO_EXPOSURE";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
@@ -99,6 +102,8 @@ Texture2D<float4> inputTex : register(t0);
 Texture2D<float4> bloomTex : register(t1);
 Texture3D<float4> volFroxelTex : register(t2);
 Texture2D<float> volDepthTex : register(t3);
+Texture2D<float4> ssrTex : register(t4);
+Texture2D<float> exposureTex : register(t5);
 SamplerState linearClamp : register(s0);
 
 cbuffer HdrParams : register(b0)
@@ -108,6 +113,7 @@ cbuffer HdrParams : register(b0)
     float4 sunParams;       // sun uv.xy, radius (screen heights), boost (0 = off)
     float4 volProjParams;   // P22, P23, P32, clearDepth
     float4 volFroxelParams; // nearZ, invNearZ, invLogRatio, intensity (0 = off)
+    float4 extraParams;     // x = ssrStrength, y = autoExposure (0/1), z = dtSec, w = resetExposure
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -277,12 +283,50 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
     return float4(hdr, 1.0);
 }
 
-// Final composite: linear HDR scene + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
+// 1x1 eye-adaptation pass: 16x9 center-weighted geometric mean log-luminance
+// from the resolved FP16 HDR scene, smoothed against previous 1x1 exposure.
+float PSAdaptExposure(VSOut i) : SV_Target
+{
+    float logSum = 0.0;
+    float wSum = 0.0;
+    [loop]
+    for (int y = 0; y < 9; ++y)
+    {
+        float v = (float(y) + 0.5) / 9.0;
+        float dy = v - 0.5;
+        [loop]
+        for (int x = 0; x < 16; ++x)
+        {
+            float u = (float(x) + 0.5) / 16.0;
+            float dx = u - 0.5;
+            float w = exp(-(dx * dx + dy * dy) * 3.5);
+            float3 c = max(inputTex.SampleLevel(linearClamp, float2(u, v), 0).rgb, 0.0);
+            float luma = clamp(dot(c, kLuma), 0.015, 16.0);
+            logSum += log(luma) * w;
+            wSum += w;
+        }
+    }
+    float avgLuma = exp(logSum / max(wSum, 1.0e-4));
+    float targetExp = clamp(0.18 / max(avgLuma, 0.04), 0.65, 1.75);
+    if (extraParams.w > 0.5)
+        return targetExp;
+    float prevExp = clamp(bloomTex.Load(int3(0, 0, 0)).r, 0.5, 2.5);
+    float tau = (targetExp < prevExp) ? 0.65 : 1.50;
+    float alpha = 1.0 - exp(-clamp(extraParams.z, 0.001, 0.25) / tau);
+    return lerp(prevExp, targetExp, alpha);
+}
+
+// Final composite: linear HDR scene + SSR + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
 float4 PSTonemapComposite(VSOut i) : SV_Target
 {
     float4 scene = inputTex.SampleLevel(linearClamp, i.uv, 0);
     float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
     float3 hdr = max(scene.rgb, 0.0);
+    if (extraParams.x > 0.0 && volFroxelParams.w >= 0.0)
+    {
+        float4 ssr = ssrTex.SampleLevel(linearClamp, i.uv, 0);
+        hdr += max(ssr.rgb, 0.0) * (saturate(ssr.a) * extraParams.x);
+    }
     if (abs(volFroxelParams.w) > 0.0)
     {
         float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
@@ -317,7 +361,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     }
     if (volFroxelParams.w >= 0.0)
         hdr += max(bloom, 0.0) * bloomParams.z;
-    hdr *= bloomParams.w;
+    float expScale = bloomParams.w;
+    if (extraParams.y > 0.5 && volFroxelParams.w >= 0.0)
+        expScale *= clamp(exposureTex.Load(int3(0, 0, 0)), 0.5, 2.5);
+    hdr *= expScale;
 
     float3 mapped = AcesFilmic(hdr);
     // Gentle shadow toe so dark Moon/space shadows retain detail rather than crushing.
@@ -338,8 +385,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             float sunParams[4];
             float volProjParams[4];
             float volFroxelParams[4];
+            float extraParams[4];
         };
-        static_assert(sizeof(HdrConstants) == 80, "constant buffer layout");
+        static_assert(sizeof(HdrConstants) == 96, "constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -387,7 +435,13 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
-            ComPtr<ID3D11PixelShader> psLightShafts;
+            ComPtr<ID3D11PixelShader> psLightShafts, psAdaptExposure;
+            ComPtr<ID3D11Texture2D> exposureTex[2];
+            ComPtr<ID3D11RenderTargetView> exposureRtv[2];
+            ComPtr<ID3D11ShaderResourceView> exposureSrv[2];
+            uint32_t exposureIdx = 0;
+            bool exposureValid = false;
+            ULONGLONG lastAdaptTickMs = 0;
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -433,6 +487,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 rasterizer.Reset();
                 constants.Reset();
                 linearClamp.Reset();
+                psAdaptExposure.Reset();
+                for (int i = 0; i < 2; ++i)
+                {
+                    exposureRtv[i].Reset(); exposureSrv[i].Reset(); exposureTex[i].Reset();
+                }
+                exposureValid = false;
                 psTonemap.Reset();
                 psLightShafts.Reset();
                 psUpsample.Reset();
@@ -452,6 +512,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float g_Exposure = kDefaultExposure;
         bool g_SunEnabled = false;
         bool g_ShaftsEnabled = false;
+        bool g_AutoExposureEnabled = false;
         // The sun's uv in g_SunParams[0..1] is valid for this frame.
         bool g_SunOnScreen = false;
         // Set before the sky seed each frame; zero (off) for every other draw.
@@ -635,7 +696,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                  CreatePS("PSDownsample", g_Runtime.psDownsample) &&
                  CreatePS("PSUpsample", g_Runtime.psUpsample) &&
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap) &&
-                 CreatePS("PSLightShafts", g_Runtime.psLightShafts);
+                 CreatePS("PSLightShafts", g_Runtime.psLightShafts) &&
+                 CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure);
 
             if (ok)
             {
@@ -706,6 +768,17 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv)) &&
                      SUCCEEDED(device->CreateTexture2D(&flag, &initVol, &g_Runtime.flagVolFogTexture)) &&
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagVolFogTexture.Get(), nullptr, &g_Runtime.flagVolFogSrv));
+                D3D11_TEXTURE2D_DESC expDesc{};
+                expDesc.Width = 1; expDesc.Height = 1; expDesc.MipLevels = 1; expDesc.ArraySize = 1;
+                expDesc.Format = DXGI_FORMAT_R32_FLOAT; expDesc.SampleDesc.Count = 1;
+                expDesc.Usage = D3D11_USAGE_DEFAULT;
+                expDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+                for (int i = 0; i < 2 && ok; ++i)
+                {
+                    ok = SUCCEEDED(device->CreateTexture2D(&expDesc, nullptr, &g_Runtime.exposureTex[i])) &&
+                         SUCCEEDED(device->CreateRenderTargetView(g_Runtime.exposureTex[i].Get(), nullptr, &g_Runtime.exposureRtv[i])) &&
+                         SUCCEEDED(device->CreateShaderResourceView(g_Runtime.exposureTex[i].Get(), nullptr, &g_Runtime.exposureSrv[i]));
+                }
             }
             if (!ok)
             {
@@ -838,7 +911,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->GSGetShader(&gs, gsInst, &gsInstCount);
                 ctx->HSGetShader(&hs, hsInst, &hsInstCount);
                 ctx->DSGetShader(&ds, dsInst, &dsInstCount);
-                ctx->PSGetShaderResources(0, 4, psSrvs);
+                ctx->PSGetShaderResources(0, 6, psSrvs);
                 ctx->PSGetSamplers(0, 1, &psSam);
                 ctx->PSGetConstantBuffers(0, 1, &psCb);
                 ctx->RSGetState(&rs);
@@ -850,14 +923,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             }
             ~DrawStateGuard()
             {
-                ID3D11ShaderResourceView* nullSrvs[4] = {};
-                ctx->PSSetShaderResources(0, 4, nullSrvs);
+                ID3D11ShaderResourceView* nullSrvs[6] = {};
+                ctx->PSSetShaderResources(0, 6, nullSrvs);
                 ctx->VSSetShader(vs, vsInst, vsInstCount);
                 ctx->PSSetShader(ps, psInst, psInstCount);
                 ctx->GSSetShader(gs, gsInst, gsInstCount);
                 ctx->HSSetShader(hs, hsInst, hsInstCount);
                 ctx->DSSetShader(ds, dsInst, dsInstCount);
-                ctx->PSSetShaderResources(0, 4, psSrvs);
+                ctx->PSSetShaderResources(0, 6, psSrvs);
                 ctx->PSSetSamplers(0, 1, &psSam);
                 ctx->PSSetConstantBuffers(0, 1, &psCb);
                 ctx->RSSetState(rs);
@@ -900,7 +973,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             UINT gsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT hsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT dsInstCount = D3D11_SHADER_MAX_INTERFACES;
-            ID3D11ShaderResourceView* psSrvs[4] = {};
+            ID3D11ShaderResourceView* psSrvs[6] = {};
             ID3D11SamplerState* psSam = nullptr;
             ID3D11Buffer* psCb = nullptr;
             ID3D11RasterizerState* rs = nullptr;
@@ -919,10 +992,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                             ID3D11RenderTargetView* target, UINT vpW, UINT vpH,
                             ID3D11ShaderResourceView* srv0, ID3D11ShaderResourceView* srv1,
                             UINT srcW, UINT srcH, bool additive,
-                            const VolumetricFogCompositeBinding* vol = nullptr)
+                            const VolumetricFogCompositeBinding* vol = nullptr,
+                            const SsrCompositeBinding* ssr = nullptr,
+                            ID3D11ShaderResourceView* exposureSrv = nullptr,
+                            float dtSec = 0.016f,
+                            bool resetExposure = false)
         {
-            ID3D11ShaderResourceView* nullSrvs[4] = {};
-            ctx->PSSetShaderResources(0, 4, nullSrvs);
+            ID3D11ShaderResourceView* nullSrvs[6] = {};
+            ctx->PSSetShaderResources(0, 6, nullSrvs);
             ctx->OMSetRenderTargets(1, &target, nullptr);
 
             D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(vpW), static_cast<float>(vpH), 0.0f, 1.0f };
@@ -947,15 +1024,21 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 std::memcpy(cb.volProjParams, vol->projParams, sizeof(cb.volProjParams));
                 std::memcpy(cb.volFroxelParams, vol->froxelParams, sizeof(cb.volFroxelParams));
             }
+            cb.extraParams[0] = (ssr && ssr->ssrSrv) ? ssr->strength : 0.0f;
+            cb.extraParams[1] = exposureSrv ? 1.0f : 0.0f;
+            cb.extraParams[2] = dtSec;
+            cb.extraParams[3] = resetExposure ? 1.0f : 0.0f;
             ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
             ID3D11Buffer* cbuf = g_Runtime.constants.Get();
             ID3D11SamplerState* sam = g_Runtime.linearClamp.Get();
-            ID3D11ShaderResourceView* srvs[4] = {
+            ID3D11ShaderResourceView* srvs[6] = {
                 srv0,
                 srv1,
                 vol ? vol->froxelSrv : nullptr,
                 vol ? vol->depthSrv : nullptr,
+                ssr ? ssr->ssrSrv : nullptr,
+                exposureSrv,
             };
             ctx->IASetInputLayout(nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -968,7 +1051,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ctx->DSSetShader(nullptr, nullptr, 0);
             ctx->PSSetConstantBuffers(0, 1, &cbuf);
             ctx->PSSetSamplers(0, 1, &sam);
-            ctx->PSSetShaderResources(0, 4, srvs);
+            ctx->PSSetShaderResources(0, 6, srvs);
             ctx->Draw(3, 0);
         }
 
@@ -1113,8 +1196,33 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             const bool volActive = Dx11VolumetricFogRender(
                 ctx, g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, volBinding);
 
+            SsrCompositeBinding ssrBinding{};
+            const bool ssrActive = Dx11SsrRender(
+                ctx, g_Runtime.hdrSrv.Get(), g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, ssrBinding);
+
             {
                 DrawStateGuard guard(ctx);
+
+                // Optional: 1x1 eye-adaptation pass from resolved HDR scene.
+                ID3D11ShaderResourceView* activeExposureSrv = nullptr;
+                if (g_AutoExposureEnabled && g_Runtime.psAdaptExposure && g_Runtime.exposureRtv[0])
+                {
+                    const ULONGLONG nowMs = GetTickCount64();
+                    float dtSec = 0.016f;
+                    if (g_Runtime.lastAdaptTickMs > 0 && nowMs >= g_Runtime.lastAdaptTickMs)
+                        dtSec = (std::clamp)(static_cast<float>(nowMs - g_Runtime.lastAdaptTickMs) * 0.001f, 0.001f, 0.25f);
+                    g_Runtime.lastAdaptTickMs = nowMs;
+                    const uint32_t prevE = g_Runtime.exposureIdx;
+                    const uint32_t currE = 1u - prevE;
+                    DrawFullscreen(ctx, g_Runtime.psAdaptExposure.Get(), g_Runtime.exposureRtv[currE].Get(),
+                        1, 1, g_Runtime.hdrSrv.Get(), g_Runtime.exposureSrv[prevE].Get(),
+                        g_Runtime.width, g_Runtime.height, false,
+                        nullptr, nullptr, nullptr, dtSec, !g_Runtime.exposureValid);
+                    g_Runtime.exposureIdx = currE;
+                    g_Runtime.exposureValid = true;
+                    activeExposureSrv = g_Runtime.exposureSrv[currE].Get();
+                }
+
                 // 1. Karis-averaged bright-pass downsample into bloom[0].
                 DrawFullscreen(ctx, g_Runtime.psPrefilter.Get(), g_Runtime.bloom[0].rtv.Get(),
                     g_Runtime.bloom[0].width, g_Runtime.bloom[0].height,
@@ -1151,12 +1259,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                         g_Runtime.bloom[m].width, g_Runtime.bloom[m].height, true);
                 }
 
-                // 4. Unified ACES tonemap + volumetric fog + bloom composite + sRGB encode + IGN dither into origRtv.
+                // 4. Unified ACES tonemap + SSR + volumetric fog + bloom + auto-exposure into origRtv.
                 DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
                     g_Runtime.width, g_Runtime.height, false,
-                    volActive ? &volBinding : nullptr);
+                    volActive ? &volBinding : nullptr,
+                    ssrActive ? &ssrBinding : nullptr,
+                    activeExposureSrv);
             }
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
@@ -1230,11 +1340,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
-        void ReadHdrSun(bool& outSun, bool& outShafts)
+        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outAutoExposure)
         {
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
+            outAutoExposure = DiagnosticSwitch::Requested(kEnvAutoExposureSwitch, kIniSection, kIniAutoExposureKey);
         }
 
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
@@ -1266,21 +1377,22 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false;
-        ReadHdrSun(sun, shafts);
+        bool sun = false, shafts = false, autoExp = false;
+        ReadHdrSun(sun, shafts, autoExp);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
+            g_AutoExposureEnabled = autoExp;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d); waits for DX11 Enhanced",
-                bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d); waits for DX11 Enhanced",
+                bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
         }
     }
 
@@ -1290,19 +1402,22 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false;
-        ReadHdrSun(sun, shafts);
+        bool sun = false, shafts = false, autoExp = false;
+        ReadHdrSun(sun, shafts, autoExp);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
+            g_AutoExposureEnabled = autoExp;
+            if (!autoExp)
+                g_Runtime.exposureValid = false;
         }
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
-            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d)",
-            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d)",
+            requested ? "on" : "off", bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
