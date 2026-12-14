@@ -6,6 +6,7 @@
 
 #include "winmm_proxy.h"
 #include "shim_log.h"
+#include "iat_patch.h"
 #include <cfgmgr32.h>
 #include <cstdio>
 
@@ -126,6 +127,11 @@ void FreeRealWinmm()
 // 0xC0000374 (crash dump 2026-11-22: slot [cdlMax] zeroed, next header zero;
 // Windows 11 26100 dinput.dll, DIHid_CheckHidList+0xe2..+0x113).
 //
+// The overrun itself is made harmless by the dinput allocation padding below
+// (issue #1462: a 44-step stress run still hit it with this cache on and no
+// device change, through the uncached joyGetPosEx / joyGetNumDevs). The cache
+// stays because it saves a rebuild on every menu return.
+//
 // The first rebuild in a process is safe (the list is still empty), so
 // answering repeat calls from a cache keeps dinput from rebuilding again on
 // each menu return. This narrows the overrun to the first menu return after a
@@ -218,6 +224,101 @@ namespace
         BZROpenShim::LogShimA(g_joyNotifyRegistered ? BZROpenShim::LogLevel::Info : BZROpenShim::LogLevel::Warn, "winmm",
             "joyGetDevCapsA cache %s (CM_Register_Notification cr=%lu)", g_joyNotifyRegistered ? "on" : "off", static_cast<unsigned long>(cr));
         return TRUE;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// dinput.dll allocation padding (makes the HID list overrun harmless)
+// ---------------------------------------------------------------------------
+// dinput grows its HID list (g_phdl: 0xC-byte header, then 0x48-byte slots)
+// with ReallocCbPpv, which calls LocalAlloc(LMEM_ZEROINIT) and
+// LocalReAlloc(LMEM_MOVEABLE | LMEM_ZEROINIT). The DIHid_CheckHidList bug
+// touches exactly one slot past the end: it tests slot[cdl] and, when that
+// reads non-zero, copies it down and zeroes it. With every dinput allocation
+// given kDinputAllocSlack zeroed bytes at the end, that slot is our padding:
+// it reads zero, so nothing is copied or cleared, and no heap header is hit.
+// Crash dump 2026-12-13 (#1462): two live slots, the slot past them and the
+// next LFH UserBlocks header zeroed, then a 32-byte Ogre allocation faulted in
+// RtlpLfhFindClearBitAndSet.
+//
+// The patch goes on dinput.dll's import table, so it does not depend on the
+// Windows build's internal offsets. It is installed before the first joy*
+// call is forwarded, which is what makes the system winmm load dinput; the
+// reference taken here keeps that same module loaded. dinput only frees with
+// LocalFree and never asks LocalSize, so the larger blocks are invisible to it.
+namespace
+{
+    constexpr SIZE_T kDinputAllocSlack = 0x50; // one 0x48 slot, rounded up
+
+    using LocalAllocFn = HLOCAL(WINAPI*)(UINT, SIZE_T);
+    using LocalReAllocFn = HLOCAL(WINAPI*)(HLOCAL, SIZE_T, UINT);
+    void* g_realLocalAlloc = nullptr;
+    void* g_realLocalReAlloc = nullptr;
+    INIT_ONCE g_dinputPadOnce = INIT_ONCE_STATIC_INIT;
+
+    SIZE_T PaddedDinputSize(SIZE_T bytes)
+    {
+        // Size 0 keeps its meaning (a discarded moveable handle).
+        if (bytes == 0 || bytes > static_cast<SIZE_T>(-1) - kDinputAllocSlack)
+            return bytes;
+        return bytes + kDinputAllocSlack;
+    }
+
+    HLOCAL WINAPI DinputLocalAlloc(UINT flags, SIZE_T bytes)
+    {
+        return reinterpret_cast<LocalAllocFn>(g_realLocalAlloc)(flags | LMEM_ZEROINIT, PaddedDinputSize(bytes));
+    }
+
+    HLOCAL WINAPI DinputLocalReAlloc(HLOCAL mem, SIZE_T bytes, UINT flags)
+    {
+        // LMEM_MODIFY changes flags only; the size argument is ignored.
+        if (flags & LMEM_MODIFY)
+            return reinterpret_cast<LocalReAllocFn>(g_realLocalReAlloc)(mem, bytes, flags);
+        return reinterpret_cast<LocalReAllocFn>(g_realLocalReAlloc)(mem, PaddedDinputSize(bytes), flags | LMEM_ZEROINIT);
+    }
+
+    BOOL CALLBACK InstallDinputPadding(PINIT_ONCE, PVOID, PVOID*)
+    {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll && GetProcAddress(ntdll, "wine_get_version"))
+        {
+            BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "winmm", "dinput HID list padding off: Wine");
+            return TRUE;
+        }
+
+        // Held for the life of the process so the patched module is the one
+        // the system winmm gets when it loads dinput.dll by name.
+        HMODULE dinput = LoadLibraryExW(L"dinput.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!dinput)
+        {
+            BZROpenShim::LogShimA(BZROpenShim::LogLevel::Warn, "winmm", "dinput HID list padding off: dinput.dll not loaded (err=%lu)", GetLastError());
+            return TRUE;
+        }
+
+        // PatchImport stores the original into g_real* before it writes the
+        // slot, so a dinput call on another thread never sees a null target.
+        // Each hook stands alone; "on" needs both, since the list is created
+        // by LocalAlloc and grown by LocalReAlloc.
+        using BZROpenShim::IatPatch::Result;
+        const Result allocResult = BZROpenShim::IatPatch::PatchImportFromAnyDll(
+            dinput, "LocalAlloc", reinterpret_cast<void*>(&DinputLocalAlloc), &g_realLocalAlloc);
+        const Result reAllocResult = BZROpenShim::IatPatch::PatchImportFromAnyDll(
+            dinput, "LocalReAlloc", reinterpret_cast<void*>(&DinputLocalReAlloc), &g_realLocalReAlloc);
+
+        const bool on = allocResult == Result::Patched && reAllocResult == Result::Patched;
+        auto describe = [](Result r) {
+            return r == Result::Patched ? "patched" : r == Result::NotFound ? "not imported" : "faulted";
+        };
+        BZROpenShim::LogShimA(on ? BZROpenShim::LogLevel::Info : BZROpenShim::LogLevel::Warn, "winmm",
+            "dinput HID list padding %s: +%u bytes per dinput allocation (LocalAlloc %s, LocalReAlloc %s)%s",
+            on ? "on" : "off", static_cast<unsigned>(kDinputAllocSlack), describe(allocResult), describe(reAllocResult),
+            on ? "" : "; a rare heap crash on menu return or mission load stays possible (#1462)");
+        return TRUE;
+    }
+
+    void EnsureDinputPadding()
+    {
+        InitOnceExecuteOnce(&g_dinputPadOnce, InstallDinputPadding, nullptr, nullptr);
     }
 }
 
@@ -385,6 +486,7 @@ extern "C"
 
     WINMMAPI MMRESULT WINAPI joyGetDevCapsA(UINT_PTR a, LPJOYCAPSA b, UINT c)
     {
+        EnsureDinputPadding();
         InitOnceExecuteOnce(&g_joyNotifyOnce, RegisterJoyHidNotification, nullptr, nullptr);
         if (!g_joyNotifyRegistered || a >= kJoyCacheSlots || !b || c != sizeof(JOYCAPSA) || InJoyRefreshWindow())
             return ForwardJoyGetDevCapsA(a, b, c);
@@ -412,20 +514,21 @@ extern "C"
         ReleaseSRWLockExclusive(&g_joyCacheLock);
         return result;
     }
-    WINMMAPI MMRESULT WINAPI joyGetDevCapsW(UINT_PTR a, LPJOYCAPSW b, UINT c)                       { FORWARD(joyGetDevCapsW, MMSYSERR_NOTSUPPORTED, (a,b,c)); }
-    WINMMAPI UINT     WINAPI joyGetNumDevs()                                                          { FORWARD(joyGetNumDevs, 0, ()); }
-    WINMMAPI MMRESULT WINAPI joyGetPos(UINT a, LPJOYINFO b)                                         { FORWARD(joyGetPos, MMSYSERR_NOTSUPPORTED, (a,b)); }
-    WINMMAPI MMRESULT WINAPI joyGetPosEx(UINT a, LPJOYINFOEX b)                                     { FORWARD(joyGetPosEx, MMSYSERR_NOTSUPPORTED, (a,b)); }
-    WINMMAPI MMRESULT WINAPI joyGetThreshold(UINT a, LPUINT b)                                      { FORWARD(joyGetThreshold, MMSYSERR_NOTSUPPORTED, (a,b)); }
-    WINMMAPI MMRESULT WINAPI joyReleaseCapture(UINT a)                                               { FORWARD(joyReleaseCapture, MMSYSERR_NOTSUPPORTED, (a)); }
-    WINMMAPI MMRESULT WINAPI joySetCapture(HWND a, UINT b, UINT c, BOOL d)                          { FORWARD(joySetCapture, MMSYSERR_NOTSUPPORTED, (a,b,c,d)); }
-    WINMMAPI MMRESULT WINAPI joySetThreshold(UINT a, UINT b)                                        { FORWARD(joySetThreshold, MMSYSERR_NOTSUPPORTED, (a,b)); }
+    WINMMAPI MMRESULT WINAPI joyGetDevCapsW(UINT_PTR a, LPJOYCAPSW b, UINT c)                       { EnsureDinputPadding(); FORWARD(joyGetDevCapsW, MMSYSERR_NOTSUPPORTED, (a,b,c)); }
+    WINMMAPI UINT     WINAPI joyGetNumDevs()                                                          { EnsureDinputPadding(); FORWARD(joyGetNumDevs, 0, ()); }
+    WINMMAPI MMRESULT WINAPI joyGetPos(UINT a, LPJOYINFO b)                                         { EnsureDinputPadding(); FORWARD(joyGetPos, MMSYSERR_NOTSUPPORTED, (a,b)); }
+    WINMMAPI MMRESULT WINAPI joyGetPosEx(UINT a, LPJOYINFOEX b)                                     { EnsureDinputPadding(); FORWARD(joyGetPosEx, MMSYSERR_NOTSUPPORTED, (a,b)); }
+    WINMMAPI MMRESULT WINAPI joyGetThreshold(UINT a, LPUINT b)                                      { EnsureDinputPadding(); FORWARD(joyGetThreshold, MMSYSERR_NOTSUPPORTED, (a,b)); }
+    WINMMAPI MMRESULT WINAPI joyReleaseCapture(UINT a)                                               { EnsureDinputPadding(); FORWARD(joyReleaseCapture, MMSYSERR_NOTSUPPORTED, (a)); }
+    WINMMAPI MMRESULT WINAPI joySetCapture(HWND a, UINT b, UINT c, BOOL d)                          { EnsureDinputPadding(); FORWARD(joySetCapture, MMSYSERR_NOTSUPPORTED, (a,b,c,d)); }
+    WINMMAPI MMRESULT WINAPI joySetThreshold(UINT a, UINT b)                                        { EnsureDinputPadding(); FORWARD(joySetThreshold, MMSYSERR_NOTSUPPORTED, (a,b)); }
     static MMRESULT ForwardJoyConfigChanged(DWORD a)                                                 { FORWARD(joyConfigChanged, MMSYSERR_NOTSUPPORTED, (a)); }
 
     WINMMAPI MMRESULT WINAPI joyConfigChanged(DWORD a)
     {
         // Drop the joyGetDevCapsA cache before and after, so a call racing
         // the forward cannot keep the old answer.
+        EnsureDinputPadding();
         BumpJoyGeneration();
         const MMRESULT result = ForwardJoyConfigChanged(a);
         BumpJoyGeneration();
