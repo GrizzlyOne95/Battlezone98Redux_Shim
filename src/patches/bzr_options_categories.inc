@@ -71,7 +71,7 @@ static const char* const kShimCategoryReticle[] = {
     "Reticle Opacity", "Reactive Reticle", "Hit Markers", "Marker Duration",
     "Marker Color", "Marker Size", "Marker Opacity", "Stock Shader" };
 static const char* const kShimCategoryPalette[] = {
-    "Base Palette", "Radar Lines", "Radar Backdrop", "Friendly Blips", "Enemy Blips", "Neutral Blips",
+    "Base Palette", "Color Vision", "Radar Lines", "Radar Backdrop", "Friendly Blips", "Enemy Blips", "Neutral Blips",
     "Hull Healthy", "Hull Damaged", "Hull Critical", "Cockpit Ammo", "Unit Healthy", "Unit Damaged",
     "Unit Critical", "Unit Ammo", "Empty Bars" };
 static const char* const kShimCategoryControls[] = {

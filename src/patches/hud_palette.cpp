@@ -239,6 +239,8 @@ namespace BZROpenShim::HudPalette
         std::string text;
         Settings s;
         if (TryGetUserConfigString("Display", "HudColorPreset", text)) s = Preset(text);
+        // Colour-vision preset: over the base palette, under the per-role keys.
+        if (TryGetUserConfigString("Display", "HudColorVision", text)) ApplyVision(s, ParseVision(text));
         for (size_t i = 0; i < Count; ++i)
             if (TryGetUserConfigString("Display", Keys[i], text))
                 if (const auto color = HudColors::Parse(text)) s.colors[i] = color;
