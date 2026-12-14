@@ -63,6 +63,8 @@ namespace BZROpenShim
         constexpr char kIniKey[] = "VolumetricFog";
         constexpr char kIniIntensityKey[] = "VolumetricFogIntensity";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_VOLUMETRIC_FOG";
+        constexpr char kEnvDebugSwitch[] = "OPENSHIM_VOLFOG_DEBUG";
+        constexpr char kEnvIntensitySwitch[] = "OPENSHIM_VOLFOG_INTENSITY";
 
         constexpr float kDefaultIntensity = 1.0f;
         constexpr unsigned kTimingRing = 4;
@@ -94,8 +96,8 @@ cbuffer VolFogParams : register(b0)
     float4 froxelParams;    // nearZ, farZ, invNearZ, invLogRatio
     float4 sunDirCount;     // xyz = dir toward sun, w = shadowCascadeCount
     float4 sunColorDensity; // rgb = linear sun * fog tint, w = baseDensity
-    float4 fogMeta;         // x = camWorldY, y = maxRange, z = frameIdx, w = resetHistory (1=reset)
-    uint4 lightCounts;      // x = localLightCount, y = fullW, z = fullH, w = 0
+    float4 fogMeta;         // x = camWorldY, y = maxRange, z = frameIdx, w = resetHistory | (debugMode << 1)
+    uint4 lightCounts;      // x = localLightCount, y = fullW, z = fullH, w = debugMode
     LocalLight localLights[MAX_LOCAL_LIGHTS];
 };
 
@@ -125,16 +127,20 @@ float DepthToSliceNorm(float d)
     return log2(max(d, froxelParams.x) * froxelParams.z) * froxelParams.w;
 }
 
-float PhaseHG(float cosTheta, float g)
+// Unit-scale Henyey-Greenstein (without 1/4pi) so artistic intensity is ~1.0.
+float PhaseHGUnit(float cosTheta, float g)
 {
     float g2 = g * g;
     float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 1.0e-4);
-    return (1.0 - g2) * kInvFourPi / (denom * sqrt(denom));
+    return (1.0 - g2) / (denom * sqrt(denom));
 }
 
 float PhaseSun(float cosTheta)
 {
-    return 0.85 * PhaseHG(cosTheta, 0.72) + 0.15 * kInvFourPi;
+    // Strong forward Mie lobe (g=0.76) with a restrained isotropic floor (0.06)
+    // so shafts pop dramatically near/across the sun without washing out the sky
+    // when the sun is high overhead (e.g. Titan).
+    return 0.94 * min(PhaseHGUnit(cosTheta, 0.76), 7.5) + 0.06;
 }
 
 float InterleavedGradientNoise(float2 px, float frame)
@@ -153,8 +159,9 @@ float3 ReconstructWorldPos(float2 uv, float linearDepth)
     return mul(invView, float4(viewPos, 1.0)).xyz;
 }
 
-float SamplePssmShadow(float3 worldPos)
+float SamplePssmShadowEx(float3 worldPos, out float outCascade)
 {
+    outCascade = 0.0;
     int count = (int)sunDirCount.w;
     if (count <= 0)
         return 1.0;
@@ -165,7 +172,10 @@ float SamplePssmShadow(float3 worldPos)
     {
         float3 uvw = sp0.xyz / sp0.w;
         if (uvw.x >= 0.01 && uvw.x <= 0.99 && uvw.y >= 0.01 && uvw.y <= 0.99 && uvw.z >= 0.0 && uvw.z <= 1.0)
+        {
+            outCascade = 0.33;
             return shadowMap0.SampleCmpLevelZero(shadowCmpSam, uvw.xy, min(uvw.z - 0.0015, 1.0));
+        }
     }
     if (count >= 2)
     {
@@ -174,7 +184,10 @@ float SamplePssmShadow(float3 worldPos)
         {
             float3 uvw = sp1.xyz / sp1.w;
             if (uvw.x >= 0.01 && uvw.x <= 0.99 && uvw.y >= 0.01 && uvw.y <= 0.99 && uvw.z >= 0.0 && uvw.z <= 1.0)
+            {
+                outCascade = 0.66;
                 return shadowMap1.SampleCmpLevelZero(shadowCmpSam, uvw.xy, min(uvw.z - 0.0020, 1.0));
+            }
         }
     }
     if (count >= 3)
@@ -184,10 +197,19 @@ float SamplePssmShadow(float3 worldPos)
         {
             float3 uvw = sp2.xyz / sp2.w;
             if (uvw.x >= 0.01 && uvw.x <= 0.99 && uvw.y >= 0.01 && uvw.y <= 0.99 && uvw.z >= 0.0 && uvw.z <= 1.0)
+            {
+                outCascade = 1.0;
                 return shadowMap2.SampleCmpLevelZero(shadowCmpSam, uvw.xy, min(uvw.z - 0.0025, 1.0));
+            }
         }
     }
     return 1.0;
+}
+
+float SamplePssmShadow(float3 worldPos)
+{
+    float c;
+    return SamplePssmShadowEx(worldPos, c);
 }
 
 // Pass 0: MSAA sample-0 depth extract into single-sample R32F (only when MSAA > 1).
@@ -212,16 +234,24 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
     float linearDepth = SliceNormToDepth(sliceNorm);
 
     float3 worldPos = ReconstructWorldPos(uv, linearDepth);
+    if (lightCounts.w == 2)
+    {
+        float casc = 0.0;
+        float vis = SamplePssmShadowEx(ReconstructWorldPos(uv, SliceNormToDepth((float(id.z) + 0.5) / float(FROXEL_D))), casc);
+        froxelOut[id] = float4(vis, casc, 0.0, 1.0);
+        return;
+    }
     float3 camPos = float3(invView._14, invView._24, invView._34);
     float3 viewDir = normalize(worldPos - camPos);
 
-    // Height-modulated per-world fog density, fading in past the cockpit (1.5..4m)
-    // and fading out smoothly at the PSSM outer boundary.
+    // Ground-hugging atmospheric density: thicker near terrain/valleys, thinning
+    // sharply above the camera so upper sky never washes out while ridges/buildings
+    // carve crisp 3D shafts. Fades in past cockpit (1.5..4m) and out at PSSM edge.
     float relY = worldPos.y - fogMeta.x;
-    float heightFactor = exp(clamp(-relY * 0.0035, -1.2, 1.2));
+    float heightFactor = (relY >= 0.0) ? exp(-relY * 0.022) : exp(min(-relY * 0.010, 0.9));
     float nearFade = smoothstep(1.5, 4.0, linearDepth);
-    float farFade = 1.0 - smoothstep(max(fogMeta.y - 32.0, 24.0), fogMeta.y, linearDepth);
-    float density = sunColorDensity.w * lerp(1.0, heightFactor, 0.30) * nearFade * farFade;
+    float farFade = 1.0 - smoothstep(max(fogMeta.y - 40.0, 24.0), fogMeta.y, linearDepth);
+    float density = sunColorDensity.w * heightFactor * nearFade * farFade;
 
     float3 scatter = 0.0;
 
@@ -231,12 +261,12 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
         float vis = SamplePssmShadow(worldPos);
         float cosSun = dot(viewDir, sunDirCount.xyz);
         float phase = PhaseSun(cosSun);
-        scatter += sunColorDensity.rgb * (vis * phase * 1.15);
+        scatter += sunColorDensity.rgb * (vis * phase * 0.75);
     }
 
     // 2. Local lights (headlights = spot, explosions/flashes = point).
     uint nLights = min(lightCounts.x, (uint)MAX_LOCAL_LIGHTS);
-    float localDensity = max(density, sunColorDensity.w * 0.5 * farFade);
+    float localDensity = max(density, sunColorDensity.w * 0.75 * nearFade * farFade);
     [loop]
     for (uint i = 0; i < nLights; ++i)
     {
@@ -251,23 +281,23 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
 
         float q = saturate(dist * l.spotParams.z);
         float win = saturate(1.0 - q * q);
-        float atten = (win * win) / (distSq + 4.0);
+        float atten = (win * win) / (distSq + 3.0);
 
-        float phase = kInvFourPi;
+        float phase = 1.0;
         if (l.colorKind.w > 0.5)
         {
             // Spotlight (headlight cone).
             float cosAng = dot(-L, l.dirCones.xyz);
             float cone = saturate((cosAng - l.spotParams.x) * l.spotParams.y);
             atten *= cone * cone;
-            phase = 0.70 * PhaseHG(dot(viewDir, L), 0.50) + 0.30 * kInvFourPi;
-            scatter += l.colorKind.rgb * (atten * phase * 45.0);
+            phase = 0.65 * min(PhaseHGUnit(dot(viewDir, L), 0.45), 4.0) + 0.35;
+            scatter += l.colorKind.rgb * (atten * phase * 18.0);
         }
         else
         {
             // Point light (explosion / muzzle flash).
-            phase = 0.45 * PhaseHG(dot(viewDir, L), 0.35) + 0.55 * kInvFourPi;
-            scatter += l.colorKind.rgb * (atten * phase * 32.0);
+            phase = 0.40 * min(PhaseHGUnit(dot(viewDir, L), 0.30), 3.0) + 0.60;
+            scatter += l.colorKind.rgb * (atten * phase * 14.0);
         }
     }
 
@@ -293,6 +323,13 @@ void CSTemporalBlend3D(uint3 id : SV_DispatchThreadID)
     float sliceNorm = (float(id.z) + 0.5) / float(FROXEL_D);
     float linearDepth = SliceNormToDepth(sliceNorm);
     float3 worldPos = ReconstructWorldPos(uv, linearDepth);
+    if (lightCounts.w == 2)
+    {
+        float casc = 0.0;
+        float vis = SamplePssmShadowEx(ReconstructWorldPos(uv, SliceNormToDepth((float(id.z) + 0.5) / float(FROXEL_D))), casc);
+        froxelOut[id] = float4(vis, casc, 0.0, 1.0);
+        return;
+    }
 
     float4 prevV = mul(prevView, float4(worldPos, 1.0));
     float prevDepth = prevV.z * projParams2.y;
@@ -328,11 +365,16 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
     [loop]
     for (uint z = 0; z < FROXEL_D; ++z)
     {
+        float4 cell = historyPrevTex.Load(int4(id.xy, z, 0));
+        if (lightCounts.w == 2)
+        {
+            froxelOut[uint3(id.xy, z)] = cell;
+            continue;
+        }
         float z0 = SliceNormToDepth(float(z) / float(FROXEL_D));
         float z1 = SliceNormToDepth(float(z + 1) / float(FROXEL_D));
         float ds = max(z1 - z0, 1.0e-4);
 
-        float4 cell = historyPrevTex.Load(int4(id.xy, z, 0));
         float sigma = max(cell.a, 0.0);
         float sliceTrans = exp(-sigma * ds);
         float3 sliceInt = cell.rgb * ((1.0 - sliceTrans) / max(sigma, 1.0e-5));
@@ -541,6 +583,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         std::atomic<bool> g_Shutdown{ false };
         std::mutex g_Mutex;
         float g_Intensity = kDefaultIntensity;
+        int g_DebugMode = 0;
         OgreApi g_Ogre;
         uintptr_t g_RenderGlobalsSlot = 0;
         void* g_RegisteredSceneManager = nullptr;
@@ -1077,18 +1120,27 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             }
         }
 
-        void ReadConfig(bool& outRequested, float& outIntensity)
+        void ReadConfig(bool& outRequested, float& outIntensity, int& outDebugMode)
         {
             outRequested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
             outIntensity = kDefaultIntensity;
+            outDebugMode = 0;
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             char buf[64] = {};
             if (GetPrivateProfileStringA(kIniSection, kIniIntensityKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
             {
                 const float v = std::strtof(buf, nullptr);
                 if (std::isfinite(v))
-                    outIntensity = (std::clamp)(v, 0.0f, 3.0f);
+                    outIntensity = (std::clamp)(v, 0.0f, 5.0f);
             }
+            if (GetEnvironmentVariableA(kEnvIntensitySwitch, buf, sizeof(buf)) > 0)
+            {
+                const float v = std::strtof(buf, nullptr);
+                if (std::isfinite(v))
+                    outIntensity = (std::clamp)(v, 0.0f, 5.0f);
+            }
+            if (GetEnvironmentVariableA(kEnvDebugSwitch, buf, sizeof(buf)) > 0)
+                outDebugMode = std::atoi(buf);
         }
 
         bool AddListenerGuarded(void* sm)
@@ -1108,17 +1160,19 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
     {
         bool req = false;
         float intensity = kDefaultIntensity;
-        ReadConfig(req, intensity);
+        int debugMode = 0;
+        ReadConfig(req, intensity, debugMode);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_Intensity = intensity;
+            g_DebugMode = debugMode;
         }
         g_Requested.store(req, std::memory_order_release);
         if (req)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[VOLFOG] VolumetricFog requested (intensity=%.2f); waits for DX11 Enhanced + HdrPipeline",
-                intensity);
+                "[VOLFOG] VolumetricFog requested (intensity=%.2f debug=%d); waits for DX11 Enhanced + HdrPipeline",
+                intensity, debugMode);
         }
     }
 
@@ -1126,16 +1180,18 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
     {
         bool req = false;
         float intensity = kDefaultIntensity;
-        ReadConfig(req, intensity);
+        int debugMode = 0;
+        ReadConfig(req, intensity, debugMode);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_Intensity = intensity;
+            g_DebugMode = debugMode;
             if (!req)
                 g_Runtime.hasPrevCamera = false;
         }
         g_Requested.store(req, std::memory_order_release);
-        LogShimA(LogLevel::Info, kComponent, "[VOLFOG] options: VolumetricFog %s (intensity=%.2f)",
-            req ? "on" : "off", intensity);
+        LogShimA(LogLevel::Info, kComponent, "[VOLFOG] options: VolumetricFog %s (intensity=%.2f debug=%d)",
+            req ? "on" : "off", intensity, debugMode);
     }
 
     void Dx11VolumetricFogRenderFrameTick()
@@ -1284,14 +1340,14 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         cb.fogMeta[0] = camPos[1];
         cb.fogMeta[1] = medium.maxRange;
         cb.fogMeta[2] = static_cast<float>(g_Runtime.frameIndex & 63u);
-        cb.fogMeta[3] = resetHistory ? 1.0f : 0.0f;
+        cb.fogMeta[3] = (resetHistory || g_DebugMode == 2) ? 1.0f : 0.0f;
 
         const size_t packedCount = VF::PackLocalLights(
             s_rawLights.data(), s_rawLights.size(), camPos, camFwd, cb.localLights, VF::kMaxLocalLights);
         cb.lightCounts[0] = static_cast<uint32_t>(packedCount);
         cb.lightCounts[1] = fullWidth;
         cb.lightCounts[2] = fullHeight;
-        cb.lightCounts[3] = 0;
+        cb.lightCounts[3] = static_cast<uint32_t>(g_DebugMode);
 
         ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
@@ -1392,14 +1448,22 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         outBinding.froxelParams[0] = VF::kFroxelNear;
         outBinding.froxelParams[1] = 1.0f / VF::kFroxelNear;
         outBinding.froxelParams[2] = invLogRatio;
-        outBinding.froxelParams[3] = g_Intensity;
+        outBinding.froxelParams[3] = (g_DebugMode != 0) ? -g_Intensity : g_Intensity;
 
         if (!g_LoggedActive)
         {
             g_LoggedActive = true;
+            unsigned spots = 0, points = 0;
+            for (size_t i = 0; i < packedCount; ++i)
+            {
+                if (cb.localLights[i].colorKind[3] > 0.5f) ++spots; else ++points;
+            }
             LogShimA(LogLevel::Info, kComponent,
-                "[VOLFOG] active: 160x90x64 froxels, cascades=%u, localLights=%u, baseDensity=%.4f, maxRange=%.1f",
-                usableCascades, static_cast<unsigned>(packedCount), medium.baseDensity, medium.maxRange);
+                "[VOLFOG] active: 160x90x64 froxels, cascades=%u, sun=(%.2f,%.2f,%.2f), localLights=%u (spot=%u point=%u), baseDensity=%.4f, maxRange=%.1f, debug=%d",
+                usableCascades,
+                cb.sunDirCount[0], cb.sunDirCount[1], cb.sunDirCount[2],
+                static_cast<unsigned>(packedCount), spots, points,
+                medium.baseDensity, medium.maxRange, g_DebugMode);
         }
         return true;
     }

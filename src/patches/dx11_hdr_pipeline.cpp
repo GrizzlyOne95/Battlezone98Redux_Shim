@@ -282,7 +282,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     float4 scene = inputTex.SampleLevel(linearClamp, i.uv, 0);
     float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
     float3 hdr = max(scene.rgb, 0.0);
-    if (volFroxelParams.w > 0.0)
+    if (abs(volFroxelParams.w) > 0.0)
     {
         float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
         float slice = 1.0;
@@ -293,9 +293,18 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 slice = saturate(log2(max(w, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
         }
         float3 volScatter = max(volFroxelTex.SampleLevel(linearClamp, float3(i.uv, slice), 0).rgb, 0.0);
-        hdr += volScatter * volFroxelParams.w;
+        if (volFroxelParams.w < 0.0)
+        {
+            // Debug isolation view (OPENSHIM_VOLFOG_DEBUG=1): show volumetric buffer alone.
+            hdr = volScatter * abs(volFroxelParams.w);
+        }
+        else
+        {
+            hdr += volScatter * volFroxelParams.w;
+        }
     }
-    hdr += max(bloom, 0.0) * bloomParams.z;
+    if (volFroxelParams.w >= 0.0)
+        hdr += max(bloom, 0.0) * bloomParams.z;
     hdr *= bloomParams.w;
 
     float3 mapped = AcesFilmic(hdr);
