@@ -144,6 +144,35 @@ namespace BZROpenShim
 
         ID3D11DeviceContext* g_ImmediateContext = nullptr;
 
+        // #1407: the stored context is AddRef'd and only ever touched under
+        // this mutex, and every reader takes its own reference before using
+        // the pointer. Ogre destroying the context (device loss/teardown)
+        // then cannot free it under the background worker.
+        std::mutex g_ContextMutex;
+
+        void StoreImmediateContext(ID3D11DeviceContext* context)
+        {
+            ID3D11DeviceContext* previous = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(g_ContextMutex);
+                if (context)
+                    context->AddRef();
+                previous = g_ImmediateContext;
+                g_ImmediateContext = context;
+            }
+            if (previous)
+                previous->Release();
+        }
+
+        ID3D11DeviceContext* CopyImmediateContext()
+        {
+            std::lock_guard<std::mutex> lock(g_ContextMutex);
+            ID3D11DeviceContext* context = g_ImmediateContext;
+            if (context)
+                context->AddRef();
+            return context;
+        }
+
         // ------------------------------------------------------------------
         // Gating
         // ------------------------------------------------------------------
@@ -609,9 +638,16 @@ namespace BZROpenShim
 
         void EnsureContextHook()
         {
-            ID3D11DeviceContext* context = g_ImmediateContext;
+            // Own a reference while patching: the worker dereferences this
+            // pointer, and Ogre may destroy the context between our storing
+            // it and the worker waking up (#1407).
+            ID3D11DeviceContext* context = CopyImmediateContext();
             if (!context || g_ShutdownRequested.load(std::memory_order_acquire))
+            {
+                if (context)
+                    context->Release();
                 return;
+            }
 
             PatchComVtableEntry(
                 context,
@@ -619,6 +655,7 @@ namespace BZROpenShim
                 &HookOMSetRenderTargets,
                 g_RealOMSetRenderTargets,
                 "ID3D11DeviceContext::OMSetRenderTargets");
+            context->Release();
         }
 
         void InstallDeviceHooks(ID3D11Device* device, ID3D11DeviceContext* context)
@@ -626,10 +663,19 @@ namespace BZROpenShim
             if (!device)
                 return;
 
+            ID3D11DeviceContext* borrowed = nullptr;
             if (!context)
-                device->GetImmediateContext(&context);
+            {
+                device->GetImmediateContext(&borrowed);
+                context = borrowed;
+            }
 
-            g_ImmediateContext = context;
+            // Keep our own AddRef'd reference so the worker never patches a
+            // freed context, and drop the GetImmediateContext reference just
+            // taken - the stored one replaces it (#1407).
+            StoreImmediateContext(context);
+            if (borrowed)
+                borrowed->Release();
 
             unsigned installed = 0;
             installed += PatchComVtableEntry(device, kDeviceCreateTexture2D,
@@ -802,6 +848,10 @@ namespace BZROpenShim
             CloseHandle(reinterpret_cast<HANDLE>(g_Worker));
             g_Worker = 0;
         }
+
+        // Drop our stored reference only after the worker is joined; a copy
+        // it already took keeps the context alive on its own (#1407).
+        StoreImmediateContext(nullptr);
 
         g_Enabled.store(false, std::memory_order_release);
     }
