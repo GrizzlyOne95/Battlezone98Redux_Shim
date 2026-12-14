@@ -413,6 +413,144 @@ void TestCarryDisplayMode()
     ExpectStr(sparse, sparseCopy, "sparse untouched");
 }
 
+void TestVSyncPreference()
+{
+    std::printf("TestVSyncPreference\n");
+    const auto expect = [](std::string_view text, VSyncPreference expected,
+                           const char* what)
+    {
+        if (ParseVSyncPreference(text) != expected)
+        {
+            OpenShimTest::Fail("vsync preference: %s", what);
+        }
+    };
+    expect("1", VSyncPreference::On, "1 is on");
+    expect(" On ", VSyncPreference::On, "on with spaces");
+    expect("YES", VSyncPreference::On, "yes");
+    expect("true", VSyncPreference::On, "true");
+    expect("Enabled", VSyncPreference::On, "enabled");
+    expect("disabled", VSyncPreference::Off, "disabled");
+    expect("0", VSyncPreference::Off, "0 is off");
+    expect("off\r\n", VSyncPreference::Off, "off with eol");
+    expect("No", VSyncPreference::Off, "no");
+    expect("FALSE", VSyncPreference::Off, "false");
+    // Anything else leaves Ogre.cfg alone: a typo must not switch VSync.
+    expect("", VSyncPreference::Unset, "empty");
+    expect("2", VSyncPreference::Unset, "2");
+    expect("adaptive", VSyncPreference::Unset, "unknown word");
+    expect("10", VSyncPreference::Unset, "10 is not 1");
+}
+
+void TestVSyncImage()
+{
+    std::printf("TestVSyncImage\n");
+    // A stock-shaped file: both Direct3D sections carry the key, and the
+    // neighbouring "VSync Interval" key must survive untouched.
+    const std::string stock =
+        "Render System=Direct3D11 Rendering Subsystem\r\n"
+        "\r\n"
+        "[Direct3D11 Rendering Subsystem]\r\n"
+        "Full Screen=No\r\n"
+        "VSync=Yes\r\n"
+        "VSync Interval=1\r\n"
+        "Video Mode=1920 x 1080\r\n"
+        "\r\n"
+        "[Direct3D9 Rendering Subsystem]\r\n"
+        "Full Screen=No\r\n"
+        "VSync=Yes\r\n"
+        "VSync Interval=1\r\n"
+        "Video Mode=1920 x 1080 @ 32-bit colour\r\n";
+
+    std::string off = stock;
+    VSyncApplyResult r = ApplyVSyncToConfigImage(off, false);
+    Check(r.accepted && r.found == 2 && r.changed == 2, "vsync off rewrites both sections");
+    ExpectStr(off,
+              "Render System=Direct3D11 Rendering Subsystem\r\n"
+              "\r\n"
+              "[Direct3D11 Rendering Subsystem]\r\n"
+              "Full Screen=No\r\n"
+              "VSync=No\r\n"
+              "VSync Interval=1\r\n"
+              "Video Mode=1920 x 1080\r\n"
+              "\r\n"
+              "[Direct3D9 Rendering Subsystem]\r\n"
+              "Full Screen=No\r\n"
+              "VSync=No\r\n"
+              "VSync Interval=1\r\n"
+              "Video Mode=1920 x 1080 @ 32-bit colour\r\n",
+              "vsync off changes only the two value spans");
+
+    // Applying the same preference again is a no-op the caller can skip
+    // writing for.
+    const std::string offCopy = off;
+    r = ApplyVSyncToConfigImage(off, false);
+    Check(r.accepted && r.found == 2 && r.changed == 0, "vsync off is idempotent");
+    ExpectStr(off, offCopy, "idempotent apply leaves bytes alone");
+
+    // And back: the round trip restores the stock image byte for byte.
+    r = ApplyVSyncToConfigImage(off, true);
+    Check(r.accepted && r.found == 2 && r.changed == 2, "vsync on rewrites both sections");
+    ExpectStr(off, stock, "round trip restores the stock image");
+
+    // Mixed state (the player switched renderer between boots), LF endings,
+    // odd case and spacing, no trailing newline.
+    std::string mixed =
+        "Render System=Direct3D9 Rendering Subsystem\n"
+        "[Direct3D9 Rendering Subsystem]\n"
+        "  vsync = yes\n"
+        "[Direct3D11 Rendering Subsystem]\n"
+        "VSync=No";
+    r = ApplyVSyncToConfigImage(mixed, false);
+    Check(r.accepted && r.found == 2 && r.changed == 1, "only the differing line changes");
+    ExpectStr(mixed,
+              "Render System=Direct3D9 Rendering Subsystem\n"
+              "[Direct3D9 Rendering Subsystem]\n"
+              "  vsync =No\n"
+              "[Direct3D11 Rendering Subsystem]\n"
+              "VSync=No",
+              "mixed image keeps LF endings and the last line");
+
+    // The key outside a render-system section is somebody else's.
+    std::string foreign =
+        "VSync=Yes\n"
+        "[Some Other Section]\n"
+        "VSync=Yes\n"
+        "[OpenGL Rendering Subsystem]\n"
+        "VSync=Yes\n";
+    r = ApplyVSyncToConfigImage(foreign, false);
+    Check(r.accepted && r.found == 1 && r.changed == 1, "only render-system sections count");
+    ExpectStr(foreign,
+              "VSync=Yes\n"
+              "[Some Other Section]\n"
+              "VSync=Yes\n"
+              "[OpenGL Rendering Subsystem]\n"
+              "VSync=No\n",
+              "top-level and foreign-section keys untouched");
+
+    // A section without the key gets nothing added.
+    std::string sparse =
+        "[Direct3D9 Rendering Subsystem]\r\nFull Screen=No\r\nVSync Interval=1\r\n";
+    const std::string sparseCopy = sparse;
+    r = ApplyVSyncToConfigImage(sparse, false);
+    Check(r.accepted && r.found == 0 && r.changed == 0, "missing key is not added");
+    ExpectStr(sparse, sparseCopy, "sparse image untouched");
+
+    // Refuse-to-touch: empty and non-ASCII images.
+    std::string empty;
+    r = ApplyVSyncToConfigImage(empty, false);
+    Check(!r.accepted && r.changed == 0 && empty.empty(), "empty image refused");
+    std::string utf8 = "[Direct3D9 Rendering Subsystem]\nVSync=Yes\nName=\xC3\xA9\n";
+    const std::string utf8Copy = utf8;
+    r = ApplyVSyncToConfigImage(utf8, false);
+    Check(!r.accepted && r.changed == 0, "non-ASCII image refused");
+    ExpectStr(utf8, utf8Copy, "refused image untouched");
+    std::string nul = "[Direct3D9 Rendering Subsystem]\nVSync=Yes\n"s + '\0';
+    const std::string nulCopy = nul;
+    r = ApplyVSyncToConfigImage(nul, false);
+    Check(!r.accepted, "image with NUL refused");
+    Check(nul == nulCopy, "NUL image untouched");
+}
+
 int main()
 {
     std::printf("backend_selection_tests\n");
@@ -428,6 +566,8 @@ int main()
     TestTransportTempFileName();
     TestParseTransportEnabled();
     TestStartupFilenameRecognition();
+    TestVSyncPreference();
+    TestVSyncImage();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::printf("FAILED: %d assertion(s)\n", OpenShimTest::FailureCount());

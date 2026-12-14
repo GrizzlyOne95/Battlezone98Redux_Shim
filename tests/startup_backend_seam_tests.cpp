@@ -178,6 +178,81 @@ int main()
     CHECK(noIni.transportWritten == 0);
     CHECK(ReadText(cfg) == stockCfg);
 
+    // ---- [Graphics] VSync rewrites only the VSync lines ------------------
+    // Stock rewrites Ogre.cfg on every clean exit, so the preference is put
+    // back at each boot, into every render-system section, with no renderer
+    // request involved.
+    {
+        const std::string vsyncOn =
+            "Render System=Direct3D9 Rendering Subsystem\r\n"
+            "\r\n"
+            "[Direct3D11 Rendering Subsystem]\r\n"
+            "VSync=Yes\r\n"
+            "VSync Interval=1\r\n"
+            "\r\n"
+            "[Direct3D9 Rendering Subsystem]\r\n"
+            "Full Screen=No\r\n"
+            "VSync=Yes\r\n";
+        const std::string vsyncOff =
+            "Render System=Direct3D9 Rendering Subsystem\r\n"
+            "\r\n"
+            "[Direct3D11 Rendering Subsystem]\r\n"
+            "VSync=No\r\n"
+            "VSync Interval=1\r\n"
+            "\r\n"
+            "[Direct3D9 Rendering Subsystem]\r\n"
+            "Full Screen=No\r\n"
+            "VSync=No\r\n";
+
+        WriteText(ini, "[Graphics]\r\nRenderer=auto\r\nVSync=0\r\n");
+        WriteText(cfg, vsyncOn);
+        StartupSeam::RunStartupSelectionForTest();
+        StartupSeam::StartupRendererResult vsyncCase = {};
+        CHECK(StartupSeam::CopyStartupRendererResult(&vsyncCase, sizeof(vsyncCase)));
+        CHECK(vsyncCase.requestedBackend == StartupSeam::kBackendAuto);
+        CHECK(vsyncCase.transportWritten == 0);
+        CHECK(ReadText(cfg) == vsyncOff);
+
+        // A second boot with the same preference has nothing to write.
+        StartupSeam::RunStartupSelectionForTest();
+        CHECK(ReadText(cfg) == vsyncOff);
+
+        // And back on: the round trip is byte-exact.
+        WriteText(ini, "[Graphics]\r\nRenderer=auto\r\nVSync=1\r\n");
+        StartupSeam::RunStartupSelectionForTest();
+        CHECK(ReadText(cfg) == vsyncOn);
+
+        // Together with a renderer request both edits land in one boot.
+        WriteText(ini, "[Graphics]\r\nRenderer=dx11\r\nVSync=0\r\n");
+        WriteText(cfg, vsyncOn);
+        StartupSeam::RunStartupSelectionForTest();
+        const std::string both = ReadText(cfg);
+        CHECK(RenderSystemLine(both) == "Direct3D11 Rendering Subsystem");
+        CHECK(both.find("VSync=Yes") == std::string::npos);
+        CHECK(both.find("VSync Interval=1\r\n") != std::string::npos);
+        CHECK(both.find("Full Screen=No\r\n") != std::string::npos);
+
+        // The kill switch stops every Ogre.cfg write, VSync included.
+        WriteText(ini, "[Graphics]\r\nRenderer=dx11\r\nVSync=0\r\n"
+                       "[Startup]\r\nBackendTransport=0\r\n");
+        WriteText(cfg, vsyncOn);
+        StartupSeam::RunStartupSelectionForTest();
+        CHECK(ReadText(cfg) == vsyncOn);
+
+        // A value that is neither on nor off changes nothing. (Renderer is
+        // named because the seam keeps the last request it parsed.)
+        WriteText(ini, "[Graphics]\r\nRenderer=auto\r\nVSync=maybe\r\n");
+        WriteText(cfg, vsyncOn);
+        StartupSeam::RunStartupSelectionForTest();
+        CHECK(ReadText(cfg) == vsyncOn);
+
+        // A missing Ogre.cfg is stock's to create; VSync alone never makes one.
+        WriteText(ini, "[Graphics]\r\nRenderer=auto\r\nVSync=0\r\n");
+        std::filesystem::remove(cfg, ec);
+        StartupSeam::RunStartupSelectionForTest();
+        CHECK(!std::filesystem::exists(cfg));
+    }
+
     // ---- DX9 request rewrites too ----------------------------------------
     WriteText(ini, "[Graphics]\r\nRenderer=dx9\r\n");
     WriteText(cfg,

@@ -415,6 +415,7 @@
     <ClCompile Include="src\patches\remote_object_smoothing.cpp" />
     <ClCompile Include="src\patches\mouse_every_frame.cpp" />
     <ClCompile Include="src\patches\thread_scheduling.cpp" />
+    <ClCompile Include="src\patches\frame_limiter.cpp" />
     <ClCompile Include="src\patches\net_optimizer.cpp" />
     <ClCompile Include="src\patches\socket_tunnel.cpp" />
     <ClCompile Include="src\patches\socket_tunnel_client.cpp" />
@@ -727,6 +728,7 @@
     <ClInclude Include="include\remote_smoothing_policy.h" />
     <ClInclude Include="include\mouse_every_frame.h" />
     <ClInclude Include="include\thread_scheduling.h" />
+    <ClInclude Include="include\frame_limiter.h" />
     <ClInclude Include="include\net_optimizer.h" />
     <ClInclude Include="include\socket_tunnel.h" />
     <ClInclude Include="include\socket_tunnel_protocol.h" />

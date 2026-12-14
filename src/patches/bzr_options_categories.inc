@@ -109,7 +109,8 @@ static const char* const kShimCategoryFixes[] = {
 static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "Craft Culling", "Distant Animation LOD",
     "Half-Rate Far Shadows", "Skip Debris Shadows", "Skip Non-Glowing Bloom",
-    "Effect Batching", "Effect Sort", "FPS Overlay" };
+    "Effect Batching", "Effect Sort", "FPS Overlay",
+    "VSync", "Frame Limit" };
 static const char* const kShimCategoryNetwork[] = {
     "Net Route", "UDP Port", "Net Improvements", "Net Tuning", "Remote Smoothing", "Ping-Aware Retry", "Stock Factions",
     "Map Letter Jump", "Block Free Camera", kShimRowLobby, kShimRowBans };
@@ -193,7 +194,7 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
         kShimCategoryExperimental),
     // Subpage reached from Video.
     BZR_SHIM_CATEGORY("Performance", "PERFORMANCE",
-        "CPU and scheduling tunables for busy scenes, and an FPS readout. Rendering and timing only; the picture is unchanged apart from that readout.",
+        "CPU and scheduling tunables for busy scenes, VSync, a frame-rate limit and an FPS readout. Rendering and timing only.",
         kShimCategoryPerformance),
     // Subpage reached from Gameplay.
     BZR_SHIM_CATEGORY("AI Behavior", "AI BEHAVIOR",

@@ -436,6 +436,10 @@ openshim_opt:RunInBackground:label~Run in Background~Tourne en arriиre-plan~Im H
 openshim_opt:RunInBackground:desc~Keep a single-player windowed game running while it is unfocused, without taking the mouse. Inert in fullscreen and network games. Restart required.~Garde une partie solo en fenкtrй active quand elle n'a pas le focus, sans prendre la souris. Sans effet en plein йcran et en rйseau. Redйmarrage requis.~Hдlt ein Einzelspieler-Spiel im Fenster weiter am Laufen, solange es nicht fokussiert ist, ohne die Maus zu nehmen. Wirkungslos im Vollbild und in Netzwerkspielen. Neustart erforderlich.~Mantiene en marcha un juego de un jugador en ventana mientras no tiene el foco, sin capturar el ratуn. Sin efecto en pantalla completa ni en partidas en red. Requiere reiniciar.~Mantiene in esecuzione una partita in giocatore singolo in finestra mentre non ha il focus, senza prendere il mouse. Inattivo a schermo intero e nelle partite in rete. Richiede riavvio.~Одиночная игра в окне продолжает идти без фокуса, не захватывая мышь. Не действует в полноэкранном режиме и сетевых играх. Нужен перезапуск.~Mantйm um jogo de um jogador em janela rodando enquanto sem foco, sem tomar o mouse. Inativo em tela cheia e em jogos de rede. Requer reinнcio.
 openshim_opt:ThreadScheduling:label~Thread Scheduling~Prioritй threads~Thread-Planung~Planificaciуn hilos~Prioritа Thread~Планир. потоков~Agend. de Threads
 openshim_opt:ThreadScheduling:desc~Give the frame thread MMCSS Games priority and opt out of Windows power throttling. Restart required.~Donne au thread d'image la prioritй MMCSS Games et le sort de la limitation d'йnergie de Windows. Redйmarrage requis.~Gibt dem Frame-Thread MMCSS-Games-Prioritдt und schlieЯt ihn von der Windows-Energiedrosselung aus. Neustart erforderlich.~Da al hilo de fotogramas la prioridad MMCSS Games y lo excluye de la limitaciуn de energнa de Windows. Requiere reiniciar.~Dа al thread dei frame la prioritа MMCSS Games ed esclude il power throttling di Windows. Richiede riavvio.~Дает потоку кадров приоритет MMCSS Games и отключает энергосберегающее ограничение Windows. Нужен перезапуск.~Dб а thread de quadros a prioridade MMCSS Games e a exclui da limitaзгo de energia do Windows. Requer reinнcio.
+openshim_opt:VSync:label~VSync~~~~~~
+openshim_opt:VSync:desc~Wait for the monitor's refresh before showing each frame. Off removes that wait: lower input delay and a higher frame rate, with possible tearing. DX9 and DX11. Restart required.~~~~~~
+openshim_opt:FrameLimit:label~Frame Limit~~~~~~
+openshim_opt:FrameLimit:desc~Cap the frame rate to save power, heat and fan noise, or to hold a steady rate below the monitor's refresh. Menus and missions, also online. DX9 and DX11. Applies live.~~~~~~
 openshim_opt:VehicleGeometryContact:label~Vehicle Geometry~Gйomйtrie vйhicules~Fahrzeuggeometrie~Geometrнa vehнculo~Geometria Veicoli~Геометрия техники~Geometria Veнculo
 openshim_opt:VehicleGeometryContact:desc~Experimental vehicle contact against legacy hull geometry. All supported vehicles; single player, GOG only. Restart required.~Contact expйrimental des vйhicules avec la gйomйtrie de coque d'origine. Tous les vйhicules pris en charge ; solo, GOG uniquement. Redйmarrage requis.~Experimenteller Fahrzeugkontakt mit der alten Rumpfgeometrie. Alle unterstьtzten Fahrzeuge; Einzelspieler, nur GOG. Neustart erforderlich.~Contacto experimental del vehнculo con la geometrнa de casco heredada. Todos los vehнculos compatibles; solo un jugador, solo GOG. Requiere reiniciar.~Contatto sperimentale dei veicoli con la geometria dello scafo legacy. Tutti i veicoli supportati; giocatore singolo, solo GOG. Richiede riavvio.~Экспериментальный контакт техники со старой геометрией корпуса. Вся поддерживаемая техника; одиночная игра, только GOG. Нужен перезапуск.~Contato experimental de veнculos com a geometria antiga do casco. Todos os veнculos suportados; um jogador, somente GOG. Requer reinнcio.
 openshim_opt:MeshAccurateHits:label~Mesh-Accurate Hits~~~~~~
@@ -687,6 +691,13 @@ openshim_value:90 m~90 m~90 m~90 m~90 m~90 m~90 м~90 m
 openshim_value:120 m~120 m~120 m~120 m~120 m~120 m~120 м~120 m
 openshim_value:180 m~180 m~180 m~180 m~180 m~180 m~180 м~180 m
 openshim_value:250 m~250 m~250 m~250 m~250 m~250 m~250 м~250 m
+openshim_value:30 fps~30 fps~~~~~~
+openshim_value:60 fps~60 fps~~~~~~
+openshim_value:90 fps~90 fps~~~~~~
+openshim_value:120 fps~120 fps~~~~~~
+openshim_value:144 fps~144 fps~~~~~~
+openshim_value:165 fps~165 fps~~~~~~
+openshim_value:240 fps~240 fps~~~~~~
 openshim_value:Past 50 m~Past 50 m~Au-delа 50 m~Ab 50 m~Mбs de 50 m~Oltre 50 m~Свыше 50 m~Alйm de 50 m
 openshim_value:Past 100 m~Past 100 m~Au-delа 100 m~Ab 100 m~Mбs de 100 m~Oltre 100 m~Свыше 100 m~Alйm de 100 m
 openshim_value:Past 150 m~Past 150 m~Au-delа 150 m~Ab 150 m~Mбs de 150 m~Oltre 150 m~Свыше 150 m~Alйm de 150 m
@@ -807,7 +818,7 @@ openshim_cat:Experimental:title~EXPERIMENTAL & DIAGNOSTICS~~~~~~
 openshim_cat:Experimental:blurb~Features still being tested, plus crash dumps and the bug report zip. Check the notes before turning one on.~~~~~~
 openshim_cat:Performance:name~Performance~~~~~~
 openshim_cat:Performance:title~PERFORMANCE~~~~~~
-openshim_cat:Performance:blurb~CPU and scheduling tunables for busy scenes, and an FPS readout. Rendering and timing only; the picture is unchanged apart from that readout.~~~~~~
+openshim_cat:Performance:blurb~CPU and scheduling tunables for busy scenes, VSync, a frame-rate limit and an FPS readout. Rendering and timing only.~~~~~~
 openshim_cat:AIBehavior:name~AI Behavior~~~~~~
 openshim_cat:AIBehavior:title~AI BEHAVIOR~~~~~~
 openshim_cat:AIBehavior:blurb~Single-player scavenger, turret, tank and artillery AI behaviour.~~~~~~

@@ -73,6 +73,7 @@
 #include "remote_object_smoothing.h"
 #include "mouse_every_frame.h"
 #include "thread_scheduling.h"
+#include "frame_limiter.h"
 #include "pilot_fp_animation_trace.h"
 #include "walker_cockpit_trace.h"
 #include "openshim_sdk_v2.h"
@@ -513,6 +514,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // MMCSS + power-throttling opt-out ([Fixes] ThreadScheduling). After perf
     // telemetry so its renderOneFrame import hook chains telemetry's.
     PATCH_STAGE(BZROpenShim::InitializeThreadScheduling());
+    // Optional frame-rate cap ([Graphics] FrameLimit, default off). Last of the
+    // renderOneFrame import hooks, so it wraps the others and its wait falls
+    // outside what perf telemetry times as the frame's render.
+    PATCH_STAGE(BZROpenShim::InitializeFrameLimiter());
     // Skip the redundant first decode at music track start ([Fixes] MusicSingleFill).
     PATCH_STAGE(BZROpenShim::InitializeMusicSingleFill());
     // Refill every music chunk playback has passed ([Fixes] MusicRefillCatchUp).
@@ -611,6 +616,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownFpTrapLog("plugin shutdown");
         BZROpenShim::ShutdownModeStressDriver();
         BZROpenShim::ShutdownUiController();
+        BZROpenShim::ShutdownFrameLimiter();
         BZROpenShim::ShutdownThreadScheduling();
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
