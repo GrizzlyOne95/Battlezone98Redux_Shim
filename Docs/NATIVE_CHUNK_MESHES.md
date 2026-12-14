@@ -218,19 +218,28 @@ The first fracture of each model type used to cost a 112-188 ms frame:
 the mesh and gib-cache read, then the first `createEntity` of each piece,
 whose material load probes every archive for its textures
 (`reverse_engineering/notes/combat_hitch_and_sim_breakdown_20261021.md`). Each
-mission now prewarms that at its first sim tick, and again 2 s and 8 s later
-for script-spawned craft. It walks the live GameObjects (persons excluded),
+mission now prewarms that 150 ms after its first sim tick, and again 2 s and
+8 s after it for script-spawned craft, then with a light scan every 3 s for
+craft built later. It walks the live GameObjects (a person gets its gib
+payloads when SkinnedGibs is on; the rest below is for craft and buildings),
 runs `PrepareFracturePayloads` in cache-only mode (it never runs the cutter:
 a model with no fracture cache yet still pays that once, on its first death,
 as before), and creates and at once destroys a
 detached entity per piece. The entity has no scene node and is never
 rendered. The mesh and materials stay loaded in Ogre's managers. With
 `FracturePerPart` on, it then cuts each part (this does run the cutter, from
-the disk cache when it can). A pass starts no new model or part after its
-budget (1000 ms for the first pass, which runs while the mission is still
-loading, then 250 ms) and leaves the rest to the next pass.
-It logs `[SKINNEDGIBS] fracture prewarm pass=... parts=... ms=...`. Models first seen
-after the 8 s pass still pay on their first death.
+the disk cache when it can). A pass is spread over sim ticks, so it runs in
+play, not behind the loading screen: a tick does at most 2 ms of work and two
+piece entities (1 ms and one for the 3 s scans), and a pass ends after 240
+ticks, leaving the rest to the next pass. The budget is only checked between
+calls, so one call that runs long (a piece's `createEntity`, a model's cache
+read, a part's cut) is a long tick whatever the budget (#1465).
+It logs `[SKINNEDGIBS] fracture prewarm pass=... parts=... ms=... maxSliceMs=...`
+when a pass ends. A single call of 50 ms or more is also logged by name, at most
+16 per mission: `[SKINNEDGIBS] fracture prewarm slow call pass=...
+kind=<piece|model|part|person> name=... part=... ok=... groupReadyBefore=... ms=...`
+(`groupReadyBefore=0` on a piece: that call also registered the payload resource
+group). Models first seen after the 8 s pass are picked up by the 3 s scans.
 `OPENSHIM_DISABLE_FRACTURE_PREWARM=1` turns the prewarm off.
 
 ## Validation
