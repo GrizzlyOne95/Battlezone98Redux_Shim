@@ -51,6 +51,10 @@ static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Ene
 // Index 1 (1.0) is stock and leaves the wrapper inert.
 static const char* const kShimSettingsGameSpeedValues[] = { "0.5", "1.0", "1.5", "2.0", "3.0", "4.0" };
 static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x", "2x", "3x", "4x" };
+// [Graphics] FrameLimit in frames per second. Index 0 (0) is off and leaves
+// the frame loop alone.
+static const char* const kShimSettingsFrameLimitValues[] = { "0", "30", "60", "90", "120", "144", "165", "240" };
+static const char* const kShimSettingsFrameLimitLabels[] = { "Off", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps" };
 // Controller menu cursor speed (px/sec at 1080p) and stick deadzone percent.
 // The strings match the ini defaults (900 / 20).
 static const char* const kShimSettingsControllerSpeedValues[] =
@@ -1213,6 +1217,22 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Give the frame thread MMCSS Games priority and opt out of Windows power throttling. Restart required." },
+    // Written into Ogre.cfg's VSync lines at the next start by the bootstrap
+    // (startup_backend_seam.cpp). Absent key = Ogre.cfg left alone, which is
+    // On for an untouched install, so defaultIndex 0 selects "1" (On). The
+    // row does not read Ogre.cfg: with the key absent it shows On even when
+    // Ogre.cfg was hand-edited to VSync=No.
+    { "VSync", "Graphics", "VSync", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Wait for the monitor's refresh before showing each frame. Off removes that wait: lower input "
+      "delay and a higher frame rate, with possible tearing. DX9 and DX11. Restart required." },
+    // Read live by frame_limiter.cpp's renderOneFrame wrapper.
+    { "Frame Limit", "Graphics", "FrameLimit", nullptr, 0,
+      kShimSettingsFrameLimitValues, kShimSettingsFrameLimitLabels, 8, 0,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Cap the frame rate to save power, heat and fan noise, or to hold a steady rate below the "
+      "monitor's refresh. Menus and missions, also online. DX9 and DX11. Applies live." },
     { "Vehicle Geometry", "SinglePlayer", "VehicleGeometryContact", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
@@ -1550,6 +1570,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitHealthLowColor", "Default" }, { "UnitAmmoColor", "Default" },
     { "UnitEmptyColor", "Default" },
     { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
+    { "FrameLimit", "0" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
     { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
@@ -1590,6 +1611,8 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
 // - the updater and career rows;
 // - Renderer (Auto writes nothing to Ogre.cfg) and Player Headlight (stock
 //   is an absent key, and both values force an override);
+// - VSync, for the same reason: stock is an absent key, and writing "1"
+//   would start forcing VSync=Yes over a hand-edited Ogre.cfg;
 // - sub-options that only matter while their parent row is on.
 static const char* const kShimSettingsStockKeepKeys[] =
 {
@@ -1602,7 +1625,7 @@ static const char* const kShimSettingsStockKeepKeys[] =
     "NetImprovements", "ReliableRetryAdaptToPing",
     "ThreadScheduling", "DynamicGeometryPieceReuse", "DynamicGeometryFastSort",
     "AutoStage", "StatsTracking", "RtsRangeLabels",
-    "Renderer", "Headlights",
+    "Renderer", "Headlights", "VSync",
     "RadarHudIdleOpacity", "RadarHudFadeDelay", "RadarHudFadeDuration", "RadarCompassAlwaysVisible",
     "HullHudIdleOpacity", "HullHudFadeDelay", "HullHudFadeDuration",
     "AmmoHudIdleOpacity", "AmmoHudFadeDelay", "AmmoHudFadeDuration",

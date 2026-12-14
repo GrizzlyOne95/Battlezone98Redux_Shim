@@ -1980,6 +1980,8 @@ namespace BZROpenShim
         void RefreshPreciseTimestepState();
         // Re-reads [SinglePlayer] GameSpeed (precise_timestep.cpp); main thread.
         void ReloadGameSpeedConfig();
+        // Re-reads [Graphics] FrameLimit (frame_limiter.cpp); main thread.
+        void ReloadFrameLimitConfig();
         void RefreshAttackTaskLazyNearestState();
         void RefreshHowitzerUndeployedRetaliationFixState();
         void RefreshConstructorRemoteBuildFixState();

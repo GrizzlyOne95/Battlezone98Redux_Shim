@@ -109,6 +109,40 @@ namespace BZROpenShim::BackendSelection
                                         std::string_view fromSection,
                                         std::string_view toSection);
 
+    // Persistent VSync preference (openshim.ini [Graphics] VSync). Unset is
+    // the default and means OpenShim leaves Ogre.cfg's VSync lines alone.
+    enum class VSyncPreference : uint8_t
+    {
+        Unset = 0,
+        Off = 1,
+        On = 2,
+    };
+
+    // "1"/true/yes/on/enabled -> On, "0"/false/no/off/disabled -> Off,
+    // case-insensitive with surrounding whitespace tolerated (the boolean
+    // words bool_token.h accepts). Anything else (including empty) is Unset,
+    // so a typo can never switch VSync.
+    VSyncPreference ParseVSyncPreference(std::string_view value);
+
+    struct VSyncApplyResult
+    {
+        bool accepted = false;  // false = image refused, text untouched
+        uint32_t found = 0;     // "VSync=" lines seen in render-system sections
+        uint32_t changed = 0;   // of those, lines whose value was rewritten
+    };
+
+    // Rewrites the value of every existing "VSync=" line that sits inside a
+    // "[... Rendering Subsystem]" section to Yes or No. Only the value span
+    // (everything after the '=', up to the line end) is replaced; every other
+    // byte, EOL style included, is kept. Stock rewrites Ogre.cfg from memory on
+    // every clean exit, so the preference has to be re-applied each boot and
+    // to every section (the player may switch renderer in between). Never
+    // adds a line: a section without the key keeps stock's own default.
+    // "VSync Interval=" is a different key and is left alone. Same
+    // refuse-to-touch policy as ApplyTransportToConfigImage for empty or
+    // non-ASCII images.
+    VSyncApplyResult ApplyVSyncToConfigImage(std::string& cfgText, bool enabled);
+
     // Minimal Ogre.cfg image used when the file does not exist yet: a single
     // keyed line in stock's own CRLF style. Stock's restore/default-seeding
     // path completes every remaining section on this boot (the game recreates

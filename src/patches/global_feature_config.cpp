@@ -1075,6 +1075,7 @@ namespace BZROpenShim
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();
             ReloadGameSpeedConfig();
+            ReloadFrameLimitConfig();
             ReloadDx11SsaoConfig();
             ReloadDx11CinematicLookConfig();
             ReloadDx11HdrPipelineConfig();

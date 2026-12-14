@@ -18,6 +18,33 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
         normalized.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
     }
 
+    // FrameLimit is a number, read exactly as the limiter reads it (the raw
+    // text, so "-60" is not 60): text the limiter refuses shows Off because
+    // the limiter is off, and an off-list cap it accepts (75, 200) shows the
+    // nearest cap, never Off. The ini value itself is left alone.
+    if (setting.values == kShimSettingsFrameLimitValues)
+    {
+        uint32_t limitFps = 0;
+        if (!BZROpenShim::FrameLimiterPolicy::ParseLimit(value.c_str(), limitFps) ||
+            limitFps == BZROpenShim::FrameLimiterPolicy::kOff)
+            return 0;
+        size_t nearest = 0;
+        uint32_t nearestGap = UINT32_MAX;
+        for (size_t index = 1; index < setting.valueCount; ++index)
+        {
+            uint32_t rowFps = 0;
+            if (!BZROpenShim::FrameLimiterPolicy::ParseLimit(setting.values[index], rowFps))
+                continue;
+            const uint32_t gap = rowFps > limitFps ? rowFps - limitFps : limitFps - rowFps;
+            if (gap < nearestGap)
+            {
+                nearestGap = gap;
+                nearest = index;
+            }
+        }
+        return nearest;
+    }
+
     for (size_t index = 0; index < setting.valueCount; ++index)
     {
         std::string candidate;

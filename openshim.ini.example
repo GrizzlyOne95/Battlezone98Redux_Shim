@@ -1475,13 +1475,15 @@ AllowStartupAutoLoad = 0
 ;   this boot. The requested renderer itself lives HERE, in openshim.ini;
 ;   Redux's own saveConfig() may rewrite Ogre.cfg freely without redefining
 ;   that preference. Auto users are unaffected either way: with Renderer=Auto
-;   this seam never touches any file. A /renderer:... command-line token on
-;   this launch takes precedence over Renderer for that one boot only.
+;   this seam never touches any file, unless [Graphics] VSync is set, which
+;   rewrites only the "VSync=" lines (see that key). A /renderer:...
+;   command-line token on this launch takes precedence over Renderer for that
+;   one boot only.
 ;   Diagnostics appear under the [RENDER] tag:
 ;     backend.boot/plugins/transport lines at startup,
 ;     backend.selection=... requested=... effective=... reason=... afterwards.
 ;   Hard kill-switch: set 0 to disable all Ogre.cfg writes even when an
-;   explicit Renderer is configured.
+;   explicit Renderer or [Graphics] VSync is configured.
 BackendTransport = 1
 
 
@@ -1596,6 +1598,37 @@ DxgiFlipModel = 0
 ;   DxgiFlipModel = 1 fullscreen is borderless either way. Logged under [FsMode].
 ;   Env: OPENSHIM_BORDERLESS_FULLSCREEN=1 (wins over this key).
 BorderlessFullscreen = 0
+
+; VSync (DX9 and DX11). Accepted: boolean, or leave the key out. Default: out.
+;   The game keeps VSync in Ogre.cfg, one "VSync=" line per render system, has
+;   no menu row for it, and rewrites Ogre.cfg on every clean exit. With this
+;   key set, OpenShim writes Yes (1) or No (0) into every existing "VSync="
+;   line of Ogre.cfg at each start, before the game reads the file, and
+;   changes nothing else in it. A copy of the untouched file is kept once as
+;   openshim\stock-backup\Ogre.cfg. With the key out (the line below stays
+;   commented), a value that is neither on nor off, or
+;   [Startup] BackendTransport = 0, Ogre.cfg is left alone: the stock default
+;   is VSync on. 0 removes the wait for the monitor: lower
+;   input delay and a higher frame rate, with possible tearing. In a window
+;   Windows composes the picture, so tearing is normally seen in exclusive
+;   fullscreen only. Logged under [RENDER] as "vsync: ...".
+;   In game: Options > OpenShim > Video > Performance > VSync (On writes 1,
+;   Off writes 0). The row shows On while the key is out, whatever Ogre.cfg
+;   says, and Reset to Stock leaves the key as it is. Restart required.
+; VSync = 1
+
+; Frame-rate limit (DX9 and DX11). Accepted: 0/off, or 20 to 1000. Default: 0.
+;   Holds the game to this many frames per second, in menus and missions, also
+;   online. 0 leaves the frame loop alone. The wait happens after each frame
+;   is shown and before the next one reads input. Use it to save power, heat
+;   and fan noise, or to hold a steady rate just under the monitor's refresh
+;   (with VSync on, a limit at or above the refresh rate does nothing). The
+;   game steps its simulation once per frame, so a low limit behaves like a
+;   low frame rate does today. A value outside the range is ignored (limiter
+;   off) with a warning. Logged under [FrameLimit].
+;   In game: Options > OpenShim > Video > Performance > Frame Limit
+;   (Off/30/60/90/120/144/165/240). Applies live.
+FrameLimit = 0
 
 ; Sun shadow reach for the DX11 Enhanced receiver, in the OpenShim Video page
 ; as Shadow Distance. Restart required.

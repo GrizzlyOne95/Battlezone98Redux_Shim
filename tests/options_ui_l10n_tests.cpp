@@ -3,6 +3,7 @@
 // matches the compiled text, and lookups fall back to English instead of
 // blank. Docs/OPTIONS_UI_LOCALIZATION.md.
 #include "bool_token.h"
+#include "frame_limiter_policy.h"
 #include "game_speed_policy.h"
 #include "options_ui_l10n.h"
 #include "test_check.h"
@@ -299,6 +300,46 @@ static void CheckTweakedRows()
     Check(Registry::ShimSettingIndexFromText(*speed, "2.6") == 4, "GameSpeed 2.6 shows nearest 3x");
     Check(Registry::ShimSettingIndexFromText(*speed, "9") == 1, "out-of-range GameSpeed shows 1x (the feature runs 1x)");
     Check(Registry::ShimSettingIndexFromText(*speed, "fast") == 1, "invalid GameSpeed shows 1x");
+
+    // Frame Limit matches the way the limiter parses: 0 / 30 / 60 / 90 / 120 /
+    // 144 / 165 / 240, an accepted off-list cap shows the nearest cap, and
+    // text the limiter refuses shows Off because the limiter is off.
+    const auto* limit = FindRow("Frame Limit");
+    OpenShimTest::Require(limit != nullptr, "Frame Limit row exists");
+    Check(limit->defaultIndex == 0 && std::strcmp(limit->values[0], "0") == 0,
+          "Frame Limit absent key shows Off");
+    Check(limit->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle,
+          "Frame Limit applies live");
+    Check(Registry::ShimSettingIndexFromText(*limit, "0") == 0, "FrameLimit 0 reads Off");
+    Check(Registry::ShimSettingIndexFromText(*limit, "off") == 0, "FrameLimit off reads Off");
+    Check(Registry::ShimSettingIndexFromText(*limit, "60") == 2, "FrameLimit 60 reads 60 fps");
+    Check(Registry::ShimSettingIndexFromText(*limit, " 144 ") == 5, "FrameLimit 144 reads 144 fps");
+    Check(Registry::ShimSettingIndexFromText(*limit, "240") == 7, "FrameLimit 240 reads 240 fps");
+    Check(Registry::ShimSettingIndexFromText(*limit, "75") == 2, "FrameLimit 75 shows nearest 60 fps");
+    Check(Registry::ShimSettingIndexFromText(*limit, "20") == 1, "FrameLimit 20 shows nearest 30 fps, not Off");
+    Check(Registry::ShimSettingIndexFromText(*limit, "1000") == 7, "FrameLimit 1000 shows nearest 240 fps");
+    Check(Registry::ShimSettingIndexFromText(*limit, "5") == 0, "FrameLimit below the floor shows Off (limiter is off)");
+    Check(Registry::ShimSettingIndexFromText(*limit, "-60") == 0, "FrameLimit -60 shows Off (limiter refuses it)");
+    Check(Registry::ShimSettingIndexFromText(*limit, "60fps") == 0, "FrameLimit 60fps shows Off (limiter refuses it)");
+    for (size_t index = 0; index < limit->valueCount; ++index)
+    {
+        uint32_t fps = 0;
+        Check(BZROpenShim::FrameLimiterPolicy::ParseLimit(limit->values[index], fps),
+              "every Frame Limit row value is one the limiter accepts");
+        Check(Registry::ShimSettingIndexFromText(*limit, limit->values[index]) == index,
+              "every Frame Limit row value reads back as its own row");
+    }
+
+    // VSync: plain on/off, On when the key is absent (Ogre.cfg untouched),
+    // and a restart row because Ogre reads the value once at start.
+    const auto* vsync = FindRow("VSync");
+    OpenShimTest::Require(vsync != nullptr, "VSync row exists");
+    Check(vsync->defaultIndex == 0 && std::strcmp(vsync->values[0], "1") == 0,
+          "VSync absent key shows On");
+    Check(vsync->applyGroup == Registry::ShimSettingApplyGroup::RestartRequired,
+          "VSync is a restart row");
+    Check(std::strcmp(vsync->section, "Graphics") == 0 && std::strcmp(vsync->key, "VSync") == 0,
+          "VSync row writes [Graphics] VSync, the key the bootstrap reads");
 
     // DX11 SSAO / Cinematic Look rows: numeric match, default row when absent,
     // shipped defaults select the default rows, live-apply group.

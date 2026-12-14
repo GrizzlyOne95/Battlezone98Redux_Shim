@@ -18,6 +18,8 @@ Key = first cell of the row up to its first ` (`.
 | --- | --- |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
+| VSync | none:key absent by default (Ogre.cfg untouched) and the stress config does not set VSync |
+| Frame limit | none:default 0 (off: pass-through hook) and the stress config does not set FrameLimit |
 | ASCII BZN comma-decimal reader | smoke:mission |
 | Multiplayer OpenShim version handshake | manual:Multiplayer |
 | Per-faction construction blobs and faction engine flames | assert:flame-check |
