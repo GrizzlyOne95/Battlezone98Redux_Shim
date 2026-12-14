@@ -33,6 +33,7 @@
 
 #include "modern_rts_ai.h"
 #include "modern_rts_ai_policy.h"
+#include "armory_repair_pick_policy.h"
 
 #include "bzr_hooks_internal.h"
 #include "bzr_object_layout.h"
@@ -120,6 +121,14 @@ namespace BZROpenShim::Hooks
 
         // GameObject interface subobject sits at complete+0x18; vtable +0x0C is GetPosition.
         constexpr size_t kGameObjectInterfaceOffset = 0x18;
+        // GameObjectClass* at +0xF8, its label at +0x18 (service_depot.cpp layout).
+        constexpr size_t kObjClassOffset = 0xF8;
+        constexpr size_t kClassLabelOffset = 0x18;
+        // Health floats: synced ratio +0x200, current +0x204 (GetCurHealth),
+        // max +0x208 (service_depot.cpp / armory_repair_pick.cpp).
+        constexpr size_t kObjHealthRatioOffset = 0x200;
+        constexpr size_t kObjCurHealthOffset = 0x204;
+        constexpr size_t kObjMaxHealthOffset = 0x208;
         constexpr size_t kObj76FlagsOffset = 0x14;
         constexpr uint32_t kObj76DeadFlag = 0x200;
 
@@ -188,7 +197,7 @@ namespace BZROpenShim::Hooks
         uint32_t g_GetEnemyWithinAddr = 0;
         uint32_t g_MayHitFriendsAddr = 0;
         uint32_t g_MultiAddr = 0; // cmd_multi (Ctrl by default)
-        uint32_t g_CurHealthAddr = 0; // ArmoryRepairPick::CurHealth / GameObject::GetCurHealth if needed
+        uint32_t g_ObjectListGlobal = 0; // GameObject::objectList, for the scavenger base lookup (#1452)
 
         InlineDetour32 g_ShouldAttackDetour = {};
         InlineDetour32 g_FindEnemyDetour = {};
@@ -449,6 +458,93 @@ namespace BZROpenShim::Hooks
             return ReadInt(reinterpret_cast<uintptr_t>(obj) + ObjectLayout::kGameObjectActualTeam, outTeam);
         }
 
+        // Health ratio in [0,1] for focus-fire scoring: the lower of the
+        // stored current health and the synced-ratio value (a remote copy's
+        // +0x204 stays at max), via the Armory policy helper. Falls back to
+        // 1.0 (undamaged) whenever the fields cannot be trusted (#1439).
+        float SafeHealthRatio(void* obj)
+        {
+            if (!obj)
+                return 1.0f;
+            __try
+            {
+                const auto* b = static_cast<const uint8_t*>(obj);
+                const float current = *reinterpret_cast<const volatile float*>(b + kObjCurHealthOffset);
+                const float ratio = *reinterpret_cast<const volatile float*>(b + kObjHealthRatioOffset);
+                const float maxHealth = *reinterpret_cast<const volatile float*>(b + kObjMaxHealthOffset);
+                if (!std::isfinite(maxHealth) || !(maxHealth > 0.0f) || !std::isfinite(current))
+                    return 1.0f;
+                const float effective = ArmoryRepairPickHealth(current, ratio, maxHealth);
+                return (std::clamp)(effective / maxHealth, 0.0f, 1.0f);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return 1.0f;
+            }
+        }
+
+        // The team's Recycler position from the object list (class label
+        // "Recycler"), for the scavenger >75 m-from-base guard (#1452).
+        // Snapshot pattern mirrors service_depot.cpp.
+        bool SafeGetTeamRecyclerPosition(int team, float& outX, float& outZ)
+        {
+            if (!g_ObjectListGlobal || team == 0)
+                return false;
+            static void* s_objects[2048] = {};
+            size_t count = 0;
+            __try
+            {
+                const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(g_ObjectListGlobal);
+                if (!vec)
+                    return false;
+                void* const* first = *reinterpret_cast<void* const* const*>(vec);
+                void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
+                if (!first || last < first)
+                    return false;
+                const size_t available = static_cast<size_t>(last - first);
+                if (available > _countof(s_objects))
+                    return false;
+                for (size_t i = 0; i < available; ++i)
+                {
+                    if (first[i])
+                        s_objects[count++] = first[i];
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            for (size_t i = 0; i < count; ++i)
+            {
+                void* obj = s_objects[i];
+                int objTeam = -1;
+                if (!obj || !ObjectAlive(obj) || !GetActualTeam(obj, objTeam) || objTeam != team)
+                    continue;
+                bool isRecycler = false;
+                __try
+                {
+                    const auto* b = static_cast<const uint8_t*>(obj);
+                    const void* cls = *reinterpret_cast<void* const*>(b + kObjClassOffset);
+                    if (cls)
+                    {
+                        const char* label = *reinterpret_cast<const char* const*>(
+                            static_cast<const uint8_t*>(cls) + kClassLabelOffset);
+                        isRecycler = label && _stricmp(label, "Recycler") == 0;
+                    }
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    isRecycler = false;
+                }
+                if (!isRecycler)
+                    continue;
+                float y = 0.0f;
+                if (SafeGetPosition(obj, outX, y, outZ))
+                    return true;
+            }
+            return false;
+        }
+
         bool IsPlayerTeam(void* obj)
         {
             const uintptr_t slot = EngineGlobals::UserObjectSlot();
@@ -673,7 +769,7 @@ namespace BZROpenShim::Hooks
             uint32_t bestHandle = stockHandle;
             float bestDistSq = stockDistSq;
             float bestScore = P::ComputeFocusFireScore(
-                stockDistSq, 1.0f, stockSquadmates, stockHandle != 0 && stockHandle == currentTargetHandle);
+                stockDistSq, SafeHealthRatio(stockEnemy), stockSquadmates, stockHandle != 0 && stockHandle == currentTargetHandle);
 
             // Compare against nearby squadmates' targets that are alive and within our engageRange.
             for (int j = 0; j < candidateCount; ++j)
@@ -695,7 +791,7 @@ namespace BZROpenShim::Hooks
                 if (distSq > maxRangeSq)
                     continue;
                 const float score = P::ComputeFocusFireScore(
-                    distSq, 1.0f, candidateCounts[j], candidateHandles[j] == currentTargetHandle);
+                    distSq, SafeHealthRatio(cand), candidateCounts[j], candidateHandles[j] == currentTargetHandle);
                 if (score < bestScore)
                 {
                     bestScore = score;
@@ -897,12 +993,18 @@ namespace BZROpenShim::Hooks
 
             // Proactive threat check: if an enemy is within 100 m of the scavenger while
             // harvesting, record a danger zone and retreat before taking lethal fire.
+            // Only when the scavenger is more than 75 m from its team's Recycler:
+            // inside base defenses it keeps harvesting instead of abandoning
+            // scrap at the Recycler's feet (#1452).
             float probeRangeSq = 100.0f * 100.0f;
             void* enemy = SafeGetEnemyWithin(craft, probeRangeSq);
             if (enemy && ObjectAlive(enemy))
             {
                 float ex = 0.0f, ey = 0.0f, ez = 0.0f;
-                if (SafeGetPosition(enemy, ex, ey, ez))
+                float baseX = 0.0f, baseZ = 0.0f;
+                if (SafeGetPosition(enemy, ex, ey, ez) &&
+                    SafeGetTeamRecyclerPosition(myTeam, baseX, baseZ) &&
+                    (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f)
                 {
                     {
                         std::lock_guard<std::mutex> lock(g_StateMutex);
@@ -1080,6 +1182,7 @@ namespace BZROpenShim::Hooks
         BindRow("AiFireBlockHelperGetEnemyWithin", g_GetEnemyWithinAddr);
         BindRow("AiFireBlockHelperMayHitFriends", g_MayHitFriendsAddr);
         BindRow("CommandMenuUnitBranchInput", g_MultiAddr);
+        g_ObjectListGlobal = HookEngine::ResolveNamedAddress("GameObject::objectList");
 
         g_FnGetObj = reinterpret_cast<FnGetObj>(g_GetObjAddr);
         g_FnGetTime = reinterpret_cast<FnGetTime>(g_GetTimeAddr);
