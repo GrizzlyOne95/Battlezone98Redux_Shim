@@ -67,6 +67,7 @@ namespace BZROpenShim
         constexpr char kIniExposureKey[] = "HdrExposure";
         constexpr char kIniSunKey[] = "HdrSun";
         constexpr char kIniShaftsKey[] = "HdrLightShafts";
+        constexpr char kIniLensFlareKey[] = "HdrLensFlare";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
@@ -91,6 +92,10 @@ namespace BZROpenShim
         // sun casts dark streaks through the glow. kShaftIntensity is the
         // final strength, independent of HdrBloomStrength (except at 0).
         constexpr float kShaftIntensity = 0.6f;
+        // HdrLensFlare: ghosts mirrored through the screen centre plus a halo
+        // ring, from the half-res bright-pass into bloom mip 1 (so they come
+        // out soft). Final strength, independent of HdrBloomStrength.
+        constexpr float kLensFlareIntensity = 0.45f;
 
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
@@ -189,6 +194,42 @@ float4 PSLightShafts(VSOut i) : SV_Target
         decay *= 0.97;
     }
     return float4(sum * (sunParams.z / kTaps), 1.0);
+}
+
+// Lens flare (half-res bright-pass -> bloom mip 1, additive): 5 ghosts
+// mirrored through the centre and a halo ring, with chromatic fringing.
+// Only bright-pass light above 1.5 feeds them (the sun disc, explosions,
+// lights), so a bright ground just over the bloom threshold does not.
+float3 FlareSample(float2 uv, float2 dir)
+{
+    float2 o = dir * texelSize.xy * 3.0;
+    return float3(inputTex.SampleLevel(linearClamp, uv + o, 0).r,
+                  inputTex.SampleLevel(linearClamp, uv, 0).g,
+                  inputTex.SampleLevel(linearClamp, uv - o, 0).b);
+}
+
+float FlareWeight(float2 uv)
+{
+    return pow(1.0 - saturate(length(0.5 - uv) / 0.70710678), 6.0);
+}
+
+float4 PSLensFlare(VSOut i) : SV_Target
+{
+    float2 uv = 1.0 - i.uv;
+    float2 ghostVec = (0.5 - uv) * 0.37;
+    float2 dir = normalize(ghostVec + 1.0e-5);
+    float3 sum = 0.0;
+    [unroll]
+    for (int g = 0; g < 5; ++g)
+    {
+        float2 o = frac(uv + ghostVec * g);
+        sum += max(FlareSample(o, dir) - 1.5, 0.0) * FlareWeight(o);
+    }
+    // Halo: a ring of constant on-screen radius around the centre.
+    float ar = texelSize.z / max(texelSize.w, 1.0);
+    float2 h = uv + normalize(ghostVec * float2(ar, 1.0) + 1.0e-5) * float2(1.0 / ar, 1.0) * 0.45;
+    sum += max(FlareSample(frac(h), dir) - 1.5, 0.0) * FlareWeight(frac(h)) * 0.5;
+    return float4(sum * sunParams.z, 1.0);
 }
 
 // Pass 2..4: 5-tap Dual-Kawase downsample.
@@ -345,7 +386,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
-            ComPtr<ID3D11PixelShader> psLightShafts;
+            ComPtr<ID3D11PixelShader> psLightShafts, psLensFlare;
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -391,6 +432,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 linearClamp.Reset();
                 psTonemap.Reset();
                 psLightShafts.Reset();
+                psLensFlare.Reset();
                 psUpsample.Reset();
                 psDownsample.Reset();
                 psPrefilter.Reset();
@@ -408,6 +450,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float g_Exposure = kDefaultExposure;
         bool g_SunEnabled = false;
         bool g_ShaftsEnabled = false;
+        bool g_LensFlareEnabled = false;
         // The sun's uv in g_SunParams[0..1] is valid for this frame.
         bool g_SunOnScreen = false;
         // Set before the sky seed each frame; zero (off) for every other draw.
@@ -591,7 +634,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                  CreatePS("PSDownsample", g_Runtime.psDownsample) &&
                  CreatePS("PSUpsample", g_Runtime.psUpsample) &&
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap) &&
-                 CreatePS("PSLightShafts", g_Runtime.psLightShafts);
+                 CreatePS("PSLightShafts", g_Runtime.psLightShafts) &&
+                 CreatePS("PSLensFlare", g_Runtime.psLensFlare);
 
             if (ok)
             {
@@ -1077,6 +1121,18 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                     g_SunParams[2] = kSunRadius;
                 }
 
+                // Optional: lens-flare ghosts from the bright-pass into mip 1.
+                if (g_LensFlareEnabled)
+                {
+                    const float saved = g_SunParams[2];
+                    g_SunParams[2] = kLensFlareIntensity / (std::max)(g_BloomStrength, 0.05f);
+                    DrawFullscreen(ctx, g_Runtime.psLensFlare.Get(), g_Runtime.bloom[1].rtv.Get(),
+                        g_Runtime.bloom[1].width, g_Runtime.bloom[1].height,
+                        g_Runtime.bloom[0].srv.Get(), nullptr,
+                        g_Runtime.bloom[0].width, g_Runtime.bloom[0].height, true);
+                    g_SunParams[2] = saved;
+                }
+
                 // 3. Dual-Kawase additive upsample chain 3 -> 2 -> 1 -> 0.
                 for (int m = static_cast<int>(kBloomMips) - 1; m > 0; --m)
                 {
@@ -1164,11 +1220,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
-        void ReadHdrSun(bool& outSun, bool& outShafts)
+        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outLensFlare)
         {
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
+            outLensFlare = GetPrivateProfileIntA(kIniSection, kIniLensFlareKey, 0, iniPath.c_str()) != 0;
         }
 
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
@@ -1200,21 +1257,22 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false;
-        ReadHdrSun(sun, shafts);
+        bool sun = false, shafts = false, lensFlare = false;
+        ReadHdrSun(sun, shafts, lensFlare);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
+            g_LensFlareEnabled = lensFlare;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d); waits for DX11 Enhanced",
-                bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d lensFlare=%d); waits for DX11 Enhanced",
+                bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0);
         }
     }
 
@@ -1224,19 +1282,20 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false;
-        ReadHdrSun(sun, shafts);
+        bool sun = false, shafts = false, lensFlare = false;
+        ReadHdrSun(sun, shafts, lensFlare);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
+            g_LensFlareEnabled = lensFlare;
         }
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
-            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d)",
-            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d lensFlare=%d)",
+            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
