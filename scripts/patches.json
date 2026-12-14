@@ -6365,8 +6365,8 @@
     {
       "name": "LensFlareRenderVtableSlot",
       "address": "0x0087B8D0",
-      "expected": "D0 95 4F 00",
-      "identity": "LensFlare vtable (base 0x0087B8AC, RTTI locator at 0x0087B8A8) slot +0x24 = LensFlare::Render (0x004F95D0), called by RenderObjectLayer 0x004D46B0 for layer 0x32. The vtable base is referenced only by the LensFlare ctor 0x004F9140 and dtor 0x004F9250. sun_flare_occlusion.cpp swaps the slot for a wrapper that smooths the visible-pixel count at this+0x48 (GOG 2.2.301)."
+      "expected": "D0 95 4F 00 A0 78 41 00",
+      "identity": "LensFlare vtable (base 0x0087B8AC, RTTI locator at 0x0087B8A8) slot +0x24 = LensFlare::Render (0x004F95D0; the next slot, +0x28 = 0x004178A0, is guarded too so the row covers 8 bytes), called by RenderObjectLayer 0x004D46B0 for layer 0x32. The vtable base is referenced only by the LensFlare ctor 0x004F9140 and dtor 0x004F9250. sun_flare_occlusion.cpp swaps the slot for a wrapper that smooths the visible-pixel count at this+0x48 (GOG 2.2.301)."
     },
     {
       "name": "LensFlareQueryHalfSizeLoad",
