@@ -194,6 +194,8 @@ openshim_opt:ExplosionFlash:label~Explosion Flash~Flash explosion~Explosionsblit
 openshim_opt:ExplosionFlash:desc~Stock: a nearby explosion turns the whole screen white for one frame. Soft keeps a faint flicker. Off removes it.~Origine : une explosion proche rend tout l'йcran blanc pendant une image. Soft garde un lйger scintillement. Dйsactivй le supprime.~Standard: Eine nahe Explosion fдrbt den ganzen Bildschirm fьr ein Bild weiЯ. Sanft behдlt ein schwaches Flackern. Aus entfernt ihn.~Original: una explosiуn cercana pone toda la pantalla blanca durante un fotograma. Suave deja un leve parpadeo. Desactivado lo elimina.~Originale: un'esplosione vicina rende bianco tutto lo schermo per un frame. Lieve mantiene un debole sfarfallio. Disattivato lo elimina.~Штатно: близкий взрыв заливает весь экран белым на один кадр. Мягко оставляет слабое мерцание. «Выкл» убирает его.~Original: uma explosгo prуxima deixa a tela toda branca por um quadro. Suave mantйm uma leve oscilaзгo. Desl. remove.
 openshim_opt:DamageFlash:label~Damage Flash~Flash dйgвts~Schadensblitz~Destello de daсo~Lampo Danni~Вспышка урона~Flash de Dano
 openshim_opt:DamageFlash:desc~Stock: taking damage tints the whole screen red or orange. Soft makes the tint fainter. Off removes it.~Origine : subir des dйgвts teinte tout l'йcran en rouge ou orange. Soft rend la teinte plus faible. Dйsactivй la supprime.~Standard: Schaden fдrbt den ganzen Bildschirm rot oder orange. Sanft macht die Fдrbung schwдcher. Aus entfernt sie.~Original: recibir daсo tiсe toda la pantalla de rojo o naranja. Suave hace el tinte mбs tenue. Desactivado lo elimina.~Originale: subire danni tinge lo schermo di rosso o arancione. Lieve rende la tinta piщ tenue. Disattivato la elimina.~Штатно: получение урона заливает весь экран красным или оранжевым. Мягко делает оттенок слабее. «Выкл» убирает его.~Original: ao levar dano, a tela toda fica vermelha ou laranja. Suave deixa o tom mais fraco. Desl. remove.
+openshim_opt:CameraShake:label~Camera Shake~~~~~~
+openshim_opt:CameraShake:desc~Reduced halves the screen shake from a hard collision, Off removes it. A Day Wrecker or Thumper ground wave, a big explosion nearby and an earthquake rock the craft itself: Reduced steadies the view halfway, Off as much as it can. Only the picture changes. Single player only. Applies live.~~~~~~
 openshim_opt:UnderAttackAlert:label~Attack Alert~Alerte attaque~Angriffsalarm~Alerta de ataque~Allarme Attacco~Сигнал атаки~Alerta Ataque
 openshim_opt:UnderAttackAlert:desc~How often the under-attack growl can play: Normal (once a second at most), Minimal (once every 10 seconds at most) or None (never).~Frйquence du grognement d'alerte d'attaque : Normal (une fois par seconde au maximum), Minimal (une fois toutes les 10 secondes au maximum) ou Aucune (jamais).~Wie oft das Angriffs-Knurren erklingen kann: Normal (hцchstens einmal pro Sekunde), Minimal (hцchstens einmal alle 10 Sekunden) oder Keine (nie).~Con quй frecuencia puede sonar el gruсido de ataque: Normal (como mбximo una vez por segundo), Mнnima (como mбximo una vez cada 10 segundos) o Ninguna (nunca).~Con che frequenza puт suonare il ringhio di attacco subito: Normale (al massimo una volta al secondo), Minimo (al massimo ogni 10 secondi) o Nessuno (mai).~Как часто может звучать рык «под атакой»: Обычно (не чаще раза в секунду), Минимум (не чаще раза в 10 секунд) или Нет (никогда).~Com que frequкncia o rosnado de sob ataque pode tocar: Normal (no mбximo uma vez por segundo), Mнnimo (no mбximo uma vez a cada 10 segundos) ou Nenhum (nunca).
 openshim_opt:SuppressHopOutAttackAlert:label~Hop-Out Alert Fix~Corr. alerte йject.~Aussteig-Alarmfix~Arreglo alerta salida~Fix Allarme Uscita~Фикс сигнала~Corrig. Alerta Saнda
@@ -640,6 +642,7 @@ openshim_value:35%~35%~~~~~~
 openshim_value:Full (256 m)~Full (256 m)~Complet (256 m)~Voll (256 m)~Total (256 m)~Piena (256 m)~Полная (256 m)~Completo (256 m)
 openshim_value:Stock (128 m)~Stock (128 m)~Origine (128 m)~Standard (128 m)~Original (128 m)~Originale (128 m)~Штатно (128 m)~Original (128 m)
 openshim_value:Soft~Soft~Doux~Sanft~Suave~Lieve~Мягко~Suave
+openshim_value:Reduced~Reduced~Rйduit~Reduziert~Reducida~Ridotto~Меньше~Reduzida
 openshim_value:Minimal~Minimal~Minimal~Minimal~Mнnima~Minimo~Минимум~Mнnimo
 openshim_value:None~None~Aucune~Keine~Ninguna~Nessuno~Нет~Nenhum
 openshim_value:Suppress Neutral~Suppress Neutral~Ignorer neutres~Neutrale aus~Omitir neutrales~Escludi Neutrali~Без нейтр.~Suprimir Neutro
@@ -651,7 +654,6 @@ openshim_value:2x~2x~2x~2x~2x~2x~2x~2x
 openshim_value:3x~3x~3x~3x~3x~3x~3x~3x
 openshim_value:Dense Grid~Dense Grid~~~~~~
 openshim_value:Shaded~Shaded~~~~~~
-openshim_value:Reduced~Reduced~Rйduit~Reduziert~Reducida~Ridotto~Меньше~Reduzida
 openshim_value:64~64~64~64~64~64~64~64
 openshim_value:128~128~128~128~128~128~128~128
 openshim_value:192~192~192~192~192~192~192~192

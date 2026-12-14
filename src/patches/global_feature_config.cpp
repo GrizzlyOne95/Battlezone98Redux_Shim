@@ -41,6 +41,7 @@
 #include "headlight_falloff.h"
 #include "shadow_far_distance.h"
 #include "satellite_terrain_style.h"
+#include "camera_shake.h"
 #include "sun_flash.h"
 #include "screen_flash.h"
 #include "local_damage.h"
@@ -1072,6 +1073,7 @@ namespace BZROpenShim
             SunFlash::ReloadConfig();
             ScreenFlash::ReloadConfig();
             SatelliteTerrain::ReloadConfig();
+            CameraShake::ReloadConfig();
             ReloadLaserSightConfig();
             LocalDamage::RequestReload();
             SpPlayerPaint::RequestReload();
