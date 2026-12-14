@@ -9033,6 +9033,18 @@
       "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). AudioMessage, cdecl(const char* name), returns the message id. Queues the name pointer without copying it; the audio update 0x00438550 reads it later."
     },
     {
+      "name": "AudioMessageIsPlaying",
+      "address": "0x00437DA0",
+      "expected": "55 8B EC B9 A8 6A 94 00 E8 43 FF FF FF 5D C3",
+      "identity": "GOG Redux 2.2.301 (SHA256 8D71F56C...3377413). IsAudioMessagePlaying, bool cdecl(void): the whole function is mov ecx, 0x00946AA8 (the audio message manager object) and a member call. The shim never calls or patches it; Subtitles (subtitles.cpp) binds it so these guard bytes prove the manager's address before the AudioMessageManager row is read."
+    },
+    {
+      "name": "AudioMessageManager",
+      "address": "0x00946AA8",
+      "kind": "data",
+      "identity": "GOG Redux 2.2.301. The one audio message manager object, loaded into ECX by AudioMessage 0x00437D30, IsAudioMessageDone 0x00437D60, StopAudioMessage 0x00437D80, IsAudioMessagePlaying 0x00437DA0 and RepeatAudioMessage 0x00437DB0. Fields Subtitles reads, never writes: +0x34 byte, a message is playing; +0x3C int, id of the playing message (the value AudioMessage returned); +0x40 char[16], file name of the playing message, copied from the queue front when the update 0x00438550 starts it. The done callback 0x00438080 clears +0x34 and +0x3C."
+    },
+    {
       "name": "LuaAudioMessageCall",
       "address": "0x004FF8AB",
       "expected": "E8 80 84 F3 FF 83 C4 04 50",

@@ -1,0 +1,3 @@
+#pragma once
+
+#define IDR_OPENSHIM_SUBTITLE_TABLE 4621

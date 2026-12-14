@@ -15,6 +15,8 @@
 #include "local_damage.h"
 #include "mp_match_modifiers.h"
 #include "offline_display_message.h"
+#include "subtitles.h"
+#include "subtitles_policy.h"
 #include "openshim_events.h"
 #include "patcher.h"
 #include "shim_log.h"
@@ -774,6 +776,10 @@ namespace BZROpenShim::HudFeedback
         TryGetUserConfigBool("Display", "KillTicker", kills);
         bool offlineMessages = false;
         TryGetUserConfigBool("Display", "OfflineDisplayMessage", offlineMessages);
+        bool subtitles = false, subtitleBackground = true;
+        TryGetUserConfigBool("Display", "Subtitles", subtitles);
+        TryGetUserConfigBool("Display", "SubtitleBackground", subtitleBackground);
+        const bool subtitleLarge = TryGetUserConfigString("Display", "SubtitleSize", text) && Subtitles::IsLargeSize(text);
         AcquireSRWLockExclusive(&g_stateLock);
         g_settings = settings;
         g_pulse.Reset();
@@ -793,6 +799,7 @@ namespace BZROpenShim::HudFeedback
         const bool killsReady = KillTicker::Configure(kills && compatible);
         g_killsEnabled.store(kills && killsReady, std::memory_order_relaxed);
         const bool offlineReady = OfflineDisplayMessage::Configure(offlineMessages && compatible);
+        const bool subtitlesReady = Subtitles::Configure(subtitles && compatible, subtitleLarge, subtitleBackground);
         if (settings.weaponRange && compatible)
         {
             if (InstallWeaponRange() && !g_weaponRangePainterSet)
@@ -809,11 +816,11 @@ namespace BZROpenShim::HudFeedback
         if (NeedsDamage(settings) && !g_subscribed) g_subscribed = SubscribeEvents(EventSink, nullptr);
         if (!NeedsDamage(settings) && g_subscribed) { UnsubscribeEvents(EventSink, nullptr); g_subscribed = false; }
         const bool needsReticle = settings.NeedsDraw() || incoming.enabled;
-        if (!needsReticle && !kills) return !offlineMessages || offlineReady;
+        if (!needsReticle && !kills) return (!offlineMessages || offlineReady) && (!subtitles || subtitlesReady);
         if (!compatible) return false;
         bool ok = !needsReticle || ((!incoming.enabled || InstallCamera()) && InstallDraw());
         ok = ok && (!NeedsDamage(settings) || (g_subscribed && InstallDamage()));
-        return ok && (!kills || killsReady) && (!offlineMessages || offlineReady);
+        return ok && (!kills || killsReady) && (!offlineMessages || offlineReady) && (!subtitles || subtitlesReady);
     }
 
     bool DamageEntryReady()
@@ -834,6 +841,7 @@ namespace BZROpenShim::HudFeedback
         if (!g_configRead) { ReloadConfig(); return; }
         const bool kills = g_killsEnabled.load(std::memory_order_relaxed);
         if (kills) KillTicker::Tick();
+        Subtitles::Tick();
         const bool needsReticle = g_needsDraw.load(std::memory_order_relaxed);
         // The command fade's producer-damage wake and the localized damage
         // scorch need the damage adapters alone (no event subscription, no
@@ -878,6 +886,7 @@ namespace BZROpenShim::HudFeedback
         KillTicker::ResetMission();
         CareerAccuracy::ResetMission();
         OfflineDisplayMessage::ResetMission();
+        Subtitles::ResetMission();
         AcquireSRWLockExclusive(&g_stateLock);
         g_pulse.Reset();
         g_incoming.Reset();

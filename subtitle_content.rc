@@ -1,0 +1,7 @@
+#include "include/subtitle_content_resources.h"
+#include <windows.h>
+
+// The built-in subtitle text for stock mission voice lines (subtitles.cpp)
+// ships inside the plugin DLL; a <voice file stem>.txt read through the game
+// file system replaces a line's text.
+IDR_OPENSHIM_SUBTITLE_TABLE RCDATA "resources/subtitles/stock_voice_lines.txt"
