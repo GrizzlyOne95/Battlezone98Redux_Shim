@@ -1871,6 +1871,9 @@ namespace BZROpenShim
     // features keep their "only while a world is rendered" contract.
     void Hooks::RunDeferredSceneMutations() noexcept
     {
+        // ResourceGroupManager installers latched by the patch thread; the
+        // frameStarted drain is main-thread only (#1409).
+        RunPendingOgreInstallersOnMainThread();
         // Renderer-dependent installers. RetryDeferredRuntimeHooks also calls
         // them, but its patch-thread pass can finish before
         // RenderSystem_Direct3D11.dll loads (on GOG it always did, so these

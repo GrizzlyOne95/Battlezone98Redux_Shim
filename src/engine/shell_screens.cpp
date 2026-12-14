@@ -49,6 +49,7 @@
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "patcher.h"
+#include "patches.h"
 
 #include <windows.h>
 
@@ -410,6 +411,9 @@ namespace BZROpenShim::ShellScreens
             // Before any screen (the main menu first) asks for an OpenShim
             // texture or the TRO banner movie by bare name.
             EnsureOpenShimUiResourceLocation();
+            // ResourceGroupManager installers latched by the patch thread;
+            // the factory hook is a main-thread seam (#1409).
+            RunPendingOgreInstallersOnMainThread();
             SoakTelemetryRenderTick();
             ModeStressRenderTick();
             Benchmark::RenderTick();
