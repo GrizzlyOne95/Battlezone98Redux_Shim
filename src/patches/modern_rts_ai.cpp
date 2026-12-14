@@ -124,8 +124,9 @@ namespace BZROpenShim::Hooks
         // GameObjectClass* at +0xF8, its label at +0x18 (service_depot.cpp layout).
         constexpr size_t kObjClassOffset = 0xF8;
         constexpr size_t kClassLabelOffset = 0x18;
-        // Health floats: synced ratio +0x200, current +0x204 (GetCurHealth),
-        // max +0x208 (service_depot.cpp / armory_repair_pick.cpp).
+        // Health floats: current +0x204 (GetCurHealth) and max +0x208, as in
+        // service_depot.cpp; the synced ratio +0x200 as in
+        // armory_repair_pick.cpp.
         constexpr size_t kObjHealthRatioOffset = 0x200;
         constexpr size_t kObjCurHealthOffset = 0x204;
         constexpr size_t kObjMaxHealthOffset = 0x208;
@@ -485,12 +486,13 @@ namespace BZROpenShim::Hooks
 
         // The team's Recycler position from the object list (class label
         // "Recycler"), for the scavenger >75 m-from-base guard (#1452).
-        // Snapshot pattern mirrors service_depot.cpp.
+        // Snapshot pattern mirrors service_depot.cpp, sized to the object
+        // arena so a busy mission does not fail the lookup.
         bool SafeGetTeamRecyclerPosition(int team, float& outX, float& outZ)
         {
             if (!g_ObjectListGlobal || team == 0)
                 return false;
-            static void* s_objects[2048] = {};
+            static void* s_objects[kGameObjectArenaSlotCapacity] = {};
             size_t count = 0;
             __try
             {
@@ -768,8 +770,10 @@ namespace BZROpenShim::Hooks
             void* bestEnemy = stockEnemy;
             uint32_t bestHandle = stockHandle;
             float bestDistSq = stockDistSq;
+            const float stockHealth = SafeHealthRatio(stockEnemy);
+            float bestHealth = stockHealth;
             float bestScore = P::ComputeFocusFireScore(
-                stockDistSq, SafeHealthRatio(stockEnemy), stockSquadmates, stockHandle != 0 && stockHandle == currentTargetHandle);
+                stockDistSq, stockHealth, stockSquadmates, stockHandle != 0 && stockHandle == currentTargetHandle);
 
             // Compare against nearby squadmates' targets that are alive and within our engageRange.
             for (int j = 0; j < candidateCount; ++j)
@@ -790,11 +794,13 @@ namespace BZROpenShim::Hooks
                 const float distSq = dx * dx + dz * dz;
                 if (distSq > maxRangeSq)
                     continue;
+                const float candHealth = SafeHealthRatio(cand);
                 const float score = P::ComputeFocusFireScore(
-                    distSq, SafeHealthRatio(cand), candidateCounts[j], candidateHandles[j] == currentTargetHandle);
+                    distSq, candHealth, candidateCounts[j], candidateHandles[j] == currentTargetHandle);
                 if (score < bestScore)
                 {
                     bestScore = score;
+                    bestHealth = candHealth;
                     bestEnemy = cand;
                     bestHandle = candidateHandles[j];
                     bestDistSq = distSq;
@@ -809,8 +815,8 @@ namespace BZROpenShim::Hooks
             if (bestEnemy != stockEnemy)
             {
                 *rangeSqPtr = bestDistSq;
-                LogBudgeted(L"[FOCUSFIRE] craft=0x%08X switched stock=0x%08X -> squadTarget=0x%08X\n",
-                            craftHandle, stockHandle, bestHandle);
+                LogBudgeted(L"[FOCUSFIRE] craft=0x%08X switched stock=0x%08X (health %.2f) -> squadTarget=0x%08X (health %.2f)\n",
+                            craftHandle, stockHandle, stockHealth, bestHandle, bestHealth);
             }
             return bestEnemy;
         }
@@ -995,7 +1001,9 @@ namespace BZROpenShim::Hooks
             // harvesting, record a danger zone and retreat before taking lethal fire.
             // Only when the scavenger is more than 75 m from its team's Recycler:
             // inside base defenses it keeps harvesting instead of abandoning
-            // scrap at the Recycler's feet (#1452).
+            // scrap at the Recycler's feet (#1452). With no live Recycler (or
+            // when it cannot be found) there is no base to shelter in, so the
+            // scavenger retreats as it did before the guard.
             float probeRangeSq = 100.0f * 100.0f;
             void* enemy = SafeGetEnemyWithin(craft, probeRangeSq);
             if (enemy && ObjectAlive(enemy))
@@ -1003,8 +1011,8 @@ namespace BZROpenShim::Hooks
                 float ex = 0.0f, ey = 0.0f, ez = 0.0f;
                 float baseX = 0.0f, baseZ = 0.0f;
                 if (SafeGetPosition(enemy, ex, ey, ez) &&
-                    SafeGetTeamRecyclerPosition(myTeam, baseX, baseZ) &&
-                    (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f)
+                    (!SafeGetTeamRecyclerPosition(myTeam, baseX, baseZ) ||
+                     (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f))
                 {
                     {
                         std::lock_guard<std::mutex> lock(g_StateMutex);
