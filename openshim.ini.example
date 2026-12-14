@@ -5004,3 +5004,30 @@ LogUnknownOdfSections = 0
 ; targetCount) and reports FlareMine/SprayBuilding sections missing
 ; payloadName. On by default.
 CrashValueGuards = 1
+
+[Audio]
+; Master volume over everything the game plays: the soundtrack, effects, unit
+; voices and videos. It sits on top of the game's own Music, Effects and Voice
+; sliders and lowers all three together by the same amount; 50 sounds like
+; moving all three stock sliders from 10 to 5. It is not written into the
+; Windows volume mixer, so it is gone the moment the game closes.
+; Accepted: a whole number 0 to 100 (percent, no % sign). 0 is silent.
+; Default: 100, which leaves the game's sound untouched.
+; A value that does not parse is ignored and 100 is used.
+; Applies live. Exposed on the OpenShim Settings page (Audio) as
+; "Master Volume", which cycles 0% to 100% in steps of 10; any other value
+; set by hand here is honoured and shown as the nearest step.
+MasterVolume = 100
+
+; Mono audio: the same sound in both ears, for one-sided hearing, a single
+; earbud or a single speaker. Pans are centred, stereo music and video sound
+; are folded to mono, and positional sounds are heard straight ahead (they
+; still get quieter with distance and still change pitch as units pass).
+; Accepted: boolean. Default: OFF.
+; Applies live. A stereo sound effect that was already loaded stays stereo
+; until the game loads it again (the next mission); music follows within a
+; couple of seconds.
+; Exposed on the OpenShim Settings page (Audio) as "Mono Audio".
+; With MasterVolume = 100 and MonoAudio = 0 OpenShim does not attach to the
+; game's sound output at all.
+MonoAudio = 0

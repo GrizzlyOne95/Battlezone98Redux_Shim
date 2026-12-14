@@ -28,6 +28,7 @@
 #include "techbuilding.h"
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
+#include "audio_output.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -1069,6 +1070,7 @@ namespace BZROpenShim
             break;
         case ShimSettingApplyGroup::LiveEngineToggle:
             InitializeHopOutAttackAlertConfig();
+            AudioOutput::ReloadConfig();
             InitializeSatelliteVisibilityFixConfig(false);
             SunFlash::ReloadConfig();
             ScreenFlash::ReloadConfig();

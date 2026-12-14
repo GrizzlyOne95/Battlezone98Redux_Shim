@@ -64,6 +64,7 @@
 #include "menu_narration.h"
 #include "music_refill_catchup.h"
 #include "music_restore_buffer_guard.h"
+#include "audio_output.h"
 #include "bzrnet_json_utf8_fix.h"
 #include "startup_preflight.h"
 #include "music_single_fill.h"
@@ -531,6 +532,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializeMusicRestoreBufferGuard());
     // Convert the soundtrack to the output mix rate ([Fixes] MusicRateMatch, default off).
     PATCH_STAGE(BZROpenShim::InitializeMusicRateMatch());
+    // Master volume and mono downmix ([Audio] MasterVolume / MonoAudio, #1479).
+    // Attaches to DirectSound only when either is away from its default.
+    PATCH_STAGE(BZROpenShim::InitializeAudioOutput());
     // Keep UTF-8 profile names intact in BZRNet JSON serialization (#1077).
     PATCH_STAGE(BZROpenShim::InitializeBzrNetJsonUtf8Fix());
     PATCH_STAGE(BZROpenShim::InitializeNativeCpuSampler());
@@ -629,6 +633,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
         BZROpenShim::ShutdownShaderPrewarm();
+        BZROpenShim::ShutdownAudioOutput();
         BZROpenShim::Hooks::ShutdownGogWorkshopDownload();
         BZROpenShim::ShutdownOpenShimSdkV2();
         BZROpenShim::ShutdownWalkerCockpitTrace();

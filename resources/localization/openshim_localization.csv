@@ -234,6 +234,10 @@ openshim_opt:SoundChannels:label~Sound Channels~Canaux sonores~Soundkanдle~Canal
 openshim_opt:SoundChannels:desc~Voices that can play at once; Stock keeps Redux's 64. The 100-sound limit is separately raised to 512, whatever this is set to. Restart required.~Voix pouvant кtre jouйes en mкme temps ; Stock garde les 64 de Redux. La limite de 100 sons est portйe sйparйment а 512, quel que soit ce rйglage. Redйmarrage requis.~Stimmen, die gleichzeitig spielen kцnnen; Standard behдlt die 64 von Redux. Das 100-Sound-Limit wird unabhдngig davon auf 512 angehoben. Neustart erforderlich.~Voces que pueden sonar a la vez; Original mantiene los 64 de Redux. El lнmite de 100 sonidos se eleva aparte a 512, sea cual sea este valor. Requiere reiniciar.~Voci riproducibili contemporaneamente; Originale mantiene i 64 di Redux. Il limite di 100 suoni и alzato a parte a 512, qualunque sia questo valore. Richiede riavvio.~Сколько голосов может звучать одновременно; Штатно оставляет 64 из Redux. Предел в 100 звуков отдельно поднят до 512 независимо от этого значения. Нужен перезапуск.~Vozes que podem tocar ao mesmo tempo; Original mantйm os 64 do Redux. O limite de 100 sons й elevado separadamente para 512, independentemente deste valor. Requer reinнcio.
 openshim_opt:MusicGlobalFocus:label~Background Music~Musique de fond~Hintergrundmusik~Mъsica de fondo~Musica di Sfondo~Фоновая музыка~Mъsica de Fundo
 openshim_opt:MusicGlobalFocus:desc~Keep the soundtrack playing and fed while the game is not the foreground window. Restart required.~Garde la bande-son active et alimentйe quand le jeu n'est pas la fenкtre au premier plan. Redйmarrage requis.~Der Soundtrack spielt und wird weiter gepuffert, auch wenn das Spiel nicht das Vordergrundfenster ist. Neustart erforderlich.~Mantiene la banda sonora sonando y alimentada mientras el juego no es la ventana en primer plano. Requiere reiniciar.~Mantiene la colonna sonora in riproduzione e alimentata mentre il gioco non и la finestra in primo piano. Richiede riavvio.~Музыка продолжает играть и подгружаться, пока игра не в фокусе. Нужен перезапуск.~Mantйm a trilha sonora tocando e alimentada enquanto o jogo nгo й a janela em primeiro plano. Requer reinнcio.
+openshim_opt:MasterVolume:label~Master Volume~~~~~~
+openshim_opt:MasterVolume:desc~One volume over music, effects, voices and videos, on top of the game's own three sliders. 100% leaves the game untouched. Applies live.~~~~~~
+openshim_opt:MonoAudio:label~Mono Audio~~~~~~
+openshim_opt:MonoAudio:desc~Plays the same sound in both ears, for one-sided hearing or a single speaker. Distance still changes loudness. Applies live; stereo effects already loaded follow on the next mission.~~~~~~
 openshim_opt:CustomBindsUi:label~Custom Keybinds~Touches perso~Eigene Tasten~Teclas personaliz.~Tasti Personalizzati~Свои клавиши~Teclas Personaliz.
 openshim_opt:CustomBindsUi:desc~Replaces the stock Input options page with the key-binding editor. Turn Off to get the stock input menu back. Restart required.~Remplace la page d'options de saisie d'origine par l'йditeur d'assignation des touches. Dйsactivez pour retrouver le menu de saisie d'origine. Redйmarrage requis.~Ersetzt die Standardseite der Eingabeoptionen durch den Tastenzuweisungs-Editor. Aus bringt das Standard-Eingabemenь zurьck. Neustart erforderlich.~Sustituye la pбgina de opciones de controles original por el editor de teclas. Desactнvalo para recuperar el menъ de controles original. Requiere reiniciar.~Sostituisce la pagina Input originale con l'editor dei tasti. Disattiva per riavere il menu input originale. Richiede riavvio.~Заменяет штатную страницу ввода редактором привязки клавиш. Выключите, чтобы вернуть штатное меню ввода. Нужен перезапуск.~Substitui a pбgina original de opзхes de Entrada pelo editor de teclas. Desligue para recuperar o menu de entrada original. Requer reinнcio.
 openshim_opt:RawMouseInput:label~Raw Mouse Input~Souris brute~Rohe Mauseingabe~Ratуn sin procesar~Mouse Raw~Сырой ввод мыши~Mouse Bruto
@@ -669,6 +673,12 @@ openshim_value:64~64~64~64~64~64~64~64
 openshim_value:128~128~128~128~128~128~128~128
 openshim_value:192~192~192~192~192~192~192~192
 openshim_value:256~256~256~256~256~256~256~256
+openshim_value:10%~10%~~~~~~
+openshim_value:40%~40%~~~~~~
+openshim_value:60%~60%~~~~~~
+openshim_value:70%~70%~~~~~~
+openshim_value:80%~80%~~~~~~
+openshim_value:90%~90%~~~~~~
 openshim_value:1 min~1 min~1 min~1 min~1 min~1 min~1 мин~1 min
 openshim_value:2 min~2 min~2 min~2 min~2 min~2 min~2 мин~2 min
 openshim_value:3 min~3 min~3 min~3 min~3 min~3 min~3 мин~3 min
@@ -694,9 +704,6 @@ openshim_value:My team only~My team only~Mon йquipe~Nur mein Team~Solo mi equipo
 openshim_value:0.5x~0.5x~~~~~~
 openshim_value:1x~1x~~~~~~
 openshim_value:4x~4x~~~~~~
-openshim_value:70%~70%~~~~~~
-openshim_value:80%~80%~~~~~~
-openshim_value:90%~90%~~~~~~
 openshim_value:110%~110%~~~~~~
 openshim_value:120%~120%~~~~~~
 openshim_value:130%~130%~~~~~~
@@ -744,8 +751,6 @@ openshim_value:1600~1600~~~~~~
 openshim_value:2200~2200~~~~~~
 openshim_value:3000~3000~~~~~~
 openshim_value:5%~5%~~~~~~
-openshim_value:10%~10%~~~~~~
-openshim_value:40%~40%~~~~~~
 openshim_value:Light~Light~~~~~~
 openshim_value:Medium~Medium~~~~~~
 openshim_value:Strong~Strong~~~~~~
