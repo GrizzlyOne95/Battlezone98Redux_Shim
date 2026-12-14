@@ -1887,6 +1887,11 @@ HdrBloomStrength = 0.35
 ; brighter; anything in front of the sun covers it. Visual only.
 ; Accepted: 0/1. Default: OFF. Applies live.
 HdrSun = 0
+; Light shafts from the sun (needs HdrPipeline; turns on the HdrSun disc too).
+; The glow around the sun is blurred toward it, so anything that covers part
+; of the sun casts dark streaks through the glow. Visual only.
+; Accepted: 0/1. Default: OFF. Applies live.
+HdrLightShafts = 0
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
