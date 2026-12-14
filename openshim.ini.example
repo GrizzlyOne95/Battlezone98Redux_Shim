@@ -1907,6 +1907,10 @@ HdrLightShafts = 0
 ; game's own sun flare sprites. Visual only. Accepted: 0/1. Default: OFF.
 ; Applies live.
 HdrLensFlare = 0
+; Heat haze (needs HdrPipeline): fire, explosions and engine glow make the
+; scene just above them shimmer. Visual only. Accepted: 0/1. Default: OFF.
+; Applies live.
+HdrHeatHaze = 0
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
