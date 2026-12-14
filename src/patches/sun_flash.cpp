@@ -194,13 +194,14 @@ namespace BZROpenShim::SunFlash
         bool configured = false;
 
         // Canonical positive key: SunFlashbang = 1 keeps stock behaviour.
-        // The inverted legacy spelling is accepted only when the canonical
-        // key is absent: the Options UI writes SunFlashbang, and a stale
-        // DisableSunFlashbang = 1 must not silently override it (#1442).
-        const bool canonicalPresent = TryGetUserConfigBool("Display", "SunFlashbang", configured);
-        if (canonicalPresent)
+        if (TryGetUserConfigBool("Display", "SunFlashbang", configured))
             suppress = !configured;
-        else if (TryGetUserConfigBool("Display", "DisableSunFlashbang", configured))
+        // The inverted spelling is accepted too, and wins when both are
+        // present (documented in openshim.ini.example; the shipped ini always
+        // carries SunFlashbang, so the other order would silently drop a
+        // player's existing DisableSunFlashbang = 1). The Options UI keeps
+        // the two in step when it writes the row (#1442).
+        if (TryGetUserConfigBool("Display", "DisableSunFlashbang", configured))
             suppress = configured;
 
         if (EnvFlagEnabled("OPENSHIM_DISABLE_SUN_FLASHBANG"))

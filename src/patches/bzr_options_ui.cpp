@@ -2872,16 +2872,17 @@ namespace BZROpenShim
                 value = BZROpenShim::Hooks::ReadFactionVfxEnabled() ? "1" : "0";
                 found = true;
             }
-            if (!found && setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
+            if (setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
             {
-                // Legacy inverted spelling only: DisableSunFlashbang = 1
-                // means the glare row is Off (#1442).
+                // The inverted legacy spelling wins at runtime when present
+                // (sun_flash.cpp), so the row shows what it gives:
+                // DisableSunFlashbang = 1 means the glare row is Off (#1442).
                 std::string legacy;
-                if (TryGetUserConfigString(setting.section, "DisableSunFlashbang", legacy))
+                bool token = false;
+                if (TryGetUserConfigString(setting.section, "DisableSunFlashbang", legacy) &&
+                    BZROpenShim::BoolToken::TryParse(legacy, token))
                 {
-                    bool token = false;
-                    const bool parsed = BZROpenShim::BoolToken::TryParse(legacy, token);
-                    value = (parsed && token) ? "0" : "1";
+                    value = token ? "0" : "1";
                     found = true;
                 }
             }
@@ -2929,14 +2930,18 @@ namespace BZROpenShim
                                                                   setting.altKeyCount, setting.values[index], outError);
                 if (written && setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
                 {
-                    // Explicit toggle wins: neutralise the inverted legacy
-                    // spelling (same as Reset to Stock) so it cannot veto
-                    // the value just written (#1442). sun_flash.cpp also
-                    // prefers the canonical key, so a failure here is inert.
-                    std::string legacyError;
-                    if (!WriteUserConfigValueLossless("Display", "DisableSunFlashbang", nullptr, 0, "0", legacyError))
-                        Log(L"[SETTINGSUI] SunFlashbang written but legacy DisableSunFlashbang could not be neutralised: %hs\n",
-                            legacyError.c_str());
+                    // The inverted legacy spelling wins at runtime, so a
+                    // stale DisableSunFlashbang would veto the value just
+                    // written (#1442). When the player's ini has it, keep it
+                    // in step; it is never added to an ini that lacks it.
+                    std::string legacy;
+                    bool glareOn = true;
+                    if (TryGetUserConfigString("Display", "DisableSunFlashbang", legacy) &&
+                        BZROpenShim::BoolToken::TryParse(setting.values[index], glareOn))
+                    {
+                        return WriteUserConfigValueLossless("Display", "DisableSunFlashbang", nullptr, 0,
+                                                            glareOn ? "0" : "1", outError);
+                    }
                 }
                 return written;
             }
