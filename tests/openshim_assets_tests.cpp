@@ -178,6 +178,35 @@ void TestManifestPartial()
     ExpectFalse(caps.enhancedResources, "enhanced false");
 }
 
+// #1449: keys under a later section must not overwrite what
+// [OpenShimAssets] declared, and a section before it is ignored too.
+void TestManifestOtherSectionsIgnored()
+{
+    std::printf("TestManifestOtherSectionsIgnored\n");
+    const std::string text =
+        "[Notes]\nVersion=999\nChunkMeshes=0\n"
+        "[OpenShimAssets]\nVersion=1\nChunkMeshes=1\nEnhancedResources=1\n"
+        "[Other]\nVersion=999\nChunkMeshes=0\nEnhancedResources=0\nCustomUI=1\n";
+    AssetCapabilities caps;
+    std::string prob;
+    Check(ParseAssetManifestContent(text, caps, prob), "manifest with other sections parses");
+    Check(caps.versionCompatible, "version from the OpenShimAssets section");
+    ExpectEqStr(caps.installedVersion, "1", "installed version not overwritten");
+    Check(caps.destructionChunks, "chunks kept");
+    Check(caps.enhancedResources, "enhanced kept");
+    ExpectFalse(caps.customUiAssets, "custom UI not taken from another section");
+    Check(prob.empty(), "no problem");
+
+    // The section may be reopened; keys there still count.
+    const std::string reopened =
+        "[OpenShimAssets]\nVersion=1\n[Other]\nChunkMeshes=1\n[OpenShimAssets]\nEnhancedResources=1\n";
+    AssetCapabilities caps2;
+    std::string prob2;
+    Check(ParseAssetManifestContent(reopened, caps2, prob2), "reopened section parses");
+    ExpectFalse(caps2.destructionChunks, "chunks from another section ignored");
+    Check(caps2.enhancedResources, "enhanced from the reopened section");
+}
+
 void TestProbeDestructionChunksNone()
 {
     std::printf("TestProbeDestructionChunksNone\n");
@@ -832,6 +861,7 @@ int main()
     TestManifestVersionMismatch();
     TestManifestMalformed();
     TestManifestPartial();
+    TestManifestOtherSectionsIgnored();
     TestProbeDestructionChunksNone();
     TestProbeDestructionChunksPresent();
     TestProbeEnhancedNone();
