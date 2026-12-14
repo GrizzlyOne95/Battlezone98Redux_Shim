@@ -772,31 +772,6 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                     hr = device->CreateShaderResourceView(g_Runtime.skyCopy.Get(), nullptr, &g_Runtime.skyCopySrv);
             }
 
-            if (SUCCEEDED(hr))
-            {
-                D3D11_TEXTURE2D_DESC pre = desc;
-                pre.SampleDesc.Count = 1;
-                pre.SampleDesc.Quality = 0;
-                pre.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                hr = device->CreateTexture2D(&pre, nullptr, &g_Runtime.preSprite);
-                if (SUCCEEDED(hr))
-                    hr = device->CreateShaderResourceView(g_Runtime.preSprite.Get(), nullptr, &g_Runtime.preSpriteSrv);
-                D3D11_TEXTURE2D_DESC heat{};
-                heat.Width = (std::max)(width / 2, 1u);
-                heat.Height = (std::max)(height / 2, 1u);
-                heat.MipLevels = 1;
-                heat.ArraySize = 1;
-                heat.Format = DXGI_FORMAT_R8_UNORM;
-                heat.SampleDesc.Count = 1;
-                heat.Usage = D3D11_USAGE_DEFAULT;
-                heat.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-                if (SUCCEEDED(hr))
-                    hr = device->CreateTexture2D(&heat, nullptr, &g_Runtime.heatTex);
-                if (SUCCEEDED(hr))
-                    hr = device->CreateShaderResourceView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatSrv);
-                if (SUCCEEDED(hr))
-                    hr = device->CreateRenderTargetView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatRtv);
-            }
 
             UINT bw = (std::max)(width / 2, 1u);
             UINT bh = (std::max)(height / 2, 1u);
@@ -1023,9 +998,53 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         }
 
         // Snapshot of the scene before the sprite group, for the heat mask.
+        // Heat targets are made on first use, so HdrHeatHaze = 0 costs no
+        // memory (the snapshot is full-res FP16), and a failure here only
+        // turns the haze off, never the HDR pipeline.
+        bool EnsureHeatTargets()
+        {
+            if (g_Runtime.preSprite)
+                return true;
+            ID3D11Device* device = g_Runtime.device.Get();
+            if (!device || !g_Runtime.hdrColor)
+                return false;
+            D3D11_TEXTURE2D_DESC pre{};
+            g_Runtime.hdrColor->GetDesc(&pre);
+            pre.SampleDesc.Count = 1;
+            pre.SampleDesc.Quality = 0;
+            pre.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            pre.MiscFlags = 0;
+            D3D11_TEXTURE2D_DESC heat{};
+            heat.Width = (std::max)(g_Runtime.width / 2, 1u);
+            heat.Height = (std::max)(g_Runtime.height / 2, 1u);
+            heat.MipLevels = 1;
+            heat.ArraySize = 1;
+            heat.Format = DXGI_FORMAT_R8_UNORM;
+            heat.SampleDesc.Count = 1;
+            heat.Usage = D3D11_USAGE_DEFAULT;
+            heat.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            const bool ok =
+                SUCCEEDED(device->CreateTexture2D(&pre, nullptr, &g_Runtime.preSprite)) &&
+                SUCCEEDED(device->CreateShaderResourceView(g_Runtime.preSprite.Get(), nullptr, &g_Runtime.preSpriteSrv)) &&
+                SUCCEEDED(device->CreateTexture2D(&heat, nullptr, &g_Runtime.heatTex)) &&
+                SUCCEEDED(device->CreateShaderResourceView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatSrv)) &&
+                SUCCEEDED(device->CreateRenderTargetView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatRtv));
+            if (!ok)
+            {
+                g_Runtime.heatRtv.Reset();
+                g_Runtime.heatSrv.Reset();
+                g_Runtime.heatTex.Reset();
+                g_Runtime.preSpriteSrv.Reset();
+                g_Runtime.preSprite.Reset();
+                g_HeatEnabled = false;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] heat haze targets could not be created; HdrHeatHaze off for this session");
+            }
+            return ok;
+        }
+
         void SnapshotBeforeSprites()
         {
-            if (!g_HeatEnabled || g_HeatSnapshotThisFrame || !g_Runtime.preSprite)
+            if (!g_HeatEnabled || g_HeatSnapshotThisFrame || !EnsureHeatTargets())
                 return;
             ID3D11DeviceContext* ctx = QueryContextGuarded();
             if (!ctx)
