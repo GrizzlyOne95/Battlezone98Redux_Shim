@@ -12,6 +12,10 @@ namespace BZROpenShim::PhotoMode
     // installs hooks when [Display] PhotoMode = 1 (or OPENSHIM_PHOTO_MODE=1).
     void Tick() noexcept;
 
+    // Re-reads [Display] PhotoMode (and the OPENSHIM_PHOTO_MODE override).
+    // The setting is cached; the Options page calls this after saving it.
+    void ReloadConfig() noexcept;
+
     // Called on mission start/end/teardown so Photo Mode never leaks across
     // missions or into multiplayer.
     void ResetMission() noexcept;

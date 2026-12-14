@@ -308,7 +308,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "frame rate, the 1% low, the worst frame and hitches per minute over the last 10 seconds. "
       "Display only; also online. Restart required." },
     { "Photo Mode", "Display", "PhotoMode", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::LiveEngineToggle,
       "Offline single-player photo mode (Shift+F8): pauses simulation, detaches a free-fly camera "
       "(WASD/Q/E/mouse, wheel speed, RMB+wheel FOV, Z/X roll, H HUD, Tab controls bar, P PNG shot, "
       "Esc exit). Disabled in multiplayer. Applies live." },

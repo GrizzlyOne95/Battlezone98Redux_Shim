@@ -155,6 +155,150 @@ namespace BZROpenShim
             return ToggleAction::Pass;
         }
 
+        // Stock PauseToggle (0x00821050) is only expected to take the game
+        // from running to paused. GameLoop::Frame runs the simulation body
+        // while (state & 0x0E) == 0, and 2 is PAUSE_GAME; any other value is
+        // a shell/UI view that Photo Mode must not toggle from.
+        constexpr int kPauseStatePaused = 2;
+
+        inline bool PauseStateAllowsEntry(int pauseState) noexcept
+        {
+            return pauseState == kPauseStatePaused || (pauseState & 0x0E) == 0;
+        }
+
+        // Photo Mode only makes sense on the paused path, which is also the
+        // only path that services its exit keys. If the game leaves the
+        // paused state underneath it, Photo Mode has to let go.
+        inline bool PauseStateKeepsActive(bool readable, int pauseState) noexcept
+        {
+            return !readable || pauseState == kPauseStatePaused;
+        }
+
+        // --- Key routing while Photo Mode owns the keyboard ------------------
+        //
+        // The engine tracks held keys from window messages and clears a key
+        // only when its key-up is delivered. So:
+        //   - a key the game saw go down before Photo Mode started must still
+        //     get its key-up (otherwise Shift, thrust or fire stay "held"
+        //     after exit);
+        //   - a key that first went down inside Photo Mode stays invisible to
+        //     the game, repeats and key-up included, even when Photo Mode
+        //     exits while it is still held (otherwise the Esc that exits
+        //     auto-repeats straight into the stock pause menu).
+        struct HiddenKeys
+        {
+            // One bit per (scan code, extended) pair.
+            std::uint32_t bits[16] = {};
+
+            static unsigned Index(const KeyMessage& key) noexcept
+            {
+                return (key.scanCode & 0xFFu) | (key.extended ? 0x100u : 0u);
+            }
+            bool Test(unsigned i) const noexcept { return (bits[i >> 5] & (1u << (i & 31u))) != 0; }
+            void Set(unsigned i) noexcept { bits[i >> 5] |= (1u << (i & 31u)); }
+            void Clear(unsigned i) noexcept { bits[i >> 5] &= ~(1u << (i & 31u)); }
+        };
+
+        enum class InputRoute
+        {
+            Pass,    // deliver to the game
+            Swallow, // drop
+        };
+
+        // Decides one key message. `active` is whether Photo Mode owns the
+        // keyboard right now. Keys Photo Mode deliberately leaves to Windows
+        // or Steam (F12, PrintScreen, Alt+Tab, Alt+F4) must not be routed
+        // through here.
+        inline InputRoute RouteKey(const KeyMessage& key, bool active, HiddenKeys& hidden) noexcept
+        {
+            const bool down = key.msg == kWmKeyDown || key.msg == kWmSysKeyDown;
+            const bool up = key.msg == kWmKeyUp || key.msg == kWmSysKeyUp;
+            const unsigned index = HiddenKeys::Index(key);
+            if (up)
+            {
+                if (hidden.Test(index))
+                {
+                    hidden.Clear(index);
+                    return InputRoute::Swallow; // the game never saw this key go down
+                }
+                return InputRoute::Pass; // the game is owed this release
+            }
+            if (!down)
+                return InputRoute::Pass;
+
+            if (active)
+            {
+                // A repeat of a key held since before Photo Mode started is
+                // dropped but not hidden: its key-up still belongs to the game.
+                if (!key.autorepeat)
+                    hidden.Set(index);
+                return InputRoute::Swallow;
+            }
+
+            if (hidden.Test(index))
+            {
+                if (key.autorepeat)
+                    return InputRoute::Swallow; // still the press Photo Mode took
+                hidden.Clear(index);            // a new press; the key-up was missed
+            }
+            return InputRoute::Pass;
+        }
+
+        // --- Mouse button routing ---------------------------------------------
+        //
+        // Same contract as keys, for the engine's mouse button state. A raw
+        // input packet can carry several button edges plus motion and cannot
+        // be split, so it is delivered whole whenever it carries a release
+        // the game is owed.
+        constexpr unsigned kButtonLeft = 1u << 0;
+        constexpr unsigned kButtonRight = 1u << 1;
+        constexpr unsigned kButtonMiddle = 1u << 2;
+        constexpr unsigned kButtonX1 = 1u << 3;
+        constexpr unsigned kButtonX2 = 1u << 4;
+
+        struct HiddenButtons
+        {
+            unsigned mask = 0; // buttons whose press Photo Mode swallowed
+        };
+
+        // Splits RAWMOUSE::usButtonFlags (RI_MOUSE_*_DOWN/UP pairs in bits
+        // 0..9) into pressed and released button masks.
+        inline void SplitRawButtonFlags(unsigned usButtonFlags, unsigned& downMask, unsigned& upMask) noexcept
+        {
+            downMask = 0;
+            upMask = 0;
+            for (unsigned button = 0; button < 5; ++button)
+            {
+                if (usButtonFlags & (1u << (button * 2)))
+                    downMask |= 1u << button;
+                if (usButtonFlags & (1u << (button * 2 + 1)))
+                    upMask |= 1u << button;
+            }
+        }
+
+        // `buttonOnly` is true for a plain WM_xBUTTONDOWN/UP message, which
+        // carries nothing else the game needs, and false for a raw packet.
+        inline InputRoute RouteButtons(unsigned downMask, unsigned upMask, bool active, bool buttonOnly,
+                                       HiddenButtons& hidden) noexcept
+        {
+            // A release is owed when the game saw the press: the press was not
+            // hidden and does not sit in this same packet.
+            const unsigned owedUps = upMask & ~hidden.mask & ~downMask;
+            if (active && owedUps == 0)
+            {
+                hidden.mask = (hidden.mask | downMask) & ~upMask;
+                return InputRoute::Swallow;
+            }
+            if (!active && buttonOnly && upMask != 0 && owedUps == 0)
+            {
+                hidden.mask &= ~upMask;
+                return InputRoute::Swallow; // release of a press the game never saw
+            }
+            // Delivered whole: every edge in it is now the game's to track.
+            hidden.mask &= ~(downMask | upMask);
+            return InputRoute::Pass;
+        }
+
         struct CameraState
         {
             double x = 0.0;

@@ -22,7 +22,16 @@
 //          so the 3D cockpit stays hidden while skipping all 2D HUD, reticles,
 //          world markers, FPS counter, objectives, and chat/message boxes.
 //   - Opt-in via [Display] PhotoMode = 1 in openshim.ini (default 0) or
-//     OPENSHIM_PHOTO_MODE=1. Off installs nothing.
+//     OPENSHIM_PHOTO_MODE=1. Off installs nothing. The setting is cached and
+//     re-read by ReloadConfig() when the Options page saves it.
+//   - Input: the engine clears a held key or mouse button only when its
+//     release is delivered, so releases of anything the game saw pressed
+//     before Photo Mode started pass through; presses made inside Photo Mode
+//     stay hidden from the game until released (PhotoModePolicy::RouteKey /
+//     RouteButtons).
+//   - Fail-safe: the exit keys are serviced on the paused render path. Tick()
+//     also exits Photo Mode if the game is no longer paused, so the keyboard
+//     can never stay captured outside the paused path.
 
 #include "photo_mode.h"
 #include "photo_mode_policy.h"
@@ -54,13 +63,15 @@ namespace BZROpenShim::PhotoMode
 
         constexpr const char* kComponent = "photomode";
         constexpr const char* kIniKey = "PhotoMode";
+        constexpr const char* kUnavailableReason =
+            "Unavailable: Photo Mode did not hook on this game build (see openshim.log).";
         constexpr size_t kCameraRecordBytes = 0x1D8;
         constexpr size_t kCameraInvMatOffset = 0x40;
         constexpr size_t kCameraTanHalfFovYOffset = 0x28;
         constexpr size_t kCameraZoomOffset = 0x30;
         constexpr size_t kCameraPosOffset = 0x160;
         constexpr int kViewModeFreeEye = 6;
-        constexpr int kPauseStatePaused = 2;
+        constexpr int kPauseStatePaused = Policy::kPauseStatePaused;
 
         using FnVoid = void(__cdecl*)();
         using FnGetCamera = void*(__cdecl*)();
@@ -123,9 +134,17 @@ namespace BZROpenShim::PhotoMode
         std::atomic<bool> g_hudSuppressed{ false };
         std::atomic<bool> g_toggleRequested{ false };
         std::atomic<bool> g_exitRequested{ false };
+        // Cached [Display] PhotoMode (or OPENSHIM_PHOTO_MODE): -1 = not read yet.
+        std::atomic<int> g_featureEnabled{ -1 };
 
         // Frame-thread state (only touched on the main/frame thread).
         Policy::KeyLatch g_toggleLatch;
+        Policy::HiddenKeys g_hiddenKeys;
+        // The stock raw-input and legacy mouse paths are mutually exclusive in
+        // the engine but Windows posts both kinds of message, so each gets its
+        // own record of which presses were kept from the game.
+        Policy::HiddenButtons g_hiddenButtons;
+        Policy::HiddenButtons g_hiddenRawButtons;
         Policy::CameraState g_cam;
         uint8_t g_savedCamera[kCameraRecordBytes] = {};
         int g_savedViewMode = 0;
@@ -156,7 +175,9 @@ namespace BZROpenShim::PhotoMode
         FnOgreWriteContentsToFile g_ogreWriteContents = nullptr;
         bool g_ogreWriteResolved = false;
 
-        bool IsFeatureEnabled() noexcept
+        // Reads the environment override and openshim.ini. This touches the
+        // disk, so it runs once and again only from ReloadConfig().
+        bool ReadFeatureEnabledFromConfig() noexcept
         {
             char envBuf[16] = {};
             const DWORD envLen = GetEnvironmentVariableA("OPENSHIM_PHOTO_MODE", envBuf, sizeof(envBuf));
@@ -166,6 +187,19 @@ namespace BZROpenShim::PhotoMode
             bool enabled = false;
             TryGetUserConfigBool("Display", kIniKey, enabled);
             return enabled;
+        }
+
+        // Called every rendered frame and on toggle-key presses: must stay a
+        // plain cached read.
+        bool IsFeatureEnabled() noexcept
+        {
+            int state = g_featureEnabled.load(std::memory_order_acquire);
+            if (state < 0)
+            {
+                state = ReadFeatureEnabledFromConfig() ? 1 : 0;
+                g_featureEnabled.store(state, std::memory_order_release);
+            }
+            return state != 0;
         }
 
         template <typename T>
@@ -392,9 +426,15 @@ namespace BZROpenShim::PhotoMode
                 return false;
             }
 
-            int pauseState = 1;
+            int pauseState = 0;
             if (!SafeRead(g_addr.pauseStateFlag, pauseState))
                 return false;
+            if (!Policy::PauseStateAllowsEntry(pauseState))
+            {
+                LogShimA(LogLevel::Info, kComponent,
+                         "[PHOTO] Not entering: game state %d is neither running nor paused", pauseState);
+                return false;
+            }
             SafeRead(g_addr.viewModeKind, g_savedViewMode);
             SafeRead(g_addr.viewFirstPersonFlag, g_savedFirstPerson);
             SafeRead(g_addr.viewShowCockpitFlag, g_savedShowCockpit);
@@ -420,6 +460,18 @@ namespace BZROpenShim::PhotoMode
                 {
                     return false;
                 }
+
+                // Photo Mode is driven from the paused frame path. If the
+                // toggle did not leave the game paused, nothing would service
+                // the camera or the exit keys, so do not take the keyboard.
+                int pausedNow = 0;
+                if (!SafeRead(g_addr.pauseStateFlag, pausedNow) || pausedNow != kPauseStatePaused)
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[PHOTO] Not entering: stock pause toggle left game state %d (was %d)",
+                             pausedNow, pauseState);
+                    return false;
+                }
             }
 
             SafeWrite(g_addr.viewModeKind, kViewModeFreeEye);
@@ -431,6 +483,10 @@ namespace BZROpenShim::PhotoMode
             g_mouseDy = 0.0f;
             g_sawRawMouseThisFrame = false;
             g_rightMouseDown = false;
+            // Any button held right now was pressed where the game could see
+            // it, so its release belongs to the game.
+            g_hiddenButtons.mask = 0;
+            g_hiddenRawButtons.mask = 0;
             g_screenshotPending = false;
             g_toastExpireMs = 0;
             g_toastText[0] = '\0';
@@ -601,6 +657,17 @@ namespace BZROpenShim::PhotoMode
                 cam, userObject, isThirdPerson);
         }
 
+        // After an exit on the paused path: if the player was already paused
+        // before Photo Mode, the game is still paused and this frame is the
+        // stock paused frame. If Photo Mode's own pause was released, the next
+        // frame is a normal simulation frame and nothing is drawn here.
+        void RenderStockPausedFrameIfStillPaused(void* cam)
+        {
+            int pauseState = 0;
+            if (SafeRead(g_addr.pauseStateFlag, pauseState) && pauseState == kPauseStatePaused)
+                reinterpret_cast<FnCameraArg>(static_cast<uintptr_t>(g_addr.pausedOverlayRender))(cam);
+        }
+
         void __cdecl PausedOverlayRenderHook(void* cam)
         {
             if (!g_active.load(std::memory_order_acquire))
@@ -613,12 +680,14 @@ namespace BZROpenShim::PhotoMode
                 g_toggleRequested.exchange(false, std::memory_order_acq_rel))
             {
                 ExitPhotoMode("hotkey");
+                RenderStockPausedFrameIfStillPaused(cam);
                 return;
             }
 
             if (!Policy::CanStayActive(ReadIsNetGame(), ReadSimRunning()))
             {
                 ExitPhotoMode("session ended");
+                RenderStockPausedFrameIfStillPaused(cam);
                 return;
             }
 
@@ -729,7 +798,12 @@ namespace BZROpenShim::PhotoMode
             key.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
             key.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
 
-            const bool canEnter = !active && Policy::CanEnter(ReadEntryGate());
+            // The game-state reads behind the entry gate only matter for a
+            // fresh Shift+F8 press, not for every key the player types.
+            const bool isDown = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
+            const bool freshChord = Policy::IsToggleChordKey(key) && isDown && !key.autorepeat &&
+                                    key.shift && !key.ctrl && !key.alt;
+            const bool canEnter = !active && freshChord && Policy::CanEnter(ReadEntryGate());
             const Policy::ToggleAction toggleAct =
                 Policy::DecideToggle(key, active, canEnter, g_toggleLatch);
             if (toggleAct == Policy::ToggleAction::SwallowToggle)
@@ -743,8 +817,11 @@ namespace BZROpenShim::PhotoMode
             if (toggleAct == Policy::ToggleAction::Swallow)
                 return true;
 
+            // Outside Photo Mode only keys that were pressed inside it are
+            // still held back (their repeats and key-up), e.g. the Esc that
+            // exited. Everything else is the game's.
             if (!active)
-                return false;
+                return Policy::RouteKey(key, false, g_hiddenKeys) == Policy::InputRoute::Swallow;
 
             // While Photo Mode is active, let Steam F12 and PrintScreen pass through.
             if (wParam == VK_F12 || wParam == VK_SNAPSHOT)
@@ -754,7 +831,14 @@ namespace BZROpenShim::PhotoMode
             if (key.alt && (wParam == VK_TAB || wParam == VK_F4))
                 return false;
 
-            const bool freshDown = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !key.autorepeat;
+            // Swallow gameplay keys while in Photo Mode, but deliver the
+            // key-up of any key the game saw go down before Photo Mode started
+            // (the Shift of Shift+F8, held thrust or fire): the engine clears a
+            // held key only when its release arrives.
+            if (Policy::RouteKey(key, true, g_hiddenKeys) == Policy::InputRoute::Pass)
+                return false;
+
+            const bool freshDown = isDown && !key.autorepeat;
             if (freshDown)
             {
                 switch (wParam)
@@ -798,7 +882,16 @@ namespace BZROpenShim::PhotoMode
                     break;
                 }
             }
-            return true; // Swallow all other gameplay keys while in Photo Mode.
+            return true;
+        }
+
+        // One WM_xBUTTONDOWN/UP message. True when it must be dropped.
+        bool HandleButtonMessage(unsigned button, bool down, bool active) noexcept
+        {
+            if (button == Policy::kButtonRight)
+                g_rightMouseDown = active && down;
+            return Policy::RouteButtons(down ? button : 0u, down ? 0u : button, active, true,
+                                        g_hiddenButtons) == Policy::InputRoute::Swallow;
         }
 
         bool HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) noexcept
@@ -806,24 +899,29 @@ namespace BZROpenShim::PhotoMode
             if (HandleKeyMessage(msg, wParam, lParam))
                 return true;
 
-            if (!g_active.load(std::memory_order_acquire))
+            // Mouse buttons follow the same rule as keys, active or not: a
+            // release the game is owed is delivered, and a press Photo Mode
+            // took stays hidden until it is released.
+            const bool active = g_active.load(std::memory_order_acquire);
+            switch (msg)
+            {
+            case WM_LBUTTONDOWN: return HandleButtonMessage(Policy::kButtonLeft, true, active);
+            case WM_LBUTTONUP:   return HandleButtonMessage(Policy::kButtonLeft, false, active);
+            case WM_RBUTTONDOWN: return HandleButtonMessage(Policy::kButtonRight, true, active);
+            case WM_RBUTTONUP:   return HandleButtonMessage(Policy::kButtonRight, false, active);
+            case WM_MBUTTONDOWN: return HandleButtonMessage(Policy::kButtonMiddle, true, active);
+            case WM_MBUTTONUP:   return HandleButtonMessage(Policy::kButtonMiddle, false, active);
+            default:
+                break;
+            }
+
+            if (!active)
                 return false;
 
             switch (msg)
             {
             case WM_CHAR:
             case WM_SYSCHAR:
-                return true;
-            case WM_RBUTTONDOWN:
-                g_rightMouseDown = true;
-                return true;
-            case WM_RBUTTONUP:
-                g_rightMouseDown = false;
-                return true;
-            case WM_LBUTTONDOWN:
-            case WM_LBUTTONUP:
-            case WM_MBUTTONDOWN:
-            case WM_MBUTTONUP:
                 return true;
             case WM_MOUSEWHEEL:
             {
@@ -840,9 +938,27 @@ namespace BZROpenShim::PhotoMode
                 RAWINPUT ri{};
                 UINT size = sizeof(ri);
                 if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT,
-                                    &ri, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) &&
-                    ri.header.dwType == RIM_TYPEMOUSE &&
-                    (ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
+                                    &ri, &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1) ||
+                    ri.header.dwType != RIM_TYPEMOUSE)
+                {
+                    return true;
+                }
+
+                // The stock raw path (ProcessMouseRawInput) reads button edges
+                // from the same packet as motion. A packet that carries a
+                // release the game is owed is delivered whole; its few counts
+                // of motion are left to the game rather than counted twice.
+                unsigned downMask = 0;
+                unsigned upMask = 0;
+                Policy::SplitRawButtonFlags(ri.data.mouse.usButtonFlags, downMask, upMask);
+                if ((downMask | upMask) != 0 &&
+                    Policy::RouteButtons(downMask, upMask, true, false, g_hiddenRawButtons) ==
+                        Policy::InputRoute::Pass)
+                {
+                    return false;
+                }
+
+                if ((ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
                 {
                     g_mouseDx += static_cast<float>(ri.data.mouse.lLastX);
                     g_mouseDy += static_cast<float>(ri.data.mouse.lLastY);
@@ -862,8 +978,13 @@ namespace BZROpenShim::PhotoMode
         LRESULT CALLBACK PhotoModeWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         {
             if (HandleMessage(msg, w, l))
-                return 0;
-            return CallWindowProcA(g_prevWndProc, h, msg, w, l);
+            {
+                // WM_INPUT must still reach DefWindowProc so the system can
+                // release the raw input data.
+                return msg == WM_INPUT ? DefWindowProcA(h, msg, w, l) : 0;
+            }
+            return g_prevWndProc ? CallWindowProcA(g_prevWndProc, h, msg, w, l)
+                                 : DefWindowProcA(h, msg, w, l);
         }
 
         BOOL WINAPI PhotoModePeekMessageA(LPMSG msg, HWND hwnd, UINT minFilter, UINT maxFilter, UINT remove)
@@ -880,23 +1001,26 @@ namespace BZROpenShim::PhotoMode
                 if (!HandleMessage(msg->message, msg->wParam, msg->lParam))
                     return got;
                 // Swallowed; loop to fetch next queued message.
+                if (msg->message == WM_INPUT)
+                    DefWindowProcA(msg->hwnd, msg->message, msg->wParam, msg->lParam);
             }
         }
 
         struct FindWindowCtx
         {
-            DWORD pid = 0;
             HWND found = nullptr;
         };
 
+        // Same rule as the other OpenShim key filters (hud_visibility.cpp,
+        // quicksave.cpp): the game window is the main thread's window titled
+        // "Battlezone 98 Redux". Tick() runs on that thread.
         BOOL CALLBACK FindGameWindowProc(HWND hwnd, LPARAM lParam)
         {
-            auto* ctx = reinterpret_cast<FindWindowCtx*>(lParam);
-            DWORD pid = 0;
-            GetWindowThreadProcessId(hwnd, &pid);
-            if (pid != ctx->pid || !IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != nullptr)
+            char title[256] = {};
+            GetWindowTextA(hwnd, title, sizeof(title));
+            if (!std::strstr(title, "Battlezone 98 Redux"))
                 return TRUE;
-            ctx->found = hwnd;
+            reinterpret_cast<FindWindowCtx*>(lParam)->found = hwnd;
             return FALSE;
         }
 
@@ -918,10 +1042,10 @@ namespace BZROpenShim::PhotoMode
             if (g_subclassAttempted)
                 return;
 
-            FindWindowCtx ctx{ GetCurrentProcessId(), nullptr };
-            EnumWindows(&FindGameWindowProc, reinterpret_cast<LPARAM>(&ctx));
+            FindWindowCtx ctx;
+            EnumThreadWindows(GetCurrentThreadId(), &FindGameWindowProc, reinterpret_cast<LPARAM>(&ctx));
             if (!ctx.found)
-                return;
+                return; // try again next tick
 
             g_subclassAttempted = true;
             SetLastError(ERROR_SUCCESS);
@@ -970,7 +1094,10 @@ namespace BZROpenShim::PhotoMode
                 { "PhotoModeOgreContextPtr", &g_addr.ogreContextPtr },
             };
             if (!HookEngine::BindEngineRows("Photo Mode", coreRows))
+            {
+                Hooks::MarkOptionHookFailed(kIniKey, kUnavailableReason);
                 return false;
+            }
 
             const HookEngine::EngineRow overlayRows[] = {
                 { "HudFadeText", &g_addr.hudFadeText },
@@ -984,17 +1111,33 @@ namespace BZROpenShim::PhotoMode
             };
             g_overlayPrimitivesBound = HookEngine::BindEngineRows("Photo Mode overlay", overlayRows);
 
-            if (!Hooks::RedirectCallTarget(g_addr.userInputCall, g_addr.userInputUpdate,
-                                           reinterpret_cast<uintptr_t>(&UserInputUpdateHook)) ||
-                !Hooks::RedirectCallTarget(g_addr.pausedKeyCheckCall, g_addr.pauseKeyCheck,
-                                           reinterpret_cast<uintptr_t>(&PauseKeyCheckHook)) ||
-                !Hooks::RedirectCallTarget(g_addr.pausedOverlayCall, g_addr.pausedOverlayRender,
-                                           reinterpret_cast<uintptr_t>(&PausedOverlayRenderHook)) ||
-                !Hooks::RedirectCallTarget(g_addr.renderSceneHudCall, g_addr.renderHudPass,
-                                           reinterpret_cast<uintptr_t>(&RenderHudPassHook)))
+            struct CallRedirect
             {
+                uint32_t site;
+                uint32_t stockTarget;
+                uintptr_t hook;
+            };
+            const CallRedirect redirects[] = {
+                { g_addr.userInputCall, g_addr.userInputUpdate, reinterpret_cast<uintptr_t>(&UserInputUpdateHook) },
+                { g_addr.pausedKeyCheckCall, g_addr.pauseKeyCheck, reinterpret_cast<uintptr_t>(&PauseKeyCheckHook) },
+                { g_addr.pausedOverlayCall, g_addr.pausedOverlayRender,
+                  reinterpret_cast<uintptr_t>(&PausedOverlayRenderHook) },
+                { g_addr.renderSceneHudCall, g_addr.renderHudPass, reinterpret_cast<uintptr_t>(&RenderHudPassHook) },
+            };
+            const size_t redirectCount = sizeof(redirects) / sizeof(redirects[0]);
+            for (size_t i = 0; i < redirectCount; ++i)
+            {
+                if (Hooks::RedirectCallTarget(redirects[i].site, redirects[i].stockTarget, redirects[i].hook))
+                    continue;
+
+                // All four or none: put the call sites already redirected back
+                // on their stock targets.
+                for (size_t done = i; done-- > 0;)
+                    Hooks::RedirectCallTarget(redirects[done].site, redirects[done].hook, redirects[done].stockTarget);
                 LogShimA(LogLevel::Warn, kComponent,
-                         "[PHOTO] stands down: one or more rel32 call sites failed verification");
+                         "[PHOTO] stands down: rel32 call site %u of %u failed verification",
+                         static_cast<unsigned>(i + 1), static_cast<unsigned>(redirectCount));
+                Hooks::MarkOptionHookFailed(kIniKey, kUnavailableReason);
                 return false;
             }
 
@@ -1021,13 +1164,31 @@ namespace BZROpenShim::PhotoMode
 
         EnsureInputFilters();
 
-        if (g_toggleRequested.exchange(false, std::memory_order_acq_rel))
+        if (g_active.load(std::memory_order_acquire))
         {
-            if (g_active.load(std::memory_order_acquire))
+            // Normally the paused render hook services Photo Mode, exits
+            // included. This is the fail-safe for when that path is not
+            // running: Tick() is called for every rendered world, paused or
+            // not, so the keyboard is never left captured.
+            int pauseState = 0;
+            const bool pauseReadable = SafeRead(g_addr.pauseStateFlag, pauseState);
+            if (g_exitRequested.exchange(false, std::memory_order_acq_rel))
                 ExitPhotoMode("hotkey");
-            else
-                EnterPhotoMode();
+            else if (!Policy::CanStayActive(ReadIsNetGame(), ReadSimRunning()))
+                ExitPhotoMode("session ended");
+            else if (!Policy::PauseStateKeepsActive(pauseReadable, pauseState))
+                ExitPhotoMode("game no longer paused");
+            g_toggleRequested.store(false, std::memory_order_release);
+            return;
         }
+
+        if (g_toggleRequested.exchange(false, std::memory_order_acq_rel))
+            EnterPhotoMode();
+    }
+
+    void ReloadConfig() noexcept
+    {
+        g_featureEnabled.store(ReadFeatureEnabledFromConfig() ? 1 : 0, std::memory_order_release);
     }
 
     void ResetMission() noexcept
