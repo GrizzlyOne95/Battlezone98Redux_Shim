@@ -125,6 +125,46 @@ namespace
         CHECK(out.find("v1.0.0.82") != std::string::npos);
     }
 
+    // #1441 follow-up: the IPv6 rule must redact an address glued to a
+    // "label:" and the uncompressed eight-group form, and must leave C++
+    // ::-qualified names alone even when hex letters sit next to the "::".
+    void TestSanitizeIpv6Boundaries()
+    {
+        SanitizeContext ctx;
+        struct Case
+        {
+            const char* in;
+            const char* want;
+        };
+        static const Case kCases[] = {
+            { "ConfigFile::load failed", "ConfigFile::load failed" },
+            { "GameObject::Arena", "GameObject::Arena" },
+            { "std::bad_alloc thrown", "std::bad_alloc thrown" },
+            { "Node::Add(x)", "Node::Add(x)" },
+            { "Face::Add(x)", "Face::Add(x)" },
+            { "error:Face::Add", "error:Face::Add" },
+            { "Decode::f8(x)", "Decode::f8(x)" },
+            { "addr:2001:db8::1", "addr:[REDACTED_IPV6]" },
+            { "peer:2001:db8::5 joined", "peer:[REDACTED_IPV6] joined" },
+            { "remote:fe80::1", "remote:[REDACTED_IPV6]" },
+            { "IPv6 Address:fe80::1c2d", "IPv6 Address:[REDACTED_IPV6]" },
+            { "host: 2001:db8::1", "host: [REDACTED_IPV6]" },
+            { "ip=::1", "ip=[REDACTED_IPV6]" },
+            { "from ::ffff:192.168.1.5 port", "from [REDACTED_IPV6] port" },
+            { "addr=2600:1700:abcd:1234:5d3f:9a1c:22b0:77e1 ok", "addr=[REDACTED_IPV6] ok" },
+            { "addr:2600:1700:abcd:1234:5d3f:9a1c:22b0:77e1 ok", "addr:[REDACTED_IPV6] ok" },
+            { "file.cpp:12: note", "file.cpp:12: note" },
+            { "time 08:22:12.002Z", "time 08:22:12.002Z" },
+        };
+        for (const Case& c : kCases)
+        {
+            const std::string out = SanitizeLogText(c.in, ctx);
+            if (out != c.want)
+                std::printf("ipv6 boundary case \"%s\" gave \"%s\"\n", c.in, out.c_str());
+            CHECK(out == c.want);
+        }
+    }
+
     void TestSanitizeTokensPathsIdsAndNames()
     {
         SanitizeContext ctx;
@@ -223,6 +263,7 @@ int main()
     TestCrcMatchesTheZipPolynomial();
     TestArchiveLayout();
     TestSanitizeNetworkAndVersions();
+    TestSanitizeIpv6Boundaries();
     TestSanitizeTokensPathsIdsAndNames();
     TestSanitizeCommandLine();
     TestAddSanitizedFileWritesValidZip();
