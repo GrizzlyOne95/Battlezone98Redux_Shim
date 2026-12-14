@@ -12,6 +12,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ui_performance_hooks.h"
+#include "bzr_options_ui.h"
 #include "iat_patch.h"
 #include "bool_token.h"
 #include "ui_performance.h"
@@ -54,12 +55,14 @@ namespace BZROpenShim::UiPerfHooks
         std::mutex g_ActiveMutex;
         std::unordered_map<std::string, ActiveOp> g_ActiveOps;
 
-        // Shell hook trampolines and state.
+        // Shell hook trampolines and state. The detour install goes through
+        // the shared InstallInlineDetour32 (#1401); `trampoline` is the slot
+        // it publishes into BEFORE the jump bytes go live, and it is the
+        // field every detour below reads its original through.
         struct ShellHook
         {
+            InlineDetour32 detour;
             void* trampoline = nullptr;
-            uint8_t origBytes[16] = {};
-            size_t origLen = 0;
             uintptr_t target = 0;
         };
         ShellHook g_ShellRequestHook;
@@ -973,50 +976,41 @@ namespace BZROpenShim::UiPerfHooks
             if (orig) orig(ecx);
         }
 
+        // #1401: route through the shared InstallInlineDetour32 - CodePatchLock
+        // held across the write, trampoline published BEFORE the jump bytes
+        // go live, stolen-instruction boundary and rel32 relocation checked
+        // by PlanDetourSteal32. The old hand-rolled memcpy patch could tear
+        // a live E9 jump and left hook.trampoline null for the first caller
+        // that entered the detour.
         bool InstallInlineHook(ShellHook& hook, uintptr_t target, void* detour, size_t minLen, const uint8_t* expectedPrefix)
         {
-            if (!target || !detour || minLen < 5) return false;
-            // Read original bytes.
-            uint8_t orig[16] = {};
-            SIZE_T r = 0;
-            if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(target), orig, minLen, &r) || r != minLen)
+            if (!target || !detour || minLen < 5 || minLen > kInlineDetourMaxPatchLen)
                 return false;
+
+            // The old guard treated 0xFF in expectedPrefix as a wildcard
+            // byte. Translate it into a concrete expected array from a
+            // snapshot: wildcards keep the bytes actually present, every
+            // other byte must still match exactly under the installer's
+            // lock, so a target that changed since the snapshot fails closed.
+            uint8_t expected[kInlineDetourMaxPatchLen] = {};
+            const uint8_t* expectedBytes = nullptr;
             if (expectedPrefix)
             {
+                uint8_t actual[kInlineDetourMaxPatchLen] = {};
+                SIZE_T r = 0;
+                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(target), actual, minLen, &r) || r != minLen)
+                    return false;
                 for (size_t i = 0; i < minLen; ++i)
-                    if (expectedPrefix[i] != 0xFF && orig[i] != expectedPrefix[i]) return false;
+                    expected[i] = expectedPrefix[i] != 0xFF ? expectedPrefix[i] : actual[i];
+                expectedBytes = expected;
             }
-            // Allocate trampoline: orig bytes + jmp back to target+minLen.
-            void* tramp = VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-            if (!tramp) return false;
-            memcpy(tramp, orig, minLen);
-            // jmp back
-            uint8_t* p = reinterpret_cast<uint8_t*>(tramp) + minLen;
-            p[0] = 0xE9;
-            const int32_t relBack = static_cast<int32_t>((target + minLen) - (reinterpret_cast<uintptr_t>(p) + 5));
-            memcpy(p+1, &relBack, 4);
-            FlushInstructionCache(GetCurrentProcess(), tramp, minLen+5);
-            // Patch target to jmp detour.
-            DWORD old = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(target), minLen, PAGE_EXECUTE_READWRITE, &old))
-            {
-                VirtualFree(tramp, 0, MEM_RELEASE);
-                return false;
-            }
-            uint8_t patch[16] = {};
-            patch[0] = 0xE9;
-            const int32_t relDetour = static_cast<int32_t>(reinterpret_cast<uintptr_t>(detour) - (target + 5));
-            memcpy(patch+1, &relDetour, 4);
-            for (size_t i = 5; i < minLen; ++i) patch[i] = 0x90; // nop pad
-            memcpy(reinterpret_cast<void*>(target), patch, minLen);
-            FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(target), minLen);
-            DWORD ign = 0;
-            VirtualProtect(reinterpret_cast<void*>(target), minLen, old, &ign);
-            hook.trampoline = tramp;
-            memcpy(hook.origBytes, orig, minLen);
-            hook.origLen = minLen;
-            hook.target = target;
-            return true;
+
+            const bool ok = InstallInlineDetour32(hook.detour, target, detour, minLen,
+                                                  expectedBytes, expectedPrefix ? minLen : 0,
+                                                  PublishTrampolineSlot(hook.trampoline));
+            if (ok)
+                hook.target = target;
+            return ok;
         }
 
         bool MemoryMatches(uintptr_t address, const uint8_t* expected, size_t length)
