@@ -29,6 +29,7 @@
 
 #include "hud_visibility.h"
 #include "hud_visibility_policy.h"
+#include "photo_mode.h"
 #include "game_state.h"
 #include "hook_engine.h"
 #include "iat_patch.h"
@@ -301,7 +302,7 @@ namespace BZROpenShim::HudVisibility
 
     bool IsHidden() noexcept
     {
-        return g_hidden.load(std::memory_order_acquire);
+        return g_hidden.load(std::memory_order_acquire) || PhotoMode::IsHudSuppressed();
     }
 
     void Tick() noexcept

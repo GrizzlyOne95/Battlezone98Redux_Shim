@@ -44,6 +44,7 @@
 #include "satellite_terrain_style.h"
 #include "camera_shake.h"
 #include "sun_flash.h"
+#include "photo_mode.h"
 #include "screen_flash.h"
 #include "local_damage.h"
 #include "sp_player_paint.h"
@@ -1087,6 +1088,7 @@ namespace BZROpenShim
             ReloadDx11BrightnessConfig();
             ReloadDx11HdrPipelineConfig();
             ReloadDx11HdrOutputConfig();
+            PhotoMode::ReloadConfig();
             break;
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();

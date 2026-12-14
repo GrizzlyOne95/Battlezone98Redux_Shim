@@ -350,6 +350,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Shows a small line in the top-right corner of the in-game HUD with the current and average "
       "frame rate, the 1% low, the worst frame and hitches per minute over the last 10 seconds. "
       "Display only; also online. Restart required." },
+    { "Photo Mode", "Display", "PhotoMode", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::LiveEngineToggle,
+      "Offline single-player photo mode (Shift+F8): pauses simulation, detaches a free-fly camera "
+      "(WASD/Q/E/mouse, wheel speed, RMB+wheel FOV, Z/X roll, H HUD, Tab controls bar, P PNG shot, "
+      "Esc exit). Disabled in multiplayer. Applies live." },
     { "Reticle Style", "Display", "ReticleStyle", nullptr, 0,
       kShimReticleStyles, kShimReticleStyleLabels, 4, 0, ShimSettingApplyGroup::HudFeedback,
       "Stock artwork, cross, dot, or cross plus dot at the stock aim point. Applies live. GOG 2.2.301." },
@@ -1723,7 +1728,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "RadarHudFade", "0" }, { "HullHudFade", "0" }, { "AmmoHudFade", "0" },
     { "CommandHudFade", "0" }, { "WeaponListFade", "0" }, { "ScrapHudFade", "0" },
     { "PilotHudFade", "0" }, { "DamageIndicators", "0" }, { "ReticleStyle", "Stock" },
-    { "ReactiveReticle", "0" }, { "ReticleWeaponRange", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "OfflineDisplayMessage", "0" }, { "FpsOverlay", "0" },
+    { "ReactiveReticle", "0" }, { "ReticleWeaponRange", "0" }, { "HitMarkers", "0" }, { "KillTicker", "0" }, { "OfflineDisplayMessage", "0" }, { "FpsOverlay", "0" }, { "PhotoMode", "0" },
     { "ScrapHudColor", "Default" }, { "PilotHudColor", "Default" }, { "HudColorPreset", "Stock" }, { "HudColorVision", "Off" },
     { "RadarBackgroundOpacity", "Default" }, { "RadarGridColor", "Default" },
     { "RadarFriendlyColor", "Default" }, { "RadarEnemyColor", "Default" },
