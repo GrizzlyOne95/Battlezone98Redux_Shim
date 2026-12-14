@@ -1512,8 +1512,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Write a small minidump to the logs folder when the game crashes, keeping the newest 3. "
       "Dumps stay on this PC and are never uploaded; send one with a bug report only if you "
       "choose to. Restart required." },
+    // HitchLog is off when the key is absent (IsHitchLogRequested reads "0"),
+    // so the row's default is Off (index 1), like the other absent-key rows (#1434).
     { "Hitch Logging", "Diagnostics", "HitchLog", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Records every frame time and samples the game's CPU call stacks so hitches can be traced to "
       "their cause. Writes openshim_frames_* and openshim_cpu_samples_* to the logs folder (up to "
