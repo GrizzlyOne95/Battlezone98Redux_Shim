@@ -2082,7 +2082,17 @@ void base_fragment(
     }
 #endif
     float3 irradiance = irradianceMap.Sample(irradianceSam, irradianceNormal).xyz * environmentTint;
-    lightResult.xyz += irradiance * diffuseEnergy * OSE_IBL_DIFFUSE_INTENSITY * bakedAO * oseSsao.x;
+    // Planet-bounced hemisphere ambient: downward-facing hull undersides and
+    // overhangs pick up warm/tinted bounce from the planet's surface (red dust
+    // on Mars, golden-olive on Titan, icy blue on Europa) instead of flat gray.
+    float hemiUp = irradianceNormal.y * 0.5 + 0.5;
+    float fogLumaHemi = luminance_legacy(fogColour.xyz);
+    float3 groundBounce = (fogLumaHemi > 0.01)
+        ? lerp(sceneAmbient.xyz * 0.65, fogColour.xyz * 0.85, 0.55)
+        : sceneAmbient.xyz * 0.65;
+    float3 skyHemi = irradiance * OSE_IBL_DIFFUSE_INTENSITY;
+    float3 hemiIrradiance = lerp(groundBounce, skyHemi, smoothstep(0.15, 0.85, hemiUp));
+    lightResult.xyz += hemiIrradiance * diffuseEnergy * bakedAO * oseSsao.x;
 
     float specularMip = saturate(surfaceRoughness) * OSE_IBL_MAX_SPECULAR_MIP;
     float3 prefilteredEnvironment = prefilteredEnvMap.SampleLevel(
