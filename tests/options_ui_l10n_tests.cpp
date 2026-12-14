@@ -322,6 +322,21 @@ static void CheckTweakedRows()
           "Mono Audio is [Audio] MonoAudio");
     Check(mono->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle, "Mono Audio applies live");
     Check(std::strcmp(mono->values[mono->defaultIndex], "0") == 0, "Mono Audio defaults to off");
+    // HDR display output (#1481): off when the key is absent; paper white is
+    // a number, so a hand-typed value shows its nearest row.
+    const auto* hdrOutput = FindRow("HDR Display Output");
+    OpenShimTest::Require(hdrOutput != nullptr, "HDR Display Output row exists");
+    Check(std::strcmp(hdrOutput->key, "HdrOutput") == 0 && hdrOutput->defaultIndex == 1,
+          "HDR Display Output is off by default");
+    const auto* paperWhite = FindRow("HDR Paper White");
+    OpenShimTest::Require(paperWhite != nullptr, "HDR Paper White row exists");
+    Check(std::strcmp(paperWhite->values[paperWhite->defaultIndex], "200") == 0, "paper white defaults to 200");
+    Check(Registry::ShimSettingIndexFromText(*paperWhite, "200.0") == paperWhite->defaultIndex,
+          "paper white 200.0 reads 200 nits");
+    Check(std::strcmp(paperWhite->values[Registry::ShimSettingIndexFromText(*paperWhite, "260")], "250") == 0,
+          "paper white 260 shows nearest 250 nits");
+    Check(Registry::ShimSettingIndexFromText(*paperWhite, "bright") == paperWhite->defaultIndex,
+          "paper white junk shows the default");
 
     // Game Speed matches numerically: 0.5 / 1.0 / 1.5 / 2.0 / 3.0 / 4.0.
     const auto* speed = FindRow("Game Speed");

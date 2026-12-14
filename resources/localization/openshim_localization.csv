@@ -168,6 +168,10 @@ openshim_opt:HdrBloomStrength:label~HDR Bloom~~~~~~
 openshim_opt:HdrBloomStrength:desc~Strength of the Dual-Kawase linear bloom when DX11 HDR & Bloom is enabled. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:DxgiFlipModel:label~DX11 Flip Model~Flip Model DX11~DX11 Flip-Modell~Flip Model DX11~DX11 Flip Model~DX11 Flip Model~Flip Model DX11
 openshim_opt:DxgiFlipModel:desc~Present through a flip-model swap chain with a frame-latency wait, to even out frame pacing. Experimental. DX11 windowed only. Restart required.~Prйsente via une chaоne d'йchange en flip model avec attente de latence d'image, pour lisser le rythme des images. Expйrimental. DX11 en fenкtrй uniquement. Redйmarrage requis.~Ausgabe ьber eine Flip-Model-Swapchain mit Frame-Latenz-Wartezeit, um den Bildtakt zu glдtten. Experimentell. Nur DX11 im Fenster. Neustart erforderlich.~Presenta mediante una cadena de intercambio flip-model con espera de latencia de fotograma, para igualar el ritmo de fotogramas. Experimental. Solo DX11 en ventana. Requiere reiniciar.~Presenta tramite una swap chain flip-model con attesa della latenza dei frame, per uniformare il ritmo dei frame. Sperimentale. Solo DX11 in finestra. Richiede riavvio.~Вывод через цепочку подкачки Flip Model с ожиданием задержки кадра для более ровного темпа кадров. Экспериментально. Только DX11 в окне. Нужен перезапуск.~Apresenta por uma swap chain flip-model com espera de latкncia de quadro, para uniformizar o ritmo dos quadros. Experimental. Somente DX11 em janela. Requer reinнcio.
+openshim_opt:HdrOutput:label~HDR Display Output~~~~~~
+openshim_opt:HdrOutput:desc~Send the picture to an HDR display as HDR10: menus and HUD stay at paper white, and with DX11 HDR & Bloom the sun and explosions go brighter. Experimental. DX11 only, needs HDR turned on in Windows. Fullscreen becomes borderless. Restart required.~~~~~~
+openshim_opt:HdrOutputPaperWhite:label~HDR Paper White~~~~~~
+openshim_opt:HdrOutputPaperWhite:desc~How bright menus, the HUD and ordinary white are when HDR Display Output is on. Raise it in a bright room. Applies live.~~~~~~
 openshim_opt:ShadowFarDistance:label~Shadow Distance~Dist. ombres~Schattenweite~Dist. sombras~Distanza Ombre~Дальность теней~Dist. Sombras
 openshim_opt:ShadowFarDistance:desc~How far sun shadows reach. Full covers the 256 m the shadow shader was built for; Stock clips at 128 m for slightly sharper near shadows. Restart required.~Portйe des ombres du soleil. Full couvre les 256 m pour lesquels le shader d'ombres a йtй conзu ; Stock coupe а 128 m pour des ombres proches un peu plus nettes. Redйmarrage requis.~Wie weit Sonnenschatten reichen. Voll deckt die 256 m ab, fьr die der Schatten-Shader gebaut wurde; Standard kappt bei 128 m fьr etwas schдrfere Nahschatten. Neustart erforderlich.~Hasta dуnde llegan las sombras del sol. Completa cubre los 256 m para los que se diseсу el shader de sombras; Original recorta a 128 m para sombras cercanas algo mбs nнtidas. Requiere reiniciar.~Fin dove arrivano le ombre del sole. Piena copre i 256 m per cui и stato creato lo shader; Originale taglia a 128 m per ombre vicine un po' piщ nitide. Richiede riavvio.~Как далеко достигают тени от солнца. «Полная» покрывает 256 m, под которые создан шейдер теней; «Штатно» обрезает на 128 m для чуть более четких ближних теней. Нужен перезапуск.~Atй onde chegam as sombras do sol. Completo cobre os 256 m para os quais o shader de sombras foi feito; Original corta em 128 m para sombras prуximas um pouco mais nнtidas. Requer reinнcio.
 openshim_opt:EnhancedLightSelectionV2:label~DX11 Local Lights~Lumiиres DX11~DX11 Lokallicht~Luces locales DX11~DX11 Luci Locali~DX11 свет~Luzes Locais DX11
@@ -654,6 +658,14 @@ openshim_value:15%~15%~~~~~~
 openshim_value:30%~30%~~~~~~
 openshim_value:20%~20%~~~~~~
 openshim_value:35%~35%~~~~~~
+openshim_value:80 nits~80 nits~~~~~~
+openshim_value:100 nits~100 nits~~~~~~
+openshim_value:120 nits~120 nits~~~~~~
+openshim_value:150 nits~150 nits~~~~~~
+openshim_value:200 nits~200 nits~~~~~~
+openshim_value:250 nits~250 nits~~~~~~
+openshim_value:300 nits~300 nits~~~~~~
+openshim_value:400 nits~400 nits~~~~~~
 openshim_value:Full (256 m)~Full (256 m)~Complet (256 m)~Voll (256 m)~Total (256 m)~Piena (256 m)~Полная (256 m)~Completo (256 m)
 openshim_value:Stock (128 m)~Stock (128 m)~Origine (128 m)~Standard (128 m)~Original (128 m)~Originale (128 m)~Штатно (128 m)~Original (128 m)
 openshim_value:Soft~Soft~Doux~Sanft~Suave~Lieve~Мягко~Suave

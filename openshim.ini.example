@@ -1688,6 +1688,43 @@ FrameLimit = 0
 ; Default: 256 (absent behaves the same). Env: OPENSHIM_SHADOW_FAR_DISTANCE.
 ShadowFarDistance = 256
 
+; HDR display output (DX11 only, experimental). Accepted: boolean. Default: 0.
+;   In game: Options > Experimental > HDR Display Output. Restart required.
+;   Sends the finished picture to an HDR display as HDR10 (10-bit swap chain,
+;   PQ transfer, Rec.2020 primaries). The game still draws its ordinary 8-bit
+;   picture; at Present it is placed at HdrOutputPaperWhite nits, so menus, the
+;   HUD and movies look the way they do on an SDR monitor. With DX11 HDR & Bloom
+;   on ([DX11Enhanced] HdrPipeline = 1), scene light above SDR white (explosions,
+;   bloom cores, the sun with HdrSun = 1) is lifted above paper white, up to
+;   HdrOutputPeak. Without HDR & Bloom nothing goes above paper white.
+;   Needs "Use HDR" on in Windows display settings for the game's monitor.
+;   While Windows HDR is off the same swap chain shows the unchanged SDR
+;   picture, and turning Windows HDR on or off while the game runs is followed.
+;   Uses a flip-model swap chain whatever DxgiFlipModel says, and fullscreen
+;   is always borderless, never exclusive (OPENSHIM_DXGI_FLIP_LATENCY and
+;   OPENSHIM_DXGI_FLIP_WAITABLE apply). If the 10-bit swap chain or the
+;   conversion shaders cannot be made, the game starts with the swap chain it
+;   would have had without this key and says why in the log. Logged under
+;   [HDR Output]. Design and limits: Docs/DX11_HDR_DISPLAY_OUTPUT.md.
+;   Env: OPENSHIM_HDR_OUTPUT=1 (wins over this key).
+HdrOutput = 0
+
+; Paper white for HDR display output: the nits given to SDR white (menus, HUD,
+;   a lit white wall). Accepted: 80 to 500. Default: 200. Applies live.
+;   In game: Options > Experimental > HDR Paper White.
+HdrOutputPaperWhite = 200
+
+; Highlight peak for HDR display output, in nits. Accepted: 0, or up to 10000.
+;   Default: 0 = what the display reports (1000 if it reports nothing usable).
+;   Highlights never exceed 8x paper white. Applies live.
+HdrOutputPeak = 0
+
+; How the SDR picture is decoded for HDR display output. Accepted: a gamma from
+;   1.8 to 2.6, or 0 for the piecewise sRGB curve. Default: 2.2, which matches
+;   an SDR monitor; 0 matches how Windows shows SDR windows on an HDR desktop
+;   (lighter shadows). Applies live.
+HdrOutputSdrGamma = 2.2
+
 
 [Terrain]
 ; Terrain Tessellation in the OpenShim settings page. Off by default (opt-in):

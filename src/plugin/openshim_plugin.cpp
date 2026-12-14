@@ -50,6 +50,7 @@
 #include "dx11_cinematic_look.h"
 #include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
+#include "dx11_hdr_output.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -649,6 +650,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11CinematicLook();
         BZROpenShim::ShutdownDx11Brightness();
         BZROpenShim::ShutdownDx11HdrPipeline();
+        BZROpenShim::ShutdownDx11HdrOutput();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();

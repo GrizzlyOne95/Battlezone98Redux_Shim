@@ -125,6 +125,7 @@ static const char* const kShimCategorySystem[] = {
     kShimRowExperimental };
 static const char* const kShimCategoryExperimental[] = {
     "Per-Frame Mouse", "GPU Skinning", "GPU Instancing", "Run in Background", "Vehicle Geometry", "DX11 Flip Model",
+    "HDR Display Output", "HDR Paper White",
     "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 static const char* const kShimCategoryController[] = {
     "Controller Mission", "Controller Cursor Speed", "Controller Deadzone", "Controller D-pad Focus",
