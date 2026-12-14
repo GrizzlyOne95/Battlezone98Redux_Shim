@@ -34,6 +34,7 @@
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "dx11_hdr_pipeline.h"
+#include "dx11_volumetric_fog.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
@@ -2068,6 +2069,7 @@ namespace BZROpenShim
         // grade; one branch when [DX11Enhanced] CinematicLook is off.
         Dx11CinematicLookRenderFrameTick();
         Dx11HdrPipelineRenderFrameTick();
+        Dx11VolumetricFogRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
         // double-driving a no-op.

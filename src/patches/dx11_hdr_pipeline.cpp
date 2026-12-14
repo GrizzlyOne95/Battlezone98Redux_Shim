@@ -26,6 +26,7 @@
 // Strictly gated to DX11 + Enhanced profile. Retro, Redux/Default, DX9, and
 // OpenGL are completely untouched. Fails closed on any error.
 #include "dx11_hdr_pipeline.h"
+#include "dx11_volumetric_fog.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -95,13 +96,17 @@ namespace BZROpenShim
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
 Texture2D<float4> bloomTex : register(t1);
+Texture3D<float4> volFroxelTex : register(t2);
+Texture2D<float> volDepthTex : register(t3);
 SamplerState linearClamp : register(s0);
 
 cbuffer HdrParams : register(b0)
 {
-    float4 texelSize;    // 1/srcW, 1/srcH, srcW, srcH
-    float4 bloomParams;  // threshold, knee, bloomStrength, exposure
-    float4 sunParams;    // sun uv.xy, radius (screen heights), boost (0 = off)
+    float4 texelSize;       // 1/srcW, 1/srcH, srcW, srcH
+    float4 bloomParams;     // threshold, knee, bloomStrength, exposure
+    float4 sunParams;       // sun uv.xy, radius (screen heights), boost (0 = off)
+    float4 volProjParams;   // P22, P23, P32, clearDepth
+    float4 volFroxelParams; // nearZ, invNearZ, invLogRatio, intensity (0 = off)
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -271,12 +276,26 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
     return float4(hdr, 1.0);
 }
 
-// Final composite: linear HDR scene + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
+// Final composite: linear HDR scene + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
 float4 PSTonemapComposite(VSOut i) : SV_Target
 {
     float4 scene = inputTex.SampleLevel(linearClamp, i.uv, 0);
     float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
-    float3 hdr = max(scene.rgb, 0.0) + max(bloom, 0.0) * bloomParams.z;
+    float3 hdr = max(scene.rgb, 0.0);
+    if (volFroxelParams.w > 0.0)
+    {
+        float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
+        float slice = 1.0;
+        if (abs(d - volProjParams.w) > 1.0e-7)
+        {
+            float w = volProjParams.z * (volProjParams.y / (d * volProjParams.z - volProjParams.x));
+            if (w > 0.0)
+                slice = saturate(log2(max(w, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
+        }
+        float3 volScatter = max(volFroxelTex.SampleLevel(linearClamp, float3(i.uv, slice), 0).rgb, 0.0);
+        hdr += volScatter * volFroxelParams.w;
+    }
+    hdr += max(bloom, 0.0) * bloomParams.z;
     hdr *= bloomParams.w;
 
     float3 mapped = AcesFilmic(hdr);
@@ -296,8 +315,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             float texelSize[4];
             float bloomParams[4];
             float sunParams[4];
+            float volProjParams[4];
+            float volFroxelParams[4];
         };
-        static_assert(sizeof(HdrConstants) == 48, "constant buffer layout");
+        static_assert(sizeof(HdrConstants) == 80, "constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -790,7 +811,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->GSGetShader(&gs, gsInst, &gsInstCount);
                 ctx->HSGetShader(&hs, hsInst, &hsInstCount);
                 ctx->DSGetShader(&ds, dsInst, &dsInstCount);
-                ctx->PSGetShaderResources(0, 2, psSrvs);
+                ctx->PSGetShaderResources(0, 4, psSrvs);
                 ctx->PSGetSamplers(0, 1, &psSam);
                 ctx->PSGetConstantBuffers(0, 1, &psCb);
                 ctx->RSGetState(&rs);
@@ -802,14 +823,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             }
             ~DrawStateGuard()
             {
-                ID3D11ShaderResourceView* nullSrvs[2] = {};
-                ctx->PSSetShaderResources(0, 2, nullSrvs);
+                ID3D11ShaderResourceView* nullSrvs[4] = {};
+                ctx->PSSetShaderResources(0, 4, nullSrvs);
                 ctx->VSSetShader(vs, vsInst, vsInstCount);
                 ctx->PSSetShader(ps, psInst, psInstCount);
                 ctx->GSSetShader(gs, gsInst, gsInstCount);
                 ctx->HSSetShader(hs, hsInst, hsInstCount);
                 ctx->DSSetShader(ds, dsInst, dsInstCount);
-                ctx->PSSetShaderResources(0, 2, psSrvs);
+                ctx->PSSetShaderResources(0, 4, psSrvs);
                 ctx->PSSetSamplers(0, 1, &psSam);
                 ctx->PSSetConstantBuffers(0, 1, &psCb);
                 ctx->RSSetState(rs);
@@ -852,7 +873,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             UINT gsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT hsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT dsInstCount = D3D11_SHADER_MAX_INTERFACES;
-            ID3D11ShaderResourceView* psSrvs[2] = {};
+            ID3D11ShaderResourceView* psSrvs[4] = {};
             ID3D11SamplerState* psSam = nullptr;
             ID3D11Buffer* psCb = nullptr;
             ID3D11RasterizerState* rs = nullptr;
@@ -870,10 +891,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         void DrawFullscreen(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps,
                             ID3D11RenderTargetView* target, UINT vpW, UINT vpH,
                             ID3D11ShaderResourceView* srv0, ID3D11ShaderResourceView* srv1,
-                            UINT srcW, UINT srcH, bool additive)
+                            UINT srcW, UINT srcH, bool additive,
+                            const VolumetricFogCompositeBinding* vol = nullptr)
         {
-            ID3D11ShaderResourceView* nullSrvs[2] = {};
-            ctx->PSSetShaderResources(0, 2, nullSrvs);
+            ID3D11ShaderResourceView* nullSrvs[4] = {};
+            ctx->PSSetShaderResources(0, 4, nullSrvs);
             ctx->OMSetRenderTargets(1, &target, nullptr);
 
             D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(vpW), static_cast<float>(vpH), 0.0f, 1.0f };
@@ -893,11 +915,21 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             cb.bloomParams[2] = g_BloomStrength;
             cb.bloomParams[3] = g_Exposure;
             std::memcpy(cb.sunParams, g_SunParams, sizeof(cb.sunParams));
+            if (vol && vol->froxelSrv && vol->depthSrv)
+            {
+                std::memcpy(cb.volProjParams, vol->projParams, sizeof(cb.volProjParams));
+                std::memcpy(cb.volFroxelParams, vol->froxelParams, sizeof(cb.volFroxelParams));
+            }
             ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
             ID3D11Buffer* cbuf = g_Runtime.constants.Get();
             ID3D11SamplerState* sam = g_Runtime.linearClamp.Get();
-            ID3D11ShaderResourceView* srvs[2] = { srv0, srv1 };
+            ID3D11ShaderResourceView* srvs[4] = {
+                srv0,
+                srv1,
+                vol ? vol->froxelSrv : nullptr,
+                vol ? vol->depthSrv : nullptr,
+            };
             ctx->IASetInputLayout(nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(g_Runtime.vs.Get(), nullptr, 0);
@@ -909,7 +941,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ctx->DSSetShader(nullptr, nullptr, 0);
             ctx->PSSetConstantBuffers(0, 1, &cbuf);
             ctx->PSSetSamplers(0, 1, &sam);
-            ctx->PSSetShaderResources(0, 2, srvs);
+            ctx->PSSetShaderResources(0, 4, srvs);
             ctx->Draw(3, 0);
         }
 
@@ -1048,6 +1080,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                     g_Runtime.hdrColor.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
             }
 
+            VolumetricFogCompositeBinding volBinding{};
+            const bool volActive = Dx11VolumetricFogRender(
+                ctx, g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, volBinding);
+
             {
                 DrawStateGuard guard(ctx);
                 // 1. Karis-averaged bright-pass downsample into bloom[0].
@@ -1065,9 +1101,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                         g_Runtime.bloom[m - 1].width, g_Runtime.bloom[m - 1].height, false);
                 }
 
-                // Optional: light shafts from the half-res bright-pass into mip 1;
-                // the upsample chain below carries them into the composite.
-                if (g_ShaftsEnabled && g_SunOnScreen)
+                // Optional: screen-space light shafts from the half-res bright-pass into mip 1;
+                // skipped when 3D froxel volumetric fog is active so shafts don't double up.
+                if (g_ShaftsEnabled && g_SunOnScreen && !volActive)
                 {
                     g_SunParams[2] = kShaftIntensity / (std::max)(g_BloomStrength, 0.05f);
                     DrawFullscreen(ctx, g_Runtime.psLightShafts.Get(), g_Runtime.bloom[1].rtv.Get(),
@@ -1086,11 +1122,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                         g_Runtime.bloom[m].width, g_Runtime.bloom[m].height, true);
                 }
 
-                // 4. Unified ACES tonemap + bloom composite + sRGB encode + IGN dither into origRtv.
+                // 4. Unified ACES tonemap + volumetric fog + bloom composite + sRGB encode + IGN dither into origRtv.
                 DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
-                    g_Runtime.width, g_Runtime.height, false);
+                    g_Runtime.width, g_Runtime.height, false,
+                    volActive ? &volBinding : nullptr);
             }
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
