@@ -50,6 +50,7 @@ namespace BZROpenShim
             constexpr float kQueryBoxScale = 3.0f;
             using SunFlareOcclusion::kSmoothingSeconds;
             constexpr uintptr_t kVisiblePixelsOffset = 0x48;
+            constexpr uintptr_t kScaleOffset = 0x4C; // float, 1 / query area
 
             // mulss xmm0,[disp32] -- the operand is 4 bytes in.
             constexpr uint32_t kQueryLoadOperandOffset = 4;
@@ -102,6 +103,24 @@ namespace BZROpenShim
                 }
             }
 
+            // 1/scale, or 0 when the scale is not a usable positive value.
+            int QueryArea(void* self)
+            {
+                float scale = 0.0f;
+                __try
+                {
+                    scale = *reinterpret_cast<volatile float*>(reinterpret_cast<uintptr_t>(self) + kScaleOffset);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 0;
+                }
+                if (!(scale > 0.0f) || !std::isfinite(scale))
+                    return 0;
+                const double area = 1.0 / static_cast<double>(scale);
+                return area < 1.0 || area > 1.0e8 ? 0 : static_cast<int>(std::floor(area + 1e-3));
+            }
+
             void __fastcall LensFlareRenderHook(void* self, void* edx)
             {
                 const uintptr_t pixelsAddr = reinterpret_cast<uintptr_t>(self) + kVisiblePixelsOffset;
@@ -117,7 +136,7 @@ namespace BZROpenShim
                 QueryPerformanceCounter(&now);
                 const double dt = g_HaveLast ? SecondsSince(now, g_LastTick) : 0.0;
                 const SunFlareOcclusion::SmoothResult step =
-                    SunFlareOcclusion::Smooth(g_Smoothed, raw, dt, g_HaveLast);
+                    SunFlareOcclusion::Smooth(g_Smoothed, raw, dt, g_HaveLast, QueryArea(self));
                 g_LastTick = now;
                 g_HaveLast = true;
                 g_Smoothed = step.smoothed;

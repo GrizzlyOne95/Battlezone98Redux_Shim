@@ -17,7 +17,8 @@
 //   The sun DISC is drawn separately at 0x00615300 from that same handle.
 //   Nothing below touches it.
 //
-//   LensFlare::Render (0x004F95D0), an Ogre::RenderQueueListener:
+//   LensFlare::Render (0x004F95D0), vtable slot +0x24, thiscall with no stack
+//   arguments (the object also embeds an Ogre::RenderQueueListener at +0x28):
 //     0x004F95E9  bail out unless g_SunSpriteTexture != 0
 //     0x004F95F7  bail out when the mode enum at 0x008EAAD8 is 9 or 10,
 //                 or when 0x02CECF74 != 0

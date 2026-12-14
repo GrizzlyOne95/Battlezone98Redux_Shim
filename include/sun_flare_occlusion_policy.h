@@ -19,14 +19,22 @@ namespace BZROpenShim::SunFlareOcclusion
     };
 
     // dt is seconds since the previous Render; negative or >= kResetGapSeconds
-    // (or a first call) snaps to the raw count.
-    inline SmoothResult Smooth(double previous, int raw, double dt, bool havePrevious) noexcept
+    // (or a first call) snaps to the raw count. maxPixels is the current query
+    // area (1/scale, 0 = unknown): the stock flare builds its sprite alpha as
+    // (int)(px * 255 * scale) << 24, so a count above the area would wrap the
+    // alpha byte. That happens when the box is clipped at the screen edge: the
+    // area shrinks at once while the smoothed count still lags.
+    inline SmoothResult Smooth(double previous, int raw, double dt, bool havePrevious,
+                               int maxPixels = 0) noexcept
     {
         SmoothResult r;
         if (!havePrevious || dt <= 0.0 || dt >= kResetGapSeconds)
             r.smoothed = raw;
         else
             r.smoothed = previous + (raw - previous) * (1.0 - std::exp(-dt / kSmoothingSeconds));
+
+        if (maxPixels > 0 && r.smoothed > maxPixels)
+            r.smoothed = maxPixels;
 
         // Render only draws the flare while the count is non-zero, so a
         // fade-out must not reach zero before the smoothed value has.

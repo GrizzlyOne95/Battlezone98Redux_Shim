@@ -50,6 +50,12 @@ int main()
     const double halfB = Smooth(halfA, 1000, 0.01, true).smoothed;
     CHECK(std::abs(oneStep - halfB) < 1e-6);
 
+    // A box clipped at the screen edge: the area drops to 400 while the
+    // smoothed count is still near 1156, so it is clamped to the area.
+    CHECK(Smooth(1156.0, 400, 1.0 / 60.0, true, 400).pixels == 400);
+    // Unknown area leaves the count alone.
+    CHECK(Smooth(1156.0, 1156, 1.0 / 60.0, true, 0).pixels == 1156);
+
     if (g_failures == 0)
         std::printf("sun_flare_occlusion_policy_tests: all passed\n");
     return g_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
