@@ -58,7 +58,9 @@ namespace ComVtablePatch
         {
             __try
             {
-                *slot = value;
+                // Interlocked store: the slot publication itself is atomic,
+                // not a torn plain write a racing caller could observe (#1400).
+                InterlockedExchangePointer(reinterpret_cast<void* volatile*>(slot), value);
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -93,14 +95,22 @@ namespace ComVtablePatch
         }
     }
 
-    // `original` is the entry the hook forwards to. The first successful
-    // patch saves what was there; later calls (a second device, a recreated
-    // context sharing the vtable) keep it and only re-point the entry.
-    inline Result PatchEntry(void* object, size_t index, void* hook, void*& original,
+    // `*originalSlot` is the entry the hook forwards to, in the caller's own
+    // variable. The first successful patch saves what was there and publishes
+    // it into the caller's slot (interlocked) BEFORE the vtable entry is
+    // written, so a thread entering the hook the instant the slot goes live
+    // can never observe a null original (#1400; the template overload used to
+    // copy it back only after VirtualProtect/FlushInstructionCache). Later
+    // calls (a second device, a recreated context sharing the vtable) keep
+    // the saved entry and only re-point the slot. `originalSlot` may be null
+    // for callers that do not forward.
+    inline Result PatchEntry(void* object, size_t index, void* hook, void** originalSlot,
                              OnForeignWrapper onForeign, void*** outSlot = nullptr)
     {
         if (!object || !hook)
             return Result::NoObject;
+
+        void* original = originalSlot ? *originalSlot : nullptr;
 
         void** vtable = Detail::ReadVtableGuarded(object);
         if (!vtable)
@@ -121,8 +131,13 @@ namespace ComVtablePatch
         if (!VirtualProtect(slot, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect))
             return Result::NotWritable;
 
-        if (!original)
-            original = current;
+        if (!original && originalSlot)
+        {
+            // Publish before the write below: the interlocked store is a
+            // full barrier, so no thread can see the hook in the slot before
+            // it can see the original it forwards to (#1400).
+            InterlockedExchangePointer(reinterpret_cast<void* volatile*>(originalSlot), current);
+        }
         const bool wrote = Detail::WriteGuarded(slot, hook);
 
         DWORD ignored = 0;
@@ -137,11 +152,15 @@ namespace ComVtablePatch
     Result PatchEntry(void* object, size_t index, T hook, T& original,
                       OnForeignWrapper onForeign, void*** outSlot = nullptr)
     {
-        void* originalPointer = reinterpret_cast<void*>(original);
-        const Result result = PatchEntry(
-            object, index, reinterpret_cast<void*>(hook), originalPointer, onForeign, outSlot);
-        original = reinterpret_cast<T>(originalPointer);
-        return result;
+        static_assert(sizeof(T) == sizeof(void*),
+                      "ComVtablePatch original must be a pointer-sized function pointer");
+        // Hand the caller's own slot to the core by address: it publishes
+        // `current` into `original` before writing the vtable entry, closing
+        // the window where a racing caller entered the hook with a null
+        // g_RealFn (#1400).
+        return PatchEntry(
+            object, index, reinterpret_cast<void*>(hook),
+            reinterpret_cast<void**>(&original), onForeign, outSlot);
     }
 }
 }
