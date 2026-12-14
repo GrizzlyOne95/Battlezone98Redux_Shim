@@ -508,8 +508,15 @@ namespace BZROpenShim
             g_EngineFlamePrimaryBlueTexture = resolveColor(kEngineFlameColorBlue, L"blue");
             g_EngineFlamePrimaryRedTexture = resolveColor(kEngineFlameColorRed, L"red");
             g_EngineFlamePrimaryGreenTexture = resolveColor(kEngineFlameColorGreen, L"green");
-            g_EngineFlamePrimaryOrangeTexture = resolveColor(kEngineFlameColorOrange, L"orange");
-            g_EngineFlamePrimaryBlackDogTexture = resolveColor(kEngineFlameColorBlackDog, L"Black Dog blood-red");
+            // Orange (CCA) and Black Dog blood red are always drawn as an RGB tint
+            // over the stock red/green/blue sprites (SubmitRgbFlames), never from
+            // a mod's dedicated rows. Those rows (exhaust_o / exhaust_bd, appended
+            // to spritea.st by Campaign Reimagined) exist only while that mod's
+            // sprite table is loaded, so the same option drew a different flame in
+            // CR missions than in stock, Instant Action and multiplayer. Leaving
+            // the handles at 0 turns off every dedicated-sprite path below.
+            g_EngineFlamePrimaryOrangeTexture = 0;
+            g_EngineFlamePrimaryBlackDogTexture = 0;
 
             void* primary = GetEngineFlamePrimary();
             if (g_EngineFlamePrimaryRedTexture != 0)
@@ -544,8 +551,7 @@ namespace BZROpenShim
                 g_EngineFlamePrimaryBlueTexture != 0 ? "yes" : "no",
                 g_EngineFlamePrimaryRedTexture != 0 ? "yes" : "no",
                 g_EngineFlamePrimaryGreenTexture != 0 ? "yes" : "no",
-                g_EngineFlamePrimaryOrangeTexture != 0 ? "yes" : "no",
-                g_EngineFlamePrimaryBlackDogTexture != 0 ? "yes" : "no");
+                "tint", "tint");
         }
 
         // Walks GameObject -> GameObjectClass -> ODF name. Mirrors the engine's
