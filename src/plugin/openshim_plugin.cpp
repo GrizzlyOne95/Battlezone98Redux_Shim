@@ -45,6 +45,7 @@
 #include "dx11_enhanced_fxaa.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
+#include "dx11_soft_particles.h"
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "dx11_hdr_pipeline.h"
@@ -215,6 +216,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Opt-in last-frame SSAO; reads its settings only. Its scene listener
     // arms later from the world render-queue hook on the render thread.
     PATCH_STAGE(BZROpenShim::InitializeDx11Ssao());
+    PATCH_STAGE(BZROpenShim::InitializeDx11SoftParticles());
     PATCH_STAGE(BZROpenShim::InitializeDx11EnhancedShadowPcf());
     // Opt-in cinematic look post pass; reads its settings only. Its scene
     // listener arms later from the world render-queue hook.
@@ -619,6 +621,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11SceneDepth();
         BZROpenShim::ShutdownDx11EnhancedRefraction();
         BZROpenShim::ShutdownDx11Ssao();
+        BZROpenShim::ShutdownDx11SoftParticles();
         BZROpenShim::ShutdownDx11EnhancedShadowPcf();
         BZROpenShim::ShutdownDx11CinematicLook();
         BZROpenShim::ShutdownDx11HdrPipeline();
