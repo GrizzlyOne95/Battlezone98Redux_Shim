@@ -31,7 +31,6 @@ namespace
     {
         kTraceHopFix1 = 1,
         kTraceHopFix3 = 2,
-        kTraceMapListFixSupport1 = 3,
         kTraceMapSorting = 4,
     };
 
@@ -41,7 +40,6 @@ namespace
         {
         case kTraceHopFix1: TraceMapRefreshFrame(L"HopFix1", frame_ebp); break;
         case kTraceHopFix3: TraceMapRefreshFrame(L"HopFix3", frame_ebp); break;
-        case kTraceMapListFixSupport1: TraceMapRefreshFrame(L"MapListFixSupport1", frame_ebp); break;
         case kTraceMapSorting: TraceMapRefreshFrame(L"MapSorting", frame_ebp); break;
         default: break;
         }
@@ -440,91 +438,6 @@ namespace
 
         return false;
     }
-
-    enum ManualRefreshSupportPhase : int
-    {
-        kRefreshSupportEnter = 1,
-        kRefreshSupportHandled = 2,
-        kRefreshSupportFallback = 3,
-    };
-
-    static const wchar_t* ManualRefreshSupportPhaseName(int phase)
-    {
-        switch (phase)
-        {
-        case kRefreshSupportEnter: return L"enter";
-        case kRefreshSupportHandled: return L"handled";
-        case kRefreshSupportFallback: return L"fallback";
-        default: return L"unknown";
-        }
-    }
-
-    static void __cdecl TraceManualRefreshSupport(
-        int phase,
-        void* frame_ebp,
-        void* ctx,
-        int32_t delta,
-        int32_t helperResult)
-    {
-        static long s_budget = 160;
-        const long remaining = InterlockedDecrement(&s_budget);
-        if (remaining < 0)
-            return;
-
-        auto* base = reinterpret_cast<uint8_t*>(frame_ebp);
-        void* parent = nullptr;
-        void* arg8 = nullptr;
-        void* localMinus4 = nullptr;
-        void* localMinus44 = nullptr;
-        void* localMinusA4 = nullptr;
-        void* mapObj = nullptr;
-        int32_t d94 = 0;
-        int32_t d98 = 0;
-
-        if (base)
-        {
-            TryReadPtr(base + 0x00, parent);
-            TryReadPtr(base + 0x08, arg8);
-            TryReadPtr(base - 0x04, localMinus4);
-            TryReadPtr(base - 0x44, localMinus44);
-            TryReadPtr(base - 0xA4, localMinusA4);
-            TryReadI32(base - 0x94, d94);
-            TryReadI32(base - 0x98, d98);
-        }
-
-        __try
-        {
-            if (g_MapListObject)
-                mapObj = *g_MapListObject;
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            mapObj = nullptr;
-        }
-
-        Log(L"[REFRESHDBG] phase=%ls frame=0x%08X ctx=0x%08X arg8=0x%08X parent=0x%08X m4=0x%08X m44=0x%08X ma4=0x%08X d94=%d d98=%d delta=%d helper=%d hopCtx=0x%08X mapObj=0x%08X savedIdx=%d savedState=%d haveSaved=%d\n",
-            ManualRefreshSupportPhaseName(phase),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(frame_ebp)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ctx)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(arg8)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(parent)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(localMinus4)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(localMinus44)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(localMinusA4)),
-            d94,
-            d98,
-            delta,
-            helperResult,
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_HopFix3Context)),
-            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(mapObj)),
-            g_SavedMapIndex,
-            g_SavedScrollState,
-            g_HaveSavedScrollState ? 1 : 0);
-
-        TraceMapRefreshFrame(L"ManualRefreshSupport", frame_ebp);
-        if (ctx)
-            TraceMapRefreshContext(L"ManualRefreshSupport", ctx);
-    }
 }
 
 // -----------------------------------------------------------------------
@@ -647,77 +560,6 @@ void __declspec(naked) __cdecl Trampoline_HopFix3()
         call RestoreMapListVisibleIndex
         push 0x930                     // 68 30 09 00 00
         jmp  [g_RetAddr_HopFix3]
-    }
-}
-
-// -----------------------------------------------------------------------
-// Map List Fix Support 1/3
-// Site: 0x00799774 inside FUN_00799770
-//
-// Stock is a thiscall wrapper:
-//   mov [ebp-4], ecx          ; list widget
-//   mov eax, [ebp+8]          ; signed wheel/key delta
-//   push eax
-//   mov ecx, [ebp-4]
-//   call FUN_007a3bd0         ; thiscall (ecx=list, stack=delta)
-//   return 1
-//
-// FUN_007a3bd0 steps the list by 120-unit notches via ScrollUp 0x007CB500
-// / ScrollDown 0x007CB540, both thiscalls that read [this+0x150].
-//
-// The previous reconstruction called ScrollUpdateHelper after overwriting
-// [ebp-4] with the delta, then invoked ScrollUp as a cdecl with leftover
-// ecx. That first-chance AV'd (esi=0) on every wheel tick and the fallback
-// used [[ebp]+0x1C8] (a stack frame, not the widget). Replay stock.
-// Hop-Fix 1/2/3 still save/restore the selection across list rebuilds.
-// -----------------------------------------------------------------------
-void __declspec(naked) __cdecl Trampoline_MapListFixSupport1()
-{
-    static const char* name = "Trampoline_MapListFixSupport1";
-    __asm
-    {
-        pushfd
-        pushad
-        push name
-        call LogHit
-        add  esp, 4
-        popad
-        popfd
-
-        pushad
-        push ebp
-        push kTraceMapListFixSupport1
-        call TraceMapRefreshSiteFrame
-        add  esp, 8
-        popad
-
-        pushad
-        push 1
-        push dword ptr [ebp + 8]
-        push ecx
-        push ebp
-        push kRefreshSupportEnter
-        call TraceManualRefreshSupport
-        add  esp, 20
-        popad
-
-        mov  [ebp - 4], ecx
-        mov  eax, [ebp + 8]
-        push eax
-        mov  ecx, [ebp - 4]
-        call [g_BZRFn_MapListFixSupport1]
-
-        pushad
-        push eax
-        push dword ptr [ebp + 8]
-        push dword ptr [ebp - 4]
-        push ebp
-        push kRefreshSupportHandled
-        call TraceManualRefreshSupport
-        add  esp, 20
-        popad
-
-        jmp  [g_RetAddr_MapListFixSupport1]
     }
 }
 

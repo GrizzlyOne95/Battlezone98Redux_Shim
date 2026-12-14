@@ -22,7 +22,6 @@ namespace BZROpenShim
         void __cdecl Trampoline_HopFix1();
         void __cdecl Trampoline_HopFix2();
         void __cdecl Trampoline_HopFix3();
-        void __cdecl Trampoline_MapListFixSupport1();
         void __cdecl Trampoline_Probe_MapSorting();
         void __cdecl Trampoline_VehicleListModFix1();
         void __cdecl Trampoline_VehicleListModFix4();
@@ -55,7 +54,6 @@ namespace BZROpenShim
     inline void* g_RetAddr_HopFix1           = nullptr;
     inline void* g_RetAddr_HopFix2           = nullptr;
     inline void* g_RetAddr_HopFix3           = nullptr;
-    inline void* g_RetAddr_MapListFixSupport1 = nullptr;
     inline void* g_RetAddr_Probe_MapSorting  = nullptr;
     inline void* g_RetAddr_VehicleListModFix1 = nullptr;
     inline void* g_RetAddr_VehicleListModFix4 = nullptr;
@@ -149,7 +147,6 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Rewrite for Hop-Fix 1/3", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Rewrite for Hop-Fix 2/3", false, {} },
             { 0, HookEngine::PatchType::JMP5, {}, "Map List Rewrite for Hop-Fix 3/3", false, {} },
-            { 0, HookEngine::PatchType::JMP5, {}, "Map List Fix Support 1/3", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "Main Menu Version Text OpenShim", false, {} },
             { 0, HookEngine::PatchType::DWORD, {}, "Startup Log Version Text OpenShim", false, {} },
             // View setup stores the screen-space 2D depth floor as

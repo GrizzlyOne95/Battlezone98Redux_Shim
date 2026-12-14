@@ -29,7 +29,6 @@ namespace BZROpenShim
     inline void (*g_BZRFn_ScrollUp)()   = nullptr;
     inline void (*g_BZRFn_ScrollDown)() = nullptr;
     inline uint32_t (*g_BZRFn_GetScrollState)() = nullptr;
-    inline void (*g_BZRFn_MapListFixSupport1)() = nullptr;
     inline void* g_HopFix3Context = nullptr;
     inline int32_t g_SavedScrollState = 0;
     inline bool g_HaveSavedScrollState = false;

@@ -36,7 +36,9 @@
 shell 5
 display 2
 ui campaign_reset 60
-mission misn03cr.bzn 60 cr_campaign
+# misn03cr fails itself ~78 s into idle play (enemies kill solar array 1,
+# misn03f1.des). Keep hold + qsave + qload + display well under that.
+mission misn03cr.bzn 20 cr_campaign
 qsave 5
 qload 30
 display 2
