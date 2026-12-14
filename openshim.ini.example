@@ -2254,6 +2254,11 @@ SubtitleBackground = 1
 ; A hitch is a frame over 2x the window median and over 33 ms. Display only;
 ; also online. Reads the frame clock of PerfTelemetry but writes no file. Restart required.
 FpsOverlay = 0
+; Offline / single-player Photo Mode (toggle Shift+F8). Pauses the simulation,
+; detaches a free-fly camera (WASD/Q/E/mouse, wheel speed, RMB+wheel or -/= FOV,
+; Z/X roll, R reset, H HUD, F floor clamp, Tab controls bar, P lossless PNG shot,
+; Esc exit). Strictly disabled in multiplayer. Applies live.
+PhotoMode = 0
 ; Default follows the selected ScrapPilotHud layout: stock palette or the
 ; original legacy scrap-blue/pilot-green split. Layout/backplates are unchanged.
 ; Choices: Default, White, Blue, Green, Cyan, Amber, Magenta, Red, Yellow.

@@ -10245,6 +10245,144 @@
       "address": "0x006029B0",
       "expected": "55 8B EC 81 EC 80 03 00 00 A1 00 70 8E 00 33 C5 89 45 FC 89 8D 28 FE FF",
       "identity": "UnitTask::DoStuck() (stuckState +0x94, me +0x10). Inline-detoured by modern_rts_ai.cpp for SmartStuckRecovery."
+    },
+    {
+      "name": "PhotoModeUserInputCall",
+      "address": "0x00618301",
+      "expected": "E8 9A 8D 00 00 83 3D A4 AA 8E 00 00",
+      "identity": "GameLoop::Frame (0x00618270) + 0x91: rel32 call to UserInput::Update (0x006210A0). Redirected by photo_mode.cpp to suppress stock input polling while Photo Mode is active (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeUserInputUpdate",
+      "address": "0x006210A0",
+      "expected": "55 8B EC 83 EC 28 C7 45 F8 00 00 00",
+      "identity": "void __cdecl UserInput::Update(void) called by GameLoop::Frame at 0x00618301. Polls DirectInput/mouse/keyboard bindings (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePausedKeyCheckCall",
+      "address": "0x00617F59",
+      "expected": "E8 C2 90 20 00 6A 01 E8 0B 22 E2 FF",
+      "identity": "PausedFrame (0x00617F50) + 0x09: rel32 call to PauseKeyCheck (0x00821020). Redirected by photo_mode.cpp so Alt+P does not unpause out from under Photo Mode (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePauseKeyCheck",
+      "address": "0x00821020",
+      "expected": "55 8B EC 51 A1 40 E2 8F 00 89 45 FC",
+      "identity": "void __cdecl PauseKeyCheck(void) called by PausedFrame at 0x00617F59; checks DAT_008FE240 == 2 and dispatches PauseToggle on GK 0x16 (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePausedOverlayCall",
+      "address": "0x00617F6E",
+      "expected": "E8 8D F8 FF FF 83 C4 04 EB 0A 6A 10",
+      "identity": "PausedFrame (0x00617F50) + 0x1E: rel32 call to PausedOverlayRender (0x00617800). Redirected by photo_mode.cpp to drive the free camera, hide <<< PAUSED >>>, draw optional controls bar, and render the frozen scene (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePausedOverlayRender",
+      "address": "0x00617800",
+      "expected": "55 8B EC 83 EC 1C 68 9C B6 88 00 68",
+      "identity": "void __cdecl PausedOverlayRender(CAMERA*) called by PausedFrame at 0x00617F6E; draws <<< PAUSED >>>, calls RenderWorld (0x006175C0) and FrameRenderOgre (0x00682540) (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderSceneHudCall",
+      "address": "0x0061770D",
+      "expected": "E8 EE FE FF FF 83 C4 0C 83 3D D8 AA",
+      "identity": "RenderScene (0x006176A0) + 0x6D: rel32 call to RenderHudPass (0x00617600). Redirected by photo_mode.cpp to suppress stock 2D HUD/reticles/messages while keeping cockpit node visibility updated (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderHudPass",
+      "address": "0x00617600",
+      "expected": "55 8B EC 51 6A 00 E8 95 D6 06 00 83",
+      "identity": "void __cdecl RenderHudPass(CAMERA*, void* userObject, int isThirdPerson) called by RenderScene at 0x0061770D (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeUpdateCockpitNode",
+      "address": "0x00681610",
+      "expected": "55 8B EC 83 EC 7C A1 00 70 8E 00 33",
+      "identity": "void __cdecl UpdateCockpitNode(void* userObject) called by RenderHudPass (0x00617600); updates and hides/shows the 3D cockpit SceneNode from ViewShowCockpitFlag (0x008EAD0C) (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderQueueGet",
+      "address": "0x00685560",
+      "expected": "55 8B EC A1 34 9B B7 02 8B 10 8B 0D",
+      "identity": "uint8 __cdecl RenderQueueGet(void): current Ogre render-queue group (vtable +0xB0 on 0x02B79B34). RenderHudPass (0x00617600) saves it on entry and restores it on exit (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderQueueSet",
+      "address": "0x00685580",
+      "expected": "55 8B EC 0F B6 45 08 50 8B 0D 34 9B",
+      "identity": "void __cdecl RenderQueueSet(uint8 group): sets the render-queue group for following 2D draws (vtable +0xA8). RenderHudPass uses 0x32 for world-space sprites/FX and 100 for the HUD (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderObjectLayer",
+      "address": "0x004D46B0",
+      "expected": "55 8B EC 83 EC 1C 8D 4D F8 E8 B2 DA",
+      "identity": "void __cdecl RenderObjectLayer(char layer): draws every listed render object on that layer (vtable +0x24). RenderHudPass calls it with 0x32 (world-space sprites, lens flares, weapon bolts) and 0xFF (HUD); Photo Mode runs the 0x32 layer alone when the game HUD is hidden (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderWorld",
+      "address": "0x006175C0",
+      "expected": "55 8B EC 6A 01 E8 D6 D6 06 00 83 C4",
+      "identity": "void __cdecl RenderWorld(CAMERA*) called by GameLoop and PausedOverlayRender; submits sky, terrain, effects, foliage, and GameObjects via RenderScene (0x006176A0) (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeFrameRenderOgre",
+      "address": "0x00682540",
+      "expected": "55 8B EC 6A FF 68 1E F8 84 00 64 A1",
+      "identity": "void __cdecl FrameRenderOgre(void) called by GameLoop and PausedOverlayRender; syncs Ogre::Camera from GetCameraRecord() and calls Ogre::Root::renderOneFrame (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePauseToggle",
+      "address": "0x00821050",
+      "expected": "55 8B EC 83 3D 40 E2 8F 00 02 75 28",
+      "identity": "void __cdecl PauseToggle(void) (GK 0x16 PAUSE_GAME); toggles PauseStateFlag (0x008FE240) between 1 and 2 and pauses/resumes audio and game clock (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeSetCameraMatrix",
+      "address": "0x00689090",
+      "expected": "55 8B EC 81 EC 9C 00 00 00 56 57 B8",
+      "identity": "void __cdecl SetCameraMatrix(CAMERA*, const MAT_3D*) updates camera position, frustum corners, bounding sphere, and inverse view matrix at +0x40 (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeSetCameraZoom",
+      "address": "0x006885C0",
+      "expected": "55 8B EC 51 F3 0F 10 05 84 25 8A 00",
+      "identity": "void __cdecl SetCameraZoom(CAMERA*, float zoom) clamps zoom to [0.5, 100.0] and updates projection scalars and frustum planes (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeTerrainFindFloor",
+      "address": "0x007855E0",
+      "expected": "55 8B EC 83 EC 2C F3 0F 5A 05 E4 50",
+      "identity": "float __cdecl Terrain_FindFloor(double x, double z) called by Free Eye update (0x0061C260) to clamp camera height above terrain (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModePauseStateFlag",
+      "address": "0x008FE240",
+      "kind": "data",
+      "identity": "int game pause state: 1 = running, 2 = paused (stock PAUSE_GAME). Read by GameLoop::Frame (0x00618270) and toggled by PauseToggle (0x00821050) (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeViewModeKind",
+      "address": "0x008EAAD8",
+      "kind": "data",
+      "identity": "int current view mode kind (0 = cockpit/first-person, 1 = chase, 3 = satellite, 6 = free eye, 9 = 2D map, 12 = cinematic). Set by view setters and read by RenderScene/FrameRenderOgre (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeViewFirstPersonFlag",
+      "address": "0x008EAAD4",
+      "kind": "data",
+      "identity": "int non-zero when in first-person cockpit view (hides player vehicle exterior mesh). Cleared to 0 in chase/free-eye views (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeViewShowCockpitFlag",
+      "address": "0x008EAD0C",
+      "kind": "data",
+      "identity": "int non-zero to show the 3D cockpit mesh in UpdateCockpitNode (0x00681610). Cleared to 0 in external/free-eye views (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeOgreContextPtr",
+      "address": "0x00920EA0",
+      "kind": "data",
+      "identity": "pointer to Redux Ogre render context (+0x04 Root*, +0x0C RenderWindow*, +0x10 main Camera*, +0x1C main Viewport*); used by FrameRenderOgre (0x00682540) and optional lossless PNG screenshot capture (GOG 2.2.301)."
     }
   ],
   "module_addresses": [
