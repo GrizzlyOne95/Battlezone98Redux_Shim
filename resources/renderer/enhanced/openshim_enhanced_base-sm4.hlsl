@@ -418,6 +418,7 @@ float og15_fog_factor(float linearFog, float fogBreak)
 // to an FP16 HDR target and binds 8193.5 at t30 so shaders stay in linear HDR
 // for Dual-Kawase bloom + unified ACES tonemapping at the world/HUD seam.
 #define OSE_HDR_LINEAR_MAGIC 8193.5
+#define OSE_HDR_VOLFOG_MAGIC 8195.5
 Texture2D<float> oseHdrLinearFlag : register(t30);
 
 // Piecewise IEC 61966-2-1 sRGB transfer functions. These are deliberately the
@@ -2253,14 +2254,27 @@ void base_fragment(
     }
 #endif
 
-    float surfaceLuminance = luminance_legacy(oColor.xyz);
-    float3 aerialSurface = lerp(
-        oColor.xyz,
-        float3(surfaceLuminance, surfaceLuminance, surfaceLuminance),
-        fogValue * OSE_ATMOS_AERIAL_DESATURATION);
-    oColor.xyz = aerialSurface * surfaceTransmission
-               + atmosphereColour * fogValue
-               + emissiveContribution * emissiveTransmission;
+#if OSE_LINEAR_LIGHT_ACTIVE
+    float hdrFlagVal = oseHdrLinearFlag.Load(int3(0, 0, 0));
+    bool hdrVolFogOwned = (abs(hdrFlagVal - OSE_HDR_VOLFOG_MAGIC) <= 0.01);
+    if (hdrVolFogOwned)
+    {
+        // VolumetricFog owns 3D atmospheric extinction + shadowed sun shafts +
+        // headlights/explosions in post; keep clean linear HDR surfaces here.
+        oColor.xyz += emissiveContribution;
+    }
+    else
+#endif
+    {
+        float surfaceLuminance = luminance_legacy(oColor.xyz);
+        float3 aerialSurface = lerp(
+            oColor.xyz,
+            float3(surfaceLuminance, surfaceLuminance, surfaceLuminance),
+            fogValue * OSE_ATMOS_AERIAL_DESATURATION);
+        oColor.xyz = aerialSurface * surfaceTransmission
+                   + atmosphereColour * fogValue
+                   + emissiveContribution * emissiveTransmission;
+    }
 
 #if OSE_ATMOS_DEBUG_MODE == 1
     oColor.xyz = float3(fogValue, fogValue, fogValue);
@@ -2291,7 +2305,9 @@ void base_fragment(
     // opaque pixel pipeline allows, because the bound render target is an
     // ordinary non-sRGB UNORM surface that will not do it for us.
     // Alpha is not a display-encoded quantity and is written untouched below.
-    if (abs(oseHdrLinearFlag.Load(int3(0, 0, 0)) - OSE_HDR_LINEAR_MAGIC) > 0.01)
+    float hdrOutFlag = oseHdrLinearFlag.Load(int3(0, 0, 0));
+    if (abs(hdrOutFlag - OSE_HDR_LINEAR_MAGIC) > 0.01 &&
+        abs(hdrOutFlag - OSE_HDR_VOLFOG_MAGIC) > 0.01)
         oColor.rgb = linear_to_srgb(oColor.rgb);
 #endif
 #if defined(OSE_SSAO_DECLARED)
