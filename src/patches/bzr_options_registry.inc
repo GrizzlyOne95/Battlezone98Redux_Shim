@@ -197,6 +197,7 @@ static const char* const kShimReticleSizeLabels[] = { "Small", "Normal", "Large"
 static const char* const kShimReticleThickness[] = { "1", "2", "3" };
 static const char* const kShimReticleThicknessLabels[] = { "Thin", "Normal", "Thick" };
 static const char* const kShimReticleOpacity[] = { "50", "75", "100" };
+static const char* const kShimSubtitleSizes[] = { "Normal", "Large" };
 static const char* const kShimReticleOpacityLabels[] = { "50%", "75%", "100%" };
 static const char* const kShimDamageColors[] = { "Red", "Amber", "White", "Cyan", "Magenta", "Green", "Blue", "Yellow" };
 static const char* const kShimFadeOpacities[] = { "0", "25", "50", "75" };
@@ -645,6 +646,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsUnitVoValues, kShimSettingsUnitVoValues, 3, 0,
       ShimSettingApplyGroup::UnitVo,
       "Unit voice feedback: Normal, Reduced chatter, or None." },
+    { "Subtitles", "Display", "Subtitles", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
+      "Shows the text of mission voice lines at the bottom of the HUD while they play. Built-in text covers "
+      "the stock campaigns and training in English; a mod can add its own. Visual only. Applies live." },
+    { "Subtitle Size", "Display", "SubtitleSize", nullptr, 0,
+      kShimSubtitleSizes, kShimSubtitleSizes, 2, 0, ShimSettingApplyGroup::HudFeedback,
+      "Text size of the subtitles: Normal follows the game's HUD scale, Large is half as big again. Applies live." },
+    { "Subtitle Background", "Display", "SubtitleBackground", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0, ShimSettingApplyGroup::HudFeedback,
+      "Puts a dark panel behind the subtitles so they stay readable over bright terrain. Applies live." },
     { "MP Vehicle Flags", "Display", "MultiplayerFlags", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
@@ -1683,6 +1694,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
+    { "Subtitles", "0" },
 
     { "FastMenuTransitions", "0" }, { "SoundChannels", "0" }, { "CustomBindsUi", "0" },
     { "RawMouseInput", "0" }, { "DisableControlSmoothing", "0" }, { "MouseEveryFrame", "0" }, { "InteractiveFogWakes", "0" },
@@ -1742,6 +1754,7 @@ static const char* const kShimSettingsStockKeepKeys[] =
     "DamageIndicatorColor", "DamageIndicatorSize", "DamageIndicatorOpacity", "DamageIndicatorDuration",
     "ReticleColor", "ReticleSize", "ReticleThickness", "ReticleOutline", "ReticleOpacity",
     "HitMarkerDuration", "HitMarkerColor", "HitMarkerSize", "HitMarkerOpacity", "StockReticleShader",
+    "SubtitleSize", "SubtitleBackground",
     "IntervalSeconds", "BackupExisting", "PilotFlashlightColor", "PilotFlashlightBeam",
     "CrashMinidumps", "HitchLog",
 };

@@ -588,7 +588,12 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Discord/ShowVehicle",
     "Discord/ShowMission",
     "Discord/ShowTime",
-    "Discord/ShowParty"
+    "Discord/ShowParty",
+
+    # SubtitleBackground is a sub-toggle of the opt-in [Display] Subtitles
+    # master switch (#1475): inert until Subtitles = 1, so its own default
+    # may be on.
+    "Display/SubtitleBackground"
 ) | ForEach-Object { [void]$allowedEnabledLookingValues.Add($_) }
 
 $enabledLookingTokens = [System.Collections.Generic.HashSet[string]]::new(
