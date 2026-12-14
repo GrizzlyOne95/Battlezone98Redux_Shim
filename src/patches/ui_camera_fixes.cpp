@@ -805,6 +805,80 @@ namespace BZROpenShim
 #endif
         }
 
+        // Menu Colors for cUI_View movies. Set-movie 0x007D3850 (row
+        // UiViewLoadMovie) clones the stock "UITexMat" material under the
+        // ogv name and stores the MaterialPtr at view+0x114 (assign at
+        // 0x007D3B35..0x007D3B41), then binds the Theora texture to
+        // technique 0 / pass 0 / unit 0. It never goes through 0x007D3FF0.
+        // Entry contract: __thiscall, ECX = cUI_View*, [esp+4] = const char*
+        // ogv name, [esp+8] = optional language (pushed 0 by stock callers);
+        // RET 8. Stolen bytes 55 8B EC 6A FF are the standard SEH prologue,
+        // a function entry with no branch into them.
+        using FnUiViewSetMovie = void(__thiscall*)(void* view, const char* ogv, const void* language);
+        static FnUiViewSetMovie g_BzrFn_UiViewSetMovieOriginal = nullptr;
+        uint32_t g_UiViewSetMovieAddr = 0;
+        bool g_MenuMovieThemeInstalled = false;
+        constexpr size_t kUiViewSetMovieDetourLen = 5;
+        constexpr size_t kUiViewMovieMaterialOffset = 0x114;
+
+        static void __stdcall MenuMovieSetMovieCall(void* view, const char* ogv, const void* language)
+        {
+            g_BzrFn_UiViewSetMovieOriginal(view, ogv, language);
+            if (view && ogv)
+                MenuTheme::MovieMaterialReady(ogv, static_cast<uint8_t*>(view) + kUiViewMovieMaterialOffset);
+        }
+
+#if defined(_M_IX86)
+        static void __declspec(naked) MenuMovieSetMovieEntry()
+        {
+            __asm
+            {
+                push dword ptr [esp + 8]   // language
+                push dword ptr [esp + 8]   // ogv name
+                push ecx                   // view
+                call MenuMovieSetMovieCall // __stdcall pops its 12 bytes
+                retn 8                     // stock callee pops both stack arguments
+            }
+        }
+#endif
+
+        void InstallMenuMovieThemeIfPossible()
+        {
+            static bool s_failed = false;
+            if (g_MenuMovieThemeInstalled || s_failed || !MenuTheme::ImageAdapterNeeded())
+                return;
+            static int s_bound = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "UiViewLoadMovie", &g_UiViewSetMovieAddr },
+            };
+            if (!BindUiCameraRows("Menu movie colors", rows, s_bound))
+                return;
+
+#if defined(_M_IX86)
+            static const uint8_t kExpectedSetMovieBytes[kUiViewSetMovieDetourLen] =
+            {
+                0x55, 0x8B, 0xEC, 0x6A, 0xFF // push ebp; mov ebp,esp; push -1
+            };
+            static InlineDetour32 s_detour = {};
+            if (!InstallInlineDetour32(s_detour,
+                                       g_UiViewSetMovieAddr,
+                                       &MenuMovieSetMovieEntry,
+                                       kUiViewSetMovieDetourLen,
+                                       kExpectedSetMovieBytes,
+                                       sizeof(kExpectedSetMovieBytes),
+                                       BZROpenShim::PublishTrampolineSlot(g_BzrFn_UiViewSetMovieOriginal)))
+            {
+                s_failed = true;
+                Log(L"[MENUTHEME] movie colors not installed: byte validation failed at 0x%08X\n",
+                    static_cast<uint32_t>(g_UiViewSetMovieAddr));
+                return;
+            }
+            g_BzrFn_UiViewSetMovieOriginal = reinterpret_cast<FnUiViewSetMovie>(s_detour.trampoline);
+            g_MenuMovieThemeInstalled = true;
+            Log(L"[MENUTHEME] movie colors installed site=0x%08X\n", static_cast<uint32_t>(g_UiViewSetMovieAddr));
+#endif
+        }
+
         using FnEarthQuakeStartQuake = void(__fastcall*)(void* thisPtr, void* edx, float scale);
         using FnEarthQuakeUpdateQuake = void(__fastcall*)(void* thisPtr, void* edx, float scale);
         using FnEarthQuakeStopQuake = void(__fastcall*)(void* thisPtr, void* edx);

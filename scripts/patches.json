@@ -2730,13 +2730,13 @@
     },
     {
       "name": "TroMenuMovie::SetMovie",
-      "pattern": "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 2C 01 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 F0 50 8D 45 F4 64 A3 00 00 00 00 89 8D 5C FF FF",
+      "pattern": "?? ?? ?? ?? ?? 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC 2C 01 00 00 A1 ?? ?? ?? ?? 33 C5 89 45 F0 50 8D 45 F4 64 A3 00 00 00 00 89 8D 5C FF FF",
       "offset": 0,
       "mode": "address",
       "fallback": "0x00000000",
       "prefer": "scan",
       "require_unique": true,
-      "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413: cUI_View set-movie FUN_007d3850, thiscall(view, const char* name, int language), RET 8. Releases any clip already at +0x140, then createClip(name) and binds its texture to the view material. Stock banner call: push 0; push \"bzone.ogv\"; call. Unique whole-.text match 2026-11-08."
+      "identity": "GOG Redux 2.2.301 SHA256 8D71F56C...3377413: cUI_View set-movie FUN_007d3850, thiscall(view, const char* name, int language), RET 8. Releases any clip already at +0x140, then createClip(name) and binds its texture to the view material. Stock banner call: push 0; push \"bzone.ogv\"; call. Unique whole-.text match 2026-11-08. The 5 prologue bytes are wildcarded because the Menu Colors movie detour (UiViewLoadMovie) may already own them; still a unique match 2026-12-14."
     },
     {
       "name": "TroMenuMovie::TroFlag",

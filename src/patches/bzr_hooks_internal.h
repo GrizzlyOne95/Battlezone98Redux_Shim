@@ -1864,6 +1864,8 @@ namespace BZROpenShim
         uint32_t CampaignResetStressScreen(const char*& why);
         void InstallMultiRenderCountClampIfPossible();
         void InstallThumbnailBmpGuardIfPossible();
+        // Menu Colors for green UI movies: entry detour on cUI_View set-movie.
+        void InstallMenuMovieThemeIfPossible();
         extern FnEarthQuakeSimulate g_BzrFn_EarthQuakeSimulateOriginal;
         void InstallQuakeReplayFadeIfPossible();
         void InstallTargetCamSatelliteFixIfPossible();
