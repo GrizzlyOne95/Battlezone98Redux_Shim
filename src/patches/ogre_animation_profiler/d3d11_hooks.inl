@@ -61,6 +61,7 @@
             // keeps draw attribution honest; the repair itself still only runs
             // when the entry is actually missing.
             bool observerInstalled = false;
+            bool probeFaulted = false;
             ID3D11DeviceContext* observedContext = reinterpret_cast<ID3D11DeviceContext*>(
                 g_RenderContextIdentity.load(std::memory_order_acquire));
             if (enabled && observedContext)
@@ -73,9 +74,17 @@
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
                 {
+                    // The stored context is dangling (device loss/teardown).
+                    // Drop the stale identity so it is not probed again, and
+                    // never hand the same pointer to RefreshContextHooks,
+                    // which would dereference it outside SEH (#1406).
+                    probeFaulted = true;
                     observerInstalled = false;
+                    uintptr_t expected = reinterpret_cast<uintptr_t>(observedContext);
+                    g_RenderContextIdentity.compare_exchange_strong(
+                        expected, 0, std::memory_order_acq_rel);
                 }
-                if (!observerInstalled && RefreshContextHooks(observedContext))
+                if (!probeFaulted && !observerInstalled && RefreshContextHooks(observedContext))
                 {
                     g_ContextVtableRefreshes.fetch_add(1, std::memory_order_relaxed);
                     observerInstalled = true;
@@ -347,6 +356,62 @@
             }
         }
 
+        struct RefreshEntry
+        {
+            size_t index;
+            void* hook;
+            void* original;
+        };
+
+        // Slot reads/writes against a context that may already be freed
+        // (device loss) run in their own function so they can sit under SEH
+        // with no C++ unwinding objects in scope (#1406). Returns 1 when the
+        // slots were patched/re-asserted, 0 when every entry already held
+        // the hook, -1 when the probe faulted, a slot held a foreign wrapper,
+        // or the vtable could not be made writable.
+        int RefreshContextSlotsGuarded(ID3D11DeviceContext* context,
+                                       const RefreshEntry* entries, size_t count)
+        {
+            __try
+            {
+                void*** objectVtable = reinterpret_cast<void***>(context);
+                if (!objectVtable || !*objectVtable)
+                    return -1;
+                void** vtable = *objectVtable;
+                bool needsWrite = false;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    void* current = vtable[entries[i].index];
+                    if (current == entries[i].hook)
+                        continue;
+                    if (current != entries[i].original)
+                        return -1;
+                    needsWrite = true;
+                }
+                if (!needsWrite)
+                    return 0;
+
+                DWORD oldProtection = 0;
+                void** begin = &vtable[entries[0].index];
+                const size_t byteLength =
+                    (entries[count - 1].index - entries[0].index + 1) * sizeof(void*);
+                if (!VirtualProtect(begin, byteLength, PAGE_READWRITE, &oldProtection))
+                    return -1;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    if (vtable[entries[i].index] == entries[i].original)
+                        vtable[entries[i].index] = entries[i].hook;
+                }
+                DWORD ignored = 0;
+                VirtualProtect(begin, byteLength, oldProtection, &ignored);
+                return 1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
         bool RefreshContextHooks(ID3D11DeviceContext* context)
         {
             if (!context || !g_RealDrawIndexed || !g_RealDraw || !g_RealMap ||
@@ -356,13 +421,6 @@
             {
                 return false;
             }
-
-            struct RefreshEntry
-            {
-                size_t index;
-                void* hook;
-                void* original;
-            };
             const RefreshEntry entries[] =
             {
                 { 12, reinterpret_cast<void*>(&HookDrawIndexed), reinterpret_cast<void*>(g_RealDrawIndexed) },
@@ -377,38 +435,8 @@
             };
 
             std::lock_guard<std::mutex> lock(g_PatchMutex);
-            void*** objectVtable = reinterpret_cast<void***>(context);
-            if (!objectVtable || !*objectVtable)
-                return false;
-            void** vtable = *objectVtable;
-            bool needsWrite = false;
-            for (const RefreshEntry& entry : entries)
-            {
-                void* current = vtable[entry.index];
-                if (current == entry.hook)
-                    continue;
-                if (current != entry.original)
-                    return false;
-                needsWrite = true;
-            }
-            if (!needsWrite)
-                return true;
-
-            DWORD oldProtection = 0;
-            void** begin = &vtable[entries[0].index];
-            const size_t byteLength =
-                (entries[(sizeof(entries) / sizeof(entries[0])) - 1].index -
-                 entries[0].index + 1) * sizeof(void*);
-            if (!VirtualProtect(begin, byteLength, PAGE_READWRITE, &oldProtection))
-                return false;
-            for (const RefreshEntry& entry : entries)
-            {
-                if (vtable[entry.index] == entry.original)
-                    vtable[entry.index] = entry.hook;
-            }
-            DWORD ignored = 0;
-            VirtualProtect(begin, byteLength, oldProtection, &ignored);
-            return true;
+            return RefreshContextSlotsGuarded(
+                context, entries, sizeof(entries) / sizeof(entries[0])) >= 0;
         }
 
         HRESULT STDMETHODCALLTYPE HookCreateDeferredContext(
