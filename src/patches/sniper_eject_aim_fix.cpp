@@ -246,11 +246,15 @@ namespace BZROpenShim
         {
             g_SniperEjectAimFixActive =
                 CoopGameplay::Sim(g_SniperEjectAimFixEnabled, CoopGameplay::SniperEjectAim);
+            // Lazily install for a co-op guest whose local ini is off but the
+            // host's mask is on (the mul hook checks g_SniperEjectAimFixActive).
+            if (g_SniperEjectAimFixActive && !g_SniperEjectAimFixInstalled)
+                InstallSniperEjectAimFixIfPossible();
         }
 
         void InstallSniperEjectAimFixIfPossible()
         {
-            if (!g_SniperEjectAimFixEnabled || g_SniperEjectAimFixInstalled)
+            if (g_SniperEjectAimFixInstalled)
                 return;
             static int s_bound = 0;
             if (s_bound < 0)

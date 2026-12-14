@@ -298,18 +298,24 @@ namespace BZROpenShim
         {
             g_SplinterUndeadFixActive =
                 CoopGameplay::Sim(g_SplinterUndeadFixEnabled, CoopGameplay::SplinterUndead);
+            if (g_SplinterUndeadFixActive && !g_SprayBuildingSimulateHookInstalled)
+                InstallSplinterUndeadFixIfPossible();
         }
 
         void RefreshTugCargoPostLoadFixState()
         {
             g_TugCargoPostLoadFixActive =
                 CoopGameplay::Sim(g_TugCargoPostLoadFixEnabled, CoopGameplay::TugCargoPostLoad);
+            if (g_TugCargoPostLoadFixActive && !g_TugCargoPostLoadFixInstalled)
+                InstallTugCargoPostLoadFixIfPossible();
         }
 
         void RefreshConstructorRecycleStaleTargetFixState()
         {
             g_ConstructorRecycleStaleTargetFixActive =
                 CoopGameplay::Sim(g_ConstructorRecycleStaleTargetFixEnabled, CoopGameplay::ConstructorRecycleStaleTarget);
+            if (g_ConstructorRecycleStaleTargetFixActive && !g_ConstructorRecycleStaleTargetFixInstalled)
+                InstallConstructorRecycleStaleTargetFixIfPossible();
         }
 
         void RefreshHowitzerUndeployedRetaliationFixState()
@@ -322,6 +328,8 @@ namespace BZROpenShim
         {
             g_ConstructorRemoteBuildFixActive =
                 CoopGameplay::Sim(g_ConstructorRemoteBuildFixEnabled, CoopGameplay::ConstructorRemoteBuild);
+            if (g_ConstructorRemoteBuildFixActive && !g_ConstructorRemoteBuildFixInstalled)
+                InstallConstructorRemoteBuildFixIfPossible();
         }
 
         bool RefreshAiMultiProducerMakersState()
@@ -335,6 +343,8 @@ namespace BZROpenShim
         {
             g_ProducerScriptPredicatesActive =
                 CoopGameplay::Sim(g_ProducerScriptPredicateHooksEnabled, CoopGameplay::ProducerScriptPredicates);
+            if (g_ProducerScriptPredicatesActive && !g_ProducerScriptPredicateHooksInstalled)
+                InstallProducerScriptPredicateHooksIfPossible();
             return g_ProducerScriptPredicatesActive;
         }
 

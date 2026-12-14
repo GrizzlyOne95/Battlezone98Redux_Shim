@@ -753,6 +753,12 @@ namespace BZROpenShim
                 return;
             g_UnitTurboOverrides.clear();
             g_GlobalTurboExuGlobalActive = false;
+            // Mission end: drop the latched co-op mode so replaying the same
+            // map re-reads the (possibly new) host broadcast (#1430).
+            g_CoopLatchValid = false;
+            g_CoopLatchMap[0] = '\0';
+            g_CoopLatchedMode = Mode::Off;
+            g_CoopExuWarnLogged = false;
             // Do not carry last mission's hostile teams into the next one.
             g_TurboHostileMask.store(0, std::memory_order_relaxed);
             g_TurboPlayerTeam.store(1, std::memory_order_relaxed);
@@ -765,6 +771,11 @@ namespace BZROpenShim
 
     void InvalidateCoopTurboCache()
     {
+        // Session ended: the latched mode belongs to the old session (#1430).
+        g_CoopLatchValid = false;
+        g_CoopLatchMap[0] = '\0';
+        g_CoopLatchedMode = Mode::Off;
+        g_CoopExuWarnLogged = false;
         if (g_CachedCoopSession.exchange(false, std::memory_order_relaxed))
         {
             g_CachedEffectiveMode.store(static_cast<int>(Mode::Off), std::memory_order_relaxed);

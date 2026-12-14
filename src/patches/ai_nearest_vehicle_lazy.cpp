@@ -336,7 +336,9 @@ namespace BZROpenShim::Hooks
         // eager AttackTask calls) with the verified per-frame vehicle cache.
         void* __cdecl NearestVehicleDetourHook(void* craft, const void* position)
         {
-            if (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+            // g_LazyActive already folds in Sim(mode==Lazy): SP -> local mode,
+            // co-op -> host bit. A guest with local Off must still go lazy.
+            if (g_LazyActive.load(std::memory_order_relaxed))
                 return NearestVehicleFast(craft, position);
             return StockNearestVehicle()(craft, position);
         }
@@ -347,8 +349,7 @@ namespace BZROpenShim::Hooks
         {
             MaybeReport();
             const FnNearestVehicle nearest = StockNearestVehicle();
-            if (g_Mode == LazyNearestMode::Lazy &&
-                g_LazyActive.load(std::memory_order_relaxed) &&
+            if (g_LazyActive.load(std::memory_order_relaxed) &&
                 !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
             {
                 g_Pending = { task, craft, position };
@@ -359,7 +360,7 @@ namespace BZROpenShim::Hooks
             g_Pending = g_Mode == LazyNearestMode::Verify
                             ? PendingScan{ task, craft, position }
                             : PendingScan{};
-            return (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+            return g_LazyActive.load(std::memory_order_relaxed)
                        ? NearestVehicleFast(craft, position)
                        : nearest(craft, position);
         }
@@ -477,6 +478,11 @@ namespace BZROpenShim::Hooks
     void RefreshAttackTaskLazyNearestState()
     {
         g_CacheValid = false;
+        // Co-op guests follow the host's mask: install lazily when it turns
+        // the feature on even if the local mode is Off.
+        if (!g_Installed && g_Mode == LazyNearestMode::Off &&
+            CoopGameplay::Sim(false, CoopGameplay::AttackTaskLazyNearest))
+            InstallAttackTaskLazyNearestIfRequested();
         g_LazyActive.store(g_Installed && CoopGameplay::Sim(g_Mode == LazyNearestMode::Lazy,
                                                             CoopGameplay::AttackTaskLazyNearest),
                            std::memory_order_relaxed);
@@ -489,8 +495,8 @@ namespace BZROpenShim::Hooks
             return;
         s_done = true;
         g_Mode = ReadMode();
-        if (g_Mode == LazyNearestMode::Off)
-            return;
+        // Install even when Off: a co-op guest follows the host's mask via
+        // Refresh (g_LazyActive gates the hooks).
 
         uint32_t nearest = 0, doGoto = 0, doFollow = 0, updateSpecial = 0;
         uint32_t prologSite = 0, gotoA = 0, gotoB = 0, gotoC = 0, followSite = 0, specialSite = 0;
