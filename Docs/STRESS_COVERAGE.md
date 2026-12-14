@@ -84,6 +84,7 @@ Key = first cell of the row up to its first ` (`.
 | Loading picture fallback | smoke:mission |
 | Satellite terrain style | none:default off, and the plan never enters satellite view |
 | Camera shake setting | none:default Stock installs nothing, and the plan has no check of the drawn view |
+| Master volume and mono audio | none:defaults 100 and 0 attach nothing, and the stress config sets neither |
 
 ## patches.json patches
 

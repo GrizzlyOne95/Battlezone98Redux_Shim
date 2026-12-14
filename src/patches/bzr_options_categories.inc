@@ -51,7 +51,8 @@ static const char* const kShimCategoryLighting[] = {
     "Scrap Glow", "Scrap Draw Distance" };
 static const char* const kShimCategoryAudio[] = {
     "Sound Channels", "Background Music", "Unit Voices", "Attack Alert", "Hop-Out Alert Fix", "Music Refill",
-    "Subtitles", "Subtitle Size", "Subtitle Background", "Menu Narration" };
+    "Subtitles", "Subtitle Size", "Subtitle Background", "Menu Narration",
+    "Master Volume", "Mono Audio" };
 static const char* const kShimCategoryHud[] = {
     "Scrap/Pilot HUD", "Scrap Color", "Pilot Color", "Radar Size", "Target Popup",
     "MP Vehicle Flags", "Kill Ticker", "Weapon Range HUD", "Menu Text Size", kShimRowReticle, kShimRowPalette, kShimRowDamage, kShimRowFading, kShimRowMeters, kShimRowRadar };

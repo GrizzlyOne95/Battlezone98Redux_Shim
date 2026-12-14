@@ -6,6 +6,7 @@
 // declared in bzr_options_ui.h and implemented by bzr_hooks.cpp and the
 // helper files split out of it.
 #include "bzr_options_ui.h"
+#include "audio_output_policy.h"
 #include "shell_screens.h"
 #include "bzrnet_instrumentation.h"
 #include "hook_engine.h"
