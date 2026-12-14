@@ -17,6 +17,7 @@ Key = first cell of the row up to its first ` (`.
 | Key | Coverage |
 | --- | --- |
 | Run Benchmark | none:shell button only; the stress run never presses it |
+| Graphics quality presets | none:options rows only; the stress run never clicks them |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
 | ASCII BZN comma-decimal reader | smoke:mission |
 | Multiplayer OpenShim version handshake | manual:Multiplayer |

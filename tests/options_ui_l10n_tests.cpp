@@ -35,6 +35,7 @@ namespace Registry
         BzrNetRoute, RenderProfile, LiveEngineToggle, ReadOnNextUse, RestartRequired,
         SteamLauncher,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
+        QualityPresetState, QualityPresetApply,
     };
 
 #include "../src/patches/bzr_options_registry.inc"

@@ -2811,6 +2811,7 @@ namespace BZROpenShim
 
 #include "bzr_options_registry.inc"
 #include "bzr_options_index.inc"
+#include "bzr_options_quality_presets.inc"
 
         // The screens list registry rows by category (kShimSettingsCategories).
         constexpr size_t kShimSettingsRegistryCount =
@@ -2824,7 +2825,9 @@ namespace BZROpenShim
             return setting.applyGroup == ShimSettingApplyGroup::CareerStatsReset ||
                    setting.applyGroup == ShimSettingApplyGroup::ResetToStock ||
                    setting.applyGroup == ShimSettingApplyGroup::TroubleshootingBundle ||
-                   setting.applyGroup == ShimSettingApplyGroup::RunBenchmark;
+                   setting.applyGroup == ShimSettingApplyGroup::RunBenchmark ||
+                   setting.applyGroup == ShimSettingApplyGroup::QualityPresetState ||
+                   setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply;
         }
 
         // Which action row, if any, is one click away from firing. Registry
@@ -2846,6 +2849,9 @@ namespace BZROpenShim
             g_ShimSettingsArmedActionIndex = kShimSettingsRegistryCount;
         }
 
+        // Where the quality-preset rows stand in openshim.ini right now.
+        static ShimQualityPresetState ReadShimQualityPresetStateNow();
+
         // The UI shows the ini baseline: the value the key currently resolves to
         // in openshim.ini (or the setting's default when absent/unrecognized).
         static size_t GetShimSettingCurrentIndex(const ShimSettingDescriptor& setting)
@@ -2856,9 +2862,19 @@ namespace BZROpenShim
                 // bundle row, "Building...").
                 if (setting.applyGroup == ShimSettingApplyGroup::TroubleshootingBundle)
                     return g_ShimBundleThread ? 1u : 0u;
+                // The Video row shows the preset the owned rows match (or Custom).
+                if (setting.applyGroup == ShimSettingApplyGroup::QualityPresetState)
+                    return DetectShimQualityPreset(ReadShimQualityPresetStateNow());
                 const size_t index =
                     static_cast<size_t>(&setting - &g_ShimSettingsRegistry[0]);
-                return (g_ShimSettingsArmedActionIndex == index) ? 1u : 0u;
+                if (g_ShimSettingsArmedActionIndex == index)
+                    return 1u;
+                // A preset row rests on "Active" (index 2) while the rows match it.
+                if (setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply &&
+                    DetectShimQualityPreset(ReadShimQualityPresetStateNow()) ==
+                        ShimQualityPresetFromRowLabel(setting.label))
+                    return 2u;
+                return 0u;
             }
 
             std::string value;
@@ -2970,6 +2986,12 @@ namespace BZROpenShim
             Log(L"[SETTINGSUI] Wrote %hs [%hs] %hs = %hs (+%zu paired keys)\n", kUserConfigFileName,
                 setting.section, setting.key, setting.values[index], setting.pairedKeyCount);
             return true;
+        }
+
+        static ShimQualityPresetState ReadShimQualityPresetStateNow()
+        {
+            return ReadShimQualityPresetState(
+                [](const ShimSettingDescriptor& setting) { return GetShimSettingCurrentIndex(setting); });
         }
 
 
@@ -3182,7 +3204,7 @@ namespace BZROpenShim
         constexpr size_t kShimSettingsCategoryCount =
             sizeof(kShimSettingsCategories) / sizeof(kShimSettingsCategories[0]);
         // The nine hub categories come first; every subpage after them is reached from a link row.
-        constexpr size_t kShimSubpageCount = 17;
+        constexpr size_t kShimSubpageCount = 18;
         constexpr size_t kShimHubCategoryCount = kShimSettingsCategoryCount - kShimSubpageCount;
         constexpr size_t kShimReticleCategory = kShimHubCategoryCount + 0;
         constexpr size_t kShimPaletteCategory = kShimHubCategoryCount + 1;
@@ -3201,6 +3223,7 @@ namespace BZROpenShim
         constexpr size_t kShimRangesCategory = kShimHubCategoryCount + 14;
         constexpr size_t kShimLobbyCategory = kShimHubCategoryCount + 15;
         constexpr size_t kShimControllerCategory = kShimHubCategoryCount + 16;
+        constexpr size_t kShimQualityCategory = kShimHubCategoryCount + 17;
         static_assert(kShimHubCategoryCount == 9, "the hub is a 3x3 grid of nine tiles");
         // Category screen ids are kOptionsCategoryScreenIdBase + index, and src/engine/shell_screens.cpp
         // only treats kOptionsCategoryScreenIdCount consecutive ids as category screens.
@@ -3237,6 +3260,7 @@ namespace BZROpenShim
         static_assert(std::size(kShimCategoryExperimental) <= kShimCategoryMaxRows, "experimental rows must fit the page");
         static_assert(std::size(kShimCategoryPerformance) <= kShimCategoryMaxRows, "performance rows must fit the page");
         static_assert(std::size(kShimCategoryAiBehavior) <= kShimCategoryMaxRows, "AI behavior rows must fit the page");
+        static_assert(std::size(kShimCategoryQuality) == kShimQualityPresetCount, "one row per quality preset");
 
         // Hub geometry (HUB_LAYOUT).
         constexpr Shell::Rect kShimTitleRect = { 470.0f, 132.0f, 500.0f, 56.0f };
@@ -4005,6 +4029,73 @@ namespace BZROpenShim
                 status += ShimText("openshim_ui:status_after_restart", "  (takes effect after restart)");
         }
 
+        // Quality preset: every owned row that differs from the preset's column
+        // (bzr_options_quality_presets.inc) in one atomic save, then each
+        // touched group re-applied once. Rows that already match keep their
+        // text, and no other row is written.
+        static void ApplyShimQualityPreset(size_t preset, const ShimSettingDescriptor& presetRow, std::string& status)
+        {
+            const auto path = GetUserConfigPath();
+            if (path.empty())
+            {
+                status = ShimFormat("openshim_ui:save_failed", "Save failed: %s", "config directory unavailable");
+                return;
+            }
+
+            InputBindingDocument document;
+            document.loaded = true;
+            document.lines = ReadTextFileLines(path);
+            if (TextFileReadLooksFailed(path, document.lines))
+            {
+                status = ShimFormat("openshim_ui:save_failed", "Save failed: %s", "openshim.ini could not be read");
+                return;
+            }
+            const ShimQualityPresetState state = ReadShimQualityPresetStateNow();
+            std::vector<ShimSettingApplyGroup> groups;
+            size_t written = 0;
+            size_t restartRows = 0;
+            for (size_t line = 0; line < kShimQualityPresetRowCount; ++line)
+            {
+                const size_t target = ShimQualityPresetTarget(line, preset);
+                if (target == kShimQualityNoTarget || state.index[line] == target)
+                    continue;
+                const ShimSettingDescriptor* setting = FindShimQualityPresetSetting(kShimQualityPresetRows[line].key);
+                if (!setting)
+                    continue;
+                UpdateIniDocumentValueLossless(document.lines, setting->section, setting->key,
+                                               setting->altKeys, setting->altKeyCount, setting->values[target]);
+                for (size_t k = 0; k < setting->pairedKeyCount; ++k)
+                    UpdateIniDocumentValueLossless(document.lines, setting->section, setting->pairedKeys[k].key,
+                                                   nullptr, 0, setting->pairedKeys[k].values[target]);
+                ++written;
+                if (setting->applyGroup == ShimSettingApplyGroup::RestartRequired)
+                    ++restartRows;
+                if (std::find(groups.begin(), groups.end(), setting->applyGroup) == groups.end())
+                    groups.push_back(setting->applyGroup);
+            }
+
+            std::string error;
+            if (!WriteInputBindingDocumentAtomic(path, document, error))
+            {
+                status = ShimFormat("openshim_ui:save_failed", "Save failed: %s", error);
+                Log(L"[SETTINGSUI] Quality preset %hs save failed: %hs\n", presetRow.label, error.c_str());
+                return;
+            }
+            Log(L"[SETTINGSUI] Quality preset %hs wrote %zu rows (%zu need a restart)\n", presetRow.label, written,
+                restartRows);
+
+            bool liveApplyOk = true;
+            for (const ShimSettingApplyGroup group : groups)
+                liveApplyOk &= ApplyShimSettingGroupNow(group);
+
+            status = ShimFormat("openshim_ui:quality_preset_applied", "%s applied.", ShimSettingLabel(presetRow));
+            status += ShimFormat("openshim_ui:quality_preset_changed_count", "  Settings changed: %s.", std::to_string(written));
+            if (!liveApplyOk)
+                status += ShimText("openshim_ui:status_apply_failed", "  (saved; runtime apply failed - see openshim.log)");
+            else if (restartRows > 0)
+                status += ShimFormat("openshim_ui:quality_preset_restart_after", "  Restart Battlezone for %s of them.", std::to_string(restartRows));
+        }
+
         // Cycles a setting to its next value, saves it, and applies it live
         // where the feature supports that.
         static void CycleShimSetting(size_t index)
@@ -4172,6 +4263,14 @@ namespace BZROpenShim
             {
                 DisarmShimSettingsAction();
                 Shell::RequestScreen(ui.screen, kStockOptionsInputScreenId);
+                return;
+            }
+            if (row < kShimSettingsRegistryCount &&
+                g_ShimSettingsRegistry[row].applyGroup == ShimSettingApplyGroup::QualityPresetState)
+            {
+                // The Video row only reports the state; the presets are on their own page.
+                DisarmShimSettingsAction();
+                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimQualityCategory));
                 return;
             }
             if (row == kShimPseudoRowUpdateCheck)
@@ -4432,6 +4531,38 @@ namespace BZROpenShim
                 // Starts a map; nothing to confirm or undo.
                 DisarmShimSettingsAction();
                 Benchmark::StartFromShell(status);
+                return;
+            }
+            if (setting.applyGroup == ShimSettingApplyGroup::QualityPresetState)
+            {
+                // Reports the state only; OnShimCategoryRowClicked opens the preset page.
+                DisarmShimSettingsAction();
+                return;
+            }
+            // A preset row that names no preset (the tests rule it out) falls
+            // through to the generic path and its "no action" message.
+            if (const size_t preset = ShimQualityPresetFromRowLabel(setting.label);
+                setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply && preset < kShimQualityPresetCount)
+            {
+                const ShimQualityPresetDiff diff = DiffShimQualityPreset(ReadShimQualityPresetStateNow(), preset);
+                if (diff.changes == 0)
+                {
+                    DisarmShimSettingsAction();
+                    status = ShimFormat("openshim_ui:quality_preset_already", "%s is already active; nothing to change.", ShimSettingLabel(setting));
+                    return;
+                }
+                if (g_ShimSettingsArmedActionIndex != settingIndex)
+                {
+                    // The first click says what the second would do, restart rows included.
+                    g_ShimSettingsArmedActionIndex = settingIndex;
+                    status = ShimFormat("openshim_ui:quality_preset_confirm", "%s: click again to apply.", ShimSettingLabel(setting));
+                    status += ShimFormat("openshim_ui:quality_preset_change_count", "  Settings that change: %s.", std::to_string(diff.changes));
+                    if (diff.restartChanges > 0)
+                        status += ShimFormat("openshim_ui:quality_preset_restart_count", "  Need a restart: %s.", std::to_string(diff.restartChanges));
+                    return;
+                }
+                DisarmShimSettingsAction();
+                ApplyShimQualityPreset(preset, setting, status);
                 return;
             }
             if (g_ShimSettingsArmedActionIndex != settingIndex)

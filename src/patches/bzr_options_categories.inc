@@ -28,6 +28,7 @@ constexpr const char* kShimRowLobby = "Lobby";
 constexpr const char* kShimRowController = "Controller";
 
 static const char* const kShimCategoryVideo[] = {
+    "Quality Preset",
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
     "Shadow Distance", "HD Terrain Tiles",
     "Primary Monitor Fix", "Resolution Filter", "Resolution List",
@@ -123,6 +124,9 @@ static const char* const kShimCategoryExperimental[] = {
     "Terrain Tessellation", "Crash Dumps", "Hitch Logging", "Bug Report Zip" };
 static const char* const kShimCategoryController[] = {
     "Controller Mission", "Controller Cursor Speed", "Controller Deadzone", "Controller D-pad Focus" };
+// Quality presets (#1478): the four two-click preset rows.
+static const char* const kShimCategoryQuality[] = {
+    "Low Preset", "Medium Preset", "High Preset", "Ultra Preset" };
 
 struct ShimSettingsCategory
 {
@@ -213,5 +217,9 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("Controller", "CONTROLLER",
         "Gamepad in-mission controls and menu-cursor tuning.",
         kShimCategoryController),
+    // Subpage reached from Video's Quality Preset row.
+    BZR_SHIM_CATEGORY("Quality", "QUALITY PRESETS",
+        "One click sets the costly graphics rows together. Every other row is left alone, and each row can still be changed by itself afterwards.",
+        kShimCategoryQuality),
 };
 #undef BZR_SHIM_CATEGORY

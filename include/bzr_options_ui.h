@@ -210,6 +210,8 @@ namespace BZROpenShim
         ResetToStock,       // writes kShimSettingsStockValues in one save
         TroubleshootingBundle, // zips logs and settings for a bug report
         RunBenchmark,          // launches the demo01 / crbench benchmark
+        QualityPresetState,    // Video row: shows the matched quality preset, opens the preset page
+        QualityPresetApply,    // writes one bzr_options_quality_presets.inc column in one save
     };
     void ApplyShimSettingLive(ShimSettingApplyGroup group);
 
