@@ -258,7 +258,10 @@ namespace
 
     SIZE_T PaddedDinputSize(SIZE_T bytes)
     {
-        return bytes > static_cast<SIZE_T>(-1) - kDinputAllocSlack ? bytes : bytes + kDinputAllocSlack;
+        // Size 0 keeps its meaning (a discarded moveable handle).
+        if (bytes == 0 || bytes > static_cast<SIZE_T>(-1) - kDinputAllocSlack)
+            return bytes;
+        return bytes + kDinputAllocSlack;
     }
 
     HLOCAL WINAPI DinputLocalAlloc(UINT flags, SIZE_T bytes)
