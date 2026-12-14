@@ -30,6 +30,9 @@
 
 #include "diagnostic_switch.h"
 #include "engine_globals.h"
+#include "frame_bridge_camera.h"
+#include "frame_bridge_camera_observer.h"
+#include "ogre_enhanced_light_selection.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
 
@@ -62,6 +65,7 @@ namespace BZROpenShim
         constexpr char kIniKey[] = "HdrPipeline";
         constexpr char kIniBloomKey[] = "HdrBloomStrength";
         constexpr char kIniExposureKey[] = "HdrExposure";
+        constexpr char kIniSunKey[] = "HdrSun";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
@@ -74,6 +78,13 @@ namespace BZROpenShim
         constexpr float kDefaultExposure = 1.00f;
         constexpr float kBloomThreshold = 1.00f;
         constexpr float kBloomKnee = 0.25f;
+        // HdrSun: near-white sky pixels within kSunRadius (screen heights) of
+        // the projected sun direction are seeded up to 1 + kSunBoost times
+        // the bloom threshold, so the sun disc blooms and rolls off in the
+        // tonemap. Anything drawn over it later covers it, so only the
+        // visible part of the disc blooms.
+        constexpr float kSunBoost = 8.0f;
+        constexpr float kSunRadius = 0.06f;
 
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
@@ -84,6 +95,7 @@ cbuffer HdrParams : register(b0)
 {
     float4 texelSize;    // 1/srcW, 1/srcH, srcW, srcH
     float4 bloomParams;  // threshold, knee, bloomStrength, exposure
+    float4 sunParams;    // sun uv.xy, radius (screen heights), boost (0 = off)
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -221,8 +233,15 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
 {
     float3 srgb = saturate(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb);
     float3 lin = SrgbToLinear(srgb);
-    float3 hdr = InverseAcesWithToe(lin) / max(bloomParams.w, 0.01);
-    return float4(min(hdr, bloomParams.x), 1.0);
+    float3 hdr = min(InverseAcesWithToe(lin) / max(bloomParams.w, 0.01), bloomParams.x);
+    if (sunParams.w > 0.0)
+    {
+        float2 d = (i.uv - sunParams.xy) * float2(texelSize.z / max(texelSize.w, 1.0), 1.0);
+        float window = 1.0 - smoothstep(0.5, 1.0, length(d) / sunParams.z);
+        float white = smoothstep(0.80, 0.97, min(srgb.r, min(srgb.g, srgb.b)));
+        hdr *= 1.0 + sunParams.w * window * white;
+    }
+    return float4(hdr, 1.0);
 }
 
 // Final composite: linear HDR scene + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
@@ -249,8 +268,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         {
             float texelSize[4];
             float bloomParams[4];
+            float sunParams[4];
         };
-        static_assert(sizeof(HdrConstants) == 32, "constant buffer layout");
+        static_assert(sizeof(HdrConstants) == 48, "constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -357,6 +377,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         std::atomic<bool> g_Shutdown{ false };
         float g_BloomStrength = kDefaultBloomStrength;
         float g_Exposure = kDefaultExposure;
+        bool g_SunEnabled = false;
+        // Set before the sky seed each frame; zero (off) for every other draw.
+        float g_SunParams[4] = {};
+        bool g_LoggedSun = false;
         std::mutex g_Mutex;
         OgreApi g_Ogre;
         uintptr_t g_RenderGlobalsSlot = 0;
@@ -835,6 +859,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             cb.bloomParams[1] = kBloomKnee;
             cb.bloomParams[2] = g_BloomStrength;
             cb.bloomParams[3] = g_Exposure;
+            std::memcpy(cb.sunParams, g_SunParams, sizeof(cb.sunParams));
             ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
             ID3D11Buffer* cbuf = g_Runtime.constants.Get();
@@ -853,6 +878,43 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ctx->PSSetSamplers(0, 1, &sam);
             ctx->PSSetShaderResources(0, 2, srvs);
             ctx->Draw(3, 0);
+        }
+
+        // Projects the direction to the sun with the main camera into
+        // g_SunParams; off when the sun is behind the camera or far off screen.
+        void UpdateSunParams()
+        {
+            g_SunParams[3] = 0.0f;
+            if (!g_SunEnabled)
+                return;
+            float toSun[3] = {};
+            FrameBridge::CameraSnapshot camera{};
+            if (!TryGetPrimarySunWorldDirection(toSun) || !FrameBridge::ObserveViewportCamera(camera))
+                return;
+            const float* v = camera.view;
+            const float vx = v[0] * toSun[0] + v[1] * toSun[1] + v[2] * toSun[2];
+            const float vy = v[4] * toSun[0] + v[5] * toSun[1] + v[6] * toSun[2];
+            const float vz = v[8] * toSun[0] + v[9] * toSun[1] + v[10] * toSun[2];
+            const float* p = camera.projection;
+            const float cx = p[0] * vx + p[1] * vy + p[2] * vz;
+            const float cy = p[4] * vx + p[5] * vy + p[6] * vz;
+            const float cw = p[12] * vx + p[13] * vy + p[14] * vz;
+            if (!(cw > 1.0e-4f) || !std::isfinite(cx) || !std::isfinite(cy))
+                return;
+            const float u = 0.5f + 0.5f * (cx / cw);
+            const float w = 0.5f - 0.5f * (cy / cw);
+            if (u < -0.5f || u > 1.5f || w < -0.5f || w > 1.5f)
+                return;
+            g_SunParams[0] = u;
+            g_SunParams[1] = w;
+            g_SunParams[2] = kSunRadius;
+            g_SunParams[3] = kSunBoost;
+            if (!g_LoggedSun && u >= 0.0f && u <= 1.0f && w >= 0.0f && w <= 1.0f)
+            {
+                g_LoggedSun = true;
+                LogShimA(LogLevel::Info, kComponent, "[HDR] sun on screen at uv=(%.3f, %.3f); near-white sky boosted up to x%.1f within %.2f screen heights",
+                    u, w, 1.0f + kSunBoost, kSunRadius);
+            }
         }
 
         void BeginHdrScenePass()
@@ -901,10 +963,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             }
             {
                 DrawStateGuard guard(ctx);
+                UpdateSunParams();
                 DrawFullscreen(ctx, g_Runtime.psSeedSky.Get(), g_Runtime.hdrRtv.Get(),
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.skyCopySrv.Get(), nullptr,
                     g_Runtime.width, g_Runtime.height, false);
+                g_SunParams[3] = 0.0f;
             }
 
             ID3D11RenderTargetView* hdrRtv = g_Runtime.hdrRtv.Get();
@@ -1053,6 +1117,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
+        bool ReadHdrSun()
+        {
+            const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+            return GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
+        }
+
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
         {
             outRequested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
@@ -1082,17 +1152,19 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
+        const bool sun = ReadHdrSun();
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
+            g_SunEnabled = sun;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f); waits for DX11 Enhanced",
-                bloom, exposure);
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d); waits for DX11 Enhanced",
+                bloom, exposure, sun ? 1 : 0);
         }
     }
 
@@ -1102,15 +1174,17 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
+        const bool sun = ReadHdrSun();
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
             g_Exposure = exposure;
+            g_SunEnabled = sun;
         }
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
-            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f)",
-            requested ? "on" : "off", bloom, exposure);
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d)",
+            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
