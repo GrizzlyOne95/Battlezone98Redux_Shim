@@ -322,9 +322,14 @@ std::vector<Delivery> Model::Receive(uint64_t c, const Json& message)
         if ((type == "SetLobbyData" || type == "DeleteLobbyData") && l.owner == p.id && content.is_object())
         {
             const auto key = content.value("key",std::string{});
-            const auto value = Text(content.value("value",Json{}));
-            if (!Printable(key,64) || value.size() > 16384 || !MetadataFits(l.metadata,key,value)) return out;
-            if (type == "SetLobbyData") l.metadata[key] = value; else l.metadata.erase(key);
+            // Delete carries no value: only Set is size/cap-checked, and the
+            // delete broadcast sends "" (not the "null" dump of a missing
+            // value). Checking a fabricated "null" against a full metadata
+            // map refused legitimate deletes (#1444).
+            const bool isSet = type == "SetLobbyData";
+            const auto value = isSet ? Text(content.value("value",Json{})) : std::string{};
+            if (!Printable(key,64) || (isSet && (value.size() > 16384 || !MetadataFits(l.metadata,key,value)))) return out;
+            if (isSet) l.metadata[key] = value; else l.metadata.erase(key);
             Broadcast(out,"OnLobbyDataChanged",{{"changedLobby",l.id},{"key",key},{"value",value}});
             refreshPending = true;
         }

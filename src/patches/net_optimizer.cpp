@@ -444,17 +444,9 @@ namespace
     // game probes UDP on the connected websocket port + 1.
     std::atomic<uint16_t> g_SelectedWebSocketPort{ 0 };
 
-    bool IsBzrNetWebSocketPort(uint16_t port)
-    {
-        const uint16_t selected = g_SelectedWebSocketPort.load(std::memory_order_relaxed);
-        return port == kBzrNetWebSocketPort || (selected != 0 && port == selected);
-    }
-
-    bool IsBzrNetProbePort(uint16_t port)
-    {
-        const uint16_t selected = g_SelectedWebSocketPort.load(std::memory_order_relaxed);
-        return port == kBzrNetProbePort || (selected != 0 && port == selected + 1);
-    }
+    // IsBzrNetWebSocketPort/IsBzrNetProbePort/IsBzrNetRelayPort are defined
+    // at BZROpenShim scope after this anonymous namespace (declared in
+    // net_optimizer.h) so bzrnet_instrumentation can classify custom ports.
 
     // A custom host that never answers strands multiplayer: the engine retries
     // the same lookup every 30 s with no limit (FUN_006bef70 re-arms the timer
@@ -937,8 +929,9 @@ namespace
         // openshim.ini [Network] NetImprovements. Same precedence contract as
         // GovernorTuning above: it only supplies the DEFAULT, so an explicit
         // net.ini EnableSocketOptimizer still wins and every granular key is
-        // untouched. Off makes InitializeNetworkOptimizerOnce return before it
-        // installs anything, which is the wholesale "stock networking" switch.
+        // untouched. Off makes InitializeNetworkOptimizerOnce install the
+        // observational/routing hooks with all mutations stood down, which is
+        // the wholesale "stock networking" switch (#1431).
         bool netImprovements = true;
         {
             char envValue[32] = {};
@@ -1289,6 +1282,20 @@ namespace
                 g_Config.autoKickPing = 0;
                 g_Config.autoKickLoss = 0;
                 g_Config.autoKickTime = 0;
+            }
+            else
+            {
+                // Relaxed defaults for any field still at 0 (GovernorTuning=0
+                // or AutoKickRelax=0 above); explicit non-zero values and the
+                // per-value env overrides below still win (#1447).
+                if (g_Config.autoKickStart == 0)
+                    g_Config.autoKickStart = 60000;
+                if (g_Config.autoKickPing == 0)
+                    g_Config.autoKickPing = 2000;
+                if (g_Config.autoKickLoss == 0)
+                    g_Config.autoKickLoss = 200;
+                if (g_Config.autoKickTime == 0)
+                    g_Config.autoKickTime = 60000;
             }
         }
 
@@ -3228,13 +3235,9 @@ namespace
             return;
         }
 
-        if (g_Config.dupDelayMs == 0)
-        {
-            if (g_RealSendTo)
-                g_RealSendTo(s, reinterpret_cast<const char*>(data), static_cast<int>(length), 0, to, toLen);
-            return;
-        }
-
+        // DupMaxPps caps duplicates per second on BOTH paths: the immediate
+        // send (delay 0, also the pacer-thread failure fallback) must draw
+        // from the same bucket as the queued path (#1448).
         const uint64_t now = GetTickCount64();
         AcquireSRWLockExclusive(&g_DupLock);
         if (now - g_DupBucketStartMs >= 1000)
@@ -3243,8 +3246,22 @@ namespace
             g_DupBucketSent = 0;
         }
 
-        if ((g_Config.dupMaxPps != 0 && g_DupBucketSent >= g_Config.dupMaxPps) ||
-            g_DupCount >= kDupQueueSlots)
+        if (g_Config.dupMaxPps != 0 && g_DupBucketSent >= g_Config.dupMaxPps)
+        {
+            ReleaseSRWLockExclusive(&g_DupLock);
+            return;
+        }
+
+        if (g_Config.dupDelayMs == 0)
+        {
+            ++g_DupBucketSent;
+            ReleaseSRWLockExclusive(&g_DupLock);
+            if (g_RealSendTo)
+                g_RealSendTo(s, reinterpret_cast<const char*>(data), static_cast<int>(length), 0, to, toLen);
+            return;
+        }
+
+        if (g_DupCount >= kDupQueueSlots)
         {
             ReleaseSRWLockExclusive(&g_DupLock);
             return;
@@ -5740,6 +5757,23 @@ namespace
     }
 } // namespace
 
+    bool IsBzrNetWebSocketPort(uint16_t port)
+    {
+        const uint16_t selected = g_SelectedWebSocketPort.load(std::memory_order_relaxed);
+        return port == kBzrNetWebSocketPort || (selected != 0 && port == selected);
+    }
+
+    bool IsBzrNetProbePort(uint16_t port)
+    {
+        const uint16_t selected = g_SelectedWebSocketPort.load(std::memory_order_relaxed);
+        return port == kBzrNetProbePort || (selected != 0 && port == selected + 1);
+    }
+
+    bool IsBzrNetRelayPort(uint16_t port)
+    {
+        return port == kBzrNetRelayPort;
+    }
+
     BOOL CALLBACK InitializeNetworkOptimizerOnce(PINIT_ONCE, PVOID, PVOID*)
     {
         LoadConfig();
@@ -5790,13 +5824,13 @@ namespace
         if (FileExists(JoinPath(GetGameDir(), "netcode_manifest.json")))
             LogShimA(LogLevel::Info, "net", "[OpenShimNet] netcode_manifest.json detected; runtime buffer minimums aligned to manifest profile");
 
-        const bool observationOnly = !g_Config.enabled &&
-            (g_Config.enableRelayCapture || g_Config.enableBufferLog || SocketTunnel::Requested());
-        if (!g_Config.enabled && !observationOnly)
-        {
-            LogShimA(LogLevel::Info, "net", "[OpenShimNet] Socket optimizer disabled by configuration");
-            return TRUE;
-        }
+        // NetImprovements=0 is the stock-networking switch for socket/governor
+        // MUTATIONS, not for the IAT layer: auth-ticket withholding, the
+        // Pre-Lobby server override, LAN/Steam tunnel joins and WebSocket
+        // recycle all ride on these hooks, and a tunnel can be requested long
+        // after startup. So a disabled optimizer still installs them, with
+        // every mutation stood down below (#1431).
+        const bool observationOnly = !g_Config.enabled;
 
         if (observationOnly)
         {
