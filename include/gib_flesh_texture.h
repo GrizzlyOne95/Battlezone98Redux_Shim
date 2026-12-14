@@ -25,19 +25,26 @@ namespace BZROpenShim::NativeChunks
 // of each generated file's first line / TGA id, which is how the runtime
 // recognises (and replaces) a stale generated copy, while a file without the
 // marker is the user's and is left alone.
-inline constexpr const char *kGibFleshVersion = "v10";
+inline constexpr const char *kGibFleshVersion = "v11";
 inline constexpr const char *kGibFleshMaterialName = "openshim_gib_flesh";
 inline constexpr const char *kGibFleshMaterialFile = "openshim_gib_flesh.material";
 // Skin, fat, bone and marrow live in their own file so a mod can restyle the
 // muscle (openshim_gib_flesh.material) without losing the other zones.
 inline constexpr const char *kGibFleshZoneMaterialFile = "openshim_gib_flesh_zones.material";
 inline constexpr const char *kGibFleshTextureFile = "openshim_gib_flesh.tga";
+// Plain white SpecularMaps, one per material file so overriding one file never
+// removes the other's. BZBase's default SpecularMap is white.png, which stock
+// Redux does not ship (only CR does), so without these the gibs logged a
+// missing-texture error and drew a blank layer whenever CR was not loaded.
+inline constexpr const char *kGibFleshSpecularFile = "openshim_gib_flesh_spec.tga";
+inline constexpr const char *kGibFleshZoneSpecularFile = "openshim_gib_flesh_zones_spec.tga";
 // Ownership prefixes of the generated files' first lines (any version).
 inline constexpr const char *kGibFleshMaterialMarker = "// OpenShim SkinnedGibs default flesh material";
 inline constexpr const char *kGibFleshZoneMaterialMarker = "// OpenShim SkinnedGibs default flesh zone materials";
 inline constexpr unsigned kGibFleshTextureSize = 256;
 
-// Every generated texture: the muscle image and one tiny solid image per zone
+// Every generated texture: the muscle image, one tiny solid image per zone and
+// a white SpecularMap per material file
 // (the base programs do not take a colour from the material).
 struct GibFleshTexture
 {

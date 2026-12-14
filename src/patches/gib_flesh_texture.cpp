@@ -147,14 +147,15 @@ const ZoneSpec kZones[] = {
      "0.65 0.38 0.38", "95"}};
 
 // One stock-style material: BZBase with the diffuse texture aliased and the
-// scalar parameters set the way the stock pilots set them. NormalMap,
-// SpecularMap and EmissiveMap keep BZBase's neutral defaults (flat_n.png,
-// white.png, black.png), so there is no emissive glow and no normal detail.
-std::string stockMaterial(const std::string &name, const std::string &textureFile, const std::string &specular,
-                          const std::string &shininess)
+// scalar parameters set the way the stock pilots set them. SpecularMap is our
+// own white image (BZBase's default white.png is not in stock Redux); NormalMap
+// and EmissiveMap keep BZBase's neutral defaults (flat_n.png, black.png), so
+// there is no emissive glow and no normal detail.
+std::string stockMaterial(const std::string &name, const std::string &textureFile, const std::string &specularFile,
+                          const std::string &specular, const std::string &shininess)
 {
     return "material " + name + " : BZBase\n{\n\tset_texture_alias DiffuseMap " + textureFile +
-           "\n\n\tset $diffuse \"1 1 1\"\n\tset $ambient \"1 1 1\"\n\tset $specular \"" + specular +
+           "\n\tset_texture_alias SpecularMap " + specularFile + "\n\n\tset $diffuse \"1 1 1\"\n\tset $ambient \"1 1 1\"\n\tset $specular \"" + specular +
            "\"\n\tset $shininess \"" + shininess + "\"\n\tset $bias \"0\"\n}\n";
 }
 std::vector<uint8_t> tga24(unsigned width, unsigned height, const std::vector<uint8_t> &rgbTopDown)
@@ -192,7 +193,7 @@ std::string GibFleshMaterialScript()
            "// directory (<mod>/chunkMeshes/ or BZ_ASSETS/common/models/OpenShimChunkPayloads/).\n"
            "// The thin skin edge, fat band, bone and marrow are in openshim_gib_flesh_zones.material.\n"
            "import * from \"BZBase.material\"\n\n" +
-           stockMaterial(kGibFleshMaterialName, kGibFleshTextureFile, "0.85 0.60 0.60", "120");
+           stockMaterial(kGibFleshMaterialName, kGibFleshTextureFile, kGibFleshSpecularFile, "0.85 0.60 0.60", "120");
 }
 
 std::string GibFleshZoneMaterialScript()
@@ -201,7 +202,7 @@ std::string GibFleshZoneMaterialScript()
                       "// Override it with an openshim_gib_flesh_zones.material at the top of a chunk payload directory.\n"
                       "import * from \"BZBase.material\"\n\n";
     for (const ZoneSpec &zone : kZones)
-        out += stockMaterial(zone.material, zone.textureFile, zone.specular, zone.shininess) + "\n";
+        out += stockMaterial(zone.material, zone.textureFile, kGibFleshZoneSpecularFile, zone.specular, zone.shininess) + "\n";
     return out;
 }
 
@@ -232,6 +233,9 @@ std::vector<GibFleshTexture> GibFleshTextures()
 {
     std::vector<GibFleshTexture> out;
     out.push_back({kGibFleshTextureFile, false, GibFleshTextureTga()});
+    const std::vector<uint8_t> white(4 * 4 * 3, 0xFF);
+    out.push_back({kGibFleshSpecularFile, false, tga24(4, 4, white)});
+    out.push_back({kGibFleshZoneSpecularFile, true, tga24(4, 4, white)});
     constexpr unsigned Z = 64;
     for (const ZoneSpec &zone : kZones)
     {

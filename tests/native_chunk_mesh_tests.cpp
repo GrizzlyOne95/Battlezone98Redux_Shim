@@ -776,12 +776,22 @@ void fleshTextureTests()
             if (image.zone)
             {
                 ++zoneImages;
-                referenced = referenced && zones.find(std::string("DiffuseMap ") + image.file) != std::string::npos;
+                referenced = referenced && (zones.find(std::string("DiffuseMap ") + image.file) != std::string::npos ||
+                                            zones.find(std::string("SpecularMap ") + image.file) != std::string::npos);
             }
         }
-        Require(images.size() == 6 && zoneImages == 5 && referenced && allCurrent &&
+        Require(images.size() == 8 && zoneImages == 6 && referenced && allCurrent &&
                     zones.find(" : BZBase") != std::string::npos,
                 "each cap zone has its own generated texture and a BZBase-derived material");
+        // BZBase's default SpecularMap (white.png) is not in stock Redux: every
+        // generated material must name its own, one per material file.
+        size_t zoneSpecAliases = 0;
+        for (size_t at = zones.find(std::string("SpecularMap ") + kGibFleshZoneSpecularFile); at != std::string::npos;
+             at = zones.find(std::string("SpecularMap ") + kGibFleshZoneSpecularFile, at + 1))
+            ++zoneSpecAliases;
+        Require(zoneSpecAliases == 5 &&
+                    GibFleshMaterialScript().find(std::string("SpecularMap ") + kGibFleshSpecularFile) != std::string::npos,
+                "gib flesh materials ship their own SpecularMap instead of BZBase's missing white.png");
     }
     Require(std::string(kGibFleshMaterialName) == GibOptions{}.capMaterial &&
                 GibFleshZoneMaterialScript().find(GibOptions{}.capSkinMaterial) != std::string::npos &&
