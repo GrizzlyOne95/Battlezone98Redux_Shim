@@ -1891,6 +1891,12 @@ CinematicSharpen = 0.35
 HdrPipeline = 0
 ; Dual-Kawase bloom intensity (0 = off). Accepted: 0.0 - 2.0. Default: 0.35.
 HdrBloomStrength = 0.35
+; Let the sun disc bloom (needs HdrPipeline). The sky is seeded into the HDR
+; target clamped at the bloom threshold, so the sun never bloomed. With this
+; on, near-white sky pixels close to the sun's direction are seeded up to 9x
+; brighter; anything in front of the sun covers it. Visual only.
+; Accepted: 0/1. Default: OFF. Applies live.
+HdrSun = 0
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
