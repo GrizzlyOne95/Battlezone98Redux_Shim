@@ -98,6 +98,7 @@ cbuffer VolFogParams : register(b0)
     float4 sunColorDensity; // rgb = linear sun * fog tint, w = baseExtinction (sigma_t)
     float4 fogColorRange;   // rgb = linear world fog colour (ambient), w = fogStart
     float4 fogMeta;         // x = camWorldY, y = fogEnd, z = frameIdx, w = resetHistory
+    float4 animParams;      // x = elapsedSec, y = windX, z = windZ, w = cloudShadowStrength
     uint4 lightCounts;      // x = localLightCount, y = fullW, z = fullH, w = debugMode
     LocalLight localLights[MAX_LOCAL_LIGHTS];
 };
@@ -147,6 +148,79 @@ float InterleavedGradientNoise(float2 px, float frame)
 {
     float2 p = px + float2(frame * 5.588238, frame * 5.588238);
     return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+float Hash21(float2 p)
+{
+    p = frac(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return frac(p.x * p.y);
+}
+
+float Noise2D(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = Hash21(i);
+    float b = Hash21(i + float2(1.0, 0.0));
+    float c = Hash21(i + float2(0.0, 1.0));
+    float d = Hash21(i + float2(1.0, 1.0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float Hash31(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return frac((p.x + p.y) * p.z);
+}
+
+float Noise3D(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = Hash31(i + float3(0, 0, 0));
+    float n100 = Hash31(i + float3(1, 0, 0));
+    float n010 = Hash31(i + float3(0, 1, 0));
+    float n110 = Hash31(i + float3(1, 1, 0));
+    float n001 = Hash31(i + float3(0, 0, 1));
+    float n101 = Hash31(i + float3(1, 0, 1));
+    float n011 = Hash31(i + float3(0, 1, 1));
+    float n111 = Hash31(i + float3(1, 1, 1));
+    float nx00 = lerp(n000, n100, f.x);
+    float nx10 = lerp(n010, n110, f.x);
+    float nx01 = lerp(n001, n101, f.x);
+    float nx11 = lerp(n011, n111, f.x);
+    return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
+}
+
+// Projects worldPos along the sun ray up to a virtual cloud deck so cloud gaps
+// carve coherent, slanted 3D shafts of sunlight from sky to valley floor.
+float SampleCloudShadow(float3 worldPos, float3 sunDir)
+{
+    if (animParams.w <= 0.001)
+        return 1.0;
+    float cloudDeckY = fogMeta.x + 180.0;
+    float tCloud = max(cloudDeckY - worldPos.y, 0.0) / max(sunDir.y, 0.25);
+    float2 cloudXZ = worldPos.xz + sunDir.xz * tCloud;
+    float2 uv = cloudXZ * 0.0045 + animParams.yz * (animParams.x * 0.025);
+    float c1 = Noise2D(uv);
+    float c2 = Noise2D(uv * 2.31 + float2(11.4, -7.2));
+    float cloud = c1 * 0.65 + c2 * 0.35;
+    float vis = lerp(0.18, 1.0, smoothstep(0.36, 0.66, cloud));
+    return lerp(1.0, vis, animParams.w);
+}
+
+// Drifting 3D layered fog wisps (Mars dust, Titan methane strata, Venus haze).
+float SampleFogWisp(float3 worldPos)
+{
+    float3 p = worldPos * float3(0.020, 0.045, 0.020) + float3(animParams.y, 0.0, animParams.z) * (animParams.x * 0.16);
+    float n1 = Noise3D(p);
+    float n2 = Noise3D(p * 2.13 + float3(17.3, 5.1, -9.7));
+    float wisp = n1 * 0.68 + n2 * 0.32;
+    return lerp(0.55, 1.55, smoothstep(0.18, 0.82, wisp));
 }
 
 float3 ReconstructWorldPos(float2 uv, float linearDepth)
@@ -254,22 +328,24 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
     float heightFactor = (relY >= 0.0) ? exp(-relY * 0.008) : exp(min(-relY * 0.012, 0.85));
     float nearFade = smoothstep(1.5, 4.0, linearDepth);
     float distRamp = lerp(0.28, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
-    float sigma = sunColorDensity.w * distRamp * heightFactor * nearFade;
+    float wispMod = SampleFogWisp(worldPos);
+    float sigma = sunColorDensity.w * distRamp * heightFactor * wispMod * nearFade;
 
     // 1. Ambient atmospheric fog (present in shadow so shadow tunnels are rich,
     //    moody dark-tinted mist rather than pure black).
-    float3 scatter = fogColorRange.rgb * (0.36 + 0.14 * heightFactor);
+    float3 scatter = fogColorRange.rgb * (0.34 + 0.14 * heightFactor);
 
-    // 2. Direct PSSM-shadowed sunlight (carves dramatic 3D god-ray contrast
-    //    between shadowed valleys/buildings and sunlit beams).
+    // 2. Direct PSSM-shadowed + cloud-shadowed sunlight (carves dramatic 3D
+    //    god-ray shafts from both terrain/buildings and overhead cloud gaps).
     if (dot(sunDirCount.xyz, sunDirCount.xyz) > 0.5 && sigma > 1.0e-6)
     {
         float vis = SamplePssmShadow(worldPos);
         // Smoothly transition past the 256m PSSM outer split to soft sunlit fog.
-        vis = lerp(vis, 0.72, smoothstep(232.0, 256.0, linearDepth));
+        vis = lerp(vis, 0.75, smoothstep(232.0, 256.0, linearDepth));
+        vis *= SampleCloudShadow(worldPos, sunDirCount.xyz);
         float cosSun = dot(viewDir, sunDirCount.xyz);
         float phase = PhaseSun(cosSun);
-        scatter += sunColorDensity.rgb * (vis * phase * 0.95);
+        scatter += sunColorDensity.rgb * (vis * phase * 1.10);
     }
 
     // 3. Local lights (headlights = spot, explosions/flashes = point).
@@ -406,6 +482,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             float sunColorDensity[4];
             float fogColorRange[4];
             float fogMeta[4];
+            float animParams[4];
             uint32_t lightCounts[4];
             VF::PackedVolumetricLight localLights[VF::kMaxLocalLights];
         };
@@ -1373,6 +1450,12 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         cb.fogMeta[1] = froxelFar;
         cb.fogMeta[2] = static_cast<float>(g_Runtime.frameIndex & 63u);
         cb.fogMeta[3] = (resetHistory || g_DebugMode == 2) ? 1.0f : 0.0f;
+
+        const double elapsedSec = std::fmod(static_cast<double>(GetTickCount64()) * 0.001, 3600.0);
+        cb.animParams[0] = static_cast<float>(elapsedSec);
+        cb.animParams[1] = 0.85f;  // windX
+        cb.animParams[2] = 0.52f;  // windZ
+        cb.animParams[3] = 0.85f;  // cloud shadow strength on atmospheric worlds
 
         const size_t packedCount = VF::PackLocalLights(
             s_rawLights.data(), s_rawLights.size(), camPos, camFwd, cb.localLights, VF::kMaxLocalLights);
