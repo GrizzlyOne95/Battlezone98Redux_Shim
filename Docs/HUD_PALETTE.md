@@ -11,6 +11,11 @@ offers `Classic` and `HighContrast` as base palettes. Each color role defaults
 to `Default`, meaning the selected base palette. Explicit per-role choices
 override that base; changing the base does not discard those choices.
 
+`HudColorVision` (Options row "Color Vision") defaults to `Off` and offers
+`Deuteranopia`, `Protanopia` and `Tritanopia`. It sits between the two: it
+replaces the base palette for the three contact roles and the six health
+roles, and an explicit per-role choice still wins. See "Color-vision presets".
+
 | Keys | Scope |
 | --- | --- |
 | `RadarGridColor` | Projected terrain grid lines; retains native alpha. |
@@ -35,6 +40,65 @@ retain native appearance. Disguised or ambiguous contact identities retain
 native colors; classification must not disclose a hidden actual team.
 This is local presentation only and changes no simulation, visibility, radar
 range, health/ammo values, fill smoothing, thresholds, warning audio or layout.
+
+## Color-vision presets
+
+Issue #1474. Stock tells friend from foe and healthy from damaged by green
+against red and green against yellow, which red-green color vision merges.
+`HudColorVision` fills the affected roles with colors that stay apart for the
+selected type. Reload order is base palette, then color vision, then the
+per-role keys, so a preset never replaces a color the player picked and works
+with any base palette. `Off`, a missing key and unknown text change nothing
+and install nothing.
+
+| Value | Friendly / enemy / neutral blips | Health high / medium / low |
+| --- | --- | --- |
+| `Deuteranopia` | Blue / Red / White | Blue / Yellow / Red |
+| `Protanopia` | Blue / Amber / White | Blue / Yellow / Red |
+| `Tritanopia` | Green / Red / White | Green / Amber / Red |
+
+Cockpit hull and command/selection unit bars share the health colors. The
+radar grid, ammo, empty-bar and backdrop roles stay with the base palette.
+Every color is one of the named row choices, so a player can reproduce a
+preset by hand and change single rows.
+
+The colors were picked by simulation, not by eye: each candidate is passed
+through the severity-1.0 matrix of Machado, Oliveira and Fernandes (2009) for
+that type in linear RGB, and pairs are compared by Euclidean distance in CIE
+L*a*b* (about 2 is a just-noticeable difference). `hud_palette_policy_tests`
+repeats the measurement and requires 90 between own team and enemy and 40
+between every other pair of own team, enemy, neutral and the native ally blue
+and between the health steps. Measured distances as the named type sees them:
+
+| Pair | Deuteranopia | Protanopia | Tritanopia |
+| --- | --- | --- | --- |
+| Own team / enemy | 125 | 137 | 146 |
+| Own team / neutral | 87 | 76 | 56 |
+| Enemy / neutral | 63 | 75 | 101 |
+| Own team / native ally blue | 49 | 42 | 71 |
+| Health high / medium | 159 | 162 | 86 |
+| Health medium / low | 44 | 80 | 62 |
+| Health high / low | 125 | 94 | 146 |
+
+For comparison, nominal stock green against red measures 28 for deuteranopia
+and green against yellow 20 (deuteranopia) and 8 (protanopia). Protanopia uses
+amber for enemies because red loses most of its brightness for that type.
+Stock colors already separate well for tritanopia; that preset mainly keeps a
+green/amber/red set fixed when the base palette is High Contrast, whose amber
+and magenta health steps sit close together for that type.
+
+Limits of this first step:
+
+- Color only. Shapes or patterns for radar contacts are a later step.
+- Allied teams and powerups keep their native blue and yellow. With the
+  red-green presets your own team is a lighter blue than allies (distance 42
+  to 49, the weakest contact pair), and Protanopia's amber enemy sits 28 from
+  powerup yellow. With Tritanopia, white neutrals sit 13 from powerup yellow.
+- Aimed-at-unit vertical bars, the reactive reticle tint, attack marks and
+  3D team colors are not palette roles and keep their native colors.
+- The simulation models full dichromacy on an sRGB display. It is a design
+  check, not a test with affected players, and nothing here has been seen in
+  game yet: rendered radar and bars with each preset need a live pass.
 
 ## Native boundary
 

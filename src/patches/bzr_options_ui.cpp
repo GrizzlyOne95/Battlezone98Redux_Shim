@@ -3640,6 +3640,7 @@ namespace BZROpenShim
                 std::strcmp(setting.key, "DamageIndicatorColor") == 0 ||
                 (setting.applyGroup == ShimSettingApplyGroup::HudPalette &&
                  std::strcmp(setting.key, "HudColorPreset") != 0 &&
+                 std::strcmp(setting.key, "HudColorVision") != 0 &&
                  std::strcmp(setting.key, "RadarBackgroundOpacity") != 0))
             {
                 std::string configured;
