@@ -742,7 +742,7 @@ namespace BZROpenShim
 
     static void StartSoundChannelOverride(bool isSteam) {
         const auto config = GetSoundChannelOverrideConfig();
-        Log(L"[SOUND] channels requested=%u applied=%u source=%hs enabled=%hs%s%s\n",
+        Log(L"[SOUND] channels requested=%u applied=%u source=%hs enabled=%hs%hs%hs\n",
             config.requestedChannels,
             config.maxChannels,
             config.envOverride ? (config.sourceEnv ? config.sourceEnv : "environment") :
