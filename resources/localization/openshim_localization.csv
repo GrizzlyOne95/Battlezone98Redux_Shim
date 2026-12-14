@@ -536,6 +536,16 @@ openshim_opt:BugReportZip:label~Bug Report Zip~Zip rapport bug~Fehlerbericht-Zip
 openshim_opt:BugReportZip:desc~Pack the logs, settings and newest crash dump into one zip in the logs folder. They can hold player names and addresses, so send it privately. Built in the background; named here when ready.~Regroupe les journaux, les rйglages et le dernier dump de plantage dans un zip dans le dossier logs du jeu, pour un rapport de bug. Les traces et le dump peuvent contenir des noms de joueurs, adresses et donnйes de session ; envoyez-le en privй. Il est crйй en arriиre-plan et nommй ici une fois prкt.~Packt Logs, Einstellungen und den neuesten Absturz-Dump fьr einen Fehlerbericht in eine Zip-Datei im Logs-Ordner des Spiels. Traces und Dump kцnnen Spielernamen, Adressen und Sitzungsdaten enthalten; senden Sie sie daher privat. Wird im Hintergrund erstellt und hier genannt, sobald sie fertig ist.~Empaqueta los registros, los ajustes y el volcado de fallo mбs reciente en un zip en la carpeta de registros del juego para un informe de errores. Las trazas y el volcado pueden contener nombres de jugador, direcciones y datos de sesiуn, asн que envнalo en privado. Se crea en segundo plano y se indica aquн al terminar.~Raccoglie log, impostazioni e l'ultimo crash dump in un unico zip nella cartella dei log del gioco per una segnalazione di bug. Tracce e dump possono contenere nomi giocatore, indirizzi e dati di sessione, quindi invialo in privato. Viene creato in background e nominato qui quando и pronto.~Упаковывает логи, настройки и свежий дамп сбоя в один zip в папке logs игры для отчета об ошибке. Трассировки и дамп могут содержать имена игроков, адреса и данные сессии, поэтому отправляйте приватно. Собирается в фоне, имя будет показано здесь по готовности.~Reъne os logs, as configuraзхes e o dump de falha mais recente em um zip na pasta de logs do jogo para um relatуrio de bug. Os traзos e o dump podem conter nomes de jogadores, endereзos e dados de sessгo, entгo envie em particular. Й criado em segundo plano e nomeado aqui quando pronto.
 openshim_opt:RunBenchmark:label~Run Benchmark~~~~~~
 openshim_opt:RunBenchmark:desc~Play the Battlezone benchmark: an AI battle with set camera shots, about three and a half minutes. Uses Campaign Reimagined's dressed Achilles map when installed, otherwise the stock one. The average frame rate shows on the Mission Completed screen.~~~~~~
+openshim_opt:QualityPreset:label~Quality Preset~~~~~~
+openshim_opt:QualityPreset:desc~Which graphics quality preset the costly rows match: Low, Medium, High or Ultra, or Custom when they match none. Click to open the presets. Nothing changes until you confirm one there.~~~~~~
+openshim_opt:LowPreset:label~Low Preset~~~~~~
+openshim_opt:LowPreset:desc~Fastest. Turns off anti-aliasing, HD terrain, hull scorch and the screen effects, keeps stock destruction and turns on every draw-saving switch. Takes two clicks; most rows need a restart.~~~~~~
+openshim_opt:MediumPreset:label~Medium Preset~~~~~~
+openshim_opt:MediumPreset:desc~Balanced. Anti-aliasing, HD terrain, local lights and hull scorch on, screen effects off, and most draw-saving switches stay on. Takes two clicks; most rows need a restart.~~~~~~
+openshim_opt:HighPreset:label~High Preset~~~~~~
+openshim_opt:HighPreset:desc~Sharper picture at a higher cost. Adds ambient occlusion, refraction, ice depth, terrain cavity shading and shell casings, and turns most draw-saving switches off. Takes two clicks; most rows need a restart.~~~~~~
+openshim_opt:UltraPreset:label~Ultra Preset~~~~~~
+openshim_opt:UltraPreset:desc~Everything on. Adds HDR and bloom, the cinematic look, terrain self-shadow and per-part destruction, with no scrap shadow limit. Takes two clicks; most rows need a restart.~~~~~~
 openshim_opt:CrashMinidumps:label~Crash Dumps~~~~~~
 openshim_opt:CrashMinidumps:desc~Write a small minidump to the logs folder when the game crashes, keeping the newest 3. Dumps stay on this PC and are never uploaded; send one with a bug report only if you choose to. Restart required.~~~~~~
 openshim_opt:HitchLog:label~Hitch Logging~~~~~~
@@ -695,6 +705,13 @@ openshim_value:Build~Build~Crйer~Erstellen~Crear~Crea~Собрать~Construir
 openshim_value:Building...~Building...~Crйation...~Erstelle...~Creando...~Creazione...~Сборка...~Construindo...
 openshim_value:Run~Run~~~~~~
 openshim_value:Starting...~Starting...~~~~~~
+openshim_value:Low~Low~~~~~~
+openshim_value:Medium~Medium~~~~~~
+openshim_value:High~High~~~~~~
+openshim_value:Ultra~Ultra~~~~~~
+openshim_value:Custom~Custom~~~~~~
+openshim_value:Apply~Apply~~~~~~
+openshim_value:Active~Active~~~~~~
 ~~~~~~~
 openshim_ui:row:OpenShimUpdates:label~OpenShim Updates~Mises а jour OpenShim~OpenShim-Updates~Actualiz. OpenShim~Aggiorn. OpenShim~Обновления OpenShim~Atualiz. OpenShim
 openshim_ui:row:KeyBindings:label~Key Bindings~Touches~Tastenzuweisung~Teclas~Tasti~Привязка клавиш~Teclas
@@ -795,6 +812,9 @@ openshim_cat:Lobby:blurb~Map list filters, lobby readouts, ban button, briefing,
 openshim_cat:Controller:name~Controller~~~~~~
 openshim_cat:Controller:title~CONTROLLER~~~~~~
 openshim_cat:Controller:blurb~Gamepad in-mission controls and menu-cursor tuning.~~~~~~
+openshim_cat:Quality:name~Quality~~~~~~
+openshim_cat:Quality:title~QUALITY PRESETS~~~~~~
+openshim_cat:Quality:blurb~One click sets the costly graphics rows together. Every other row is left alone, and each row can still be changed by itself afterwards.~~~~~~
 ~~~~~~~
 openshim_ui:bans_unnamed~(unnamed)~(sans nom)~(unbenannt)~(sin nombre)~(senza nome)~(без имени)~(sem nome)
 openshim_ui:bans_confirm~Confirm~Confirmer~Bestдtigen~Confirmar~Conferma~Подтвердить~Confirmar
@@ -851,6 +871,9 @@ openshim_ui:save_failed~Save failed: %s~Йchec de l'enregistrement : %s~Speichern
 openshim_ui:reset_stock_done~OpenShim features set to stock; bug fixes left on.~Fonctions OpenShim remises а l'origine ; corrections de bugs conservйes.~OpenShim-Funktionen auf Standard gesetzt; Fehlerbehebungen bleiben an.~Funciones de OpenShim restauradas al original; los arreglos de errores siguen activos.~Funzioni OpenShim riportate all'originale; correzioni di bug lasciate attive.~Функции OpenShim возвращены к штатным; исправления ошибок оставлены.~Recursos do OpenShim voltaram ao original; correзхes de bugs mantidas.
 openshim_ui:status_apply_failed~  (saved; runtime apply failed - see openshim.log)~  (enregistrй ; йchec de l'application - voir openshim.log)~  (gespeichert; Anwenden zur Laufzeit fehlgeschlagen - siehe openshim.log)~  (guardado; fallу la aplicaciуn en ejecuciуn - consulta openshim.log)~  (salvato; applicazione a runtime non riuscita - vedi openshim.log)~  (сохранено; применить не удалось - см. openshim.log)~  (salvo; falha ao aplicar em execuзгo - veja openshim.log)
 openshim_ui:status_after_restart~  (takes effect after restart)~  (prend effet aprиs redйmarrage)~  (wirkt nach Neustart)~  (surte efecto tras reiniciar)~  (ha effetto dopo il riavvio)~  (вступит в силу после перезапуска)~  (vale apуs reiniciar)
+openshim_ui:quality_preset_applied~%s applied.~~~~~~
+openshim_ui:quality_preset_changed_count~  Settings changed: %s.~~~~~~
+openshim_ui:quality_preset_restart_after~  Restart Battlezone for %s of them.~~~~~~
 openshim_ui:status_next_use~  (takes effect the next time it is used)~  (prend effet а la prochaine utilisation)~  (wirkt bei der nдchsten Verwendung)~  (surte efecto la prуxima vez que se use)~  (ha effetto al prossimo utilizzo)~  (вступит в силу при следующем использовании)~  (vale na prуxima vez que for usado)
 openshim_ui:status_applied~  (applied)~  (appliquй)~  (angewendet)~  (aplicado)~  (applicato)~  (применено)~  (aplicado)
 openshim_ui:restart_failed~Could not restart (%s). Quit the game to install the update.~Redйmarrage impossible (%s). Quittez le jeu pour installer la mise а jour.~Neustart nicht mцglich (%s). Beenden Sie das Spiel, um das Update zu installieren.~No se pudo reiniciar (%s). Sal del juego para instalar la actualizaciуn.~Impossibile riavviare (%s). Esci dal gioco per installare l'aggiornamento.~Не удалось перезапустить (%s). Выйдите из игры, чтобы установить обновление.~Nгo foi possнvel reiniciar (%s). Saia do jogo para instalar a atualizaзгo.
@@ -865,6 +888,10 @@ openshim_ui:bundle_failed~Troubleshooting bundle failed: %s~Йchec du lot de dйpa
 openshim_ui:bundle_done~Saved %s - send this file with your report.~%s enregistrй - envoyez ce fichier avec votre rapport.~%s gespeichert - senden Sie diese Datei mit Ihrem Bericht.~Guardado %s - envнa este archivo con tu informe.~Salvato %s - invia questo file con la tua segnalazione.~Сохранено: %s - отправьте этот файл с вашим отчетом.~%s salvo - envie este arquivo com seu relatуrio.
 openshim_ui:bundle_busy~The troubleshooting bundle is still being built.~Le lot de dйpannage est encore en cours de crйation.~Das Fehlerbericht-Paket wird noch erstellt.~El paquete de diagnуstico aъn se estб creando.~Il pacchetto di risoluzione problemi и ancora in creazione.~Пакет диагностики еще собирается.~O pacote de diagnуstico ainda estб sendo criado.
 openshim_ui:bundle_started~Building the troubleshooting bundle; you can keep playing.~Crйation du lot de dйpannage ; vous pouvez continuer а jouer.~Fehlerbericht-Paket wird erstellt; Sie kцnnen weiterspielen.~Creando el paquete de diagnуstico; puedes seguir jugando.~Creazione del pacchetto di risoluzione problemi; puoi continuare a giocare.~Собирается пакет диагностики; можно продолжать играть.~Criando o pacote de diagnуstico; vocк pode continuar jogando.
+openshim_ui:quality_preset_already~%s is already active; nothing to change.~~~~~~
+openshim_ui:quality_preset_confirm~%s: click again to apply.~~~~~~
+openshim_ui:quality_preset_change_count~  Settings that change: %s.~~~~~~
+openshim_ui:quality_preset_restart_count~  Need a restart: %s.~~~~~~
 openshim_ui:reset_stock_confirm~%s: click again to set every OpenShim feature to stock. Bug fixes stay on.~%s : cliquez а nouveau pour remettre toutes les fonctions OpenShim а l'origine. Les corrections de bugs restent activйes.~%s: Erneut klicken, um jede OpenShim-Funktion auf Standard zu setzen. Fehlerbehebungen bleiben an.~%s: haz clic de nuevo para devolver todas las funciones de OpenShim al original. Los arreglos de errores siguen activos.~%s: clicca di nuovo per riportare ogni funzione OpenShim all'originale. Le correzioni di bug restano attive.~%s: нажмите еще раз, чтобы вернуть все функции OpenShim к штатным. Исправления ошибок остаются.~%s: clique de novo para voltar todos os recursos do OpenShim ao original. As correзхes de bugs continuam ligadas.
 openshim_ui:action_confirm~%s: click again to confirm. This cannot be undone.~%s : cliquez а nouveau pour confirmer. Action irrйversible.~%s: Erneut klicken zum Bestдtigen. Dies kann nicht rьckgдngig gemacht werden.~%s: haz clic de nuevo para confirmar. No se puede deshacer.~%s: clicca di nuovo per confermare. Non si puт annullare.~%s: нажмите еще раз для подтверждения. Это нельзя отменить.~%s: clique de novo para confirmar. Isto nгo pode ser desfeito.
 openshim_ui:career_cleared~Career statistics cleared. The previous record was kept as career_stats.cfg.openshim.bak~Statistiques de carriиre effacйes. L'ancien enregistrement a йtй conservй sous career_stats.cfg.openshim.bak~Karrierestatistik gelцscht. Der vorherige Stand wurde als career_stats.cfg.openshim.bak behalten.~Estadнsticas borradas. El registro anterior se conservу como career_stats.cfg.openshim.bak~Statistiche di carriera cancellate. Il record precedente и stato conservato come career_stats.cfg.openshim.bak~Статистика карьеры очищена. Прежняя запись сохранена как career_stats.cfg.openshim.bak~Estatнsticas de carreira apagadas. O registro anterior foi guardado como career_stats.cfg.openshim.bak

@@ -310,6 +310,7 @@ openshim_add_test(terrain_mesh_name_tests STD 17 SOURCES terrain_mesh_name_tests
 openshim_add_test(options_ui_l10n_tests STD 17 SOURCES options_ui_l10n_tests.cpp ../src/patches/options_ui_l10n.cpp)
 target_compile_definitions(options_ui_l10n_tests PRIVATE
     OPENSHIM_L10N_TABLE="${CMAKE_CURRENT_SOURCE_DIR}/../resources/localization/openshim_localization.csv")
+openshim_add_test(options_quality_preset_tests STD 17 SOURCES options_quality_preset_tests.cpp)
 
 if(WIN32)
     openshim_add_test(terrain_paint_gpu_tests STD 17 SOURCES terrain_paint_gpu_tests.cpp)

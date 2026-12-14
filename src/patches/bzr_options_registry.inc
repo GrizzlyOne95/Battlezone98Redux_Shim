@@ -41,6 +41,11 @@ static const char* const kShimSettingsActionValues[] = { "Reset", "Confirm?" };
 static const char* const kShimSettingsBuildValues[] = { "Build", "Building..." };
 // Non-destructive action that leaves the screen: index 1 is never shown.
 static const char* const kShimSettingsRunValues[] = { "Run", "Starting..." };
+// Quality presets (bzr_options_quality_presets.inc, #1478). The Video row shows
+// which preset the owned rows match; each preset row is a two-click action
+// whose cell reads Active while the rows match it.
+static const char* const kShimSettingsQualityStateValues[] = { "Low", "Medium", "High", "Ultra", "Custom" };
+static const char* const kShimSettingsQualityApplyValues[] = { "Apply", "Confirm?", "Active" };
 static const char* const kShimSettingsOnOffLabels[] = { "On", "Off" };
 // For keys that DISABLE a feature when 1: On writes 0.
 static const char* const kShimSettingsInvertedOnOffValues[] = { "0", "1" };
@@ -1507,6 +1512,35 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Play the Battlezone benchmark: an AI battle with set camera shots, about three and a half minutes. "
       "Uses Campaign Reimagined's dressed Achilles map when installed, otherwise the stock one. "
       "The average frame rate shows on the Mission Completed screen." },
+    // Action rows: one-click graphics quality presets (#1478). Same null
+    // section/key contract. The Video row only reports the state and opens
+    // the preset page; a preset row writes the bzr_options_quality_presets.inc
+    // table in one save after a confirming click.
+    { "Quality Preset", nullptr, nullptr, nullptr, 0,
+      kShimSettingsQualityStateValues, kShimSettingsQualityStateValues, 5, 4,
+      ShimSettingApplyGroup::QualityPresetState,
+      "Which graphics quality preset the costly rows match: Low, Medium, High or Ultra, or Custom "
+      "when they match none. Click to open the presets. Nothing changes until you confirm one there." },
+    { "Low Preset", nullptr, nullptr, nullptr, 0,
+      kShimSettingsQualityApplyValues, kShimSettingsQualityApplyValues, 3, 0,
+      ShimSettingApplyGroup::QualityPresetApply,
+      "Fastest. Turns off anti-aliasing, HD terrain, hull scorch and the screen effects, keeps stock "
+      "destruction and turns on every draw-saving switch. Takes two clicks; most rows need a restart." },
+    { "Medium Preset", nullptr, nullptr, nullptr, 0,
+      kShimSettingsQualityApplyValues, kShimSettingsQualityApplyValues, 3, 0,
+      ShimSettingApplyGroup::QualityPresetApply,
+      "Balanced. Anti-aliasing, HD terrain, local lights and hull scorch on, screen effects off, and "
+      "most draw-saving switches stay on. Takes two clicks; most rows need a restart." },
+    { "High Preset", nullptr, nullptr, nullptr, 0,
+      kShimSettingsQualityApplyValues, kShimSettingsQualityApplyValues, 3, 0,
+      ShimSettingApplyGroup::QualityPresetApply,
+      "Sharper picture at a higher cost. Adds ambient occlusion, refraction, ice depth, terrain cavity "
+      "shading and shell casings, and turns most draw-saving switches off. Takes two clicks; most rows need a restart." },
+    { "Ultra Preset", nullptr, nullptr, nullptr, 0,
+      kShimSettingsQualityApplyValues, kShimSettingsQualityApplyValues, 3, 0,
+      ShimSettingApplyGroup::QualityPresetApply,
+      "Everything on. Adds HDR and bloom, the cinematic look, terrain self-shadow and per-part "
+      "destruction, with no scrap shadow limit. Takes two clicks; most rows need a restart." },
     { "Crash Dumps", "Diagnostics", "CrashMinidumps", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
