@@ -1145,6 +1145,37 @@ namespace BZROpenShim
             }
         }
 
+        // The eyepoint/aim tail of FinishSimulate, guarded like
+        // ComputeTrackedForces above: the Integrate collision pass that
+        // just ran can clear the controls/obj76 pointers, and dereferencing
+        // either used to fault (#1411). A null pointer or a fault skips the
+        // tail; CraftSimulate still runs.
+        void UpdateEyepointAndAim(uint8_t* self, float dt)
+        {
+            __try
+            {
+                uint8_t* ctrl = *reinterpret_cast<uint8_t**>(self + kObjControls);
+                const uint8_t* obj76 = *reinterpret_cast<uint8_t**>(self + kObjObj76);
+                if (!ctrl || !obj76)
+                    return;
+                if (*reinterpret_cast<const uint32_t*>(ctrl + kCtrlEyepoint) != 0)
+                    g_UpdateEyepoint(self, dt);
+
+                *reinterpret_cast<float*>(self + kObjAimPitch) = *reinterpret_cast<const float*>(ctrl + kCtrlPitch) * 0.5f;
+                if (((*reinterpret_cast<const uint32_t*>(obj76 + kObj76Flags) & kObj76FlagAimGate) != 0 &&
+                     g_AimGlobalGate() != 0) ||
+                    (g_AimModeGate(self + kObjInterface) != 0 &&
+                     (*reinterpret_cast<const uint32_t*>(ctrl + kCtrlFlags) & kCtrlFlagAimGate) != 0))
+                {
+                    *reinterpret_cast<float*>(self + kObjAimPitch) -=
+                        *reinterpret_cast<const float*>(obj76 + kObj76Front + 4);
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
         // The stock HoverCraft::Simulate tail, from 0x004EE68B: finish the
         // half-step integration, update the eyepoint and aim pitch, then
         // run Craft::Simulate.
@@ -1173,20 +1204,7 @@ namespace BZROpenShim
                 *reinterpret_cast<float*>(self + kObjSpeed) = TP::Length(veloc);
             }
 
-            uint8_t* ctrl = *reinterpret_cast<uint8_t**>(self + kObjControls);
-            const uint8_t* obj76 = *reinterpret_cast<uint8_t**>(self + kObjObj76);
-            if (*reinterpret_cast<const uint32_t*>(ctrl + kCtrlEyepoint) != 0)
-                g_UpdateEyepoint(self, dt);
-
-            *reinterpret_cast<float*>(self + kObjAimPitch) = *reinterpret_cast<const float*>(ctrl + kCtrlPitch) * 0.5f;
-            if (((*reinterpret_cast<const uint32_t*>(obj76 + kObj76Flags) & kObj76FlagAimGate) != 0 &&
-                 g_AimGlobalGate() != 0) ||
-                (g_AimModeGate(self + kObjInterface) != 0 &&
-                 (*reinterpret_cast<const uint32_t*>(ctrl + kCtrlFlags) & kCtrlFlagAimGate) != 0))
-            {
-                *reinterpret_cast<float*>(self + kObjAimPitch) -=
-                    *reinterpret_cast<const float*>(obj76 + kObj76Front + 4);
-            }
+            UpdateEyepointAndAim(self, dt);
 
             g_CraftSimulate(self, dt);
         }
