@@ -227,7 +227,8 @@ bool ParseAssetManifestContent(const std::string& text,
     out.manifestDetected = true;
     out.packDetected = true;
 
-    bool haveSection = false;
+    bool haveSection = false; // saw [OpenShimAssets] at all (missing-section check)
+    bool inSection = false; // currently inside [OpenShimAssets]; keys elsewhere must not overwrite (#1449)
     bool haveFormat = false;
     bool haveCompat = false;
     bool haveVersionAlias = false;
@@ -253,11 +254,12 @@ bool ParseAssetManifestContent(const std::string& text,
         if (trimmed.front() == '[' && trimmed.back() == ']')
         {
             std::string sec = TrimAssetString(trimmed.substr(1, trimmed.size() - 2));
-            if (AssetStringEqualsNoCase(sec, "OpenShimAssets"))
+            inSection = AssetStringEqualsNoCase(sec, "OpenShimAssets");
+            if (inSection)
                 haveSection = true;
             continue;
         }
-        if (!haveSection)
+        if (!inSection)
             continue;
         std::string key, value;
         if (!ParseAssetManifestKeyValue(line, key, value))

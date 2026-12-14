@@ -533,15 +533,33 @@ namespace BZROpenShim
             return 0;
         }
 
+        // Cached at install: LobbyShowTeams=0 hides only the team numbers,
+        // not the row hook itself (PollNetInfoGameLine and the OpenShim mark
+        // ride on it) (#1443).
+        static bool g_LobbyShowTeamsEnabled = true;
+
         static void __cdecl LobbyRowWriteTeamPrefix(void* os, const void* user)
         {
             PollNetInfoGameLine();
             char prefix[8];
-            FormatLobbyTeamPrefix(ReadLobbyUserTeam(user), prefix, sizeof(prefix));
-            // OpenShim mark in the padding, after the widest team ("12").
             const char mark = LobbyOpenShimRowMark(user);
-            if (mark != ' ' && std::strlen(prefix) > 3)
+            if (g_LobbyShowTeamsEnabled)
+            {
+                FormatLobbyTeamPrefix(ReadLobbyUserTeam(user), prefix, sizeof(prefix));
+                // OpenShim mark in the padding, after the widest team ("12").
+                if (mark != ' ' && std::strlen(prefix) > 3)
+                    prefix[3] = mark;
+            }
+            else
+            {
+                // Teams hidden: a four-char field (three spaces + mark/space)
+                // so the marker still shows and every name starts aligned.
+                prefix[0] = ' ';
+                prefix[1] = ' ';
+                prefix[2] = ' ';
                 prefix[3] = mark;
+                prefix[4] = '\0';
+            }
             reinterpret_cast<FnOstreamWriteCStr>(static_cast<uintptr_t>(g_LobbyOstreamWriteCStr))(os, prefix);
         }
 
@@ -573,11 +591,9 @@ namespace BZROpenShim
         {
             if (g_LobbyShowTeamsDone)
                 return;
-            if (!ShouldEnableLobbyShowTeams())
-            {
-                g_LobbyShowTeamsDone = true;
-                return;
-            }
+            // Install the row hook either way (poll + markers); only the
+            // team numbers and the header retitle are gated (#1443).
+            g_LobbyShowTeamsEnabled = ShouldEnableLobbyShowTeams();
             // EngineAddress never waits and logs a miss once; a miss leaves
             // the stock list and is asked again on the next deferred retry
             // (SteamStub may not have settled the page yet).
@@ -598,7 +614,7 @@ namespace BZROpenShim
                     rowCall, rowWrite);
                 return;
             }
-            const bool header =
+            const bool header = g_LobbyShowTeamsEnabled &&
                 RedirectCallTarget(headerCall, localize, reinterpret_cast<uintptr_t>(&LobbyPlayerHeaderLocalize));
             Log(L"[LOBBY] Installed Player Status team column (row 0x%08X, header 0x%08X %hs)\n",
                 rowCall, headerCall, header ? "retitled" : "unchanged");

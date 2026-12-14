@@ -1262,19 +1262,23 @@ namespace BZROpenShim
                 SurfaceRecord* const foundSurface = FindSurfaceLocked(widget->surface);
                 if (foundSurface)
                     surface = *foundSurface;
-                widget->requestedVisible = visible != 0;
                 native = widget->native;
-                effective = NativeUiValidation::EffectiveVisibility(
-                    surface.live, surface.visible, widget->requestedVisible) ? 1u : 0u;
             }
-            ReleaseSRWLockExclusive(&g_NativeUiLock);
-
-            if (!native || !surface.live ||
+            // Validate BEFORE mutating requestedVisible: a rejected call must
+            // leave widget state untouched (ApiSetSurfaceVisible does the
+            // same), or a later surface-visible pass applies a visibility
+            // that was never successfully requested (#1450).
+            if (!widget || !native || !surface.live ||
                 surface.ownerThreadId != GetCurrentThreadId() ||
                 !IsSurfaceHostStillLive(surface))
             {
+                ReleaseSRWLockExclusive(&g_NativeUiLock);
                 return 0;
             }
+            widget->requestedVisible = visible != 0;
+            effective = NativeUiValidation::EffectiveVisibility(
+                surface.live, surface.visible, widget->requestedVisible) ? 1u : 0u;
+            ReleaseSRWLockExclusive(&g_NativeUiLock);
 
             g_BzrFn_UiSetActive(native, effective);
             return 1;

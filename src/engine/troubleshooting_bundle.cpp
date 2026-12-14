@@ -712,8 +712,11 @@ namespace BZROpenShim
                     }
                 }
 
-                // Unbracketed IPv6 containing "::" (with >= 2 colons total and at least one hex digit)
-                if ((IsHexAscii(input[i]) || input[i] == ':') && (i == 0 || (!IsHexAscii(input[i - 1]) && input[i - 1] != ':')))
+                // Unbracketed IPv6 containing "::" (with >= 2 colons total and at least one hex digit).
+                // Token boundaries on both sides: without them a C++ ::-qualified
+                // identifier next to a hex letter (e.g. GameObject::Arena) is
+                // mangled into the redaction (#1441).
+                if ((IsHexAscii(input[i]) || input[i] == ':') && (i == 0 || (!IsWordChar(input[i - 1]) && input[i - 1] != ':')))
                 {
                     size_t end = i;
                     int colons = 0;
@@ -733,7 +736,8 @@ namespace BZROpenShim
                         }
                         ++end;
                     }
-                    if (hasDoubleColon && hasHex && colons >= 2 && end - i >= 3)
+                    if (hasDoubleColon && hasHex && colons >= 2 && end - i >= 3 &&
+                        (end >= input.size() || !IsWordChar(input[end])))
                     {
                         out.append("[REDACTED_IPV6]");
                         i = end;
