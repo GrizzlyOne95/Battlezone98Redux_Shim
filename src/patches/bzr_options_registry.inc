@@ -553,13 +553,14 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsExplosionFlashValues, kShimSettingsExplosionFlashValues, 3, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
       "Stock: taking damage tints the whole screen red or orange. Soft makes the tint fainter. Off removes it." },
-    // Changes only the drawn view, but quake weapons disturb aim on purpose, so
+    // Changes only the drawn view, but shake weapons disturb aim on purpose, so
     // the feature gates itself to single player (#1477).
     { "Camera Shake", "Display", "CameraShake", nullptr, 0,
       kShimSettingsCameraShakeValues, kShimSettingsCameraShakeValues, 3, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
-      "Steadies the view while an earthquake or quake weapon shakes your craft: Reduced halves the shake, "
-      "Off removes most of it. Only the picture changes; the craft still shakes. Single player only. Applies live." },
+      "Reduced halves the screen shake from a hard collision, Off removes it. A Day Wrecker or Thumper ground "
+      "wave, a big explosion nearby and an earthquake rock the craft itself: Reduced steadies the view halfway, "
+      "Off as much as it can. Only the picture changes. Single player only. Applies live." },
     { "Attack Alert", "Display", "UnderAttackAlert", nullptr, 0,
       kShimSettingsUnderAttackValues, kShimSettingsUnderAttackValues, 3, 0,
       ShimSettingApplyGroup::UnderAttackAlert,

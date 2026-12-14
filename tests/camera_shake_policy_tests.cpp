@@ -6,6 +6,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <initializer_list>
 #include <limits>
 
 using namespace BZROpenShim::CameraShakePolicy;
@@ -270,15 +272,21 @@ namespace
         for (int frame = 0; frame < 60; ++frame)
             Step(state, kModeOff, true, true, dt, BasisOf(start), out);
 
-        // A 20 degree step (under the snap) is followed, but never further
-        // behind than the limit.
+        // A 20 degree step (under the snap) is still softened, but never
+        // further behind than the limit.
         const Quat stepped = Rotation(0, 20.0 / kDegrees, 0);
         Check(Step(state, kModeOff, true, true, dt, BasisOf(stepped), out), "a 20 degree step is still steadied");
         Quat drawn;
         Check(BasisToQuat(out, drawn), "the stepped frame converts");
         const double behind = AngleBetween(stepped, drawn);
-        Check(behind <= kMaxCorrectionRadians + 1e-6 && behind > kMaxCorrectionRadians * 0.9,
-              "the drawn view is pulled to the correction limit");
+        Check(behind <= kMaxCorrectionRadians + 1e-6 && behind > kMaxCorrectionRadians * 0.5,
+              "the drawn view is held back, but inside the correction limit");
+        Check(SoftLimitedAngle(0.02) == 0.02 && SoftLimitedAngle(0.5 * kMaxCorrectionRadians) == 0.5 * kMaxCorrectionRadians,
+              "the limit leaves small corrections alone");
+        Check(SoftLimitedAngle(3.0) <= kMaxCorrectionRadians && SoftLimitedAngle(3.0) > 0.99 * kMaxCorrectionRadians,
+              "and never passes the limit");
+        Check(SoftLimitedAngle(0.12) < SoftLimitedAngle(0.14) && SoftLimitedAngle(0.14) < 0.14,
+              "and keeps rising towards it, so a shake at the limit is still damped");
 
         // A cut (more than the snap in one frame) reseeds: that frame is stock.
         const Quat cut = Rotation(0, 80.0 / kDegrees, 0);
@@ -301,10 +309,13 @@ namespace
         State state;
         // First quake frame only seeds; the blend then grows from nothing.
         Check(!Step(state, kModeOff, true, true, dt, BasisOf(Rattle(0, amplitude)), out), "the first quake frame is stock");
+        const Quat first = Rattle(0, amplitude);
         const Quat second = Rattle(dt, amplitude);
         Check(Step(state, kModeOff, true, true, dt, BasisOf(second), out), "the second quake frame is steadied");
         Quat drawn;
-        Check(BasisToQuat(out, drawn) && AngleBetween(second, drawn) < 0.25 / kDegrees, "the steadying fades in");
+        Check(BasisToQuat(out, drawn) &&
+                  AngleBetween(first, drawn) + AngleBetween(drawn, second) < AngleBetween(first, second) + 1e-4,
+              "the steadying starts from the real view: the first steadied frame lies between the two real ones");
 
         int frame = 2;
         for (; frame < 180; ++frame)
@@ -336,6 +347,137 @@ namespace
         Check(lastCorrection < 0.25 / kDegrees, "the last steadied frame is almost the stock view (no pop)");
         Check(!state.tracking && state.gate == 0.0, "nothing is kept once it has faded out");
     }
+
+    // The reviewer's cases: turns too slow for the rate term, the start of a
+    // turn, and a rattle larger than the tuning one.
+    void TestSlowTurnsAndOnset()
+    {
+        const double amplitude = 3.0 / kDegrees;
+        for (double turnRate : { 0.05, 0.1, 0.2, 0.3 })
+        {
+            const RunResult off = Run(kModeOff, 60, 14, turnRate, amplitude);
+            std::printf("slow turn %.2f rad/s: mean lag %.2f deg, worst correction %.2f deg\n", turnRate,
+                        off.meanYawLag * kDegrees, off.worstCorrection * kDegrees);
+            Check(off.meanYawLag * kDegrees < 4.0, "a slow deliberate turn is followed within 4 degrees on average");
+            Check(off.worstCorrection * kDegrees < 7.0, "and never far behind");
+        }
+
+        // Still for three seconds of shake, then a turn starts at once.
+        for (double turnRate : { 0.3, 1.0, 2.0 })
+        {
+            State state;
+            Basis out;
+            const double dt = 1.0 / 60;
+            double worst = 0;
+            for (int frame = 0; frame < 360; ++frame)
+            {
+                const double t = frame * dt;
+                const Quat intended = Rotation(0, t > 3.0 ? turnRate * (t - 3.0) : 0.0, 0);
+                const Quat raw = Normalized(Multiply(intended, Rattle(t, amplitude)));
+                Quat drawn = raw;
+                if (Step(state, kModeOff, true, true, dt, BasisOf(raw), out))
+                    BasisToQuat(out, drawn);
+                if (t > 3.0)
+                {
+                    double behind[3];
+                    ToRotationVector(Multiply(Conjugate(drawn), intended), behind);
+                    if (behind[1] > worst)
+                        worst = behind[1];
+                }
+            }
+            std::printf("turn starting at %.1f rad/s: worst lag %.2f deg\n", turnRate, worst * kDegrees);
+            Check(worst * kDegrees < 7.5, "the start of a turn is never more than 7.5 degrees behind");
+        }
+
+        const RunResult big = Run(kModeOff, 60, 12, 0.0, 6.0 / kDegrees);
+        std::printf("6 degree rattle: raw %.1f deg/s, Off %.1f deg/s\n", big.rawRate * kDegrees, big.drawnRate * kDegrees);
+        Check(big.drawnRate < 0.35 * big.rawRate, "a rattle twice the tuning size is still cut by about two thirds");
+    }
+
+    // One kick that rings down, with the last report at its start.
+    void TestSteadiesAJolt()
+    {
+        const double dt = 1.0 / 60;
+        State state;
+        Basis out;
+        double rawPeakRate = 0, drawnPeakRate = 0;
+        Quat lastRaw = { 1, 0, 0, 0 }, lastDrawn = { 1, 0, 0, 0 };
+        int steadied = 0;
+        for (int frame = 0; frame < 150; ++frame)
+        {
+            const double t = frame * dt;
+            const double ring = 8.0 / kDegrees * std::exp(-t / 0.2) * std::sin(2 * kPi * 3.0 * t);
+            const Quat raw = Rotation(ring, 0.3 * ring, 0.5 * ring);
+            Quat drawn = raw;
+            // Held for one report's hold, as the hooks report it.
+            if (Step(state, kModeOff, true, t < kPushHoldMs / 1000.0, dt, BasisOf(raw), out))
+            {
+                ++steadied;
+                BasisToQuat(out, drawn);
+            }
+            if (frame > 0)
+            {
+                const double rawRate = AngleBetween(lastRaw, raw) / dt;
+                const double drawnRate = AngleBetween(lastDrawn, drawn) / dt;
+                if (rawRate > rawPeakRate)
+                    rawPeakRate = rawRate;
+                if (drawnRate > drawnPeakRate)
+                    drawnPeakRate = drawnRate;
+            }
+            lastRaw = raw;
+            lastDrawn = drawn;
+        }
+        std::printf("jolt: raw peak %.0f deg/s, Off peak %.0f deg/s, %d frames steadied\n", rawPeakRate * kDegrees,
+                    drawnPeakRate * kDegrees, steadied);
+        Check(drawnPeakRate < 0.5 * rawPeakRate, "a kick reaches the picture at under half its speed");
+        Check(steadied > 60 && steadied < 100, "and the steadying ends about a second after the hold");
+        Check(!state.tracking, "leaving nothing behind");
+    }
+
+    void TestImpactShakeScale()
+    {
+        Check(ImpactShakeScale(kModeStock) == 1.0f, "Stock leaves the collision screen shake whole");
+        Check(ImpactShakeScale(kModeReduced) == 0.5f, "Reduced halves it");
+        Check(ImpactShakeScale(kModeOff) == 0.0f, "Off removes it");
+        Check(ImpactShakeScale(7) == 1.0f, "an unknown mode leaves it whole");
+    }
+
+    void TestShakeHold()
+    {
+        ShakeHold hold;
+        Check(!ShakeHeld(hold, 1000), "nothing is held before a shake is reported");
+        MarkShake(hold, 1000, 300);
+        Check(ShakeHeld(hold, 1000) && ShakeHeld(hold, 1299), "a report holds for its time");
+        Check(!ShakeHeld(hold, 1300) && !hold.armed, "and runs out");
+        MarkShake(hold, 2000, 500);
+        MarkShake(hold, 2100, 300);
+        Check(ShakeHeld(hold, 2450) && !ShakeHeld(hold, 2500), "a shorter later report never shortens a longer one");
+        MarkShake(hold, 3000, 300);
+        MarkShake(hold, 3200, 300);
+        Check(ShakeHeld(hold, 3499) && !ShakeHeld(hold, 3500), "a later report extends the hold");
+        // The millisecond counter wraps.
+        MarkShake(hold, 0xFFFFFF00u, 500);
+        Check(ShakeHeld(hold, 0xFFFFFFF0u) && ShakeHeld(hold, 0x00000010u), "a hold carries across the tick wrap");
+        Check(!ShakeHeld(hold, 0x00000200u), "and ends after it");
+        Check(!ShakeHeld(hold, 0x90000000u), "a run-out hold stays run out however far the counter moves on");
+    }
+
+    // The camera record stores the inverse; for a rotation that is the
+    // transpose. Model Matrix_Inverse on a known basis and read it back.
+    void TestBasisFromInverse()
+    {
+        const Basis basis = BasisOf(Rotation(0.3, -1.1, 0.2));
+        const float* rows[3] = { basis.right, basis.up, basis.front };
+        float inverse[9];
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                inverse[row * 3 + column] = rows[column][row];
+        Basis back;
+        BasisFromInverse(inverse, back);
+        Check(std::memcmp(&back, &basis, sizeof(basis)) == 0, "the basis is read back from the stored inverse");
+        // Not symmetric, so a missing transpose would show.
+        Check(std::fabs(inverse[1] - inverse[3]) > 0.1, "the model rotation is not its own transpose");
+    }
 }
 
 int main()
@@ -347,6 +489,11 @@ int main()
     TestFollowsTurns();
     TestLimitsAndReseeds();
     TestRamps();
+    TestSlowTurnsAndOnset();
+    TestSteadiesAJolt();
+    TestShakeHold();
+    TestImpactShakeScale();
+    TestBasisFromInverse();
     std::puts(OpenShimTest::FailureCount() == 0 ? "camera shake policy tests passed" : "camera shake policy tests FAILED");
     return OpenShimTest::ExitCode();
 }

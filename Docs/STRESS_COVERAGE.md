@@ -80,7 +80,7 @@ Key = first cell of the row up to its first ` (`.
 | Failed-mesh retry limit | smoke:mission |
 | Loading picture fallback | smoke:mission |
 | Satellite terrain style | none:default off, and the plan never enters satellite view |
-| Camera shake setting | none:default Stock installs nothing, and the plan has no earthquake |
+| Camera shake setting | none:default Stock installs nothing, and the plan has no check of the drawn view |
 
 ## patches.json patches
 

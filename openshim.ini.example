@@ -2286,23 +2286,39 @@ ExplosionFlash = Stock
 ; Scripted colour fades (Lua ColorFade) and other event flashes are unchanged.
 DamageFlash = Stock
 
-; View shake while an earthquake or a quake weapon rocks the player's craft.
+; View shake: the screen shake from a hard collision, and the view rocking
+; when the player's craft is shaken.
 ; Accepted: Stock | Reduced | Off (0 | 1 | 2). Default: Stock.
 ;   Stock   = untouched; nothing is hooked
-;   Reduced = the drawn view turns half as far with each jolt
-;   Off     = the drawn view follows a smoothed copy of the craft's heading,
-;             which removes most of the rattle
-; Redux has no separate camera shake: a quake pushes every craft around, and
-; the cockpit and chase cameras ride the craft. This setting leaves that
-; alone and only changes the direction the frame is drawn from, then puts the
-; camera back before the simulation, AI, mission scripts or audio read it.
-; So the craft, its weapons and the cockpit model still shake; the world
-; outside holds steadier, and the view centre can sit up to 10 degrees from where
-; the guns really point while a quake lasts. Only earthquakes are covered:
-; explosion knocks, collisions and walking bob are unchanged.
-; Single player only (quake weapons disturb aim on purpose), and only in the
-; cockpit and chase views. Exposed on the OpenShim Settings page as
-; "Camera Shake"; applies live.
+;   Reduced = half the collision screen shake; the rest steadied halfway
+;   Off     = no collision screen shake; for the rest the drawn view follows
+;             a smoothed copy of the craft's heading, which takes out as much
+;             of the rattle as it can
+; The game shakes the view in two different ways, and both are covered:
+;   1. The collision screen shake. When your craft hits a rock, a building,
+;      another craft or the ground hard enough, the game rattles the camera
+;      for a moment as it draws. That is a drawn effect with a strength of
+;      its own, so it is scaled exactly: half with Reduced, none with Off.
+;      The craft's real bounce off the obstacle is not changed.
+;   2. Shakes that rock the craft itself, which the cockpit and chase
+;      cameras ride:
+;      - a ground wave: the Thumper's, and the ring of them a Day Wrecker
+;        sends out
+;      - the ground-shake blast the game adds when something big blows up
+;        nearby (any explosion ODF with omegaShake)
+;      - an earthquake (mission script)
+;      These are simulation, so the setting leaves the craft alone and only
+;      changes the direction the frame is drawn from, then puts the camera
+;      back before the simulation, AI, mission scripts or audio read it. The
+;      craft, its weapons and the cockpit model still shake; the world
+;      outside holds steadier, and the view centre can sit up to 10 degrees
+;      from where the guns really point while a wave or a quake lasts. Only
+;      the direction is steadied, not the position. Cockpit and chase views
+;      only.
+; Not covered: the push from explosions without omegaShake, weapon recoil
+; and walking bob.
+; Single player only (shake weapons disturb aim on purpose). Exposed on the
+; OpenShim Settings page as "Camera Shake"; applies live.
 CameraShake = Stock
 
 ; Unit command/selection voice feedback.
