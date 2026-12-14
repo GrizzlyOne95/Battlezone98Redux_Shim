@@ -202,6 +202,8 @@ namespace BZROpenShim
                             // next user action occurs
         RestartRequired,    // no live path; takes effect next launch
         SteamLauncher,      // SyncSteamLauncherProxy writes or removes Launcher\d3d9.dll
+        MenuAccessibility,  // Menu Text Size / Menu Narration: the Options screens
+                            // re-read both keys themselves (bzr_options_accessibility.inc)
         // Action rows. These have no ini key: clicking runs something instead
         // of cycling a value, and the row's two "values" are the unarmed and
         // armed states of a confirmation, not settings. See

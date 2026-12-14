@@ -47,6 +47,10 @@ static const char* const kShimSettingsRunValues[] = { "Run", "Starting..." };
 static const char* const kShimSettingsQualityStateValues[] = { "Low", "Medium", "High", "Ultra", "Custom" };
 static const char* const kShimSettingsQualityApplyValues[] = { "Apply", "Confirm?", "Active" };
 static const char* const kShimSettingsOnOffLabels[] = { "On", "Off" };
+// [Display] MenuTextSize. The scale behind each value lives in
+// include/ui_text_size_policy.h.
+static const char* const kShimMenuTextSizeValues[] = { "Normal", "Large", "ExtraLarge" };
+static const char* const kShimMenuTextSizeLabels[] = { "Normal", "Large", "Extra Large" };
 // For keys that DISABLE a feature when 1: On writes 0.
 static const char* const kShimSettingsInvertedOnOffValues[] = { "0", "1" };
 static const char* const kShimSettingsLegacyTankAiValues[] = { "0", "1", "2" };
@@ -363,6 +367,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Weapon Range HUD", "Display", "ReticleWeaponRange", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Show the active direct-fire weapon range in meters near the reticle (omits mortars and mines). Visual only." },
+    { "Menu Text Size", "Display", "MenuTextSize", nullptr, 0,
+      kShimMenuTextSizeValues, kShimMenuTextSizeLabels, 3, 0, ShimSettingApplyGroup::MenuAccessibility,
+      "Enlarges the text on the OpenShim Options screens: row names, values and this box. Text that "
+      "cannot fit its place stays at the largest size that does. Mission text follows the game's own "
+      "HUD scale, not this row. Applies live; this box follows when the page is reopened. GOG 2.2.301." },
     { "Hit Markers", "Display", "HitMarkers", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::HudFeedback,
       "Ticks pop out when your weapon actually lowers health, larger when one shot hits several targets. "
@@ -1345,6 +1354,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Keep music refills level with playback so missed buffer updates cannot replay stale audio (the skip like a scratched CD). Restart required." },
+    { "Menu Narration", "General", "MenuNarration", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1, ShimSettingApplyGroup::MenuAccessibility,
+      "Reads the OpenShim Options screens aloud with the Windows voice: the page name, the row under "
+      "the pointer or controller focus with its value and description, and each change. Silent where "
+      "no Windows speech voice is installed. Applies live." },
     { "Builder Cleanup", "Fixes", "ConstructorRemoteBuild", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
@@ -1690,6 +1704,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
+    { "MenuTextSize", "Normal" }, { "MenuNarration", "0" },
     { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 

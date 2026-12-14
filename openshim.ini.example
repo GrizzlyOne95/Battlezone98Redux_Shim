@@ -75,6 +75,15 @@
 ; Legacy env aliases: OPENSHIM_MAX_SOUND_CHANNELS, BZR_MAX_SOUND_CHANNELS
 SoundChannels = 256
 
+; Menu narration: reads the OpenShim Options hub and its category pages aloud
+; with the Windows speech voice (SAPI). It speaks the page name when a page
+; opens, the row under the pointer or controller focus with its value and
+; description, and the result of each change. Other screens are not read.
+; Stays silent where no Windows speech voice is installed, as on some
+; Wine/Proton setups; openshim.log then carries one line saying so.
+; Accepted: boolean. Default: OFF. Applies live from the Options page.
+MenuNarration = 0
+
 ; Full native input.map + gamekey.map binding screen.
 ; Accepted: boolean. Default: ON. Restart required after changing.
 ; Legacy INI alias: CustomBindingUi
@@ -2214,6 +2223,23 @@ FpsOverlay = 0
 ; INI also accepts #RRGGBB or 0xAARRGGBB (native packed ARGB).
 ScrapHudColor = Default
 PilotHudColor = Default
+
+; Text size on the OpenShim Options hub and its category pages.
+; Canonical values:
+;   Normal     = stock size
+;   Large      = 1.15x
+;   ExtraLarge = 1.30x
+; Text is case-insensitive; spaces, '_' and '-' are ignored; anything else
+; reads as Normal. A row name or value that would not fit its place is drawn
+; at the largest size that does, and a long description steps down a size
+; rather than being cut. Mission text (messages, objectives, HUD) follows
+; the game's own HUD scale and is not changed by this key.
+; Default: Normal. Row names and values change at once from the Options
+; page; description boxes and the hub tiles follow when a page is next
+; opened. GOG 2.2.301 only; on other builds the key is ignored and text stays
+; at stock size.
+MenuTextSize = Normal
+
 ; HUD Colors: Default roles inherit HudColorPreset (Stock/Classic/HighContrast).
 ; Explicit role colors override the base palette; INI accepts #RRGGBB / 0xAARRGGBB.
 HudColorPreset = Stock

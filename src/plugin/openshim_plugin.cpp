@@ -61,6 +61,7 @@
 #include "fp_trap_log.h"
 #include "mode_stress_driver.h"
 #include "music_rate_match.h"
+#include "menu_narration.h"
 #include "music_refill_catchup.h"
 #include "music_restore_buffer_guard.h"
 #include "bzrnet_json_utf8_fix.h"
@@ -621,6 +622,9 @@ namespace BZROpenShim
         BZROpenShim::ShutdownModeStressDriver();
         BZROpenShim::ShutdownUiController();
         BZROpenShim::ShutdownFrameLimiter();
+        // Stops the speech worker and releases its voice; a no-op when
+        // Menu Narration never spoke.
+        BZROpenShim::MenuNarration::Shutdown();
         BZROpenShim::ShutdownThreadScheduling();
         BZROpenShim::ShutdownOpenShimAssetSync();
         BZROpenShim::ShutdownOpenShimUpdater();
