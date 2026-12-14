@@ -2286,6 +2286,25 @@ ExplosionFlash = Stock
 ; Scripted colour fades (Lua ColorFade) and other event flashes are unchanged.
 DamageFlash = Stock
 
+; View shake while an earthquake or a quake weapon rocks the player's craft.
+; Accepted: Stock | Reduced | Off (0 | 1 | 2). Default: Stock.
+;   Stock   = untouched; nothing is hooked
+;   Reduced = the drawn view turns half as far with each jolt
+;   Off     = the drawn view follows a smoothed copy of the craft's heading,
+;             which removes most of the rattle
+; Redux has no separate camera shake: a quake pushes every craft around, and
+; the cockpit and chase cameras ride the craft. This setting leaves that
+; alone and only changes the direction the frame is drawn from, then puts the
+; camera back before the simulation, AI, mission scripts or audio read it.
+; So the craft, its weapons and the cockpit model still shake; the world
+; outside holds steadier, and the view centre can sit up to 10 degrees from where
+; the guns really point while a quake lasts. Only earthquakes are covered:
+; explosion knocks, collisions and walking bob are unchanged.
+; Single player only (quake weapons disturb aim on purpose), and only in the
+; cockpit and chase views. Exposed on the OpenShim Settings page as
+; "Camera Shake"; applies live.
+CameraShake = Stock
+
 ; Unit command/selection voice feedback.
 ; Canonical values:
 ;   Normal  = normal stock feedback

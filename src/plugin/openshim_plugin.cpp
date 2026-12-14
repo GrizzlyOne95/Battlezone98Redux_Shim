@@ -69,6 +69,7 @@
 #include "precise_timestep.h"
 #include "armory_repair_pick.h"
 #include "satellite_terrain_style.h"
+#include "camera_shake.h"
 #include "remote_object_smoothing.h"
 #include "mouse_every_frame.h"
 #include "thread_scheduling.h"
@@ -483,6 +484,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Satellite terrain look ([Display] SatelliteTerrainStyle, default stock;
     // installs only when asked, fail closed).
     PATCH_STAGE(BZROpenShim::SatelliteTerrain::Initialize());
+    // Camera shake comfort setting ([Display] CameraShake, default Stock;
+    // installs only when asked, fail closed).
+    PATCH_STAGE(BZROpenShim::CameraShake::Initialize());
     PATCH_STAGE(BZROpenShim::InitializeRemoteObjectSmoothing());
 
     // Repairs a NaN/infinite object transform or motion at GameObject::Simulate.

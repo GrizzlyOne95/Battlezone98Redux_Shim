@@ -631,6 +631,7 @@ $stockValueChecks = @{
     "Display/UnderAttackAlert" = "Normal"
     "Display/ExplosionFlash" = "Stock"
     "Display/DamageFlash" = "Stock"
+    "Display/CameraShake" = "Stock"
     "Display/TargetPolicy" = "Default"
     "Display/ScrapPilotHud" = "Stock"
     "Display/UnitVoFeedback" = "Normal"

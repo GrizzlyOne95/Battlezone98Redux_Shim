@@ -94,6 +94,7 @@ static const char* const kShimSettingsAutoSaveIntervalValues[] = { "60", "120", 
 static const char* const kShimSettingsAutoSaveIntervalLabels[] = { "1 min", "2 min", "3 min", "5 min", "10 min" };
 static const char* const kShimSettingsUnderAttackValues[] = { "Normal", "Minimal", "None" };
 static const char* const kShimSettingsExplosionFlashValues[] = { "Stock", "Soft", "Off" };
+static const char* const kShimSettingsCameraShakeValues[] = { "Stock", "Reduced", "Off" };
 static const char* const kShimSettingsUnitVoValues[] = { "Normal", "Reduced", "None" };
 static const char* const kShimSettingsTargetPolicyValues[] = { "Default", "NeutralOnly", "ExplicitOnly" };
 static const char* const kShimSettingsTargetPolicyLabels[] = { "Stock", "Suppress Neutral", "Suppress All" };
@@ -552,6 +553,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsExplosionFlashValues, kShimSettingsExplosionFlashValues, 3, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
       "Stock: taking damage tints the whole screen red or orange. Soft makes the tint fainter. Off removes it." },
+    // Changes only the drawn view, but quake weapons disturb aim on purpose, so
+    // the feature gates itself to single player (#1477).
+    { "Camera Shake", "Display", "CameraShake", nullptr, 0,
+      kShimSettingsCameraShakeValues, kShimSettingsCameraShakeValues, 3, 0,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Steadies the view while an earthquake or quake weapon shakes your craft: Reduced halves the shake, "
+      "Off removes most of it. Only the picture changes; the craft still shakes. Single player only. Applies live." },
     { "Attack Alert", "Display", "UnderAttackAlert", nullptr, 0,
       kShimSettingsUnderAttackValues, kShimSettingsUnderAttackValues, 3, 0,
       ShimSettingApplyGroup::UnderAttackAlert,
@@ -1553,7 +1561,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
     { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.
-    { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" },
+    { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
