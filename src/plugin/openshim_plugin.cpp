@@ -51,6 +51,7 @@
 #include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
 #include "dx11_hdr_output.h"
+#include "dx11_volumetric_fog.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
 #include "ogre_animation_profiler.h"
@@ -231,6 +232,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // nothing at the default 1.0. Its scene listener arms later.
     PATCH_STAGE(BZROpenShim::InitializeDx11Brightness());
     PATCH_STAGE(BZROpenShim::InitializeDx11HdrPipeline());
+    PATCH_STAGE(BZROpenShim::InitializeDx11VolumetricFog());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
     // creation-hook chain runs FXAA first, mirroring the shutdown order.
@@ -649,6 +651,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11EnhancedShadowPcf();
         BZROpenShim::ShutdownDx11CinematicLook();
         BZROpenShim::ShutdownDx11Brightness();
+        BZROpenShim::ShutdownDx11VolumetricFog();
         BZROpenShim::ShutdownDx11HdrPipeline();
         BZROpenShim::ShutdownDx11HdrOutput();
         BZROpenShim::ShutdownDx11EnhancedFxaa();

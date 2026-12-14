@@ -347,9 +347,14 @@ namespace
         // The map composes scene and bloom the way the pipeline's tonemap
         // does: bloom strength (p1.x) on the bloom, exposure (p1.y) on the sum.
         CHECK(Contains(shader, "float3 hdr = (scene + bloom * p1.x) * p1.y;"));
-        CHECK(Contains(pipeline, "float3 hdr = max(scene.rgb, 0.0) + max(bloom, 0.0) * bloomParams.z;"));
-        CHECK(Contains(pipeline, "hdr *= bloomParams.w;"));
-        CHECK(Contains(pipeline, "float4 bloomParams;  // threshold, knee, bloomStrength, exposure"));
+        // With volumetric fog, SSR and auto-exposure off (their defaults) the
+        // pipeline composite reduces to the same scene + bloom, times exposure.
+        // The HDR10 map does not mirror those three stages (known limit).
+        CHECK(Contains(pipeline, "float3 hdr = max(scene.rgb, 0.0);"));
+        CHECK(Contains(pipeline, "hdr += max(bloom, 0.0) * bloomParams.z;"));
+        CHECK(Contains(pipeline, "float expScale = bloomParams.w;"));
+        CHECK(Contains(pipeline, "hdr *= expScale;"));
+        CHECK(Contains(pipeline, "float4 bloomParams;     // threshold, knee, bloomStrength, exposure"));
         CHECK(Contains(pipeline, "g_Runtime.width, g_Runtime.height, g_BloomStrength, g_Exposure);"));
 
         // And the pipeline hands its tonemap inputs over, once.
