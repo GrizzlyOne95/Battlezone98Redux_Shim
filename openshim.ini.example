@@ -1892,6 +1892,11 @@ HdrSun = 0
 ; of the sun casts dark streaks through the glow. Visual only.
 ; Accepted: 0/1. Default: OFF. Applies live.
 HdrLightShafts = 0
+; Lens-flare ghosts and a halo ring from bright spots (sun, explosions,
+; lights), soft and with colour fringes (needs HdrPipeline). Adds to the
+; game's own sun flare sprites. Visual only. Accepted: 0/1. Default: OFF.
+; Applies live.
+HdrLensFlare = 0
 
 ; Contribution-ranked, deterministic per-object local-light ordering for
 ; Campaign Reimagined en-* material schemes. High keeps the shader's existing
