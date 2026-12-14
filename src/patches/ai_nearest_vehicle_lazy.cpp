@@ -116,6 +116,9 @@ namespace BZROpenShim::Hooks
             uint8_t* task;
             void* craft;
             const void* position;
+            // True when the prolog skipped the scan and left avoidObj for the
+            // first reader to fill. False for a Verify-mode record.
+            bool deferred;
         };
         PendingScan g_Pending = {};
 
@@ -352,13 +355,13 @@ namespace BZROpenShim::Hooks
             if (g_LazyActive.load(std::memory_order_relaxed) &&
                 !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
             {
-                g_Pending = { task, craft, position };
+                g_Pending = { task, craft, position, true };
                 ++g_Counters.deferred;
                 return nullptr;
             }
             ++g_Counters.eager;
             g_Pending = g_Mode == LazyNearestMode::Verify
-                            ? PendingScan{ task, craft, position }
+                            ? PendingScan{ task, craft, position, false }
                             : PendingScan{};
             return g_LazyActive.load(std::memory_order_relaxed)
                        ? NearestVehicleFast(craft, position)
@@ -370,7 +373,10 @@ namespace BZROpenShim::Hooks
             if (!task || task != g_Pending.task)
                 return;
             const FnNearestVehicle nearest = StockNearestVehicle();
-            if (g_Mode == LazyNearestMode::Verify)
+            // A deferred scan must be resolved here even in Verify mode: a
+            // co-op guest in Verify follows the host's mask, the prolog then
+            // returned null, and skipping the fill would leave avoidObj empty.
+            if (g_Mode == LazyNearestMode::Verify && !g_Pending.deferred)
             {
                 ++g_Counters.verified;
                 void* const eagerVal = ReadTaskPointer(task, kTaskAvoidObjOffset);

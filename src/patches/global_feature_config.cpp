@@ -294,11 +294,27 @@ namespace BZROpenShim
         // two branch displacements and needs its bytes put back, so it gets its
         // own reconciler next to the writer (declared below, defined with the
         // installer).
+
+        // Lazy installs from the Refresh functions below get one attempt each.
+        // Startup already runs every installer once, so a second failure is an
+        // identity mismatch that will not heal, and the installers log it.
+        // Refresh runs about every 250 ms in a mission (TickMpGateReconcile),
+        // so an unbounded retry would repeat that log line four times a second.
+        static bool TakeLazyInstallAttempt(bool& tried)
+        {
+            if (tried)
+                return false;
+            tried = true;
+            return true;
+        }
+
         void RefreshSplinterUndeadFixState()
         {
             g_SplinterUndeadFixActive =
                 CoopGameplay::Sim(g_SplinterUndeadFixEnabled, CoopGameplay::SplinterUndead);
-            if (g_SplinterUndeadFixActive && !g_SprayBuildingSimulateHookInstalled)
+            static bool s_lazyTried = false;
+            if (g_SplinterUndeadFixActive && !g_SprayBuildingSimulateHookInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
                 InstallSplinterUndeadFixIfPossible();
         }
 
@@ -306,7 +322,9 @@ namespace BZROpenShim
         {
             g_TugCargoPostLoadFixActive =
                 CoopGameplay::Sim(g_TugCargoPostLoadFixEnabled, CoopGameplay::TugCargoPostLoad);
-            if (g_TugCargoPostLoadFixActive && !g_TugCargoPostLoadFixInstalled)
+            static bool s_lazyTried = false;
+            if (g_TugCargoPostLoadFixActive && !g_TugCargoPostLoadFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
                 InstallTugCargoPostLoadFixIfPossible();
         }
 
@@ -314,7 +332,9 @@ namespace BZROpenShim
         {
             g_ConstructorRecycleStaleTargetFixActive =
                 CoopGameplay::Sim(g_ConstructorRecycleStaleTargetFixEnabled, CoopGameplay::ConstructorRecycleStaleTarget);
-            if (g_ConstructorRecycleStaleTargetFixActive && !g_ConstructorRecycleStaleTargetFixInstalled)
+            static bool s_lazyTried = false;
+            if (g_ConstructorRecycleStaleTargetFixActive && !g_ConstructorRecycleStaleTargetFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
                 InstallConstructorRecycleStaleTargetFixIfPossible();
         }
 
@@ -328,7 +348,9 @@ namespace BZROpenShim
         {
             g_ConstructorRemoteBuildFixActive =
                 CoopGameplay::Sim(g_ConstructorRemoteBuildFixEnabled, CoopGameplay::ConstructorRemoteBuild);
-            if (g_ConstructorRemoteBuildFixActive && !g_ConstructorRemoteBuildFixInstalled)
+            static bool s_lazyTried = false;
+            if (g_ConstructorRemoteBuildFixActive && !g_ConstructorRemoteBuildFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
                 InstallConstructorRemoteBuildFixIfPossible();
         }
 
@@ -343,7 +365,9 @@ namespace BZROpenShim
         {
             g_ProducerScriptPredicatesActive =
                 CoopGameplay::Sim(g_ProducerScriptPredicateHooksEnabled, CoopGameplay::ProducerScriptPredicates);
-            if (g_ProducerScriptPredicatesActive && !g_ProducerScriptPredicateHooksInstalled)
+            static bool s_lazyTried = false;
+            if (g_ProducerScriptPredicatesActive && !g_ProducerScriptPredicateHooksInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
                 InstallProducerScriptPredicateHooksIfPossible();
             return g_ProducerScriptPredicatesActive;
         }

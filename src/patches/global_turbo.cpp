@@ -753,12 +753,11 @@ namespace BZROpenShim
                 return;
             g_UnitTurboOverrides.clear();
             g_GlobalTurboExuGlobalActive = false;
-            // Mission end: drop the latched co-op mode so replaying the same
-            // map re-reads the (possibly new) host broadcast (#1430).
-            g_CoopLatchValid = false;
-            g_CoopLatchMap[0] = '\0';
-            g_CoopLatchedMode = Mode::Off;
-            g_CoopExuWarnLogged = false;
+            // The co-op latch is deliberately not cleared here. This revert
+            // also runs when a mission script calls the reset bridge, and a
+            // clear in the middle of a co-op mission would let the mode change
+            // under a running match. InvalidateCoopTurboCache() drops the
+            // latch once the session is no longer in game (#1430).
             // Do not carry last mission's hostile teams into the next one.
             g_TurboHostileMask.store(0, std::memory_order_relaxed);
             g_TurboPlayerTeam.store(1, std::memory_order_relaxed);

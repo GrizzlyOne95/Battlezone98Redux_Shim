@@ -953,16 +953,17 @@ namespace BZROpenShim
 
 			// Lazily install for a co-op guest whose local ini is off but the
 			// host's mask is on. Guarded: Install ends in this Refresh, and a
-			// partial install must not recurse.
+			// partial install must not recurse. One attempt only: startup has
+			// already tried once, and this Refresh runs about every 250 ms in a
+			// mission, so a failed install must not be retried on every tick.
 			if (g_ConstructorBuildOrderFixActive &&
 				!(g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled))
 			{
-				static bool s_installing = false;
-				if (!s_installing)
+				static bool s_lazyTried = false;
+				if (!s_lazyTried)
 				{
-					s_installing = true;
+					s_lazyTried = true;
 					InstallConstructorBuildOrderFixIfPossible();
-					s_installing = false;
 				}
 			}
 
@@ -1157,9 +1158,14 @@ namespace BZROpenShim
 
 			// Lazily install for a co-op guest whose local ini is off but the
 			// host's mask is on. Install seeds PatchActive and re-enters this
-			// Refresh with Installed already true, so no loop.
-			if (wantActive && !g_ApcAlliedTargetDeployFixInstalled)
+			// Refresh with Installed already true, so no loop. One attempt only,
+			// for the same reason as the constructor build-order fix above.
+			static bool s_lazyTried = false;
+			if (wantActive && !g_ApcAlliedTargetDeployFixInstalled && !s_lazyTried)
+			{
+				s_lazyTried = true;
 				InstallApcAlliedTargetDeployFixIfPossible();
+			}
 			if (!g_ApcAlliedTargetDeployFixInstalled)
 				return;
 			if (wantActive == g_ApcAlliedTargetDeployPatchActive)
