@@ -144,6 +144,7 @@
     <ClCompile Include="src\patches\contextual_hud.cpp" />
     <ClCompile Include="src\patches\menu_theme.cpp" />
     <ClCompile Include="src\patches\hud_palette.cpp" />
+    <ClCompile Include="src\patches\menu_narration.cpp" />
     <ClCompile Include="src\engine\scene_depth_facts.cpp" />
     <ClCompile Include="src\engine\render_profile.cpp" />
     <ClCompile Include="src\engine\render_profile_resources.cpp" />
@@ -716,6 +717,9 @@
     <ClInclude Include="include\music_single_fill.h" />
     <ClInclude Include="include\music_refill_catchup.h" />
     <ClInclude Include="include\music_rate_match.h" />
+    <ClInclude Include="include\menu_narration.h" />
+    <ClInclude Include="include\menu_narration_policy.h" />
+    <ClInclude Include="include\ui_text_size_policy.h" />
     <ClInclude Include="include\music_resampler.h" />
     <ClInclude Include="include\music_refill_policy.h" />
     <ClInclude Include="include\music_restore_buffer_guard.h" />
@@ -860,6 +864,7 @@
     <None Include="shaders\dx11_enhanced_refraction.hlsl" />
     <None Include="src\patches\bzr_options_registry.inc" />
     <None Include="src\patches\bzr_options_categories.inc" />
+    <None Include="src\patches\bzr_options_accessibility.inc" />
     <None Include="resources\localization\openshim_localization.csv" />
     <None Include="README.md" />
   </ItemGroup>

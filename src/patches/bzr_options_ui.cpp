@@ -18,6 +18,9 @@
 #include "hud_color_policy.h"
 #include "hud_palette.h"
 #include "ui_screen_fit.h"
+#include "ui_text_size_policy.h"
+#include "menu_narration.h"
+#include "menu_narration_policy.h"
 
 #include "autosave.h"
 #include "bzr_hooks.h"
@@ -2201,14 +2204,15 @@ namespace BZROpenShim
         // *truncated reports whether the second line had to be ellipsized.
         static std::pair<std::string, std::string> WrapUiTextToTwoLines(const char* text,
                                                                         float widthPx,
-                                                                        bool* truncated = nullptr)
+                                                                        bool* truncated = nullptr,
+                                                                        float scale = 1.0f)
         {
             if (truncated)
                 *truncated = false;
             std::string value = TrimAsciiCopy(text ? text : "");
             if (value.empty() || UiTextFitsWidth(value,
                                                 widthPx,
-                                                1.0f,
+                                                scale,
                                                 kInputBindingUiLabelCharWidth))
             {
                 return { value, {} };
@@ -2222,7 +2226,7 @@ namespace BZROpenShim
                 const std::string candidate = value.substr(0, index);
                 if (!UiTextFitsWidth(candidate,
                                      widthPx,
-                                     1.0f,
+                                     scale,
                                      kInputBindingUiLabelCharWidth))
                 {
                     break;
@@ -2236,7 +2240,7 @@ namespace BZROpenShim
                 while (bestBreak < value.size() &&
                        UiTextFitsWidth(value.substr(0, bestBreak + 1),
                                        widthPx,
-                                       1.0f,
+                                       scale,
                                        kInputBindingUiLabelCharWidth))
                 {
                     ++bestBreak;
@@ -2247,12 +2251,12 @@ namespace BZROpenShim
             std::string second = TrimAsciiCopy(value.substr(bestBreak));
             if (!UiTextFitsWidth(second,
                                  widthPx,
-                                 1.0f,
+                                 scale,
                                  kInputBindingUiLabelCharWidth))
             {
                 second = FitUiTextToWidth(second.c_str(),
                                           widthPx,
-                                          1.0f,
+                                          scale,
                                           kInputBindingUiLabelCharWidth);
                 if (truncated)
                     *truncated = true;
@@ -2261,10 +2265,12 @@ namespace BZROpenShim
         }
 
         // Greedy wrap onto up to maxLines; *truncated reports an ellipsized last line.
+        // `scale` is the per-text scale the lines will be drawn at (Menu Text Size).
         static std::vector<std::string> WrapUiTextToLines(const char* text,
                                                           float widthPx,
                                                           size_t maxLines,
-                                                          bool* truncated = nullptr)
+                                                          bool* truncated = nullptr,
+                                                          float scale = 1.0f)
         {
             std::vector<std::string> lines;
             std::string rest = TrimAsciiCopy(text ? text : "");
@@ -2272,7 +2278,7 @@ namespace BZROpenShim
                 *truncated = false;
             while (!rest.empty() && lines.size() + 2 < maxLines)
             {
-                auto split = WrapUiTextToTwoLines(rest.c_str(), widthPx);
+                auto split = WrapUiTextToTwoLines(rest.c_str(), widthPx, nullptr, scale);
                 if (split.second.empty())
                     break;
                 // The first line is exact; the rest re-wraps from the untruncated tail.
@@ -2282,7 +2288,7 @@ namespace BZROpenShim
             if (!rest.empty() && maxLines > 0)
             {
                 bool cut = false;
-                auto tail = WrapUiTextToTwoLines(rest.c_str(), widthPx, &cut);
+                auto tail = WrapUiTextToTwoLines(rest.c_str(), widthPx, &cut, scale);
                 if (truncated)
                     *truncated = cut;
                 lines.push_back(std::move(tail.first));
@@ -2310,13 +2316,16 @@ namespace BZROpenShim
                 FitUiTextToWidth(text, widthPx, 1.0f, kInputBindingUiLabelCharWidth).c_str());
         }
 
-        static bool SetInputBindingUiButtonTextFitted(void* button, const char* text, float widthPx)
+        // `baseScale` is the caption scale when the text fits; the Options pages
+        // raise it with Menu Text Size.
+        static bool SetInputBindingUiButtonTextFitted(void* button, const char* text, float widthPx,
+                                                      float baseScale = kInputBindingUiButtonTextScale)
         {
             if (!button)
                 return false;
 
             std::string value = text ? text : "";
-            float scale = kInputBindingUiButtonTextScale;
+            float scale = baseScale;
             if (!value.empty())
             {
                 float naturalWidth = 0.0f;
@@ -2326,7 +2335,7 @@ namespace BZROpenShim
                     // Advance scales linearly with the global char size, so the
                     // width at scale s is naturalWidth * s.
                     const float fitScale = widthPx / naturalWidth;
-                    scale = (std::min)(kInputBindingUiButtonTextScale, fitScale);
+                    scale = (std::min)(baseScale, fitScale);
                     if (scale < kInputBindingUiButtonTextMinScale)
                     {
                         scale = kInputBindingUiButtonTextMinScale;
@@ -2338,7 +2347,7 @@ namespace BZROpenShim
                 {
                     const float fitScale =
                         widthPx / (kInputBindingUiButtonCharWidth * static_cast<float>(value.size()));
-                    scale = (std::min)(kInputBindingUiButtonTextScale, fitScale);
+                    scale = (std::min)(baseScale, fitScale);
                     if (scale < kInputBindingUiButtonTextMinScale)
                     {
                         scale = kInputBindingUiButtonTextMinScale;
@@ -3455,10 +3464,13 @@ namespace BZROpenShim
         // One hub and one category screen can be live at a time (the shell may
         // build the next screen before it frees the last, so every reset is
         // keyed to the screen that owns the state).
+#include "bzr_options_accessibility.inc"
+
         struct ShimHubUi
         {
             void* screen = nullptr;
             void* info[3] = {};
+            ShimInfoBigLines infoBig; // larger-text line sets (Menu Text Size)
         };
         struct ShimCategoryUi
         {
@@ -3467,6 +3479,9 @@ namespace BZROpenShim
             size_t rowCount = 0;
             std::array<size_t, kShimCategoryMaxRows> rows = {};
             std::array<void*, kShimCategoryMaxRows> values = {};
+            std::array<void*, kShimCategoryMaxRows> labels = {};
+            TextSize::Level labelLevel = TextSize::Level::Normal; // size the row labels were last set at
+            ShimInfoBigLines infoBig;                             // larger-text line sets (Menu Text Size)
             std::array<void*, 192> previewQuads = {};
             void* previewNote = nullptr;
             void* info[kShimCategoryInfoLines + 1] = {};
@@ -3520,15 +3535,13 @@ namespace BZROpenShim
 
         static void SetShimInfoText(void* const (&info)[3], const char* text, float width)
         {
-            SetInputBindingUiWrappedLabelText(info[0], info[1], text ? text : "", width);
+            SetShimInfoBoxText(info, 2, g_ShimHubUi.infoBig, text ? text : "", width);
         }
 
         static void SetShimCategoryInfoText(const char* text, float width)
         {
-            const auto lines = WrapUiTextToLines(text, width, kShimCategoryInfoLines);
-            for (size_t line = 0; line < kShimCategoryInfoLines; ++line)
-                SetInputBindingUiLabelText(g_ShimCategoryUi.info[line],
-                                           line < lines.size() ? lines[line].c_str() : "");
+            SetShimInfoBoxText(g_ShimCategoryUi.info, kShimCategoryInfoLines, g_ShimCategoryUi.infoBig,
+                               text ? text : "", width);
         }
 
         // ---- hub ----------------------------------------------------------
@@ -3541,7 +3554,7 @@ namespace BZROpenShim
             std::string text = ShimText("openshim_ui:hub_saved_note", "Changes are saved to openshim.ini as you make them. ");
             text += Assets::FormatAssetStatusForUi(caps);
             SetShimInfoText(g_ShimHubUi.info, text.c_str(), width);
-            SetInputBindingUiLabelTextFitted(g_ShimHubUi.info[2], ShimRuntimeLine().c_str(), width);
+            SetShimMenuLabelText(g_ShimHubUi.info[2], ShimRuntimeLine().c_str(), width);
         }
 
         static void __cdecl OnShimHubHover(void* /*param*/)
@@ -3555,14 +3568,17 @@ namespace BZROpenShim
                 {
                     if (Shell::Contains(ShimHubTileRect(i), x, y))
                     {
-                        SetShimInfoText(g_ShimHubUi.info,
-                                        ShimCategoryText(kShimSettingsCategories[i], "blurb",
-                                                         kShimSettingsCategories[i].blurb),
-                                        ShimInfoLine(kShimHubInfo, 0).w);
+                        const char* const blurb = ShimCategoryText(kShimSettingsCategories[i], "blurb",
+                                                                   kShimSettingsCategories[i].blurb);
+                        SetShimInfoText(g_ShimHubUi.info, blurb, ShimInfoLine(kShimHubInfo, 0).w);
+                        ShimNarrate(MenuNarrationPolicy::TitlePhrase(
+                            ShimCategoryText(kShimSettingsCategories[i], "name", kShimSettingsCategories[i].name),
+                            blurb));
                         return;
                     }
                 }
             }
+            ShimNarrationFocusLost();
             ShowShimHubDefaultInfo();
         }
 
@@ -3596,6 +3612,7 @@ namespace BZROpenShim
             Assets::RefreshAssetCapabilities();
             g_ShimHubUi = {};
             g_ShimHubUi.screen = screen;
+            ReloadShimMenuAccessibility();
 
             const char* texture =
                 Shell::IsTextureDeployed(kShimHubPanelTexture) ? kShimHubPanelTexture : nullptr;
@@ -3612,9 +3629,11 @@ namespace BZROpenShim
             for (size_t i = 0; i < kShimHubCategoryCount; ++i)
             {
                 _snprintf_s(name, _TRUNCATE, "OpenShimHub_%s", kShimSettingsCategories[i].name);
-                Shell::AddButton(panel, panel, name, ShimHubTileRect(i),
-                                 ShimCategoryText(kShimSettingsCategories[i], "name", kShimSettingsCategories[i].name),
-                                 skin, 1.3f, 0.0f, kShimHubTileClicks[i], &OnShimHubHover);
+                const char* const caption =
+                    ShimCategoryText(kShimSettingsCategories[i], "name", kShimSettingsCategories[i].name);
+                Shell::AddButton(panel, panel, name, ShimHubTileRect(i), caption, skin,
+                                 ShimMenuButtonTextScale(caption, 1.3f, kShimHubTile0.w - 40.0f), 0.0f,
+                                 kShimHubTileClicks[i], &OnShimHubHover);
             }
             for (size_t line = 0; line < 3; ++line)
             {
@@ -3622,7 +3641,10 @@ namespace BZROpenShim
                 g_ShimHubUi.info[line] =
                     Shell::AddLabel(panel, panel, name, ShimInfoLine(kShimHubInfo, line), "");
             }
+            BuildShimInfoBigLines(g_ShimHubUi.infoBig, panel, "OpenShimHub", kShimHubInfo, 3);
             ShowShimHubDefaultInfo();
+            ShimNarrationFocusLost();
+            ShimNarrate(MenuNarrationPolicy::TitlePhrase(ShimText("openshim_ui:hub_title", "OPENSHIM OPTIONS"), ""));
             return Shell::AddButton(panel, nullptr, "OpenShimHub_Back", kShimBackRect,
                                     ShimText("openshim_ui:back", "Back"),
                                     Shell::kSkinTopCorner, 1.0f, kShimBackTextOffset,
@@ -3633,6 +3655,8 @@ namespace BZROpenShim
         {
             if (g_ShimHubUi.screen == screen)
                 g_ShimHubUi = {};
+            if (!g_ShimHubUi.screen && !g_ShimCategoryUi.screen)
+                MenuNarration::Silence();
         }
 
         // ---- category screens ---------------------------------------------
@@ -3822,7 +3846,7 @@ namespace BZROpenShim
                 anyRestart |= row < kShimSettingsRegistryCount &&
                               g_ShimSettingsRegistry[row].applyGroup == ShimSettingApplyGroup::RestartRequired;
             }
-            SetInputBindingUiLabelTextFitted(
+            SetShimMenuLabelText(
                 ui.info[kShimCategoryInfoLines],
                 anyRestart ? ShimText("openshim_ui:restart_note", "* Takes effect after restarting Battlezone.")
                            : ShimRuntimeLine().c_str(),
@@ -3877,9 +3901,20 @@ namespace BZROpenShim
         static void RefreshShimCategoryValues()
         {
             ShimCategoryUi& ui = g_ShimCategoryUi;
+            // A click on Menu Text Size or Menu Narration lands here: re-read
+            // both, and re-set the row labels when the size changed.
+            ReloadShimMenuAccessibility();
+            if (ui.labelLevel != g_ShimMenuTextLevel)
+            {
+                ui.labelLevel = g_ShimMenuTextLevel;
+                for (size_t slot = 0; slot < ui.rowCount; ++slot)
+                    SetShimMenuLabelText(ui.labels[slot], ShimRowLabel(ui.rows[slot]),
+                                         ShimRowLabelRect(slot).w - 34.0f);
+            }
+            const float valueScale = TextSize::ButtonScale(kInputBindingUiButtonTextScale, g_ShimMenuTextLevel);
             for (size_t slot = 0; slot < ui.rowCount; ++slot)
                 SetInputBindingUiButtonTextFitted(ui.values[slot], ShimRowValueText(ui.rows[slot]).c_str(),
-                                                  kShimValueW - 20.0f);
+                                                  kShimValueW - 20.0f, valueScale);
             ShowShimCategoryDefaultInfo();
             RefreshShimReticlePreview();
         }
@@ -3906,17 +3941,27 @@ namespace BZROpenShim
                         const std::string withHint = text + ShimFormat(
                             "openshim_ui:click_for", "  Click for %s.",
                             ShimSettingValueLabel(setting, (current + 1) % setting.valueCount));
-                        // The hint is a convenience; never let it cut the description.
+                        // The hint is a convenience; never let it cut the
+                        // description, or push it down a text size.
+                        const float infoWidth = ShimInfoLine(kShimCategoryInfo, 0).w;
+                        const TextSize::Level level = ShimInfoLevelFor(ui.infoBig, text.c_str(), infoWidth);
                         bool truncated = false;
-                        WrapUiTextToLines(withHint.c_str(), ShimInfoLine(kShimCategoryInfo, 0).w,
-                                          kShimCategoryInfoLines, &truncated);
+                        if (level == TextSize::Level::Normal)
+                            WrapUiTextToLines(withHint.c_str(), infoWidth, kShimCategoryInfoLines, &truncated);
+                        else
+                            truncated = !ShimInfoTextFitsAt(ui.infoBig, level, withHint.c_str(), infoWidth);
                         if (!truncated)
                             text = withHint;
                     }
                     SetShimCategoryInfoText(text.c_str(), ShimInfoLine(kShimCategoryInfo, 0).w);
+                    const char* const rowLabel = ShimRowLabel(row);
+                    const char* const rowDescription = ShimRowDescription(row);
+                    ShimNarrate(MenuNarrationPolicy::RowPhrase(rowLabel ? rowLabel : "", ShimRowValueText(row),
+                                                               rowDescription ? rowDescription : ""));
                     return;
                 }
             }
+            ShimNarrationFocusLost();
             ShowShimCategoryDefaultInfo();
         }
 
@@ -3950,6 +3995,8 @@ namespace BZROpenShim
                 return HudPalette::ReloadConfig();
             case ShimSettingApplyGroup::SteamLauncher:
                 return SyncSteamLauncherProxy();
+            case ShimSettingApplyGroup::MenuAccessibility:
+                return ReloadShimMenuAccessibility();
             default:
                 ApplyShimSettingLive(group);
                 return true;
@@ -4294,6 +4341,9 @@ namespace BZROpenShim
                 CycleShimSetting(row);
             }
             RefreshShimCategoryValues();
+            // Read the outcome ("Label = Value (applied)") back to a listener.
+            ShimNarrationFocusLost();
+            ShimNarrate(MenuNarrationPolicy::CleanForSpeech(g_ShimCategoryUi.status));
         }
 
         template <size_t I>
@@ -4320,6 +4370,8 @@ namespace BZROpenShim
             ui = {};
             ui.screen = screen;
             ui.category = category;
+            ReloadShimMenuAccessibility();
+            ui.labelLevel = g_ShimMenuTextLevel;
             DisarmShimSettingsAction();
             if (GetOpenShimUpdateSnapshot().busy)
                 EnsureShimSettingsUpdateTimer();
@@ -4352,7 +4404,8 @@ namespace BZROpenShim
                 void* label = Shell::AddLabel(panel, panel, name, ShimRowLabelRect(slot), "");
                 // The text measure runs a little narrow for this font size, so
                 // fit with a margin; the label rect itself stays the full well.
-                SetInputBindingUiLabelTextFitted(label, ShimRowLabel(row), ShimRowLabelRect(slot).w - 34.0f);
+                ui.labels[slot] = label;
+                SetShimMenuLabelText(label, ShimRowLabel(row), ShimRowLabelRect(slot).w - 34.0f);
                 _snprintf_s(name, _TRUNCATE, "OpenShimCategory_Value%zu", slot);
                 ui.values[slot] = Shell::AddButton(panel, panel, name, ShimValueRect(slot), "", skin, 1.0f,
                                                    0.0f, kShimCategoryRowClicks[slot], &OnShimCategoryHover);
@@ -4363,6 +4416,7 @@ namespace BZROpenShim
                 ui.info[line] = Shell::AddLabel(panel, panel, name,
                                                 ShimInfoLine(kShimCategoryInfo, line, kShimCategoryInfoLines), "");
             }
+            BuildShimInfoBigLines(ui.infoBig, panel, "OpenShimCategory", kShimCategoryInfo, kShimCategoryInfoLines);
             if (category == kShimReticleCategory || category == kShimDamageCategory)
             {
                 HudFeedback::ReloadConfig();
@@ -4397,6 +4451,8 @@ namespace BZROpenShim
                     ShimText("openshim_ui:preview_not_installed", "Preview artwork is not installed."));
             }
             RefreshShimCategoryValues();
+            ShimNarrationFocusLost();
+            ShimNarrate(MenuNarrationPolicy::TitlePhrase(ShimCategoryText(def, "name", def.name), ""));
             Log(L"[SETTINGSUI] %hs screen built: %u rows\n", def.name, static_cast<unsigned>(ui.rowCount));
             return backReady;
         }
@@ -4418,6 +4474,8 @@ namespace BZROpenShim
                 return;
             DisarmShimSettingsAction();
             g_ShimCategoryUi = {};
+            if (!g_ShimHubUi.screen)
+                MenuNarration::Silence();
         }
 
         static bool RegisterShimOptionsScreens()
