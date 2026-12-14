@@ -198,6 +198,8 @@ float4 PSLightShafts(VSOut i) : SV_Target
 
 // Lens flare (half-res bright-pass -> bloom mip 1, additive): 5 ghosts
 // mirrored through the centre and a halo ring, with chromatic fringing.
+// Only bright-pass light above 1.5 feeds them (the sun disc, explosions,
+// lights), so a bright ground just over the bloom threshold does not.
 float3 FlareSample(float2 uv, float2 dir)
 {
     float2 o = dir * texelSize.xy * 3.0;
@@ -221,12 +223,12 @@ float4 PSLensFlare(VSOut i) : SV_Target
     for (int g = 0; g < 5; ++g)
     {
         float2 o = frac(uv + ghostVec * g);
-        sum += FlareSample(o, dir) * FlareWeight(o);
+        sum += max(FlareSample(o, dir) - 1.5, 0.0) * FlareWeight(o);
     }
     // Halo: a ring of constant on-screen radius around the centre.
     float ar = texelSize.z / max(texelSize.w, 1.0);
     float2 h = uv + normalize(ghostVec * float2(ar, 1.0) + 1.0e-5) * float2(1.0 / ar, 1.0) * 0.45;
-    sum += FlareSample(frac(h), dir) * FlareWeight(frac(h)) * 0.5;
+    sum += max(FlareSample(frac(h), dir) - 1.5, 0.0) * FlareWeight(frac(h)) * 0.5;
     return float4(sum * sunParams.z, 1.0);
 }
 

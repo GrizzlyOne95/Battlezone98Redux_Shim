@@ -1,0 +1,110 @@
+#pragma once
+// Pure policy for DX11 Enhanced soft particles (src/patches/dx11_soft_particles.cpp):
+// the slots, the fade distance, and the text patch applied to the stock and
+// Campaign Reimagined sprite pixel shaders (effect_fragment in effect-sm4.hlsl
+// and CR_effect-sm4.hlsl). Header-only so tests/dx11_soft_particles_policy_tests.cpp
+// can check it without D3D or Ogre.
+#include <cstddef>
+#include <string>
+
+namespace BZROpenShim
+{
+namespace SoftParticles
+{
+    // PS t37: the scene depth (sample 0) copied before the sprite group.
+    // PS t38: 2x1 RGBA32F, texel 0 = P22, P23, P32, 1 / fade distance;
+    // texel 1 = clear depth, kParamsMagic. t30-t36 belong to the Enhanced
+    // shaders (HDR, shadow, fog wakes, SSAO).
+    constexpr unsigned kDepthSlot = 37;
+    constexpr unsigned kParamsSlot = 38;
+    constexpr unsigned kParamsTexels = 2;
+    constexpr float kParamsMagic = 7.25f;
+    // World distance (metres) over which a sprite fades out as it reaches
+    // the opaque surface behind it.
+    constexpr float kFadeDistance = 2.0f;
+    // Render queue groups: world-space sprites and effects draw in 50, the
+    // screen-space UI starts at 60 (include/dx11_ssao.h).
+    constexpr unsigned kSpriteGroup = 50;
+    constexpr unsigned kFirstScreenSpaceGroup = 60;
+
+    constexpr char kMarker[] = "OSE_SOFT_PARTICLES";
+
+    // Prepended to effect_fragment. With t37/t38 unbound (every pass and group
+    // but the scene's sprite groups) Load returns 0, the magic does not match
+    // and the fade is exactly 1, so the patched shader draws like the stock one.
+    constexpr char kHelperBlock[] =
+        "// OSE_SOFT_PARTICLES: OpenShim [DX11Enhanced] SoftParticles. Unbound\n"
+        "// t37/t38 (any pass or group but the scene's sprites) give a fade of 1.\n"
+        "Texture2D<float> oseSoftSceneDepth : register(t37);\n"
+        "Texture2D<float4> oseSoftParams : register(t38);\n"
+        "float OseSoftClipW(float d, float4 p) { return p.z * (p.y / (d * p.z - p.x)); }\n"
+        "float OseSoftParticleFade(float4 position)\n"
+        "{\n"
+        "\tfloat4 p = oseSoftParams.Load(int3(0, 0, 0));\n"
+        "\tfloat4 q = oseSoftParams.Load(int3(1, 0, 0));\n"
+        "\tif (q.y != 7.25 || !(p.w > 0.0))\n"
+        "\t\treturn 1.0;\n"
+        "\tfloat scene = oseSoftSceneDepth.Load(int3(int2(position.xy), 0));\n"
+        "\tif (abs(scene - q.x) <= 1.0e-7)\n"
+        "\t\treturn 1.0;\n"
+        "\tfloat sceneW = OseSoftClipW(scene, p);\n"
+        "\tfloat particleW = OseSoftClipW(position.z, p);\n"
+        "\tif (!(sceneW > 0.0) || !(particleW > 0.0))\n"
+        "\t\treturn 1.0;\n"
+        "\tfloat f = saturate((sceneW - particleW) * p.w);\n"
+        "\treturn f * f * (3.0 - 2.0 * f);\n"
+        "}\n\n";
+
+    constexpr char kFunctionAnchor[] = "void effect_fragment(";
+    constexpr char kOutputAnchor[] = "out float4 oColor : SV_TARGET";
+    constexpr char kOutputInsert[] = "in float4 oseSoftPosition : SV_POSITION,\n\t";
+    constexpr char kColorAnchor[] = "oColor = diffuseTex * vColor;";
+    // Alpha only: the sprites blend alpha_blend or src_alpha/one
+    // (sprites.material), so scaling alpha fades both without darkening.
+    constexpr char kColorInsert[] = "\n\toColor.a *= OseSoftParticleFade(oseSoftPosition);";
+
+    enum class PatchResult
+    {
+        Patched,
+        AlreadyPatched,
+        AnchorMissing,
+    };
+
+    inline bool FindOnce(const std::string& text, const char* needle, std::size_t from, std::size_t& at)
+    {
+        at = text.find(needle, from);
+        return at != std::string::npos && text.find(needle, at + 1) == std::string::npos;
+    }
+
+    // Each anchor must occur exactly once, the output and colour anchors
+    // after the function anchor; anything else leaves the source alone.
+    inline PatchResult PatchEffectFragmentSource(const std::string& source, std::string& out)
+    {
+        if (source.find(kMarker) != std::string::npos)
+            return PatchResult::AlreadyPatched;
+        std::size_t function = 0, output = 0, color = 0;
+        if (!FindOnce(source, kFunctionAnchor, 0, function) ||
+            !FindOnce(source, kOutputAnchor, 0, output) || output < function ||
+            !FindOnce(source, kColorAnchor, 0, color) || color < output)
+            return PatchResult::AnchorMissing;
+        const std::size_t colorEnd = color + sizeof(kColorAnchor) - 1;
+        out.clear();
+        out.reserve(source.size() + sizeof(kHelperBlock) + sizeof(kOutputInsert) + sizeof(kColorInsert));
+        out.append(source, 0, function);
+        out.append(kHelperBlock);
+        out.append(source, function, output - function);
+        out.append(kOutputInsert);
+        out.append(source, output, colorEnd - output);
+        out.append(kColorInsert);
+        out.append(source, colorEnd, std::string::npos);
+        return PatchResult::Patched;
+    }
+
+    // Ogre 1.10's microcode cache key for a D3D11 HLSL program (as seen in
+    // openshim/cache/shaders/ogre_microcode.cache).
+    inline std::string MicrocodeCacheKey(const std::string& programName, const char* target)
+    {
+        return std::string("Direct3D11 Rendering Subsystem_") + programName + "_" + target;
+    }
+}
+}

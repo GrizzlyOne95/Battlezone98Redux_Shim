@@ -1855,6 +1855,16 @@ ScreenSpaceAOStrength = 1.0
 ; (0 = ambient/IBL only). Accepted: 0.0 - 1.0. Default: 0.3.
 ; Environment override: OPENSHIM_DX11_ENHANCED_SSAO_DIRECT
 ScreenSpaceAODirect = 0.3
+; Soft particles (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md, "Soft
+; particles"). Smoke, dust, fire and explosion sprites fade out over the last
+; 2 m before the ground, building or unit behind them instead of ending in a
+; hard line where they cut into it. The scene depth is copied once per frame
+; before the sprites draw, and the stock and Campaign Reimagined sprite shaders
+; get the fade when a mission starts.
+; Accepted: 0/1. Default: OFF. Visual only, so it also works in multiplayer.
+; DX11 with the Enhanced profile only; elsewhere it logs one line saying why
+; it does nothing. Read at startup.
+SoftParticles = 0
 ; Cinematic look post pass (Docs/DX11_SCENE_DEPTH_AND_SCREENSPACE_EFFECTS.md,
 ; "Cinematic look"). At the world/HUD boundary, after FXAA, the 3D scene gets a
 ; filmic tone curve with a shadow toe, a per-world colour grade (Moon, Mars,
@@ -2258,6 +2268,15 @@ FactionVfx = 0
 ; lighting, shadows/PSSM and the Glow compositor exactly as they were, and
 ; does not touch the explosion flashes that share the same ScreenFlash.
 SunFlashbang = 1
+
+; Soft occlusion for the sun's lens flare. Stock measures how much of the sun
+; is hidden over a ~0.25 degree box at its centre, much smaller than the drawn
+; glow, and uses it raw each frame: the rings snap off as the sun's centre
+; crosses a ridge and strobe when a unit passes in front. On, the box is 3x
+; wider and the visible fraction is smoothed over ~60 ms, so the flare (and the
+; sun's flash, if SunFlashbang is on) fades as the sun slides out of view.
+; Visual only. Accepted: 0/1. Default: OFF. Restart required.
+SunFlareSoftOcclusion = 0
 
 ; One-frame fullscreen white strobe from nearby explosions.
 ; Accepted: Stock | Soft | Off (1 = Stock, 0 = Off). Default: Stock.
