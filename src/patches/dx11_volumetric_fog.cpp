@@ -137,10 +137,10 @@ float PhaseHGUnit(float cosTheta, float g)
 
 float PhaseSun(float cosTheta)
 {
-    // Strong forward Mie lobe (g=0.76) with a restrained isotropic floor (0.06)
-    // so shafts pop dramatically near/across the sun without washing out the sky
-    // when the sun is high overhead (e.g. Titan).
-    return 0.94 * min(PhaseHGUnit(cosTheta, 0.76), 7.5) + 0.06;
+    // Pure anisotropic forward Mie lobe (g=0.80, zero isotropic floor) so the
+    // sky never washes out when the sun is overhead or behind the camera, while
+    // rays looking toward/across the sun produce strong directional shafts.
+    return min(PhaseHGUnit(cosTheta, 0.80), 8.0);
 }
 
 float InterleavedGradientNoise(float2 px, float frame)
@@ -254,14 +254,18 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
     float density = sunColorDensity.w * heightFactor * nearFade * farFade;
 
     float3 scatter = 0.0;
+    float shadowDensity = 0.0;
 
-    // 1. Directional sun with PSSM shadowing.
+    // 1. Directional sun with PSSM shadowing + shadow-tunnel density tracking.
     if (dot(sunDirCount.xyz, sunDirCount.xyz) > 0.5 && density > 1.0e-6)
     {
         float vis = SamplePssmShadow(worldPos);
         float cosSun = dot(viewDir, sunDirCount.xyz);
         float phase = PhaseSun(cosSun);
-        scatter += sunColorDensity.rgb * (vis * phase * 0.75);
+        scatter += sunColorDensity.rgb * (vis * phase * 0.55);
+        // Track optical depth of PSSM-shadowed air so we can carve subtle
+        // volumetric shadow troughs into the game's existing unshadowed fog.
+        shadowDensity = density * (1.0 - vis);
     }
 
     // 2. Local lights (headlights = spot, explosions/flashes = point).
@@ -301,8 +305,8 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    // Store rgb = scattering radiance * density, a = extinction density.
-    froxelOut[id] = float4(scatter * localDensity, localDensity);
+    // Store rgb = scattering radiance * density, a = shadowed-air optical density.
+    froxelOut[id] = float4(scatter * localDensity, shadowDensity);
 }
 
 // Pass 2: Temporal reprojection in 3D froxel space.
@@ -361,6 +365,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
 
     float3 accumScatter = 0.0;
     float transmittance = 1.0;
+    float shadowDepth = 0.0;
+    float baseExtinction = max(sunColorDensity.w * 0.6, 1.0e-5);
 
     [loop]
     for (uint z = 0; z < FROXEL_D; ++z)
@@ -375,13 +381,16 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         float z1 = SliceNormToDepth(float(z + 1) / float(FROXEL_D));
         float ds = max(z1 - z0, 1.0e-4);
 
-        float sigma = max(cell.a, 0.0);
-        float sliceTrans = exp(-sigma * ds);
-        float3 sliceInt = cell.rgb * ((1.0 - sliceTrans) / max(sigma, 1.0e-5));
+        float sliceTrans = exp(-baseExtinction * ds);
+        float3 sliceInt = cell.rgb * ((1.0 - sliceTrans) / baseExtinction);
         accumScatter += transmittance * sliceInt;
         transmittance *= sliceTrans;
 
-        froxelOut[uint3(id.xy, z)] = float4(accumScatter, transmittance);
+        // Accumulate shadowed-air optical depth -> multiplicative shadow trough [0.68..1.0].
+        shadowDepth += max(cell.a, 0.0) * ds;
+        float shadowFactor = lerp(0.68, 1.0, exp(-shadowDepth * 3.5));
+
+        froxelOut[uint3(id.xy, z)] = float4(accumScatter, shadowFactor);
     }
 }
 )";

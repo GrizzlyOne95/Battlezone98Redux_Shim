@@ -292,15 +292,18 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             if (w > 0.0)
                 slice = saturate(log2(max(w, volFroxelParams.x) * volFroxelParams.y) * volFroxelParams.z);
         }
-        float3 volScatter = max(volFroxelTex.SampleLevel(linearClamp, float3(i.uv, slice), 0).rgb, 0.0);
+        float4 volSample = volFroxelTex.SampleLevel(linearClamp, float3(i.uv, slice), 0);
+        float3 volScatter = max(volSample.rgb, 0.0);
         if (volFroxelParams.w < 0.0)
         {
-            // Debug isolation view (OPENSHIM_VOLFOG_DEBUG=1): show volumetric buffer alone.
+            // Debug isolation view (OPENSHIM_VOLFOG_DEBUG=1/2): show volumetric buffer alone.
             hdr = volScatter * abs(volFroxelParams.w);
         }
         else
         {
-            hdr += volScatter * volFroxelParams.w;
+            // Carve volumetric shadow troughs into stock unshadowed fog, then add directional shafts & local lights.
+            float shadowDarken = lerp(1.0, clamp(volSample.a, 0.65, 1.0), saturate(volFroxelParams.w));
+            hdr = hdr * shadowDarken + volScatter * volFroxelParams.w;
         }
     }
     if (volFroxelParams.w >= 0.0)
