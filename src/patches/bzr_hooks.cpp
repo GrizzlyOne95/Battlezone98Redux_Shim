@@ -31,6 +31,7 @@
 #include "local_damage.h"
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
+#include "dx11_soft_particles.h"
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "dx11_hdr_pipeline.h"
@@ -1887,6 +1888,9 @@ namespace BZROpenShim
             InstallD3D11ConstantLookupCacheIfPossible();
         }
         RefreshPilotFlashlightState();
+        // Soft particles: patches and reloads the sprite pixel shaders, which
+        // must not happen inside a render traversal. One branch when off.
+        Dx11SoftParticlesFrameStartedTick();
         RefreshWeaponPresentationState(WeaponPresentation::Runtime::SceneAccess::Full);
         PrepareLaserSightSceneObjects();
         CreateRequestedChunkMeshProxyObjects();
@@ -2063,6 +2067,9 @@ namespace BZROpenShim
         // Arms the opt-in last-frame SSAO scene listener once per SceneManager;
         // one branch when [DX11Enhanced] ScreenSpaceAO is off.
         Dx11SsaoRenderFrameTick();
+        // Arms the opt-in soft particles scene listener; one branch when
+        // [DX11Enhanced] SoftParticles is off.
+        Dx11SoftParticlesRenderFrameTick();
         Dx11EnhancedShadowPcfRenderFrameTick();
         // Arms the opt-in cinematic look scene listener and picks the world
         // grade; one branch when [DX11Enhanced] CinematicLook is off.
