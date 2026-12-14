@@ -74,15 +74,16 @@
 //     cos(30 deg)^32 = 0.0097. The term is essentially zero until the sun is
 //     within roughly 20 degrees of the view axis, then slams to 1.
 //
-//  2. The other factor is the RAW VISIBLE PIXEL COUNT of the occlusion query,
-//     not a fraction of the query area. That is a number in the thousands, and
-//     ScreenFlash::Render only clamps the product at 1.0. So for any pose
-//     where the sun is anywhere near centre-screen and not almost entirely
-//     hidden, the product is far above 1 and the quad renders at its 224/255
-//     ceiling. Partial occlusion scales a value that is already saturated,
-//     which is why putting a mountain edge across the sun barely dims it --
-//     occlusion IS respected, it just cannot be seen until the sun is nearly
-//     gone.
+//  2. The occlusion factor is visiblePixels * scale, where scale (+0x4C) is
+//     1/area of the query box, so the product is the visible fraction 0..1
+//     (live trace, GOG misn03: px=100 scale=0.010000). It does not saturate.
+//     With the sun unblocked and on axis the flash is therefore 1.0, the
+//     224/255 ceiling. The query box is only ~0.25 deg around the sun's
+//     centre (~10x10 px at 1600x900), so partial occlusion of the drawn glow
+//     barely registers until the centre itself is covered
+//     (sun_flare_occlusion.cpp widens and smooths it).
+//     Corrected 2026-12-14: an earlier note here called the factor a raw
+//     pixel count in the thousands.
 //
 // The suppression therefore targets exactly one thing: the sun's contribution
 // to ScreenFlash. The disc, the six flare sprites, the sky, the directional

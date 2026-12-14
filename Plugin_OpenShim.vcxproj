@@ -238,6 +238,7 @@
     <ClCompile Include="src\patches\lobby_workshop_download.cpp" />
     <ClCompile Include="src\patches\gog_workshop_download.cpp" />
     <ClCompile Include="src\patches\no_damage_slowdown.cpp" />
+    <ClCompile Include="src\patches\sun_flare_occlusion.cpp" />
     <ClCompile Include="src\patches\mp_block_freecam.cpp" />
     <ClCompile Include="src\patches\seismic_walker_velocity_scale.cpp" />
     <ClCompile Include="src\patches\seismic_wave_extent_clamp.cpp" />

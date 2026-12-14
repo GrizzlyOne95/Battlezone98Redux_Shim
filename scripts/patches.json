@@ -6363,6 +6363,18 @@
       "identity": "GetPerformance(float healthRatio) cdecl, result in ST0 (1.5 decompile name; called from the Hover, Producer, SAV, Torpedo, TurretCraft, TurretTank and Walker Simulate paths with [this+0x200]). Entry through comiss [0.5] and the jb at +0x12 that skips fld1. Unique in the GOG 2.2.301 exe. NoDamageSlowdown NOPs the jb."
     },
     {
+      "name": "LensFlareRenderVtableSlot",
+      "address": "0x0087B8D0",
+      "expected": "D0 95 4F 00",
+      "identity": "LensFlare vtable (base 0x0087B8AC, RTTI locator at 0x0087B8A8) slot +0x24 = LensFlare::Render (0x004F95D0), called by RenderObjectLayer 0x004D46B0 for layer 0x32. The vtable base is referenced only by the LensFlare ctor 0x004F9140 and dtor 0x004F9250. sun_flare_occlusion.cpp swaps the slot for a wrapper that smooths the visible-pixel count at this+0x48 (GOG 2.2.301)."
+    },
+    {
+      "name": "LensFlareQueryHalfSizeLoad",
+      "address": "0x004F97BB",
+      "expected": "F3 0F 59 05 DC 24 8A 00 F3 0F 2C C0",
+      "identity": "In LensFlare::Render: mulss xmm0,[0x008A24DC] (float 0.00436332 = 0.25 deg, the occlusion query box half-size in radians before projection), then cvttss2si. The constant's only reference in the exe. sun_flare_occlusion.cpp repoints the operand to a larger box (GOG 2.2.301)."
+    },
+    {
       "name": "AiBuildConstructUnit",
       "address": "0x006A4230",
       "expected": "55 8B EC 83 EC 08 8B 45 08 C7 40 1C 03 00 00 00",
