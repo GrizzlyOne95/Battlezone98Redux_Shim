@@ -3322,6 +3322,8 @@ namespace BZROpenShim
                 size_t passCutFailed = 0;
                 double passTotalMs = 0.0;
                 double passMaxSliceMs = 0.0;
+                // Slow single calls named in the log so far this mission.
+                size_t slowCallsLogged = 0;
 
                 void ResetPassStats()
                 {
@@ -3350,6 +3352,12 @@ namespace BZROpenShim
             constexpr double kPrewarmPeriodicBudgetMs = 1.0;
             constexpr DWORD kPrewarmPeriodicIntervalMs = 3000;
             constexpr size_t kPrewarmMaxSlicesPerPass = 240;
+            // The slice budget is only checked between calls, so one call
+            // that runs long is a long slice whatever the budget says
+            // (#1465: 2.5 s in one slice of a cold first pass). A call at or
+            // over this is logged by name, at most this many per mission.
+            constexpr double kPrewarmSlowCallMs = 50.0;
+            constexpr size_t kPrewarmSlowCallLogCap = 16;
 
             // A model with a turret part (GEO class 65: avtank, gun towers,
             // howitzers) keeps its stock GEO chunks; every other craft or
@@ -3555,6 +3563,33 @@ namespace BZROpenShim
                 const size_t maxPiecesThisSlice = periodic ? 1u : 2u;
                 size_t models = 0, parts = 0, pieces = 0, failed = 0, cutFailed = 0, deferred = 0;
 
+                // Times one call the budget cannot split and names it when it
+                // is slow; the pass summary alone cannot say which call a long
+                // slice was. kind: piece (createEntity of one piece mesh, with
+                // its materials and textures), model (cache-only read of a
+                // whole-model fracture), part (a per-part cut: memory, disk,
+                // then the cutter), person (gib payloads). groupReadyBefore=0
+                // on a piece means that call also had to register the payload
+                // resource group.
+                const auto timedCall = [&](const char* kind, const std::string& name, const char* part,
+                                           auto&& call) {
+                    const bool groupReadyBefore = g_ChunkPayloadResourceLocationsReady;
+                    const double before = elapsedMs();
+                    const bool ok = call();
+                    const double callMs = elapsedMs() - before;
+                    if (callMs >= kPrewarmSlowCallMs && g_Prewarm.slowCallsLogged < kPrewarmSlowCallLogCap)
+                    {
+                        ++g_Prewarm.slowCallsLogged;
+                        LogChunkDiagnostic(
+                            "skinnedgibs",
+                            L"[SKINNEDGIBS] fracture prewarm slow call pass=%zu%hs kind=%hs name=%hs part=%hs ok=%u "
+                            L"groupReadyBefore=%u ms=%.1f\n",
+                            pass, periodic ? "(periodic)" : "", kind, name.c_str(), part, ok ? 1u : 0u,
+                            groupReadyBefore ? 1u : 0u, callMs);
+                    }
+                    return ok;
+                };
+
                 // Drain queued piece meshes first, strictly bounded so a single
                 // frame never stacks multiple synchronous D3D11 texture prepares.
                 size_t piecesAttempted = 0;
@@ -3565,7 +3600,7 @@ namespace BZROpenShim
                     std::string resource = std::move(g_Prewarm.pendingPieces.back());
                     g_Prewarm.pendingPieces.pop_back();
                     ++piecesAttempted;
-                    if (PrewarmShimOwnedMesh(resource.c_str()))
+                    if (timedCall("piece", resource, "", [&] { return PrewarmShimOwnedMesh(resource.c_str()); }))
                         ++pieces;
                     else
                         ++failed;
@@ -3616,7 +3651,9 @@ namespace BZROpenShim
                     if (isPerson)
                     {
                         SkinnedGibModelInfo model;
-                        if (PrepareSkinnedGibPayloads(mesh, group, model) && !model.pieces.empty())
+                        if (timedCall("person", mesh, "",
+                                      [&] { return PrepareSkinnedGibPayloads(mesh, group, model); }) &&
+                            !model.pieces.empty())
                         {
                             ++models;
                             warmPieces(model);
@@ -3641,7 +3678,9 @@ namespace BZROpenShim
                         // negative needs nothing: the death path does nothing
                         // either.
                         SkinnedGibModelInfo model;
-                        if (PrepareFracturePayloads(mesh, group, model, true) && !model.pieces.empty())
+                        if (timedCall("model", mesh, "",
+                                      [&] { return PrepareFracturePayloads(mesh, group, model, true); }) &&
+                            !model.pieces.empty())
                         {
                             ++models;
                             warmPieces(model);
@@ -3667,7 +3706,9 @@ namespace BZROpenShim
                         if (part.empty())
                             continue;
                         SkinnedGibModelInfo cut;
-                        if (!PrepareFracturePayloads(mesh, group, cut, false, {}, {part}))
+                        if (!timedCall("part", mesh, part.c_str(), [&] {
+                                return PrepareFracturePayloads(mesh, group, cut, false, {}, {part});
+                            }))
                             ++cutFailed;
                         else if (!cut.pieces.empty())
                         {
@@ -3862,6 +3903,7 @@ namespace BZROpenShim
             g_Prewarm.seen.clear();
             g_Prewarm.partsNext.clear();
             g_Prewarm.ResetPassStats();
+            g_Prewarm.slowCallsLogged = 0;
             g_PartTrees.clear(); // a mission load can swap a mesh's part tree
         }
 
