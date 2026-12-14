@@ -19,6 +19,9 @@ namespace BZROpenShim
     void InitializeDx11VolumetricFog();
     void ReloadDx11VolumetricFogConfig();
     void Dx11VolumetricFogRenderFrameTick();
+    // True when VolumetricFog is requested on DX11 Enhanced and the current world
+    // has atmospheric fog (so Enhanced shaders hand distance fog over to the 3D froxels).
+    bool Dx11VolumetricFogShouldOwnWorldFog();
     bool Dx11VolumetricFogRender(ID3D11DeviceContext* ctx,
                                  ID3D11DepthStencilView* mainDsv,
                                  uint32_t fullWidth,

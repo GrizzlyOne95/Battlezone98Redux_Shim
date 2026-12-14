@@ -73,6 +73,7 @@ namespace BZROpenShim
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
         constexpr float kHdrLinearMagic = 8193.5f;
+        constexpr float kHdrVolFogMagic = 8195.5f;
         constexpr unsigned kBloomMips = 4;
         constexpr unsigned kMaxPassDepth = 8;
 
@@ -285,8 +286,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     if (abs(volFroxelParams.w) > 0.0)
     {
         float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
+        bool isSky = (abs(d - volProjParams.w) <= 1.0e-7);
         float slice = 1.0;
-        if (abs(d - volProjParams.w) > 1.0e-7)
+        if (!isSky)
         {
             float w = volProjParams.z * (volProjParams.y / (d * volProjParams.z - volProjParams.x));
             if (w > 0.0)
@@ -299,11 +301,18 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             // Debug isolation view (OPENSHIM_VOLFOG_DEBUG=1/2): show volumetric buffer alone.
             hdr = volScatter * abs(volFroxelParams.w);
         }
+        else if (!isSky)
+        {
+            // Full Beer-Lambert volumetric fog replacement on world geometry:
+            // transmittance (volSample.a) attenuates un-fogged HDR surfaces while
+            // volScatter adds ambient fog + PSSM-shadowed sunbeams + headlights + explosions.
+            float trans = saturate(volSample.a);
+            hdr = hdr * trans + volScatter * volFroxelParams.w;
+        }
         else
         {
-            // Carve volumetric shadow troughs into stock unshadowed fog, then add directional shafts & local lights.
-            float shadowDarken = lerp(1.0, clamp(volSample.a, 0.65, 1.0), saturate(volFroxelParams.w));
-            hdr = hdr * shadowDarken + volScatter * volFroxelParams.w;
+            // Skybox already represents the distant sky; add only subtle horizon shaft glow.
+            hdr += volScatter * (0.14 * volFroxelParams.w);
         }
     }
     if (volFroxelParams.w >= 0.0)
@@ -384,8 +393,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11RasterizerState> rasterizer;
             ComPtr<ID3D11DepthStencilState> depthOff;
             ComPtr<ID3D11BlendState> blendOpaque, blendAdditive;
-            ComPtr<ID3D11Texture2D> flagTexture;
-            ComPtr<ID3D11ShaderResourceView> flagSrv;
+            ComPtr<ID3D11Texture2D> flagTexture, flagVolFogTexture;
+            ComPtr<ID3D11ShaderResourceView> flagSrv, flagVolFogSrv;
 
             UINT width = 0, height = 0, sampleCount = 0, sampleQuality = 0;
             DXGI_FORMAT skyFormat = DXGI_FORMAT_UNKNOWN;
@@ -414,6 +423,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             void Reset()
             {
                 ReleaseSized();
+                flagVolFogSrv.Reset();
+                flagVolFogTexture.Reset();
                 flagSrv.Reset();
                 flagTexture.Reset();
                 blendAdditive.Reset();
@@ -689,8 +700,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 flag.BindFlags = D3D11_BIND_SHADER_RESOURCE;
                 const float magic = kHdrLinearMagic;
                 D3D11_SUBRESOURCE_DATA init{ &magic, sizeof(magic), 0 };
+                const float volMagic = kHdrVolFogMagic;
+                D3D11_SUBRESOURCE_DATA initVol{ &volMagic, sizeof(volMagic), 0 };
                 ok = SUCCEEDED(device->CreateTexture2D(&flag, &init, &g_Runtime.flagTexture)) &&
-                     SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv));
+                     SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv)) &&
+                     SUCCEEDED(device->CreateTexture2D(&flag, &initVol, &g_Runtime.flagVolFogTexture)) &&
+                     SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagVolFogTexture.Get(), nullptr, &g_Runtime.flagVolFogSrv));
             }
             if (!ok)
             {
@@ -1052,7 +1067,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
 
             ID3D11RenderTargetView* hdrRtv = g_Runtime.hdrRtv.Get();
             ctx->OMSetRenderTargets(1, &hdrRtv, g_OrigDsv.Get());
-            ID3D11ShaderResourceView* flagSrv = g_Runtime.flagSrv.Get();
+            ID3D11ShaderResourceView* flagSrv = Dx11VolumetricFogShouldOwnWorldFog()
+                ? g_Runtime.flagVolFogSrv.Get()
+                : g_Runtime.flagSrv.Get();
             ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &flagSrv);
             g_InHdrPass = true;
             g_InHdrPassAtomic.store(true, std::memory_order_release);

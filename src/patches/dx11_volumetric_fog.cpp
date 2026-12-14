@@ -95,8 +95,9 @@ cbuffer VolFogParams : register(b0)
     float4 projParams2;     // P32, prevP32, fullW, fullH
     float4 froxelParams;    // nearZ, farZ, invNearZ, invLogRatio
     float4 sunDirCount;     // xyz = dir toward sun, w = shadowCascadeCount
-    float4 sunColorDensity; // rgb = linear sun * fog tint, w = baseDensity
-    float4 fogMeta;         // x = camWorldY, y = maxRange, z = frameIdx, w = resetHistory | (debugMode << 1)
+    float4 sunColorDensity; // rgb = linear sun * fog tint, w = baseExtinction (sigma_t)
+    float4 fogColorRange;   // rgb = linear world fog colour (ambient), w = fogStart
+    float4 fogMeta;         // x = camWorldY, y = fogEnd, z = frameIdx, w = resetHistory
     uint4 lightCounts;      // x = localLightCount, y = fullW, z = fullH, w = debugMode
     LocalLight localLights[MAX_LOCAL_LIGHTS];
 };
@@ -137,10 +138,9 @@ float PhaseHGUnit(float cosTheta, float g)
 
 float PhaseSun(float cosTheta)
 {
-    // Pure anisotropic forward Mie lobe (g=0.80, zero isotropic floor) so the
-    // sky never washes out when the sun is overhead or behind the camera, while
-    // rays looking toward/across the sun produce strong directional shafts.
-    return min(PhaseHGUnit(cosTheta, 0.80), 8.0);
+    // Forward Mie lobe (g=0.74) with warm side-scatter so sunlit air clearly
+    // beats shadowed air at any angle while blazing dramatically toward the sun.
+    return 0.78 * min(PhaseHGUnit(cosTheta, 0.74), 6.5) + 0.22;
 }
 
 float InterleavedGradientNoise(float2 px, float frame)
@@ -244,33 +244,37 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
     float3 camPos = float3(invView._14, invView._24, invView._34);
     float3 viewDir = normalize(worldPos - camPos);
 
-    // Ground-hugging atmospheric density: thicker near terrain/valleys, thinning
-    // sharply above the camera so upper sky never washes out while ridges/buildings
-    // carve crisp 3D shafts. Fades in past cockpit (1.5..4m) and out at PSSM edge.
+    // Ground-hugging Beer-Lambert extinction density:
+    // - Zero inside cockpit (1.5..4m nearFade).
+    // - Lighter foreground haze (0.28x) before fogStart so close tanks stay crisp
+    //   while still catching sunbeams, headlights, and explosions.
+    // - Full authored extinction across [fogStart..fogEnd] so distant terrain fades
+    //   seamlessly into the skybox horizon.
     float relY = worldPos.y - fogMeta.x;
-    float heightFactor = (relY >= 0.0) ? exp(-relY * 0.022) : exp(min(-relY * 0.010, 0.9));
+    float heightFactor = (relY >= 0.0) ? exp(-relY * 0.008) : exp(min(-relY * 0.012, 0.85));
     float nearFade = smoothstep(1.5, 4.0, linearDepth);
-    float farFade = 1.0 - smoothstep(max(fogMeta.y - 40.0, 24.0), fogMeta.y, linearDepth);
-    float density = sunColorDensity.w * heightFactor * nearFade * farFade;
+    float distRamp = lerp(0.28, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
+    float sigma = sunColorDensity.w * distRamp * heightFactor * nearFade;
 
-    float3 scatter = 0.0;
-    float shadowDensity = 0.0;
+    // 1. Ambient atmospheric fog (present in shadow so shadow tunnels are rich,
+    //    moody dark-tinted mist rather than pure black).
+    float3 scatter = fogColorRange.rgb * (0.36 + 0.14 * heightFactor);
 
-    // 1. Directional sun with PSSM shadowing + shadow-tunnel density tracking.
-    if (dot(sunDirCount.xyz, sunDirCount.xyz) > 0.5 && density > 1.0e-6)
+    // 2. Direct PSSM-shadowed sunlight (carves dramatic 3D god-ray contrast
+    //    between shadowed valleys/buildings and sunlit beams).
+    if (dot(sunDirCount.xyz, sunDirCount.xyz) > 0.5 && sigma > 1.0e-6)
     {
         float vis = SamplePssmShadow(worldPos);
+        // Smoothly transition past the 256m PSSM outer split to soft sunlit fog.
+        vis = lerp(vis, 0.72, smoothstep(232.0, 256.0, linearDepth));
         float cosSun = dot(viewDir, sunDirCount.xyz);
         float phase = PhaseSun(cosSun);
-        scatter += sunColorDensity.rgb * (vis * phase * 0.55);
-        // Track optical depth of PSSM-shadowed air so we can carve subtle
-        // volumetric shadow troughs into the game's existing unshadowed fog.
-        shadowDensity = density * (1.0 - vis);
+        scatter += sunColorDensity.rgb * (vis * phase * 0.95);
     }
 
-    // 2. Local lights (headlights = spot, explosions/flashes = point).
+    // 3. Local lights (headlights = spot, explosions/flashes = point).
     uint nLights = min(lightCounts.x, (uint)MAX_LOCAL_LIGHTS);
-    float localDensity = max(density, sunColorDensity.w * 0.75 * nearFade * farFade);
+    float localSigma = max(sigma, sunColorDensity.w * 0.45 * nearFade);
     [loop]
     for (uint i = 0; i < nLights; ++i)
     {
@@ -290,23 +294,21 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
         float phase = 1.0;
         if (l.colorKind.w > 0.5)
         {
-            // Spotlight (headlight cone).
             float cosAng = dot(-L, l.dirCones.xyz);
             float cone = saturate((cosAng - l.spotParams.x) * l.spotParams.y);
             atten *= cone * cone;
             phase = 0.65 * min(PhaseHGUnit(dot(viewDir, L), 0.45), 4.0) + 0.35;
-            scatter += l.colorKind.rgb * (atten * phase * 18.0);
+            scatter += l.colorKind.rgb * (atten * phase * 22.0);
         }
         else
         {
-            // Point light (explosion / muzzle flash).
             phase = 0.40 * min(PhaseHGUnit(dot(viewDir, L), 0.30), 3.0) + 0.60;
-            scatter += l.colorKind.rgb * (atten * phase * 14.0);
+            scatter += l.colorKind.rgb * (atten * phase * 18.0);
         }
     }
 
-    // Store rgb = scattering radiance * density, a = shadowed-air optical density.
-    froxelOut[id] = float4(scatter * localDensity, shadowDensity);
+    // Store rgb = scattering radiance * extinction, a = extinction density (sigma_t).
+    froxelOut[id] = float4(scatter * localSigma, sigma);
 }
 
 // Pass 2: Temporal reprojection in 3D froxel space.
@@ -365,8 +367,6 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
 
     float3 accumScatter = 0.0;
     float transmittance = 1.0;
-    float shadowDepth = 0.0;
-    float baseExtinction = max(sunColorDensity.w * 0.6, 1.0e-5);
 
     [loop]
     for (uint z = 0; z < FROXEL_D; ++z)
@@ -381,16 +381,14 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         float z1 = SliceNormToDepth(float(z + 1) / float(FROXEL_D));
         float ds = max(z1 - z0, 1.0e-4);
 
-        float sliceTrans = exp(-baseExtinction * ds);
-        float3 sliceInt = cell.rgb * ((1.0 - sliceTrans) / baseExtinction);
+        // Energy-conserving Beer-Lambert analytic slice integration (Hillaire 2015).
+        float sigma = max(cell.a, 0.0);
+        float sliceTrans = exp(-sigma * ds);
+        float3 sliceInt = cell.rgb * ((1.0 - sliceTrans) / max(sigma, 1.0e-5));
         accumScatter += transmittance * sliceInt;
         transmittance *= sliceTrans;
 
-        // Accumulate shadowed-air optical depth -> multiplicative shadow trough [0.68..1.0].
-        shadowDepth += max(cell.a, 0.0) * ds;
-        float shadowFactor = lerp(0.68, 1.0, exp(-shadowDepth * 3.5));
-
-        froxelOut[uint3(id.xy, z)] = float4(accumScatter, shadowFactor);
+        froxelOut[uint3(id.xy, z)] = float4(accumScatter, transmittance);
     }
 }
 )";
@@ -406,6 +404,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             float froxelParams[4];
             float sunDirCount[4];
             float sunColorDensity[4];
+            float fogColorRange[4];
             float fogMeta[4];
             uint32_t lightCounts[4];
             VF::PackedVolumetricLight localLights[VF::kMaxLocalLights];
@@ -992,7 +991,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             ID3D11Buffer* cb = nullptr;
         };
 
-        bool ReadWorldFogGuarded(void* sm, VF::FogMedium& out)
+        bool ReadWorldFogGuarded(void* sm, VF::FogMedium& out, float* outRawStart = nullptr, float* outRawEnd = nullptr)
         {
             __try
             {
@@ -1003,6 +1002,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 const float start = g_Ogre.getFogStart(sm);
                 const float end = g_Ogre.getFogEnd(sm);
                 const float density = g_Ogre.getFogDensity(sm);
+                if (outRawStart) *outRawStart = start;
+                if (outRawEnd) *outRawEnd = end;
                 out = VF::ComputeWorldFogMedium(mode, start, end, density, col->r, col->g, col->b);
                 return true;
             }
@@ -1239,6 +1240,19 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         g_RegisteredSceneManager = sm;
     }
 
+    bool Dx11VolumetricFogShouldOwnWorldFog()
+    {
+        if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
+            return false;
+        if (!ResolveOgreApi())
+            return false;
+        void* sm = ReadSceneManagerGuarded();
+        if (!sm)
+            return false;
+        VF::FogMedium medium{};
+        return ReadWorldFogGuarded(sm, medium) && medium.active;
+    }
+
     bool Dx11VolumetricFogRender(ID3D11DeviceContext* ctx,
                                  ID3D11DepthStencilView* mainDsv,
                                  uint32_t fullWidth,
@@ -1257,7 +1271,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             return false;
 
         VF::FogMedium medium{};
-        if (!ReadWorldFogGuarded(sm, medium) || !medium.active)
+        float rawFogStart = 20.0f, rawFogEnd = 256.0f;
+        if (!ReadWorldFogGuarded(sm, medium, &rawFogStart, &rawFogEnd) || !medium.active)
         {
             if (!g_LoggedAirless)
             {
@@ -1325,9 +1340,16 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         cb.projParams2[2] = static_cast<float>(fullWidth);
         cb.projParams2[3] = static_cast<float>(fullHeight);
 
-        const float invLogRatio = 1.0f / std::log2(VF::kFroxelFar / VF::kFroxelNear);
+        const float froxelFar = (std::clamp)(rawFogEnd, 180.0f, 512.0f);
+        const float fogStartClamped = (std::clamp)(rawFogStart, 4.0f, froxelFar * 0.6f);
+        const float fogSpan = (std::max)(froxelFar - fogStartClamped, 40.0f);
+        // Target ~96% atmospheric extinction (tau ~ 3.2) by fogEnd so distant ridges
+        // blend seamlessly into the skybox horizon.
+        const float baseExtinction = (std::clamp)(3.2f / fogSpan, 0.0045f, 0.045f);
+
+        const float invLogRatio = 1.0f / std::log2(froxelFar / VF::kFroxelNear);
         cb.froxelParams[0] = VF::kFroxelNear;
-        cb.froxelParams[1] = VF::kFroxelFar;
+        cb.froxelParams[1] = froxelFar;
         cb.froxelParams[2] = 1.0f / VF::kFroxelNear;
         cb.froxelParams[3] = invLogRatio;
 
@@ -1336,18 +1358,19 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         cb.sunDirCount[2] = hasSun ? sunDir[2] : 0.0f;
         cb.sunDirCount[3] = static_cast<float>(usableCascades);
 
-        // Tint sun radiance by the world's atmospheric fog colour so Mars/Venus/Titan
-        // shafts match their planet's dust/haze instead of washing the sky white.
+        // Tint sun radiance by the world's atmospheric fog colour.
         const float fogPeak = (std::max)({ medium.linearColor[0], medium.linearColor[1], medium.linearColor[2], 1.0e-4f });
         for (int i = 0; i < 3; ++i)
         {
             const float fogNorm = medium.linearColor[i] / fogPeak;
             cb.sunColorDensity[i] = g_Shadow.sunDiffuse[i] * (0.20f + 0.80f * fogNorm);
+            cb.fogColorRange[i] = medium.linearColor[i];
         }
-        cb.sunColorDensity[3] = medium.baseDensity;
+        cb.sunColorDensity[3] = baseExtinction;
+        cb.fogColorRange[3] = fogStartClamped;
 
         cb.fogMeta[0] = camPos[1];
-        cb.fogMeta[1] = medium.maxRange;
+        cb.fogMeta[1] = froxelFar;
         cb.fogMeta[2] = static_cast<float>(g_Runtime.frameIndex & 63u);
         cb.fogMeta[3] = (resetHistory || g_DebugMode == 2) ? 1.0f : 0.0f;
 
