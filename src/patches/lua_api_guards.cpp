@@ -318,6 +318,13 @@ namespace BZROpenShim
 
             int __cdecl AudioMessageHook(const char* name)
             {
+                // AudioMessage() / AudioMessage(nil) / non-string argument:
+                // lua_tolstring yields nullptr and stock LuaAudioMessageCall
+                // forwards it here. std::string(nullptr) inside emplace was
+                // an immediate AV (#1402); forward the null to the stock
+                // AudioMessagePlay exactly as stock would, without copying.
+                if (!name)
+                    return g_AudioMessage(nullptr);
                 // One copy per distinct name, never freed: the queue can outlive the script.
                 static auto* names = new std::unordered_set<std::string>();
                 return g_AudioMessage(names->emplace(name).first->c_str());
