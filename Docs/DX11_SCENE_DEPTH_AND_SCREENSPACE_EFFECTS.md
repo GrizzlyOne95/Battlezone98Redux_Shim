@@ -534,7 +534,10 @@ hard line where they cut into terrain, buildings or units.
   (`Direct3D11 Rendering Subsystem_<program>_<target>`), so the entry is
   dropped before the reload (or the stock microcode would come back) and again
   after it (so the patched microcode is never saved under the stock name). A
-  compile error restores the stock source.
+  compile error (or a throw) restores the stock source. Only a loaded program
+  is patched: `Resource::reload` does nothing on an unloaded one, whose later
+  first load would cache the patched microcode under the stock name. Under
+  Campaign Reimagined only `CR_Effect_fragmentHLSL4` is loaded and patched.
 - **Re-checks.** A mod's programs are re-parsed on mission load, so the patch
   is re-checked on each mission edge and every 300 frames; an already patched
   source is left alone.

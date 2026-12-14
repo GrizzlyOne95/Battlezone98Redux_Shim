@@ -129,6 +129,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             FnGetSource getSource = nullptr;
             FnSetSource setSource = nullptr;
             FnBool hasCompileError = nullptr;
+            FnBool isLoaded = nullptr;
             FnReload reload = nullptr;
             FnManagerSingleton gpuProgramManager = nullptr;
             FnRemoveMicrocode removeMicrocode = nullptr;
@@ -275,6 +276,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             o.getSource = reinterpret_cast<FnGetSource>(proc("?getSource@GpuProgram@Ogre@@UBEABV" OS_STR "XZ"));
             o.setSource = reinterpret_cast<FnSetSource>(proc("?setSource@GpuProgram@Ogre@@UAEXABV" OS_STR "@Z"));
             o.hasCompileError = reinterpret_cast<FnBool>(proc("?hasCompileError@GpuProgram@Ogre@@UBE_NXZ"));
+            o.isLoaded = reinterpret_cast<FnBool>(proc("?isLoaded@Resource@Ogre@@UBE_NXZ"));
             o.reload = reinterpret_cast<FnReload>(proc("?reload@Resource@Ogre@@UAEXW4LoadingFlags@12@@Z"));
             o.gpuProgramManager = reinterpret_cast<FnManagerSingleton>(proc("?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ"));
             o.removeMicrocode = reinterpret_cast<FnRemoveMicrocode>(
@@ -282,7 +284,7 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             g_ApiAvailable = o.root && o.renderSystem && o.currentViewport && o.viewportCamera && o.nextFrameNumber &&
                              o.isReflected && o.addListener && o.removeListener && o.getDevice && o.getContext &&
                              o.programManager && o.getProgramByName && o.getSource && o.setSource &&
-                             o.hasCompileError && o.reload && o.gpuProgramManager && o.removeMicrocode;
+                             o.hasCompileError && o.isLoaded && o.reload && o.gpuProgramManager && o.removeMicrocode;
             return g_ApiAvailable;
         }
 #undef OS_STR
@@ -320,8 +322,14 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
                 return;
             SharedPtr program;
             g_Ogre.getProgramByName(manager, &program, name, std::string("Autodetect"));
-            if (!program.rep)
-                return; // not declared (CR's program without CR)
+            // Only a loaded program: Resource::reload does nothing otherwise,
+            // and its later first load would save the patched microcode under
+            // the stock name. Not loaded yet: the next re-check gets it.
+            if (!program.rep || !g_Ogre.isLoaded(program.rep))
+            {
+                Release(program);
+                return; // not declared (CR's program without CR) or not loaded yet
+            }
             const std::string stock = g_Ogre.getSource(program.rep);
             std::string patched;
             const Soft::PatchResult result = Soft::PatchEffectFragmentSource(stock, patched);
@@ -340,16 +348,24 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             const std::string key = Soft::MicrocodeCacheKey(name, kProgramTarget);
             DropMicrocode(key);
             g_Ogre.setSource(program.rep, patched);
-            g_Ogre.reload(program.rep, 0);
-            if (g_Ogre.hasCompileError(program.rep))
+            bool threw = false;
+            try
+            {
+                g_Ogre.reload(program.rep, 0);
+            }
+            catch (...)
+            {
+                threw = true;
+            }
+            if (threw || g_Ogre.hasCompileError(program.rep))
             {
                 g_ProgramFailed[index] = true;
                 DropMicrocode(key);
                 g_Ogre.setSource(program.rep, stock);
                 g_Ogre.reload(program.rep, 0);
                 LogShimA(LogLevel::Error, kComponent,
-                    "[SOFTPART] %s: the patched shader failed to compile; stock source restored (%s)",
-                    name.c_str(), g_Ogre.hasCompileError(program.rep) ? "stock reload also failed" : "stock reloaded");
+                    "[SOFTPART] %s: the patched shader %s; stock source restored (%s)",
+                    name.c_str(), threw ? "threw on reload" : "failed to compile", g_Ogre.hasCompileError(program.rep) ? "stock reload also failed" : "stock reloaded");
                 Release(program);
                 return;
             }
