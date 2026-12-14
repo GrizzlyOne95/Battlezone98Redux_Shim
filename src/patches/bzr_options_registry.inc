@@ -143,6 +143,10 @@ static const char* const kShimSettingsScrapDrawValues[] = { "0", "150", "250", "
 static const char* const kShimSettingsScrapDrawLabels[] = { "Off", "Past 150 m", "Past 250 m", "Past 400 m" };
 static const char* const kShimSettingsShadowFarValues[] = { "256", "stock" };
 static const char* const kShimSettingsShadowFarLabels[] = { "Full (256 m)", "Stock (128 m)" };
+// [Graphics] HdrOutputPaperWhite: nits given to SDR white under HDR Display Output.
+static const char* const kShimSettingsHdrPaperWhiteValues[] = { "80", "100", "120", "150", "200", "250", "300", "400" };
+static const char* const kShimSettingsHdrPaperWhiteLabels[] = {
+    "80 nits", "100 nits", "120 nits", "150 nits", "200 nits", "250 nits", "300 nits", "400 nits" };
 static const char* const kShimSettingsNetRouteLabels[] = { "Stock", "Prefer Direct", "Force Relay" };
 static const char* const kShimSettingsTargetPolicyAltKeys[] = { "TargetReticle" };
 static const char* const kShimSettingsReticleConvAltKeys[] = { "SmartReticleConvergence" };
@@ -483,6 +487,21 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::RestartRequired,
       "Present through a flip-model swap chain with a frame-latency wait, to even out frame pacing. "
       "Experimental. DX11 windowed only. Restart required." },
+    // HDR10 display output (#1481, dx11_hdr_output.cpp). Absent key = off. The
+    // swap chain is chosen at startup, so the switch needs a restart; paper
+    // white is read again on every options apply. HdrOutputPeak and
+    // HdrOutputSdrGamma are ini-only.
+    { "HDR Display Output", "Graphics", "HdrOutput", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Send the picture to an HDR display as HDR10: menus and HUD stay at paper white, and with DX11 HDR & Bloom "
+      "the sun and explosions go brighter. Experimental. DX11 only, needs HDR turned on in Windows. "
+      "Fullscreen becomes borderless. Restart required." },
+    { "HDR Paper White", "Graphics", "HdrOutputPaperWhite", nullptr, 0,
+      kShimSettingsHdrPaperWhiteValues, kShimSettingsHdrPaperWhiteLabels, 8, 4,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "How bright menus, the HUD and ordinary white are when HDR Display Output is on. "
+      "Raise it in a bright room. Applies live." },
     // [Graphics] BorderlessFullscreen has no row here: it is the third value of
     // the stock Full Screen row (fullscreen_mode_choice.cpp).
     // Read once when the shadow far-distance detour installs; absent = 256 m.
@@ -1550,6 +1569,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitHealthLowColor", "Default" }, { "UnitAmmoColor", "Default" },
     { "UnitEmptyColor", "Default" },
     { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
+    { "HdrOutput", "0" }, { "HdrOutputPaperWhite", "200" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
     { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
     // Stock draws the sun flash, so this one is On.

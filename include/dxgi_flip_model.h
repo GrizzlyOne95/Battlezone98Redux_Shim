@@ -17,6 +17,10 @@ namespace BZROpenShim
     // OPENSHIM_BORDERLESS_FULLSCREEN): DX11 fullscreen becomes a borderless,
     // non-topmost window over the monitor Ogre places it on, with or without
     // flip model.
+    //
+    // It also serves [Graphics] HdrOutput (default 0, OPENSHIM_HDR_OUTPUT,
+    // include/dx11_hdr_output.h): a flip chain with 10-bit buffers behind an
+    // 8-bit proxy, converted to HDR10 at Present.
     void InitializeDxgiFlipModel();
 
     // True when dxgi_flip_model owns this swap chain for flip-model or

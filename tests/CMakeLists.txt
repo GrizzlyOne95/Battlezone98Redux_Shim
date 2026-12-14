@@ -1163,6 +1163,13 @@ openshim_add_test(dx11_draw_guard_policy_tests STD 17 SOURCES dx11_draw_guard_po
 # Render-queue scene-mutation drain gate (header-only policy).
 openshim_add_test(scene_mutation_drain_policy_tests STD 17 SOURCES scene_mutation_drain_policy_tests.cpp)
 
+# [Graphics] HdrOutput, HDR10 display output on DX11 (#1481): parsers, display
+# decisions, PQ and Rec.2020 math, the highlight curve, and the present pass's
+# HLSL against the HDR pipeline's tonemap it repeats (read from the source).
+openshim_add_test(dx11_hdr_output_policy_tests STD 17 SOURCES dx11_hdr_output_policy_tests.cpp)
+target_compile_definitions(dx11_hdr_output_policy_tests PRIVATE
+    OPENSHIM_HDR_PIPELINE_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/../src/patches/dx11_hdr_pipeline.cpp")
+
 # CLI parser parity defect model (PR #69). This test is engine-independent:
 # it models Redux's strtok comma defect and the pristine-snapshot repair
 # without linking any engine patch implementation. Its primary compatibility

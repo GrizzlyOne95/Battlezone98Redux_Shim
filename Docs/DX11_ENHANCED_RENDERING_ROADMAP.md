@@ -539,6 +539,12 @@ probing, transfer/gamut policy, metadata where applicable, UI luminance policy,
 and independent platform qualification. Do not let this scope block the SDR-
 presented linear/HDR scene pipeline.
 
+A first, experimental HDR10 output path exists behind `[Graphics] HdrOutput`
+(default off, #1481): a 10-bit flip-model swap chain, a present-time
+SDR-to-PQ conversion at a paper-white level, and highlights taken from the
+FP16 scene. It has not been qualified on any display yet. Design, limits and
+what is left: [DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md).
+
 ## Screen-space reflections
 
 SSR requires robust depth/normal buffers and still provides poor coverage for

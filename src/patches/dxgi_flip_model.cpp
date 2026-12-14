@@ -42,7 +42,22 @@
 // chain while it wants fullscreen and calls SetFullscreenState(TRUE) itself
 // (RenderSystem_Direct3D11 0x100047d2 -> _finishSwitchingFullscreen
 // 0x10005218, GOG 2.2.301). Logged under [Borderless].
+//
+// HDR display output: [Graphics] HdrOutput (default 0; OPENSHIM_HDR_OUTPUT=1
+// wins over the ini; #1481). It needs a flip chain, so it implies one, and it
+// turns an exclusive-fullscreen request into the borderless kind for the same
+// reason BorderlessFullscreen does. The real swap chain is created
+// R10G10B10A2 and Ogre always gets a proxy in the 8-bit format it asked for,
+// MSAA or not; Present hands both to dx11_hdr_output.cpp, which writes the
+// proxy into the back buffer as HDR10, or unchanged while the display is not
+// in HDR. GetDesc keeps reporting Ogre's format. If the conversion pass cannot
+// be built or DXGI refuses the 10-bit chain, the request falls back to what
+// the other two switches ask for: a plain flip chain when DxgiFlipModel is
+// on, otherwise Ogre's own chain, untouched. Logged under [HDR Output].
 #include "dxgi_flip_model.h"
+
+#include "dx11_hdr_output.h"
+#include "dx11_hdr_output_policy.h"
 
 #include "bool_token.h"
 #include "com_vtable_patch.h"
@@ -101,6 +116,7 @@ namespace BZROpenShim
         bool g_Armed = false;
         bool g_FlipRequested = false;
         bool g_BorderlessRequested = false;
+        bool g_HdrRequested = false;
         UINT g_MaxLatency = 1;
         bool g_UseWaitable = true;
 
@@ -112,7 +128,11 @@ namespace BZROpenShim
         // False for Ogre's own blt chain kept only for borderless fullscreen:
         // the present, buffer and resize hooks leave that one alone.
         bool g_ChainIsFlip = false;
-        ID3D11Texture2D* g_Proxy = nullptr;  // owned; null without MSAA
+        ID3D11Texture2D* g_Proxy = nullptr;  // owned; null without MSAA or HDR output
+        // The real chain is 10-bit and the proxy is written into it by the
+        // HDR output pass instead of ResolveSubresource.
+        bool g_ChainIsHdr = false;
+        HWND g_ChainWindow = nullptr;
         ID3D11DeviceContext* g_Context = nullptr;
         DXGI_FORMAT g_ProxyFormat = DXGI_FORMAT_UNKNOWN;
         DXGI_SAMPLE_DESC g_ProxySamples = { 1, 0 };
@@ -124,6 +144,8 @@ namespace BZROpenShim
         bool g_BorderlessFullscreen = false;
         unsigned long g_WaitTimeouts = 0;
         unsigned long g_ResolveFailures = 0;
+        // HDR present passes that failed in a row (dx11_hdr_output_policy.h).
+        unsigned g_HdrPresentFailures = 0;
         unsigned long g_Presents = 0;
 
         UINT ReadLatency()
@@ -208,8 +230,13 @@ namespace BZROpenShim
                 CloseHandle(g_Waitable);
                 g_Waitable = nullptr;
             }
+            if (g_ChainIsHdr)
+                Dx11HdrOutputDetach();
             g_Chain = nullptr;
             g_ChainIsFlip = false;
+            g_ChainIsHdr = false;
+            g_HdrPresentFailures = 0;
+            g_ChainWindow = nullptr;
             g_ChainHasWaitableFlag = false;
             g_BorderlessFullscreen = false;
             g_ProxySamples = { 1, 0 };
@@ -246,17 +273,46 @@ namespace BZROpenShim
             g_Context->GetDevice(&device);
             if (!device)
                 return false;
-            if (current.BufferDesc.Format != DXGI_FORMAT_UNKNOWN)
+            // An HDR chain reports its own 10-bit format; the proxy keeps the
+            // 8-bit one Ogre asked for.
+            if (current.BufferDesc.Format != DXGI_FORMAT_UNKNOWN && !g_ChainIsHdr)
                 g_ProxyFormat = current.BufferDesc.Format;
             g_Proxy = CreateProxy(device, current.BufferDesc.Width, current.BufferDesc.Height);
             device->Release();
             return g_Proxy != nullptr;
         }
 
-        void ResolveProxyLocked(IDXGISwapChain* chain)
+        // Turns an HDR chain back into a plain 8-bit flip chain in place. Ogre
+        // holds no reference to the real buffers (it only ever saw the proxy,
+        // and its own views are released when this runs from ResizeBuffers),
+        // so they can be re-made at their current size. From here on the chain
+        // behaves exactly as a DxgiFlipModel chain. Lock held; the caller
+        // holds no back-buffer reference.
+        bool DemoteHdrChainLocked(IDXGISwapChain* chain, const char* why)
         {
-            if (!g_Proxy || !g_Context)
-                return;
+            Dx11HdrOutputFallBackToSdr(chain);
+            g_ChainIsHdr = false;
+            g_HdrPresentFailures = 0;
+            DXGI_SWAP_CHAIN_DESC current = {};
+            HRESULT hr = g_RealGetDesc && g_RealResizeBuffers ? g_RealGetDesc(chain, &current) : E_FAIL;
+            if (SUCCEEDED(hr))
+            {
+                // Views this module made on the old buffers are released but
+                // may not be destroyed until the context is flushed.
+                if (g_Context)
+                    g_Context->Flush();
+                hr = g_RealResizeBuffers(chain, 0, current.BufferDesc.Width, current.BufferDesc.Height,
+                                         g_ProxyFormat, current.Flags);
+            }
+            LogShimA(SUCCEEDED(hr) ? LogLevel::Warn : LogLevel::Error, kComponent,
+                     "[HDR Output] %s; swap chain buffers back to 8-bit format=%u result=0x%08lX%s",
+                     why, static_cast<unsigned>(g_ProxyFormat), static_cast<unsigned long>(hr),
+                     SUCCEEDED(hr) ? "" : " (the picture may be wrong until the next resize)");
+            return SUCCEEDED(hr);
+        }
+
+        ID3D11Texture2D* FetchBackBufferLocked(IDXGISwapChain* chain)
+        {
             ID3D11Texture2D* backBuffer = nullptr;
             if (FAILED(g_RealGetBuffer(chain, 0, __uuidof(ID3D11Texture2D),
                                        reinterpret_cast<void**>(&backBuffer))) ||
@@ -265,9 +321,48 @@ namespace BZROpenShim
                 if (g_ResolveFailures++ == 0)
                     LogShimA(LogLevel::Warn, kComponent,
                              "[DXGI Flip] could not fetch the flip back buffer to resolve into; frame presented unresolved");
-                return;
+                return nullptr;
             }
-            g_Context->ResolveSubresource(backBuffer, 0, g_Proxy, 0, g_ProxyFormat);
+            return backBuffer;
+        }
+
+        void ResolveProxyLocked(IDXGISwapChain* chain)
+        {
+            if (!g_Proxy || !g_Context)
+                return;
+            ID3D11Texture2D* backBuffer = FetchBackBufferLocked(chain);
+            if (!backBuffer)
+                return;
+            if (g_ChainIsHdr)
+            {
+                const bool written = Dx11HdrOutputPresent(g_Context, chain, backBuffer, g_Proxy, g_ChainWindow);
+                backBuffer->Release();
+                if (written)
+                {
+                    g_HdrPresentFailures = 0;
+                    return;
+                }
+                if (!HdrOutput::ShouldGiveUpOnHdr(++g_HdrPresentFailures))
+                {
+                    if (g_ResolveFailures++ == 0)
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[HDR Output] could not write the frame into the 10-bit back buffer; frame presented without it");
+                    return;
+                }
+                // It keeps failing: stop showing black frames and go back to
+                // a plain 8-bit flip chain, which the copy below serves.
+                if (!DemoteHdrChainLocked(chain, "the conversion pass keeps failing"))
+                    return;
+                backBuffer = FetchBackBufferLocked(chain);
+                if (!backBuffer)
+                    return;
+            }
+            // An HDR-born proxy can be single-sample; ResolveSubresource only
+            // takes a multisampled source.
+            if (g_ProxySamples.Count > 1)
+                g_Context->ResolveSubresource(backBuffer, 0, g_Proxy, 0, g_ProxyFormat);
+            else
+                g_Context->CopyResource(backBuffer, g_Proxy);
             backBuffer->Release();
         }
 
@@ -416,7 +511,13 @@ namespace BZROpenShim
                 // it asked for; keep reporting that one.
                 std::lock_guard<std::mutex> lock(g_StateMutex);
                 if (g_Proxy)
+                {
                     desc->SampleDesc = g_ProxySamples;
+                    // Ogre passes this format back to ResizeBuffers; it must
+                    // keep seeing the 8-bit one it draws into.
+                    if (g_ChainIsHdr)
+                        desc->BufferDesc.Format = g_ProxyFormat;
+                }
                 // Ogre derives its own fullscreen flag from this field after
                 // every resize (_resizeSwapChainBuffers). setFullscreen(false)
                 // gives the window its caption back and then resizes it, long
@@ -514,6 +615,14 @@ namespace BZROpenShim
                 flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
             else
                 flags &= ~static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
+            if (g_ChainIsHdr)
+            {
+                // Ogre names the 8-bit format it believes the chain has. That
+                // is the proxy's; the real buffers stay 10-bit.
+                if (HdrOutput::IsConvertibleSdrFormat(static_cast<unsigned>(format)))
+                    g_ProxyFormat = format;
+                format = DXGI_FORMAT_R10G10B10A2_UNORM;
+            }
 
             const HRESULT hr = g_RealResizeBuffers(self, bufferCount, width, height, format, flags);
             if (hadProxy)
@@ -521,6 +630,20 @@ namespace BZROpenShim
                 // On failure the old size still stands; rebuild at whatever
                 // the swap chain now reports so Ogre's next GetBuffer works.
                 const bool rebuilt = RebuildProxyLocked(self);
+                if (g_ChainIsHdr)
+                {
+                    if (rebuilt)
+                    {
+                        // A resize can follow a move to another monitor.
+                        Dx11HdrOutputAttach(self, g_ChainWindow);
+                    }
+                    else
+                    {
+                        // No proxy: Ogre's next GetBuffer is the real buffer,
+                        // so it must be the 8-bit format Ogre asked for.
+                        DemoteHdrChainLocked(self, "the 8-bit proxy could not be rebuilt after a resize");
+                    }
+                }
                 LogShimA(rebuilt && SUCCEEDED(hr) ? LogLevel::Info : LogLevel::Error, kComponent,
                          "[DXGI Flip] ResizeBuffers %ux%u result=0x%08lX msaaProxy=%s waitTimeouts=%lu presents=%lu",
                          width, height, static_cast<unsigned long>(hr), rebuilt ? "rebuilt" : "FAILED",
@@ -599,10 +722,34 @@ namespace BZROpenShim
             }
         }
 
+        // One flip-chain creation: with the waitable flag when asked for, and
+        // once more without it if DXGI refuses that. `flip.Flags` is left as
+        // the attempt that produced the result.
+        HRESULT CreateFlipWithWaitableFallback(IDXGIFactory* self, IUnknown* device, DXGI_SWAP_CHAIN_DESC& flip,
+                                               IDXGISwapChain** created)
+        {
+            if (g_UseWaitable)
+                flip.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            HRESULT hr = g_RealCreateSwapChain(self, device, &flip, created);
+            if (FAILED(hr) && g_UseWaitable)
+            {
+                const HRESULT waitableHr = hr;
+                flip.Flags &= ~static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
+                hr = g_RealCreateSwapChain(self, device, &flip, created);
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DXGI Flip] waitable flip swap chain refused (0x%08lX); without waitable: 0x%08lX",
+                         static_cast<unsigned long>(waitableHr), static_cast<unsigned long>(hr));
+            }
+            return hr;
+        }
+
         // Creates the flip chain for `desc`. False means nothing was created
         // and the caller falls back; true means `result` is the creation result.
+        // `wantHdr` asks for the 10-bit HDR-output form or nothing: when that
+        // cannot be had this returns false, and the caller goes on to what the
+        // other switches ask for.
         bool TryCreateFlipChain(IDXGIFactory* self, IUnknown* device, const DXGI_SWAP_CHAIN_DESC* desc,
-                                IDXGISwapChain** swapChain, HRESULT& result)
+                                bool wantHdr, IDXGISwapChain** swapChain, HRESULT& result)
         {
             const char* reason = IneligibleReason(*desc);
             ID3D11Device* d3dDevice = nullptr;
@@ -613,7 +760,8 @@ namespace BZROpenShim
             if (reason)
             {
                 LogShimA(LogLevel::Info, kComponent,
-                         "[DXGI Flip] kept Ogre's swap chain (swapEffect=%u format=%u samples=%u): %s",
+                         wantHdr ? "[HDR Output] off for this swap chain (swapEffect=%u format=%u samples=%u): %s"
+                                 : "[DXGI Flip] kept Ogre's swap chain (swapEffect=%u format=%u samples=%u): %s",
                          static_cast<unsigned>(desc->SwapEffect), static_cast<unsigned>(desc->BufferDesc.Format),
                          desc->SampleDesc.Count, reason);
                 return false;
@@ -624,20 +772,42 @@ namespace BZROpenShim
             // window recreation; the previous chain is gone with its device.
             ResetStateLocked();
 
-            // The proxy is made before the flip swap chain so a refusal here
-            // leaves the window never having seen flip model.
+            // HDR output needs an 8-bit frame it knows how to read and a
+            // device its conversion pass builds on. Checked before anything is
+            // created, so a refusal costs nothing.
             const bool msaa = desc->SampleDesc.Count > 1;
-            if (msaa)
+            const bool hdr = wantHdr;
+            if (hdr)
+            {
+                const bool convertible =
+                    HdrOutput::IsConvertibleSdrFormat(static_cast<unsigned>(desc->BufferDesc.Format));
+                if (!convertible || !Dx11HdrOutputPrepare(d3dDevice))
+                {
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[HDR Output] off for this swap chain (format=%u): %s",
+                             static_cast<unsigned>(desc->BufferDesc.Format),
+                             convertible ? "the conversion pass could not be built"
+                                         : "the back buffer is not plain 8-bit RGBA/BGRA");
+                    d3dDevice->Release();
+                    return false;
+                }
+            }
+
+            // The proxy is made before the flip swap chain so a refusal here
+            // leaves the window never having seen flip model. HDR output
+            // always draws through one; it is sampled, so a single-sample
+            // proxy is also a shader resource.
+            if (msaa || hdr)
             {
                 g_ProxyFormat = desc->BufferDesc.Format;
                 g_ProxySamples = desc->SampleDesc;
                 g_ProxyBindFlags = D3D11_BIND_RENDER_TARGET |
-                    ((desc->BufferUsage & DXGI_USAGE_SHADER_INPUT) ? D3D11_BIND_SHADER_RESOURCE : 0u);
+                    (((desc->BufferUsage & DXGI_USAGE_SHADER_INPUT) || (hdr && !msaa)) ? D3D11_BIND_SHADER_RESOURCE : 0u);
                 g_Proxy = CreateProxy(d3dDevice, desc->BufferDesc.Width, desc->BufferDesc.Height);
                 if (!g_Proxy)
                 {
                     LogShimA(LogLevel::Warn, kComponent,
-                             "[DXGI Flip] could not create the %ux MSAA proxy (%ux%u format=%u); kept Ogre's swap chain",
+                             "[DXGI Flip] could not create the %ux proxy (%ux%u format=%u); kept Ogre's swap chain",
                              desc->SampleDesc.Count, desc->BufferDesc.Width, desc->BufferDesc.Height,
                              static_cast<unsigned>(desc->BufferDesc.Format));
                     ResetStateLocked();
@@ -650,24 +820,17 @@ namespace BZROpenShim
             flip.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
             flip.BufferCount = desc->BufferCount < 2 ? 2 : desc->BufferCount;
             flip.SampleDesc = { 1, 0 };
-            if (g_UseWaitable)
-                flip.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
+            if (hdr)
+                flip.BufferDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
 
             IDXGISwapChain* created = nullptr;
-            HRESULT hr = g_RealCreateSwapChain(self, device, &flip, &created);
-            if (FAILED(hr) && g_UseWaitable)
-            {
-                const HRESULT waitableHr = hr;
-                flip.Flags &= ~static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
-                hr = g_RealCreateSwapChain(self, device, &flip, &created);
-                LogShimA(LogLevel::Warn, kComponent,
-                         "[DXGI Flip] waitable flip swap chain refused (0x%08lX); without waitable: 0x%08lX",
-                         static_cast<unsigned long>(waitableHr), static_cast<unsigned long>(hr));
-            }
+            const HRESULT hr = CreateFlipWithWaitableFallback(self, device, flip, &created);
             if (FAILED(hr) || !created)
             {
                 LogShimA(LogLevel::Warn, kComponent,
-                         "[DXGI Flip] flip swap chain refused (0x%08lX); kept Ogre's swap chain",
+                         hdr ? "[HDR Output] 10-bit flip swap chain refused (0x%08lX); HDR output is off for this swap chain"
+                             : "[DXGI Flip] flip swap chain refused (0x%08lX); kept Ogre's swap chain",
                          static_cast<unsigned long>(hr));
                 ResetStateLocked();
                 d3dDevice->Release();
@@ -686,19 +849,27 @@ namespace BZROpenShim
 
             g_Chain = created;
             g_ChainIsFlip = true;
+            g_ChainIsHdr = hdr;
+            g_ChainWindow = desc->OutputWindow;
             g_ChainHasWaitableFlag = (flip.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) != 0;
             d3dDevice->GetImmediateContext(&g_Context);
             SetLatency(created, device, g_ChainHasWaitableFlag);
             d3dDevice->Release();
             *swapChain = created;
+            if (hdr)
+                Dx11HdrOutputAttach(created, g_ChainWindow);
 
             LogShimA(LogLevel::Info, kComponent,
                      "[DXGI Flip] active: FLIP_DISCARD buffers=%u (Ogre asked %u, swapEffect=%u) %ux%u format=%u windowed=%s "
-                     "maxLatency=%u waitable=%s msaaProxy=%s",
+                     "maxLatency=%u waitable=%s msaaProxy=%s hdrOutput=%s",
                      flip.BufferCount, desc->BufferCount, static_cast<unsigned>(desc->SwapEffect),
                      flip.BufferDesc.Width, flip.BufferDesc.Height, static_cast<unsigned>(flip.BufferDesc.Format),
                      flip.Windowed ? "yes" : "no", g_MaxLatency, g_Waitable ? "yes" : "no",
-                     msaa ? "yes" : "no");
+                     msaa ? "yes" : "no", hdr ? "yes" : "no");
+            if (hdr)
+                LogShimA(LogLevel::Info, kComponent,
+                         "[HDR Output] Ogre draws into an 8-bit proxy (format=%u, %ux) written into the 10-bit back buffer at Present",
+                         static_cast<unsigned>(g_ProxyFormat), g_ProxySamples.Count);
             if (msaa)
                 LogShimA(LogLevel::Info, kComponent,
                          "[DXGI Flip] MSAA %ux (quality %u) renders into a proxy resolved at Present",
@@ -765,7 +936,25 @@ namespace BZROpenShim
             }
 
             HRESULT hr = S_OK;
-            if (g_FlipRequested && TryCreateFlipChain(self, device, &request, swapChain, hr))
+            if (g_HdrRequested)
+            {
+                // HDR output needs a flip chain, and a flip chain cannot be
+                // exclusive fullscreen. So an exclusive request is tried
+                // windowed, which makes fullscreen the borderless kind
+                // (HookSetFullscreenState). `request` itself is left alone: if
+                // no HDR chain results, the steps below see exactly what the
+                // other two switches asked for.
+                DXGI_SWAP_CHAIN_DESC hdrRequest = request;
+                if (hdrRequest.OutputWindow && !hdrRequest.Windowed)
+                {
+                    hdrRequest.Windowed = TRUE;
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[HDR Output] Ogre asked for an exclusive fullscreen swap chain; trying it windowed (borderless fullscreen)");
+                }
+                if (TryCreateFlipChain(self, device, &hdrRequest, true, swapChain, hr))
+                    return hr;
+            }
+            if (g_FlipRequested && TryCreateFlipChain(self, device, &request, false, swapChain, hr))
                 return hr;
             // Not reset here: a chain Ogre did not ask for (say a second
             // window) must not drop the live one. Both helpers reset on their
@@ -783,15 +972,16 @@ namespace BZROpenShim
         g_FlipRequested = DiagnosticSwitch::Requested("OPENSHIM_DXGI_FLIP_MODEL", "Graphics", "DxgiFlipModel");
         g_BorderlessRequested =
             DiagnosticSwitch::Requested("OPENSHIM_BORDERLESS_FULLSCREEN", "Graphics", "BorderlessFullscreen");
-        if (!g_FlipRequested && !g_BorderlessRequested)
+        g_HdrRequested = Dx11HdrOutputRequested();
+        if (!g_FlipRequested && !g_BorderlessRequested && !g_HdrRequested)
             return;
 
-        if (g_FlipRequested)
+        if (g_FlipRequested || g_HdrRequested)
         {
             g_MaxLatency = ReadLatency();
             g_UseWaitable = ReadUseWaitable();
         }
-        const char* tag = g_FlipRequested ? "[DXGI Flip]" : "[Borderless]";
+        const char* tag = g_FlipRequested ? "[DXGI Flip]" : g_HdrRequested ? "[HDR Output]" : "[Borderless]";
 
         // Every IDXGIFactory in the process shares dxgi.dll's vtable, so a
         // factory made here arms the hook for the one Ogre makes later. The
@@ -828,6 +1018,10 @@ namespace BZROpenShim
         if (g_BorderlessRequested)
             LogShimA(LogLevel::Info, kComponent,
                      "[Borderless] armed: DX11 fullscreen will be a borderless, non-topmost window over its monitor");
+        if (g_HdrRequested)
+            LogShimA(LogLevel::Info, kComponent,
+                     "[HDR Output] armed: Ogre's D3D11 swap chain will be created as a 10-bit flip chain, "
+                     "HDR10 while its display is in HDR");
     }
 
     bool IsDxgiBorderlessManagedSwapChain(void* swapChain)
