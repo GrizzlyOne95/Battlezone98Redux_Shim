@@ -987,6 +987,10 @@ openshim_add_test(hud_visibility_policy_tests STD 20 SOURCES
     hud_visibility_policy_tests.cpp
 )
 
+openshim_add_test(photo_mode_tests STD 20 SOURCES
+    photo_mode_tests.cpp
+)
+
 openshim_add_test(never_activate_policy_tests STD 20 SOURCES
     never_activate_policy_tests.cpp
 )
