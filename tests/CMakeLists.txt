@@ -211,6 +211,7 @@ function(openshim_add_test name)
 endfunction()
 
 openshim_add_test(camera_fov_policy_tests STD 17 SOURCES camera_fov_policy_tests.cpp)
+openshim_add_test(camera_shake_policy_tests STD 17 SOURCES camera_shake_policy_tests.cpp)
 openshim_add_test(gas_record_guard_tests STD 17 SOURCES gas_record_guard_tests.cpp)
 openshim_add_test(scrap_render_policy_tests STD 17 SOURCES scrap_render_policy_tests.cpp)
 openshim_add_test(coop_production_sharing_policy_tests STD 17 SOURCES coop_production_sharing_policy_tests.cpp)

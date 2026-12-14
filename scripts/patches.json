@@ -6021,6 +6021,72 @@
       "identity": "Startup 0x00618C10: push 0x400000; call [malloc]; mov [0x02CECF70],eax: the only allocation of the terrain-line vertex scratch every grid builder writes through 0x007825E0 unchecked. SatelliteTerrainStyle reads the size immediate at +1 (GOG 2.2.301 bytes 2026-12-05)."
     },
     {
+      "name": "CameraShakeFrameDrawCalls",
+      "address": "0x0061821E",
+      "expected": "83 7D 0C 00 74 1C 83 3D 40 E2 8F 00 01 75 13 E8 2E 1C E2 FF 50 E8 88 F3 FF FF 83 C4 04 E8 00 A3 06 00",
+      "identity": "Frame function 0x00618130, after the simulation, view callback and audio update: cmp [ebp+0xC],0; je; cmp [0x008FE240],1; jne; call GetCameraRecord 0x00439E60; push eax; call 0x006175C0 at +0x15 = 0x00618233 (submit the world, cdecl CAMERA*); add esp,4; call 0x00682540 at +0x1D = 0x0061823B (Ogre frame render, cdecl void). CameraShake redirects both calls: steady the drawn view before the first, put the camera record back after the second (GOG 2.2.301 bytes 2026-12-14, static read; #1477)."
+    },
+    {
+      "name": "CameraShakeRenderWorld",
+      "address": "0x006175C0",
+      "expected": "55 8B EC 6A 01 E8 D6 D6 06 00 83 C4 04",
+      "identity": "void __cdecl(CAMERA*): submits the world for the frame; the stock target of the call at 0x00618233. CameraShake calls it from its thunk."
+    },
+    {
+      "name": "CameraShakeFrameRender",
+      "address": "0x00682540",
+      "expected": "55 8B EC 6A FF 68 1E F8 84 00 64 A1 00 00 00 00",
+      "identity": "void __cdecl(void): the Ogre frame render (reads the main camera record through GetCameraRecord); the stock target of the call at 0x0061823B. CameraShake calls it from its thunk."
+    },
+    {
+      "name": "CameraShakeSetCameraMatrix",
+      "address": "0x00689090",
+      "expected": "55 8B EC 81 EC 9C 00 00 00 56 57 B8 18 00 00 00 6B C8 00 8B 55 08 8B 45 0C F2 0F 10 40 28",
+      "identity": "void __cdecl SetCameraMatrix(CAMERA*, const MAT_3D*): writes the camera position (+0x160), four frustum corners (+0x178..+0x1D7), their bounding sphere (+0x80..+0x9F) and the inverse matrix (+0x40..+0x7F, via 0x008203F0). MAT_3D is three float basis rows (right, up, front), a pad float, then a double position at +0x28."
+    },
+    {
+      "name": "CameraShakeScriptStartQuake",
+      "address": "0x004FF170",
+      "expected": "55 8B EC 51 F3 0F 10 45 08 F3 0F 11 04 24 B9 28 23 99 00 E8 28 1A FC FF 5D C3",
+      "identity": "Script wrapper: push the float argument; mov ecx,offset earthQuake (operand at +0xF); call EarthQuake::StartQuake 0x004C0BB0. CameraShake only reads the operand: the quake strength is the float at earthQuake+0x28 (EarthQuake::Simulate 0x004C0CF0 does nothing unless it is above zero). PostLoadQuakeRestart names the same object but its call is redirected by the quake replay fade, so its guard no longer matches after startup."
+    },
+    {
+      "name": "CameraShakeViewMode",
+      "address": "0x008EAAD8",
+      "kind": "data",
+      "identity": "View mode dword: 0 cockpit / first person (view callback 0x0061A510), 1 chase (0x0061ACC0), 3 satellite, 6 free eye, others cinematic and target cameras. CameraShake steadies only 0 and 1."
+    },
+    {
+      "name": "CameraShakeBlastShakeTarget",
+      "address": "0x004CA6C4",
+      "expected": "8B 4D C4 E8 C4 1D F9 FF 89 45 D0",
+      "identity": "Explosion::Simulate 0x004CA430, inside the branch taken only while the blast's shake value (this+0x2C, ODF omegaShake; in the stock data only the ground-shake blast xgndshk, the engine's global xplGround) is above zero, for an object within its radius: mov ecx,[ebp-0x3C] (the object about to be shaken); call 0x0045C490 at +3 = 0x004CA6C7 (returns its motion record); mov [ebp-0x30],eax. The stock code then adds random turn rate and velocity to that record. CameraShake redirects the call to a thunk that notes the time when ecx is the player's craft and then makes the stock call unchanged (GOG 2.2.301 bytes 2026-12-14, static read; #1477)."
+    },
+    {
+      "name": "CameraShakeWaveShakeTarget",
+      "address": "0x005D06D1",
+      "expected": "8B 8D A8 FD FF FF E8 B4 BD E8 FF 83 C0 24",
+      "identity": "SeismicWave::Simulate 0x005CF510 (ordnance class \"seismic\": the Thumper's ground wave and the ring of waves a Day Wrecker's blast sends out), in the branch that writes shakeOmega into a craft the wave front is passing: mov ecx,[ebp-0x258] (the object); call 0x0045C490 at +6 = 0x005D06D7 (returns its motion record); add eax,0x24 (the turn rate). CameraShake redirects the call to a thunk that notes the time when ecx is the player's craft and then makes the stock call unchanged. SeismicWaveSimulateAddVelocityCall (0x005D08BC) is a different call further on (GOG 2.2.301 bytes 2026-12-14, static read; #1477)."
+    },
+    {
+      "name": "CameraShakeImpactShakeCall",
+      "address": "0x006176DB",
+      "expected": "E8 70 CB 20 00 85 C0 74 0C 8B 4D 08 51 E8 83 CB 20 00 83 C4 04",
+      "identity": "World-submit path 0x006176A0 (reached from 0x006175C0): call 0x00824250 (is a collision screen shake armed?); test eax,eax; je; mov ecx,[ebp+8] (the camera); push ecx; call 0x00824270 at +0xD = 0x006176E8; add esp,4. The shake is armed only by 0x008244F0, called once, from the shared collision step 0x008245F0 when an entity flagged 0x10 at +0x14 takes a hit worth more than 20. CameraShake redirects the call at +0xD to a thunk that runs the stock routine on a copy of the camera's first 0x80 bytes with the amplitude factor at +0x24 scaled by the setting (GOG 2.2.301 bytes 2026-12-14, static read; #1477)."
+    },
+    {
+      "name": "CameraShakeImpactShake",
+      "address": "0x00824270",
+      "expected": "55 8B EC 81 EC EC 00 00 00 A1 00 70 8E 00 33 C5 89 45 FC 56 57 E8 D6 EA FF FF",
+      "identity": "void __cdecl(CAMERA*): the collision screen shake. Decays the armed shake, builds a rotation from three noise-driven angles that are each linear in [camera+0x24], multiplies it into the camera's inverse matrix (+0x40..+0x7F) and writes that back; reads [camera+0x24] and reads and writes +0x40..+0x7F, nothing else of the camera. The stock target of the call at 0x006176E8; CameraShake calls it from its thunk."
+    },
+    {
+      "name": "CameraShakeMotionRecord",
+      "address": "0x0045C490",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC 05 14 01 00 00 8B E5 5D C3",
+      "identity": "thiscall accessor, no stack arguments: returns this+0x114, the object's motion record (velocity at +0x18, turn rate at +0x24). The stock target of the calls at 0x004CA6C7 and 0x005D06D7; CameraShake calls it from its thunks."
+    },
+    {
       "name": "OverViewSetObjectByHandle",
       "address": "0x00588BA0",
       "expected": "55 8B EC 8B 45 08 50 E8 84 13 EF FF 83 C4 04 50 B9 70 91 9C 00 E8 B6 FD FF FF",
