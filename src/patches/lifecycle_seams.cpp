@@ -6,6 +6,7 @@
 #include "native_hud_runtime.h"
 #include "hud_feedback.h"
 #include "hud_visibility.h"
+#include "ui_controller.h"
 #include "unit_damage.h"
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
@@ -660,6 +661,7 @@ namespace BZROpenShim
                 HudFeedback::ResetMission();
                 // A Ctrl+= hidden HUD does not outlive its mission.
                 HudVisibility::ResetMission();
+                UiControllerNotifyMissionRunStateChanged(false);
                 UnitDamage::ResetMissionState();
                 // Rallies belong to the world being left; without this a load
                 // that restores the same producer handle would inherit them.
@@ -709,6 +711,8 @@ namespace BZROpenShim
                 ResetEngineFlameRouteChecks();
                 WeaponPresentationMissionRunStateChanged(true);
                 HudVisibility::ResetMission();
+                // Controller hint lines show once per mission start (#1476).
+                UiControllerNotifyMissionRunStateChanged(true);
                 FogWakeNotifyMissionRunStateChanged(true);
                 ResetAnimationRateLodTracker();
                 // GPU skinning is not started here. On an in-mission load the

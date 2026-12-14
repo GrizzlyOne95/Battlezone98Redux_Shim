@@ -315,6 +315,31 @@ ControllerUiDpadFocus = 1
 ; keyboard/mouse, inputs fire twice - remove those legacy bindings.
 ; Env overrides: OPENSHIM_CONTROLLER_MISSION / OPENSHIM_DISABLE_CONTROLLER_MISSION
 ControllerMission = 0
+; In-mission controller extras (#1476). All need ControllerMission = 1 and
+; apply live. See Docs/CONTROLLER.md for the full button table.
+; Gamepad rumble strength in percent (0-100, 0 = off). Your craft taking a hit
+; rumbles both motors by how much hull it lost; firing gives a light pulse.
+; Options page choices: Off / Light (40) / Medium (70) / Strong (100).
+ControllerVibration = 0
+; Aim-stick speed as a percentage of the built-in speed (10-400, default 100).
+; The game's own mouse sensitivity still applies on top.
+ControllerLookSensitivity = 100
+; 1 = push the aim stick up to look down. Gamepad only. The game's Reverse
+; Mouse option also flips the stick, so use one or the other.
+ControllerInvertLook = 0
+; Button layout: default, southpaw (sticks and stick clicks swapped) or
+; bumperjumper (jump on LB, zoom out on A).
+ControllerLayout = default
+; Per-button changes on top of the layout, as input:action pairs separated by
+; commas, e.g. ControllerButtons = x:deploy, y:weapon, dpadup:beacon
+; Inputs:  a b x y lb rb lt rt up down left right start view l3 r3
+; Actions: none fire weapon jump deploy zoomin zoomout trackleft trackright
+;          special link cloak center target beacon zoomreset pause
+; Entries that do not parse are skipped and named in the log. Empty = none.
+ControllerButtons =
+; 1 = show the buttons for your layout on screen for a few seconds when a
+; mission starts; hold View (Back) to show or hide them at any time.
+ControllerMissionHints = 0
 
 ; Keep the soundtrack playing when the game is not the foreground window.
 ; Accepted: boolean. Default: ON. Restart required.
