@@ -85,13 +85,14 @@ namespace BZROpenShim
                 }
             }
 
+            // The shared SP predicate (fails closed). A non-zero net id alone
+            // is not a network game: it stays set after one ends, and reading
+            // it that way stood this patch down for the rest of the process.
+            // A WM_ACTIVATEAPP(FALSE) after that paused the game for good
+            // (mode-stress hang after mp_host steps, 2026-12-13).
             bool IsMultiplayerSession()
             {
-                uint8_t mpByte = 1;
-                if (!ReadGameValue(g_MultiplayerByteAddr, mpByte))
-                    return true; // fail closed
-                const uint16_t netId = ReadLocalPlayerNetIdValue();
-                return mpByte != 0 || netId != 0;
+                return !IsSinglePlayerSession();
             }
 
             bool IsFullscreen()

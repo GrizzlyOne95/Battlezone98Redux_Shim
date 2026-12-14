@@ -63,7 +63,7 @@
 *openshim.log :: \[INFO\] \[net\] \[OpenShimNet\] net_globals: version confirmed; asserting MinBandwidth=
 
 # Per-mission counters that report zero failures.
-*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+ slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 
+*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+(\(periodic\))? slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 
 *openshim.log :: \[INFO\] \[gpu-skinning\] \[GPUINST\] twin summary: twins=\d+ passes=\d+ refused_passes=\d+ failed=0$
 
 # BZN loader advisory printed for missions that share a terrain with another
@@ -179,3 +179,14 @@ logs_openshim.log :: \[LOBBY\] PrivateFlag fail: FindRecord returned null value=
 # call2arm's terrain is not a full rectangle of zones, so native HD tiles decline
 # and the stock atlas stays (graceful fallback, logged once per load).
 logs_openshim.log :: \[TERRAIN-HD\] native tiles declined: live paint needs a full rectangle of at least 2x2 zones; stock atlas retained
+
+# Patch and feature names that contain fail/error/crash words. These are install
+# confirmations, not failures (2026-12-13 run: TRO parity #1245, alert defer,
+# charge-gun salvo guard).
+*openshim.log :: \[INFO\] \[patcher\] \[OK\]   TRO Mission Failed Image wrote \d+ bytes to 
+*openshim.log :: \[INFO\] \[LuaAlertDefer\] \[ALERT\] engine error alert log installed$
+*openshim.log :: \[INFO\] \[patcher\] \[CHARGEGUN\] salvo guard installed \(
+
+# Shader-cache prewarm summary with zero failures (#1263). unresolved=N counts
+# recorded shader sources no longer on disk; they are skipped, not failed.
+*openshim.log :: \[INFO\] \[shadercache\] \[DXBC-PREWARM\] checked=\d+ compiled=\d+ skipped=\d+ failed=0 
