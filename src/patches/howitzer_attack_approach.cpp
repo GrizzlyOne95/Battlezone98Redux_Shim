@@ -894,12 +894,8 @@ namespace BZROpenShim::Hooks
         s_tried = true;
 
         InitializeHowitzerAttackApproachConfig();
-        if (!g_Enabled)
-        {
-            Log(L"[HOWAPPR] Disabled in openshim.ini; hooks not installed\n");
-            return;
-        }
-
+        // Install even when the local ini is off: co-op follows the host's
+        // mask (Sim) and Refresh lazily installs then. Hooks check g_Active.
         const HookEngine::EngineRow rows[] = {
             { "ArtilleryFriendVtable", &g_FriendVtableAddr },
             { "HowitzerVtable", &g_HowitzerVtableAddr },
@@ -962,6 +958,8 @@ namespace BZROpenShim::Hooks
     void RefreshHowitzerAttackApproachState()
     {
         InitializeHowitzerAttackApproachConfig();
+        if (CoopGameplay::Sim(g_Enabled, CoopGameplay::HowitzerAttackApproach) && !g_HooksInstalled)
+            InstallHowitzerAttackApproachHooksIfPossible();
         const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::HowitzerAttackApproach) && g_HooksInstalled;
         if (want != g_Active)
         {

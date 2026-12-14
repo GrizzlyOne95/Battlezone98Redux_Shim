@@ -537,12 +537,8 @@ namespace BZROpenShim::Hooks
         s_tried = true;
 
         InitializeTurretAttackOrdersConfig();
-        if (!g_Enabled)
-        {
-            Log(L"[TURRETATK] Disabled in openshim.ini; hooks not installed\n");
-            return;
-        }
-
+        // Install even when the local ini is off: co-op follows the host's
+        // mask (Sim) and Refresh lazily installs then. Hooks check g_Active.
         const HookEngine::EngineRow rows[] = {
             { "TurretTankVtable", &g_TurretTankVtableAddr },
             { "TurretTankGetCommand", &g_TurretTankGetCommandAddr },
@@ -621,6 +617,8 @@ namespace BZROpenShim::Hooks
     void RefreshTurretAttackOrdersState()
     {
         InitializeTurretAttackOrdersConfig();
+        if (CoopGameplay::Sim(g_Enabled, CoopGameplay::TurretAttackOrders) && !g_HooksInstalled)
+            InstallTurretAttackOrdersHooksIfPossible();
         const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::TurretAttackOrders) && g_HooksInstalled;
         if (want != g_Active)
         {

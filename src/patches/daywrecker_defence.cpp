@@ -353,7 +353,7 @@ namespace BZROpenShim
                     return stock;
                 const bool enemy = SafeEnemyP(self, target);
                 const bool armed = ReadPtr(self, kCraftWeaponOffset) != nullptr;
-                const int out = Policy::OfferedCommand(stock, true, enemy, armed, g_Enabled, SinglePlayerNow());
+                const int out = Policy::OfferedCommand(stock, true, enemy, armed, g_Active, SinglePlayerNow());
                 const int key = (out << 4) | (enemy ? 2 : 0) | (armed ? 1 : 0) | (kind == BombKind::Comet ? 8 : 0);
                 if (key != g_LastOffer)
                 {
@@ -461,7 +461,7 @@ namespace BZROpenShim
                         continue;
                     const uint32_t unitHandle = HandleOf(unit);
                     const bool ready = g_Cooldowns.Ready(unitHandle, now, Policy::kUnitCooldown);
-                    if (Policy::ShouldTargetBomb(u, bombHandle, entry.assigned, ready, g_Enabled, sp))
+                    if (Policy::ShouldTargetBomb(u, bombHandle, entry.assigned, ready, g_Active, sp))
                     {
                         if (SafeSetAttack(unit, bomb))
                         {
@@ -594,7 +594,7 @@ namespace BZROpenShim
                         continue;
                     const bool detected = Policy::Detects(pos, frame.front, bombPos);
                     if (!Policy::ShouldEvade(true, SafeEnemyP(unit, bomb), false, Policy::TargetsBomb(u, e.handle),
-                                             detected, g_Enabled, sp))
+                                             detected, g_Active, sp))
                         continue;
                     const Policy::EvadeResult r = Policy::EvadeForce(pos, vel, frame, radius, bombPos, bombVel,
                                                                      RadiusOf(bomb), Policy::kBombWeight);
@@ -874,11 +874,9 @@ namespace BZROpenShim
                 return;
             s_tried = true;
             InitializeConfig();
-            if (!g_Enabled)
-            {
-                Log(L"[DWDEF] Disabled in openshim.ini; hooks not installed\n");
-                return;
-            }
+            // Hooks install even when the local ini is off: in co-op the
+            // host's mask decides (Sim), and Refresh lazily installs then.
+            // The hooks themselves stand down while !g_Active.
             if (EnvFlagEnabled("OPENSHIM_DISABLE_DAYWRECKER_DEFENCE"))
             {
                 Log(L"[DWDEF] Disabled by OPENSHIM_DISABLE_DAYWRECKER_DEFENCE; hooks not installed\n");
@@ -896,6 +894,9 @@ namespace BZROpenShim
         void RefreshDaywreckerDefenceState()
         {
             InitializeConfig();
+            if (CoopGameplay::Sim(g_Enabled, CoopGameplay::DaywreckerDefence) &&
+                !(g_GetCommandInstalled || g_DwSimulateInstalled || g_TorpedoSimulateInstalled))
+                InstallDaywreckerDefenceIfPossible();
             const bool installed = g_GetCommandInstalled || g_DwSimulateInstalled || g_TorpedoSimulateInstalled;
             const bool want = CoopGameplay::Sim(g_Enabled, CoopGameplay::DaywreckerDefence) && installed;
             if (want != g_Active)
