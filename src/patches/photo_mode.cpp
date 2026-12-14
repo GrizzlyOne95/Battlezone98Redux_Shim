@@ -21,6 +21,8 @@
 //          HUD is hidden in Photo Mode, runs only UpdateCockpitNode (0x00681610)
 //          so the 3D cockpit stays hidden while skipping all 2D HUD, reticles,
 //          world markers, FPS counter, objectives, and chat/message boxes.
+//          It still draws the world-space sprite layer (queue/layer 0x32:
+//          lens flares, weapon bolts) so HUD-off shots keep the effects.
 //   - Opt-in via [Display] PhotoMode = 1 in openshim.ini (default 0) or
 //     OPENSHIM_PHOTO_MODE=1. Off installs nothing. The setting is cached and
 //     re-read by ReloadConfig() when the Options page saves it.
@@ -78,6 +80,9 @@ namespace BZROpenShim::PhotoMode
         using FnCameraArg = void(__cdecl*)(void* cam);
         using FnRenderHudPass = void(__cdecl*)(void* cam, void* userObject, int isThirdPerson);
         using FnUpdateCockpit = void(__cdecl*)(void* userObject);
+        using FnRenderQueueGet = uint32_t(__cdecl*)();
+        using FnRenderQueueSet = void(__cdecl*)(uint32_t group);
+        using FnRenderObjectLayer = void(__cdecl*)(int layer);
         using FnSetCameraMatrix = void(__cdecl*)(void* cam, const void* mat3d);
         using FnSetCameraZoom = void(__cdecl*)(void* cam, float zoom);
         using FnTerrainFindFloor = float(__cdecl*)(double x, double z);
@@ -99,6 +104,9 @@ namespace BZROpenShim::PhotoMode
             uint32_t renderSceneHudCall = 0;
             uint32_t renderHudPass = 0;
             uint32_t updateCockpitNode = 0;
+            uint32_t renderQueueGet = 0;
+            uint32_t renderQueueSet = 0;
+            uint32_t renderObjectLayer = 0;
             uint32_t renderWorld = 0;
             uint32_t frameRenderOgre = 0;
             uint32_t pauseToggle = 0;
@@ -159,7 +167,12 @@ namespace BZROpenShim::PhotoMode
         float g_mouseDy = 0.0f;
         bool g_sawRawMouseThisFrame = false;
         bool g_rightMouseDown = false;
-        bool g_screenshotPending = false;
+        // Frames left before a pending P capture. The controls bar and toast
+        // are hidden for the whole countdown: HUD pane text drawn on one frame
+        // can still be on screen a frame later, so capturing on the first
+        // overlay-free frame still picked up the bar.
+        int g_screenshotFramesLeft = 0;
+        constexpr int kScreenshotOverlayFreeFrames = 3;
         ULONGLONG g_toastExpireMs = 0;
         char g_toastText[160] = {};
 
@@ -487,7 +500,7 @@ namespace BZROpenShim::PhotoMode
             // it, so its release belongs to the game.
             g_hiddenButtons.mask = 0;
             g_hiddenRawButtons.mask = 0;
-            g_screenshotPending = false;
+            g_screenshotFramesLeft = 0;
             g_toastExpireMs = 0;
             g_toastText[0] = '\0';
             QueryPerformanceFrequency(&g_qpcFreq);
@@ -513,7 +526,7 @@ namespace BZROpenShim::PhotoMode
             g_active.store(false, std::memory_order_release);
             g_hudSuppressed.store(false, std::memory_order_release);
             g_exitRequested.store(false, std::memory_order_release);
-            g_screenshotPending = false;
+            g_screenshotFramesLeft = 0;
             g_rightMouseDown = false;
             SetCursorHidden(false);
 
@@ -583,6 +596,11 @@ namespace BZROpenShim::PhotoMode
 
             const char* helpLine =
                 "WASD Fly  |  Q/E Down/Up  |  Mouse Look  |  Shift/Ctrl Fast/Slow  |  Wheel Speed  |  RMB+Wheel or -/= FOV  |  Z/X Roll  |  R Reset  |  H HUD  |  F Floor  |  Tab Bar  |  P Shot  |  Esc Exit";
+            // The same help split in two, for windows too narrow for one row.
+            const char* helpLineTop =
+                "WASD Fly  |  Q/E Down/Up  |  Mouse Look  |  Shift/Ctrl Fast/Slow  |  Wheel Speed  |  RMB+Wheel or -/= FOV";
+            const char* helpLineBottom =
+                "Z/X Roll  |  R Reset  |  H HUD  |  F Floor  |  Tab Bar  |  P Shot  |  Esc Exit";
 
             const bool showToast = (g_toastText[0] != '\0') && (GetTickCount64() < g_toastExpireMs);
 
@@ -617,7 +635,18 @@ namespace BZROpenShim::PhotoMode
                 };
 
                 int y = viewH - 14;
-                y = drawBar(y, helpLine, 0xFFD8E4F0u) - 4;
+                float helpW = 0.0f;
+                float helpH = 0.0f;
+                measureFn(style, helpLine, &helpW, &helpH);
+                if (static_cast<int>(helpW) + 24 + 16 > viewW)
+                {
+                    y = drawBar(y, helpLineBottom, 0xFFD8E4F0u) - 4;
+                    y = drawBar(y, helpLineTop, 0xFFD8E4F0u) - 4;
+                }
+                else
+                {
+                    y = drawBar(y, helpLine, 0xFFD8E4F0u) - 4;
+                }
                 y = drawBar(y, statusLine, 0xFF7CE8FFu) - 6;
                 if (showToast)
                     drawBar(y, g_toastText, 0xFF98FF98u);
@@ -643,6 +672,10 @@ namespace BZROpenShim::PhotoMode
             reinterpret_cast<FnVoid>(static_cast<uintptr_t>(g_addr.pauseKeyCheck))();
         }
 
+        // Render-queue group and render-object layer the stock HUD pass uses
+        // for world-space 2D sprites/FX (RenderHudPass 0x00617600: push 0x32).
+        constexpr uint32_t kWorldSpriteLayer = 0x32;
+
         void __cdecl RenderHudPassHook(void* cam, void* userObject, int isThirdPerson)
         {
             if (g_active.load(std::memory_order_acquire) && !g_cam.hudVisible)
@@ -651,6 +684,17 @@ namespace BZROpenShim::PhotoMode
                 // but skip all 2D HUD, reticles, target brackets, objectives, FPS, and chat.
                 if (userObject)
                     reinterpret_cast<FnUpdateCockpit>(static_cast<uintptr_t>(g_addr.updateCockpitNode))(userObject);
+                // The stock pass also draws the world-space sprite layer (lens
+                // flares, weapon bolts, other 2D effects placed in the world) on
+                // render queue 0x32. Draw that layer alone so a clean shot keeps
+                // the effects, then restore the caller's queue as the stock pass does.
+                const auto queueGet = reinterpret_cast<FnRenderQueueGet>(static_cast<uintptr_t>(g_addr.renderQueueGet));
+                const auto queueSet = reinterpret_cast<FnRenderQueueSet>(static_cast<uintptr_t>(g_addr.renderQueueSet));
+                const uint32_t savedQueue = queueGet() & 0xFFu;
+                queueSet(kWorldSpriteLayer);
+                reinterpret_cast<FnRenderObjectLayer>(static_cast<uintptr_t>(g_addr.renderObjectLayer))(
+                    static_cast<int>(kWorldSpriteLayer));
+                queueSet(savedQueue);
                 return;
             }
             reinterpret_cast<FnRenderHudPass>(static_cast<uintptr_t>(g_addr.renderHudPass))(
@@ -769,9 +813,9 @@ namespace BZROpenShim::PhotoMode
             // Render 3D scene (without "<<< PAUSED >>>").
             reinterpret_cast<FnCameraArg>(static_cast<uintptr_t>(g_addr.renderWorld))(cam);
 
-            const bool takeShot = g_screenshotPending;
-            g_screenshotPending = false;
-            if (g_cam.controlsVisible && !takeShot)
+            const bool shotPending = g_screenshotFramesLeft > 0;
+            const bool takeShot = shotPending && --g_screenshotFramesLeft == 0;
+            if (g_cam.controlsVisible && !shotPending)
                 DrawControlsOverlay();
 
             reinterpret_cast<FnVoid>(static_cast<uintptr_t>(g_addr.frameRenderOgre))();
@@ -862,7 +906,8 @@ namespace BZROpenShim::PhotoMode
                     break;
                 case 'P':
                 case VK_RETURN:
-                    g_screenshotPending = true;
+                    if (g_screenshotFramesLeft == 0)
+                        g_screenshotFramesLeft = kScreenshotOverlayFreeFrames;
                     break;
                 case VK_OEM_PLUS:
                 case VK_ADD:
@@ -1076,6 +1121,9 @@ namespace BZROpenShim::PhotoMode
                 { "PhotoModeRenderSceneHudCall", &g_addr.renderSceneHudCall },
                 { "PhotoModeRenderHudPass", &g_addr.renderHudPass },
                 { "PhotoModeUpdateCockpitNode", &g_addr.updateCockpitNode },
+                { "PhotoModeRenderQueueGet", &g_addr.renderQueueGet },
+                { "PhotoModeRenderQueueSet", &g_addr.renderQueueSet },
+                { "PhotoModeRenderObjectLayer", &g_addr.renderObjectLayer },
                 { "PhotoModeRenderWorld", &g_addr.renderWorld },
                 { "PhotoModeFrameRenderOgre", &g_addr.frameRenderOgre },
                 { "PhotoModePauseToggle", &g_addr.pauseToggle },

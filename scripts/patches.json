@@ -10205,6 +10205,24 @@
       "identity": "void __cdecl UpdateCockpitNode(void* userObject) called by RenderHudPass (0x00617600); updates and hides/shows the 3D cockpit SceneNode from ViewShowCockpitFlag (0x008EAD0C) (GOG 2.2.301)."
     },
     {
+      "name": "PhotoModeRenderQueueGet",
+      "address": "0x00685560",
+      "expected": "55 8B EC A1 34 9B B7 02 8B 10 8B 0D",
+      "identity": "uint8 __cdecl RenderQueueGet(void): current Ogre render-queue group (vtable +0xB0 on 0x02B79B34). RenderHudPass (0x00617600) saves it on entry and restores it on exit (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderQueueSet",
+      "address": "0x00685580",
+      "expected": "55 8B EC 0F B6 45 08 50 8B 0D 34 9B",
+      "identity": "void __cdecl RenderQueueSet(uint8 group): sets the render-queue group for following 2D draws (vtable +0xA8). RenderHudPass uses 0x32 for world-space sprites/FX and 100 for the HUD (GOG 2.2.301)."
+    },
+    {
+      "name": "PhotoModeRenderObjectLayer",
+      "address": "0x004D46B0",
+      "expected": "55 8B EC 83 EC 1C 8D 4D F8 E8 B2 DA",
+      "identity": "void __cdecl RenderObjectLayer(char layer): draws every listed render object on that layer (vtable +0x24). RenderHudPass calls it with 0x32 (world-space sprites, lens flares, weapon bolts) and 0xFF (HUD); Photo Mode runs the 0x32 layer alone when the game HUD is hidden (GOG 2.2.301)."
+    },
+    {
       "name": "PhotoModeRenderWorld",
       "address": "0x006175C0",
       "expected": "55 8B EC 6A 01 E8 D6 D6 06 00 83 C4",
