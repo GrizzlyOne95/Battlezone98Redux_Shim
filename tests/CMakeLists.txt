@@ -996,6 +996,10 @@ openshim_add_test(game_speed_policy_tests STD 20 SOURCES
     game_speed_policy_tests.cpp
 )
 
+openshim_add_test(frame_limiter_policy_tests STD 20 SOURCES
+    frame_limiter_policy_tests.cpp
+)
+
 openshim_add_test(hud_visibility_policy_tests STD 20 SOURCES
     hud_visibility_policy_tests.cpp
 )

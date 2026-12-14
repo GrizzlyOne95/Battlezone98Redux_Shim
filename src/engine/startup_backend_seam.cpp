@@ -162,7 +162,8 @@ namespace BZROpenShim::RenderProfiles
         }
 
 
-        // Only the two keys the startup decision needs. The plugin parses the
+        // Only the two keys the renderer decision needs ([Graphics] VSync is
+        // read by ApplyStartupVSyncPreference). The plugin parses the
         // rest of the renderer configuration for itself; duplicating the full
         // reader here would put renderer policy on both sides of the boundary.
         void LoadConfigLocked()
@@ -285,6 +286,49 @@ namespace BZROpenShim::RenderProfiles
             std::filesystem::remove(PendingMarkerPath(), ec);
         }
 
+        // Replaces Ogre.cfg with |image| through a process-unique temp file
+        // and one MoveFileEx, so a crash mid-write leaves either the old file
+        // or the new one, never a torn one. |what| prefixes the log lines.
+        bool ReplaceOgreConfigImage(const std::filesystem::path& dir,
+                                    const std::filesystem::path& cfgPath,
+                                    const std::string& image, const char* what)
+        {
+            // The helper returns ASCII by design (pure/testable); widen it
+            // here for the Win32 calls below.
+            const std::string tmpName = BackendSelection::MakeTransportTempFileName(
+                GetCurrentProcessId());
+            const std::filesystem::path tmpPath =
+                dir / std::filesystem::path(tmpName.begin(), tmpName.end());
+            std::error_code ec;
+            FILE* file = nullptr;
+            if (_wfopen_s(&file, tmpPath.c_str(), L"wb") != 0 || file == nullptr)
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "%s: temp write failed err=%lu", what,
+                         static_cast<unsigned long>(GetLastError()));
+                return false;
+            }
+            const size_t written = fwrite(image.data(), 1, image.size(), file);
+            fclose(file);
+            if (written != image.size())
+            {
+                LogShimA(LogLevel::Warn, kLogTag, "%s: short write", what);
+                std::filesystem::remove(tmpPath, ec);
+                return false;
+            }
+
+            if (!MoveFileExW(tmpPath.c_str(), cfgPath.c_str(),
+                             MOVEFILE_REPLACE_EXISTING))
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "%s: replace failed err=%lu", what,
+                         static_cast<unsigned long>(GetLastError()));
+                std::filesystem::remove(tmpPath, ec);
+                return false;
+            }
+            return true;
+        }
+
         bool WriteOgreConfigTransport(const char* subsystemName,
                                       std::string& outPreviousValue)
         {
@@ -378,38 +422,8 @@ namespace BZROpenShim::RenderProfiles
                 });
             }
 
-            // The helper returns ASCII by design (pure/testable); widen it
-            // here for the Win32 calls below.
-            const std::string tmpName = BackendSelection::MakeTransportTempFileName(
-                GetCurrentProcessId());
-            const std::filesystem::path tmpPath =
-                dir / std::filesystem::path(tmpName.begin(), tmpName.end());
-            bool wroteTemp = false;
-            FILE* file = nullptr;
-            if (_wfopen_s(&file, tmpPath.c_str(), L"wb") != 0 || file == nullptr)
+            if (!ReplaceOgreConfigImage(dir, cfgPath, updated, "backend transport"))
             {
-                LogShimA(LogLevel::Warn, kLogTag,
-                         "backend transport: temp write failed err=%lu",
-                         static_cast<unsigned long>(GetLastError()));
-                return false;
-            }
-            const size_t written = fwrite(updated.data(), 1, updated.size(), file);
-            fclose(file);
-            wroteTemp = written == updated.size();
-            if (!wroteTemp)
-            {
-                LogShimA(LogLevel::Warn, kLogTag, "backend transport: short write");
-                std::filesystem::remove(tmpPath, ec);
-                return false;
-            }
-
-            if (!MoveFileExW(tmpPath.c_str(), cfgPath.c_str(),
-                             MOVEFILE_REPLACE_EXISTING))
-            {
-                LogShimA(LogLevel::Warn, kLogTag,
-                         "backend transport: replace failed err=%lu",
-                         static_cast<unsigned long>(GetLastError()));
-                std::filesystem::remove(tmpPath, ec);
                 return false;
             }
 
@@ -421,6 +435,134 @@ namespace BZROpenShim::RenderProfiles
                          updated.size());
             }
             return true;
+        }
+
+        // openshim.ini [Graphics] VSync -> the "VSync=" lines of Ogre.cfg.
+        //
+        // Stock owns Ogre.cfg and rewrites it from memory on every clean
+        // exit, so the player's choice lives in openshim.ini and is put back
+        // here on each boot, before stock parses the file. Independent of the
+        // renderer request, so it also runs for Auto. An absent (or
+        // unrecognised) key changes nothing, which keeps a default install
+        // byte-identical to stock, and [Startup] BackendTransport = 0 stays
+        // the kill switch for every Ogre.cfg write, this one included. A
+        // missing Ogre.cfg is left for stock to create; the preference lands
+        // on the next boot.
+        //
+        // Reads its own keys and holds no seam state, so it runs outside
+        // s_stateLock: a fault in here must not leave that lock held.
+        void ApplyStartupVSyncPreference()
+        {
+            std::string value;
+            if (!TryGetUserConfigString("Graphics", "VSync", value))
+            {
+                return;
+            }
+            std::string transport;
+            if (TryGetUserConfigString("Startup", "BackendTransport", transport) &&
+                !BackendSelection::ParseTransportEnabled(TrimAsciiCopy(transport)))
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "vsync: [Startup] BackendTransport = 0; Ogre.cfg left "
+                         "alone");
+                return;
+            }
+            const BackendSelection::VSyncPreference preference =
+                BackendSelection::ParseVSyncPreference(value);
+            if (preference == BackendSelection::VSyncPreference::Unset)
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "vsync: [Graphics] VSync='%.32s' not recognised "
+                         "(use 1 or 0); Ogre.cfg left alone",
+                         value.c_str());
+                return;
+            }
+            const bool enabled =
+                preference == BackendSelection::VSyncPreference::On;
+
+            const std::filesystem::path dir = GetMainModuleDirectory();
+            if (dir.empty())
+            {
+                return;
+            }
+            const std::filesystem::path cfgPath = dir / "Ogre.cfg";
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(cfgPath, ec) || ec)
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "vsync: Ogre.cfg absent; preference applies from the "
+                         "next launch");
+                return;
+            }
+
+            std::string text;
+            {
+                FILE* file = nullptr;
+                if (_wfopen_s(&file, cfgPath.c_str(), L"rb") != 0 ||
+                    file == nullptr)
+                {
+                    LogShimA(LogLevel::Warn, kLogTag,
+                             "vsync: Ogre.cfg unreadable; left alone");
+                    return;
+                }
+                char buffer[4096];
+                size_t got = 0;
+                while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+                {
+                    text.append(buffer, got);
+                }
+                fclose(file);
+            }
+
+            std::string updated = text;
+            const BackendSelection::VSyncApplyResult applied =
+                BackendSelection::ApplyVSyncToConfigImage(updated, enabled);
+            if (!applied.accepted)
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "vsync: Ogre.cfg refused (%zu bytes, non-ASCII/empty); "
+                         "left alone",
+                         text.size());
+                return;
+            }
+            if (applied.found == 0)
+            {
+                // A file the transport just created, or sections stock has
+                // not completed yet: nothing to rewrite on this boot.
+                LogShimA(LogLevel::Info, kLogTag,
+                         "vsync: requested %s; Ogre.cfg has no VSync line yet, "
+                         "so the preference applies from the next launch",
+                         enabled ? "on" : "off");
+                return;
+            }
+            if (applied.changed == 0)
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "vsync: requested %s; Ogre.cfg already matches "
+                         "(%u line(s))",
+                         enabled ? "on" : "off",
+                         static_cast<unsigned>(applied.found));
+                return;
+            }
+
+            // Keep one pristine copy of the player's Ogre.cfg before the
+            // first OpenShim edit (never overwritten once it exists).
+            Layout::BackupStockFileOnce(cfgPath);
+            Layout::DrainMigrationLog([](const char* line)
+            {
+                LogShimA(LogLevel::Info, kLogTag, "%s", line);
+            });
+
+            if (!ReplaceOgreConfigImage(dir, cfgPath, updated, "vsync"))
+            {
+                return;
+            }
+            LogShimA(LogLevel::Info, kLogTag,
+                     "vsync: requested %s; rewrote %u of %u VSync line(s) in "
+                     "Ogre.cfg",
+                     enabled ? "on" : "off",
+                     static_cast<unsigned>(applied.changed),
+                     static_cast<unsigned>(applied.found));
         }
 
         void RunStartupBackendSelection()
@@ -472,7 +614,7 @@ namespace BZROpenShim::RenderProfiles
                 BackendSelection::SubsystemNameFor(s_bootRequest.backend);
 
             // Auto request (or explicit GL override): exact stock behavior.
-            // Touch nothing; clear stale marker evidence.
+            // The renderer line is not touched; clear stale marker evidence.
             if (s_bootRequest.backend == RendererBackend::Auto)
             {
                 s_transportWrittenThisBoot = false;
@@ -979,6 +1121,10 @@ namespace BZROpenShim::RenderProfiles
             PublishResultLocked();
             ReleaseSRWLockExclusive(&s_stateLock);
 
+            // After the renderer line is settled, and still before the
+            // original load parses the file.
+            ApplyStartupVSyncPreference();
+
             InstallD3D9FpuPreserve();
         }
 
@@ -1055,6 +1201,7 @@ namespace BZROpenShim::RenderProfiles
         RunStartupBackendSelection();
         PublishResultLocked();
         ReleaseSRWLockExclusive(&s_stateLock);
+        ApplyStartupVSyncPreference();
     }
 }
 

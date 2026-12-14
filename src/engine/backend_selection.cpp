@@ -399,6 +399,121 @@ namespace BZROpenShim::BackendSelection
         return changed;
     }
 
+    namespace
+    {
+        std::string_view TrimAsciiView(std::string_view text)
+        {
+            while (!text.empty() && (text.front() == ' ' || text.front() == '\t' ||
+                                     text.front() == '\r' || text.front() == '\n'))
+            {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' ||
+                                     text.back() == '\r' || text.back() == '\n'))
+            {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+    }
+
+    VSyncPreference ParseVSyncPreference(std::string_view value)
+    {
+        const std::string_view token = TrimAsciiView(value);
+        if (token == "1" || EqualsNoCaseAscii(token, "true") ||
+            EqualsNoCaseAscii(token, "yes") || EqualsNoCaseAscii(token, "on") ||
+            EqualsNoCaseAscii(token, "enabled"))
+        {
+            return VSyncPreference::On;
+        }
+        if (token == "0" || EqualsNoCaseAscii(token, "false") ||
+            EqualsNoCaseAscii(token, "no") || EqualsNoCaseAscii(token, "off") ||
+            EqualsNoCaseAscii(token, "disabled"))
+        {
+            return VSyncPreference::Off;
+        }
+        return VSyncPreference::Unset;
+    }
+
+    VSyncApplyResult ApplyVSyncToConfigImage(std::string& cfgText, bool enabled)
+    {
+        VSyncApplyResult result;
+        if (cfgText.empty())
+        {
+            return result;
+        }
+        for (const char c : cfgText)
+        {
+            const unsigned char uc = static_cast<unsigned char>(c);
+            if (uc == '\0' || uc > 0x7Fu)
+            {
+                return result; // refuse-to-touch: not plain ASCII
+            }
+        }
+        result.accepted = true;
+
+        constexpr std::string_view kSectionSuffix = "Rendering Subsystem";
+        constexpr std::string_view kKey = "VSync";
+        const std::string_view wanted = enabled ? "Yes" : "No";
+
+        bool inRenderSystemSection = false;
+        size_t pos = 0;
+        while (pos < cfgText.size())
+        {
+            size_t eol = cfgText.find('\n', pos);
+            if (eol == std::string::npos)
+            {
+                eol = cfgText.size();
+            }
+            size_t end = eol;
+            if (end > pos && cfgText[end - 1] == '\r')
+            {
+                --end;
+            }
+            size_t start = pos;
+            while (start < end && (cfgText[start] == ' ' || cfgText[start] == '\t'))
+            {
+                ++start;
+            }
+            const std::string_view line(cfgText.data() + start, end - start);
+            if (!line.empty() && line.front() == '[')
+            {
+                const size_t close = line.find(']');
+                const std::string_view section =
+                    close == std::string_view::npos ? std::string_view{}
+                                                    : line.substr(1, close - 1);
+                inRenderSystemSection =
+                    section.size() >= kSectionSuffix.size() &&
+                    EqualsNoCaseAscii(
+                        section.substr(section.size() - kSectionSuffix.size()),
+                        kSectionSuffix);
+            }
+            else if (inRenderSystemSection)
+            {
+                const size_t eq = line.find('=');
+                if (eq != std::string_view::npos &&
+                    EqualsNoCaseAscii(TrimAsciiView(line.substr(0, eq)), kKey))
+                {
+                    ++result.found;
+                    const size_t valueStart = start + eq + 1;
+                    const std::string_view current(cfgText.data() + valueStart,
+                                                   end - valueStart);
+                    if (!EqualsNoCaseAscii(TrimAsciiView(current), wanted))
+                    {
+                        // The replacement can change the line's length;
+                        // move eol with it so the scan stays aligned.
+                        const size_t oldLen = end - valueStart;
+                        cfgText.replace(valueStart, oldLen, wanted);
+                        eol = eol - oldLen + wanted.size();
+                        ++result.changed;
+                    }
+                }
+            }
+            pos = eol + 1;
+        }
+        return result;
+    }
+
     std::string BuildMinimalConfigImage(std::string_view subsystemName)
     {
         if (subsystemName.empty())
