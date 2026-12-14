@@ -29,6 +29,7 @@
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shell_screens.h"
+#include "steam_tunnel_join.h"
 
 #include <windows.h>
 
@@ -347,6 +348,18 @@ namespace BZROpenShim
                 SetNote(ShimText("openshim_ui:prelobby_err_server_not_saved", "Server not saved"));
                 Log(L"[PRELOBBY] server selection could not be persisted\n");
                 return false;
+            }
+            // Switching servers must leave any active Steam tunnel, or the
+            // resolver keeps sending BZRNet lookups to the tunnel (#1432).
+            {
+                std::string tunnelNote;
+                if (!SteamTunnelJoin::RestoreStartup(tunnelNote))
+                {
+                    const std::string noteText = ShimFormat("openshim_ui:prelobby_err_tunnel", "Server saved, but the Steam tunnel could not be cleared: %s", tunnelNote);
+                    SetNote(noteText.c_str());
+                    Log(L"[PRELOBBY] server selection saved but Steam tunnel restore failed: %hs\n", tunnelNote.c_str());
+                    return false;
+                }
             }
             SetMatchmakingServerOverride(desired.c_str(), mode != MS::Mode::Lan);
             Log(L"[PRELOBBY] server selection applied: %hs (%hs)\n", desired.c_str(),

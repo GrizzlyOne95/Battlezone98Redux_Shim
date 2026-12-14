@@ -136,9 +136,13 @@ namespace BZROpenShim
                 (before.hostAddress == kSteamHostAddress) != forSteam)
             { g_Note = SwitchNote(); return; } // never join a host in the other mode
             // A Steam join moved the tunnel; the bridge never runs while it is moved.
+            // A non-Steam host must leave the tunnel too, or the auto-join at
+            // ready time resolves BZRNet through the dead tunnel (#1432).
             std::string note;
             if (forSteam && !SteamTunnelJoin::RestoreStartup(note))
             { g_Note = ShimFormat("openshim_ui:lan_cannot_host_steam", "Cannot host for Steam: %s.", note); return; }
+            if (!forSteam && !SteamTunnelJoin::RestoreStartup(note))
+            { g_Note = ShimFormat("openshim_ui:lan_cannot_host", "Cannot host: %s.", note); return; }
             if (forSteam && !(g_HostSteamId = SteamPublicListing::LocalSteamId()))
             { g_Note = ShimText("openshim_ui:lan_err_steam_not_ready", "Cannot host for Steam: Steam is not ready yet; try again."); return; }
             // Pressing Start is the explicit opt-in (coop test 2026-12-12,
@@ -200,7 +204,13 @@ namespace BZROpenShim
         {
             PreLobbyEndServerEdit();
             char text[192]{};
-            if (PreLobbyGetServerEntryText(text, sizeof(text))) Join(text);
+            if (!PreLobbyGetServerEntryText(text, sizeof(text))) return;
+            // A Steam join moved the tunnel; a manual LAN address must not go
+            // through it (same rule as a LAN row join, #1432).
+            std::string note;
+            if (!SteamTunnelJoin::RestoreStartup(note))
+            { g_Note = ShimFormat("openshim_ui:lan_cannot_join", "Cannot join %s", text) + ": " + note + "."; return; }
+            Join(text);
         }
         template<size_t Row> void __cdecl Select()
         {

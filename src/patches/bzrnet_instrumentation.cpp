@@ -28,9 +28,9 @@ namespace BZROpenShim
 {
 namespace
 {
-    constexpr uint16_t kWsPort = 1337;
-    constexpr uint16_t kProbePort = 1338;
-    constexpr uint16_t kRelayPort = 1339;
+    // Port classification comes from net_optimizer (official + selected
+    // custom server ports); hardcoding 1337/1338/1339 here silently broke
+    // observation on custom-port servers (#1438).
     constexpr size_t kMaxWsBytes = 1024 * 1024;
     constexpr size_t kWirePrefixBytes = 96;
     constexpr uint32_t kFullCaptureQueueRecords = 32768;
@@ -283,7 +283,7 @@ namespace
         sockaddr_storage peer = {};
         int length = static_cast<int>(sizeof(peer));
         if (getpeername(s, reinterpret_cast<sockaddr*>(&peer), &length) != 0) return false;
-        return PortOf(reinterpret_cast<const sockaddr*>(&peer), length) == kWsPort;
+        return IsBzrNetWebSocketPort(PortOf(reinterpret_cast<const sockaddr*>(&peer), length));
     }
 
     bool IsUdpSocket(SOCKET s)
@@ -358,7 +358,7 @@ namespace
         const uint16_t port = PortOf(endpoint, endpointLen);
         // Count recognizable BZR game/control datagrams, never discovery,
         // matchmaking TCP, arbitrary UDP, or truncated capture-prefix lengths.
-        if (length >= 18 && port != kProbePort && data[1] <= 7 && data[1] != 1 && data[1] != 2 &&
+        if (length >= 18 && !IsBzrNetProbePort(port) && data[1] <= 7 && data[1] != 1 && data[1] != 2 &&
             (data[0] & 0x3f) == 0 && endpoint && endpointLen > 0)
         {
             const std::string address = EndpointOf(endpoint, endpointLen);
@@ -375,7 +375,7 @@ namespace
             ReleaseSRWLockExclusive(&g_TrafficLock);
         }
         if (!IsBzrNetTraceEnabled()) return;
-        if (!g_Config.allUdp && port != kProbePort && port != kRelayPort) return;
+        if (!g_Config.allUdp && !IsBzrNetProbePort(port) && !IsBzrNetRelayPort(port)) return;
         const SocketIdentity socket = SocketFor(s);
         const std::string endpointText = SanitizeBzrNetEndpoint(EndpointOf(endpoint, endpointLen), g_Config.privateForensic);
         char hash[32] = {};

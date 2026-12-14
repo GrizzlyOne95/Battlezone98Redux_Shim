@@ -319,7 +319,8 @@ The hook substitutes the override for lookups of the **launch host** (the host
 of `/bzrserver=` parsed from the command line, else the official host). The
 override is a mutex-guarded runtime value; the hook logs each substitution.
 Parsing and validation live in `include/matchmaking_server.h` (unit-tested).
-This needs the socket hooks, i.e. `[Network] NetImprovements` on.
+This rides on the socket hooks, which install with `[Network] NetImprovements`
+on or off (#1431); off only stands down the socket and governor tuning.
 
 **A different path** would still need `client+0xC` rewritten. That is an MSVC
 `std::string` inside the client object, owned by the game's CRT; writing it
@@ -361,8 +362,8 @@ OpenShim never lets it leave for any host other than
   continuation frame, RSV bits / permessage-deflate, over 256 KiB, ticket value
   that is not a string) is not
   sent; the send returns `SOCKET_ERROR` / `WSAECONNABORTED`.
-- Needs the socket hooks, i.e. `NetImprovements` on (the same gate as the
-  redirect itself); independent of `RelayCapture`.
+- Rides on the socket hooks, which install with `NetImprovements` on or off
+  (#1431, the same as the redirect itself); independent of `RelayCapture`.
 - The community server therefore sees `withheld` as the ticket and must not
   require a valid platform ticket. The reference `bzrnet_server/server.py`
   skips ticket validation.

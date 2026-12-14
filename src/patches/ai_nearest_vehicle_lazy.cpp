@@ -116,6 +116,9 @@ namespace BZROpenShim::Hooks
             uint8_t* task;
             void* craft;
             const void* position;
+            // True when the prolog skipped the scan and left avoidObj for the
+            // first reader to fill. False for a Verify-mode record.
+            bool deferred;
         };
         PendingScan g_Pending = {};
 
@@ -336,7 +339,9 @@ namespace BZROpenShim::Hooks
         // eager AttackTask calls) with the verified per-frame vehicle cache.
         void* __cdecl NearestVehicleDetourHook(void* craft, const void* position)
         {
-            if (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+            // g_LazyActive already folds in Sim(mode==Lazy): SP -> local mode,
+            // co-op -> host bit. A guest with local Off must still go lazy.
+            if (g_LazyActive.load(std::memory_order_relaxed))
                 return NearestVehicleFast(craft, position);
             return StockNearestVehicle()(craft, position);
         }
@@ -347,19 +352,18 @@ namespace BZROpenShim::Hooks
         {
             MaybeReport();
             const FnNearestVehicle nearest = StockNearestVehicle();
-            if (g_Mode == LazyNearestMode::Lazy &&
-                g_LazyActive.load(std::memory_order_relaxed) &&
+            if (g_LazyActive.load(std::memory_order_relaxed) &&
                 !ReadTaskPointer(task, kTaskSpecialWeaponOffset))
             {
-                g_Pending = { task, craft, position };
+                g_Pending = { task, craft, position, true };
                 ++g_Counters.deferred;
                 return nullptr;
             }
             ++g_Counters.eager;
             g_Pending = g_Mode == LazyNearestMode::Verify
-                            ? PendingScan{ task, craft, position }
+                            ? PendingScan{ task, craft, position, false }
                             : PendingScan{};
-            return (g_Mode == LazyNearestMode::Lazy && g_LazyActive.load(std::memory_order_relaxed))
+            return g_LazyActive.load(std::memory_order_relaxed)
                        ? NearestVehicleFast(craft, position)
                        : nearest(craft, position);
         }
@@ -369,7 +373,10 @@ namespace BZROpenShim::Hooks
             if (!task || task != g_Pending.task)
                 return;
             const FnNearestVehicle nearest = StockNearestVehicle();
-            if (g_Mode == LazyNearestMode::Verify)
+            // A deferred scan must be resolved here even in Verify mode: a
+            // co-op guest in Verify follows the host's mask, the prolog then
+            // returned null, and skipping the fill would leave avoidObj empty.
+            if (g_Mode == LazyNearestMode::Verify && !g_Pending.deferred)
             {
                 ++g_Counters.verified;
                 void* const eagerVal = ReadTaskPointer(task, kTaskAvoidObjOffset);
@@ -477,6 +484,11 @@ namespace BZROpenShim::Hooks
     void RefreshAttackTaskLazyNearestState()
     {
         g_CacheValid = false;
+        // Co-op guests follow the host's mask: install lazily when it turns
+        // the feature on even if the local mode is Off.
+        if (!g_Installed && g_Mode == LazyNearestMode::Off &&
+            CoopGameplay::Sim(false, CoopGameplay::AttackTaskLazyNearest))
+            InstallAttackTaskLazyNearestIfRequested();
         g_LazyActive.store(g_Installed && CoopGameplay::Sim(g_Mode == LazyNearestMode::Lazy,
                                                             CoopGameplay::AttackTaskLazyNearest),
                            std::memory_order_relaxed);
@@ -489,8 +501,8 @@ namespace BZROpenShim::Hooks
             return;
         s_done = true;
         g_Mode = ReadMode();
-        if (g_Mode == LazyNearestMode::Off)
-            return;
+        // Install even when Off: a co-op guest follows the host's mask via
+        // Refresh (g_LazyActive gates the hooks).
 
         uint32_t nearest = 0, doGoto = 0, doFollow = 0, updateSpecial = 0;
         uint32_t prologSite = 0, gotoA = 0, gotoB = 0, gotoC = 0, followSite = 0, specialSite = 0;

@@ -197,7 +197,10 @@ namespace BZROpenShim::SunFlash
         if (TryGetUserConfigBool("Display", "SunFlashbang", configured))
             suppress = !configured;
         // The inverted spelling is accepted too, and wins when both are
-        // present because it states the intent more directly.
+        // present (documented in openshim.ini.example; the shipped ini always
+        // carries SunFlashbang, so the other order would silently drop a
+        // player's existing DisableSunFlashbang = 1). The Options UI keeps
+        // the two in step when it writes the row (#1442).
         if (TryGetUserConfigBool("Display", "DisableSunFlashbang", configured))
             suppress = configured;
 

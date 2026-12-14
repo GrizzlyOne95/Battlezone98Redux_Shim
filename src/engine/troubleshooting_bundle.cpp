@@ -712,32 +712,105 @@ namespace BZROpenShim
                     }
                 }
 
-                // Unbracketed IPv6 containing "::" (with >= 2 colons total and at least one hex digit)
-                if ((IsHexAscii(input[i]) || input[i] == ':') && (i == 0 || (!IsHexAscii(input[i - 1]) && input[i - 1] != ':')))
+                // Unbracketed IPv6. The candidate is a maximal run of hex digits
+                // and colons, so it is judged once and never re-entered part way
+                // through (a C++ ::-qualified name next to a hex letter, e.g.
+                // GameObject::Arena or Node::Add, must stay readable: #1441).
+                if ((IsHexAscii(input[i]) || input[i] == ':') &&
+                    (i == 0 || (!IsHexAscii(input[i - 1]) && input[i - 1] != ':')))
                 {
-                    size_t end = i;
-                    int colons = 0;
-                    bool hasDoubleColon = false;
-                    bool hasHex = false;
-                    while (end < input.size() && (IsHexAscii(input[end]) || input[end] == ':'))
+                    size_t runEnd = i;
+                    while (runEnd < input.size() && (IsHexAscii(input[runEnd]) || input[runEnd] == ':'))
+                        ++runEnd;
+
+                    // A run glued to a word ("addr:2001:db8::1", "peer:fe80::1")
+                    // is a label plus one colon plus the address: the address
+                    // starts after that single colon. A "::" straight after the
+                    // word is a scope operator, not an address.
+                    size_t start = i;
+                    bool candidate = true;
+                    if (i > 0 && IsWordChar(input[i - 1]))
                     {
-                        if (input[end] == ':')
-                        {
-                            ++colons;
-                            if (end + 1 < input.size() && input[end + 1] == ':')
-                                hasDoubleColon = true;
-                        }
+                        while (start < runEnd && input[start] != ':')
+                            ++start;
+                        if (start < runEnd && (start + 1 >= runEnd || input[start + 1] != ':'))
+                            ++start;
                         else
-                        {
-                            hasHex = true;
-                        }
-                        ++end;
+                            candidate = false;
                     }
-                    if (hasDoubleColon && hasHex && colons >= 2 && end - i >= 3)
+
+                    if (candidate && start < runEnd)
                     {
-                        out.append("[REDACTED_IPV6]");
-                        i = end;
-                        continue;
+                        int colons = 0;
+                        int groups = 0;
+                        size_t groupLen = 0;
+                        size_t lastGroupStart = start;
+                        bool hasDoubleColon = false;
+                        bool hasDigit = false;
+                        bool groupsFit = true;
+                        bool lastGroupDecimal = true;
+                        for (size_t k = start; k < runEnd; ++k)
+                        {
+                            if (input[k] == ':')
+                            {
+                                ++colons;
+                                if (k + 1 < runEnd && input[k + 1] == ':')
+                                    hasDoubleColon = true;
+                                groupLen = 0;
+                                lastGroupStart = k + 1;
+                                lastGroupDecimal = true;
+                                continue;
+                            }
+                            if (groupLen == 0)
+                                ++groups;
+                            if (++groupLen > 4)
+                                groupsFit = false;
+                            if (IsDigitAscii(input[k]))
+                                hasDigit = true;
+                            else
+                                lastGroupDecimal = false;
+                        }
+
+                        // Compressed form: needs "::" and a digit. Every real
+                        // address has one (fe80::, 2001:, ::1), while a name made
+                        // only of the letters a-f (Face::Add) does not.
+                        const bool compressed = hasDoubleColon && hasDigit && colons >= 2;
+                        // Full form: eight groups of one to four hex digits.
+                        const bool fullForm = !hasDoubleColon && colons == 7 && groups == 8 && groupsFit;
+
+                        if (compressed || fullForm)
+                        {
+                            size_t end = runEnd;
+                            // IPv4-mapped tail (::ffff:192.168.1.5): take the dotted
+                            // quad with the address instead of leaving ".168.1.5".
+                            if (compressed && lastGroupDecimal && lastGroupStart < runEnd &&
+                                runEnd - lastGroupStart <= 3)
+                            {
+                                size_t cur = runEnd;
+                                int octets = 0;
+                                while (octets < 3 && cur + 1 < input.size() && input[cur] == '.' &&
+                                       IsDigitAscii(input[cur + 1]))
+                                {
+                                    size_t digitEnd = cur + 1;
+                                    while (digitEnd < input.size() && IsDigitAscii(input[digitEnd]))
+                                        ++digitEnd;
+                                    if (digitEnd - (cur + 1) > 3)
+                                        break;
+                                    cur = digitEnd;
+                                    ++octets;
+                                }
+                                if (octets == 3)
+                                    end = cur;
+                            }
+
+                            if (end >= input.size() || !IsWordChar(input[end]))
+                            {
+                                out.append(input, i, start - i);
+                                out.append("[REDACTED_IPV6]");
+                                i = end;
+                                continue;
+                            }
+                        }
                     }
                 }
 

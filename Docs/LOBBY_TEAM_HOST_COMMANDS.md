@@ -114,9 +114,11 @@ the `UiLocalize("multi_common","player")` call at `0x0079821C`
 
 ## OpenShim markers
 
-`[Network] LobbyOpenShimMarkers` (default off, restart required; needs the
-team column) puts a mark in that prefix: `*` for a player on this OpenShim
-build, `~` for another OpenShim build, nothing for stock players. The waiting
+`[Network] LobbyOpenShimMarkers` (default off, restart required) puts a mark
+in that prefix: `*` for a player on this OpenShim build, `~` for another
+OpenShim build, nothing for stock players. With `LobbyShowTeams = 0` the row
+hook still installs (#1443): the prefix is then two characters (the mark or a
+space, then a space) on every row, and with markers off too the row is stock. The waiting
 room has no Net session, so the in-game version handshake cannot run there.
 Instead every OpenShim player publishes its build hash (8 hex digits, a JSON
 string) under the player metadata key `openshim` through the lobby's own

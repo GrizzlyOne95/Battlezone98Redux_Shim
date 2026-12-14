@@ -63,6 +63,10 @@ namespace BZROpenShim
         static uintptr_t g_RadarBackdropXAddr = 0;
         static uintptr_t g_RadarBackdropYAddr = 0;
         static uintptr_t g_RadarSizeScaleAddr = 0;
+        // True once RefreshRadarSizeScaleState has written a non-stock scale
+        // itself, so returning to Stock can put 1.0 back (#1436). Scripted
+        // (bridge) scales do not set it: those are restored by the revert path.
+        static bool g_RadarSizeScaleAppliedByShim = false;
         static uintptr_t g_RadarCompactModeAddr = 0;
         static uintptr_t g_RadarUiScaleXAddr = 0;
         static uintptr_t g_RadarUiScaleYAddr = 0;
@@ -273,13 +277,29 @@ namespace BZROpenShim
             const float desired = ClampRadarSizeScaleSetting(g_RadarSizeScale);
             g_RadarSizeScale = desired;
 
-            // At stock, write nothing at all. The shim is not the only writer of
+            // At stock, write nothing at all — unless the shim itself wrote
+            // the enlarged scale earlier. The shim is not the only writer of
             // this global -- a mission script can scale the radar through the EXU
             // bridge -- so publishing our own 1.0 here would silently stomp a
             // scripted value with "stock" merely because the ini key is absent.
             // Absent key means "leave the radar alone", not "force it to 1.0".
+            // But after WE scaled it, Stock must put 1.0 back (the engine only
+            // rewrites the global on a mode change), or cycling back to Stock
+            // in the Options UI leaves the radar enlarged (#1436).
             if (std::fabs(desired - 1.0f) < 0.001f)
+            {
+                if (!g_RadarSizeScaleAppliedByShim || !g_RadarLayoutHookInstalled)
+                    return;
+                __try
+                {
+                    *reinterpret_cast<float*>(g_RadarSizeScaleAddr) = 1.0f;
+                    g_RadarSizeScaleAppliedByShim = false;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
                 return;
+            }
 
             // The correction hook has to be live before the scale is visible,
             // otherwise the backdrop scales and the projection does not.
@@ -303,6 +323,7 @@ namespace BZROpenShim
             __try
             {
                 *reinterpret_cast<float*>(g_RadarSizeScaleAddr) = desired;
+                g_RadarSizeScaleAppliedByShim = true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -328,6 +349,9 @@ namespace BZROpenShim
             if (g_RadarScriptScaleActive)
             {
                 g_RadarScriptScaleActive = false;
+                // The script restore owns the global now; Refresh must not
+                // stomp it with the shim's stock put-back (#1436).
+                g_RadarSizeScaleAppliedByShim = false;
                 __try
                 {
                     *reinterpret_cast<float*>(g_RadarSizeScaleAddr) = g_RadarScaleBeforeScript;

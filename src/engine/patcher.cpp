@@ -1956,7 +1956,7 @@ namespace BZROpenShim
                     unmatchedCount, unmatched.c_str());
             }
         }
-        SetPatchingComplete(true); SetAppliedPatchCount(app);
+        SetAppliedPatchCount(app); SetPatchingComplete(true);
         TestInitDelayPoint("PostApply");
         InstallBriefingAssetOverrides();
         if (ShouldEnableOgreMaterialCollisionGuard()) {

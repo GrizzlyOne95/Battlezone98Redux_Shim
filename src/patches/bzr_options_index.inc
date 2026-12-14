@@ -55,11 +55,15 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
         return nearest;
     }
 
-    // The DX11 SSAO / Cinematic Look levels are numbers: 0.3, 0.30 and 30%
-    // all read the 0.3 row, and an off-list value shows the nearest row.
-    // The ini value itself is left alone.
+    // The DX11 SSAO / Cinematic Look / HDR bloom levels are numbers: 0.3 and
+    // 0.30 both read the 0.3 row, and an off-list value shows the nearest
+    // row. A trailing % is not matched here because the runtime parsers do
+    // not accept it either (Ssao::ParseClamped and the look parser fall back
+    // to their defaults), so the row must not show a level the game is not
+    // using (#1451). The ini value itself is left alone.
     if (setting.values == kShimSettingsSsaoStrengthValues || setting.values == kShimSettingsSsaoSunValues ||
-        setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues)
+        setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues ||
+        setting.values == kShimSettingsHdrBloomValues)
     {
         char* end = nullptr;
         const double typed = std::strtod(normalized.c_str(), &end);

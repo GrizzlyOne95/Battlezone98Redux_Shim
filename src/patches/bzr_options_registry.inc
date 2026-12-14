@@ -501,7 +501,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Full-resolution authored terrain tiles, with optional normal/specular maps, from a compatible "
       "pack. DX11 Enhanced only; other profiles keep the original atlas. Restart required." },
     { "Global CR Assets", "Mods", "GlobalCrAssets", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Use Campaign Reimagined's fixed models, textures, materials, shaders, rigs, and sounds "
       "across all single-player content (no CR ODFs, missions, or scripts). Active mods still win. "
@@ -522,17 +522,17 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Generates HD terrain paint at load for maps with no pre-built entry. Needs HD Terrain Tiles "
       "and a pack with live recipes. DX11 Enhanced only. Visual only. Single player only. Restart required." },
     { "Ice Depth", "Terrain", "TerrainIceParallax", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Parallax depth on HD terrain ice layers only, with the ground seen through clear ice. Needs HD Terrain "
       "Tiles and a pack that marks its ice layers. DX11 Enhanced only. Visual only, so it also runs online. Restart required." },
     { "Terrain Self-Shadow", "Terrain", "TerrainPaintSelfShadow", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Sun shadows cast by the small rocks and ridges of HD terrain paint, within about 30 m. Needs HD "
       "Terrain Tiles and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
     { "Terrain Cavity Shading", "Terrain", "TerrainPaintCavity", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Darkens the hollows between rocks on HD terrain paint, within about 30 m. Needs HD Terrain Tiles "
       "and a pack with height. DX11 Enhanced only. Visual only. Increases GPU cost. Restart required." },
@@ -921,9 +921,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Each order draws a short ground ring: green where units go, red around an attack "
       "target (it follows), yellow for other orders. Only you see it, so it also works in "
       "multiplayer." },
-    // [Gameplay], HUD page next to Command Pings. Ships OFF: default "Off" (0).
+    // [Gameplay], HUD page next to Command Pings. Ships OFF: default "Off" (index 1).
     { "Radar Pings", "Gameplay", "RtsRadarPings", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "The radar also shows a short fading ring at the position of each order you give, in "
       "the same colour as the ground ring. Orders beyond radar range show on the rim. Only "
@@ -1078,12 +1078,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "your vehicle) as it moves; Shift+C again or leaving satellite view stops it. Only "
       "your camera moves." },
     { "Attack Marks", "Gameplay", "RtsAttackMarks", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "A pulsing red ring shows around each of your units and buildings for 2 seconds after an "
       "enemy hits it, the same window the radar blip flashes. Only you see it." },
     { "Queue Orders", "Gameplay", "RtsOrderQueue", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Hold Shift: the Space and Alt command labels read Queue plus the order, and the key "
       "adds it to the end of each selected unit's queue (8 deep) instead of replacing its "
@@ -1119,13 +1119,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Replaces blind straight-back reversing on rock wedges with escalating turn/strafe "
       "escape arcs and blacklists wedged scrap. Single player / MP gate lift." },
     { "Build Queue", "Gameplay", "RtsBuildQueue", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Picking an item while your Recycler or Factory is busy queues it (10 deep) to build "
       "in order. Shift+pick removes the last queued copy. Scrap is charged as each item "
       "starts. Single player only." },
     { "Unit Loadouts", "Gameplay", "UnitLoadouts", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Alt+pick a unit in a Recycler or Factory menu to choose Armory weapons; "
       "each changed slot adds its Armory price. This mission only. Needs [ProducerBuildMenus] "
@@ -1348,8 +1348,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Net Improvements", "Network", "NetImprovements", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
-      "OpenShim's socket layer as a whole. Off gives stock networking; "
-      "turn it off to rule the shim out of a connection problem." },
+      "OpenShim's socket tuning as a whole: socket options, bandwidth governor and auto-kick "
+      "relaxation. Off keeps the game's own socket behaviour, to rule the tuning out of a "
+      "connection problem. Server choice, LAN and Steam joins still work when it is off." },
     // Read once at startup (remote_object_smoothing.cpp); absent key = 50 ms, so defaultIndex 1.
     { "Remote Smoothing", "Network", "RemoteSmoothingMs", nullptr, 0,
       kShimSettingsRemoteSmoothingValues, kShimSettingsRemoteSmoothingLabels, 5, 1,
@@ -1512,8 +1513,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Write a small minidump to the logs folder when the game crashes, keeping the newest 3. "
       "Dumps stay on this PC and are never uploaded; send one with a bug report only if you "
       "choose to. Restart required." },
+    // HitchLog is off when the key is absent (IsHitchLogRequested reads "0"),
+    // so the row's default is Off (index 1), like the other absent-key rows (#1434).
     { "Hitch Logging", "Diagnostics", "HitchLog", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
       "Records every frame time and samples the game's CPU call stacks so hitches can be traced to "
       "their cause. Writes openshim_frames_* and openshim_cpu_samples_* to the logs folder (up to "

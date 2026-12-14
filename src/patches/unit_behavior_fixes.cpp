@@ -392,9 +392,8 @@ namespace BZROpenShim
 
         void InstallProducerScriptPredicateHooksIfPossible()
         {
-            if (!g_ProducerScriptPredicateHooksEnabled)
-                return;
-
+            // No local-enabled gate: co-op guests install lazily from Refresh
+            // when the host's mask turns the feature on (hooks check Active).
             if (g_ProducerScriptPredicateHooksInstalled)
                 return;
 
@@ -537,8 +536,6 @@ namespace BZROpenShim
 
 		void InstallSplinterUndeadFixIfPossible()
         {
-            if (!g_SplinterUndeadFixEnabled)
-                return;
             if (g_SprayBuildingSimulateHookInstalled)
                 return;
             if (!SplinterUndeadAddressesBound())
@@ -725,8 +722,7 @@ namespace BZROpenShim
 
 		void InstallConstructorRecycleStaleTargetFixIfPossible()
 		{
-			if (!g_ConstructorRecycleStaleTargetFixEnabled ||
-				g_ConstructorRecycleStaleTargetFixInstalled)
+			if (g_ConstructorRecycleStaleTargetFixInstalled)
 				return;
 
 			// Identity is the RigProcessCleanUState2 row guard, which runs past
@@ -955,6 +951,22 @@ namespace BZROpenShim
 			g_ConstructorBuildOrderFixActive =
 				CoopGameplay::Sim(g_ConstructorBuildOrderFixEnabled, CoopGameplay::ConstructorBuildOrder);
 
+			// Lazily install for a co-op guest whose local ini is off but the
+			// host's mask is on. Guarded: Install ends in this Refresh, and a
+			// partial install must not recurse. One attempt only: startup has
+			// already tried once, and this Refresh runs about every 250 ms in a
+			// mission, so a failed install must not be retried on every tick.
+			if (g_ConstructorBuildOrderFixActive &&
+				!(g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled))
+			{
+				static bool s_lazyTried = false;
+				if (!s_lazyTried)
+				{
+					s_lazyTried = true;
+					InstallConstructorBuildOrderFixIfPossible();
+				}
+			}
+
 			if (!g_ConstructorBuildOrderGoalFixInstalled)
 				return;
 			const bool wantActive = g_ConstructorBuildOrderFixActive;
@@ -984,8 +996,7 @@ namespace BZROpenShim
 
 		void InstallConstructorBuildOrderFixIfPossible()
 		{
-			if (!g_ConstructorBuildOrderFixEnabled ||
-				(g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled))
+			if (g_ConstructorBuildOrderPathFixInstalled && g_ConstructorBuildOrderGoalFixInstalled)
 				return;
 			if (!ConstructorBuildOrderAddressesBound())
 				return;
@@ -1068,7 +1079,7 @@ namespace BZROpenShim
 
 		void InstallTugCargoPostLoadFixIfPossible()
 		{
-			if (!g_TugCargoPostLoadFixEnabled || g_TugCargoPostLoadFixInstalled)
+			if (g_TugCargoPostLoadFixInstalled)
 				return;
 			if (!TugCargoAddressesBound())
 				return;
@@ -1142,11 +1153,21 @@ namespace BZROpenShim
 		// touches .text when the wanted state actually differs.
 		void RefreshApcAlliedTargetDeployFixState()
 		{
-			if (!g_ApcAlliedTargetDeployFixInstalled)
-				return;
-
 			const bool wantActive =
 				CoopGameplay::Sim(g_ApcAlliedTargetDeployFixEnabled, CoopGameplay::ApcAlliedTargetDeploy);
+
+			// Lazily install for a co-op guest whose local ini is off but the
+			// host's mask is on. Install seeds PatchActive and re-enters this
+			// Refresh with Installed already true, so no loop. One attempt only,
+			// for the same reason as the constructor build-order fix above.
+			static bool s_lazyTried = false;
+			if (wantActive && !g_ApcAlliedTargetDeployFixInstalled && !s_lazyTried)
+			{
+				s_lazyTried = true;
+				InstallApcAlliedTargetDeployFixIfPossible();
+			}
+			if (!g_ApcAlliedTargetDeployFixInstalled)
+				return;
 			if (wantActive == g_ApcAlliedTargetDeployPatchActive)
 				return;
 
@@ -1196,7 +1217,7 @@ namespace BZROpenShim
 
 		void InstallApcAlliedTargetDeployFixIfPossible()
 		{
-			if (!g_ApcAlliedTargetDeployFixEnabled || g_ApcAlliedTargetDeployFixInstalled)
+			if (g_ApcAlliedTargetDeployFixInstalled)
 				return;
 			if (!ApcAlliedTargetAddressesBound())
 				return;
@@ -1460,9 +1481,6 @@ namespace BZROpenShim
 
         void InstallConstructorRemoteBuildFixIfPossible()
         {
-            if (!g_ConstructorRemoteBuildFixEnabled)
-                return;
-
             if (g_ConstructorRemoteBuildFixInstalled)
                 return;
 

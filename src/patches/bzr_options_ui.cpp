@@ -2872,6 +2872,20 @@ namespace BZROpenShim
                 value = BZROpenShim::Hooks::ReadFactionVfxEnabled() ? "1" : "0";
                 found = true;
             }
+            if (setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
+            {
+                // The inverted legacy spelling wins at runtime when present
+                // (sun_flash.cpp), so the row shows what it gives:
+                // DisableSunFlashbang = 1 means the glare row is Off (#1442).
+                std::string legacy;
+                bool token = false;
+                if (TryGetUserConfigString(setting.section, "DisableSunFlashbang", legacy) &&
+                    BZROpenShim::BoolToken::TryParse(legacy, token))
+                {
+                    value = token ? "0" : "1";
+                    found = true;
+                }
+            }
             if (setting.pairedKeyCount == 0)
                 return found ? ShimSettingIndexFromText(setting, value) : setting.defaultIndex;
 
@@ -2911,8 +2925,26 @@ namespace BZROpenShim
                                                   std::string& outError)
         {
             if (setting.pairedKeyCount == 0)
-                return WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
-                                                    setting.altKeyCount, setting.values[index], outError);
+            {
+                const bool written = WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
+                                                                  setting.altKeyCount, setting.values[index], outError);
+                if (written && setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
+                {
+                    // The inverted legacy spelling wins at runtime, so a
+                    // stale DisableSunFlashbang would veto the value just
+                    // written (#1442). When the player's ini has it, keep it
+                    // in step; it is never added to an ini that lacks it.
+                    std::string legacy;
+                    bool glareOn = true;
+                    if (TryGetUserConfigString("Display", "DisableSunFlashbang", legacy) &&
+                        BZROpenShim::BoolToken::TryParse(setting.values[index], glareOn))
+                    {
+                        return WriteUserConfigValueLossless("Display", "DisableSunFlashbang", nullptr, 0,
+                                                            glareOn ? "0" : "1", outError);
+                    }
+                }
+                return written;
+            }
             outError.clear();
             const auto path = GetUserConfigPath();
             if (path.empty())

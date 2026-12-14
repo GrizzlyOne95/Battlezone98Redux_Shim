@@ -224,9 +224,9 @@ namespace BZROpenShim
                 }
                 if (!BzrNetLookupHookInstalled())
                 {
-                    note = "[OpenShimSocket] is off; Steam joins need it";
+                    note = "the network hooks did not install; Steam joins need them";
                     LogShimA(LogLevel::Warn, kComponent,
-                             "BZRNet lookup hook not installed ([OpenShimSocket] off); cannot switch the tunnel live");
+                             "BZRNet lookup hook not installed; cannot switch the tunnel live");
                     return false;
                 }
                 if (!SocketTunnel::SwitchSteamHost(target))

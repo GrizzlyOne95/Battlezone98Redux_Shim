@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace BZROpenShim
@@ -29,6 +30,14 @@ namespace BZROpenShim
     // True once the getaddrinfo hook is live, so a tunnel switch can redirect
     // the next BZRNet lookup.
     bool BzrNetLookupHookInstalled();
+
+    // BZRNet port classification shared with the instrumentation layer: the
+    // official ports (WebSocket 1337, probe 1338, relay 1339) plus the
+    // selected custom server's ports (the last non-official WebSocket port a
+    // lookup resolved for, and its probe at +1).
+    bool IsBzrNetWebSocketPort(uint16_t port);
+    bool IsBzrNetProbePort(uint16_t port);
+    bool IsBzrNetRelayPort(uint16_t port);
 
     // The host BZRNet matchmaking lookups are redirected to (net.ini
     // [OpenShimSocket] MatchmakingRedirectAddress or the BZ_/OPENSHIM_

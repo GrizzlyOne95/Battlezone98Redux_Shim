@@ -294,22 +294,50 @@ namespace BZROpenShim
         // two branch displacements and needs its bytes put back, so it gets its
         // own reconciler next to the writer (declared below, defined with the
         // installer).
+
+        // Lazy installs from the Refresh functions below get one attempt each.
+        // Each installer latches its own engine-row bind, so a failed bind
+        // does not heal on a retry, and the installers log the failure. The
+        // startup install steps and the deferred-hook retry still call the
+        // installers directly, outside this guard.
+        // Refresh runs about every 250 ms in a mission (TickMpGateReconcile),
+        // so an unbounded retry would repeat that log line four times a second.
+        static bool TakeLazyInstallAttempt(bool& tried)
+        {
+            if (tried)
+                return false;
+            tried = true;
+            return true;
+        }
+
         void RefreshSplinterUndeadFixState()
         {
             g_SplinterUndeadFixActive =
                 CoopGameplay::Sim(g_SplinterUndeadFixEnabled, CoopGameplay::SplinterUndead);
+            static bool s_lazyTried = false;
+            if (g_SplinterUndeadFixActive && !g_SprayBuildingSimulateHookInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
+                InstallSplinterUndeadFixIfPossible();
         }
 
         void RefreshTugCargoPostLoadFixState()
         {
             g_TugCargoPostLoadFixActive =
                 CoopGameplay::Sim(g_TugCargoPostLoadFixEnabled, CoopGameplay::TugCargoPostLoad);
+            static bool s_lazyTried = false;
+            if (g_TugCargoPostLoadFixActive && !g_TugCargoPostLoadFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
+                InstallTugCargoPostLoadFixIfPossible();
         }
 
         void RefreshConstructorRecycleStaleTargetFixState()
         {
             g_ConstructorRecycleStaleTargetFixActive =
                 CoopGameplay::Sim(g_ConstructorRecycleStaleTargetFixEnabled, CoopGameplay::ConstructorRecycleStaleTarget);
+            static bool s_lazyTried = false;
+            if (g_ConstructorRecycleStaleTargetFixActive && !g_ConstructorRecycleStaleTargetFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
+                InstallConstructorRecycleStaleTargetFixIfPossible();
         }
 
         void RefreshHowitzerUndeployedRetaliationFixState()
@@ -322,6 +350,10 @@ namespace BZROpenShim
         {
             g_ConstructorRemoteBuildFixActive =
                 CoopGameplay::Sim(g_ConstructorRemoteBuildFixEnabled, CoopGameplay::ConstructorRemoteBuild);
+            static bool s_lazyTried = false;
+            if (g_ConstructorRemoteBuildFixActive && !g_ConstructorRemoteBuildFixInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
+                InstallConstructorRemoteBuildFixIfPossible();
         }
 
         bool RefreshAiMultiProducerMakersState()
@@ -335,6 +367,10 @@ namespace BZROpenShim
         {
             g_ProducerScriptPredicatesActive =
                 CoopGameplay::Sim(g_ProducerScriptPredicateHooksEnabled, CoopGameplay::ProducerScriptPredicates);
+            static bool s_lazyTried = false;
+            if (g_ProducerScriptPredicatesActive && !g_ProducerScriptPredicateHooksInstalled &&
+                TakeLazyInstallAttempt(s_lazyTried))
+                InstallProducerScriptPredicateHooksIfPossible();
             return g_ProducerScriptPredicatesActive;
         }
 
@@ -637,6 +673,10 @@ namespace BZROpenShim
             RefreshSmartReticleRangeState();
             RefreshScavengerInstantStartState();
             RefreshScrapPilotHudLayout();
+            // Depot Multi-Service is registered live-applied (GlobalImprovement):
+            // reload it here so toggling it (or Reset to Stock) applies now,
+            // not at the next mission boundary (#1445).
+            RefreshDepotMultiUnitServiceState();
 
             Log(L"[GLOBAL] scrapPilotHud=%hs legacyMissionTimer=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
                 g_ScrapPilotHudLegacyLayoutEnabled ? "legacy" : "stock",
