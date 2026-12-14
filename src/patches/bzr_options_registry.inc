@@ -921,7 +921,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Each order draws a short ground ring: green where units go, red around an attack "
       "target (it follows), yellow for other orders. Only you see it, so it also works in "
       "multiplayer." },
-    // [Gameplay], HUD page next to Command Pings. Ships OFF: default "Off" (0).
+    // [Gameplay], HUD page next to Command Pings. Ships OFF: default "Off" (index 1).
     { "Radar Pings", "Gameplay", "RtsRadarPings", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
