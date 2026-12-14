@@ -47,6 +47,18 @@ namespace BZROpenShim::MenuTheme
     {
         return std::find(std::begin(MenuImages),std::end(MenuImages),name) != std::end(MenuImages);
     }
+    // Stock cUI_View movies drawn as green UI art: the menu banners, the
+    // planet orbit maps, the loading ring and the training hologram. Story
+    // cinematics, credits and the bz64 planet renders stay native.
+    inline constexpr std::string_view MenuMovies[] = {
+        "bzone.ogv", "odyssey.ogv", "load1.ogv", "train1.ogv",
+        "emspin.ogv", "jespin.ogv", "jgspin.ogv", "jispin.ogv",
+        "mrspin.ogv", "stspin.ogv", "uraspin.ogv", "vnspin.ogv",
+    };
+    inline bool IsMenuMovie(std::string_view name)
+    {
+        return std::find(std::begin(MenuMovies),std::end(MenuMovies),name) != std::end(MenuMovies);
+    }
     // CPU reference for the shader. Recolor green-dominant artwork using
     // its peak intensity, with an adjustable neutral contribution. Alpha stays native.
     inline std::array<float,4> Colorize(std::array<float,4> pixel, const Settings& s)

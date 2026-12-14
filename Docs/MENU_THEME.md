@@ -11,9 +11,30 @@ OpenShim menu images. At full saturation it uses the artwork's peak intensity
 with the selected RGB, avoiding the pink highlights produced by retaining a
 neutral base. Lower saturation adds neutral white; white level adjusts image
 brightness independently. Native texture alpha and widget color remain intact.
-Fonts, HUD sprites, map previews, flags, movies and unknown image names are
-excluded. Replacements using the same listed filenames are eligible only if
-their material still uses the recognized native UI programs.
+HUD sprites, map previews, flags and unknown image names are excluded; green
+shell label text follows the theme through the label colour hook.
+Replacements using the same listed filenames are eligible only if their
+material still uses the recognized native UI programs.
+
+## Movies
+
+Green UI movies played in a cUI_View follow the theme too: the menu banners
+(`bzone.ogv`, `odyssey.ogv`), the planet orbit maps (`*spin.ogv` except the
+`elspin` nebula), the loading ring (`load1.ogv`) and the training hologram
+(`train1.ogv`). Story cinematics, credits and the `bz64*` planet renders stay
+native. The same shader is used: only green-dominant pixels change, so the
+planets in the orbit maps keep their colours.
+
+Set-movie (`0x007D3850`, row `UiViewLoadMovie`) does not use the image
+builder: it clones the stock `UITexMat` material under the ogv name and keeps
+it at view+0x114. An entry detour runs the stock body, then passes that
+material to the adapter, which accepts it only when pass 0 still uses
+`UITexMat_vertex`/`UITexMat_fragment`. Both UI vertex programs emit COLOR0 and
+TEXCOORD0, so one fragment program serves images and movies. Ogre deep-copies
+pass parameters on clone, so stock `UITexMat` is never modified. The detour is
+installed only while the theme is enabled. The `TroMenuMovie::SetMovie`
+signature wildcards the five detoured prologue bytes so the TRO banner toggle
+still resolves.
 
 ## Implementation and limits
 

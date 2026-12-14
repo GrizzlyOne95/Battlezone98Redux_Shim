@@ -1124,6 +1124,7 @@ namespace BZROpenShim
             {"InstallSkirmishScreenIfPossible", &InstallSkirmishScreenIfPossible},
             {"InstallMultiRenderCountClampIfPossible", &InstallMultiRenderCountClampIfPossible},
             {"InstallThumbnailBmpGuardIfPossible", &InstallThumbnailBmpGuardIfPossible},
+            {"InstallMenuMovieThemeIfPossible", &InstallMenuMovieThemeIfPossible},
             {"InstallSplinterUndeadFixIfPossible", &InstallSplinterUndeadFixIfPossible},
             {"InstallMpauthHooksIfPossible", &InstallMpauthHooksIfPossible},
             {"InstallTugCargoPostLoadFixIfPossible", &InstallTugCargoPostLoadFixIfPossible},
@@ -1826,6 +1827,7 @@ namespace BZROpenShim
 		InstallCampaignResetIfPossible();
 		InstallSkirmishScreenIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
+		InstallMenuMovieThemeIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
 		InstallConstructorRecycleStaleTargetFixIfPossible();

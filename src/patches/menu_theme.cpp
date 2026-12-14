@@ -168,7 +168,7 @@ namespace BZROpenShim::MenuTheme
         }
         bool ApplyAll()
         {
-            if(g_preview.enabled)Hooks::InstallThumbnailBmpGuardIfPossible();
+            if(g_preview.enabled){Hooks::InstallThumbnailBmpGuardIfPossible();Hooks::InstallMenuMovieThemeIfPossible();}
             bool ok=true;
             for(auto& e:g_entries)ok=Apply(e)&&ok;
             return ok;
@@ -193,6 +193,17 @@ namespace BZROpenShim::MenuTheme
                 {
                     g_api.material(manager,&material,std::string(name),"Autodetect");
                     if(material.rep)ImageMaterialReady(std::string(name).c_str(),&material);
+                }
+                catch(...){}
+                Release(material);
+            }
+            for(const auto name:MenuMovies)
+            {
+                Shared material;
+                try
+                {
+                    g_api.material(manager,&material,std::string(name),"Autodetect");
+                    if(material.rep)MovieMaterialReady(std::string(name).c_str(),&material);
                 }
                 catch(...){}
                 Release(material);
@@ -305,13 +316,19 @@ namespace BZROpenShim::MenuTheme
         }
     }
 
-    void ImageMaterialReady(const char* name,void* materialSlot) noexcept
+    namespace
+    {
+        // Shared adapter for image (UI) and movie (UITexMat clone) materials.
+        // Both vertex programs emit COLOR0/TEXCOORD0 and sample unit 0, so
+        // the one theme fragment program links against either.
+        void AdoptMaterial(const char* name,void* materialSlot,bool movie) noexcept
     {
         try
         {
             if(!IsCompatibleGameVersion())return;
             if(!g_read)ReadConfig();
-            if((!g_preview.enabled&&!g_collect)||!name||!materialSlot||!IsMenuImage(name))return;
+            if((!g_preview.enabled&&!g_collect)||!name||!materialSlot)return;
+            if(movie?!IsMenuMovie(name):!IsMenuImage(name))return;
             if(!g_thread)g_thread=GetCurrentThreadId();
             if(g_thread!=GetCurrentThreadId()||RenderProfiles::IdentifyActiveRenderSystem()!=1||!BindApi())return;
             const Shared material=*static_cast<const Shared*>(materialSlot);
@@ -320,15 +337,21 @@ namespace BZROpenShim::MenuTheme
             Prune();if(g_entries.size()>=512)return;
             void* technique=g_api.technique(material.rep,0);
             void* pass=technique?g_api.pass(technique,0):nullptr;
-            if(!pass||g_api.vertex(pass)!="UI_vertex"||g_api.fragment(pass)!="UI_fragment")return;
+            const char* vertex=movie?"UITexMat_vertex":"UI_vertex";
+            const char* fragment=movie?"UITexMat_fragment":"UI_fragment";
+            if(!pass||g_api.vertex(pass)!=vertex||g_api.fragment(pass)!=fragment)return;
             Entry e;e.material=material;e.pass=pass;e.program=g_api.fragment(pass);
             g_api.getParams(pass,&e.original);if(!e.original.rep||!e.original.info)return;
             Retain(e.material);g_entries.push_back(std::move(e));
             const bool ok=Apply(g_entries.back());
-            Log(L"[MENUTHEME] image=%hs result=%hs materials=%zu\n",name,ok?"themed":"native",g_entries.size());
+            Log(L"[MENUTHEME] %hs=%hs result=%hs materials=%zu\n",movie?"movie":"image",name,ok?"themed":"native",g_entries.size());
         }
         catch(...) { Log(L"[MENUTHEME] Image adapter unavailable; native material retained\n"); }
     }
+    }
+
+    void ImageMaterialReady(const char* name,void* materialSlot) noexcept { AdoptMaterial(name,materialSlot,false); }
+    void MovieMaterialReady(const char* name,void* materialSlot) noexcept { AdoptMaterial(name,materialSlot,true); }
 
     namespace
     {

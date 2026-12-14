@@ -26,6 +26,9 @@ int main()
     Check(IsMenuImage("mp1on.png")&&IsMenuImage("sync_join_on.png")&&IsMenuImage("MultiplayerModeButton_on.png"),"multiplayer screen art qualifies");
     for(const auto name:{"bzone.ogv","arial.png","radar.png","map_preview.png","aflagon.png","unknown_mod.png","../mainCenterPanel.png","MAINCenterPanel.png"})
         Check(!IsMenuImage(name),"fonts, movies, flags, HUD, unknown and ambiguous paths remain excluded");
+    Check(IsMenuMovie("bzone.ogv")&&IsMenuMovie("odyssey.ogv")&&IsMenuMovie("mrspin.ogv")&&IsMenuMovie("train1.ogv"),"green UI movies qualify");
+    for(const auto name:{"intro.ogv","outro.ogv","credits.ogv","02TRO_Intro.ogv","bz64mars.ogv","elspin.ogv","BZONE.ogv","mainCenterPanel.png"})
+        Check(!IsMenuMovie(name),"cinematics, planet renders, other case and images are not menu movies");
     {
         Settings t;t.enabled=true;t.rgb={255,0,0};
         Check(RecolorLabelArgb(0xFF00FF00u,t)==0xFFFF0000u,"label: pure green becomes the target");
