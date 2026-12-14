@@ -2371,8 +2371,11 @@ namespace BZROpenShim
         // options page can turn it on mid-session. Without the hook the
         // relief test is declined and the painted terrain falls back to
         // native. The hook only observes DSSetShader, which nothing else uses.
+        // Default ON, matching terrain_proxy.cpp's TerrainHdEnabled read
+        // (absent key = HD on): without this the hooks never install on a
+        // default INI (#1433).
         const bool heightBindingRequested =
-            DiagnosticSwitch::Requested("OPENSHIM_TERRAIN_HD", "Terrain", "TerrainHdEnabled");
+            DiagnosticSwitch::Requested("OPENSHIM_TERRAIN_HD", "Terrain", "TerrainHdEnabled", true);
         if (g_TessStatisticsEnabled)
             LogShimA(LogLevel::Info, "terrain-tess", "[TERRAIN-TESS] GPU statistics observer requested");
         if (!colorSpaceRequested && !terrainProbeRequested && !heightBindingRequested)

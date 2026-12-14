@@ -647,6 +647,10 @@ namespace BZROpenShim
             RefreshSmartReticleRangeState();
             RefreshScavengerInstantStartState();
             RefreshScrapPilotHudLayout();
+            // Depot Multi-Service is registered live-applied (GlobalImprovement):
+            // reload it here so toggling it (or Reset to Stock) applies now,
+            // not at the next mission boundary (#1445).
+            RefreshDepotMultiUnitServiceState();
 
             Log(L"[GLOBAL] scrapPilotHud=%hs legacyMissionTimer=%hs weaponConvergence=%hs playerReticleConvergence=%hs smartReticleRange=%.3f smartScavengerPathing=%hs jumpSnipeCrouch=%hs neutralAttackOrders=%hs turretAim=%hs multiplier=%.3f aiOdfTuning=%hs (SinglePlayer features remain SP-only)\n",
                 g_ScrapPilotHudLegacyLayoutEnabled ? "legacy" : "stock",

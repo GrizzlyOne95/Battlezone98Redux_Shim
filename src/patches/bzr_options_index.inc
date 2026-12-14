@@ -59,12 +59,17 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
     // all read the 0.3 row, and an off-list value shows the nearest row.
     // The ini value itself is left alone.
     if (setting.values == kShimSettingsSsaoStrengthValues || setting.values == kShimSettingsSsaoSunValues ||
-        setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues)
+        setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues ||
+        setting.values == kShimSettingsHdrBloomValues)
     {
         char* end = nullptr;
-        const double typed = std::strtod(normalized.c_str(), &end);
-        if (end != normalized.c_str() && *end == '\0')
+        double typed = std::strtod(normalized.c_str(), &end);
+        // "30%" reads as 0.3 (divide by 100), per the contract above (#1451).
+        const bool percent = end != nullptr && *end == '%' && end[1] == '\0';
+        if (end != normalized.c_str() && (*end == '\0' || percent))
         {
+            if (percent)
+                typed /= 100.0;
             size_t nearest = setting.defaultIndex;
             double nearestGap = 1e30;
             for (size_t index = 0; index < setting.valueCount; ++index)

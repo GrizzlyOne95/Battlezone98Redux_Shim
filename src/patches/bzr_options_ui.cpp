@@ -2872,6 +2872,19 @@ namespace BZROpenShim
                 value = BZROpenShim::Hooks::ReadFactionVfxEnabled() ? "1" : "0";
                 found = true;
             }
+            if (!found && setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
+            {
+                // Legacy inverted spelling only: DisableSunFlashbang = 1
+                // means the glare row is Off (#1442).
+                std::string legacy;
+                if (TryGetUserConfigString(setting.section, "DisableSunFlashbang", legacy))
+                {
+                    bool token = false;
+                    const bool parsed = BZROpenShim::BoolToken::TryParse(legacy, token);
+                    value = (parsed && token) ? "0" : "1";
+                    found = true;
+                }
+            }
             if (setting.pairedKeyCount == 0)
                 return found ? ShimSettingIndexFromText(setting, value) : setting.defaultIndex;
 
@@ -2911,8 +2924,22 @@ namespace BZROpenShim
                                                   std::string& outError)
         {
             if (setting.pairedKeyCount == 0)
-                return WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
-                                                    setting.altKeyCount, setting.values[index], outError);
+            {
+                const bool written = WriteUserConfigValueLossless(setting.section, setting.key, setting.altKeys,
+                                                                  setting.altKeyCount, setting.values[index], outError);
+                if (written && setting.key && std::strcmp(setting.key, "SunFlashbang") == 0)
+                {
+                    // Explicit toggle wins: neutralise the inverted legacy
+                    // spelling (same as Reset to Stock) so it cannot veto
+                    // the value just written (#1442). sun_flash.cpp also
+                    // prefers the canonical key, so a failure here is inert.
+                    std::string legacyError;
+                    if (!WriteUserConfigValueLossless("Display", "DisableSunFlashbang", nullptr, 0, "0", legacyError))
+                        Log(L"[SETTINGSUI] SunFlashbang written but legacy DisableSunFlashbang could not be neutralised: %hs\n",
+                            legacyError.c_str());
+                }
+                return written;
+            }
             outError.clear();
             const auto path = GetUserConfigPath();
             if (path.empty())

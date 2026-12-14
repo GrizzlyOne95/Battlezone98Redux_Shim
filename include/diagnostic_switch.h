@@ -6,7 +6,9 @@
 // An environment variable wins when it is set: its value is read with
 // BoolToken::IsTruthy, so any non-blank value other than a false word turns
 // the instrument on. Otherwise `[section] key` in openshim.ini is read as an
-// integer, and 0 or absent leaves it off.
+// integer, and 0 or absent leaves it off — unless the caller passes a
+// defaultValue for the absent case (a feature that defaults ON in its own
+// reader, like TerrainHdEnabled, must pass true). #1433
 //
 // Each instrument used to carry its own copy of this gate and of the ini path
 // (audit P2-3). Their truthy readers disagreed: the scene-depth copy looked
@@ -57,7 +59,8 @@ namespace DiagnosticSwitch
 #endif
     }
 
-    inline bool Requested(const char* environmentName, const char* iniSection, const char* iniKey)
+    inline bool Requested(const char* environmentName, const char* iniSection, const char* iniKey,
+                          bool defaultValue = false)
     {
         char value[64] = {};
         const DWORD length = GetEnvironmentVariableA(
@@ -66,7 +69,7 @@ namespace DiagnosticSwitch
             return BoolToken::IsTruthy(value, length);
 
         const std::string iniPath = OpenShimIniPath();
-        return GetPrivateProfileIntA(iniSection, iniKey, 0, iniPath.c_str()) != 0;
+        return GetPrivateProfileIntA(iniSection, iniKey, defaultValue ? 1 : 0, iniPath.c_str()) != 0;
     }
 }
 }
