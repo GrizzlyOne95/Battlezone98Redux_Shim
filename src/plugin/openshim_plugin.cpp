@@ -47,6 +47,7 @@
 #include "dx11_ssao.h"
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
 #include "dx11_scene_depth.h"
 #include "terrain_proxy.h"
@@ -219,6 +220,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Opt-in cinematic look post pass; reads its settings only. Its scene
     // listener arms later from the world render-queue hook.
     PATCH_STAGE(BZROpenShim::InitializeDx11CinematicLook());
+    // [Graphics] Brightness post pass; reads its setting only and does
+    // nothing at the default 1.0. Its scene listener arms later.
+    PATCH_STAGE(BZROpenShim::InitializeDx11Brightness());
     PATCH_STAGE(BZROpenShim::InitializeDx11HdrPipeline());
     // Phase A depth qualification: observation only, and off unless asked
     // for. Starts after the FXAA path so that when both are enabled the
@@ -621,6 +625,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11Ssao();
         BZROpenShim::ShutdownDx11EnhancedShadowPcf();
         BZROpenShim::ShutdownDx11CinematicLook();
+        BZROpenShim::ShutdownDx11Brightness();
         BZROpenShim::ShutdownDx11HdrPipeline();
         BZROpenShim::ShutdownDx11EnhancedFxaa();
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();

@@ -408,6 +408,8 @@ openshim_opt:GameSpeed:label~Game Speed~~~~~~
 openshim_opt:GameSpeed:desc~Run single-player missions slower or faster than real time. Below about 20 fps at 4x the game runs slower than chosen. Single player only.~~~~~~
 openshim_opt:SatelliteVisibilityFix:label~Satellite Fog~Brouillard satellite~Satelliten-Nebel~Niebla satйlite~Nebbia Satellite~Туман спутника~Nйvoa Satйlite
 openshim_opt:SatelliteVisibilityFix:desc~In satellite view, hide enemies your team has not lit up, as BZ 1.5 did. Also applies online, where you then see less than players without it.~En vue satellite, masque les ennemis que votre йquipe n'a pas йclairйs, comme BZ 1.5. S'applique aussi en ligne, oщ vous voyez alors moins que les joueurs sans cette option.~Verbirgt in der Satellitenansicht Feinde, die Ihr Team nicht aufgedeckt hat, wie BZ 1.5. Gilt auch online, wo Sie dann weniger sehen als Spieler ohne diese Option.~En la vista de satйlite, oculta a los enemigos que tu equipo no ha iluminado, como hacнa BZ 1.5. Tambiйn se aplica en lнnea, donde verбs menos que los jugadores sin esta opciуn.~Nella vista satellite nasconde i nemici che il tuo team non ha illuminato, come in BZ 1.5. Vale anche online, dove vedi meno di chi non la usa.~В спутниковом виде скрывает врагов, не освещенных вашей командой, как в BZ 1.5. Действует и онлайн, где вы увидите меньше, чем игроки без этого.~Na visгo de satйlite, oculta inimigos que seu time nгo iluminou, como o BZ 1.5 fazia. Tambйm vale online, onde vocк vк menos que jogadores sem isso.
+openshim_opt:Brightness:label~Brightness~~~~~~
+openshim_opt:Brightness:desc~Brightens or darkens the 3D scene. 100% is the game's own image. The HUD and menus are not changed. DirectX 11 only. Applies live.~~~~~~
 openshim_opt:Headlights:label~Player Headlight~Phare du joueur~Spieler-Scheinwerfer~Faro del jugador~Fari Giocatore~Фара игрока~Farol do Jogador
 openshim_opt:Headlights:desc~Headlight on your vehicle.~Phare de votre vйhicule.~Scheinwerfer an Ihrem Fahrzeug.~Faro en tu vehнculo.~Faro sul tuo veicolo.~Фара на вашей машине.~Farol no seu veнculo.
 openshim_opt:HeadlightBrightness:label~Headlight Power~Puissance phare~Scheinwerferstдrke~Potencia del faro~Potenza Fari~Мощность фары~Potкncia do Farol
@@ -650,6 +652,13 @@ openshim_value:My team only~My team only~Mon йquipe~Nur mein Team~Solo mi equipo
 openshim_value:0.5x~0.5x~~~~~~
 openshim_value:1x~1x~~~~~~
 openshim_value:4x~4x~~~~~~
+openshim_value:70%~70%~~~~~~
+openshim_value:80%~80%~~~~~~
+openshim_value:90%~90%~~~~~~
+openshim_value:110%~110%~~~~~~
+openshim_value:120%~120%~~~~~~
+openshim_value:130%~130%~~~~~~
+openshim_value:140%~140%~~~~~~
 openshim_value:Orange~Orange~Orange~Orange~Naranja~Arancio~Оранжевый~Laranja
 openshim_value:Purple~Purple~Violet~Lila~Morado~Viola~Фиолетовый~Roxo
 openshim_value:Teal~Teal~Sarcelle~Tьrkis~Verde azul~Acqua~Бирюзовый~Verde-azulado

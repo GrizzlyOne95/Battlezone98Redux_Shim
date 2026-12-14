@@ -647,6 +647,7 @@ $stockValueChecks = @{
     "SinglePlayer/HeadlightBeam" = "Stock"
     "SinglePlayer/HeadlightReach" = "0"
     "SinglePlayer/HeadlightBrightness" = "1.00"
+    "Graphics/Brightness" = "1.0"
     "SinglePlayer/PlayerPaint" = "stock"
 }
 foreach ($entry in $stockValueChecks.GetEnumerator()) {

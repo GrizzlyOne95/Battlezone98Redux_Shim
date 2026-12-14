@@ -3406,6 +3406,11 @@ namespace BZROpenShim
                  std::strcmp(setting.key, "HdrPipeline") == 0 || std::strcmp(setting.key, "HdrBloomStrength") == 0) &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
                 return "Unavailable: needs DirectX 11 with the Enhanced render profile.";
+            // The Brightness pass (#1473) runs on DirectX 11 in any profile.
+            if (setting.section && setting.key && std::strcmp(setting.section, "Graphics") == 0 &&
+                std::strcmp(setting.key, "Brightness") == 0 &&
+                BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
+                return "Unavailable: needs DirectX 11.";
             const auto caps = Assets::GetAssetCapabilities();
             if (caps.state == Assets::AssetPackState::Unknown || !setting.section || !setting.key)
                 return nullptr;

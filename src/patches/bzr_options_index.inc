@@ -63,7 +63,8 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
     // using (#1451). The ini value itself is left alone.
     if (setting.values == kShimSettingsSsaoStrengthValues || setting.values == kShimSettingsSsaoSunValues ||
         setting.values == kShimSettingsLookStrengthValues || setting.values == kShimSettingsLookSharpenValues ||
-        setting.values == kShimSettingsHdrBloomValues)
+        setting.values == kShimSettingsHdrBloomValues ||
+        setting.values == kShimSettingsBrightnessValues)
     {
         char* end = nullptr;
         const double typed = std::strtod(normalized.c_str(), &end);

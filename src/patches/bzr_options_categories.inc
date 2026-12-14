@@ -43,6 +43,7 @@ static const char* const kShimCategoryScreenFx[] = {
     "DX11 Cinematic Look", "Look Strength", "Look Sharpen",
     "DX11 HDR & Bloom", "HDR Bloom" };
 static const char* const kShimCategoryLighting[] = {
+    "Brightness",
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
     "AI Headlights", "Pilot Flashlight", "Pilot Light Color", "Pilot Light Beam",
     "Explosion Flash", "Sun Glare", "Fog Culling", "Scrap Shadows",
