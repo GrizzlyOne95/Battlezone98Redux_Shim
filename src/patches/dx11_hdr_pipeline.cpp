@@ -67,6 +67,7 @@ namespace BZROpenShim
         constexpr char kIniExposureKey[] = "HdrExposure";
         constexpr char kIniSunKey[] = "HdrSun";
         constexpr char kIniShaftsKey[] = "HdrLightShafts";
+        constexpr char kIniHeatKey[] = "HdrHeatHaze";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
@@ -91,10 +92,17 @@ namespace BZROpenShim
         // sun casts dark streaks through the glow. kShaftIntensity is the
         // final strength, independent of HdrBloomStrength (except at 0).
         constexpr float kShaftIntensity = 0.6f;
+        // HdrHeatHaze: the scene is snapshotted when the sprite group starts;
+        // at the resolve, warm light the sprites added (fire, explosions,
+        // exhaust) becomes a half-res heat mask that wobbles the scene by up
+        // to kHeatPixels pixels, reaching a little above the source.
+        constexpr std::uint8_t kSpriteGroup = 50;
+        constexpr float kHeatPixels = 4.0f;
 
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
 Texture2D<float4> bloomTex : register(t1);
+Texture2D<float> heatTex : register(t2);
 SamplerState linearClamp : register(s0);
 
 cbuffer HdrParams : register(b0)
@@ -102,6 +110,7 @@ cbuffer HdrParams : register(b0)
     float4 texelSize;    // 1/srcW, 1/srcH, srcW, srcH
     float4 bloomParams;  // threshold, knee, bloomStrength, exposure
     float4 sunParams;    // sun uv.xy, radius (screen heights), boost (0 = off)
+    float4 heatParams;   // heat strength in uv (0 = off), seconds, 0, 0
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -271,10 +280,28 @@ float4 PSSeedSkyFromSrgb(VSOut i) : SV_Target
     return float4(hdr, 1.0);
 }
 
+// Heat mask (half res): warm light the sprites added since the snapshot.
+// inputTex = scene after sprites, bloomTex = scene before sprites.
+float4 PSHeatMask(VSOut i) : SV_Target
+{
+    float3 d = max(inputTex.SampleLevel(linearClamp, i.uv, 0).rgb - bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb, 0.0);
+    return float4(saturate((d.r * 0.7 + d.g * 0.3 - d.b * 0.8) * 1.5), 0.0, 0.0, 1.0);
+}
+
 // Final composite: linear HDR scene + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
 float4 PSTonemapComposite(VSOut i) : SV_Target
 {
-    float4 scene = inputTex.SampleLevel(linearClamp, i.uv, 0);
+    float2 sceneUv = i.uv;
+    if (heatParams.x > 0.0)
+    {
+        // Sample the mask a little below, so the haze rises above its source.
+        float heat = heatTex.SampleLevel(linearClamp, i.uv + float2(0.0, 0.015), 0);
+        float t = heatParams.y;
+        float2 wobble = float2(sin(i.uv.y * 173.0 + t * 7.1) + sin(i.uv.y * 91.0 - t * 5.3),
+                               sin(i.uv.x * 149.0 + t * 6.2) + sin(i.uv.x * 83.0 + t * 4.7)) * 0.5;
+        sceneUv += wobble * heat * heatParams.x * texelSize.xy;
+    }
+    float4 scene = inputTex.SampleLevel(linearClamp, sceneUv, 0);
     float3 bloom = bloomTex.SampleLevel(linearClamp, i.uv, 0).rgb;
     float3 hdr = max(scene.rgb, 0.0) + max(bloom, 0.0) * bloomParams.z;
     hdr *= bloomParams.w;
@@ -296,8 +323,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             float texelSize[4];
             float bloomParams[4];
             float sunParams[4];
+            float heatParams[4];
         };
-        static_assert(sizeof(HdrConstants) == 48, "constant buffer layout");
+        static_assert(sizeof(HdrConstants) == 64, "constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -345,7 +373,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
-            ComPtr<ID3D11PixelShader> psLightShafts;
+            ComPtr<ID3D11PixelShader> psLightShafts, psHeatMask;
+            // Heat haze: the scene before the sprite group, and the mask.
+            ComPtr<ID3D11Texture2D> preSprite, heatTex;
+            ComPtr<ID3D11ShaderResourceView> preSpriteSrv, heatSrv;
+            ComPtr<ID3D11RenderTargetView> heatRtv;
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -372,6 +404,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 hdrSrv.Reset();
                 hdrRtv.Reset();
                 hdrResolved.Reset();
+                heatRtv.Reset();
+                heatSrv.Reset();
+                heatTex.Reset();
+                preSpriteSrv.Reset();
+                preSprite.Reset();
                 hdrColor.Reset();
                 for (BloomLevel& b : bloom)
                     b.Reset();
@@ -391,6 +428,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 linearClamp.Reset();
                 psTonemap.Reset();
                 psLightShafts.Reset();
+                psHeatMask.Reset();
                 psUpsample.Reset();
                 psDownsample.Reset();
                 psPrefilter.Reset();
@@ -408,6 +446,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float g_Exposure = kDefaultExposure;
         bool g_SunEnabled = false;
         bool g_ShaftsEnabled = false;
+        bool g_HeatEnabled = false;
+        bool g_HeatSnapshotThisFrame = false;
+        float g_HeatParams[4] = {};
         // The sun's uv in g_SunParams[0..1] is valid for this frame.
         bool g_SunOnScreen = false;
         // Set before the sky seed each frame; zero (off) for every other draw.
@@ -591,7 +632,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                  CreatePS("PSDownsample", g_Runtime.psDownsample) &&
                  CreatePS("PSUpsample", g_Runtime.psUpsample) &&
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap) &&
-                 CreatePS("PSLightShafts", g_Runtime.psLightShafts);
+                 CreatePS("PSLightShafts", g_Runtime.psLightShafts) &&
+                 CreatePS("PSHeatMask", g_Runtime.psHeatMask);
 
             if (ok)
             {
@@ -730,6 +772,32 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                     hr = device->CreateShaderResourceView(g_Runtime.skyCopy.Get(), nullptr, &g_Runtime.skyCopySrv);
             }
 
+            if (SUCCEEDED(hr))
+            {
+                D3D11_TEXTURE2D_DESC pre = desc;
+                pre.SampleDesc.Count = 1;
+                pre.SampleDesc.Quality = 0;
+                pre.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                hr = device->CreateTexture2D(&pre, nullptr, &g_Runtime.preSprite);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateShaderResourceView(g_Runtime.preSprite.Get(), nullptr, &g_Runtime.preSpriteSrv);
+                D3D11_TEXTURE2D_DESC heat{};
+                heat.Width = (std::max)(width / 2, 1u);
+                heat.Height = (std::max)(height / 2, 1u);
+                heat.MipLevels = 1;
+                heat.ArraySize = 1;
+                heat.Format = DXGI_FORMAT_R8_UNORM;
+                heat.SampleDesc.Count = 1;
+                heat.Usage = D3D11_USAGE_DEFAULT;
+                heat.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+                if (SUCCEEDED(hr))
+                    hr = device->CreateTexture2D(&heat, nullptr, &g_Runtime.heatTex);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateShaderResourceView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatSrv);
+                if (SUCCEEDED(hr))
+                    hr = device->CreateRenderTargetView(g_Runtime.heatTex.Get(), nullptr, &g_Runtime.heatRtv);
+            }
+
             UINT bw = (std::max)(width / 2, 1u);
             UINT bh = (std::max)(height / 2, 1u);
             for (unsigned m = 0; SUCCEEDED(hr) && m < kBloomMips; ++m)
@@ -790,7 +858,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->GSGetShader(&gs, gsInst, &gsInstCount);
                 ctx->HSGetShader(&hs, hsInst, &hsInstCount);
                 ctx->DSGetShader(&ds, dsInst, &dsInstCount);
-                ctx->PSGetShaderResources(0, 2, psSrvs);
+                ctx->PSGetShaderResources(0, 3, psSrvs);
                 ctx->PSGetSamplers(0, 1, &psSam);
                 ctx->PSGetConstantBuffers(0, 1, &psCb);
                 ctx->RSGetState(&rs);
@@ -802,14 +870,14 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             }
             ~DrawStateGuard()
             {
-                ID3D11ShaderResourceView* nullSrvs[2] = {};
-                ctx->PSSetShaderResources(0, 2, nullSrvs);
+                ID3D11ShaderResourceView* nullSrvs[3] = {};
+                ctx->PSSetShaderResources(0, 3, nullSrvs);
                 ctx->VSSetShader(vs, vsInst, vsInstCount);
                 ctx->PSSetShader(ps, psInst, psInstCount);
                 ctx->GSSetShader(gs, gsInst, gsInstCount);
                 ctx->HSSetShader(hs, hsInst, hsInstCount);
                 ctx->DSSetShader(ds, dsInst, dsInstCount);
-                ctx->PSSetShaderResources(0, 2, psSrvs);
+                ctx->PSSetShaderResources(0, 3, psSrvs);
                 ctx->PSSetSamplers(0, 1, &psSam);
                 ctx->PSSetConstantBuffers(0, 1, &psCb);
                 ctx->RSSetState(rs);
@@ -852,7 +920,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             UINT gsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT hsInstCount = D3D11_SHADER_MAX_INTERFACES;
             UINT dsInstCount = D3D11_SHADER_MAX_INTERFACES;
-            ID3D11ShaderResourceView* psSrvs[2] = {};
+            ID3D11ShaderResourceView* psSrvs[3] = {};
             ID3D11SamplerState* psSam = nullptr;
             ID3D11Buffer* psCb = nullptr;
             ID3D11RasterizerState* rs = nullptr;
@@ -870,10 +938,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         void DrawFullscreen(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps,
                             ID3D11RenderTargetView* target, UINT vpW, UINT vpH,
                             ID3D11ShaderResourceView* srv0, ID3D11ShaderResourceView* srv1,
-                            UINT srcW, UINT srcH, bool additive)
+                            UINT srcW, UINT srcH, bool additive,
+                            ID3D11ShaderResourceView* srv2 = nullptr)
         {
-            ID3D11ShaderResourceView* nullSrvs[2] = {};
-            ctx->PSSetShaderResources(0, 2, nullSrvs);
+            ID3D11ShaderResourceView* nullSrvs[3] = {};
+            ctx->PSSetShaderResources(0, 3, nullSrvs);
             ctx->OMSetRenderTargets(1, &target, nullptr);
 
             D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(vpW), static_cast<float>(vpH), 0.0f, 1.0f };
@@ -893,11 +962,12 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             cb.bloomParams[2] = g_BloomStrength;
             cb.bloomParams[3] = g_Exposure;
             std::memcpy(cb.sunParams, g_SunParams, sizeof(cb.sunParams));
+            std::memcpy(cb.heatParams, g_HeatParams, sizeof(cb.heatParams));
             ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
             ID3D11Buffer* cbuf = g_Runtime.constants.Get();
             ID3D11SamplerState* sam = g_Runtime.linearClamp.Get();
-            ID3D11ShaderResourceView* srvs[2] = { srv0, srv1 };
+            ID3D11ShaderResourceView* srvs[3] = { srv0, srv1, srv2 };
             ctx->IASetInputLayout(nullptr);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(g_Runtime.vs.Get(), nullptr, 0);
@@ -909,7 +979,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ctx->DSSetShader(nullptr, nullptr, 0);
             ctx->PSSetConstantBuffers(0, 1, &cbuf);
             ctx->PSSetSamplers(0, 1, &sam);
-            ctx->PSSetShaderResources(0, 2, srvs);
+            ctx->PSSetShaderResources(0, 3, srvs);
             ctx->Draw(3, 0);
         }
 
@@ -950,6 +1020,21 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 LogShimA(LogLevel::Info, kComponent, "[HDR] sun on screen at uv=(%.3f, %.3f); near-white sky boosted up to x%.1f within %.2f screen heights",
                     u, w, 1.0f + kSunBoost, kSunRadius);
             }
+        }
+
+        // Snapshot of the scene before the sprite group, for the heat mask.
+        void SnapshotBeforeSprites()
+        {
+            if (!g_HeatEnabled || g_HeatSnapshotThisFrame || !g_Runtime.preSprite)
+                return;
+            ID3D11DeviceContext* ctx = QueryContextGuarded();
+            if (!ctx)
+                return;
+            if (g_Runtime.sampleCount > 1)
+                ctx->ResolveSubresource(g_Runtime.preSprite.Get(), 0, g_Runtime.hdrColor.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+            else
+                ctx->CopyResource(g_Runtime.preSprite.Get(), g_Runtime.hdrColor.Get());
+            g_HeatSnapshotThisFrame = true;
         }
 
         void BeginHdrScenePass()
@@ -1013,6 +1098,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_InHdrPass = true;
             g_InHdrPassAtomic.store(true, std::memory_order_release);
             g_ResolvedThisFrame = false;
+            g_HeatSnapshotThisFrame = false;
             if (!g_LoggedActive)
             {
                 g_LoggedActive = true;
@@ -1086,11 +1172,26 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                         g_Runtime.bloom[m].width, g_Runtime.bloom[m].height, true);
                 }
 
+                // Optional: heat mask from what the sprites added.
+                ID3D11ShaderResourceView* heat = nullptr;
+                g_HeatParams[0] = 0.0f;
+                if (g_HeatEnabled && g_HeatSnapshotThisFrame)
+                {
+                    DrawFullscreen(ctx, g_Runtime.psHeatMask.Get(), g_Runtime.heatRtv.Get(),
+                        g_Runtime.bloom[0].width, g_Runtime.bloom[0].height,
+                        g_Runtime.hdrSrv.Get(), g_Runtime.preSpriteSrv.Get(),
+                        g_Runtime.width, g_Runtime.height, false);
+                    heat = g_Runtime.heatSrv.Get();
+                    g_HeatParams[0] = kHeatPixels;
+                    g_HeatParams[1] = static_cast<float>(std::fmod(static_cast<double>(GetTickCount64()) / 1000.0, 1000.0));
+                }
+
                 // 4. Unified ACES tonemap + bloom composite + sRGB encode + IGN dither into origRtv.
                 DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
-                    g_Runtime.width, g_Runtime.height, false);
+                    g_Runtime.width, g_Runtime.height, false, heat);
+                g_HeatParams[0] = 0.0f;
             }
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
@@ -1147,6 +1248,10 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 {
                     ResolveAndTonemapHdr();
                 }
+                else if (g_PassDepth == 1 && g_InHdrPass && queueGroupId >= kSpriteGroup)
+                {
+                    SnapshotBeforeSprites();
+                }
             }
             virtual void renderQueueEnded(std::uint8_t, const std::string&, bool&) {}
         };
@@ -1169,6 +1274,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
+            g_HeatEnabled = GetPrivateProfileIntA(kIniSection, kIniHeatKey, 0, iniPath.c_str()) != 0;
         }
 
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
@@ -1213,8 +1319,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         if (requested)
         {
             LogShimA(LogLevel::Info, kComponent,
-                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d); waits for DX11 Enhanced",
-                bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+                "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d heatHaze=%d); waits for DX11 Enhanced",
+                bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0, g_HeatEnabled ? 1 : 0);
         }
     }
 
@@ -1235,8 +1341,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         }
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
-            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d)",
-            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0);
+            "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f sun=%d lightShafts=%d heatHaze=%d)",
+            requested ? "on" : "off", bloom, exposure, sun ? 1 : 0, shafts ? 1 : 0, g_HeatEnabled ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
