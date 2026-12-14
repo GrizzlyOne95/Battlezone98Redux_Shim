@@ -51,7 +51,7 @@ namespace BZROpenShim
         constexpr char kIniStrengthKey[] = "ScreenSpaceReflectionsStrength";
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_SSR";
 
-        constexpr float kDefaultStrength = 0.45f;
+        constexpr float kDefaultStrength = 0.65f;
         constexpr unsigned kTimingRing = 4;
         constexpr unsigned kTimingBatch = 240;
 
@@ -172,24 +172,27 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
     float3 V = normalize(-posC);
     float NdotV = saturate(dot(N, V));
 
-    // Grazing Fresnel gate: strongest on flat ice/ground planes and angled metal hulls.
-    float fresnel = 0.03 + 0.97 * pow(1.0 - NdotV, 4.0);
-    if (fresnel < 0.04)
+    // Grazing Fresnel curve: clear mirror reflections even at medium RTS angles
+    // (~20-30%), ramping up to strong grazing reflections (~75-85%) like BZCC ice.
+    float fresnel = 0.18 + 0.82 * pow(1.0 - NdotV, 2.0);
+    if (fresnel < 0.05)
     {
         ssrOut[id.xy] = 0.0;
         return;
     }
 
     float3 R = reflect(-V, N);
-    // Reject rays pointing back toward the camera (off-screen).
-    if (R.z * projTerms2.x < -0.15)
+    // Only reject rays going steeply behind the camera; at 35-45 deg pitch down
+    // onto flat ice, R points up and slightly toward the camera and still hits
+    // tall vertical towers/cliffs cleanly.
+    if (R.z * projTerms2.x < -0.80)
     {
         ssrOut[id.xy] = 0.0;
         return;
     }
 
-    float maxDist = min(wC * 0.85, 80.0);
-    float stepLen = maxDist / 16.0;
+    float maxDist = min(wC * 1.15, 110.0);
+    float stepLen = maxDist / 24.0;
     float jitter = Ign(float2(id.xy), float(dims.z & 63u));
     float t = stepLen * (0.35 + jitter * 0.65);
 
@@ -198,7 +201,7 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
     float tPrev = 0.0;
 
     [loop]
-    for (int s = 0; s < 16; ++s)
+    for (int s = 0; s < 24; ++s)
     {
         float3 samplePos = posC + R * t;
         float2 sUv;
@@ -210,10 +213,11 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
         if (sceneW > 0.0)
         {
             float diff = rayW - sceneW;
-            float thickness = max(0.40, 0.045 * rayW);
+            float thickness = max(1.5, 0.12 * rayW);
             if (diff > 0.0 && diff < thickness)
             {
-                // 4-step binary refinement between tPrev and t.
+                // Initialize hitUv to the coarse hit before 4-step binary refinement.
+                hitUv = sUv;
                 float lo = tPrev;
                 float hi = t;
                 [unroll]

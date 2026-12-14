@@ -325,7 +325,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     if (extraParams.x > 0.0 && volFroxelParams.w >= 0.0)
     {
         float4 ssr = ssrTex.SampleLevel(linearClamp, i.uv, 0);
-        hdr += max(ssr.rgb, 0.0) * (saturate(ssr.a) * extraParams.x);
+        float reflWeight = saturate(ssr.a * extraParams.x);
+        hdr = lerp(hdr, max(ssr.rgb, 0.0), reflWeight);
     }
     if (abs(volFroxelParams.w) > 0.0)
     {
@@ -1191,6 +1192,11 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 ctx->ResolveSubresource(g_Runtime.hdrResolved.Get(), 0,
                     g_Runtime.hdrColor.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
             }
+
+            // Unbind hdrRtv and g_OrigDsv before compute passes read hdrSrv / copy depth
+            // (prevents D3D11 RTV/SRV hazard when sampleCount == 1 and hdrSrv aliases hdrColor).
+            ID3D11RenderTargetView* nullRtv = nullptr;
+            ctx->OMSetRenderTargets(1, &nullRtv, nullptr);
 
             VolumetricFogCompositeBinding volBinding{};
             const bool volActive = Dx11VolumetricFogRender(
