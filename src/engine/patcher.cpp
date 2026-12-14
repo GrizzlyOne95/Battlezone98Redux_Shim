@@ -814,9 +814,9 @@ namespace BZROpenShim
         return ver;
     }
 
-    static bool BytesMatchAt(uint32_t address, const uint8_t* expected, size_t len) {
-        std::vector<uint8_t> buf(len); SIZE_T r = 0;
-        return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(address), buf.data(), len, &r) && memcmp(buf.data(), expected, len) == 0;
+    static bool ReadBytesAt(uint32_t address, uint8_t* out, size_t len) {
+        SIZE_T r = 0;
+        return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(address), out, len, &r) && r == len;
     }
 
     static bool ReadExeSignature(std::vector<uint8_t>& outSig) {
@@ -838,12 +838,26 @@ namespace BZROpenShim
         CloseHandle(h); return false;
     }
 
-    static bool WaitForSignature(const std::vector<uint8_t>& sig) {
+    // The signature block comes from the executable file on disk. On GOG the
+    // file holds plaintext, so live memory matching it means the code is
+    // ready. On Steam the file holds SteamStub ciphertext instead: live
+    // memory matching it means the page has NOT been decrypted yet, and
+    // live memory differing from it means SteamStub has decrypted the page.
+    // Polling for equality on Steam therefore only ever succeeded in the
+    // pre-decrypt window; once the page was live it burned the full retry
+    // budget (~10 s) and the caller proceeded anyway, discarding the
+    // result. That delay pushed the whole patch batch past one-time
+    // startup consumers such as the main-menu version label.
+    static bool WaitForSignature(const std::vector<uint8_t>& sig, bool isSteam) {
         if (sig.empty()) return true;
         uint32_t addr = g_Config.GetStaticPointer("BZR_SIGNATURE_ADDR", DEFAULT_BZR_SIGNATURE_ADDR);
+        std::vector<uint8_t> live(sig.size());
         for (int i = 0; i < PATCH_MAX_RETRIES; ++i) {
             if (g_ShutdownRequested) return false;
-            if (BytesMatchAt(addr, sig.data(), sig.size())) return true;
+            if (ReadBytesAt(addr, live.data(), live.size())) {
+                const bool matchesFile = memcmp(live.data(), sig.data(), sig.size()) == 0;
+                if (isSteam ? !matchesFile : matchesFile) return true;
+            }
             Sleep(PATCH_RETRY_DELAY_MS);
         }
         return false;
@@ -1768,7 +1782,10 @@ namespace BZROpenShim
         SetCompatibleVersion(HookEngine::IsReferenceBuild());
         std::vector<uint8_t> sig;
         if (ReadExeSignature(sig)) {
-            WaitForSignature(sig);
+            const bool codeReady = WaitForSignature(sig, isSteam);
+            Log(L"[SIGNATURE] code-ready wait %hs distribution=%hs (settle-retry scan backstops a timeout)\n",
+                codeReady ? "ready" : "TIMED OUT, proceeding anyway",
+                isSteam ? "Steam" : "GOG");
         } else if (isSteam) {
             // The signature wait is the only sign SteamStub has decrypted
             // .text; without it every guard below would compare ciphertext.
