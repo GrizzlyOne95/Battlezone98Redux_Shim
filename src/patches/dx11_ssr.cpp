@@ -60,6 +60,7 @@ cbuffer SsrParams : register(b0)
 {
     row_major float4x4 proj;
     row_major float4x4 currToPrevClip; // prevProj * prevView * invCurrView
+    row_major float4x4 invView;
     float4 projTerms;   // P00, P11, P22, P23
     float4 projTerms2;  // P32, clearDepth, fullW, fullH
     uint4 dims;         // halfW, halfH, frameIdx, resetHistory
@@ -151,7 +152,36 @@ bool ProjectToUvDepth(float3 viewPos, out float2 outUv, out float outW)
     return (outUv.x >= 0.0 && outUv.x <= 1.0 && outUv.y >= 0.0 && outUv.y <= 1.0);
 }
 
-// Pass 2: 16-step jittered linear view-space raymarch + 4-step binary refine.
+// Estimates local surface smoothness in [0..1] from 5-tap HDR luminance variance
+// so smooth ice plates and metallic armor reflect cleanly while cracked ice seams,
+// rough snow, and bumpy dirt stay matte.
+float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
+{
+    static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+    float2 stepUv = invHalf * 1.5;
+    float lC = dot(max(hdrColorTex.SampleLevel(linearClamp, uv, 0).rgb, 0.0), kLuma);
+    float lL = dot(max(hdrColorTex.SampleLevel(linearClamp, uv - float2(stepUv.x, 0.0), 0).rgb, 0.0), kLuma);
+    float lR = dot(max(hdrColorTex.SampleLevel(linearClamp, uv + float2(stepUv.x, 0.0), 0).rgb, 0.0), kLuma);
+    float lU = dot(max(hdrColorTex.SampleLevel(linearClamp, uv - float2(0.0, stepUv.y), 0).rgb, 0.0), kLuma);
+    float lD = dot(max(hdrColorTex.SampleLevel(linearClamp, uv + float2(0.0, stepUv.y), 0).rgb, 0.0), kLuma);
+
+    float avg = (lC + lL + lR + lU + lD) * 0.2;
+    float spread = (abs(lL - lC) + abs(lR - lC) + abs(lU - lC) + abs(lD - lC)) * 0.25;
+    // Normalize contrast so dark ice cracks & rough dirt seams register as high roughness.
+    float relRough = spread / max(avg, 0.06);
+    float crackSmooth = 1.0 - smoothstep(0.08, 0.34, relRough);
+
+    // Flat horizontal ice/methane plains (worldN.y > 0.85) get full smoothness;
+    // steep rocky slopes (0.35..0.80) attenuate reflections; near-vertical metallic
+    // hulls/canopies (worldN.y < 0.35) retain crisp grazing Fresnel reflections.
+    float flatGround = smoothstep(0.82, 0.96, worldN.y);
+    float steepRock = smoothstep(0.30, 0.55, worldN.y) * (1.0 - flatGround);
+    float slopeMask = lerp(1.0, 0.12, steepRock);
+
+    return crackSmooth * slopeMask;
+}
+
+// Pass 2: 24-step jittered linear view-space raymarch + 4-step binary refine.
 [numthreads(8, 8, 1)]
 void CSSsrTrace(uint3 id : SV_DispatchThreadID)
 {
@@ -169,13 +199,20 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
     float2 uv = (float2(id.xy) + 0.5) * invHalf;
     float3 posC = ViewPosFromUv(uv, wC);
     float3 N = ReconstructNormal(int2(id.xy), invHalf, wC, posC);
+    float3 worldN = normalize(mul((float3x3)invView, N));
+    float smoothness = EstimateSurfaceSmoothness(uv, invHalf, worldN);
+    if (smoothness < 0.06)
+    {
+        ssrOut[id.xy] = 0.0;
+        return;
+    }
+
     float3 V = normalize(-posC);
     float NdotV = saturate(dot(N, V));
 
-    // Grazing Fresnel curve: clear mirror reflections even at medium RTS angles
-    // (~20-30%), ramping up to strong grazing reflections (~75-85%) like BZCC ice.
-    float fresnel = 0.18 + 0.82 * pow(1.0 - NdotV, 2.0);
-    if (fresnel < 0.05)
+    // Grazing Fresnel curve weighted by surface smoothness (flat ice / smooth metal).
+    float fresnel = (0.18 + 0.82 * pow(1.0 - NdotV, 2.0)) * smoothness;
+    if (fresnel < 0.04)
     {
         ssrOut[id.xy] = 0.0;
         return;
@@ -325,6 +362,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         {
             float proj[16];
             float currToPrevClip[16];
+            float invView[16];
             float projTerms[4];
             float projTerms2[4];
             uint32_t dims[4];
@@ -709,6 +747,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         SsrCb cb{};
         std::memcpy(cb.proj, cam.projection, sizeof(cb.proj));
         std::memcpy(cb.currToPrevClip, currToPrev, sizeof(cb.currToPrevClip));
+        std::memcpy(cb.invView, invView, sizeof(cb.invView));
         cb.projTerms[0] = cam.projection[0];
         cb.projTerms[1] = cam.projection[5];
         cb.projTerms[2] = cam.projection[10];
