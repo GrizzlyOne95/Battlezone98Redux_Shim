@@ -62,8 +62,10 @@
 # assertion.
 *openshim.log :: \[INFO\] \[net\] \[OpenShimNet\] net_globals: version confirmed; asserting MinBandwidth=
 
-# Per-mission counters that report zero failures.
-*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+(\(periodic\))? slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 
+# Per-mission counters that report zero failures. The fracture prewarm line
+# also needs its worst slice under 1000 ms: a 2.5 s slice at mission start
+# passed here unnoticed (#1465).
+*openshim.log :: \[INFO\] \[skinnedgibs\] \[SKINNEDGIBS\] fracture prewarm pass=\d+(\(periodic\))? slices=\d+ objects=\d+ models=\d+ parts=\d+ pieces=\d+ failed=0 .* maxSliceMs=\d{1,3}\.\d$
 *openshim.log :: \[INFO\] \[gpu-skinning\] \[GPUINST\] twin summary: twins=\d+ passes=\d+ refused_passes=\d+ failed=0$
 
 # BZN loader advisory printed for missions that share a terrain with another
