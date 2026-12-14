@@ -33,7 +33,7 @@ namespace Registry
         NoDamageSlowdown,
         Headlights, PilotFlashlight, AutoSave, HudFeedback, HudPalette, ContextualHud,
         BzrNetRoute, RenderProfile, LiveEngineToggle, ReadOnNextUse, RestartRequired,
-        SteamLauncher,
+        SteamLauncher, MenuAccessibility,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
     };
 

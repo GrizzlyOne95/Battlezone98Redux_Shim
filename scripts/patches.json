@@ -8109,6 +8109,12 @@
       "identity": "cdecl (font, text, &w, &h) UI text measure, walks the string with the global char size"
     },
     {
+      "name": "UiTextSetScale",
+      "address": "0x007CC6B0",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 80 20 09 00 00 0F 2E 45 08",
+      "identity": "cUI_Text::SetScale, thiscall (float): stores the label's text scale at +0x920 and relays out when it changed"
+    },
+    {
       "name": "OptionsInputSingleton",
       "address": "0x009455B8",
       "kind": "data",

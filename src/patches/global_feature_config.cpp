@@ -1084,6 +1084,7 @@ namespace BZROpenShim
             break;
         case ShimSettingApplyGroup::ReadOnNextUse:
         case ShimSettingApplyGroup::RestartRequired:
+        case ShimSettingApplyGroup::MenuAccessibility: // applied by the Options screens themselves
             break;
         }
     }
