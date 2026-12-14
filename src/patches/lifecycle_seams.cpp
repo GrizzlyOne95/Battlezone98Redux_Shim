@@ -36,6 +36,7 @@
 #include "dx11_ssao.h"
 #include "dx11_soft_particles.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_brightness.h"
 #include "sp_player_paint.h"
 #include "mp_vehicle_preview_fix.h"
 #include "failed_mesh_retry_install.h"
@@ -649,6 +650,7 @@ namespace BZROpenShim
                 Dx11SsaoNotifyMissionRunStateChanged(false);
                 Dx11SoftParticlesNotifyMissionRunStateChanged();
                 Dx11CinematicLookNotifyMissionRunStateChanged(false);
+                Dx11BrightnessNotifyMissionRunStateChanged(false);
                 GpuSkinningNotifyMissionRunStateChanged(false);
                 LocalDamageNotifyMissionRunStateChanged(false);
                 SpPlayerPaintNotifyMissionRunStateChanged(false);
@@ -693,6 +695,7 @@ namespace BZROpenShim
                 Dx11SsaoNotifyMissionRunStateChanged(true);
                 Dx11SoftParticlesNotifyMissionRunStateChanged();
                 Dx11CinematicLookNotifyMissionRunStateChanged(true);
+                Dx11BrightnessNotifyMissionRunStateChanged(true);
                 // Also on entry: a load from inside a mission can flip back to
                 // RUN_STARTED without this branch's counterpart having cleared
                 // the previous world's names.

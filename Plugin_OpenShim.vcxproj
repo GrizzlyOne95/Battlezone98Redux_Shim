@@ -337,6 +337,7 @@
     <ClCompile Include="src\patches\dx11_soft_particles.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
+    <ClCompile Include="src\patches\dx11_brightness.cpp" />
     <ClCompile Include="src\patches\dx11_hdr_pipeline.cpp" />
     <ClCompile Include="src\engine\frame_bridge_producer.cpp" />
     <ClCompile Include="src\engine\frame_bridge_depth.cpp" />
@@ -665,6 +666,8 @@
     <ClInclude Include="include\dx11_enhanced_shadow_pcf.h" />
     <ClInclude Include="include\dx11_cinematic_look.h" />
     <ClInclude Include="include\dx11_cinematic_look_policy.h" />
+    <ClInclude Include="include\dx11_brightness.h" />
+    <ClInclude Include="include\dx11_brightness_policy.h" />
     <ClInclude Include="include\dx11_hdr_pipeline.h" />
     <ClInclude Include="include\options_ui_l10n.h" />
     <ClInclude Include="include\options_ui_l10n_resources.h" />

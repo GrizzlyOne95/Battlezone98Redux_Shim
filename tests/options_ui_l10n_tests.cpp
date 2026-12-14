@@ -330,6 +330,33 @@ static void CheckTweakedRows()
         Check(std::strcmp(row->values[row->defaultIndex], "0") == 0, "fx toggle defaults Off");
     }
 
+    // Brightness (#1473): [Graphics] Brightness, numeric match, 100% (no
+    // change) when absent or unreadable, live apply, on the Lighting page.
+    const auto* brightness = FindRow("Brightness");
+    OpenShimTest::Require(brightness != nullptr, "Brightness row exists");
+    Check(std::strcmp(brightness->section, "Graphics") == 0 && std::strcmp(brightness->key, "Brightness") == 0,
+        "Brightness row writes [Graphics] Brightness");
+    Check(brightness->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle, "Brightness applies live");
+    Check(std::strcmp(brightness->values[brightness->defaultIndex], "1.0") == 0 &&
+          std::strcmp(brightness->valueLabels[brightness->defaultIndex], "100%") == 0, "Brightness defaults to 100%");
+    struct BrightnessCase { const char* text; const char* label; };
+    const BrightnessCase brightnessCases[] = {
+        { "1.0", "100%" }, { "1", "100%" }, { "1.00", "100%" }, { "", "100%" }, { "bright", "100%" }, { "120%", "100%" },
+        { "0.7", "70%" }, { "1.2", "120%" }, { "1.20", "120%" }, { "1.5", "150%" },
+        { "0.5", "70%" }, { "2.0", "150%" }, { "1.26", "130%" },
+    };
+    for (const BrightnessCase& c : brightnessCases)
+        Check(std::strcmp(brightness->valueLabels[Registry::ShimSettingIndexFromText(*brightness, c.text)], c.label) == 0,
+            std::string("Brightness \"") + c.text + "\" shows " + c.label);
+    bool brightnessOnLighting = false;
+    for (const char* label : Registry::kShimCategoryLighting)
+        brightnessOnLighting = brightnessOnLighting || std::strcmp(label, "Brightness") == 0;
+    Check(brightnessOnLighting, "Brightness is on the Lighting page");
+    bool brightnessStock = false;
+    for (const auto& stock : Registry::kShimSettingsStockValues)
+        brightnessStock = brightnessStock || (std::strcmp(stock.key, "Brightness") == 0 && std::strcmp(stock.value, "1.0") == 0);
+    Check(brightnessStock, "Reset to Stock writes Brightness = 1.0");
+
     // Destruction Chunks: one row drives FractureOnePiece, ChunkMeshes and
     // FracturePerPart. Off / Stock / Whole Hull / Per Part, default Whole Hull.
     const auto* chunks = FindRow("Destruction Chunks");

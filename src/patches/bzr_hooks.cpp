@@ -34,6 +34,7 @@
 #include "dx11_soft_particles.h"
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
+#include "dx11_brightness.h"
 #include "dx11_hdr_pipeline.h"
 #include "sp_player_paint.h"
 #include "soak_telemetry.h"
@@ -2075,6 +2076,9 @@ namespace BZROpenShim
         // Arms the opt-in cinematic look scene listener and picks the world
         // grade; one branch when [DX11Enhanced] CinematicLook is off.
         Dx11CinematicLookRenderFrameTick();
+        // Arms the Brightness scene listener; one branch when
+        // [Graphics] Brightness is 1.0.
+        Dx11BrightnessRenderFrameTick();
         Dx11HdrPipelineRenderFrameTick();
         // Drives the pending terrain seam blend once the new world's terrain is
         // selected (ChunkEffect::Simulate drives it too); the pending flag makes
