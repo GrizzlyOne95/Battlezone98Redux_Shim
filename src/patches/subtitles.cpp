@@ -72,6 +72,7 @@ namespace BZROpenShim::Subtitles
         constexpr int kTextFileMax = 16 * 1024;
         constexpr uint32_t kTextArgb = 0xFFFFFFFFu;
         constexpr uint32_t kPanelArgb = 0xA0000000u;
+        constexpr float kMaxMeasure = 65536.0f;
 
         struct ManagerState
         {
@@ -198,7 +199,8 @@ namespace BZROpenShim::Subtitles
             size_t size = 0;
             if (!EnsureFileReads() || !ResourceSizeSeh(name, size))
                 return 0;
-            return size;
+            // The game's query is a signed int; a negative answer is "absent".
+            return size > static_cast<size_t>(0x7FFFFFFF) ? 0 : size;
         }
 
         // The game's own file read, so a mod's or addon\ copy is found the
@@ -350,9 +352,10 @@ namespace BZROpenShim::Subtitles
                 // line is drawn at the normal size.
                 if (!(guard.x > 0.05f && guard.x < 32.0f && guard.y > 0.05f && guard.y < 32.0f))
                     return false;
+                // Marked before the writes so a fault between them still restores.
+                guard.applied = true;
                 *sizeX = guard.x * factor;
                 *sizeY = guard.y * factor;
-                guard.applied = true;
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -387,9 +390,10 @@ namespace BZROpenShim::Subtitles
             {
                 return false;
             }
-            if (!std::isfinite(width) || width < 0.0f)
+            // Same sanity bound as the options page's width measure.
+            if (!std::isfinite(width) || width < 0.0f || width > kMaxMeasure)
                 width = 0.0f;
-            if (!std::isfinite(height) || height < 0.0f)
+            if (!std::isfinite(height) || height < 0.0f || height > kMaxMeasure)
                 height = 0.0f;
             return true;
         }

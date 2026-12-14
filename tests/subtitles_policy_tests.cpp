@@ -67,6 +67,11 @@ namespace
               "byte-order mark dropped and typographic punctuation mapped to ASCII");
         Check(SanitizeText("caf\xE9", out) == 4 && static_cast<unsigned char>(out[3]) == 0xE9,
               "a single high byte (the game's ANSI font) is kept");
+        std::string cutAtSpace(kMaxTextChars - 1, 'a');
+        cutAtSpace += " tail";
+        Check(SanitizeText(cutAtSpace, out) == kMaxTextChars - 1 && out[kMaxTextChars - 2] == 'a' &&
+                  out[kMaxTextChars - 1] == '\0',
+              "a cap that lands after a space leaves no trailing space");
         const std::string longText(kMaxTextChars + 200, 'a');
         Check(SanitizeText(longText, out) == kMaxTextChars && out[kMaxTextChars] == '\0',
               "text is capped at the buffer");

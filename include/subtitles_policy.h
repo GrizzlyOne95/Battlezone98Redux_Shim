@@ -201,6 +201,9 @@ namespace BZROpenShim::Subtitles
             else if (ch >= 0x20u && ch != 0x7Fu)
                 put(static_cast<char>(ch));
         }
+        // The cap can land right after a pending space was written.
+        while (length > 0 && out[length - 1] == ' ')
+            --length;
         out[length] = '\0';
         return length;
     }
