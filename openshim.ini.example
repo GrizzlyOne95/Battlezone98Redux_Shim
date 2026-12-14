@@ -2253,6 +2253,15 @@ FactionVfx = 0
 ; does not touch the explosion flashes that share the same ScreenFlash.
 SunFlashbang = 1
 
+; Soft occlusion for the sun's lens flare. Stock measures how much of the sun
+; is hidden over a ~0.25 degree box at its centre, much smaller than the drawn
+; glow, and uses it raw each frame: the rings snap off as the sun's centre
+; crosses a ridge and strobe when a unit passes in front. On, the box is 3x
+; wider and the visible fraction is smoothed over ~60 ms, so the flare (and the
+; sun's flash, if SunFlashbang is on) fades as the sun slides out of view.
+; Visual only. Accepted: 0/1. Default: OFF. Restart required.
+SunFlareSoftOcclusion = 0
+
 ; One-frame fullscreen white strobe from nearby explosions.
 ; Accepted: Stock | Soft | Off (1 = Stock, 0 = Off). Default: Stock.
 ;   Stock = two explosion routines add 3 * size / depth to the same

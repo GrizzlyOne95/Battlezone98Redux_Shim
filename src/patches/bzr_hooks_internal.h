@@ -2602,6 +2602,9 @@ namespace BZROpenShim
         void RefreshGlobalTurboPatchState();
         void RevertGlobalTurboToBaseline();
 
+        // --- Sun flare soft occlusion (sun_flare_occlusion.cpp) --------------
+        void InitializeSunFlareOcclusionConfig();
+
         // --- No damage slowdown (no_damage_slowdown.cpp) ---------------------
         void InitializeNoDamageSlowdownConfig();
         void ReloadNoDamageSlowdownConfig();
