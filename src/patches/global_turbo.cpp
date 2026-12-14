@@ -754,10 +754,13 @@ namespace BZROpenShim
             g_UnitTurboOverrides.clear();
             g_GlobalTurboExuGlobalActive = false;
             // The co-op latch is deliberately not cleared here. This revert
-            // also runs when a mission script calls the reset bridge, and a
-            // clear in the middle of a co-op mission would let the mode change
-            // under a running match. InvalidateCoopTurboCache() drops the
-            // latch once the session is no longer in game (#1430).
+            // also runs when a mission script calls the reset bridge, and the
+            // host's 'TB' broadcast is locked for the whole session
+            // (os_version_handshake.cpp, g_TurboLatchedMode): a clear here
+            // would let the host run a new mode while guests keep the one it
+            // broadcast. The latch shares that session's lifetime instead:
+            // InvalidateCoopTurboCache() drops it when the handshake tick
+            // resets the broadcast state (#1430).
             // Do not carry last mission's hostile teams into the next one.
             g_TurboHostileMask.store(0, std::memory_order_relaxed);
             g_TurboPlayerTeam.store(1, std::memory_order_relaxed);

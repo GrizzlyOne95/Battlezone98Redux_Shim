@@ -296,8 +296,10 @@ namespace BZROpenShim
         // installer).
 
         // Lazy installs from the Refresh functions below get one attempt each.
-        // Startup already runs every installer once, so a second failure is an
-        // identity mismatch that will not heal, and the installers log it.
+        // Each installer latches its own engine-row bind, so a failed bind
+        // does not heal on a retry, and the installers log the failure. The
+        // startup install steps and the deferred-hook retry still call the
+        // installers directly, outside this guard.
         // Refresh runs about every 250 ms in a mission (TickMpGateReconcile),
         // so an unbounded retry would repeat that log line four times a second.
         static bool TakeLazyInstallAttempt(bool& tried)
