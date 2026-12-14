@@ -1647,6 +1647,13 @@ namespace
         record.tickMs = GetTickCount64();
 
         AcquireSRWLockExclusive(&g_BufferLogLock);
+        // Shutdown frees the ring under this lock; the unlocked check above
+        // raced it, so re-check before touching g_BufferLogRing (#1405).
+        if (!g_BufferLogEnabled || !g_BufferLogRing)
+        {
+            ReleaseSRWLockExclusive(&g_BufferLogLock);
+            return;
+        }
         record.sequence = g_BufferLogSequence++;
 
         if (source && source->sa_family == AF_INET)
@@ -1690,6 +1697,14 @@ namespace
         if (binFile)
         {
             AcquireSRWLockShared(&g_BufferLogLock);
+            // Re-check under the lock: shutdown may have freed the ring
+            // between the unlocked check above and acquiring it (#1405).
+            if (!g_BufferLogEnabled || !g_BufferLogRing)
+            {
+                ReleaseSRWLockShared(&g_BufferLogLock);
+                fclose(binFile);
+                return;
+            }
             const uint32_t start =
                 (g_BufferLogHead + g_Config.bufferLogRingRecords - g_BufferLogCount) % g_Config.bufferLogRingRecords;
             for (uint32_t i = 0; i < g_BufferLogCount; ++i)
@@ -2060,6 +2075,13 @@ namespace
         std::replace(compact.begin(), compact.end(), '\n', ' ');
 
         AcquireSRWLockExclusive(&g_RelayControlLogLock);
+        // Shutdown closes and nulls the log under this lock; the unlocked
+        // check above raced it into a null FILE* fprintf (#1405).
+        if (!g_RelayControlLog)
+        {
+            ReleaseSRWLockExclusive(&g_RelayControlLogLock);
+            return;
+        }
         std::fprintf(
             g_RelayControlLog,
             "{\"tickMs\":%llu,\"direction\":\"%s\",\"socketId\":%u,\"type\":\"%s\",\"message\":%s}\n",
@@ -6062,12 +6084,18 @@ namespace
         if (allStopped)
         {
             FlushBufferLog();
+            // Free under g_BufferLogLock: game Winsock threads keep calling
+            // BufferLogEvent (which holds the lock while it writes the ring)
+            // until ExitProcess, so freeing without it raced live writers
+            // (#1405).
+            AcquireSRWLockExclusive(&g_BufferLogLock);
+            g_BufferLogEnabled = false;
             if (g_BufferLogRing)
             {
                 HeapFree(GetProcessHeap(), 0, g_BufferLogRing);
                 g_BufferLogRing = nullptr;
             }
-            g_BufferLogEnabled = false;
+            ReleaseSRWLockExclusive(&g_BufferLogLock);
             AcquireSRWLockExclusive(&g_PendingCaptureLock);
             g_PendingCaptureIo.clear();
             ReleaseSRWLockExclusive(&g_PendingCaptureLock);
