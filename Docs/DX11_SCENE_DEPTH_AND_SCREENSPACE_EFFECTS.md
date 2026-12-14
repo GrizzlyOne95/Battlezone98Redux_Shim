@@ -498,3 +498,46 @@ The world grade is a table in `include/dx11_cinematic_look_policy.h`, keyed by t
 - no normal G-buffer commitment;
 - no public ABI commitment before the renderer experiment succeeds;
 - no claim that a reference algorithm is suitable without BZR-specific visual/performance qualification.
+
+## Soft particles (implemented, off by default)
+
+`[DX11Enhanced] SoftParticles = 1` (`src/patches/dx11_soft_particles.cpp`,
+policy and shader patch in `include/dx11_soft_particles_policy.h`). World
+sprites (render queue group 50: smoke, dust, fire, explosions) fade out over
+the last 2 m before the opaque surface behind them, instead of ending in a
+hard line where they cut into terrain, buildings or units.
+
+- **Depth.** In the scene pass, when group 50 starts, the bound DSV's texture
+  is copied into an owned typeless twin (sky, opaque meshes and terrain are in
+  it by then). MSAA depth is reduced to sample 0 in an R32F texture by one
+  compute pass. The view goes to PS t37 and a 2x1 RGBA32F parameter texture to
+  t38: P22, P23, P32, 1 / fade distance; clear depth, magic 7.25. Both are
+  unbound when group 60 starts, at the end of the pass and at the start of
+  every other pass (shadows, reflections, glow, composite). This copy is
+  separate from the last-frame AO copy, which is taken at group 60.
+- **Shaders.** The sprite materials (`BZSprite/AlphaBlend`, `BZSprite/Additive`
+  and their children; CR's `CR_Effect_*` copies) all use one pixel shader,
+  `effect_fragment`. At frame start, outside any render traversal, the HLSL4
+  delegates `Effect_fragmentHLSL4` and `CR_Effect_fragmentHLSL4` get a text
+  patch (three anchors, each required exactly once) and are reloaded: an
+  `SV_POSITION` input after the stock inputs (the input signature stays
+  register-for-register with `effect_vertex`'s output), and
+  `oColor.a *= OseSoftParticleFade(...)` after the colour line. Alpha only:
+  the sprites blend `alpha_blend` or `src_alpha one`, so scaling alpha fades
+  both without darkening. Both depths are linearized with the same projection
+  terms, so the fade does not depend on what `SV_Position.w` holds.
+- **Unbound means stock.** With t37/t38 unbound, `Load` returns 0, the magic
+  does not match and the fade is exactly 1. Sky backdrops (`ACHILLES.MAP` and
+  the rest, which also use `Effect_fragment`), the glow scheme and HUD-group
+  draws therefore render as before.
+- **Microcode cache.** Ogre 1.10 keys its microcode cache by name
+  (`Direct3D11 Rendering Subsystem_<program>_<target>`), so the entry is
+  dropped before the reload (or the stock microcode would come back) and again
+  after it (so the patched microcode is never saved under the stock name). A
+  compile error (or a throw) restores the stock source. Only a loaded program
+  is patched: `Resource::reload` does nothing on an unloaded one, whose later
+  first load would cache the patched microcode under the stock name. Under
+  Campaign Reimagined only `CR_Effect_fragmentHLSL4` is loaded and patched.
+- **Re-checks.** A mod's programs are re-parsed on mission load, so the patch
+  is re-checked on each mission edge and every 300 frames; an already patched
+  source is left alone.
