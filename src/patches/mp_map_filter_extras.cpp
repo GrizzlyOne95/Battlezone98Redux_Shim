@@ -1959,6 +1959,28 @@ namespace BZROpenShim
                     if (!blocks || mapSize == 0 || (mapSize & (mapSize - 1)) != 0 || count == 0)
                         return;
 
+                    // Stock RGB per row widget, captured on first sight (before
+                    // we ever colour that row): rgb == 0 means "stock colour",
+                    // and reused row widgets must be restored to it instead of
+                    // keeping the previous map's mode colour (#1446).
+                    static uint8_t* s_stockRows[512] = {};
+                    static uint32_t s_stockRgbs[512] = {};
+                    static size_t s_stockCount = 0;
+                    const auto stockRgbFor = [](uint8_t* row, uint32_t currentRgb) {
+                        for (size_t k = 0; k < s_stockCount; ++k)
+                        {
+                            if (s_stockRows[k] == row)
+                                return s_stockRgbs[k];
+                        }
+                        if (s_stockCount < _countof(s_stockRows))
+                        {
+                            s_stockRows[s_stockCount] = row;
+                            s_stockRgbs[s_stockCount] = currentRgb;
+                            ++s_stockCount;
+                        }
+                        return currentRgb;
+                    };
+
                     for (size_t i = 0; i < rowCount; ++i)
                     {
                         const int64_t entryIndex = static_cast<int64_t>(scrollOffset) + static_cast<int64_t>(i);
@@ -1969,13 +1991,15 @@ namespace BZROpenShim
                             continue;
                         const char modeChar = *reinterpret_cast<const char*>(entry + kMapEntryModeChar);
                         const uint32_t rgb = MapFilterExtras::MapListModeColorRgb(modeChar);
-                        if (rgb == 0)
-                            continue;
                         uint8_t* row = rowsBegin[i];
                         if (!row)
                             continue;
                         uint32_t* colorSlot = reinterpret_cast<uint32_t*>(row + kStaticTextColorRgb);
-                        const uint32_t desired = (*colorSlot & 0xFF000000u) | (rgb & 0x00FFFFFFu);
+                        // Capture stock on first sight even for coloured modes,
+                        // before this row is ever written.
+                        const uint32_t stockRgb = stockRgbFor(row, *colorSlot & 0x00FFFFFFu);
+                        const uint32_t wantRgb = rgb != 0 ? rgb : stockRgb;
+                        const uint32_t desired = (*colorSlot & 0xFF000000u) | (wantRgb & 0x00FFFFFFu);
                         if (*colorSlot != desired)
                         {
                             *colorSlot = desired;
