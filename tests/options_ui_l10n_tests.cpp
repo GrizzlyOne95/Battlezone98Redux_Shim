@@ -2,6 +2,7 @@
 // row, value label, category and pseudo row has its key, the English column
 // matches the compiled text, and lookups fall back to English instead of
 // blank. Docs/OPTIONS_UI_LOCALIZATION.md.
+#include "audio_output_policy.h"
 #include "bool_token.h"
 #include "game_speed_policy.h"
 #include "options_ui_l10n.h"
@@ -287,6 +288,38 @@ static void CheckTweakedRows()
     OpenShimTest::Require(raw != nullptr, "Raw Mouse Input row exists");
     Check(Registry::ShimSettingIndexFromText(*raw, "true") == 0, "on/off true reads On");
     Check(Registry::ShimSettingIndexFromText(*raw, "off") == 1, "on/off off reads Off");
+
+    // [Audio] Master Volume and Mono Audio (#1479): both live, both stock by
+    // default, and the Master Volume row shows what the feature plays.
+    const auto* master = FindRow("Master Volume");
+    OpenShimTest::Require(master != nullptr, "Master Volume row exists");
+    Check(std::strcmp(master->section, "Audio") == 0 && std::strcmp(master->key, "MasterVolume") == 0,
+          "Master Volume is [Audio] MasterVolume");
+    Check(master->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle, "Master Volume applies live");
+    Check(std::strcmp(master->values[master->defaultIndex], "100") == 0, "Master Volume defaults to 100%");
+    Check(Registry::ShimSettingIndexFromText(*master, "100") == 10, "MasterVolume 100 reads 100%");
+    Check(Registry::ShimSettingIndexFromText(*master, "50") == 5, "MasterVolume 50 reads 50%");
+    Check(Registry::ShimSettingIndexFromText(*master, " 0 ") == 0, "MasterVolume 0 reads 0%");
+    Check(Registry::ShimSettingIndexFromText(*master, "87") == 9, "MasterVolume 87 shows nearest 90%");
+    Check(Registry::ShimSettingIndexFromText(*master, "3") == 1, "MasterVolume 3 shows 10%, not silent");
+    Check(Registry::ShimSettingIndexFromText(*master, "97") == 9, "MasterVolume 97 shows 90%, not untouched");
+    Check(Registry::ShimSettingIndexFromText(*master, "85") == 8, "MasterVolume 85 shows 80% (a tie goes down)");
+    Check(Registry::ShimSettingIndexFromText(*master, "-50") == 10, "a signed MasterVolume shows 100% (the feature plays 100%)");
+    Check(Registry::ShimSettingIndexFromText(*master, "50%") == 10, "MasterVolume with a % sign shows 100%");
+    Check(Registry::ShimSettingIndexFromText(*master, "150") == 10, "out-of-range MasterVolume shows 100%");
+    Check(Registry::ShimSettingIndexFromText(*master, "loud") == 10, "invalid MasterVolume shows 100%");
+    for (size_t index = 0; index < master->valueCount; ++index)
+    {
+        uint32_t percent = 0;
+        Check(BZROpenShim::AudioOutputPolicy::ParseMasterPercent(master->values[index], percent),
+              "every Master Volume stop is a value the feature accepts");
+    }
+    const auto* mono = FindRow("Mono Audio");
+    OpenShimTest::Require(mono != nullptr, "Mono Audio row exists");
+    Check(std::strcmp(mono->section, "Audio") == 0 && std::strcmp(mono->key, "MonoAudio") == 0,
+          "Mono Audio is [Audio] MonoAudio");
+    Check(mono->applyGroup == Registry::ShimSettingApplyGroup::LiveEngineToggle, "Mono Audio applies live");
+    Check(std::strcmp(mono->values[mono->defaultIndex], "0") == 0, "Mono Audio defaults to off");
 
     // Game Speed matches numerically: 0.5 / 1.0 / 1.5 / 2.0 / 3.0 / 4.0.
     const auto* speed = FindRow("Game Speed");

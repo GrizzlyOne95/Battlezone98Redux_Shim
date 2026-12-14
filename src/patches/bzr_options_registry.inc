@@ -185,6 +185,12 @@ static const char* const kShimHitDurationLabels[] = { "80 ms", "120 ms", "180 ms
 // runtime clamps anything above 256, so 256 is the top of the ladder.
 static const char* const kShimSettingsSoundChannelValues[] = { "0", "64", "128", "192", "256" };
 static const char* const kShimSettingsSoundChannelLabels[] = { "Stock", "64", "128", "192", "256" };
+// [Audio] MasterVolume is a whole percentage. The runtime accepts any 0..100
+// from a hand-edited ini; these are the stops the page cycles.
+static const char* const kShimSettingsMasterVolumeValues[] =
+    { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" };
+static const char* const kShimSettingsMasterVolumeLabels[] =
+    { "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
 // Redux ships 200. The runtime accepts any finite value in 1..10000
 // from a hand-edited ini; these are the presets the page cycles.
 static const char* const kShimSettingsReticleRangeValues[] = { "200", "300", "400", "500" };
@@ -623,6 +629,16 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Keep the soundtrack playing and fed while the game is not the foreground window. Restart required." },
+    { "Master Volume", "Audio", "MasterVolume", nullptr, 0,
+      kShimSettingsMasterVolumeValues, kShimSettingsMasterVolumeLabels, 11, 10,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "One volume over music, effects, voices and videos, on top of the game's own three sliders. "
+      "100% leaves the game untouched. Applies live." },
+    { "Mono Audio", "Audio", "MonoAudio", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::LiveEngineToggle,
+      "Plays the same sound in both ears, for one-sided hearing or a single speaker. Distance still "
+      "changes loudness. Applies live; stereo effects already loaded follow on the next mission." },
     { "Custom Keybinds", "General", "CustomBindsUi",
       kShimSettingsBindsUiAltKeys, 1,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
@@ -1561,6 +1577,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
 
     { "FastMenuTransitions", "0" }, { "SoundChannels", "0" }, { "CustomBindsUi", "0" },
+    { "MasterVolume", "100" }, { "MonoAudio", "0" },
     { "RawMouseInput", "0" }, { "DisableControlSmoothing", "0" }, { "MouseEveryFrame", "0" }, { "InteractiveFogWakes", "0" },
     { "BriefingPages", "0" }, { "Database", "0" }, { "LobbyBriefing", "0" },
     { "MapFilterExtras", "0" }, { "MapListModeColors", "0" }, { "Enabled", "0" }, { "QuickSaveEnabled", "0" }, { "WeaponConvergence", "0" },

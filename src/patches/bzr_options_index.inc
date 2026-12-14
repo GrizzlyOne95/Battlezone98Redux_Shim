@@ -9,6 +9,37 @@
 // Unrecognized text selects the row's default.
 static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, const std::string& value)
 {
+    // [Audio] MasterVolume is a whole number 0 to 100, read exactly as the
+    // feature reads it (the raw text, so "-50" is not 50): a hand-typed 85
+    // shows the nearest stop, and text the feature refuses shows 100%
+    // because that is what plays. 0% and 100% are shown only for exactly
+    // those values, so the row never reads silent or untouched while the
+    // sound is neither. The ini value itself is left alone.
+    if (setting.values == kShimSettingsMasterVolumeValues)
+    {
+        uint32_t masterPercent = 0;
+        if (!BZROpenShim::AudioOutputPolicy::ParseMasterPercent(value.c_str(), masterPercent))
+            return setting.defaultIndex;
+        size_t nearest = setting.defaultIndex;
+        uint32_t nearestGap = UINT32_MAX;
+        for (size_t index = 0; index < setting.valueCount; ++index)
+        {
+            uint32_t rowPercent = 0;
+            if (!BZROpenShim::AudioOutputPolicy::ParseMasterPercent(setting.values[index], rowPercent))
+                continue;
+            if (rowPercent != masterPercent &&
+                (rowPercent == 0 || rowPercent >= BZROpenShim::AudioOutputPolicy::kMasterPercentMax))
+                continue;
+            const uint32_t gap = rowPercent > masterPercent ? rowPercent - masterPercent : masterPercent - rowPercent;
+            if (gap < nearestGap)
+            {
+                nearestGap = gap;
+                nearest = index;
+            }
+        }
+        return nearest;
+    }
+
     std::string normalized;
     normalized.reserve(value.size());
     for (char ch : value)

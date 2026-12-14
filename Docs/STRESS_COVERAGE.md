@@ -80,6 +80,7 @@ Key = first cell of the row up to its first ` (`.
 | Failed-mesh retry limit | smoke:mission |
 | Loading picture fallback | smoke:mission |
 | Satellite terrain style | none:default off, and the plan never enters satellite view |
+| Master volume and mono audio | none:defaults 100 and 0 attach nothing, and the stress config sets neither |
 
 ## patches.json patches
 
