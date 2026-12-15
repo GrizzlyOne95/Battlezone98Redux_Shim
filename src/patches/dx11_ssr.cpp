@@ -7,8 +7,8 @@
 // Pipeline (runs inside ResolveAndTonemapHdr right after ResolveSubresource):
 //   1. Copies main DSV to an owned typeless twin and extracts half-res linear
 //      clip-w depth (R32_FLOAT, sample 0 if MSAA).
-//   2. Reconstructs edge-aware view-space normals from depth, traces a 16-step
-//      jittered linear raymarch + 4-step binary refinement against half-res
+//   2. Reconstructs edge-aware view-space normals from depth, traces a 32-step
+//      jittered growing-step raymarch + 4-step binary refinement against half-res
 //      depth, samples resolved FP16 HDR color, and weights by grazing Schlick
 //      Fresnel + screen-edge fade (cockpit < 2.5m excluded).
 //   3. Temporally accumulates via prevViewProj (3x3 clamp) for smooth results.
@@ -182,7 +182,12 @@ float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
     return crackSmooth * slopeMask;
 }
 
-// Pass 2: 24-step jittered linear view-space raymarch + 4-step binary refine.
+// Ray reach in metres. Steps grow with distance (t = reach * u^2), so near hits
+// keep fine spacing while far shorelines and cliffs stay reachable.
+static const int kTraceSteps = 32;
+static const float kMaxReach = 400.0;
+
+// Pass 2: 32-step jittered view-space raymarch + 4-step binary refine.
 [numthreads(8, 8, 1)]
 void CSSsrTrace(uint3 id : SV_DispatchThreadID)
 {
@@ -229,18 +234,23 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float maxDist = min(wC * 1.15, 110.0);
-    float stepLen = maxDist / 24.0;
+    float maxDist = min(max(wC * 4.0, 60.0), kMaxReach);
+    // Start clear of the surface so depth rounding cannot make it hit itself.
+    float minDist = max(0.3, 0.0168 * wC);
     float jitter = Ign(float2(id.xy), float(dims.z & 63u));
-    float t = stepLen * (0.35 + jitter * 0.65);
+    float t = minDist;
 
     bool hit = false;
     float2 hitUv = 0.0;
     float tPrev = 0.0;
+    float tHit = 0.0;
+    float prevRayW = wC;
 
     [loop]
-    for (int s = 0; s < 24; ++s)
+    for (int s = 0; s < kTraceSteps; ++s)
     {
+        float u = (float(s) + 0.35 + jitter * 0.65) / float(kTraceSteps);
+        t = minDist + (maxDist - minDist) * u * u;
         float3 samplePos = posC + R * t;
         float2 sUv;
         float rayW;
@@ -251,7 +261,9 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
         if (sceneW > 0.0)
         {
             float diff = rayW - sceneW;
-            float thickness = max(1.5, 0.12 * rayW);
+            // A long step can land deeper behind a surface than a short one, so
+            // allow at least the depth this step covered.
+            float thickness = max(max(1.5, 0.12 * rayW), abs(rayW - prevRayW));
             if (diff > 0.0 && diff < thickness)
             {
                 // Initialize hitUv to the coarse hit before 4-step binary refinement.
@@ -278,12 +290,13 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
                         }
                     }
                 }
+                tHit = hi;
                 hit = true;
                 break;
             }
         }
         tPrev = t;
-        t += stepLen;
+        prevRayW = rayW;
     }
 
     if (!hit)
@@ -295,7 +308,9 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
     float2 edge = smoothstep(0.0, 0.08, hitUv) * smoothstep(0.0, 0.08, 1.0 - hitUv);
     float nearFade = smoothstep(2.5, 6.0, wC);
     float farFade = 1.0 - smoothstep(140.0, 220.0, wC);
-    float weight = fresnel * edge.x * edge.y * nearFade * farFade;
+    // Fade toward the end of the reach so reflections thin out, not stop at a line.
+    float reachFade = 1.0 - smoothstep(0.6, 1.0, tHit / maxDist);
+    float weight = fresnel * edge.x * edge.y * nearFade * farFade * reachFade;
 
     float3 reflColor = max(hdrColorTex.SampleLevel(linearClamp, hitUv, 0).rgb, 0.0);
     // Clamp extreme HDR fireflies so reflections stay clean.
