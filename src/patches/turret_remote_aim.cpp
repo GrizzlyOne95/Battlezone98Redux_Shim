@@ -37,6 +37,7 @@
 
 #include <Windows.h>
 
+#include <cmath>
 #include <cstdint>
 
 namespace BZROpenShim
@@ -76,6 +77,8 @@ namespace BZROpenShim
             using FnSyncNode = void(__cdecl*)(void* node, void* local);
 
             bool g_ConfigRead = false;
+            bool g_Enabled = false;  // false with only the trace on: stock behaviour, logged
+            bool g_Trace = false;
             FnFrame g_StockSimulate = nullptr;
             FnFrame g_StockPostSimulate = nullptr;
             FnIsRemote g_IsRemote = nullptr;
@@ -92,11 +95,14 @@ namespace BZROpenShim
                 uint64_t seenMs = 0;
                 TA::Mat root = {};  // remote: the displayed root last frame
                 TN::SendState send; // owner: the last pitch sent
+                bool pitchWritten = false;  // remote: its controls hold a received pitch
+                uint64_t traceMs = 0;
             };
             constexpr size_t kUnits = 256;
-            // A gap this long is a pause, an undeploy or a reused address: the
-            // turn made meanwhile is not a turret turn to undo.
-            constexpr uint64_t kUnitGapMs = 500;
+            // After a gap this long the entry is another unit at a reused address.
+            // Shorter gaps are stalls, whose turn must still be taken out of the
+            // base. An undeploy and the end of the session clear entries at once.
+            constexpr uint64_t kUnitGapMs = 10000;
             Unit g_Units[kUnits];
             TN::SendBatch g_SendBatch;
             bool g_WasNetGame = false;
@@ -171,6 +177,16 @@ namespace BZROpenShim
                 oldest->seenMs = now;
                 fresh = true;
                 return *oldest;
+            }
+
+            Unit* PeekUnit(const void* self, uint32_t id)
+            {
+                for (Unit& u : g_Units)
+                {
+                    if (u.self == self && u.id == id)
+                        return &u;
+                }
+                return nullptr;
             }
 
             void ForgetUnit(const void* self)
@@ -318,19 +334,54 @@ namespace BZROpenShim
                 }
             }
 
+            // OPENSHIM_TRACE_TURRET_AIM: world headings of the root, the first
+            // base part and the turret, in degrees, and the pitch input.
+            void TraceUnit(const View& v)
+            {
+                __try
+                {
+                    const auto heading = [&v](const uint8_t* node) {
+                        const float* r = reinterpret_cast<const TA::Mat*>(v.root + kNodeMatrix)->m;
+                        const float* f = node ? reinterpret_cast<const TA::Mat*>(node + kNodeMatrix)->m + 6 : nullptr;
+                        const float x = f ? f[0] * r[0] + f[1] * r[3] + f[2] * r[6] : r[6];
+                        const float z = f ? f[0] * r[2] + f[1] * r[5] + f[2] * r[8] : r[8];
+                        return std::atan2(x, z) * 57.29578f;
+                    };
+                    const uint8_t* base = *reinterpret_cast<uint8_t* const*>(v.root + kNodeChild);
+                    if (base && base == v.yawNode)
+                        base = *reinterpret_cast<uint8_t* const*>(base + kNodeSibling);
+                    LogShimA(LogLevel::Info, kComponent,
+                             "trace id=0x%08X remote=%d fix=%d root=%.1f base=%.1f turretLocal=%.1f pitch=%.3f", v.id,
+                             v.remote ? 1 : 0, g_Enabled ? 1 : 0, heading(nullptr), base ? heading(base) : 0.0f,
+                             v.yawNode ? heading(v.yawNode) - heading(nullptr) : 0.0f,
+                             *reinterpret_cast<const float*>(v.controls + kControlPitch));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
             // Slot 15 runs up to five times a frame.
             void __fastcall SimulateHook(void* thisPtr, void* /*edx*/, float dt)
             {
                 View v;
-                if (IsNetGame() && ReadUnit(static_cast<uint8_t*>(thisPtr), v) && v.remote && v.deployed &&
-                    OsVersionHandshake::AllPeersMatchOpenShim())
+                if (g_Enabled && IsNetGame() && ReadUnit(static_cast<uint8_t*>(thisPtr), v) && v.remote && v.deployed)
                 {
                     TN::ReceivedTurret received;
-                    AcquireSRWLockShared(&g_PitchLock);
-                    const bool found = g_Pitches.Lookup(v.id, GetTickCount64(), TN::kStaleMs, received);
-                    ReleaseSRWLockShared(&g_PitchLock);
+                    bool found = false;
+                    if (OsVersionHandshake::AllPeersMatchOpenShim())
+                    {
+                        AcquireSRWLockShared(&g_PitchLock);
+                        found = g_Pitches.Lookup(v.id, GetTickCount64(), TN::kStaleMs, received);
+                        ReleaseSRWLockShared(&g_PitchLock);
+                    }
+                    Unit* const unit = PeekUnit(thisPtr, v.id);
                     if (found)
                         WritePitch(v, received.delta);
+                    else if (unit && unit->pitchWritten)
+                        WritePitch(v, 0.0f);  // back to stock's level aim
+                    if (unit)
+                        unit->pitchWritten = found;
                 }
                 g_StockSimulate(thisPtr, dt);
             }
@@ -352,7 +403,11 @@ namespace BZROpenShim
                         const uint64_t now = GetTickCount64();
                         bool fresh = false;
                         Unit& unit = FindUnit(thisPtr, v.id, now, fresh);
-                        if (v.remote)
+                        if (!g_Enabled)
+                        {
+                            // Trace only.
+                        }
+                        else if (v.remote)
                         {
                             if (fresh && TakeLogLine())
                                 LogShimA(LogLevel::Info, kComponent, "id=0x%08X deployed elsewhere: holding its base",
@@ -363,6 +418,11 @@ namespace BZROpenShim
                         else if (OsVersionHandshake::AllPeersMatchOpenShim())
                         {
                             SendPitch(thisPtr, v, unit, now);
+                        }
+                        if (g_Trace && now - unit.traceMs >= 500)
+                        {
+                            unit.traceMs = now;
+                            TraceUnit(v);
                         }
                     }
                 }
@@ -417,7 +477,7 @@ namespace BZROpenShim
                 g_GetLocalId = reinterpret_cast<FnGetLocalId>(getLocalId);
                 g_BroadcastSend = reinterpret_cast<FnBroadcastSend>(broadcastSend);
                 g_SyncNode = reinterpret_cast<FnSyncNode>(syncNode);
-                if (!NetTagDispatch::RegisterNetTagHandler(TA::kTagPitch, &OnPitchMessage))
+                if (g_Enabled && !NetTagDispatch::RegisterNetTagHandler(TA::kTagPitch, &OnPitchMessage))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "not installed: the 'T','P' receive handler was refused");
                     return;
@@ -448,11 +508,14 @@ namespace BZROpenShim
             TryGetUserConfigBool(kUserConfigFixesSection, "TurretRemoteAim", enabled);
             if (EnvFlagEnabled("OPENSHIM_DISABLE_TURRET_REMOTE_AIM"))
                 enabled = false;
+            g_Enabled = enabled;
+            g_Trace = EnvFlagEnabled("OPENSHIM_TRACE_TURRET_AIM");
             if (!enabled)
             {
                 LogShimA(LogLevel::Info, kComponent,
                          "off ([Fixes] TurretRemoteAim=0 or OPENSHIM_DISABLE_TURRET_REMOTE_AIM)");
-                return;
+                if (!g_Trace)
+                    return;
             }
             Install();
         }
