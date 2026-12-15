@@ -5757,6 +5757,18 @@
       "identity": "RTTI .?AVTurretTank@@ primary vtable; UpdateWeaponAim is slot 38"
     },
     {
+      "name": "TurretTankSimulate",
+      "address": "0x005F2A40",
+      "expected": "55 8B EC 81 EC 38 0F 00 00 A1 00 70 8E 00",
+      "identity": "TurretTank::Simulate(float), thiscall ret 4, TurretTankVtable and HowitzerVtable slot 15"
+    },
+    {
+      "name": "TurretTankPostSimulate",
+      "address": "0x005F5700",
+      "expected": "55 8B EC 83 EC 1C A1 00 70 8E 00",
+      "identity": "TurretTank::PostSimulate(float), thiscall ret 4, TurretTankVtable and HowitzerVtable slot 16"
+    },
+    {
       "name": "WingmanUpdateWeaponAim",
       "address": "0x004EB590",
       "expected": "55 8B EC 81 EC 18 03 00 00",

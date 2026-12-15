@@ -1722,6 +1722,7 @@ namespace BZROpenShim
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
             {"InitializePowerupAiNameConfig", &InitializePowerupAiNameConfig},
             {"InitializeSunTeardownKeepConfig", &InitializeSunTeardownKeepConfig},
+            {"InitializeTurretRemoteAimConfig", &InitializeTurretRemoteAimConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},
             {"InitializeGlobalCrAssetsConfig", &InitializeGlobalCrAssetsConfig},
             {"InitializeMpWhitelistTgaConfig", &InitializeMpWhitelistTgaConfig},
