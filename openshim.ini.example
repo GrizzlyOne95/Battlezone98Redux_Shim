@@ -705,6 +705,15 @@ AIConstructionCounterRepair = 0
 ; Log tag [AICREDIT]. Debug kill switch: OPENSHIM_DISABLE_AI_STRANDED_CREDIT
 ; (beats a mission opt-in too, so it desyncs an opted-in network game).
 AIStrandedCredit = 1
+; AI credit total resync. A failed AI build (Producer::StartBuild refused, e.g.
+; pilots short) still debits the planner's credit, and with scrap at the cap no
+; new credit arrives, so a team can sit at full scrap with zero credit and never
+; build again. When the stall clock above expires (60 s of game time without an
+; AI purchase) and the team's credit total is below its scrap, raise the total
+; to the scrap and re-split it by budget. Only raises; real scrap is untouched.
+; Single player only (stands down in every network game, opted in or not).
+; Accepted: boolean. Default: OFF. Log tag [AICREDIT] ... resync.
+AiCreditResync = 0
 
 ; Release a constructor from its deployed state when another constructor
 ; finishes recycling the same target first. Stock leaves the losing
