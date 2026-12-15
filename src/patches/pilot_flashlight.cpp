@@ -18,6 +18,7 @@
 #include <Windows.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -953,6 +954,13 @@ namespace BZROpenShim
         static SunWatchLog::Throttle g_RejectedSunLog;
         static SunWatchLog::Throttle g_NullSunLog;
         static SunWatchLog::NullTracker g_SunNullTracker;
+        // Rebuilds that are not a clean copy of the sun they replaced, logged
+        // even between the sampled replacement lines (#1391).
+        static SunWatchLog::Throttle g_UnusualSunLog;
+        // Is the live sun in the scene's frame light list (#1391)?
+        static SunWatchLog::PresenceTracker g_SunPresence;
+        static SunWatchLog::Throttle g_SunPresenceLog;
+        static uint32_t g_SunPresenceLastProbeMs = 0;
         // Set when the mission leaves simulation: Redux keeps one SceneManager
         // for the process, so the next mission's sun reads as a rebuild unless
         // the boundary is remembered.
@@ -969,6 +977,10 @@ namespace BZROpenShim
         static volatile LONG g_SunBuilds = 0;
         static LONG g_LastSunBuild = 0;
         static int g_SunBuildHook = 0;  // 0 untried, 1 installed, -1 stood down
+        // True while WatchSunLightReplacement runs from inside the builder:
+        // the scene's frame light list predates that sun, so the presence
+        // probe below waits for the frame path.
+        static bool g_InSunBuildHook = false;
 
         // The rebuilt sun carries stock ambient and power. The per-frame watch
         // runs from the render-queue hook, after Ogre has already uploaded the
@@ -988,6 +1000,7 @@ namespace BZROpenShim
             InterlockedIncrement(&g_SunBuilds);
             if (!g_PilotFlashlightWorldRunning || g_SunMissionBoundaryPending)
                 return;
+            g_InSunBuildHook = true;
             try
             {
                 WatchSunLightReplacement();
@@ -995,6 +1008,7 @@ namespace BZROpenShim
             catch (...)
             {
             }
+            g_InSunBuildHook = false;
         }
 
         // Called from the frame callback; the builder runs only on this
@@ -1211,11 +1225,28 @@ namespace BZROpenShim
             }
         }
 
-        static void FormatSunDiagDetail(void* light, void* sceneManager, wchar_t* out, size_t outCount)
+        // A rebuilt sun that would draw no sunlight: hidden, zero power, or
+        // black diffuse. Unreadable state counts too.
+        static bool SunDiagLooksDark(bool readOk, const SunDiagState& diag)
+        {
+            if (!readOk || diag.visible == 0)
+                return true;
+            if (diag.hasPower && !(diag.powerScale > 0.0f))
+                return true;
+            return diag.hasDiffuse &&
+                diag.diffuse.r <= 0.0f && diag.diffuse.g <= 0.0f && diag.diffuse.b <= 0.0f;
+        }
+
+        static bool ReadSunDiag(void* light, void* sceneManager, SunDiagState* diag)
         {
             ResolveSunDiagApi();
-            SunDiagState diag = {};
-            if (!ReadSunDiagStateGuarded(light, sceneManager, &diag))
+            *diag = {};
+            return ReadSunDiagStateGuarded(light, sceneManager, diag);
+        }
+
+        static void FormatSunDiagDetail(bool readOk, const SunDiagState& diag, wchar_t* out, size_t outCount)
+        {
+            if (!readOk)
             {
                 swprintf_s(out, outCount, L"; state=fault");
                 return;
@@ -1242,6 +1273,12 @@ namespace BZROpenShim
             {
                 swprintf_s(out, outCount, L"; vis=%ls", visStr);
             }
+        }
+
+        static void FormatSunDiagDetail(void* light, void* sceneManager, wchar_t* out, size_t outCount)
+        {
+            SunDiagState diag = {};
+            FormatSunDiagDetail(ReadSunDiag(light, sceneManager, &diag), diag, out, outCount);
         }
 
         static bool BindSunRestore()
@@ -1398,19 +1435,22 @@ namespace BZROpenShim
 
         // Puts the previous sun's mod-set values back on the rebuilt one and
         // describes what it did in `out` for the one replacement log line.
-        static void RestoreSunAfterRebuild(
+        // Returns false only for the usual case, a rebuild identical to the
+        // sun it replaced (restored=none kept=none), so the caller can log
+        // every other one even when the sampled line is throttled.
+        static bool RestoreSunAfterRebuild(
             void* previous, void* sun, void* sceneManager, wchar_t* out, size_t outCount)
         {
             if (!g_SunSnapshotValid || g_SunSnapshotLight != previous)
             {
                 wcscpy_s(out, outCount, L"; restore skipped (no snapshot of the previous sun)");
-                return;
+                return true;
             }
             SunLightState fresh = {};
             if (!ReadSunLightStateGuarded(sun, sceneManager, g_SunDirectionStateAddr, &fresh))
             {
                 wcscpy_s(out, outCount, L"; restore skipped (fault reading the new sun)");
-                return;
+                return true;
             }
 
             // The rebuild only ever produces stock config values, so any field
@@ -1449,6 +1489,7 @@ namespace BZROpenShim
             AppendSunFieldNames(kept, out, outCount);
             if (kept & kSunFieldDirection)
                 wcscat_s(out, outCount, L" (engine sun vector moved)");
+            return restore != 0 || kept != 0 || !applied;
         }
 
         // --- Enhanced sun lighting baseline -----------------------------------
@@ -1485,6 +1526,9 @@ namespace BZROpenShim
             g_RejectedSunLog.Reset();
             g_NullSunLog.Reset();
             g_SunNullTracker.Reset();
+            g_UnusualSunLog.Reset();
+            g_SunPresence.Reset();
+            g_SunPresenceLog.Reset();
             g_BaselineApplied = false;
             g_BaselineGateLast = false;
         }
@@ -1698,6 +1742,117 @@ namespace BZROpenShim
                 ApplySunBaseline(sun, sceneManager);
         }
 
+        // --- Sun presence in the frame light list (#1391) ---------------------
+        // Every renderable's light list is filtered from the lights Ogre found
+        // for this frame (SceneManager::_getLightsAffectingFrustum, rebuilt in
+        // _renderScene before the render queue is filled). If the live sun is
+        // not in it, the world draws without sunlight however the sun itself
+        // is set up. Read-only; probed from the frame path every
+        // kSunPresenceProbeMs and reported after a confirmed absence.
+        // Verified MSVC120 OgreMain HashedVector<Light*> layout
+        // (ogre_enhanced_light_selection.cpp, dx11_volumetric_fog.cpp).
+        struct SunFrameLightList
+        {
+            void** begin;
+            void** end;
+            void** capacityEnd;
+            uint32_t vectorPadding;
+            uint32_t hash;
+            uint8_t hashDirty;
+        };
+        static_assert(offsetof(SunFrameLightList, hash) == 0x10, "HashedVector hash offset");
+        using FnOgreGetFrustumLights = const SunFrameLightList*(__thiscall*)(const void*);
+        static FnOgreGetFrustumLights g_GetFrustumLights = nullptr;
+        static int g_SunPresenceBound = 0;  // 0 untried, 1 bound, -1 stood down
+        constexpr uint32_t kSunPresenceProbeMs = 250;
+        constexpr uint32_t kSunPresenceMaxLights = 4096;
+
+        // 1 present, 0 absent, -1 unreadable.
+        __declspec(noinline) static int FindSunInFrameLightsGuarded(
+            void* sceneManager, const void* sun, uint32_t* count)
+        {
+            __try
+            {
+                const SunFrameLightList* const list = g_GetFrustumLights(sceneManager);
+                if (!list || list->end < list->begin)
+                    return -1;
+                const size_t n = static_cast<size_t>(list->end - list->begin);
+                if (n > kSunPresenceMaxLights || (n && !list->begin))
+                    return -1;
+                *count = static_cast<uint32_t>(n);
+                for (size_t i = 0; i < n; ++i)
+                {
+                    if (list->begin[i] == sun)
+                        return 1;
+                }
+                return 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+        }
+
+        static void ProbeSunInFrameLights(void* sun, void* sceneManager, uint32_t nowMs)
+        {
+            if (g_InSunBuildHook || g_SunPresenceBound < 0 || g_SunMissionBoundaryPending ||
+                !g_PilotFlashlightWorldRunning)
+                return;
+            if (static_cast<uint32_t>(nowMs - g_SunPresenceLastProbeMs) < kSunPresenceProbeMs)
+                return;
+            g_SunPresenceLastProbeMs = nowMs;
+            if (g_SunPresenceBound == 0)
+            {
+                // "UBE": virtual on SceneManager.
+                g_GetFrustumLights = ResolveOgreProc<FnOgreGetFrustumLights>(
+                    "?_getLightsAffectingFrustum@SceneManager@Ogre@@UBEABV?$HashedVector@PAVLight@Ogre@@@2@XZ");
+                g_SunPresenceBound = g_GetFrustumLights ? 1 : -1;
+                if (g_SunPresenceBound < 0)
+                {
+                    Log(L"[SUNWATCH] frame light list export unresolved; sun presence probe off\n");
+                    return;
+                }
+            }
+
+            uint32_t count = 0;
+            const int found = FindSunInFrameLightsGuarded(sceneManager, sun, &count);
+            if (found < 0)
+            {
+                g_SunPresenceBound = -1;
+                Log(L"[SUNWATCH] frame light list unreadable; sun presence probe off\n");
+                return;
+            }
+            uint32_t missingMs = 0;
+            const SunWatchLog::PresenceTransition edge =
+                g_SunPresence.Observe(found > 0, nowMs, missingMs);
+            if (edge == SunWatchLog::PresenceTransition::None)
+                return;
+            uint32_t skipped = 0;
+            if (!g_SunPresenceLog.Take(nowMs, skipped))
+                return;
+            if (edge == SunWatchLog::PresenceTransition::ConfirmedMissing)
+            {
+                wchar_t stateDetail[160] = L"";
+                FormatSunDiagDetail(sun, sceneManager, stateDetail,
+                    sizeof(stateDetail) / sizeof(stateDetail[0]));
+                Log(L"[SUNWATCH] sun 0x%08X missing from the frame light list for %u ms (%u other light(s) listed)%ls (#%u, %u not logged)\n",
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
+                    static_cast<unsigned>(missingMs),
+                    static_cast<unsigned>(count),
+                    stateDetail,
+                    static_cast<unsigned>(g_SunPresenceLog.seen),
+                    static_cast<unsigned>(skipped));
+            }
+            else
+            {
+                Log(L"[SUNWATCH] sun 0x%08X back in the frame light list after %u ms (#%u, %u not logged)\n",
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
+                    static_cast<unsigned>(missingMs),
+                    static_cast<unsigned>(g_SunPresenceLog.seen),
+                    static_cast<unsigned>(skipped));
+            }
+        }
+
         void WatchSunLightReplacement()
         {
             if (!BindSunWatch())
@@ -1786,6 +1941,7 @@ namespace BZROpenShim
                 TickSunBaseline(sun, sceneManager, firstSun, restoreOn);
                 if (restoreOn)
                     SnapshotSunLight(sun, sceneManager);
+                ProbeSunInFrameLights(sun, sceneManager, nowMs);
                 return;
             }
 
@@ -1812,6 +1968,7 @@ namespace BZROpenShim
             g_SunMissionBoundaryPending = false;
 
             const bool notified = NotifySceneLightsDirty(sceneManager);
+            bool unusual = !notified;
             wchar_t restoreDetail[256] = L"";
             if (restoreOn)
             {
@@ -1821,19 +1978,24 @@ namespace BZROpenShim
                 }
                 else
                 {
-                    RestoreSunAfterRebuild(previous, sun, sceneManager,
+                    unusual |= RestoreSunAfterRebuild(previous, sun, sceneManager,
                         restoreDetail, sizeof(restoreDetail) / sizeof(restoreDetail[0]));
                 }
             }
             TickSunBaseline(sun, sceneManager, newMission, restoreOn);
             if (restoreOn)
                 SnapshotSunLight(sun, sceneManager);
+            // Read every rebuild (a few Ogre getters) so one that comes out
+            // dark is logged even when the sampled line below is throttled.
+            SunDiagState diag = {};
+            const bool diagOk = ReadSunDiag(sun, sceneManager, &diag);
+            unusual |= SunDiagLooksDark(diagOk, diag);
+            wchar_t stateDetail[160] = L"";
+            FormatSunDiagDetail(diagOk, diag, stateDetail,
+                sizeof(stateDetail) / sizeof(stateDetail[0]));
             uint32_t skipped = 0;
             if (g_SunReplacementLog.Take(nowMs, skipped))
             {
-                wchar_t stateDetail[160] = L"";
-                FormatSunDiagDetail(sun, sceneManager, stateDetail,
-                    sizeof(stateDetail) / sizeof(stateDetail[0]));
                 Log(L"[SUNWATCH] sun replaced 0x%08X -> 0x%08X; light lists %ls%ls%ls (#%u, %u not logged)\n",
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(previous)),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
@@ -1842,6 +2004,21 @@ namespace BZROpenShim
                     stateDetail,
                     static_cast<unsigned>(g_SunReplacementLog.seen),
                     static_cast<unsigned>(skipped));
+            }
+            else if (unusual && !newMission)
+            {
+                uint32_t unusualSkipped = 0;
+                if (g_UnusualSunLog.Take(nowMs, unusualSkipped))
+                {
+                    Log(L"[SUNWATCH] unusual sun rebuild 0x%08X -> 0x%08X between sampled lines; light lists %ls%ls%ls (#%u, %u not logged)\n",
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(previous)),
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sun)),
+                        notified ? L"marked dirty" : L"NOT marked (fault)",
+                        restoreDetail,
+                        stateDetail,
+                        static_cast<unsigned>(g_UnusualSunLog.seen),
+                        static_cast<unsigned>(unusualSkipped));
+                }
             }
         }
 
