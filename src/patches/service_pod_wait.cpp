@@ -44,6 +44,7 @@
 #include "coop_gameplay_gate.h"
 #include "hook_engine.h"
 #include "openshim_events.h"
+#include "patcher.h"
 #include "scene_mutation_drain.h"
 #include "shim_log.h"
 
@@ -476,7 +477,7 @@ namespace BZROpenShim
     {
         void Tick()
         {
-            if (!InsideRenderQueueHookWithDeferral())
+            if (!Hooks::InsideRenderQueueHookWithDeferral())
                 Run();
         }
 
