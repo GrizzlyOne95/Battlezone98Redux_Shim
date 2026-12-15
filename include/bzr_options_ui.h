@@ -214,6 +214,7 @@ namespace BZROpenShim
         RunBenchmark,          // launches the demo01 / crbench benchmark
         QualityPresetState,    // Video row: shows the matched quality preset, opens the preset page
         QualityPresetApply,    // writes one bzr_options_quality_presets.inc column in one save
+        HudFadingPreset, // HUD Fading: every meter's Fade and Idle rows
     };
     void ApplyShimSettingLive(ShimSettingApplyGroup group);
 

@@ -25,6 +25,7 @@ namespace Registry
         SteamLauncher, MenuAccessibility,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
         QualityPresetState, QualityPresetApply,
+        HudFadingPreset,
     };
 
 #include "../src/patches/bzr_options_registry.inc"

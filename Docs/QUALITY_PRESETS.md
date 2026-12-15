@@ -120,7 +120,7 @@ Back up `openshim.ini` first. Run on DX11 with the Enhanced profile unless a
 step says otherwise.
 
 1. Options > OpenShim Options > Video. A **Quality Preset** row is first on
-   the page and the page still shows every other Video row (15 rows, nothing
+   the page and the page still shows every other Video row (16 rows, nothing
    cut off). On a fresh ini the row reads `Custom`.
 2. Point at the row: the description reads cleanly in the info box.
 3. Click the row. The **QUALITY PRESETS** page opens with four rows, each

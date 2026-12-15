@@ -160,3 +160,12 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
 
     return setting.defaultIndex;
 }
+
+// Index of the value the shipped openshim.ini holds for a row.
+static size_t ShimSettingShippedIndex(const ShimSettingDescriptor& setting)
+{
+    for (const ShimSettingStockValue& shipped : kShimSettingsShippedValues)
+        if (setting.key && std::strcmp(shipped.key, setting.key) == 0)
+            return ShimSettingIndexFromText(setting, shipped.value);
+    return setting.defaultIndex;
+}

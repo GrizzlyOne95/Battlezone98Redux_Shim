@@ -14,7 +14,9 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
+#include <sstream>
 #include <string>
 
 #ifndef OPENSHIM_L10N_TABLE
@@ -38,10 +40,12 @@ namespace Registry
         SteamLauncher, MenuAccessibility,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
         QualityPresetState, QualityPresetApply,
+        HudFadingPreset,
     };
 
 #include "../src/patches/bzr_options_registry.inc"
 #include "../src/patches/bzr_options_index.inc"
+#include "../src/patches/bzr_options_hud_fading.inc"
 #include "../src/patches/bzr_options_categories.inc"
 }
 
@@ -111,19 +115,17 @@ static void CheckShippedTable()
     }
 
     const char* const pseudoRows[] = {
-        Registry::kShimRowUpdateCheck, Registry::kShimRowKeyBindings, Registry::kShimRowReticle,
-        Registry::kShimRowPalette, Registry::kShimRowDamage, Registry::kShimRowFading,
-        Registry::kShimRowMeters, Registry::kShimRowRadar, Registry::kShimRowMenuTheme, Registry::kShimRowEffects,
-        Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
-        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
-        Registry::kShimRowDebrisGibs, Registry::kShimRowRanges, Registry::kShimRowLobby,
-        Registry::kShimRowController,
+        Registry::kShimRowUpdateCheck, Registry::kShimRowKeyBindings, Registry::kShimRowMenuTheme,
+        Registry::kShimRowBans, Registry::kShimRowNextPage,
     };
     for (const char* row : pseudoRows)
     {
         EnglishIs(table, "openshim_ui:row:" + L10n::Slug(row) + ":label", row);
         Check(table.Has("openshim_ui:row:" + L10n::Slug(row) + ":desc"), std::string(row) + " has a description key");
     }
+    // A link row is described by the blurb of the page it opens.
+    for (const auto& link : Registry::kShimLinkRows)
+        EnglishIs(table, "openshim_ui:row:" + L10n::Slug(link.label) + ":label", link.label);
 
     std::printf("shipped table: %zu keys, %zu registry rows, %zu categories\n", table.Size(),
                 sizeof(Registry::g_ShimSettingsRegistry) / sizeof(Registry::g_ShimSettingsRegistry[0]),
@@ -223,15 +225,16 @@ static void CheckStockClassification()
 // without a category entry ships unreachable.
 static void CheckCategoryCoverage()
 {
-    const std::set<std::string> pseudoRows = {
-        Registry::kShimRowUpdateCheck, Registry::kShimRowKeyBindings, Registry::kShimRowReticle,
-        Registry::kShimRowPalette, Registry::kShimRowDamage, Registry::kShimRowFading,
-        Registry::kShimRowMeters, Registry::kShimRowRadar, Registry::kShimRowMenuTheme, Registry::kShimRowEffects,
-        Registry::kShimRowBans, Registry::kShimRowRtsCommands, Registry::kShimRowRtsOverlays,
-        Registry::kShimRowExperimental, Registry::kShimRowPerformance, Registry::kShimRowAiBehavior, Registry::kShimRowScreenFx,
-        Registry::kShimRowDebrisGibs, Registry::kShimRowRanges, Registry::kShimRowLobby,
-        Registry::kShimRowController,
+    std::set<std::string> pseudoRows = {
+        Registry::kShimRowUpdateCheck, Registry::kShimRowKeyBindings, Registry::kShimRowMenuTheme,
+        Registry::kShimRowBans, Registry::kShimRowNextPage,
     };
+    std::set<size_t> opened; // categories a link row or a hub tile opens
+    for (const auto& link : Registry::kShimLinkRows)
+    {
+        Check(pseudoRows.insert(link.label).second, std::string(link.label) + " is one link row");
+        Check(opened.insert(link.category).second, std::string(link.label) + " opens a page no other link opens");
+    }
     std::set<std::string> registryLabels;
     for (const auto& setting : Registry::g_ShimSettingsRegistry)
         registryLabels.insert(setting.label);
@@ -240,18 +243,34 @@ static void CheckCategoryCoverage()
     // A category screen has 2 columns of 8 slots (kShimCategoryMaxRows in bzr_options_ui.cpp); the
     // row loop drops anything past the 16th silently, link rows included.
     constexpr size_t kMaxRowsPerPage = 16;
-    for (const auto& category : Registry::kShimSettingsCategories)
+    const size_t hubTiles = Registry::ShimCategoryIndex("System") + 1;
+    Check(hubTiles == 9, "the hub has nine tiles");
+    std::set<std::string> shortcuts;
+    for (size_t c = 0; c < Registry::kShimSettingsCategoryCount; ++c)
     {
+        const auto& category = Registry::kShimSettingsCategories[c];
+        // Quality opens from the Quality Preset row itself.
+        Check(c < hubTiles || opened.count(c) || std::strcmp(category.name, "Quality") == 0,
+              std::string(category.name) + " can be reached");
         Check(category.rowCount <= kMaxRowsPerPage,
               std::string(category.name) + " fits the 16 slots of a category page");
+        std::set<std::string> onPage;
         for (size_t r = 0; r < category.rowCount; ++r)
         {
             const std::string row = category.rows[r];
             Check(registryLabels.count(row) || pseudoRows.count(row),
                   std::string(category.name) + " lists known row \"" + row + "\"");
-            Check(listed.insert(row).second, "\"" + row + "\" is on only one screen");
+            Check(onPage.insert(row).second, "\"" + row + "\" is on " + category.name + " once");
+            if (Registry::IsShimShortcutCategory(c))
+                shortcuts.insert(row);
+            else
+                Check(listed.insert(row).second, "\"" + row + "\" has only one home page");
         }
     }
+    // A shortcut page repeats rows; it is never a row's only place. The link
+    // to the Accessibility page has no other home.
+    for (const std::string& row : shortcuts)
+        Check(listed.count(row) != 0 || row == Registry::kShimRowAccessibility, "\"" + row + "\" also has a home page");
     for (const std::string& label : registryLabels)
         Check(listed.count(label) != 0, label + " is in a category");
 }
@@ -262,6 +281,111 @@ static const Registry::ShimSettingDescriptor* FindRow(const char* label)
         if (std::strcmp(setting.label, label) == 0)
             return &setting;
     return nullptr;
+}
+
+// Changed Settings lists nothing on a fresh install: the shipped index of every
+// row is what the shipped openshim.ini gives it.
+static void CheckShippedValues()
+{
+    const std::string text = ReadFile(OPENSHIM_SHIPPED_INI);
+    OpenShimTest::Require(!text.empty(), "shipped openshim.ini is readable");
+    std::map<std::string, std::string> ini; // "section|key", lower case
+    const auto lower = [](std::string s) {
+        for (char& ch : s)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    const auto trim = [](const std::string& s) {
+        const size_t a = s.find_first_not_of(" \t\r");
+        return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t\r") - a + 1);
+    };
+    std::istringstream lines(text);
+    std::string line, section;
+    while (std::getline(lines, line))
+    {
+        line = trim(line);
+        if (line.empty() || line[0] == ';' || line[0] == '#')
+            continue;
+        if (line[0] == '[')
+        {
+            section = lower(line.substr(1, line.find(']') - 1));
+            continue;
+        }
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos)
+            ini[section + "|" + lower(trim(line.substr(0, eq)))] = trim(line.substr(eq + 1, line.find(';', eq) - eq - 1));
+    }
+    size_t compared = 0;
+    for (const auto& setting : Registry::g_ShimSettingsRegistry)
+    {
+        if (!setting.key)
+            continue;
+        const auto found = ini.find(lower(setting.section) + "|" + lower(setting.key));
+        if (found == ini.end())
+            continue;
+        ++compared;
+        Check(Registry::ShimSettingShippedIndex(setting) == Registry::ShimSettingIndexFromText(setting, found->second),
+              std::string(setting.key) + " = " + found->second + " in openshim.ini matches its shipped value");
+        for (size_t k = 0; k < setting.pairedKeyCount; ++k)
+        {
+            const auto paired = ini.find(lower(setting.section) + "|" + lower(setting.pairedKeys[k].key));
+            if (paired != ini.end())
+                Check(paired->second == setting.pairedKeys[k].values[Registry::ShimSettingShippedIndex(setting)],
+                      std::string(setting.pairedKeys[k].key) + " matches its row's shipped value");
+        }
+    }
+    Check(compared > 100, "most rows are in the shipped openshim.ini");
+    for (const auto& shipped : Registry::kShimSettingsShippedValues)
+    {
+        bool known = false;
+        for (const auto& setting : Registry::g_ShimSettingsRegistry)
+            known = known || (setting.key && std::strcmp(setting.key, shipped.key) == 0);
+        Check(known, std::string(shipped.key) + " in the shipped table is a registry row");
+    }
+}
+
+static void CheckHudFading()
+{
+    using namespace Registry;
+    for (const auto& meter : kShimHudFadingMeters)
+    {
+        const ShimSettingDescriptor* fade = nullptr;
+        const ShimSettingDescriptor* idle = nullptr;
+        for (const auto& setting : g_ShimSettingsRegistry)
+        {
+            if (setting.key && std::strcmp(setting.key, meter.fadeKey) == 0)
+                fade = &setting;
+            if (setting.key && std::strcmp(setting.key, meter.idleKey) == 0)
+                idle = &setting;
+        }
+        Check(fade && std::strcmp(fade->section, "Display") == 0, std::string(meter.fadeKey) + " is a [Display] row");
+        Check(idle && std::strcmp(idle->section, "Display") == 0 && idle->values == kShimFadeOpacities,
+              std::string(meter.idleKey) + " is a [Display] idle opacity row");
+    }
+    Check(std::strcmp(kShimFadeOpacities[kShimFadeIdleHidden], "0") == 0 &&
+              std::strcmp(kShimFadeOpacities[kShimFadeIdleSubtle], "25") == 0,
+          "Hidden is 0% and Subtle is 25%");
+
+    ShimHudFadingMeterState m[kShimHudFadingMeterCount];
+    const auto set = [&m](bool fades, size_t idle) {
+        for (auto& meter : m)
+            meter = { fades, idle, kShimFadeIdleSubtle };
+    };
+    set(false, kShimFadeIdleSubtle);
+    Check(DetectShimHudFading(m) == kShimHudFadingOff && !ShimHudFadingLosesChoices(m), "nothing fades: Off");
+    m[6].idleDefault = m[6].idle = kShimFadeIdleHidden; // the Cmd row's default
+    Check(!ShimHudFadingLosesChoices(m), "untouched defaults are not choices");
+    m[2].idle = 3;
+    Check(DetectShimHudFading(m) == kShimHudFadingOff && ShimHudFadingLosesChoices(m), "Off over a chosen idle opacity asks first");
+    set(true, kShimFadeIdleSubtle);
+    Check(DetectShimHudFading(m) == kShimHudFadingSubtle && !ShimHudFadingLosesChoices(m), "all at 25%: Subtle");
+    m[0].fades = false;
+    Check(DetectShimHudFading(m) == kShimHudFadingCustom && ShimHudFadingLosesChoices(m), "one meter off: Custom, asks first");
+    set(true, kShimFadeIdleHidden);
+    Check(DetectShimHudFading(m) == kShimHudFadingHidden && !ShimHudFadingLosesChoices(m), "all at 0%: Hidden");
+    Check(NextShimHudFading(kShimHudFadingOff) == kShimHudFadingSubtle && NextShimHudFading(kShimHudFadingSubtle) == kShimHudFadingHidden &&
+              NextShimHudFading(kShimHudFadingHidden) == kShimHudFadingOff && NextShimHudFading(kShimHudFadingCustom) == kShimHudFadingOff,
+          "Off, Subtle, Hidden, Off; Custom goes to Off");
 }
 
 static void CheckTweakedRows()
@@ -437,10 +561,10 @@ static void CheckTweakedRows()
     for (const BrightnessCase& c : brightnessCases)
         Check(std::strcmp(brightness->valueLabels[Registry::ShimSettingIndexFromText(*brightness, c.text)], c.label) == 0,
             std::string("Brightness \"") + c.text + "\" shows " + c.label);
-    bool brightnessOnLighting = false;
-    for (const char* label : Registry::kShimCategoryLighting)
-        brightnessOnLighting = brightnessOnLighting || std::strcmp(label, "Brightness") == 0;
-    Check(brightnessOnLighting, "Brightness is on the Lighting page");
+    bool brightnessOnVideo = false;
+    for (const char* label : Registry::kShimCategoryVideo)
+        brightnessOnVideo = brightnessOnVideo || std::strcmp(label, "Brightness") == 0;
+    Check(brightnessOnVideo, "Brightness is on the Video page");
     bool brightnessStock = false;
     for (const auto& stock : Registry::kShimSettingsStockValues)
         brightnessStock = brightnessStock || (std::strcmp(stock.key, "Brightness") == 0 && std::strcmp(stock.value, "1.0") == 0);
@@ -480,6 +604,8 @@ static void CheckTweakedRows()
 
 int main()
 {
+    CheckShippedValues();
+    CheckHudFading();
     CheckTweakedRows();
     CheckFallback();
     CheckShippedTable();

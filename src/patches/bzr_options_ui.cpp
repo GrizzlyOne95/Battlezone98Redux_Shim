@@ -2823,6 +2823,7 @@ namespace BZROpenShim
 #include "bzr_options_registry.inc"
 #include "bzr_options_index.inc"
 #include "bzr_options_quality_presets.inc"
+#include "bzr_options_hud_fading.inc"
 
         // The screens list registry rows by category (kShimSettingsCategories).
         constexpr size_t kShimSettingsRegistryCount =
@@ -2838,7 +2839,8 @@ namespace BZROpenShim
                    setting.applyGroup == ShimSettingApplyGroup::TroubleshootingBundle ||
                    setting.applyGroup == ShimSettingApplyGroup::RunBenchmark ||
                    setting.applyGroup == ShimSettingApplyGroup::QualityPresetState ||
-                   setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply;
+                   setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply ||
+                   setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset;
         }
 
         // Which action row, if any, is one click away from firing. Registry
@@ -2862,6 +2864,7 @@ namespace BZROpenShim
 
         // Where the quality-preset rows stand in openshim.ini right now.
         static ShimQualityPresetState ReadShimQualityPresetStateNow();
+        static size_t ReadShimHudFadingState(ShimHudFadingMeterState (&meters)[kShimHudFadingMeterCount]);
 
         // The UI shows the ini baseline: the value the key currently resolves to
         // in openshim.ini (or the setting's default when absent/unrecognized).
@@ -2876,6 +2879,11 @@ namespace BZROpenShim
                 // The Video row shows the preset the owned rows match (or Custom).
                 if (setting.applyGroup == ShimSettingApplyGroup::QualityPresetState)
                     return DetectShimQualityPreset(ReadShimQualityPresetStateNow());
+                if (setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset)
+                {
+                    ShimHudFadingMeterState meters[kShimHudFadingMeterCount] = {};
+                    return ReadShimHudFadingState(meters);
+                }
                 const size_t index =
                     static_cast<size_t>(&setting - &g_ShimSettingsRegistry[0]);
                 if (g_ShimSettingsArmedActionIndex == index)
@@ -3003,6 +3011,64 @@ namespace BZROpenShim
         {
             return ReadShimQualityPresetState(
                 [](const ShimSettingDescriptor& setting) { return GetShimSettingCurrentIndex(setting); });
+        }
+
+        static const ShimSettingDescriptor* FindShimSettingByKey(const char* key)
+        {
+            for (const ShimSettingDescriptor& setting : g_ShimSettingsRegistry)
+                if (setting.key && std::strcmp(setting.key, key) == 0)
+                    return &setting;
+            return nullptr;
+        }
+
+        static size_t ReadShimHudFadingState(ShimHudFadingMeterState (&meters)[kShimHudFadingMeterCount])
+        {
+            for (size_t i = 0; i < kShimHudFadingMeterCount; ++i)
+            {
+                const ShimSettingDescriptor* fade = FindShimSettingByKey(kShimHudFadingMeters[i].fadeKey);
+                const ShimSettingDescriptor* idle = FindShimSettingByKey(kShimHudFadingMeters[i].idleKey);
+                if (!fade || !idle) // the host test rules this out
+                    return kShimHudFadingCustom;
+                meters[i].fades = std::strcmp(fade->values[GetShimSettingCurrentIndex(*fade)], "1") == 0;
+                meters[i].idle = GetShimSettingCurrentIndex(*idle);
+                meters[i].idleDefault = idle->defaultIndex;
+            }
+            return DetectShimHudFading(meters);
+        }
+
+        // Writes every meter's Fade key, and its Idle key when fading is on, in
+        // one save. Off leaves the idle opacities alone.
+        static bool WriteShimHudFading(size_t state, std::string& outError)
+        {
+            outError.clear();
+            const auto path = GetUserConfigPath();
+            InputBindingDocument document;
+            document.loaded = true;
+            if (path.empty())
+            {
+                outError = "config directory unavailable";
+                return false;
+            }
+            document.lines = ReadTextFileLines(path);
+            if (TextFileReadLooksFailed(path, document.lines))
+            {
+                outError = "openshim.ini could not be read";
+                return false;
+            }
+            const size_t idle = state == kShimHudFadingHidden ? kShimFadeIdleHidden : kShimFadeIdleSubtle;
+            for (const ShimHudFadingMeter& meter : kShimHudFadingMeters)
+            {
+                UpdateIniDocumentValueLossless(document.lines, "Display", meter.fadeKey, nullptr, 0,
+                                               state == kShimHudFadingOff ? "0" : "1");
+                if (state != kShimHudFadingOff)
+                    UpdateIniDocumentValueLossless(document.lines, "Display", meter.idleKey, nullptr, 0,
+                                                   kShimFadeOpacities[idle]);
+            }
+            if (!WriteInputBindingDocumentAtomic(path, document, outError))
+                return false;
+            Log(L"[SETTINGSUI] HUD Fading wrote %hs to %zu meters\n", kShimHudFadingValues[state],
+                kShimHudFadingMeterCount);
+            return true;
         }
 
 
@@ -3186,25 +3252,11 @@ namespace BZROpenShim
 
         constexpr size_t kShimPseudoRowUpdateCheck = kShimSettingsRegistryCount + 0;
         constexpr size_t kShimPseudoRowKeyBindings = kShimSettingsRegistryCount + 1;
-        constexpr size_t kShimPseudoRowReticle = kShimSettingsRegistryCount + 2;
-        constexpr size_t kShimPseudoRowPalette = kShimSettingsRegistryCount + 3;
-        constexpr size_t kShimPseudoRowDamage = kShimSettingsRegistryCount + 4;
-        constexpr size_t kShimPseudoRowFading = kShimSettingsRegistryCount + 5;
-        constexpr size_t kShimPseudoRowMeters = kShimSettingsRegistryCount + 6;
-        constexpr size_t kShimPseudoRowRadar = kShimSettingsRegistryCount + 7;
-        constexpr size_t kShimPseudoRowMenuTheme = kShimSettingsRegistryCount + 8;
-        constexpr size_t kShimPseudoRowEffects = kShimSettingsRegistryCount + 9;
-        constexpr size_t kShimPseudoRowBans = kShimSettingsRegistryCount + 10;
-        constexpr size_t kShimPseudoRowRtsCommands = kShimSettingsRegistryCount + 11;
-        constexpr size_t kShimPseudoRowRtsOverlays = kShimSettingsRegistryCount + 12;
-        constexpr size_t kShimPseudoRowExperimental = kShimSettingsRegistryCount + 13;
-        constexpr size_t kShimPseudoRowPerformance = kShimSettingsRegistryCount + 14;
-        constexpr size_t kShimPseudoRowAiBehavior = kShimSettingsRegistryCount + 15;
-        constexpr size_t kShimPseudoRowScreenFx = kShimSettingsRegistryCount + 16;
-        constexpr size_t kShimPseudoRowDebrisGibs = kShimSettingsRegistryCount + 17;
-        constexpr size_t kShimPseudoRowRanges = kShimSettingsRegistryCount + 18;
-        constexpr size_t kShimPseudoRowLobby = kShimSettingsRegistryCount + 19;
-        constexpr size_t kShimPseudoRowController = kShimSettingsRegistryCount + 20;
+        constexpr size_t kShimPseudoRowMenuTheme = kShimSettingsRegistryCount + 2;
+        constexpr size_t kShimPseudoRowBans = kShimSettingsRegistryCount + 3;
+        constexpr size_t kShimPseudoRowNextPage = kShimSettingsRegistryCount + 4;
+        // Then one row per kShimLinkRows entry.
+        constexpr size_t kShimPseudoRowFirstLink = kShimSettingsRegistryCount + 5;
         constexpr size_t kShimNoRow = static_cast<size_t>(-1);
         // Stock cUI_OptionsInput (key bindings), as the stock Input button uses.
         constexpr uint32_t kStockOptionsInputScreenId = 0x15;
@@ -3212,65 +3264,30 @@ namespace BZROpenShim
         constexpr size_t kShimCategoryRowsPerColumn = 8;
         constexpr size_t kShimCategoryMaxRows = 2 * kShimCategoryRowsPerColumn;
 
-        constexpr size_t kShimSettingsCategoryCount =
-            sizeof(kShimSettingsCategories) / sizeof(kShimSettingsCategories[0]);
-        // The nine hub categories come first; every subpage after them is reached from a link row.
-        constexpr size_t kShimSubpageCount = 18;
-        constexpr size_t kShimHubCategoryCount = kShimSettingsCategoryCount - kShimSubpageCount;
-        constexpr size_t kShimReticleCategory = kShimHubCategoryCount + 0;
-        constexpr size_t kShimPaletteCategory = kShimHubCategoryCount + 1;
-        constexpr size_t kShimDamageCategory = kShimHubCategoryCount + 2;
-        constexpr size_t kShimFadingCategory = kShimHubCategoryCount + 3;
-        constexpr size_t kShimMetersCategory = kShimHubCategoryCount + 4;
-        constexpr size_t kShimRadarCategory = kShimHubCategoryCount + 5;
-        constexpr size_t kShimEffectsCategory = kShimHubCategoryCount + 6;
-        constexpr size_t kShimRtsCommandsCategory = kShimHubCategoryCount + 7;
-        constexpr size_t kShimRtsOverlaysCategory = kShimHubCategoryCount + 8;
-        constexpr size_t kShimExperimentalCategory = kShimHubCategoryCount + 9;
-        constexpr size_t kShimPerformanceCategory = kShimHubCategoryCount + 10;
-        constexpr size_t kShimAiBehaviorCategory = kShimHubCategoryCount + 11;
-        constexpr size_t kShimScreenFxCategory = kShimHubCategoryCount + 12;
-        constexpr size_t kShimDebrisGibsCategory = kShimHubCategoryCount + 13;
-        constexpr size_t kShimRangesCategory = kShimHubCategoryCount + 14;
-        constexpr size_t kShimLobbyCategory = kShimHubCategoryCount + 15;
-        constexpr size_t kShimControllerCategory = kShimHubCategoryCount + 16;
-        constexpr size_t kShimQualityCategory = kShimHubCategoryCount + 17;
+        constexpr size_t kShimHubCategoryCount = ShimCategoryIndex("System") + 1;
+        constexpr size_t kShimVideoCategory = ShimCategoryIndex("Video");
+        constexpr size_t kShimGameplayCategory = ShimCategoryIndex("Gameplay");
+        constexpr size_t kShimReticleCategory = ShimCategoryIndex("Reticle");
+        constexpr size_t kShimDamageCategory = ShimCategoryIndex("Damage");
+        constexpr size_t kShimQualityCategory = ShimCategoryIndex("Quality");
+        constexpr size_t kShimChangedCategory = ShimCategoryIndex("Changed");
         static_assert(kShimHubCategoryCount == 9, "the hub is a 3x3 grid of nine tiles");
         // Category screen ids are kOptionsCategoryScreenIdBase + index, and src/engine/shell_screens.cpp
         // only treats kOptionsCategoryScreenIdCount consecutive ids as category screens.
         static_assert(kShimSettingsCategoryCount <= Shell::kOptionsCategoryScreenIdCount,
                       "shell_screens.cpp recognises only kOptionsCategoryScreenIdCount category screen ids");
-        static_assert(sizeof(kShimCategoryGameplay) / sizeof(kShimCategoryGameplay[0]) <= kShimCategoryMaxRows,
-                      "a category screen shows at most 16 rows");
-        static_assert(sizeof(kShimCategoryHud) / sizeof(kShimCategoryHud[0]) <= kShimCategoryMaxRows,
-                      "HUD controls must fit the category screen");
-        // Slot 12 is the right column's fifth row (y 458-500), above the preview clip at y 510.
-        static_assert(sizeof(kShimCategoryReticle) / sizeof(kShimCategoryReticle[0]) <= 13,
-                      "reticle controls must leave room for the live preview");
-        static_assert(std::size(kShimCategoryPalette) <= kShimCategoryMaxRows,
-                      "HUD colors must fit without overflowing category slots");
+        // The row loop stops at kShimCategoryMaxRows, so an overfull page would drop its last rows silently.
+        constexpr bool ShimCategoriesFitTheirPages()
+        {
+            for (const ShimSettingsCategory& category : kShimSettingsCategories)
+                if (category.rowCount > kShimCategoryMaxRows)
+                    return false;
+            return true;
+        }
+        static_assert(ShimCategoriesFitTheirPages(), "a category page has 2 columns of 8 slots");
+        // The live preview uses the right column below its fifth row.
+        static_assert(std::size(kShimCategoryReticle) <= 13, "reticle controls leave room for the preview");
         static_assert(std::size(kShimCategoryDamage) <= 8, "damage controls leave room for the preview");
-        static_assert(std::size(kShimCategoryFading) <= kShimCategoryMaxRows, "fading controls must fit the page");
-        static_assert(std::size(kShimCategoryMeters) <= kShimCategoryMaxRows, "meter controls must fit the page");
-        static_assert(std::size(kShimCategoryRadar) <= kShimCategoryMaxRows, "radar controls must fit the page");
-        static_assert(std::size(kShimCategoryEffects) <= kShimCategoryMaxRows, "effects controls must fit the page");
-        // The row loop stops at kShimCategoryMaxRows, so an overfull page drops its last rows silently.
-        static_assert(std::size(kShimCategoryScreenFx) <= kShimCategoryMaxRows, "screen fx rows must fit the page");
-        static_assert(std::size(kShimCategoryDebrisGibs) <= kShimCategoryMaxRows, "debris & gibs rows must fit the page");
-        static_assert(std::size(kShimCategoryRanges) <= kShimCategoryMaxRows, "ranges rows must fit the page");
-        static_assert(std::size(kShimCategoryLobby) <= kShimCategoryMaxRows, "lobby rows must fit the page");
-        static_assert(std::size(kShimCategoryVideo) <= kShimCategoryMaxRows, "video controls must fit the page");
-        static_assert(std::size(kShimCategoryLighting) <= kShimCategoryMaxRows, "lighting controls must fit the page");
-        static_assert(std::size(kShimCategoryAudio) <= kShimCategoryMaxRows, "audio controls must fit the page");
-        static_assert(std::size(kShimCategoryControls) <= kShimCategoryMaxRows, "control rows must fit the page");
-        static_assert(std::size(kShimCategoryFixes) <= kShimCategoryMaxRows, "fix rows must fit the page");
-        static_assert(std::size(kShimCategoryNetwork) <= kShimCategoryMaxRows, "network rows must fit the page");
-        static_assert(std::size(kShimCategorySystem) <= kShimCategoryMaxRows, "system rows must fit the page");
-        static_assert(std::size(kShimCategoryRtsCommands) <= kShimCategoryMaxRows, "RTS command rows must fit the page");
-        static_assert(std::size(kShimCategoryRtsOverlays) <= kShimCategoryMaxRows, "RTS overlay rows must fit the page");
-        static_assert(std::size(kShimCategoryExperimental) <= kShimCategoryMaxRows, "experimental rows must fit the page");
-        static_assert(std::size(kShimCategoryPerformance) <= kShimCategoryMaxRows, "performance rows must fit the page");
-        static_assert(std::size(kShimCategoryAiBehavior) <= kShimCategoryMaxRows, "AI behavior rows must fit the page");
         static_assert(std::size(kShimCategoryQuality) == kShimQualityPresetCount, "one row per quality preset");
 
         // Hub geometry (HUB_LAYOUT).
@@ -3346,50 +3363,29 @@ namespace BZROpenShim
                 return kShimPseudoRowUpdateCheck;
             if (std::strcmp(label, kShimRowKeyBindings) == 0)
                 return kShimPseudoRowKeyBindings;
-            if (std::strcmp(label, kShimRowReticle) == 0)
-                return kShimPseudoRowReticle;
-            if (std::strcmp(label, kShimRowPalette) == 0)
-                return kShimPseudoRowPalette;
-            if (std::strcmp(label, kShimRowDamage) == 0)
-                return kShimPseudoRowDamage;
-            if (std::strcmp(label, kShimRowFading) == 0)
-                return kShimPseudoRowFading;
-            if (std::strcmp(label, kShimRowMeters) == 0)
-                return kShimPseudoRowMeters;
             if (std::strcmp(label, kShimRowMenuTheme) == 0)
                 return kShimPseudoRowMenuTheme;
-            if (std::strcmp(label, kShimRowRadar) == 0)
-                return kShimPseudoRowRadar;
-            if (std::strcmp(label, kShimRowEffects) == 0)
-                return kShimPseudoRowEffects;
             if (std::strcmp(label, kShimRowBans) == 0)
                 return kShimPseudoRowBans;
-            if (std::strcmp(label, kShimRowRtsCommands) == 0)
-                return kShimPseudoRowRtsCommands;
-            if (std::strcmp(label, kShimRowRtsOverlays) == 0)
-                return kShimPseudoRowRtsOverlays;
-            if (std::strcmp(label, kShimRowExperimental) == 0)
-                return kShimPseudoRowExperimental;
-            if (std::strcmp(label, kShimRowPerformance) == 0)
-                return kShimPseudoRowPerformance;
-            if (std::strcmp(label, kShimRowAiBehavior) == 0)
-                return kShimPseudoRowAiBehavior;
-            if (std::strcmp(label, kShimRowScreenFx) == 0)
-                return kShimPseudoRowScreenFx;
-            if (std::strcmp(label, kShimRowDebrisGibs) == 0)
-                return kShimPseudoRowDebrisGibs;
-            if (std::strcmp(label, kShimRowRanges) == 0)
-                return kShimPseudoRowRanges;
-            if (std::strcmp(label, kShimRowLobby) == 0)
-                return kShimPseudoRowLobby;
-            if (std::strcmp(label, kShimRowController) == 0)
-                return kShimPseudoRowController;
+            if (std::strcmp(label, kShimRowNextPage) == 0)
+                return kShimPseudoRowNextPage;
+            for (size_t link = 0; link < kShimLinkRowCount; ++link)
+                if (std::strcmp(label, kShimLinkRows[link].label) == 0)
+                    return kShimPseudoRowFirstLink + link;
             for (size_t index = 0; index < kShimSettingsRegistryCount; ++index)
             {
                 if (std::strcmp(g_ShimSettingsRegistry[index].label, label) == 0)
                     return index;
             }
             return kShimNoRow;
+        }
+
+        // The link a row opens, or null for any other row.
+        static const ShimLinkRow* ShimRowLink(size_t row)
+        {
+            if (row < kShimPseudoRowFirstLink || row >= kShimPseudoRowFirstLink + kShimLinkRowCount)
+                return nullptr;
+            return &kShimLinkRows[row - kShimPseudoRowFirstLink];
         }
 
         // Logged once: a registry row no category lists cannot be reached from
@@ -3426,7 +3422,8 @@ namespace BZROpenShim
         {
             if (setting.applyGroup == ShimSettingApplyGroup::HudFeedback)
                 return HudFeedback::UnavailableReason();
-            if (setting.applyGroup == ShimSettingApplyGroup::ContextualHud)
+            if (setting.applyGroup == ShimSettingApplyGroup::ContextualHud ||
+                setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset)
                 return ContextualHud::UnavailableReason();
             if (setting.applyGroup == ShimSettingApplyGroup::HudPalette)
                 return HudPalette::UnavailableReason();
@@ -3492,6 +3489,8 @@ namespace BZROpenShim
             std::array<void*, kShimCategoryMaxRows> labels = {};
             TextSize::Level labelLevel = TextSize::Level::Normal; // size the row labels were last set at
             ShimInfoBigLines infoBig;                             // larger-text line sets (Menu Text Size)
+            std::vector<size_t> changed;  // Changed Settings: registry rows, every page
+            size_t changedPage = 0;
             std::array<void*, 192> previewQuads = {};
             void* previewNote = nullptr;
             void* info[kShimCategoryInfoLines + 1] = {};
@@ -3670,6 +3669,80 @@ namespace BZROpenShim
         }
 
         // ---- category screens ---------------------------------------------
+        // A hand-written value the row's choices do not cover: a hex color, or
+        // a UDP port outside the list. The row itself would show its default.
+        static bool ShimSettingHasCustomValue(const ShimSettingDescriptor& setting)
+        {
+            std::string configured;
+            if (!setting.key || !TryGetUserConfigString(setting.section, setting.key, configured) || configured.empty())
+                return false;
+            if (std::strcmp(setting.key, "ScrapHudColor") == 0 || std::strcmp(setting.key, "PilotHudColor") == 0 ||
+                std::strcmp(setting.key, "DamageIndicatorColor") == 0 ||
+                (setting.applyGroup == ShimSettingApplyGroup::HudPalette &&
+                 std::strcmp(setting.key, "HudColorPreset") != 0 &&
+                 std::strcmp(setting.key, "HudColorVision") != 0 &&
+                 std::strcmp(setting.key, "RadarBackgroundOpacity") != 0))
+                return (configured[0] == '#' || configured[0] == '0') && HudColors::Parse(configured);
+            if (std::strcmp(setting.key, "UdpPort") == 0)
+            {
+                char* end = nullptr;
+                const long port = std::strtol(configured.c_str(), &end, 10);
+                if (end == configured.c_str() || *end != '\0' || port <= 0)
+                    return false;
+                for (size_t i = 0; i < setting.valueCount; ++i)
+                    if (std::strcmp(setting.values[i], configured.c_str()) == 0)
+                        return false;
+                return true;
+            }
+            return false;
+        }
+
+        // ---- Changed Settings ----------------------------------------------
+        // A key that is missing from the ini is not a change, whatever the
+        // feature's own default is; a key that is there is compared with what
+        // the shipped ini holds. The list is taken when the page opens, so a
+        // row does not vanish from under the cursor when it is set back.
+        static bool IsShimSettingChanged(const ShimSettingDescriptor& setting)
+        {
+            if (IsShimSettingActionRow(setting) || !setting.key)
+                return false;
+            std::string value;
+            bool found = TryGetUserConfigString(setting.section, setting.key, value);
+            for (size_t alt = 0; !found && alt < setting.altKeyCount; ++alt)
+                found = TryGetUserConfigString(setting.section, setting.altKeys[alt], value);
+            return ShimSettingHasCustomValue(setting) ||
+                   GetShimSettingCurrentIndex(setting) !=
+                       (found ? ShimSettingShippedIndex(setting) : setting.defaultIndex);
+        }
+
+        static size_t ShimChangedPageCount()
+        {
+            const size_t count = g_ShimCategoryUi.changed.size();
+            constexpr size_t perPage = kShimCategoryMaxRows - 1;
+            return count <= kShimCategoryMaxRows ? 1 : (count + perPage - 1) / perPage;
+        }
+
+        // Puts the current page of the changed list into the row slots. With
+        // more than one page every slot is used, the spare ones as kShimNoRow.
+        static void FillShimChangedRows()
+        {
+            ShimCategoryUi& ui = g_ShimCategoryUi;
+            if (ShimChangedPageCount() == 1)
+            {
+                ui.rowCount = ui.changed.size();
+                std::copy(ui.changed.begin(), ui.changed.end(), ui.rows.begin());
+                return;
+            }
+            constexpr size_t perPage = kShimCategoryMaxRows - 1;
+            ui.rowCount = kShimCategoryMaxRows;
+            for (size_t slot = 0; slot < perPage; ++slot)
+            {
+                const size_t index = ui.changedPage * perPage + slot;
+                ui.rows[slot] = index < ui.changed.size() ? ui.changed[index] : kShimNoRow;
+            }
+            ui.rows[perPage] = kShimPseudoRowNextPage;
+        }
+
         static std::string ShimRowValueText(size_t row)
         {
             if (row == kShimPseudoRowUpdateCheck)
@@ -3681,12 +3754,11 @@ namespace BZROpenShim
             }
             if (row == kShimPseudoRowKeyBindings)
                 return ShimText("openshim_ui:value_edit", "Edit");
-            if (row == kShimPseudoRowReticle || row == kShimPseudoRowPalette || row == kShimPseudoRowDamage || row == kShimPseudoRowFading || row == kShimPseudoRowMeters || row == kShimPseudoRowRadar || row == kShimPseudoRowMenuTheme || row == kShimPseudoRowEffects || row == kShimPseudoRowBans ||
-                row == kShimPseudoRowRtsCommands || row == kShimPseudoRowRtsOverlays || row == kShimPseudoRowExperimental ||
-                row == kShimPseudoRowPerformance || row == kShimPseudoRowAiBehavior || row == kShimPseudoRowScreenFx ||
-                row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby ||
-                row == kShimPseudoRowController)
-                return ShimText("openshim_ui:value_open", "Open");
+            if (row == kShimPseudoRowNextPage)
+                return std::to_string(g_ShimCategoryUi.changedPage + 1) + " / " +
+                       std::to_string(ShimChangedPageCount());
+            if (row == kShimNoRow)
+                return "";
             // Every row at or past the end of the registry is a link row. A new
             // link row without a branch above would otherwise index the
             // registry past its end whenever the page repaints its values.
@@ -3705,33 +3777,8 @@ namespace BZROpenShim
                 return ShimText("openshim_ui:value_enhanced_dx11_only", "Enhanced (DX11 only)");
             if (IsShimSettingActionRow(setting) || !setting.key)
                 return text;
-            if (std::strcmp(setting.key, "ScrapHudColor") == 0 || std::strcmp(setting.key, "PilotHudColor") == 0 ||
-                std::strcmp(setting.key, "DamageIndicatorColor") == 0 ||
-                (setting.applyGroup == ShimSettingApplyGroup::HudPalette &&
-                 std::strcmp(setting.key, "HudColorPreset") != 0 &&
-                 std::strcmp(setting.key, "HudColorVision") != 0 &&
-                 std::strcmp(setting.key, "RadarBackgroundOpacity") != 0))
-            {
-                std::string configured;
-                if (TryGetUserConfigString(setting.section, setting.key, configured) && !configured.empty() &&
-                    (configured[0] == '#' || configured[0] == '0') && HudColors::Parse(configured))
-                    text = ShimText("openshim_ui:value_custom", "Custom");
-            }
-            if (std::strcmp(setting.key, "UdpPort") == 0)
-            {
-                // A hand-set port outside the listed choices would otherwise read as "Automatic".
-                std::string configured;
-                if (TryGetUserConfigString(setting.section, setting.key, configured))
-                {
-                    char* end = nullptr;
-                    const long port = std::strtol(configured.c_str(), &end, 10);
-                    bool listed = false;
-                    for (size_t i = 0; i < setting.valueCount; ++i)
-                        listed = listed || std::strcmp(setting.values[i], configured.c_str()) == 0;
-                    if (end != configured.c_str() && *end == '\0' && port > 0 && !listed)
-                        text = ShimText("openshim_ui:value_custom", "Custom");
-                }
-            }
+            if (ShimSettingHasCustomValue(setting))
+                text = ShimText("openshim_ui:value_custom", "Custom");
             if (setting.applyGroup == ShimSettingApplyGroup::RestartRequired)
                 text += " *";
             return text;
@@ -3750,44 +3797,16 @@ namespace BZROpenShim
                 return ShimPseudoRowLabel(kShimRowUpdateCheck);
             if (row == kShimPseudoRowKeyBindings)
                 return ShimPseudoRowLabel(kShimRowKeyBindings);
-            if (row == kShimPseudoRowReticle)
-                return ShimPseudoRowLabel(kShimRowReticle);
-            if (row == kShimPseudoRowPalette)
-                return ShimPseudoRowLabel(kShimRowPalette);
-            if (row == kShimPseudoRowDamage)
-                return ShimPseudoRowLabel(kShimRowDamage);
-            if (row == kShimPseudoRowFading)
-                return ShimPseudoRowLabel(kShimRowFading);
-            if (row == kShimPseudoRowMeters)
-                return ShimPseudoRowLabel(kShimRowMeters);
             if (row == kShimPseudoRowMenuTheme)
                 return ShimPseudoRowLabel(kShimRowMenuTheme);
-            if (row == kShimPseudoRowRadar)
-                return ShimPseudoRowLabel(kShimRowRadar);
-            if (row == kShimPseudoRowEffects)
-                return ShimPseudoRowLabel(kShimRowEffects);
             if (row == kShimPseudoRowBans)
                 return ShimPseudoRowLabel(kShimRowBans);
-            if (row == kShimPseudoRowRtsCommands)
-                return ShimPseudoRowLabel(kShimRowRtsCommands);
-            if (row == kShimPseudoRowRtsOverlays)
-                return ShimPseudoRowLabel(kShimRowRtsOverlays);
-            if (row == kShimPseudoRowExperimental)
-                return ShimPseudoRowLabel(kShimRowExperimental);
-            if (row == kShimPseudoRowPerformance)
-                return ShimPseudoRowLabel(kShimRowPerformance);
-            if (row == kShimPseudoRowAiBehavior)
-                return ShimPseudoRowLabel(kShimRowAiBehavior);
-            if (row == kShimPseudoRowScreenFx)
-                return ShimPseudoRowLabel(kShimRowScreenFx);
-            if (row == kShimPseudoRowDebrisGibs)
-                return ShimPseudoRowLabel(kShimRowDebrisGibs);
-            if (row == kShimPseudoRowRanges)
-                return ShimPseudoRowLabel(kShimRowRanges);
-            if (row == kShimPseudoRowLobby)
-                return ShimPseudoRowLabel(kShimRowLobby);
-            if (row == kShimPseudoRowController)
-                return ShimPseudoRowLabel(kShimRowController);
+            if (row == kShimPseudoRowNextPage)
+                return ShimPseudoRowLabel(kShimRowNextPage);
+            if (const ShimLinkRow* link = ShimRowLink(row))
+                return ShimPseudoRowLabel(link->label);
+            if (row >= kShimSettingsRegistryCount)
+                return "";
             return ShimSettingLabel(g_ShimSettingsRegistry[row]);
         }
 
@@ -3797,44 +3816,17 @@ namespace BZROpenShim
                 return ShimText("openshim_ui:row:OpenShimUpdates:desc", "Check the Steam Workshop for a newer OpenShim and stage it for the next launch.");
             if (row == kShimPseudoRowKeyBindings)
                 return ShimText("openshim_ui:row:KeyBindings:desc", "Open the key-binding editor for keyboard commands and game keys.");
-            if (row == kShimPseudoRowReticle)
-                return ShimText("openshim_ui:row:ReticleHits:desc", "Open reticle styling, hit-marker controls and a live appearance preview.");
-            if (row == kShimPseudoRowPalette)
-                return ShimText("openshim_ui:row:HUDColors:desc", "Customize radar lines, normal contacts, cockpit health/ammo and unit-bar colors.");
-            if (row == kShimPseudoRowDamage)
-                return ShimText("openshim_ui:row:DamageIndicators:desc", "Customize incoming-damage arcs and preview front, right and rear directions.");
-            if (row == kShimPseudoRowFading)
-                return ShimText("openshim_ui:row:HUDFading:desc", "Fade weapons, resource meters and the command interface independently when idle; relevant activity reveals them.");
-            if (row == kShimPseudoRowMeters)
-                return ShimText("openshim_ui:row:MeterFading:desc", "Fade cockpit hull and ammo independently, including labels and shot-cost markers. Critical warnings stay visible.");
             if (row == kShimPseudoRowMenuTheme)
                 return ShimText("openshim_ui:row:MenuColors:desc", "Live RGB sliders for the main menu image artwork. Apply saves; Stock restores original colors.");
-            if (row == kShimPseudoRowRadar)
-                return ShimText("openshim_ui:row:RadarFading:desc", "Fade the complete cockpit radar while idle; native-visible alerts and activity reveal it. Optionally keep the compass visible.");
-            if (row == kShimPseudoRowEffects)
-                return ShimText("openshim_ui:row:VisualEffects:desc", "Jet flames, emissive pulse, star twinkle, death chunks, muzzle flashes and recoil, shell casings and skinned gibs.");
             if (row == kShimPseudoRowBans)
                 return ShimText("openshim_ui:row:BannedPlayers:desc", "Lists the players you have banned as host; Unban removes one immediately.");
-            if (row == kShimPseudoRowRtsCommands)
-                return ShimText("openshim_ui:row:RTSCommands:desc", "Target your own units and buildings, mixed-selection command menus, area select, Hold and Build at Nav.");
-            if (row == kShimPseudoRowRtsOverlays)
-                return ShimText("openshim_ui:row:RTSOverlays:desc", "Build ghosts, power range, waypoint lines, producer badges, alerts, attack marks and range rings.");
-            if (row == kShimPseudoRowExperimental)
-                return ShimText("openshim_ui:row:Experimental:desc", "Features still being tested, plus crash dumps and the bug report zip.");
-            if (row == kShimPseudoRowPerformance)
-                return ShimText("openshim_ui:row:Performance:desc", "CPU and scheduling tunables for busy scenes. Rendering and timing only.");
-            if (row == kShimPseudoRowAiBehavior)
-                return ShimText("openshim_ui:row:AIBehavior:desc", "Single-player scavenger, turret, tank and artillery AI behaviour.");
-            if (row == kShimPseudoRowScreenFx)
-                return ShimText("openshim_ui:row:ScreenFX:desc", "Screen-space ambient occlusion and the cinematic look. DX11 Enhanced only; changes apply live.");
-            if (row == kShimPseudoRowDebrisGibs)
-                return ShimText("openshim_ui:row:DebrisGibs:desc", "Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.");
-            if (row == kShimPseudoRowRanges)
-                return ShimText("openshim_ui:row:Ranges:desc", "Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.");
-            if (row == kShimPseudoRowLobby)
-                return ShimText("openshim_ui:row:Lobby:desc", "Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.");
-            if (row == kShimPseudoRowController)
-                return ShimText("openshim_ui:row:Controller:desc", "Gamepad in-mission driving/fighting and menu-cursor speed, deadzone and D-pad focus tuning.");
+            if (row == kShimPseudoRowNextPage)
+                return ShimText("openshim_ui:row:NextPage:desc", "Show the next changed settings. After the last page it starts over.");
+            if (const ShimLinkRow* link = ShimRowLink(row))
+                return ShimCategoryText(kShimSettingsCategories[link->category], "blurb",
+                                        kShimSettingsCategories[link->category].blurb);
+            if (row >= kShimSettingsRegistryCount)
+                return "";
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (const char* reason = ShimSettingUnavailableReason(setting))
                 return reason;
@@ -3850,10 +3842,10 @@ namespace BZROpenShim
             if (!ui.screen)
                 return;
             const float width = ShimInfoLine(kShimCategoryInfo, 0).w;
-            SetShimCategoryInfoText(ui.status.empty()
-                                ? ShimText("openshim_ui:category_hint", "Click a value to change it. Point at a setting to read what it does.")
-                                : ui.status.c_str(),
-                                    width);
+            const char* const hint = ui.category == kShimChangedCategory && ui.changed.empty()
+                ? ShimText("openshim_ui:nothing_changed", "Nothing here: every setting is as OpenShim ships it.")
+                : ShimText("openshim_ui:category_hint", "Click a value to change it. Point at a setting to read what it does.");
+            SetShimCategoryInfoText(ui.status.empty() ? hint : ui.status.c_str(), width);
             bool anyRestart = false;
             for (size_t slot = 0; slot < ui.rowCount; ++slot)
             {
@@ -3913,6 +3905,17 @@ namespace BZROpenShim
                         : ShimText("openshim_ui:preview_sample_note", "Sample hit is shown even when off."), 420.0f);
         }
 
+        static void SetShimCategoryLabels()
+        {
+            ShimCategoryUi& ui = g_ShimCategoryUi;
+            for (size_t slot = 0; slot < ui.rowCount; ++slot)
+            {
+                SetShimMenuLabelText(ui.labels[slot], ShimRowLabel(ui.rows[slot]), ShimRowLabelRect(slot).w - 34.0f);
+                if (ui.category == kShimChangedCategory && ui.values[slot] && g_BzrFn_UiSetActive)
+                    g_BzrFn_UiSetActive(ui.values[slot], ui.rows[slot] != kShimNoRow ? 1 : 0);
+            }
+        }
+
         static void RefreshShimCategoryValues()
         {
             ShimCategoryUi& ui = g_ShimCategoryUi;
@@ -3922,9 +3925,7 @@ namespace BZROpenShim
             if (ui.labelLevel != g_ShimMenuTextLevel)
             {
                 ui.labelLevel = g_ShimMenuTextLevel;
-                for (size_t slot = 0; slot < ui.rowCount; ++slot)
-                    SetShimMenuLabelText(ui.labels[slot], ShimRowLabel(ui.rows[slot]),
-                                         ShimRowLabelRect(slot).w - 34.0f);
+                SetShimCategoryLabels();
             }
             const float valueScale = TextSize::ButtonScale(kInputBindingUiButtonTextScale, g_ShimMenuTextLevel);
             for (size_t slot = 0; slot < ui.rowCount; ++slot)
@@ -3947,7 +3948,14 @@ namespace BZROpenShim
                     if (!Shell::Contains(ShimValueRect(slot), x, y))
                         continue;
                     const size_t row = ui.rows[slot];
+                    if (row == kShimNoRow)
+                        break;
                     std::string text = ShimRowDescription(row) ? ShimRowDescription(row) : "";
+                    if (ui.category == kShimChangedCategory && row < kShimSettingsRegistryCount)
+                    {
+                        const ShimSettingDescriptor& changed = g_ShimSettingsRegistry[row];
+                        text += ShimFormat("openshim_ui:ships_as", "  Ships as %s.", ShimSettingValueLabel(changed, ShimSettingShippedIndex(changed)));
+                    }
                     if (row < kShimSettingsRegistryCount && !IsShimSettingActionRow(g_ShimSettingsRegistry[row]) &&
                         !ShimSettingUnavailableReason(g_ShimSettingsRegistry[row]))
                     {
@@ -4225,106 +4233,22 @@ namespace BZROpenShim
                 Shell::RequestScreen(ui.screen, Shell::kBansScreenId);
                 return;
             }
-            if (row == kShimPseudoRowRtsOverlays)
+            if (row == kShimNoRow)
+                return;
+            if (row == kShimPseudoRowNextPage)
             {
+                ui.changedPage = (ui.changedPage + 1) % ShimChangedPageCount();
+                ui.status.clear();
                 DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimRtsOverlaysCategory));
+                FillShimChangedRows();
+                SetShimCategoryLabels();
+                RefreshShimCategoryValues();
                 return;
             }
-            if (row == kShimPseudoRowExperimental)
+            if (const ShimLinkRow* link = ShimRowLink(row))
             {
                 DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimExperimentalCategory));
-                return;
-            }
-            if (row == kShimPseudoRowPerformance)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimPerformanceCategory));
-                return;
-            }
-            if (row == kShimPseudoRowAiBehavior)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimAiBehaviorCategory));
-                return;
-            }
-            if (row == kShimPseudoRowScreenFx)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimScreenFxCategory));
-                return;
-            }
-            if (row == kShimPseudoRowDebrisGibs)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimDebrisGibsCategory));
-                return;
-            }
-            if (row == kShimPseudoRowRanges)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimRangesCategory));
-                return;
-            }
-            if (row == kShimPseudoRowLobby)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimLobbyCategory));
-                return;
-            }
-            if (row == kShimPseudoRowController)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimControllerCategory));
-                return;
-            }
-            if (row == kShimPseudoRowRtsCommands)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimRtsCommandsCategory));
-                return;
-            }
-            if (row == kShimPseudoRowEffects)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimEffectsCategory));
-                return;
-            }
-            if (row == kShimPseudoRowRadar)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimRadarCategory));
-                return;
-            }
-            if (row == kShimPseudoRowMeters)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimMetersCategory));
-                return;
-            }
-            if (row == kShimPseudoRowFading)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimFadingCategory));
-                return;
-            }
-            if (row == kShimPseudoRowDamage)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimDamageCategory));
-                return;
-            }
-            if (row == kShimPseudoRowPalette)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimPaletteCategory));
-                return;
-            }
-            if (row == kShimPseudoRowReticle)
-            {
-                DisarmShimSettingsAction();
-                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimReticleCategory));
+                Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(link->category));
                 return;
             }
             if (row == kShimPseudoRowKeyBindings)
@@ -4336,7 +4260,7 @@ namespace BZROpenShim
             if (row < kShimSettingsRegistryCount &&
                 g_ShimSettingsRegistry[row].applyGroup == ShimSettingApplyGroup::QualityPresetState)
             {
-                // The Video row only reports the state; the presets are on their own page.
+                // This row only reports the state; the presets are on their own page.
                 DisarmShimSettingsAction();
                 Shell::RequestScreen(ui.screen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimQualityCategory));
                 return;
@@ -4408,13 +4332,25 @@ namespace BZROpenShim
 
             const Shell::ButtonSkin skin = ShimSlotSkin("osh_value_hv.png", "osh_value_ck.png");
             char name[64] = {};
-            for (size_t r = 0; r < def.rowCount && ui.rowCount < kShimCategoryMaxRows; ++r)
+            if (category == kShimChangedCategory)
             {
-                const size_t row = FindShimSettingByLabel(def.rows[r]);
-                if (row == kShimNoRow)
-                    continue;
-                const size_t slot = ui.rowCount++;
-                ui.rows[slot] = row;
+                for (size_t index = 0; index < kShimSettingsRegistryCount; ++index)
+                    if (IsShimSettingChanged(g_ShimSettingsRegistry[index]))
+                        ui.changed.push_back(index);
+                FillShimChangedRows();
+            }
+            else
+            {
+                for (size_t r = 0; r < def.rowCount && ui.rowCount < kShimCategoryMaxRows; ++r)
+                {
+                    const size_t row = FindShimSettingByLabel(def.rows[r]);
+                    if (row != kShimNoRow)
+                        ui.rows[ui.rowCount++] = row;
+                }
+            }
+            for (size_t slot = 0; slot < ui.rowCount; ++slot)
+            {
+                const size_t row = ui.rows[slot];
                 _snprintf_s(name, _TRUNCATE, "OpenShimCategory_Label%zu", slot);
                 void* label = Shell::AddLabel(panel, panel, name, ShimRowLabelRect(slot), "");
                 // The text measure runs a little narrow for this font size, so
@@ -4493,6 +4429,162 @@ namespace BZROpenShim
                 MenuNarration::Silence();
         }
 
+        // ---- rows on the stock Audio, Graphics and Play screens -----------
+        // Players look there first. Audio gets three rows of its own under the
+        // stock sliders (y 240/340/440); Graphics and Play have no free row,
+        // so they get one button to the matching OpenShim page. The stock
+        // screens keep every widget they were built with.
+        constexpr uint32_t kStockPlayScreenId = 0x04;
+        constexpr uint32_t kStockGraphicsScreenId = 0x05;
+        constexpr uint32_t kStockAudioScreenId = 0x06;
+        // The stock value buttons' art (optnoff / optnon / optnclick).
+        constexpr Shell::ButtonSkin kStockValueSkin = { "optnoff.png", "optnon.png", "optnclick.png" };
+        static const char* const kStockAudioRows[] = { "Master Volume", "Subtitles", "Mono Audio" };
+
+        struct StockAudioUi
+        {
+            std::array<size_t, std::size(kStockAudioRows)> rows = {};
+            std::array<void*, std::size(kStockAudioRows)> values = {};
+        };
+        static StockAudioUi g_StockAudioUi;
+        // Each is read only from a click on a button of that screen, so the
+        // screen is alive.
+        static void* g_StockGraphicsScreen = nullptr;
+        static void* g_StockPlayScreen = nullptr;
+
+        static void* ResolveOptionsParentMiddleOverlay(void* parentScreen);
+
+        static void RefreshStockAudioRow(size_t i)
+        {
+            SetInputBindingUiButtonTextFitted(g_StockAudioUi.values[i], ShimRowValueText(g_StockAudioUi.rows[i]).c_str(),
+                                              140.0f, kInputBindingUiButtonTextScale);
+        }
+
+        template <size_t I>
+        static void __cdecl OnStockAudioRowClicked()
+        {
+            CycleShimSetting(g_StockAudioUi.rows[I]);
+            g_ShimCategoryUi.status.clear(); // no OpenShim page is open to show it
+            RefreshStockAudioRow(I);
+        }
+
+        static void OnStockAudioBuilt(void* screen)
+        {
+            static void(__cdecl* const clicks[])() = {
+                &OnStockAudioRowClicked<0>, &OnStockAudioRowClicked<1>, &OnStockAudioRowClicked<2> };
+            static_assert(std::size(clicks) == std::size(kStockAudioRows), "one click callback per row");
+            void* const overlay = ResolveOptionsParentMiddleOverlay(screen);
+            if (!overlay)
+                return;
+            g_StockAudioUi = {};
+            for (size_t i = 0; i < std::size(kStockAudioRows); ++i)
+            {
+                const size_t row = FindShimSettingByLabel(kStockAudioRows[i]);
+                if (row >= kShimSettingsRegistryCount)
+                    continue;
+                const float y = 545.0f + 75.0f * static_cast<float>(i);
+                g_StockAudioUi.rows[i] = row;
+                char name[64] = {};
+                _snprintf_s(name, _TRUNCATE, "OpenShimAudio_Label%zu", i);
+                Shell::AddLabel(overlay, overlay, name, { 429.0f, y, 235.0f, 39.0f }, ShimRowLabel(row));
+                _snprintf_s(name, _TRUNCATE, "OpenShimAudio_Value%zu", i);
+                g_StockAudioUi.values[i] = Shell::AddButton(overlay, overlay, name, { 674.0f, y, 160.0f, 39.0f }, "",
+                                                            kStockValueSkin, 1.0f, 0.0f, clicks[i]);
+                RefreshStockAudioRow(i);
+            }
+        }
+
+        static void __cdecl OnStockGraphicsMoreClicked()
+        {
+            Shell::RequestScreen(g_StockGraphicsScreen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimVideoCategory));
+        }
+
+        static void __cdecl OnStockPlayMoreClicked()
+        {
+            Shell::RequestScreen(g_StockPlayScreen, Shell::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(kShimGameplayCategory));
+        }
+
+        static void AddStockMoreButton(void* overlay, const char* name, const char* caption, void(__cdecl* onClick)())
+        {
+            Shell::AddButton(overlay, overlay, name, { 505.0f, 896.0f, 430.0f, 46.0f }, caption, kStockValueSkin,
+                             ShimMenuButtonTextScale(caption, 1.0f, 400.0f), 0.0f, onClick);
+        }
+
+        // Hides the stock FSAA value through its own SetActive slot, as the
+        // stock constructor hides the shader row. False leaves it as built.
+        static bool HideStockFsaaValue(void* overlay, Shell::Rect& rect)
+        {
+            __try
+            {
+                auto* const bytes = reinterpret_cast<uint8_t*>(overlay);
+                void** const begin = *reinterpret_cast<void***>(bytes + kUiViewChildBeginOffset);
+                void** const end = *reinterpret_cast<void***>(bytes + kUiViewChildEndOffset);
+                if (!begin || !end || begin > end || (end - begin) >= 256)
+                    return false;
+                for (void** slot = begin; slot != end; ++slot)
+                {
+                    auto* const child = reinterpret_cast<uint8_t*>(*slot);
+                    if (!child || std::strncmp(reinterpret_cast<const char*>(child + kUiViewNameOffset), "fsaaChecklist",
+                                               sizeof("fsaaChecklist")) != 0)
+                        continue;
+                    const uintptr_t vtable = *reinterpret_cast<uintptr_t*>(child);
+                    if (!Hooks::VtableTypeNameMatches(vtable, ".?AVcUI_Checklist@@"))
+                        return false;
+                    const auto* const design = reinterpret_cast<const float*>(child + 0xEC); // cUI_View design rect
+                    rect = { design[0], design[1], design[2], design[3] };
+                    using FnSetActive = void(__thiscall*)(void* view, int active);
+                    reinterpret_cast<FnSetActive>(*reinterpret_cast<uintptr_t*>(vtable + 0x24))(child, 0);
+                    return true;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            return false;
+        }
+
+        // OpenShim's Anti-Aliasing writes Ogre.cfg's FSAA at every start unless
+        // it is on Auto, so the stock FSAA row would be a dead control. A button
+        // showing OpenShim's value takes its place and opens the Video page.
+        static void ReplaceStockFsaaRow(void* overlay)
+        {
+            const size_t row = FindShimSettingByLabel("Anti-Aliasing");
+            if (row >= kShimSettingsRegistryCount)
+                return;
+            const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
+            if (GetShimSettingCurrentIndex(setting) == setting.defaultIndex) // Auto
+                return;
+            Shell::Rect rect = {};
+            if (!HideStockFsaaValue(overlay, rect))
+            {
+                Log(L"[SETTINGSUI] stock FSAA row not recognised; left as built\n");
+                return;
+            }
+            void* const button = Shell::AddButton(overlay, overlay, "OpenShimGraphics_AntiAliasing", rect, "",
+                                                  kStockValueSkin, 1.0f, 0.0f, &OnStockGraphicsMoreClicked);
+            SetInputBindingUiButtonTextFitted(button, ShimRowValueText(row).c_str(), rect.w - 14.0f,
+                                              kInputBindingUiButtonTextScale);
+        }
+
+        static void OnStockGraphicsBuilt(void* screen)
+        {
+            void* const overlay = ResolveOptionsParentMiddleOverlay(screen);
+            if (!overlay)
+                return;
+            g_StockGraphicsScreen = screen;
+            ReplaceStockFsaaRow(overlay);
+            AddStockMoreButton(overlay, "OpenShimGraphics_More", ShimText("openshim_ui:stock_more_graphics", "More Graphics Options"), &OnStockGraphicsMoreClicked);
+        }
+
+        static void OnStockPlayBuilt(void* screen)
+        {
+            void* const overlay = ResolveOptionsParentMiddleOverlay(screen);
+            if (!overlay)
+                return;
+            g_StockPlayScreen = screen;
+            AddStockMoreButton(overlay, "OpenShimPlay_More", ShimText("openshim_ui:stock_more_play", "More Gameplay Options"), &OnStockPlayMoreClicked);
+        }
+
         static bool RegisterShimOptionsScreens()
         {
             static const bool registered = [] {
@@ -4508,6 +4600,10 @@ namespace BZROpenShim
                 }
                 MenuTheme::RegisterScreen();
                 RegisterBansScreen();
+                // Extras: a stock screen that cannot be observed stays stock.
+                Shell::ObserveStockScreen(kStockAudioScreenId, &OnStockAudioBuilt);
+                Shell::ObserveStockScreen(kStockGraphicsScreenId, &OnStockGraphicsBuilt);
+                Shell::ObserveStockScreen(kStockPlayScreenId, &OnStockPlayBuilt);
                 return true;
             }();
             return registered;
@@ -4616,6 +4712,31 @@ namespace BZROpenShim
             {
                 // Reports the state only; OnShimCategoryRowClicked opens the preset page.
                 DisarmShimSettingsAction();
+                return;
+            }
+            if (setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset)
+            {
+                ShimHudFadingMeterState meters[kShimHudFadingMeterCount] = {};
+                const size_t state = ReadShimHudFadingState(meters);
+                if (g_ShimSettingsArmedActionIndex != settingIndex && ShimHudFadingLosesChoices(meters))
+                {
+                    g_ShimSettingsArmedActionIndex = settingIndex;
+                    status = ShimFormat("openshim_ui:hud_fading_confirm", "%s: click again to replace your choices in Fading by Meter.", ShimSettingLabel(setting));
+                    return;
+                }
+                DisarmShimSettingsAction();
+                const size_t next = NextShimHudFading(state);
+                std::string error;
+                if (!WriteShimHudFading(next, error))
+                {
+                    status = ShimFormat("openshim_ui:save_failed", "Save failed: %s", error);
+                    Log(L"[SETTINGSUI] HUD Fading save failed: %hs\n", error.c_str());
+                    return;
+                }
+                status = std::string(ShimSettingLabel(setting)) + " = " + ShimSettingValueLabel(setting, next);
+                status += ApplyShimSettingGroupNow(ShimSettingApplyGroup::ContextualHud)
+                    ? ShimText("openshim_ui:status_applied", "  (applied)")
+                    : ShimText("openshim_ui:status_apply_failed", "  (saved; runtime apply failed - see openshim.log)");
                 return;
             }
             // A preset row that names no preset (the tests rule it out) falls

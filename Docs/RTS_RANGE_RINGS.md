@@ -4,7 +4,7 @@ Native ground rings and text labels for the units you have selected: direct-fire
 
 ## Gate and options
 
-Each kind has its own on/off key in `[Gameplay]` and its own row in Options > Controls > RTS Commands. All apply live (the rows are `ShimSettingApplyGroup::GlobalImprovement`; `ReloadRtsMarkersConfig` re-reads them), so flipping one mid-mission adds or removes its rings on the next tick.
+Each kind has its own on/off key in `[Gameplay]` and its own row in Options > Commands > Ranges. All apply live (the rows are `ShimSettingApplyGroup::GlobalImprovement`; `ReloadRtsMarkersConfig` re-reads them), so flipping one mid-mission adds or removes its rings on the next tick.
 
 | Key | Options row | Default | Draws |
 |---|---|---|---|
@@ -26,7 +26,7 @@ Multiplayer: local draw only. No game object is created, no network message is s
 
 ## Satellite unit ranges (`SatelliteAllUnitRanges`)
 
-Issue #1106, phase 1. `[Gameplay] SatelliteAllUnitRanges` (Options > Controls > RTS Commands > RTS Overlays, "Satellite Unit Ranges", off by default, applies live). In satellite view only, a ring at the direct-fire reach (the same `ReadDirectFireSeh` read as `RtsWeaponRange`: Cannon-class weapons, non-ballistic ordnance) of every armed unit the local player may see, selected or not, including gun towers, persons and the piloted vehicle:
+Issue #1106, phase 1. `[Gameplay] SatelliteAllUnitRanges` (Options > Commands > Ranges > RTS Overlays, "Satellite Unit Ranges", off by default, applies live). In satellite view only, a ring at the direct-fire reach (the same `ReadDirectFireSeh` read as `RtsWeaponRange`: Cannon-class weapons, non-ballistic ordnance) of every armed unit the local player may see, selected or not, including gun towers, persons and the piloted vehicle:
 
 | Relation | Colour (r, g, b, a) |
 |---|---|
@@ -101,7 +101,7 @@ Single player:
 3. Select a tank with a direct-fire cannon: an orange WEAPON RANGE ring at about `shotSpeed * lifeSpan - 1`. Select a howitzer: only the light-blue artillery ring (ARTILLERY RANGE), no orange one.
 4. Rings follow hills and the moving unit; they vanish on deselect, death, mission end and while piloting (no ring for the piloted unit).
 5. Lay mines with a minelayer, select a unit within about 50 m: 30 m lime rings, label MINE TRIGGER; move the unit away: they go. More than 24 mines: only the nearest 24.
-6. Flip each of the four options mid-mission (Options > Controls > RTS Commands): `RtsWeaponRange`, `RtsRadarRange`, `RtsMineRange` make their rings appear and disappear on the next tick; `RtsRangeLabels` removes and restores every label while the rings stay.
+6. Flip each of the four options mid-mission (Options > Commands > Ranges): `RtsWeaponRange`, `RtsRadarRange`, `RtsMineRange` make their rings appear and disappear on the next tick; `RtsRangeLabels` removes and restores every label while the rings stay.
 7. Reset to Stock: no ring and no label is drawn afterwards.
 8. Hide the HUD (Ctrl+=): rings and labels hide together.
 9. Label legibility: at near zoom and at far zoom (cockpit, chase, satellite), the letters are readable, upright, evenly spaced along the arc, on the camera-facing side. A ring too small or too far for its text shows no label. A ring partly off screen: the label hides rather than drawing off the arc. Turn the camera so a ring is behind you: no stray label.

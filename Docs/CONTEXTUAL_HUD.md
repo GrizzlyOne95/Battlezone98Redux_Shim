@@ -1,10 +1,11 @@
 # Contextual HUD fading
 
 Default-off local presentation controls for the released GOG 2.2.301 game.
-OpenShim Options → HUD → HUD Fading contains independent controls for the
-weapon list, scrap meter, pilot meter and command interface. The separate
-HUD -> Meter Fading page adds cockpit hull and ammo controls. HUD -> Radar
-Fading adds complete cockpit-radar fading and an option to keep the compass visible.
+OpenShim Options → HUD has one **HUD Fading** row (Off / Subtle / Hidden) that
+sets the Fade and IdleOpacity keys of all seven parts together; it reads
+`Custom` when they differ, and asks for a second click before it replaces
+individual choices. HUD → Fading by Meter holds each part's own Fade and Idle
+rows plus Keep Compass, and its Fade Timing page holds the delays and speeds.
 Existing colors,
 Stock/Legacy layout, native scaling, text, alignment, backplates and gameplay
 remain as selected.
@@ -273,7 +274,7 @@ both color-helper entrypoints and every new meter CALL. Fresh Off PID 44788
 matched the same 38 regions. The test configuration, fixture, catalog and
 window settings were restored after each run.
 
-Interactive appearance, final Meter Fading page fit/navigation/apply/
+Interactive appearance, final Fading by Meter page fit/navigation/apply/
 save, warning audio, faction/view/lifecycle variants, multiplayer and the full
 store/renderer/platform matrix remain unverified. Previously deferred command
 visual checks remain pending as requested. No interactive game test was added
@@ -283,7 +284,7 @@ for this extension.
 
 Default-off `[Display] RadarHudFade`, `RadarHudIdleOpacity=25`,
 `RadarHudFadeDelay=2500`, `RadarHudFadeDuration=500` and
-`RadarCompassAlwaysVisible=0` apply live from the five-row Radar Fading page.
+`RadarCompassAlwaysVisible=0` apply live from the Fading by Meter page.
 The nine-tile hub and existing subpage IDs retain their order. Full cockpit
 radar scope includes backdrop, terrain grid, compass, contacts, ping/alert
 artwork, native command links and raw diamond markers. Tactical MapRadar and
@@ -358,7 +359,7 @@ SHA256 hashes, and the harness Ogre backup is removed.
 The fixture's script Damage call did not independently qualify recent-hit
 alert revelation; native combat-alert timing/appearance and active-command,
 range/compact-mode changes remain acceptance work.
-Interactive appearance and Radar Fading fit/navigation/apply/save remain pending
+Interactive appearance and Fading by Meter fit/navigation/apply/save remain pending
 under the user's earlier interactive-validation deferral, as do command/meter
 visual checks and the broader renderer, store, lifecycle and multiplayer matrix.
 Local probes/fixtures/logs are ignored under `bin/radar-fade/`.

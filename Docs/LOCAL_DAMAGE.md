@@ -15,7 +15,7 @@ Tests: `tests/local_damage_policy_tests.cpp`. Shared Entity walk:
 
 ## Switching it on
 
-In game: Options > OpenShim > Video > **Hull Scorch** (On/Off). It applies
+In game: Options > OpenShim > Video > Visual Effects > **Hull Scorch** (On/Off). It applies
 live: Off stops capture and clears the marks already on the hulls; On starts
 marking at the next hit. It still only draws on DX11 with the Enhanced
 profile. The row writes `HullScorch`, replacing an older `Enabled` line in
