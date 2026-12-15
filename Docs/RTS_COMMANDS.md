@@ -213,6 +213,41 @@ three alerts is on and takes one `GameObject::objectList` snapshot.
   full alert scrap=<s>/<max>` per alert (budget 300 per mission); the start-up
   `[RTS] Baseline` line lists `RtsAmmoAlert` and `RtsScrapFullAlert`.
 
+## Auto resupply (RtsAutoResupply)
+
+Ported from OpenShim-Extended (its v3, 2026-12-12). A level dial (0 off / 1 /
+2 / 3) that services depleted armed units without a menu pick. Player and AI
+teams alike; single player only.
+
+- **Mechanics.** Get Repair / Get Reload (menu modes 5 and 6) set
+  `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's own process then asks the
+  team's Armory to launch a pod (`aprepa` hull or `apammo` ammo, scrap each)
+  and the pod is catapulted to the unit. No stock unit self-issues the order.
+- **Thresholds.** Level 1: reload when empty, repair under 25% hull. 2: ammo
+  under 25% / hull under 50%. 3: ammo under 50% / hull under 75%. Repair wins
+  when both apply.
+- **Routes** (`Policy::DecideResupplyRoute`):
+  - Calm: a unit that has not moved more than 1 m for 60 s, with an Armory on
+    its team, gets the order twice (two pods), re-sent every 10 s while still
+    below the thresholds. Standing orders (Follow, Defend) do not block it.
+  - Under fire (hull dropped in the last 8 s) and idle: the unit walks
+    (`GameObjectSetCommandWhere`, AiCommand 3) to the nearer of a repair or
+    supply depot (`repairdepot`, `supplydepot`, `servicedepot`), or gets the
+    pod order when the Armory is nearer. A unit with orders is left alone.
+  - Minelayer out of mines for 3 s, with an Armory or supply depot: the
+    reload order (30 s cooldown).
+- **Eligible.** Combat, TurretTank, Howitzer and Minelayer families with ammo
+  capacity, team 1-31, commandable, never the player's piloted object. Runs in
+  the alerts' 250 ms pass on the same object snapshot. Health getters are the
+  `HudFadeHealth` / `HudFadeMaxHealth` rows.
+- **State.** Per-unit tracks (512) and cooldowns clear at each mission start.
+- **Log.** `[RTS] auto resupply level=... active=...` on change,
+  `[RTS] auto resupply handle=... order=...`, `[RTS] auto retreat ...` and
+  `[RTS] minelayer dry ...` per issue (budget 300 per mission).
+- **Live test owed.** Pods for a still player unit and an AI unit; a retreat
+  under fire; a dry minelayer; nothing in multiplayer. CR has a Lua version of
+  this; do not enable both.
+
 ## Hold (Z, and Shift on the Defend entry)
 
 Hold registers `SetAiHold(handle, true)` (Docs/NATIVE_HOLD_DEFEND_FOLLOW.md),

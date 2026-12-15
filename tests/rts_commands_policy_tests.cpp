@@ -966,6 +966,108 @@ namespace
     }
 }
 
+    void TestAutoResupply()
+    {
+        // Clamp and level ladders.
+        Check(ClampAutoResupplyLevel(-1) == 0 && ClampAutoResupplyLevel(0) == 0 && ClampAutoResupplyLevel(3) == 3 &&
+                  ClampAutoResupplyLevel(9) == 3,
+              "auto resupply levels clamp to 0..3");
+        Check(AutoReloadPercent(1) == 0 && AutoReloadPercent(2) == 25 && AutoReloadPercent(3) == 50,
+              "reload thresholds rise 0/25/50");
+        Check(AutoRepairPercent(1) == 25 && AutoRepairPercent(2) == 50 && AutoRepairPercent(3) == 75,
+              "repair thresholds rise 25/50/75");
+
+        // Off, not idle: no action.
+        Check(DecideAutoResupply(0, true, true, 0, 100, 1.0f, 100.0f) == ResupplyAction::None, "level 0 is off");
+        Check(DecideAutoResupply(3, false, true, 0, 100, 1.0f, 100.0f) == ResupplyAction::None,
+              "busy units are left alone");
+
+        // Level 1: reload only when empty, repair under 25%.
+        Check(DecideAutoResupply(1, true, true, 0, 100, 90.0f, 100.0f) == ResupplyAction::Reload, "empty ammo reloads");
+        Check(DecideAutoResupply(1, true, true, 1, 100, 90.0f, 100.0f) == ResupplyAction::None,
+              "level 1 leaves a part-full magazine");
+        Check(DecideAutoResupply(1, true, true, 50, 100, 24.0f, 100.0f) == ResupplyAction::Repair, "hull under 25% repairs");
+        Check(DecideAutoResupply(1, true, true, 50, 100, 25.0f, 100.0f) == ResupplyAction::None, "25% hull is not under");
+
+        // Repair wins when both apply.
+        Check(DecideAutoResupply(2, true, true, 0, 100, 10.0f, 100.0f) == ResupplyAction::Repair, "repair wins over reload");
+
+        // Level 2/3 thresholds.
+        Check(DecideAutoResupply(2, true, true, 24, 100, 90.0f, 100.0f) == ResupplyAction::Reload,
+              "level 2 reloads under 25%");
+        Check(DecideAutoResupply(2, true, true, 25, 100, 90.0f, 100.0f) == ResupplyAction::None, "25% ammo is not under");
+        Check(DecideAutoResupply(3, true, true, 49, 100, 90.0f, 100.0f) == ResupplyAction::Reload,
+              "level 3 reloads under 50%");
+        Check(DecideAutoResupply(3, true, true, 95, 100, 74.0f, 100.0f) == ResupplyAction::Repair, "level 3 repairs under 75%");
+
+        // Unarmed units never reload; a unit with no hull data still reloads.
+        Check(DecideAutoResupply(3, true, false, 0, 100, 90.0f, 100.0f) == ResupplyAction::None,
+              "unarmed is never reloaded");
+        Check(DecideAutoResupply(3, true, false, 0, 100, 50.0f, 100.0f) == ResupplyAction::Repair, "unarmed still repairs");
+        Check(DecideAutoResupply(3, true, true, 0, 100, 0.0f, 0.0f) == ResupplyAction::Reload,
+              "no hull data: reload still works");
+        Check(DecideAutoResupply(3, true, true, 0, 0, 90.0f, 100.0f) == ResupplyAction::None,
+              "a unit with no ammo capacity is never reloaded");
+
+        // Modes and availability.
+        Check(ResupplyMode(ResupplyAction::Repair) == kModeGetRepair &&
+                  ResupplyMode(ResupplyAction::Reload) == kModeGetReload && ResupplyMode(ResupplyAction::None) == kModeNone,
+              "orders map to modes 5, 6 and none");
+        Check(AutoResupplyAvailable(true, true, true) && !AutoResupplyAvailable(true, true, false) &&
+                  !AutoResupplyAvailable(true, false, true) && !AutoResupplyAvailable(false, true, true),
+              "auto resupply is single player only with its hooks ready");
+    }
+
+    void TestResupplyRoute()
+    {
+        // Calm + still + armory: pods. Just-stopped or armory-less: nothing.
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "calm and still calls the armory");
+        Check(DecideResupplyRoute(3, true, false, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "just-stopped units wait out the still timer");
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "no armory: no pod while calm");
+        // Under fire: the nearest service wins, walk or pod.
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+                  ResupplyRoute::RetreatRepair,
+              "hurt under fire walks to the nearer repair depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 100.0, 90000.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "hurt under fire calls the nearer armory");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
+                  ResupplyRoute::RetreatSupply,
+              "ammo-low under fire walks to the nearer supply depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
+                  ResupplyRoute::Pod,
+              "ammo-low under fire calls the nearer armory");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "under fire with nowhere to service: nothing");
+        // Dead ammo counts as a deficit; levels still clamp; busy units idle.
+        Check(DecideResupplyRoute(2, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "dry units still resupply at level 2");
+        Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
+                  ResupplyRoute::None,
+              "level 0 is off");
+        // Standing orders (Follow, Defend): calm pods still fire - a pod
+        // call does not change orders - while under-fire walks stay
+        // order-free-only (user's live match 2026-12-12: a unit told to
+        // follow a mate requested nothing and stood useless, dry and hurt).
+        Check(DecideResupplyRoute(3, false, true, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "ordered units get calm pods once still");
+        Check(DecideResupplyRoute(3, false, false, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "ordered units on the move wait out the still timer");
+        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
+                  ResupplyRoute::None,
+              "ordered units are left alone mid-battle (no walk, no pod)");
+    }
+
 int main()
 {
     TestStockIntersectMatchesEngine();
@@ -984,6 +1086,8 @@ int main()
     TestIdleUnits();
     TestAmmoAlert();
     TestScrapFullAlert();
+    TestAutoResupply();
+    TestResupplyRoute();
     TestBuildAtNav();
     if (OpenShimTest::FailureCount() != 0)
     {

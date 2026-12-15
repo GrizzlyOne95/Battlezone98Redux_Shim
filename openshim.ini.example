@@ -3993,6 +3993,22 @@ RtsSmartCommandMenu = 0
 ; Exposed on the OpenShim Settings page as "Smart Repair/Reload".
 RtsSmartRepairReload = 0
 
+; Auto resupply (ported from OpenShim-Extended). Depleted armed units of
+; every team (team 1 and up, never the player's own piloted object) get
+; serviced without a menu pick:
+;   - standing still for about a minute: the stock Get Repair / Get Reload
+;     order, so the team's Armory launches a pod (two per trigger, repeated
+;     every 10 s while below the threshold; each pod costs scrap);
+;   - idle and hit in the last 8 s: a walk to the nearer repair or supply
+;     depot, or a pod when the Armory is nearer;
+;   - a minelayer out of mines: the stock reload order after 3 s.
+; 3 = reload below 50% ammo, repair below 75% hull; 2 = 25% / 50%;
+; 1 = reload when empty, repair below 25%; 0 = off. Single player only.
+;
+; Accepted: 0-3. Default: 0 (OFF).
+; Exposed on the OpenShim Settings page (AI Behavior) as "Auto Resupply".
+RtsAutoResupply = 0
+
 ; Area select. X (RtsAreaSelectKey) adds your units of the same type as the
 ; unit under the reticle (else the first selected unit) within 100 m of it
 ; to the selection; Shift+X within 200 m. Works in satellite view (centred
