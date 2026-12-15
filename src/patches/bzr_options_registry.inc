@@ -1035,8 +1035,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Build more than 10 Offense, Defense or Utility units: past a category's 10 slots, a "
       "unit builds only if it can join a same-type F1-F7 group under 10, or an empty one. "
-      "Alt shows page 2 of the unit list. Turns Auto Group on too. Single player for the "
-      "pages." },
+      "Alt shows page 2 of the unit list. Turns Auto Group on too. Single player; in co-op "
+      "the host's setting applies." },
     // [Gameplay], shown on the AI Behavior page (Gameplay is full). Both ship
     // OFF: default "Off" (1). team_regen.cpp; the speed and range dials
     // (PilotRegenSeconds, ScrapRegenSeconds, ScrapRegenGeyserRadius) are
@@ -1058,7 +1058,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Build past a structure type's team slots (power, comm, repair, supply, silo, barracks, "
       "gun tower). Extra structures carry no team slot; the engine's \"has a barracks, silo "
-      "or pad\" checks also count them. Single player only." },
+      "or pad\" checks also count them. Single player; in co-op the host's setting applies." },
     // [Gameplay], Controls page next to Extended Unit Cap. Ships ON: default "On" (0).
     { "Group Member Menu", "Gameplay", "GroupMemberMenu", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
@@ -1156,7 +1156,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Depleted units get serviced on their own: a unit standing still for a minute calls an "
       "Armory pod; an idle unit under fire walks to the nearer repair or supply depot. Player "
-      "and AI teams alike. The setting is the reload / repair threshold. Single player only." },
+      "and AI teams alike. The setting is the reload / repair threshold. Single player; in "
+      "co-op the host turns it on and each player's level applies to their own units." },
     { "Area Select", "Gameplay", "RtsAreaSelect", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,

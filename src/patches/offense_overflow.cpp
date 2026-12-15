@@ -1355,8 +1355,9 @@ namespace BZROpenShim::Hooks
         const bool extended =
             CoopGameplay::Sim(g_ExtendedEnabled, CoopGameplay::ExtendedUnitCap) && ExtendedReady();
         const bool member = g_MemberEnabled && MemberPartsReady() && CoopGameplay::LocalAllowed();
-        // ExtendedBuildingCap: single player only (no co-op host choice yet).
-        const bool buildings = g_BuildingsEnabled && g_GateReady && IsSinglePlayerSession();
+        // ExtendedBuildingCap, likewise the host's choice in co-op.
+        const bool buildings =
+            CoopGameplay::Sim(g_BuildingsEnabled, CoopGameplay::ExtendedBuildingCap) && g_GateReady;
         if (extended != g_ExtendedActive.load(std::memory_order_acquire) ||
             member != g_MemberActive.load(std::memory_order_acquire) ||
             buildings != g_BuildingsActive.load(std::memory_order_acquire))

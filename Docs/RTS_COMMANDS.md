@@ -217,7 +217,10 @@ three alerts is on and takes one `GameObject::objectList` snapshot.
 
 Ported from OpenShim-Extended (its v3, 2026-12-12). A level dial (0 off / 1 /
 2 / 3) that services depleted armed units without a menu pick. Player and AI
-teams alike; single player only.
+teams alike. Single player, or a co-op map whose host turned it on
+(`CoopGameplay::RtsAutoResupply`); each machine then orders only the objects it
+owns (remote copies, DistributedObject ownership 2, are skipped) at its own
+level, so the host covers the AI teams. Off in other network games.
 
 - **Mechanics.** Get Repair / Get Reload (menu modes 5 and 6) set
   `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's own process then asks the
@@ -245,7 +248,8 @@ teams alike; single player only.
   `[RTS] auto resupply handle=... order=...`, `[RTS] auto retreat ...` and
   `[RTS] minelayer dry ...` per issue (budget 300 per mission).
 - **Live test owed.** Pods for a still player unit and an AI unit; a retreat
-  under fire; a dry minelayer; nothing in multiplayer. CR has a Lua version of
+  under fire; a dry minelayer; in a co-op session, a guest's own units and the
+  host's AI units, each once; nothing in non-co-op multiplayer. CR has a Lua version of
   this; do not enable both.
 
 ## Hold (Z, and Shift on the Defend entry)

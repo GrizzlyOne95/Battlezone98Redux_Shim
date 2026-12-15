@@ -181,6 +181,10 @@ namespace BZROpenShim::Hooks
         // rally feature makes for a rally move (producer_rally_points.cpp,
         // g_FnSetCommand(obj, kCmdGo, pos, 1u, 0u) with kCmdGo = 3).
         constexpr int kCmdGoToPosition = 3;
+        // DistributedObject at +0x18: ownership byte +0x68, 2 = another
+        // machine's copy (coop_production_sharing.cpp).
+        constexpr size_t kObjectOwnershipOffset = 0x18 + 0x68;
+        constexpr uint8_t kRemoteCopyOwnership = 2;
         // GameObject +0xF8 (GameObjectClass*), +0x178 (teamSlot; -1 while the
         // unit holds no team slot) and class +0x13C/+0x140 (category range).
         // A unit of a paged category (offense 5-14, defense 15-24, utility
@@ -1595,8 +1599,9 @@ namespace BZROpenShim::Hooks
             if (stock != 0 || !target)
                 return stock;
             // [Gameplay] ExtendedUnitCap page 2: slotless units of a paged
-            // category are selectable too (single player, like the pages).
-            const bool pageUnits = OffenseOverflowExtendsAutoGroup() && IsSinglePlayerSession();
+            // category are selectable too, wherever the cap is active (single
+            // player, or the co-op host's choice).
+            const bool pageUnits = OffenseOverflowExtendsAutoGroup();
             if (!persons && !towers && !pageUnits)
                 return stock;
             // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
@@ -2885,6 +2890,13 @@ namespace BZROpenShim::Hooks
                 const Policy::Family family = Policy::ClassifyFamilyWithPersons(RttiName(obj, name), persons);
                 if (!Policy::AmmoTracksFamily(family) || !SafeCanCommand(obj))
                     continue;
+                // Co-op: order only the objects this machine owns; a remote
+                // copy is commanded by its owner's machine. An unreadable
+                // ownership byte counts as remote.
+                uint8_t ownership = kRemoteCopyOwnership;
+                if (!ReadBytes(reinterpret_cast<uintptr_t>(obj) + kObjectOwnershipOffset, &ownership, 1) ||
+                    ownership == kRemoteCopyOwnership)
+                    continue;
                 int team = 0;
                 if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32)
                     continue;
@@ -4034,9 +4046,11 @@ namespace BZROpenShim::Hooks
         if (InterlockedExchange(&s_towerState, towerState) != towerState)
             Log(L"[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d\n", g_GunTowerOrdersEnabled ? 1 : 0,
                 sp ? 1 : 0, TowerHooksReady() ? 1 : 0, towerOrders ? 1 : 0);
-        const bool resupply =
-            Policy::AutoResupplyAvailable(g_AutoResupplyLevel.load(std::memory_order_acquire) > 0,
-                                           g_SharedReady && g_AlertsReady, sp);
+        // Co-op takes the host's on/off (like Hold); each machine then uses
+        // its own level for the units it owns.
+        const bool resupplySim =
+            CoopGameplay::Sim(g_AutoResupplyLevel.load(std::memory_order_acquire) > 0, CoopGameplay::RtsAutoResupply);
+        const bool resupply = Policy::AutoResupplyAvailable(resupplySim, g_SharedReady && g_AlertsReady, true);
         if (g_AutoResupplyActive.exchange(resupply, std::memory_order_acq_rel) && !resupply)
             g_ResupplyResetPending.store(true, std::memory_order_release);
         static volatile long s_resupplyState = -1;

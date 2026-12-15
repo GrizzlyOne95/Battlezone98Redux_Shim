@@ -178,7 +178,8 @@ Points to settle when implementing:
 ranges the same way as Offense (5-14): `BuildGateOpens` accepts all three exact
 ranges (`include/offense_overflow_policy.h`).
 
-Page 2 (`src/patches/unit_page_swap.cpp`, single player only):
+Page 2 (`src/patches/unit_page_swap.cpp`; wherever ExtendedUnitCap is active,
+so single player or a co-op map whose host turned it on):
 - A plain Alt press (no Ctrl/Shift/Win, not autorepeat) swaps the unit list to
   page 2 only while a category holds slotless units **and** the ALT command row
   is empty (`ControlPanel+0x112C == 0`). Otherwise Alt is left to the stock ALT
@@ -195,13 +196,19 @@ Page 2 (`src/patches/unit_page_swap.cpp`, single player only):
 - Space selects a slotless unit of a paged category (rts_commands.cpp
   `SelectGetCommandCore`): stock GetCommand refuses `teamSlot < 0`.
 
-`[Gameplay] ExtendedBuildingCap` (single player only, off by default): the
+`[Gameplay] ExtendedBuildingCap` (off by default; single player, or the co-op
+host's choice through `CoopGameplay::ExtendedBuildingCap`): the
 mode-0 build menus (`MenuSlotGateCallA`/`B`) stay open for a full structure
 range and the structure is built without a team slot. Team::FindSlot, used as
 "does the team have one" for repair 60-64, supply 65-69, silo 70-74 and
 barracks 75-79, also counts slotless structures (`service_depot.cpp`
 `TeamFindSlotHook` -> `OffenseOverflowBuildingPresence`). The lose check
 (FUN_004f71b0) scans only the craft ranges.
+
+Co-op: each machine swaps only its own team's panel and its own objects'
+`teamSlot`; peers do not mirror the slot array, so nothing is sent. A guest on
+an older OpenShim build that does not know the new co-op bits keeps the stock
+building menu.
 
 UNVERIFIED: whether slotless power (45-54) and comm (55-59) structures still do
 their job (power for gun towers, comm for the satellite). Comm, repair, supply,

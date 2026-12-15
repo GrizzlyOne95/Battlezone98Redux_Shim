@@ -34,8 +34,11 @@
 //     ALT row holds no command (AltCommand 0, stock "No Action"), a second
 //     page exists and no text field has focus. Every other Alt reaches the
 //     game unchanged.
-//   * Single player only: the swap writes simulation state (slot array,
-//     teamSlot) that a co-op peer would not mirror.
+//   * Runs where ExtendedUnitCap is active: single player, or a co-op map
+//     whose host turned it on (CoopGameplay). Each machine swaps only its
+//     own team's panel and its own objects' teamSlot; no peer mirrors the
+//     slot array, so nothing here is sent or needs to match. Any other
+//     network game keeps the stock single page.
 //   * Turning the feature off, or leaving single player, restores page 1.
 //   * The category menu reads "Offense 1/2" / "Offense 2/2"
 //     (offense_overflow.cpp CategoryLabelDecide asks CategoryPage).
@@ -717,10 +720,12 @@ namespace BZROpenShim::UnitPageSwap
 
     void Tick()
     {
-        const bool wanted = Hooks::OffenseOverflowExtendsAutoGroup() && Hooks::IsSinglePlayerSession();
+        // ExtendedUnitCap's active flag already carries the session gate
+        // (single player, or the co-op host's choice).
+        const bool wanted = Hooks::OffenseOverflowExtendsAutoGroup();
         if (!wanted)
         {
-            // Feature off or a network game: never leave page 2 up.
+            // Feature off or not allowed in this session: never leave page 2 up.
             if (g_page2)
                 ShowPage1();
             if (g_active.exchange(false, std::memory_order_acq_rel))
