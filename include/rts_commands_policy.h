@@ -767,13 +767,8 @@ namespace BZROpenShim
         // team. The nearest option wins: the user's play (2026-12-12) showed a
         // unit walking across the map to a supply depot while an armory next
         // to it could have catapulted a pod.
-        // The idle flag now gates ONLY the under-fire retreat walks: a unit
-        // with standing orders (Follow, Defend, ...) is left alone mid-battle
-        // (do not yank its orders). The calm pod path is stillness-gated
-        // instead, at any order state - a pod call does not change orders,
-        // and the user's live match (2026-12-12) showed a unit told to
-        // follow a mate never requesting ammo or repair: dry, hurt and
-        // useless while the idle-only gate held it out.
+        // Only idle units are served, by both routes: a unit with standing
+        // orders (Follow, Defend, ...) keeps them.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
                                                  int ammo, int maxAmmo, float health, float maxHealth,
                                                  double armoryDistSq, double repairDepotDistSq,
@@ -808,7 +803,11 @@ namespace BZROpenShim
                 }
                 return ResupplyRoute::None;
             }
-            if (still && armory)
+            // Calm pods only for idle units: Get Repair / Get Reload go
+            // through the same ExecuteMode path as a menu pick and are
+            // expected to replace a standing Follow/Defend order (not
+            // verified live), so a unit with orders is left alone here too.
+            if (idle && still && armory)
                 return ResupplyRoute::Pod;
             return ResupplyRoute::None;
         }

@@ -232,7 +232,9 @@ level, so the host covers the AI teams. Off in other network games.
 - **Routes** (`Policy::DecideResupplyRoute`):
   - Calm: a unit that has not moved more than 1 m for 60 s, with an Armory on
     its team, gets the order twice (two pods), re-sent every 10 s while still
-    below the thresholds. Standing orders (Follow, Defend) do not block it.
+    below the thresholds. Idle units only: unlike the fork's v3, a unit with a
+    standing order (Follow, Defend) is not served, because the pod order is
+    expected to replace that order (not verified live).
   - Under fire (hull dropped in the last 8 s) and idle: the unit walks
     (`GameObjectSetCommandWhere`, AiCommand 3) to the nearer of a repair or
     supply depot (`repairdepot`, `supplydepot`, `servicedepot`), or gets the

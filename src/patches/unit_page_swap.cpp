@@ -32,7 +32,9 @@
 //     see every press. Both paths are filtered here (as quicksave.cpp and
 //     hud_visibility.cpp do), and plain Alt is taken only while the panel's
 //     ALT row holds no command (AltCommand 0, stock "No Action"), a second
-//     page exists and no text field has focus. Every other Alt reaches the
+//     page exists and no text field has focus, and the page flips on the
+//     key-up only when no other key or mouse button came while Alt was held
+//     (Alt+click and other chords never flip). Every other Alt reaches the
 //     game unchanged.
 //   * Runs where ExtendedUnitCap is active: single player, or a co-op map
 //     whose host turned it on (CoopGameplay). Each machine swaps only its
@@ -134,7 +136,8 @@ namespace BZROpenShim::UnitPageSwap
         HWND g_window = nullptr;
         WNDPROC g_prevWndProc = nullptr;
         bool g_subclassAttempted = false;
-        bool g_altSwallowed = false; // the matching key-up is ours too
+        bool g_altSwallowed = false; // the press's key-down was dropped; its key-up is ours too
+        bool g_altChorded = false;   // another key or a mouse button came while it was held
 
         // --- guarded accessors ----------------------------------------------
 
@@ -261,6 +264,19 @@ namespace BZROpenShim::UnitPageSwap
             if (FindSlotlessUnit(team, range, nullptr, 0) == nullptr)
                 return result;
             const uintptr_t teamAddr = reinterpret_cast<uintptr_t>(team);
+            // Every occupied entry must be a live unit of this exact range
+            // (it is parked and restored); anything else would keep its
+            // teamSlot while a page-2 unit takes its index, and its death
+            // would then clear that unit's entry. Leave such a category on
+            // page 1.
+            for (int k = 0; k < kSlotsPerRange; ++k)
+            {
+                void* obj = nullptr;
+                if (!ReadBytesAt(teamAddr + static_cast<size_t>(range.lo + k) * 4, &obj, sizeof(obj)))
+                    return result;
+                if (obj != nullptr && !IsLiveObjectOfRange(obj, team, range, nullptr))
+                    return result;
+            }
             for (int k = 0; k < kSlotsPerRange; ++k)
             {
                 const uintptr_t entryAddr = teamAddr + static_cast<size_t>(range.lo + k) * 4;
@@ -268,12 +284,10 @@ namespace BZROpenShim::UnitPageSwap
                 g_parked[category][k] = nullptr;
                 if (!ReadBytesAt(entryAddr, &obj, sizeof(obj)) || obj == nullptr)
                     continue;
-                if (IsLiveObjectOfRange(obj, team, range, nullptr))
-                {
-                    g_parked[category][k] = obj;
-                    WriteInt(reinterpret_cast<uintptr_t>(obj) + kObjSlotOffset, -1);
-                    ++result.parked;
-                }
+                // Checked above: a live unit of this range.
+                g_parked[category][k] = obj;
+                WriteInt(reinterpret_cast<uintptr_t>(obj) + kObjSlotOffset, -1);
+                ++result.parked;
                 WritePointer(entryAddr, nullptr);
             }
             for (int k = 0; k < kSlotsPerRange; ++k)
@@ -554,28 +568,57 @@ namespace BZROpenShim::UnitPageSwap
             return g_controlPanel != 0 && ReadInt(g_controlPanel + kAltCommandOffset, command) && command == 0;
         }
 
-        // True when the message must be dropped. Plain Alt (no Ctrl/Shift/Win,
-        // not a repeat) flips the page only while the ALT row is empty, a
-        // second page exists and no text field has focus; its key-up is then
-        // dropped too. Every other key and every other Alt passes.
+        bool IsChordMessage(UINT msg)
+        {
+            switch (msg)
+            {
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+            case WM_LBUTTONDOWN:
+            case WM_RBUTTONDOWN:
+            case WM_MBUTTONDOWN:
+            case WM_XBUTTONDOWN:
+            case WM_MOUSEWHEEL:
+            case WM_MOUSEHWHEEL:
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        // True when the message must be dropped. A plain Alt press (no
+        // Ctrl/Shift/Win) is taken only while the ALT row is empty, a second
+        // page exists and no text field has focus: its key-down, repeats
+        // and key-up are dropped, and the page flips on the key-up unless
+        // another key or a mouse button came in between (Alt used as a
+        // modifier, e.g. Alt+click, never flips). GetKeyState still reads
+        // Alt as held for those chords. Every other message passes.
         bool FilterKeyMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         {
-            if (wParam != VK_MENU)
+            if (wParam != VK_MENU || (msg != WM_KEYDOWN && msg != WM_SYSKEYDOWN && msg != WM_KEYUP &&
+                                      msg != WM_SYSKEYUP))
+            {
+                if (g_altSwallowed && IsChordMessage(msg))
+                    g_altChorded = true;
                 return false;
-            const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            const bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-            if (up)
+            }
+            if (msg == WM_KEYUP || msg == WM_SYSKEYUP)
             {
                 if (!g_altSwallowed)
                     return false;
                 g_altSwallowed = false;
+                if (!g_altChorded)
+                    g_pending.store(true, std::memory_order_release);
+                g_altChorded = false;
                 return true;
             }
-            if (!down)
-                return false;
             const bool autorepeat = (static_cast<unsigned long>(lParam) & (1UL << 30)) != 0;
             if (autorepeat)
                 return g_altSwallowed;
+            // A fresh press: whatever an earlier press left (its key-up went
+            // to another window) is forgotten.
+            g_altSwallowed = false;
+            g_altChorded = false;
             if (GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_LWIN) < 0 ||
                 GetKeyState(VK_RWIN) < 0)
                 return false;
@@ -583,12 +626,17 @@ namespace BZROpenShim::UnitPageSwap
                 !AltRowEmpty() || HudVisibility::TextEditorFocused())
                 return false;
             g_altSwallowed = true;
-            g_pending.store(true, std::memory_order_release);
             return true;
         }
 
         LRESULT CALLBACK PageWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         {
+            if (msg == WM_KILLFOCUS || (msg == WM_ACTIVATEAPP && w == FALSE))
+            {
+                // The key-up of a held Alt goes to the other window.
+                g_altSwallowed = false;
+                g_altChorded = false;
+            }
             if (FilterKeyMessage(msg, w, l))
                 return 0;
             return g_prevWndProc ? CallWindowProcA(g_prevWndProc, h, msg, w, l) : DefWindowProcA(h, msg, w, l);

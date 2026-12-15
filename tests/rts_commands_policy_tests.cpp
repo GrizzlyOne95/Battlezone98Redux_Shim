@@ -1053,13 +1053,11 @@ namespace
         Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "level 0 is off");
-        // Standing orders (Follow, Defend): calm pods still fire - a pod
-        // call does not change orders - while under-fire walks stay
-        // order-free-only (user's live match 2026-12-12: a unit told to
-        // follow a mate requested nothing and stood useless, dry and hurt).
+        // Standing orders (Follow, Defend): no pods either, since the pod
+        // order is expected to replace the standing order.
         Check(DecideResupplyRoute(3, false, true, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
-                  ResupplyRoute::Pod,
-              "ordered units get calm pods once still");
+                  ResupplyRoute::None,
+              "ordered units keep their orders (no calm pod)");
         Check(DecideResupplyRoute(3, false, false, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "ordered units on the move wait out the still timer");

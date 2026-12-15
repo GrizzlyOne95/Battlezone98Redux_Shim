@@ -31,6 +31,8 @@
 //   * Every Team field access is guarded (HookEngine::ReadMemory/WriteMemory).
 //   * Accumulators reset on the session events, not on a table address that
 //     never changes.
+//   * Time is game time (GetGameTime), not wall time: nothing accrues while
+//     the game is paused, and the rate follows game speed.
 //   * The speed and range dials are ini-only; the Options page has the two
 //     switches.
 //
@@ -83,6 +85,7 @@ namespace BZROpenShim
             constexpr double kDefaultScrapSeconds = 10.0;
             constexpr double kDefaultGeyserRadius = 60.0;
             constexpr DWORD kTickMs = 250;
+            using FnGetGameTime = float(__cdecl*)();
             // A stall never credits more than this much time at once.
             constexpr double kMaxCreditSeconds = 2.0;
 
@@ -96,6 +99,8 @@ namespace BZROpenShim
             bool g_Bound = false;
             bool g_BindFailed = false;
             uint32_t g_TeamTable = 0;
+            FnGetGameTime g_GameTime = nullptr;
+            float g_LastGameTime = -1.0f;
             bool g_EventsWired = false;
             DWORD g_LastTick = 0;
             int g_LogBudget = 16;
@@ -130,6 +135,7 @@ namespace BZROpenShim
                 for (int team = 0; team < kTeamCount; ++team)
                     g_PilotAcc[team] = g_ScrapAcc[team] = 0.0;
                 g_LastTick = 0;
+                g_LastGameTime = -1.0f;
             }
 
             void __cdecl SessionEventSink(const OpenShimEvent& event, void*)
@@ -239,16 +245,19 @@ namespace BZROpenShim
                     return true;
                 if (g_BindFailed)
                     return false;
+                uint32_t gameTime = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "TeamPointerTable", &g_TeamTable },
+                    { "GetGameTime", &gameTime },
                 };
-                if (!HookEngine::BindEngineRows("team regeneration", rows) || g_TeamTable == 0)
+                if (!HookEngine::BindEngineRows("team regeneration", rows) || g_TeamTable == 0 || gameTime == 0)
                 {
                     // Latched: a failed bind is not retried every frame.
                     g_BindFailed = true;
-                    Log(L"[REGEN] TeamPointerTable did not bind; regeneration off\n");
+                    Log(L"[REGEN] engine rows did not bind; regeneration off\n");
                     return false;
                 }
+                g_GameTime = reinterpret_cast<FnGetGameTime>(gameTime);
                 g_Bound = true;
                 return true;
             }
@@ -339,12 +348,30 @@ namespace BZROpenShim
             const DWORD now = GetTickCount();
             if (g_LastTick != 0 && now - g_LastTick < kTickMs)
                 return;
-            double dt = g_LastTick == 0 ? kTickMs / 1000.0 : static_cast<double>(now - g_LastTick) / 1000.0;
             g_LastTick = now;
-            if (dt > kMaxCreditSeconds)
-                dt = kMaxCreditSeconds;
             if (!Bind())
                 return;
+            // Game time: a pause adds nothing, and game speed scales the rate.
+            float gameTime = 0.0f;
+            __try
+            {
+                gameTime = g_GameTime();
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return;
+            }
+            if (!(gameTime >= 0.0f))
+                return;
+            const float lastGameTime = g_LastGameTime;
+            g_LastGameTime = gameTime;
+            if (lastGameTime < 0.0f || gameTime < lastGameTime)
+                return; // first sample, or a new mission's clock
+            double dt = static_cast<double>(gameTime - lastGameTime);
+            if (dt <= 0.0)
+                return;
+            if (dt > kMaxCreditSeconds)
+                dt = kMaxCreditSeconds;
             if (!g_EventsWired)
                 g_EventsWired = SubscribeEvents(&SessionEventSink, nullptr);
 

@@ -2513,10 +2513,10 @@ namespace BZROpenShim::Hooks
         //     ControlPanel::DispatchMode makes): the team's armory catapults
         //     an aprepa / apammo pod to the unit. Each trigger sends two
         //     requests and re-sends while the unit stays below its
-        //     thresholds (user). No idle gate: units with standing orders
-        //     (Follow, Defend, ...) also get pods (v3, user's live match -
-        //     pods do not change orders); only the under-fire walks above
-        //     stay order-free-only.
+        //     thresholds. Idle units only: the fork's v3 also served units
+        //     with standing orders, but the pod order goes through
+        //     ExecuteMode like a menu pick and is expected to replace a
+        //     Follow/Defend order, so this port keeps the idle gate.
         //   * minelayers out of mines -> the stock reload order instead of
         //     the lay task walking its pattern empty (user).
         // Everything after an order is stock.
@@ -2549,9 +2549,10 @@ namespace BZROpenShim::Hooks
                         entries[i].ms = now;
                         return;
                     }
+                // Newest first: when full, the last (oldest) entry drops off.
                 if (count >= Policy::kIdleTrackCapacity)
-                    --count; // drop the oldest slot's occupant
-                else if (count > 0)
+                    count = Policy::kIdleTrackCapacity - 1;
+                if (count > 0)
                     std::memmove(&entries[1], &entries[0], sizeof(Entry) * static_cast<size_t>(count));
                 entries[0] = { handle, now };
                 ++count;
@@ -2755,12 +2756,7 @@ namespace BZROpenShim::Hooks
             }
             track.drySinceMs = 0;
 
-            // Idle no longer gates the whole rule (policy v3, 2026-12-12):
-            // the route itself uses `idle` for the under-fire walks only, so
-            // a unit with standing orders (Follow, Defend, ...) still gets
-            // calm armory pods once it has been still - user's live match:
-            // a followed unit never requested ammo or repair and stood
-            // useless while dry and hurt.
+            // The route gates both the walks and the calm pods on `idle`.
             bool idle = false;
             int current = 0;
             int pending = 0;
