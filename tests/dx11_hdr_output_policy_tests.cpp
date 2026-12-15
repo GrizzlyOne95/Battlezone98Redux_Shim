@@ -349,13 +349,26 @@ namespace
         CHECK(Contains(shader, "float3 hdr = (scene + bloom * p1.x) * p1.y;"));
         // With volumetric fog, SSR and auto-exposure off (their defaults) the
         // pipeline composite reduces to the same scene + bloom, times exposure.
-        // The HDR10 map does not mirror those three stages (known limit).
+        // With them on, the pipeline writes the map itself from its final
+        // composite (PSTonemapCompositeHdrMap); PSHighlightMap is the fallback.
         CHECK(Contains(pipeline, "float3 hdr = max(scene.rgb, 0.0);"));
         CHECK(Contains(pipeline, "hdr += max(bloom, 0.0) * bloomParams.z;"));
         CHECK(Contains(pipeline, "float expScale = bloomParams.w;"));
         CHECK(Contains(pipeline, "hdr *= expScale;"));
         CHECK(Contains(pipeline, "float4 bloomParams;     // threshold, knee, bloomStrength, exposure"));
         CHECK(Contains(pipeline, "g_Runtime.width, g_Runtime.height, g_BloomStrength, g_Exposure);"));
+
+        // Both map writers weigh the excess over SDR white the same way.
+        for (const char* line : {
+                 "float excess = max(dot(hdr, kLuma) - 1.0, 0.0);",
+                 "float e2 = excess * excess;",
+                 "float weight = e2 / (e2 + 3.0 * 3.0);" })
+        {
+            CHECK(Contains(shader, line));
+            CHECK(Contains(pipeline, line));
+        }
+        CHECK(Contains(pipeline, "Dx11HdrOutputAcquireMapTarget(ctx, g_OrigRtv.Get(), g_Runtime.width, g_Runtime.height)"));
+        CHECK(Contains(pipeline, "if (!hdrMapWritten)"));
 
         // And the pipeline hands its tonemap inputs over, once.
         const char* call = "Dx11HdrOutputSubmitScene(";

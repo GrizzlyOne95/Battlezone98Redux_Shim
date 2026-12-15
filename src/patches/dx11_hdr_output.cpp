@@ -813,6 +813,48 @@ namespace BZROpenShim
         g_Runtime.mapTarget = Identity(target.Get());
     }
 
+    ID3D11RenderTargetView* Dx11HdrOutputAcquireMapTarget(ID3D11DeviceContext* context,
+                                                          ID3D11RenderTargetView* tonemapTarget,
+                                                          unsigned width, unsigned height)
+    {
+        if (!g_Hdr10Live.load(std::memory_order_acquire))
+            return nullptr;
+        if (!context || !tonemapTarget || width == 0 || height == 0)
+            return nullptr;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        if (!g_Runtime.ready || !g_Runtime.attached || g_Runtime.mode != HdrOutput::Mode::Hdr10 ||
+            g_Shutdown.load(std::memory_order_acquire) || !SameDevice(context))
+            return nullptr;
+        if (!EnsureMapLocked(width, height) || !g_Runtime.mapRtv)
+            return nullptr;
+        // A second render target must match the first: same size, one sample.
+        ComPtr<ID3D11Resource> resource;
+        tonemapTarget->GetResource(resource.GetAddressOf());
+        ComPtr<ID3D11Texture2D> texture;
+        if (!resource || FAILED(resource.As(&texture)))
+            return nullptr;
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        if (desc.Width != width || desc.Height != height || desc.SampleDesc.Count != 1)
+            return nullptr;
+        ID3D11RenderTargetView* rtv = g_Runtime.mapRtv.Get();
+        rtv->AddRef();
+        return rtv;
+    }
+
+    void Dx11HdrOutputCommitMap(ID3D11RenderTargetView* tonemapTarget, ID3D11RenderTargetView* mapTarget)
+    {
+        if (!tonemapTarget || !mapTarget)
+            return;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        if (g_Runtime.mapRtv.Get() != mapTarget)
+            return;
+        ComPtr<ID3D11Resource> target;
+        tonemapTarget->GetResource(target.GetAddressOf());
+        g_Runtime.mapSubmitted = true;
+        g_Runtime.mapTarget = Identity(target.Get());
+    }
+
     void ShutdownDx11HdrOutput()
     {
         g_Shutdown.store(true, std::memory_order_release);

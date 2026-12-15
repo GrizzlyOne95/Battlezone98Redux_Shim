@@ -31,6 +31,7 @@ namespace BZROpenShim::MenuNarration
     namespace
     {
         constexpr DWORD kShutdownJoinMs = 2000;
+        constexpr DWORD kShutdownGraceMs = 3000;
         // A voice that keeps refusing phrases is not coming back this run.
         constexpr int kMaxSpeakFailures = 3;
 
@@ -215,19 +216,28 @@ namespace BZROpenShim::MenuNarration
         }
         if (!thread)
             return;
-        // The worker runs code in this DLL, which the loader may unload once
-        // shutdown returns, so it is joined and never abandoned: the same rule
-        // RuntimeShutdown follows for the patch thread. It leaves within one
-        // settle interval of the signal; the timeout only decides when to say
-        // that it has not. This runs on the host's normal thread, never under
-        // the loader lock.
+        // The worker leaves within one settle interval of the signal. A speech
+        // engine stuck inside CoCreateInstance or Speak would hold it longer,
+        // and an unbounded join would then hang game exit, so the join is
+        // bounded and a stuck worker is left behind. That is safe because
+        // BZLoader never FreeLibrary's a loaded plugin (bzloader.cpp, "Phase 1
+        // deliberately does not FreeLibrary"): the code it runs stays mapped
+        // until the process ends. This runs on the host's normal thread,
+        // never under the loader lock.
         DWORD wait = WaitForSingleObject(thread, kShutdownJoinMs);
         if (wait == WAIT_TIMEOUT)
         {
             LogShimA(LogLevel::Warn, "narration",
-                     "[NARRATION] voice thread still busy %lu ms after the shutdown signal; waiting for it",
-                     static_cast<unsigned long>(kShutdownJoinMs));
-            wait = WaitForSingleObject(thread, INFINITE);
+                     "[NARRATION] voice thread still busy %lu ms after the shutdown signal; giving it %lu ms more",
+                     static_cast<unsigned long>(kShutdownJoinMs), static_cast<unsigned long>(kShutdownGraceMs));
+            wait = WaitForSingleObject(thread, kShutdownGraceMs);
+            if (wait == WAIT_TIMEOUT)
+            {
+                LogShimA(LogLevel::Warn, "narration",
+                         "[NARRATION] voice thread did not stop; leaving it so the game can exit");
+                CloseHandle(thread);
+                return;
+            }
         }
         if (wait != WAIT_OBJECT_0)
             LogShimA(LogLevel::Error, "narration", "[NARRATION] voice thread join failed (wait=%lu err=%lu)",

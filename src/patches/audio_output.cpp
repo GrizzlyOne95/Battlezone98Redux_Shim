@@ -834,6 +834,27 @@ namespace BZROpenShim
             void* listener = nullptr;
         };
 
+        // The game's own top-level window, or the desktop window before it
+        // exists. See OpenProbe for why the probe prefers the game's window.
+        BOOL CALLBACK FindOwnTopLevelWindowCb(HWND window, LPARAM context)
+        {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(window, &pid);
+            if (pid == GetCurrentProcessId() && IsWindowVisible(window) && GetWindow(window, GW_OWNER) == nullptr)
+            {
+                *reinterpret_cast<HWND*>(context) = window;
+                return FALSE;
+            }
+            return TRUE;
+        }
+
+        HWND ProbeCooperativeWindow()
+        {
+            HWND window = nullptr;
+            EnumWindows(FindOwnTopLevelWindowCb, reinterpret_cast<LPARAM>(&window));
+            return window ? window : GetDesktopWindow();
+        }
+
         // Opens a private device and fetches one object of each class whose
         // table is needed. The device makes no sound and is released again by
         // the caller. Returns what failed, or nullptr.
@@ -845,12 +866,14 @@ namespace BZROpenShim
                 return "dsound.dll has no DirectSoundCreate";
             if (FAILED(create(nullptr, &probe.device, nullptr)) || probe.device == nullptr)
                 return "no sound device could be opened";
-            // The level the game itself asks for. Windows gives every caller
-            // its own device object, but an implementation may hand out one
-            // shared device per sound card (Wine does); asking for the same
-            // level leaves such a device exactly as the game set it.
+            // The level the game itself asks for, on the game's own window.
+            // Windows gives every caller its own device object, but an
+            // implementation may hand out one shared device per sound card
+            // (Wine does); the same level on the same window leaves such a
+            // device as the game set it, where the desktop window would move
+            // its focus (and focus muting) away from the game.
             if (FAILED(Method<DeviceSetCooperativeLevelFn>(probe.device, kDeviceSetCooperativeLevelSlot)(
-                    probe.device, GetDesktopWindow(), kCooperativeLevelExclusive)))
+                    probe.device, ProbeCooperativeWindow(), kCooperativeLevelExclusive)))
                 return "the probe device refused its cooperative level";
 
             // A short silent mono buffer with the controls the game's sound

@@ -572,11 +572,19 @@ namespace BZROpenShim::CameraShake
 
             // The restore side goes in first: alone it only draws. The steady
             // side acts only once both are in (g_BindState).
-            if (!Hooks::RedirectCallTarget(frameRenderCall, frameRender,
-                                           reinterpret_cast<uintptr_t>(&FrameRenderThunk)) ||
+            const bool frameRedirected = Hooks::RedirectCallTarget(frameRenderCall, frameRender,
+                                                                   reinterpret_cast<uintptr_t>(&FrameRenderThunk));
+            if (!frameRedirected ||
                 !Hooks::RedirectCallTarget(renderWorldCall, renderWorld,
                                            reinterpret_cast<uintptr_t>(&RenderWorldThunk)))
             {
+                // Put the first call back so a half-bound build is stock again.
+                if (frameRedirected &&
+                    !Hooks::RedirectCallTarget(frameRenderCall, reinterpret_cast<uintptr_t>(&FrameRenderThunk),
+                                               frameRender))
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[CAMSHAKE] could not restore the draw call at 0x%08X (its thunk only draws)",
+                             frameRenderCall);
                 LogShimA(LogLevel::Warn, kComponent,
                          "[CAMSHAKE] stands down: draw calls at 0x%08X / 0x%08X not redirected",
                          renderWorldCall, frameRenderCall);
