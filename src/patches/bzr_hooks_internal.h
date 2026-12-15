@@ -1569,6 +1569,13 @@ namespace BZROpenShim
         int OffenseOverflowBuildGate(void* team, int minSlot, int maxSlot, void* cls);
         // ExtendedUnitCap on, installed and single player: auto-group runs too.
         bool OffenseOverflowExtendsAutoGroup();
+        // True when a live structure of this range stands for the team while
+        // the stock slot scan found none (an overflow structure has teamSlot
+        // -1). [Gameplay] ExtendedBuildingCap; service_depot.cpp's Team::FindSlot
+        // detour calls it for the ranges the engine asks by slot.
+        bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot);
+        // team_regen.cpp: re-read [Gameplay] PilotRegen/ScrapRegen, reset totals.
+        void ResetTeamRegen();
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

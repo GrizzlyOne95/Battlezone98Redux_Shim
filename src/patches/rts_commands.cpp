@@ -82,6 +82,7 @@
 
 #include <Windows.h>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -114,6 +115,7 @@ namespace BZROpenShim::Hooks
         // local Team*), and the thiscall GameObject / Team value getters.
         using FnGetLocalTeam = void*(__cdecl*)();
         using FnGetValue = uint32_t(__thiscall*)(void* self);
+        using FnGetFloat = float(__thiscall*)(void* self);
         using FnLocalize = const char*(__cdecl*)(const char* section, const char* key);
         using FnPlaySound = int(__cdecl*)(const char* filename, uint32_t, uint32_t, uint32_t);
         using FnGetPosition = const float*(__thiscall*)(void* entity);
@@ -167,6 +169,33 @@ namespace BZROpenShim::Hooks
         // (Reticle::Simulate FUN_005ba560 lines 150-179).
         constexpr size_t kReticleGroundPosOffset = 0xA8;
         constexpr size_t kReticleObjectOffset = 0xAC;
+        // GameObject +0x174: the team id (the offset the object census
+        // reads); used to bind an armory to the units it serves.
+        constexpr size_t kObjectTeamOffset = 0x174;
+        // GameObject world position (GOG Redux 2.2.301; same offsets as
+        // service_depot.cpp kObjPosXOffset..Z).
+        constexpr size_t kObjectPosXOffset = 0x108;
+        constexpr size_t kObjectPosYOffset = 0x10C;
+        constexpr size_t kObjectPosZOffset = 0x110;
+        // AiCommand 3 = go to a ground position: the same call the producer
+        // rally feature makes for a rally move (producer_rally_points.cpp,
+        // g_FnSetCommand(obj, kCmdGo, pos, 1u, 0u) with kCmdGo = 3).
+        constexpr int kCmdGoToPosition = 3;
+        // DistributedObject at +0x18: ownership byte +0x68, 2 = another
+        // machine's copy (coop_production_sharing.cpp).
+        constexpr size_t kObjectOwnershipOffset = 0x18 + 0x68;
+        constexpr uint8_t kRemoteCopyOwnership = 2;
+        // GameObject +0xF8 (GameObjectClass*), +0x178 (teamSlot; -1 while the
+        // unit holds no team slot) and class +0x13C/+0x140 (category range).
+        // A unit of a paged category (offense 5-14, defense 15-24, utility
+        // 25-34, unit_page_swap.cpp) has teamSlot -1 while [Gameplay]
+        // ExtendedUnitCap parks it off page, or when it was built with its
+        // range full. Stock GetCommand 0x0045BBE0 refuses teamSlot < 0, the
+        // same refusal a slotless person meets.
+        constexpr size_t kObjectClassOffset = 0xF8;
+        constexpr size_t kTeamSlotOffset = 0x178;
+        constexpr size_t kClassMinSlotOffset = 0x13C;
+        constexpr size_t kClassMaxSlotOffset = 0x140;
         // Call-site rows: the E8 is this far into each row.
         constexpr uint32_t kMergeCallOffset = 0xD;
         constexpr uint32_t kDispatchCallOffset = 0xD;
@@ -268,6 +297,8 @@ namespace BZROpenShim::Hooks
         // Ammo-out and scrap-full alerts (its own copies of the HUD getter rows
         // contextual_hud.cpp binds).
         uint32_t g_AlertGetAmmoAddr = 0;
+        uint32_t g_AlertGetHealthAddr = 0;
+        uint32_t g_AlertMaxHealthAddr = 0;
         uint32_t g_AlertMaxAmmoAddr = 0;
         uint32_t g_AlertGetTeamAddr = 0;
         uint32_t g_AlertGetScrapAddr = 0;
@@ -320,6 +351,8 @@ namespace BZROpenShim::Hooks
         FnGetLocalTeam g_FnGetTeam = nullptr;
         FnGetValue g_FnGetScrap = nullptr;
         FnGetValue g_FnGetMaxScrap = nullptr;
+        FnGetFloat g_FnGetHealth = nullptr;
+        FnGetFloat g_FnMaxHealth = nullptr;
         FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
@@ -380,6 +413,9 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_IdleAlertActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
+        std::atomic<bool> g_AutoResupplyActive{ false };
+        std::atomic<bool> g_ResupplyResetPending{ false };
+        std::atomic<int> g_AutoResupplyLevel{ 0 }; // [Gameplay] RtsAutoResupply 0..3
         std::atomic<bool> g_FollowActive{ false };
         std::atomic<bool> g_PersonOrdersActive{ false };
         std::atomic<bool> g_GunTowerOrdersActive{ false };
@@ -687,6 +723,27 @@ namespace BZROpenShim::Hooks
             if (value > 100000000u)
                 return false;
             out = static_cast<int>(value);
+            return true;
+        }
+
+        // A thiscall float getter (health, max health) under SEH; the
+        // same sanity range contextual_hud.cpp applies.
+        bool SafeGetFloat(FnGetFloat fn, void* self, float& out)
+        {
+            if (!fn || !self)
+                return false;
+            float value = 0.0f;
+            __try
+            {
+                value = fn(self);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            if (!(value >= 0.0f) || !(value <= 100000000.0f)) // NaN fails the first test
+                return false;
+            out = value;
             return true;
         }
 
@@ -1421,6 +1478,25 @@ namespace BZROpenShim::Hooks
             return rtti && std::strcmp(rtti, ".?AVPerson@@") == 0;
         }
 
+        // An own-team unit of a paged category (offense/defense/utility) that
+        // holds no team slot: the object stock GetCommand will not offer
+        // CMD_SELECT for. Any unreadable field answers false.
+        bool IsSlotlessPagedUnit(void* obj)
+        {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(obj);
+            if (base == 0 || (base & 3) != 0)
+                return false;
+            int slot = 0;
+            if (!ReadInt(base + kTeamSlotOffset, slot) || slot != -1)
+                return false;
+            const uintptr_t cls = reinterpret_cast<uintptr_t>(ReadPtr(base + kObjectClassOffset));
+            int cmin = 0;
+            int cmax = 0;
+            if (!cls || !ReadInt(cls + kClassMinSlotOffset, cmin) || !ReadInt(cls + kClassMaxSlotOffset, cmax))
+                return false;
+            return (cmin == 5 && cmax == 14) || (cmin == 15 && cmax == 24) || (cmin == 25 && cmax == 34);
+        }
+
         // Game thread. Writes the person menu (Go To, Follow Me, Attack,
         // Defend) into the object's ModeList, keeping its active slot.
         // Persons this feature made selectable (reticle offer, X/J), until
@@ -1520,7 +1596,13 @@ namespace BZROpenShim::Hooks
             const int stock = g_FnObjectAimGetCommand(self, target);
             const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
             const bool towers = g_GunTowerOrdersActive.load(std::memory_order_acquire);
-            if (stock != 0 || !target || (!persons && !towers))
+            if (stock != 0 || !target)
+                return stock;
+            // [Gameplay] ExtendedUnitCap page 2: slotless units of a paged
+            // category are selectable too, wherever the cap is active (single
+            // player, or the co-op host's choice).
+            const bool pageUnits = OffenseOverflowExtendsAutoGroup();
+            if (!persons && !towers && !pageUnits)
                 return stock;
             // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
             // GetCommand delegates to the first selected unit's vtable+0x34
@@ -1534,7 +1616,10 @@ namespace BZROpenShim::Hooks
             const bool playerTeam = IsPlayerTeam(target);
             const bool ownPerson = persons && playerTeam && IsPersonObject(target);
             const bool ownTower = !ownPerson && towers && playerTeam && IsGunTowerObject(target);
-            const bool commandable = (ownPerson || ownTower) && SafeCanCommand(target);
+            const bool ownParked =
+                !ownPerson && !ownTower && pageUnits && playerTeam && IsSlotlessPagedUnit(target);
+            const bool eligible = ownPerson || ownTower || ownParked;
+            const bool commandable = eligible && SafeCanCommand(target);
             bool alreadySelected = false;
             if (satellite && commandable && selectNum > 0)
             {
@@ -1549,10 +1634,10 @@ namespace BZROpenShim::Hooks
             }
             const int result =
                 satellite
-                    ? Policy::SatelliteSelectCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
+                    ? Policy::SatelliteSelectCommand(stock, true, selectNum, panelMode, eligible,
                                                      commandable, target == UserObject(), MultiSelectHeld(),
                                                      alreadySelected)
-                    : Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
+                    : Policy::PersonReticleCommand(stock, true, selectNum, panelMode, eligible,
                                                    commandable, target == UserObject());
             static void* s_lastLogged = nullptr;
             if (result != stock)
@@ -1563,7 +1648,8 @@ namespace BZROpenShim::Hooks
                     MarkPersonTouched(target);
                 }
                 if (target != s_lastLogged)
-                    PersonLog(L"[RTS] %hs orders: select offered for handle=0x%08X\n", ownPerson ? "person" : "gun tower",
+                    PersonLog(L"[RTS] %hs orders: select offered for handle=0x%08X\n",
+                              ownPerson ? "person" : (ownTower ? "gun tower" : "page 2 unit"),
                               SafeGetHandle(target));
             }
             s_lastLogged = result != stock ? target : nullptr;
@@ -2417,6 +2503,526 @@ namespace BZROpenShim::Hooks
                 Log(L"[RTS] scrap full alert scrap=%d/%d\n", scrap, maxScrap);
         }
 
+        // Auto resupply ([Gameplay] RtsAutoResupply, v3 2026-12-12): own
+        // depleted units - player and AI teams alike - are serviced by their
+        // team's buildings.
+        //   * idle + under fire + deficit -> walk to the nearest repair depot
+        //     (hangar) or supply depot; no pod calls mid-battle (user).
+        //   * still for kResupplyStillMs + deficit -> the stock Get Repair /
+        //     Get Reload order (menu modes 5 and 6, the calls
+        //     ControlPanel::DispatchMode makes): the team's armory catapults
+        //     an aprepa / apammo pod to the unit. Each trigger sends two
+        //     requests and re-sends while the unit stays below its
+        //     thresholds. The armory is asked directly (RequestArmoryPod),
+        //     so units with standing orders (Follow, Defend) keep them; the
+        //     fork gave the unit itself the order, which clears it.
+        //   * minelayers out of mines -> the stock reload order instead of
+        //     the lay task walking its pattern empty (user).
+        // Everything after an order is stock.
+        constexpr ULONGLONG kAutoResupplyCooldownMs = 10000; // re-send window while below thresholds (user)
+        constexpr ULONGLONG kMinelayerDryGraceMs = 3000;     // estimate: stop the grind after this long dry
+        constexpr ULONGLONG kMinelayerReloadCooldownMs = 30000;
+
+        struct ResupplyCooldown
+        {
+            struct Entry
+            {
+                uint32_t handle;
+                ULONGLONG ms;
+            };
+            Entry entries[Policy::kIdleTrackCapacity] = {};
+            int count = 0;
+            void Clear() { count = 0; }
+            bool Ready(uint32_t handle, ULONGLONG now, ULONGLONG windowMs = kAutoResupplyCooldownMs) const
+            {
+                for (int i = 0; i < count; ++i)
+                    if (entries[i].handle == handle)
+                        return now - entries[i].ms >= windowMs;
+                return true;
+            }
+            void Note(uint32_t handle, ULONGLONG now)
+            {
+                for (int i = 0; i < count; ++i)
+                    if (entries[i].handle == handle)
+                    {
+                        entries[i].ms = now;
+                        return;
+                    }
+                // Newest first: when full, the last (oldest) entry drops off.
+                if (count >= Policy::kIdleTrackCapacity)
+                    count = Policy::kIdleTrackCapacity - 1;
+                if (count > 0)
+                    std::memmove(&entries[1], &entries[0], sizeof(Entry) * static_cast<size_t>(count));
+                entries[0] = { handle, now };
+                ++count;
+            }
+        };
+        ResupplyCooldown g_ResupplyCooldown;
+        long g_ResupplyLogBudget = 0;
+
+        // ---- resupply v2 helpers (2026-12-12) --------------------------------
+        // World position read for the still gate and the retreat orders (raw
+        // reads, like service_depot.cpp's SafeReadPosition).
+        bool SafeReadObjectPosition(void* obj, float& x, float& y, float& z)
+        {
+            __try
+            {
+                const uint8_t* base = static_cast<const uint8_t*>(obj);
+                x = *reinterpret_cast<const volatile float*>(base + kObjectPosXOffset);
+                y = *reinterpret_cast<const volatile float*>(base + kObjectPosYOffset);
+                z = *reinterpret_cast<const volatile float*>(base + kObjectPosZOffset);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Service buildings: classLabel "repairdepot" (hangar) repairs,
+        // "supplydepot" (supply) reloads; the "servicedepot" alias
+        // (service_depot.cpp) does both; "armory" launches pods.
+        constexpr uint8_t kSiteRepair = 1;
+        constexpr uint8_t kSiteSupply = 2;
+        constexpr uint8_t kSiteArmory = 4;
+        constexpr int kMaxServiceSites = 64;
+
+        struct ServiceSite
+        {
+            uint8_t team;
+            uint8_t kinds; // kSiteRepair | kSiteSupply | kSiteArmory
+            float x;
+            float y;
+            float z;
+        };
+
+        bool TeamHasServiceSite(int team, const ServiceSite* sites, int count, uint8_t kind)
+        {
+            for (int i = 0; i < count; ++i)
+                if (sites[i].team == team && (sites[i].kinds & kind) != 0)
+                    return true;
+            return false;
+        }
+
+        const ServiceSite* NearestServiceSite(int team, const ServiceSite* sites, int count, uint8_t kind,
+                                              float x, float z)
+        {
+            const ServiceSite* best = nullptr;
+            float bestD2 = 0.0f;
+            for (int i = 0; i < count; ++i)
+            {
+                if (sites[i].team != team || (sites[i].kinds & kind) == 0)
+                    continue;
+                const float dx = sites[i].x - x;
+                const float dz = sites[i].z - z;
+                const float d2 = dx * dx + dz * dz;
+                if (!best || d2 < bestD2)
+                {
+                    best = &sites[i];
+                    bestD2 = d2;
+                }
+            }
+            return best;
+        }
+
+        // Nearest site of a kind for the team, as a squared XZ distance;
+        // false (and the caller's -1.0 sentinel) when the team has none.
+        bool NearestServiceDistSq(int team, const ServiceSite* sites, int count, uint8_t kind, float x, float z,
+                                  double& outD2)
+        {
+            const ServiceSite* const best = NearestServiceSite(team, sites, count, kind, x, z);
+            if (!best)
+                return false;
+            const double dx = static_cast<double>(best->x) - static_cast<double>(x);
+            const double dz = static_cast<double>(best->z) - static_cast<double>(z);
+            outD2 = dx * dx + dz * dz;
+            return true;
+        }
+
+        // The retreat order uses GameObject::SetCommand(where) with AiCommand
+        // 3 (go to a ground position). The engine row binds on first use; RTS
+        // Build at Nav binds the same row when that feature is enabled.
+        bool EnsureSetCommandWhereBound()
+        {
+            if (g_FnNavSetCommandWhere)
+                return true;
+            const HookEngine::EngineRow rows[] = {
+                { "GameObjectSetCommandWhere", &g_NavSetCommandWhereAddr },
+            };
+            if (!HookEngine::BindEngineRows("RTS resupply retreat", rows) || g_NavSetCommandWhereAddr == 0)
+                return false;
+            g_FnNavSetCommandWhere = reinterpret_cast<FnSetCommandWhere>(g_NavSetCommandWhereAddr);
+            return true;
+        }
+
+        // ---- armory pod request -------------------------------------------
+        // Stock Get Repair / Get Reload (unit command 10 / 11, the unit's
+        // process FUN_005fad00 cases 10 and 11) does exactly this, then
+        // clears the UNIT's own command (unit +0xCC = 0), which is what drops
+        // a Follow/Defend order. This port makes the armory request itself
+        // and leaves the unit's command alone; the pod still flies to the
+        // unit. The stock request, verified in the GOG 2.2.301 decompile:
+        //   armory = Team slot 3; the unit waits while the armory is busy
+        //   (Producer::IsBusy 0x004723D0) or already has a command (+0xCC);
+        //   ready = armory +0x228 == 2, not busy, and the pod class
+        //   (armory +0x374 repair, +0x370 ammo) costs no more than the
+        //   team's scrap (FUN_00472700 / FUN_00472680, cost via
+        //   BuildScrapCost 0x004E1B90(team number +0x174, class));
+        //   then armory->SetCommand(10 or 11, unit) (GameObjectSetCommandObj).
+        constexpr int kTeamArmorySlot = 3;
+        constexpr size_t kObjectTeamPtrOffset = 0x17C;
+        constexpr size_t kObjectCommandOffset = 0xCC;
+        constexpr size_t kArmoryStateOffset = 0x228;
+        constexpr int kArmoryStateReady = 2;
+        constexpr size_t kArmoryRepairPodClassOffset = 0x374;
+        constexpr size_t kArmoryAmmoPodClassOffset = 0x370;
+        constexpr uint32_t kScrapXorKey = 0x33333333u;
+
+        using FnProducerIsBusy = bool(__thiscall*)(void* producer);
+        using FnBuildScrapCost = int(__cdecl*)(int teamNumber, void* objClass);
+        FnProducerIsBusy g_FnProducerIsBusy = nullptr;
+        FnBuildScrapCost g_FnBuildScrapCost = nullptr;
+        FnSetCommandObj g_FnArmorySetCommand = nullptr;
+        bool g_ArmoryPodBindFailed = false;
+
+        bool EnsureArmoryPodBound()
+        {
+            if (g_FnArmorySetCommand)
+                return true;
+            if (g_ArmoryPodBindFailed)
+                return false;
+            uint32_t busy = 0;
+            uint32_t cost = 0;
+            uint32_t setCommand = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "ProducerIsBusy", &busy },
+                { "BuildScrapCost", &cost },
+                { "GameObjectSetCommandObj", &setCommand },
+            };
+            if (!HookEngine::BindEngineRows("RTS auto resupply armory", rows) || !busy || !cost || !setCommand)
+            {
+                // Latched: no pods this session (the retreat walks still work).
+                g_ArmoryPodBindFailed = true;
+                Log(L"[RTS] auto resupply: armory rows did not bind; no pod requests\n");
+                return false;
+            }
+            g_FnProducerIsBusy = reinterpret_cast<FnProducerIsBusy>(busy);
+            g_FnBuildScrapCost = reinterpret_cast<FnBuildScrapCost>(cost);
+            g_FnArmorySetCommand = reinterpret_cast<FnSetCommandObj>(setCommand);
+            return true;
+        }
+
+        enum class PodRequest
+        {
+            Sent,
+            NoArmory,
+            NotReady, // busy, has a command, not deployed, or short of scrap
+            Failed,
+        };
+
+        PodRequest RequestArmoryPod(void* unit, bool repair)
+        {
+            if (!EnsureArmoryPodBound())
+                return PodRequest::Failed;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(unit);
+            __try
+            {
+                const uintptr_t team = *reinterpret_cast<const uintptr_t*>(base + kObjectTeamPtrOffset);
+                if (team < 0x10000)
+                    return PodRequest::NoArmory;
+                void* const armory = *reinterpret_cast<void* const*>(team + kTeamArmorySlot * 4);
+                if (!armory)
+                    return PodRequest::NoArmory;
+                const uintptr_t a = reinterpret_cast<uintptr_t>(armory);
+                // Co-op: only the machine that owns the armory commands it.
+                if (*reinterpret_cast<const uint8_t*>(a + kObjectOwnershipOffset) == kRemoteCopyOwnership)
+                    return PodRequest::NotReady;
+                if (*reinterpret_cast<const int*>(a + kArmoryStateOffset) != kArmoryStateReady ||
+                    *reinterpret_cast<const int*>(a + kObjectCommandOffset) != 0 || g_FnProducerIsBusy(armory))
+                    return PodRequest::NotReady;
+                void* const podClass = *reinterpret_cast<void* const*>(
+                    a + (repair ? kArmoryRepairPodClassOffset : kArmoryAmmoPodClassOffset));
+                if (!podClass)
+                    return PodRequest::NotReady;
+                const int teamNumber = *reinterpret_cast<const int*>(a + kObjectTeamOffset);
+                const int cost = g_FnBuildScrapCost(teamNumber, podClass);
+                const int scrap =
+                    static_cast<int>(*reinterpret_cast<const uint32_t*>(team + 0x16C) ^ kScrapXorKey);
+                if (cost > scrap)
+                    return PodRequest::NotReady;
+                g_FnArmorySetCommand(armory, repair ? Policy::kCmdGetRepair : Policy::kCmdGetReload, unit);
+                return PodRequest::Sent;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return PodRequest::Failed;
+            }
+        }
+
+        // Per-unit tracking for the v2 rules: last health (a drop = under
+        // fire), last position and move time (the ~1 minute still gate), and
+        // the dry-since time for minelayers with no mines left.
+        constexpr int kUnitTrackCapacity = 512;
+        struct UnitTrack
+        {
+            uint32_t handle;
+            float lastHealth;
+            float lastX;
+            float lastZ;
+            ULONGLONG lastMoveMs;
+            ULONGLONG underFireUntilMs;
+            ULONGLONG drySinceMs;
+        };
+        UnitTrack g_UnitTracks[kUnitTrackCapacity];
+        int g_UnitTrackCount = 0;
+
+        UnitTrack& UnitTrackFor(uint32_t handle)
+        {
+            for (int i = 0; i < g_UnitTrackCount; ++i)
+                if (g_UnitTracks[i].handle == handle)
+                    return g_UnitTracks[i];
+            if (g_UnitTrackCount >= kUnitTrackCapacity)
+            {
+                std::memmove(&g_UnitTracks[0], &g_UnitTracks[1],
+                             sizeof(UnitTrack) * static_cast<size_t>(kUnitTrackCapacity - 1));
+                --g_UnitTrackCount;
+            }
+            UnitTrack& track = g_UnitTracks[g_UnitTrackCount++];
+            track = UnitTrack{};
+            track.handle = handle;
+            return track;
+        }
+
+        void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, ULONGLONG now, bool hasArmory,
+                                 const ServiceSite* sites, int siteCount)
+        {
+            int ammo = 0;
+            int maxAmmo = 0;
+            if (!SafeGetValue(g_FnGetAmmo, obj, ammo) || !SafeGetValue(g_FnMaxAmmo, obj, maxAmmo))
+                return;
+            float health = 0.0f;
+            float maxHealth = 0.0f;
+            if (!SafeGetFloat(g_FnGetHealth, obj, health) || !SafeGetFloat(g_FnMaxHealth, obj, maxHealth))
+                return;
+            float px = 0.0f;
+            float py = 0.0f;
+            float pz = 0.0f;
+            const bool havePos = SafeReadObjectPosition(obj, px, py, pz);
+
+            UnitTrack& track = UnitTrackFor(handle);
+            if (track.lastMoveMs == 0 && havePos)
+            {
+                track.lastX = px;
+                track.lastZ = pz;
+                track.lastMoveMs = now;
+            }
+            if (havePos)
+            {
+                const float dx = px - track.lastX;
+                const float dz = pz - track.lastZ;
+                if (dx * dx + dz * dz > Policy::kResupplyMoveEpsilonSq)
+                {
+                    track.lastX = px;
+                    track.lastZ = pz;
+                    track.lastMoveMs = now;
+                }
+            }
+            if (health < track.lastHealth - 0.5f) // estimate: any real hit takes more than half a hull point
+                track.underFireUntilMs = now + Policy::kUnderFireDamageWindowMs;
+            track.lastHealth = health;
+
+            // The unit's order state. A unit already on a Get Repair / Get
+            // Reload order (the player's menu pick, or a mission script) is
+            // left to the stock service.
+            bool idle = false;
+            int current = 0;
+            int pending = 0;
+            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending))
+                return;
+            if (Policy::OnStockServiceOrder(current, pending))
+                return;
+
+            // Minelayers with no mines left: the stock lay task keeps walking
+            // its pattern with nothing to drop. After a short grace the
+            // armory is asked for an ammo pod directly, so the lay order is
+            // kept and resumes once the pod lands. With no armory, only a
+            // supply depot, the stock reload order is the only route; it
+            // replaces the lay order (the user asked for the empty grind to
+            // stop), so it is sent only while the minelayer has no order or
+            // is still on the lay task.
+            if (ammo <= 0 && maxAmmo > 0)
+            {
+                char label[24] = {};
+                if (TryGetCraftClassLabel(obj, label, sizeof(label)) && std::strcmp(label, "minelayer") == 0)
+                {
+                    if (track.drySinceMs == 0)
+                        track.drySinceMs = now;
+                    if (now - track.drySinceMs >= kMinelayerDryGraceMs &&
+                        g_ResupplyCooldown.Ready(handle, now, kMinelayerReloadCooldownMs))
+                    {
+                        const PodRequest pod = hasArmory ? RequestArmoryPod(obj, false) : PodRequest::NoArmory;
+                        if (pod == PodRequest::Sent)
+                        {
+                            g_ResupplyCooldown.Note(handle, now);
+                            if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                                Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> armory pod\n", handle, team);
+                        }
+                        else if (pod == PodRequest::NoArmory &&
+                                 TeamHasServiceSite(team, sites, siteCount, kSiteSupply) &&
+                                 (idle || current == Policy::kCmdLayMines))
+                        {
+                            bool accepted = false;
+                            if (SafeExecuteMode(obj, Policy::kModeGetReload, accepted) && accepted)
+                            {
+                                g_ResupplyCooldown.Note(handle, now);
+                                if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                                    Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> reload\n", handle, team);
+                            }
+                        }
+                    }
+                    return; // the generic rules do not apply while dry
+                }
+            }
+            track.drySinceMs = 0;
+
+            // The route gates the walks on `idle`: a walk replaces the order.
+            double armoryD2 = -1.0;
+            double repairD2 = -1.0;
+            double supplyD2 = -1.0;
+            if (havePos)
+            {
+                NearestServiceDistSq(team, sites, siteCount, kSiteArmory, px, pz, armoryD2);
+                NearestServiceDistSq(team, sites, siteCount, kSiteRepair, px, pz, repairD2);
+                NearestServiceDistSq(team, sites, siteCount, kSiteSupply, px, pz, supplyD2);
+            }
+            const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
+            const bool underFire = now < track.underFireUntilMs;
+            // The caller proved the family armed (AmmoTracksFamily), so
+            // `armed` is true here.
+            const Policy::ResupplyRoute route = Policy::DecideResupplyRoute(
+                level, idle, still, underFire, true, ammo, maxAmmo, health, maxHealth, armoryD2, repairD2,
+                supplyD2);
+            if (route == Policy::ResupplyRoute::None || !g_ResupplyCooldown.Ready(handle, now))
+                return;
+            if (route == Policy::ResupplyRoute::Pod)
+            {
+                // The armory is asked directly; the unit keeps its orders.
+                // A busy armory is asked again on a later pass (no cooldown
+                // noted), and one pod per request: the cooldown re-sends
+                // while the unit stays below its thresholds.
+                const bool repair = Policy::ResupplyHullDeficit(level, health, maxHealth);
+                if (RequestArmoryPod(obj, repair) != PodRequest::Sent)
+                    return;
+                g_ResupplyCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                    Log(L"[RTS] auto resupply handle=0x%08X team=%d armory pod=%hs ammo=%d/%d hull=%.0f/%.0f\n",
+                        handle, team, repair ? "repair" : "ammo", ammo, maxAmmo, health, maxHealth);
+                return;
+            }
+            // Retreat: walk the unit to the chosen service building (the
+            // stock Get Repair / Get Reload would call an armory pod instead).
+            if (!havePos || !EnsureSetCommandWhereBound())
+                return;
+            const ServiceSite* const site = NearestServiceSite(
+                team, sites, siteCount, route == Policy::ResupplyRoute::RetreatRepair ? kSiteRepair : kSiteSupply,
+                px, pz);
+            if (!site)
+                return;
+            const float target[3] = { site->x, site->y, site->z };
+            if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                return;
+            g_ResupplyCooldown.Note(handle, now);
+            if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+            {
+                const float dx = site->x - px;
+                const float dz = site->z - pz;
+                Log(L"[RTS] auto retreat handle=0x%08X team=%d kind=%hs dist=%.0f ammo=%d/%d hull=%.0f/%.0f\n",
+                    handle, team, route == Policy::ResupplyRoute::RetreatRepair ? "repair" : "supply",
+                    std::sqrt(dx * dx + dz * dz), ammo, maxAmmo, health, maxHealth);
+            }
+        }
+
+        // One pass over the object snapshot: first collect every team's
+        // armory (the pod source) and its repair/supply service buildings,
+        // then apply the resupply rules to each depleted unit (under fire ->
+        // retreat to a service building; calm and still -> armory pods).
+        void ScanAutoResupply(size_t n, void* user, ULONGLONG now)
+        {
+            const int level = g_AutoResupplyLevel.load(std::memory_order_acquire);
+            if (level <= 0 || !g_AlertsReady)
+                return;
+            uint32_t armoryTeams = 0;
+            ServiceSite sites[kMaxServiceSites];
+            int siteCount = 0;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(obj, label, sizeof(label)))
+                    continue;
+                if (std::strcmp(label, "armory") == 0)
+                {
+                    int team = 0;
+                    float ax = 0.0f;
+                    float ay = 0.0f;
+                    float az = 0.0f;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32)
+                        continue;
+                    armoryTeams |= 1u << team;
+                    if (siteCount < kMaxServiceSites && SafeReadObjectPosition(obj, ax, ay, az))
+                        sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kSiteArmory, ax, ay, az };
+                    continue;
+                }
+                uint8_t kinds = 0;
+                if (std::strcmp(label, "repairdepot") == 0 || std::strcmp(label, "servicedepot") == 0)
+                    kinds |= kSiteRepair;
+                if (std::strcmp(label, "supplydepot") == 0 || std::strcmp(label, "servicedepot") == 0)
+                    kinds |= kSiteSupply;
+                if (kinds == 0 || siteCount >= kMaxServiceSites)
+                    continue;
+                int team = 0;
+                float x = 0.0f;
+                float y = 0.0f;
+                float z = 0.0f;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32 ||
+                    !SafeReadObjectPosition(obj, x, y, z))
+                    continue;
+                sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kinds, x, y, z };
+            }
+            if (armoryTeams == 0 && siteCount == 0)
+                return;
+            const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj || obj == user)
+                    continue;
+                RttiNameBuffer name;
+                const Policy::Family family = Policy::ClassifyFamilyWithPersons(RttiName(obj, name), persons);
+                if (!Policy::AmmoTracksFamily(family) || !SafeCanCommand(obj))
+                    continue;
+                // Co-op: order only the objects this machine owns; a remote
+                // copy is commanded by its owner's machine. An unreadable
+                // ownership byte counts as remote.
+                uint8_t ownership = kRemoteCopyOwnership;
+                if (!ReadBytes(reinterpret_cast<uintptr_t>(obj) + kObjectOwnershipOffset, &ownership, 1) ||
+                    ownership == kRemoteCopyOwnership)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32)
+                    continue;
+                const bool hasArmory = (armoryTeams & (1u << team)) != 0;
+                if (!hasArmory &&
+                    !TeamHasServiceSite(team, sites, siteCount, static_cast<uint8_t>(kSiteRepair | kSiteSupply)))
+                    continue;
+                const uint32_t handle = SafeGetHandle(obj);
+                if (handle != 0)
+                    TryAutoResupplyUnit(obj, handle, level, team, now, hasArmory, sites, siteCount);
+            }
+        }
+
         // Every kIdleScanIntervalMs, while any of the idle, ammo-out or
         // scrap-full alerts is on: one object snapshot per pass tracks each
         // own unit's idle state (Policy::IdleTracker, kIdleAlertSound on an
@@ -2427,7 +3033,8 @@ namespace BZROpenShim::Hooks
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
             const bool ammoOn = g_AmmoAlertActive.load(std::memory_order_acquire);
             const bool scrapOn = g_ScrapAlertActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn)
+            const bool resupplyOn = g_AutoResupplyActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -2438,7 +3045,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn)
+            if (!idleOn && !ammoOn && !resupplyOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -2488,6 +3095,8 @@ namespace BZROpenShim::Hooks
                 g_IdleTracker.EndPass();
             if (ammoOn)
                 g_AmmoTracker.EndPass();
+            if (resupplyOn)
+                ScanAutoResupply(n, user, now);
         }
 
         void DoHoldKey()
@@ -3312,6 +3921,8 @@ namespace BZROpenShim::Hooks
                     { "HudFadeGetTeam", &g_AlertGetTeamAddr },
                     { "HudFadeGetScrap", &g_AlertGetScrapAddr },
                     { "HudFadeGetMaxScrap", &g_AlertGetMaxScrapAddr },
+                    { "HudFadeHealth", &g_AlertGetHealthAddr },
+                    { "HudFadeMaxHealth", &g_AlertMaxHealthAddr },
                 };
                 const uint32_t sound = HookEngine::ResolveNamedAddress("PlayGlobalSound");
                 if (sound != 0 && g_ObjectListGlobal != 0 &&
@@ -3322,13 +3933,15 @@ namespace BZROpenShim::Hooks
                     g_FnGetTeam = reinterpret_cast<FnGetLocalTeam>(g_AlertGetTeamAddr);
                     g_FnGetScrap = reinterpret_cast<FnGetValue>(g_AlertGetScrapAddr);
                     g_FnGetMaxScrap = reinterpret_cast<FnGetValue>(g_AlertGetMaxScrapAddr);
+                    g_FnGetHealth = reinterpret_cast<FnGetFloat>(g_AlertGetHealthAddr);
+                    g_FnMaxHealth = reinterpret_cast<FnGetFloat>(g_AlertMaxHealthAddr);
                     g_FnPlaySound = reinterpret_cast<FnPlaySound>(sound); // the same function idle binds
                     g_AlertsReady = true;
                 }
                 else if (!s_alertsFailLogged)
                 {
                     s_alertsFailLogged = true;
-                    Log(L"[RTS] ammo/scrap alerts: getter rows did not bind; RtsAmmoAlert and RtsScrapFullAlert "
+                    Log(L"[RTS] ammo/scrap alerts: getter rows did not bind; RtsAmmoAlert, RtsScrapFullAlert "
                         L"disabled\n");
                 }
             }
@@ -3372,6 +3985,8 @@ namespace BZROpenShim::Hooks
                   "Unavailable: the ammo alert did not hook on this game build (see openshim.log)." },
                 { "RtsScrapFullAlert", g_SharedReady && g_AlertsReady,
                   "Unavailable: the scrap full alert did not hook on this game build (see openshim.log)." },
+                { "RtsAutoResupply", g_SharedReady && g_AlertsReady,
+                  "Unavailable: auto resupply did not hook on this game build (see openshim.log)." },
                 { "RtsFollowCamera", g_SharedReady && g_FollowReady,
                   "Unavailable: Satellite Follow did not hook on this game build (see openshim.log)." },
                 { "RtsQuickCommands", QuickHooksReady(),
@@ -3407,6 +4022,11 @@ namespace BZROpenShim::Hooks
         g_IdleAlertEnabled = ReadBoolOption("RtsIdleUnitAlert", false);
         g_AmmoAlertEnabled = ReadBoolOption("RtsAmmoAlert", false);
         g_ScrapAlertEnabled = ReadBoolOption("RtsScrapFullAlert", false);
+        std::string resupply;
+        g_AutoResupplyLevel.store(0, std::memory_order_release);
+        if (TryGetUserConfigString("Gameplay", "RtsAutoResupply", resupply) && !resupply.empty())
+            g_AutoResupplyLevel.store(Policy::ClampAutoResupplyLevel(std::atoi(resupply.c_str())),
+                                      std::memory_order_release);
         g_FollowEnabled = ReadBoolOption("RtsFollowCamera", false);
         g_QuickEnabled = ReadBoolOption("RtsQuickCommands", false);
         g_PersonOrdersEnabled = ReadBoolOption("RtsPersonOrders", false);
@@ -3419,11 +4039,12 @@ namespace BZROpenShim::Hooks
         if (!g_ConfigRead)
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
-                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
+                L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
-                g_ScrapAlertEnabled ? "yes" : "no", g_FollowEnabled ? "yes" : "no",
+                g_ScrapAlertEnabled ? "yes" : "no", g_AutoResupplyLevel.load(std::memory_order_relaxed),
+                g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
@@ -3538,6 +4159,20 @@ namespace BZROpenShim::Hooks
         if (InterlockedExchange(&s_towerState, towerState) != towerState)
             Log(L"[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d\n", g_GunTowerOrdersEnabled ? 1 : 0,
                 sp ? 1 : 0, TowerHooksReady() ? 1 : 0, towerOrders ? 1 : 0);
+        // Co-op takes the host's on/off (like Hold); each machine then uses
+        // its own level for the units it owns.
+        const bool resupplySim =
+            CoopGameplay::Sim(g_AutoResupplyLevel.load(std::memory_order_acquire) > 0, CoopGameplay::RtsAutoResupply);
+        const bool resupply = Policy::AutoResupplyAvailable(resupplySim, g_SharedReady && g_AlertsReady, true);
+        if (g_AutoResupplyActive.exchange(resupply, std::memory_order_acq_rel) && !resupply)
+            g_ResupplyResetPending.store(true, std::memory_order_release);
+        static volatile long s_resupplyState = -1;
+        const long resupplyState = (g_AutoResupplyLevel.load(std::memory_order_acquire) & 0xF) | (sp ? 0x10 : 0) |
+                                    ((g_SharedReady && g_AlertsReady) ? 0x20 : 0) | (resupply ? 0x40 : 0);
+        if (InterlockedExchange(&s_resupplyState, resupplyState) != resupplyState)
+            Log(L"[RTS] auto resupply level=%d sp=%d hooks=%d active=%d\n",
+                g_AutoResupplyLevel.load(std::memory_order_acquire), sp ? 1 : 0,
+                (g_SharedReady && g_AlertsReady) ? 1 : 0, resupply ? 1 : 0);
         g_HoldMenuActive.store(holdKey && g_HoldMode == Policy::kHoldKeyAndShiftMenu && g_HoldClickReady &&
                                    g_LabelReady,
                                std::memory_order_release);
@@ -3560,6 +4195,7 @@ namespace BZROpenShim::Hooks
                             g_IdleAlertActive.load(std::memory_order_acquire) ||
                             g_AmmoAlertActive.load(std::memory_order_acquire) ||
                             g_ScrapAlertActive.load(std::memory_order_acquire) ||
+                            g_AutoResupplyActive.load(std::memory_order_acquire) ||
                             g_FollowActive.load(std::memory_order_acquire);
         if (!anyKey)
             return;
@@ -3602,6 +4238,11 @@ namespace BZROpenShim::Hooks
                 g_LastIdlePick = 0;
             if (g_AmmoResetPending.exchange(false))
                 g_AmmoTracker.Clear();
+            if (g_ResupplyResetPending.exchange(false))
+            {
+                g_ResupplyCooldown.Clear();
+                g_UnitTrackCount = 0; // handles are not stable across missions
+            }
             if (g_ScrapResetPending.exchange(false))
                 g_ScrapDetector.Clear();
             if (g_FollowResetPending.exchange(false))
@@ -3632,8 +4273,10 @@ namespace BZROpenShim::Hooks
         g_IdlePickResetPending.store(true);
         g_AmmoResetPending.store(true); // a new mission's first observation is silent
         g_ScrapResetPending.store(true);
+        g_ResupplyResetPending.store(true); // cooldowns start fresh each mission
         g_IdleStateLogBudget = 300;
         g_AlertLogBudget = 300;
+        g_ResupplyLogBudget = 300;
         g_ScavStateLogBudget = 300;
         g_LogBudget = 48;
         g_PersonLogBudget = 64;

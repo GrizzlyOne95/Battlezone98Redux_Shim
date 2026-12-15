@@ -3687,6 +3687,11 @@ namespace BZROpenShim
                 row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby ||
                 row == kShimPseudoRowController)
                 return ShimText("openshim_ui:value_open", "Open");
+            // Every row at or past the end of the registry is a link row. A new
+            // link row without a branch above would otherwise index the
+            // registry past its end whenever the page repaints its values.
+            if (row >= kShimSettingsRegistryCount)
+                return ShimText("openshim_ui:value_open", "Open");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (ShimSettingUnavailableReason(setting))
                 return ShimText("openshim_ui:value_unavailable", "Unavailable");

@@ -213,6 +213,59 @@ three alerts is on and takes one `GameObject::objectList` snapshot.
   full alert scrap=<s>/<max>` per alert (budget 300 per mission); the start-up
   `[RTS] Baseline` line lists `RtsAmmoAlert` and `RtsScrapFullAlert`.
 
+## Auto resupply (RtsAutoResupply)
+
+Ported from OpenShim-Extended (its v3, 2026-12-12). A level dial (0 off / 1 /
+2 / 3) that services depleted armed units without a menu pick. Player and AI
+teams alike. Single player, or a co-op map whose host turned it on
+(`CoopGameplay::RtsAutoResupply`); each machine then orders only the objects it
+owns (remote copies, DistributedObject ownership 2, are skipped) at its own
+level, so the host covers the AI teams. Off in other network games.
+
+- **Mechanics.** Get Repair / Get Reload (menu modes 5 and 6) set
+  `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's own process then asks the
+  team's Armory to launch a pod (`aprepa` hull or `apammo` ammo, scrap each)
+  and the pod is catapulted to the unit. No stock unit self-issues the order.
+- **Thresholds.** Level 1: reload when empty, repair under 25% hull. 2: ammo
+  under 25% / hull under 50%. 3: ammo under 50% / hull under 75%. Repair wins
+  when both apply.
+- **Routes** (`Policy::DecideResupplyRoute`):
+  - Calm: a unit that has not moved more than 1 m for 60 s, with an Armory on
+    its team, gets an Armory pod, re-sent every 10 s while still
+    below the thresholds. Units with standing orders (Follow, Defend) are
+    served too and keep their orders: the request goes to the armory itself
+    (`armory->SetCommand(10/11, unit)`, the call stock Get Repair/Reload makes
+    before it clears the unit's own command), not to the unit. One pod per
+    request; a busy armory is asked again on the next pass.
+  - Under fire (hull dropped in the last 8 s) and idle: the unit gets an
+    Armory pod when the Armory is the nearest service. When a repair or supply
+    depot (`repairdepot`, `supplydepot`, `servicedepot`) is nearer, the unit
+    walks there (`GameObjectSetCommandWhere`, AiCommand 3) only when it is
+    nearly spent: hull under 5% or ammo under 2.5%, the battle thresholds of
+    CR's WingmanManager (`aiCore.lua`), so idle defenders keep fighting. A
+    unit with orders is never walked off and gets no pod mid-battle.
+  - Minelayer out of mines for 3 s: an Armory ammo pod, asked for directly,
+    so the lay order is kept and resumes once the pod lands. With no Armory,
+    only a supply depot: the stock reload order (it replaces the lay order),
+    sent only while the minelayer is idle or still on the lay task. 30 s
+    cooldown.
+  - Never touched: a unit already on a Get Repair / Get Reload order (the
+    player's menu pick or a mission script); the stock service handles it.
+    No route ever replaces a player's order: pods go through the Armory, and
+    the walks are for idle units only.
+- **Eligible.** Combat, TurretTank, Howitzer and Minelayer families with ammo
+  capacity, team 1-31, commandable, never the player's piloted object. Runs in
+  the alerts' 250 ms pass on the same object snapshot. Health getters are the
+  `HudFadeHealth` / `HudFadeMaxHealth` rows.
+- **State.** Per-unit tracks (512) and cooldowns clear at each mission start.
+- **Log.** `[RTS] auto resupply level=... active=...` on change,
+  `[RTS] auto resupply handle=... order=...`, `[RTS] auto retreat ...` and
+  `[RTS] minelayer dry ...` per issue (budget 300 per mission).
+- **Live test owed.** Pods for a still player unit and an AI unit; a retreat
+  under fire; a dry minelayer; in a co-op session, a guest's own units and the
+  host's AI units, each once; nothing in non-co-op multiplayer. CR has a Lua version of
+  this; do not enable both.
+
 ## Hold (Z, and Shift on the Defend entry)
 
 Hold registers `SetAiHold(handle, true)` (Docs/NATIVE_HOLD_DEFEND_FOLLOW.md),

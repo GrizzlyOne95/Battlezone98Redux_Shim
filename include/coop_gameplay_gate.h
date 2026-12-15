@@ -53,6 +53,8 @@ namespace BZROpenShim
             ExtendedUnitCap = 1u << 24,
             RtsHold = 1u << 25,
             OrdnanceVelocityInheritance = 1u << 26,
+            ExtendedBuildingCap = 1u << 27,
+            RtsAutoResupply = 1u << 28,
         };
 
         // MP-gate tick, before the feature refresh pass: classify the session.

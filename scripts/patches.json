@@ -4065,6 +4065,24 @@
       "identity": "Producer::UpdateModeList 0x005AE660, the state-2 build-entry gate (FUN_005ae660.c lines 69-74): class = [[ebp-0x10] + [ebp-0xC]*4] (the producer class's build list at +0x608, line 59), min = class+0x13C to [ebp-0x24], max = class+0x140 to [ebp-0x20], the scrap/power checks, then `push max; push min; mov ecx,[producer+0x17C]` (the team) and `call 0x005E0F90` (TeamFirstEmptySlot) at +0x76 = 0x005AE982; `cmp eax,-1` enables the entry. This is the function's only FirstEmptySlot call. OffenseOverflow (ExtendedUnitCap) redirects that call (REL32) to a thunk that reads the class from the same frame slots and returns a slot for a full user offense range only when auto-group has a keyed group for the class's ODF. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-11-16."
     },
     {
+      "name": "MenuSlotGateCallA",
+      "address": "0x00472B34",
+      "expected": "E8 57 E4 16 00 83 F8 FF 74 09 C7 45 D4 01 00 00",
+      "identity": "Mode-0 build list FUN_00472780 (FUN_00472780.c lines 79-86): the per-item 'affordable && pilots ok && slot free' predicate, its only Team::FirstEmptySlot call (0x005E0F90; __thiscall ecx = team, [esp+4] = min, [esp+8] = max, ret 8). The building-cap gate redirects this call for the structure ranges: entries in a mode-0 menu are greyed by THIS predicate, not by UpdateModeList 0x005AE660's state-2 site."
+    },
+    {
+      "name": "MenuSlotGateCallB",
+      "address": "0x0049D697",
+      "expected": "E8 F4 38 14 00 83 F8 FF 74 09 C7 45 DC 01 00 00",
+      "identity": "Mode-0 builder menu items FUN_0049d550 (FUN_0049d550.c lines 34-42): seven producer items plus the constructor, each gated 'affordable && pilots ok && slot free'; its only Team::FirstEmptySlot call (same thiscall shape as MenuSlotGateCallA). Redirected for the structure ranges by the building-cap gate."
+    },
+    {
+      "name": "CraftSlotReclaimFirstEmptySlotCall",
+      "address": "0x004ACB46",
+      "expected": "52 8B 85 B8 FE FF FF 8B 88 7C 01 00 00 E8 38 44 13 00",
+      "identity": "Craft::Simulate's slot re-claim tail, function 0x004AB380 (FUN_004ab380.c lines 528-536): when an object's teamSlot (+0x178) is -1, its Team* (+0x17C) is set and both class range bounds (+0x13C/+0x140 via +0xF8) are above 4, it does `push max; push min; mov ecx,[obj+0x17C]` and `call 0x005E0F90` (TeamFirstEmptySlot) at +0x0D = 0x004ACB53, then `mov [obj+0x178], eax` and SetSlot 0x005E0F50 when non-negative. This is the function's only FirstEmptySlot call; it runs every tick per craft, which is why a slotless unit self-slots the moment a range has a hole. unit_page_swap.cpp (ExtendedUnitCap page 2) redirects it (REL32) to a thunk that answers -1 while a category's page 2 is shown, so the parked page-1 units cannot take the free entries the page is displaying as gaps. Bytes from the OpenShim-Extended fork (read from Steam 2.2.301, 2026-12-07); call target re-derived from the rel32."
+    },
+    {
       "name": "TeamFirstEmptySlot",
       "address": "0x005E0F90",
       "expected": "55 8B EC 83 EC 08 89 4D F8 8B 45 08 89 45 FC EB 09 8B 4D FC 83 C1 01 89 4D FC 8B 55 FC 3B 55 0C",

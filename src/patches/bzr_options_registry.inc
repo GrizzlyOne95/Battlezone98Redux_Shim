@@ -98,6 +98,9 @@ static const char* const kShimSettingsHdrBloomValues[] = { "0.0", "0.2", "0.35",
 static const char* const kShimSettingsHdrBloomLabels[] = { "Off", "20%", "35%", "50%", "75%", "100%" };
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
+static const char* const kShimSettingsRtsAutoResupplyValues[] = { "3", "2", "1", "0" };
+static const char* const kShimSettingsRtsAutoResupplyLabels[] = { "Ammo 50%, Hull 75%", "Ammo 25%, Hull 50%",
+                                                                  "Ammo 0, Hull 25%", "Off" };
 static const char* const kShimSettingsSquadFormationsValues[] = { "0", "1", "2", "3", "4", "5" };
 static const char* const kShimSettingsSquadFormationsLabels[] = { "Off", "Wedge", "Line", "Box", "Column", "Echelon" };
 // Destruction Chunks: one row over three keys. Each index is a combination
@@ -1030,9 +1033,32 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Extended Unit Cap", "Gameplay", "ExtendedUnitCap", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
-      "Build more than 10 offensive units: past the 10 Offense slots, a unit builds only if "
-      "it can join a same-type F1-F7 group under 10, or an empty one. Turns Auto Group on "
-      "too. Single player only." },
+      "Build more than 10 Offense, Defense or Utility units: past a category's 10 slots, a "
+      "unit builds only if it can join a same-type F1-F7 group under 10, or an empty one. "
+      "Alt shows page 2 of the unit list. Turns Auto Group on too. Single player; in co-op "
+      "the host's setting applies." },
+    // [Gameplay], shown on the AI Behavior page (Gameplay is full). Both ship
+    // OFF: default "Off" (1). team_regen.cpp; the speed and range dials
+    // (PilotRegenSeconds, ScrapRegenSeconds, ScrapRegenGeyserRadius) are
+    // ini-only.
+    { "Pilot Regen", "Gameplay", "PilotRegen", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Pilots regenerate up to the team's pilot limit: one every 10 s per barracks "
+      "(PilotRegenSeconds in openshim.ini). The AI gets it too. Single player only." },
+    { "Scrap Regen", "Gameplay", "ScrapRegen", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Scrap regenerates up to the team's cap: one every 10 s per geyser a recycler, factory "
+      "or armory of the team stands on (ScrapRegenSeconds, ScrapRegenGeyserRadius). The AI "
+      "gets it too. Single player only." },
+    // [Gameplay], shown on the RTS Commands page (Gameplay and Controls are full). Ships OFF: default "Off" (1).
+    { "Extended Building Cap", "Gameplay", "ExtendedBuildingCap", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Build past a structure type's team slots (power, comm, repair, supply, silo, barracks, "
+      "gun tower). Extra structures carry no team slot; the engine's \"has a barracks, silo "
+      "or pad\" checks also count them. Single player; in co-op the host's setting applies." },
     // [Gameplay], Controls page next to Extended Unit Cap. Ships ON: default "On" (0).
     { "Group Member Menu", "Gameplay", "GroupMemberMenu", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
@@ -1124,6 +1150,14 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Get Repair and Get Reload show when any selected unit needs them, and go only to the "
       "units that do." },
+    // [Gameplay], AI Behavior page. Ships OFF: default "Off" (index 3).
+    { "Auto Resupply", "Gameplay", "RtsAutoResupply", nullptr, 0,
+      kShimSettingsRtsAutoResupplyValues, kShimSettingsRtsAutoResupplyLabels, 4, 3,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Depleted units get serviced on their own: a unit standing still for a minute calls an "
+      "Armory pod; an idle unit under fire walks to the nearer repair or supply depot. Player "
+      "and AI teams alike. The setting is the reload / repair threshold. Single player; in "
+      "co-op the host turns it on and each player's level applies to their own units." },
     { "Area Select", "Gameplay", "RtsAreaSelect", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1804,7 +1838,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "VolumetricFog", "0" }, { "HdrAutoExposure", "0" }, { "ScreenSpaceReflections", "0" }, { "HdrSun", "0" }, { "HdrLightShafts", "0" }, { "HdrHeatHaze", "0" }, { "SoftParticles", "0" }, { "SunFlareSoftOcclusion", "0" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "PilotRegen", "0" }, { "ScrapRegen", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAutoResupply", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "VolumetricFog", "0" }, { "HdrAutoExposure", "0" }, { "ScreenSpaceReflections", "0" }, { "HdrSun", "0" }, { "HdrLightShafts", "0" }, { "HdrHeatHaze", "0" }, { "SoftParticles", "0" }, { "SunFlareSoftOcclusion", "0" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
