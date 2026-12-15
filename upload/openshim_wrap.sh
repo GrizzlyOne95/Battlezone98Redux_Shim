@@ -334,7 +334,10 @@ game_player_name() {
     local game_dir="$1" log
     log="$(harvested_path "$game_dir" "BZLogger.txt" || true)"
     [[ -n "$log" ]] || return 1
-    sed -n 's/.*Authenticated to BZRNet As S[0-9]*://p' "$log" | tail -1
+    # OpenShim's repeat limiter quotes the line and appends a count; that
+    # suffix is not part of the name.
+    sed -n 's/.*Authenticated to BZRNet As S[0-9]*://p' "$log" | tail -1 |
+        sed 's/ x[0-9]* in the last [0-9]*s (OpenShim rate-limits repeats)[[:space:]]*$//'
 }
 
 # Fallback only, for a session that died before authenticating: the Steam
@@ -698,8 +701,19 @@ json_escape() {
 # Ubuntu desktop ships python3 but not curl. So: curl if present, else a
 # python3 stdlib uploader (covers a stock Ubuntu host shell, where --retry
 # drains bundles the snap sandbox had to park), else park.
+# Seconds to wait before retrying a 429, from the answer's retry_after:
+# rounded up, 5 when absent, at most 60 so a launch is never held up for long.
+retry_after_seconds() {
+    local s
+    s="$(printf '%s' "$1" | sed -n 's/.*"retry_after"[[:space:]]*:[[:space:]]*\([0-9]\{1,6\}\).*/\1/p')"
+    s=$(( 10#${s:-4} + 1 ))
+    (( s > 60 )) && s=60
+    echo "$s"
+}
+
+# post_file <file> <message> [1 = this is the retry after a 429]
 post_file() {
-    local file="$1" message="$2"
+    local file="$1" message="$2" retried="${3:-0}"
     load_conf
     if [[ -z "$OPENSHIM_WEBHOOK" ]]; then
         return 1
@@ -715,25 +729,41 @@ post_file() {
     sz="$(wc -c <"$file" 2>/dev/null || echo '?')"
     if command -v curl >/dev/null 2>&1; then
         log "upload: curl, $(basename "$file") ($sz bytes)"
-        # --fail so a 4xx is an error rather than a silently discarded body.
-        local code
-        code="$(clean_env curl --fail --silent --show-error --max-time 300 \
-             -o /dev/null -w '%{http_code}' \
-             -F "payload_json=$payload" \
+        # No --fail: it drops the body, which is where the server says why it
+        # refused. The status is the last line of the output instead.
+        local out code answer=""
+        out="$(clean_env curl --silent --show-error --max-time 300 \
+             -w '\n%{http_code}' \
+             --form-string "payload_json=$payload" \
              -F "file1=@$file" \
              "$OPENSHIM_WEBHOOK")"
         rc=$?
-        # The server answered and refused this bundle (4xx): retrying the
-        # same bytes will not help. flush_outbox counts these.
-        if [[ $rc -eq 22 && "$code" == 4* ]]; then UPLOAD_REJECTED=1; fi
-        log "upload: curl finished rc=$rc after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s"
+        code="${out##*$'\n'}"
+        if [[ $rc -eq 0 && "$code" != 2* ]]; then
+            rc=22
+            answer="$(printf '%s' "${out%$'\n'*}" | tr -d '\000-\037' | cut -c1-300)"
+        fi
+        log "upload: curl finished rc=$rc HTTP $code after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s${answer:+: $answer}"
+        if [[ "$code" == 429 && "$retried" != 1 ]]; then
+            local wait_s
+            wait_s="$(retry_after_seconds "$answer")"
+            log "upload: rate limited; retrying once in ${wait_s}s"
+            sleep "$wait_s"
+            post_file "$file" "$message" 1
+            return $?
+        fi
+        # The server answered and refused this bundle: retrying the same bytes
+        # will not help. flush_outbox counts these. 408 and 429 are about the
+        # moment, not the bundle.
+        if [[ "$code" == 4* && "$code" != 408 && "$code" != 429 ]]; then UPLOAD_REJECTED=1; fi
         return $rc
     fi
     if command -v python3 >/dev/null 2>&1; then
         log "upload: python3 stdlib, $(basename "$file") ($sz bytes)"
-        BZW_URL="$OPENSHIM_WEBHOOK" BZW_FILE="$file" BZW_PAYLOAD="$payload" \
+        local pyout
+        pyout="$(BZW_URL="$OPENSHIM_WEBHOOK" BZW_FILE="$file" BZW_PAYLOAD="$payload" \
         clean_env python3 - <<'PYEOF'
-import os, sys, uuid, urllib.error, urllib.request
+import json, os, sys, time, uuid, urllib.error, urllib.request
 
 url = os.environ['BZW_URL']
 path = os.environ['BZW_FILE']
@@ -755,18 +785,31 @@ body = b''.join([
 req = urllib.request.Request(
     url, data=body, method='POST',
     headers={'Content-Type': 'multipart/form-data; boundary=' + boundary})
-try:
-    urllib.request.urlopen(req, timeout=300).read()
-except urllib.error.HTTPError as e:
-    print('[openshim_wrap] python3 upload failed: HTTP %s' % e.code, file=sys.stderr)
-    sys.exit(22 if 400 <= e.code < 500 else 1)
-except Exception as e:
-    print('[openshim_wrap] python3 upload failed: %s' % e, file=sys.stderr)
-    sys.exit(1)
+for attempt in (0, 1):
+    try:
+        urllib.request.urlopen(req, timeout=300).read()
+        break
+    except urllib.error.HTTPError as e:
+        answer = e.read().decode('utf-8', 'replace')
+        shown = ''.join(c for c in answer if c.isprintable())[:300]
+        print('HTTP %s: %s' % (e.code, shown))
+        if e.code == 429 and attempt == 0:
+            try:
+                wait = float(json.loads(answer)['retry_after'])
+            except Exception:
+                wait = 5.0
+            time.sleep(min(max(wait, 0.0) + 1, 60))
+            continue
+        # 408 and 429 are about the moment, not the bundle.
+        sys.exit(22 if 400 <= e.code < 500 and e.code not in (408, 429) else 1)
+    except Exception as e:
+        print(e)
+        sys.exit(1)
 PYEOF
+)"
         rc=$?
         if [[ $rc -eq 22 ]]; then UPLOAD_REJECTED=1; fi
-        log "upload: python3 finished rc=$rc after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s"
+        log "upload: python3 finished rc=$rc after $(( $(date +%s 2>/dev/null || echo 0) - t0 ))s${pyout:+: ${pyout//$'\n'/ | }}"
         return $rc
     fi
     # The Steam snap's runtime is exactly this case, every single time. It is
@@ -806,7 +849,7 @@ flush_outbox() {
         elif [[ $UPLOAD_REJECTED -eq 1 ]]; then
             tries=$(( $(cat "$f.tries" 2>/dev/null || echo 0) + 1 ))
             if (( tries >= OUTBOX_MAX_REJECTIONS )); then
-                log "parked bundle $(basename "$f") refused $tries times; deleting it"
+                log "parked bundle $(basename "$f") refused $tries times; deleting it (its message: ${msg//$'\n'/ })"
                 rm -f "$f" "$f.msg" "$f.tries"
             else
                 echo "$tries" >"$f.tries"

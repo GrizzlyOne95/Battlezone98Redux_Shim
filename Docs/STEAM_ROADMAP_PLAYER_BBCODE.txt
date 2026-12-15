@@ -1,6 +1,6 @@
 [h1]Campaign Reimagined and OpenShim: Roadmap[/h1]
 
-[b]Updated 2026-12-14. Current version: Campaign Reimagined with OpenShim 1.0.0.95, EXU 1.3.7 and bzfile 1.1.0.[/b]
+[b]Updated 2026-12-15. Current version: Campaign Reimagined with OpenShim 1.0.0.95, EXU 1.3.7 and bzfile 1.1.0.[/b]
 
 [b]OpenShim[/b] is a community patch for Battlezone 98 Redux: engine fixes, the in-game OpenShim Options menu and the new visuals. [b]Campaign Reimagined (CR)[/b] is the remastered NSDF campaign built on it. [b]Extra Utilities (EXU)[/b] and [b]bzfile[/b] give mod and mission makers the same tools.
 
@@ -27,12 +27,13 @@
 [*] [b]Skirmish[/b] - a SKIRMISH screen on Single Player: fight an AI that builds a base on stock or workshop strategy maps, with Basic, Dynamic or Advanced AI and per-faction build plans. Add a second AI as an ally or enemy, set each AI's difficulty, and respawn while you still own a Recycler or Factory. Destroy the enemy Recyclers and Factories to win (offline).
 [*] [b]Retro look[/b] - an optional Battlezone 1.5-style render mode, including the 1.5 animated terrain waves and ground fog.
 [*] [b]GOG Workshop downloads[/b] - GOG players can opt in to downloading Steam Workshop mods automatically.
+[*] [b]Pilot and scrap regeneration[/b] - optional single-player trickle of pilots per barracks and scrap per geyser in use, for other single-player content (off by default). Ported with thanks from psycho37089's OpenShim-Extended fork, along with the auto resupply and extended cap ideas above.
 [/list]
 
 [h2]In Progress[/h2]
 
 [list]
-[*] [b]Modern RTS controls[/b] - queued orders, attack-move, squad formations and smarter scavengers are in (opt-in); waypoints come next.
+[*] [b]Modern RTS controls[/b] - queued orders, attack-move, squad formations and smarter scavengers are in (opt-in), now joined by auto resupply (units call the Armory for a pod without dropping your orders), a Pod Wait Fix (no more spinning in place while a pod is on its way), and an extended unit and building cap with a second page of the unit list (Alt; the menu shows Offense 1/2). All off by default; in co-op the host decides. Waypoints come next.
 [*] [b]Full controller support[/b] - the first part, gamepad control of the menus, is in (opt-in); the rest of the game comes next.
 [*] [b]Multiplayer testing[/b] - full matches through Steam hosting, games with heavy packet loss, and Linux/Steam Deck (Proton). LAN with no Steam/GOG sign-in is an opt-in prototype ([b]NoAuthLan=1[/b] in openshim.ini).
 [*] [b]Modding[/b] - custom unit command buttons and build menus from Lua, engine events for scripts, deeper AI control, and safer loading of mods that replace menus and other shell art.

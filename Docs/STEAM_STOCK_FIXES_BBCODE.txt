@@ -23,6 +23,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 [*] Fixed a moving constructor crashing or warping when given a where-less build order (such as on Lifeline), and fixed its build back-off storing goal Z into goal X. Stock frees the constructor's path while its move task still borrows it. [i](SP)[/i]
 [*] Restored Battlezone 1.5 target selection for disguised units. Stock Redux added a disguised-searcher cover check that prevented disguised units from behaving as they did in 1.5. [i](SP)[/i]
 [*] Fixed ASCII save files losing float precision on save/load, which caused objects to drift and soft-locked The Red Odyssey's "Stranded" mission. Stock wrote floats with truncated precision instead of full round-trip precision.
+[*] Fixed units sitting and spinning in place, unusable, while they wait for an Armory repair or ammo pod after a Get Repair / Get Reload order (often a minute or more). Stock runs a wait task that only turns the unit in place until the pod lands. With [b]Pod Wait Fix[/b] on, the unit holds still while the Armory is busy, is free to fight or take orders while the pod flies, and drives onto the pod when it lands; a new order from you always wins. [i](Opt-in, off by default; SP, co-op follows the host)[/i]
 [*] Fixed ASCII .bzn maps and .sav files authored under German or Spanish locales (writing comma-decimal floats such as 0,996195) spawning units upside down or underground because stock sscanf stopped at the comma.
 [/list]
 
