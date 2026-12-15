@@ -827,6 +827,11 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] ExtendedBuildingCap: structures past their team slots.
+            // Same reset/refresh as the unit cap; the flags are read
+            // independently in ReloadOffenseOverflowConfig.
+            { "ExtendedBuildingCap", FeatureTier::SinglePlayer,
+              &ResetOffenseOverflow, &RefreshOffenseOverflowState },
             // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
             // changes). Group arrays, the order-menu remap and auto-grouping
             // live in the local ControlPanel; orders go out through the stock

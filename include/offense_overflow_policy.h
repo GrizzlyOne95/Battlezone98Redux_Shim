@@ -23,6 +23,63 @@ namespace BZROpenShim
         constexpr int kOffenseMaxSlot = 14;
         constexpr int kOffenseSlotCount = kOffenseMaxSlot - kOffenseMinSlot + 1;
         constexpr int kOffenseItem = 0;
+        // The craft categories whose build gate this patch may open beyond the
+        // 10 native slots: Offense 5-14 (key 2 page 1), Defense 15-24, Utility
+        // 25-34. The ControlPanel shows one category per MENU_ITEM, and all
+        // three are craft lists, so an overflow unit can file itself into an
+        // F-group exactly like an offence one. Buildings keep the stock 10:
+        // their slot ranges drive construction/repair, not unit selection.
+        constexpr int kCraftCategoryCount = 3;
+        constexpr int kCraftCategoryRanges[kCraftCategoryCount][2] = { { 5, 14 }, { 15, 24 }, { 25, 34 } };
+
+        /// True when (min,max) is one of the three craft category ranges the
+        /// overflow gate covers.
+        inline bool IsCraftCategory(int minSlot, int maxSlot)
+        {
+            for (int i = 0; i < kCraftCategoryCount; ++i)
+                if (kCraftCategoryRanges[i][0] == minSlot && kCraftCategoryRanges[i][1] == maxSlot)
+                    return true;
+            return false;
+        }
+
+        // [Gameplay] ExtendedBuildingCap: the structure ranges whose build gate
+        // may open past the 10 native slots. Slot ranges are the shipped
+        // packing: power 45-54, comm 55-59, repair 60-64, supply 65-69, silo
+        // 70-74, barracks 75-79, gun tower 80-89. Nav beacons (35-44) are
+        // deployables, not built structures, and stay stock.
+        constexpr int kBuildingCategoryCount = 7;
+        constexpr int kBuildingCategoryRanges[kBuildingCategoryCount][2] = {
+            { 45, 54 }, { 55, 59 }, { 60, 64 }, { 65, 69 }, { 70, 74 }, { 75, 79 }, { 80, 89 }
+        };
+
+        /// True when (min,max) is one of the structure ranges the building cap
+        /// covers.
+        inline bool IsBuildingCategory(int minSlot, int maxSlot)
+        {
+            for (int i = 0; i < kBuildingCategoryCount; ++i)
+                if (kBuildingCategoryRanges[i][0] == minSlot && kBuildingCategoryRanges[i][1] == maxSlot)
+                    return true;
+            return false;
+        }
+
+        // The structure ranges whose "has one?" checks scan the team slots
+        // (Team::FindSlot 0x005E0FD0 census: silo 10 call sites, repair 7,
+        // supply 6, barracks 1). An overflow structure of these categories has
+        // teamSlot -1, so the check must fall back to a live-object scan or the
+        // 6th barracks stops supplying pilots.
+        constexpr int kWatchedBuildingCount = 4;
+        constexpr int kWatchedBuildingRanges[kWatchedBuildingCount][2] = {
+            { 60, 64 }, { 65, 69 }, { 70, 74 }, { 75, 79 }
+        };
+
+        /// True when a full (min,max) range needs the live-object fallback.
+        inline bool IsWatchedBuildingCategory(int minSlot, int maxSlot)
+        {
+            for (int i = 0; i < kWatchedBuildingCount; ++i)
+                if (kWatchedBuildingRanges[i][0] == minSlot && kWatchedBuildingRanges[i][1] == maxSlot)
+                    return true;
+            return false;
+        }
         // ControlPanel selectList holds 91 handles (+0x1C up to selectNum at
         // +0x188, 0x16C bytes).
         constexpr int kSelectCapacity = 0x16C / 4;
@@ -36,8 +93,17 @@ namespace BZROpenShim
         inline bool BuildGateOpens(int stockResult, int minSlot, int maxSlot, bool active, bool userTeam,
                                    bool canPlace)
         {
-            return stockResult == -1 && minSlot == kOffenseMinSlot && maxSlot == kOffenseMaxSlot && active &&
-                   userTeam && canPlace;
+            return stockResult == -1 && IsCraftCategory(minSlot, maxSlot) && active && userTeam && canPlace;
+        }
+
+        /// [Gameplay] ExtendedBuildingCap: the same gate for structures. There
+        /// is no group to place them in, so the only condition beyond the flag
+        /// and the user's team is that auto-group cannot answer for them - the
+        /// caller passes canPlace false for these ranges and this rule ignores
+        /// it. Kept separate so the two options cannot arm each other.
+        inline bool BuildGateOpensBuilding(int stockResult, int minSlot, int maxSlot, bool active, bool userTeam)
+        {
+            return stockResult == -1 && IsBuildingCategory(minSlot, maxSlot) && active && userTeam;
         }
 
         // ---- part 3: TeamHasFreeSlot -----------------------------------------

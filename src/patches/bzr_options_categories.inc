@@ -91,7 +91,7 @@ static const char* const kShimCategoryControls[] = {
 static const char* const kShimCategoryRtsCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
     "Quick Commands", "Person Orders", "Gun Tower Orders", "Build at Nav", "Queue Orders", "Attack-Move",
-    "Build Queue", "Unit Loadouts",
+    "Build Queue", "Unit Loadouts", "Extended Building Cap",
     kShimRowRtsOverlays };
 static const char* const kShimCategoryRtsOverlays[] = {
     "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",

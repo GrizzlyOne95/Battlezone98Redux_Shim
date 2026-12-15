@@ -3795,11 +3795,27 @@ AutoGroupNewUnits = 0
 ; empty group. The unit is built without a slot and joins that group (this
 ; turns AutoGroupNewUnits on as well); it takes a slot when one frees up.
 ; Reach the extra units with their F-key, the group's member list
-; (GroupMemberMenu) or Ctrl+Offense. Single player only.
+; (GroupMemberMenu) or Ctrl+Offense. The same applies to the Defense and
+; Utility categories. When a category holds slotless units and the ALT row
+; is empty, a plain Alt press swaps the unit list to page 2 (the menu label
+; reads "Offense 2/2" and a "PAGE 2/2" badge shows); Alt again returns to
+; page 1. Single player only.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Extended Unit Cap".
 ExtendedUnitCap = 0
+
+; Extended building cap. Stock Redux refuses a structure once its team slot
+; range is full (power and gun towers 10, comm, repair, supply, silo and
+; barracks 5 each). With this on, the build menu stays open and the extra
+; structure is built without a team slot. The engine's "does the team have a
+; repair pad / supply depot / silo / barracks" checks also count those
+; slotless structures, so service and production keep working. Single
+; player only.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Extended Building Cap".
+ExtendedBuildingCap = 0
 
 ; Group member list. Pressing an F1-F7 key while that group is already the
 ; selection opens the stock unit menu over the group's units (first ten live

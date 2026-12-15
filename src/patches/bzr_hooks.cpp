@@ -6,6 +6,7 @@
 #include "hud_palette.h"
 #include "hud_visibility.h"
 #include "photo_mode.h"
+#include "unit_page_swap.h"
 #include "geometry_contact_test.h"
 #include "mesh_impact.h"
 #include "bzr_hooks.h"
@@ -1996,6 +1997,8 @@ namespace BZROpenShim
         TickProducerBadges();
         // Group member list: attaches its command-panel render scope once.
         TickOffenseOverflow();
+        // ExtendedUnitCap page 2 (Alt): key filters, page flips, 4 Hz scan.
+        UnitPageSwap::Tick();
         TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).

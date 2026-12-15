@@ -171,3 +171,38 @@ Points to settle when implementing:
 - A hand-bound group can exceed 10. The member list shows its first 10.
 - `TeamHasFreeSlot` must also be lifted, or pilots cannot board overflow
   vehicles.
+
+## Defense/Utility, page 2 and the building cap (ported from OpenShim-Extended)
+
+`[Gameplay] ExtendedUnitCap` now lifts the Defense (15-24) and Utility (25-34)
+ranges the same way as Offense (5-14): `BuildGateOpens` accepts all three exact
+ranges (`include/offense_overflow_policy.h`).
+
+Page 2 (`src/patches/unit_page_swap.cpp`, single player only):
+- A plain Alt press (no Ctrl/Shift/Win, not autorepeat) swaps the unit list to
+  page 2 only while a category holds slotless units **and** the ALT command row
+  is empty (`ControlPanel+0x112C == 0`). Otherwise Alt is left to the stock ALT
+  command. The press and its key-up are swallowed both in the window procedure
+  and in the game's own `PeekMessageA` loop (FUN_00619be0); the fork swallowed
+  only the window procedure, so every Alt both flipped the page and fired the
+  stock ALT command.
+- The category label reads "Offense 1/2" or "Offense 2/2" (also Defense and
+  Utility) whenever a category has a second page; a "PAGE 2/2" badge shows in
+  HUD gauge slot `UnitPage`.
+- While page 2 is shown, the per-tick slot reclaim in Craft::Simulate
+  (`CraftSlotReclaimFirstEmptySlotCall`) answers -1 so parked page-1 units do
+  not take the entries the page shows as gaps.
+- Space selects a slotless unit of a paged category (rts_commands.cpp
+  `SelectGetCommandCore`): stock GetCommand refuses `teamSlot < 0`.
+
+`[Gameplay] ExtendedBuildingCap` (single player only, off by default): the
+mode-0 build menus (`MenuSlotGateCallA`/`B`) stay open for a full structure
+range and the structure is built without a team slot. Team::FindSlot, used as
+"does the team have one" for repair 60-64, supply 65-69, silo 70-74 and
+barracks 75-79, also counts slotless structures (`service_depot.cpp`
+`TeamFindSlotHook` -> `OffenseOverflowBuildingPresence`). The lose check
+(FUN_004f71b0) scans only the craft ranges.
+
+UNVERIFIED: whether slotless power (45-54) and comm (55-59) structures still do
+their job (power for gun towers, comm for the satellite). Comm, repair, supply,
+silo and barracks ranges hold 5 slots, not 10.
