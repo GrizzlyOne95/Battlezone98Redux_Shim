@@ -423,6 +423,9 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
     return float4(srgb, scene.a);
 }
 
+)"
+        // Split: MSVC caps a single string literal at 16 KB (C2026).
+        R"(
 float4 PSTonemapComposite(VSOut i) : SV_Target
 {
     float3 hdr, mapped;
