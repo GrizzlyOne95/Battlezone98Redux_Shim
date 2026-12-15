@@ -37,6 +37,7 @@
 #include "rts_placement.h"
 #include "scene_mutation_drain.h"
 #include "shim_log.h"
+#include "unit_page_swap.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -46,6 +47,8 @@
 #include <mutex>
 
 using BZROpenShim::L10n::ShimText;
+using BZROpenShim::UnitPageSwap::AltRowLabelText;
+using BZROpenShim::UnitPageSwap::PageKeyArmed;
 
 namespace BZROpenShim::Hooks
 {
@@ -657,7 +660,18 @@ namespace BZROpenShim::Hooks
         // (cdecl, the ALT row label).
         const char* __cdecl AltLabelLocalize(const char* section, const char* key)
         {
-            return LabelFor(true, g_FnLocalize(section, key));
+            const char* const stock = g_FnLocalize(section, key);
+            // ExtendedUnitCap's page 2: while the ALT row holds no command
+            // (panel AltCommand 0, the stock "No Action"), a plain Alt changes
+            // the unit-list page, so name that instead. An aimed ALT command
+            // keeps its own label.
+            if (PageKeyArmed())
+            {
+                int altCommand = 0;
+                if (ReadInt(g_ControlPanelAddr + kAltButtonCommandOffset, altCommand) && altCommand == 0)
+                    return AltRowLabelText();
+            }
+            return LabelFor(true, stock);
         }
 
         // ---- install ----------------------------------------------------------

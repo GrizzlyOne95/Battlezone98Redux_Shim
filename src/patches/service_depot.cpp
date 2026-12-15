@@ -888,6 +888,13 @@ namespace BZROpenShim
             const int stockSlot = g_OriginalTeamFindSlot
                 ? g_OriginalTeamFindSlot(teamPtr, minSlot, maxSlot)
                 : -1;
+            // [Gameplay] ExtendedBuildingCap: an overflow structure carries
+            // teamSlot -1, so a full range reads empty to this scan. Ask the
+            // live-object fallback first - it answers for barracks (75-79),
+            // silo (70-74) and the two depot ranges, and every caller of this
+            // function treats the result as a boolean.
+            if (stockSlot < 0 && Hooks::OffenseOverflowBuildingPresence(teamPtr, minSlot, maxSlot))
+                return minSlot;
             if (stockSlot >= 0 || !teamPtr || !Policy::IsSupplySlotQuery(minSlot, maxSlot))
                 return stockSlot;
 

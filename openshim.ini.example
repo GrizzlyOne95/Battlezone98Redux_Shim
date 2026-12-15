@@ -636,6 +636,20 @@ OwnedObjectReveal = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_HOWITZER_DEPLOY_FIX
 HowitzerUndeployedRetaliation = 1
 
+; Pod wait fix. A stock Get Repair / Get Reload with an Armory makes the unit
+; spin in place, doing nothing else, until the pod lands (a minute or more).
+; With this on, the unit holds still (no spin) while the Armory is busy; once
+; the pod is requested it is free to fight or take orders while the pod flies,
+; and when the pod lands within 30 m of where it was requested the unit drives
+; onto it (if it has no new order and is within 120 m). Pods from
+; RtsAutoResupply are picked up the same way, and a kept Follow/Defend order
+; is given back afterwards. A player order always wins. Only your own team's
+; units are freed; AI units just stop spinning.
+; Accepted: boolean. Default: OFF. Single player; on a co-op map the host's
+; choice applies to everyone; other network games stay stock.
+; Exposed on the OpenShim Settings page (Fixes) as "Pod Wait Fix".
+PodWaitFix = 0
+
 ; Let a disguised unit pick its own targets as in 1.5. Redux added a check to
 ; its target scans: a unit whose perceived team differs from its real team
 ; skips every target that would not already treat that perceived team as an
@@ -705,6 +719,15 @@ AIConstructionCounterRepair = 0
 ; Log tag [AICREDIT]. Debug kill switch: OPENSHIM_DISABLE_AI_STRANDED_CREDIT
 ; (beats a mission opt-in too, so it desyncs an opted-in network game).
 AIStrandedCredit = 1
+; AI credit total resync. A failed AI build (Producer::StartBuild refused, e.g.
+; pilots short) still debits the planner's credit, and with scrap at the cap no
+; new credit arrives, so a team can sit at full scrap with zero credit and never
+; build again. When the stall clock above expires (60 s of game time without an
+; AI purchase) and the team's credit total is below its scrap, raise the total
+; to the scrap and re-split it by budget. Only raises; real scrap is untouched.
+; Single player only (stands down in every network game, opted in or not).
+; Accepted: boolean. Default: OFF. Log tag [AICREDIT] ... resync.
+AiCreditResync = 0
 
 ; Release a constructor from its deployed state when another constructor
 ; finishes recycling the same target first. Stock leaves the losing
@@ -3801,11 +3824,48 @@ AutoGroupNewUnits = 0
 ; empty group. The unit is built without a slot and joins that group (this
 ; turns AutoGroupNewUnits on as well); it takes a slot when one frees up.
 ; Reach the extra units with their F-key, the group's member list
-; (GroupMemberMenu) or Ctrl+Offense. Single player only.
+; (GroupMemberMenu) or Ctrl+Offense. The same applies to the Defense and
+; Utility categories. When a category holds slotless units and the ALT row
+; is empty, a plain Alt press swaps the unit list to page 2 (the menu label
+; reads "Offense 2/2" and a "PAGE 2/2" badge shows); Alt again returns to
+; page 1. Single player; on a co-op map the host's setting applies to
+; everyone (each player's own ini is ignored there). Off in other network
+; games.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Extended Unit Cap".
 ExtendedUnitCap = 0
+
+; Extended building cap. Stock Redux refuses a structure once its team slot
+; range is full (power and gun towers 10, comm, repair, supply, silo and
+; barracks 5 each). With this on, the build menu stays open and the extra
+; structure is built without a team slot. The engine's "does the team have a
+; repair pad / supply depot / silo / barracks" checks also count those
+; slotless structures, so service and production keep working. Single
+; player; on a co-op map the host's setting applies to everyone. Off in
+; other network games.
+;
+; Accepted: boolean. Default: OFF.
+; Exposed on the OpenShim Settings page as "Extended Building Cap".
+ExtendedBuildingCap = 0
+
+; Team regeneration (ported from OpenShim-Extended). PilotRegen adds pilots up
+; to the team's pilot limit, one per PilotRegenSeconds per barracks the team
+; owns. ScrapRegen adds scrap up to the team's scrap cap, one per
+; ScrapRegenSeconds per geyser in use; a geyser is in use by a team while one
+; of its recyclers, factories or armories stands within
+; ScrapRegenGeyserRadius metres (scavengers are unchanged). Every team is
+; served, the AI included. Single player only; off in any network game.
+;
+; Accepted: boolean (PilotRegen, ScrapRegen); seconds 1-600; metres 10-400.
+; Default: OFF; 10 s; 10 s; 60 m.
+; Exposed on the OpenShim Settings page (AI Behavior) as "Pilot Regen" and
+; "Scrap Regen"; the three dials are ini-only.
+PilotRegen = 0
+ScrapRegen = 0
+PilotRegenSeconds = 10
+ScrapRegenSeconds = 10
+ScrapRegenGeyserRadius = 60
 
 ; Group member list. Pressing an F1-F7 key while that group is already the
 ; selection opens the stock unit menu over the group's units (first ten live
@@ -3964,6 +4024,29 @@ RtsSmartCommandMenu = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Smart Repair/Reload".
 RtsSmartRepairReload = 0
+
+; Auto resupply (ported from OpenShim-Extended). Depleted armed units of
+; every team (team 1 and up, never the player's own piloted object) get
+; serviced without a menu pick:
+;   - standing still for about a minute: the team's Armory is asked for a
+;     repair or ammo pod (repeated every 10 s while below the threshold; each
+;     pod costs scrap). The unit keeps its orders (Follow, Defend, ...);
+;   - idle and hit in the last 8 s: a pod when the Armory is nearest; a walk
+;     to a nearer repair or supply depot only when nearly spent (hull under
+;     5%, ammo under 2.5%), so idle defenders keep fighting;
+;   - a minelayer out of mines: an Armory ammo pod after 3 s (the lay order
+;     is kept); with only a supply depot, the stock reload order.
+; A unit with a player order is never redirected, and a unit already on a
+; Get Repair / Get Reload order is left to it.
+; 3 = reload below 50% ammo, repair below 75% hull; 2 = 25% / 50%;
+; 1 = reload when empty, repair below 25%; 0 = off. Single player; on a
+; co-op map the host turns it on or off for everyone, and each player's level
+; applies to the units their own machine owns (the host's covers the AI).
+; Off in other network games.
+;
+; Accepted: 0-3. Default: 0 (OFF).
+; Exposed on the OpenShim Settings page (AI Behavior) as "Auto Resupply".
+RtsAutoResupply = 0
 
 ; Area select. X (RtsAreaSelectKey) adds your units of the same type as the
 ; unit under the reticle (else the first selected unit) within 100 m of it

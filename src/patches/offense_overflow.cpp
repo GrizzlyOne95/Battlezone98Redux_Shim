@@ -31,9 +31,11 @@
 #include "contextual_hud.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
+#include "live_object_gate.h"
 #include "offense_overflow_policy.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
+#include "unit_page_swap.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -84,6 +86,11 @@ namespace BZROpenShim::Hooks
         constexpr size_t kClassOdfOffset = 0x30;
         constexpr size_t kClassOdfChars = kGameObjectClassOdfNameMax;
         static_assert(kClassOdfChars < AutoGroupPolicy::kOdfBufferSize, "ODF name fits the auto-group buffer");
+        // GameObject::teamSlot (+0x178): -1 = outside every slot range, i.e.
+        // one of the units over the ten (page 2 of the unit list).
+        constexpr size_t kObjTeamSlotOffset = 0x178;
+        // GameObject arena stride (0x0260DB20, 4096 slots x 0x400).
+        constexpr size_t kArenaSlotStride = 0x400;
         // Call-site rows: the E8 is this far into each row.
         constexpr uint32_t kGateCallOffset = 0x76;
         constexpr uint32_t kFreeSlotCall1Offset = 0xD;
@@ -101,6 +108,8 @@ namespace BZROpenShim::Hooks
         uint32_t g_MenuItemsAddr = 0;
         // ExtendedUnitCap.
         uint32_t g_GateRowAddr = 0;
+        uint32_t g_MenuGateRowAAddr = 0;
+        uint32_t g_MenuGateRowBAddr = 0;
         uint32_t g_FirstEmptySlotAddr = 0;
         uint32_t g_HasFreeSlotAddr = 0;
         uint32_t g_HasFreeSlotRow1Addr = 0;
@@ -129,6 +138,8 @@ namespace BZROpenShim::Hooks
         bool g_ConfigRead = false;
         bool g_ExtendedEnabled = false;
         bool g_MemberEnabled = true;
+        // [Gameplay] ExtendedBuildingCap: the same build gate, for structures.
+        bool g_BuildingsEnabled = false;
         // Part readiness (patch thread, then read-only).
         bool g_SharedReady = false;
         bool g_GateReady = false;
@@ -140,6 +151,10 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_ScopeFailed{ false };
 
         std::atomic<bool> g_ExtendedActive{ false };
+        // Structures past the 10 slots ([Gameplay] ExtendedBuildingCap). Set
+        // only when the craft gate is NOT the reason this answered - the two
+        // flags stay independent so either can be on alone.
+        std::atomic<bool> g_BuildingsActive{ false };
         std::atomic<bool> g_MemberActive{ false };
         std::atomic<bool> g_SelectAllActive{ false };
         std::atomic<bool> g_LabelActive{ false };
@@ -429,37 +444,55 @@ namespace BZROpenShim::Hooks
         int __cdecl BuildGateDecide(void* team, int minSlot, int maxSlot, void* cls)
         {
             const int stock = g_FnFirstEmptySlot(team, minSlot, maxSlot);
-            if (stock != -1 || !g_ExtendedActive.load(std::memory_order_acquire) ||
-                minSlot != Policy::kOffenseMinSlot || maxSlot != Policy::kOffenseMaxSlot)
+            if (stock != -1)
+                return stock;
+            // A craft range opens only for the grouped-unit cap; a structure
+            // range only for [Gameplay] ExtendedBuildingCap. Either flag alone
+            // arms only its own family.
+            const bool craftGate =
+                g_ExtendedActive.load(std::memory_order_acquire) && Policy::IsCraftCategory(minSlot, maxSlot);
+            const bool buildingGate =
+                g_BuildingsActive.load(std::memory_order_acquire) && Policy::IsBuildingCategory(minSlot, maxSlot);
+            if (!craftGate && !buildingGate)
                 return stock;
             void* const userTeamPtr = SafeUserTeam();
             const bool userTeam = team != nullptr && team == userTeamPtr;
             char odf[AutoGroupPolicy::kOdfBufferSize] = {};
             const bool odfRead = userTeam && ReadClassOdf(cls, odf);
-            const bool canPlace = odfRead && AutoGroupCanPlace(odf);
-            const bool opens = Policy::BuildGateOpens(stock, minSlot, maxSlot, true, userTeam, canPlace);
+            const bool canPlace = craftGate && odfRead && AutoGroupCanPlace(odf);
+            const bool opens = craftGate
+                ? Policy::BuildGateOpens(stock, minSlot, maxSlot, true, userTeam, canPlace)
+                : Policy::BuildGateOpensBuilding(stock, minSlot, maxSlot, true, userTeam);
             // UpdateModeList runs this per build entry, every frame. Log the
-            // user team's decision once per (class, outcome) change, from
-            // its own small budget, so a refused gate names its failing
-            // check without starving the other [OVERFLOW] lines.
-            static void* s_lastCls = nullptr;
-            static int s_lastOutcome = -1;
-            static long s_gateLogBudget = 8;
+            // user team's decision once per (family, class, outcome) change,
+            // from a budget per family: a menu session can spend the craft
+            // budget on unit entries before a structure entry is ever hovered,
+            // which is exactly when the building verdict matters.
+            const bool buildingRange = Policy::IsBuildingCategory(minSlot, maxSlot);
+            static void* s_lastClsCraft = nullptr;
+            static int s_lastOutcomeCraft = -1;
+            static void* s_lastClsBuild = nullptr;
+            static int s_lastOutcomeBuild = -1;
+            static long s_gateLogBudgetCraft = 8;
+            static long s_gateLogBudgetBuild = 8;
+            void*& lastCls = buildingRange ? s_lastClsBuild : s_lastClsCraft;
+            int& lastOutcome = buildingRange ? s_lastOutcomeBuild : s_lastOutcomeCraft;
+            long& budget = buildingRange ? s_gateLogBudgetBuild : s_gateLogBudgetCraft;
             const int outcome = (odfRead ? 1 : 0) | (canPlace ? 2 : 0);
-            if (userTeam && (cls != s_lastCls || outcome != s_lastOutcome) && s_gateLogBudget > 0)
+            if (userTeam && (cls != lastCls || outcome != lastOutcome) && budget > 0)
             {
-                s_lastCls = cls;
-                s_lastOutcome = outcome;
-                --s_gateLogBudget;
-                Log(L"[OVERFLOW] build gate %ls: odf='%hs' odfRead=%d canPlace=%d\n", opens ? L"open" : L"refused",
-                    odf, odfRead ? 1 : 0, canPlace ? 1 : 0);
+                lastCls = cls;
+                lastOutcome = outcome;
+                --budget;
+                Log(L"[OVERFLOW] build gate %ls: odf='%hs' range=%d-%d odfRead=%d canPlace=%d\n",
+                    opens ? L"open" : L"refused", odf, minSlot, maxSlot, odfRead ? 1 : 0, canPlace ? 1 : 0);
             }
-            else if (!userTeam && team != nullptr && userTeamPtr != nullptr && s_gateLogBudget > 0 &&
-                     s_lastOutcome != -2)
+            else if (!userTeam && team != nullptr && userTeamPtr != nullptr && s_gateLogBudgetCraft > 0 &&
+                     s_lastOutcomeCraft != -2)
             {
                 // Logged once: a gate call whose team is not the user's.
-                s_lastOutcome = -2;
-                --s_gateLogBudget;
+                s_lastOutcomeCraft = -2;
+                --s_gateLogBudgetCraft;
                 Log(L"[OVERFLOW] build gate refused: team %p is not the user team %p\n", team, userTeamPtr);
             }
             if (!opens)
@@ -485,6 +518,60 @@ namespace BZROpenShim::Hooks
                 push ecx
                 call BuildGateDecide
                 add esp, 0x10
+                ret 8
+            }
+        }
+#endif
+
+        // ---- part 1b: the mode-0 build lists --------------------------------
+        //
+        // A producer menu whose class path has no [Builder] tree keeps two
+        // stock list builders: UpdateModeList (0x005AE660, its state-2 gate,
+        // part 1 above) and the mode-0 pair FUN_00472780 / FUN_0049d550, which
+        // grey their entries with their own `affordable && pilots ok && slot
+        // free` predicate - the only other FirstEmptySlot callers in the
+        // binary (decompile census). Structure ranges get the same lift in
+        // both, so a full range is no longer greyed in either menu mode.
+        int __cdecl MenuGateDecide(void* team, int minSlot, int maxSlot)
+        {
+            const int stock = g_FnFirstEmptySlot(team, minSlot, maxSlot);
+            if (stock != -1)
+                return stock;
+            if (!g_BuildingsActive.load(std::memory_order_acquire) || !Policy::IsBuildingCategory(minSlot, maxSlot))
+                return stock;
+            if (team == nullptr || team != SafeUserTeam())
+                return stock;
+            static int s_lastMin = -1;
+            static int s_lastMax = -1;
+            static long s_budget = 8;
+            if ((minSlot != s_lastMin || maxSlot != s_lastMax) && s_budget > 0)
+            {
+                s_lastMin = minSlot;
+                s_lastMax = maxSlot;
+                --s_budget;
+                Log(L"[OVERFLOW] menu slot gate opened (mode-0 build list) range=%d-%d\n", minSlot, maxSlot);
+            }
+            return minSlot; // the caller only compares with -1
+        }
+
+#if defined(_M_IX86)
+        // Entered in place of the mode-0 FirstEmptySlot calls (0x00472B34 /
+        // 0x0049D697; thiscall: ecx = team, [esp+4] min, [esp+8] max, ret 8).
+        __declspec(naked) void MenuGateThunk()
+        {
+            __asm
+            {
+                push edx
+                push ecx                  // saved team
+                mov edx, dword ptr [esp + 0x10] // max
+                mov ecx, dword ptr [esp + 0x0C] // min
+                push edx
+                push ecx
+                push dword ptr [esp + 8]  // team
+                call MenuGateDecide
+                add esp, 0x0C
+                pop ecx
+                pop edx
                 ret 8
             }
         }
@@ -653,6 +740,26 @@ namespace BZROpenShim::Hooks
 
         // ---- part 5: Ctrl+Offense ------------------------------------------
 
+        // Appends one object to the panel's selection list the way stock
+        // SelectType does (FUN_004a6a50 lines 17-21). False when the object is
+        // already listed or a write failed.
+        bool AppendOneSelection(void* panel, void* obj, uint32_t* selection, int& count)
+        {
+            const uint32_t handle = SafeGetHandle(obj);
+            if (handle == 0)
+                return false;
+            const int next = Policy::AppendUnique(selection, count, Policy::kSelectCapacity, handle);
+            if (next == count)
+                return false;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(panel);
+            if (!SafeSetSelected(obj) ||
+                !WriteBytes(base + kSelectListOffset + 4 * static_cast<size_t>(count), &handle, 4) ||
+                !WriteBytes(base + kSelectNumOffset, &next, sizeof(next)))
+                return false;
+            count = next;
+            return true;
+        }
+
         void AppendGroupedOffense(void* panel)
         {
             const uintptr_t base = reinterpret_cast<uintptr_t>(panel);
@@ -676,20 +783,61 @@ namespace BZROpenShim::Hooks
                     if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) || minSlot != Policy::kOffenseMinSlot ||
                         !SafeCanCommand(obj))
                         continue;
-                    const uint32_t handle = SafeGetHandle(obj);
-                    const int next = Policy::AppendUnique(selection, count, Policy::kSelectCapacity, handle);
-                    if (next == count)
-                        continue;
                     // As stock SelectType does (FUN_004a6a50 lines 17-21).
-                    if (!SafeSetSelected(obj) ||
-                        !WriteBytes(base + kSelectListOffset + 4 * static_cast<size_t>(count), &handle, 4) ||
-                        !WriteBytes(base + kSelectNumOffset, &next, sizeof(next)))
-                        return;
-                    count = next;
+                    AppendOneSelection(panel, obj, selection, count);
                 }
             }
             if (count != before)
                 LogBudgeted(L"[OVERFLOW] Ctrl+Offense added %d grouped unit(s)\n", count - before);
+        }
+
+        // The units over the ten slots (teamSlot -1) sit outside every slot
+        // range, so stock SelectType - and the grouped pass above, which only
+        // walks F-groups - cannot reach them. Page 2 lists them; Ctrl+Offense
+        // selects them too.
+        void AppendOverflowOffense(void* panel)
+        {
+            const uintptr_t arena = EngineGlobals::GameObjectArena();
+            const uintptr_t mainBase = GetMainModuleBase();
+            if (arena == 0 || mainBase == 0)
+                return;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(panel);
+            uint32_t selection[Policy::kSelectCapacity] = {};
+            int count = 0;
+            if (!ReadInt(base + kSelectNumOffset, count) || count < 0 || count > Policy::kSelectCapacity ||
+                !ReadBytes(base + kSelectListOffset, selection, static_cast<size_t>(count) * 4))
+                return;
+            const int before = count;
+            __try
+            {
+                for (size_t i = 0; i < kGameObjectArenaSlotCapacity && count < Policy::kSelectCapacity; ++i)
+                {
+                    const uint8_t* slot = reinterpret_cast<const uint8_t*>(arena + i * kArenaSlotStride);
+                    const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(slot);
+                    const uint32_t sequence =
+                        *reinterpret_cast<const uint32_t*>(slot + LiveObjectGate::kGameObjectSequenceOffset);
+                    if (!LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence))
+                        continue;
+                    const int teamSlot = *reinterpret_cast<const int*>(slot + kObjTeamSlotOffset);
+                    if (teamSlot != -1)
+                        continue;
+                    void* const obj = const_cast<uint8_t*>(slot);
+                    if (!IsPlayerTeam(obj) || !IsCraft(obj) || !SafeCanCommand(obj))
+                        continue;
+                    const uintptr_t cls = SafeGetClass(obj);
+                    int minSlot = -1;
+                    if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) ||
+                        minSlot != Policy::kOffenseMinSlot)
+                        continue;
+                    AppendOneSelection(panel, obj, selection, count);
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return;
+            }
+            if (count != before)
+                LogBudgeted(L"[OVERFLOW] Ctrl+Offense added %d overflow unit(s)\n", count - before);
         }
 
         void __fastcall SelectTypeHook(void* panel, void*, int item)
@@ -697,7 +845,10 @@ namespace BZROpenShim::Hooks
             g_FnSelectType(panel, item);
             if (item == Policy::kOffenseItem && g_SelectAllActive.load(std::memory_order_acquire) &&
                 reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr)
+            {
                 AppendGroupedOffense(panel);
+                AppendOverflowOffense(panel);
+            }
         }
 
         // ---- part 6: the Ctrl category labels ------------------------------
@@ -722,12 +873,55 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // ExtendedUnitCap page 2: "Offense 1/2" / "Offense 2/2" while a
+        // category has units past its ten slots (UnitPageSwap::CategoryPage).
+        char g_PageSource[kRelabelItems][kLabelChars] = {};
+        char g_PageText[kRelabelItems][kLabelChars] = {};
+        int g_PageShown[kRelabelItems] = {};
+
+        const char* PageLabel(const char* stock, int item)
+        {
+            if (item < 0 || item >= kRelabelItems)
+                return nullptr;
+            const int page = UnitPageSwap::CategoryPage(item);
+            if (page <= 0)
+                return nullptr;
+            char source[kLabelChars] = {};
+            if (!ReadBytes(reinterpret_cast<uintptr_t>(stock), source, 1))
+                return nullptr;
+            strncpy_s(source, stock, _TRUNCATE);
+            if (page != g_PageShown[item] || std::strcmp(source, g_PageSource[item]) != 0 ||
+                g_PageText[item][0] == '\0')
+            {
+                try
+                {
+                    const std::string text = page == 2
+                        ? ShimFormat("openshim_ui:unit_page_category_2", "%s 2/2", source)
+                        : ShimFormat("openshim_ui:unit_page_category_1", "%s 1/2", source);
+                    strncpy_s(g_PageText[item], text.c_str(), _TRUNCATE);
+                }
+                catch (...)
+                {
+                    return nullptr;
+                }
+                if (g_PageText[item][0] == '\0')
+                    return nullptr;
+                std::memcpy(g_PageSource[item], source, sizeof(source));
+                g_PageShown[item] = page;
+            }
+            return g_PageText[item];
+        }
+
         const char* __cdecl CategoryLabelDecide(const char* section, const char* key, void* panel, int item)
         {
             const char* const stock = g_FnLocalize(section, key);
-            if (!stock || !g_LabelActive.load(std::memory_order_acquire) ||
-                reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
+            if (!stock || reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
                 return stock;
+            if (!g_LabelActive.load(std::memory_order_acquire))
+            {
+                const char* const paged = PageLabel(stock, item);
+                return paged ? paged : stock;
+            }
             const uintptr_t base = reinterpret_cast<uintptr_t>(panel);
             int selectNum = 0;
             int currentItem = 0;
@@ -736,7 +930,10 @@ namespace BZROpenShim::Hooks
                 !ReadBytes(g_CmdMultiAddr, &multi, 1))
                 return stock;
             if (!Policy::ShouldRelabelCategory(true, multi != 0, selectNum, currentItem, item) || item >= kRelabelItems)
-                return stock;
+            {
+                const char* const paged = PageLabel(stock, item);
+                return paged ? paged : stock;
+            }
             char source[kLabelChars] = {};
             if (!ReadBytes(reinterpret_cast<uintptr_t>(stock), source, 1))
                 return stock;
@@ -853,6 +1050,29 @@ namespace BZROpenShim::Hooks
                                                "Producer::UpdateModeList/FirstEmptySlot (overflow)") != 0;
                 }
             }
+            // The mode-0 build lists (part 1b): structure ranges stay enabled
+            // there too. Each site binds and redirects once; a redirected site
+            // no longer matches its row bytes, so a retry must not re-bind it.
+            static bool s_menuGateA = false;
+            static bool s_menuGateB = false;
+            if (g_GateReady && !s_menuGateA)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "MenuSlotGateCallA", &g_MenuGateRowAAddr },
+                };
+                if (HookEngine::BindEngineRows("Building cap mode-0 menu gate (A)", rows))
+                    s_menuGateA = RedirectCall(g_MenuGateRowAAddr, &MenuGateThunk, g_FirstEmptySlotAddr,
+                                               "FUN_00472780/FirstEmptySlot (building cap)") != 0;
+            }
+            if (g_GateReady && !s_menuGateB)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "MenuSlotGateCallB", &g_MenuGateRowBAddr },
+                };
+                if (HookEngine::BindEngineRows("Building cap mode-0 menu gate (B)", rows))
+                    s_menuGateB = RedirectCall(g_MenuGateRowBAddr, &MenuGateThunk, g_FirstEmptySlotAddr,
+                                               "FUN_0049d550/FirstEmptySlot (building cap)") != 0;
+            }
             // Each site is bound and redirected once: a redirected site no
             // longer matches its row bytes, so a retry must not re-bind it.
             // A site that went in stays a stock pass-through while inactive.
@@ -961,6 +1181,88 @@ namespace BZROpenShim::Hooks
         return g_ExtendedActive.load(std::memory_order_acquire);
     }
 
+    // Exported to service_depot.cpp, which owns the shim's single Team::FindSlot
+    // detour. [Gameplay] ExtendedBuildingCap leaves an overflow structure with
+    // teamSlot == -1, so the stock slot scan cannot see it; this answers "does
+    // the team still have one?" for the four ranges the engine asks by slot
+    // (repair 60-64, supply 65-69, silo 70-74, barracks 75-79). Every caller
+    // uses the answer as a boolean, so returning a non-negative sentinel is
+    // enough. Cached per (team, range) for 250 ms: callers run it every frame.
+    bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot)
+    {
+        if (teamPtr == nullptr || !g_BuildingsActive.load(std::memory_order_acquire))
+            return false;
+        if (!Policy::IsWatchedBuildingCategory(minSlot, maxSlot))
+            return false;
+
+        constexpr size_t kObjectTeamListOffset = 0x17C; // ObjectLayout teamList
+        constexpr size_t kArenaSlotSize = 0x400;
+        constexpr DWORD kCacheMs = 250;
+
+        struct CacheEntry
+        {
+            void* team = nullptr;
+            int lo = 0;
+            int hi = 0;
+            bool answer = false;
+            DWORD stamp = 0;
+        };
+        static CacheEntry s_cache[4] = {};
+        const DWORD now = GetTickCount();
+        CacheEntry* oldest = &s_cache[0];
+        for (CacheEntry& c : s_cache)
+        {
+            if (c.team == teamPtr && c.lo == minSlot && c.hi == maxSlot && now - c.stamp < kCacheMs)
+                return c.answer;
+            if (now - c.stamp > now - oldest->stamp)
+                oldest = &c;
+        }
+
+        bool found = false;
+        const uintptr_t arena = EngineGlobals::GameObjectArena();
+        const uintptr_t mainBase = GetMainModuleBase();
+        if (arena != 0 && mainBase != 0)
+        {
+            __try
+            {
+                for (size_t i = 0; i < kGameObjectArenaSlotCapacity && !found; ++i)
+                {
+                    const uint8_t* slot = reinterpret_cast<const uint8_t*>(arena + i * kArenaSlotSize);
+                    const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(slot);
+                    const uint32_t sequence =
+                        *reinterpret_cast<const uint32_t*>(slot + LiveObjectGate::kGameObjectSequenceOffset);
+                    if (!LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence))
+                        continue;
+                    const void* cls = *reinterpret_cast<const void* const*>(slot + kGameObjectClassOffset);
+                    if (cls == nullptr)
+                        continue;
+                    const int lo =
+                        *reinterpret_cast<const int*>(static_cast<const uint8_t*>(cls) + kClassMinSlotOffset);
+                    if (lo != minSlot)
+                        continue;
+                    const int hi = *reinterpret_cast<const int*>(
+                        static_cast<const uint8_t*>(cls) + kClassMinSlotOffset + 4); // class +0x140
+                    if (hi != maxSlot)
+                        continue;
+                    const void* const teamOf = *reinterpret_cast<const void* const*>(slot + kObjectTeamListOffset);
+                    if (teamOf == teamPtr)
+                        found = true;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                found = false;
+            }
+        }
+
+        oldest->team = teamPtr;
+        oldest->lo = minSlot;
+        oldest->hi = maxSlot;
+        oldest->answer = found;
+        oldest->stamp = now;
+        return found;
+    }
+
     int OffenseOverflowMemberGroup()
     {
         return g_MemberGroup.load(std::memory_order_acquire);
@@ -972,9 +1274,12 @@ namespace BZROpenShim::Hooks
         g_ExtendedEnabled = TryGetUserConfigBool("Gameplay", "ExtendedUnitCap", value) ? value : false;
         value = true;
         g_MemberEnabled = TryGetUserConfigBool("Gameplay", "GroupMemberMenu", value) ? value : true;
+        value = false;
+        g_BuildingsEnabled = TryGetUserConfigBool("Gameplay", "ExtendedBuildingCap", value) ? value : false;
         if (!g_ConfigRead)
-            Log(L"[OVERFLOW] Baseline ExtendedUnitCap=%hs GroupMemberMenu=%hs (SP-only)\n",
-                g_ExtendedEnabled ? "yes" : "no", g_MemberEnabled ? "yes" : "no");
+            Log(L"[OVERFLOW] Baseline ExtendedUnitCap=%hs GroupMemberMenu=%hs ExtendedBuildingCap=%hs (SP-only)\n",
+                g_ExtendedEnabled ? "yes" : "no", g_MemberEnabled ? "yes" : "no",
+                g_BuildingsEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshOffenseOverflowState();
     }
@@ -1050,11 +1355,16 @@ namespace BZROpenShim::Hooks
         const bool extended =
             CoopGameplay::Sim(g_ExtendedEnabled, CoopGameplay::ExtendedUnitCap) && ExtendedReady();
         const bool member = g_MemberEnabled && MemberPartsReady() && CoopGameplay::LocalAllowed();
+        // ExtendedBuildingCap, likewise the host's choice in co-op.
+        const bool buildings =
+            CoopGameplay::Sim(g_BuildingsEnabled, CoopGameplay::ExtendedBuildingCap) && g_GateReady;
         if (extended != g_ExtendedActive.load(std::memory_order_acquire) ||
-            member != g_MemberActive.load(std::memory_order_acquire))
-            Log(L"[OVERFLOW] ExtendedUnitCap %hs, GroupMemberMenu %hs\n", extended ? "active" : "off",
-                member ? "active" : "off");
+            member != g_MemberActive.load(std::memory_order_acquire) ||
+            buildings != g_BuildingsActive.load(std::memory_order_acquire))
+            Log(L"[OVERFLOW] ExtendedUnitCap %hs, GroupMemberMenu %hs, ExtendedBuildingCap %hs\n",
+                extended ? "active" : "off", member ? "active" : "off", buildings ? "active" : "off");
         g_ExtendedActive.store(extended, std::memory_order_release);
+        g_BuildingsActive.store(buildings, std::memory_order_release);
         g_MemberActive.store(member, std::memory_order_release);
         g_LabelActive.store(member, std::memory_order_release);
         g_SelectAllActive.store(member && extended, std::memory_order_release);

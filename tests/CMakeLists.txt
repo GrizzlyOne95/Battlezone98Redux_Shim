@@ -991,6 +991,10 @@ openshim_add_test(rts_commands_policy_tests STD 20 SOURCES
     rts_commands_policy_tests.cpp
 )
 
+openshim_add_test(service_pod_wait_policy_tests STD 20 SOURCES
+    service_pod_wait_policy_tests.cpp
+)
+
 openshim_add_test(producer_badges_policy_tests STD 20 SOURCES
     producer_badges_policy_tests.cpp
 )

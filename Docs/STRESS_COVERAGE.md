@@ -26,6 +26,7 @@ Key = first cell of the row up to its first ` (`.
 | Per-faction construction blobs and faction engine flames | assert:flame-check |
 | Ally lock survives UI rebuild | smoke:mp_host |
 | AI stranded credit | smoke:mission |
+| AI credit total resync | none:off by default; needs a stalled AI planner at its scrap cap |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
@@ -48,6 +49,9 @@ Key = first cell of the row up to its first ` (`.
 | Single-player player paint | none:needs the Options row and a paint selection; plan has no input |
 | Auto-group new units | none:needs player-built units; plan has no input |
 | Extended unit cap | none:needs the cap reached; plan has no input |
+| Extended building cap | none:off by default; needs a full structure range; plan has no input |
+| Team regeneration | none:off by default; plan does not enable it |
+| Pod wait fix | none:off by default; plan does not enable it |
 | Group member list | none:needs in-game UI interaction; plan has no input |
 | HUD group strip | none:needs groups assigned in game; plan has no input |
 | Weapon-mount transform getters | none:only called by scripts that use the EXU getters; no stress mission does |

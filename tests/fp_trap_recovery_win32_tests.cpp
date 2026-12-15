@@ -661,6 +661,13 @@ int main()
     std::setvbuf(stdout, nullptr, _IONBF, 0); // output survives a crash
     OpenShimTest::Require(AllocateRecoveryStub(g_Scratch), "stub allocation");
     g_System.Capture();
+    // A Debug build linked against the DLL CRT raises through the debug CRT
+    // (ucrtbased.dll and friends), which the shipped capture list does not
+    // name; without them the walk stops inside the debug CRT and both callers
+    // resolve to one frame. A null handle (static CRT, Release) is ignored.
+    g_System.Add(GetModuleHandleA("ucrtbased.dll"));
+    g_System.Add(GetModuleHandleA("vcruntime140d.dll"));
+    g_System.Add(GetModuleHandleA("msvcp140d.dll"));
     g_Thread = GetCurrentThreadId();
     PVOID veh = AddVectoredExceptionHandler(1, Handler);
     OpenShimTest::Require(veh != nullptr, "AddVectoredExceptionHandler");

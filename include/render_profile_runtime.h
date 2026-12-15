@@ -98,5 +98,16 @@ namespace BZROpenShim::RenderProfiles
         uint32_t GetActiveBackend();
         uint32_t GetRenderCapabilities();
         int SupportsRenderProfile(uint32_t abiProfile);
+
+        // Arms the DX11 shell-safety guards (shaderless-draw guard, enhanced
+        // scheme fallback, native-input guards) now, instead of waiting for
+        // the engine's first Viewport::setMaterialScheme call, which the
+        // shell does not make before a mission loads. Call it on the engine
+        // thread before a shell screen builds a 3D model (vehicle preview).
+        // Each install self-gates on the DX11 observation and settles after
+        // success; this entry point runs them at most a few times per process
+        // so shell clicks cannot spend the in-mission retry budgets.
+        // A no-op on DX9/GL and before the backend is identified.
+        void EnsureShellRenderGuards() noexcept;
     }
 }

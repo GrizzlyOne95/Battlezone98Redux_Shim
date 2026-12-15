@@ -12,11 +12,23 @@ namespace
     {
         Check(BuildGateOpens(-1, 5, 14, true, true, true), "full offense slots, room in a group: opens");
         Check(!BuildGateOpens(7, 5, 14, true, true, true), "stock found a slot: stock result stands");
-        Check(!BuildGateOpens(-1, 15, 24, true, true, true), "defense range never opens");
-        Check(!BuildGateOpens(-1, 5, 13, true, true, true), "only the exact offense range");
+        Check(BuildGateOpens(-1, 15, 24, true, true, true), "offense+defence: defence range opens");
+        Check(BuildGateOpens(-1, 25, 34, true, true, true), "offense+defence+utility: utility range opens");
+        Check(!BuildGateOpens(-1, 5, 13, true, true, true), "only exact category ranges");
+        Check(!BuildGateOpens(-1, 80, 89, true, true, true), "building ranges stay stock");
         Check(!BuildGateOpens(-1, 5, 14, false, true, true), "feature off: stock");
         Check(!BuildGateOpens(-1, 5, 14, true, false, true), "AI team producers: stock");
         Check(!BuildGateOpens(-1, 5, 14, true, true, false), "no group for this ODF: stock");
+        // Structures ([Gameplay] ExtendedBuildingCap).
+        Check(BuildGateOpensBuilding(-1, 80, 89, true, true), "gun tower range opens for buildings");
+        Check(BuildGateOpensBuilding(-1, 75, 79, true, true), "barracks range opens for buildings");
+        Check(BuildGateOpensBuilding(-1, 45, 54, true, true), "power range opens for buildings");
+        Check(!BuildGateOpensBuilding(3, 80, 89, true, true), "stock found a slot: stock result stands");
+        Check(!BuildGateOpensBuilding(-1, 80, 89, false, true), "building flag off: stock");
+        Check(!BuildGateOpensBuilding(-1, 80, 89, true, false), "AI team: stock");
+        Check(!BuildGateOpensBuilding(-1, 5, 14, true, true), "craft ranges are not building ranges");
+        Check(IsWatchedBuildingCategory(75, 79), "barracks is watched by the presence fallback");
+        Check(!IsWatchedBuildingCategory(80, 89), "gun towers are not slot-scanned");
     }
 
     void TestTeamHasFreeSlot()
