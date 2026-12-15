@@ -188,6 +188,8 @@ static const char* const kShimSettingsBindsUiAltKeys[] = { "CustomBindingUi" };
 static const char* const kShimSettingsHullScorchAltKeys[] = { "Enabled" };
 static const char* const kShimSettingsRendererValues[] = { "Auto", "DX11", "DX9" };
 static const char* const kShimSettingsRendererLabels[] = { "Auto", "DirectX 11", "DirectX 9" };
+static const char* const kShimSettingsAntiAliasingValues[] = { "Auto", "Off", "FXAA", "MSAA2", "MSAA4", "MSAA8", "TAA" };
+static const char* const kShimSettingsAntiAliasingLabels[] = { "Auto", "Off", "FXAA", "MSAA 2x", "MSAA 4x", "MSAA 8x", "TAA" };
 static const char* const kShimSettingsRenderProfileValues[] = { "Retro", "Redux", "Enhanced" };
 static const char* const kShimSettingsFovValues[] = { "0", "60", "70", "80", "90", "100", "110", "120" };
 static const char* const kShimSettingsFovLabels[] = { "Stock (80)", "60", "70", "80", "90", "100", "110", "120" };
@@ -486,10 +488,15 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     // closed when the key is absent, which is what keeps an install
     // that never opted into this ini on the stock path; the shipped
     // openshim.ini opts in explicitly.
-    { "DX11 FXAA", "DX11Enhanced", "FXAA", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+    // [Graphics] AntiAliasing (anti_aliasing_policy.h) owns Ogre.cfg FSAA, [DX11Enhanced] FXAA
+    // and [DX11Enhanced] TemporalAA, so no contradictory mix can be picked. Auto keeps the
+    // legacy keys and Ogre.cfg as they are. FSAA is written at startup by the backend seam.
+    { "Anti-Aliasing", "Graphics", "AntiAliasing", nullptr, 0,
+      kShimSettingsAntiAliasingValues, kShimSettingsAntiAliasingLabels, 7, 0,
       ShimSettingApplyGroup::RestartRequired,
-      "FXAA 3.11 anti-aliasing pass on the DX11 Enhanced pipeline. DX11 only. Restart required." },
+      "Edge smoothing. FXAA is cheapest. MSAA 2x/4x/8x is the sharpest and costs the most. "
+      "TAA (DX11 Enhanced with DX11 HDR & Bloom) also calms shimmer at a lower cost than MSAA. "
+      "Auto keeps your current settings. Restart required." },
     // Absent key = off (DiagnosticSwitch::Requested), so defaultIndex 1 selects "0" (Off).
     { "DX11 Refraction", "DX11Enhanced", "SpecialRefraction", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
@@ -549,11 +556,6 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
       "Half-resolution glossy reflections on smooth Europa ice, flat plains, and metallic hulls. "
-      "Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live." },
-    { "Temporal Anti-Aliasing", "DX11Enhanced", "TemporalAA", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
-      ShimSettingApplyGroup::LiveEngineToggle,
-      "Camera-reprojected temporal smoothing with subtle sharpening to calm distant specular and edge shimmer. Off with MSAA. "
       "Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live." },
     { "HDR Sun Glow", "DX11Enhanced", "HdrSun", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
@@ -1777,7 +1779,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnitHealthHighColor", "Default" }, { "UnitHealthMediumColor", "Default" },
     { "UnitHealthLowColor", "Default" }, { "UnitAmmoColor", "Default" },
     { "UnitEmptyColor", "Default" },
-    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "FXAA", "0" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
+    { "FieldOfView", "0" }, { "RenderProfile", "Redux" }, { "SpecialRefraction", "0" }, { "DxgiFlipModel", "0" },
     { "FrameLimit", "0" },
     { "HdrOutput", "0" }, { "HdrOutputPaperWhite", "200" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
@@ -1802,7 +1804,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "VolumetricFog", "0" }, { "HdrAutoExposure", "0" }, { "ScreenSpaceReflections", "0" }, { "TemporalAA", "0" }, { "HdrSun", "0" }, { "HdrLightShafts", "0" }, { "HdrHeatHaze", "0" }, { "SoftParticles", "0" }, { "SunFlareSoftOcclusion", "0" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "VolumetricFog", "0" }, { "HdrAutoExposure", "0" }, { "ScreenSpaceReflections", "0" }, { "HdrSun", "0" }, { "HdrLightShafts", "0" }, { "HdrHeatHaze", "0" }, { "SoftParticles", "0" }, { "SunFlareSoftOcclusion", "0" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
@@ -1828,6 +1830,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
 //   is an absent key, and both values force an override);
 // - VSync, for the same reason: stock is an absent key, and writing "1"
 //   would start forcing VSync=Yes over a hand-edited Ogre.cfg;
+// - AntiAliasing: Auto is an absent key and writes nothing to Ogre.cfg;
 // - sub-options that only matter while their parent row is on.
 static const char* const kShimSettingsStockKeepKeys[] =
 {
@@ -1840,7 +1843,7 @@ static const char* const kShimSettingsStockKeepKeys[] =
     "NetImprovements", "ReliableRetryAdaptToPing",
     "ThreadScheduling", "DynamicGeometryPieceReuse", "DynamicGeometryFastSort",
     "AutoStage", "StatsTracking", "RtsRangeLabels",
-    "Renderer", "Headlights", "VSync",
+    "Renderer", "Headlights", "VSync", "AntiAliasing",
     "RadarHudIdleOpacity", "RadarHudFadeDelay", "RadarHudFadeDuration", "RadarCompassAlwaysVisible",
     "HullHudIdleOpacity", "HullHudFadeDelay", "HullHudFadeDuration",
     "AmmoHudIdleOpacity", "AmmoHudFadeDelay", "AmmoHudFadeDuration",

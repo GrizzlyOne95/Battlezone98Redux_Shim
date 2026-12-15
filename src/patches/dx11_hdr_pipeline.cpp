@@ -30,6 +30,8 @@
 #include "dx11_shared_depth.h"
 #include "dx11_volumetric_fog.h"
 #include "dx11_ssr.h"
+#include "anti_aliasing_policy.h"
+#include "bzr_options_ui.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -603,6 +605,10 @@ TaaOut PSTaaResolve(VSOut i)
             FnDeviceGetImmediateContext getContext = nullptr;
             FnRenderQueueListener addListener = nullptr;
             FnRenderQueueListener removeListener = nullptr;
+            // Optional (TAA jitter only): Frustum::setFrustumOffset(Real, Real)
+            // and Frustum::getFocalLength. Missing exports leave TAA unjittered.
+            void(__thiscall* setFrustumOffset)(void*, float, float) = nullptr;
+            float(__thiscall* getFocalLength)(void*) = nullptr;
         };
 
         struct BloomLevel
@@ -757,6 +763,49 @@ TaaOut PSTaaResolve(VSOut i)
         bool g_LoggedSun = false;
         std::mutex g_Mutex;
         OgreApi g_Ogre;
+        // TAA sub-pixel jitter: the camera whose frustum offset we last set
+        // (0 = none), and the Halton phase. The offset is applied after each
+        // resolve, so it takes effect on the next frame's scene render.
+        uintptr_t g_TaaJitterCamera = 0;
+        uint32_t g_TaaJitterPhase = 0;
+
+        // Plain locals only in the SEH scope. The camera pointer was read from
+        // the live viewport this frame.
+        bool SetCameraFrustumOffset(uintptr_t camera, float x, float y)
+        {
+            if (!camera || !g_Ogre.setFrustumOffset) return false;
+            __try
+            {
+                g_Ogre.setFrustumOffset(reinterpret_cast<void*>(camera), x, y);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        float CameraFocalLength(uintptr_t camera)
+        {
+            if (!camera || !g_Ogre.getFocalLength) return 0.0f;
+            __try { return g_Ogre.getFocalLength(reinterpret_cast<void*>(camera)); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return 0.0f; }
+        }
+
+        float Halton(uint32_t index, uint32_t base)
+        {
+            float f = 1.0f, r = 0.0f;
+            while (index > 0) { f /= static_cast<float>(base); r += f * static_cast<float>(index % base); index /= base; }
+            return r;
+        }
+
+        // Clears the jitter on |currentCamera| if it is the one we offset. A
+        // different (or no) viewport camera means ours is gone or inactive, so
+        // only the bookkeeping is dropped: never call into a camera pointer that
+        // was not read from the viewport this frame.
+        void ClearTaaJitter(uintptr_t currentCamera)
+        {
+            if (g_TaaJitterCamera && g_TaaJitterCamera == currentCamera)
+                SetCameraFrustumOffset(currentCamera, 0.0f, 0.0f);
+            g_TaaJitterCamera = 0;
+        }
         uintptr_t g_RenderGlobalsSlot = 0;
         void* g_RegisteredSceneManager = nullptr;
         bool g_ListenerFailed = false;
@@ -799,6 +848,10 @@ TaaOut PSTaaResolve(VSOut i)
                 GetProcAddress(ogre, "?isReflected@Frustum@Ogre@@UBE_NXZ"));
             g_Ogre.addListener = reinterpret_cast<FnRenderQueueListener>(
                 GetProcAddress(ogre, "?addRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
+            g_Ogre.setFrustumOffset = reinterpret_cast<void(__thiscall*)(void*, float, float)>(
+                GetProcAddress(ogre, "?setFrustumOffset@Frustum@Ogre@@UAEXMM@Z"));
+            g_Ogre.getFocalLength = reinterpret_cast<float(__thiscall*)(void*)>(
+                GetProcAddress(ogre, "?getFocalLength@Frustum@Ogre@@UBEMXZ"));
             g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
                 GetProcAddress(ogre, "?removeRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.getDevice = reinterpret_cast<FnRenderSystemGetDevice>(
@@ -1598,6 +1651,23 @@ TaaOut PSTaaResolve(VSOut i)
             {
                 g_Runtime.taaValid = false;
                 g_Runtime.hasPrevViewProj = false;
+                if (g_TaaJitterCamera)
+                {
+                    FrameBridge::CameraSnapshot cam{};
+                    ClearTaaJitter(FrameBridge::ObserveViewportCamera(cam) ? cam.cameraIdentity : 0);
+                }
+            }
+            else
+            {
+                // A camera switch leaves the old camera's offset in place (it
+                // may already be destroyed); the new one starts unjittered.
+                if (g_TaaJitterCamera && g_TaaJitterCamera != taaCam.cameraIdentity)
+                    g_TaaJitterCamera = 0;
+                // Reproject with the unjittered projection: drop the frustum
+                // offset terms (row-major m02, m12) so history lines up with
+                // the pixel grid and the jitter averages into anti-aliasing.
+                taaCam.projection[2] = 0.0f;
+                taaCam.projection[6] = 0.0f;
             }
 
             {
@@ -1717,7 +1787,7 @@ TaaOut PSTaaResolve(VSOut i)
                     tcb.proj1[2] = 1.0f / static_cast<float>((std::max)(g_Runtime.height, 1u));
                     tcb.proj1[3] = (g_Runtime.taaValid && g_Runtime.hasPrevViewProj) ? 0.0f : 1.0f;
                     tcb.settings[0] = 0.22f; // subtle CAS sharpen on displayOut only
-                    tcb.settings[1] = 0.14f; // base temporal blend alpha
+                    tcb.settings[1] = 0.10f; // base temporal blend alpha (8-phase jitter)
                     tcb.settings[2] = 1.0f;  // clear depth
                     tcb.settings[3] = 0.0f;
                     ctx->UpdateSubresource(g_Runtime.taaConstants.Get(), 0, nullptr, &tcb, 0, 0);
@@ -1767,6 +1837,21 @@ TaaOut PSTaaResolve(VSOut i)
                     g_Runtime.hasPrevViewProj = true;
                     g_Runtime.taaHistIdx = currTaa;
                     g_Runtime.taaValid = true;
+
+                    // Sub-pixel jitter for the next frame: Halton(2,3), 8 phases,
+                    // +-0.5 px. Ogre shifts NDC by offset * P00 / focalLength.
+                    const float focal = CameraFocalLength(taaCam.cameraIdentity);
+                    if (focal > 0.0f && taaCam.projection[0] != 0.0f && taaCam.projection[5] != 0.0f)
+                    {
+                        g_TaaJitterPhase = (g_TaaJitterPhase % 8u) + 1u;
+                        const float jx = Halton(g_TaaJitterPhase, 2) - 0.5f;
+                        const float jy = Halton(g_TaaJitterPhase, 3) - 0.5f;
+                        const float ndcX = 2.0f * jx / static_cast<float>(g_Runtime.width);
+                        const float ndcY = 2.0f * jy / static_cast<float>(g_Runtime.height);
+                        if (SetCameraFrustumOffset(taaCam.cameraIdentity,
+                                ndcX * focal / taaCam.projection[0], ndcY * focal / taaCam.projection[5]))
+                            g_TaaJitterCamera = taaCam.cameraIdentity;
+                    }
 
                     if (!g_LoggedTaa)
                     {
@@ -1868,7 +1953,11 @@ TaaOut PSTaaResolve(VSOut i)
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
             outHeat = GetPrivateProfileIntA(kIniSection, kIniHeatKey, 0, iniPath.c_str()) != 0;
             outAutoExposure = DiagnosticSwitch::Requested(kEnvAutoExposureSwitch, kIniSection, kIniAutoExposureKey);
-            outTaa = DiagnosticSwitch::Requested(kEnvTaaSwitch, kIniSection, kIniTaaKey);
+            // [Graphics] AntiAliasing, when set, decides TAA; Auto keeps the key.
+            std::string aaMode;
+            const AntiAliasing::Mode aa = TryGetUserConfigString("Graphics", "AntiAliasing", aaMode)
+                ? AntiAliasing::ParseMode(aaMode) : AntiAliasing::Mode::Auto;
+            outTaa = AntiAliasing::TaaEnabled(aa, DiagnosticSwitch::Requested(kEnvTaaSwitch, kIniSection, kIniTaaKey));
         }
 
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)

@@ -143,6 +143,10 @@ namespace BZROpenShim::BackendSelection
     // non-ASCII images.
     VSyncApplyResult ApplyVSyncToConfigImage(std::string& cfgText, bool enabled);
 
+    // Same rules for the "FSAA=" lines (MSAA sample count, written as a plain
+    // number: 0, 2, 4 or 8). Used by [Graphics] AntiAliasing.
+    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples);
+
     // Minimal Ogre.cfg image used when the file does not exist yet: a single
     // keyed line in stock's own CRLF style. Stock's restore/default-seeding
     // path completes every remaining section on this boot (the game recreates

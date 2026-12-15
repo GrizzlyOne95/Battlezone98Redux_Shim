@@ -6,6 +6,8 @@
 #include "iat_patch.h"
 #include "com_vtable_patch.h"
 #include "diagnostic_switch.h"
+#include "anti_aliasing_policy.h"
+#include "bzr_options_ui.h"
 #include "dx11_enhanced_fxaa_resources.h"
 #include "engine_globals.h"
 #include "shim_log.h"
@@ -110,7 +112,13 @@ namespace BZROpenShim
 
         bool FxaaRequested()
         {
-            return BZROpenShim::DiagnosticSwitch::Requested(kEnvironmentSwitch, kIniSection, kIniKey);
+            // [Graphics] AntiAliasing, when set, decides FXAA; Auto keeps the key.
+            std::string aaMode;
+            const BZROpenShim::AntiAliasing::Mode aa =
+                BZROpenShim::TryGetUserConfigString("Graphics", "AntiAliasing", aaMode)
+                    ? BZROpenShim::AntiAliasing::ParseMode(aaMode) : BZROpenShim::AntiAliasing::Mode::Auto;
+            return BZROpenShim::AntiAliasing::FxaaEnabled(aa,
+                BZROpenShim::DiagnosticSwitch::Requested(kEnvironmentSwitch, kIniSection, kIniKey));
         }
 
         HMODULE GetThisModule()
