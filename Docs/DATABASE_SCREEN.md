@@ -239,7 +239,7 @@ rest uses existing rows.
 | Briefing pages | `DescriptionFileLoad`, `Music::ResourceSize`, Ogre `resourceExistsInAnyGroup` | existing (shared with the lobby overlay) |
 | 3D preview window | `VehiclePreviewWindowCtor` 0x007A9450, `UiViewSetZOrder` (z 4), `UiViewSetMaterialTexture` 0x007D2A00 ("scope", "SniperTex"), `AddChild` | new rows; the picker's setup FUN_007A9590 lines 145-161 |
 | 3D preview model | `VehiclePreviewBuildModel` 0x0067D180, `VehiclePreviewUpdate` 0x007AA000, `VehiclePreviewNodeDestroy` 0x0067D090, `RenderSceneTeardown` 0x0067D0C0 | new rows; 32-byte guards |
-| 3D preview slots | `SniperTexRenderTarget` 0x00920E80, `VehiclePreviewNode` 0x00920E98, `VehiclePreviewEntity` 0x00920EC0, `VehiclePreviewFade` 0x00945588, `VehiclePreviewCameraDistance` 0x008ED0DC, existing `TerrainMasterLight` 0x00920CA0 and `RenderGlobals` | new data rows, each checked at bind against the code operand that names it (build +0x5D/+0xBC/+0xD0/+0x455, teardown +0x04/+0x97, update +0xE6) |
+| 3D preview slots | `SniperTexRenderTarget` 0x00920E80, `VehiclePreviewNode` 0x00920E98, `VehiclePreviewEntity` 0x00920EC0, `VehiclePreviewFade` 0x00945588, `VehiclePreviewCameraDistance` 0x008ED0DC, existing `TerrainMasterLight` 0x00920CA0 and `RenderGlobals` | new data rows, each checked at bind against the code operand that names it (build +0x5D/+0xBC/+0xD0/+0x455, teardown +0x0D/+0x97, update +0xE6) |
 | 3D preview Ogre calls | Viewport `getZOrder`, `setClearEveryFrame`, `setBackgroundColour`, `setOverlaysEnabled`, `setShadowsEnabled`, `setVisibilityMask`; `Entity::getBoundingBox`, `Node::setPosition`, `Frustum::getFOVy` | OgreMain exports |
 
 ## RE facts

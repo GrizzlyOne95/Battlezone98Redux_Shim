@@ -6354,7 +6354,13 @@
       "name": "TerrainMasterLight",
       "address": "0x00920CA0",
       "kind": "data",
-      "identity": "Ogre::Light* terrain_masterlight (the sun); built by 0x0067DF70, destroyed and nulled by 0x0067E550, rebuilt lazily by the frame render 0x00682540"
+      "identity": "Ogre::Light* terrain_masterlight (the sun); built by 0x0067DF70, rebuilt lazily by the frame render 0x00682540 when null. Stock: destroyed and nulled by 0x0067E550 on every object and ordnance teardown (skipped by [Fixes] KeepSunOnObjectTeardown, SunTeardownLightDestroy), freed but not nulled by the scene teardown 0x0067D0C0 (nulled after it by the same fix)"
+    },
+    {
+      "name": "SunTeardownLightDestroy",
+      "address": "0x0067E566",
+      "expected": "83 3D A0 0C 92 00 00 74 22 8B 15 A0 0C 92 00 52 A1 A0 0E 92 00 8B 48 08 8B 15 A0 0E 92 00 8B 01 8B 4A 08 8B 90 38 01 00 00 FF D2 C7 05 A0 0C 92 00 00 00 00 00 8B E5 5D C3",
+      "identity": "GOG Redux 2.2.301. Tail of the scene-node teardown helper FUN_0067E550 (cdecl, one SceneNode*): after FUN_0067D090(node) it runs if (TerrainMasterLight) SceneManager::destroyLight(TerrainMasterLight) (vtable +0x138) and nulls the slot, whatever node it was given. Its only callers are GameObject removal 0x004DAE70 (call sites 0x004DAF55, 0x004DAF7F) and ordnance render teardown 0x00680620 (0x0068065B); no absolute reference. The sun built by 0x0067DF70 is never attached to a node. Pinned from the cmp through the epilogue (mov esp,ebp; pop ebp; ret at +0x35), the target of the skip jump."
     },
     {
       "name": "TerrainMasterLightBuild",
