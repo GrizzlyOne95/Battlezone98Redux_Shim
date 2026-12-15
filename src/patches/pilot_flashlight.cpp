@@ -941,7 +941,10 @@ namespace BZROpenShim
         // new one at a new address. Every cached per-object light list still
         // names the old one until something marks the lists dirty, so the
         // world can draw without its sun. Mark them dirty whenever the global
-        // changes within one scene. Pure render state: no simulation effect,
+        // changes within one scene. With [Fixes] KeepSunOnObjectTeardown
+        // (sun_teardown_keep.cpp) object and ordnance teardown no longer
+        // destroy the sun, so this mostly runs at mission load and stays the
+        // fallback for when that fix is off or stood down. Pure render state: no simulation effect,
         // so it is not gated on SP.
         using FnOgreNotifyLightsDirty = void(__thiscall*)(void*);
         static uint32_t g_SunLightGlobalAddr = 0;

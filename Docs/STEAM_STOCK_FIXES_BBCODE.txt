@@ -95,6 +95,7 @@ Each fix below targets a confirmed defect in the stock game: one we traced to it
 
 [h2]Rendering, audio and UI[/h2]
 [list]
+[*] Fixed the sun being deleted and rebuilt every time a shot or object disappears, two or three times a second in a fight. Stock's cleanup for any single object also destroys the map's sun, which caused lighting flashes, wiped scripted sun colours and could crash on the deleted light.
 [*] Fixed all HUD text, gauges and the reticle disappearing on maps with certain view ranges. Stock puts the HUD layer one rounding step in front of the near plane, so for some view ranges it was clipped away.
 [*] Fixed old mods' fixed-function and legacy shaders rendering black on DX11. Direct3D 11 has no fixed-function pipeline and rejects the old shader models those mods use.
 [*] Fixed the DX11 glow pass throwing errors on meshes with no vertex colour. Stock's fallback glow shader asks for vertex colours that meshes without them can't supply.
