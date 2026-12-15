@@ -2720,6 +2720,17 @@ namespace BZROpenShim::Hooks
             Failed,
         };
 
+        // [Fixes] PodWaitFix, when on: drive the unit onto the pod once it
+        // lands (service_pod_wait.cpp); only idle, Follow and Defend units
+        // are taken there, and a Follow/Defend order is given back.
+        void NotePodForPickup(void* unit, bool repair)
+        {
+            int what = 0;
+            uint32_t who = 0;
+            Hooks::ReadServicePodWaitOrder(unit, what, who);
+            Hooks::NoteArmoryPodRequested(unit, repair, what, who);
+        }
+
         PodRequest RequestArmoryPod(void* unit, bool repair)
         {
             if (!EnsureArmoryPodBound())
@@ -2864,6 +2875,7 @@ namespace BZROpenShim::Hooks
                         if (pod == PodRequest::Sent)
                         {
                             g_ResupplyCooldown.Note(handle, now);
+                            NotePodForPickup(obj, false);
                             if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
                                 Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> armory pod\n", handle, team);
                         }
@@ -2914,6 +2926,7 @@ namespace BZROpenShim::Hooks
                 if (RequestArmoryPod(obj, repair) != PodRequest::Sent)
                     return;
                 g_ResupplyCooldown.Note(handle, now);
+                NotePodForPickup(obj, repair);
                 if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
                     Log(L"[RTS] auto resupply handle=0x%08X team=%d armory pod=%hs ammo=%d/%d hull=%.0f/%.0f\n",
                         handle, team, repair ? "repair" : "ammo", ammo, maxAmmo, health, maxHealth);

@@ -6,6 +6,7 @@
 #include "hud_palette.h"
 #include "hud_visibility.h"
 #include "photo_mode.h"
+#include "service_pod_wait.h"
 #include "team_regen.h"
 #include "unit_page_swap.h"
 #include "geometry_contact_test.h"
@@ -2002,6 +2003,8 @@ namespace BZROpenShim
         UnitPageSwap::Tick();
         // [Gameplay] PilotRegen / ScrapRegen: 4 Hz, single player only.
         TeamRegen::Tick();
+        // [Fixes] PodWaitFix: drive released units onto their landed pods.
+        ServicePodWait::Tick();
         TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).

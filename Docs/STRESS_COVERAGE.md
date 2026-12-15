@@ -51,6 +51,7 @@ Key = first cell of the row up to its first ` (`.
 | Extended unit cap | none:needs the cap reached; plan has no input |
 | Extended building cap | none:off by default; needs a full structure range; plan has no input |
 | Team regeneration | none:off by default; plan does not enable it |
+| Pod wait fix | none:off by default; plan does not enable it |
 | Group member list | none:needs in-game UI interaction; plan has no input |
 | HUD group strip | none:needs groups assigned in game; plan has no input |
 | Weapon-mount transform getters | none:only called by scripts that use the EXU getters; no stress mission does |

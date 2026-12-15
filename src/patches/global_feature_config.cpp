@@ -903,6 +903,11 @@ namespace BZROpenShim
               nullptr, &RefreshSplinterUndeadFixState },
             { "HowitzerUndeployedRetaliation", FeatureTier::SinglePlayer,
               nullptr, &RefreshHowitzerUndeployedRetaliationFixState },
+            // [Fixes] PodWaitFix (off by default): co-op takes the host's
+            // pick (CoopGameplay::PodWaitFix); other network games stock.
+            // Reset re-reads the key and clears the pending pickups.
+            { "PodWaitFix", FeatureTier::SinglePlayer,
+              &ResetServicePodWait, &RefreshServicePodWaitState },
             { "SniperEjectAimFix", FeatureTier::SinglePlayer,
               nullptr, &RefreshSniperEjectAimFixState },
             { "OwnedObjectReveal", FeatureTier::SinglePlayer,

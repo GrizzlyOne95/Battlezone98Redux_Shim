@@ -636,6 +636,19 @@ OwnedObjectReveal = 1
 ; Legacy env alias to force it off: OPENSHIM_DISABLE_HOWITZER_DEPLOY_FIX
 HowitzerUndeployedRetaliation = 1
 
+; Pod wait fix. A stock Get Repair / Get Reload with an Armory makes the unit
+; spin in place, doing nothing else, until the pod lands (a minute or more).
+; With this on, the unit holds still (no spin) while the Armory is busy; once
+; the pod is requested it is free to fight or take orders while the pod flies,
+; and when the pod lands within 30 m of where it was requested the unit drives
+; onto it (if it has no new order and is within 120 m). Pods from
+; RtsAutoResupply are picked up the same way, and a kept Follow/Defend order
+; is given back afterwards. A player order always wins.
+; Accepted: boolean. Default: OFF. Single player; on a co-op map the host's
+; choice applies to everyone; other network games stay stock.
+; Exposed on the OpenShim Settings page (Fixes) as "Pod Wait Fix".
+PodWaitFix = 0
+
 ; Let a disguised unit pick its own targets as in 1.5. Redux added a check to
 ; its target scans: a unit whose perceived team differs from its real team
 ; skips every target that would not already treat that perceived team as an
