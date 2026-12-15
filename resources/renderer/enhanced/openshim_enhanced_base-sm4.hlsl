@@ -420,6 +420,11 @@ float og15_fog_factor(float linearFog, float fogBreak)
 #define OSE_HDR_LINEAR_MAGIC 8193.5
 #define OSE_HDR_VOLFOG_MAGIC 8195.5
 Texture2D<float> oseHdrLinearFlag : register(t30);
+// Texel 1 is a mip bias for every material .Sample() below: negative while TAA
+// averages jittered frames, else 0 (an unbound t30 also reads 0), which is a
+// plain Sample. A macro rather than edited calls, because the HD and painted
+// terrain rewriters find those calls by their exact text.
+#define Sample(s, uv) SampleBias(s, uv, oseHdrLinearFlag.Load(int3(1, 0, 0)))
 
 // Piecewise IEC 61966-2-1 sRGB transfer functions. These are deliberately the
 // real piecewise curves, not pow(x, 2.2) / pow(x, 1/2.2) approximations, so the

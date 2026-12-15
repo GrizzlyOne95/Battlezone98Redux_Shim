@@ -523,6 +523,11 @@ float3 blend_detail_gradients(float3 base, float2 gradient)
 #define OSE_HDR_LINEAR_MAGIC 8193.5
 #define OSE_HDR_VOLFOG_MAGIC 8195.5
 Texture2D<float> oseHdrLinearFlag : register(t30);
+// Texel 1 is a mip bias for every material .Sample() below: negative while TAA
+// averages jittered frames, else 0 (an unbound t30 also reads 0), which is a
+// plain Sample. A macro rather than edited calls, because the HD and painted
+// terrain rewriters find those calls by their exact text.
+#define Sample(s, uv) SampleBias(s, uv, oseHdrLinearFlag.Load(int3(1, 0, 0)))
 
 // Piecewise IEC 61966-2-1 sRGB transfer functions. Keep identical to
 // openshim_enhanced_base-sm4.hlsl. These are deliberately the real piecewise curves, not
