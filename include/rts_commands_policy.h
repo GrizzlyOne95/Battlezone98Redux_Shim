@@ -763,12 +763,46 @@ namespace BZROpenShim
             return pct > 0 && static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * pct;
         }
 
+        // Battle thresholds for the under-fire walks, from Campaign
+        // Reimagined's WingmanManager (aiCore.lua: 0.05 health, 0.025 ammo in
+        // battle): a unit holding its ground only walks off when it is nearly
+        // spent, so auto resupply does not pull defenders out of a fight.
+        constexpr int kBattleHullPerMille = 50;
+        constexpr int kBattleAmmoPerMille = 25;
+
+        inline bool ResupplyBattleHullCritical(float health, float maxHealth)
+        {
+            return maxHealth > 0.0f &&
+                   static_cast<double>(health) * 1000.0 < static_cast<double>(maxHealth) * kBattleHullPerMille;
+        }
+
+        inline bool ResupplyBattleAmmoCritical(bool armed, int ammo, int maxAmmo)
+        {
+            return armed && maxAmmo > 0 &&
+                   (ammo <= 0 ||
+                    static_cast<long long>(ammo) * 1000 < static_cast<long long>(maxAmmo) * kBattleAmmoPerMille);
+        }
+
+        // Units already on a Get Repair / Get Reload order (a player menu
+        // pick, or a mission script) are left to the stock service.
+        constexpr int kCmdGetRepair = 10;
+        constexpr int kCmdGetReload = 11;
+        constexpr int kCmdLayMines = 26; // CMD_LAY_MINES (CR aiCore AiCommand table)
+        inline bool OnStockServiceOrder(int currentWhat, int pendingWhat)
+        {
+            return currentWhat == kCmdGetRepair || currentWhat == kCmdGetReload ||
+                   pendingWhat == kCmdGetRepair || pendingWhat == kCmdGetReload;
+        }
+
         // Distances are SQUARED metres; negative = no such building for the
         // team. The nearest option wins: the user's play (2026-12-12) showed a
         // unit walking across the map to a supply depot while an armory next
         // to it could have catapulted a pod.
-        // Only idle units are served, by both routes: a unit with standing
-        // orders (Follow, Defend, ...) keeps them.
+        // A walk replaces the unit's order, so walks are for idle units only
+        // and, mid-battle, only at the battle thresholds above. Pods are
+        // requested from the armory directly and leave the unit's order
+        // alone, so calm units with standing orders (Follow, Defend, Attack)
+        // get them too. Nothing here ever replaces a player's order.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
                                                  int ammo, int maxAmmo, float health, float maxHealth,
                                                  double armoryDistSq, double repairDepotDistSq,
@@ -788,26 +822,27 @@ namespace BZROpenShim
                 if (!idle)
                     return ResupplyRoute::None;
                 // Mid-battle: take whichever service is closest - walk to the
-                // depot when it is nearer, call the armory pod when that is.
+                // depot when it is nearer (only when nearly spent), call the
+                // armory pod when that is.
                 if (hull && (repairDepot || armory))
                 {
                     if (repairDepot && (!armory || repairDepotDistSq <= armoryDistSq))
-                        return ResupplyRoute::RetreatRepair;
+                        return ResupplyBattleHullCritical(health, maxHealth) ? ResupplyRoute::RetreatRepair
+                                                                             : ResupplyRoute::None;
                     return ResupplyRoute::Pod;
                 }
                 if (ammoNeed && (supplyDepot || armory))
                 {
                     if (supplyDepot && (!armory || supplyDepotDistSq <= armoryDistSq))
-                        return ResupplyRoute::RetreatSupply;
+                        return ResupplyBattleAmmoCritical(armed, ammo, maxAmmo) ? ResupplyRoute::RetreatSupply
+                                                                                : ResupplyRoute::None;
                     return ResupplyRoute::Pod;
                 }
                 return ResupplyRoute::None;
             }
-            // Calm pods only for idle units: Get Repair / Get Reload go
-            // through the same ExecuteMode path as a menu pick and are
-            // expected to replace a standing Follow/Defend order (not
-            // verified live), so a unit with orders is left alone here too.
-            if (idle && still && armory)
+            // Calm pods at any order state: the request goes to the armory,
+            // not the unit, so a Follow/Defend order is kept.
+            if (still && armory)
                 return ResupplyRoute::Pod;
             return ResupplyRoute::None;
         }

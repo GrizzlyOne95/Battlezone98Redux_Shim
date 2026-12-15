@@ -1030,16 +1030,23 @@ namespace
         Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "no armory: no pod while calm");
-        // Under fire: the nearest service wins, walk or pod.
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+        // Under fire: the nearest service wins, walk or pod; a walk only at
+        // CR's battle thresholds (hull < 5%, ammo < 2.5%).
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 4.0f, 100.0f, 90000.0, 100.0, 100.0) ==
                   ResupplyRoute::RetreatRepair,
-              "hurt under fire walks to the nearer repair depot");
+              "nearly dead under fire walks to the nearer repair depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+                  ResupplyRoute::None,
+              "half hull under fire holds its ground (no walk)");
         Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 100.0, 90000.0, -1.0) ==
                   ResupplyRoute::Pod,
               "hurt under fire calls the nearer armory");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, 2, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
                   ResupplyRoute::RetreatSupply,
-              "ammo-low under fire walks to the nearer supply depot");
+              "nearly dry under fire walks to the nearer supply depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
+                  ResupplyRoute::None,
+              "ammo-low under fire keeps fighting (no walk)");
         Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
                   ResupplyRoute::Pod,
               "ammo-low under fire calls the nearer armory");
@@ -1053,17 +1060,30 @@ namespace
         Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "level 0 is off");
-        // Standing orders (Follow, Defend): no pods either, since the pod
-        // order is expected to replace the standing order.
+        // Standing orders (Follow, Defend): calm pods still come (the
+        // armory is asked directly, the order is kept); walks do not.
         Check(DecideResupplyRoute(3, false, true, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "ordered units keep their orders (no calm pod)");
+                  ResupplyRoute::Pod,
+              "ordered units get calm pods once still");
         Check(DecideResupplyRoute(3, false, false, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "ordered units on the move wait out the still timer");
         Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "ordered units are left alone mid-battle (no walk, no pod)");
+        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 1.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+                  ResupplyRoute::None,
+              "ordered units are never walked off, even nearly dead");
+        Check(ResupplyBattleHullCritical(4.9f, 100.0f) && !ResupplyBattleHullCritical(5.0f, 100.0f) &&
+                  !ResupplyBattleHullCritical(1.0f, 0.0f),
+              "battle hull threshold is 5%");
+        Check(ResupplyBattleAmmoCritical(true, 0, 100) && ResupplyBattleAmmoCritical(true, 2, 100) &&
+                  !ResupplyBattleAmmoCritical(true, 3, 100) && !ResupplyBattleAmmoCritical(false, 0, 100) &&
+                  !ResupplyBattleAmmoCritical(true, 0, 0),
+              "battle ammo threshold is 2.5%");
+        Check(OnStockServiceOrder(kCmdGetRepair, 0) && OnStockServiceOrder(0, kCmdGetReload) &&
+                  !OnStockServiceOrder(kCmdFollow, kCmdDefend),
+              "units on a stock Get Repair / Get Reload order are left to it");
     }
 
 int main()

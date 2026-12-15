@@ -3999,12 +3999,16 @@ RtsSmartRepairReload = 0
 ; Auto resupply (ported from OpenShim-Extended). Depleted armed units of
 ; every team (team 1 and up, never the player's own piloted object) get
 ; serviced without a menu pick:
-;   - standing still for about a minute: the stock Get Repair / Get Reload
-;     order, so the team's Armory launches a pod (two per trigger, repeated
-;     every 10 s while below the threshold; each pod costs scrap);
-;   - idle and hit in the last 8 s: a walk to the nearer repair or supply
-;     depot, or a pod when the Armory is nearer;
-;   - a minelayer out of mines: the stock reload order after 3 s.
+;   - standing still for about a minute: the team's Armory is asked for a
+;     repair or ammo pod (repeated every 10 s while below the threshold; each
+;     pod costs scrap). The unit keeps its orders (Follow, Defend, ...);
+;   - idle and hit in the last 8 s: a pod when the Armory is nearest; a walk
+;     to a nearer repair or supply depot only when nearly spent (hull under
+;     5%, ammo under 2.5%), so idle defenders keep fighting;
+;   - a minelayer out of mines: an Armory ammo pod after 3 s (the lay order
+;     is kept); with only a supply depot, the stock reload order.
+; A unit with a player order is never redirected, and a unit already on a
+; Get Repair / Get Reload order is left to it.
 ; 3 = reload below 50% ammo, repair below 75% hull; 2 = 25% / 50%;
 ; 1 = reload when empty, repair below 25%; 0 = off. Single player; on a
 ; co-op map the host turns it on or off for everyone, and each player's level

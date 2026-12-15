@@ -2513,10 +2513,9 @@ namespace BZROpenShim::Hooks
         //     ControlPanel::DispatchMode makes): the team's armory catapults
         //     an aprepa / apammo pod to the unit. Each trigger sends two
         //     requests and re-sends while the unit stays below its
-        //     thresholds. Idle units only: the fork's v3 also served units
-        //     with standing orders, but the pod order goes through
-        //     ExecuteMode like a menu pick and is expected to replace a
-        //     Follow/Defend order, so this port keeps the idle gate.
+        //     thresholds. The armory is asked directly (RequestArmoryPod),
+        //     so units with standing orders (Follow, Defend) keep them; the
+        //     fork gave the unit itself the order, which clears it.
         //   * minelayers out of mines -> the stock reload order instead of
         //     the lay task walking its pattern empty (user).
         // Everything after an order is stock.
@@ -2656,6 +2655,110 @@ namespace BZROpenShim::Hooks
             return true;
         }
 
+        // ---- armory pod request -------------------------------------------
+        // Stock Get Repair / Get Reload (unit command 10 / 11, the unit's
+        // process FUN_005fad00 cases 10 and 11) does exactly this, then
+        // clears the UNIT's own command (unit +0xCC = 0), which is what drops
+        // a Follow/Defend order. This port makes the armory request itself
+        // and leaves the unit's command alone; the pod still flies to the
+        // unit. The stock request, verified in the GOG 2.2.301 decompile:
+        //   armory = Team slot 3; the unit waits while the armory is busy
+        //   (Producer::IsBusy 0x004723D0) or already has a command (+0xCC);
+        //   ready = armory +0x228 == 2, not busy, and the pod class
+        //   (armory +0x374 repair, +0x370 ammo) costs no more than the
+        //   team's scrap (FUN_00472700 / FUN_00472680, cost via
+        //   BuildScrapCost 0x004E1B90(team number +0x174, class));
+        //   then armory->SetCommand(10 or 11, unit) (GameObjectSetCommandObj).
+        constexpr int kTeamArmorySlot = 3;
+        constexpr size_t kObjectTeamPtrOffset = 0x17C;
+        constexpr size_t kObjectCommandOffset = 0xCC;
+        constexpr size_t kArmoryStateOffset = 0x228;
+        constexpr int kArmoryStateReady = 2;
+        constexpr size_t kArmoryRepairPodClassOffset = 0x374;
+        constexpr size_t kArmoryAmmoPodClassOffset = 0x370;
+        constexpr uint32_t kScrapXorKey = 0x33333333u;
+
+        using FnProducerIsBusy = bool(__thiscall*)(void* producer);
+        using FnBuildScrapCost = int(__cdecl*)(int teamNumber, void* objClass);
+        FnProducerIsBusy g_FnProducerIsBusy = nullptr;
+        FnBuildScrapCost g_FnBuildScrapCost = nullptr;
+        FnSetCommandObj g_FnArmorySetCommand = nullptr;
+        bool g_ArmoryPodBindFailed = false;
+
+        bool EnsureArmoryPodBound()
+        {
+            if (g_FnArmorySetCommand)
+                return true;
+            if (g_ArmoryPodBindFailed)
+                return false;
+            uint32_t busy = 0;
+            uint32_t cost = 0;
+            uint32_t setCommand = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "ProducerIsBusy", &busy },
+                { "BuildScrapCost", &cost },
+                { "GameObjectSetCommandObj", &setCommand },
+            };
+            if (!HookEngine::BindEngineRows("RTS auto resupply armory", rows) || !busy || !cost || !setCommand)
+            {
+                // Latched: no pods this session (the retreat walks still work).
+                g_ArmoryPodBindFailed = true;
+                Log(L"[RTS] auto resupply: armory rows did not bind; no pod requests\n");
+                return false;
+            }
+            g_FnProducerIsBusy = reinterpret_cast<FnProducerIsBusy>(busy);
+            g_FnBuildScrapCost = reinterpret_cast<FnBuildScrapCost>(cost);
+            g_FnArmorySetCommand = reinterpret_cast<FnSetCommandObj>(setCommand);
+            return true;
+        }
+
+        enum class PodRequest
+        {
+            Sent,
+            NoArmory,
+            NotReady, // busy, has a command, not deployed, or short of scrap
+            Failed,
+        };
+
+        PodRequest RequestArmoryPod(void* unit, bool repair)
+        {
+            if (!EnsureArmoryPodBound())
+                return PodRequest::Failed;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(unit);
+            __try
+            {
+                const uintptr_t team = *reinterpret_cast<const uintptr_t*>(base + kObjectTeamPtrOffset);
+                if (team < 0x10000)
+                    return PodRequest::NoArmory;
+                void* const armory = *reinterpret_cast<void* const*>(team + kTeamArmorySlot * 4);
+                if (!armory)
+                    return PodRequest::NoArmory;
+                const uintptr_t a = reinterpret_cast<uintptr_t>(armory);
+                // Co-op: only the machine that owns the armory commands it.
+                if (*reinterpret_cast<const uint8_t*>(a + kObjectOwnershipOffset) == kRemoteCopyOwnership)
+                    return PodRequest::NotReady;
+                if (*reinterpret_cast<const int*>(a + kArmoryStateOffset) != kArmoryStateReady ||
+                    *reinterpret_cast<const int*>(a + kObjectCommandOffset) != 0 || g_FnProducerIsBusy(armory))
+                    return PodRequest::NotReady;
+                void* const podClass = *reinterpret_cast<void* const*>(
+                    a + (repair ? kArmoryRepairPodClassOffset : kArmoryAmmoPodClassOffset));
+                if (!podClass)
+                    return PodRequest::NotReady;
+                const int teamNumber = *reinterpret_cast<const int*>(a + kObjectTeamOffset);
+                const int cost = g_FnBuildScrapCost(teamNumber, podClass);
+                const int scrap =
+                    static_cast<int>(*reinterpret_cast<const uint32_t*>(team + 0x16C) ^ kScrapXorKey);
+                if (cost > scrap)
+                    return PodRequest::NotReady;
+                g_FnArmorySetCommand(armory, repair ? Policy::kCmdGetRepair : Policy::kCmdGetReload, unit);
+                return PodRequest::Sent;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return PodRequest::Failed;
+            }
+        }
+
         // Per-unit tracking for the v2 rules: last health (a drop = under
         // fire), last position and move time (the ~1 minute still gate), and
         // the dry-since time for minelayers with no mines left.
@@ -2728,10 +2831,25 @@ namespace BZROpenShim::Hooks
                 track.underFireUntilMs = now + Policy::kUnderFireDamageWindowMs;
             track.lastHealth = health;
 
+            // The unit's order state. A unit already on a Get Repair / Get
+            // Reload order (the player's menu pick, or a mission script) is
+            // left to the stock service.
+            bool idle = false;
+            int current = 0;
+            int pending = 0;
+            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending))
+                return;
+            if (Policy::OnStockServiceOrder(current, pending))
+                return;
+
             // Minelayers with no mines left: the stock lay task keeps walking
-            // its pattern with nothing to drop, so send the stock reload order
-            // after a short grace instead (no idle gate: interrupting the
-            // grind is the point).
+            // its pattern with nothing to drop. After a short grace the
+            // armory is asked for an ammo pod directly, so the lay order is
+            // kept and resumes once the pod lands. With no armory, only a
+            // supply depot, the stock reload order is the only route; it
+            // replaces the lay order (the user asked for the empty grind to
+            // stop), so it is sent only while the minelayer has no order or
+            // is still on the lay task.
             if (ammo <= 0 && maxAmmo > 0)
             {
                 char label[24] = {};
@@ -2739,16 +2857,27 @@ namespace BZROpenShim::Hooks
                 {
                     if (track.drySinceMs == 0)
                         track.drySinceMs = now;
-                    const bool service = hasArmory || TeamHasServiceSite(team, sites, siteCount, kSiteSupply);
-                    if (service && now - track.drySinceMs >= kMinelayerDryGraceMs &&
+                    if (now - track.drySinceMs >= kMinelayerDryGraceMs &&
                         g_ResupplyCooldown.Ready(handle, now, kMinelayerReloadCooldownMs))
                     {
-                        bool accepted = false;
-                        if (SafeExecuteMode(obj, Policy::kModeGetReload, accepted) && accepted)
+                        const PodRequest pod = hasArmory ? RequestArmoryPod(obj, false) : PodRequest::NoArmory;
+                        if (pod == PodRequest::Sent)
                         {
                             g_ResupplyCooldown.Note(handle, now);
                             if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
-                                Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> reload\n", handle, team);
+                                Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> armory pod\n", handle, team);
+                        }
+                        else if (pod == PodRequest::NoArmory &&
+                                 TeamHasServiceSite(team, sites, siteCount, kSiteSupply) &&
+                                 (idle || current == Policy::kCmdLayMines))
+                        {
+                            bool accepted = false;
+                            if (SafeExecuteMode(obj, Policy::kModeGetReload, accepted) && accepted)
+                            {
+                                g_ResupplyCooldown.Note(handle, now);
+                                if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                                    Log(L"[RTS] minelayer dry handle=0x%08X team=%d -> reload\n", handle, team);
+                            }
                         }
                     }
                     return; // the generic rules do not apply while dry
@@ -2756,12 +2885,7 @@ namespace BZROpenShim::Hooks
             }
             track.drySinceMs = 0;
 
-            // The route gates both the walks and the calm pods on `idle`.
-            bool idle = false;
-            int current = 0;
-            int pending = 0;
-            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending))
-                return;
+            // The route gates the walks on `idle`: a walk replaces the order.
             double armoryD2 = -1.0;
             double repairD2 = -1.0;
             double supplyD2 = -1.0;
@@ -2782,24 +2906,17 @@ namespace BZROpenShim::Hooks
                 return;
             if (route == Policy::ResupplyRoute::Pod)
             {
-                const int mode = Policy::ResupplyMode(Policy::ResupplyHullDeficit(level, health, maxHealth)
-                                                          ? Policy::ResupplyAction::Repair
-                                                          : Policy::ResupplyAction::Reload);
-                bool accepted = false;
-                if (!SafeExecuteMode(obj, mode, accepted) || !accepted)
+                // The armory is asked directly; the unit keeps its orders.
+                // A busy armory is asked again on a later pass (no cooldown
+                // noted), and one pod per request: the cooldown re-sends
+                // while the unit stays below its thresholds.
+                const bool repair = Policy::ResupplyHullDeficit(level, health, maxHealth);
+                if (RequestArmoryPod(obj, repair) != PodRequest::Sent)
                     return;
-                // Send two pods per trigger so one service cycle can top the
-                // unit back over its thresholds (user, 2026-12-12).
-                bool acceptedSecond = false;
-                SafeExecuteMode(obj, mode, acceptedSecond);
                 g_ResupplyCooldown.Note(handle, now);
                 if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
-                {
-                    const bool repair = Policy::ResupplyHullDeficit(level, health, maxHealth);
-                    Log(L"[RTS] auto resupply handle=0x%08X team=%d order=%hs ammo=%d/%d hull=%.0f/%.0f mode=%d x2=%d\n",
-                        handle, team, repair ? "repair" : "reload", ammo, maxAmmo, health, maxHealth, mode,
-                        acceptedSecond ? 1 : 0);
-                }
+                    Log(L"[RTS] auto resupply handle=0x%08X team=%d armory pod=%hs ammo=%d/%d hull=%.0f/%.0f\n",
+                        handle, team, repair ? "repair" : "ammo", ammo, maxAmmo, health, maxHealth);
                 return;
             }
             // Retreat: walk the unit to the chosen service building (the

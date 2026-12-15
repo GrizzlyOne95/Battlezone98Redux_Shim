@@ -231,16 +231,28 @@ level, so the host covers the AI teams. Off in other network games.
   when both apply.
 - **Routes** (`Policy::DecideResupplyRoute`):
   - Calm: a unit that has not moved more than 1 m for 60 s, with an Armory on
-    its team, gets the order twice (two pods), re-sent every 10 s while still
-    below the thresholds. Idle units only: unlike the fork's v3, a unit with a
-    standing order (Follow, Defend) is not served, because the pod order is
-    expected to replace that order (not verified live).
-  - Under fire (hull dropped in the last 8 s) and idle: the unit walks
-    (`GameObjectSetCommandWhere`, AiCommand 3) to the nearer of a repair or
-    supply depot (`repairdepot`, `supplydepot`, `servicedepot`), or gets the
-    pod order when the Armory is nearer. A unit with orders is left alone.
-  - Minelayer out of mines for 3 s, with an Armory or supply depot: the
-    reload order (30 s cooldown).
+    its team, gets an Armory pod, re-sent every 10 s while still
+    below the thresholds. Units with standing orders (Follow, Defend) are
+    served too and keep their orders: the request goes to the armory itself
+    (`armory->SetCommand(10/11, unit)`, the call stock Get Repair/Reload makes
+    before it clears the unit's own command), not to the unit. One pod per
+    request; a busy armory is asked again on the next pass.
+  - Under fire (hull dropped in the last 8 s) and idle: the unit gets an
+    Armory pod when the Armory is the nearest service. When a repair or supply
+    depot (`repairdepot`, `supplydepot`, `servicedepot`) is nearer, the unit
+    walks there (`GameObjectSetCommandWhere`, AiCommand 3) only when it is
+    nearly spent: hull under 5% or ammo under 2.5%, the battle thresholds of
+    CR's WingmanManager (`aiCore.lua`), so idle defenders keep fighting. A
+    unit with orders is never walked off and gets no pod mid-battle.
+  - Minelayer out of mines for 3 s: an Armory ammo pod, asked for directly,
+    so the lay order is kept and resumes once the pod lands. With no Armory,
+    only a supply depot: the stock reload order (it replaces the lay order),
+    sent only while the minelayer is idle or still on the lay task. 30 s
+    cooldown.
+  - Never touched: a unit already on a Get Repair / Get Reload order (the
+    player's menu pick or a mission script); the stock service handles it.
+    No route ever replaces a player's order: pods go through the Armory, and
+    the walks are for idle units only.
 - **Eligible.** Combat, TurretTank, Howitzer and Minelayer families with ammo
   capacity, team 1-31, commandable, never the player's piloted object. Runs in
   the alerts' 250 ms pass on the same object snapshot. Health getters are the
