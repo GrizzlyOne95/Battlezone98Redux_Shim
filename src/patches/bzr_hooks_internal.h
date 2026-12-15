@@ -2656,6 +2656,7 @@ namespace BZROpenShim
         // --- Armory powerup targeting (powerup_ai_name.cpp) -------------------
         // [Fixes] ArmoryPowerupTargeting, default ON.
         void InitializePowerupAiNameConfig();
+        void InitializeSunTeardownKeepConfig();
         // Mission-scoped network-game opt-in (SDK OpenShimSetArmoryPowerupTargetingNetworkEnabled).
         bool SetPowerupAiNameNetworkAllowed(bool allowed);
         void ResetPowerupAiNameMission();

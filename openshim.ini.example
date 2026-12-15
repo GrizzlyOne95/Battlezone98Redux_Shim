@@ -1421,6 +1421,20 @@ EnhancedSchemeFallback = 1
 ; Renderer-only; no simulation or wire effect.
 ; Accepted: boolean. Default: ON. Restart required.
 SunRebuildRestore = 1
+
+; The stock helper that tears down an object's scene node (FUN_0067E550)
+; also destroys the sun, whatever node it was given. Every GameObject
+; removal and every round's teardown call it, so in combat Redux deletes the
+; sun and rebuilds it the next frame 2-3 times a second (about 1,600 times a
+; mission). The sun is never attached to an object's node, so this skips only
+; the sun destroy; the node teardown is unchanged, and mission load and
+; mission end still replace the sun as before. Stops the rebuild churn behind
+; the per-rebuild lighting flash and the stale-sun crashes, and lets mod sun
+; settings stick without SunRebuildRestore having to put them back (#1391).
+; Renderer-only; no simulation or wire effect.
+; Accepted: boolean. Default: ON. Restart required.
+; Env override to force it off: OPENSHIM_DISABLE_KEEP_SUN_ON_TEARDOWN
+KeepSunOnObjectTeardown = 1
 ; Automatic DX11 legacy material compatibility for old mods
 ; (Docs/DX11_LEGACY_MATERIAL_COMPATIBILITY.md). D3D11 has no fixed pipeline
 ; and rejects SM2/SM3 targets, so legacy fixed-function passes and stock

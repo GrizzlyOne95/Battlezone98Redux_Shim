@@ -235,6 +235,7 @@
     <ClCompile Include="src\patches\ai_build_ledger_trace.cpp" />
     <ClCompile Include="src\patches\ai_stranded_credit.cpp" />
     <ClCompile Include="src\patches\powerup_ai_name.cpp" />
+    <ClCompile Include="src\patches\sun_teardown_keep.cpp" />
     <ClCompile Include="src\patches\mod_subfolders.cpp" />
     <ClCompile Include="src\patches\global_cr_assets.cpp" />
     <ClCompile Include="src\patches\mp_whitelist_tga.cpp" />
