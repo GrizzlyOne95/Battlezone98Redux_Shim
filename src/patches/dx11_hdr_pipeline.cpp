@@ -768,6 +768,13 @@ TaaOut PSTaaResolve(VSOut i)
         // resolve, so it takes effect on the next frame's scene render.
         uintptr_t g_TaaJitterCamera = 0;
         uint32_t g_TaaJitterPhase = 0;
+        // Next frame's offset, computed at the resolve and applied when the
+        // next main HDR scene pass begins (after the early sky, before world
+        // geometry). The resolve clears the live offset again, so draws after
+        // it (queues 60-100: late world draws, the 3D HUD) and the next
+        // frame's culling and shadow fitting see the unjittered camera.
+        uintptr_t g_TaaJitterPendingCamera = 0;
+        float g_TaaJitterPendingX = 0.0f, g_TaaJitterPendingY = 0.0f;
 
         // Plain locals only in the SEH scope. The camera pointer was read from
         // the live viewport this frame.
@@ -1527,6 +1534,9 @@ TaaOut PSTaaResolve(VSOut i)
 
         void BeginHdrScenePass()
         {
+            // Taken here so any early return below drops it.
+            const uintptr_t jitterCamera = g_TaaJitterPendingCamera;
+            g_TaaJitterPendingCamera = 0;
             if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
                 return;
             ID3D11DeviceContext* ctx = QueryContextGuarded();
@@ -1558,6 +1568,24 @@ TaaOut PSTaaResolve(VSOut i)
 
             g_OrigRtv = rtv;
             g_OrigDsv = dsv;
+
+            // TAA jitter for this frame's world geometry, on the main camera only.
+            if (jitterCamera && g_TaaEnabled)
+            {
+                FrameBridge::CameraSnapshot cam{};
+                if (FrameBridge::ObserveViewportCamera(cam) && cam.cameraIdentity == jitterCamera &&
+                    SetCameraFrustumOffset(jitterCamera, g_TaaJitterPendingX, g_TaaJitterPendingY))
+                {
+                    g_TaaJitterCamera = jitterCamera;
+                    static bool s_loggedJitter = false;
+                    if (!s_loggedJitter)
+                    {
+                        s_loggedJitter = true;
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[HDR] TemporalAA jitter applied to camera '%s' (Halton 2,3 x8, +-0.5 px)", cam.name);
+                    }
+                }
+            }
 
             // Seed hdrRtv from the already-rendered UNORM skybox (RENDER_QUEUE_SKIES_EARLY)
             // so sky shaders keep stock UNORM clamping and sRGB colors without double-gamma.
@@ -1838,8 +1866,12 @@ TaaOut PSTaaResolve(VSOut i)
                     g_Runtime.taaHistIdx = currTaa;
                     g_Runtime.taaValid = true;
 
-                    // Sub-pixel jitter for the next frame: Halton(2,3), 8 phases,
-                    // +-0.5 px. Ogre shifts NDC by offset * P00 / focalLength.
+                    // This frame's offset ends here: later draws are not resolved.
+                    if (g_TaaJitterCamera == taaCam.cameraIdentity)
+                        SetCameraFrustumOffset(taaCam.cameraIdentity, 0.0f, 0.0f);
+                    g_TaaJitterCamera = 0;
+                    // Next frame's sub-pixel jitter: Halton(2,3), 8 phases, +-0.5 px.
+                    // Ogre shifts NDC by offset * P00 / focalLength.
                     const float focal = CameraFocalLength(taaCam.cameraIdentity);
                     if (focal > 0.0f && taaCam.projection[0] != 0.0f && taaCam.projection[5] != 0.0f)
                     {
@@ -1848,9 +1880,9 @@ TaaOut PSTaaResolve(VSOut i)
                         const float jy = Halton(g_TaaJitterPhase, 3) - 0.5f;
                         const float ndcX = 2.0f * jx / static_cast<float>(g_Runtime.width);
                         const float ndcY = 2.0f * jy / static_cast<float>(g_Runtime.height);
-                        if (SetCameraFrustumOffset(taaCam.cameraIdentity,
-                                ndcX * focal / taaCam.projection[0], ndcY * focal / taaCam.projection[5]))
-                            g_TaaJitterCamera = taaCam.cameraIdentity;
+                        g_TaaJitterPendingX = ndcX * focal / taaCam.projection[0];
+                        g_TaaJitterPendingY = ndcY * focal / taaCam.projection[5];
+                        g_TaaJitterPendingCamera = taaCam.cameraIdentity;
                     }
 
                     if (!g_LoggedTaa)

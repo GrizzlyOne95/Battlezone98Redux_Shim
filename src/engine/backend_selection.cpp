@@ -438,7 +438,8 @@ namespace BZROpenShim::BackendSelection
     namespace
     {
         VSyncApplyResult ApplyRenderSystemValue(std::string& cfgText, std::string_view kKey,
-                                                std::string_view wanted)
+                                                std::string_view wanted,
+                                                std::string_view onlySection = {})
         {
             VSyncApplyResult result;
             if (cfgText.empty())
@@ -487,7 +488,8 @@ namespace BZROpenShim::BackendSelection
                         section.size() >= kSectionSuffix.size() &&
                         EqualsNoCaseAscii(
                             section.substr(section.size() - kSectionSuffix.size()),
-                            kSectionSuffix);
+                            kSectionSuffix) &&
+                        (onlySection.empty() || EqualsNoCaseAscii(section, onlySection));
                 }
                 else if (inRenderSystemSection)
                 {
@@ -521,10 +523,11 @@ namespace BZROpenShim::BackendSelection
         return ApplyRenderSystemValue(cfgText, "VSync", enabled ? "Yes" : "No");
     }
 
-    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples)
+    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples,
+                                            std::string_view onlySection)
     {
         const char* value = samples >= 8 ? "8" : samples >= 4 ? "4" : samples >= 2 ? "2" : "0";
-        return ApplyRenderSystemValue(cfgText, "FSAA", value);
+        return ApplyRenderSystemValue(cfgText, "FSAA", value, onlySection);
     }
 
     std::string BuildMinimalConfigImage(std::string_view subsystemName)

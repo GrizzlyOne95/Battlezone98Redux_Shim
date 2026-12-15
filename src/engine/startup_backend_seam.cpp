@@ -596,17 +596,33 @@ namespace BZROpenShim::RenderProfiles
             {
                 return;
             }
-            const int samples = AntiAliasing::MsaaSamples(AntiAliasing::ParseMode(value));
+            const AntiAliasing::Mode mode = AntiAliasing::ParseMode(value);
+            const int samples = AntiAliasing::MsaaSamples(mode);
             if (samples < 0 || BackendTransportDisabled("antialiasing"))
             {
                 return;
             }
+            std::string_view onlySection;
+            if (AntiAliasing::MsaaClearOnlyForDx11Enhanced(mode))
+            {
+                std::string profile;
+                if (!TryGetUserConfigString("Graphics", "RenderProfile", profile) ||
+                    !AntiAliasing::EqualsNoCase(TrimAsciiCopy(profile), "Enhanced"))
+                {
+                    LogShimA(LogLevel::Info, kLogTag,
+                             "antialiasing: %s needs the Enhanced profile; "
+                             "[Graphics] RenderProfile is not Enhanced, so "
+                             "Ogre.cfg FSAA is left alone", value.c_str());
+                    return;
+                }
+                onlySection = "Direct3D11 Rendering Subsystem";
+            }
             char wanted[16];
             std::snprintf(wanted, sizeof(wanted), "FSAA %d", samples);
             ApplyStartupOgreConfigEdit("antialiasing", "FSAA", wanted,
-                [samples](std::string& image)
+                [samples, onlySection](std::string& image)
                 {
-                    return BackendSelection::ApplyFsaaToConfigImage(image, samples);
+                    return BackendSelection::ApplyFsaaToConfigImage(image, samples, onlySection);
                 });
         }
 

@@ -57,6 +57,12 @@ namespace BZROpenShim::AntiAliasing
         }
     }
 
+    // FXAA and TAA run only on DX11 with the Enhanced profile. Their FSAA=0 is
+    // therefore written to the Direct3D11 section alone, and only when the
+    // profile is Enhanced, so a DX9 or Redux-profile player (for example one
+    // who clicks a quality preset) keeps their MSAA instead of losing all AA.
+    inline bool MsaaClearOnlyForDx11Enhanced(Mode mode) { return mode == Mode::Fxaa || mode == Mode::Taa; }
+
     // Effective FXAA / TemporalAA switch: Auto keeps the legacy key's value.
     inline bool FxaaEnabled(Mode mode, bool legacyKey) { return mode == Mode::Auto ? legacyKey : mode == Mode::Fxaa; }
     inline bool TaaEnabled(Mode mode, bool legacyKey) { return mode == Mode::Auto ? legacyKey : mode == Mode::Taa; }

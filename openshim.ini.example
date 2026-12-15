@@ -1672,7 +1672,10 @@ BorderlessFullscreen = 0
 ;   ("FSAA=" in Ogre.cfg), [DX11Enhanced] FXAA and [DX11Enhanced] TemporalAA.
 ;   Any value but Auto decides all three, so they cannot fight (TAA does not
 ;   run under MSAA, and FXAA on top of MSAA only blurs). MSAA levels are
-;   written into every "FSAA=" line of Ogre.cfg at start, like VSync above.
+;   written into every "FSAA=" line of Ogre.cfg at start, like VSync above;
+;   Off writes 0 there. FXAA and TAA need DX11 with RenderProfile = Enhanced:
+;   only then do they set the Direct3D11 section's FSAA to 0, so a DX9 or
+;   Redux-profile player keeps their MSAA.
 ;   TAA needs DX11 Enhanced with [DX11Enhanced] HdrPipeline = 1; it jitters
 ;   the camera by a sub-pixel each frame and blends the frames, which smooths
 ;   edges and shimmer for less than MSAA costs. Auto (or the key out) keeps

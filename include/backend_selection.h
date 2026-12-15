@@ -145,7 +145,9 @@ namespace BZROpenShim::BackendSelection
 
     // Same rules for the "FSAA=" lines (MSAA sample count, written as a plain
     // number: 0, 2, 4 or 8). Used by [Graphics] AntiAliasing.
-    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples);
+    // A non-empty |onlySection| limits the rewrite to that section name.
+    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples,
+                                            std::string_view onlySection = {});
 
     // Minimal Ogre.cfg image used when the file does not exist yet: a single
     // keyed line in stock's own CRLF style. Stock's restore/default-seeding

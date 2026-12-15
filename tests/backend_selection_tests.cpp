@@ -438,6 +438,11 @@ void TestAntiAliasing()
                    "[Direct3D11 Rendering Subsystem]\r\nFSAA=0\r\nVSync=Yes\r\n", "FSAA rewritten, rest kept");
     r = ApplyFsaaToConfigImage(cfg, 8);
     Check(r.changed == 2 && cfg.find("FSAA=8\r\n[Direct3D11") != std::string::npos, "FSAA 8 in every section");
+    r = ApplyFsaaToConfigImage(cfg, 0, "Direct3D11 Rendering Subsystem");
+    Check(r.found == 1 && r.changed == 1 && cfg.find("Subsystem]\r\nFSAA=8\r\n[Direct3D11") != std::string::npos,
+          "FXAA/TAA clear only the Direct3D11 section");
+    Check(AA::MsaaClearOnlyForDx11Enhanced(AA::Mode::Taa) && !AA::MsaaClearOnlyForDx11Enhanced(AA::Mode::Off),
+          "only FXAA/TAA are profile-limited");
 }
 
 void TestVSyncPreference()
