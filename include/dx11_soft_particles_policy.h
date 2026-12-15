@@ -100,11 +100,14 @@ namespace SoftParticles
         return PatchResult::Patched;
     }
 
-    // Ogre 1.10's microcode cache key for a D3D11 HLSL program (as seen in
-    // openshim/cache/shaders/ogre_microcode.cache).
+    // Name passed to GpuProgramManager::removeMicrocodeFromCache for a D3D11
+    // HLSL program. Ogre prepends the render system name itself (the cache
+    // file stores "Direct3D11 Rendering Subsystem_<name>_<target>"); passing
+    // the prefixed key removed nothing, so every reload got the stock
+    // microcode back and the patched shader never drew.
     inline std::string MicrocodeCacheKey(const std::string& programName, const char* target)
     {
-        return std::string("Direct3D11 Rendering Subsystem_") + programName + "_" + target;
+        return programName + "_" + target;
     }
 }
 }
