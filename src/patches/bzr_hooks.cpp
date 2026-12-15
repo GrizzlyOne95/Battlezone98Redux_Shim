@@ -6,6 +6,7 @@
 #include "hud_palette.h"
 #include "hud_visibility.h"
 #include "photo_mode.h"
+#include "team_regen.h"
 #include "unit_page_swap.h"
 #include "geometry_contact_test.h"
 #include "mesh_impact.h"
@@ -1999,6 +2000,8 @@ namespace BZROpenShim
         TickOffenseOverflow();
         // ExtendedUnitCap page 2 (Alt): key filters, page flips, 4 Hz scan.
         UnitPageSwap::Tick();
+        // [Gameplay] PilotRegen / ScrapRegen: 4 Hz, single player only.
+        TeamRegen::Tick();
         TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).

@@ -1574,6 +1574,8 @@ namespace BZROpenShim
         // -1). [Gameplay] ExtendedBuildingCap; service_depot.cpp's Team::FindSlot
         // detour calls it for the ranges the engine asks by slot.
         bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot);
+        // team_regen.cpp: re-read [Gameplay] PilotRegen/ScrapRegen, reset totals.
+        void ResetTeamRegen();
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

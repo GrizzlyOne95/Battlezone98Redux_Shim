@@ -107,7 +107,8 @@ static const char* const kShimCategoryGameplay[] = {
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
-    "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence" };
+    "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence", "Pilot Regen",
+    "Scrap Regen" };
 static const char* const kShimCategoryFixes[] = {
     "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",

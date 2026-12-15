@@ -3817,6 +3817,24 @@ ExtendedUnitCap = 0
 ; Exposed on the OpenShim Settings page as "Extended Building Cap".
 ExtendedBuildingCap = 0
 
+; Team regeneration (ported from OpenShim-Extended). PilotRegen adds pilots up
+; to the team's pilot limit, one per PilotRegenSeconds per barracks the team
+; owns. ScrapRegen adds scrap up to the team's scrap cap, one per
+; ScrapRegenSeconds per geyser in use; a geyser is in use by a team while one
+; of its recyclers, factories or armories stands within
+; ScrapRegenGeyserRadius metres (scavengers are unchanged). Every team is
+; served, the AI included. Single player only; off in any network game.
+;
+; Accepted: boolean (PilotRegen, ScrapRegen); seconds 1-600; metres 10-400.
+; Default: OFF; 10 s; 10 s; 60 m.
+; Exposed on the OpenShim Settings page (AI Behavior) as "Pilot Regen" and
+; "Scrap Regen"; the three dials are ini-only.
+PilotRegen = 0
+ScrapRegen = 0
+PilotRegenSeconds = 10
+ScrapRegenSeconds = 10
+ScrapRegenGeyserRadius = 60
+
 ; Group member list. Pressing an F1-F7 key while that group is already the
 ; selection opens the stock unit menu over the group's units (first ten live
 ; ones, keys 1-0); any other key, order or selection closes it. With Ctrl held

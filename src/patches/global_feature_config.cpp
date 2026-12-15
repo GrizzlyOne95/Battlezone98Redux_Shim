@@ -558,6 +558,8 @@ namespace BZROpenShim
             ReloadAutoGroupNewUnitsConfig();
             // [Gameplay] ExtendedUnitCap and GroupMemberMenu, likewise.
             ReloadOffenseOverflowConfig();
+            // [Gameplay] PilotRegen / ScrapRegen, likewise.
+            ResetTeamRegen();
             // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
             ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
@@ -832,6 +834,9 @@ namespace BZROpenShim
             // independently in ReloadOffenseOverflowConfig.
             { "ExtendedBuildingCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] PilotRegen / ScrapRegen: the tick checks single
+            // player itself every pass, so there is no gate to refresh.
+            { "TeamRegen", FeatureTier::SinglePlayer, &ResetTeamRegen, nullptr },
             // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
             // changes). Group arrays, the order-menu remap and auto-grouping
             // live in the local ControlPanel; orders go out through the stock
