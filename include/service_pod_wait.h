@@ -9,8 +9,13 @@ namespace BZROpenShim
 {
     namespace ServicePodWait
     {
-        // Frame tick (game thread); 4 Hz, no-op unless active with units
-        // waiting for a pod.
+        // Frame tick (game thread): runs Run() inline only when the scene
+        // mutation drain is not installed.
         void Tick();
+
+        // Hooks::RunDeferredSceneMutations (frameStarted), outside the
+        // render-queue walk: 4 Hz on game time, no-op unless active with
+        // units waiting for a pod.
+        void Run() noexcept;
     }
 }

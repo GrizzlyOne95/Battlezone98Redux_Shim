@@ -28,6 +28,10 @@
 //     calls it at 0x005FC0A9 with ('RKIT', -1, 30.0f) and cleans 0x10.
 //   * GameObject current order: +0xAC what, +0xB0 who (handle); pending
 //     order: +0xCC what (row GameObjectSetCommandWhere's identity note).
+// Orders are issued from the frame thread outside the render-queue walk
+// (Hooks::RunDeferredSceneMutations, as RTS Commands do), on game time: a
+// paused game issues nothing and runs no timeout down. Only the local
+// player's team is released; other teams just stop spinning.
 // The hook writes the slot only while the feature is active and the slot
 // still holds the stock function; otherwise it leaves the slot alone.
 
@@ -39,6 +43,8 @@
 #include "bzr_options_ui.h"
 #include "coop_gameplay_gate.h"
 #include "hook_engine.h"
+#include "openshim_events.h"
+#include "scene_mutation_drain.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -81,12 +87,14 @@ namespace BZROpenShim
         using FnSetCommandWhere = void(__thiscall*)(void* obj, int what, const float* where, uint32_t paramLow,
                                                     uint32_t paramHigh);
         using FnSetCommandObj = void(__thiscall*)(void* obj, int what, void* target);
+        using FnGameTime = float(__cdecl*)();
 
         uint32_t g_SitSpinVtable = 0;
         uint32_t g_SitSpinDoState = 0;
         FnFindNearestBySig g_FnFindNearest = nullptr;
         FnSetCommandWhere g_FnSetCommandWhere = nullptr;
         FnSetCommandObj g_FnSetCommandObj = nullptr;
+        FnGameTime g_FnGameTime = nullptr;
         bool g_BindTried = false;
         bool g_Bound = false;
 
@@ -95,7 +103,10 @@ namespace BZROpenShim
         bool g_Active = false;      // enabled and allowed this session
         bool g_SlotHooked = false;
         DWORD g_LastTick = 0;
+        float g_LastGameTime = -1.0f;
         long g_LogBudget = 200;
+        bool g_EventsWired = false;
+        volatile LONG g_ResetRequested = 0; // set by the session event sink
 
         Policy::PendingTable g_Pending;
 
@@ -144,15 +155,17 @@ namespace BZROpenShim
             uint32_t find = 0;
             uint32_t where = 0;
             uint32_t who = 0;
+            uint32_t gameTime = 0;
             const HookEngine::EngineRow rows[] = {
                 { "SitSpinTaskVtable", &g_SitSpinVtable },
                 { "SitSpinTaskDoState", &g_SitSpinDoState },
                 { "FindNearestObjectBySig", &find },
                 { "GameObjectSetCommandWhere", &where },
                 { "GameObjectSetCommandObj", &who },
+                { "GetGameTime", &gameTime },
             };
             if (!HookEngine::BindEngineRows("Pod wait fix", rows) || !g_SitSpinVtable || !g_SitSpinDoState ||
-                !find || !where || !who)
+                !find || !where || !who || !gameTime)
             {
                 Log(L"[PODWAIT] engine rows did not bind; the fix stands down\n");
                 Hooks::MarkOptionHookFailed("PodWaitFix",
@@ -169,8 +182,46 @@ namespace BZROpenShim
             g_FnFindNearest = reinterpret_cast<FnFindNearestBySig>(find);
             g_FnSetCommandWhere = reinterpret_cast<FnSetCommandWhere>(where);
             g_FnSetCommandObj = reinterpret_cast<FnSetCommandObj>(who);
+            g_FnGameTime = reinterpret_cast<FnGameTime>(gameTime);
             g_Bound = true;
             return true;
+        }
+
+        bool SafeGameTime(float& out)
+        {
+            __try
+            {
+                out = g_FnGameTime();
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return out >= 0.0f && std::isfinite(out);
+        }
+
+        // The local player's team; 0 when it cannot be read (then nothing is
+        // released).
+        int LocalPlayerTeam()
+        {
+            if (!g_BzrFn_GetPlayerHandle || !g_BzrFn_GetTeamNum)
+                return 0;
+            const int handle = g_BzrFn_GetPlayerHandle();
+            return handle > 0 ? g_BzrFn_GetTeamNum(handle) : 0;
+        }
+
+        uint32_t LocalPlayerHandle()
+        {
+            if (!g_BzrFn_GetPlayerHandle)
+                return 0;
+            const int handle = g_BzrFn_GetPlayerHandle();
+            return handle > 0 ? static_cast<uint32_t>(handle) : 0u;
+        }
+
+        bool OnLocalPlayerTeam(void* craft)
+        {
+            const int playerTeam = LocalPlayerTeam();
+            return playerTeam > 0 && Hooks::GetGameObjectActualTeam(craft) == playerTeam;
         }
 
         void* SafeFindNearest(void* center, uint32_t sig, float radius)
@@ -234,14 +285,17 @@ namespace BZROpenShim
             float x = 0.0f;
             float y = 0.0f;
             float z = 0.0f;
-            if (!handle || !ReadPosition(unit, x, y, z))
+            float now = 0.0f;
+            if (!handle || handle == LocalPlayerHandle() || !ReadPosition(unit, x, y, z) || !SafeGameTime(now))
                 return;
             Policy::Pending& p = g_Pending.Upsert(handle);
             p.podSig = sig;
             p.landX = x;
             p.landY = y;
             p.landZ = z;
-            p.sinceMs = GetTickCount64();
+            p.since = now;
+            p.goX = 0.0f;
+            p.goZ = 0.0f;
             p.releasedWhat = releasedWhat;
             p.restoreWhat = Policy::IsRestorableOrder(restoreWhat) ? restoreWhat : 0;
             p.restoreWho = p.restoreWhat ? restoreWho : 0u;
@@ -269,7 +323,9 @@ namespace BZROpenShim
                 SafeRead(process, kProcessTaskOffset, current) && current == task &&
                 SafeRead(process, kProcessStateOffset, state) && SafeRead(process, kProcessNextStateOffset, nextState) &&
                 SafeRead(process, kProcessTargetOffset, target);
-            const Policy::WaitAction action = Policy::DecideWaitAction(identityOk, state, nextState, target);
+            Policy::WaitAction action = Policy::DecideWaitAction(identityOk, state, nextState, target);
+            if (action == Policy::WaitAction::Release)
+                action = Policy::LimitRelease(action, OnLocalPlayerTeam(craft) && HandleOf(craft) != LocalPlayerHandle());
             if (action == Policy::WaitAction::Stock)
                 return;
             SetSteer(craft, 0.0f);
@@ -338,7 +394,14 @@ namespace BZROpenShim
                     p.restoreWho);
         }
 
-        void TickPending(ULONGLONG now)
+        void __cdecl SessionEventSink(const OpenShimEvent& event, void*)
+        {
+            const auto type = static_cast<OpenShimEventType>(event.type);
+            if (type == OpenShimEventType::SimSessionStarted || type == OpenShimEventType::SimSessionEnded)
+                InterlockedExchange(&g_ResetRequested, 1);
+        }
+
+        void TickPending(float now)
         {
             for (int i = g_Pending.count - 1; i >= 0; --i)
             {
@@ -352,16 +415,12 @@ namespace BZROpenShim
                     g_Pending.RemoveAt(i);
                     continue;
                 }
-                if (!Policy::OrderStillOurs(curWhat, nextWhat, p.releasedWhat))
+                uint32_t curWho = 0;
+                SafeRead(obj, kObjectCurWhoOffset, curWho);
+                const uint32_t releasedWho = Policy::IsRestorableOrder(p.releasedWhat) ? p.restoreWho : 0u;
+                if (!Policy::OrderStillOurs(curWhat, curWho, nextWhat, p.releasedWhat, releasedWho))
                 {
                     g_Pending.RemoveAt(i); // the player (or a script) gave a new order
-                    continue;
-                }
-                if (Policy::Expired(p, now))
-                {
-                    if (p.phase == Policy::Phase::Driving)
-                        Restore(obj, p);
-                    g_Pending.RemoveAt(i);
                     continue;
                 }
                 float ux = 0.0f;
@@ -369,18 +428,29 @@ namespace BZROpenShim
                 float uz = 0.0f;
                 if (!ReadPosition(obj, ux, uy, uz))
                     continue;
+                if (Policy::Expired(p, now))
+                {
+                    // Give the kept order back only where the unit is at the
+                    // pod spot: elsewhere the player moved it.
+                    if (p.phase == Policy::Phase::Driving && Policy::ArrivedAt(ux, uz, p.goX, p.goZ))
+                        Restore(obj, p);
+                    g_Pending.RemoveAt(i);
+                    continue;
+                }
                 void* const pod = SafeFindNearest(obj, p.podSig, Policy::kUnitSearchRadius);
                 float px = 0.0f;
                 float py = 0.0f;
                 float pz = 0.0f;
                 const bool podHere = pod && ReadPosition(pod, px, py, pz) &&
-                                     Policy::PodMatchesLanding(px, pz, p.landX, p.landZ);
+                                     Policy::PodMatchesLanding(px, pz, p.landX, p.landZ) &&
+                                     Policy::PodLanded(py, p.landY);
                 if (p.phase == Policy::Phase::Driving)
                 {
                     // Picked up (the pod is gone) or arrived and went idle.
                     if (!podHere || Policy::IsIdleWhat(curWhat))
                     {
-                        Restore(obj, p);
+                        if (Policy::ArrivedAt(ux, uz, p.goX, p.goZ))
+                            Restore(obj, p);
                         g_Pending.RemoveAt(i);
                     }
                     continue;
@@ -392,7 +462,9 @@ namespace BZROpenShim
                     continue;
                 p.phase = Policy::Phase::Driving;
                 p.releasedWhat = Policy::kCmdGo;
-                p.sinceMs = now;
+                p.goX = px;
+                p.goZ = pz;
+                p.since = now;
                 if (InterlockedDecrement(&g_LogBudget) >= 0)
                     Log(L"[PODWAIT] pod landed handle=0x%08X -> drive onto it (%.0f m)\n", p.handle,
                         static_cast<double>(std::sqrt(Policy::DistSq2D(ux, uz, px, pz))));
@@ -404,13 +476,35 @@ namespace BZROpenShim
     {
         void Tick()
         {
-            if (!g_Active || g_Pending.count == 0)
+            if (!InsideRenderQueueHookWithDeferral())
+                Run();
+        }
+
+        void Run() noexcept
+        {
+            if (InterlockedExchange(&g_ResetRequested, 0) != 0)
+            {
+                g_Pending.Clear();
+                g_LastGameTime = -1.0f;
+            }
+            if (!g_Active)
                 return;
-            const DWORD now = GetTickCount();
-            if (g_LastTick != 0 && now - g_LastTick < kTickMs)
+            if (!g_EventsWired)
+                g_EventsWired = SubscribeEvents(&SessionEventSink, nullptr);
+            if (g_Pending.count == 0)
                 return;
-            g_LastTick = now;
-            TickPending(GetTickCount64());
+            const DWORD wall = GetTickCount();
+            if (g_LastTick != 0 && wall - g_LastTick < kTickMs)
+                return;
+            g_LastTick = wall;
+            float now = 0.0f;
+            if (!SafeGameTime(now))
+                return;
+            const float last = g_LastGameTime;
+            g_LastGameTime = now;
+            if (last >= 0.0f && now == last)
+                return; // paused: issue nothing, run no timeout down
+            TickPending(now);
         }
     }
 
@@ -443,6 +537,7 @@ namespace BZROpenShim
             ReadConfig();
             g_Pending.Clear();
             g_LastTick = 0;
+            g_LastGameTime = -1.0f;
             g_LogBudget = 200;
         }
 

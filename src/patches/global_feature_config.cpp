@@ -560,6 +560,9 @@ namespace BZROpenShim
             ReloadOffenseOverflowConfig();
             // [Gameplay] PilotRegen / ScrapRegen, likewise.
             ResetTeamRegen();
+            // [Fixes] PodWaitFix, likewise; the gate reconcile then hooks or
+            // unhooks the slot.
+            ResetServicePodWait();
             // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
             ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.

@@ -1909,6 +1909,8 @@ namespace BZROpenShim
         // Queued orders (RtsOrderQueue): issue the next entry of each idle
         // unit's queue at ~4 Hz, on this same thread.
         RunRtsOrderQueue();
+        // [Fixes] PodWaitFix: drive released units onto their landed pods.
+        ServicePodWait::Run();
         // Build queue (RtsBuildQueue): issue each idle producer's next item.
         RunRtsBuildQueue();
         // Skirmish (issue #1227): spawns Recyclers, sets the AIP, ends the mission.
@@ -2003,7 +2005,8 @@ namespace BZROpenShim
         UnitPageSwap::Tick();
         // [Gameplay] PilotRegen / ScrapRegen: 4 Hz, single player only.
         TeamRegen::Tick();
-        // [Fixes] PodWaitFix: drive released units onto their landed pods.
+        // [Fixes] PodWaitFix: drained from RunDeferredSceneMutations, inline
+        // only without the drain.
         ServicePodWait::Tick();
         TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
