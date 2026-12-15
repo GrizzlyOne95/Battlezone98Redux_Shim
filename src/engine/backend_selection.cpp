@@ -435,83 +435,99 @@ namespace BZROpenShim::BackendSelection
         return VSyncPreference::Unset;
     }
 
-    VSyncApplyResult ApplyVSyncToConfigImage(std::string& cfgText, bool enabled)
+    namespace
     {
-        VSyncApplyResult result;
-        if (cfgText.empty())
+        VSyncApplyResult ApplyRenderSystemValue(std::string& cfgText, std::string_view kKey,
+                                                std::string_view wanted,
+                                                std::string_view onlySection = {})
         {
-            return result;
-        }
-        for (const char c : cfgText)
-        {
-            const unsigned char uc = static_cast<unsigned char>(c);
-            if (uc == '\0' || uc > 0x7Fu)
+            VSyncApplyResult result;
+            if (cfgText.empty())
             {
-                return result; // refuse-to-touch: not plain ASCII
+                return result;
             }
-        }
-        result.accepted = true;
-
-        constexpr std::string_view kSectionSuffix = "Rendering Subsystem";
-        constexpr std::string_view kKey = "VSync";
-        const std::string_view wanted = enabled ? "Yes" : "No";
-
-        bool inRenderSystemSection = false;
-        size_t pos = 0;
-        while (pos < cfgText.size())
-        {
-            size_t eol = cfgText.find('\n', pos);
-            if (eol == std::string::npos)
+            for (const char c : cfgText)
             {
-                eol = cfgText.size();
-            }
-            size_t end = eol;
-            if (end > pos && cfgText[end - 1] == '\r')
-            {
-                --end;
-            }
-            size_t start = pos;
-            while (start < end && (cfgText[start] == ' ' || cfgText[start] == '\t'))
-            {
-                ++start;
-            }
-            const std::string_view line(cfgText.data() + start, end - start);
-            if (!line.empty() && line.front() == '[')
-            {
-                const size_t close = line.find(']');
-                const std::string_view section =
-                    close == std::string_view::npos ? std::string_view{}
-                                                    : line.substr(1, close - 1);
-                inRenderSystemSection =
-                    section.size() >= kSectionSuffix.size() &&
-                    EqualsNoCaseAscii(
-                        section.substr(section.size() - kSectionSuffix.size()),
-                        kSectionSuffix);
-            }
-            else if (inRenderSystemSection)
-            {
-                const size_t eq = line.find('=');
-                if (eq != std::string_view::npos &&
-                    EqualsNoCaseAscii(TrimAsciiView(line.substr(0, eq)), kKey))
+                const unsigned char uc = static_cast<unsigned char>(c);
+                if (uc == '\0' || uc > 0x7Fu)
                 {
-                    ++result.found;
-                    const size_t valueStart = start + eq + 1;
-                    const std::string_view current(cfgText.data() + valueStart,
-                                                   end - valueStart);
-                    if (!EqualsNoCaseAscii(TrimAsciiView(current), wanted))
-                    {
-                        // The replacement can change the line's length;
-                        // move eol with it so the scan stays aligned.
-                        const size_t oldLen = end - valueStart;
-                        cfgText.replace(valueStart, oldLen, wanted);
-                        eol = eol - oldLen + wanted.size();
-                        ++result.changed;
-                    }
+                    return result; // refuse-to-touch: not plain ASCII
                 }
             }
-            pos = eol + 1;
+            result.accepted = true;
+
+            constexpr std::string_view kSectionSuffix = "Rendering Subsystem";
+
+            bool inRenderSystemSection = false;
+            size_t pos = 0;
+            while (pos < cfgText.size())
+            {
+                size_t eol = cfgText.find('\n', pos);
+                if (eol == std::string::npos)
+                {
+                    eol = cfgText.size();
+                }
+                size_t end = eol;
+                if (end > pos && cfgText[end - 1] == '\r')
+                {
+                    --end;
+                }
+                size_t start = pos;
+                while (start < end && (cfgText[start] == ' ' || cfgText[start] == '\t'))
+                {
+                    ++start;
+                }
+                const std::string_view line(cfgText.data() + start, end - start);
+                if (!line.empty() && line.front() == '[')
+                {
+                    const size_t close = line.find(']');
+                    const std::string_view section =
+                        close == std::string_view::npos ? std::string_view{}
+                                                        : line.substr(1, close - 1);
+                    inRenderSystemSection =
+                        section.size() >= kSectionSuffix.size() &&
+                        EqualsNoCaseAscii(
+                            section.substr(section.size() - kSectionSuffix.size()),
+                            kSectionSuffix) &&
+                        (onlySection.empty() || EqualsNoCaseAscii(section, onlySection));
+                }
+                else if (inRenderSystemSection)
+                {
+                    const size_t eq = line.find('=');
+                    if (eq != std::string_view::npos &&
+                        EqualsNoCaseAscii(TrimAsciiView(line.substr(0, eq)), kKey))
+                    {
+                        ++result.found;
+                        const size_t valueStart = start + eq + 1;
+                        const std::string_view current(cfgText.data() + valueStart,
+                                                       end - valueStart);
+                        if (!EqualsNoCaseAscii(TrimAsciiView(current), wanted))
+                        {
+                            // The replacement can change the line's length;
+                            // move eol with it so the scan stays aligned.
+                            const size_t oldLen = end - valueStart;
+                            cfgText.replace(valueStart, oldLen, wanted);
+                            eol = eol - oldLen + wanted.size();
+                            ++result.changed;
+                        }
+                    }
+                }
+                pos = eol + 1;
+            }
+            return result;
         }
-        return result;
+    }
+
+    VSyncApplyResult ApplyVSyncToConfigImage(std::string& cfgText, bool enabled)
+    {
+        return ApplyRenderSystemValue(cfgText, "VSync", enabled ? "Yes" : "No");
+    }
+
+    VSyncApplyResult ApplyFsaaToConfigImage(std::string& cfgText, int samples,
+                                            std::string_view onlySection)
+    {
+        const char* value = samples >= 8 ? "8" : samples >= 4 ? "4" : samples >= 2 ? "2" : "0";
+        return ApplyRenderSystemValue(cfgText, "FSAA", value, onlySection);
     }
 
     std::string BuildMinimalConfigImage(std::string_view subsystemName)

@@ -3440,7 +3440,7 @@ namespace BZROpenShim
                  std::strcmp(setting.key, "CinematicLookStrength") == 0 || std::strcmp(setting.key, "CinematicSharpen") == 0 ||
                  std::strcmp(setting.key, "HdrPipeline") == 0 || std::strcmp(setting.key, "HdrBloomStrength") == 0 ||
                  std::strcmp(setting.key, "VolumetricFog") == 0 || std::strcmp(setting.key, "HdrAutoExposure") == 0 ||
-                 std::strcmp(setting.key, "ScreenSpaceReflections") == 0 || std::strcmp(setting.key, "TemporalAA") == 0 ||
+                 std::strcmp(setting.key, "ScreenSpaceReflections") == 0 ||
                  std::strcmp(setting.key, "HdrSun") == 0 || std::strcmp(setting.key, "HdrLightShafts") == 0 ||
                  std::strcmp(setting.key, "HdrHeatHaze") == 0 || std::strcmp(setting.key, "SoftParticles") == 0) &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)

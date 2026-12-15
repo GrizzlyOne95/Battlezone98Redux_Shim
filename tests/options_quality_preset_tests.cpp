@@ -185,11 +185,11 @@ static void CheckMatching()
 
     // One row off a preset is Custom, and the count says which kind of row.
     Registry::ShimQualityPresetState state = StateOf(2);
-    const size_t fxaa = LineOf("FXAA");            // restart row
+    const size_t fxaa = LineOf("AntiAliasing");    // restart row
     const size_t scorch = LineOf("HullScorch");    // applies live
     state.index[fxaa] = Registry::ShimQualityPresetTarget(fxaa, 0);
     Check(Registry::ShimQualityPresetTarget(fxaa, 0) != Registry::ShimQualityPresetTarget(fxaa, 2),
-          "FXAA differs between Low and High");
+          "Anti-aliasing differs between Low and High");
     Check(Registry::DetectShimQualityPreset(state) == kShimQualityPresetCustom, "one changed row reads Custom");
     auto diff = Registry::DiffShimQualityPreset(state, 2);
     Check(diff.changes == 1 && diff.restartChanges == 1, "a changed restart row counts as a restart change");

@@ -36,7 +36,8 @@ static const ShimQualityPresetRow kShimQualityPresetRows[] =
 {
     // key                           Low             Medium           High             Ultra
     // [DX11Enhanced]
-    { "FXAA",                     { "Off",          "On",            "On",            "On" } },
+    // [Graphics]: one row for FSAA/FXAA/TAA. Ultra uses TAA, which needs HdrPipeline (on at Ultra).
+    { "AntiAliasing",             { "Off",          "FXAA",          "FXAA",          "TAA" } },
     { "EnhancedLightSelectionV2", { "Off",          "On",            "On",            "On" } },
     { "SpecialRefraction",        { "Off",          "Off",           "On",            "On" } },
     { "ScreenSpaceAO",            { "Off",          "Off",           "On",            "On" } },

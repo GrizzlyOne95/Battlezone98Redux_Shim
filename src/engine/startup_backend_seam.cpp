@@ -28,6 +28,7 @@
 #include "startup_backend_seam.h"
 
 #include "backend_selection.h"
+#include "anti_aliasing_policy.h"
 #include "early_addresses.h"
 #include "iat_patch.h"
 #include "render_profile.h"
@@ -437,6 +438,110 @@ namespace BZROpenShim::RenderProfiles
             return true;
         }
 
+        bool BackendTransportDisabled(const char* tag)
+        {
+            std::string transport;
+            if (TryGetUserConfigString("Startup", "BackendTransport", transport) &&
+                !BackendSelection::ParseTransportEnabled(TrimAsciiCopy(transport)))
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "%s: [Startup] BackendTransport = 0; Ogre.cfg left "
+                         "alone", tag);
+                return true;
+            }
+            return false;
+        }
+
+        // Reads Ogre.cfg, applies |edit| to the image and writes it back when
+        // a line changed. |wanted| is only for the log. Shared by the VSync
+        // and AntiAliasing preferences.
+        template <class Edit>
+        void ApplyStartupOgreConfigEdit(const char* tag, const char* key,
+                                        const char* wanted, Edit edit)
+        {
+            const std::filesystem::path dir = GetMainModuleDirectory();
+            if (dir.empty())
+            {
+                return;
+            }
+            const std::filesystem::path cfgPath = dir / "Ogre.cfg";
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(cfgPath, ec) || ec)
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "%s: Ogre.cfg absent; preference applies from the "
+                         "next launch", tag);
+                return;
+            }
+
+            std::string text;
+            {
+                FILE* file = nullptr;
+                if (_wfopen_s(&file, cfgPath.c_str(), L"rb") != 0 ||
+                    file == nullptr)
+                {
+                    LogShimA(LogLevel::Warn, kLogTag,
+                             "%s: Ogre.cfg unreadable; left alone", tag);
+                    return;
+                }
+                char buffer[4096];
+                size_t got = 0;
+                while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+                {
+                    text.append(buffer, got);
+                }
+                fclose(file);
+            }
+
+            std::string updated = text;
+            const BackendSelection::VSyncApplyResult applied = edit(updated);
+            if (!applied.accepted)
+            {
+                LogShimA(LogLevel::Warn, kLogTag,
+                         "%s: Ogre.cfg refused (%zu bytes, non-ASCII/empty); "
+                         "left alone",
+                         tag, text.size());
+                return;
+            }
+            if (applied.found == 0)
+            {
+                // A file the transport just created, or sections stock has
+                // not completed yet: nothing to rewrite on this boot.
+                LogShimA(LogLevel::Info, kLogTag,
+                         "%s: requested %s; Ogre.cfg has no %s line yet, "
+                         "so the preference applies from the next launch",
+                         tag, wanted, key);
+                return;
+            }
+            if (applied.changed == 0)
+            {
+                LogShimA(LogLevel::Info, kLogTag,
+                         "%s: requested %s; Ogre.cfg already matches "
+                         "(%u line(s))",
+                         tag, wanted, static_cast<unsigned>(applied.found));
+                return;
+            }
+
+            // Keep one pristine copy of the player's Ogre.cfg before the
+            // first OpenShim edit (never overwritten once it exists).
+            Layout::BackupStockFileOnce(cfgPath);
+            Layout::DrainMigrationLog([](const char* line)
+            {
+                LogShimA(LogLevel::Info, kLogTag, "%s", line);
+            });
+
+            if (!ReplaceOgreConfigImage(dir, cfgPath, updated, tag))
+            {
+                return;
+            }
+            LogShimA(LogLevel::Info, kLogTag,
+                     "%s: requested %s; rewrote %u of %u %s line(s) in "
+                     "Ogre.cfg",
+                     tag, wanted,
+                     static_cast<unsigned>(applied.changed),
+                     static_cast<unsigned>(applied.found), key);
+        }
+
         // openshim.ini [Graphics] VSync -> the "VSync=" lines of Ogre.cfg.
         //
         // Stock owns Ogre.cfg and rewrites it from memory on every clean
@@ -458,13 +563,8 @@ namespace BZROpenShim::RenderProfiles
             {
                 return;
             }
-            std::string transport;
-            if (TryGetUserConfigString("Startup", "BackendTransport", transport) &&
-                !BackendSelection::ParseTransportEnabled(TrimAsciiCopy(transport)))
+            if (BackendTransportDisabled("vsync"))
             {
-                LogShimA(LogLevel::Info, kLogTag,
-                         "vsync: [Startup] BackendTransport = 0; Ogre.cfg left "
-                         "alone");
                 return;
             }
             const BackendSelection::VSyncPreference preference =
@@ -479,90 +579,51 @@ namespace BZROpenShim::RenderProfiles
             }
             const bool enabled =
                 preference == BackendSelection::VSyncPreference::On;
-
-            const std::filesystem::path dir = GetMainModuleDirectory();
-            if (dir.empty())
-            {
-                return;
-            }
-            const std::filesystem::path cfgPath = dir / "Ogre.cfg";
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(cfgPath, ec) || ec)
-            {
-                LogShimA(LogLevel::Info, kLogTag,
-                         "vsync: Ogre.cfg absent; preference applies from the "
-                         "next launch");
-                return;
-            }
-
-            std::string text;
-            {
-                FILE* file = nullptr;
-                if (_wfopen_s(&file, cfgPath.c_str(), L"rb") != 0 ||
-                    file == nullptr)
+            ApplyStartupOgreConfigEdit("vsync", "VSync", enabled ? "on" : "off",
+                [enabled](std::string& image)
                 {
-                    LogShimA(LogLevel::Warn, kLogTag,
-                             "vsync: Ogre.cfg unreadable; left alone");
+                    return BackendSelection::ApplyVSyncToConfigImage(image, enabled);
+                });
+        }
+
+        // openshim.ini [Graphics] AntiAliasing -> the "FSAA=" lines of
+        // Ogre.cfg (MSAA). Same rules as VSync above. Auto (or an absent or
+        // unknown value) leaves Ogre.cfg alone; Off, FXAA and TAA write 0.
+        void ApplyStartupAntiAliasingPreference()
+        {
+            std::string value;
+            if (!TryGetUserConfigString("Graphics", "AntiAliasing", value))
+            {
+                return;
+            }
+            const AntiAliasing::Mode mode = AntiAliasing::ParseMode(value);
+            const int samples = AntiAliasing::MsaaSamples(mode);
+            if (samples < 0 || BackendTransportDisabled("antialiasing"))
+            {
+                return;
+            }
+            std::string_view onlySection;
+            if (AntiAliasing::MsaaClearOnlyForDx11Enhanced(mode))
+            {
+                std::string profile;
+                if (!TryGetUserConfigString("Graphics", "RenderProfile", profile) ||
+                    !AntiAliasing::EqualsNoCase(TrimAsciiCopy(profile), "Enhanced"))
+                {
+                    LogShimA(LogLevel::Info, kLogTag,
+                             "antialiasing: %s needs the Enhanced profile; "
+                             "[Graphics] RenderProfile is not Enhanced, so "
+                             "Ogre.cfg FSAA is left alone", value.c_str());
                     return;
                 }
-                char buffer[4096];
-                size_t got = 0;
-                while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+                onlySection = "Direct3D11 Rendering Subsystem";
+            }
+            char wanted[16];
+            std::snprintf(wanted, sizeof(wanted), "FSAA %d", samples);
+            ApplyStartupOgreConfigEdit("antialiasing", "FSAA", wanted,
+                [samples, onlySection](std::string& image)
                 {
-                    text.append(buffer, got);
-                }
-                fclose(file);
-            }
-
-            std::string updated = text;
-            const BackendSelection::VSyncApplyResult applied =
-                BackendSelection::ApplyVSyncToConfigImage(updated, enabled);
-            if (!applied.accepted)
-            {
-                LogShimA(LogLevel::Warn, kLogTag,
-                         "vsync: Ogre.cfg refused (%zu bytes, non-ASCII/empty); "
-                         "left alone",
-                         text.size());
-                return;
-            }
-            if (applied.found == 0)
-            {
-                // A file the transport just created, or sections stock has
-                // not completed yet: nothing to rewrite on this boot.
-                LogShimA(LogLevel::Info, kLogTag,
-                         "vsync: requested %s; Ogre.cfg has no VSync line yet, "
-                         "so the preference applies from the next launch",
-                         enabled ? "on" : "off");
-                return;
-            }
-            if (applied.changed == 0)
-            {
-                LogShimA(LogLevel::Info, kLogTag,
-                         "vsync: requested %s; Ogre.cfg already matches "
-                         "(%u line(s))",
-                         enabled ? "on" : "off",
-                         static_cast<unsigned>(applied.found));
-                return;
-            }
-
-            // Keep one pristine copy of the player's Ogre.cfg before the
-            // first OpenShim edit (never overwritten once it exists).
-            Layout::BackupStockFileOnce(cfgPath);
-            Layout::DrainMigrationLog([](const char* line)
-            {
-                LogShimA(LogLevel::Info, kLogTag, "%s", line);
-            });
-
-            if (!ReplaceOgreConfigImage(dir, cfgPath, updated, "vsync"))
-            {
-                return;
-            }
-            LogShimA(LogLevel::Info, kLogTag,
-                     "vsync: requested %s; rewrote %u of %u VSync line(s) in "
-                     "Ogre.cfg",
-                     enabled ? "on" : "off",
-                     static_cast<unsigned>(applied.changed),
-                     static_cast<unsigned>(applied.found));
+                    return BackendSelection::ApplyFsaaToConfigImage(image, samples, onlySection);
+                });
         }
 
         void RunStartupBackendSelection()
@@ -1124,6 +1185,7 @@ namespace BZROpenShim::RenderProfiles
             // After the renderer line is settled, and still before the
             // original load parses the file.
             ApplyStartupVSyncPreference();
+            ApplyStartupAntiAliasingPreference();
 
             InstallD3D9FpuPreserve();
         }
@@ -1202,6 +1264,7 @@ namespace BZROpenShim::RenderProfiles
         PublishResultLocked();
         ReleaseSRWLockExclusive(&s_stateLock);
         ApplyStartupVSyncPreference();
+        ApplyStartupAntiAliasingPreference();
     }
 }
 

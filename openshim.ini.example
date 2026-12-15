@@ -1667,6 +1667,22 @@ BorderlessFullscreen = 0
 ;   says, and Reset to Stock leaves the key as it is. Restart required.
 ; VSync = 1
 
+; AntiAliasing. Accepted: Auto, Off, FXAA, MSAA2, MSAA4, MSAA8, TAA. Default: out (Auto).
+;   One setting for the three that used to be separate: the game's MSAA
+;   ("FSAA=" in Ogre.cfg), [DX11Enhanced] FXAA and [DX11Enhanced] TemporalAA.
+;   Any value but Auto decides all three, so they cannot fight (TAA does not
+;   run under MSAA, and FXAA on top of MSAA only blurs). MSAA levels are
+;   written into every "FSAA=" line of Ogre.cfg at start, like VSync above;
+;   Off writes 0 there. FXAA and TAA need DX11 with RenderProfile = Enhanced:
+;   only then do they set the Direct3D11 section's FSAA to 0, so a DX9 or
+;   Redux-profile player keeps their MSAA.
+;   TAA needs DX11 Enhanced with [DX11Enhanced] HdrPipeline = 1; it jitters
+;   the camera by a sub-pixel each frame and blends the frames, which smooths
+;   edges and shimmer for less than MSAA costs. Auto (or the key out) keeps
+;   the separate keys and Ogre.cfg as they are.
+;   In game: Options > OpenShim > Video > Anti-Aliasing. Restart required.
+; AntiAliasing = TAA
+
 ; Frame-rate limit (DX9 and DX11). Accepted: 0/off, or 20 to 1000. Default: 0.
 ;   Holds the game to this many frames per second, in menus and missions, also
 ;   online. 0 leaves the frame loop alone. The wait happens after each frame

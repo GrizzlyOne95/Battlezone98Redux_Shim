@@ -29,7 +29,7 @@ constexpr const char* kShimRowController = "Controller";
 
 static const char* const kShimCategoryVideo[] = {
     "Quality Preset",
-    "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
+    "Renderer", "Render Profile", "Field of View", "Anti-Aliasing", "DX11 Refraction", "DX11 Local Lights",
     "Shadow Distance", "HD Terrain Tiles",
     "Primary Monitor Fix", "Resolution Filter", "Resolution List",
     kShimRowEffects, kShimRowMenuTheme, kShimRowPerformance };
@@ -44,7 +44,7 @@ static const char* const kShimCategoryScreenFx[] = {
     "DX11 Cinematic Look", "Look Strength", "Look Sharpen",
     "DX11 HDR & Bloom", "HDR Bloom",
     "Volumetric Fog", "HDR Auto-Exposure",
-    "Screen-Space Reflections", "Temporal Anti-Aliasing",
+    "Screen-Space Reflections",
     "HDR Sun Glow", "Sun Light Shafts", "Heat Haze",
     "Soft Particles" };
 static const char* const kShimCategoryLighting[] = {

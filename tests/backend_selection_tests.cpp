@@ -3,6 +3,7 @@
 // scripts/run_backend_selection_tests.ps1.
 
 #include "backend_selection.h"
+#include "anti_aliasing_policy.h"
 
 #include <cstdio>
 #include <cstring>
@@ -413,6 +414,37 @@ void TestCarryDisplayMode()
     ExpectStr(sparse, sparseCopy, "sparse untouched");
 }
 
+void TestAntiAliasing()
+{
+    std::printf("TestAntiAliasing\n");
+    namespace AA = BZROpenShim::AntiAliasing;
+    Check(AA::ParseMode("") == AA::Mode::Auto && AA::ParseMode("bogus") == AA::Mode::Auto, "unknown is Auto");
+    Check(AA::ParseMode(" TAA ") == AA::Mode::Taa && AA::ParseMode("msaa4") == AA::Mode::Msaa4 &&
+          AA::ParseMode("Off") == AA::Mode::Off && AA::ParseMode("FXAA") == AA::Mode::Fxaa, "modes parse");
+    Check(AA::MsaaSamples(AA::Mode::Auto) == -1 && AA::MsaaSamples(AA::Mode::Taa) == 0 &&
+          AA::MsaaSamples(AA::Mode::Fxaa) == 0 && AA::MsaaSamples(AA::Mode::Msaa8) == 8, "sample counts");
+    Check(AA::TaaEnabled(AA::Mode::Auto, true) && !AA::TaaEnabled(AA::Mode::Msaa4, true) &&
+          AA::TaaEnabled(AA::Mode::Taa, false), "TAA follows the mode, Auto keeps the key");
+    Check(AA::FxaaEnabled(AA::Mode::Auto, true) && !AA::FxaaEnabled(AA::Mode::Taa, true) &&
+          AA::FxaaEnabled(AA::Mode::Fxaa, false), "FXAA follows the mode, Auto keeps the key");
+
+    std::string cfg = "Render System=Direct3D11 Rendering Subsystem\r\n"
+                      "[Direct3D9 Rendering Subsystem]\r\nFSAA=0\r\n"
+                      "[Direct3D11 Rendering Subsystem]\r\nFSAA=4\r\nVSync=Yes\r\n";
+    VSyncApplyResult r = ApplyFsaaToConfigImage(cfg, 0);
+    Check(r.accepted && r.found == 2 && r.changed == 1, "FSAA 0: one line changes");
+    ExpectStr(cfg, "Render System=Direct3D11 Rendering Subsystem\r\n"
+                   "[Direct3D9 Rendering Subsystem]\r\nFSAA=0\r\n"
+                   "[Direct3D11 Rendering Subsystem]\r\nFSAA=0\r\nVSync=Yes\r\n", "FSAA rewritten, rest kept");
+    r = ApplyFsaaToConfigImage(cfg, 8);
+    Check(r.changed == 2 && cfg.find("FSAA=8\r\n[Direct3D11") != std::string::npos, "FSAA 8 in every section");
+    r = ApplyFsaaToConfigImage(cfg, 0, "Direct3D11 Rendering Subsystem");
+    Check(r.found == 1 && r.changed == 1 && cfg.find("Subsystem]\r\nFSAA=8\r\n[Direct3D11") != std::string::npos,
+          "FXAA/TAA clear only the Direct3D11 section");
+    Check(AA::MsaaClearOnlyForDx11Enhanced(AA::Mode::Taa) && !AA::MsaaClearOnlyForDx11Enhanced(AA::Mode::Off),
+          "only FXAA/TAA are profile-limited");
+}
+
 void TestVSyncPreference()
 {
     std::printf("TestVSyncPreference\n");
@@ -567,6 +599,7 @@ int main()
     TestParseTransportEnabled();
     TestStartupFilenameRecognition();
     TestVSyncPreference();
+    TestAntiAliasing();
     TestVSyncImage();
     if (OpenShimTest::FailureCount() != 0)
     {
