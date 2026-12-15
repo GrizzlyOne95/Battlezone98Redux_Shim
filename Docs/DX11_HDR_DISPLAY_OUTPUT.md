@@ -30,8 +30,8 @@ another monitor while the game runs, is followed within about half a second.
 
 | Key (`[Graphics]`) | Default | Notes |
 | --- | --- | --- |
-| `HdrOutput` | `0` | Options > Experimental > HDR Display Output. Restart required. Env `OPENSHIM_HDR_OUTPUT=1` wins. |
-| `HdrOutputPaperWhite` | `200` | 80 to 500 nits. Options > Experimental > HDR Paper White. Live. |
+| `HdrOutput` | `0` | Options > Video > Display Output > HDR Display Output. Restart required. Env `OPENSHIM_HDR_OUTPUT=1` wins. |
+| `HdrOutputPaperWhite` | `200` | 80 to 500 nits. Options > Video > Display Output > HDR Paper White. Live. |
 | `HdrOutputPeak` | `0` | Nits; 0 = the display's reported peak, 1000 if it reports nothing usable. Highlights never exceed 8x paper white. Live. ini only. |
 | `HdrOutputSdrGamma` | `2.2` | Decode gamma for the SDR picture, 1.8 to 2.6; 0 = piecewise sRGB (lighter shadows, how Windows shows SDR windows on an HDR desktop). Live. ini only. |
 

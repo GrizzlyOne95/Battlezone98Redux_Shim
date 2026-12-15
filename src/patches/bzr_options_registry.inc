@@ -215,6 +215,9 @@ static const char* const kShimReticleOpacityLabels[] = { "50%", "75%", "100%" };
 static const char* const kShimDamageColors[] = { "Red", "Amber", "White", "Cyan", "Magenta", "Green", "Blue", "Yellow" };
 static const char* const kShimFadeOpacities[] = { "0", "25", "50", "75" };
 static const char* const kShimFadeOpacityLabels[] = { "Hidden", "25%", "50%", "75%" };
+// The HUD Fading row sets every meter's Fade and Idle together
+// (bzr_options_hud_fading.inc). Custom is a state it shows, not one it sets.
+static const char* const kShimHudFadingValues[] = { "Off", "Subtle", "Hidden", "Custom" };
 static const char* const kShimFadeDelays[] = { "1000", "2500", "5000" };
 static const char* const kShimFadeDelayLabels[] = { "1 s", "2.5 s", "5 s" };
 static const char* const kShimFadeDurations[] = { "0", "200", "500", "1000" };
@@ -1029,7 +1032,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "New Recycler or Factory units join an F1-F7 group: the first same-type group under "
       "10, else the first empty one. Scavengers, constructors and pilots are skipped. "
       "Single player only." },
-    // [Gameplay], Controls page next to Auto Group. Ships OFF: default "Off" (1).
+    // [Gameplay]. Ships OFF: default "Off" (1).
     { "Extended Unit Cap", "Gameplay", "ExtendedUnitCap", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1052,28 +1055,28 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Scrap regenerates up to the team's cap: one every 10 s per geyser a recycler, factory "
       "or armory of the team stands on (ScrapRegenSeconds, ScrapRegenGeyserRadius). The AI "
       "gets it too. Single player only." },
-    // [Gameplay], shown on the RTS Commands page (Gameplay and Controls are full). Ships OFF: default "Off" (1).
+    // [Gameplay]. Ships OFF: default "Off" (1).
     { "Extended Building Cap", "Gameplay", "ExtendedBuildingCap", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Build past a structure type's team slots (power, comm, repair, supply, silo, barracks, "
       "gun tower). Extra structures carry no team slot; the engine's \"has a barracks, silo "
       "or pad\" checks also count them. Single player; in co-op the host's setting applies." },
-    // [Gameplay], Controls page next to Extended Unit Cap. Ships ON: default "On" (0).
+    // [Gameplay]. Ships ON: default "On" (0).
     { "Group Member Menu", "Gameplay", "GroupMemberMenu", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Press a group's F-key twice to list its units on keys 1-0. Ctrl turns Offense, "
       "Defense and Utility into \"All ...\"; with Extended Unit Cap, Ctrl+Offense selects "
       "grouped units. Single player only." },
-    // [Gameplay], Controls page next to Auto Group. Ships ON: default "On" (0).
+    // [Gameplay]. Ships ON: default "On" (0).
     { "Group Strip", "Gameplay", "GroupStrip", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Shows each F1-F7 group that has units in a strip beside the scrap and pilot gauge: "
       "key, live unit count and first unit's name (+ if types are mixed). Read only, so it "
       "works in multiplayer too." },
-    // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
+    // [Gameplay]. Ships OFF: default "Off" (1).
     { "BZ2 Control Scheme", "Gameplay", "Bz2ControlScheme", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1083,7 +1086,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "input_bz2.map (C deploy, K link, LeftShift multi-select), L headlights. "
       "Works in multiplayer and co-op; new units are auto-grouped in single player only. "
       "Switch back to Off at any time." },
-    // [Gameplay], Controls page next to Group Strip. Ships OFF: default "Off" (1).
+    // [Gameplay]. Ships OFF: default "Off" (1).
     { "Command Pings", "Gameplay", "RtsCommandPings", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1097,7 +1100,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "The radar also shows a short fading ring at the position of each order you give, in "
       "the same colour as the ground ring. Orders beyond radar range show on the rim. Only "
       "you see it." },
-    // [Gameplay], Controls page next to Command Pings. Ships OFF: default "Off" (1).
+    // [Gameplay]. Ships OFF: default "Off" (1).
     { "Artillery Range", "Gameplay", "RtsArtilleryRange", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1133,8 +1136,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "In satellite view, draws a ring at the direct-fire reach of every armed unit you can "
       "see: green for yours, blue for allies, red for enemies, white for neutrals. Enemies "
       "only while your team detects them. Only you see it." },
-    // [Gameplay] RTS command extras (rts_commands.cpp), on the RTS Commands
-    // subpage of Controls. All ship OFF: default "Off" (1) / Hold "Off" (2).
+    // [Gameplay] RTS command extras (rts_commands.cpp), on the Commands
+    // pages. All ship OFF: default "Off" (1) / Hold "Off" (2).
     { "Remote Target", "Gameplay", "RtsRemoteTarget", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1753,6 +1756,10 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     // section/key contract. The Video row only reports the state and opens
     // the preset page; a preset row writes the bzr_options_quality_presets.inc
     // table in one save after a confirming click.
+    { "HUD Fading", nullptr, nullptr, nullptr, 0,
+      kShimHudFadingValues, kShimHudFadingValues, 4, 0, ShimSettingApplyGroup::HudFadingPreset,
+      "Fades the radar, hull, ammo, weapon, scrap, pilot and command displays while idle. Subtle dims them to 25%, "
+      "Hidden hides them until something changes. Fading by Meter sets each one. Applies live." },
     { "Quality Preset", nullptr, nullptr, nullptr, 0,
       kShimSettingsQualityStateValues, kShimSettingsQualityStateValues, 5, 4,
       ShimSettingApplyGroup::QualityPresetState,
@@ -1898,4 +1905,15 @@ static const char* const kShimSettingsStockKeepKeys[] =
     "SubtitleSize", "SubtitleBackground",
     "IntervalSeconds", "BackupExisting", "PilotFlashlightColor", "PilotFlashlightBeam",
     "CrashMinidumps", "HitchLog",
+};
+
+// The value the shipped openshim.ini gives a row, where it is not the row's
+// default (defaultIndex is what an absent key means). Changed Settings
+// compares against this, so a fresh install lists nothing.
+// tests/options_ui_l10n_tests.cpp checks it against openshim.ini.
+static const ShimSettingStockValue kShimSettingsShippedValues[] =
+{
+    { "EnhancedLightSelectionV2", "0" }, { "ScrapPilotHud", "Stock" }, { "SoundChannels", "0" },
+    { "BackupExisting", "0" }, { "WeaponConvergence", "0" }, { "MuzzleFlash", "1" }, { "MeshRecoil", "1" },
+    { "SkinnedGibs", "0" }, { "PlayerReticleConvergence", "0" }, { "TurretAimPitch", "0" }, { "StatsTracking", "0" },
 };

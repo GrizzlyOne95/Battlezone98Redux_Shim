@@ -160,3 +160,40 @@ static size_t ShimSettingIndexFromText(const ShimSettingDescriptor& setting, con
 
     return setting.defaultIndex;
 }
+
+// True for a number typed into the ini that none of the row's choices holds
+// (IdleOpacity = 40, FrameLimit = 100). The feature may well use it while
+// ShimSettingIndexFromText can only name a nearby or default choice.
+static bool ShimSettingIsOffListNumber(const ShimSettingDescriptor& setting, const std::string& value)
+{
+    if (setting.valueCount <= 2) // on/off rows read words, not amounts
+        return false;
+    const auto parse = [](const char* text, double& out) {
+        char* end = nullptr;
+        out = std::strtod(text, &end);
+        return end != text && end[std::strspn(end, " \t")] == '\0';
+    };
+    double typed = 0.0;
+    if (!parse(value.c_str(), typed))
+        return false;
+    size_t numbers = 0;
+    for (size_t index = 0; index < setting.valueCount; ++index)
+    {
+        double choice = 0.0;
+        if (!parse(setting.values[index], choice))
+            continue;
+        if (std::fabs(choice - typed) < 1e-6)
+            return false;
+        ++numbers;
+    }
+    return numbers >= 2;
+}
+
+// Index of the value the shipped openshim.ini holds for a row.
+static size_t ShimSettingShippedIndex(const ShimSettingDescriptor& setting)
+{
+    for (const ShimSettingStockValue& shipped : kShimSettingsShippedValues)
+        if (setting.key && std::strcmp(shipped.key, setting.key) == 0)
+            return ShimSettingIndexFromText(setting, shipped.value);
+    return setting.defaultIndex;
+}
