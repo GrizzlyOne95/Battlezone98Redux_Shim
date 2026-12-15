@@ -106,9 +106,9 @@ namespace BZROpenShim
         // HdrHeatHaze: the scene is snapshotted when the sprite group starts;
         // at the resolve, warm light the sprites added (fire, explosions,
         // exhaust) becomes a half-res heat mask that wobbles the scene by up
-        // to kHeatPixels pixels, reaching a little above the source.
+        // to kHeatPixels pixels in a plume that fades out above the source.
         constexpr std::uint8_t kSpriteGroup = 50;
-        constexpr float kHeatPixels = 4.0f;
+        constexpr float kHeatPixels = 6.0f;
 
         constexpr char kShader[] = R"(
 Texture2D<float4> inputTex : register(t0);
@@ -381,8 +381,12 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
     float2 sceneUv = i.uv;
     if (heatParams.x > 0.0)
     {
-        // Sample the mask a little below, so the haze rises above its source.
-        float heat = heatTex.SampleLevel(linearClamp, i.uv + float2(0.0, 0.015), 0);
+        // Heat rises: take the strongest source below this pixel, fading over
+        // about 7% of the screen height, so the shimmer bends the background
+        // above a fire and not only the flame sprites themselves.
+        float heat = 0.0;
+        [unroll] for (int k = 1; k <= 6; ++k)
+            heat = max(heat, heatTex.SampleLevel(linearClamp, i.uv + float2(0.0, 0.012 * k), 0) * (1.0 - (k - 1) / 6.0));
         float t = heatParams.y;
         float2 wobble = float2(sin(i.uv.y * 173.0 + t * 7.1) + sin(i.uv.y * 91.0 - t * 5.3),
                                sin(i.uv.x * 149.0 + t * 6.2) + sin(i.uv.x * 83.0 + t * 4.7)) * 0.5;
