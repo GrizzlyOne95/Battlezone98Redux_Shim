@@ -42,7 +42,9 @@ static const char* const kShimCategoryDebrisGibs[] = {
 static const char* const kShimCategoryScreenFx[] = {
     "DX11 SSAO", "SSAO Strength", "SSAO Sunlight",
     "DX11 Cinematic Look", "Look Strength", "Look Sharpen",
-    "DX11 HDR & Bloom", "HDR Bloom" };
+    "DX11 HDR & Bloom", "HDR Bloom",
+    "Volumetric Fog", "HDR Auto-Exposure",
+    "Screen-Space Reflections", "Temporal Anti-Aliasing" };
 static const char* const kShimCategoryLighting[] = {
     "Brightness",
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
