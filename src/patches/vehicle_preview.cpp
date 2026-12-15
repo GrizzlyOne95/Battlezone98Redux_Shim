@@ -16,6 +16,7 @@
 #include "ogre_runtime.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
+#include "render_profile_runtime.h"
 #include "shell_screens.h"
 #include "ui_decor.h"
 #include <array>
@@ -447,6 +448,13 @@ namespace BZROpenShim
                     Decide(L"declined: no %hs.mesh; picture shown", stem.c_str());
                     return false;
                 }
+                // A shell screen can draw a legacy shaderless fallback material
+                // before any mission loads, and the DX11 guards are otherwise
+                // armed only by the engine's first setMaterialScheme call (a
+                // mission-time call); on D3D11 those draws throw and black the
+                // screen. Arm them here, on the engine thread, before the model
+                // build. No-op on DX9/GL. (From OpenShim-Extended 1.0.0.104.)
+                RenderProfiles::Exports::EnsureShellRenderGuards();
                 LARGE_INTEGER frequency, start, end;
                 QueryPerformanceFrequency(&frequency);
                 QueryPerformanceCounter(&start);

@@ -240,6 +240,10 @@ namespace BZROpenShim
     bool SetCoopProductionSharingNetworkAllowed(bool allowed);
     void ResetCoopProductionSharing();
     void TickCoopProductionSharing();
+    // Team::AddScrap through the resource detour (stock in single player;
+    // clamps at the cap and informs the AI credit ledger). False when the
+    // detour is not installed.
+    bool CoopProductionAddScrap(void* team, int amount);
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed);
     bool SetArmoryPowerupTargetingNetworkFromBridge(bool allowed);
     bool SetHowitzerVolleyEnabledFromBridge(bool enabled);

@@ -385,7 +385,7 @@ function Get-MapName {
 # quotes on the part names force the RFC-style quoted Content-Disposition
 # Discord expects (pwsh's -Form emits them unquoted).
 function Send-Bundle {
-    param([string]$FilePath, [string]$Message)
+    param([string]$FilePath, [string]$Message, [switch]$IsRetry)
     $conf = Get-Conf
     if (-not $conf.Webhook) { return $false }
     $client = $null
@@ -410,9 +410,23 @@ function Send-Bundle {
         $resp = $client.PostAsync($conf.Webhook, $mp).GetAwaiter().GetResult()
         if (-not $resp.IsSuccessStatusCode) {
             $code = [int]$resp.StatusCode
-            Write-WrapLog "upload failed: HTTP $code"
-            # The server answered and refused this bundle: Clear-Outbox counts these.
-            $script:UploadRejected = ($code -ge 400 -and $code -lt 500)
+            $answer = ""
+            try { $answer = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult() } catch { }
+            $shown = $answer -replace '[\x00-\x1f]', ''
+            if ($shown.Length -gt 300) { $shown = $shown.Substring(0, 300) }
+            Write-WrapLog "upload failed: HTTP ${code}: $shown"
+            if ($code -eq 429 -and -not $IsRetry) {
+                # At most 60 s, so a launch is never held up for long.
+                $wait = 5
+                if ($answer -match '"retry_after"\s*:\s*(\d{1,6})') { $wait = [int]$Matches[1] + 1 }
+                $wait = [Math]::Min($wait, 60)
+                Write-WrapLog "rate limited; retrying once in ${wait}s"
+                Start-Sleep -Seconds $wait
+                return (Send-Bundle -FilePath $FilePath -Message $Message -IsRetry)
+            }
+            # The server answered and refused this bundle: Clear-Outbox counts
+            # these. 408 and 429 are about the moment, not the bundle.
+            $script:UploadRejected = ($code -ge 400 -and $code -lt 500 -and $code -ne 408 -and $code -ne 429)
             return $false
         }
         return $true
@@ -453,7 +467,7 @@ function Clear-Outbox {
             $tries = 1
             if (Test-Path $triesFile) { $tries += [int](Get-Content $triesFile -Raw) }
             if ($tries -ge $OutboxMaxRejections) {
-                Write-WrapLog "parked bundle $($f.Name) refused $tries times; deleting it"
+                Write-WrapLog "parked bundle $($f.Name) refused $tries times; deleting it (its message: $(($msg -replace '\s+', ' ').Trim()))"
                 Remove-Item -Force $f.FullName, $msgFile, $triesFile -ErrorAction SilentlyContinue
             } else {
                 Set-Content -Path $triesFile -Value $tries
@@ -499,7 +513,9 @@ function Get-GamePlayerName([string]$GameDir) {
     if (-not $log) { return $null }
     $hit = Select-String -Path $log -Pattern 'Authenticated to BZRNet As S\d+:(.+)$' |
            Select-Object -Last 1
-    if ($hit) { return $hit.Matches[0].Groups[1].Value.Trim() }
+    # OpenShim's repeat limiter quotes the line and appends a count; that
+    # suffix is not part of the name.
+    if ($hit) { return ($hit.Matches[0].Groups[1].Value -replace ' x\d+ in the last \d+s \(OpenShim rate-limits repeats\)\s*$', '').Trim() }
     return $null
 }
 

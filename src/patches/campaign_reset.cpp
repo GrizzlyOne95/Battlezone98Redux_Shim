@@ -41,7 +41,6 @@
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shell_screens.h"
-#include "ui_decor.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -80,16 +79,18 @@ namespace BZROpenShim
             const Shell::Rect kResetButtonRect{ 535.5f, 1012.0f, 369.0f, 68.0f };
 
             // ---- confirmation screen (1440x1080 design space) ----
+            // Layout contract with CAMPAIGN_RESET_LAYOUT in
+            // resources/ui/custom_widgets/mkscreens.py (osh_campaign_reset_center.png).
+            constexpr char kPanelTexture[] = "osh_campaign_reset_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
-            const Shell::Rect kFrameRect{ 320.0f, 250.0f, 800.0f, 620.0f };
-            const Shell::Rect kCampaignRect{ 360.0f, 290.0f, 720.0f, 36.0f };
-            const Shell::Rect kMissionRect{ 360.0f, 330.0f, 720.0f, 36.0f };
-            const Shell::Rect kRestartRect{ 535.5f, 420.0f, 369.0f, 68.0f };
-            const Shell::Rect kRestartNoteRect{ 360.0f, 492.0f, 720.0f, 32.0f };
-            const Shell::Rect kEraseRect{ 535.5f, 560.0f, 369.0f, 68.0f };
-            const Shell::Rect kEraseNoteRect{ 360.0f, 632.0f, 720.0f, 32.0f };
-            const Shell::Rect kCancelRect{ 535.5f, 700.0f, 369.0f, 68.0f };
-            const Shell::Rect kStatusRect{ 360.0f, 800.0f, 720.0f, 32.0f };
+            const Shell::Rect kCampaignRect{ 308.0f, 244.0f, 824.0f, 36.0f };
+            const Shell::Rect kMissionRect{ 308.0f, 304.0f, 824.0f, 36.0f };
+            const Shell::Rect kRestartRect{ 535.5f, 382.0f, 369.0f, 68.0f };
+            const Shell::Rect kRestartNoteRect{ 308.0f, 456.0f, 824.0f, 32.0f };
+            const Shell::Rect kEraseRect{ 535.5f, 524.0f, 369.0f, 68.0f };
+            const Shell::Rect kEraseNoteRect{ 308.0f, 598.0f, 824.0f, 32.0f };
+            const Shell::Rect kCancelRect{ 535.5f, 676.0f, 369.0f, 68.0f };
+            const Shell::Rect kStatusRect{ 308.0f, 788.0f, 824.0f, 32.0f };
             const Shell::Rect kBackRect{ 0.0f, 0.0f, 342.0f, 77.0f };
             constexpr float kBackTextOffset = 28.0f;
 
@@ -326,52 +327,24 @@ namespace BZROpenShim
                 Shell::Back(Shell::LiveScreen(Shell::kCampaignResetScreenId));
             }
 
-            // Returns the container that should own the controls inside
-            // kFrameRect. `cUI_View` dispatches mouse events to its children
-            // in insertion order before checking its own bounds, so an active
-            // sibling plate added ahead of the buttons swallows every click
-            // inside kFrameRect. Parenting the buttons and labels under the
-            // plate lets them render on top of it and receive input first.
-            void* BuildFrame(void* panel)
-            {
-                if (!Shell::IsTextureDeployed("uiplate.png"))
-                    return panel;
-                void* plate = Shell::AddPanel(panel, panel, "OpenShimCampaignReset_Plate", kFrameRect, "uiplate.png",
-                                              Shell::kControlFlags);
-                if (!plate)
-                    return panel;
-                if (Shell::IsTextureDeployed("uiline.png"))
-                {
-                    UiDecorPanelDesc desc;
-                    desc.rect = { kFrameRect.x, kFrameRect.y, kFrameRect.w, kFrameRect.h };
-                    UiDecorPiece pieces[kUiDecorMaxPanelPieces] = {};
-                    const size_t count = BuildUiDecorPanel(desc, pieces, kUiDecorMaxPanelPieces);
-                    char name[64] = {};
-                    for (size_t i = 0; i < count; ++i)
-                    {
-                        _snprintf_s(name, _TRUNCATE, "OpenShimCampaignReset_Border%zu", i);
-                        Shell::AddPanel(plate, panel, name,
-                                        { pieces[i].rect.x, pieces[i].rect.y, pieces[i].rect.width, pieces[i].rect.height },
-                                        pieces[i].texture, Shell::kControlFlags);
-                    }
-                }
-                return plate;
-            }
-
             bool BuildResetScreen(void* screen)
             {
                 g_StatusLabel = nullptr;
+                const char* texture =
+                    Shell::IsTextureDeployed(kPanelTexture) ? kPanelTexture : nullptr;
+                if (!texture)
+                    Log(L"[CAMPRESET] %hs is not deployed; the screen shows the bare stock background\n",
+                        kPanelTexture);
                 void* panel = Shell::AddPanel(screen, nullptr, "OpenShimCampaignReset_Overlay",
-                                              { 0.0f, 0.0f, 1440.0f, 1080.0f }, nullptr);
+                                              { 0.0f, 0.0f, 1440.0f, 1080.0f }, texture);
                 if (!panel)
                     return false;
                 const bool back = Shell::AddButton(panel, nullptr, "OpenShimCampaignReset_Back", kBackRect,
                                                    ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f,
                                                    kBackTextOffset, &OnCancelClicked) != nullptr;
-                void* content = BuildFrame(panel);
                 Shell::AddLabel(panel, panel, "OpenShimCampaignReset_Title", kTitleRect,
                                 ShimText("openshim_ui:campaign_reset_title", "RESET PROGRESS"), Shell::kTitleLabelFlags);
-                g_StatusLabel = Shell::AddLabel(content, panel, "OpenShimCampaignReset_Status", kStatusRect, "");
+                g_StatusLabel = Shell::AddLabel(panel, panel, "OpenShimCampaignReset_Status", kStatusRect, "");
 
                 uint32_t key = 0;
                 Policy::Progress progress{};
@@ -380,33 +353,33 @@ namespace BZROpenShim
                     // Nothing to confirm: say so and offer only the way back.
                     Shell::SetLabelText(g_StatusLabel, ShimText("openshim_ui:campaign_reset_failed", "Could not reset; see openshim.log ([CAMPRESET])."));
                     Log(L"[CAMPRESET] confirmation screen opened without a readable campaign\n");
-                    Shell::AddButton(content, panel, "OpenShimCampaignReset_Cancel", kCancelRect,
+                    Shell::AddButton(panel, panel, "OpenShimCampaignReset_Cancel", kCancelRect,
                                      ShimText("openshim_ui:campaign_reset_cancel", "CANCEL"), Shell::kSkinToMainMenu,
                                      1.0f, 0.0f, &OnCancelClicked);
                     return back;
                 }
 
-                Shell::AddLabel(content, panel, "OpenShimCampaignReset_Campaign", kCampaignRect,
+                Shell::AddLabel(panel, panel, "OpenShimCampaignReset_Campaign", kCampaignRect,
                                 ShimFormat("openshim_ui:campaign_reset_campaign", "Campaign: %s", CampaignName(*g_Campaign)).c_str());
-                Shell::AddLabel(content, panel, "OpenShimCampaignReset_Mission", kMissionRect,
+                Shell::AddLabel(panel, panel, "OpenShimCampaignReset_Mission", kMissionRect,
                                 ShimFormat("openshim_ui:campaign_reset_mission", "The campaign screen is on mission %s.", std::to_string(progress.current + 1)).c_str());
 
                 // Only the choices that change something are built (a widget
                 // cannot be hidden reliably once built; bans_screen.cpp).
                 if (Policy::CanRestart(progress))
                 {
-                    Shell::AddButton(content, panel, "OpenShimCampaignReset_Restart", kRestartRect,
+                    Shell::AddButton(panel, panel, "OpenShimCampaignReset_Restart", kRestartRect,
                                      ShimText("openshim_ui:campaign_reset_restart", "RESTART CAMPAIGN"),
                                      Shell::kSkinToMainMenu, 1.0f, 0.0f, &OnRestartClicked);
-                    Shell::AddLabel(content, panel, "OpenShimCampaignReset_RestartNote", kRestartNoteRect,
+                    Shell::AddLabel(panel, panel, "OpenShimCampaignReset_RestartNote", kRestartNoteRect,
                                     ShimText("openshim_ui:campaign_reset_restart_note", "Mission 1 with briefing and narration. The Archive is kept."));
                 }
-                Shell::AddButton(content, panel, "OpenShimCampaignReset_Erase", kEraseRect,
+                Shell::AddButton(panel, panel, "OpenShimCampaignReset_Erase", kEraseRect,
                                  ShimText("openshim_ui:campaign_reset_erase", "ERASE PROGRESS"), Shell::kSkinToMainMenu,
                                  1.0f, 0.0f, &OnEraseClicked);
-                Shell::AddLabel(content, panel, "OpenShimCampaignReset_EraseNote", kEraseNoteRect,
+                Shell::AddLabel(panel, panel, "OpenShimCampaignReset_EraseNote", kEraseNoteRect,
                                 ShimText("openshim_ui:campaign_reset_erase_note", "Mission 1 and an empty Archive, as on a new profile."));
-                Shell::AddButton(content, panel, "OpenShimCampaignReset_Cancel", kCancelRect,
+                Shell::AddButton(panel, panel, "OpenShimCampaignReset_Cancel", kCancelRect,
                                  ShimText("openshim_ui:campaign_reset_cancel", "CANCEL"), Shell::kSkinToMainMenu, 1.0f,
                                  0.0f, &OnCancelClicked);
                 Log(L"[CAMPRESET] confirmation for %hs (current %d, furthest %d)\n", g_Campaign->key,

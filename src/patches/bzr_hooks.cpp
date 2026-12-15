@@ -6,6 +6,9 @@
 #include "hud_palette.h"
 #include "hud_visibility.h"
 #include "photo_mode.h"
+#include "service_pod_wait.h"
+#include "team_regen.h"
+#include "unit_page_swap.h"
 #include "geometry_contact_test.h"
 #include "mesh_impact.h"
 #include "bzr_hooks.h"
@@ -1906,6 +1909,8 @@ namespace BZROpenShim
         // Queued orders (RtsOrderQueue): issue the next entry of each idle
         // unit's queue at ~4 Hz, on this same thread.
         RunRtsOrderQueue();
+        // [Fixes] PodWaitFix: drive released units onto their landed pods.
+        ServicePodWait::Run();
         // Build queue (RtsBuildQueue): issue each idle producer's next item.
         RunRtsBuildQueue();
         // Skirmish (issue #1227): spawns Recyclers, sets the AIP, ends the mission.
@@ -1996,6 +2001,13 @@ namespace BZROpenShim
         TickProducerBadges();
         // Group member list: attaches its command-panel render scope once.
         TickOffenseOverflow();
+        // ExtendedUnitCap page 2 (Alt): key filters, page flips, 4 Hz scan.
+        UnitPageSwap::Tick();
+        // [Gameplay] PilotRegen / ScrapRegen: 4 Hz, single player only.
+        TeamRegen::Tick();
+        // [Fixes] PodWaitFix: drained from RunDeferredSceneMutations, inline
+        // only without the drain.
+        ServicePodWait::Tick();
         TickBz2ControlScheme();
         // RTS command extras: key filters; the queued key actions run from
         // RunDeferredSceneMutations (inline only without the drain).

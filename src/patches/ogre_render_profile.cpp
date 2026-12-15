@@ -5985,6 +5985,27 @@ namespace BZROpenShim::RenderProfiles
             return Abi::kRenderApiVersion;
         }
 
+        void EnsureShellRenderGuards() noexcept
+        {
+            if (!s_detectedDx11Atomic.load(std::memory_order_acquire))
+                return;
+            // Same thread as the setMaterialScheme hook, or no hook call yet
+            // (the shell case): the installs below keep unsynchronised state.
+            const DWORD engine = s_engineThreadId.load(std::memory_order_acquire);
+            if (engine != 0 && engine != GetCurrentThreadId())
+                return;
+            // Bounded: the native-input guards spend one retry per call while
+            // their materials are not loaded, and those retries belong to the
+            // mission-time scheme hook.
+            static int s_callsLeft = 3;
+            if (s_callsLeft <= 0)
+                return;
+            --s_callsLeft;
+            EnsureEnhancedSchemeFallbackInstalled();
+            EnsureNativeInputGuards();
+            EnsureDx11DrawGuardInstalled();
+        }
+
         uint32_t RequestRenderProfile(uint32_t abiRequest)
         {
             ContentRequest request;

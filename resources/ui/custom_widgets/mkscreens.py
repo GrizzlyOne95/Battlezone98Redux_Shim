@@ -15,7 +15,8 @@ The box rectangles here are the layout contract with the screen code: keep
 CAREER_LAYOUT in step with the constants in src/patches/career_screen.cpp, and
 PRELOBBY_LAYOUT with src/patches/prelobby_screen.cpp, and LAN_LAYOUT with
 src/patches/lan_screen.cpp, and BANS_LAYOUT with src/patches/bans_screen.cpp, and DATABASE_LAYOUT with
-src/patches/database_screen.cpp, and SKIRMISH_LAYOUT with src/patches/skirmish_screen.cpp.
+src/patches/database_screen.cpp, and SKIRMISH_LAYOUT with src/patches/skirmish_screen.cpp, and
+CAMPAIGN_RESET_LAYOUT with src/patches/campaign_reset.cpp.
 
     python mkscreens.py            # writes every osh_*_center.png and button skin
     python mkscreens.py --preview  # also writes *_preview.png over black
@@ -552,6 +553,20 @@ def keys_center():
     return img.resize((W, H), Image.LANCZOS)
 
 
+# CAMPAIGN_RESET_LAYOUT: confirmation screen in src/patches/campaign_reset.cpp.
+CAMPAIGN_RESET_LAYOUT = {
+    'title': (470, 132, 500, 56),
+    'box': (280, 238, 880, 622),
+}
+
+
+def campaign_reset_center():
+    img, d = new_panel()
+    title_plate(d, *CAMPAIGN_RESET_LAYOUT['title'])
+    box(d, *CAMPAIGN_RESET_LAYOUT['box'], header_h=44)
+    return img.resize((W, H), Image.LANCZOS)
+
+
 # MENU_THEME_LAYOUT: native slider page in src/patches/menu_theme.cpp.
 def menu_theme_center():
     img = Image.new('RGBA', (s(W), s(H)), (0, 0, 0, 0))
@@ -574,6 +589,7 @@ def main():
         'osh_bans_center.png': bans_center(),
         'osh_database_center.png': database_center(),
         'osh_skirmish_center.png': skirmish_center(),
+        'osh_campaign_reset_center.png': campaign_reset_center(),
         'osh_options_center.png': options_center(),
         'osh_hub_center.png': hub_center(),
         'osh_category_center.png': category_center(),

@@ -143,7 +143,7 @@ $repoJson = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'scripts\patches.
 $gameJson = Get-Content -Raw -LiteralPath (Join-Path $GameDir 'openshim\patches.json') | ConvertFrom-Json
 
 $missing = @()
-foreach ($group in 'patches', 'globals', 'static_pointers') {
+foreach ($group in 'patches', 'globals', 'static_pointers', 'resolves', 'engine_addresses', 'module_addresses') {
     $repoNames = @($repoJson.$group | ForEach-Object { $_.name })
     $gameNames = @($gameJson.$group | ForEach-Object { $_.name })
     $missing += $repoNames | Where-Object { $gameNames -notcontains $_ }
@@ -199,6 +199,7 @@ $uiFiles = @(
     'osh_bans_center.png',
     'osh_database_center.png',
     'osh_skirmish_center.png',
+    'osh_campaign_reset_center.png',
     'osh_options_center.png',
     'osh_hub_center.png',
     'osh_category_center.png',

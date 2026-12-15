@@ -1569,6 +1569,22 @@ namespace BZROpenShim
         int OffenseOverflowBuildGate(void* team, int minSlot, int maxSlot, void* cls);
         // ExtendedUnitCap on, installed and single player: auto-group runs too.
         bool OffenseOverflowExtendsAutoGroup();
+        // True when a live structure of this range stands for the team while
+        // the stock slot scan found none (an overflow structure has teamSlot
+        // -1). [Gameplay] ExtendedBuildingCap; service_depot.cpp's Team::FindSlot
+        // detour calls it for the ranges the engine asks by slot.
+        bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot);
+        // team_regen.cpp: re-read [Gameplay] PilotRegen/ScrapRegen, reset totals.
+        void ResetTeamRegen();
+        // service_pod_wait.cpp: [Fixes] PodWaitFix. Refresh installs or
+        // removes the SitSpinTask slot (co-op gate); Reset re-reads the key.
+        void RefreshServicePodWaitState();
+        void ResetServicePodWait();
+        // RtsAutoResupply's direct armory pod: drive the unit onto the pod
+        // when it lands, then give back a kept Follow/Defend order.
+        void NoteArmoryPodRequested(void* unit, bool repair, int keptWhat, uint32_t keptWho);
+        // The unit's current order (what, who handle), read for the call above.
+        void ReadServicePodWaitOrder(void* unit, int& what, uint32_t& who);
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

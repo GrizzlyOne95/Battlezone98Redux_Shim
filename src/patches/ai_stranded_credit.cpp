@@ -47,6 +47,21 @@
 // the node list, and a per-team clock reset by SetAIP's CreditDistribute
 // (0x00692990, reached from AI_Team::SetPlan FUN_00695560 via FUN_00692d70.c:26),
 // by the opt-in call and at the mission seams. No heap pointer is compared.
+//
+// AiCreditResync ([Fixes], default OFF, single player only; from
+// OpenShim-Extended's AiCreditResync): the same expired stall clock also
+// catches a team whose credit TOTAL credit[0] has fallen below its real
+// scrap. Producer::StartBuild failures are swallowed by Build_ConstructUnit /
+// Build (R:006a4230.c:33-36, candidate 3 in
+// reverse_engineering/notes/ai_long_game_build_stall_20261109.md): the credit
+// is debited, the scrap is not spent. With scrap at the cap no new credit
+// arrives, so the team can hold 40/40 scrap with credit 0 and never build
+// again (seen live in OpenShim-Extended, 2026-12-12). Moving credit between
+// accounts cannot help then. The resync raises credit[0] to the team's scrap
+// and re-splits it with the engine's own CreditDistribute (which also restarts
+// the stall clock). It only raises, never lowers, and runs only when the
+// stall clock has expired. It stands down in every network game, opted in or
+// not, so peers of an opted-in game keep running the same rule.
 #include "ai_stranded_credit_policy.h"
 #include "bzr_hooks.h"
 #include "hook_engine.h"
@@ -94,6 +109,10 @@ namespace BZROpenShim
             bool g_ConfigRead = false;
             bool g_IniEnabled = false; // [Fixes] AIStrandedCredit; decides in single player only
             bool g_KillSwitch = false; // OPENSHIM_DISABLE_AI_STRANDED_CREDIT
+            bool g_ResyncIni = false;  // [Fixes] AiCreditResync; single player only
+            uint32_t g_TeamTable = 0;  // Team* [16] (TeamPointerTable); 0 = resync unavailable
+            constexpr uintptr_t kTeamScrap = 0x16C;      // xor 0x33333333 (FUN_005E10B0)
+            constexpr uint32_t kTeamScrapXor = 0x33333333u;
             bool g_Installed = false;
             std::atomic<bool> g_MissionAllowsNetwork{ false };
 
@@ -139,6 +158,45 @@ namespace BZROpenShim
                 case kNoDeficit: return "no deficit (no idle credit, or no pending node it can fund)";
                 case kReadFault: return "read fault";
                 default: return "?";
+                }
+            }
+
+            bool ResyncActive()
+            {
+                return g_Installed && g_ResyncIni && g_TeamTable != 0 && IsSinglePlayerSession();
+            }
+
+            // credit[0] below the team's real scrap: returns the scrap to raise it to,
+            // or 0 when no resync is due. SEH-guarded reads of engine state.
+            int ResyncTarget(const uint8_t* ai, int team, int& total)
+            {
+                total = 0;
+                __try
+                {
+                    const uint32_t teamPtr = reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(g_TeamTable))[team];
+                    if (teamPtr == 0)
+                        return 0;
+                    const int scrap = static_cast<int>(
+                        *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(teamPtr) + kTeamScrap) ^ kTeamScrapXor);
+                    total = *reinterpret_cast<const int*>(ai + kAiCredits);
+                    return (scrap > 0 && total < scrap) ? scrap : 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 0;
+                }
+            }
+
+            bool WriteTotal(uint8_t* ai, int value)
+            {
+                __try
+                {
+                    *reinterpret_cast<int*>(ai + kAiCredits) = value;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
                 }
             }
 
@@ -208,10 +266,14 @@ namespace BZROpenShim
                 }
             }
 
+            void __cdecl CreditDistributeHook(int team);
+
             void __cdecl PlannerTickHook(void* aiPtr)
             {
                 auto* ai = static_cast<uint8_t*>(aiPtr);
-                if (!ai || !Active())
+                const bool rebalance = Active();
+                const bool resync = ResyncActive();
+                if (!ai || !(rebalance || resync))
                 {
                     g_OrigTick(aiPtr);
                     return;
@@ -234,6 +296,24 @@ namespace BZROpenShim
                 const uint64_t nowMs = gameTime > 0.0f ? static_cast<uint64_t>(gameTime * 1000.0f) : 0;
                 if (!Policy::OnPlannerTick(g_Clock[team], nowMs, purchased))
                     return;
+                if (resync)
+                {
+                    int total = 0;
+                    const int scrap = ResyncTarget(ai, team, total);
+                    if (scrap > 0 && WriteTotal(ai, scrap))
+                    {
+                        // Re-split the raised total over the accounts by budget (zero all,
+                        // re-add the total); the hook above also restarts the clock.
+                        CreditDistributeHook(team);
+                        Log(L"[AICREDIT] team=%d resync: credit total %d raised to team scrap %d\n", team, total, scrap);
+                        return;
+                    }
+                }
+                if (!rebalance)
+                {
+                    Policy::OnMoved(g_Clock[team]);
+                    return;
+                }
                 Policy::Plan plan;
                 int count = 0;
                 const int reason = Rebalance(ai, plan, count);
@@ -358,8 +438,19 @@ namespace BZROpenShim
             // Debug kill switch. It also beats a mission opt-in, so a peer that sets it
             // in an opted-in network game diverges from the others (desync).
             g_KillSwitch = EnvFlagEnabled("OPENSHIM_DISABLE_AI_STRANDED_CREDIT");
+            // Default OFF until live-verified on our build; single player only.
+            bool resync = false;
+            g_ResyncIni = TryGetUserConfigBool(kUserConfigFixesSection, "AiCreditResync", resync) && resync;
             if (!g_KillSwitch)
                 InstallHooks();
+            if (g_ResyncIni)
+            {
+                const HookEngine::EngineRow teamRows[] = { { "TeamPointerTable", &g_TeamTable } };
+                if (!HookEngine::BindEngineRows("AI credit resync", teamRows))
+                    g_TeamTable = 0;
+                Log(L"[AICREDIT] credit total resync %hs (single player only)\n",
+                    g_Installed && g_TeamTable != 0 ? "on" : "unavailable");
+            }
             Log(L"[AICREDIT] AI stranded credit fix %hs, single player %hs (network game: only when the mission opts in; after 60 s of game time without an AI purchase, moves idle account credit to unaffordable build-list nodes, at most once per 60 s per team)\n",
                 g_KillSwitch ? "killed by env" : (g_Installed ? "installed" : "not installed"),
                 g_IniEnabled ? "on" : "off");

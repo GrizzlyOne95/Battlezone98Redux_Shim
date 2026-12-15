@@ -124,6 +124,7 @@ HOOKS = [
      "only cWorkshopGoG's ensureItem stub is replaced on GOG builds; Steam uses cWorkshopSteam"),
     ("WorkshopGoGIsReady (GogWorkshopAutoDownload)", "WorkshopGoGIsReady", [VT("WorkshopGoGVtable", 3)],
      "shared return-1 stub 0x00461C90; only cWorkshopGoG's isReady slot is replaced on GOG builds"),
+    ("SitSpinTaskDoState", "SitSpinTaskDoState", [VT("SitSpinTaskVtable", 12)]),
 ]
 
 

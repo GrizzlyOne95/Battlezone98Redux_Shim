@@ -91,7 +91,7 @@ static const char* const kShimCategoryControls[] = {
 static const char* const kShimCategoryRtsCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
     "Quick Commands", "Person Orders", "Gun Tower Orders", "Build at Nav", "Queue Orders", "Attack-Move",
-    "Build Queue", "Unit Loadouts",
+    "Build Queue", "Unit Loadouts", "Extended Building Cap",
     kShimRowRtsOverlays };
 static const char* const kShimCategoryRtsOverlays[] = {
     "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",
@@ -107,9 +107,10 @@ static const char* const kShimCategoryGameplay[] = {
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
-    "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence" };
+    "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence", "Pilot Regen",
+    "Scrap Regen", "Auto Resupply" };
 static const char* const kShimCategoryFixes[] = {
-    "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
+    "Pod Wait Fix", "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
     "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages" };
 static const char* const kShimCategoryPerformance[] = {

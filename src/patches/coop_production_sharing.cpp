@@ -981,6 +981,14 @@ namespace BZROpenShim
         TickNetworkSync(teams);
     }
 
+    bool CoopProductionAddScrap(void* team, int amount)
+    {
+        if (!g_OriginalAddScrap || !team)
+            return false;
+        AddScrapDetour(team, nullptr, amount);
+        return true;
+    }
+
     bool SetCoopProductionSharingNetworkAllowed(bool allowed)
     {
         if (!allowed)

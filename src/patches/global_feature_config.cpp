@@ -558,6 +558,11 @@ namespace BZROpenShim
             ReloadAutoGroupNewUnitsConfig();
             // [Gameplay] ExtendedUnitCap and GroupMemberMenu, likewise.
             ReloadOffenseOverflowConfig();
+            // [Gameplay] PilotRegen / ScrapRegen, likewise.
+            ResetTeamRegen();
+            // [Fixes] PodWaitFix, likewise; the gate reconcile then hooks or
+            // unhooks the slot.
+            ResetServicePodWait();
             // [Gameplay] Bz2ControlScheme: local UI/keybind control scheme parity.
             ReloadBz2ControlSchemeConfig();
             // [Gameplay] Rts* (RTS command extras), likewise.
@@ -827,6 +832,14 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] ExtendedBuildingCap: structures past their team slots.
+            // Same reset/refresh as the unit cap; the flags are read
+            // independently in ReloadOffenseOverflowConfig.
+            { "ExtendedBuildingCap", FeatureTier::SinglePlayer,
+              &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] PilotRegen / ScrapRegen: the tick checks single
+            // player itself every pass, so there is no gate to refresh.
+            { "TeamRegen", FeatureTier::SinglePlayer, &ResetTeamRegen, nullptr },
             // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
             // changes). Group arrays, the order-menu remap and auto-grouping
             // live in the local ControlPanel; orders go out through the stock
@@ -893,6 +906,11 @@ namespace BZROpenShim
               nullptr, &RefreshSplinterUndeadFixState },
             { "HowitzerUndeployedRetaliation", FeatureTier::SinglePlayer,
               nullptr, &RefreshHowitzerUndeployedRetaliationFixState },
+            // [Fixes] PodWaitFix (off by default): co-op takes the host's
+            // pick (CoopGameplay::PodWaitFix); other network games stock.
+            // Reset re-reads the key and clears the pending pickups.
+            { "PodWaitFix", FeatureTier::SinglePlayer,
+              &ResetServicePodWait, &RefreshServicePodWaitState },
             { "SniperEjectAimFix", FeatureTier::SinglePlayer,
               nullptr, &RefreshSniperEjectAimFixState },
             { "OwnedObjectReveal", FeatureTier::SinglePlayer,
