@@ -1576,6 +1576,15 @@ namespace BZROpenShim
         bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot);
         // team_regen.cpp: re-read [Gameplay] PilotRegen/ScrapRegen, reset totals.
         void ResetTeamRegen();
+        // service_pod_wait.cpp: [Fixes] PodWaitFix. Refresh installs or
+        // removes the SitSpinTask slot (co-op gate); Reset re-reads the key.
+        void RefreshServicePodWaitState();
+        void ResetServicePodWait();
+        // RtsAutoResupply's direct armory pod: drive the unit onto the pod
+        // when it lands, then give back a kept Follow/Defend order.
+        void NoteArmoryPodRequested(void* unit, bool repair, int keptWhat, uint32_t keptWho);
+        // The unit's current order (what, who handle), read for the call above.
+        void ReadServicePodWaitOrder(void* unit, int& what, uint32_t& who);
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

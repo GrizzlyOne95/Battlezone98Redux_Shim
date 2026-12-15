@@ -249,6 +249,9 @@ level, so the host covers the AI teams. Off in other network games.
     only a supply depot: the stock reload order (it replaces the lay order),
     sent only while the minelayer is idle or still on the lay task. 30 s
     cooldown.
+  - With `[Fixes] PodWaitFix` on, a unit that got an Armory pod and is idle
+    or on Follow/Defend is driven onto the pod when it lands, and a Follow/
+    Defend order is given back (`src/patches/service_pod_wait.cpp`).
   - Never touched: a unit already on a Get Repair / Get Reload order (the
     player's menu pick or a mission script); the stock service handles it.
     No route ever replaces a player's order: pods go through the Armory, and

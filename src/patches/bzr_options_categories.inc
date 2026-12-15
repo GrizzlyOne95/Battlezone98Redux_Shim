@@ -110,7 +110,7 @@ static const char* const kShimCategoryAiBehavior[] = {
     "AI Mine Volley", "AI ODF Tuning", "Turret Attack Orders", "Daywrecker Defence", "Pilot Regen",
     "Scrap Regen", "Auto Resupply" };
 static const char* const kShimCategoryFixes[] = {
-    "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
+    "Pod Wait Fix", "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
     "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages" };
 static const char* const kShimCategoryPerformance[] = {
