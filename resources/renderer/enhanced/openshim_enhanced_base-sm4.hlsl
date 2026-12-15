@@ -1419,30 +1419,6 @@ void base_vertex(
 #endif
 }
 
-#if defined(ENHANCED_MODE)
-// Derivative-aware alpha-cutout AA (ported from BZCC BZ_WANT_DISCARD).
-// Ogre's D3D11 RenderSystem ignores pass `alpha_rejection` on programmable
-// passes, so alpha-tested materials (fences, grates, antennae, foliage) need
-// an explicit shader discard. Runs only when `surface_alpha_rejection_value`
-// is non-zero (uniform branch: zero overhead on opaque or blended passes).
-// Estimates mip LOD from UV derivatives and slightly boosts alpha under
-// minification so thin silhouettes do not erode away at distance, then remaps
-// into 1-pixel screen-space coverage before discard.
-float ose_alpha_cutout_coverage(Texture2D tex, float2 uv, float alpha, float threshold)
-{
-    uint texW = 1, texH = 1;
-    tex.GetDimensions(texW, texH);
-    float2 texSize = float2(texW, texH);
-    float2 duvdx = ddx(uv) * texSize;
-    float2 duvdy = ddy(uv) * texSize;
-    float rho = max(length(duvdx), length(duvdy));
-    float mip = max(0.0, log2(max(rho, 1.0)));
-    float boostedAlpha = alpha * (1.0 + mip * 0.25);
-    float aaWidth = max(fwidth(boostedAlpha), 0.0001);
-    return saturate((boostedAlpha - threshold) / aaWidth + 0.5);
-}
-#endif
-
 void base_fragment(
     OSE_SURFACE_UNIFORMS
     uniform Texture2D diffuseMap : register(t0),
@@ -2181,12 +2157,10 @@ void base_fragment(
 
     float4 diffuseTex = diffuseMap.Sample(diffuseSam, vTexCoord);
 #if defined(ENHANCED_MODE)
-    if (alphaRejectValue > 0.001)
-    {
-        float cutoutAlpha = diffuseTex.a * diffuseColor.a;
-        if (ose_alpha_cutout_coverage(diffuseMap, vTexCoord, cutoutAlpha, alphaRejectValue) < 0.5)
-            discard;
-    }
+    // Ogre's D3D11 render system has no fixed alpha test, so a pass's
+    // `alpha_rejection` threshold is applied here. 0 (no rejection) is off.
+    if (alphaRejectValue > 0.0)
+        clip(diffuseTex.a * diffuseColor.a - alphaRejectValue);
 #endif
 #if OSE_LINEAR_LIGHT_ACTIVE
     // Object diffuse/albedo (t0) is artist-authored COLOR. Decode RGB only;
