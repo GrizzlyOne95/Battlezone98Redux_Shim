@@ -38,6 +38,8 @@
 #include "engine_globals.h"
 #include "frame_bridge_camera.h"
 #include "frame_bridge_camera_observer.h"
+#include "hook_engine.h"
+#include "ogre_runtime.h"
 #include "ogre_enhanced_light_selection.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
@@ -84,6 +86,9 @@ namespace BZROpenShim
         constexpr UINT kHdrFlagSrvSlot = 30;
         constexpr float kHdrLinearMagic = 8193.5f;
         constexpr float kHdrVolFogMagic = 8195.5f;
+        // The jitter averages several sub-pixel positions, so materials can
+        // sample half a mip sharper without shimmer while TAA is running.
+        constexpr float kTaaMipBias = -0.5f;
         constexpr unsigned kBloomMips = 4;
         constexpr unsigned kMaxPassDepth = 8;
 
@@ -136,7 +141,8 @@ cbuffer TaaParams : register(b1)
     row_major float4x4 taaCurrToPrevClip;
     float4 taaProj0;        // P00, P11, P22, P23
     float4 taaProj1;        // P32, invW, invH, resetHistory
-    float4 taaSettings;     // sharpenStrength, baseAlpha, clearDepth, 0
+    float4 taaSettings;     // sharpenStrength, baseAlpha, clearDepth, cockpit matrix valid
+    row_major float4x4 taaCockpitToPrevClip;
 };
 
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
@@ -470,17 +476,34 @@ float3 YCoCgToRgb(float3 ycc)
     return float3(tmp + ycc.y, ycc.x + ycc.z, tmp - ycc.y);
 }
 
-struct TaaOut
+// Catmull-Rom history fetch in 5 bilinear taps (corners dropped, weights
+// renormalized). Bilinear would blur the history a little more on every moving
+// frame. The variance clamp after it removes the filter's ringing.
+float3 SampleHistoryCatmullRom(float2 uv, float2 invSz)
 {
-    float4 displayOut : SV_Target0;
-    float4 historyOut : SV_Target1;
-};
+    float2 pos = uv / invSz;
+    float2 centre = floor(pos - 0.5) + 0.5;
+    float2 f = pos - centre;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 uv0 = (centre - 1.0) * invSz;
+    float2 uv3 = (centre + 2.0) * invSz;
+    float2 uv12 = (centre + w2 / w12) * invSz;
+    float4 sum = float4(bloomTex.SampleLevel(linearClamp, uv12, 0).rgb, 1.0) * (w12.x * w12.y);
+    sum += float4(bloomTex.SampleLevel(linearClamp, float2(uv12.x, uv0.y), 0).rgb, 1.0) * (w12.x * w0.y);
+    sum += float4(bloomTex.SampleLevel(linearClamp, float2(uv0.x, uv12.y), 0).rgb, 1.0) * (w0.x * w12.y);
+    sum += float4(bloomTex.SampleLevel(linearClamp, float2(uv3.x, uv12.y), 0).rgb, 1.0) * (w3.x * w12.y);
+    sum += float4(bloomTex.SampleLevel(linearClamp, float2(uv12.x, uv3.y), 0).rgb, 1.0) * (w12.x * w3.y);
+    return saturate(sum.rgb / sum.a);
+}
 
-// Camera-reprojected TAA resolve with 3x3 YCoCg variance clamp and subtle CAS sharpen
-// on displayOut only (historyOut stays unsharpened so sharpening never compounds).
-TaaOut PSTaaResolve(VSOut i)
+// Camera-reprojected TAA resolve with a 3x3 YCoCg variance clamp, into the FP16
+// history. PSTaaSharpen then draws that history to the display.
+float4 PSTaaResolve(VSOut i) : SV_Target
 {
-    TaaOut o;
     int2 px = int2(i.pos.xy);
     float2 invSz = taaProj1.yz;
     float4 curr4 = inputTex.SampleLevel(linearClamp, i.uv, 0);
@@ -489,7 +512,6 @@ TaaOut PSTaaResolve(VSOut i)
     // 3x3 neighborhood statistics in YCoCg + closest depth for foreground edge dilation.
     float3 m1 = 0.0;
     float3 m2 = 0.0;
-    float3 nbN = curr, nbS = curr, nbW = curr, nbE = curr;
     float bestD = volDepthTex.Load(int3(px, 0));
     int2 bestOff = int2(0, 0);
 
@@ -500,11 +522,6 @@ TaaOut PSTaaResolve(VSOut i)
         for (int dx = -1; dx <= 1; ++dx)
         {
             float3 s = inputTex.SampleLevel(linearClamp, i.uv + float2(dx, dy) * invSz, 0).rgb;
-            if (dx == 0 && dy == -1) nbN = s;
-            else if (dx == 0 && dy == 1) nbS = s;
-            else if (dx == -1 && dy == 0) nbW = s;
-            else if (dx == 1 && dy == 0) nbE = s;
-
             float3 ycc = RgbToYCoCg(s);
             m1 += ycc;
             m2 += ycc * ycc;
@@ -533,7 +550,11 @@ TaaOut PSTaaResolve(VSOut i)
         {
             float2 ndc = float2(dUv.x * 2.0 - 1.0, 1.0 - dUv.y * 2.0);
             float3 viewPos = float3(ndc.x * w / taaProj0.x, ndc.y * w / taaProj0.y, w / taaProj1.x);
-            float4 prevClip = mul(taaCurrToPrevClip, float4(viewPos, 1.0));
+            // The cockpit moves with the craft: reprojecting it as world geometry
+            // smears it while driving. Same 2.5 m cutoff as the SSR exclusion.
+            float4 prevClip = (taaSettings.w > 0.5 && w < 2.5)
+                ? mul(taaCockpitToPrevClip, float4(viewPos, 1.0))
+                : mul(taaCurrToPrevClip, float4(viewPos, 1.0));
             if (prevClip.w > 1.0e-4)
             {
                 float2 prevUvN = float2(0.5 + 0.5 * (prevClip.x / prevClip.w), 0.5 - 0.5 * (prevClip.y / prevClip.w));
@@ -541,7 +562,7 @@ TaaOut PSTaaResolve(VSOut i)
                 float2 prevUv = i.uv + (prevUvN - dUv);
                 if (all(prevUv >= 0.0) && all(prevUv <= 1.0))
                 {
-                    float3 hist = bloomTex.SampleLevel(linearClamp, prevUv, 0).rgb;
+                    float3 hist = SampleHistoryCatmullRom(prevUv, invSz);
                     float3 histYcc = clamp(RgbToYCoCg(hist), yccMin, yccMax);
                     float3 clampedHist = saturate(YCoCgToRgb(histYcc));
                     float motionPx = length((prevUv - i.uv) / max(invSz, 1.0e-5));
@@ -552,13 +573,28 @@ TaaOut PSTaaResolve(VSOut i)
         }
     }
 
-    // Subtle contrast-adaptive sharpen on the display target only.
-    float3 blurCross = (nbN + nbS + nbW + nbE) * 0.25;
-    float3 sharp = saturate(resolved + (resolved - blurCross) * taaSettings.x);
+    return float4(resolved, curr4.a);
+}
 
-    o.displayOut = float4(sharp, curr4.a);
-    o.historyOut = float4(resolved, curr4.a);
-    return o;
+// Contrast-adaptive sharpen of the resolved image, never of the jittered
+// current frame: mixing that in would put the jitter back on still edges.
+// The history is not sharpened, so the effect never compounds.
+float4 PSTaaSharpen(VSOut i) : SV_Target
+{
+    int2 px = int2(i.pos.xy);
+    int2 last = int2(1.0 / taaProj1.yz + 0.5) - 1;
+    float4 c = bloomTex.Load(int3(px, 0));
+    float3 n = bloomTex.Load(int3(px.x, max(px.y - 1, 0), 0)).rgb;
+    float3 s = bloomTex.Load(int3(px.x, min(px.y + 1, last.y), 0)).rgb;
+    float3 w = bloomTex.Load(int3(max(px.x - 1, 0), px.y, 0)).rgb;
+    float3 e = bloomTex.Load(int3(min(px.x + 1, last.x), px.y, 0)).rgb;
+    float3 mn = min(c.rgb, min(min(n, s), min(w, e)));
+    float3 mx = max(c.rgb, max(max(n, s), max(w, e)));
+    float3 amount = sqrt(saturate(min(mn, 1.0 - mx) / max(mx, 1.0e-4))) * taaSettings.x;
+    float3 sharp = c.rgb + (c.rgb - (n + s + w + e) * 0.25) * amount;
+    // FP16 to 8-bit: dither like the tonemap does.
+    float ign = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
+    return float4(saturate(sharp + (ign - 0.5) / 255.0), c.a);
 }
 )";
 
@@ -580,8 +616,9 @@ TaaOut PSTaaResolve(VSOut i)
             float proj0[4];
             float proj1[4];
             float settings[4];
+            float cockpitToPrevClip[16];
         };
-        static_assert(sizeof(TaaConstants) == 112, "TAA constant buffer layout");
+        static_assert(sizeof(TaaConstants) == 176, "TAA constant buffer layout");
 
         using FnRootSingleton = void*(__cdecl*)();
         using FnRootRenderSystem = void*(__thiscall*)(void*);
@@ -609,6 +646,8 @@ TaaOut PSTaaResolve(VSOut i)
             // and Frustum::getFocalLength. Missing exports leave TAA unjittered.
             void(__thiscall* setFrustumOffset)(void*, float, float) = nullptr;
             float(__thiscall* getFocalLength)(void*) = nullptr;
+            // Optional (TAA cockpit motion): Node::_getFullTransform.
+            const float*(__thiscall* getFullTransform)(void*) = nullptr;
         };
 
         struct BloomLevel
@@ -634,7 +673,7 @@ TaaOut PSTaaResolve(VSOut i)
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
             ComPtr<ID3D11PixelShader> psTonemapHdrMap; // optional: HdrOutput map in the tonemap draw
-            ComPtr<ID3D11PixelShader> psLightShafts, psHeatMask, psAdaptExposure, psTaaResolve;
+            ComPtr<ID3D11PixelShader> psLightShafts, psHeatMask, psAdaptExposure, psTaaResolve, psTaaSharpen;
             // Heat haze: the scene before the sprite group, and the mask.
             ComPtr<ID3D11Texture2D> preSprite, heatTex;
             ComPtr<ID3D11ShaderResourceView> preSpriteSrv, heatSrv;
@@ -657,6 +696,8 @@ TaaOut PSTaaResolve(VSOut i)
             bool taaValid = false;
             bool hasPrevViewProj = false;
             float prevViewProj[16]{};
+            void* prevCockpitNode = nullptr; // compared only, never dereferenced
+            float prevCockpitView[16]{};     // cockpit-to-view, last resolved frame
             ComPtr<ID3D11SamplerState> linearClamp;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11RasterizerState> rasterizer;
@@ -664,6 +705,7 @@ TaaOut PSTaaResolve(VSOut i)
             ComPtr<ID3D11BlendState> blendOpaque, blendAdditive;
             ComPtr<ID3D11Texture2D> flagTexture, flagVolFogTexture;
             ComPtr<ID3D11ShaderResourceView> flagSrv, flagVolFogSrv;
+            float flagMipBias = 0.0f; // what both flag textures hold in texel 1
 
             UINT width = 0, height = 0, sampleCount = 0, sampleQuality = 0;
             DXGI_FORMAT skyFormat = DXGI_FORMAT_UNKNOWN;
@@ -722,6 +764,7 @@ TaaOut PSTaaResolve(VSOut i)
                 constants.Reset();
                 linearClamp.Reset();
                 psTaaResolve.Reset();
+                psTaaSharpen.Reset();
                 taaConstants.Reset();
                 psAdaptExposure.Reset();
                 for (int i = 0; i < 2; ++i)
@@ -857,6 +900,8 @@ TaaOut PSTaaResolve(VSOut i)
                 GetProcAddress(ogre, "?addRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.setFrustumOffset = reinterpret_cast<void(__thiscall*)(void*, float, float)>(
                 GetProcAddress(ogre, "?setFrustumOffset@Frustum@Ogre@@UAEXMM@Z"));
+            g_Ogre.getFullTransform = reinterpret_cast<const float*(__thiscall*)(void*)>(
+                GetProcAddress(ogre, "?_getFullTransform@Node@Ogre@@UBEABVMatrix4@2@XZ"));
             g_Ogre.getFocalLength = reinterpret_cast<float(__thiscall*)(void*)>(
                 GetProcAddress(ogre, "?getFocalLength@Frustum@Ogre@@UBEMXZ"));
             g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
@@ -997,8 +1042,12 @@ TaaOut PSTaaResolve(VSOut i)
                  CreatePS("PSHeatMask", g_Runtime.psHeatMask) &&
                  CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure);
             // Optional: without it TemporalAA stays off and the rest of HDR runs.
-            if (ok && !CreatePS("PSTaaResolve", g_Runtime.psTaaResolve))
+            if (ok && (!CreatePS("PSTaaResolve", g_Runtime.psTaaResolve) ||
+                       !CreatePS("PSTaaSharpen", g_Runtime.psTaaSharpen)))
+            {
                 g_Runtime.psTaaResolve.Reset();
+                g_Runtime.psTaaSharpen.Reset();
+            }
             // Optional: without it HdrOutput falls back to its own map pass.
             if (ok && !CreatePS("PSTonemapCompositeHdrMap", g_Runtime.psTonemapHdrMap))
                 g_Runtime.psTonemapHdrMap.Reset();
@@ -1061,22 +1110,24 @@ TaaOut PSTaaResolve(VSOut i)
             if (ok)
             {
                 D3D11_TEXTURE2D_DESC flag{};
-                flag.Width = 1;
+                // Texel 0: the HDR flag. Texel 1: the material mip bias.
+                flag.Width = 2;
                 flag.Height = 1;
                 flag.MipLevels = 1;
                 flag.ArraySize = 1;
                 flag.Format = DXGI_FORMAT_R32_FLOAT;
                 flag.SampleDesc.Count = 1;
-                flag.Usage = D3D11_USAGE_IMMUTABLE;
+                flag.Usage = D3D11_USAGE_DEFAULT;
                 flag.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                const float magic = kHdrLinearMagic;
-                D3D11_SUBRESOURCE_DATA init{ &magic, sizeof(magic), 0 };
-                const float volMagic = kHdrVolFogMagic;
-                D3D11_SUBRESOURCE_DATA initVol{ &volMagic, sizeof(volMagic), 0 };
+                const float magic[2] = { kHdrLinearMagic, 0.0f };
+                D3D11_SUBRESOURCE_DATA init{ magic, sizeof(magic), 0 };
+                const float volMagic[2] = { kHdrVolFogMagic, 0.0f };
+                D3D11_SUBRESOURCE_DATA initVol{ volMagic, sizeof(volMagic), 0 };
                 ok = SUCCEEDED(device->CreateTexture2D(&flag, &init, &g_Runtime.flagTexture)) &&
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagTexture.Get(), nullptr, &g_Runtime.flagSrv)) &&
                      SUCCEEDED(device->CreateTexture2D(&flag, &initVol, &g_Runtime.flagVolFogTexture)) &&
                      SUCCEEDED(device->CreateShaderResourceView(g_Runtime.flagVolFogTexture.Get(), nullptr, &g_Runtime.flagVolFogSrv));
+                g_Runtime.flagMipBias = 0.0f;
                 D3D11_TEXTURE2D_DESC expDesc{};
                 expDesc.Width = 1; expDesc.Height = 1; expDesc.MipLevels = 1; expDesc.ArraySize = 1;
                 expDesc.Format = DXGI_FORMAT_R32_FLOAT; expDesc.SampleDesc.Count = 1;
@@ -1232,6 +1283,51 @@ TaaOut PSTaaResolve(VSOut i)
             out[12] = 0.0f; out[13] = 0.0f; out[14] = 0.0f; out[15] = 1.0f;
         }
 
+        // Cockpit-to-view transform of the local player's 3D cockpit, in cockpit
+        // view only. Combined in double: world coordinates are large next to a
+        // cockpit half a metre away. False leaves the cockpit on world motion.
+        bool ReadCockpitToView(uint32_t viewModeAddress, const float view[16], void*& outNode, float out[16])
+        {
+            constexpr int kCockpitViewMode = 1;
+            constexpr uintptr_t kGameObjectRenderOwner = 0xF0;
+            constexpr uintptr_t kRenderOwnerCockpitNode = 0xC8; // UpdateCockpitNode, GOG 0x00681610
+            const uintptr_t slot = EngineGlobals::UserObjectSlot();
+            outNode = nullptr;
+            if (!slot || !viewModeAddress || !g_Ogre.getFullTransform) return false;
+            float world[16]{};
+            __try
+            {
+                if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(viewModeAddress)) != kCockpitViewMode) return false;
+                const uintptr_t user = *reinterpret_cast<const uintptr_t*>(slot);
+                if (!user) return false;
+                const uintptr_t owner = *reinterpret_cast<const uintptr_t*>(user + kGameObjectRenderOwner);
+                if (!owner) return false;
+                void* node = *reinterpret_cast<void* const*>(owner + kRenderOwnerCockpitNode);
+                if (!node || !OgreRuntime::ContainsAddress(*reinterpret_cast<void* const*>(node))) return false;
+                const float* m = g_Ogre.getFullTransform(node);
+                if (!m) return false;
+                std::memcpy(world, m, sizeof(world));
+                outNode = node;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { outNode = nullptr; return false; }
+            for (int row = 0; row < 4; ++row)
+                for (int col = 0; col < 4; ++col)
+                {
+                    double sum = 0.0;
+                    for (int k = 0; k < 4; ++k)
+                        sum += static_cast<double>(view[row * 4 + k]) * world[k * 4 + col];
+                    out[row * 4 + col] = static_cast<float>(sum);
+                    if (!std::isfinite(out[row * 4 + col])) return false;
+                }
+            // InvertRigidView needs a pure rotation + translation.
+            for (int col = 0; col < 3; ++col)
+            {
+                const float len = out[col] * out[col] + out[4 + col] * out[4 + col] + out[8 + col] * out[8 + col];
+                if (std::fabs(len - 1.0f) > 0.01f) return false;
+            }
+            return true;
+        }
+
         bool EnsureTaaSized(UINT width, UINT height, DXGI_FORMAT fmt)
         {
             if (fmt == DXGI_FORMAT_B8G8R8X8_UNORM)
@@ -1258,6 +1354,9 @@ TaaOut PSTaaResolve(VSOut i)
             HRESULT hr = device->CreateTexture2D(&td, nullptr, &g_Runtime.taaCurr);
             if (SUCCEEDED(hr)) hr = device->CreateRenderTargetView(g_Runtime.taaCurr.Get(), nullptr, &g_Runtime.taaCurrRtv);
             if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(g_Runtime.taaCurr.Get(), nullptr, &g_Runtime.taaCurrSrv);
+            // FP16: at a 10% blend an 8-bit history cannot move by its last few
+            // levels, which leaves faint ghosts and bands.
+            td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             for (int i = 0; i < 2 && SUCCEEDED(hr); ++i)
             {
                 hr = device->CreateTexture2D(&td, nullptr, &g_Runtime.taaHist[i]);
@@ -1612,6 +1711,17 @@ TaaOut PSTaaResolve(VSOut i)
             ID3D11ShaderResourceView* flagSrv = Dx11VolumetricFogShouldOwnWorldFog()
                 ? g_Runtime.flagVolFogSrv.Get()
                 : g_Runtime.flagSrv.Get();
+            // Only while this frame is jittered: without the averaging, a sharper
+            // mip would just shimmer.
+            const float mipBias = g_TaaJitterCamera ? kTaaMipBias : 0.0f;
+            if (mipBias != g_Runtime.flagMipBias)
+            {
+                const float flag[2] = { kHdrLinearMagic, mipBias };
+                const float volFlag[2] = { kHdrVolFogMagic, mipBias };
+                ctx->UpdateSubresource(g_Runtime.flagTexture.Get(), 0, nullptr, flag, sizeof(flag), 0);
+                ctx->UpdateSubresource(g_Runtime.flagVolFogTexture.Get(), 0, nullptr, volFlag, sizeof(volFlag), 0);
+                g_Runtime.flagMipBias = mipBias;
+            }
             ctx->PSSetShaderResources(kHdrFlagSrvSlot, 1, &flagSrv);
             g_InHdrPass = true;
             g_InHdrPassAtomic.store(true, std::memory_order_release);
@@ -1793,7 +1903,7 @@ TaaOut PSTaaResolve(VSOut i)
                     hdrMapWritten = true;
                 }
 
-                // 5. Optional camera-reprojected TAA resolve + subtle CAS sharpen (2-RTV MRT).
+                // 5. Optional camera-reprojected TAA resolve into FP16 history, then a CAS sharpen to the display.
                 if (taaActive)
                 {
                     float currVP[16]{}, invView[16]{}, currToPrev[16]{};
@@ -1814,10 +1924,33 @@ TaaOut PSTaaResolve(VSOut i)
                     tcb.proj1[1] = 1.0f / static_cast<float>((std::max)(g_Runtime.width, 1u));
                     tcb.proj1[2] = 1.0f / static_cast<float>((std::max)(g_Runtime.height, 1u));
                     tcb.proj1[3] = (g_Runtime.taaValid && g_Runtime.hasPrevViewProj) ? 0.0f : 1.0f;
-                    tcb.settings[0] = 0.22f; // subtle CAS sharpen on displayOut only
+                    tcb.settings[0] = 0.22f; // CAS sharpen strength
                     tcb.settings[1] = 0.10f; // base temporal blend alpha (8-phase jitter)
                     tcb.settings[2] = 1.0f;  // clear depth
-                    tcb.settings[3] = 0.0f;
+                    void* cockpitNode = nullptr;
+                    float cockpitView[16]{};
+                    static const uint32_t s_viewMode = HookEngine::EngineAddress("CurrentViewMode");
+                    if (ReadCockpitToView(s_viewMode, taaCam.view, cockpitNode, cockpitView))
+                    {
+                        if (g_Runtime.taaValid && g_Runtime.prevCockpitNode == cockpitNode)
+                        {
+                            float invCockpit[16]{};
+                            InvertRigidView(cockpitView, invCockpit);
+                            MultiplyMat4(g_Runtime.prevCockpitView, invCockpit, tcb.cockpitToPrevClip);
+                            MultiplyMat4(taaCam.projection, tcb.cockpitToPrevClip, tcb.cockpitToPrevClip);
+                            tcb.settings[3] = 1.0f;
+                            static bool s_loggedCockpit = false;
+                            if (!s_loggedCockpit)
+                            {
+                                s_loggedCockpit = true;
+                                LogShimA(LogLevel::Info, kComponent, "[HDR] TemporalAA follows the cockpit node");
+                            }
+                        }
+                        std::memcpy(g_Runtime.prevCockpitView, cockpitView, sizeof(cockpitView));
+                        g_Runtime.prevCockpitNode = cockpitNode;
+                    }
+                    else
+                        g_Runtime.prevCockpitNode = nullptr;
                     ctx->UpdateSubresource(g_Runtime.taaConstants.Get(), 0, nullptr, &tcb, 0, 0);
 
                     const uint32_t prevTaa = g_Runtime.taaHistIdx;
@@ -1825,8 +1958,8 @@ TaaOut PSTaaResolve(VSOut i)
 
                     ID3D11ShaderResourceView* nullSrvs[6] = {};
                     ctx->PSSetShaderResources(0, 6, nullSrvs);
-                    ID3D11RenderTargetView* mrt[2] = { g_OrigRtv.Get(), g_Runtime.taaHistRtv[currTaa].Get() };
-                    ctx->OMSetRenderTargets(2, mrt, nullptr);
+                    ID3D11RenderTargetView* histRtv = g_Runtime.taaHistRtv[currTaa].Get();
+                    ctx->OMSetRenderTargets(1, &histRtv, nullptr);
 
                     D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(g_Runtime.width), static_cast<float>(g_Runtime.height), 0.0f, 1.0f };
                     ctx->RSSetViewports(1, &vp);
@@ -1857,9 +1990,17 @@ TaaOut PSTaaResolve(VSOut i)
                     ctx->PSSetShaderResources(0, 6, srvs);
                     ctx->Draw(3, 0);
 
+                    // Sharpen the new history onto the display target.
                     ctx->PSSetShaderResources(0, 6, nullSrvs);
-                    ID3D11RenderTargetView* nullMrt[2] = { nullptr, nullptr };
-                    ctx->OMSetRenderTargets(2, nullMrt, nullptr);
+                    ID3D11RenderTargetView* displayRtv = g_OrigRtv.Get();
+                    ctx->OMSetRenderTargets(1, &displayRtv, nullptr);
+                    ID3D11ShaderResourceView* resolvedSrv = g_Runtime.taaHistSrv[currTaa].Get();
+                    ctx->PSSetShaderResources(1, 1, &resolvedSrv);
+                    ctx->PSSetShader(g_Runtime.psTaaSharpen.Get(), nullptr, 0);
+                    ctx->Draw(3, 0);
+
+                    ctx->PSSetShaderResources(0, 6, nullSrvs);
+                    ctx->OMSetRenderTargets(0, nullptr, nullptr);
 
                     std::memcpy(g_Runtime.prevViewProj, currVP, sizeof(currVP));
                     g_Runtime.hasPrevViewProj = true;
@@ -1889,7 +2030,7 @@ TaaOut PSTaaResolve(VSOut i)
                     {
                         g_LoggedTaa = true;
                         LogShimA(LogLevel::Info, kComponent,
-                            "[HDR] TemporalAA active %ux%u (camera-reprojected + YCoCg clamp + 0.22 CAS sharpen)",
+                            "[HDR] TemporalAA active %ux%u (camera-reprojected, FP16 Catmull-Rom history, YCoCg clamp, CAS sharpen 0.22, mip bias -0.5)",
                             g_Runtime.width, g_Runtime.height);
                     }
                 }
