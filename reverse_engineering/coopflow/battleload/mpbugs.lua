@@ -148,6 +148,84 @@ local function serviceLaunches()
     end
 end
 
+-- TurretAim case (coopflow\scenarios\mpbugs-turret-aim.ps1): this peer's
+-- deployed turret, and the raised, circling target this peer owns for the
+-- other peer's turret. Damage is counted where the target is owned.
+local aimTurret, aimTarget
+local function serviceTurretAim()
+    local a = aimTarget
+    if not a or not IsAlive(a.handle) then return end
+    local t = GetTime()
+    if a.moving then a.angle = a.angle + a.rate * math.min(t - a.last, 0.1) end
+    a.last = t
+    local x, z = a.x + a.distance * math.cos(a.angle), a.z + a.distance * math.sin(a.angle)
+    local ground = GetTerrainHeightAndNormal(SetVector(x, 0, z))
+    SetPosition(a.handle, SetVector(x, ground + a.height, z))
+    SetVelocity(a.handle, SetVector(0, 0, 0))
+    local health = GetCurHealth(a.handle)
+    if health < a.full then
+        a.damage, a.hits = a.damage + (a.full - health), a.hits + 1
+        AddHealth(a.handle, a.full - health)
+    end
+end
+
+function BugPlaceAimTurret(x, z, weapon)
+    local h = exu.BuildSyncObject("avturr", GetTeamNum(GetPlayerHandle()), SetVector(x, 0, z))
+    assert(h and IsAlive(h), "turret failed to spawn")
+    for slot = 0, 3 do GiveWeapon(h, weapon, slot) end
+    SetIndependence(h, 1)
+    Deploy(h)
+    aimTurret = h
+    return tostring(h)
+end
+
+function BugPlaceAimTarget(x, z, distance, height, rate)
+    local h = exu.BuildSyncObject("avtank", WITNESS_TEAM, SetVector(x + distance, 0, z))
+    assert(h and IsAlive(h), "target failed to spawn")
+    SetIndependence(h, 0)
+    aimTarget = {handle = h, x = x, z = z, distance = distance, height = height, rate = rate, angle = 0,
+                 last = GetTime(), full = GetCurHealth(h), damage = 0, hits = 0, moving = false}
+    return tostring(h)
+end
+
+function BugMoveAimTarget(on)
+    aimTarget.moving, aimTarget.damage, aimTarget.hits = on, 0, 0
+    return true
+end
+
+-- The nearest WITNESS_TEAM craft to this peer's turret is the one the other peer built for it.
+function BugAimAtTarget()
+    local best, near
+    for h in AllObjects() do
+        if GetTeamNum(h) == WITNESS_TEAM and IsCraft(h) and IsAlive(h) then
+            local d = GetDistance(h, aimTurret)
+            if not near or d < near then best, near = h, d end
+        end
+    end
+    assert(best, "no target near the turret")
+    Attack(aimTurret, best)
+    return {distance = round(near), deployed = IsDeployed(aimTurret)}
+end
+
+function BugAimState()
+    local s = {time = GetTime()}
+    if aimTurret then
+        AddAmmo(aimTurret, 100000)
+        s.turret = {alive = IsAlive(aimTurret), deployed = IsDeployed(aimTurret), ammo = GetCurAmmo(aimTurret)}
+    end
+    if aimTarget then
+        s.target = {alive = IsAlive(aimTarget.handle), damage = round(aimTarget.damage), hits = aimTarget.hits}
+    end
+    return s
+end
+
+-- Puts this peer's player in front of (x, z), facing it, for the screenshots.
+function BugWatchPoint(x, z, distance)
+    local ground = GetTerrainHeightAndNormal(SetVector(x, 0, z - distance))
+    SetTransform(GetPlayerHandle(), BuildDirectionalMatrix(SetVector(x, ground + 3, z - distance), SetVector(0, 0, 1)))
+    return true
+end
+
 function Start()
     M = {coopMissionStarted = false, updates = 0, simulationTime = 0, ended = nil, spawned = 0,
          launch = {}, fire = {}}
@@ -175,6 +253,7 @@ function Update()
     end
     trackExplosives()
     serviceLaunches()
+    serviceTurretAim()
 end
 
 -- A later LockAllies call, which works on stock Redux too.
