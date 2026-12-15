@@ -36,13 +36,17 @@ static const char* const kShimCategoryVideo[] = {
 static const char* const kShimCategoryEffects[] = {
     "Faction-Specific VFX",
     "Muzzle Flashes", "Muzzle Recoil", "Laser Sight", "Paint", "Live Terrain Paint", "Fog Wakes", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading",
-    "Satellite Terrain", "Global CR Assets", "Hull Scorch", kShimRowDebrisGibs, kShimRowScreenFx };
+    "Satellite Terrain", "Global CR Assets", "Hull Scorch", "Soft Sun Flare Occlusion", kShimRowDebrisGibs, kShimRowScreenFx };
 static const char* const kShimCategoryDebrisGibs[] = {
     "Destruction Chunks", "Shell Casings", "Person Gibs", "Person Gore", "Mesh-Accurate Impacts" };
 static const char* const kShimCategoryScreenFx[] = {
     "DX11 SSAO", "SSAO Strength", "SSAO Sunlight",
     "DX11 Cinematic Look", "Look Strength", "Look Sharpen",
-    "DX11 HDR & Bloom", "HDR Bloom" };
+    "DX11 HDR & Bloom", "HDR Bloom",
+    "Volumetric Fog", "HDR Auto-Exposure",
+    "Screen-Space Reflections", "Temporal Anti-Aliasing",
+    "HDR Sun Glow", "Sun Light Shafts", "Heat Haze",
+    "Soft Particles" };
 static const char* const kShimCategoryLighting[] = {
     "Brightness",
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",

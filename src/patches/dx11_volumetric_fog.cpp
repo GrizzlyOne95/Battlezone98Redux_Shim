@@ -22,6 +22,7 @@
 //     fused into PSTonemapComposite before ACES tonemapping.
 #include "dx11_volumetric_fog.h"
 #include "dx11_volumetric_fog_policy.h"
+#include "dx11_shared_depth.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
@@ -583,7 +584,6 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         {
             ComPtr<ID3D11Device> device;
             ComPtr<ID3D11DeviceContext> context;
-            ComPtr<ID3D11ComputeShader> csResolveDepth;
             ComPtr<ID3D11ComputeShader> csInject;
             ComPtr<ID3D11ComputeShader> csTemporal;
             ComPtr<ID3D11ComputeShader> csAccumulate;
@@ -603,14 +603,6 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             ComPtr<ID3D11ShaderResourceView> integratedSrv;
             ComPtr<ID3D11UnorderedAccessView> integratedUav;
 
-            // Depth copy / MSAA resolve resources (sized to main DSV).
-            D3D11_TEXTURE2D_DESC depthDesc{};
-            ComPtr<ID3D11Texture2D> depthCopy;
-            ComPtr<ID3D11ShaderResourceView> depthCopySrv;
-            ComPtr<ID3D11Texture2D> depthResolved;
-            ComPtr<ID3D11ShaderResourceView> depthResolvedSrv;
-            ComPtr<ID3D11UnorderedAccessView> depthResolvedUav;
-
             TimingSlot timing[kTimingRing];
             unsigned timingCursor = 0;
             double timingSumMs = 0.0;
@@ -625,20 +617,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             float prevCamFwd[3]{};
             bool failed = false;
 
-            void ReleaseDepth()
-            {
-                depthDesc = {};
-                depthResolvedUav.Reset();
-                depthResolvedSrv.Reset();
-                depthResolved.Reset();
-                depthCopySrv.Reset();
-                depthCopy.Reset();
-                hasPrevCamera = false;
-            }
-
             void Reset()
             {
-                ReleaseDepth();
                 for (auto& t : timing)
                 {
                     t.disjoint.Reset();
@@ -657,7 +637,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 injectUav.Reset(); injectSrv.Reset(); injectTex.Reset();
                 linearClampSam.Reset(); shadowCmpSam.Reset();
                 constants.Reset();
-                csAccumulate.Reset(); csTemporal.Reset(); csInject.Reset(); csResolveDepth.Reset();
+                csAccumulate.Reset(); csTemporal.Reset(); csInject.Reset();
                 context.Reset(); device.Reset();
                 hasPrevCamera = false;
                 failed = false;
@@ -884,7 +864,6 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             linSam.MaxLOD = D3D11_FLOAT32_MAX;
 
             const bool ok =
-                CompileCompute(device.Get(), "CSResolveDepthMsaa", g_Runtime.csResolveDepth) &&
                 CompileCompute(device.Get(), "CSInjectLights", g_Runtime.csInject) &&
                 CompileCompute(device.Get(), "CSTemporalBlend3D", g_Runtime.csTemporal) &&
                 CompileCompute(device.Get(), "CSAccumulate3D", g_Runtime.csAccumulate) &&
@@ -912,119 +891,6 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 device->CreateQuery(&qTs, &t.start);
                 device->CreateQuery(&qTs, &t.end);
             }
-            return true;
-        }
-
-        DXGI_FORMAT DepthSrvFormat(DXGI_FORMAT texFmt)
-        {
-            switch (texFmt)
-            {
-            case DXGI_FORMAT_R24G8_TYPELESS:
-            case DXGI_FORMAT_D24_UNORM_S8_UINT:
-                return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-            case DXGI_FORMAT_R32_TYPELESS:
-            case DXGI_FORMAT_D32_FLOAT:
-                return DXGI_FORMAT_R32_FLOAT;
-            case DXGI_FORMAT_R32G8X24_TYPELESS:
-            case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
-                return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-            case DXGI_FORMAT_R16_TYPELESS:
-            case DXGI_FORMAT_D16_UNORM:
-                return DXGI_FORMAT_R16_UNORM;
-            default:
-                return DXGI_FORMAT_UNKNOWN;
-            }
-        }
-
-        DXGI_FORMAT DepthTypelessFormat(DXGI_FORMAT texFmt)
-        {
-            switch (texFmt)
-            {
-            case DXGI_FORMAT_R24G8_TYPELESS:
-            case DXGI_FORMAT_D24_UNORM_S8_UINT:
-                return DXGI_FORMAT_R24G8_TYPELESS;
-            case DXGI_FORMAT_R32_TYPELESS:
-            case DXGI_FORMAT_D32_FLOAT:
-                return DXGI_FORMAT_R32_TYPELESS;
-            case DXGI_FORMAT_R32G8X24_TYPELESS:
-            case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
-                return DXGI_FORMAT_R32G8X24_TYPELESS;
-            case DXGI_FORMAT_R16_TYPELESS:
-            case DXGI_FORMAT_D16_UNORM:
-                return DXGI_FORMAT_R16_TYPELESS;
-            default:
-                return DXGI_FORMAT_UNKNOWN;
-            }
-        }
-
-        bool EnsureDepthCopy(ID3D11Device* device, const D3D11_TEXTURE2D_DESC& srcDesc)
-        {
-            if (g_Runtime.depthCopy &&
-                g_Runtime.depthDesc.Width == srcDesc.Width &&
-                g_Runtime.depthDesc.Height == srcDesc.Height &&
-                g_Runtime.depthDesc.Format == srcDesc.Format &&
-                g_Runtime.depthDesc.SampleDesc.Count == srcDesc.SampleDesc.Count &&
-                g_Runtime.depthDesc.SampleDesc.Quality == srcDesc.SampleDesc.Quality)
-            {
-                return true;
-            }
-            g_Runtime.ReleaseDepth();
-
-            const DXGI_FORMAT typeless = DepthTypelessFormat(srcDesc.Format);
-            const DXGI_FORMAT srvFmt = DepthSrvFormat(srcDesc.Format);
-            if (typeless == DXGI_FORMAT_UNKNOWN || srvFmt == DXGI_FORMAT_UNKNOWN)
-                return false;
-
-            D3D11_TEXTURE2D_DESC cd{};
-            cd.Width = srcDesc.Width;
-            cd.Height = srcDesc.Height;
-            cd.MipLevels = 1;
-            cd.ArraySize = 1;
-            cd.Format = typeless;
-            cd.SampleDesc = srcDesc.SampleDesc;
-            cd.Usage = D3D11_USAGE_DEFAULT;
-            cd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-            D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = srvFmt;
-            if (srcDesc.SampleDesc.Count > 1)
-            {
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
-            }
-            else
-            {
-                sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-                sd.Texture2D.MipLevels = 1;
-            }
-
-            if (FAILED(device->CreateTexture2D(&cd, nullptr, &g_Runtime.depthCopy)) ||
-                FAILED(device->CreateShaderResourceView(g_Runtime.depthCopy.Get(), &sd, &g_Runtime.depthCopySrv)))
-            {
-                g_Runtime.ReleaseDepth();
-                return false;
-            }
-
-            if (srcDesc.SampleDesc.Count > 1)
-            {
-                D3D11_TEXTURE2D_DESC rd{};
-                rd.Width = srcDesc.Width;
-                rd.Height = srcDesc.Height;
-                rd.MipLevels = 1;
-                rd.ArraySize = 1;
-                rd.Format = DXGI_FORMAT_R32_FLOAT;
-                rd.SampleDesc.Count = 1;
-                rd.Usage = D3D11_USAGE_DEFAULT;
-                rd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-                if (FAILED(device->CreateTexture2D(&rd, nullptr, &g_Runtime.depthResolved)) ||
-                    FAILED(device->CreateShaderResourceView(g_Runtime.depthResolved.Get(), nullptr, &g_Runtime.depthResolvedSrv)) ||
-                    FAILED(device->CreateUnorderedAccessView(g_Runtime.depthResolved.Get(), nullptr, &g_Runtime.depthResolvedUav)))
-                {
-                    g_Runtime.ReleaseDepth();
-                    return false;
-                }
-            }
-
-            g_Runtime.depthDesc = srcDesc;
             return true;
         }
 
@@ -1348,6 +1214,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                                  ID3D11DepthStencilView* mainDsv,
                                  uint32_t fullWidth,
                                  uint32_t fullHeight,
+                                 uint64_t frameToken,
                                  VolumetricFogCompositeBinding& outBinding)
     {
         outBinding = {};
@@ -1392,20 +1259,10 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         if (!EnsureDevice(ctx))
             return false;
 
-        ComPtr<ID3D11Resource> dsvRes;
-        mainDsv->GetResource(&dsvRes);
-        ComPtr<ID3D11Texture2D> dsvTex;
-        if (!dsvRes || FAILED(dsvRes.As(&dsvTex)))
+        SharedDepthView sharedDepth{};
+        if (!AcquireSharedSceneDepth(ctx, mainDsv, frameToken, sharedDepth) ||
+            sharedDepth.width != fullWidth || sharedDepth.height != fullHeight)
             return false;
-        D3D11_TEXTURE2D_DESC dsvDesc{};
-        dsvTex->GetDesc(&dsvDesc);
-        if (dsvDesc.Width != fullWidth || dsvDesc.Height != fullHeight)
-            return false;
-        if (!EnsureDepthCopy(g_Runtime.device.Get(), dsvDesc))
-            return false;
-
-        // Copy main DSV texture to owned typeless copy (safe while DSV is unbound during HDR resolve).
-        ctx->CopyResource(g_Runtime.depthCopy.Get(), dsvTex.Get());
 
         ID3D11ShaderResourceView* shadowSrvs[VF::kMaxShadowCascades] = {};
         const uint32_t srvCount = QueryShadowSrvsGuarded(sm, shadowSrvs);
@@ -1509,20 +1366,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             ID3D11ShaderResourceView* nullSrvs[6] = {};
             ID3D11UnorderedAccessView* nullUavs[2] = {};
 
-            // Pass 0: resolve MSAA depth sample 0 if needed.
-            if (dsvDesc.SampleDesc.Count > 1)
-            {
-                ID3D11ShaderResourceView* depthSrv = g_Runtime.depthCopySrv.Get();
-                ID3D11UnorderedAccessView* depthUav = g_Runtime.depthResolvedUav.Get();
-                ctx->CSSetShader(g_Runtime.csResolveDepth.Get(), nullptr, 0);
-                ctx->CSSetShaderResources(5, 1, &depthSrv);
-                ctx->CSSetUnorderedAccessViews(1, 1, &depthUav, nullptr);
-                ctx->Dispatch((fullWidth + 7u) / 8u, (fullHeight + 7u) / 8u, 1);
-                ctx->CSSetShaderResources(0, 6, nullSrvs);
-                ctx->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
-            }
-
-            // Pass 1: CSInjectLights -> injectTex.
+            // Pass 1: CSInjectLights -> injectTex (depth already resolved by shared depth service).
             {
                 ID3D11ShaderResourceView* srvs[3] = { shadowSrvs[0], shadowSrvs[1], shadowSrvs[2] };
                 ID3D11UnorderedAccessView* uav = g_Runtime.injectUav.Get();
@@ -1579,7 +1423,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         ++g_Runtime.frameIndex;
 
         outBinding.froxelSrv = g_Runtime.integratedSrv.Get();
-        outBinding.depthSrv = (dsvDesc.SampleDesc.Count > 1) ? g_Runtime.depthResolvedSrv.Get() : g_Runtime.depthCopySrv.Get();
+        outBinding.depthSrv = sharedDepth.singleSampleSrv;
         outBinding.projParams[0] = camera.projection[10]; // P22
         outBinding.projParams[1] = camera.projection[11]; // P23
         outBinding.projParams[2] = camera.projection[14]; // P32
