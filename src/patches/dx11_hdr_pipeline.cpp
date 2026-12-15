@@ -534,7 +534,9 @@ TaaOut PSTaaResolve(VSOut i)
             float4 prevClip = mul(taaCurrToPrevClip, float4(viewPos, 1.0));
             if (prevClip.w > 1.0e-4)
             {
-                float2 prevUv = float2(0.5 + 0.5 * (prevClip.x / prevClip.w), 0.5 - 0.5 * (prevClip.y / prevClip.w));
+                float2 prevUvN = float2(0.5 + 0.5 * (prevClip.x / prevClip.w), 0.5 - 0.5 * (prevClip.y / prevClip.w));
+                // Closest-depth dilation: use the neighbour's motion, applied at this pixel.
+                float2 prevUv = i.uv + (prevUvN - dUv);
                 if (all(prevUv >= 0.0) && all(prevUv <= 1.0))
                 {
                     float3 hist = bloomTex.SampleLevel(linearClamp, prevUv, 0).rgb;
@@ -933,8 +935,10 @@ TaaOut PSTaaResolve(VSOut i)
                  CreatePS("PSTonemapComposite", g_Runtime.psTonemap) &&
                  CreatePS("PSLightShafts", g_Runtime.psLightShafts) &&
                  CreatePS("PSHeatMask", g_Runtime.psHeatMask) &&
-                 CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure) &&
-                 CreatePS("PSTaaResolve", g_Runtime.psTaaResolve);
+                 CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure);
+            // Optional: without it TemporalAA stays off and the rest of HDR runs.
+            if (ok && !CreatePS("PSTaaResolve", g_Runtime.psTaaResolve))
+                g_Runtime.psTaaResolve.Reset();
             // Optional: without it HdrOutput falls back to its own map pass.
             if (ok && !CreatePS("PSTonemapCompositeHdrMap", g_Runtime.psTonemapHdrMap))
                 g_Runtime.psTonemapHdrMap.Reset();
@@ -1585,7 +1589,7 @@ TaaOut PSTaaResolve(VSOut i)
 
             SharedDepthView taaDepth{};
             FrameBridge::CameraSnapshot taaCam{};
-            const bool taaActive = g_TaaEnabled && g_Runtime.psTaaResolve && g_Runtime.taaConstants &&
+            const bool taaActive = g_TaaEnabled && g_Runtime.sampleCount == 1 && g_Runtime.psTaaResolve && g_Runtime.taaConstants &&
                                    EnsureTaaSized(g_Runtime.width, g_Runtime.height, g_Runtime.skyFormat) &&
                                    AcquireSharedSceneDepth(ctx, g_OrigDsv.Get(), frameToken, taaDepth) &&
                                    taaDepth.singleSampleSrv &&

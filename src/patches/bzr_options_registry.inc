@@ -553,7 +553,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Temporal Anti-Aliasing", "DX11Enhanced", "TemporalAA", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
-      "Camera-reprojected temporal anti-aliasing with subtle sharpening to calm distant specular and edge shimmer. "
+      "Camera-reprojected temporal smoothing with subtle sharpening to calm distant specular and edge shimmer. Off with MSAA. "
       "Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live." },
     { "HDR Sun Glow", "DX11Enhanced", "HdrSun", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,

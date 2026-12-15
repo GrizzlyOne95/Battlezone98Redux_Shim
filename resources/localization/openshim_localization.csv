@@ -175,7 +175,7 @@ openshim_opt:HdrAutoExposure:desc~Smooth eye adaptation from scene brightness so
 openshim_opt:ScreenSpaceReflections:label~Screen-Space Reflections~~~~~~
 openshim_opt:ScreenSpaceReflections:desc~Half-resolution glossy reflections on smooth Europa ice, flat plains, and metallic hulls. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:TemporalAA:label~Temporal Anti-Aliasing~~~~~~
-openshim_opt:TemporalAA:desc~Camera-reprojected temporal anti-aliasing with subtle sharpening to calm distant specular and edge shimmer. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:TemporalAA:desc~Camera-reprojected temporal smoothing with subtle sharpening to calm distant specular and edge shimmer. Off with MSAA. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:HdrSun:label~HDR Sun Glow~~~~~~
 openshim_opt:HdrSun:desc~Lets the sun disc bloom into a bright white core instead of a flat sprite. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:HdrLightShafts:label~Sun Light Shafts~~~~~~
