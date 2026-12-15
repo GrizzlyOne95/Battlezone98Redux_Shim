@@ -4441,8 +4441,9 @@ namespace BZROpenShim
         constexpr uint32_t kStockPlayScreenId = 0x04;
         constexpr uint32_t kStockGraphicsScreenId = 0x05;
         constexpr uint32_t kStockAudioScreenId = 0x06;
-        // The stock value buttons' art (optnoff / optnon / optnclick).
-        constexpr Shell::ButtonSkin kStockValueSkin = { "optnoff.png", "optnon.png", "optnclick.png" };
+        // The stock value buttons' art. Stock's own highlight (optnon) is solid and
+        // would hide the value written on these buttons, so pointing changes nothing.
+        constexpr Shell::ButtonSkin kStockValueSkin = { "optnoff.png", "optnoff.png", "optnclick.png" };
         static const char* const kStockAudioRows[] = { "Master Volume", "Subtitles", "Mono Audio" };
 
         struct StockAudioUi
