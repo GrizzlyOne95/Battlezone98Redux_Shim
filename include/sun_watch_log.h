@@ -79,5 +79,60 @@ namespace SunWatchLog
             nullSinceMs = 0;
         }
     };
+
+    // Tracks whether the live sun is in the scene manager's per-frame light
+    // list (the candidates every renderable's light list is built from).
+    // A sun missing from it is unlit world even though the global is live,
+    // so this is the direct test of "rebuilt but not in the light lists"
+    // (#1391). One frame of absence around a mid-frame rebuild is expected,
+    // so a loss is reported only after kMissingConfirmMs of continuous
+    // absence, and its end once the sun is back.
+    inline constexpr uint32_t kMissingConfirmMs = 1000;
+
+    enum class PresenceTransition
+    {
+        None,
+        ConfirmedMissing,
+        RestoredPresent,
+    };
+
+    struct PresenceTracker
+    {
+        bool missing = false;    // absent on the last probe
+        bool reported = false;   // ConfirmedMissing already returned for this stretch
+        uint32_t missingSinceMs = 0;
+
+        PresenceTransition Observe(bool present, uint32_t nowMs, uint32_t& missingForMs) noexcept
+        {
+            missingForMs = 0;
+            if (present)
+            {
+                if (!missing)
+                    return PresenceTransition::None;
+                const bool wasReported = reported;
+                missingForMs = static_cast<uint32_t>(nowMs - missingSinceMs);
+                Reset();
+                return wasReported ? PresenceTransition::RestoredPresent : PresenceTransition::None;
+            }
+            if (!missing)
+            {
+                missing = true;
+                missingSinceMs = nowMs;
+                return PresenceTransition::None;
+            }
+            missingForMs = static_cast<uint32_t>(nowMs - missingSinceMs);
+            if (reported || missingForMs < kMissingConfirmMs)
+                return PresenceTransition::None;
+            reported = true;
+            return PresenceTransition::ConfirmedMissing;
+        }
+
+        void Reset() noexcept
+        {
+            missing = false;
+            reported = false;
+            missingSinceMs = 0;
+        }
+    };
 }
 }
