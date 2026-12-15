@@ -112,7 +112,9 @@ namespace BZROpenShim
                     return;
                 }
                 // push ebp; mov ebp,esp; mov eax,[RenderGlobals]: 8 bytes,
-                // already checked by the RenderSceneTeardown row.
+                // already checked by the RenderSceneTeardown row. Nothing may
+                // read operands inside them after this (vehicle_preview.cpp
+                // checks the RenderGlobals operand at +0x0D, not +0x04).
                 g_SunSlot = sunSlot;
                 if (!InstallInlineDetour32(g_TeardownDetour, teardown,
                                            reinterpret_cast<void*>(&SceneTeardownHook), 8, nullptr, 0,
@@ -125,7 +127,12 @@ namespace BZROpenShim
                 }
                 if (!HookEngine::WriteMemory(site, kSkipBytes, sizeof(kSkipBytes)))
                 {
-                    LogShimA(LogLevel::Warn, kComponent, "not installed: write to 0x%08X failed", site);
+                    // The detour stays: nulling a slot whose light was just
+                    // freed is right with or without the skip.
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "sun skip not installed: write to 0x%08X failed; stock rebuilds kept "
+                             "(scene teardown 0x%08X still nulls the slot)",
+                             site, teardown);
                     return;
                 }
                 LogShimA(LogLevel::Info, kComponent,

@@ -73,10 +73,11 @@ namespace BZROpenShim
             constexpr uint32_t kPreviewZ = 4, kVisibilityMask = 8;
             // Operand sites inside the bound functions, cross-checked against the data rows
             // (GOG exe: 0x0067D1DD node, 0x0067D23C entity, 0x0067D250 light, 0x0067D5D5 camera
-            // distance in the build; 0x0067D0C4 RenderGlobals, 0x0067D157 render target in
+            // distance in the build; 0x0067D0CD RenderGlobals (the second
+            // load: [Fixes] KeepSunOnObjectTeardown detours the first 8 bytes), 0x0067D157 render target in
             // RenderSceneTeardown; 0x007AA0E6 fade in the update).
             constexpr size_t kBuildNodeOperand = 0x5D, kBuildEntityOperand = 0xBC, kBuildLightOperand = 0xD0,
-                             kBuildDistanceOperand = 0x455, kTeardownGlobalsOperand = 0x04,
+                             kBuildDistanceOperand = 0x455, kTeardownGlobalsOperand = 0x0D,
                              kTeardownRtOperand = 0x97, kUpdateFadeOperand = 0xE6;
 
             using FnCtor = void*(__thiscall*)(void*, const char*, float, float, float, float, uint32_t, void*);
