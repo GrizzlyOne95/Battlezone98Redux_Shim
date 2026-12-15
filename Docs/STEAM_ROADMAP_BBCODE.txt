@@ -1,6 +1,6 @@
 [h1]OpenShim Progress Reference[/h1]
 
-[b]Updated: 2026-12-03. Source audit: 2026-10-07; native UI/network integration: 2026-10-09; release and installation: 2026-10-12; startup hashing fix: 2026-10-15; EXU capability development: 2026-10-23; world skies, geysers and terrain paint, Workshop update: 2026-10-26; mission-end crash hotfix: 2026-10-28.[/b]
+[b]Updated: 2026-12-15. Source audit: 2026-10-07; native UI/network integration: 2026-10-09; release and installation: 2026-10-12; startup hashing fix: 2026-10-15; EXU capability development: 2026-10-23; world skies, geysers and terrain paint, Workshop update: 2026-10-26; mission-end crash hotfix: 2026-10-28.[/b]
 
 Canonical progress reference for OpenShim, Extra Utilities (EXU), Campaign Reimagined (CR), bzfile and the community multiplayer server. OpenShim owns native engine fixes and shared settings; EXU owns reusable Lua/runtime APIs; CR and ISDF Chronicles provide consuming content; bzfile owns protected file/update primitives.
 
@@ -148,6 +148,15 @@ Each entry records the existing behavior and the check still needed. Steam, GOG,
 [*] [b]World Builder source-folder saves[/b] - included in v1.0.0.47, default off; [code]BZR_BZN_SAVE_SOURCE=1[/code]. Destination overwrite/cancel, BZN/TRN companion routing and duplicate-name rejection are implemented; Win32 integration checks and GOG site-byte verification are recorded. Remaining: full editor save/reload and platform acceptance.
 [*] [b]Second-session editor map repair[/b] - initialization checks the released texture resource rather than its stale latch. GOG dump/site bytes are verified. Remaining: live repeat-session terrain editing and Steam acceptance.
 [*] [b]CR campaign activation/lifecycle[/b] - read-only playable startup and separate Setup / Repair are implemented. Recorded September 29 GOG DX9/DX11 smokes launched misn02b by basename with global CR selection; they do not prove Custom Campaign menu activation. Remaining: menu activation, mission transitions, stale global-selection migration, exit isolation and Proton/Wine acceptance.
+[/list]
+
+[h3]Gameplay and RTS[/h3]
+
+[list]
+[*] [b]Pod wait fix[/b] - [code][Fixes] PodWaitFix[/code] (#1515; off by default; single player, co-op follows the host via [code]CoopGameplay::PodWaitFix[/code]). Replaces the one [code]SitSpinTask::DoState[/code] vtable slot (RTTI-checked; no other copy): no spin while the Armory is busy; once the pod is requested, a unit on the local player's team leaves the Get Repair/Reload state and a 4 Hz watcher (game time, deferred from the render queue) drives it onto the landed [code]RKIT[/code]/[code]AMMO[/code] pod. A new player order always wins. Remaining: live SP test with a busy and an idle Armory, a new order mid-flight, an auto-resupply Follow unit, an off-target landing, and a pause.
+[*] [b]RTS auto resupply[/b] - [code][Gameplay] RtsAutoResupply[/code] (#1514; off by default; co-op host opt-in). Requests Armory pods directly so the unit keeps its order; walks to a depot only when idle and nearly spent under fire; leaves units on a stock service order alone. Remaining: live SP and co-op runs.
+[*] [b]Extended unit and building cap[/b] - [code][Gameplay] ExtendedUnitCap[/code] now covers Defense and Utility with an Alt page 2 ("Offense 1/2"); [code][Gameplay] ExtendedBuildingCap[/code] builds structures past their slots (#1514; off by default; co-op host opt-in). Remaining: live SP test of an 11th gun tower and a 6th barracks, save/load, and whether slotless power and comm structures still work.
+[*] [b]Pilot and scrap regeneration[/b] - [code][Gameplay] PilotRegen[/code] / [code]ScrapRegen[/code] (#1514; off by default; single player only), ported from psycho37089's OpenShim-Extended. Remaining: live SP check of the per-barracks and per-geyser rates.
 [/list]
 
 [h3]Multiplayer[/h3]
