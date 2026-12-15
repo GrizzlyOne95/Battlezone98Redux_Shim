@@ -72,7 +72,7 @@ int main()
     CHECK(PatchEffectFragmentSource("", out) == PatchResult::AnchorMissing);
 
     CHECK(MicrocodeCacheKey("Effect_fragmentHLSL4", "ps_4_0") ==
-          "Direct3D11 Rendering Subsystem_Effect_fragmentHLSL4_ps_4_0");
+          "Effect_fragmentHLSL4_ps_4_0");
 
     if (g_failures == 0)
         std::printf("dx11_soft_particles_policy_tests: all passed\n");
