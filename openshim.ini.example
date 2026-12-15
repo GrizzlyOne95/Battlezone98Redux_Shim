@@ -1428,7 +1428,8 @@ SunRebuildRestore = 1
 ; sun and rebuilds it the next frame 2-3 times a second (about 1,600 times a
 ; mission). The sun is never attached to an object's node, so this skips only
 ; the sun destroy; the node teardown is unchanged, and mission load and
-; mission end still replace the sun as before. Stops the rebuild churn behind
+; mission end still replace the sun as before (the scene teardown that frees
+; it at mission end now also clears the engine's pointer to it). Stops the rebuild churn behind
 ; the per-rebuild lighting flash and the stale-sun crashes, and lets mod sun
 ; settings stick without SunRebuildRestore having to put them back (#1391).
 ; Renderer-only; no simulation or wire effect.

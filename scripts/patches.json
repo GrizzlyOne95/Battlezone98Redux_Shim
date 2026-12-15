@@ -6318,7 +6318,7 @@
       "name": "TerrainMasterLight",
       "address": "0x00920CA0",
       "kind": "data",
-      "identity": "Ogre::Light* terrain_masterlight (the sun); built by 0x0067DF70, destroyed and nulled by 0x0067E550, rebuilt lazily by the frame render 0x00682540"
+      "identity": "Ogre::Light* terrain_masterlight (the sun); built by 0x0067DF70, rebuilt lazily by the frame render 0x00682540 when null. Stock: destroyed and nulled by 0x0067E550 on every object and ordnance teardown (skipped by [Fixes] KeepSunOnObjectTeardown, SunTeardownLightDestroy), freed but not nulled by the scene teardown 0x0067D0C0 (nulled after it by the same fix)"
     },
     {
       "name": "SunTeardownLightDestroy",

@@ -29,8 +29,19 @@
 // on single player. SUNWATCH stays as the fallback and should go quiet.
 // Applied once at startup; the stock bytes come back only by restarting with
 // the key off.
+//
+// Scene teardown (FUN_0067D0C0: mission end via 0x00618370, save load,
+// replay, the MP picker dtor 0x007AA360) runs destroyAllLights, which frees
+// the sun, but never nulls the slot. Stock got away with it because object
+// teardown had usually nulled the slot already; with the sun kept, the slot
+// would name a freed light until the next mission load, and a teardown in a
+// running world would leave no sun at all (the frame render rebuilds only a
+// null slot). So the teardown is detoured to null the slot after it runs,
+// which is the stock state after the light is gone. The detour goes in first:
+// without it the sun skip is not written.
 
 #include "bzr_hooks_internal.h"
+#include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "shim_log.h"
 
@@ -55,14 +66,28 @@ namespace BZROpenShim
             static_assert(kSkipBytes[1] == 0x33, "short jmp displacement counts from the next instruction");
 
             bool g_ConfigRead = false;
+            uint32_t g_SunSlot = 0;
+            using FnSceneTeardown = void(__cdecl*)();
+            InlineDetour32 g_TeardownDetour = {};
+            FnSceneTeardown g_TeardownOriginal = nullptr;
+
+            // cdecl, no arguments, no return value (FUN_0067D0C0).
+            void __cdecl SceneTeardownHook()
+            {
+                g_TeardownOriginal();
+                // destroyAllLights inside freed whatever the slot named.
+                *reinterpret_cast<void* volatile*>(static_cast<uintptr_t>(g_SunSlot)) = nullptr;
+            }
 
             void Install()
             {
                 uint32_t site = 0;
                 uint32_t sunSlot = 0;
+                uint32_t teardown = 0;
                 const HookEngine::EngineRow rows[] = {
                     { "SunTeardownLightDestroy", &site },
                     { "TerrainMasterLight", &sunSlot },
+                    { "RenderSceneTeardown", &teardown },
                 };
                 if (!HookEngine::BindEngineRows("Keep sun on object teardown", rows))
                 {
@@ -86,13 +111,27 @@ namespace BZROpenShim
                              site, sunSlot, operand);
                     return;
                 }
+                // push ebp; mov ebp,esp; mov eax,[RenderGlobals]: 8 bytes,
+                // already checked by the RenderSceneTeardown row.
+                g_SunSlot = sunSlot;
+                if (!InstallInlineDetour32(g_TeardownDetour, teardown,
+                                           reinterpret_cast<void*>(&SceneTeardownHook), 8, nullptr, 0,
+                                           PublishTrampolineSlot(g_TeardownOriginal)))
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "not installed: scene teardown 0x%08X could not be detoured; stock rebuilds kept",
+                             teardown);
+                    return;
+                }
                 if (!HookEngine::WriteMemory(site, kSkipBytes, sizeof(kSkipBytes)))
                 {
                     LogShimA(LogLevel::Warn, kComponent, "not installed: write to 0x%08X failed", site);
                     return;
                 }
                 LogShimA(LogLevel::Info, kComponent,
-                         "installed at 0x%08X: object and ordnance teardown no longer destroy the sun", site);
+                         "installed at 0x%08X: object and ordnance teardown no longer destroy the sun; "
+                         "scene teardown 0x%08X nulls the slot after freeing it",
+                         site, teardown);
             }
         }
 
