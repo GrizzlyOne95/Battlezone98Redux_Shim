@@ -671,7 +671,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         // resolve, so a failed pass (no camera snapshot, depth size change,
         // device trouble) would leave a frame with no fog at all. Own the fog
         // only while the last attempt succeeded: a failure costs at most one
-        // frame, then the world's stock fog draws until the pass recovers.
+        // frame, then the world's stock fog draws until the pass recovers (the
+        // recovering frame adds the volumetric fog over the stock fog once).
         std::atomic<bool> g_LastRenderOk{ true };
         // Intensity <= 0 composites nothing, so the pass must not own the fog.
         std::atomic<bool> g_IntensityPositive{ true };
