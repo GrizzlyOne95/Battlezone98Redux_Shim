@@ -666,6 +666,16 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
 
         std::atomic<bool> g_Requested{ false };
         std::atomic<bool> g_Shutdown{ false };
+        // The world shaders skip their own fog only while this pass owns it.
+        // Ownership is decided before the frame draws and the pass runs at the
+        // resolve, so a failed pass (no camera snapshot, depth size change,
+        // device trouble) would leave a frame with no fog at all. Own the fog
+        // only while the last attempt succeeded: a failure costs at most one
+        // frame, then the world's stock fog draws until the pass recovers (the
+        // recovering frame adds the volumetric fog over the stock fog once).
+        std::atomic<bool> g_LastRenderOk{ true };
+        // Intensity <= 0 composites nothing, so the pass must not own the fog.
+        std::atomic<bool> g_IntensityPositive{ true };
         std::mutex g_Mutex;
         float g_Intensity = kDefaultIntensity;
         int g_DebugMode = 0;
@@ -1253,6 +1263,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_Intensity = intensity;
             g_DebugMode = debugMode;
+            g_IntensityPositive.store(intensity > 0.0f, std::memory_order_release);
         }
         g_Requested.store(req, std::memory_order_release);
         if (req)
@@ -1273,6 +1284,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_Intensity = intensity;
             g_DebugMode = debugMode;
+            g_IntensityPositive.store(intensity > 0.0f, std::memory_order_release);
             if (!req)
                 g_Runtime.hasPrevCamera = false;
         }
@@ -1326,6 +1338,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         void* sm = ReadSceneManagerGuarded();
         if (!sm)
             return false;
+        if (!g_IntensityPositive.load(std::memory_order_acquire) || !g_LastRenderOk.load(std::memory_order_acquire))
+            return false;
         VF::FogMedium medium{};
         return ReadWorldFogGuarded(sm, medium) && medium.active;
     }
@@ -1359,6 +1373,16 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             return false;
         }
         g_LoggedAirless = false;
+
+        // From here on the world has fog to replace: record whether this
+        // attempt produced it (see g_LastRenderOk).
+        struct RenderOutcome
+        {
+            bool ok = false;
+            ~RenderOutcome() { g_LastRenderOk.store(ok, std::memory_order_release); }
+        } outcome;
+        if (!g_IntensityPositive.load(std::memory_order_acquire))
+            return false;
 
         FrameBridge::CameraSnapshot camera{};
         if (!FrameBridge::ObserveViewportCamera(camera))
@@ -1580,6 +1604,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 static_cast<unsigned>(packedCount), spots, points,
                 medium.baseDensity, medium.maxRange, g_DebugMode);
         }
+        outcome.ok = true;
         return true;
     }
 

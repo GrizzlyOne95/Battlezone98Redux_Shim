@@ -81,6 +81,19 @@ namespace BZROpenShim
                                   ID3D11ShaderResourceView* sceneHdr, ID3D11ShaderResourceView* bloom,
                                   unsigned width, unsigned height, float bloomStrength, float exposure);
 
+    // The highlight map as a second render target for the pipeline's own
+    // tonemap draw, so the map sees exactly what that draw composed (fog,
+    // reflections, auto-exposure, heat haze). Null unless HDR10 is live and
+    // `tonemapTarget` is a single-sample `width` x `height` target. The view
+    // is AddRef'd: the caller draws, calls Dx11HdrOutputCommitMap, then
+    // releases it. When this returns null, call Dx11HdrOutputSubmitScene.
+    ID3D11RenderTargetView* Dx11HdrOutputAcquireMapTarget(ID3D11DeviceContext* context,
+                                                          ID3D11RenderTargetView* tonemapTarget,
+                                                          unsigned width, unsigned height);
+
+    // The map acquired above has been drawn for `tonemapTarget`.
+    void Dx11HdrOutputCommitMap(ID3D11RenderTargetView* tonemapTarget, ID3D11RenderTargetView* mapTarget);
+
     // Stops the scene submissions. The present pass keeps running: the swap
     // chain outlives the plugin's shutdown sequence, like the flip-model
     // proxy it reads.

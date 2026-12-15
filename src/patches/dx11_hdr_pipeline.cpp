@@ -376,7 +376,7 @@ float PSAdaptExposure(VSOut i) : SV_Target
 }
 
 // Final composite: linear HDR scene + SSR + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
-float4 PSTonemapComposite(VSOut i) : SV_Target
+float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
 {
     float2 sceneUv = i.uv;
     if (heatParams.x > 0.0)
@@ -445,10 +445,40 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
     float3 toe = 1.0 - saturate(hdr / 0.14);
     mapped = lerp(mapped, saturate(hdr), 0.45 * toe * toe);
 
+    hdrOut = hdr;
+    mappedOut = mapped;
     float3 srgb = LinearToSrgb(mapped);
     float ign = frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715))));
     srgb = saturate(srgb + (ign - 0.5) / 255.0);
     return float4(srgb, scene.a);
+}
+
+float4 PSTonemapComposite(VSOut i) : SV_Target
+{
+    float3 hdr, mapped;
+    return ComposeTonemap(i, hdr, mapped);
+}
+
+// [Graphics] HdrOutput (#1481): the same composite, plus the HDR10 highlight
+// map as a second target, built from the final composed scene (fog, SSR,
+// auto-exposure, heat haze) rather than from scene + bloom alone.
+// Out 1: x = highlight weight, y = the tonemapped scene's linear luminance.
+struct TonemapHdrMapOut
+{
+    float4 color : SV_Target0;
+    float4 map : SV_Target1;
+};
+
+TonemapHdrMapOut PSTonemapCompositeHdrMap(VSOut i)
+{
+    TonemapHdrMapOut o;
+    float3 hdr, mapped;
+    o.color = ComposeTonemap(i, hdr, mapped);
+    float excess = max(dot(hdr, kLuma) - 1.0, 0.0);
+    float e2 = excess * excess;
+    float weight = e2 / (e2 + 3.0 * 3.0);
+    o.map = float4(weight, dot(mapped, kLuma), 0.0, 1.0);
+    return o;
 }
 )";
 
@@ -510,6 +540,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11VertexShader> vs;
             ComPtr<ID3D11PixelShader> psSeedSky, psPrefilter, psDownsample, psUpsample, psTonemap;
+            ComPtr<ID3D11PixelShader> psTonemapHdrMap; // optional: HdrOutput map in the tonemap draw
             ComPtr<ID3D11PixelShader> psLightShafts, psLensFlare, psHeatMask, psAdaptExposure;
             // Heat haze: the scene before the sprite group, and the mask.
             ComPtr<ID3D11Texture2D> preSprite, heatTex;
@@ -578,6 +609,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 }
                 exposureValid = false;
                 psTonemap.Reset();
+                psTonemapHdrMap.Reset();
                 psLightShafts.Reset();
                 psLensFlare.Reset();
                 psHeatMask.Reset();
@@ -790,6 +822,9 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                  CreatePS("PSLensFlare", g_Runtime.psLensFlare) &&
                  CreatePS("PSHeatMask", g_Runtime.psHeatMask) &&
                  CreatePS("PSAdaptExposure", g_Runtime.psAdaptExposure);
+            // Optional: without it HdrOutput falls back to its own map pass.
+            if (ok && !CreatePS("PSTonemapCompositeHdrMap", g_Runtime.psTonemapHdrMap))
+                g_Runtime.psTonemapHdrMap.Reset();
 
             if (ok)
             {
@@ -1090,11 +1125,13 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                             ID3D11ShaderResourceView* exposureSrv = nullptr,
                             float dtSec = 0.016f,
                             bool resetExposure = false,
-                            ID3D11ShaderResourceView* srv2 = nullptr)
+                            ID3D11ShaderResourceView* srv2 = nullptr,
+                            ID3D11RenderTargetView* target2 = nullptr)
         {
             ID3D11ShaderResourceView* nullSrvs[7] = {};
             ctx->PSSetShaderResources(0, 7, nullSrvs);
-            ctx->OMSetRenderTargets(1, &target, nullptr);
+            ID3D11RenderTargetView* targets[2] = { target, target2 };
+            ctx->OMSetRenderTargets(target2 ? 2 : 1, targets, nullptr);
 
             D3D11_VIEWPORT vp{ 0.0f, 0.0f, static_cast<float>(vpW), static_cast<float>(vpH), 0.0f, 1.0f };
             ctx->RSSetViewports(1, &vp);
@@ -1324,6 +1361,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
 
         void ResolveAndTonemapHdr()
         {
+            bool hdrMapWritten = false;
             if (!g_InHdrPass || g_ResolvedThisFrame)
                 return;
             g_ResolvedThisFrame = true;
@@ -1447,20 +1485,32 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
                 }
 
                 // 4. Unified ACES tonemap + SSR + volumetric fog + bloom + auto-exposure into origRtv.
-                DrawFullscreen(ctx, g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
+                // With HDR10 output live, the same draw also writes its highlight map.
+                ID3D11RenderTargetView* hdrMapRtv = g_Runtime.psTonemapHdrMap
+                    ? Dx11HdrOutputAcquireMapTarget(ctx, g_OrigRtv.Get(), g_Runtime.width, g_Runtime.height)
+                    : nullptr;
+                DrawFullscreen(ctx, hdrMapRtv ? g_Runtime.psTonemapHdrMap.Get() : g_Runtime.psTonemap.Get(), g_OrigRtv.Get(),
                     g_Runtime.width, g_Runtime.height,
                     g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
                     g_Runtime.width, g_Runtime.height, false,
                     volActive ? &volBinding : nullptr,
                     ssrActive ? &ssrBinding : nullptr,
-                    activeExposureSrv, 0.016f, false, heat);
+                    activeExposureSrv, 0.016f, false, heat, hdrMapRtv);
                 g_HeatParams[0] = 0.0f;
+                if (hdrMapRtv)
+                {
+                    Dx11HdrOutputCommitMap(g_OrigRtv.Get(), hdrMapRtv);
+                    hdrMapRtv->Release();
+                    hdrMapWritten = true;
+                }
             }
 
             // [Graphics] HdrOutput (#1481): hand the linear inputs of the tonemap
-            // to the display-output pass. Returns at once unless HDR10 is live;
-            // saves and restores the state it touches.
-            Dx11HdrOutputSubmitScene(ctx, g_OrigRtv.Get(), g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
+            // to the display-output pass, unless the tonemap draw already wrote
+            // the map. Returns at once unless HDR10 is live; saves and restores
+            // the state it touches.
+            if (!hdrMapWritten)
+                Dx11HdrOutputSubmitScene(ctx, g_OrigRtv.Get(), g_Runtime.hdrSrv.Get(), g_Runtime.bloom[0].srv.Get(),
                 g_Runtime.width, g_Runtime.height, g_BloomStrength, g_Exposure);
 
             // Restore original RTV + DSV so Ogre renders HUD/overlays cleanly on top.
@@ -1538,13 +1588,13 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             __try { g_Ogre.removeListener(sm, &g_Listener); }
             __except (EXCEPTION_EXECUTE_HANDLER) {}
         }
-        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outLensFlare, bool& outAutoExposure)
+        void ReadHdrSun(bool& outSun, bool& outShafts, bool& outLensFlare, bool& outAutoExposure, bool& outHeat)
         {
             const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
             outSun = GetPrivateProfileIntA(kIniSection, kIniSunKey, 0, iniPath.c_str()) != 0;
             outShafts = GetPrivateProfileIntA(kIniSection, kIniShaftsKey, 0, iniPath.c_str()) != 0;
             outLensFlare = GetPrivateProfileIntA(kIniSection, kIniLensFlareKey, 0, iniPath.c_str()) != 0;
-            g_HeatEnabled = GetPrivateProfileIntA(kIniSection, kIniHeatKey, 0, iniPath.c_str()) != 0;
+            outHeat = GetPrivateProfileIntA(kIniSection, kIniHeatKey, 0, iniPath.c_str()) != 0;
             outAutoExposure = DiagnosticSwitch::Requested(kEnvAutoExposureSwitch, kIniSection, kIniAutoExposureKey);
         }
 
@@ -1577,8 +1627,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false, lensFlare = false, autoExp = false;
-        ReadHdrSun(sun, shafts, lensFlare, autoExp);
+        bool sun = false, shafts = false, lensFlare = false, autoExp = false, heat = false;
+        ReadHdrSun(sun, shafts, lensFlare, autoExp, heat);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -1586,6 +1636,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
             g_LensFlareEnabled = lensFlare;
+            g_HeatEnabled = heat;
             g_AutoExposureEnabled = autoExp;
         }
         g_Requested.store(requested, std::memory_order_release);
@@ -1593,7 +1644,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         {
             LogShimA(LogLevel::Info, kComponent,
                 "[HDR] HdrPipeline requested (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d lensFlare=%d heatHaze=%d); waits for DX11 Enhanced",
-                bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0, g_HeatEnabled ? 1 : 0);
+                bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0, heat ? 1 : 0);
         }
     }
 
@@ -1603,8 +1654,8 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         float bloom = kDefaultBloomStrength;
         float exposure = kDefaultExposure;
         ReadHdrConfig(requested, bloom, exposure);
-        bool sun = false, shafts = false, lensFlare = false, autoExp = false;
-        ReadHdrSun(sun, shafts, lensFlare, autoExp);
+        bool sun = false, shafts = false, lensFlare = false, autoExp = false, heat = false;
+        ReadHdrSun(sun, shafts, lensFlare, autoExp, heat);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -1612,6 +1663,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
             g_SunEnabled = sun;
             g_ShaftsEnabled = shafts;
             g_LensFlareEnabled = lensFlare;
+            g_HeatEnabled = heat;
             g_AutoExposureEnabled = autoExp;
             if (!autoExp)
                 g_Runtime.exposureValid = false;
@@ -1619,7 +1671,7 @@ float4 PSTonemapComposite(VSOut i) : SV_Target
         g_Requested.store(requested, std::memory_order_release);
         LogShimA(LogLevel::Info, kComponent,
             "[HDR] options: HdrPipeline %s (bloom=%.2f exposure=%.2f autoExp=%d sun=%d lightShafts=%d lensFlare=%d heatHaze=%d)",
-            requested ? "on" : "off", bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0, g_HeatEnabled ? 1 : 0);
+            requested ? "on" : "off", bloom, exposure, autoExp ? 1 : 0, sun ? 1 : 0, shafts ? 1 : 0, lensFlare ? 1 : 0, heat ? 1 : 0);
     }
 
     void Dx11HdrPipelineRenderFrameTick()
