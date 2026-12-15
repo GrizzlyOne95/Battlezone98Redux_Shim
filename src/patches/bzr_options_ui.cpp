@@ -3030,7 +3030,11 @@ namespace BZROpenShim
                 if (!fade || !idle) // the host test rules this out
                     return kShimHudFadingCustom;
                 meters[i].fades = std::strcmp(fade->values[GetShimSettingCurrentIndex(*fade)], "1") == 0;
-                meters[i].idle = GetShimSettingCurrentIndex(*idle);
+                std::string typed;
+                meters[i].idle = TryGetUserConfigString(idle->section, idle->key, typed) &&
+                                         ShimSettingIsOffListNumber(*idle, typed)
+                                     ? kShimFadeIdleOffList
+                                     : GetShimSettingCurrentIndex(*idle);
                 meters[i].idleDefault = idle->defaultIndex;
             }
             return DetectShimHudFading(meters);
@@ -3710,7 +3714,7 @@ namespace BZROpenShim
             bool found = TryGetUserConfigString(setting.section, setting.key, value);
             for (size_t alt = 0; !found && alt < setting.altKeyCount; ++alt)
                 found = TryGetUserConfigString(setting.section, setting.altKeys[alt], value);
-            return ShimSettingHasCustomValue(setting) ||
+            return ShimSettingHasCustomValue(setting) || (found && ShimSettingIsOffListNumber(setting, value)) ||
                    GetShimSettingCurrentIndex(setting) !=
                        (found ? ShimSettingShippedIndex(setting) : setting.defaultIndex);
         }
@@ -4486,7 +4490,7 @@ namespace BZROpenShim
                 g_StockAudioUi.rows[i] = row;
                 char name[64] = {};
                 _snprintf_s(name, _TRUNCATE, "OpenShimAudio_Label%zu", i);
-                Shell::AddLabel(overlay, overlay, name, { 429.0f, y, 235.0f, 39.0f }, ShimRowLabel(row));
+                Shell::AddLabel(overlay, overlay, name, { 429.0f, y + 7.0f, 235.0f, 39.0f }, ShimRowLabel(row));
                 _snprintf_s(name, _TRUNCATE, "OpenShimAudio_Value%zu", i);
                 g_StockAudioUi.values[i] = Shell::AddButton(overlay, overlay, name, { 674.0f, y, 160.0f, 39.0f }, "",
                                                             kStockValueSkin, 1.0f, 0.0f, clicks[i]);
@@ -4506,7 +4510,7 @@ namespace BZROpenShim
 
         static void AddStockMoreButton(void* overlay, const char* name, const char* caption, void(__cdecl* onClick)())
         {
-            Shell::AddButton(overlay, overlay, name, { 505.0f, 896.0f, 430.0f, 46.0f }, caption, kStockValueSkin,
+            Shell::AddButton(overlay, overlay, name, { 400.0f, 896.0f, 640.0f, 46.0f }, caption, kStockValueSkin,
                              ShimMenuButtonTextScale(caption, 1.0f, 400.0f), 0.0f, onClick);
         }
 

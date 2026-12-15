@@ -381,6 +381,27 @@ static void CheckHudFading()
     Check(DetectShimHudFading(m) == kShimHudFadingSubtle && !ShimHudFadingLosesChoices(m), "all at 25%: Subtle");
     m[0].fades = false;
     Check(DetectShimHudFading(m) == kShimHudFadingCustom && ShimHudFadingLosesChoices(m), "one meter off: Custom, asks first");
+    set(true, kShimFadeIdleSubtle);
+    m[0].idle = kShimFadeIdleOffList;
+    Check(DetectShimHudFading(m) == kShimHudFadingCustom, "a hand-typed opacity is Custom");
+    set(false, kShimFadeIdleSubtle);
+    m[0].idle = kShimFadeIdleOffList;
+    Check(ShimHudFadingLosesChoices(m), "Off over a hand-typed opacity asks first");
+    for (const auto& setting : g_ShimSettingsRegistry)
+    {
+        const std::string key = setting.key ? setting.key : "";
+        if (key == "RadarHudIdleOpacity")
+            Check(ShimSettingIsOffListNumber(setting, "40") && !ShimSettingIsOffListNumber(setting, "25") &&
+                      !ShimSettingIsOffListNumber(setting, "25.0 ") && !ShimSettingIsOffListNumber(setting, "junk"),
+                  "only an unlisted number is off-list");
+        if (key == "FrameLimit")
+            Check(ShimSettingIsOffListNumber(setting, "101"), "FrameLimit 101 is off-list");
+        if (key == "RadarHudFade")
+            Check(!ShimSettingIsOffListNumber(setting, "2"), "on/off rows have no off-list numbers");
+        if (setting.key)
+            for (size_t i = 0; i < setting.valueCount; ++i)
+                Check(!ShimSettingIsOffListNumber(setting, setting.values[i]), key + " lists its own values");
+    }
     set(true, kShimFadeIdleHidden);
     Check(DetectShimHudFading(m) == kShimHudFadingHidden && !ShimHudFadingLosesChoices(m), "all at 0%: Hidden");
     Check(NextShimHudFading(kShimHudFadingOff) == kShimHudFadingSubtle && NextShimHudFading(kShimHudFadingSubtle) == kShimHudFadingHidden &&

@@ -24,11 +24,12 @@ constexpr size_t kShimHudFadingCustom = 3;
 // Indexes into kShimFadeOpacities ("0", "25", ...).
 constexpr size_t kShimFadeIdleHidden = 0;
 constexpr size_t kShimFadeIdleSubtle = 1;
+constexpr size_t kShimFadeIdleOffList = static_cast<size_t>(-1); // a hand-typed opacity, always a choice
 
 struct ShimHudFadingMeterState
 {
     bool fades;
-    size_t idle;        // index into kShimFadeOpacities
+    size_t idle;        // index into kShimFadeOpacities, or kShimFadeIdleOffList
     size_t idleDefault; // the Idle row's own default
 };
 
