@@ -100,6 +100,7 @@
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
 #include "odf_blank_number.h"
+#include "odf_unused_labels.h"
 #include "render_sync_guard_install.h"
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
@@ -512,6 +513,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // instead of uninitialized memory. [Fixes] OdfBlankNumberDefaults = 0
     // leaves the readers stock.
     PATCH_STAGE(BZROpenShim::OdfBlankNumber::InstallOdfBlankNumberDefaults());
+    PATCH_STAGE(BZROpenShim::OdfUnusedLabels::InstallOdfUnusedLabelDiag());
     // Skips the render-node sync (call 0x004DB498 -> FUN_00680BD0) for an object
     // whose Ogre Entity or SceneNode is already destroyed, instead of calling
     // through its dead vtable. Byte-guarded and fail-closed; [Fixes]
@@ -668,6 +670,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownDx11ColorSpaceDiagnostic();
         BZROpenShim::ShutdownTerrainProxyPhase2();
         BZROpenShim::ShutdownAutoSave();
+        BZROpenShim::OdfUnusedLabels::FlushOdfUnusedLabelDiag("shutdown");
         BZROpenShim::FlushChunkFragmentEventsForShutdown();
         // Stop the upper observation layer before the lower Winsock optimizer
         // it chains through, then let the existing optimizer flush its logs.

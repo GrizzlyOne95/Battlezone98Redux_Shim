@@ -5183,6 +5183,11 @@ LegacySectionRemap = 1
 ; LogUnknownOdfSections reports section headers seen in neither the loader
 ; set nor the retail corpus (once per file+section). Diagnostic only.
 LogUnknownOdfSections = 0
+; LogUnusedOdfLabels is an opt-in modder diagnostic that logs ODF labels never
+; read under their section (and notes when the same label was requested under
+; another section). Zero cost when off; also enabled by
+; OPENSHIM_LOG_UNUSED_ODF_LABELS=1.
+LogUnusedOdfLabels = 0
 ; CrashValueGuards clamps ODF values verified to crash engine code
 ; (MagnetMine fieldRadius 0, negative ChargeGun ordnanceCount / Launcher
 ; targetCount) and reports FlareMine/SprayBuilding sections missing
