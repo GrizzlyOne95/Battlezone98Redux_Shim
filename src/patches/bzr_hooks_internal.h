@@ -2251,9 +2251,11 @@ namespace BZROpenShim
         // runs the cutter: a cache miss returns false and is not remembered.
         // excludeBones (geom/bone names) are left out of the cut, cached apart.
         // includeBones, when non-empty, cuts only those parts (cached apart).
+        // pending, when given, sends a cold cut to a background thread: the call
+        // returns false with *pending set, and a later call loads the result.
         bool PrepareFracturePayloads(const std::string& meshName, const std::string& group, SkinnedGibModelInfo& out,
                                      bool cachedOnly = false, const std::vector<std::string>& excludeBones = {},
-                                     const std::vector<std::string>& includeBones = {});
+                                     const std::vector<std::string>& includeBones = {}, bool* pending = nullptr);
         void ResetSkinnedGibPayloads();
         bool TryResolveGeneratedStockChunkFallback(const char* seed, char* out, size_t capacity);
         bool TryResolveNativeChunkPayload(const char* mesh, const char* geom,

@@ -81,6 +81,10 @@ namespace BZROpenShim
     void SetHoverCraftTurboSoundResolves(void* soundFind, void* soundListHead);
     namespace Hooks
     {
+        // Whether a background fracture cut is still running after waiting up to
+        // waitMs for it.
+        bool IsFractureCutRunning(uint32_t waitMs = 0);
+
         // ShellCasings (shell_casings.cpp): REL32 target for the OrdnanceClass
         // factory calls in Cannon::Simulate and MachineGun::Simulate. The
         // original factory must be set before the call is redirected.

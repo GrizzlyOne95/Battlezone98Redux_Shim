@@ -3613,7 +3613,8 @@ namespace BZROpenShim
                 char className[64] = {};
                 char meshName[256] = {};
                 char group[128] = {};
-                for (size_t index = 0; index < count && g_Prewarm.pendingPieces.empty(); ++index)
+                bool cutPending = false;
+                for (size_t index = 0; index < count && g_Prewarm.pendingPieces.empty() && !cutPending; ++index)
                 {
                     if (elapsedMs() >= budgetMs)
                     {
@@ -3694,7 +3695,7 @@ namespace BZROpenShim
                         g_Prewarm.partsNext.emplace_back(mesh, 1); // index 0 is the hull root
                     }
                     // Per Part cuts each part for real (memory, then disk, then
-                    // the cutter), so a kill's first throw of that part finds
+                    // the cutter, on its own thread), so a kill's first throw of that part finds
                     // it ready. Excludes are left empty: a thrown leaf part
                     // drops the excludes outside its subtree and lands on this
                     // same key.
@@ -3706,9 +3707,15 @@ namespace BZROpenShim
                         if (part.empty())
                             continue;
                         SkinnedGibModelInfo cut;
-                        if (!timedCall("part", mesh, part.c_str(), [&] {
-                                return PrepareFracturePayloads(mesh, group, cut, false, {}, {part});
-                            }))
+                        const bool ready = timedCall("part", mesh, part.c_str(), [&] {
+                            return PrepareFracturePayloads(mesh, group, cut, false, {}, {part}, &cutPending);
+                        });
+                        if (cutPending)
+                        {
+                            --next; // same part again once the background cut is done
+                            break;
+                        }
+                        if (!ready)
                             ++cutFailed;
                         else if (!cut.pieces.empty())
                         {
@@ -3763,6 +3770,8 @@ namespace BZROpenShim
                 const DWORD now = GetTickCount();
                 if (!g_Prewarm.firstTick)
                     g_Prewarm.firstTick = now ? now : 1;
+                if (IsFractureCutRunning())
+                    return; // resumes on the part being cut; not counted as a slice
                 const bool periodic = (g_Prewarm.nextPass >= std::size(kPrewarmPassDelayMs));
                 if (periodic)
                 {

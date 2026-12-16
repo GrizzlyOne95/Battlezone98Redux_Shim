@@ -1,4 +1,5 @@
 #include "bzrnet_instrumentation.h"
+#include "bzr_hooks.h"
 #include "d3d11_buffer_restore.h"
 #include "json_escape.h"
 #include "bool_token.h"
@@ -783,6 +784,8 @@ namespace
             // is delivered only when the next world starts, so the last mission is
             // reported here.
             OdfUnusedLabels::FlushOdfUnusedLabelDiag("game exit");
+            // A cut killed while it holds a CRT lock could hang the exit.
+            Hooks::IsFractureCutRunning(3000);
             ShutdownD3D11BufferRestore();
             ShutdownBzrNetInstrumentation();
             ShutdownNetworkOptimizer();

@@ -10,7 +10,10 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <process.h>
+#include <set>
 #include <sstream>
 
 namespace BZROpenShim::Hooks
@@ -789,9 +792,133 @@ std::string fractureModelKey(const std::string &meshName, const std::string &exc
         return name + '|' + excludeKey + "|in=" + includeKey;
     return excludeKey.empty() ? name : name + '|' + excludeKey;
 }
+// One cut: the mesh and skeleton bytes are read from Ogre on the main thread,
+// everything after that is computation on those bytes and cache files.
+struct FractureCutJob
+{
+    std::string meshName;
+    std::filesystem::path directory;
+    std::vector<uint8_t> bytes, skeleton;
+    std::vector<std::string> excludeBones, includeBones;
+};
+// Cuts the model and writes the piece cache, or the fracture.none marker for a
+// model that does not fracture. Any thread. False when there are no pieces.
+bool cutFractureToDisk(const FractureCutJob &job, std::vector<BZROpenShim::NativeChunks::CachedGib> &cached,
+                       BZROpenShim::NativeChunks::FractureStats &stats)
+{
+    using namespace BZROpenShim::Hooks;
+    namespace NativeChunks = BZROpenShim::NativeChunks;
+    std::error_code ec;
+    std::vector<NativeChunks::GibPiece> pieces;
+    std::string error;
+    NativeChunks::FractureOptions options;
+    options.excludeBones = job.excludeBones;
+    options.includeBones = job.includeBones;
+    if (!NativeChunks::ExtractFracture(job.bytes, job.skeleton, options, pieces, error, &stats))
+    {
+        // Deterministic in the bytes: remember it on disk too. An
+        // out-of-memory failure is not, so it is only skipped this time.
+        if (stats.transient)
+        {
+            LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=%hs (not cached)\n",
+                               job.meshName.c_str(), error.c_str());
+            return false;
+        }
+        std::filesystem::create_directories(job.directory, ec);
+        std::ofstream marker(job.directory / "fracture.none", std::ios::binary | std::ios::trunc);
+        marker << error << '\n';
+        marker.close();
+        NativeChunks::TouchCacheFolder(job.directory);
+        LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=%hs\n", job.meshName.c_str(),
+                           error.c_str());
+        return false;
+    }
+    if (!NativeChunks::WriteGibCache(job.directory, pieces, cached))
+    {
+        LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] cache write failed mesh=%hs dir=%hs\n", job.meshName.c_str(),
+                           job.directory.string().c_str());
+        return false;
+    }
+    std::ofstream statsFile(job.directory / "fracture.txt", std::ios::binary | std::ios::trunc);
+    statsFile << stats.cuts << ' ' << stats.capLoops << ' ' << stats.fanLoops << ' ' << stats.openLoops << ' '
+              << stats.islandSplits << '\n';
+    return true;
+}
+// Background cut for the prewarm (#1465): a cold cut takes up to 2 s, so it
+// runs on a low-priority thread and the prewarm then loads it from the cache.
+// One at a time. All of this state is guarded by gibModelsMutex; the thread
+// only touches its own job, and never takes that mutex.
+HANDLE fractureCutThread = nullptr;
+FractureCutJob *fractureCutJob = nullptr;
+std::set<std::string> failedFractureCuts; // folders a background cut left without a cache
+void runFractureCutCpp(const FractureCutJob &job)
+{
+    try
+    {
+        const auto started = std::chrono::steady_clock::now();
+        std::vector<BZROpenShim::NativeChunks::CachedGib> cached;
+        BZROpenShim::NativeChunks::FractureStats stats;
+        if (cutFractureToDisk(job, cached, stats))
+            BZROpenShim::Hooks::LogChunkDiagnostic(
+                "skinnedgibs", L"[FRACTURE] cut in background mesh=%hs part=%hs pieces=%zu ms=%.1f\n",
+                job.meshName.c_str(), job.includeBones.empty() ? "" : job.includeBones.front().c_str(), cached.size(),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+    }
+    catch (...)
+    {
+    }
+}
+unsigned __stdcall fractureCutProc(void *param)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    __try
+    {
+        runFractureCutCpp(*static_cast<const FractureCutJob *>(param));
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return 0;
+}
+// True while a cut is running, after waiting up to waitMs for it. Releases a
+// finished one, and remembers its folder if it left nothing to load.
+bool fractureCutRunning(DWORD waitMs = 0)
+{
+    if (!fractureCutThread)
+        return false;
+    if (WaitForSingleObject(fractureCutThread, waitMs) == WAIT_TIMEOUT)
+        return true;
+    CloseHandle(fractureCutThread);
+    fractureCutThread = nullptr;
+    const std::unique_ptr<FractureCutJob> job(fractureCutJob);
+    fractureCutJob = nullptr;
+    std::error_code ec;
+    std::vector<BZROpenShim::NativeChunks::CachedGib> cached;
+    if (!std::filesystem::is_regular_file(job->directory / "fracture.none", ec) &&
+        !BZROpenShim::NativeChunks::ReadGibCache(job->directory, cached,
+                                                 BZROpenShim::NativeChunks::CacheValidationMode::SizeAndMtime))
+        failedFractureCuts.insert(job->directory.string());
+    return false;
+}
+// Moves job to the thread. False, with job untouched, when no thread could be
+// started. The caller has checked that no cut is running.
+bool startFractureCut(FractureCutJob &job)
+{
+    auto owned = std::make_unique<FractureCutJob>(std::move(job));
+    const uintptr_t thread = _beginthreadex(nullptr, 0, fractureCutProc, owned.get(), 0, nullptr);
+    if (!thread)
+    {
+        job = std::move(*owned);
+        return false;
+    }
+    fractureCutThread = reinterpret_cast<HANDLE>(thread);
+    fractureCutJob = owned.release();
+    return true;
+}
 bool prepareFracture(const std::string &meshName, const std::string &group,
                      BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                     const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
+                     const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones,
+                     bool *pending)
 {
     using namespace BZROpenShim::Hooks;
     const std::string excludeKey = NativeChunks::FractureExcludeKey(excludeBones);
@@ -871,6 +998,15 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     const std::string folder = std::string(OPENSHIM_CHUNK_CACHE_FRACTURE_DIR) + hex.str();
     const auto root = GetNativeChunkCacheDirectory();
     const auto directory = root / folder;
+    // The background cut may be writing this very folder, and only one runs at
+    // a time. Not a verdict: the next call finds the finished cache.
+    if (fractureCutRunning() && (pending || fractureCutJob->directory == directory))
+    {
+        if (pending)
+            *pending = true;
+        verdict = false;
+        return false;
+    }
     std::error_code ec;
     if (std::filesystem::is_regular_file(directory / "fracture.none", ec) && !ec)
     {
@@ -896,39 +1032,20 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     }
     else
     {
-        std::vector<NativeChunks::GibPiece> pieces;
+        FractureCutJob job{meshName, directory, std::move(bytes), std::move(skeleton), excludeBones, includeBones};
+        // Cut once already this session without leaving a cache (out of memory
+        // or a failed write): do not queue it again on every tick.
+        if (pending && failedFractureCuts.count(job.directory.string()))
+            return false;
+        if (pending && startFractureCut(job))
+        {
+            *pending = true;
+            verdict = false;
+            return false;
+        }
         NativeChunks::FractureStats stats;
-        std::string error;
-        NativeChunks::FractureOptions options;
-        options.excludeBones = excludeBones;
-        options.includeBones = includeBones;
-        if (!NativeChunks::ExtractFracture(bytes, skeleton, options, pieces, error, &stats))
-        {
-            // Deterministic in the bytes: remember it on disk too. An
-            // out-of-memory failure is not, so it is only skipped this time.
-            if (stats.transient)
-            {
-                LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=%hs (not cached)\n",
-                                   meshName.c_str(), error.c_str());
-                return false;
-            }
-            std::filesystem::create_directories(directory, ec);
-            std::ofstream marker(directory / "fracture.none", std::ios::binary | std::ios::trunc);
-            marker << error << '\n';
-            marker.close();
-            NativeChunks::TouchCacheFolder(directory);
-            LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] skip mesh=%hs reason=%hs\n", meshName.c_str(),
-                               error.c_str());
+        if (!cutFractureToDisk(job, cached, stats))
             return false;
-        }
-        if (!NativeChunks::WriteGibCache(directory, pieces, cached))
-        {
-            LogChunkDiagnostic("skinnedgibs", L"[FRACTURE] cache write failed mesh=%hs dir=%hs\n", meshName.c_str(),
-                               directory.string().c_str());
-            return false;
-        }
-        std::ofstream statsFile(directory / "fracture.txt", std::ios::binary | std::ios::trunc);
-        statsFile << stats.cuts << ' ' << stats.capLoops << ' ' << stats.fanLoops << ' ' << stats.openLoops << ' ' << stats.islandSplits << '\n';
         capLoops = static_cast<int>(stats.capLoops);
         openLoops = static_cast<int>(stats.openLoops);
         islandSplits = static_cast<int>(stats.islandSplits);
@@ -967,11 +1084,12 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
 }
 bool prepareFractureCppSafe(const std::string &meshName, const std::string &group,
                             BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                            const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
+                            const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones,
+                            bool *pending)
 {
     try
     {
-        return prepareFracture(meshName, group, out, cachedOnly, excludeBones, includeBones);
+        return prepareFracture(meshName, group, out, cachedOnly, excludeBones, includeBones, pending);
     }
     catch (...)
     {
@@ -995,11 +1113,12 @@ void forgetFractureModel(const std::string &meshName, const std::vector<std::str
 }
 bool prepareFractureSafe(const std::string &meshName, const std::string &group,
                          BZROpenShim::Hooks::SkinnedGibModelInfo &out, bool cachedOnly,
-                         const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones)
+                         const std::vector<std::string> &excludeBones, const std::vector<std::string> &includeBones,
+                         bool *pending)
 {
     __try
     {
-        return prepareFractureCppSafe(meshName, group, out, cachedOnly, excludeBones, includeBones);
+        return prepareFractureCppSafe(meshName, group, out, cachedOnly, excludeBones, includeBones, pending);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -1062,13 +1181,20 @@ bool PrepareSkinnedGibPayloads(const std::string &meshName, const std::string &g
 }
 bool PrepareFracturePayloads(const std::string &meshName, const std::string &group, SkinnedGibModelInfo &out,
                              bool cachedOnly, const std::vector<std::string> &excludeBones,
-                             const std::vector<std::string> &includeBones)
+                             const std::vector<std::string> &includeBones, bool *pending)
 {
     out = {};
+    if (pending)
+        *pending = false;
     if (meshName.empty())
         return false;
     std::lock_guard<std::mutex> lock(gibModelsMutex);
-    return prepareFractureSafe(meshName, group, out, cachedOnly, excludeBones, includeBones);
+    return prepareFractureSafe(meshName, group, out, cachedOnly, excludeBones, includeBones, pending);
+}
+bool IsFractureCutRunning(uint32_t waitMs)
+{
+    std::lock_guard<std::mutex> lock(gibModelsMutex);
+    return fractureCutRunning(waitMs);
 }
 void ResetSkinnedGibPayloads()
 {
