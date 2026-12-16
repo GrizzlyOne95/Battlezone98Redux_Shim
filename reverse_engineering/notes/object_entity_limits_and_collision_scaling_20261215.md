@@ -1,8 +1,77 @@
 # Object and entity limits, and collision scaling at high populations (2026-12-15)
 
-Status: **reported, not yet verified against the binary.** The constants below
-come from secondhand engine information, not from our own disassembly. Treat
-them as hypotheses to check before any patch relies on them. Test plan: issue #1519.
+Status: **checked 2026-12-16** (static reading of GOG 2.2.301 plus live counts to
+640 craft). The results section replaces the hypotheses below it where they differ.
+
+## Results (2026-12-16, issue #1519)
+
+### Limits
+| Question | Answer |
+|---|---|
+| GameObject slots | **4096**, fixed pool at `0x0260DB20` (stride 0x400), free count at `0x02A0DB24`. When full, the allocator appears to recycle the oldest scrap object, then returns null |
+| Entity table | **5120** entries at `0x02A1F570` (stride 0xE4), high-water count at `0x00920C7C`. A separate table, not a split of the GameObject range |
+| What takes an entity slot | One per live craft, plus one per loaded ordnance and effect class. **Not** one per round fired |
+| Entity table full | The game shows "exceeded the maximum number of entities" and exits. Read from the code, not triggered |
+
+Live counts (`lcbench`, avtank, read from the running game):
+
+| Craft (with player) | GameObjects | Entity slots, idle | Entity slots, firing |
+|---|---|---|---|
+| 81 | 81 | 114 | 114 |
+| 161 | 161 | 194 | 194 |
+| 321 | 321 | 354 | 354 |
+| 641 | 641 | 674 | 674 |
+
+That is craft + 33 in every run; combat gave the same totals. The static reading alone suggested slots were
+per class only; the live counts disprove that for craft. With 4096 GameObjects
+at most, the entity table can fill first only if about 1000 further slots are
+in use, so a fill warning is not worth adding.
+
+### Cost per frame (ms, main thread, 8 s window, one run each)
+| | 80 | 160 | 320 | 640 |
+|---|---|---|---|---|
+| **Idle**, whole frame | 5.2 | 7.2 | 11.6 | 27.4 |
+| Pair loop `0x442E70`, inclusive | 0.6 | 1.2 | 1.5 | 2.6 |
+| **Firing**, whole frame | 21.3 | 31.7 | 44.1 | 118.5 |
+| Pair loop `0x442E70`, inclusive | 0.2 | 0.5 | 1.1 | 2.3 |
+| SitTask evade scan `0x5FD5F0`, inclusive | 0.2 | 1.1 | 4.0 | 20.7 |
+| `ControlWeapons` `0x617FA0`, inclusive | 0.6 | 1.6 | 3.8 | 19.5 |
+| Ogre `renderOneFrame`, inclusive | 15.6 | 21.3 | 25.6 | 55.3 |
+| **Combat** (attacking AI), whole frame | 12.3 | 21.3 | 36.4 | 80.5 |
+| Pair loop `0x442E70`, inclusive | 0.3 | 0.8 | 1.2 | 2.5 |
+| All AI tasks `0x5FA6E0`, inclusive | 0.8 | 2.6 | 8.3 | 22.2 |
+| of which enemy range search `0x463240` | 0.2 | 0.9 | 3.3 | 10.2 |
+| `ControlWeapons` `0x617FA0`, inclusive | 0.2 | 0.4 | 1.0 | 2.4 |
+
+"Firing" is units that sit still and shoot on command, so it runs `SitTask`.
+"Combat" is units ordered to attack, so it runs `AttackTask`.
+
+- **No spatial partitioning is needed for the pair loop.** It visits every
+  pair, but rejects on a cheap box test and is 2-3% of the frame at 640 craft
+  firing or in combat (9% of a much shorter frame when idle).
+- When firing, the evade scan and weapon movement grow about fivefold from 320
+  to 640. Each is under 10% of the frame up to 320 craft and 16-18% at 640.
+- `NearestVehicle` (`0x463FC0`) took no samples in combat
+  (`ai_nearest_vehicle_lazy.cpp` was active), so candidate C is not needed.
+- In combat the largest AI term is the enemy range search: 4% of the frame at
+  160 craft, 9% at 320, 13% at 640. It is the next target if very large battles
+  ever matter.
+- Rendering is the largest cost at every count in firing and combat.
+- OpenShim's own `VirtualQuery` calls are 2-3% of the combat frame at 80-160
+  craft (0.3-0.6 ms) and 3.8 ms at 640. They are spread over several callers at
+  about 0.5% each, the largest being `TryReadBridgeRoots`. Left as is: trusting a
+  cached answer there risks the faults fixed in #1392.
+
+Not checked: maps with many buildings (these runs had none), other weapons,
+multiplayer. The runs had the CPU sampler on, so frame times are for comparing
+counts, not as a performance claim.
+
+To repeat: `run_live_combat_benchmark.ps1 -Scenario idle,firing,combat -Count 80,160,320,640
+-SampleCpu`. The bench now accepts up to 800 craft (was 200).
+
+---
+
+# Original hypotheses (2026-12-15)
 
 ## Reported constants
 

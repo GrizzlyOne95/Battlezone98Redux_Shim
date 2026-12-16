@@ -156,8 +156,8 @@ function Start-BenchmarkGame {
     throw "Game process $($result.ProcessId) started but could not be opened"
 }
 
-if ($Count | Where-Object { $_ -lt 0 -or $_ -gt 200 }) {
-    throw "Count values must be within 0..200"
+if ($Count | Where-Object { $_ -lt 0 -or $_ -gt 800 }) {
+    throw "Count values must be within 0..800"
 }
 if ($ClusterCount -lt 1 -or $ClusterCount -gt 8) {
     throw "ClusterCount must be within 1..8"

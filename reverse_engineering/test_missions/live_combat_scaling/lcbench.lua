@@ -155,7 +155,7 @@ local function readConfig()
             unitOdf = "avtank"
         end
     end
-    count = math.max(0, math.min(200, math.floor(count or 20)))
+    count = math.max(0, math.min(800, math.floor(count or 20)))
     if scenario == "quiet" then
         count = 0
     elseif scenario == "fogpool" then
