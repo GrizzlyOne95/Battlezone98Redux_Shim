@@ -30,6 +30,10 @@ namespace BZROpenShim
         constexpr const char* kComponent = "preflight";
         constexpr size_t kMaxOgreCfgBytes = 64u * 1024u;
 
+        SRWLOCK g_CompatNoticeLock = SRWLOCK_INIT;
+        std::string g_CompatFlaggedTokens;
+        std::string g_CompatWarningLine;
+
         std::filesystem::path GetGameDirectory()
         {
             wchar_t exePath[MAX_PATH] = {};
@@ -51,12 +55,13 @@ namespace BZROpenShim
             if (legacy.empty())
                 return;
 
-            std::string joined;
-            for (size_t i = 0; i < legacy.size(); ++i)
+            const std::string joined = StartupPreflight::JoinCompatLayerTokens(legacy);
+            const std::string warningLine = StartupPreflight::FormatCompatLayerWarningLine(legacy);
             {
-                if (i > 0)
-                    joined += ", ";
-                joined += legacy[i];
+                AcquireSRWLockExclusive(&g_CompatNoticeLock);
+                g_CompatFlaggedTokens = joined;
+                g_CompatWarningLine = warningLine;
+                ReleaseSRWLockExclusive(&g_CompatNoticeLock);
             }
             LogShimA(LogLevel::Warn, kComponent,
                      "[Preflight] Legacy Windows compatibility shim detected (__COMPAT_LAYER=\"%s\"; "
@@ -225,5 +230,18 @@ namespace BZROpenShim
         CheckCompatLayer();
         CheckLoadedOverlays();
         CheckOgreDependenciesAndConfig();
+    }
+
+    bool GetStartupPreflightCompatLayerNotice(std::string& outTokens, std::string& outWarningLine)
+    {
+        AcquireSRWLockShared(&g_CompatNoticeLock);
+        const bool hasNotice = !g_CompatFlaggedTokens.empty();
+        if (hasNotice)
+        {
+            outTokens = g_CompatFlaggedTokens;
+            outWarningLine = g_CompatWarningLine;
+        }
+        ReleaseSRWLockShared(&g_CompatNoticeLock);
+        return hasNotice;
     }
 } // namespace BZROpenShim

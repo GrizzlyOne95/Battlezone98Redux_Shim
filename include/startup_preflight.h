@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace BZROpenShim
 {
     // Runs lightweight startup checks and logs actionable warnings:
@@ -15,4 +17,8 @@ namespace BZROpenShim
     //     a provably corrupt/malformed Ogre.cfg (backing up to Ogre.cfg.bak)
     // Default ON; OPENSHIM_DISABLE_STARTUP_PREFLIGHT=1 skips all checks.
     void InitializeStartupPreflight();
+
+    // Returns true and fills `outTokens` (e.g. "WINXPSP3") and `outWarningLine`
+    // if startup pre-flight detected a legacy Windows compatibility mode (#1488).
+    bool GetStartupPreflightCompatLayerNotice(std::string& outTokens, std::string& outWarningLine);
 } // namespace BZROpenShim

@@ -42,6 +42,7 @@
 #include "shim_log.h"
 #include "steam_launcher_skip.h"
 #include "troubleshooting_bundle.h"
+#include "startup_preflight.h"
 #include "benchmark_mode.h"
 #include "ui_decor.h"
 #include "BZROpenShim.h"
@@ -6693,20 +6694,34 @@ namespace BZROpenShim
 
             // Already built for this text: nothing to re-apply this tick.
             static std::string s_builtText;
+            static bool s_compatNoticeShownThisLaunch = false;
+            static void* s_compatNoticeOverlay = nullptr;
             std::string text;
+            std::string titleText;
             std::string reason;
-            const char* title = nullptr;
+            std::string compatTokens;
+            std::string compatWarning;
             if (GetBzrNetAuthRefusalReason(reason))
             {
                 reason[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(reason[0])));
                 text = reason + ".";
                 if (reason.find("ommunity key") != std::string::npos)
                     text += std::string(" ") + ShimText("openshim_ui:auth_refused_key_hint", "Ask a server admin to reset it.");
-                title = ShimText("openshim_ui:auth_refused_title", "Multiplayer login refused");
+                titleText = ShimText("openshim_ui:auth_refused_title", "Multiplayer login refused");
+            }
+            else if ((!s_compatNoticeShownThisLaunch || s_compatNoticeOverlay == g_CareerUiOverlay) &&
+                     GetStartupPreflightCompatLayerNotice(compatTokens, compatWarning))
+            {
+                s_compatNoticeShownThisLaunch = true;
+                s_compatNoticeOverlay = g_CareerUiOverlay;
+                titleText = ShimFormat("openshim_ui:compat_notice_title",
+                                       "Compatibility mode: %s", compatTokens.c_str());
+                text = ShimText("openshim_ui:compat_notice_body",
+                                "Turn off in Properties > Compatibility on battlezone98redux.exe.");
             }
             else if (GetOpenShimAutoStageNotice(text))
             {
-                title = ShimText("openshim_ui:update_notice_title", "OpenShim update ready");
+                titleText = ShimText("openshim_ui:update_notice_title", "OpenShim update ready");
             }
             else
             {
@@ -6725,7 +6740,7 @@ namespace BZROpenShim
 
             // Fits the strip between the Career button (bottom ~72) and the
             // Single/Multi Player panels (top ~160, measured at 1920x1080).
-            constexpr float kBoxW = 640.0f;
+            constexpr float kBoxW = 760.0f;
             constexpr float kBoxH = 70.0f;
             constexpr float kBoxX = 720.0f - kBoxW * 0.5f;
             constexpr float kBoxY = kCareerButtonY + kCareerButtonH + 6.0f;
@@ -6768,10 +6783,12 @@ namespace BZROpenShim
                 }
             }
 
+            const std::string title =
+                FitUiTextToWidth(titleText.c_str(), kTextW, 1.0f, kInputBindingUiLabelCharWidth);
             const std::string body =
                 FitUiTextToWidth(text.c_str(), kTextW, 1.0f, kInputBindingUiLabelCharWidth);
             const struct { size_t part; const char* name; const char* text; float y; } labels[] = {
-                { kUpdateNoticeTitle, "OpenShimUpdateNotice_Title", title, kBoxY + 8.0f },
+                { kUpdateNoticeTitle, "OpenShimUpdateNotice_Title", title.c_str(), kBoxY + 8.0f },
                 { kUpdateNoticeBody, "OpenShimUpdateNotice_Body", body.c_str(), kBoxY + 36.0f },
             };
             for (const auto& label : labels)
