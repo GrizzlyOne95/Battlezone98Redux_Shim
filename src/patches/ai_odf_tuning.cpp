@@ -540,7 +540,8 @@ namespace BZROpenShim
             if (g_BzrFn_GetPlayerHandle && g_BzrFn_GetTeamNum)
             {
                 const int playerHandle = g_BzrFn_GetPlayerHandle();
-                const int team = playerHandle > 0 ? g_BzrFn_GetTeamNum(playerHandle) : 0;
+                // Handles carry the top bit, so test != 0, not > 0.
+                const int team = playerHandle != 0 ? g_BzrFn_GetTeamNum(playerHandle) : 0;
                 if (team > 0)
                     playerTeam = team;
             }

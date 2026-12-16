@@ -11,7 +11,7 @@
 // supply depot within 300 m runs SitSpinTask: every tick it writes steer 0.5
 // and throttle 0 into the craft's controls (SitSpinTask::DoState 0x00608790),
 // so the unit turns in place and does nothing else until a pod lands within
-// 30 m of it (then GoGet drives it in). The Armory aims the pod at the unit's
+// 5.5 m of it (the engine compares its 30.0f with a squared distance; then GoGet drives it in). The Armory aims the pod at the unit's
 // position at the moment it takes the request, so that spot is the landing
 // point; the wait can last a minute or more.
 //
@@ -54,7 +54,7 @@ namespace BZROpenShim
         constexpr uint32_t kSigRepairKit = 0x524B4954u;
         constexpr uint32_t kSigAmmo = 0x414D4D4Fu;
 
-        constexpr float kPickupRadius = 30.0f;      // stock DoRepair/DoReload search radius
+        constexpr float kPickupRadius = 30.0f;      // how far from the request spot a pod still counts as this unit's
         constexpr float kMaxUnitDrift = 120.0f;     // a unit farther than this from the landing point is not called back
         constexpr float kUnitSearchRadius = kMaxUnitDrift + kPickupRadius; // covers every pod a callable unit can take
         constexpr float kLandedHeight = 8.0f;       // estimate: a pod higher than this above the request spot is still flying

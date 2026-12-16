@@ -21,8 +21,10 @@
 //     0x005FA6E0), +0x34 owner craft, +0x38 current task, +0x3C target
 //     handle (InitRepair 0x005FBCE0 stores the Armory's handle there;
 //     DoRepair 0x005FC040 clears it once armory->SetCommand(10, unit) has
-//     been made, then searches 30 m for 'RKIT'; DoReload 0x005FC5F0 the same
+//     been made, then searches for 'RKIT'; DoReload 0x005FC5F0 the same
 //     with 11 and 'AMMO').
+//     Both pass 30.0f, which the search compares with a squared distance, so
+//     the stock pickup radius is 5.5 m.
 //   * FindNearestObjectBySig (row, 0x00462D50): GameObject* cdecl(GameObject*
 //     center, uint32 classSig, int team (-1 = any), float radius); DoRepair
 //     calls it at 0x005FC0A9 with ('RKIT', -1, 30.0f) and cleans 0x10.
@@ -208,7 +210,8 @@ namespace BZROpenShim
             if (!g_BzrFn_GetPlayerHandle || !g_BzrFn_GetTeamNum)
                 return 0;
             const int handle = g_BzrFn_GetPlayerHandle();
-            return handle > 0 ? g_BzrFn_GetTeamNum(handle) : 0;
+            // Handles carry the top bit, so test != 0, not > 0.
+            return handle != 0 ? g_BzrFn_GetTeamNum(handle) : 0;
         }
 
         uint32_t LocalPlayerHandle()
@@ -216,7 +219,7 @@ namespace BZROpenShim
             if (!g_BzrFn_GetPlayerHandle)
                 return 0;
             const int handle = g_BzrFn_GetPlayerHandle();
-            return handle > 0 ? static_cast<uint32_t>(handle) : 0u;
+            return static_cast<uint32_t>(handle);
         }
 
         bool OnLocalPlayerTeam(void* craft)
@@ -229,7 +232,8 @@ namespace BZROpenShim
         {
             __try
             {
-                return g_FnFindNearest(center, sig, -1, radius);
+                // The engine compares this argument with the squared ground distance.
+                return g_FnFindNearest(center, sig, -1, radius * radius);
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
