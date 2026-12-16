@@ -4845,7 +4845,7 @@
     {
       "name": "HudElementListCall",
       "address": "0x0061763E",
-      "expected": "E8 CD F8 E9 FF 6A 32",
+      "expected": "E8 CD F8 E9 FF 6A 32 E8",
       "identity": "Released GOG 2.2.301 HUD pass 0x00617600: the rel32 call, void(void), to 0x004B6F10, which draws the HUD element list; taken when HudDisplayInterfaceFlag is set. hud_gauge_overlay.cpp redirects it to run the stock list and then the painter that must land on top of every stock gauge (subtitles)."
     },
     {
