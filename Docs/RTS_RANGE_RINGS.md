@@ -58,7 +58,7 @@ Alpha is low so terrain shows through. The mine colour was chosen against the ex
 
 - **Selection:** `ControlPanel` handles at +0x1C, count at +0x188 (`rts_markers.cpp`, `GatherSelectedOwnUnits`): own team, not the piloted object, at most 16.
 - **Direct fire:** the artillery ring's live weapon read: `Carrier::GetWeapon(slot)`, weapon +0x08 class, +0x0C ordnance class, ordnance +0x54 `shotSpeed`, +0x50 `lifeSpan` (`ReadDirectFireSeh`, as `ReadArtillerySeh`). Reach = `shotSpeed * lifeSpan - 1`, the formula `ai_odf_tuning.cpp:3174-3215` uses. v1 takes a weapon only when its class signature is `CANN` (`LaserSight::kWeaponSigCannon`) and its ordnance is not a gravity shell (those are the artillery ring's). Homing and guided weapons are other classes and are skipped; so is every other class (mortar, dispenser, launchers, beams).
-- **Radar:** `[CraftClass] rangeScan` of the unit's ODF, read through the shared ODF path (`TryGetObjectOdfToken` + `TryResolveOdfFilePath`) and cached per ODF. Stock values: avrecy 500, avturr 200, avscav 200, avfigh 300 (StockODFFiles). Any unit with `rangeScan > 0` gets a ring (no `periodScan` condition). If the ODF cannot be resolved, the runtime `CraftClass +0x150` is read instead (`reverse_engineering/bsim/out/object_model/core_object_model.md`, "CraftClass"), accepted only when finite and 10-5000.
+- **Radar:** `[CraftClass] rangeScan` of the unit's ODF, read as the game itself loads it, from the active mod or the stock archives (`TryGetObjectOdfToken` + `ReadOdfTextForToken`), and cached per ODF. Stock values: avrecy 500, avturr 200, avscav 200, avfigh 300 (StockODFFiles). Any unit with `rangeScan > 0` gets a ring (no `periodScan` condition). If the ODF cannot be resolved, the runtime `CraftClass +0x150` is read instead (`reverse_engineering/bsim/out/object_model/core_object_model.md`, "CraftClass"), accepted only when finite and 10-5000.
 - **Mines:** `ProximityMine` objects of the vtable row `ProximityMineVtable` (0x00886278, RTTI `.?AVProximityMine@@`, as `team_filter_mines.cpp:403`); own team via `SameTeam`; radius = class +0x168 (`team_filter_mines.cpp:177`, the `searchRadius` key; stock proxmine 30 m); position = object +0x108 (`team_filter_mines.cpp:183`). A mine shows when a selected unit is within `searchRadius + 20 m`; the nearest 24 are kept. The scan reads the shared 100 ms `GameObject::objectList` snapshot (`SharedSnapshot`, also used by the attack marks): one pass over at most 4096 pointers, no second scan. MagnetMine is a separate class and is not drawn. The blast radius (`xminxpl` `damageRadius` 100) is a different number and is not drawn.
 
 ## Labels
@@ -78,15 +78,13 @@ Each ring carries its name in the ring's colour: WEAPON RANGE, RADAR RANGE, MINE
 All in `openshim.log`, change-only:
 
 - `[RTSRANGE] config weapon=%d radar=%d mine=%d labels=%d` on every option change.
-- `[RTSRANGE] radar odf=<odf> range=<m> source=odf|runtime(+0x150, UNVERIFIED)|none`, once per ODF (budget 64 per mission). A `runtime` line means the ODF could not be read; confirm the value (recycler 500).
+- `[RTSRANGE] radar odf=<odf> range=<m> source=odf|runtime(+0x150)|none`, once per ODF (budget 64 per mission). A `runtime` line means the ODF could not be read; confirm the value (recycler 500).
 - `[RTSRANGE] mine rings shown=<n> (selected units=<m>)` when the shown count changes.
 - `[RTSRANGE] labels installed` / `labels unavailable ...` once, when the HUD overlay and camera rows bind.
 
 ## UNVERIFIED
 
-- `CraftClass +0x150` on GOG 2.2.301 (only used when the ODF cannot be resolved).
 - Selection (`ControlPanel +0x1C/+0x188`) populating in plain cockpit view (the other selection-based rings share this doubt).
-- Which unit ODFs resolve through `TryResolveOdfFilePath` for stock (packed) units.
 - The class signature `CANN` covers every direct-fire cannon, and that none of them is homing; rocket and machine-gun class signatures are not known, so those weapons get no ring in v1.
 - Remote friendly mines in a client's object list.
 - Label legibility (stock font colour call, placement just below the ring) at near and far zoom, on DX9 and DX11.

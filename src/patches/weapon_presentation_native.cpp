@@ -405,12 +405,9 @@ namespace BZROpenShim::Hooks
                 };
                 if (!baseOdf.empty())
                 {
-                    std::filesystem::path path;
-                    std::ifstream file;
-                    if (TryResolveOdfFilePath(baseOdf.c_str(), path)) file.open(path, std::ios::binary);
-                    if (file)
+                    std::string text;
+                    if (ReadOdfTextForToken(baseOdf.c_str(), text))
                     {
-                        std::string text(std::istreambuf_iterator<char>(file), {}); // IO failure leaves it partial/empty
                         base = Policy::ParseOdfText(text);
                         unsigned ownMask = 0;
                         std::array<std::string, Policy::kCraftSlots> ownHard;
@@ -427,7 +424,8 @@ namespace BZROpenShim::Hooks
                         inheritMask = Policy::InheritedCraftSlots(ownMask, ownHard, base);
                     }
                     else
-                        LogShimA(LogLevel::Info, "WEAPONFX", "ODF=%s baseName %s not found as a loose ODF; no presentation keys inherited",
+                        // The usual case: baseName mostly names just the model.
+                        LogShimA(LogLevel::Debug, "WEAPONFX", "ODF=%s baseName %s not found; no presentation keys inherited",
                             odfName, baseOdf.c_str());
                 }
                 if (inheritMask)

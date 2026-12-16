@@ -7,6 +7,7 @@
 #include "coop_gameplay_gate.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "odf_text_lines.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -3323,12 +3324,8 @@ namespace BZROpenShim
         {
             outRange = 0.0f;
 
-            std::filesystem::path resolvedPath;
-            if (!TryResolveOdfFilePath(ordnanceToken, resolvedPath))
-                return false;
-
-            FILE* file = nullptr;
-            if (fopen_s(&file, resolvedPath.string().c_str(), "r") != 0 || !file)
+            std::string text;
+            if (!ReadOdfTextForToken(ordnanceToken, text))
                 return false;
 
             float shotSpeed = 0.0f;
@@ -3336,7 +3333,8 @@ namespace BZROpenShim
             bool haveShotSpeed = false;
             bool haveLifeSpan = false;
             char line[256] = {};
-            while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+            size_t pos = 0;
+            while (NextOdfTextLine(text, pos, line))
             {
                 char* trimmed = TrimAsciiInPlace(line);
                 if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
@@ -3368,8 +3366,6 @@ namespace BZROpenShim
                 }
             }
 
-            std::fclose(file);
-
             if (!haveShotSpeed || !haveLifeSpan || shotSpeed <= 0.0f || lifeSpan <= 0.0f)
                 return false;
 
@@ -3381,17 +3377,14 @@ namespace BZROpenShim
         {
             outRange = 0.0f;
 
-            std::filesystem::path resolvedPath;
-            if (!TryResolveOdfFilePath(weaponToken, resolvedPath))
-                return false;
-
-            FILE* file = nullptr;
-            if (fopen_s(&file, resolvedPath.string().c_str(), "r") != 0 || !file)
+            std::string text;
+            if (!ReadOdfTextForToken(weaponToken, text))
                 return false;
 
             ProducerBuildMenuEntry ordnanceToken = {};
             char line[256] = {};
-            while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+            size_t pos = 0;
+            while (NextOdfTextLine(text, pos, line))
             {
                 char* trimmed = TrimAsciiInPlace(line);
                 if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
@@ -3417,8 +3410,6 @@ namespace BZROpenShim
                 }
             }
 
-            std::fclose(file);
-
             if (!ordnanceToken.hasValue)
                 return false;
 
@@ -3429,23 +3420,21 @@ namespace BZROpenShim
         {
             outConfig = {};
 
-            std::filesystem::path resolvedPath;
-            if (!TryResolveOdfFilePath(odfToken, resolvedPath))
-                return false;
-
             const ProducerBuildMenuEntry odfKey = NormalizeQuotedOdfToken(odfToken);
             if (!odfKey.hasValue)
                 return false;
 
-            FILE* file = nullptr;
-            if (fopen_s(&file, resolvedPath.string().c_str(), "r") != 0 || !file)
+            std::string text;
+            std::string source;
+            if (!ReadOdfTextForToken(odfToken, text, &source))
                 return false;
 
             bool foundAny = false;
             bool bomberAiRole = false;
             ProducerBuildMenuEntry weaponTokens[5] = {};
             char line[256] = {};
-            while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+            size_t pos = 0;
+            while (NextOdfTextLine(text, pos, line))
             {
                 char* trimmed = TrimAsciiInPlace(line);
                 if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
@@ -3604,9 +3593,11 @@ namespace BZROpenShim
                 }
             }
 
-            std::fclose(file);
-
-            if (bomberAiRole && !outConfig.hasEngageRangeAI && !outConfig.hasWeaponRangeMinAI)
+            // Only for a bomber shipped as a loose file: the stock packed bombers
+            // (svhr13, svhrmp) keep their stock range.
+            std::filesystem::path loosePath;
+            if (bomberAiRole && !outConfig.hasEngageRangeAI && !outConfig.hasWeaponRangeMinAI &&
+                TryResolveOdfFilePath(odfToken, loosePath))
             {
                 float derivedRange = 0.0f;
                 bool haveDerivedRange = false;
@@ -3656,7 +3647,7 @@ namespace BZROpenShim
                     outConfig.scrapRetargetPeriodAI,
                     outConfig.hasScrapRetargetMinImprovementAI ? "" : "default:",
                     outConfig.scrapRetargetMinImprovementAI,
-                    resolvedPath.string().c_str());
+                    source.c_str());
             }
 
             return foundAny;

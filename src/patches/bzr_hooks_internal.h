@@ -1313,6 +1313,11 @@ namespace BZROpenShim
                                                   size_t outSize);
         bool TryParseBoolValue(const char* value, bool& out);
         bool TryResolveOdfFilePath(const char* odfToken, std::filesystem::path& outPath);
+        // The text of an ODF as the game itself loads it: the active mod's
+        // file, or the packed stock one. Falls back to TryResolveOdfFilePath,
+        // which searches every installed mod, only without the item hooks.
+        // `source` (optional) receives "game" or the loose file's path.
+        bool ReadOdfTextForToken(const char* odfToken, std::string& out, std::string* source = nullptr);
         // Looks a normalized token up in the ODF directory snapshot.
         bool FindIndexedOdfFile(const std::string& token, std::filesystem::path& outPath);
         // Re-snapshots the ODF directories off-thread.

@@ -16,7 +16,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
-| 2026-12-16 | Radar rings, AI tuning, team filters, cloak sounds and producer menus read a unit's ODF from the first installed mod that has one, even if the mission does not use that mod (avscav ring 230 m, the game uses 200) | **Open**, fix in progress |
+| 2026-12-16 | Radar rings, AI tuning, team filters, cloak sounds and producer menus read a unit's ODF from the first installed mod that has one, even if the mission does not use that mod (avscav ring 230 m, the game uses 200) | Fixed, #1562 |
 | 2026-12-16 | Quick commands Follow Me and Defend Me never ordered anything | Fixed, #1560 |
 | 2026-12-16 | `ScavengerThreatAvoidance`: crash at `0x005C4D44` when an enemy nears a scavenger whose team has nothing to retreat to | Fixed, #1559 |
 | 2026-12-16 | ODFs repaired by OpenShim lost their last characters (`maxHealth = 7654321` read as 76) | Fixed, #1558 |
@@ -29,9 +29,10 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Unit ODF values come from the active mod or stock | Pass: radar range 400 for avartl, 200 for avscav and avturr (were 460, 230, 200); a tank shipped in the map folder keeps its own `rangeScan` 321 and `engageRangeAI` 150; with Campaign Reimagined active (`crbench`) its values apply: avdemo 460, derived bomber ranges, weapon effects inherited through `baseName` | An ODF packed in a mod's ZFS; team filters, cloak sounds and producer menus on the new lookup; multiplayer | #1562, `lcbench_rts` |
 | 2026-12-16 | Quick commands (`RtsQuickCommands`) | Pass after the fix: Follow Me, Defend Me, Attack, Stop on one tank; Follow Me also on DX9 | Several units, refusals, rebinding, multiplayer off | #1560, `lcbench_rts` |
 | 2026-12-16 | Radar order pings (`RtsRadarPings`), DX11 and DX9 | Pass: ring at the spot of a Go To and at the player for Follow Me | Orders beyond radar range, red attack ring, pause, Radar Fade and Radar Size | #1560, `lcbench_rts` |
-| 2026-12-16 | Range rings and labels, DX11 and DX9 | Weapon, artillery, radar and mine rings and labels draw; hide with the HUD; keys set to 0 stay off. **Fail:** radar range can come from another mod's ODF | Satellite and chase view, switching options mid-mission, Reset to Stock, over 24 mines, LAN | #1560, `lcbench_rts` |
+| 2026-12-16 | Range rings and labels, DX11 and DX9 | Weapon, artillery, radar and mine rings and labels draw; hide with the HUD; keys set to 0 stay off. Radar range came from another mod's ODF (fixed, #1562) | Satellite and chase view, switching options mid-mission, Reset to Stock, over 24 mines, LAN | #1560, `lcbench_rts` |
 | 2026-12-16 | Scavenger threat avoidance | Pass after the fix: retreats to base; base lost mid-retreat; nothing left on the team (release crashes, fix runs on) | Multiplayer and co-op | #1559, `lcbench_scavretreat` |
 | 2026-12-16 | Crash logger and minidumps (`CrashMinidumps`) | Pass: the two scavenger crashes each wrote a report with the right address and a `.dmp` | CRT and out-of-memory crashes, the Options row | #1559 |
 | 2026-12-16 | German mission texts and repaired ODFs | Pass: six objectives, Red Devil name and info; load time unchanged at 2.35 s | The three changed `.des` briefings | #1558 |
