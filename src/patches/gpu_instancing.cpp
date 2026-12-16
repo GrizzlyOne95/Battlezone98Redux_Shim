@@ -66,6 +66,7 @@ namespace BZROpenShim
         constexpr int kHbuDynamicWriteOnly = 6;
         constexpr int kHblDiscard = 1;
         constexpr int kVetFloat1 = 0;
+        constexpr int kVesBlendIndices = 3;
         constexpr int kVesTextureCoordinates = 7;
         // Matches gpu_skinning_hlsl.h's kInstanceBaseSemantic.
         constexpr uint16_t kInstanceTexcoord = 15;
@@ -227,6 +228,7 @@ namespace BZROpenShim
             uint32_t batchedMembers = 0;
             uint32_t singles = 0;
             uint32_t ineligible = 0;
+            uint32_t softwareSkipped = 0;
             uint32_t declRefused = 0;
             uint32_t renderOpMismatch = 0;
             uint32_t maxBatch = 0;
@@ -673,6 +675,26 @@ namespace BZROpenShim
             return !key || key[3] != 0.0f;
         }
 
+        // Every pass with a twin skins in its vertex shader. When a script
+        // assigns a plain material to one part, Ogre puts the whole craft back
+        // on CPU-skinned vertices, which have no blend indices, until GPU
+        // skinning converts the newcomer a few frames later. The craft's other
+        // parts still queue their skinned passes, and drawing those throws.
+        bool SoftwareSkinned(const RenderOperation& op)
+        {
+            if (!op.vertexData)
+                return false;
+            const void* decl = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(op.vertexData) + kVertexDataDecl);
+            const size_t count = decl ? g_ogre.elementCount(decl) : 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const VertexElement* e = g_ogre.getElement(decl, static_cast<uint16_t>(i));
+                if (e && e->semantic == kVesBlendIndices)
+                    return false;
+            }
+            return count != 0;
+        }
+
         void FlushCore(Visitor* visitor)
         {
             g_members.clear();
@@ -687,6 +709,13 @@ namespace BZROpenShim
                 member.op.srcRenderable = renderable;
                 member.op.useGlobalInstancingVertexBufferIsAvailable = true;
                 g_ogre.getRenderOperation(renderable, member.op);
+                if (SoftwareSkinned(member.op))
+                {
+                    if (g_stats.softwareSkipped++ == 0)
+                        LogShimA(LogLevel::Info, kComponent,
+                            "[GPUINST] skipped a part on CPU-skinned vertices (a material just changed); further ones only counted");
+                    continue;
+                }
                 member.bones = g_ogre.getNumWorldTransforms(renderable);
                 member.eligible = member.op.vertexData && member.op.numberOfInstances == 1 &&
                     !member.op.renderToVertexBuffer && member.bones > 0 && member.bones <= kPaletteBones / 2 &&
@@ -776,12 +805,36 @@ namespace BZROpenShim
             }
         }
 
+        char g_faultDetail[256] = {};
+
+        int NoteFault(const EXCEPTION_POINTERS* info)
+        {
+            const EXCEPTION_RECORD& record = *info->ExceptionRecord;
+            HMODULE module = nullptr;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                static_cast<const char*>(record.ExceptionAddress), &module);
+            char path[MAX_PATH] = {};
+            if (module)
+                GetModuleFileNameA(module, path, MAX_PATH);
+            const char* const slash = std::strrchr(path, '\\');
+            std::snprintf(g_faultDetail, sizeof(g_faultDetail), "exception 0x%08lX at %s+0x%X, address 0x%08X",
+                record.ExceptionCode, slash ? slash + 1 : "?",
+                static_cast<unsigned>(static_cast<char*>(record.ExceptionAddress) - reinterpret_cast<char*>(module)),
+                static_cast<unsigned>(record.NumberParameters > 1 ? record.ExceptionInformation[1] : 0));
+            return EXCEPTION_EXECUTE_HANDLER;
+        }
+
         bool FlushCxx(Visitor* visitor)
         {
             try
             {
                 FlushCore(visitor);
                 return true;
+            }
+            catch (const std::exception& e)
+            {
+                std::snprintf(g_faultDetail, sizeof(g_faultDetail), "%s", e.what());
+                return false;
             }
             catch (...)
             {
@@ -819,7 +872,7 @@ namespace BZROpenShim
             {
                 ok = FlushCxx(visitor);
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (NoteFault(GetExceptionInformation()))
             {
                 ok = false;
             }
@@ -830,6 +883,7 @@ namespace BZROpenShim
                 *static_cast<void**>(g_draw.leader) = g_draw.leaderVptr;
                 g_draw.leader = nullptr;
             }
+            LogShimA(LogLevel::Error, kComponent, "[GPUINST] flush fault: %s", g_faultDetail);
             Disable("fault during instanced flush");
             RenderUndrawnGuarded(visitor);
         }
@@ -1018,9 +1072,9 @@ namespace BZROpenShim
         {
             LogShimA(LogLevel::Info, kComponent,
                 "[GPUINST] mission summary: deferred=%u batches=%u batched=%u max_batch=%u singles=%u "
-                "ineligible=%u decl_refused=%u renderop_mismatch=%u declarations=%u",
+                "ineligible=%u software_skipped=%u decl_refused=%u renderop_mismatch=%u declarations=%u",
                 g_stats.deferred, g_stats.batches, g_stats.batchedMembers, g_stats.maxBatch, g_stats.singles,
-                g_stats.ineligible, g_stats.declRefused, g_stats.renderOpMismatch,
+                g_stats.ineligible, g_stats.softwareSkipped, g_stats.declRefused, g_stats.renderOpMismatch,
                 static_cast<uint32_t>(g_declarations.size()));
         }
 

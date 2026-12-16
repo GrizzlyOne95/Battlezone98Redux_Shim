@@ -928,12 +928,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Smart-reticle targeting distance; Stock is Redux's 200. This value is single player "
       "and CR co-op only (per player); a mission calling EXU SetReticleRange (BZP, Reloaded) "
       "also sets it online." },
-    // Absent or unknown key = "stock", so defaultIndex 0 selects Stock.
+    // Opens the Customize Ship screen (customize_ship_screen.cpp). Legacy
+    // [SinglePlayer] PlayerPaint = t2/t3/t4 values remain supported.
     { "Paint", "SinglePlayer", "PlayerPaint", nullptr, 0,
       kShimSettingsPlayerPaintValues, kShimSettingsPlayerPaintLabels, 4, 0,
-      ShimSettingApplyGroup::LiveEngineToggle,
-      "Paints your own ship at the high Enhanced render quality (DX11); other units keep "
-      "stock paint. Only you see it, so it also works online (not in co-op)." },
+      ShimSettingApplyGroup::CustomizeShip,
+      "Open the Customize Ship screen to pick solid colors or camo patterns for all "
+      "ships or individual craft and pilots (DX11 Enhanced High)." },
     // Absent key = off, so defaultIndex 1 selects "0" (Off).
     { "Smart Scavengers", "SinglePlayer", "SmartScavengerPathing",
       kShimSettingsScavengerAltKeys, 1,

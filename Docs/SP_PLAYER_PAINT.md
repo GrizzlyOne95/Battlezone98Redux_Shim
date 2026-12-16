@@ -4,7 +4,10 @@ Design: item 17 in `Docs/APPROVED_DESIGNS.md`. OpenShim paints the ship itself; 
 
 ## What it does
 
-- Options > Video > Effects > **Paint** stores `[SinglePlayer] PlayerPaint` in `openshim.ini`. The row applies live.
+- Options > Video > Effects > **Paint** opens the Customize Ship screen: pick a ship or pilot, a finish (solid or a camo pattern) and a colour. Choices save and apply at once.
+- "All Ships" stores `[SinglePlayer] PlayerPaint` in `openshim.ini`. "This Ship Only" stores `[SinglePlayerPaintOverrides] <hull> = <paint>`, which wins over it; picking "All Ships" for that ship drops its own paint. Options > Reset to Stock clears both.
+- The 3D preview shows only outside a mission, because it resets the game's one scene manager. The Black Dogs pilot and heavy pilot share one paint.
+- Patterns need a `teamPatternMap` unit in the material. A material without one (Campaign Reimagined before its PR 782) stays stock with a pattern; solid colours still work.
 - Only the local player's own ship is painted. AI and other units keep stock paint.
 - When the player leaves a ship (hop out, switch craft), that ship gets its stock paint back and the new ship is painted.
 - Also runs in network games (only this player sees it), except on co-op maps (map INI `customtags` naming `coop` or `co-op`): there the team paint, such as Campaign Reimagined's, stays. A network map whose INI cannot be read also keeps paint off.
@@ -17,7 +20,7 @@ Design: item 17 in `Docs/APPROVED_DESIGNS.md`. OpenShim paints the ship itself; 
 | Blue | `t3` | 0.20, 0.38, 0.85, 2.0 |
 | Gold | `t4` | 0.90, 0.68, 0.12, 2.0 |
 
-The tints are CR's co-op guest tints (`Scripts/CRTeamSkins.lua`). A missing or unknown value (including the old `host`) reads as `stock`. The variants are a data table, `SpPlayerPaint::kVariants` in `include/sp_player_paint_policy.h`: a new solid tint is one row there plus one Options value. Camo needs an RGB pattern mask, which the single-channel masks below cannot carry.
+The tints are CR's co-op guest tints (`Scripts/CRTeamSkins.lua`). A missing or unknown value (including the old `host`) reads as `stock`. The variants are a data table, `SpPlayerPaint::kVariants` in `include/sp_player_paint_policy.h`: a new solid tint is one row there plus one Options value. Camo patterns are separate tiling textures, each with four palette colours (`teamPal0`-`teamPal3`).
 
 ## How it works
 

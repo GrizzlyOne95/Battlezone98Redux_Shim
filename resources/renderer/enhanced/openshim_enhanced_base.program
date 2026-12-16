@@ -3425,7 +3425,7 @@ fragment_program OSE_BaseIBLHighNoShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
 
     default_params
     {
@@ -3457,6 +3457,10 @@ fragment_program OSE_BaseIBLHighNoShadow_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
+        param_named teamPal0 float4 0 0 0 0
+        param_named teamPal1 float4 0 0 0 1
+        param_named teamPal2 float4 0 0 0 0
+        param_named teamPal3 float4 0 0 0 0
     }
 }
 
@@ -3465,7 +3469,7 @@ fragment_program OSE_BaseIBLHighShadow_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PCF_SIZE=4,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1
 
     default_params
     {
@@ -3497,6 +3501,10 @@ fragment_program OSE_BaseIBLHighShadow_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
+        param_named teamPal0 float4 0 0 0 0
+        param_named teamPal1 float4 0 0 0 1
+        param_named teamPal2 float4 0 0 0 0
+        param_named teamPal3 float4 0 0 0 0
     }
 }
 
@@ -3505,7 +3513,7 @@ fragment_program OSE_BaseIBLHighPSSM_fragmentHLSL4 hlsl
 	source openshim_enhanced_base-sm4.hlsl
 	target ps_4_0
 	entry_point base_fragment
-	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1
+	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,PCF_SIZE=3,NORMALMAP_ENABLED,SPECULARMAP_ENABLED,EMISSIVEMAP_ENABLED,ENHANCED_MODE,IBL_ENABLED,TEAM_PAINT_ENABLED,OSE_TEAM_MASK_R=1,OSE_TEAM_PATTERN=1,OSE_LINEAR_LIGHT=1,OSE_RADIAL_FOG=1,OSE_ENHANCED_PSSM_V2=1
 
     default_params
     {
@@ -3537,6 +3545,10 @@ fragment_program OSE_BaseIBLHighPSSM_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
+        param_named teamPal0 float4 0 0 0 0
+        param_named teamPal1 float4 0 0 0 1
+        param_named teamPal2 float4 0 0 0 0
+        param_named teamPal3 float4 0 0 0 0
     }
 }
 

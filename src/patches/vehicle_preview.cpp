@@ -18,6 +18,7 @@
 #include "patcher.h"
 #include "render_profile_runtime.h"
 #include "shell_screens.h"
+#include "sp_player_paint.h"
 #include "ui_decor.h"
 #include <array>
 #include <cstdarg>
@@ -433,12 +434,19 @@ namespace BZROpenShim
             }
 
             // True when the model of `stem` is up; false leaves the picture to the caller.
-            bool Show(const std::string& stem)
+            bool Show(const std::string& stem, const char* paintVariantKey)
             {
                 if (!g_Ours || g_Faulted)
                     return false;
                 if (g_HasModel && stem == g_Stem)
                 {
+                    if (void* entity = At<void*>(g_EntitySlot))
+                    {
+                        const std::string key = paintVariantKey
+                            ? std::string(paintVariantKey)
+                            : SpPlayerPaint::ReadEffectiveVariantKeyForEntity(entity);
+                        SpPlayerPaint::PaintExternalEntity(entity, key.c_str());
+                    }
                     SetShown(g_View, true);
                     ZeroInputActive(g_View);
                     return true;
@@ -475,6 +483,13 @@ namespace BZROpenShim
                     Decide(L"declined: %hs.mesh built no entity; picture shown", stem.c_str());
                     return false;
                 }
+                if (void* entity = At<void*>(g_EntitySlot))
+                {
+                    const std::string key = paintVariantKey
+                        ? std::string(paintVariantKey)
+                        : SpPlayerPaint::ReadEffectiveVariantKeyForEntity(entity);
+                    SpPlayerPaint::PaintExternalEntity(entity, key.c_str());
+                }
                 ++g_Builds;
                 g_Fitted = false;
                 SetShown(g_View, true);
@@ -483,6 +498,19 @@ namespace BZROpenShim
                        1000.0 * static_cast<double>(end.QuadPart - start.QuadPart) /
                            static_cast<double>(frequency.QuadPart));
                 return true;
+            }
+
+            void Repaint(const char* paintVariantKey)
+            {
+                if (!g_Ours || g_Faulted || !g_HasModel)
+                    return;
+                if (void* entity = At<void*>(g_EntitySlot))
+                {
+                    const std::string key = paintVariantKey
+                        ? std::string(paintVariantKey)
+                        : SpPlayerPaint::ReadEffectiveVariantKeyForEntity(entity);
+                    SpPlayerPaint::PaintExternalEntity(entity, key.c_str());
+                }
             }
 
             // Camera fit, once per model, after the update has set the camera FOV.
@@ -617,6 +645,7 @@ namespace BZROpenShim
                     Fault(L"teardown", code);
                     return;
                 }
+                SpPlayerPaint::ReleaseExternalClones();
                 // One line per screen close (not change-only), for the leak check.
                 Log(L"[VEHPREVIEW] closed: builds=%u model=%d viewport z=%d node=0x%08X entity=0x%08X "
                     L"light=0x%08X private %u KB\n",

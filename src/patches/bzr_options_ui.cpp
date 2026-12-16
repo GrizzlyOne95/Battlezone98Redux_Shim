@@ -33,6 +33,8 @@
 #include "openshim_updater.h"
 #include "openshim_l10n_text.h"
 #include "options_ui_l10n.h"
+#include "sp_player_paint.h"
+#include "sp_player_paint_policy.h"
 #include "options_ui_l10n_resources.h"
 #include "patcher.h"
 #include "quicksave.h"
@@ -2841,7 +2843,8 @@ namespace BZROpenShim
                    setting.applyGroup == ShimSettingApplyGroup::RunBenchmark ||
                    setting.applyGroup == ShimSettingApplyGroup::QualityPresetState ||
                    setting.applyGroup == ShimSettingApplyGroup::QualityPresetApply ||
-                   setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset;
+                   setting.applyGroup == ShimSettingApplyGroup::HudFadingPreset ||
+                   setting.applyGroup == ShimSettingApplyGroup::CustomizeShip;
         }
 
         // Which action row, if any, is one click away from firing. Registry
@@ -3784,6 +3787,13 @@ namespace BZROpenShim
                 std::strcmp(setting.values[current], "Enhanced") == 0 &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
                 return ShimText("openshim_ui:value_enhanced_dx11_only", "Enhanced (DX11 only)");
+            if (setting.applyGroup == ShimSettingApplyGroup::CustomizeShip)
+            {
+                std::string label = SpPlayerPaint::LabelForVariantKey(SpPlayerPaint::ReadConfiguredVariantKey());
+                if (SpPlayerPaint::HasAnyOverrides())
+                    label += " *";
+                return label;
+            }
             if (IsShimSettingActionRow(setting) || !setting.key)
                 return text;
             if (ShimSettingHasCustomValue(setting))
@@ -4089,6 +4099,18 @@ namespace BZROpenShim
                 if (std::find(groups.begin(), groups.end(), setting->applyGroup) == groups.end())
                     groups.push_back(setting->applyGroup);
             }
+            // Per-ship paint goes too, or those ships would stay painted.
+            bool inPaintOverrides = false;
+            std::erase_if(document.lines, [&](const std::string& line) {
+                const std::string text = TrimAsciiCopy(line);
+                if (!text.empty() && text.front() == '[')
+                {
+                    inPaintOverrides = _stricmp(text.c_str(),
+                        (std::string("[") + SpPlayerPaint::kOverridesIniSection + "]").c_str()) == 0;
+                    return false;
+                }
+                return inPaintOverrides && !text.empty() && text.front() != ';';
+            });
             // The inverted legacy spelling wins over SunFlashbang when present.
             std::string legacySunFlash;
             if (TryGetUserConfigString("Display", "DisableSunFlashbang", legacySunFlash))
@@ -4707,6 +4729,13 @@ namespace BZROpenShim
                 // Changes nothing, so it needs no confirming click.
                 DisarmShimSettingsAction();
                 StartTroubleshootingBundle(status);
+                return;
+            }
+            if (setting.applyGroup == ShimSettingApplyGroup::CustomizeShip)
+            {
+                DisarmShimSettingsAction();
+                if (!Shell::RequestScreen(g_ShimCategoryUi.screen, Shell::kCustomizeShipScreenId))
+                    status = ShimText("openshim_ui:customize_ship_unavailable", "Customize Ship screen unavailable.");
                 return;
             }
             if (setting.applyGroup == ShimSettingApplyGroup::RunBenchmark)

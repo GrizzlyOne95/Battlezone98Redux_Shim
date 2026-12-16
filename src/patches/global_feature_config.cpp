@@ -1115,6 +1115,9 @@ namespace BZROpenShim
         case ShimSettingApplyGroup::SteamLauncher:
             SyncSteamLauncherProxy();
             break;
+        case ShimSettingApplyGroup::CustomizeShip:
+            SpPlayerPaint::RequestReload();
+            break;
         case ShimSettingApplyGroup::ReadOnNextUse:
         case ShimSettingApplyGroup::RestartRequired:
         case ShimSettingApplyGroup::MenuAccessibility: // applied by the Options screens themselves

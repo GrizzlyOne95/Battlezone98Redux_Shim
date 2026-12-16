@@ -36,7 +36,9 @@ namespace BZROpenShim::RenderProfiles
     //    (3026 exceptions in one 2026-12-12 co-op session). A v6 payload next
     //    to a v7 DLL must fail validation (Enhanced declines) instead of
     //    pairing, until the updater/installer refreshes the set.
-    constexpr char kEnhancedResourcesVersion[] = "7";
+    // 8: player paint patterns (teamPatternMap unit, teamPal0..3 uniforms in
+    //    OSE_BaseIBLHigh*, openshim_pattern_camo.dds, pilot suit masks).
+    constexpr char kEnhancedResourcesVersion[] = "8";
 
     // Repository-relative name of the mandatory resource directory, as laid
     // out under the game install.

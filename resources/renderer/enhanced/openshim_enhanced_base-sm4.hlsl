@@ -569,11 +569,15 @@ static const float OSE_IBL_MAX_SPECULAR_MIP = 7.0;
 // ACT_MAP_ENABLED is also set (mod wrappers), else right after brdfLut
 // (OpenShim's own en-high programs). RGB = camo pattern (sRGB), A = paint
 // weight. OSE_TEAM_MASK_R reads the weight from .r instead (OpenShim's
-// single-channel BC4 masks); that mode has no camo pattern.
+// single-channel BC4 masks).
+// OSE_TEAM_PATTERN binds a tiling 4-channel weight texture (teamPatternMap)
+// right after teamMap, plus four palette uniforms (teamPal0..3; pal0.w = UV
+// tile scale, pal1.w = brightness gain).
 // teamPaint is a plain float4 uniform the program declares (default 0) and
 // is set per material clone. It is off unless a > 1.5:
-//   rgb > 0 : solid paint in that colour, shaded by the albedo luminance
-//   rgb = 0 : camo from teamMap.rgb, brightness (a - 2)
+//   1.5 < a < 2.5, rgb > 0 : solid paint in that colour, shaded by albedo lum
+//   1.5 < a < 2.5, rgb = 0 : camo from teamMap.rgb, brightness (a - 2)
+//   a >= 2.5 (OSE_TEAM_PATTERN) : 4-colour pattern from teamPatternMap * pal0..3
 #if defined(TEAM_PAINT_ENABLED)
 // Mid-grey hull luminance the camo is normalised to: 0.30 sRGB.
 #if OSE_LINEAR_LIGHT_ACTIVE
@@ -581,13 +585,33 @@ static const float OSE_TEAM_CAMO_REF = 0.0732;
 #else
 static const float OSE_TEAM_CAMO_REF = 0.30;
 #endif
+#if defined(OSE_TEAM_PATTERN)
+float3 ose_team_paint(float3 albedo, float4 mask, float4 tint,
+                      float4 patWeights, float4 pal0, float4 pal1, float4 pal2, float4 pal3)
+#else
 float3 ose_team_paint(float3 albedo, float4 mask, float4 tint)
+#endif
 {
     if (tint.a < 1.5)
         return albedo;
     const float3 lumW = float3(0.2126, 0.7152, 0.0722);
     float lum = dot(albedo, lumW);
     float3 paint;
+#if defined(OSE_TEAM_PATTERN)
+    // pal0.w is 0 until a pattern is set. Campaign Reimagined's co-op host camo
+    // (rgb 0, alpha 2.65) must still take the mask-RGB branch below.
+    if (tint.a >= 2.5 && pal0.w > 0.0)
+    {
+        float gain = pal1.w > 0.001 ? pal1.w : 1.0;
+        float3 patCol = (patWeights.r * pal0.rgb + patWeights.g * pal1.rgb +
+                         patWeights.b * pal2.rgb + patWeights.a * pal3.rgb) * gain;
+#if OSE_LINEAR_LIGHT_ACTIVE
+        patCol = srgb_to_linear(patCol);
+#endif
+        paint = saturate(patCol * lum / OSE_TEAM_CAMO_REF);
+    }
+    else
+#endif
     if (max(tint.r, max(tint.g, tint.b)) < 0.004)
     {
         // Camo RGB (sRGB) scaled by the brightness in alpha, as authored.
@@ -1488,11 +1512,19 @@ void base_fragment(
 #if defined(TEAM_PAINT_ENABLED)
     uniform Texture2D teamMap : register(t11),
     uniform SamplerState teamSam : register(s11),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t12),
+    uniform SamplerState teamPatternSam : register(s12),
+#endif
 #endif
 #elif defined(TEAM_PAINT_ENABLED)
     // No actMap: teamMap takes the unit right after brdfLut.
     uniform Texture2D teamMap : register(t10),
     uniform SamplerState teamSam : register(s10),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t11),
+    uniform SamplerState teamPatternSam : register(s11),
+#endif
 #endif
 #elif defined(SHADOWRECEIVER)
     uniform TextureCube irradianceMap : register(t5),
@@ -1507,11 +1539,19 @@ void base_fragment(
 #if defined(TEAM_PAINT_ENABLED)
     uniform Texture2D teamMap : register(t9),
     uniform SamplerState teamSam : register(s9),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t10),
+    uniform SamplerState teamPatternSam : register(s10),
+#endif
 #endif
 #elif defined(TEAM_PAINT_ENABLED)
     // No actMap: teamMap takes the unit right after brdfLut.
     uniform Texture2D teamMap : register(t8),
     uniform SamplerState teamSam : register(s8),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t9),
+    uniform SamplerState teamPatternSam : register(s9),
+#endif
 #endif
 #else
     uniform TextureCube irradianceMap : register(t4),
@@ -1526,11 +1566,19 @@ void base_fragment(
 #if defined(TEAM_PAINT_ENABLED)
     uniform Texture2D teamMap : register(t8),
     uniform SamplerState teamSam : register(s8),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t9),
+    uniform SamplerState teamPatternSam : register(s9),
+#endif
 #endif
 #elif defined(TEAM_PAINT_ENABLED)
     // No actMap: teamMap takes the unit right after brdfLut.
     uniform Texture2D teamMap : register(t7),
     uniform SamplerState teamSam : register(s7),
+#if defined(OSE_TEAM_PATTERN)
+    uniform Texture2D teamPatternMap : register(t8),
+    uniform SamplerState teamPatternSam : register(s8),
+#endif
 #endif
 #endif
     uniform float4x4 inverseViewMatrix,
@@ -1543,6 +1591,12 @@ void base_fragment(
     uniform float4 diffuseColor,
 #if defined(TEAM_PAINT_ENABLED)
     uniform float4 teamPaint,
+#if defined(OSE_TEAM_PATTERN)
+    uniform float4 teamPal0,
+    uniform float4 teamPal1,
+    uniform float4 teamPal2,
+    uniform float4 teamPal3,
+#endif
 #endif
 #if defined(OG_RETRO_MODE)
     uniform float4 ogRetroParams,
@@ -2174,7 +2228,18 @@ void base_fragment(
 #endif
 #if defined(TEAM_PAINT_ENABLED)
     if (teamPaint.a > 1.5)
-        diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMap.Sample(teamSam, vTexCoord), teamPaint);
+    {
+        float4 teamMask = teamMap.Sample(teamSam, vTexCoord);
+#if defined(OSE_TEAM_PATTERN)
+        float4 patW = (teamPaint.a >= 2.5 && teamPal0.w > 0.0)
+            ? teamPatternMap.Sample(teamPatternSam, vTexCoord * max(teamPal0.w, 0.01))
+            : float4(0.0, 0.0, 0.0, 0.0);
+        diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMask, teamPaint, patW,
+                                        teamPal0, teamPal1, teamPal2, teamPal3);
+#else
+        diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMask, teamPaint);
+#endif
+    }
 #endif
 #if defined(ENHANCED_MODE)
     float3 snowAlbedo = ose_snow_albedo(surfaceSnow);
