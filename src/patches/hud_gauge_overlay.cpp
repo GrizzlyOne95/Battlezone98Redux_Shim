@@ -132,6 +132,7 @@ namespace BZROpenShim::HudGaugeOverlay
             if (!painter(frame))
             {
                 g_topPainter.store(nullptr, std::memory_order_release);
+                g_topState = -1; // a later SetTopPainter must not re-arm it
                 LogShimA(LogLevel::Warn, "hudoverlay", "top HUD painter faulted; it is disabled for this run");
             }
         }

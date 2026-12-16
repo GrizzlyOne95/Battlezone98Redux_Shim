@@ -35,7 +35,8 @@ By the voice file's name without folder or extension (`misn0101.wav` →
 
 1. **`<stem>_<language>.txt`**, when the game does not run in English: `_fr`,
    `_de`, `_es`, `_it`, `_pt` or `_ru` (`misn0101_fr.txt`). Saved in the game
-   font's code page: Windows-1251 for Russian, Windows-1252 for the rest. The
+   font's code page: Windows-1251 for Russian, Windows-1252 for the rest. The game's file names
+   stop at 15 characters, so the voice file's own name must be 8 or shorter. The
    stock dubs cover about 500 of the 778 built-in lines; no translations ship
    yet, so those players see the English text.
 2. **`<stem>.txt` through the game's file system.** A mission or mod can ship
@@ -137,7 +138,7 @@ shipped table and wraps every line of it.
 
 Checked live on GOG 2.2.301 (DX11, 2026-12-16) at 1024x768, 1600x900 and
 2560x1440: position, all three sizes, text over the radar and hull bar, paging,
-an early stop, a custom text file, and a line spoken during a cutscene camera.
+an early stop, a custom text file, and a line spoken as a mission opens in a cutscene.
 
 - **Not checked:** DX9, Steam, a game running in another language, a HUD Size
   other than the 2x those runs used.

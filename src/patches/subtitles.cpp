@@ -76,7 +76,7 @@ namespace BZROpenShim::Subtitles
         constexpr uint32_t kPanelRgb = 0x00040804u;
         constexpr uint32_t kBorderArgb = 0xD0FFFFFFu;
         // Longest voice file read for its clip length.
-        constexpr int kVoiceFileMax = 8 * 1024 * 1024;
+        constexpr int kVoiceFileMax = 4 * 1024 * 1024;
         constexpr float kMaxMeasure = 65536.0f;
 
         struct ManagerState
@@ -132,7 +132,7 @@ namespace BZROpenShim::Subtitles
         struct HudState
         {
             float sizeX = 0.0f, sizeY = 0.0f, depth = 0.0f;
-            bool valid = false;
+            bool valid = false; // recorded this frame; the painter clears it
         };
         HudState g_hud;
 
@@ -365,7 +365,7 @@ namespace BZROpenShim::Subtitles
             if (*language &&
                 ReadGameFile(std::string(stem) + "_" + language + kTextFileExtension, kTextFileMax, raw))
             {
-                length = SanitizeText(raw, text);
+                length = SanitizeText(raw, text, std::strcmp(language, "ru") != 0);
                 if (length > 0)
                     source = "translated text file";
             }
@@ -575,8 +575,15 @@ namespace BZROpenShim::Subtitles
             if (!active)
                 return true;
 
+            // A view without the scrap gauge (a cutscene) records nothing; the
+            // live values are the HUD's there.
             if (!g_hud.valid)
-                return true;
+            {
+                if (!RecordHudState(frame))
+                    return false;
+                if (!g_hud.valid)
+                    return true;
+            }
 
             // The recorded character size is the live HUD scale, so the
             // subtitle follows it at every resolution and HUD Size.
@@ -585,6 +592,7 @@ namespace BZROpenShim::Subtitles
             const bool ok = BeginStateSeh(frame, scale, guard) &&
                             PaintLine(frame, serial, elapsedMs, durationMs, g_hud.sizeX * scale);
             EndStateSeh(frame, guard);
+            g_hud.valid = false;
             return ok;
         }
 

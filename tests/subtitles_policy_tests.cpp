@@ -67,6 +67,8 @@ namespace
               "byte-order mark dropped and typographic punctuation mapped to ASCII");
         Check(SanitizeText("caf\xE9", out) == 4 && static_cast<unsigned char>(out[3]) == 0xE9,
               "a single high byte (the game's ANSI font) is kept");
+        Check(SanitizeText("\xC2\xA0\xE4", out, false) == 3 && static_cast<unsigned char>(out[0]) == 0xC2,
+              "Windows-1251 text keeps letters that look like UTF-8 punctuation");
         std::string cutAtSpace(kMaxTextChars - 1, 'a');
         cutAtSpace += " tail";
         Check(SanitizeText(cutAtSpace, out) == kMaxTextChars - 1 && out[kMaxTextChars - 2] == 'a' &&

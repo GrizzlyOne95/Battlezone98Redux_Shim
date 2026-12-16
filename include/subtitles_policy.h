@@ -219,8 +219,9 @@ namespace BZROpenShim::Subtitles
     // and short markup tags (the transcripts mark keys as <kbd>T</kbd>), maps
     // typographic punctuation to ASCII, turns line breaks and tabs into
     // spaces, collapses runs of spaces and trims. Returns the length; 0 when
-    // nothing printable is left.
-    inline size_t SanitizeText(std::string_view raw, char (&out)[kMaxTextChars + 1]) noexcept
+    // nothing printable is left. utf8 = false for Windows-1251 text, where the
+    // same byte pairs are Cyrillic letters.
+    inline size_t SanitizeText(std::string_view raw, char (&out)[kMaxTextChars + 1], bool utf8 = true) noexcept
     {
         size_t length = 0;
         bool pendingSpace = false;
@@ -250,7 +251,7 @@ namespace BZROpenShim::Subtitles
                 continue;
             }
             const char* replacement = nullptr;
-            if (const size_t used = Detail::Utf8Punctuation(rest, replacement))
+            if (const size_t used = utf8 ? Detail::Utf8Punctuation(rest, replacement) : 0)
             {
                 for (const char* p = replacement; *p; ++p)
                     put(*p);

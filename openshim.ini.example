@@ -2328,7 +2328,7 @@ OfflineDisplayMessage = 0
 ; otherwise from the built-in English table of stock campaign and training
 ; lines (GoombaBZ's transcripts). A mission whose files include durations.csv
 ; (Campaign Reimagined) draws its own subtitles, so none are added there.
-; Visual only; installs no hook. Applies live. See Docs/SUBTITLES.md.
+; Visual only. Applies live. See Docs/SUBTITLES.md.
 Subtitles = 0
 ; Normal (follows the game's HUD scale), Large (1.5x), Extra Large (2x), or a
 ; number from 0.85 to 2.00.
