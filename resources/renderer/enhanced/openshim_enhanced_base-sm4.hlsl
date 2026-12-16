@@ -598,7 +598,9 @@ float3 ose_team_paint(float3 albedo, float4 mask, float4 tint)
     float lum = dot(albedo, lumW);
     float3 paint;
 #if defined(OSE_TEAM_PATTERN)
-    if (tint.a >= 2.5)
+    // pal0.w is 0 until a pattern is set. Campaign Reimagined's co-op host camo
+    // (rgb 0, alpha 2.65) must still take the mask-RGB branch below.
+    if (tint.a >= 2.5 && pal0.w > 0.0)
     {
         float gain = pal1.w > 0.001 ? pal1.w : 1.0;
         float3 patCol = (patWeights.r * pal0.rgb + patWeights.g * pal1.rgb +
@@ -2229,7 +2231,7 @@ void base_fragment(
     {
         float4 teamMask = teamMap.Sample(teamSam, vTexCoord);
 #if defined(OSE_TEAM_PATTERN)
-        float4 patW = (teamPaint.a >= 2.5)
+        float4 patW = (teamPaint.a >= 2.5 && teamPal0.w > 0.0)
             ? teamPatternMap.Sample(teamPatternSam, vTexCoord * max(teamPal0.w, 0.01))
             : float4(0.0, 0.0, 0.0, 0.0);
         diffuseTex.rgb = ose_team_paint(diffuseTex.rgb, teamMask, teamPaint, patW,

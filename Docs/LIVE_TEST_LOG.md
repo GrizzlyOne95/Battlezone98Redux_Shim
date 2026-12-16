@@ -16,6 +16,8 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Open, fix belongs in Campaign Reimagined |
+| 2026-12-16 | Pattern paint took over the co-op host camo's alpha range, so the host hull turned black | Fixed before merge, #1564 |
 | 2026-12-16 | Changing or leaving a painted ship mid-mission put a plain material on GPU-skinned vertices for a frame: Ogre threw and GPU instancing shut off for the session | Fixed, #1564 |
 | 2026-12-16 | Kill marker could not be noticed in play: only the normal ticks tinted red, for 120 ms, under the explosion (reported by the user) | Fixed, #1563 |
 | 2026-12-16 | Radar rings, AI tuning, team filters, cloak sounds and producer menus read a unit's ODF from the first installed mod that has one, even if the mission does not use that mod (avscav ring 230 m, the game uses 200) | Fixed, #1562 |
@@ -31,6 +33,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Campaign Reimagined co-op host camo (rgb 0, alpha 2.65) with the pattern shader, `GpuSkinning = 0` | Pass after a fix: green camo shows; the first version of the shader drew the hull black | With GPU skinning on (the default) `CRTeamSkins.lua` never applies a skin, see bugs; a real co-op session; guest tints | #1564, `lcbench_view` plus `CRTeamSkins.lua` with a stand-in co-op table |
 | 2026-12-16 | Customize Ship after review fixes (DX11 `en-high`) | Pass: opened from the pause menu it shows no preview and the mission world survives; four paint changes in a row apply at once with no batching fault; "All Ships" drops a ship's own paint; Reset to Stock clears `PlayerPaint` and the overrides; patterns work with `GlobalCrAssets = 1` and the materials of Campaign Reimagined #782 | Other craft and pilots, boarding a second craft, DX9, network games, a walker, frame rate | #1564, `lcbench_view` |
 | 2026-12-16 | Ship Customization screen, camo patterns, pilot masks, per-ship overrides (`GlobalCrAssets = 0`, DX11 `en-high`) | Pass: Customize Ship opened from Options > OpenShim Options > Video > Effects > Paint; 3D spinning preview (`-noshadow`) repainted live (`aspilo`, `avtank`, `sspilo`, `svtank`) and saved `[SinglePlayerPaintOverrides] avtank = woodland_desert`; in-mission `avtank` painted `woodland_desert` while AI `avtank` stayed stock, and on `HopOut()` the left `avtank` immediately restored to stock while `aspilo` painted `camo_green` (suit only; visor/gear/logos intact) | Remaining 13 craft classes and 3 pilots live in-mission, boarding a second craft on foot, `GlobalCrAssets = 1` with CR pattern PR, non-Enhanced profile notice | `agent/ship-customization`, `lcbench.bzn` + shell menu |
 | 2026-12-16 | Hit markers and kill marker | Pass after the change: a surviving hit shows the amber ticks, a kill shows four red bars, readable on the white explosion, at the default 120 ms duration | Splash and sniper kills, kills in multiplayer, custom reticle styles, DX9 | #1563, `lcbench_view` |
