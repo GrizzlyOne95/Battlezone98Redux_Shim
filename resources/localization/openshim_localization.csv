@@ -1025,7 +1025,7 @@ openshim_ui:options_button~OpenShim Options~Options OpenShim~OpenShim-Optionen~O
 openshim_ui:auth_refused_key_hint~Ask a server admin to reset it.~~~~~~
 openshim_ui:auth_refused_title~Multiplayer login refused~~~~~~
 openshim_ui:compat_notice_title~Compatibility mode: %s~~~~~~
-openshim_ui:compat_notice_body~Turn off in Properties > Compatibility on battlezone98redux.exe.~~~~~~
+openshim_ui:compat_notice_body~Turn off in the game .exe's Properties > Compatibility.~~~~~~
 openshim_ui:update_notice_title~OpenShim update ready~Mise à jour OpenShim prête~OpenShim-Update bereit~Actualización de OpenShim lista~Aggiornamento OpenShim pronto~Îáíîâëåíèå OpenShim ãîòîâî~Atualização do OpenShim pronta
 openshim_ui:campaign_reset_name_usa~Stars and Stripes~~~~~~
 openshim_ui:campaign_reset_name_ussr~Red Brigade~~~~~~

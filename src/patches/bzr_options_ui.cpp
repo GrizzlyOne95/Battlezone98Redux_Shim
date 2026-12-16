@@ -6717,7 +6717,7 @@ namespace BZROpenShim
                 titleText = ShimFormat("openshim_ui:compat_notice_title",
                                        "Compatibility mode: %s", compatTokens.c_str());
                 text = ShimText("openshim_ui:compat_notice_body",
-                                "Turn off in Properties > Compatibility on battlezone98redux.exe.");
+                                "Turn off in the game .exe's Properties > Compatibility.");
             }
             else if (GetOpenShimAutoStageNotice(text))
             {
