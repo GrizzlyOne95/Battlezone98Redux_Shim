@@ -8,7 +8,7 @@
 // AudioMessage(). With [Display] Subtitles = 1 the shim shows each line's
 // text at the bottom of the HUD while the game reports it playing.
 //
-// No hook is installed. The game keeps one audio message manager object
+// Nothing in the audio path is hooked. The game keeps one audio message manager object
 // (the AudioMessageManager row); AudioMessage, IsAudioMessageDone,
 // StopAudioMessage and IsAudioMessagePlaying all load its address and call a
 // member. Its update (0x00438550) starts the next queued file when nothing is
@@ -22,18 +22,20 @@
 // the manager's address, so a build where the object moved binds nothing.
 //
 // Text for a line, by voice file stem ("misn0101.wav" -> "misn0101"):
-//   1. <stem>.txt through the game's file system (a mod's own lines, or a
-//      translation dropped in addon\);
-//   2. the built-in table of stock lines (resources/subtitles/
+//   1. <stem>_<language>.txt (fr, de, es, it, ru, pt) when the game does not
+//      run in English, through the game's file system;
+//   2. <stem>.txt the same way (a mod's own lines);
+//   3. the built-in table of stock lines (resources/subtitles/
 //      stock_voice_lines.txt, GoombaBZ's transcripts).
 // A mission whose files include durations.csv (Campaign Reimagined's
 // ScriptSubtitles table) draws its own subtitles, so the shim shows none
 // there.
 //
-// The painter runs in HudGaugeOverlay::Slot::Subtitles on the frame thread.
-// "Large" multiplies the two global HUD character-size floats around its own
-// measure and draw calls and puts them back, the way the options page's
-// width measure does (bzr_options_ui.cpp).
+// The painter is HudGaugeOverlay's top painter: it runs on the frame thread
+// after the game's own HUD elements, so the line lands on top of the radar and
+// hull bar it can cross. The gauge slot only records the HUD's text size and
+// sprite depth. Both are put in place (size times SubtitleSize) around the
+// painter's own measure and draw calls and then restored.
 
 #include "subtitles.h"
 #include "subtitles_policy.h"
@@ -71,7 +73,10 @@ namespace BZROpenShim::Subtitles
         constexpr size_t kCurrentNameOffset = 0x40;
         constexpr int kTextFileMax = 16 * 1024;
         constexpr uint32_t kTextArgb = 0xFFFFFFFFu;
-        constexpr uint32_t kPanelArgb = 0xA0000000u;
+        constexpr uint32_t kPanelRgb = 0x00040804u;
+        constexpr uint32_t kBorderArgb = 0xD0FFFFFFu;
+        // Longest voice file read for its clip length.
+        constexpr int kVoiceFileMax = 4 * 1024 * 1024;
         constexpr float kMaxMeasure = 65536.0f;
 
         struct ManagerState
@@ -92,34 +97,44 @@ namespace BZROpenShim::Subtitles
         };
 
         // The painter's own copy and its wrap, rebuilt when the line, the
-        // view width or the size changes. Frame thread only.
+        // view width or the text size (HUD scale times the size setting)
+        // changes. Frame thread only.
         struct PaintCache
         {
             uint32_t textSerial = 0;
             uint32_t layoutSerial = 0;
             int viewW = 0;
-            bool large = false;
+            float charSize = 0.0f;
             char text[kMaxTextChars + 1] = {};
             Layout layout;
             Paging paging;
         };
 
-        struct ScaleGuard
+        struct StateGuard
         {
-            float x = 0.0f, y = 0.0f;
+            float x = 0.0f, y = 0.0f, depth = 0.0f;
             bool applied = false;
         };
 
         SRWLOCK g_lock = SRWLOCK_INIT;
         Line g_line;                              // g_lock
         std::atomic<bool> g_enabled{false};
-        std::atomic<bool> g_large{false};
-        std::atomic<bool> g_background{true};
+        std::atomic<float> g_scale{1.0f};
+        std::atomic<uint32_t> g_panelArgb{0};     // 0 = no panel
         int g_installState = 0;                   // 0 untried, 1 ready, -1 unavailable
         uint32_t g_isPlayingAddr = 0;             // bound for its guard bytes only
         uint32_t g_managerAddr = 0;
         uint32_t g_charSizeXAddr = 0;
         uint32_t g_charSizeYAddr = 0;
+        // Text size and sprite depth of the HUD pass, taken in the gauge slot:
+        // by the time the subtitle draws, other elements have changed them.
+        // Frame thread only.
+        struct HudState
+        {
+            float sizeX = 0.0f, sizeY = 0.0f, depth = 0.0f;
+            bool valid = false; // recorded this frame; the painter clears it
+        };
+        HudState g_hud;
 
         std::vector<TableEntry> g_table;          // built once; views into the DLL's resource
         ReadFileFn g_readFile = nullptr;          // frame thread
@@ -205,12 +220,12 @@ namespace BZROpenShim::Subtitles
 
         // The game's own file read, so a mod's or addon\ copy is found the
         // way the game finds it. Same two-attempt contract as kill_ticker.cpp.
-        bool ReadGameText(const std::string& file, std::string& out)
+        bool ReadGameFile(const std::string& file, int maxSize, std::string& out)
         {
             out.clear();
             // Absent files never reach the engine read (it logs a miss).
             const size_t known = GameFileSize(file);
-            if (known == 0 || known > static_cast<size_t>(kTextFileMax))
+            if (known == 0 || known > static_cast<size_t>(maxSize))
                 return false;
             std::vector<char> buffer(known + 1);
             for (int attempt = 0; attempt < 2; ++attempt)
@@ -223,11 +238,44 @@ namespace BZROpenShim::Subtitles
                     return true;
                 }
                 const int retry = size > static_cast<int>(buffer.size()) ? size : 0;
-                if (attempt > 0 || retry <= 0 || retry > kTextFileMax)
+                if (attempt > 0 || retry <= 0 || retry > maxSize)
                     break;
                 buffer.resize(static_cast<size_t>(retry));
             }
             return false;
+        }
+
+        // The game's language as a file suffix; "" for English or unknown.
+        const char* GameLanguageCode() noexcept
+        {
+            using LanguageFn = int(__cdecl*)();
+            static uint32_t s_addr = 0;
+            static int s_state = 0; // 0 untried, 1 bound, -1 unavailable
+            if (s_state == 0)
+            {
+                const HookEngine::EngineRow rows[] = { { "GameLanguageGet", &s_addr } };
+                s_state = HookEngine::BindEngineRows("Subtitles language", rows) ? 1 : -1;
+            }
+            if (s_state < 0)
+                return "";
+            __try
+            {
+                return LanguageCode(reinterpret_cast<LanguageFn>(static_cast<uintptr_t>(s_addr))());
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return "";
+            }
+        }
+
+        // Length of the voice file the game would play for this stem (a dub or
+        // a mod's replacement differs from the stock English clip). 0 = unknown.
+        uint32_t VoiceFileDurationMs(const char* stem)
+        {
+            std::string wav;
+            if (!ReadGameFile(std::string(stem) + ".wav", kVoiceFileMax, wav))
+                return 0;
+            return WavDurationMs(reinterpret_cast<const uint8_t*>(wav.data()), wav.size(), wav.size());
         }
 
         // ---- built-in table ----
@@ -313,7 +361,15 @@ namespace BZROpenShim::Subtitles
             size_t length = 0;
             const char* source = "built-in";
             std::string raw;
-            if (ReadGameText(std::string(stem) + kTextFileExtension, raw))
+            const char* const language = GameLanguageCode();
+            if (*language &&
+                ReadGameFile(std::string(stem) + "_" + language + kTextFileExtension, kTextFileMax, raw))
+            {
+                length = SanitizeText(raw, text, std::strcmp(language, "ru") != 0);
+                if (length > 0)
+                    source = "translated text file";
+            }
+            if (length == 0 && ReadGameFile(std::string(stem) + kTextFileExtension, kTextFileMax, raw))
             {
                 length = SanitizeText(raw, text);
                 if (length > 0)
@@ -328,9 +384,11 @@ namespace BZROpenShim::Subtitles
                 ClearLine();
                 return;
             }
-            // The table's clip length is the stock file's; a mod's replacement
-            // of the same name may differ, which only shifts page turns.
-            const uint32_t durationMs = entry ? entry->durationMs : EstimateDurationMs(length);
+            // The playing file's own length first; the table's is the stock
+            // English clip's. Either only moves page turns.
+            uint32_t durationMs = VoiceFileDurationMs(stem);
+            if (durationMs == 0)
+                durationMs = entry ? entry->durationMs : EstimateDurationMs(length);
             PublishLine(text, length, durationMs);
             if (InterlockedDecrement(&g_logBudget) >= 0)
                 LogShimA(LogLevel::Info, kComponent, "showing %s (%s, %u chars, %u ms)", stem, source,
@@ -339,23 +397,39 @@ namespace BZROpenShim::Subtitles
 
         // ---- painter ----
 
-        bool BeginScaleSeh(float factor, ScaleGuard& guard) noexcept
+        bool RecordHudState(const HudGaugeOverlay::Frame& frame) noexcept
         {
-            guard.applied = false;
+            __try
+            {
+                g_hud.sizeX = *reinterpret_cast<const float*>(static_cast<uintptr_t>(g_charSizeXAddr));
+                g_hud.sizeY = *reinterpret_cast<const float*>(static_cast<uintptr_t>(g_charSizeYAddr));
+                g_hud.depth = *frame.spriteZ;
+                // Only sizes that look like a HUD scale are used.
+                g_hud.valid = g_hud.sizeX > 0.05f && g_hud.sizeX < 32.0f && g_hud.sizeY > 0.05f && g_hud.sizeY < 32.0f;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                g_hud.valid = false;
+                return false;
+            }
+        }
+
+        // Puts the HUD's text size, times factor, and its sprite depth in place.
+        bool BeginStateSeh(const HudGaugeOverlay::Frame& frame, float factor, StateGuard& guard) noexcept
+        {
             __try
             {
                 float* const sizeX = reinterpret_cast<float*>(static_cast<uintptr_t>(g_charSizeXAddr));
                 float* const sizeY = reinterpret_cast<float*>(static_cast<uintptr_t>(g_charSizeYAddr));
                 guard.x = *sizeX;
                 guard.y = *sizeY;
-                // Only scale sizes that look like a HUD scale; otherwise the
-                // line is drawn at the normal size.
-                if (!(guard.x > 0.05f && guard.x < 32.0f && guard.y > 0.05f && guard.y < 32.0f))
-                    return false;
+                guard.depth = *frame.spriteZ;
                 // Marked before the writes so a fault between them still restores.
                 guard.applied = true;
-                *sizeX = guard.x * factor;
-                *sizeY = guard.y * factor;
+                *sizeX = g_hud.sizeX * factor;
+                *sizeY = g_hud.sizeY * factor;
+                *frame.spriteZ = g_hud.depth;
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -364,7 +438,7 @@ namespace BZROpenShim::Subtitles
             }
         }
 
-        void EndScaleSeh(const ScaleGuard& guard) noexcept
+        void EndStateSeh(const HudGaugeOverlay::Frame& frame, const StateGuard& guard) noexcept
         {
             if (!guard.applied)
                 return;
@@ -372,6 +446,7 @@ namespace BZROpenShim::Subtitles
             {
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(g_charSizeXAddr)) = guard.x;
                 *reinterpret_cast<float*>(static_cast<uintptr_t>(g_charSizeYAddr)) = guard.y;
+                *frame.spriteZ = guard.depth;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -398,11 +473,43 @@ namespace BZROpenShim::Subtitles
             return true;
         }
 
+        // Panel and a thin frame just outside it.
+        bool FillPanelSeh(const HudGaugeOverlay::Frame& frame, const Box& box, uint32_t panelArgb) noexcept
+        {
+            __try
+            {
+                const int b = box.border;
+                frame.fill(frame.pane, box.x1, box.y1, box.x2, box.y2, panelArgb, 0);
+                frame.fill(frame.pane, box.x1 - b, box.y1 - b, box.x2 + b, box.y1, kBorderArgb, 0);
+                frame.fill(frame.pane, box.x1 - b, box.y2, box.x2 + b, box.y2 + b, kBorderArgb, 0);
+                frame.fill(frame.pane, box.x1 - b, box.y1, box.x1, box.y2, kBorderArgb, 0);
+                frame.fill(frame.pane, box.x2, box.y1, box.x2 + b, box.y2, kBorderArgb, 0);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        bool DrawPage(const HudGaugeOverlay::Frame& frame, const Box& box,
+                      const char (&lineText)[kLinesPerPage][kMaxLineChars + 1], size_t lines) noexcept
+        {
+            const uint32_t panelArgb = g_panelArgb.load(std::memory_order_relaxed);
+            // Same depth throughout: call order puts the text over the panel.
+            bool ok = panelArgb == 0 || FillPanelSeh(frame, box, panelArgb);
+            for (size_t i = 0; ok && i < lines; ++i)
+                ok = HudGaugeOverlay::DrawPanelText(frame, 0, 0, 0, 0, 0u, box.textX,
+                                                    box.textY + static_cast<int>(i) * box.lineStep, lineText[i],
+                                                    kTextArgb, 1);
+            return ok;
+        }
+
         // Draws the current page. The caller holds the size scale, if any.
         bool PaintLine(const HudGaugeOverlay::Frame& frame, uint32_t serial, uint32_t elapsedMs,
-                       uint32_t durationMs, bool large) noexcept
+                       uint32_t durationMs, float charSize) noexcept
         {
-            if (g_cache.layoutSerial != serial || g_cache.viewW != frame.viewW || g_cache.large != large)
+            if (g_cache.layoutSerial != serial || g_cache.viewW != frame.viewW || g_cache.charSize != charSize)
             {
                 bool faulted = false;
                 const auto measure = [&frame, &faulted](const char* text) noexcept {
@@ -417,7 +524,7 @@ namespace BZROpenShim::Subtitles
                 BuildPaging(g_cache.layout, durationMs, g_cache.paging);
                 g_cache.layoutSerial = serial;
                 g_cache.viewW = frame.viewW;
-                g_cache.large = large;
+                g_cache.charSize = charSize;
             }
             if (g_cache.layout.count == 0)
                 return true;
@@ -441,18 +548,7 @@ namespace BZROpenShim::Subtitles
             }
 
             const Box box = ComputeBox(frame.viewW, frame.viewH, widest, tallest, lines);
-            const uint32_t panelArgb = g_background.load(std::memory_order_relaxed) ? kPanelArgb : 0u;
-            for (size_t i = 0; i < lines; ++i)
-            {
-                // The first call lays the panel for the whole page.
-                if (!HudGaugeOverlay::DrawPanelText(
-                        frame, box.x1, box.y1, box.x2, box.y2, i == 0 ? panelArgb : 0u,
-                        box.textX, box.textY + static_cast<int>(i) * box.lineStep, lineText[i], kTextArgb, 1))
-                {
-                    return false;
-                }
-            }
-            return true;
+            return DrawPage(frame, box, lineText, lines);
         }
 
         bool PaintSubtitles(const HudGaugeOverlay::Frame& frame) noexcept
@@ -479,12 +575,32 @@ namespace BZROpenShim::Subtitles
             if (!active)
                 return true;
 
-            const bool wantLarge = g_large.load(std::memory_order_relaxed);
-            ScaleGuard guard;
-            const bool large = wantLarge && BeginScaleSeh(kLargeScale, guard);
-            const bool ok = PaintLine(frame, serial, elapsedMs, durationMs, large);
-            EndScaleSeh(guard);
+            // A view without the scrap gauge (a cutscene) records nothing; the
+            // live values are the HUD's there.
+            if (!g_hud.valid)
+            {
+                if (!RecordHudState(frame))
+                    return false;
+                if (!g_hud.valid)
+                    return true;
+            }
+
+            // The recorded character size is the live HUD scale, so the
+            // subtitle follows it at every resolution and HUD Size.
+            const float scale = g_scale.load(std::memory_order_relaxed);
+            StateGuard guard;
+            const bool ok = BeginStateSeh(frame, scale, guard) &&
+                            PaintLine(frame, serial, elapsedMs, durationMs, g_hud.sizeX * scale);
+            EndStateSeh(frame, guard);
+            g_hud.valid = false;
             return ok;
+        }
+
+        bool SetPainters(bool on) noexcept
+        {
+            const bool ready = HudGaugeOverlay::SetTopPainter(on ? &PaintSubtitles : nullptr);
+            HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::Subtitles, on && ready ? &RecordHudState : nullptr);
+            return ready;
         }
 
         bool EnsureInstalled() noexcept
@@ -512,24 +628,30 @@ namespace BZROpenShim::Subtitles
                 g_table.clear();
             }
             g_installState = 1;
-            LogShimA(LogLevel::Info, kComponent, "voice-line subtitles ready (no hook; reads the audio message state)");
+            LogShimA(LogLevel::Info, kComponent, "voice-line subtitles ready (reads the audio message state)");
             return true;
         }
     }
 
-    bool Configure(bool enabled, bool large, bool background) noexcept
+    bool Configure(bool enabled, float scale, int backgroundPercent) noexcept
     {
-        g_large.store(large, std::memory_order_relaxed);
-        g_background.store(background, std::memory_order_relaxed);
+        g_scale.store(scale, std::memory_order_relaxed);
+        const uint32_t percent = static_cast<uint32_t>((std::clamp)(backgroundPercent, 0, 100));
+        g_panelArgb.store(percent == 0 ? 0u : ((percent * 255u / 100u) << 24) | kPanelRgb,
+                          std::memory_order_relaxed);
         if (!enabled || !EnsureInstalled())
         {
             g_enabled.store(false, std::memory_order_relaxed);
-            HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::Subtitles, nullptr);
+            SetPainters(false);
             ClearLine();
             g_tickId = 0;
             return !enabled;
         }
-        HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::Subtitles, &PaintSubtitles);
+        if (!SetPainters(true))
+        {
+            g_enabled.store(false, std::memory_order_relaxed);
+            return false;
+        }
         g_enabled.store(true, std::memory_order_relaxed);
         return true;
     }
@@ -548,7 +670,7 @@ namespace BZROpenShim::Subtitles
                 LogShimA(LogLevel::Warn, kComponent, "audio message state unreadable; subtitles off for this run");
             }
             g_enabled.store(false, std::memory_order_relaxed);
-            HudGaugeOverlay::SetPainter(HudGaugeOverlay::Slot::Subtitles, nullptr);
+            SetPainters(false);
             ClearLine();
             return;
         }

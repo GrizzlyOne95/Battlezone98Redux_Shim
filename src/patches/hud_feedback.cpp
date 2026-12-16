@@ -779,7 +779,9 @@ namespace BZROpenShim::HudFeedback
         bool subtitles = false, subtitleBackground = true;
         TryGetUserConfigBool("Display", "Subtitles", subtitles);
         TryGetUserConfigBool("Display", "SubtitleBackground", subtitleBackground);
-        const bool subtitleLarge = TryGetUserConfigString("Display", "SubtitleSize", text) && Subtitles::IsLargeSize(text);
+        const float subtitleScale =
+            TryGetUserConfigString("Display", "SubtitleSize", text) ? Subtitles::ParseSize(text) : 1.0f;
+        const int subtitleOpacity = subtitleBackground ? ReadInteger("SubtitleOpacity", 65, 0, 100) : 0;
         AcquireSRWLockExclusive(&g_stateLock);
         g_settings = settings;
         g_pulse.Reset();
@@ -799,7 +801,7 @@ namespace BZROpenShim::HudFeedback
         const bool killsReady = KillTicker::Configure(kills && compatible);
         g_killsEnabled.store(kills && killsReady, std::memory_order_relaxed);
         const bool offlineReady = OfflineDisplayMessage::Configure(offlineMessages && compatible);
-        const bool subtitlesReady = Subtitles::Configure(subtitles && compatible, subtitleLarge, subtitleBackground);
+        const bool subtitlesReady = Subtitles::Configure(subtitles && compatible, subtitleScale, subtitleOpacity);
         if (settings.weaponRange && compatible)
         {
             if (InstallWeaponRange() && !g_weaponRangePainterSet)

@@ -4843,6 +4843,18 @@
       "identity": "Ambient 2D sprite depth float (DAT_00920ef4). HUD text draw FUN_004c0100 adds the float at 0x0087B038 (0.01) to it around its background fill FUN_0068afb0 and restores it, so a backing rect sits one step behind the text; FUN_005c6f70 does the same with 0.001 for its plates."
     },
     {
+      "name": "HudElementListCall",
+      "address": "0x0061763E",
+      "expected": "E8 CD F8 E9 FF 6A 32 E8",
+      "identity": "Released GOG 2.2.301 HUD pass 0x00617600: the rel32 call, void(void), to 0x004B6F10, which draws the HUD element list; taken when HudDisplayInterfaceFlag is set. hud_gauge_overlay.cpp redirects it to run the stock list and then the painter that must land on top of every stock gauge (subtitles)."
+    },
+    {
+      "name": "HudElementListDraw",
+      "address": "0x004B6F10",
+      "expected": "55 8B EC A1 D8 AA 8E 00 50 E8 92 FE FF FF 83 C4 04",
+      "identity": "Released GOG 2.2.301 void(void): draws the HUD element list at [0x008EAAD8] through 0x004B6DB0. Stock target of HudElementListCall."
+    },
+    {
       "name": "HudTextStyle",
       "address": "0x00917550",
       "kind": "data",
