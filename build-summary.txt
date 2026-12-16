@@ -6,7 +6,7 @@ bzloader.dll size: 162816 bytes
 bzloader.dll SHA-256: 56d24927a63e9bc3daf45b8964279884a5367bd8a66f914d21cb207c3346a218
 bzloader.pdb size: 4632576 bytes
 bzloader.pdb SHA-256: 8f84d0fcce35e25221ecf5e98965bf7e0bde429d62d1de981771e339e308bf27
-plugins/openshim.dll size: 11135488 bytes
-plugins/openshim.dll SHA-256: 4d6e70353744ce6cb23ce001573a89e24cf5ce7200306cddf983887308eb3495
-plugins/openshim.pdb size: 75542528 bytes
-plugins/openshim.pdb SHA-256: d097495ffcbd47bbb90432c62cdb92f9b8edbd7a2561a9f3c012d61094a54b5b
+plugins/openshim.dll size: 11136512 bytes
+plugins/openshim.dll SHA-256: 1fc4f26721ac541f1b253c599bfe501c9b4f9e978eb57337b143848d396c6735
+plugins/openshim.pdb size: 75567104 bytes
+plugins/openshim.pdb SHA-256: 1c3e9180d34b97287f0db6073dbb65e26cf30eee2b6fbd8e2135bce834a90b30

@@ -9375,7 +9375,7 @@
     {
       "name": "ObjectiveMarkerReturn",
       "address": "0x0049F3B6",
-      "expected": "8B E5 5D C2 04 00",
+      "expected": "8B E5 5D C2 04 00 CC CC CC CC",
       "identity": "Epilogue of GameObject::SetObjective (FUN_0049F300) on GOG Redux 2.2.301, right after the only write of the marked flag (+0x189). The guard jumps here when the list is full, so the flag stays clear. Nothing is written here."
     },
     {
