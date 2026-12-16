@@ -51,11 +51,21 @@
 // own key, so its deploy is skipped when SplinterPayloadLocal has recorded it
 // (splinter_payload_local.cpp). With that fix off, nothing is skipped.
 //
+// Mods also throw other classes as a spray bomb (#1539: BZP's MITS Mine is a
+// MagnetMine, its M-Curtain an i76building2), and those diverged the same way.
+// The deploy position is announced whatever was built. A MagnetMine is also
+// tracked, so it is moved if already built and its kill is synced: it derives
+// from Building, so its damage death sets the same flags and Mine::Simulate
+// removes it on 0x200. Its lifespan expiry sets 0x280, never 0x01000000, so
+// each peer still expires its own copy. Other classes have no destructor hook
+// to drop a stale pointer, so they are announced but not tracked.
+//
 // Every engine address is a named row in scripts/patches.json.
 
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
 #include "mp_splinter_sync_install.h"
+#include "openshim_events.h"
 #include "splinter_payload_local_install.h"
 
 #include "bzr_options_ui.h"
@@ -123,6 +133,8 @@ namespace BZROpenShim
             uintptr_t g_SessionPtrAddr = 0;
             uintptr_t g_NetFlagAddr = 0;
             uint32_t g_SprayVtable = 0;
+            FnDtor g_MagnetDtorOriginal = nullptr;
+            uint32_t g_MagnetVtable = 0; // 0 unless its destructor is hooked
 
             struct Entry
             {
@@ -149,6 +161,18 @@ namespace BZROpenShim
                 ScopedLock(const ScopedLock&) = delete;
                 ScopedLock& operator=(const ScopedLock&) = delete;
             };
+
+            // A held message belongs to the match it came from: order ids can
+            // repeat in the next one, inside the 60 s the tables keep them.
+            void __cdecl SessionEventSink(const OpenShimEvent& event, void*)
+            {
+                const auto type = static_cast<OpenShimEventType>(event.type);
+                if (type != OpenShimEventType::SimSessionStarted && type != OpenShimEventType::SimSessionEnded)
+                    return;
+                ScopedLock lock;
+                g_PendingDeploy.clear();
+                g_PendingKill.clear();
+            }
 
             bool IsEnabled()
             {
@@ -274,7 +298,8 @@ namespace BZROpenShim
             bool BuildingVtableMatches(uintptr_t building)
             {
                 uint32_t vtable = 0;
-                return building && SafeReadU32(building, vtable) && vtable == g_SprayVtable;
+                return building && SafeReadU32(building, vtable) &&
+                       (vtable == g_SprayVtable || (g_MagnetVtable && vtable == g_MagnetVtable));
             }
 
             bool ReadObj76(uintptr_t building, uintptr_t& obj76)
@@ -517,20 +542,61 @@ namespace BZROpenShim
 
             // --- destructor ---------------------------------------------------
 
+            void Forget(void* self)
+            {
+                ScopedLock lock;
+                const auto it = g_ByPtr.find(reinterpret_cast<uintptr_t>(self));
+                if (it == g_ByPtr.end())
+                    return;
+                const auto key = g_ByKey.find(it->second);
+                if (key != g_ByKey.end() && key->second.building == it->first)
+                    g_ByKey.erase(key);
+                g_ByPtr.erase(it);
+            }
+
             void* __fastcall DtorHook(void* self, void* /*edx*/, int flags)
             {
-                {
-                    ScopedLock lock;
-                    const auto it = g_ByPtr.find(reinterpret_cast<uintptr_t>(self));
-                    if (it != g_ByPtr.end())
-                    {
-                        const auto key = g_ByKey.find(it->second);
-                        if (key != g_ByKey.end() && key->second.building == it->first)
-                            g_ByKey.erase(key);
-                        g_ByPtr.erase(it);
-                    }
-                }
+                Forget(self);
                 return g_DtorOriginal ? g_DtorOriginal(self, flags) : self;
+            }
+
+            void* __fastcall MagnetDtorHook(void* self, void* /*edx*/, int flags)
+            {
+                Forget(self);
+                return g_MagnetDtorOriginal ? g_MagnetDtorOriginal(self, flags) : self;
+            }
+
+            // Optional: without it a thrown magnet mine is announced, not tracked.
+            void InstallMagnetTracking()
+            {
+                uint32_t vtable = 0, dtorAddr = 0, slot0 = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "MagnetMineVtable", &vtable },
+                    { "MagnetMineDtor", &dtorAddr },
+                };
+                if (!HookEngine::BindEngineRows("SplinterSync magnet mine", rows) ||
+                    !Hooks::VtableTypeNameMatches(vtable, ".?AVMagnetMine@@") ||
+                    !SafeReadU32(vtable + kDtorSlot * sizeof(void*), slot0) || slot0 != dtorAddr)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "magnet mine destructor not verified; thrown mines are not tracked");
+                    return;
+                }
+                g_MagnetDtorOriginal = reinterpret_cast<FnDtor>(dtorAddr);
+                void* vtableHolder = &vtable;
+                void* original = nullptr;
+                // The holder is the object: its first word is the vtable.
+                const ComVtablePatch::Result patched = ComVtablePatch::PatchEntry(
+                    vtableHolder, kDtorSlot, reinterpret_cast<void*>(&MagnetDtorHook), original,
+                    ComVtablePatch::OnForeignWrapper::Refuse);
+                if (!ComVtablePatch::Succeeded(patched) || !original)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "magnet mine destructor slot not patched (%d); thrown mines are not tracked",
+                             static_cast<int>(patched));
+                    return;
+                }
+                g_MagnetDtorOriginal = reinterpret_cast<FnDtor>(original);
+                g_MagnetVtable = vtable;
+                LogShimA(LogLevel::Info, kComponent, "thrown magnet mines tracked: vtable 0x%08X, dtor 0x%08X", vtable, dtorAddr);
             }
 
             bool DoInstall()
@@ -596,6 +662,9 @@ namespace BZROpenShim
                     return false;
                 }
                 g_DtorOriginal = reinterpret_cast<FnDtor>(original);
+                InstallMagnetTracking();
+                if (!SubscribeEvents(&SessionEventSink, nullptr))
+                    LogShimA(LogLevel::Warn, kComponent, "no session events; held messages expire by time only");
 
                 g_Active.store(true, std::memory_order_release);
                 LogShimA(LogLevel::Info, kComponent,
@@ -662,16 +731,23 @@ namespace BZROpenShim
             // nothing to them, so it is neither tracked nor announced.
             if (SplinterPayloadLocal::IsLocalPayload(ReadFrameBomb(callerFrame)))
                 return;
-            if (!BuildingVtableMatches(ptr))
-            {
-                LogShimA(LogLevel::Warn, kComponent,
-                         "deploy %u/%u: Build returned 0x%08X, not a SprayBuilding; not tracked", source, ordId,
-                         static_cast<uint32_t>(ptr));
-                return;
-            }
             uintptr_t obj76 = 0;
             if (!ReadObj76(ptr, obj76))
                 return;
+            if (!BuildingVtableMatches(ptr))
+            {
+                // Announce where it landed; a peer that has not built its own
+                // yet builds it there (BeforeDeployBuild).
+                static LogRateLimit s_UntrackedLog;
+                unsigned dropped = 0;
+                if (s_UntrackedLog.Allow(GetTickCount64(), 10000, dropped))
+                    LogShimA(LogLevel::Info, kComponent,
+                             "deploy %u/%u: other class, position only [%u similar suppressed]", source, ordId, dropped);
+                double pos[3] = {};
+                if (source == LocalId() && SessionInGame() && ReadDoubles(obj76 + kObj76PositOffset, pos))
+                    BroadcastDeploy(source, ordId, pos);
+                return;
+            }
 
             const uint32_t key = MakeKey(source, ordId);
             bool killNow = false;
@@ -705,6 +781,17 @@ namespace BZROpenShim
                 if (ReadDoubles(obj76 + kObj76PositOffset, pos))
                     BroadcastDeploy(source, ordId, pos);
             }
+        }
+
+        void OnMagnetMineSimulate(void* mine)
+        {
+            if (!g_Active.load(std::memory_order_acquire) || !g_MagnetVtable || !mine || !IsNetGame())
+                return;
+            uintptr_t obj76 = 0;
+            uint32_t flags = 0;
+            if (ReadObj76(reinterpret_cast<uintptr_t>(mine), obj76) && ReadFlags(obj76, flags) &&
+                (flags & kDamageDeathFlag))
+                OnSplinterDead(mine);
         }
 
         void __cdecl OnSplinterDead(void* sprayBuilding)

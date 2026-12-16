@@ -66,6 +66,17 @@ def prepare(output: Path, map_name: str = "nbattle") -> None:
     (output / (map_name + ".vxt")).write_text("asuser aspilo.des\tanims\\aspil.avi NSDF Pilot\n", encoding="ascii")
     (output / (map_name + ".des")).write_text(description + "\n", encoding="ascii")
     shutil.copyfile(here / (map_name + ".lua"), output / (map_name + ".lua"))
+    if map_name == "mpbugs":
+        # A spray bomb that deploys a stock magnet mine instead of a Splinter (#1539).
+        (output / "gsplmag.odf").write_text(
+            '[WeaponClass]\nclassLabel = "mortar"\nordName = "splmagbm"\nwpnName = "Thrown Magnet"\n'
+            'fireSound = "gspli00.wav"\nwpnReticle = "gsplint"\nwpnPriority = 4\nwpnCategory = "MORT"\n\n'
+            '[CannonClass]\nshotDelay = 3.0\n\n[SprayBomb]\nsoundBounce = "gspli01.wav"\n', encoding="ascii")
+        (output / "splmagbm.odf").write_text(
+            '[OrdnanceClass]\nclassLabel = "spraybomb"\nshotGeometry = "gsplnt00.geo"\nshotSound = "Ordin_c.wav"\n'
+            'xplGround = "xgasxpl"\nxplVehicle = "xgasxpl"\nxplBuilding = "xgasxpl"\nrenderName = "grenade.render"\n'
+            'ammoCost = 100\nlifeSpan = 1e30\nshotSpeed = 45.0\ndamageBallistic = 0\ndamageConcussion = 0\n'
+            'damageFlame = 0\ndamageImpact = 0\n\n[SprayBombClass]\nbounceRatio = 0.5\ndeployName = "magpull"\n', encoding="ascii")
 
 
 if __name__ == "__main__":
