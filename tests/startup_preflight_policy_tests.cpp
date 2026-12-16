@@ -94,6 +94,7 @@ namespace
         CHECK(ok.renderSystem == "Direct3D11 Rendering Subsystem");
         CHECK(ok.requiredPluginDll == "RenderSystem_Direct3D11.dll");
         CHECK(ok.width == 1600u && ok.height == 900u);
+        CHECK(!ok.fullScreen);
 
         // Minimal bootstrap Ogre.cfg (no section yet) is valid.
         const auto minimal = ValidateOgreCfg("Render System=Direct3D9 Rendering Subsystem\n");
@@ -129,6 +130,49 @@ namespace
         const auto baseCheck = ValidateOgreCfg(baseline);
         CHECK(baseCheck.valid);
         CHECK(baseCheck.width == 1920u && baseCheck.height == 1080u);
+        CHECK(!baseCheck.fullScreen);
+    }
+
+    void TestUnsupportedFullscreenFallback()
+    {
+        const std::vector<DisplayModeSize> modes = {
+            { 1920u, 1080u },
+            { 2560u, 1440u },
+            { 3840u, 2160u },
+        };
+        CHECK(IsDisplayModeSupported(modes, 1920u, 1080u));
+        CHECK(!IsDisplayModeSupported(modes, 7680u, 4320u));
+        // Empty mode list fails safe (treated as supported so we never rewrite).
+        CHECK(IsDisplayModeSupported({}, 7680u, 4320u));
+
+        const std::string cfg =
+            "Render System=Direct3D9 Rendering Subsystem\r\n"
+            "\r\n"
+            "[Direct3D9 Rendering Subsystem]\r\n"
+            "FSAA=4\r\n"
+            "Full Screen=Yes\r\n"
+            "VSync=No\r\n"
+            "Video Mode=7680 x 4320 @ 32-bit colour\r\n"
+            "\r\n"
+            "[Direct3D11 Rendering Subsystem]\r\n"
+            "Full Screen=Yes\r\n"
+            "Video Mode=7680 x 4320 @ 32-bit colour\r\n";
+
+        const auto before = ValidateOgreCfg(cfg);
+        CHECK(before.valid);
+        CHECK(before.fullScreen);
+        CHECK(before.width == 7680u && before.height == 4320u);
+
+        const std::string rewritten =
+            RewriteActiveSectionToWindowed(cfg, before.renderSystem, 3840u, 2160u);
+        const auto after = ValidateOgreCfg(rewritten);
+        CHECK(after.valid);
+        CHECK(!after.fullScreen);
+        CHECK(after.width == 3840u && after.height == 2160u);
+        // Preserves unrelated keys and inactive sections.
+        CHECK(rewritten.find("FSAA=4\r\n") != std::string::npos);
+        CHECK(rewritten.find("VSync=No\r\n") != std::string::npos);
+        CHECK(rewritten.find("[Direct3D11 Rendering Subsystem]\r\nFull Screen=Yes\r\n") != std::string::npos);
     }
 } // namespace
 
@@ -138,6 +182,7 @@ int main()
     TestOverlayClassification();
     TestOverlaySnapshotDiffAndFormat();
     TestOgreCfgValidation();
+    TestUnsupportedFullscreenFallback();
 
     if (g_Failed != 0)
     {

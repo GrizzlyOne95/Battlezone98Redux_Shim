@@ -141,6 +141,53 @@ namespace BZROpenShim
             return "Direct3D9 Rendering Subsystem";
         }
 
+        std::vector<StartupPreflight::DisplayModeSize> EnumerateAttachedDisplayModes()
+        {
+            std::vector<StartupPreflight::DisplayModeSize> modes;
+            auto addModesForDevice = [&](const wchar_t* deviceName) {
+                DEVMODEW dm = {};
+                dm.dmSize = sizeof(dm);
+                for (DWORD modeIdx = 0; EnumDisplaySettingsW(deviceName, modeIdx, &dm); ++modeIdx)
+                {
+                    if (dm.dmPelsWidth == 0 || dm.dmPelsHeight == 0)
+                        continue;
+                    const uint32_t w = static_cast<uint32_t>(dm.dmPelsWidth);
+                    const uint32_t h = static_cast<uint32_t>(dm.dmPelsHeight);
+                    const bool exists = std::any_of(
+                        modes.begin(), modes.end(),
+                        [&](const StartupPreflight::DisplayModeSize& m) { return m.width == w && m.height == h; });
+                    if (!exists)
+                        modes.push_back({ w, h });
+                }
+            };
+
+            DISPLAY_DEVICEW dd = {};
+            dd.cb = sizeof(dd);
+            for (DWORD devIdx = 0; EnumDisplayDevicesW(nullptr, devIdx, &dd, 0); ++devIdx)
+            {
+                if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
+                    addModesForDevice(dd.DeviceName);
+                dd = {};
+                dd.cb = sizeof(dd);
+            }
+            if (modes.empty())
+                addModesForDevice(nullptr);
+            return modes;
+        }
+
+        void QueryDesktopFallbackSize(uint32_t& outW, uint32_t& outH)
+        {
+            outW = 1280u;
+            outH = 720u;
+            const int deskW = GetSystemMetrics(SM_CXSCREEN);
+            const int deskH = GetSystemMetrics(SM_CYSCREEN);
+            if (deskW >= 640 && deskH >= 480)
+            {
+                outW = static_cast<uint32_t>(deskW);
+                outH = static_cast<uint32_t>(deskH);
+            }
+        }
+
         void CheckOgreDependenciesAndConfig()
         {
             const auto gameDir = GetGameDirectory();
@@ -187,6 +234,44 @@ namespace BZROpenShim
                              "(check antivirus quarantine or verify game files).",
                              check.renderSystem.c_str(), check.requiredPluginDll.c_str());
                 }
+
+                // Catch exclusive fullscreen at a size no attached display offers
+                // (#1486): stock D3D9 throws "Can't find requested video mode."
+                // and exits silently. Valid fullscreen modes stay untouched.
+                if (check.fullScreen && check.width > 0 && check.height > 0)
+                {
+                    const auto supportedModes = EnumerateAttachedDisplayModes();
+                    if (!StartupPreflight::IsDisplayModeSupported(supportedModes, check.width, check.height))
+                    {
+                        const auto bakPath = gameDir / L"Ogre.cfg.bak";
+                        CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE);
+
+                        uint32_t w = 1280u;
+                        uint32_t h = 720u;
+                        QueryDesktopFallbackSize(w, h);
+                        const std::string patched = StartupPreflight::RewriteActiveSectionToWindowed(
+                            content, check.renderSystem, w, h);
+
+                        std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
+                        if (out)
+                        {
+                            out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
+                            out.flush();
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which is "
+                                     "not offered by any attached display; backed up to Ogre.cfg.bak and "
+                                     "switched to windowed %ux%u.",
+                                     check.width, check.height, check.renderSystem.c_str(), w, h);
+                        }
+                        else
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which is "
+                                     "not offered by any attached display, and Ogre.cfg could not be rewritten.",
+                                     check.width, check.height, check.renderSystem.c_str());
+                        }
+                    }
+                }
                 return;
             }
 
@@ -197,13 +282,7 @@ namespace BZROpenShim
 
             uint32_t w = 1280u;
             uint32_t h = 720u;
-            const int deskW = GetSystemMetrics(SM_CXSCREEN);
-            const int deskH = GetSystemMetrics(SM_CYSCREEN);
-            if (deskW >= 640 && deskH >= 480)
-            {
-                w = static_cast<uint32_t>(deskW);
-                h = static_cast<uint32_t>(deskH);
-            }
+            QueryDesktopFallbackSize(w, h);
 
             const char* fallbackSystem = PickAvailableRenderSystem(gameDir);
             const std::string baseline = StartupPreflight::BuildSafeBaselineOgreCfg(fallbackSystem, w, h);
