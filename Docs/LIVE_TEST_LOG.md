@@ -33,6 +33,8 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Player paint (Tiger Desert) on 70 craft and 4 pilot suits, boarded one after another by script (DX11 `en-high`, stock materials) | Pass: each one gets its painted material, no fault over 74 swaps | Pattern barely visible where the mask is thin: `avturr`, `avmuf`, `bvturr`, `bvmuf`, `svwalk`, `svapc`, `svartl`; boarding on foot; Campaign Reimagined materials on craft other than the Grizzly | #1566, `lcbench_paintparade` |
+| 2026-12-16 | Game start with the older renderer set of Campaign Reimagined beside this build (same version number) | Pass: the sync refuses it (`resources.version mismatch`) and keeps the newer files | Steam install | #1566, menu only |
 | 2026-12-16 | Auto-group new units | Pass: ten new tanks joined group F1, the 11th started F2 and two more joined it; F1 selects all ten; the group strip shows `F1 10xTank F2 3xTank` | A different ODF, a hand-made mixed group, excluded unit types, `1` then `Y`, save/load, setting off, multiplayer | #1565, `lcbench_groupcap` |
 | 2026-12-16 | Extended unit cap | Pass: the build gate opened at ten Offense units, 13 tanks were built and the menu shows `Offense 1/2` | Alt page 2, taking a freed slot, Defense and Utility, save/load, co-op | #1565, `lcbench_groupcap` |
 | 2026-12-16 | Lua `ObjectiveObjects()` iterator | Pass: three objectives gave three different objects; turning each off inside the loop left none | Stock not re-run for comparison; a full list, dead objectives | #1565, `lcbench_groupcap` |
