@@ -17,6 +17,11 @@ only. They are dropped at mission end and on any load, saved games included.
 - **Opening the pages.** Alt+pick a unit in the player's own deployed Recycler or Factory build menu
   to open that unit's loadout pages inside the same PRODMENU panel. Only Alt opens them: Shift
   (RtsBuildQueue remove) and Ctrl keep their stock and queue meanings.
+- **On-screen hint.** While a deployed producer's page lists a unit with weapon slots and the panel's
+  ALT row holds no command, that row reads `+1-9: Loadout` instead of `No Action`. A unit with a
+  custom loadout carries `*` after its name in the build list while there is an Armory. Neither
+  changes a key. The row is drawn by the RtsOrderQueue ALT label hook, and the rally `Clear` row
+  measures the hint so the two never overlap.
 - **Slot page.** It has one button per configurable weapon slot, labelled `N: <weapon>`.
   - A slot is configurable when the class has a `weaponHard` name and a stock weapon in it.
   - The label shows the chosen weapon with `*` when the slot is changed, or the stock weapon.

@@ -1231,5 +1231,6 @@ openshim_ui:skirmish_launch~LAUNCH~~~~~~
 openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~
 openshim_ui:unit_loadouts_more~More~~~~~~
+openshim_ui:unit_loadouts_alt_hint~+1-9: Loadout~~~~~~
 openshim_ui:unit_page_badge~PAGE 2/2~~~~~~
 openshim_ui:unit_page_alt_label~Change Page~~~~~~

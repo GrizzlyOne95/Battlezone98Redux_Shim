@@ -890,8 +890,11 @@ namespace BZROpenShim
             bool altKnown = false;
             float altW = 0.0f; // measured ALT label
             // Measured "00": on the ALT line the group may slide right past the
-            // Rally column by up to two of these to clear the ALT label.
+            // Rally column by up to two of these to clear the ALT label, or four
+            // while that label is the longer loadout hint (it stays inside the
+            // underlay's bottom row either way).
             float costW = 0.0f;
+            bool altIsHint = false;
             int viewportW = 0;
             int viewportH = 0; // 0: unknown
             // The panel underlay, as ChoosePanelRowLayout saw it: a Clear row
@@ -928,14 +931,14 @@ namespace BZROpenShim
                 return out;
             // On the ALT line the group starts at the Rally column's left, or
             // just past the ALT label when that reaches further, as long as it
-            // then ends within two cost widths right of the Rally column.
+            // then ends within the allowed slide right of the Rally column.
             int altShift = -1;
             if (in.rally.placement == PanelRowPlacement::TabLine && in.altKnown && PanelRowFinite(in.altW) &&
                 in.altW >= 0.0f)
             {
                 const int altEnd = in.tabX + static_cast<int>(in.altW) + 2 * in.inset;
                 const int shift = altEnd > groupLeft ? altEnd - groupLeft : 0;
-                const int slack = PanelRowFinite(in.costW) && in.costW > 0.0f ? static_cast<int>(2.0f * in.costW) : 0;
+                const int slack = PanelRowFinite(in.costW) && in.costW > 0.0f ? static_cast<int>((in.altIsHint ? 4.0f : 2.0f) * in.costW) : 0;
                 if (shift <= slack && (in.viewportW <= 0 || columnRight + shift <= in.viewportW))
                     altShift = shift;
             }

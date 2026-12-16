@@ -661,14 +661,17 @@ namespace BZROpenShim::Hooks
         const char* __cdecl AltLabelLocalize(const char* section, const char* key)
         {
             const char* const stock = g_FnLocalize(section, key);
-            // ExtendedUnitCap's page 2: while the ALT row holds no command
-            // (panel AltCommand 0, the stock "No Action"), a plain Alt changes
-            // the unit-list page, so name that instead. An aimed ALT command
-            // keeps its own label.
-            if (PageKeyArmed())
+            // While the ALT row holds no command (panel AltCommand 0, the stock
+            // "No Action") it names what Alt does do: Alt+pick on a producer's
+            // build page opens a unit's loadout (UnitLoadouts), and with
+            // ExtendedUnitCap's page 2 a plain Alt changes the unit-list page.
+            // An aimed ALT command keeps its own label.
+            int altCommand = 0;
+            if (ReadInt(g_ControlPanelAddr + kAltButtonCommandOffset, altCommand) && altCommand == 0)
             {
-                int altCommand = 0;
-                if (ReadInt(g_ControlPanelAddr + kAltButtonCommandOffset, altCommand) && altCommand == 0)
+                if (const char* const hint = UnitLoadoutsAltHint())
+                    return hint;
+                if (PageKeyArmed())
                     return AltRowLabelText();
             }
             return LabelFor(true, stock);

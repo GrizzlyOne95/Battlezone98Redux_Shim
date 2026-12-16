@@ -1814,8 +1814,9 @@ namespace BZROpenShim::Hooks
 
         // Widths for the Clear row: its Shift cap text, "Clear", and the
         // ALT label (altKnown false without UiLocalize).
-        bool MeasureClearRowSeh(const PanelRowInputs& in, float& shiftTextW, float& clearW, bool& altKnown,
-                                float& altW)
+        // altHint: the loadout hint when the ALT row shows it, else null.
+        bool MeasureClearRowSeh(const PanelRowInputs& in, const char* altHint, float& shiftTextW, float& clearW,
+                                bool& altKnown, float& altW)
         {
             const auto measure = reinterpret_cast<FnTextMeasure>(g_PanelTextMeasureAddr);
             __try
@@ -1826,9 +1827,10 @@ namespace BZROpenShim::Hooks
                 measure(in.font, Policy::kClearRowShiftCap, &shiftTextW, &h);
                 h = 0.0f;
                 measure(in.font, Policy::kClearRowLabel, &clearW, &h);
-                if (g_UiLocalizeAddr)
+                if (altHint || g_UiLocalizeAddr)
                 {
-                    const char* alt = reinterpret_cast<FnLocalize>(g_UiLocalizeAddr)("names", kAltLabelKey);
+                    const char* alt =
+                        altHint ? altHint : reinterpret_cast<FnLocalize>(g_UiLocalizeAddr)("names", kAltLabelKey);
                     if (alt)
                     {
                         h = 0.0f;
@@ -1986,7 +1988,8 @@ namespace BZROpenShim::Hooks
             shiftSpec.atlasH = g_KeyZeroW > 0 ? g_KeyZeroH : capSpec.atlasH;
             float shiftTextW = 0.0f, clearW = 0.0f, altW = 0.0f;
             bool altKnown = false;
-            if (!MeasureClearRowSeh(in, shiftTextW, clearW, altKnown, altW))
+            const char* const altHint = UnitLoadoutsAltHint();
+            if (!MeasureClearRowSeh(in, altHint, shiftTextW, clearW, altKnown, altW))
             {
                 PanelRowFault();
                 return;
@@ -2015,6 +2018,7 @@ namespace BZROpenShim::Hooks
             clearIn.underlaySpriteH = layout.underlaySpriteH;
             clearIn.scaleY = layout.scaleY;
             clearIn.costW = layout.costW;
+            clearIn.altIsHint = altHint != nullptr;
             const Policy::ClearRowLayout clearPlaced = Policy::ChooseClearRowLayout(clearIn);
             if (clearPlaced.placement != g_LastClearPlacement)
             {
