@@ -71,9 +71,9 @@ were not all searched for results; check the PR before writing a test.
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
 | Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: a different ODF, mixed and excluded units, `1` then `Y`, save/load, multiplayer untouched |
-| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: Alt page 2, a freed slot, Defense/Utility, save/load, co-op |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Open: Alt page 2, Defense/Utility, save/load, co-op |
 | Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
-| Group member list | `[Gameplay] GroupMemberMenu` | Implemented, runtime qualification pending |
+| Group member list | `[Gameplay] GroupMemberMenu` | Live-tested 2026-11-16 (`Docs/PRODUCER_RALLY_POINTS.md`): second F-key press lists the group, a number key selects from it, Ctrl+Offense adds grouped units. Open: multiplayer untouched |
 | HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
 | Producer build badges | `[Gameplay] RtsProducerBadges` | Implemented, runtime qualification pending |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
