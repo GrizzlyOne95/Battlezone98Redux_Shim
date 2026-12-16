@@ -42,6 +42,7 @@
 #include "dx11_hdr_pipeline.h"
 #include "dx11_volumetric_fog.h"
 #include "sp_player_paint.h"
+#include "customize_ship_screen.h"
 #include "soak_telemetry.h"
 #include "mode_stress_driver.h"
 #include "benchmark_mode.h"
@@ -1834,6 +1835,7 @@ namespace BZROpenShim
 		InstallLobbyBriefingIfPossible();
 		MatchModifiers::InstallMatchModifiersUiIfPossible();
 		InstallDatabaseScreenIfPossible();
+		InstallCustomizeShipScreenIfPossible();
 		InstallCampaignResetIfPossible();
 		InstallSkirmishScreenIfPossible();
 		InstallThumbnailBmpGuardIfPossible();

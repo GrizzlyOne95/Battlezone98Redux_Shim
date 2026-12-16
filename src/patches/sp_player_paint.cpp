@@ -134,6 +134,8 @@ namespace BZROpenShim
         std::atomic<bool> g_active{false};
         std::atomic<bool> g_failed{false};
         const Policy::Variant* g_variant = nullptr;
+        // Per-hull overrides from [SinglePlayerPaintOverrides]: hullKey -> "stock" or variant key.
+        std::unordered_map<std::string, std::string> g_overrides;
         bool g_missionEvaluated = false;
         bool g_teardownSeam = false;
         bool g_awaitTeardown = false;
@@ -161,6 +163,7 @@ namespace BZROpenShim
         struct Painted
         {
             void* entity = nullptr;
+            const Policy::Variant* variant = nullptr;
             std::vector<Slot> slots;
         };
         Painted g_painted;
@@ -206,6 +209,60 @@ namespace BZROpenShim
                 return nullptr;
             return Policy::FindVariant(value);
         }
+
+        std::string NormalizeOverrideValue(std::string_view raw)
+        {
+            while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t'))
+                raw.remove_prefix(1);
+            while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t'))
+                raw.remove_suffix(1);
+            if (raw.empty())
+                return {};
+            std::string lower;
+            lower.reserve(raw.size());
+            for (char c : raw)
+                lower.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+            if (lower == "inherit" || lower == "default" || lower == "global")
+                return {};
+            if (lower == "stock" || lower == "none" || lower == "off")
+                return "stock";
+            const Policy::Variant* const v = Policy::FindVariant(lower);
+            return v ? std::string(v->key) : std::string{};
+        }
+
+        std::unordered_map<std::string, std::string> ReadOverridesMap()
+        {
+            std::unordered_map<std::string, std::string> out;
+            std::unordered_set<std::string> seen;
+            for (const Policy::MaskEntry& e : Policy::kMasks)
+            {
+                const std::string hull(Policy::HullKeyFromMaskFile(e.mask));
+                if (hull.empty() || !seen.insert(hull).second)
+                    continue;
+                std::string raw;
+                if (!TryGetUserConfigString(Policy::kOverridesIniSection, hull.c_str(), raw))
+                    continue;
+                std::string norm = NormalizeOverrideValue(raw);
+                if (!norm.empty())
+                    out.emplace(hull, std::move(norm));
+            }
+            return out;
+        }
+
+        const Policy::Variant* ResolveVariantForHullKey(std::string_view hullKey,
+                                                        const Policy::Variant* globalVariant,
+                                                        const std::unordered_map<std::string, std::string>& overrides)
+        {
+            if (!hullKey.empty())
+            {
+                const auto it = overrides.find(std::string(hullKey));
+                if (it != overrides.end())
+                    return it->second == "stock" ? nullptr : Policy::FindVariant(it->second);
+            }
+            return globalVariant;
+        }
+
+        std::string DetectEntityHullKey(void* entity);
 
         bool GatePasses()
         {
@@ -294,6 +351,7 @@ namespace BZROpenShim
 
         const std::string kAutodetect = "Autodetect";
         const std::string kTeamPaint = "teamPaint";
+        const std::string kTeamPal[4] = { "teamPal0", "teamPal1", "teamPal2", "teamPal3" };
 
         void LookupMaterial(const std::string& name, Held& out)
         {
@@ -369,6 +427,7 @@ namespace BZROpenShim
                     if (!pass)
                         continue;
                     void* teamUnit = nullptr;
+                    void* patternUnit = nullptr;
                     bool actMap = false;
                     const uint16_t units = g_ogre.unitCount(pass);
                     for (uint16_t u = 0; u < units && u < kMaxUnits; ++u)
@@ -379,6 +438,8 @@ namespace BZROpenShim
                         const std::string& name = *g_ogre.unitName(unit);
                         if (name == "teamMap")
                             teamUnit = unit;
+                        else if (name == "teamPatternMap")
+                            patternUnit = unit;
                         else if (name == "actMap")
                             actMap = true;
                     }
@@ -396,6 +457,20 @@ namespace BZROpenShim
                     {
                         crPassWithoutMask = true;
                         continue;
+                    }
+                    if (variant.pattern)
+                    {
+                        if (!patternUnit ||
+                            !g_ogre.findConstant(parameters.ptr.rep, kTeamPal[0], false) ||
+                            !g_ogre.findConstant(parameters.ptr.rep, kTeamPal[1], false) ||
+                            !g_ogre.findConstant(parameters.ptr.rep, kTeamPal[2], false) ||
+                            !g_ogre.findConstant(parameters.ptr.rep, kTeamPal[3], false))
+                        {
+                            continue;
+                        }
+                        g_ogre.setUnitTexture(patternUnit, std::string(variant.pattern), kTexType2D);
+                        for (int k = 0; k < 4; ++k)
+                            g_ogre.setVector4(parameters.ptr.rep, kTeamPal[k], variant.pal[k]);
                     }
                     g_ogre.setUnitTexture(teamUnit, texture, kTexType2D);
                     g_ogre.setVector4(parameters.ptr.rep, kTeamPaint, variant.rgba);
@@ -417,14 +492,18 @@ namespace BZROpenShim
             return text.compare(0, std::strlen(prefix), prefix) == 0;
         }
 
-        // The clone for `current` + the active variant: reused, adopted from a
-        // leftover of the same name, or made now. Null when it cannot paint.
-        const SharedPtr* EnsureClone(void* currentMaterial, const std::string& current,
-                                     const std::string& key, const char* mask)
+        // External/preview clones kept separate from mission clones so closing
+        // a shell screen releases them cleanly without touching mission state.
+        std::unordered_map<std::string, SharedPtr> g_externalClones;
+
+        const SharedPtr* EnsureCloneFor(std::unordered_map<std::string, SharedPtr>& pool,
+                                        void* currentMaterial, const std::string& current,
+                                        const std::string& key, const char* mask,
+                                        const Policy::Variant& variant, bool logFailure)
         {
-            const std::string name = Policy::CloneName(current, *g_variant);
-            auto found = g_clones.find(name);
-            if (found != g_clones.end())
+            const std::string name = Policy::CloneName(current, variant);
+            auto found = pool.find(name);
+            if (found != pool.end())
                 return &found->second;
             SharedPtr made;
             {
@@ -439,26 +518,37 @@ namespace BZROpenShim
                 g_ogre.cloneMaterial(currentMaterial, &made, name, false, std::string());
                 if (!made.rep)
                 {
-                    Unpaintable(current, "material clone failed");
+                    if (logFailure)
+                        Unpaintable(current, "material clone failed");
                     return nullptr;
                 }
                 g_stage = "paint-material";
                 const char* why = "";
-                if (!PaintMaterial(made.rep, key, mask, *g_variant, why))
+                if (!PaintMaterial(made.rep, key, mask, variant, why))
                 {
                     Release(made);
                     g_ogre.removeResource(g_ogre.materialManager(), name);
-                    Unpaintable(current, why);
+                    if (logFailure)
+                        Unpaintable(current, why);
                     return nullptr;
                 }
             }
-            return &g_clones.emplace(name, made).first->second;
+            return &pool.emplace(name, made).first->second;
         }
 
-        void PaintEntity(void* entity)
+        // The clone for `current` + `variant`: reused, adopted from a
+        // leftover of the same name, or made now. Null when it cannot paint.
+        const SharedPtr* EnsureClone(void* currentMaterial, const std::string& current,
+                                     const std::string& key, const char* mask,
+                                     const Policy::Variant& variant)
         {
-            if (g_painted.entity != entity)
-                g_painted = Painted{entity, {}};
+            return EnsureCloneFor(g_clones, currentMaterial, current, key, mask, variant, true);
+        }
+
+        void PaintEntity(void* entity, const Policy::Variant& variant)
+        {
+            if (g_painted.entity != entity || g_painted.variant != &variant)
+                g_painted = Painted{entity, &variant, {}};
             const uint32_t count = g_ogre.subEntityCount(entity);
             for (uint32_t i = 0; i < count && i < kMaxSubEntities; ++i)
             {
@@ -468,7 +558,7 @@ namespace BZROpenShim
                 if (!material || !material->rep)
                     continue;
                 const std::string current = NameOf(material->rep);
-                if (Policy::PaintedWith(current, *g_variant) || g_unpaintable.count(current))
+                if (Policy::PaintedWith(current, variant) || g_unpaintable.count(current))
                     continue;
                 // Something (GPU skinning refusing a queued variant) keeps
                 // reverting this slot: stop instead of flickering every frame.
@@ -490,10 +580,10 @@ namespace BZROpenShim
                     Unpaintable(current, "no paint mask for this material");
                     continue;
                 }
-                const SharedPtr* const clone = EnsureClone(material->rep, current, key, mask);
+                const SharedPtr* const clone = EnsureClone(material->rep, current, key, mask, variant);
                 if (!clone)
                     continue;
-                const std::string cloneName = Policy::CloneName(current, *g_variant);
+                const std::string cloneName = Policy::CloneName(current, variant);
                 g_stage = "assign";
                 if (StartsWith(current, kGpuSkinCloneRoot))
                 {
@@ -664,19 +754,48 @@ namespace BZROpenShim
             return nullptr;
         }
 
+        std::string DetectEntityHullKey(void* entity)
+        {
+            if (!entity || !g_ogre.subEntityCount || !g_ogre.subEntityAt || !g_ogre.subEntityMaterial)
+                return {};
+            const uint32_t count = g_ogre.subEntityCount(entity);
+            for (uint32_t i = 0; i < count && i < kMaxSubEntities; ++i)
+            {
+                void* const sub = g_ogre.subEntityAt(entity, i);
+                const SharedPtr* const material = sub ? g_ogre.subEntityMaterial(sub) : nullptr;
+                if (!material || !material->rep)
+                    continue;
+                const std::string current = NameOf(material->rep);
+                const std::string_view hull = Policy::HullKeyForMaterial(current);
+                if (!hull.empty())
+                    return std::string(hull);
+            }
+            return {};
+        }
+
         void RenderFrame()
         {
             ++g_frame;
             if ((g_frame % kPruneIntervalFrames) == 0)
                 g_rootProbes.PruneUnseen(g_frame - 1);
-            if (!g_variant)
+            if (!g_variant && g_overrides.empty())
+            {
+                if (g_painted.entity)
+                    RestorePainted();
                 return;
+            }
             g_stage = "player";
             void* const entity = ResolvePlayerEntity();
-            if (g_painted.entity && g_painted.entity != entity)
-                RestorePainted();
+            const Policy::Variant* targetVariant = nullptr;
             if (entity)
-                PaintEntity(entity);
+            {
+                const std::string hull = DetectEntityHullKey(entity);
+                targetVariant = ResolveVariantForHullKey(hull, g_variant, g_overrides);
+            }
+            if (g_painted.entity && (g_painted.entity != entity || g_painted.variant != targetVariant))
+                RestorePainted();
+            if (entity && targetVariant)
+                PaintEntity(entity, *targetVariant);
             g_stage = "idle";
         }
 
@@ -779,6 +898,159 @@ namespace BZROpenShim
         {
             g_reloadRequested.store(true, std::memory_order_release);
         }
+
+        bool CanPaintOnCurrentProfile()
+        {
+            return !g_failed.load(std::memory_order_acquire) && GatePasses() && ResolveApi();
+        }
+
+        const char* ReadConfiguredVariantKey()
+        {
+            const Policy::Variant* const v = ReadVariant();
+            return v ? v->key : "stock";
+        }
+
+        std::string ReadOverrideVariantKey(std::string_view hullKey)
+        {
+            if (hullKey.empty())
+                return {};
+            std::string raw;
+            if (!TryGetUserConfigString(Policy::kOverridesIniSection, std::string(hullKey).c_str(), raw))
+                return {};
+            return NormalizeOverrideValue(raw);
+        }
+
+        std::string ReadEffectiveVariantKey(std::string_view hullKey)
+        {
+            const std::string ov = ReadOverrideVariantKey(hullKey);
+            if (!ov.empty())
+                return ov;
+            return ReadConfiguredVariantKey();
+        }
+
+        std::string ReadEffectiveVariantKeyForEntity(void* entity)
+        {
+            if (!entity || !ResolveApi())
+                return ReadConfiguredVariantKey();
+            try
+            {
+                const std::string hull = DetectEntityHullKey(entity);
+                return ReadEffectiveVariantKey(hull);
+            }
+            catch (...)
+            {
+                return ReadConfiguredVariantKey();
+            }
+        }
+
+        bool HasAnyOverrides()
+        {
+            return !ReadOverridesMap().empty();
+        }
+
+        bool SaveGlobalVariantKey(std::string_view variantKey)
+        {
+            const Policy::Variant* const v = Policy::FindVariant(variantKey);
+            const char* const val = v ? v->key : "stock";
+            if (!WriteShimUserConfigValue(Hooks::kUserConfigSinglePlayerSection, "PlayerPaint", val))
+                return false;
+            RequestReload();
+            return true;
+        }
+
+        bool SaveOverrideVariantKey(std::string_view hullKey, std::string_view variantKey)
+        {
+            if (hullKey.empty())
+                return false;
+            const std::string norm = NormalizeOverrideValue(variantKey);
+            const char* const val = norm.empty() ? "inherit" : norm.c_str();
+            if (!WriteShimUserConfigValue(Policy::kOverridesIniSection, std::string(hullKey).c_str(), val))
+                return false;
+            RequestReload();
+            return true;
+        }
+
+        bool PaintExternalEntity(void* entity, const char* variantKey)
+        {
+            if (!entity || !CanPaintOnCurrentProfile())
+                return false;
+            const Policy::Variant* const variant =
+                (variantKey && variantKey[0]) ? Policy::FindVariant(variantKey) : nullptr;
+            bool anyChanged = false;
+            try
+            {
+                const uint32_t count = g_ogre.subEntityCount(entity);
+                for (uint32_t i = 0; i < count && i < kMaxSubEntities; ++i)
+                {
+                    void* const sub = g_ogre.subEntityAt(entity, i);
+                    const SharedPtr* const material = sub ? g_ogre.subEntityMaterial(sub) : nullptr;
+                    if (!material || !material->rep)
+                        continue;
+                    const std::string current = NameOf(material->rep);
+                    if (!variant)
+                    {
+                        if (!Policy::IsPaintClone(current))
+                            continue;
+                        std::string target(Policy::StripPaintSuffix(current));
+                        Held orig;
+                        LookupMaterial(target, orig);
+                        if (orig.ptr.rep)
+                        {
+                            g_ogre.setSubEntityMaterial(sub, orig.ptr);
+                            anyChanged = true;
+                        }
+                        continue;
+                    }
+                    if (Policy::PaintedWith(current, *variant))
+                    {
+                        anyChanged = true;
+                        continue;
+                    }
+                    const std::string base(Policy::StripPaintSuffix(current));
+                    const std::string key(Policy::SourceKey(base));
+                    const char* const mask = Policy::FindMask(key);
+                    if (!mask)
+                        continue;
+                    void* sourceMat = material->rep;
+                    Held baseMat;
+                    if (Policy::IsPaintClone(current))
+                    {
+                        LookupMaterial(base, baseMat);
+                        if (baseMat.ptr.rep)
+                            sourceMat = baseMat.ptr.rep;
+                    }
+                    const SharedPtr* const clone =
+                        EnsureCloneFor(g_externalClones, sourceMat, base, key, mask, *variant, false);
+                    if (!clone)
+                        continue;
+                    g_ogre.setSubEntityMaterial(sub, *clone);
+                    LogShimA(LogLevel::Info, kComponent, "[PAINT] preview %s -> %s",
+                             base.c_str(), Policy::CloneName(base, *variant).c_str());
+                    anyChanged = true;
+                }
+            }
+            catch (...)
+            {
+                return false;
+            }
+            return anyChanged;
+        }
+
+        void ReleaseExternalClones()
+        {
+            void* const manager = g_ogre.materialManager ? g_ogre.materialManager() : nullptr;
+            const size_t count = g_externalClones.size();
+            for (auto& entry : g_externalClones)
+            {
+                Release(entry.second);
+                if (manager)
+                    g_ogre.removeResource(manager, entry.first);
+            }
+            g_externalClones.clear();
+            if (count)
+                LogShimA(LogLevel::Info, kComponent, "[PAINT] removed %u preview clone material(s)",
+                         static_cast<unsigned>(count));
+        }
     }
 
     void SpPlayerPaintSetSceneTeardownSeam(bool installed)
@@ -811,6 +1083,7 @@ namespace BZROpenShim
 
         g_missionEvaluated = true;
         g_variant = ReadVariant();
+        g_overrides = ReadOverridesMap();
         if (g_failed.load(std::memory_order_acquire))
             return;
         if (!Hooks::IsSinglePlayerSession())
@@ -846,13 +1119,16 @@ namespace BZROpenShim
         void ApplyReload()
         {
             const Policy::Variant* const next = ReadVariant();
-            if (next == g_variant)
+            auto nextOverrides = ReadOverridesMap();
+            if (next == g_variant && nextOverrides == g_overrides)
                 return;
             g_variant = next;
+            g_overrides = std::move(nextOverrides);
             if (g_active.load(std::memory_order_acquire))
             {
                 RunGuarded(RestorePainted, "setting-change restore");
-                Decide(kDecisionMission, "[PAINT] single player: paint %s", VariantKey());
+                Decide(kDecisionMission, "[PAINT] single player: paint %s (%u override(s))",
+                       VariantKey(), static_cast<unsigned>(g_overrides.size()));
             }
         }
     }

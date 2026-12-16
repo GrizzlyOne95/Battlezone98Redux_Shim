@@ -71,12 +71,19 @@ IBL_FRAGMENTS = [
 ]
 IBL_UNITS = ("irradianceMap", "prefilteredEnvMap", "brdfLut")
 
-# Neutral team-paint unit for the en-high IBL programs (TEAM_PAINT_ENABLED).
+# Neutral team-paint and pattern units for the en-high IBL programs
+# (TEAM_PAINT_ENABLED + OSE_TEAM_PATTERN).
 TEAM_UNIT = (
     "\n\n\t\t\ttexture_unit teamMap\n"
     "\t\t\t{\n"
     "\t\t\t\ttexture_alias OpenShimTeamMask\n"
     "\t\t\t\ttexture openshim_team_off.dds 2d\n"
+    "\t\t\t}\n\n"
+    "\t\t\ttexture_unit teamPatternMap\n"
+    "\t\t\t{\n"
+    "\t\t\t\ttexture_alias OpenShimTeamPattern\n"
+    "\t\t\t\ttexture openshim_team_off.dds 2d\n"
+    "\t\t\t\ttex_address_mode wrap\n"
     "\t\t\t}"
 )
 

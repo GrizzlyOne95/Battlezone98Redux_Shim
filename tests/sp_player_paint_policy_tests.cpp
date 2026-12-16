@@ -22,14 +22,25 @@ namespace
         const Variant* red = FindVariant("T2");
         Check(red && std::strcmp(red->key, "t2") == 0 && red->rgba[0] == 0.80f && red->rgba[3] == 2.0f,
               "t2 is CR's red tint, case-insensitive");
-        Check(FindVariant("t3") && FindVariant("t4") && !FindVariant("t5") && !FindVariant("t"), "t3/t4 only");
+        Check(FindVariant("t3") && FindVariant("t4") && !FindVariant("t5") && !FindVariant("t"), "t3/t4 present, unknown null");
+        Check(FindVariant("olive") && FindVariant("sand") && FindVariant("white") &&
+              FindVariant("slate") && FindVariant("black"), "all 8 solid colours present");
+        const Variant* camo = FindVariant("camo_green");
+        Check(camo && camo->pattern != nullptr && camo->rgba[3] >= 2.5f, "camo_green is a pattern variant");
+        Check(FindVariant("camo_desert") && FindVariant("camo_arctic") &&
+              FindVariant("camo_urban") && FindVariant("camo_night"), "all 5 digital camo palettes present");
+        Check(FindVariant("woodland_green") && FindVariant("splinter_desert") &&
+              FindVariant("tiger_arctic"), "woodland, splinter, and tiger patterns present");
         for (const Variant& v : kVariants)
             Check(v.rgba[3] > 1.5f, "every variant turns the shader paint on (a > 1.5)");
     }
 
     void Masks()
     {
-        Check(sizeof(kMasks) / sizeof(kMasks[0]) == 71, "71 stock materials have a mask");
+        Check(sizeof(kMasks) / sizeof(kMasks[0]) == 77, "77 stock materials have a mask (71 craft + 6 pilot)");
+        Check(FindMask("aspilo1") != nullptr && FindMask("bspilo1") != nullptr &&
+              FindMask("cspilo") != nullptr && FindMask("cspilo2") != nullptr &&
+              FindMask("sspilo") != nullptr && FindMask("sspilo2") != nullptr, "all pilot suit masks registered");
         const char* apc = FindMask("avapc00");
         Check(apc && std::strcmp(apc, "openshim_paint_avapc.dds") == 0, "avapc00 -> openshim_paint_avapc.dds");
         Check(FindMask("AVAPC00") == apc, "lookup is case-insensitive");
@@ -81,6 +92,67 @@ namespace
         Check(!IsCoopMapIni("description = \"a coop map\"\ncustomtags = \"strategy\""), "coop outside customtags");
         Check(!IsCoopMapIni(""), "empty ini");
     }
+
+    void HullKeys()
+    {
+        Check(HullKeyFromMaskFile("openshim_paint_avtank.dds") == "avtank", "hull key from vehicle mask");
+        Check(HullKeyFromMaskFile("openshim_paint_bdspilo.dds") == "bdspilo", "hull key from pilot mask");
+        Check(HullKeyForMaterial("avtank00") == "avtank", "hull key from stock material");
+        Check(HullKeyForMaterial("OpenShim/GpuSkin/1/w1/avtank00@ospaint_camo_green") == "avtank",
+              "hull key from skinned painted clone");
+        Check(HullKeyForMaterial("aspilo1") == "aspilo", "hull key from pilot material");
+        Check(HullKeyForMaterial("bspilo1") == "bdspilo", "hull key from Black Dog pilot material");
+        Check(HullKeyForMaterial("avtank01").empty(), "unmasked material has empty hull key");
+    }
+
+    void FinishesAndColors()
+    {
+        Check(VariantKeyForFinishAndColor(FinishKind::Stock, 0) == "stock", "stock finish key");
+        Check(VariantKeyForFinishAndColor(FinishKind::Solid, 0) == "t2", "solid 0 is legacy Red t2");
+        Check(VariantKeyForFinishAndColor(FinishKind::Digital, 0) == "camo_green", "digital 0 is camo_green");
+        Check(VariantKeyForFinishAndColor(FinishKind::Tiger, 4) == "tiger_night", "tiger 4 is tiger_night");
+
+        // Every variant round-trips through SplitVariantKey -> VariantKeyForFinishAndColor.
+        for (const Variant& v : kVariants)
+        {
+            FinishKind fk = FinishKind::Stock;
+            size_t ci = 99;
+            SplitVariantKey(v.key, fk, ci);
+            Check(VariantKeyForFinishAndColor(fk, ci) == v.key, "round-trip variant split");
+        }
+        FinishKind stockFk = FinishKind::Solid;
+        size_t stockCi = 5;
+        SplitVariantKey("stock", stockFk, stockCi);
+        Check(stockFk == FinishKind::Stock && stockCi == 0, "split stock");
+    }
+
+    void ShipCatalog()
+    {
+        size_t perSide[static_cast<size_t>(ShipSide::Count)] = {};
+        for (size_t i = 0; i < kShipCatalogCount; ++i)
+        {
+            const ShipEntry& e = kShipCatalog[i];
+            const size_t si = static_cast<size_t>(e.side);
+            Check(si < static_cast<size_t>(ShipSide::Count), "valid side");
+            if (si < static_cast<size_t>(ShipSide::Count))
+                ++perSide[si];
+            Check(e.name && e.name[0] && e.meshStem && e.meshStem[0] && e.hullKey && e.hullKey[0],
+                  "non-empty catalog fields");
+            // Every catalog hullKey must correspond to at least one mask file in kMasks.
+            bool hasMask = false;
+            for (const MaskEntry& m : kMasks)
+            {
+                if (HullKeyFromMaskFile(m.mask) == e.hullKey)
+                {
+                    hasMask = true;
+                    break;
+                }
+            }
+            Check(hasMask, "every catalog ship/pilot has a mask");
+        }
+        for (size_t s = 0; s < static_cast<size_t>(ShipSide::Count); ++s)
+            Check(perSide[s] >= 17, "each side has pilot + all standard craft classes");
+    }
 }
 
 int main()
@@ -90,5 +162,8 @@ int main()
     Names();
     Schemes();
     CoopMaps();
+    HullKeys();
+    FinishesAndColors();
+    ShipCatalog();
     return OpenShimTest::ExitCode();
 }

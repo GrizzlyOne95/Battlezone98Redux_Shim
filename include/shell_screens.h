@@ -36,6 +36,8 @@ namespace BZROpenShim::ShellScreens
     inline constexpr uint32_t kCampaignResetScreenId = kCustomScreenIdBase + 8;
     // Skirmish setup (skirmish_screen.cpp), opened from Single Player.
     inline constexpr uint32_t kSkirmishScreenId = kCustomScreenIdBase + 9;
+    // Customize Ship screen (customize_ship_screen.cpp), opened from Options > Video > Effects > Paint.
+    inline constexpr uint32_t kCustomizeShipScreenId = kCustomScreenIdBase + 10;
     inline constexpr uint32_t kOptionsCategoryScreenIdBase = kCustomScreenIdBase + 0x10;
     // Category screens are kOptionsCategoryScreenIdBase + 0 .. + count - 1.
     inline constexpr uint32_t kOptionsCategoryScreenIdCount = 48;

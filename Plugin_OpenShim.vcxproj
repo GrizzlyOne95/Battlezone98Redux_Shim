@@ -301,6 +301,7 @@
     <ClCompile Include="src\patches\lobby_briefing.cpp" />
     <ClCompile Include="src\patches\des_reader.cpp" />
     <ClCompile Include="src\patches\campaign_reset.cpp" />
+    <ClCompile Include="src\patches\customize_ship_screen.cpp" />
     <ClCompile Include="src\patches\database_screen.cpp" />
     <ClCompile Include="src\patches\discord_presence.cpp" />
     <ClCompile Include="src\patches\skirmish_screen.cpp" />

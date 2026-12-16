@@ -40,7 +40,7 @@ namespace Registry
         SteamLauncher, MenuAccessibility,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
         QualityPresetState, QualityPresetApply,
-        HudFadingPreset,
+        HudFadingPreset, CustomizeShip,
     };
 
 #include "../src/patches/bzr_options_registry.inc"
