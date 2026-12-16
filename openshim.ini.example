@@ -236,7 +236,9 @@ LaserSight = 0
 ;   pathBlockHeight2 = 3.0  ; second sample height (m)
 ; With "faces" a cell of the stock box stays blocked only when its centre is
 ; inside the object's collision solids at either height (nonzero winding);
-; "none" blocks nothing. ODFs without the key are untouched. Shares its ODF
+; "none" blocks nothing. ODFs without the key keep the stock box. Also stops a
+; removed building that never had a footprint (no bounding box) from clearing a
+; garbage area of the grid, for any ODF. Shares its ODF
 ; keys and results with the EXU implementation of the same contract.
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias: OPENSHIM_DISABLE_PATH_BLOCK_FACES

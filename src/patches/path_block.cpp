@@ -45,8 +45,10 @@
 //           neighbours: a stock bug). When any flagged object exists, every
 //           remaining blocker's cells in that AABB are re-added.
 // Running twice, or after an EXU pass over the same contract, converges on
-// the same grid. Unflagged worlds are untouched: no recompute happens until a
-// flagged object is present.
+// the same grid. Unflagged worlds are not recomputed until a flagged object is
+// present. One guard applies to every ODF: an object with no bounding box is
+// never stored in buildingArea, and the stock delete then clears a rectangle
+// read from uninitialized locals, so that call is skipped.
 //
 // Copyright (C) 2026 BZR Open Shim contributors
 // SPDX-License-Identifier: MIT

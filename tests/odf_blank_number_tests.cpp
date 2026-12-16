@@ -28,6 +28,7 @@ int main()
     Check(HasNumber("0", false), "zero");
     Check(HasNumber(" -12", false), "signed with leading space");
     Check(HasNumber("0x1F", false), "hex");
+    Check(!HasNumber("0xZZ", false), "malformed hex");
     Check(HasNumber("3 // note", false), "number then text");
     Check(HasNumber("1.5f", true), "float suffix");
     Check(HasNumber("-.5", true), "fraction without a leading digit");

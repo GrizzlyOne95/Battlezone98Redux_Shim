@@ -17,13 +17,18 @@ namespace BZROpenShim
                 ++text;
             if (*text == '+' || *text == '-')
                 ++text;
+            if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X') && !allowFraction)
+            {
+                const char c = text[2];
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            }
             if (allowFraction && *text == '.')
                 ++text;
             return *text >= '0' && *text <= '9';
         }
 
-        // Safe to call repeatedly. Each reader is byte-guarded on its own and
-        // stays stock when its guard does not match.
+        // Safe to call repeatedly. If any reader's byte guard does not match,
+        // all three stay stock.
         void InstallOdfBlankNumberDefaults();
     }
 }
