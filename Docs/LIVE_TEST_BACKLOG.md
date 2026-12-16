@@ -3,7 +3,8 @@
 Native and gameplay changes merge only after a live test (see
 `Docs/FEATURE_WORK_QUEUE.md`, "Standing"). This file is the one list of what
 still owes one. Add a row when a PR that needs a live test opens. Delete the
-row when its test passes, and note the result in the PR.
+row when its test passes, and record every run, pass or fail, in
+`Docs/LIVE_TEST_LOG.md`.
 
 Run the tests through the shared live-test harness, under `bzr_livetest.lock`,
 with deployed files hash-restored afterwards. Each checklist names its
@@ -43,6 +44,56 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 | Ammo-out and scrap-full alerts | #926, `agent/ammo-scrap-alerts` (stacked on #907) | `Docs/RTS_COMMANDS.md` live checklist step 11d | SP mission as NSDF, then CCA or CRA; `RtsAmmoAlert = 1`, `RtsScrapFullAlert = 1` | Done 2026-12-16 (NSDF, background, `lcbench_regen`): ammo alert logged on first empty, silent for a second unit inside 30 s, logged again after; a unit that starts empty stays silent; scrap alert logged when full, silent on a refill inside 60 s, logged after; both options off: nothing. Open (by ear): the words in abetty5/sbetty5, and the CCA/CRA clips |
 | Controller vibration, look sensitivity, layouts and hints (`ControllerVibration`, `ControllerLookSensitivity`, `ControllerInvertLook`, `ControllerLayout`, `ControllerButtons`, `ControllerMissionHints`) | issue #1476, PR #1491 (merged) | `Docs/CONTROLLER.md` live checklist (14 steps) | An XInput gamepad, `ControllerMission = 1`, SP; one MP match for step 12; Steam Input not mapping the pad to keyboard/mouse | Not started. Open: all 14 steps. Nothing here was run in game or with a pad: rumble feel and timing, motors stopping on pause/alt-tab/load, the stock Reverse Mouse interaction, hint lines against other HUD notices |
 | Menu Text Size and Menu Narration (`[Display] MenuTextSize`, `[General] MenuNarration`, issue #1480) | PR #1499 (merged) | `Docs/MENU_ACCESSIBILITY.md` live checklist (20 steps) | none; a controller for step 15 | Partly done 2026-12-16 (GOG, DX11, 1600x900, background): steps 2-4, 6 and 8 pass, 9 partly; narration starts and the game exits cleanly while speaking. Open: hover speech (needs a real cursor), 4:3, controller, silence under Wine/Proton |
+
+## Marked as untested in `ACTIVE_PATCHES.md`
+
+Features with no, or only a partial, live result on record. The older PRs
+were not all searched for results; check the PR before writing a test.
+
+| Feature | Key | Status |
+|---|---|---|
+| Camera shake setting | `[Display] CameraShake` | Implemented, unit tested; live test pending |
+| Run Benchmark | | Implemented, unit tested; live test pending |
+| VSync | `[Graphics] VSync` | Implemented, unit tested; live test pending |
+| Frame limit | `[Graphics] FrameLimit` | Implemented, unit tested; live test pending |
+| Loading picture fallback | | Implemented, live test pending |
+| Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
+| Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
+| AI credit total resync | `[Fixes] AiCreditResync` | Implemented, live test pending |
+| GiveWeapon nil clears the selected bit | `[Fixes] GiveWeaponNilClearsSelected` | Implemented, live test pending |
+| Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
+| Lua `ObjectiveObjects()` iterator | `[Fixes] ObjectiveObjectsIterator` | Implemented, live test pending |
+| Handle sequence check | `[Fixes] HandleSequenceCheck` | Implemented, live test pending |
+| OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
+| IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
+| Perceived-team targeting | `[Fixes] PerceivedTeamTargeting` | Implemented, live test pending |
+| ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
+| Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
+| Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
+| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Implemented, runtime qualification pending |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Implemented, runtime qualification pending |
+| Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
+| Group member list | `[Gameplay] GroupMemberMenu` | Implemented, runtime qualification pending |
+| HUD group strip | `[Gameplay] GroupStrip` | Seen drawing beside the FPS line 2026-12-16 (#1555); assigning and picking groups not tested |
+| Producer build badges | `[Gameplay] RtsProducerBadges` | Implemented, runtime qualification pending |
+| Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
+| Seismic walker launch scale | `[SeismicWaveClass] walkerVelocityScale` | Implemented, runtime qualification pending |
+| MultGMission spawn path guard |  | Implemented, patch sites verified; multiplayer repro pending |
+| MachineGun cannon parameters | | Implemented, runtime qualification pending |
+| Launcher salvo and shot variance | | Implemented, live-tested (salvo, kill switch); spread visual pending |
+| Sniper kill credit on local craft | `[Fixes] SniperKillCredit` | Implemented, live test pending |
+| Tugs pick up piloted craft | `[Gameplay] TugPiloted` | Implemented, unit tested; not live-tested |
+| Tuggable buildings | `[BuildingClass] tuggable` | Implemented; network-game gate unit tested, not live-tested |
+| Remote pose hold | `OpenShimHoldRemotePose` | Implemented, not live-tested |
+| MP match modifiers | `[Network] MpScrapMultiplier` | Implemented, not live-tested |
+| Master volume and mono audio | `[Audio] MasterVolume` | Implemented, rules unit tested; hooks not yet run against any DirectSound; live test pending |
+
+## Other gaps
+
+- Multiplayer sun loss (#1391): one long match with many kills, reading the `[SUNWATCH]` lines.
+- Discord log upload refusals (#1460): next real upload; the log now says why.
+- Seen on GOG only: most rows in `Docs/LIVE_TEST_LOG.md`. A Steam pass before a release covers startup, options, one mission and one save.
+- Campaign Reimagined with the new subtitles (step 11), and water, waterfalls and the Comet model in their missions.
 
 ## Merge order once tests pass
 
