@@ -637,15 +637,16 @@ Follow; key `RtsFollowCameraKey`, default C, used as Shift+C).
   selected own unit (never the piloted vehicle), else the player's own
   vehicle. Shift+C with another own unit selected first switches to it;
   Shift+C on the unit already followed, or with nothing selected while
-  following, stops. Leaving the satellite view, or the unit dying or being
+  following, stops: it clears the view's tracked unit (+0x3C), as stock
+  mouse panning does, so the view stays put. Panning with the mouse or
+  plain C also ends the follow. Leaving the satellite view, or the unit dying or being
   removed (its handle no longer resolves), stops it; the pause menu, a shell
   screen or the editor only hold it. Mission load drops it. Rules:
   `FollowKeyTarget` and `ClassifyFollowTick` in
   `include/rts_commands_policy.h`.
-- **How.** Each frame while following (`RunRtsCommandsPendingActions`, at
-  frameStarted), the stock `OverView::SetObject(GameObject*)` (0x00588970,
-  thiscall; bsim 0.9976 against BZ 1.5 `OverView::SetObject` 0x004D3167) is
-  called on the global OverView (0x009C9170). It writes the object at +0x3C
+- **How.** The key calls the stock `OverView::SetObject(GameObject*)` (0x00588970,
+  thiscall; bsim 0.9976 against BZ 1.5 `OverView::SetObject` 0x004D3167) once
+  on the global OverView (0x009C9170). It writes the object at +0x3C
   and copies its `GetPosition` (interface slot 0xC, `[obj+0x18]`) into the
   view centre at +0x44..+0x4C, which the satellite camera matrix
   (0x00588A40) reads; the stock satellite setter (0x0061BD20) makes the
@@ -664,10 +665,7 @@ Follow; key `RtsFollowCameraKey`, default C, used as Shift+C).
   it stays stock elsewhere (pitch_up has no Shift exclusion).
 - **Multiplayer.** Local camera only on the player's own units; no packet,
   no gate.
-- **UNVERIFIED live.** Whether the stock pan step runs before or after
-  frameStarted (a one-frame lag or a visible tug against the mouse pan
-  would show it), and whether `[obj+0x18]` slot 0x2C (stored at +0x38) has
-  any side effect when called every frame.
+- **UNVERIFIED live.** Mouse panning while following (needs a real cursor).
 
 ## Command pings for unit-menu orders
 

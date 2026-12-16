@@ -240,7 +240,7 @@ namespace BZROpenShim
                 // Status / render profile notice
                 if (!Paint::CanPaintOnCurrentProfile())
                 {
-                    SetLabelCaption(s.ui.status, "Paint requires DX11 Enhanced (High). Showing stock model.");
+                    SetLabelCaption(s.ui.status, "Paint needs DX11 Enhanced (High)");
                 }
                 else
                 {

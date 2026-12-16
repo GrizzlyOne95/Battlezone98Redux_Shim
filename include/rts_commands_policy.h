@@ -327,7 +327,7 @@ namespace BZROpenShim
         // Per tick while a unit is followed. Stop ends the follow for good (the
         // option went off, the player left the satellite view, or the unit is
         // gone); Hold keeps it but moves nothing this tick (pause menu, a
-        // shell screen, the editor); Recenter puts the view on the unit.
+        // shell screen, the editor); Recenter keeps following.
         enum class FollowTick
         {
             Recenter,
