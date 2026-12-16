@@ -206,6 +206,14 @@ namespace
         const Rect est = EstimatedStockGaugeRect(1920, 1080);
         Check(est.x1 < 960 && est.x2 > 960 && est.y2 > 37, "estimated stock gauge straddles the centre");
 
+        {
+            const Rect wide = EstimatedStockGaugeRect(2560, 1440);
+            const Layout plain = ChooseLayout(groups, 3, 2560, 1440, wide, 10, measure, out, sizeof(out));
+            const Layout reserved = ChooseLayout(groups, 3, 2560, 1440, wide, 10, measure, out, sizeof(out), 60);
+            Check(plain.placement == Placement::RightOfGauge && reserved.placement == Placement::RightOfGauge &&
+                      reserved.panel.y1 == 60 && reserved.textY - plain.textY == 60 - plain.panel.y1,
+                  "the strip starts below a reserved top line");
+        }
         Check(ChooseLayout(groups, 0, 1280, 720, gauge, 10, measure, out, sizeof(out)).placement == Placement::None,
               "no groups: nothing placed");
     }

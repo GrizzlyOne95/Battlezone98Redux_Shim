@@ -3334,6 +3334,10 @@ namespace BZROpenShim
             return { x, y, kShimValueW, kShimRowH };
         }
 
+        // The text measure runs about 3% narrow for this font size, so a row
+        // name is fitted with a margin; the label rect stays the full well.
+        static constexpr float kShimRowLabelFitMargin = 16.0f;
+
         static Shell::Rect ShimRowLabelRect(size_t slot)
         {
             const Shell::Rect value = ShimValueRect(slot);
@@ -3915,7 +3919,7 @@ namespace BZROpenShim
             ShimCategoryUi& ui = g_ShimCategoryUi;
             for (size_t slot = 0; slot < ui.rowCount; ++slot)
             {
-                SetShimMenuLabelText(ui.labels[slot], ShimRowLabel(ui.rows[slot]), ShimRowLabelRect(slot).w - 34.0f);
+                SetShimMenuLabelText(ui.labels[slot], ShimRowLabel(ui.rows[slot]), ShimRowLabelRect(slot).w - kShimRowLabelFitMargin);
                 if (ui.category == kShimChangedCategory && ui.values[slot] && g_BzrFn_UiSetActive)
                     g_BzrFn_UiSetActive(ui.values[slot], ui.rows[slot] != kShimNoRow ? 1 : 0);
             }
@@ -4358,10 +4362,8 @@ namespace BZROpenShim
                 const size_t row = ui.rows[slot];
                 _snprintf_s(name, _TRUNCATE, "OpenShimCategory_Label%zu", slot);
                 void* label = Shell::AddLabel(panel, panel, name, ShimRowLabelRect(slot), "");
-                // The text measure runs a little narrow for this font size, so
-                // fit with a margin; the label rect itself stays the full well.
                 ui.labels[slot] = label;
-                SetShimMenuLabelText(label, ShimRowLabel(row), ShimRowLabelRect(slot).w - 34.0f);
+                SetShimMenuLabelText(label, ShimRowLabel(row), ShimRowLabelRect(slot).w - kShimRowLabelFitMargin);
                 _snprintf_s(name, _TRUNCATE, "OpenShimCategory_Value%zu", slot);
                 ui.values[slot] = Shell::AddButton(panel, panel, name, ShimValueRect(slot), "", skin, 1.0f,
                                                    0.0f, kShimCategoryRowClicks[slot], &OnShimCategoryHover);

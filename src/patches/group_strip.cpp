@@ -29,11 +29,13 @@
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "game_state.h"
+#include "fps_overlay_policy.h"
 #include "group_strip_policy.h"
 #include "hook_engine.h"
 #include "hud_gauge_overlay.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
+#include "perf_telemetry.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -454,7 +456,8 @@ namespace BZROpenShim::Hooks
                     measureFailed = true;
                     return false;
                 },
-                text, sizeof(text));
+                text, sizeof(text),
+                IsFpsOverlayActive() ? FpsOverlay::PanelBottom(static_cast<float>(textH)) : 0);
             if (measureFailed)
                 return !faulted; // a zero size skips this frame only
             if (layout.placement == Policy::Placement::None || text[0] == '\0')

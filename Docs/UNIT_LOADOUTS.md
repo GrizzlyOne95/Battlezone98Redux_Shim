@@ -244,7 +244,12 @@ budgeted (200 per mission).
   builds started while it was on still match. Turning it on mid-build does not surcharge or fit that
   build.
 
-## Live test checklist (not yet run)
+## Live test checklist
+
+Run 2026-12-16 (GOG, DX11, 1600x900, background) with
+`reverse_engineering/test_missions/lcbench_loadouts`: checks 1-8 pass, also from a nested
+`buildMenuRoot` category page. A mission restart logs `mission reset` and the loadouts are gone.
+Open: 9, 10, 11 and the shell half of 12.
 
 Setup:
 

@@ -416,10 +416,12 @@ namespace BZROpenShim
         // Chooses the strip text and position. Right of the gauge when every
         // group fits there with names of at least 6 characters; otherwise
         // centred below it at whatever the full screen width allows. Below
-        // must stay in the top third of the screen. `out` holds the text.
+        // must stay in the top third of the screen. `out` holds the text. The
+        // strip right of the gauge starts no higher than `topReserve`, which
+        // keeps it clear of the FPS overlay on the screen's top line.
         template <typename Measure>
         Layout ChooseLayout(const StripGroup* groups, size_t count, int viewW, int viewH, const Rect& gauge,
-                            int textH, Measure&& measure, char* out, size_t outSize)
+                            int textH, Measure&& measure, char* out, size_t outSize, int topReserve = 0)
         {
             Layout layout;
             if (!groups || count == 0 || viewW <= 0 || viewH <= 0)
@@ -435,7 +437,9 @@ namespace BZROpenShim
                 {
                     layout.placement = Placement::RightOfGauge;
                     layout.fit = fit;
-                    const int top = gauge.y1 > sp.margin / 2 ? gauge.y1 : sp.margin / 2;
+                    int top = gauge.y1 > sp.margin / 2 ? gauge.y1 : sp.margin / 2;
+                    if (top < topReserve)
+                        top = topReserve;
                     layout.panel = { rightX1, top, rightX1 + fit.width + 2 * sp.pad,
                                      top + fit.height + 2 * sp.pad };
                     layout.textX = rightX1 + sp.pad;

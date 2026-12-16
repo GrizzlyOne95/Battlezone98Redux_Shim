@@ -48,6 +48,9 @@ namespace BZROpenShim
     // logs\openshim_va_<label>_<pid>.csv, and summary lines to openshim.log.
     void InitializePerfTelemetry();
 
+    // True when this run draws the FPS line ([Display] FpsOverlay, read once at start).
+    bool IsFpsOverlayActive() noexcept;
+
     // Called from the SetRunning mission seam on every run-state change.
     // Cheap and safe when telemetry is off.
     void PerfTelemetryMissionRunStateChanged(int previous, int current);

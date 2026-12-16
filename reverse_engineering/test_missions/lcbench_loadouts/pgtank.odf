@@ -1,0 +1,6 @@
+[Builder]
+buildName = "Tanks"
+buildTeam = 1
+buildItem1 = "avtank"
+buildItem2 = "avltnk"
+buildItem3 = "avrckt"

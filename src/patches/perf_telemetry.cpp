@@ -983,6 +983,11 @@ namespace BZROpenShim
         return ReadIniBool(kIniDisplaySection, kIniFpsOverlayKey);
     }
 
+    bool IsFpsOverlayActive() noexcept
+    {
+        return g_OverlayOn;
+    }
+
     void InitializePerfTelemetry()
     {
         if (g_Active.load(std::memory_order_acquire))

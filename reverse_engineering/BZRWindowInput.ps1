@@ -96,6 +96,53 @@ public static class Native {
         System.Threading.Thread.Sleep(holdMs);
         PostMessage(h, 0x0101, (IntPtr)vk, unchecked((IntPtr)(int)0xC0000001)); // WM_KEYUP
     }
+
+    // A mission key without focus. The game takes keys from WM_KEYDOWN, also for
+    // Shift, Ctrl and Alt bound in the key map, but other readers ask GetKeyState,
+    // which posted messages never change. So modifiers go both ways. Attaching to the game's input queue lets SetKeyboardState set them there,
+    // so this works on a locked desktop and never touches the real keyboard.
+    // Code that polls GetAsyncKeyState still needs FocusedKey.
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetKeyboardState(byte[] state);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetKeyboardState(byte[] state);
+    static IntPtr KeyParam(int vk, bool up, bool alt) {
+        uint p = 1u | (MapVirtualKey((uint)vk, 0) << 16);
+        if ((vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E) p |= 1u << 24;
+        if (alt) p |= 1u << 29;
+        if (up) p |= 3u << 30;
+        return unchecked((IntPtr)(int)p);
+    }
+    public static string PostedKey(IntPtr h, int vk, int holdMs, bool shift, bool ctrl, bool alt) {
+        uint pid, self = GetCurrentThreadId(), target = GetWindowThreadProcessId(h, out pid);
+        bool mods = shift || ctrl || alt;
+        Activate(h);
+        System.Threading.Thread.Sleep(60);
+        if (mods && !AttachThreadInput(self, target, true)) return "attach failed err=" + Marshal.GetLastWin32Error();
+        var saved = new byte[256];
+        try {
+            if (mods) {
+                if (!GetKeyboardState(saved)) return "GetKeyboardState failed err=" + Marshal.GetLastWin32Error();
+                var held = (byte[])saved.Clone();
+                if (shift) held[0x10] = held[0xA0] = 0x80;
+                if (ctrl) held[0x11] = held[0xA2] = 0x80;
+                if (alt) held[0x12] = held[0xA4] = 0x80;
+                if (!SetKeyboardState(held)) return "SetKeyboardState failed err=" + Marshal.GetLastWin32Error();
+                if (shift) PostMessage(h, 0x0100, (IntPtr)0x10, KeyParam(0x10, false, false));
+                if (ctrl) PostMessage(h, 0x0100, (IntPtr)0x11, KeyParam(0x11, false, false));
+                if (alt) PostMessage(h, 0x0104, (IntPtr)0x12, KeyParam(0x12, false, true));
+                System.Threading.Thread.Sleep(250);                  // let a frame see the modifier first
+            }
+            PostMessage(h, alt ? 0x0104u : 0x0100u, (IntPtr)vk, KeyParam(vk, false, alt));
+            System.Threading.Thread.Sleep(holdMs);
+            PostMessage(h, alt ? 0x0105u : 0x0101u, (IntPtr)vk, KeyParam(vk, true, alt));
+            if (alt) PostMessage(h, 0x0101, (IntPtr)0x12, KeyParam(0x12, true, false));
+            if (ctrl) PostMessage(h, 0x0101, (IntPtr)0x11, KeyParam(0x11, true, false));
+            if (shift) PostMessage(h, 0x0101, (IntPtr)0x10, KeyParam(0x10, true, false));
+            System.Threading.Thread.Sleep(60);
+        } finally {
+            if (mods) { SetKeyboardState(saved); AttachThreadInput(self, target, false); }
+        }
+        return "ok";
+    }
     public static void Char(IntPtr h, char c) { PostMessage(h, 0x0102, (IntPtr)c, (IntPtr)1); }
 
     // Real keyboard input for keys the game polls (GetAsyncKeyState, OIS /
@@ -177,6 +224,11 @@ function Send-BZRClientClick([int]$ProcessId, [int]$X, [int]$Y) {
 }
 function Send-BZRClientKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 40) {
     [BZRWin.Native]::KeyHeld((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs)
+}
+function Send-BZRMissionKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 150, [switch]$Shift, [switch]$Ctrl, [switch]$Alt) {
+    # In-mission key press with no focus change; see PostedKey.
+    $r = [BZRWin.Native]::PostedKey((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs, [bool]$Shift, [bool]$Ctrl, [bool]$Alt)
+    if ($r -ne 'ok') { throw "mission key 0x$('{0:X2}' -f $VirtualKey) to pid ${ProcessId}: $r" }
 }
 function Send-BZRClientKeyFocused([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 150, [switch]$WithVk) {
     # Takes the desktop foreground for the press; see FocusedKey.

@@ -39,8 +39,7 @@ The rules live in `include/ui_text_size_policy.h` (host tests:
 
 - **Row names** and the note line take the selected scale. A name that would
   not fit its well at that scale is drawn at the largest scale that does fit,
-  never below stock; only a name too wide at stock size is ellipsized, as
-  before.
+  down to 0.7 of stock; only a name too wide even then is ellipsized.
 - **Value buttons** and **hub tiles** raise their caption scale by the same
   factor and shrink to fit the button as they already did.
 - **Description boxes** use taller lines with a larger pitch: the category box
@@ -102,7 +101,8 @@ Behaviour:
 
 ## Live checklist
 
-Not run in game yet. Preconditions: GOG 2.2.301, this build deployed, both
+Run 2026-12-16 (GOG, DX11, 1600x900, background): steps 2-4, 6 and 8 pass, 9 partly.
+Hover speech, 4:3, controller and Wine/Proton are open. Preconditions: GOG 2.2.301, this build deployed, both
 keys at their defaults.
 
 Defaults
