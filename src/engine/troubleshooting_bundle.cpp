@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "troubleshooting_bundle.h"
+#include "startup_preflight_policy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1347,6 +1348,23 @@ namespace BZROpenShim
         std::string manifest;
         AppendF(manifest, "OpenShim troubleshooting bundle, %04u-%02u-%02u %02u:%02u:%02u local\n\n", now.wYear,
                 now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+        {
+            char compatBuf[512] = {};
+            const DWORD compatLen =
+                GetEnvironmentVariableA("__COMPAT_LAYER", compatBuf, static_cast<DWORD>(sizeof(compatBuf)));
+            if (compatLen > 0 && compatLen < sizeof(compatBuf))
+            {
+                const auto legacy =
+                    StartupPreflight::FindLegacyCompatLayerTokens(std::string_view(compatBuf, compatLen));
+                const std::string warningLine = StartupPreflight::FormatCompatLayerWarningLine(legacy);
+                if (!warningLine.empty())
+                {
+                    manifest += "WARNING: ";
+                    manifest += warningLine;
+                    manifest += "\n\n";
+                }
+            }
+        }
         AppendSystemInfo(manifest, root, sanitizeCtx);
         manifest += "\nFiles:\n";
 
