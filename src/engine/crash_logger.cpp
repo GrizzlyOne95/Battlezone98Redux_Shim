@@ -102,6 +102,13 @@ namespace BZROpenShim
         HANDLE g_LogDone = nullptr;
         char g_LogLine[MAX_PATH + 192] = {};
 
+        // Double-buffered overlay summary published by startup_preflight (#1487).
+        // Crash-time reads load g_ActiveOverlaySlot atomically with no locks,
+        // heap allocations, or module walks.
+        char g_OverlaySummaryBuffers[2][512] = {};
+        volatile LONG g_ActiveOverlaySlot = 0;
+        SRWLOCK g_OverlayWriterLock = SRWLOCK_INIT;
+
         constexpr DWORD kCodeCrtAbort = 0x40000015;            // STATUS_FATAL_APP_EXIT
         constexpr DWORD kCodeCrtInvalidParameter = 0xC0000417; // STATUS_INVALID_CRUNTIME_PARAMETER
 
@@ -542,11 +549,21 @@ namespace BZROpenShim
             return line;
         }
 
+        void AppendOverlays(char* buffer, size_t capacity, size_t& offset)
+        {
+            const LONG slot = InterlockedCompareExchange(&g_ActiveOverlaySlot, 0, 0) & 1;
+            const char* summary = g_OverlaySummaryBuffers[slot];
+            AppendString(buffer, capacity, offset, "  overlays: ");
+            AppendString(buffer, capacity, offset, summary[0] ? summary : "(not scanned)");
+            AppendString(buffer, capacity, offset, "\r\n");
+        }
+
         void WriteCrashReport(EXCEPTION_POINTERS* pointers, const char* kind, bool withDump)
         {
             static char buffer[16384];
             size_t offset = 0;
             AppendExceptionHeader(buffer, sizeof(buffer), offset, pointers->ExceptionRecord, kind);
+            AppendOverlays(buffer, sizeof(buffer), offset);
             AppendRegisters(buffer, sizeof(buffer), offset, pointers->ContextRecord);
             AppendStackScan(buffer, sizeof(buffer), offset, pointers->ContextRecord);
             AppendEbpChain(buffer, sizeof(buffer), offset, pointers->ContextRecord);
@@ -1092,5 +1109,16 @@ namespace BZROpenShim
             }
         }
         InterlockedExchange(&g_InHandler, 0);
+    }
+
+    void SetCrashLogOverlaySummary(const char* summary)
+    {
+        AcquireSRWLockExclusive(&g_OverlayWriterLock);
+        const LONG nextSlot = (InterlockedCompareExchange(&g_ActiveOverlaySlot, 0, 0) + 1) & 1;
+        const char* text = (summary && summary[0]) ? summary : "none";
+        lstrcpynA(g_OverlaySummaryBuffers[nextSlot], text,
+                  static_cast<int>(sizeof(g_OverlaySummaryBuffers[nextSlot])));
+        InterlockedExchange(&g_ActiveOverlaySlot, nextSlot);
+        ReleaseSRWLockExclusive(&g_OverlayWriterLock);
     }
 }

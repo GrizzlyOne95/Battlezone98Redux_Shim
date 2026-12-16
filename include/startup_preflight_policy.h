@@ -116,6 +116,81 @@ namespace BZROpenShim::StartupPreflight
         return nullptr;
     }
 
+    struct OverlaySnapshotEntry
+    {
+        std::string lowerFileName;
+        std::string formatted; // e.g. "GameOverlayRenderer.dll (Steam Overlay)"
+    };
+
+    // Classifies a snapshot of module filenames/paths into unique known overlay
+    // entries (case-insensitive deduplication by basename, preserving first-seen
+    // order).
+    inline std::vector<OverlaySnapshotEntry> CollectOverlayEntries(
+        const std::vector<std::string>& moduleNames)
+    {
+        std::vector<OverlaySnapshotEntry> entries;
+        for (const std::string& rawName : moduleNames)
+        {
+            std::string_view base = rawName;
+            const size_t slash = base.find_last_of("\\/");
+            if (slash != std::string_view::npos)
+                base.remove_prefix(slash + 1);
+
+            const char* label = ClassifyOverlayModule(base);
+            if (!label)
+                continue;
+
+            const std::string lower = ToLowerAscii(base);
+            const bool duplicate = std::any_of(
+                entries.begin(), entries.end(),
+                [&](const OverlaySnapshotEntry& e) { return e.lowerFileName == lower; });
+            if (duplicate)
+                continue;
+
+            OverlaySnapshotEntry entry;
+            entry.lowerFileName = lower;
+            entry.formatted.reserve(base.size() + 3 + std::char_traits<char>::length(label));
+            entry.formatted.append(base.data(), base.size());
+            entry.formatted += " (";
+            entry.formatted += label;
+            entry.formatted += ")";
+            entries.push_back(std::move(entry));
+        }
+        return entries;
+    }
+
+    // Returns entries present in `current` whose lowercase basename did not
+    // appear in `previous`.
+    inline std::vector<OverlaySnapshotEntry> DiffNewOverlayEntries(
+        const std::vector<OverlaySnapshotEntry>& previous,
+        const std::vector<OverlaySnapshotEntry>& current)
+    {
+        std::vector<OverlaySnapshotEntry> added;
+        for (const OverlaySnapshotEntry& cur : current)
+        {
+            const bool seen = std::any_of(
+                previous.begin(), previous.end(),
+                [&](const OverlaySnapshotEntry& prev) { return prev.lowerFileName == cur.lowerFileName; });
+            if (!seen)
+                added.push_back(cur);
+        }
+        return added;
+    }
+
+    // Formats overlay entries as a comma-separated single-line summary.
+    // Returns an empty string when `entries` is empty.
+    inline std::string FormatOverlaySummary(const std::vector<OverlaySnapshotEntry>& entries)
+    {
+        std::string out;
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            if (i > 0)
+                out += ", ";
+            out += entries[i].formatted;
+        }
+        return out;
+    }
+
     inline const char* RenderSystemToPluginDll(std::string_view renderSystem)
     {
         if (renderSystem == "Direct3D9 Rendering Subsystem")

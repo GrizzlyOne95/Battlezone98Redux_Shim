@@ -24,4 +24,9 @@ namespace BZROpenShim
     // keeps a dated openshim_crash_YYYYMMDD_HHMMSS.log copy, as a crash does.
     // Does nothing when the crash logger is not installed.
     void WriteCrashLogFailClosed(const char* component, const char* reason);
+
+    // Publishes the latest pre-flight overlay list for inclusion as a single
+    // line in crash reports (#1487). Crash-time reads are lock-free and perform
+    // no module walks or heap allocations. Passing nullptr or "" records "none".
+    void SetCrashLogOverlaySummary(const char* summary);
 }
