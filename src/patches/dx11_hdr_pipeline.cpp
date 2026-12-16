@@ -176,23 +176,29 @@ float3 SoftThreshold(float3 c, float threshold, float knee)
     return c * max(contrib, 0.0);
 }
 
+// Negative or NaN input must not reach the pyramid: max(NaN, 0) is 0.
+float3 BloomTap(float2 uv)
+{
+    return max(inputTex.SampleLevel(linearClamp, uv, 0).rgb, 0.0);
+}
+
 // Pass 1: 13-tap Karis-averaged bright-pass downsample (kills specular fireflies).
 float4 PSPrefilterDownsample(VSOut i) : SV_Target
 {
     float2 t = texelSize.xy;
-    float3 a = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0, -2.0), 0).rgb;
-    float3 b = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 0.0, -2.0), 0).rgb;
-    float3 c = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0, -2.0), 0).rgb;
-    float3 d = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-1.0, -1.0), 0).rgb;
-    float3 e = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 1.0, -1.0), 0).rgb;
-    float3 f = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0,  0.0), 0).rgb;
-    float3 g = inputTex.SampleLevel(linearClamp, i.uv, 0).rgb;
-    float3 h = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0,  0.0), 0).rgb;
-    float3 j = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-1.0,  1.0), 0).rgb;
-    float3 k = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 1.0,  1.0), 0).rgb;
-    float3 l = inputTex.SampleLevel(linearClamp, i.uv + t * float2(-2.0,  2.0), 0).rgb;
-    float3 m = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 0.0,  2.0), 0).rgb;
-    float3 n = inputTex.SampleLevel(linearClamp, i.uv + t * float2( 2.0,  2.0), 0).rgb;
+    float3 a = BloomTap(i.uv + t * float2(-2.0, -2.0));
+    float3 b = BloomTap(i.uv + t * float2( 0.0, -2.0));
+    float3 c = BloomTap(i.uv + t * float2( 2.0, -2.0));
+    float3 d = BloomTap(i.uv + t * float2(-1.0, -1.0));
+    float3 e = BloomTap(i.uv + t * float2( 1.0, -1.0));
+    float3 f = BloomTap(i.uv + t * float2(-2.0,  0.0));
+    float3 g = BloomTap(i.uv);
+    float3 h = BloomTap(i.uv + t * float2( 2.0,  0.0));
+    float3 j = BloomTap(i.uv + t * float2(-1.0,  1.0));
+    float3 k = BloomTap(i.uv + t * float2( 1.0,  1.0));
+    float3 l = BloomTap(i.uv + t * float2(-2.0,  2.0));
+    float3 m = BloomTap(i.uv + t * float2( 0.0,  2.0));
+    float3 n = BloomTap(i.uv + t * float2( 2.0,  2.0));
 
     float3 g0 = (d + e + j + k) * 0.25;
     float3 g1 = (a + b + f + g) * 0.25;

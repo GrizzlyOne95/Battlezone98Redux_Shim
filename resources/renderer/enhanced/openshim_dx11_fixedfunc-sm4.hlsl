@@ -261,7 +261,7 @@ void fixedfunc_untextured_fragment(
     float fogValue = saturate((vDepth - fogParams.y) * fogParams.w);
     oColor.xyz = lerp(oColor.xyz, fogColour.xyz, fogValue);
 
-    oColor.a = vColor.a;
+    oColor.a = saturate(vColor.a); // MSAA edge pixels can leave 0..1, and FP16 does not clamp
 }
 
 // ---------------------------------------------------------------------------
