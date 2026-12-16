@@ -471,6 +471,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "NaNTransformGuard", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_ODF_BLANK_NUMBER_DEFAULTS") ||
+            Equals(name, "BZR_DISABLE_ODF_BLANK_NUMBER_DEFAULTS"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "OdfBlankNumberDefaults", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_RENDER_SYNC_GUARD") ||
             Equals(name, "BZR_DISABLE_RENDER_SYNC_GUARD"))
         {

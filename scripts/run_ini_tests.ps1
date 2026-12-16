@@ -305,6 +305,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/TerrainHeightSampleGuard",
     # Only already-NaN/infinite object state is repaired; finite state is untouched.
     "Fixes/NaNTransformGuard",
+    # Only a blank or non-numeric value changes, from leftover memory to the default.
+    "Fixes/OdfBlankNumberDefaults",
     # The render-node sync is skipped only for an object whose Ogre Entity or
     # SceneNode vtable is not Ogre's; live objects take the stock path.
     "Fixes/RenderSyncVtableGuard",
@@ -733,6 +735,7 @@ $shippingPolicyChecks = @{
     "Fixes/TerrainZoneTableGuard" = "1"
     "Fixes/TerrainHeightSampleGuard" = "1"
     "Fixes/NaNTransformGuard" = "1"
+    "Fixes/OdfBlankNumberDefaults" = "1"
     "Fixes/RenderSyncVtableGuard" = "1"
     "Fixes/FailedMeshRetryLimit" = "1"
     "Fixes/GiveWeaponNilClearsSelected" = "1"

@@ -1030,6 +1030,14 @@ TerrainHeightSampleGuard = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_NAN_TRANSFORM_GUARD
 NaNTransformGuard = 1
 
+; A numeric ODF value that is present but blank or not a number, such as
+; "renderCount =", gives the default the game uses for a missing key. The stock
+; readers leave whatever was in memory. The first 64 are logged as [ODFNUM].
+; Stands down on any build where a byte guard does not match.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_ODF_BLANK_NUMBER_DEFAULTS
+OdfBlankNumberDefaults = 1
+
 ; Skip the per-frame render-node sync for an object whose Ogre Entity or
 ; SceneNode was already destroyed. GameObject::UpdatePosition calls it every
 ; frame, and the stock code calls the entity without checking it; a destroyed
