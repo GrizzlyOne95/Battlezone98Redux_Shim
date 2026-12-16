@@ -68,27 +68,36 @@ static void SetUiTextScale(void* label, float scale)
 }
 
 // A one-line label at the menu text size: the wanted scale while the text
-// fits `widthPx`, else the largest scale that fits, never below stock. Text
-// too wide even at stock size is ellipsized exactly as before. A label that
-// ends up above stock size already fits by construction, so it is set whole:
-// measuring it again at a scale chosen to fill the width exactly would let
-// float rounding ellipsize a name that fits.
+// fits `widthPx`, else the largest scale that fits, down to kLabelMinScale.
+// Only text too wide even at that scale is ellipsized. A label above the
+// minimum fits by construction, so it is set whole: measuring it again at a
+// scale chosen to fill the width exactly would let float rounding ellipsize a
+// name that fits. Without the engine's scale call the stock size is all there
+// is, and long text is ellipsized.
 static bool SetShimMenuLabelText(void* label, const char* text, float widthPx)
 {
     const float wanted = TextSize::Scale(g_ShimMenuTextLevel);
     float scale = 1.0f;
-    if (wanted > 1.0f && text && *text)
+    bool fits = false;
+    if (text && *text)
     {
         float width = 0.0f;
         if (!TryMeasureUiTextWidth(text, wanted, &width))
             width = kInputBindingUiLabelCharWidth * wanted * static_cast<float>(std::strlen(text));
-        scale = TextSize::FitScale(wanted, width, widthPx);
+        fits = width <= widthPx;
+        if (fits)
+            scale = wanted;
+        else if (ShimUiTextScaleBound())
+        {
+            scale = TextSize::FitScale(wanted, width, widthPx, TextSize::kLabelMinScale);
+            fits = scale > TextSize::kLabelMinScale;
+        }
     }
     SetUiTextScale(label, scale);
-    if (scale > 1.0f)
+    if (fits)
         return SetInputBindingUiLabelText(label, text);
     return SetInputBindingUiLabelText(
-        label, FitUiTextToWidth(text, widthPx, 1.0f, kInputBindingUiLabelCharWidth).c_str());
+        label, FitUiTextToWidth(text, widthPx, scale, kInputBindingUiLabelCharWidth).c_str());
 }
 
 // Caption scale for a button whose stock scale is `baseScale` (hub tiles):

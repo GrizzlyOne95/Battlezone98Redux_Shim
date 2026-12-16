@@ -90,3 +90,16 @@ work, with a "00" on submenu buttons.
 ### Menus do nothing with `Enabled=0`
 
 Expected: that is the opt-out. Delete the file or set `Enabled=1`.
+
+## Live result and authoring notes
+
+Run 2026-12-16 (GOG, DX11, 1600x900, background) with a Factory root of three categories and one unit:
+opening a category, a category inside a category, Back, building, queueing, Shift+pick removal and
+Alt+pick loadouts all pass.
+
+- A category page shows 8 entries plus Back. Extra entries are left out and the log names the page.
+- A producer ODF with a new name needs the full stock ODF plus `baseName` under `[GameObjectClass]`.
+  `baseName` only names the model; without it the game looks for a model named after the new ODF and
+  crashes when there is none.
+- Example category files: `pgroot.odf`, `pgtank.odf` and `pgsub.odf` in
+  `reverse_engineering/test_missions/lcbench_loadouts`.

@@ -169,6 +169,13 @@ namespace BZROpenShim::FpsOverlay
                              static_cast<int>(std::lround(stats.hitchesPerMin)));
     }
 
+    // First free row under the overlay panel, for HUD text that shares the top line.
+    inline int PanelBottom(float textH)
+    {
+        return (std::max)(2, static_cast<int>(std::lround(textH * 0.35f))) + static_cast<int>(std::ceil(textH)) +
+               2 * static_cast<int>(std::lround(textH * 0.15f));
+    }
+
     // Top-left panel, a small margin in from the corner. False when the text
     // does not fit the viewport.
     struct PanelRect { int x1, y1, x2, y2, textLeft, textTop; };
@@ -185,7 +192,7 @@ namespace BZROpenShim::FpsOverlay
         out.x2 = viewW - 1 - margin;
         out.x1 = out.x2 - panelW + 1;
         out.y1 = margin;
-        out.y2 = out.y1 + static_cast<int>(std::ceil(textH)) + 2 * padY - 1;
+        out.y2 = PanelBottom(textH) - 1;
         out.textLeft = out.x1 + padX;
         out.textTop = out.y1 + padY;
         return out.x1 >= 0 && out.y2 < viewH;

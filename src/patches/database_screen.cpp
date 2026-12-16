@@ -946,7 +946,8 @@ namespace BZROpenShim
 
                 BuildTabs(panel, tabSkin, std::make_index_sequence<kMaxTabs>{});
                 BuildRows(panel, rowSkin, std::make_index_sequence<kRowsPerPage>{});
-                s.ui.listPage = Shell::AddLabel(panel, panel, "OpenShimDatabase_ListPage", kListPageRect, "");
+                s.ui.listPage = Shell::AddLabel(panel, panel, "OpenShimDatabase_ListPage", kListPageRect, "",
+                                                 Shell::kTitleLabelFlags);
                 s.ui.listPrev = Shell::AddButton(panel, panel, "OpenShimDatabase_ListPrev", kListPrevRect,
                     ShimText("openshim_ui:database_prev", "Prev"), tabSkin, 1.0f, 0.0f, &OnListPrev);
                 s.ui.listNext = Shell::AddButton(panel, panel, "OpenShimDatabase_ListNext", kListNextRect,
@@ -957,7 +958,8 @@ namespace BZROpenShim
                                              Shell::kControlFlags);
                 Preview::Open(panel, kImageRect, "OpenShimDatabase_Preview");  // over the picture square; hidden until a unit with a mesh
                 s.ui.text = MakeTextBlock(panel);
-                s.ui.pageLabel = Shell::AddLabel(panel, panel, "OpenShimDatabase_PageLabel", kPageLabelRect, "");
+                s.ui.pageLabel = Shell::AddLabel(panel, panel, "OpenShimDatabase_PageLabel", kPageLabelRect, "",
+                                                  Shell::kTitleLabelFlags);
                 s.ui.pagePrev = Shell::AddButton(panel, panel, "OpenShimDatabase_PagePrev", kPagePrevRect,
                     ShimText("openshim_ui:database_prev", "Prev"), tabSkin, 1.0f, 0.0f, &OnPagePrev);
                 s.ui.pageNext = Shell::AddButton(panel, panel, "OpenShimDatabase_PageNext", kPageNextRect,

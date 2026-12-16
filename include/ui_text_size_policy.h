@@ -3,9 +3,9 @@
 // the larger-text option on OpenShim's Options hub and pages. No engine or
 // Windows types, so tests/ui_text_size_policy_tests.cpp runs them on the host.
 //
-// The option never makes text smaller than stock and never lets it escape its
-// widget: a label takes the wanted scale only while it still fits its width,
-// and a description drops to the next smaller level when the larger one would
+// Text never escapes its widget: a label takes the wanted scale only while it
+// still fits its width (a name too long for its row shrinks a little, down to
+// kLabelMinScale, instead of being cut), and a description drops to the next smaller level when the larger one would
 // cut it short.
 
 #include <cctype>
@@ -27,6 +27,9 @@ namespace BZROpenShim::UiTextSizePolicy
     {
         return level == Level::ExtraLarge ? 1.30f : level == Level::Large ? 1.15f : 1.0f;
     }
+
+    // Smallest scale for a one-line label that does not fit at its wanted size.
+    inline constexpr float kLabelMinScale = 0.7f;
 
     constexpr Level LevelFromIndex(size_t index)
     {

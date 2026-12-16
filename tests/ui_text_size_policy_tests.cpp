@@ -52,7 +52,9 @@ int main()
     }
     Check(Near(FitScale(1.3f, 520.0f, 260.0f), 1.0f),
           "a label too wide even at stock size stays at stock size for the ellipsis path");
-    Check(Near(FitScale(1.0f, 500.0f, 260.0f), 1.0f), "Normal never shrinks below stock");
+    Check(Near(FitScale(1.0f, 500.0f, 260.0f), 1.0f), "Normal never shrinks below stock by default");
+    Check(Near(FitScale(1.0f, 300.0f, 240.0f, kLabelMinScale), 0.8f), "a long label shrinks to fit");
+    Check(Near(FitScale(1.0f, 900.0f, 240.0f, kLabelMinScale), kLabelMinScale), "a label stops at its minimum");
     Check(Near(FitScale(1.3f, 0.0f, 260.0f), 1.0f) && Near(FitScale(1.3f, 200.0f, 0.0f), 1.0f) &&
           Near(FitScale(1.3f, -5.0f, 260.0f), 1.0f),
           "an unusable measurement falls back to stock size");

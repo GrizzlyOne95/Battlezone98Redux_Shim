@@ -291,6 +291,10 @@ leak checks.
 
 ## Live checklist
 
+Run 2026-12-16 (GOG, DX11, 1600x900, background): button, tabs, previews, paging, briefings, Back, Esc,
+reopening and Red Odyssey content pass. Open: mod override merge, wide and 4:3 screens, theme
+presets and Direct3D9.
+
 Use stock Redux with the Red Odyssey content present, then once with a test
 mod that ships an `oshdb.cfg`.
 
