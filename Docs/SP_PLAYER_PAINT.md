@@ -52,7 +52,7 @@ Output: 71 materials, 70 masks (one is shared), about 11.7 MB with the off textu
 
 ## Verification
 
-Host test `sp_player_paint_policy_tests` covers the variant table, the mask table and clone naming. The shader compile CI step compiles the new `OSE_BaseIBLHigh*` variants. Nothing here is live-tested yet.
+Host test `sp_player_paint_policy_tests` covers the variant table, the mask table and clone naming. The shader compile CI step compiles the new `OSE_BaseIBLHigh*` variants. Points 1, 3 and 8 passed live on 2026-12-16 without CR; see `Docs/LIVE_TEST_LOG.md`.
 
 Live checklist (CR off and on, DX11 Enhanced, en-high):
 1. Each tint (Red, Blue, Gold) shows on the player's ship. `[PAINT] <material> -> <material>@ospaint_<key>` lines appear in the log.

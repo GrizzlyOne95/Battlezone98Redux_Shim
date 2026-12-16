@@ -158,7 +158,7 @@ The user's spec, modelled on BZ2's FactoryPanel:
 ## Item 18: Hitmarker kill flash (approved 2026-11-20)
 
 - A confirmed player hit that takes the victim's health from above 0 to 0 or below is a killshot.
-- That marker and its ghost ripple draw red (255 50 40), using `HitMarkerOpacity`, instead of `HitMarkerColor`, for the normal `HitMarkerDuration`.
+- That marker and its ghost ripple draw red (255 50 40), using `HitMarkerOpacity`, instead of `HitMarkerColor`, for the normal `HitMarkerDuration`. (2026-12-16: nobody could see it, so a kill now draws four red bars around the aim point for at least a second.)
 - A later non-kill hit does not override the red while it shows.
 - No new INI option. The kill flag travels in the existing hit event (`SimDamageApplied`, arg 2).
 
