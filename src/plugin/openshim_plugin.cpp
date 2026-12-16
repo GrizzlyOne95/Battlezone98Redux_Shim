@@ -98,6 +98,7 @@
 #include "handle_sequence_check_install.h"
 #include "anchor_drag_guard_install.h"
 #include "weapon_mine_height_install.h"
+#include "objective_marker_guard_install.h"
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
 #include "odf_blank_number.h"
@@ -317,6 +318,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // the engine's own Remove) first. Byte-guarded and fail-closed;
     // [Fixes] ObjectiveCapGuard = 0 leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::ObjectiveCap::InstallObjectiveCapGuardIfPossible());
+
+    // The marker list (SetObjectiveOn) has the same fault: the 33rd marker
+    // overwrites the list's own count. Same switch.
+    PATCH_STAGE(BZROpenShim::ObjectiveMarker::InstallObjectiveMarkerGuardIfPossible());
 
     // GiveWeapon(h, nil, slot) left the slot's selected bit set on every craft
     // but the player's, and readers of the selected mask then dereference the

@@ -20,6 +20,7 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 
 | Feature | PR / branch | Checklist | Fixture needed | Still UNVERIFIED |
 |---|---|---|---|---|
+| Objective marker limit (marker half of `ObjectiveCapGuard`) | `agent/objective-marker-cap` | header of `lcbench_objmarkers/objmarkers.lua` | none (runs by itself, about 20 s, once per setting) | Everything: crash with the guard off, 32 markers and reuse with it on |
 | Weapon mine height (`WeaponMineHeight`, #1570) | `agent/weaponmine-height-scale` | header of `lcbench_weaponmine/weaponmine.lua` | none (runs by itself, about 45 s, once per setting) | Everything: the reach per direction with the fix off and on |
 | Satellite follow camera (`RtsFollowCamera`, Shift+C) | #900, `agent/follow-camera` (base main) | `Docs/RTS_COMMANDS.md` 11b | Partly done 2026-12-16 (`lcbench_view`): follows a moving unit, ends when it dies | Done 2026-12-16 (GOG, background, `lcbench_view`, `lcbench_follow`). Open: mouse panning while following |
 | Daywrecker fall-on-spawn ODF key | #901, `agent/daywrecker-fall-on-spawn` (base main) | `Docs/DAYWRECKER_FALL_ON_SPAWN.md` | Test ODF with the key | Flag restore on save/load; whether `BuildObject(vector)` snaps to ground |
