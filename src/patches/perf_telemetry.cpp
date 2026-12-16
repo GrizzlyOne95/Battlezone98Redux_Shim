@@ -514,75 +514,16 @@ namespace BZROpenShim
             constexpr double kMiB = 1024.0 * 1024.0;
             const uint64_t walkStart = ReadQpc();
 
-            SYSTEM_INFO systemInfo{};
-            GetSystemInfo(&systemInfo);
-            const uintptr_t low = reinterpret_cast<uintptr_t>(systemInfo.lpMinimumApplicationAddress);
-            const uintptr_t high = reinterpret_cast<uintptr_t>(systemInfo.lpMaximumApplicationAddress);
-
-            uint64_t freeBytes = 0, reservedBytes = 0, committedBytes = 0;
-            uint64_t imageBytes = 0, mappedBytes = 0, privateBytes = 0;
-            uint64_t largestFree = 0;
-            uint32_t regions = 0, freeRegions = 0, free1MiB = 0, free16MiB = 0, free64MiB = 0;
-
-            uintptr_t address = low;
-            MEMORY_BASIC_INFORMATION info{};
-            while (address < high && VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) != 0)
-            {
-                const uintptr_t base = reinterpret_cast<uintptr_t>(info.BaseAddress);
-                const uint64_t size = info.RegionSize;
-                ++regions;
-                if (info.State == MEM_FREE)
-                {
-                    freeBytes += size;
-                    ++freeRegions;
-                    largestFree = std::max(largestFree, size);
-                    free1MiB += size >= (1ull << 20) ? 1u : 0u;
-                    free16MiB += size >= (16ull << 20) ? 1u : 0u;
-                    free64MiB += size >= (64ull << 20) ? 1u : 0u;
-                }
-                else
-                {
-                    if (info.State == MEM_RESERVE)
-                    {
-                        reservedBytes += size;
-                    }
-                    else
-                    {
-                        committedBytes += size;
-                        if (info.Type == MEM_IMAGE)
-                        {
-                            imageBytes += size;
-                        }
-                        else if (info.Type == MEM_MAPPED)
-                        {
-                            mappedBytes += size;
-                        }
-                        else
-                        {
-                            privateBytes += size;
-                        }
-                    }
-                }
-                const uintptr_t next = base + static_cast<uintptr_t>(size);
-                if (next <= address)
-                {
-                    break;
-                }
-                address = next;
-            }
+            VaSpaceSummary va{};
+            QueryVaSpaceSummary(va);
             const double walkMs = QpcToMs(ReadQpc() - walkStart);
 
-            PROCESS_MEMORY_COUNTERS_EX counters{};
-            counters.cb = sizeof(counters);
-            K32GetProcessMemoryInfo(GetCurrentProcess(),
-                                    reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
-                                    sizeof(counters));
             const DWORD heaps = GetProcessHeaps(0, nullptr);
 
             char mission[Hooks::kQueuedLoadNameBufferLen + 1] = {};
             CurrentMissionName(mission);
             const int runState = ReadRunState();
-            const double userSpaceMiB = static_cast<double>(high - low + 1) / kMiB;
+            const double userSpaceMiB = static_cast<double>(va.userSpaceBytes) / kMiB;
 
             LogShimA(LogLevel::Info, kComponent,
                      "[VA] reason=%s mission=%s runState=%d userSpaceMiB=%.0f freeMiB=%.1f "
@@ -590,10 +531,12 @@ namespace BZROpenShim
                      "reservedMiB=%.1f committedMiB=%.1f imageMiB=%.1f mappedMiB=%.1f privateMiB=%.1f "
                      "privateUsageMiB=%.1f workingSetMiB=%.1f heaps=%lu regions=%u walkMs=%.2f",
                      VaReasonName(reason), mission, runState, userSpaceMiB,
-                     freeBytes / kMiB, largestFree / kMiB, freeRegions, free1MiB, free16MiB, free64MiB,
-                     reservedBytes / kMiB, committedBytes / kMiB, imageBytes / kMiB, mappedBytes / kMiB,
-                     privateBytes / kMiB, counters.PrivateUsage / kMiB, counters.WorkingSetSize / kMiB,
-                     heaps, regions, walkMs);
+                     va.freeBytes / kMiB, va.largestFreeBytes / kMiB, va.freeRegions,
+                     va.free1MiB, va.free16MiB, va.free64MiB,
+                     va.reservedBytes / kMiB, va.committedBytes / kMiB, va.imageBytes / kMiB,
+                     va.mappedBytes / kMiB, va.privateBytes / kMiB,
+                     va.privateUsageBytes / kMiB, va.workingSetBytes / kMiB,
+                     heaps, va.regions, walkMs);
 
             const bool newFile = GetFileAttributesA(g_VaCsvPath.c_str()) == INVALID_FILE_ATTRIBUTES;
             FILE* csv = nullptr;
@@ -617,10 +560,11 @@ namespace BZROpenShim
                          now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
                          now.wMilliseconds, static_cast<unsigned long long>(walkStart),
                          VaReasonName(reason), mission, runState, userSpaceMiB,
-                         freeBytes / kMiB, largestFree / kMiB, freeRegions, free1MiB, free16MiB,
-                         free64MiB, reservedBytes / kMiB, committedBytes / kMiB, imageBytes / kMiB,
-                         mappedBytes / kMiB, privateBytes / kMiB, counters.PrivateUsage / kMiB,
-                         counters.WorkingSetSize / kMiB, heaps, regions, walkMs);
+                         va.freeBytes / kMiB, va.largestFreeBytes / kMiB, va.freeRegions,
+                         va.free1MiB, va.free16MiB, va.free64MiB, va.reservedBytes / kMiB,
+                         va.committedBytes / kMiB, va.imageBytes / kMiB, va.mappedBytes / kMiB,
+                         va.privateBytes / kMiB, va.privateUsageBytes / kMiB,
+                         va.workingSetBytes / kMiB, heaps, va.regions, walkMs);
             std::fclose(csv);
         }
 
@@ -1177,5 +1121,63 @@ namespace BZROpenShim
             g_FrameFileOpenFailed = true; // do not reopen during teardown frames
         }
         ReleaseSRWLockExclusive(&g_FrameLock);
+    }
+
+    void QueryVaSpaceSummary(VaSpaceSummary& out)
+    {
+        out = {};
+
+        SYSTEM_INFO systemInfo{};
+        GetSystemInfo(&systemInfo);
+        const uintptr_t low = reinterpret_cast<uintptr_t>(systemInfo.lpMinimumApplicationAddress);
+        const uintptr_t high = reinterpret_cast<uintptr_t>(systemInfo.lpMaximumApplicationAddress);
+        out.userSpaceBytes = static_cast<uint64_t>(high - low) + 1ull;
+
+        uintptr_t address = low;
+        MEMORY_BASIC_INFORMATION info{};
+        while (address < high && VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) != 0)
+        {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(info.BaseAddress);
+            const uint64_t size = info.RegionSize;
+            ++out.regions;
+            if (info.State == MEM_FREE)
+            {
+                out.freeBytes += size;
+                ++out.freeRegions;
+                if (size > out.largestFreeBytes)
+                    out.largestFreeBytes = size;
+                out.free1MiB += size >= (1ull << 20) ? 1u : 0u;
+                out.free16MiB += size >= (16ull << 20) ? 1u : 0u;
+                out.free64MiB += size >= (64ull << 20) ? 1u : 0u;
+            }
+            else if (info.State == MEM_RESERVE)
+            {
+                out.reservedBytes += size;
+            }
+            else
+            {
+                out.committedBytes += size;
+                if (info.Type == MEM_IMAGE)
+                    out.imageBytes += size;
+                else if (info.Type == MEM_MAPPED)
+                    out.mappedBytes += size;
+                else
+                    out.privateBytes += size;
+            }
+            const uintptr_t next = base + static_cast<uintptr_t>(size);
+            if (next <= address)
+                break;
+            address = next;
+        }
+
+        PROCESS_MEMORY_COUNTERS_EX counters{};
+        counters.cb = sizeof(counters);
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(),
+                                    reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+                                    sizeof(counters)))
+        {
+            out.privateUsageBytes = counters.PrivateUsage;
+            out.workingSetBytes = counters.WorkingSetSize;
+        }
     }
 }
