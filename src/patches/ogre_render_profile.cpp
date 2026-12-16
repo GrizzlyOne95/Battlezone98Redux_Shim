@@ -32,6 +32,7 @@
 #include "render_profile.h"
 #include "script_scheme_prune.h"
 #include "shim_log.h"
+#include "startup_preflight.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -892,6 +893,7 @@ namespace BZROpenShim::RenderProfiles
                     dx11 = true;
                     LogShimA(LogLevel::Info, kLogTag,
                              "backend identified: active render system is Direct3D11");
+                    BZROpenShim::RefreshStartupPreflightOverlaysAfterRendererStart();
                     break;
                 }
                 if (identified == 2)
@@ -899,6 +901,7 @@ namespace BZROpenShim::RenderProfiles
                     dx11 = false;
                     LogShimA(LogLevel::Info, kLogTag,
                              "backend identified: active render system is Direct3D9");
+                    BZROpenShim::RefreshStartupPreflightOverlaysAfterRendererStart();
                     break;
                 }
                 if (identified == 3)
@@ -906,6 +909,7 @@ namespace BZROpenShim::RenderProfiles
                     LogShimA(LogLevel::Warn, kLogTag,
                              "backend observation: active render system is OpenGL; "
                              "conservative DX9 assumptions stay active");
+                    BZROpenShim::RefreshStartupPreflightOverlaysAfterRendererStart();
                     ReportSelectionOutcome(false, false);
                     return 0;
                 }
@@ -914,6 +918,7 @@ namespace BZROpenShim::RenderProfiles
                     LogShimA(LogLevel::Warn, kLogTag,
                              "backend observation: active render system unrecognized; "
                              "conservative DX9 assumptions stay active");
+                    BZROpenShim::RefreshStartupPreflightOverlaysAfterRendererStart();
                     ReportSelectionOutcome(false, false);
                     return 0;
                 }
