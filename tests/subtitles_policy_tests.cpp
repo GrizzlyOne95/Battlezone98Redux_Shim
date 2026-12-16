@@ -79,8 +79,44 @@ namespace
 
     void TestSize()
     {
-        Check(IsLargeSize("Large") && IsLargeSize("large") && IsLargeSize(" LARGE "), "Large in any case");
-        Check(!IsLargeSize("Normal") && !IsLargeSize("") && !IsLargeSize("larger"), "anything else is Normal");
+        Check(ParseSize("Large") == kLargeScale && ParseSize(" LARGE ") == kLargeScale, "Large in any case");
+        Check(ParseSize("Extra Large") == kExtraLargeScale && ParseSize("extralarge") == kExtraLargeScale,
+              "Extra Large with or without the space");
+        Check(ParseSize("Normal") == 1.0f && ParseSize("") == 1.0f && ParseSize("larger") == 1.0f &&
+                  ParseSize("1.2.3") == 1.0f && ParseSize("-2") == 1.0f && ParseSize(".") == 1.0f,
+              "anything else is Normal");
+        Check(ParseSize("1.25") > 1.249f && ParseSize("1.25") < 1.251f, "a plain number is the scale");
+        Check(ParseSize("0.1") == kMinScale && ParseSize("9") == kMaxScale, "numbers are held to the range");
+    }
+
+    void TestLanguageAndWav()
+    {
+        Check(std::string_view(LanguageCode(1)).empty() && std::string_view(LanguageCode(0)).empty() &&
+                  std::string_view(LanguageCode(8)).empty(),
+              "English and unknown languages have no suffix");
+        Check(std::string_view(LanguageCode(2)) == "fr" && std::string_view(LanguageCode(6)) == "pt" &&
+                  std::string_view(LanguageCode(7)) == "ru",
+              "codes follow the game's language index");
+
+        std::vector<uint8_t> wav;
+        const auto tag = [&wav](const char* text) { wav.insert(wav.end(), text, text + 4); };
+        const auto u32 = [&wav](uint32_t v) {
+            for (int i = 0; i < 4; ++i)
+                wav.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        };
+        tag("RIFF"); u32(0); tag("WAVE");
+        tag("LIST"); u32(3); wav.insert(wav.end(), 4, 0); // odd chunk and its pad byte
+        tag("fmt "); u32(16); u32(0x00010001); u32(11025); u32(11025); u32(0x00080001);
+        tag("data"); u32(22050);
+        const size_t header = wav.size();
+        wav.resize(header + 22050);
+        Check(WavDurationMs(wav.data(), wav.size(), wav.size()) == 2000, "length is data bytes over byte rate");
+        Check(WavDurationMs(wav.data(), wav.size() - 11025, wav.size() - 11025) == 1000, "a short file bounds it");
+        Check(WavDurationMs(wav.data(), header, header) == 0, "no samples is unknown");
+        Check(WavDurationMs(wav.data(), 20, wav.size()) == 0 && WavDurationMs(nullptr, 0, 0) == 0,
+              "a cut header is unknown");
+        wav[0] = 'X';
+        Check(WavDurationMs(wav.data(), wav.size(), wav.size()) == 0, "not a WAV is unknown");
     }
 
     void TestTable()
@@ -201,7 +237,7 @@ namespace
         const Box two = ComputeBox(1920, 1080, 600.0f, 20.0f, 2);
         Check(one.textX == 960 && two.textX == 960, "text is centred");
         Check(one.x1 < 960 - 300 && one.x2 > 960 + 300, "panel is wider than the text");
-        Check(one.y2 == two.y2 && one.y2 == (1080 * 86) / 100, "bottom edge is fixed");
+        Check(one.y2 == two.y2 && one.y2 == (1080 * 955) / 1000, "bottom edge is fixed");
         Check(two.y1 < one.y1, "a second line grows the panel upwards");
         Check(two.textY > two.y1 && two.textY + two.lineStep + 20 <= two.y2, "both lines sit inside the panel");
         const Box narrow = ComputeBox(640, 480, 5000.0f, 16.0f, 2);
@@ -260,6 +296,7 @@ int main()
     TestStems();
     TestSanitize();
     TestSize();
+    TestLanguageAndWav();
     TestTable();
     TestEstimate();
     TestWrap();

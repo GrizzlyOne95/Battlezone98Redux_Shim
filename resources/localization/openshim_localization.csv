@@ -245,7 +245,7 @@ openshim_opt:UnitVoFeedback:desc~Unit voice feedback: Normal, Reduced chatter, o
 openshim_opt:Subtitles:label~Subtitles~~~~~~
 openshim_opt:Subtitles:desc~Shows the text of mission voice lines at the bottom of the HUD while they play. Built-in text covers the stock campaigns and training in English; a mod can add its own. Visual only. Applies live.~~~~~~
 openshim_opt:SubtitleSize:label~Subtitle Size~~~~~~
-openshim_opt:SubtitleSize:desc~Text size of the subtitles: Normal follows the game's HUD scale, Large is half as big again. Applies live.~~~~~~
+openshim_opt:SubtitleSize:desc~Text size of the subtitles. Normal follows the game's HUD scale, Large is one and a half times that, Extra Large is double. Applies live.~~~~~~
 openshim_opt:SubtitleBackground:label~Subtitle Background~~~~~~
 openshim_opt:SubtitleBackground:desc~Puts a dark panel behind the subtitles so they stay readable over bright terrain. Applies live.~~~~~~
 openshim_opt:MultiplayerFlags:label~MP Vehicle Flags~Drapeaux vйhic. MP~MP-Fahrzeugflaggen~Banderas veh. MP~Bandiere MP~‘лаги в сети~Bandeiras MP

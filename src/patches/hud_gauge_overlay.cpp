@@ -25,6 +25,7 @@
 //                 its own background fill so the fill sits behind the text.
 
 #include "hud_gauge_overlay.h"
+#include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "hud_visibility.h"
@@ -114,6 +115,45 @@ namespace BZROpenShim::HudGaugeOverlay
             }
         }
 
+        // ---- after the element list ----
+
+        using ListFn = void(__cdecl*)();
+        ListFn g_listDraw = nullptr;
+        int g_topState = 0; // 0 untried, 1 installed, -1 unavailable
+        std::atomic<Painter> g_topPainter{nullptr};
+
+        void __cdecl ElementListHook()
+        {
+            g_listDraw();
+            const Painter painter = g_topPainter.load(std::memory_order_acquire);
+            Frame frame;
+            if (!painter || HudVisibility::IsHidden() || !ReadFrame(frame))
+                return;
+            if (!painter(frame))
+            {
+                g_topPainter.store(nullptr, std::memory_order_release);
+                LogShimA(LogLevel::Warn, "hudoverlay", "top HUD painter faulted; it is disabled for this run");
+            }
+        }
+
+        bool TryInstallTop()
+        {
+            uint32_t call = 0, draw = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "HudElementListCall", &call },
+                { "HudElementListDraw", &draw },
+            };
+            if (!HookEngine::BindEngineRows("HUD top overlay", rows))
+                return false;
+            g_listDraw = reinterpret_cast<ListFn>(static_cast<uintptr_t>(draw));
+            if (!Hooks::RedirectCallTarget(call, draw, reinterpret_cast<uintptr_t>(&ElementListHook)))
+            {
+                LogShimA(LogLevel::Warn, "hudoverlay", "HUD element list call failed verification");
+                return false;
+            }
+            return true;
+        }
+
         bool TryInstall()
         {
             const HookEngine::EngineRow rows[] = {
@@ -165,6 +205,15 @@ namespace BZROpenShim::HudGaugeOverlay
         const size_t index = static_cast<size_t>(slot);
         if (index < kSlots)
             g_painters[index].store(painter, std::memory_order_release);
+    }
+
+    bool SetTopPainter(Painter painter) noexcept
+    {
+        if (painter && g_topState == 0)
+            g_topState = TryInstallTop() ? 1 : -1;
+        const bool ready = !painter || g_topState > 0;
+        g_topPainter.store(ready ? painter : nullptr, std::memory_order_release);
+        return ready;
     }
 
     // Plain data only: this holds the __try, so nothing here may need

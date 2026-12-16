@@ -2322,16 +2322,21 @@ KillTicker = 0
 OfflineDisplayMessage = 0
 ; Subtitles: shows the text of mission voice lines (AudioMessage) at the bottom
 ; of the HUD while the game reports them playing. Text comes from a
-; <voice file stem>.txt in the mission's or a mod's files when there is one,
+; <voice file stem>.txt in the mission's or a mod's files when there is one
+; (<stem>_fr.txt, _de, _es, _it, _ru or _pt first when the game runs in that
+; language),
 ; otherwise from the built-in English table of stock campaign and training
 ; lines (GoombaBZ's transcripts). A mission whose files include durations.csv
 ; (Campaign Reimagined) draws its own subtitles, so none are added there.
 ; Visual only; installs no hook. Applies live. See Docs/SUBTITLES.md.
 Subtitles = 0
-; Normal (follows the game's HUD scale) or Large (1.5x).
+; Normal (follows the game's HUD scale), Large (1.5x), Extra Large (2x), or a
+; number from 0.85 to 2.00.
 SubtitleSize = Normal
-; 1 = dark panel behind the text, 0 = text only.
+; 1 = dark framed panel behind the text, 0 = text only.
 SubtitleBackground = 1
+; How solid that panel is, 0-100 percent.
+SubtitleOpacity = 65
 ; FPS overlay: a small top-right HUD line, refreshed twice a second, e.g.
 ; "FPS 56  avg 54  1% low 31  worst 44 ms  hitches 12/min". avg, 1% low (fps of
 ; the 99th-percentile frame), worst and hitches/min cover the last 10 seconds.

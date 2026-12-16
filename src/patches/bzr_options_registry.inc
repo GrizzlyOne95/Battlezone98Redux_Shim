@@ -210,7 +210,7 @@ static const char* const kShimReticleSizeLabels[] = { "Small", "Normal", "Large"
 static const char* const kShimReticleThickness[] = { "1", "2", "3" };
 static const char* const kShimReticleThicknessLabels[] = { "Thin", "Normal", "Thick" };
 static const char* const kShimReticleOpacity[] = { "50", "75", "100" };
-static const char* const kShimSubtitleSizes[] = { "Normal", "Large" };
+static const char* const kShimSubtitleSizes[] = { "Normal", "Large", "Extra Large" };
 static const char* const kShimReticleOpacityLabels[] = { "50%", "75%", "100%" };
 static const char* const kShimDamageColors[] = { "Red", "Amber", "White", "Cyan", "Magenta", "Green", "Blue", "Yellow" };
 static const char* const kShimFadeOpacities[] = { "0", "25", "50", "75" };
@@ -738,8 +738,8 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Shows the text of mission voice lines at the bottom of the HUD while they play. Built-in text covers "
       "the stock campaigns and training in English; a mod can add its own. Visual only. Applies live." },
     { "Subtitle Size", "Display", "SubtitleSize", nullptr, 0,
-      kShimSubtitleSizes, kShimSubtitleSizes, 2, 0, ShimSettingApplyGroup::HudFeedback,
-      "Text size of the subtitles: Normal follows the game's HUD scale, Large is half as big again. Applies live." },
+      kShimSubtitleSizes, kShimSubtitleSizes, 3, 0, ShimSettingApplyGroup::HudFeedback,
+      "Text size of the subtitles. Normal follows the game's HUD scale, Large is one and a half times that, Extra Large is double. Applies live." },
     { "Subtitle Background", "Display", "SubtitleBackground", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0, ShimSettingApplyGroup::HudFeedback,
       "Puts a dark panel behind the subtitles so they stay readable over bright terrain. Applies live." },

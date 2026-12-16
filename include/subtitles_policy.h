@@ -43,25 +43,87 @@ namespace BZROpenShim::Subtitles
     inline constexpr const char* kScriptSubtitleMarkerFile = "durations.csv";
     inline constexpr const char* kTextFileExtension = ".txt";
 
-    // [Display] SubtitleSize: "Large" (any case) or the default "Normal".
-    inline bool IsLargeSize(std::string_view value) noexcept
+    inline constexpr float kExtraLargeScale = 2.0f;
+    inline constexpr float kMinScale = 0.85f;
+    inline constexpr float kMaxScale = 2.0f;
+
+    // [Display] SubtitleSize: "Normal", "Large", "Extra Large" (any case,
+    // spaces ignored) or a number, held to 0.85-2.00. Anything else is Normal.
+    inline float ParseSize(std::string_view value) noexcept
     {
-        const char large[] = "large";
-        while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
-            value.remove_prefix(1);
-        while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
-            value.remove_suffix(1);
-        if (value.size() != sizeof(large) - 1)
-            return false;
-        for (size_t i = 0; i < value.size(); ++i)
+        char key[16] = {};
+        size_t length = 0;
+        for (char c : value)
         {
-            char c = value[i];
-            if (c >= 'A' && c <= 'Z')
-                c = static_cast<char>(c - 'A' + 'a');
-            if (c != large[i])
-                return false;
+            if (c == ' ' || c == '\t')
+                continue;
+            if (length >= sizeof(key) - 1)
+                return 1.0f;
+            key[length++] = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
         }
-        return true;
+        const std::string_view word(key, length);
+        if (word == "large")
+            return kLargeScale;
+        if (word == "extralarge")
+            return kExtraLargeScale;
+        // Digits with at most one point, so the numeric locale never matters.
+        float number = 0.0f, place = 0.0f;
+        bool digits = false;
+        for (char c : word)
+        {
+            if (c == '.' && place == 0.0f)
+            {
+                place = 1.0f;
+                continue;
+            }
+            if (c < '0' || c > '9')
+                return 1.0f;
+            digits = true;
+            if (place == 0.0f)
+                number = number * 10.0f + static_cast<float>(c - '0');
+            else
+                number += static_cast<float>(c - '0') * (place /= 10.0f);
+        }
+        return digits ? (std::clamp)(number, kMinScale, kMaxScale) : 1.0f;
+    }
+
+    // Two-letter code of the game's language index (GameLanguageGet, 1-7;
+    // not the column order of localization_table.csv); empty for English and anything unknown.
+    inline const char* LanguageCode(int language) noexcept
+    {
+        static constexpr const char* kCodes[] = { "", "fr", "de", "es", "it", "pt", "ru" };
+        return language >= 1 && language <= 7 ? kCodes[language - 1] : "";
+    }
+
+    // Clip length from the start of a WAV file: data bytes over the byte rate.
+    // fileSize bounds a data chunk whose size field is wrong. 0 when unknown.
+    inline uint32_t WavDurationMs(const uint8_t* data, size_t size, size_t fileSize) noexcept
+    {
+        const auto u32 = [data](size_t at) noexcept {
+            return static_cast<uint32_t>(data[at]) | static_cast<uint32_t>(data[at + 1]) << 8 |
+                   static_cast<uint32_t>(data[at + 2]) << 16 | static_cast<uint32_t>(data[at + 3]) << 24;
+        };
+        if (!data || size < 12 || std::memcmp(data, "RIFF", 4) != 0 || std::memcmp(data + 8, "WAVE", 4) != 0)
+            return 0;
+        uint32_t byteRate = 0;
+        for (size_t at = 12; at <= size && size - at >= 8;)
+        {
+            const uint32_t length = u32(at + 4);
+            const size_t body = at + 8;
+            if (std::memcmp(data + at, "fmt ", 4) == 0 && length >= 16 && size - body >= 16)
+                byteRate = u32(body + 8);
+            else if (std::memcmp(data + at, "data", 4) == 0)
+            {
+                if (byteRate == 0 || fileSize <= body)
+                    return 0;
+                const uint64_t bytes = std::min<uint64_t>(length, fileSize - body);
+                return static_cast<uint32_t>(std::min<uint64_t>(bytes * 1000u / byteRate, 600000u));
+            }
+            if (length > size - body)
+                return 0;
+            at = body + length + (length & 1u);
+        }
+        return 0;
     }
 
     // "MISN0101.WAV" / "sounds\misn0101.wav" -> "misn0101". False when the
@@ -449,6 +511,7 @@ namespace BZROpenShim::Subtitles
         int textX = 0;                      // centre of each line
         int textY = 0;                      // top of the first line
         int lineStep = 0;                   // distance between line tops
+        int border = 1;                     // frame thickness
     };
 
     // Widest line the wrap may produce, in pixels.
@@ -457,15 +520,16 @@ namespace BZROpenShim::Subtitles
         return static_cast<float>((std::max)(240, (viewW * 56) / 100));
     }
 
-    // Bottom-centre panel sized to the page: its bottom edge sits at 86% of
-    // the view height, above the autosave notice and the lower HUD.
+    // Bottom-centre panel sized to the page: its bottom edge sits at 95.5% of
+    // the view height, where Campaign Reimagined's own subtitles sit. It can
+    // cross the radar and the hull bar, so it is drawn in front of them.
     inline Box ComputeBox(int viewW, int viewH, float widestLine, float lineHeight, size_t lines) noexcept
     {
         Box box;
         const int textW = (std::max)(1, static_cast<int>(widestLine + 0.999f));
         const int textH = (std::max)(8, static_cast<int>(lineHeight + 0.999f));
-        const int padX = (std::max)(8, textH / 2);
-        const int padY = (std::max)(4, textH / 4);
+        const int padX = (std::max)(10, (textH * 3) / 4);
+        const int padY = (std::max)(6, textH / 2);
         const int gap = (std::max)(2, textH / 6);
         const int count = static_cast<int>(std::max<size_t>(1, (std::min)(lines, kLinesPerPage)));
         const int panelW = (std::min)(viewW - 16, textW + padX * 2);
@@ -473,10 +537,11 @@ namespace BZROpenShim::Subtitles
         box.textX = viewW / 2;
         box.x1 = box.textX - panelW / 2;
         box.x2 = box.x1 + panelW;
-        box.y2 = (std::min)(viewH - 8, (viewH * 86) / 100);
+        box.y2 = (std::min)(viewH - 8, (viewH * 955) / 1000);
         box.y1 = (std::max)(8, box.y2 - panelH);
         box.textY = box.y1 + padY;
         box.lineStep = textH + gap;
+        box.border = (std::max)(1, textH / 14);
         return box;
     }
 }

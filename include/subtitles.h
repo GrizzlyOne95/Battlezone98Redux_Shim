@@ -7,10 +7,11 @@
 
 namespace BZROpenShim::Subtitles
 {
-    // [Display] Subtitles / SubtitleSize / SubtitleBackground, as read by
+    // [Display] Subtitles / SubtitleSize / SubtitleBackground / SubtitleOpacity
+    // (text scale; panel opacity in percent, 0 = no panel), as read by
     // HudFeedback::ReloadConfig. Game/frame thread. False when subtitles were
     // asked for and the engine rows did not bind (the feature stays off).
-    bool Configure(bool enabled, bool large, bool background) noexcept;
+    bool Configure(bool enabled, float scale, int backgroundPercent) noexcept;
 
     // Once per rendered frame, on the frame thread: follows the game's
     // voice-message state and keeps the line the HUD painter shows.

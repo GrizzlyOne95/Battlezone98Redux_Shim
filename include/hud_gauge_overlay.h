@@ -48,6 +48,14 @@ namespace BZROpenShim::HudGaugeOverlay
     // Sets or clears (nullptr) one slot. Safe from any thread.
     void SetPainter(Slot slot, Painter painter) noexcept;
 
+    // One painter that runs after the game has drawn its whole HUD element
+    // list, so it lands on top of the stock gauges: HUD sprites at one depth
+    // are drawn in call order, and the gauges already sit at the nearest depth
+    // the glyph draw allows. Ensure() first. The first non-null call installs
+    // the redirect; false when its rows do not bind (game/frame thread only).
+    // The text size and sprite depth are whatever the last element left.
+    bool SetTopPainter(Painter painter) noexcept;
+
     // Draws one translucent backing rectangle then left/centre-aligned text,
     // restoring the shared ambient sprite depth and text-style colour.
     // alignX: 0 = x is the left edge, 1 = centre on x. Returns false on fault.
