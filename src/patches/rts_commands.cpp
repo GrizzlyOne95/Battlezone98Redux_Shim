@@ -1964,7 +1964,8 @@ namespace BZROpenShim::Hooks
             }
             int refused = 0;
             int ordered = 0;
-            if (!order.needsTarget || (target && target != user))
+            // Follow Me and Defend Me target the player; Attack never may.
+            if (!order.needsTarget || (target && (order.onPlayer || target != user)))
                 ordered = QuickOrderSelection(order, user, target, refused);
             if (ordered == 0)
                 SafePlaySound(kRefuseSound);
