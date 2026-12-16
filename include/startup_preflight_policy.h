@@ -169,6 +169,27 @@ namespace BZROpenShim::StartupPreflight
         return true;
     }
 
+    struct DisplayModeSize
+    {
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
+    // Returns true when (width, height) is offered by the display, or when
+    // `supportedModes` is empty (fail-safe: never rewrite if mode enumeration
+    // failed, e.g. headless or restricted display driver).
+    inline bool IsDisplayModeSupported(
+        const std::vector<DisplayModeSize>& supportedModes,
+        uint32_t width,
+        uint32_t height)
+    {
+        if (supportedModes.empty())
+            return true;
+        return std::any_of(
+            supportedModes.begin(), supportedModes.end(),
+            [&](const DisplayModeSize& m) { return m.width == width && m.height == height; });
+    }
+
     struct OgreCfgValidation
     {
         bool valid = false;
@@ -178,6 +199,7 @@ namespace BZROpenShim::StartupPreflight
         std::string videoMode;
         uint32_t width = 0;
         uint32_t height = 0;
+        bool fullScreen = false;
     };
 
     inline OgreCfgValidation ValidateOgreCfg(std::string_view content)
@@ -274,6 +296,10 @@ namespace BZROpenShim::StartupPreflight
                 result.width = w;
                 result.height = h;
             }
+            else if (key == "Full Screen")
+            {
+                result.fullScreen = (ToLowerAscii(val) == "yes");
+            }
         }
 
         result.valid = true;
@@ -300,6 +326,78 @@ namespace BZROpenShim::StartupPreflight
         out += " x ";
         out += std::to_string(height);
         out += " @ 32-bit colour\r\n";
+        return out;
+    }
+
+    // Rewrites only the active render system section in `content` so that
+    // `Full Screen=` becomes `No` and `Video Mode=` becomes `<width> x <height>
+    // @ 32-bit colour`, preserving all other sections, keys, and line endings
+    // (#1486).
+    inline std::string RewriteActiveSectionToWindowed(
+        std::string_view content,
+        std::string_view renderSystem,
+        uint32_t width,
+        uint32_t height)
+    {
+        if (width < 320u || width > 16384u || height < 200u || height > 16384u)
+        {
+            width = 1280u;
+            height = 720u;
+        }
+        const std::string windowedMode =
+            std::to_string(width) + " x " + std::to_string(height) + " @ 32-bit colour";
+
+        std::string out;
+        out.reserve(content.size() + 64);
+
+        std::string currentSection;
+        size_t pos = 0;
+        while (pos < content.size())
+        {
+            const size_t nl = content.find('\n', pos);
+            const size_t lineEnd = (nl == std::string_view::npos) ? content.size() : nl;
+            const bool hasNl = (nl != std::string_view::npos);
+            const bool hasCr = (lineEnd > pos && content[lineEnd - 1] == '\r');
+            const std::string_view rawLine =
+                content.substr(pos, (hasCr ? lineEnd - 1 : lineEnd) - pos);
+            const std::string_view lineEnding = hasNl ? (hasCr ? "\r\n" : "\n") : "";
+            pos = hasNl ? nl + 1 : content.size();
+
+            const std::string_view trimmed = TrimAscii(rawLine);
+            if (!trimmed.empty() && trimmed.front() == '[' && trimmed.back() == ']')
+            {
+                currentSection = std::string(TrimAscii(trimmed.substr(1, trimmed.size() - 2)));
+                out.append(rawLine.data(), rawLine.size());
+                out.append(lineEnding.data(), lineEnding.size());
+                continue;
+            }
+
+            if (currentSection == renderSystem && !trimmed.empty() &&
+                trimmed.front() != '#' && trimmed.front() != ';')
+            {
+                const size_t eq = trimmed.find('=');
+                if (eq != std::string_view::npos)
+                {
+                    const std::string_view key = TrimAscii(trimmed.substr(0, eq));
+                    if (key == "Full Screen")
+                    {
+                        out += "Full Screen=No";
+                        out.append(lineEnding.data(), lineEnding.size());
+                        continue;
+                    }
+                    if (key == "Video Mode")
+                    {
+                        out += "Video Mode=";
+                        out += windowedMode;
+                        out.append(lineEnding.data(), lineEnding.size());
+                        continue;
+                    }
+                }
+            }
+
+            out.append(rawLine.data(), rawLine.size());
+            out.append(lineEnding.data(), lineEnding.size());
+        }
         return out;
     }
 } // namespace BZROpenShim::StartupPreflight
