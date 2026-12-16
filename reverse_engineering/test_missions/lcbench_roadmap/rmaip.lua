@@ -19,6 +19,7 @@ SetAIControl(AI_TEAM, true)
 
 -- arm -> { producers, label }
 local ARMS = {
+    strand = { producers = {"svrecy"},       label = "credit stranded in a met account", scrap = 40 },
     sps  = { producers = {"svrecy"},          label = "stock producer / stock unit only" },
     spc  = { producers = {"svrecy"},          label = "stock producer / custom unit only" },
     spms = { producers = {"svrecy"},          label = "stock producer / mixed, stock first" },
@@ -117,8 +118,9 @@ end
 -- SetPilot are clamped to the team maximum, which is why an unraised cap
 -- silently pins scrap at 40 and starves production of pilots.
 local function Supply()
-    SetMaxScrap(AI_TEAM, 400)
-    SetScrap(AI_TEAM, 400)
+    local scrap = (arm ~= nil and arm.scrap) or 400
+    SetMaxScrap(AI_TEAM, scrap)
+    SetScrap(AI_TEAM, scrap)
     SetMaxPilot(AI_TEAM, 50)
     SetPilot(AI_TEAM, 50)
 end
