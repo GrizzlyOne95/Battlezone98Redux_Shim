@@ -17,6 +17,7 @@
 #include "d3d_startup_hooks.h"
 #include "file_io_hooks.h"
 #include "bzr_hooks.h"
+#include "german_text_fixes.h"
 #include "bzr_options_ui.h"
 #include "openshim_preset_migration.h"
 #include "openshim_layout.h"
@@ -1798,6 +1799,8 @@ namespace BZROpenShim
         // Before FirstGAS runs: the pool can only move while it is empty.
         Hooks::InstallGasCopyPoolIfPossible();
         Hooks::InstallGasRecordGuardIfPossible();
+        // Before the first menu looks its labels up.
+        Hooks::InstallGermanTextFixes();
         g_Config.Load(); auto patches = BuildPatchList(); FilterPatchesForDistribution(patches, distribution); FilterPatchesForRuntime(patches, distribution);
         // On Steam a first-pass miss is not yet a verdict: the retry loop below
         // follows. Report it as pending rather than failed.

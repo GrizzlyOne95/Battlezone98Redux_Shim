@@ -132,3 +132,22 @@ takes effect the next time the page is built. It loads the table once per
 process, so the cell pointers stay valid; edits to a loose file need a
 restart. The text is drawn with the game's global UI font, so Russian uses
 the same cp1251 font sheet as the stock menus.
+
+## Corrections to the game's own German text
+
+OpenShim fixes 29 typos and untranslated names in the German column of the
+game's `localization_table.csv` ("Steurungskonfiguration", "Axen", "Draw
+Distance"). They come from the Workshop mod
+[German translation fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3081850199)
+by Maverick Zero, used with permission (issue #1553).
+
+- The rows are in `include/german_text_fixes_policy.h`. Each one names the
+  stock text it corrects, so a label that a mod already changed is left alone.
+- `src/patches/german_text_fixes.cpp` hooks the game's text lookup
+  (`UiLocalize`) and swaps the text only while the game runs in German. The
+  game's files are not changed.
+- `openshim.log` reports `[GERMAN] 29 of 29 text corrections apply` on a stock
+  install. A lower number means a mod or an update changed some rows.
+
+The mod also corrects briefing and objective text files. Those are not
+included yet.
