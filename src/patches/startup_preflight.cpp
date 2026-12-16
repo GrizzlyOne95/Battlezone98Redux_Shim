@@ -7,6 +7,7 @@
 #include "startup_preflight.h"
 
 #include "bzr_hooks_internal.h"
+#include "crash_logger.h"
 #include "shim_log.h"
 #include "startup_preflight_policy.h"
 
@@ -16,6 +17,7 @@
 #include <Windows.h>
 #include <TlHelp32.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +31,36 @@ namespace BZROpenShim
     {
         constexpr const char* kComponent = "preflight";
         constexpr size_t kMaxOgreCfgBytes = 64u * 1024u;
+
+        SRWLOCK g_OverlaySnapshotLock = SRWLOCK_INIT;
+        std::vector<StartupPreflight::OverlaySnapshotEntry> g_LastOverlaySnapshot;
+        std::atomic<bool> g_LateOverlayScanDone{ false };
+
+        bool SnapshotLoadedModuleNames(std::vector<std::string>& outNames)
+        {
+            outNames.clear();
+            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+            if (snap == INVALID_HANDLE_VALUE)
+                return false;
+
+            MODULEENTRY32 me{};
+            me.dwSize = sizeof(me);
+            if (Module32First(snap, &me))
+            {
+                do
+                {
+#ifdef UNICODE
+                    char nameBuf[MAX_MODULE_NAME32 + 1] = {};
+                    WideCharToMultiByte(CP_UTF8, 0, me.szModule, -1, nameBuf, sizeof(nameBuf), nullptr, nullptr);
+                    outNames.emplace_back(nameBuf);
+#else
+                    outNames.emplace_back(me.szModule);
+#endif
+                } while (Module32Next(snap, &me));
+            }
+            CloseHandle(snap);
+            return true;
+        }
 
         std::filesystem::path GetGameDirectory()
         {
@@ -67,46 +99,28 @@ namespace BZROpenShim
 
         void CheckLoadedOverlays()
         {
-            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
-            if (snap == INVALID_HANDLE_VALUE)
+            std::vector<std::string> moduleNames;
+            if (!SnapshotLoadedModuleNames(moduleNames))
                 return;
 
-            MODULEENTRY32 me{};
-            me.dwSize = sizeof(me);
-            std::string detected;
-            uint32_t count = 0;
+            auto entries = StartupPreflight::CollectOverlayEntries(moduleNames);
+            const std::string summary = StartupPreflight::FormatOverlaySummary(entries);
+            SetCrashLogOverlaySummary(summary.c_str());
 
-            if (Module32First(snap, &me))
             {
-                do
-                {
-                    // MODULEENTRY32::szModule is TCHAR; convert safely if UNICODE.
-#ifdef UNICODE
-                    char nameBuf[MAX_MODULE_NAME32 + 1] = {};
-                    WideCharToMultiByte(CP_UTF8, 0, me.szModule, -1, nameBuf, sizeof(nameBuf), nullptr, nullptr);
-                    const char* fileName = nameBuf;
-#else
-                    const char* fileName = me.szModule;
-#endif
-                    if (const char* label = StartupPreflight::ClassifyOverlayModule(fileName))
-                    {
-                        if (count > 0)
-                            detected += ", ";
-                        detected += fileName;
-                        detected += " (";
-                        detected += label;
-                        detected += ")";
-                        ++count;
-                    }
-                } while (Module32Next(snap, &me));
+                AcquireSRWLockExclusive(&g_OverlaySnapshotLock);
+                g_LastOverlaySnapshot = std::move(entries);
+                ReleaseSRWLockExclusive(&g_OverlaySnapshotLock);
             }
-            CloseHandle(snap);
 
-            if (count > 0)
+            if (!summary.empty())
             {
+                AcquireSRWLockShared(&g_OverlaySnapshotLock);
+                const uint32_t count = static_cast<uint32_t>(g_LastOverlaySnapshot.size());
+                ReleaseSRWLockShared(&g_OverlaySnapshotLock);
                 LogShimA(LogLevel::Info, kComponent,
                          "[Preflight] Detected %u graphics overlay injector(s): %s",
-                         count, detected.c_str());
+                         count, summary.c_str());
             }
         }
 
@@ -225,5 +239,36 @@ namespace BZROpenShim
         CheckCompatLayer();
         CheckLoadedOverlays();
         CheckOgreDependenciesAndConfig();
+    }
+
+    void RefreshStartupPreflightOverlaysAfterRendererStart()
+    {
+        if (EnvFlagEnabled("OPENSHIM_DISABLE_STARTUP_PREFLIGHT"))
+            return;
+        if (g_LateOverlayScanDone.exchange(true, std::memory_order_acq_rel))
+            return;
+
+        std::vector<std::string> moduleNames;
+        if (!SnapshotLoadedModuleNames(moduleNames))
+            return;
+
+        auto current = StartupPreflight::CollectOverlayEntries(moduleNames);
+        std::vector<StartupPreflight::OverlaySnapshotEntry> newlyLoaded;
+        {
+            AcquireSRWLockExclusive(&g_OverlaySnapshotLock);
+            newlyLoaded = StartupPreflight::DiffNewOverlayEntries(g_LastOverlaySnapshot, current);
+            g_LastOverlaySnapshot = std::move(current);
+            const std::string fullSummary = StartupPreflight::FormatOverlaySummary(g_LastOverlaySnapshot);
+            ReleaseSRWLockExclusive(&g_OverlaySnapshotLock);
+            SetCrashLogOverlaySummary(fullSummary.c_str());
+        }
+
+        if (!newlyLoaded.empty())
+        {
+            const std::string addedSummary = StartupPreflight::FormatOverlaySummary(newlyLoaded);
+            LogShimA(LogLevel::Info, kComponent,
+                     "[Preflight] overlay loaded after renderer start: %s",
+                     addedSummary.c_str());
+        }
     }
 } // namespace BZROpenShim

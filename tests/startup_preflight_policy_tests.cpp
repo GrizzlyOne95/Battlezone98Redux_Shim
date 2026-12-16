@@ -49,6 +49,38 @@ namespace
         CHECK(ClassifyOverlayModule("d3d11.dll") == nullptr);
     }
 
+    void TestOverlaySnapshotDiffAndFormat()
+    {
+        const auto first = CollectOverlayEntries({
+            "OgreMain.dll",
+            "GameOverlayRenderer.dll",
+            "C:\\Steam\\gameoverlayrenderer.dll", // duplicate, different case/path
+            "d3d11.dll",
+        });
+        CHECK(first.size() == 1);
+        CHECK(FormatOverlaySummary(first) == "GameOverlayRenderer.dll (Steam Overlay)");
+
+        // Second snapshot adds RTSS and OBS; Steam Overlay was already reported.
+        const auto second = CollectOverlayEntries({
+            "OgreMain.dll",
+            "gameoverlayrenderer.dll",
+            "RTSSHooks.dll",
+            "graphics-hook32.dll",
+        });
+        CHECK(second.size() == 3);
+
+        const auto added = DiffNewOverlayEntries(first, second);
+        CHECK(added.size() == 2);
+        CHECK(FormatOverlaySummary(added) ==
+              "RTSSHooks.dll (RivaTuner / MSI Afterburner), graphics-hook32.dll (OBS Game Capture)");
+
+        // No new overlays on an unchanged snapshot.
+        CHECK(DiffNewOverlayEntries(second, second).empty());
+
+        // Empty snapshot formats to empty string.
+        CHECK(FormatOverlaySummary(CollectOverlayEntries({ "OgreMain.dll" })).empty());
+    }
+
     void TestOgreCfgValidation()
     {
         const std::string validCfg =
@@ -104,6 +136,7 @@ int main()
 {
     TestCompatLayerDetection();
     TestOverlayClassification();
+    TestOverlaySnapshotDiffAndFormat();
     TestOgreCfgValidation();
 
     if (g_Failed != 0)

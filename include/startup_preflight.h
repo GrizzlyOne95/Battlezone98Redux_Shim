@@ -15,4 +15,10 @@ namespace BZROpenShim
     //     a provably corrupt/malformed Ogre.cfg (backing up to Ogre.cfg.bak)
     // Default ON; OPENSHIM_DISABLE_STARTUP_PREFLIGHT=1 skips all checks.
     void InitializeStartupPreflight();
+
+    // Takes a second module snapshot once the active render system is
+    // identified (#1487): logs only newly loaded known overlay DLLs and updates
+    // the crash logger's cached overlay summary. Safe to call from the backend
+    // observation thread; runs at most once per process.
+    void RefreshStartupPreflightOverlaysAfterRendererStart();
 } // namespace BZROpenShim
