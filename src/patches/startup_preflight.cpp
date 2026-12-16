@@ -7,6 +7,7 @@
 #include "startup_preflight.h"
 
 #include "bzr_hooks_internal.h"
+#include "crash_logger.h"
 #include "shim_log.h"
 #include "startup_preflight_policy.h"
 
@@ -16,6 +17,7 @@
 #include <Windows.h>
 #include <TlHelp32.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +31,40 @@ namespace BZROpenShim
     {
         constexpr const char* kComponent = "preflight";
         constexpr size_t kMaxOgreCfgBytes = 64u * 1024u;
+
+        SRWLOCK g_OverlaySnapshotLock = SRWLOCK_INIT;
+        std::vector<StartupPreflight::OverlaySnapshotEntry> g_LastOverlaySnapshot;
+        std::atomic<bool> g_LateOverlayScanDone{ false };
+
+        bool SnapshotLoadedModuleNames(std::vector<std::string>& outNames)
+        {
+            outNames.clear();
+            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+            if (snap == INVALID_HANDLE_VALUE)
+                return false;
+
+            MODULEENTRY32 me{};
+            me.dwSize = sizeof(me);
+            if (Module32First(snap, &me))
+            {
+                do
+                {
+#ifdef UNICODE
+                    char nameBuf[MAX_MODULE_NAME32 + 1] = {};
+                    WideCharToMultiByte(CP_UTF8, 0, me.szModule, -1, nameBuf, sizeof(nameBuf), nullptr, nullptr);
+                    outNames.emplace_back(nameBuf);
+#else
+                    outNames.emplace_back(me.szModule);
+#endif
+                } while (Module32Next(snap, &me));
+            }
+            CloseHandle(snap);
+            return true;
+        }
+
+        SRWLOCK g_CompatNoticeLock = SRWLOCK_INIT;
+        std::string g_CompatFlaggedTokens;
+        std::string g_CompatWarningLine;
 
         std::filesystem::path GetGameDirectory()
         {
@@ -51,12 +87,13 @@ namespace BZROpenShim
             if (legacy.empty())
                 return;
 
-            std::string joined;
-            for (size_t i = 0; i < legacy.size(); ++i)
+            const std::string joined = StartupPreflight::JoinCompatLayerTokens(legacy);
+            const std::string warningLine = StartupPreflight::FormatCompatLayerWarningLine(legacy);
             {
-                if (i > 0)
-                    joined += ", ";
-                joined += legacy[i];
+                AcquireSRWLockExclusive(&g_CompatNoticeLock);
+                g_CompatFlaggedTokens = joined;
+                g_CompatWarningLine = warningLine;
+                ReleaseSRWLockExclusive(&g_CompatNoticeLock);
             }
             LogShimA(LogLevel::Warn, kComponent,
                      "[Preflight] Legacy Windows compatibility shim detected (__COMPAT_LAYER=\"%s\"; "
@@ -67,46 +104,28 @@ namespace BZROpenShim
 
         void CheckLoadedOverlays()
         {
-            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
-            if (snap == INVALID_HANDLE_VALUE)
+            std::vector<std::string> moduleNames;
+            if (!SnapshotLoadedModuleNames(moduleNames))
                 return;
 
-            MODULEENTRY32 me{};
-            me.dwSize = sizeof(me);
-            std::string detected;
-            uint32_t count = 0;
+            auto entries = StartupPreflight::CollectOverlayEntries(moduleNames);
+            const std::string summary = StartupPreflight::FormatOverlaySummary(entries);
+            SetCrashLogOverlaySummary(summary.c_str());
 
-            if (Module32First(snap, &me))
             {
-                do
-                {
-                    // MODULEENTRY32::szModule is TCHAR; convert safely if UNICODE.
-#ifdef UNICODE
-                    char nameBuf[MAX_MODULE_NAME32 + 1] = {};
-                    WideCharToMultiByte(CP_UTF8, 0, me.szModule, -1, nameBuf, sizeof(nameBuf), nullptr, nullptr);
-                    const char* fileName = nameBuf;
-#else
-                    const char* fileName = me.szModule;
-#endif
-                    if (const char* label = StartupPreflight::ClassifyOverlayModule(fileName))
-                    {
-                        if (count > 0)
-                            detected += ", ";
-                        detected += fileName;
-                        detected += " (";
-                        detected += label;
-                        detected += ")";
-                        ++count;
-                    }
-                } while (Module32Next(snap, &me));
+                AcquireSRWLockExclusive(&g_OverlaySnapshotLock);
+                g_LastOverlaySnapshot = std::move(entries);
+                ReleaseSRWLockExclusive(&g_OverlaySnapshotLock);
             }
-            CloseHandle(snap);
 
-            if (count > 0)
+            if (!summary.empty())
             {
+                AcquireSRWLockShared(&g_OverlaySnapshotLock);
+                const uint32_t count = static_cast<uint32_t>(g_LastOverlaySnapshot.size());
+                ReleaseSRWLockShared(&g_OverlaySnapshotLock);
                 LogShimA(LogLevel::Info, kComponent,
                          "[Preflight] Detected %u graphics overlay injector(s): %s",
-                         count, detected.c_str());
+                         count, summary.c_str());
             }
         }
 
@@ -125,6 +144,78 @@ namespace BZROpenShim
             if (FileExistsRegular(gameDir / L"RenderSystem_GL.dll"))
                 return "OpenGL Rendering Subsystem";
             return "Direct3D9 Rendering Subsystem";
+        }
+
+        std::vector<StartupPreflight::DisplayModeSize> EnumerateAttachedDisplayModes()
+        {
+            std::vector<StartupPreflight::DisplayModeSize> modes;
+            auto addModesForDevice = [&](const wchar_t* deviceName) {
+                DEVMODEW dm = {};
+                dm.dmSize = sizeof(dm);
+                for (DWORD modeIdx = 0; EnumDisplaySettingsW(deviceName, modeIdx, &dm); ++modeIdx)
+                {
+                    if (dm.dmPelsWidth == 0 || dm.dmPelsHeight == 0)
+                        continue;
+                    const uint32_t w = static_cast<uint32_t>(dm.dmPelsWidth);
+                    const uint32_t h = static_cast<uint32_t>(dm.dmPelsHeight);
+                    const bool exists = std::any_of(
+                        modes.begin(), modes.end(),
+                        [&](const StartupPreflight::DisplayModeSize& m) { return m.width == w && m.height == h; });
+                    if (!exists)
+                        modes.push_back({ w, h });
+                }
+            };
+
+            DISPLAY_DEVICEW dd = {};
+            dd.cb = sizeof(dd);
+            for (DWORD devIdx = 0; EnumDisplayDevicesW(nullptr, devIdx, &dd, 0); ++devIdx)
+            {
+                if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
+                    addModesForDevice(dd.DeviceName);
+                dd = {};
+                dd.cb = sizeof(dd);
+            }
+            if (modes.empty())
+                addModesForDevice(nullptr);
+            return modes;
+        }
+
+        void QueryDesktopFallbackSize(uint32_t& outW, uint32_t& outH)
+        {
+            outW = 1280u;
+            outH = 720u;
+            const int deskW = GetSystemMetrics(SM_CXSCREEN);
+            const int deskH = GetSystemMetrics(SM_CYSCREEN);
+            if (deskW >= 640 && deskH >= 480)
+            {
+                outW = static_cast<uint32_t>(deskW);
+                outH = static_cast<uint32_t>(deskH);
+            }
+        }
+
+        // Copies Ogre.cfg to Ogre.cfg.bak, then replaces it through a temp file
+        // and one MoveFileEx, so a failure or crash leaves the player's file
+        // whole. Nothing is written when the backup fails.
+        bool BackupAndReplaceOgreCfg(const std::filesystem::path& cfgPath, const std::string& image)
+        {
+            std::filesystem::path bakPath = cfgPath;
+            bakPath += L".bak";
+            if (!CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE))
+                return false;
+
+            std::filesystem::path tmpPath = cfgPath;
+            tmpPath += L".preflight." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            bool written = false;
+            {
+                std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+                out.write(image.data(), static_cast<std::streamsize>(image.size()));
+                out.flush();
+                written = out.good();
+            }
+            if (written && MoveFileExW(tmpPath.c_str(), cfgPath.c_str(), MOVEFILE_REPLACE_EXISTING))
+                return true;
+            DeleteFileW(tmpPath.c_str());
+            return false;
         }
 
         void CheckOgreDependenciesAndConfig()
@@ -173,32 +264,63 @@ namespace BZROpenShim
                              "(check antivirus quarantine or verify game files).",
                              check.renderSystem.c_str(), check.requiredPluginDll.c_str());
                 }
+
+                // Catch exclusive fullscreen at a size no attached display offers
+                // (#1486): stock D3D9 throws "Can't find requested video mode."
+                // and exits silently. Valid fullscreen modes stay untouched.
+                if (check.fullScreen && check.width > 0 && check.height > 0)
+                {
+                    const auto supportedModes = EnumerateAttachedDisplayModes();
+                    if (!StartupPreflight::IsDisplayModeSupported(supportedModes, check.width, check.height))
+                    {
+                        // A remote session reports its own modes; rewriting there
+                        // would lose the fullscreen setting used at the desk.
+                        if (GetSystemMetrics(SM_REMOTESESSION) != 0)
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which this "
+                                     "remote session does not offer; Ogre.cfg left unchanged.",
+                                     check.width, check.height, check.renderSystem.c_str());
+                            return;
+                        }
+
+                        uint32_t w = 1280u;
+                        uint32_t h = 720u;
+                        QueryDesktopFallbackSize(w, h);
+                        const std::string patched = StartupPreflight::RewriteActiveSectionToWindowed(
+                            content, check.renderSystem, w, h);
+
+                        if (BackupAndReplaceOgreCfg(cfgPath, patched))
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which is "
+                                     "not offered by any attached display; backed up to Ogre.cfg.bak and "
+                                     "switched to windowed %ux%u.",
+                                     check.width, check.height, check.renderSystem.c_str(), w, h);
+                        }
+                        else
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which is "
+                                     "not offered by any attached display, and Ogre.cfg could not be rewritten.",
+                                     check.width, check.height, check.renderSystem.c_str());
+                        }
+                    }
+                }
                 return;
             }
 
             // Ogre.cfg exists and is provably malformed/corrupt: back it up and
             // write a clean windowed baseline so Ogre does not abort silently.
-            const auto bakPath = gameDir / L"Ogre.cfg.bak";
-            CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE);
-
             uint32_t w = 1280u;
             uint32_t h = 720u;
-            const int deskW = GetSystemMetrics(SM_CXSCREEN);
-            const int deskH = GetSystemMetrics(SM_CYSCREEN);
-            if (deskW >= 640 && deskH >= 480)
-            {
-                w = static_cast<uint32_t>(deskW);
-                h = static_cast<uint32_t>(deskH);
-            }
+            QueryDesktopFallbackSize(w, h);
 
             const char* fallbackSystem = PickAvailableRenderSystem(gameDir);
             const std::string baseline = StartupPreflight::BuildSafeBaselineOgreCfg(fallbackSystem, w, h);
 
-            std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-            if (out)
+            if (BackupAndReplaceOgreCfg(cfgPath, baseline))
             {
-                out.write(baseline.data(), static_cast<std::streamsize>(baseline.size()));
-                out.flush();
                 LogShimA(LogLevel::Warn, kComponent,
                          "[Preflight] Ogre.cfg was malformed (%s); backed up to Ogre.cfg.bak and wrote "
                          "windowed baseline (%s, %ux%u).",
@@ -225,5 +347,49 @@ namespace BZROpenShim
         CheckCompatLayer();
         CheckLoadedOverlays();
         CheckOgreDependenciesAndConfig();
+    }
+
+    void RefreshStartupPreflightOverlaysAfterRendererStart()
+    {
+        if (EnvFlagEnabled("OPENSHIM_DISABLE_STARTUP_PREFLIGHT"))
+            return;
+        if (g_LateOverlayScanDone.exchange(true, std::memory_order_acq_rel))
+            return;
+
+        std::vector<std::string> moduleNames;
+        if (!SnapshotLoadedModuleNames(moduleNames))
+            return;
+
+        auto current = StartupPreflight::CollectOverlayEntries(moduleNames);
+        std::vector<StartupPreflight::OverlaySnapshotEntry> newlyLoaded;
+        {
+            AcquireSRWLockExclusive(&g_OverlaySnapshotLock);
+            newlyLoaded = StartupPreflight::DiffNewOverlayEntries(g_LastOverlaySnapshot, current);
+            g_LastOverlaySnapshot = std::move(current);
+            const std::string fullSummary = StartupPreflight::FormatOverlaySummary(g_LastOverlaySnapshot);
+            ReleaseSRWLockExclusive(&g_OverlaySnapshotLock);
+            SetCrashLogOverlaySummary(fullSummary.c_str());
+        }
+
+        if (!newlyLoaded.empty())
+        {
+            const std::string addedSummary = StartupPreflight::FormatOverlaySummary(newlyLoaded);
+            LogShimA(LogLevel::Info, kComponent,
+                     "[Preflight] overlay loaded after renderer start: %s",
+                     addedSummary.c_str());
+        }
+    }
+
+    bool GetStartupPreflightCompatLayerNotice(std::string& outTokens, std::string& outWarningLine)
+    {
+        AcquireSRWLockShared(&g_CompatNoticeLock);
+        const bool hasNotice = !g_CompatFlaggedTokens.empty();
+        if (hasNotice)
+        {
+            outTokens = g_CompatFlaggedTokens;
+            outWarningLine = g_CompatWarningLine;
+        }
+        ReleaseSRWLockShared(&g_CompatNoticeLock);
+        return hasNotice;
     }
 } // namespace BZROpenShim
