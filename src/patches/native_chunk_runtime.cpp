@@ -1034,9 +1034,13 @@ bool prepareFracture(const std::string &meshName, const std::string &group,
     {
         FractureCutJob job{meshName, directory, std::move(bytes), std::move(skeleton), excludeBones, includeBones};
         // Cut once already this session without leaving a cache (out of memory
-        // or a failed write): do not queue it again on every tick.
+        // or a failed write): do not queue it again this mission. Not a
+        // verdict, so a death still retries it.
         if (pending && failedFractureCuts.count(job.directory.string()))
+        {
+            verdict = false;
             return false;
+        }
         if (pending && startFractureCut(job))
         {
             *pending = true;
@@ -1193,13 +1197,21 @@ bool PrepareFracturePayloads(const std::string &meshName, const std::string &gro
 }
 bool IsFractureCutRunning(uint32_t waitMs)
 {
-    std::lock_guard<std::mutex> lock(gibModelsMutex);
-    return fractureCutRunning(waitMs);
+    try
+    {
+        std::lock_guard<std::mutex> lock(gibModelsMutex);
+        return fractureCutRunning(waitMs);
+    }
+    catch (...)
+    {
+        return false; // out of memory while releasing a finished cut
+    }
 }
 void ResetSkinnedGibPayloads()
 {
     std::lock_guard<std::mutex> lock(gibModelsMutex);
     gibModels.clear();
     fractureModels.clear();
+    failedFractureCuts.clear();
 }
 } // namespace BZROpenShim::Hooks
