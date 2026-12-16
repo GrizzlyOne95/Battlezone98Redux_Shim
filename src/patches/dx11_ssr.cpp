@@ -155,12 +155,17 @@ bool ProjectToUvDepth(float3 viewPos, out float2 outUv, out float outW)
 
 // Estimates local surface smoothness in [0..1] from 5-tap HDR luminance variance
 // so smooth ice plates and metallic armor reflect cleanly while cracked ice seams,
-// rough snow, and bumpy dirt stay matte.
+// rough snow, and bumpy dirt stay matte. Dark grass and dark rippled water have the
+// same relative contrast, so water says what it is: its material lowers the scene's
+// alpha by its own opacity (separate_scene_blend ... zero one_minus_src_alpha).
+// Opaque surfaces leave it at 1.
 float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
 {
     static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
     float2 stepUv = invHalf * 1.5;
-    float lC = dot(max(hdrColorTex.SampleLevel(linearClamp, uv, 0).rgb, 0.0), kLuma);
+    float4 centre = hdrColorTex.SampleLevel(linearClamp, uv, 0);
+    float water = 1.0 - smoothstep(0.4, 0.7, centre.a);
+    float lC = dot(max(centre.rgb, 0.0), kLuma);
     float lL = dot(max(hdrColorTex.SampleLevel(linearClamp, uv - float2(stepUv.x, 0.0), 0).rgb, 0.0), kLuma);
     float lR = dot(max(hdrColorTex.SampleLevel(linearClamp, uv + float2(stepUv.x, 0.0), 0).rgb, 0.0), kLuma);
     float lU = dot(max(hdrColorTex.SampleLevel(linearClamp, uv - float2(0.0, stepUv.y), 0).rgb, 0.0), kLuma);
@@ -169,8 +174,13 @@ float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
     float avg = (lC + lL + lR + lU + lD) * 0.2;
     float spread = (abs(lL - lC) + abs(lR - lC) + abs(lU - lC) + abs(lD - lC)) * 0.25;
     // Normalize contrast so dark ice cracks & rough dirt seams register as high roughness.
-    float relRough = spread / max(avg, 0.06);
-    float crackSmooth = 1.0 - smoothstep(0.08, 0.34, relRough);
+    // The floor keeps noise on dark hulls from counting; on ground it would hide the
+    // texture of anything dark, so it drops there.
+    float lumaFloor = lerp(0.06, 0.003, smoothstep(0.30, 0.55, worldN.y));
+    float relRough = spread / max(avg, lumaFloor);
+    // Water keeps the 0.06 floor, so ripples do not break up its reflection.
+    float waterRough = spread / max(avg, 0.06);
+    float crackSmooth = 1.0 - smoothstep(0.08, 0.34, lerp(relRough, waterRough, water));
 
     // Flat horizontal ice/methane plains (worldN.y > 0.85) get full smoothness;
     // steep rocky slopes (0.35..0.80) attenuate reflections; near-vertical metallic

@@ -547,9 +547,17 @@ what is left: [DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md).
 
 ## Screen-space reflections
 
-SSR requires robust depth/normal buffers and still provides poor coverage for
-BZR's large open landscapes. Revisit only after the depth infrastructure exists
-and a scene demonstrates sufficient value.
+Implemented, off by default: `[DX11Enhanced] ScreenSpaceReflections = 1` (needs
+`HdrPipeline`), in `src/patches/dx11_ssr.cpp`. Smoothness is estimated from local
+contrast, which cannot separate dark grass from dark rippled water. Water
+materials therefore mark themselves: they write depth and lower the scene's alpha
+by their own opacity, while opaque surfaces leave it at 1.
+
+    depth_write on
+    separate_scene_blend src_alpha one_minus_src_alpha zero one_minus_src_alpha
+
+Mod water without the marker is judged as ground and can lose its reflection
+when it is dark and rippled.
 
 ## Deferred rendering
 
