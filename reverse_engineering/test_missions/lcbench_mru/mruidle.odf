@@ -1,0 +1,68 @@
+[GameObjectClass]
+baseName = "avtank"
+classLabel = "mru"
+scrapValue = 6
+scrapCost = 8
+buildTime = 8
+maxHealth = 3000
+maxAmmo = 2000
+unitName = "MRU probe"
+aiName = "RocketTankFriend"
+aiName2 = "RocketTankEnemy"
+heatSignature = 1.0
+imageSignature = 2.0
+radarSignature = 0.1
+
+
+[CraftClass]
+rangeScan = 200.0
+periodScan = 0.0
+velocJam = 0.0
+
+selectWaitMsg = "vhosmoa.wav"
+selectUser1Msg = "vhossea.wav"
+selectGoMsg = "vhosmoe.wav"
+selectOtherMsg = "vhosmoa.wav"
+selectUser2Msg = "vhossea.wav"
+
+user1Msg = "vhossec.wav"
+followMsg = "vhosmob.wav"
+followMeMsg = "vhosmob.wav"
+repairMsg = "vhossea.wav"
+reloadMsg = "vhossea.wav"
+rescueMsg = "vhosseb.wav"
+recycleMsg = "vhossec.wav"
+otherMsg = "vhossee.wav"
+
+user2Msg = "svminevb.wav"
+diedMsg = "sbetty2.wav"
+
+[HoverCraftClass]
+setAltitude = 1.0
+accelDragStop = 4.0
+accelDragFull = 1.0
+alphaTrack = 10.0
+alphaDamp = 3.0
+pitchPitch = 0.01
+pitchThrust = 0.01
+rollStrafe = 0.05
+rollSteer = 0.05
+
+velocForward = 15.0
+velocReverse = 15.0
+velocStrafe = 15.0
+accelThrust = 50.0
+accelBrake = 50.0
+omegaSpin = 3.75
+omegaTurn = 2.75
+alphaSteer = 7.0
+accelJump = 0.0
+
+soundThrust = "avminee0.wav"
+soundTurbo = "cvcnste0.wav"
+
+[MruClass]
+serviceRadius = 60.0
+podCooldown = 30.0
+repairPodClass = "repamine"
+ammoPodClass = "ammomine"
