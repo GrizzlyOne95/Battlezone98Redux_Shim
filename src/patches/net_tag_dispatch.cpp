@@ -26,7 +26,8 @@ namespace BZROpenShim
         namespace
         {
             constexpr const char* kComponent = "NETTAG";
-            constexpr unsigned kMaxHandlers = 8;
+            // Nine tags register with every feature on; a full table refuses the last.
+            constexpr unsigned kMaxHandlers = 16;
 
             using FnReceive = void(__thiscall*)(void* net, int arg0, unsigned senderId,
                                                 const unsigned char* buf, unsigned len);

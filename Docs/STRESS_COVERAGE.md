@@ -90,6 +90,7 @@ Key = first cell of the row up to its first ` (`.
 | Camera shake setting | none:default Stock installs nothing, and the plan has no check of the drawn view |
 | Master volume and mono audio | none:defaults 100 and 0 attach nothing, and the stress config sets neither |
 | Keep sun on object teardown | smoke:mission |
+| Turret remote aim | manual:Multiplayer |
 
 ## patches.json patches
 

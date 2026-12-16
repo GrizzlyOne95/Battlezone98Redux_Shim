@@ -400,6 +400,10 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # second in combat. No simulation or wire effect (#1391).
     "Fixes/KeepSunOnObjectTeardown",
 
+    # Multiplayer stock fix: a deployed turret's base is posed locally, and its
+    # pitch is shared only while every player runs the same build (#1524).
+    "Fixes/TurretRemoteAim",
+
     # DX11 shaderless-draw guard: no pixels change, it only converts
     # per-draw D3D11 exceptions into once-only [DX11COMPAT] diagnostics
     # plus counters. Ships ON so one bad mod material cannot spam
