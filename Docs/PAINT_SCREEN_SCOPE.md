@@ -20,11 +20,31 @@ First set: Stock, 8 solid colors, and one camo shape (the green digital camo fro
 Campaign Reimagined) in green, desert, arctic, urban and night colors. More shapes
 are then one texture and one table row each.
 
+## Covers everything the player can occupy
+
+User requirement, 2026-12-16: the finish applies to any craft the player can
+occupy, and to the player's pilot on foot. Checked against every stock ODF:
+
+| Group | Hull masks today | To do |
+|---|---|---|
+| Fighters, tanks, bombers, walkers, scavengers, tugs, APCs, minelayers, howitzers, turrets, constructors, factories, armories, recyclers | All four sides have one | Live check one of each class |
+| Cloaked, special and odd craft: `avsav`, `hvsav` (Furies), `hvsat`, `nvghst` | Missing | Make 4 masks; the ghost may be better left stock |
+| Pilots on foot: `aspilo`, `bspilo`, `cspilo`, `sspilo`, heavy `bsheav` | Missing | Make 5 masks by hand (suit only, not visor, skin or gear); the painter must also accept a person, and skinned meshes |
+| Pilot's first-person arms | Missing | Same suit paint, so the sleeves match. Check the meshes first |
+| Gun towers: `abtowe`, `abtowe02`, `abtowe03`, `abtowe2`, `bbtowe`, `cbtowe`, `sbtowe`, `cblasr` | Missing | Check in game whether the player can enter one; masks only if so |
+
+- The ship list in the screen gets a **Pilot** entry per side.
+- The finish follows the player: leaving a ship paints the pilot, boarding paints
+  the new craft, and the left craft returns to stock.
+- Mod craft have no mask. The mask script can make one from the mod's texture, but
+  OpenShim cannot ship those for mods; a mod can ship its own (folder support,
+  step 4).
+
 ## What already exists
 
 | Piece | State |
 |---|---|
-| Painting only the player's ship, undoing it on ship change or mission end | Works, live tested in three colors |
+| Painting only the player's ship, and undoing it on ship change or mission end | Works, live tested in three colors |
 | Hull masks (which texels are paint) | 70 stock hulls ship with OpenShim |
 | Spinning 3D preview | `vehicle_preview.cpp`, used by Database and Skirmish |
 | Full screen with tabs, list, paging | `database_screen.cpp` |
@@ -44,7 +64,7 @@ are then one texture and one table row each.
 
 - Shows only on DX11 Enhanced at high quality, as Paint does today. On other
   settings the screen says so and shows the stock model.
-- Only hulls with a mask. Mod units, walkers without one and buildings stay stock.
+- Only models with a mask. Mod units and buildings stay stock.
 - Campaign Reimagined's own ship materials use CR's shader wrappers. Solid colors
   work there now; patterns need a small matching CR change.
 - Online only you see your paint. Showing it to others needs network messages:
@@ -56,12 +76,12 @@ are then one texture and one table row each.
 - The preview renders with its own `-noshadow` scheme. The masks are in that pass,
   but nobody has painted a preview model yet. If it fails, the screen loses its point.
 - Pattern scale follows the hull's texture layout, so camo blobs may differ in size
-  between panels. Check on five hulls before drawing the screen.
+  between panels. Check on five hulls and one pilot before drawing the screen.
 
 ## Order of work
 
-1. Prototype: camo on the player's ship and on one preview model. Screenshots to
+1. Prototype: camo on the player's ship, on a pilot and on one preview model. Screenshots to
    the user. Stop here if either looks wrong.
-2. Screen, saving, per-ship choice.
+2. The missing masks above, then the screen, saving and per-ship choice.
 3. CR pattern support.
 4. Later, if wanted: patterns from a folder (community skins), paint seen by others.
