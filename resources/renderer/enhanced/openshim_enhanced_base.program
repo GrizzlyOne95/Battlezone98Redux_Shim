@@ -3457,7 +3457,7 @@ fragment_program OSE_BaseIBLHighNoShadow_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
-        param_named teamPal0 float4 0 0 0 1
+        param_named teamPal0 float4 0 0 0 0
         param_named teamPal1 float4 0 0 0 1
         param_named teamPal2 float4 0 0 0 0
         param_named teamPal3 float4 0 0 0 0
@@ -3501,7 +3501,7 @@ fragment_program OSE_BaseIBLHighShadow_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
-        param_named teamPal0 float4 0 0 0 1
+        param_named teamPal0 float4 0 0 0 0
         param_named teamPal1 float4 0 0 0 1
         param_named teamPal2 float4 0 0 0 0
         param_named teamPal3 float4 0 0 0 0
@@ -3545,7 +3545,7 @@ fragment_program OSE_BaseIBLHighPSSM_fragmentHLSL4 hlsl
         param_named_auto osMarkHeat1 custom 1409
         param_named_auto osMarkKey custom 1410
         param_named teamPaint float4 0 0 0 0
-        param_named teamPal0 float4 0 0 0 1
+        param_named teamPal0 float4 0 0 0 0
         param_named teamPal1 float4 0 0 0 1
         param_named teamPal2 float4 0 0 0 0
         param_named teamPal3 float4 0 0 0 0
