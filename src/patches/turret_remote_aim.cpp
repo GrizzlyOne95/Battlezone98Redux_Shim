@@ -59,6 +59,7 @@ namespace BZROpenShim
             constexpr size_t kObjDeployState = 0x228;
             constexpr size_t kObjControls = 0x230;
             constexpr size_t kObjTurretYaw = 0x30C;
+            constexpr int kDeploying = 1;
             constexpr int kDeployed = 2;
             // Controls.
             constexpr size_t kControlPitch = 0xC8;
@@ -95,6 +96,7 @@ namespace BZROpenShim
                 uint64_t seenMs = 0;
                 TA::Mat root = {};  // remote: the displayed root last frame
                 TN::SendState send; // owner: the last pitch sent
+                bool holding = false;       // remote: deployed, its base is being held
                 bool pitchWritten = false;  // remote: its controls hold a received pitch
                 uint64_t traceMs = 0;
             };
@@ -124,6 +126,7 @@ namespace BZROpenShim
 
             struct View
             {
+                bool deploying = false;
                 bool deployed = false;
                 bool remote = false;
                 uint32_t id = 0;
@@ -144,7 +147,9 @@ namespace BZROpenShim
                     {
                         return false;
                     }
-                    out.deployed = *reinterpret_cast<const int*>(self + kObjDeployState) == kDeployed;
+                    const int state = *reinterpret_cast<const int*>(self + kObjDeployState);
+                    out.deploying = state == kDeploying;
+                    out.deployed = state == kDeployed;
                     out.yawNode = *reinterpret_cast<uint8_t**>(self + kObjTurretYaw);
                     out.remote = g_IsRemote(self + kObjInterface) != 0;
                     out.id = g_GetLocalId(self + kObjInterface);
@@ -394,7 +399,13 @@ namespace BZROpenShim
                 View v;
                 if (net && ReadUnit(static_cast<uint8_t*>(thisPtr), v))
                 {
-                    if (!v.deployed)
+                    if (v.deploying && v.remote && g_Enabled)
+                    {
+                        // Keep the drawn root, so the first deployed frame's turn counts.
+                        bool fresh = false;
+                        HoldBase(v, true, FindUnit(thisPtr, v.id, GetTickCount64(), fresh).root);
+                    }
+                    else if (!v.deployed)
                     {
                         ForgetUnit(thisPtr);
                     }
@@ -409,9 +420,10 @@ namespace BZROpenShim
                         }
                         else if (v.remote)
                         {
-                            if (fresh && TakeLogLine())
+                            if (!unit.holding && TakeLogLine())
                                 LogShimA(LogLevel::Info, kComponent, "id=0x%08X deployed elsewhere: holding its base",
                                          v.id);
+                            unit.holding = true;
                             if (!HoldBase(v, fresh, unit.root) && TakeLogLine())
                                 LogShimA(LogLevel::Warn, kComponent, "id=0x%08X base update faulted", v.id);
                         }
@@ -493,9 +505,10 @@ namespace BZROpenShim
                                                  reinterpret_cast<void*>(&PostSimulateHook));
                 }
                 LogShimA(written ? LogLevel::Info : LogLevel::Warn, kComponent,
-                         written ? "installed: other players' deployed turret tanks and howitzers keep their base still "
-                                   "and show the owner's pitch"
-                                 : "partly installed: a vtable write failed");
+                         !written     ? "partly installed: a vtable write failed"
+                         : !g_Enabled ? "trace only: stock behaviour"
+                                      : "installed: other players' deployed turret tanks and howitzers keep their base "
+                                        "still and show the owner's pitch");
             }
         }
 

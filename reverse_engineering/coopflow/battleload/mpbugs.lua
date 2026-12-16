@@ -219,10 +219,27 @@ function BugAimState()
     return s
 end
 
+function BugToggleAimTurret()
+    Deploy(aimTurret)
+    return IsDeployed(aimTurret)
+end
+
+function BugStopAimTurret()
+    Stop(aimTurret)
+    return true
+end
+
 -- Puts this peer's player in front of (x, z), facing it, for the screenshots.
 function BugWatchPoint(x, z, distance)
-    local ground = GetTerrainHeightAndNormal(SetVector(x, 0, z - distance))
-    SetTransform(GetPlayerHandle(), BuildDirectionalMatrix(SetVector(x, ground + 3, z - distance), SetVector(0, 0, 1)))
+    local best, bestX, bestZ = nil, x, z - distance
+    for i = 0, 15 do
+        -- The highest ground round the turret, so its base is in view.
+        local px, pz = x + distance * math.cos(i * math.pi / 8), z + distance * math.sin(i * math.pi / 8)
+        local ground = GetTerrainHeightAndNormal(SetVector(px, 0, pz))
+        if not best or ground > best then best, bestX, bestZ = ground, px, pz end
+    end
+    SetTransform(GetPlayerHandle(), BuildDirectionalMatrix(SetVector(bestX, best + 3, bestZ),
+        Normalize(SetVector(x - bestX, 0, z - bestZ))))
     return true
 end
 

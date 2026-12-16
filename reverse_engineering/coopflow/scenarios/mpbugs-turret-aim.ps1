@@ -42,7 +42,9 @@ function Get-Spread($Values) {
     }
     [math]::Round($max, 1)
 }
-function Get-Mean($Values) { [math]::Round(($Values | Measure-Object -Average).Average, 3) }
+# The pitch furthest from level.
+function Get-Peak($Values) { [math]::Round(($Values | Sort-Object { [math]::Abs($_) } | Select-Object -Last 1), 3) }
+function Get-Angle([double]$A, [double]$B) { [math]::Round([math]::Abs((($A - $B) % 360 + 540) % 360 - 180), 1) }
 
 Invoke-CRFlowStep 'each peer deploys its turret' {
     foreach ($i in $C) { Invoke-CRFlow $i "return BugPlaceAimTurret($($site[$i].x), $($site[$i].z), '$Weapon')" | Out-Null }
@@ -59,7 +61,7 @@ Invoke-CRFlowStep 'each peer places the target for the other turret' {
     foreach ($i in $C) {
         $s = $site[(Get-Other $i)]
         Invoke-CRFlow $i "return BugPlaceAimTarget($($s.x), $($s.z), $Distance, $Height, $rateText)" | Out-Null
-        Invoke-CRFlow $i "return BugWatchPoint($($s.x), $($s.z), 22)" | Out-Null
+        Invoke-CRFlow $i "return BugWatchPoint($($s.x), $($s.z), 14)" | Out-Null
     }
     Start-Sleep -Seconds 4
     $aimed = @{}
@@ -93,7 +95,7 @@ foreach ($i in $C) {
         ownerTurretTurn = Get-Spread $mine.turret; ownerBaseTurn = Get-Spread $mine.base
         remoteTurretTurn = Get-Spread $seen.turret; remoteBaseTurn = Get-Spread $seen.base
         remoteRootTurn = Get-Spread $seen.root
-        ownerPitch = Get-Mean $mine.pitch; remotePitch = Get-Mean $seen.pitch
+        ownerPitch = Get-Peak $mine.pitch; remotePitch = Get-Peak $seen.pitch
         damageOnOtherPeer = $final["c$o"].target.damage; hits = $final["c$o"].target.hits
     }
     $summary["c$i"] = $row
@@ -107,5 +109,41 @@ foreach ($i in $C) {
         Add-CRFlowCheck "c$i turret: stock base spins on c$o" ($row.remoteBaseTurn -gt 60) $row
         Add-CRFlowCheck "c$i turret: stock pitch stays level on c$o" ([math]::Abs($row.remotePitch) -lt 0.01) $row
     }
+}
+
+# Pack up and deploy again: both peers must agree on the base's new heading.
+foreach ($i in $C) { $marks[$i] = (Get-Item -LiteralPath $logs[$i]).Length }
+Invoke-CRFlowStep 'the turrets pack up and deploy again' {
+    foreach ($i in $C) {
+        Invoke-CRFlow $i 'return BugMoveAimTarget(false)' | Out-Null
+        Invoke-CRFlow $i 'return BugStopAimTurret()' | Out-Null
+        Invoke-CRFlow $i 'return BugToggleAimTurret()' | Out-Null
+    }
+    foreach ($want in $false, $true) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Seconds 1
+            $n = @($C | Where-Object { [bool](Invoke-CRFlow $_ 'return BugAimState()').turret.deployed -eq $want }).Count
+        } while ($n -lt 2 -and $clock.Elapsed.TotalSeconds -lt 30)
+        if ($n -lt 2) { throw "only $n of 2 turrets reached deployed=$want" }
+        if (-not $want) {
+            Save-CRFlowShots 'packed' | Out-Null
+            foreach ($i in $C) {
+                $marks[$i] = (Get-Item -LiteralPath $logs[$i]).Length
+                Invoke-CRFlow $i 'return BugToggleAimTurret()' | Out-Null
+            }
+        }
+    }
+    Start-Sleep -Seconds 6
+    @{ redeployed = 2 }
+} | Out-Null
+foreach ($i in $C) {
+    $o = Get-Other $i
+    $mine = @(Get-Trace $i | Where-Object { -not $_.remote }) | Select-Object -Last 1
+    $seen = @(Get-Trace $o | Where-Object { $_.remote }) | Select-Object -Last 1
+    $again = if ($mine -and $seen) { [ordered]@{ ownerBase = $mine.base; remoteBase = $seen.base; apart = Get-Angle $mine.base $seen.base } } else { [ordered]@{ apart = 999 } }
+    if ($summary["c$i"]) { $summary["c$i"].redeploy = $again }
+    if ($Expect -eq 'Fixed') { Add-CRFlowCheck "c$i turret: base heading agrees on c$o after a redeploy" ($again.apart -lt 5) $again }
+    else { Add-CRFlowCheck "c$i turret: base heading agrees on c$o after a redeploy" ($again.apart -lt 5) $again -WarnOnly }
 }
 $summary | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:CRFlowRun.runDir 'turret-aim.json')
