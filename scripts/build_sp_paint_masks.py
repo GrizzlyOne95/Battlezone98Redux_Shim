@@ -39,10 +39,13 @@ PAYLOAD = REPO / "resources" / "renderer" / "enhanced"
 TABLE = REPO / "include" / "sp_player_paint_masks.inc"
 OFF_NAME = "openshim_team_off.dds"
 PREFIX = "openshim_paint_"
-# Hand-authored pilot suit masks (built by scripts/build_sp_paint_pilot_masks.py).
+# Masks this script does not build: the pilot suits (made by
+# scripts/build_sp_paint_pilot_masks.py) and the stock MRU, kept from before
+# Campaign Reimagined replaced that model and its mask.
 HAND_MASKS = [
     ("aspilo1", "openshim_paint_aspilo.dds"),
     ("bspilo1", "openshim_paint_bdspilo.dds"),
+    ("bvmru", "openshim_paint_bvmru.dds"),
     ("cspilo", "openshim_paint_cspilo.dds"),
     ("cspilo2", "openshim_paint_cspilo.dds"),
     ("sspilo", "openshim_paint_sspilo.dds"),
