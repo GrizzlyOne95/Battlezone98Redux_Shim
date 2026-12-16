@@ -34,6 +34,8 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 | Unit loadouts M1 | #919, `agent/unit-loadouts` | `Docs/UNIT_LOADOUTS.md` live checklist (12 items) | `UnitLoadouts=1` and `[ProducerBuildMenus] Enabled=1`, SP; Armory built; Recycler or Factory selected | Mostly done 2026-12-16 (GOG, DX11, 1600x900, background), `lcbench_loadouts`: checks 1-9 pass, also inside category pages; mission restart clears the loadouts. 10 passes in SP. Open: 10 in MP, 11 (credit for an unfitted weapon), 12 through the shell |
 | Lobby Briefing overlay | #921, `agent/lobby-briefing` | `Docs/LOBBY_BRIEFING.md` live checklist | MP lobby as host and as client; a mission with `.des` pages and one without | Not started. Open: button greyed with no `.des`, paging/Esc, lobby state untouched on close, "kick while open" (does a stock alert draw under the panel?) |
 | Subtitles for mission voice lines (`[Display] Subtitles`) | #1498 (merged) | `Docs/SUBTITLES.md` limits; PR #1498 checklist (16 steps) | `Subtitles = 1`, SP; a stock mission with voice lines; a Campaign Reimagined mission for step 11 | Partly done 2026-12-16 (GOG, background, `lcbench_subtitles`): steps 1, 3 and 13 pass, 7 passes for text without the panel; paging, an early stop, Large and the `durations.csv` stand-down work. Step 5 failed at first (#1550) and passes since the line is drawn after the stock HUD, at 1024x768, 1600x900 and 2560x1440; a line during a cutscene camera shows. Open: 2, 4 (by ear), 6 (other HUD text), 8-10, 11 (a real CR mission), 12, 14-16 |
+| Customize Ship screen and camo patterns | #1564 | `Docs/SP_PLAYER_PAINT.md` | SP, Enhanced High on D3D11 | Partly done 2026-12-16 (`lcbench_view`): Grizzly, all button paths, live changes, Reset to Stock, both material sets. Open: the other craft classes, pilot suits except `aspilo`, boarding a second craft, network games |
+| Co-op team skins on GPU-skinned craft (fix is in Campaign Reimagined) | Battlezone98Redux_CampaignReimagined#783 | host in camo, each guest in their own tint, both again after a respawn | two-player co-op session | Done 2026-12-16 on one tank with a stand-in co-op table |
 | Player Paint tint skins | #920, `agent/sp-paint` | `Docs/SP_PLAYER_PAINT.md` live checklist (8 points) | SP, Enhanced renderer on D3D11; Player Paint set to Red, Blue and Gold in turn; a walker and a ship change mid-mission | Partly done 2026-12-16 (`lcbench_view`): Red, Blue and Gold render, only on the player's ship. Open: walker GPU-skin path, ship change re-tints, Stock restores the stock look, teardown leaves no tint |
 | CR gun tower blue-white stabber | CR #565, `feat/nsdf-tower-stabber` | CR PR #565 body | CR mission with NSDF (`abtowe`) and Black Dog (`bbtowe`) gun towers firing at the player | Not started. Open: shot and flash read blue-white (not green), flash position on the Black Dog tower model (offset estimated), shared crordsps atlas tint on the shot, Black Dog tower shot now a projectile |
 | Hitmarker kill flash | #922, `agent/hitmarker-kill-flash` | `Docs/HUD_FEEDBACK.md` kill flash step | SP, `HitMarkers=1`, any HitMarkerColor other than the default | Done 2026-12-16 (`lcbench_view`), marker redrawn in #1563. Open: a hit right after a kill stays red, snipe and splash kills, multiplayer |
@@ -60,9 +62,7 @@ were not all searched for results; check the PR before writing a test.
 | Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
 | Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
 | AI credit total resync | `[Fixes] AiCreditResync` | Implemented, live test pending |
-| GiveWeapon nil clears the selected bit | `[Fixes] GiveWeaponNilClearsSelected` | Implemented, live test pending |
 | Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
-| Lua `ObjectiveObjects()` iterator | `[Fixes] ObjectiveObjectsIterator` | Implemented, live test pending |
 | Handle sequence check | `[Fixes] HandleSequenceCheck` | Implemented, live test pending |
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
@@ -70,11 +70,11 @@ were not all searched for results; check the PR before writing a test.
 | ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
-| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Implemented, runtime qualification pending |
-| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Implemented, runtime qualification pending |
+| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: a different ODF, mixed and excluded units, `1` then `Y`, save/load, multiplayer untouched |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: Alt page 2, a freed slot, Defense/Utility, save/load, co-op |
 | Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
 | Group member list | `[Gameplay] GroupMemberMenu` | Implemented, runtime qualification pending |
-| HUD group strip | `[Gameplay] GroupStrip` | Seen drawing beside the FPS line 2026-12-16 (#1555); assigning and picking groups not tested |
+| HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
 | Producer build badges | `[Gameplay] RtsProducerBadges` | Implemented, runtime qualification pending |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
 | Seismic walker launch scale | `[SeismicWaveClass] walkerVelocityScale` | Implemented, runtime qualification pending |

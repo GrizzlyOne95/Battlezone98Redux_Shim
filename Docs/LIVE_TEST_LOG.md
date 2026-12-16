@@ -16,7 +16,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
-| 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Open, fix belongs in Campaign Reimagined |
+| 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Fixed, Battlezone98Redux_CampaignReimagined#783 |
 | 2026-12-16 | Pattern paint took over the co-op host camo's alpha range, so the host hull turned black | Fixed before merge, #1564 |
 | 2026-12-16 | Any script or paint that swapped a material on a GPU-skinned craft mid-mission could shut GPU instancing off for the session: Ogre threw while drawing skinned passes on CPU-skinned vertices | Fixed, #1564 |
 | 2026-12-16 | Kill marker could not be noticed in play: only the normal ticks tinted red, for 120 ms, under the explosion (reported by the user) | Fixed, #1563 |
@@ -33,6 +33,10 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Auto-group new units | Pass: ten new tanks joined group F1, the 11th started F2 and two more joined it; F1 selects all ten; the group strip shows `F1 10xTank F2 3xTank` | A different ODF, a hand-made mixed group, excluded unit types, `1` then `Y`, save/load, setting off, multiplayer | #1565, `lcbench_groupcap` |
+| 2026-12-16 | Extended unit cap | Pass: the build gate opened at ten Offense units, 13 tanks were built and the menu shows `Offense 1/2` | Alt page 2, taking a freed slot, Defense and Utility, save/load, co-op | #1565, `lcbench_groupcap` |
+| 2026-12-16 | Lua `ObjectiveObjects()` iterator | Pass: three objectives gave three different objects; turning each off inside the loop left none | Stock not re-run for comparison; a full list, dead objectives | #1565, `lcbench_groupcap` |
+| 2026-12-16 | `GiveWeapon(h, nil, slot)` clears the selected bit | Pass: an AI bomber with the Hornet selected lost it, the log shows selected `0x3 -> 0x1`, no crash, still alive 2 s later | Stock crash not reproduced; slots outside 0-4 | #1565, `lcbench_groupcap` |
 | 2026-12-16 | Script swaps a material on a GPU-skinned craft four times a second for 8 s, GPU instancing on | Pass, 2 runs: 149 draws on CPU-skinned vertices skipped in each, no fault, instancing stays on; the old build faulted on the first swap | A part can be missing for up to three frames per swap; frame rate | #1564, `lcbench_view` plus `CRTeamSkins.lua` |
 | 2026-12-16 | Campaign Reimagined co-op host camo (rgb 0, alpha 2.65) with the pattern shader, `GpuSkinning = 0` | Pass after a fix: green camo shows; the first version of the shader drew the hull black | With GPU skinning on (the default) `CRTeamSkins.lua` never applies a skin, see bugs; a real co-op session; guest tints | #1564, `lcbench_view` plus `CRTeamSkins.lua` with a stand-in co-op table |
 | 2026-12-16 | Customize Ship after review fixes (DX11 `en-high`) | Pass: opened from the pause menu it shows no preview and the mission world survives; four paint changes in a row apply at once with no batching fault; "All Ships" drops a ship's own paint; Reset to Stock clears `PlayerPaint` and the overrides; patterns work with `GlobalCrAssets = 1` and the materials of Campaign Reimagined #782 | Other craft and pilots, boarding a second craft, DX9, network games, a walker, frame rate | #1564, `lcbench_view` |
