@@ -230,19 +230,49 @@ namespace BZROpenShim
             return v ? std::string(v->key) : std::string{};
         }
 
+        std::string ToLowerAsciiCopy(std::string_view text)
+        {
+            std::string out(text);
+            for (char& c : out)
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+            return out;
+        }
+
         std::unordered_map<std::string, std::string> ReadOverridesMap()
         {
             std::unordered_map<std::string, std::string> out;
+            // One read of the whole section: this runs at every scene rebuild,
+            // so a read per hull (70+) would cost too much.
+            std::unordered_map<std::string, std::string> entries;
+            const auto path = GetUserConfigPath();
+            std::vector<char> buf(32767);
+            if (path.empty() ||
+                !GetPrivateProfileSectionA(Policy::kOverridesIniSection, buf.data(),
+                                           static_cast<DWORD>(buf.size()), path.string().c_str()))
+                return out;
+            for (const char* line = buf.data(); *line; line += std::strlen(line) + 1)
+            {
+                const std::string_view text(line);
+                const size_t eq = text.find('=');
+                if (eq == std::string_view::npos)
+                    continue;
+                // First one wins, any case, as GetPrivateProfileString.
+                entries.emplace(ToLowerAsciiCopy(text.substr(0, text.find_last_not_of(" \t", eq - (eq ? 1 : 0)) + 1)),
+                                std::string(text.substr(eq + 1)));
+            }
+            if (entries.empty())
+                return out;
             std::unordered_set<std::string> seen;
             for (const Policy::MaskEntry& e : Policy::kMasks)
             {
                 const std::string hull(Policy::HullKeyFromMaskFile(e.mask));
                 if (hull.empty() || !seen.insert(hull).second)
                     continue;
-                std::string raw;
-                if (!TryGetUserConfigString(Policy::kOverridesIniSection, hull.c_str(), raw))
+                const auto entry = entries.find(ToLowerAsciiCopy(hull));
+                if (entry == entries.end())
                     continue;
-                std::string norm = NormalizeOverrideValue(raw);
+                std::string norm = NormalizeOverrideValue(entry->second);
                 if (!norm.empty())
                     out.emplace(hull, std::move(norm));
             }
@@ -677,6 +707,27 @@ namespace BZROpenShim
                     target = std::string(Policy::SourceKey(slot.original));
                     LookupMaterial(target, original);
                 }
+                if (StartsWith(current, kGpuSkinCloneRoot) && !StartsWith(target, kGpuSkinCloneRoot))
+                {
+                    // Painted before GPU skinning took the ship over. The plain
+                    // material would be drawn with skinned vertices for a frame:
+                    // Ogre throws and GPU instancing shuts off for the session.
+                    // Use GPU skinning's own unpainted clone, or this one with
+                    // the paint off.
+                    Held skinned;
+                    LookupMaterial(std::string(Policy::StripPaintSuffix(current)), skinned);
+                    const std::string key(Policy::SourceKey(current));
+                    const char* const mask = Policy::FindMask(key);
+                    const SharedPtr* const off = skinned.ptr.rep ? &skinned.ptr
+                        : mask ? EnsureClone(material->rep, current, key, mask, Policy::kPaintOff) : nullptr;
+                    if (off)
+                    {
+                        const std::string offName = NameOf(off->rep);
+                        g_ogre.setSubEntityMaterial(sub, *off);
+                        OpenShimAdoptSurfaceVariant(painted.entity, slot.index, current.c_str(), offName.c_str());
+                        continue;
+                    }
+                }
                 if (!original.ptr.rep)
                 {
                     LogShimA(LogLevel::Warn, kComponent, "[PAINT] restore: %s not found; %s stays",
@@ -1022,7 +1073,12 @@ namespace BZROpenShim
                     const SharedPtr* const clone =
                         EnsureCloneFor(g_externalClones, sourceMat, base, key, mask, *variant, false);
                     if (!clone)
+                    {
+                        // Show stock, not the paint picked before this one.
+                        if (baseMat.ptr.rep)
+                            g_ogre.setSubEntityMaterial(sub, baseMat.ptr);
                         continue;
+                    }
                     g_ogre.setSubEntityMaterial(sub, *clone);
                     LogShimA(LogLevel::Info, kComponent, "[PAINT] preview %s -> %s",
                              base.c_str(), Policy::CloneName(base, *variant).c_str());
@@ -1124,6 +1180,8 @@ namespace BZROpenShim
                 return;
             g_variant = next;
             g_overrides = std::move(nextOverrides);
+            // A material that refused the old paint (a pattern) may take the new one.
+            g_unpaintable.clear();
             if (g_active.load(std::memory_order_acquire))
             {
                 RunGuarded(RestorePainted, "setting-change restore");

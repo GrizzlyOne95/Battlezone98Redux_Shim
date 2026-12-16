@@ -776,12 +776,36 @@ namespace BZROpenShim
             }
         }
 
+        char g_faultDetail[256] = {};
+
+        int NoteFault(const EXCEPTION_POINTERS* info)
+        {
+            const EXCEPTION_RECORD& record = *info->ExceptionRecord;
+            HMODULE module = nullptr;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                static_cast<const char*>(record.ExceptionAddress), &module);
+            char path[MAX_PATH] = {};
+            if (module)
+                GetModuleFileNameA(module, path, MAX_PATH);
+            const char* const slash = std::strrchr(path, '\\');
+            std::snprintf(g_faultDetail, sizeof(g_faultDetail), "exception 0x%08lX at %s+0x%X, address 0x%08X",
+                record.ExceptionCode, slash ? slash + 1 : "?",
+                static_cast<unsigned>(static_cast<char*>(record.ExceptionAddress) - reinterpret_cast<char*>(module)),
+                static_cast<unsigned>(record.NumberParameters > 1 ? record.ExceptionInformation[1] : 0));
+            return EXCEPTION_EXECUTE_HANDLER;
+        }
+
         bool FlushCxx(Visitor* visitor)
         {
             try
             {
                 FlushCore(visitor);
                 return true;
+            }
+            catch (const std::exception& e)
+            {
+                std::snprintf(g_faultDetail, sizeof(g_faultDetail), "%s", e.what());
+                return false;
             }
             catch (...)
             {
@@ -819,7 +843,7 @@ namespace BZROpenShim
             {
                 ok = FlushCxx(visitor);
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (NoteFault(GetExceptionInformation()))
             {
                 ok = false;
             }
@@ -830,6 +854,7 @@ namespace BZROpenShim
                 *static_cast<void**>(g_draw.leader) = g_draw.leaderVptr;
                 g_draw.leader = nullptr;
             }
+            LogShimA(LogLevel::Error, kComponent, "[GPUINST] flush fault: %s", g_faultDetail);
             Disable("fault during instanced flush");
             RenderUndrawnGuarded(visitor);
         }

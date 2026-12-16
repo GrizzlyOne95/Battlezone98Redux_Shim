@@ -30,6 +30,9 @@ namespace BZROpenShim::SpPlayerPaint
         float pal[4][4];
     };
 
+    // A clone with the paint switched off (alpha 0: the shader skips it).
+    inline constexpr Variant kPaintOff{ "off", "", nullptr, { 0.0f, 0.0f, 0.0f, 0.0f }, {} };
+
     inline constexpr const char* kCamoPatternTex = "openshim_pattern_camo.dds";
     inline constexpr const char* kWoodlandPatternTex = "openshim_pattern_woodland.dds";
     inline constexpr const char* kSplinterPatternTex = "openshim_pattern_splinter.dds";

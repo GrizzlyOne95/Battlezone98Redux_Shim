@@ -4099,6 +4099,18 @@ namespace BZROpenShim
                 if (std::find(groups.begin(), groups.end(), setting->applyGroup) == groups.end())
                     groups.push_back(setting->applyGroup);
             }
+            // Per-ship paint goes too, or those ships would stay painted.
+            bool inPaintOverrides = false;
+            std::erase_if(document.lines, [&](const std::string& line) {
+                const std::string text = TrimAsciiCopy(line);
+                if (!text.empty() && text.front() == '[')
+                {
+                    inPaintOverrides = _stricmp(text.c_str(),
+                        (std::string("[") + SpPlayerPaint::kOverridesIniSection + "]").c_str()) == 0;
+                    return false;
+                }
+                return inPaintOverrides && !text.empty() && text.front() != ';';
+            });
             // The inverted legacy spelling wins over SunFlashbang when present.
             std::string legacySunFlash;
             if (TryGetUserConfigString("Display", "DisableSunFlashbang", legacySunFlash))

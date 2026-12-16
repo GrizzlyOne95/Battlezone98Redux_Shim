@@ -360,8 +360,6 @@ namespace BZROpenShim
                 else
                 {
                     ok = Paint::SaveGlobalVariantKey(key);
-                    if (ok && ship && !Paint::ReadOverrideVariantKey(ship->hullKey).empty())
-                        Paint::SaveOverrideVariantKey(ship->hullKey, "");
                     s.statusText = ok
                         ? (std::string("Saved: ") + label + " (all ships)")
                         : "Save failed (check openshim.ini permissions).";
@@ -435,8 +433,14 @@ namespace BZROpenShim
 
             void __cdecl OnApplyAllClicked()
             {
-                g_State.perShipScope = false;
-                CommitSelection();
+                // Drops this ship's own paint and shows the shared one. The
+                // shared paint changes only when a finish or colour is picked.
+                const Paint::ShipEntry* const ship = CurrentShip();
+                if (!ship || !g_State.perShipScope)
+                    return;
+                if (!Paint::ReadOverrideVariantKey(ship->hullKey).empty())
+                    Paint::SaveOverrideVariantKey(ship->hullKey, "");
+                LoadShipSelection(g_State.selectedInSide);
             }
 
             void __cdecl OnApplyOneClicked()
@@ -540,7 +544,21 @@ namespace BZROpenShim
 
                 s.ui.detailTitle = Shell::AddLabel(panel, panel, "OpenShimCustomize_DetailTitle",
                                                    kDetailTitleRect, "");
-                Preview::Open(panel, kPreviewRect, "OpenShimCustomizeShip_Preview");
+                // The preview resets the game's one SceneManager, so never open it
+                // over a running mission (Options from the pause menu). Every
+                // other preview call does nothing while it is closed.
+                if (!IsMissionSimulationActiveFromBridge())
+                    Preview::Open(panel, kPreviewRect, "OpenShimCustomizeShip_Preview");
+                else
+                {
+                    // Labels do not wrap.
+                    Shell::Rect line = kPreviewRect;
+                    line.y += kPreviewRect.h * 0.4f;
+                    line.h = 34.0f;
+                    Shell::AddLabel(panel, panel, "OpenShimCustomize_NoPreview1", line, "No preview in a mission.");
+                    line.y += 34.0f;
+                    Shell::AddLabel(panel, panel, "OpenShimCustomize_NoPreview2", line, "Your ship changes at once.");
+                }
 
                 Shell::AddLabel(panel, panel, "OpenShimCustomize_FinishHdr", kFinishHeadingRect, "FINISH");
                 BuildFinishes(panel, btnSkin, std::make_index_sequence<kFinishCount>{});
