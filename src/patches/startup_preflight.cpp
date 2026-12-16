@@ -193,6 +193,31 @@ namespace BZROpenShim
             }
         }
 
+        // Copies Ogre.cfg to Ogre.cfg.bak, then replaces it through a temp file
+        // and one MoveFileEx, so a failure or crash leaves the player's file
+        // whole. Nothing is written when the backup fails.
+        bool BackupAndReplaceOgreCfg(const std::filesystem::path& cfgPath, const std::string& image)
+        {
+            std::filesystem::path bakPath = cfgPath;
+            bakPath += L".bak";
+            if (!CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE))
+                return false;
+
+            std::filesystem::path tmpPath = cfgPath;
+            tmpPath += L".preflight." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            bool written = false;
+            {
+                std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+                out.write(image.data(), static_cast<std::streamsize>(image.size()));
+                out.flush();
+                written = out.good();
+            }
+            if (written && MoveFileExW(tmpPath.c_str(), cfgPath.c_str(), MOVEFILE_REPLACE_EXISTING))
+                return true;
+            DeleteFileW(tmpPath.c_str());
+            return false;
+        }
+
         void CheckOgreDependenciesAndConfig()
         {
             const auto gameDir = GetGameDirectory();
@@ -248,8 +273,16 @@ namespace BZROpenShim
                     const auto supportedModes = EnumerateAttachedDisplayModes();
                     if (!StartupPreflight::IsDisplayModeSupported(supportedModes, check.width, check.height))
                     {
-                        const auto bakPath = gameDir / L"Ogre.cfg.bak";
-                        CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE);
+                        // A remote session reports its own modes; rewriting there
+                        // would lose the fullscreen setting used at the desk.
+                        if (GetSystemMetrics(SM_REMOTESESSION) != 0)
+                        {
+                            LogShimA(LogLevel::Warn, kComponent,
+                                     "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which this "
+                                     "remote session does not offer; Ogre.cfg left unchanged.",
+                                     check.width, check.height, check.renderSystem.c_str());
+                            return;
+                        }
 
                         uint32_t w = 1280u;
                         uint32_t h = 720u;
@@ -257,11 +290,8 @@ namespace BZROpenShim
                         const std::string patched = StartupPreflight::RewriteActiveSectionToWindowed(
                             content, check.renderSystem, w, h);
 
-                        std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-                        if (out)
+                        if (BackupAndReplaceOgreCfg(cfgPath, patched))
                         {
-                            out.write(patched.data(), static_cast<std::streamsize>(patched.size()));
-                            out.flush();
                             LogShimA(LogLevel::Warn, kComponent,
                                      "[Preflight] Ogre.cfg requests Full Screen=Yes at %ux%u (%s), which is "
                                      "not offered by any attached display; backed up to Ogre.cfg.bak and "
@@ -282,9 +312,6 @@ namespace BZROpenShim
 
             // Ogre.cfg exists and is provably malformed/corrupt: back it up and
             // write a clean windowed baseline so Ogre does not abort silently.
-            const auto bakPath = gameDir / L"Ogre.cfg.bak";
-            CopyFileW(cfgPath.c_str(), bakPath.c_str(), FALSE);
-
             uint32_t w = 1280u;
             uint32_t h = 720u;
             QueryDesktopFallbackSize(w, h);
@@ -292,11 +319,8 @@ namespace BZROpenShim
             const char* fallbackSystem = PickAvailableRenderSystem(gameDir);
             const std::string baseline = StartupPreflight::BuildSafeBaselineOgreCfg(fallbackSystem, w, h);
 
-            std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-            if (out)
+            if (BackupAndReplaceOgreCfg(cfgPath, baseline))
             {
-                out.write(baseline.data(), static_cast<std::streamsize>(baseline.size()));
-                out.flush();
                 LogShimA(LogLevel::Warn, kComponent,
                          "[Preflight] Ogre.cfg was malformed (%s); backed up to Ogre.cfg.bak and wrote "
                          "windowed baseline (%s, %ux%u).",
