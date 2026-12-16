@@ -112,7 +112,8 @@ Nothing is inferred.
 - Caption: `<model> - <role>` from `<odf>.inf` line 1 (`MODEL - ROLE:`), or
   the ODF's `[GameObjectClass] unitName` when there is no `.inf`, else the
   ODF name.
-- Detail: role, model, every cited model number with its citation, then live
+- Detail: role, model, every cited model number with its source (the page, line
+  and file references in `oshdb.cfg` are not shown), then live
   ODF stats from `<odf>.odf`: scrap cost (`scrapCost`), armor
   (`maxHealth`), ammo (`maxAmmo`), speed (`velocForward`), and weapons by
   slot (`weaponName1..8`, each named from its weapon ODF's `[WeaponClass]

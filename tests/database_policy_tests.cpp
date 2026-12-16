@@ -65,6 +65,12 @@ namespace
         Check(a.text == "M173 Badger" && a.citation == "tran02.des:1", "text and citation");
         const Designation b = ParseDesignation("T7 Badger");
         Check(b.text == "T7 Badger" && b.citation.empty(), "no citation");
+        Check(DisplayCitation("BZ98 Redux manual p11 [18-19]; Brady guide L2251-2253") == "BZ98 Redux manual, Brady guide",
+              "shown citation names the sources only");
+        Check(DisplayCitation("Brady guide L3571-3572, L4003-4010") == "Brady guide", "several line references");
+        Check(DisplayCitation("campaigns.csv:64, tran0201.wav, Lieutenant Corbett") == "mission voiceover", "voiceover");
+        Check(DisplayCitation("tran02.des:1; misn03.des:7") == "mission briefing", "briefing");
+        Check(DisplayCitation("").empty(), "no citation shown");
     }
 
     void TestMerge()
@@ -146,13 +152,14 @@ namespace
         unit.odf = "avtank";
         unit.role = "MEDIUM TANK";
         unit.model = "GRIZZLY";
-        unit.designations = { { "M60A7 Grizzly", "BZ98 Redux manual p10" }, { "", "skipped" } };
+        unit.designations = { { "M60A7 Grizzly", "BZ98 Redux manual p10" }, { "M60A7 Grizzly", "BZ98 Redux manual p12" }, { "", "skipped" } };
         unit.odfFound = true;
         unit.stats = stats;
         const std::string text = FormatUnitDetail(unit, Labels());
         Check(text.find("Role: MEDIUM TANK\n") != std::string::npos, "role line");
         Check(text.find("Model: GRIZZLY\n") != std::string::npos, "model line");
-        Check(text.find("  M60A7 Grizzly  (BZ98 Redux manual p10)\n") != std::string::npos, "designation with citation");
+        Check(text.find("  M60A7 Grizzly  (BZ98 Redux manual)\n") != std::string::npos, "designation with citation");
+        Check(text.find("M60A7 Grizzly  (") == text.rfind("M60A7 Grizzly  ("), "the same number and source shows once");
         Check(text.find("skipped") == std::string::npos, "empty designation not shown");
         Check(text.find("Scrap cost: 8\n") != std::string::npos, "scrap");
         Check(text.find("Armor: 3000\n") != std::string::npos, "armor");

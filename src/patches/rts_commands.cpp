@@ -52,9 +52,9 @@
 //     * In the satellite view, Shift+C (RtsFollowCameraKey) keeps the view
 //       centred on the first selected own unit (else the player's vehicle);
 //       Shift+C again stops. Leaving the satellite view or the unit dying
-//       stops it too. Each frame calls the stock OverView::SetObject
-//       (0x00588970) on the overview, the call the satellite setter makes
-//       once on entry. Local camera only; works in multiplayer.
+//       stops it too. Calls the stock OverView::SetObject
+//       (0x00588970) on the overview once, as the satellite setter does on
+//       entry; the stock view then tracks the unit. Local camera only; works in multiplayer.
 // Rules: include/rts_commands_policy.h. Evidence and limits:
 // Docs/RTS_COMMANDS.md. Every address is a scripts/patches.json row; each
 // part binds its own rows and stays stock (option marked unavailable) when
@@ -124,6 +124,8 @@ namespace BZROpenShim::Hooks
         // position into the view centre (+0x44) the satellite camera matrix
         // reads (FUN_00588a40). No null check: callers pass a live object.
         using FnOverViewSetObject = void(__thiscall*)(void* overview, void* obj);
+        // The GameObject* the stock camera step tracks each frame (null: none).
+        constexpr uint32_t kOverViewObjectOffset = 0x3C;
         using FnSetCommandWhere = void(__thiscall*)(void* obj, int what, const float* where, uint32_t paramLow,
                                                     uint32_t paramHigh);
         // Person orders: the object-aim GetCommand (0x0045BBE0, thiscall ret
@@ -2146,6 +2148,30 @@ namespace BZROpenShim::Hooks
             g_FollowHandle = 0;
         }
 
+        // SetObject leaves the unit stored in the view, and the stock camera
+        // step keeps tracking it. Stock mouse panning clears the same field
+        // to let go; the view stays where it is.
+        bool SafeOverViewReleaseObject()
+        {
+            if (!g_OverViewAddr)
+                return false;
+            __try
+            {
+                *reinterpret_cast<void**>(static_cast<uintptr_t>(g_OverViewAddr) + kOverViewObjectOffset) = nullptr;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void* OverViewObject()
+        {
+            return ReadPtr(static_cast<uintptr_t>(g_OverViewAddr) + kOverViewObjectOffset);
+        }
+        void* g_FollowViewObject = nullptr; // what the view tracked when the follow began
+
         // The key (gate: the option is on and the satellite view is up).
         void DoFollowKey()
         {
@@ -2164,6 +2190,8 @@ namespace BZROpenShim::Hooks
             if (next == 0)
             {
                 StopFollow("key");
+                if (!SafeOverViewReleaseObject())
+                    LogBudgeted(L"[RTS] follow camera: could not release the view\n");
                 return;
             }
             void* const obj = SafeGetObj(next);
@@ -2173,12 +2201,13 @@ namespace BZROpenShim::Hooks
                 return;
             }
             g_FollowHandle = next;
+            g_FollowViewObject = OverViewObject();
             LogBudgeted(L"[RTS] follow camera on 0x%08X (%hs)\n", next, next == userHandle ? "player" : "selected unit");
         }
 
-        // Every frame while following (frameStarted drain): re-centre the
-        // overview on the unit. Whether this lands before or after the stock
-        // pan step is UNVERIFIED live (Docs/RTS_COMMANDS.md).
+        // Every frame while following (frameStarted drain). The stock camera
+        // step does the tracking; this only notices when the follow is over,
+        // including when the player pans or centres the view elsewhere.
         void TickFollowCamera()
         {
             if (g_FollowHandle == 0)
@@ -2194,8 +2223,8 @@ namespace BZROpenShim::Hooks
                 StopFollow(Policy::FollowTickName(tick));
                 return;
             }
-            if (!SafeOverViewSetObject(obj))
-                StopFollow("SetObject faulted");
+            if (OverViewObject() != g_FollowViewObject)
+                StopFollow("view moved");
         }
 
         void DoBuildingCycle()

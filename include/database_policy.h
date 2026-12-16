@@ -37,6 +37,7 @@
 // per (kind, id): each key it names replaces every value of that key in the
 // stock section (a repeated key is replaced as a whole list), `remove = 1`
 // drops the section, and a section the stock file lacks is appended.
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -339,6 +340,36 @@ namespace BZROpenShim::DatabasePolicy
         return { Trim(value.substr(0, bar)), Trim(value.substr(bar + 1)) };
     }
 
+    // The citation as players see it: the source, without the page, line and
+    // file references oshdb.cfg keeps for maintainers.
+    inline std::string DisplayCitation(const std::string& citation)
+    {
+        if (citation.find(".csv:") != std::string::npos)
+            return "mission voiceover";
+        if (citation.find(".des:") != std::string::npos)
+            return "mission briefing";
+        std::string out;
+        size_t start = 0;
+        while (start <= citation.size())
+        {
+            const size_t end = (std::min)(citation.find(';', start), citation.size());
+            const std::string part = citation.substr(start, end - start);
+            size_t cut = part.size();
+            for (size_t i = 0; i + 2 < part.size(); ++i)
+                if (part[i] == ' ' && (part[i + 1] == 'p' || part[i + 1] == 'L') &&
+                    std::isdigit(static_cast<unsigned char>(part[i + 2])))
+                {
+                    cut = i;
+                    break;
+                }
+            const std::string source = Trim(part.substr(0, cut));
+            if (!source.empty())
+                out += (out.empty() ? "" : ", ") + source;
+            start = end + 1;
+        }
+        return out;
+    }
+
     // "misn01 misn02, misn03" -> each mission stem, lower case.
     inline std::vector<std::string> SplitList(const std::string& value)
     {
@@ -590,7 +621,13 @@ namespace BZROpenShim::DatabasePolicy
         {
             out += labels.designations + ":\n";
             for (const Designation& d : shown)
-                out += "  " + d.text + (d.citation.empty() ? std::string() : "  (" + d.citation + ")") + "\n";
+            {
+                const std::string source = DisplayCitation(d.citation);
+                const std::string row =
+                    "  " + d.text + (source.empty() ? std::string() : "  (" + source + ")") + "\n";
+                if (out.find("\n" + row) == std::string::npos)
+                    out += row;
+            }
         }
         out += "\n";
         if (!unit.odfFound)

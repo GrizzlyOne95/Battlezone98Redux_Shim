@@ -116,8 +116,8 @@ No hook, address or engine patch is involved; this is options-screen code and
 
 ## Live checklist
 
-Run 2026-12-16 (GOG, DX11, 1600x900, background): steps 1, 3-7, 9-11 and 13 pass.
-Open: 2, 8, 12, 14, 15 and Direct3D9.
+Run 2026-12-16 (GOG, DX11, 1600x900, background): steps 1, 3-7, 9-11 and 13-15 pass (14 on DX9).
+Open: 2, 8, 12.
 
 Back up `openshim.ini` first. Run on DX11 with the Enhanced profile unless a
 step says otherwise.
