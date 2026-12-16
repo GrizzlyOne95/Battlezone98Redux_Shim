@@ -6,8 +6,35 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace BZROpenShim
 {
+    // Snapshot of the 32-bit process virtual address space and commit counters.
+    // Populated by QueryVaSpaceSummary using stack storage and Win32 syscalls
+    // only (zero heap allocation), so it is safe to call from an allocation
+    // failure handler (#1525).
+    struct VaSpaceSummary
+    {
+        uint64_t userSpaceBytes = 0;
+        uint64_t freeBytes = 0;
+        uint64_t largestFreeBytes = 0;
+        uint64_t reservedBytes = 0;
+        uint64_t committedBytes = 0;
+        uint64_t imageBytes = 0;
+        uint64_t mappedBytes = 0;
+        uint64_t privateBytes = 0;
+        uint64_t privateUsageBytes = 0;
+        uint64_t workingSetBytes = 0;
+        uint32_t regions = 0;
+        uint32_t freeRegions = 0;
+        uint32_t free1MiB = 0;
+        uint32_t free16MiB = 0;
+        uint32_t free64MiB = 0;
+    };
+
+    void QueryVaSpaceSummary(VaSpaceSummary& out);
+
     // True when recording is asked for: OPENSHIM_PERF_TELEMETRY (which wins
     // when set, either way), else [Diagnostics] PerfTelemetry = 1, else the
     // native CPU sampler being on (a sampled capture is only attributable to

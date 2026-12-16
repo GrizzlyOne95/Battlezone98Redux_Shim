@@ -31,8 +31,10 @@
 
 #include "crash_logger.h"
 #include "crash_av_classify.h"
+#include "crash_cxx_exception.h"
 #include "crash_dump_retention.h"
 #include "memory_access.h"
+#include "perf_telemetry.h"
 #include "shared_ucrt.h"
 #include "shim_log.h"
 #include "shim_log_sink.h"
@@ -45,7 +47,9 @@
 #include <algorithm>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <intrin.h>
 #include <string>
@@ -101,6 +105,16 @@ namespace BZROpenShim
         HANDLE g_LogRequest = nullptr;
         HANDLE g_LogDone = nullptr;
         char g_LogLine[MAX_PATH + 192] = {};
+
+        // Game CRT (_set_new_handler in msvcr120.dll) allocation-failure
+        // diagnostic state (#1525). Zero heap allocation on the handler path.
+        using FnNewHandler = int(__cdecl*)(size_t);
+        using FnSetNewHandler = FnNewHandler(__cdecl*)(FnNewHandler);
+        FnNewHandler g_PreviousGameNewHandler = nullptr;
+        volatile LONG g_InNewHandler = 0;
+        volatile LONG g_NewHandlerLogBudget = 8;
+        volatile uint32_t g_LastAllocFailSize = 0;
+        volatile DWORD g_LastAllocFailThreadId = 0;
 
         constexpr DWORD kCodeCrtAbort = 0x40000015;            // STATUS_FATAL_APP_EXIT
         constexpr DWORD kCodeCrtInvalidParameter = 0xC0000417; // STATUS_INVALID_CRUNTIME_PARAMETER
@@ -209,6 +223,69 @@ namespace BZROpenShim
             }
         }
 
+        // Reads the most-derived MSVC RTTI type name from a 32-bit 0xE06D7363
+        // C++ exception record into `out`, guarding every pointer read with
+        // MemoryAccess::IsReadable so a corrupted throw record never faults
+        // inside the crash handler (#1525).
+        bool TryReadMsvcCxxExceptionType(const EXCEPTION_RECORD* record, char* out, size_t capacity)
+        {
+#if defined(_M_IX86)
+            if (!record || record->ExceptionCode != CrashCxxException::kMsvcCxxExceptionCode ||
+                record->NumberParameters < 3 ||
+                record->ExceptionInformation[0] != CrashCxxException::kMsvcEhMagic)
+                return false;
+
+            const uintptr_t throwInfoAddr = record->ExceptionInformation[2];
+            if (!throwInfoAddr || !MemoryAccess::IsReadable(reinterpret_cast<const void*>(throwInfoAddr), 16))
+                return false;
+
+            const uint32_t catchableArrayAddr =
+                *reinterpret_cast<const uint32_t*>(throwInfoAddr + 0x0C);
+            if (!catchableArrayAddr ||
+                !MemoryAccess::IsReadable(reinterpret_cast<const void*>(catchableArrayAddr), 8))
+                return false;
+
+            const int32_t count = *reinterpret_cast<const int32_t*>(catchableArrayAddr);
+            if (count <= 0)
+                return false;
+
+            const uint32_t firstCatchableAddr =
+                *reinterpret_cast<const uint32_t*>(catchableArrayAddr + 0x04);
+            if (!firstCatchableAddr ||
+                !MemoryAccess::IsReadable(reinterpret_cast<const void*>(firstCatchableAddr), 8))
+                return false;
+
+            const uint32_t typeDescAddr =
+                *reinterpret_cast<const uint32_t*>(firstCatchableAddr + 0x04);
+            if (!typeDescAddr ||
+                !MemoryAccess::IsReadable(reinterpret_cast<const void*>(typeDescAddr), 16))
+                return false;
+
+            const char* namePtr = reinterpret_cast<const char*>(typeDescAddr + 0x08);
+            char rawName[128] = {};
+            size_t len = 0;
+            while (len + 1 < sizeof(rawName))
+            {
+                if (!MemoryAccess::IsReadable(namePtr + len, 1))
+                    break;
+                const char c = namePtr[len];
+                if (c == '\0')
+                    break;
+                if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7E)
+                    return false;
+                rawName[len++] = c;
+            }
+            rawName[len] = '\0';
+            if (len == 0)
+                return false;
+
+            return CrashCxxException::FormatMsvcTypeName(std::string_view(rawName, len), out, capacity);
+#else
+            (void)record; (void)out; (void)capacity;
+            return false;
+#endif
+        }
+
         void AppendExceptionHeader(char* buffer, size_t capacity, size_t& offset,
                                    const EXCEPTION_RECORD* record, const char* kind)
         {
@@ -223,6 +300,19 @@ namespace BZROpenShim
             AppendString(buffer, capacity, offset, kind);
             AppendString(buffer, capacity, offset, " code=0x");
             AppendHex(buffer, capacity, offset, record->ExceptionCode);
+            const DWORD reportTid = g_ReportThreadId ? g_ReportThreadId : GetCurrentThreadId();
+            char cxxType[96] = {};
+            if (TryReadMsvcCxxExceptionType(record, cxxType, sizeof(cxxType)))
+            {
+                AppendString(buffer, capacity, offset, " type=");
+                AppendString(buffer, capacity, offset, cxxType);
+                if (std::strcmp(cxxType, "bad_alloc") == 0 &&
+                    g_LastAllocFailThreadId == reportTid && g_LastAllocFailSize != 0)
+                {
+                    AppendString(buffer, capacity, offset, " requested=");
+                    AppendDecimal(buffer, capacity, offset, g_LastAllocFailSize);
+                }
+            }
             AppendString(buffer, capacity, offset, " eip=0x");
             AppendHex(buffer, capacity, offset, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(record->ExceptionAddress)));
             AppendString(buffer, capacity, offset, " (");
@@ -237,7 +327,7 @@ namespace BZROpenShim
                 AppendHex(buffer, capacity, offset, static_cast<uint32_t>(record->ExceptionInformation[1]));
             }
             AppendString(buffer, capacity, offset, " tid=");
-            AppendDecimal(buffer, capacity, offset, g_ReportThreadId ? g_ReportThreadId : GetCurrentThreadId());
+            AppendDecimal(buffer, capacity, offset, reportTid);
             AppendString(buffer, capacity, offset, "\r\n");
         }
 
@@ -729,6 +819,60 @@ namespace BZROpenShim
         void __cdecl GameTerminate() { OnTerminate(g_GameCrt, _ReturnAddress()); }
         void __cdecl GameAbortSignal(int signalNumber) { OnAbortSignal(g_GameCrt, signalNumber, _ReturnAddress()); }
 
+        // Installed in the game's msvcr120.dll via ?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z
+        // (#1525). Logs requested size + VA/commit state with zero heap allocation,
+        // chains any previous handler, else returns 0 so stock std::bad_alloc throws.
+        int __cdecl GameNewHandler(size_t requestedBytes)
+        {
+            g_LastAllocFailSize = static_cast<uint32_t>(requestedBytes);
+            g_LastAllocFailThreadId = GetCurrentThreadId();
+
+            if (InterlockedCompareExchange(&g_InNewHandler, 1, 0) == 0)
+            {
+                if (InterlockedDecrement(&g_NewHandlerLogBudget) >= 0)
+                {
+                    VaSpaceSummary va{};
+                    QueryVaSpaceSummary(va);
+                    constexpr double kMiB = 1024.0 * 1024.0;
+                    char line[512] = {};
+                    std::snprintf(
+                        line, sizeof(line),
+                        "[ALLOC] operator new failed: requested=%u bytes (%.2f MiB) "
+                        "largestFree=%.1f MiB free=%.1f MiB committed=%.1f MiB "
+                        "privateUsage=%.1f MiB workingSet=%.1f MiB tid=%lu",
+                        static_cast<unsigned>(requestedBytes),
+                        static_cast<double>(requestedBytes) / kMiB,
+                        static_cast<double>(va.largestFreeBytes) / kMiB,
+                        static_cast<double>(va.freeBytes) / kMiB,
+                        static_cast<double>(va.committedBytes) / kMiB,
+                        static_cast<double>(va.privateUsageBytes) / kMiB,
+                        static_cast<double>(va.workingSetBytes) / kMiB,
+                        static_cast<unsigned long>(GetCurrentThreadId()));
+                    if (const ShimLogSinkFn sink = GetShimLogSink())
+                        sink(static_cast<uint32_t>(LogLevel::Error), "alloc", line);
+                }
+                InterlockedExchange(&g_InNewHandler, 0);
+            }
+
+            if (g_PreviousGameNewHandler)
+                return g_PreviousGameNewHandler(requestedBytes);
+            return 0;
+        }
+
+        bool InstallGameNewHandler(HMODULE gameCrt)
+        {
+            if (!gameCrt)
+                return false;
+            // Win32 msvcr120.dll exports _set_new_handler(int (__cdecl*)(size_t))
+            // under its C++ mangled name. Fail closed if unavailable.
+            const auto setNewHandler = reinterpret_cast<FnSetNewHandler>(
+                GetProcAddress(gameCrt, "?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z"));
+            if (!setNewHandler)
+                return false;
+            g_PreviousGameNewHandler = setNewHandler(&GameNewHandler);
+            return true;
+        }
+
         void __cdecl ShimPurecall() { OnPurecall(g_ShimCrt, _ReturnAddress()); }
         void __cdecl ShimInvalidParameter(const wchar_t* e, const wchar_t* f, const wchar_t* file, unsigned line, uintptr_t r)
         {
@@ -1044,23 +1188,27 @@ namespace BZROpenShim
 
         char gameCrt[96] = "off";
         char sharedCrt[96] = "off";
+        bool gameNewHandlerInstalled = false;
         const bool crtHandlers = !EnvDisabled("OPENSHIM_DISABLE_CRASH_CRT_HANDLERS");
         if (crtHandlers)
         {
-            InstallCrtDllHandlers(GetModuleHandleA("msvcr120.dll"), kGameHooks, g_GameCrt, gameCrt, sizeof(gameCrt));
+            HMODULE gameCrtMod = GetModuleHandleA("msvcr120.dll");
+            InstallCrtDllHandlers(gameCrtMod, kGameHooks, g_GameCrt, gameCrt, sizeof(gameCrt));
+            gameNewHandlerInstalled = InstallGameNewHandler(gameCrtMod);
             InstallCrtDllHandlers(AcquireSharedUcrt(), kSharedHooks, g_SharedCrt, sharedCrt, sizeof(sharedCrt));
             InstallShimCrtHandlers();
         }
 
         LogShimA(LogLevel::Info, "crash",
                  "Crash logger installed log=%s dump=%s minidumps=%s veh=%s stack-overflow=%s "
-                 "crt(game)=%s crt(shared)=%s crt(shim)=%s previousFilter=0x%p",
+                 "crt(game)=%s new-handler(game)=%s crt(shared)=%s crt(shim)=%s previousFilter=0x%p",
                  g_CrashLogPath,
                  g_MiniDumpWriteDump ? "available" : "unavailable",
                  g_CrashDumpDisabled ? "off" : "on (normal+threads, keep 3)",
                  g_VectoredHandle ? "on" : "off",
                  overflowHandle ? "on" : "off",
                  gameCrt,
+                 gameNewHandlerInstalled ? "on" : (crtHandlers ? "unavailable" : "off"),
                  sharedCrt,
                  crtHandlers ? "on" : "off",
                  reinterpret_cast<void*>(g_PreviousFilter));
