@@ -9,4 +9,10 @@ namespace BZROpenShim::OdfUnusedLabels
     // when [ODF] LogUnusedOdfLabels = 1 or OPENSHIM_LOG_UNUSED_ODF_LABELS=1.
     // Safe to call repeatedly; fails closed if any site guard fails.
     void InstallOdfUnusedLabelDiag();
+
+    // Evaluates accumulated ODF lookup records and logs unused labels. Called
+    // when SimSessionEnded is delivered (as the next world starts), on the game's
+    // exit() and on plugin shutdown.
+    // No-op when the diagnostic is disabled or no unreported ODFs exist.
+    void FlushOdfUnusedLabelDiag(const char* reason);
 } // namespace BZROpenShim::OdfUnusedLabels

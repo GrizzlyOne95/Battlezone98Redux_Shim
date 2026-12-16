@@ -252,10 +252,23 @@ namespace BZROpenShim::OdfUnusedLabels
         const std::unordered_map<uint32_t, std::vector<uint32_t>>& requestedSectionsByKeyHash,
         const std::unordered_map<uint32_t, std::string>& sectionNamesByHash)
     {
+        std::unordered_set<uint32_t> queriedSections;
+        queriedSections.reserve(requestedPairs.size());
+        for (uint64_t packed : requestedPairs)
+            queriedSections.insert(static_cast<uint32_t>(packed >> 32));
+
         std::vector<OdfUnusedLabelFinding> findings;
         for (const OdfParsedEntry& entry : doc.entries)
         {
             if (requestedPairs.count(PackSectionKey(entry.sectionHash, entry.labelHash)) != 0)
+                continue;
+
+            const auto otherIt = requestedSectionsByKeyHash.find(entry.labelHash);
+            const bool requestedElsewhere = (otherIt != requestedSectionsByKeyHash.end() && !otherIt->second.empty());
+            // Skip sections whose loader never ran at all for this ODF (e.g.
+            // [HoverCraftClass] on an unbuilt factory menu preview) unless the
+            // exact key was requested under another section (misplaced label).
+            if (queriedSections.count(entry.sectionHash) == 0 && !requestedElsewhere)
                 continue;
 
             OdfUnusedLabelFinding finding;
@@ -263,10 +276,9 @@ namespace BZROpenShim::OdfUnusedLabels
             finding.label = entry.label;
             finding.lineNumber = entry.lineNumber;
 
-            const auto it = requestedSectionsByKeyHash.find(entry.labelHash);
-            if (it != requestedSectionsByKeyHash.end())
+            if (requestedElsewhere)
             {
-                for (uint32_t otherSecHash : it->second)
+                for (uint32_t otherSecHash : otherIt->second)
                 {
                     if (otherSecHash == entry.sectionHash)
                         continue;
@@ -293,6 +305,29 @@ namespace BZROpenShim::OdfUnusedLabels
             findings.push_back(std::move(finding));
         }
         return findings;
+    }
+
+    // A label unread in this many ODFs is a leftover of the stock file format,
+    // not a typo: it gets one summary line so real typos are not crowded out.
+    inline constexpr size_t kRepeatedLabelOdfCount = 4;
+
+    // Number of ODFs each unread label (by hash) was found in; one entry of
+    // findingsByOdf per ODF.
+    inline std::unordered_map<uint32_t, size_t> CountOdfsPerUnusedLabel(
+        const std::vector<std::vector<OdfUnusedLabelFinding>>& findingsByOdf)
+    {
+        std::unordered_map<uint32_t, size_t> counts;
+        for (const auto& findings : findingsByOdf)
+        {
+            std::unordered_set<uint32_t> seen;
+            for (const OdfUnusedLabelFinding& f : findings)
+            {
+                const uint32_t hash = HashParameterName(f.label);
+                if (seen.insert(hash).second)
+                    ++counts[hash];
+            }
+        }
+        return counts;
     }
 
     inline std::string FormatUnusedOdfLabelFinding(

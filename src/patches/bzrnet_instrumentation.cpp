@@ -12,6 +12,7 @@
 #include <ws2tcpip.h>
 #include <Windows.h>
 #include "win32_last_error_scope.h"
+#include "odf_unused_labels.h"
 
 #include <algorithm>
 #include <array>
@@ -778,6 +779,10 @@ namespace
             // crash record otherwise says nothing (0x71 = engine error alert quit).
             LogShimA(LogLevel::Info, "exit", "[EXIT] exit(%d) called from 0x%08X", exitCode,
                      static_cast<unsigned>(reinterpret_cast<uintptr_t>(_ReturnAddress())));
+            // The plugin shutdown never runs on a normal exit, and SimSessionEnded
+            // is delivered only when the next world starts, so the last mission is
+            // reported here.
+            OdfUnusedLabels::FlushOdfUnusedLabelDiag("game exit");
             ShutdownD3D11BufferRestore();
             ShutdownBzrNetInstrumentation();
             ShutdownNetworkOptimizer();

@@ -77,6 +77,7 @@ namespace
         };
 
         record("GameObjectClass", "classLabel");
+        record("OrdnanceClass", "lifeSpan");
         record("BounceBombClass", "bounceRatio"); // engine looked under BounceBombClass, not OrdnanceClass!
         record("BounceBombClass", "soundBounce");
 
@@ -119,6 +120,63 @@ namespace
         const auto findings = FindUnusedOdfLabels(doc, requestedPairs, requestedByKey, sectionNames);
         CHECK(findings.empty());
     }
+
+    void TestUnqueriedSectionSuppression()
+    {
+        // Build-menu preview peeks at [GameObjectClass] only; [HoverCraftClass]
+        // never runs unless the craft is spawned. Keys inside an unqueried
+        // section are skipped unless that exact key was requested elsewhere.
+        const std::string odf =
+            "[GameObjectClass]\n"
+            "classLabel = \"wingman\"\n"
+            "unitName = \"Scout\"\n"
+            "[HoverCraftClass]\n"
+            "velocForward = 30.0\n"
+            "accelThrust = 20.0\n"
+            "[WeaponClass]\n"
+            "unitName = \"Misplaced\"\n";
+
+        const auto doc = ParseOdfDocument(odf);
+        auto sectionNames = BuildKnownSectionNameMap();
+
+        std::unordered_set<uint64_t> requestedPairs;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> requestedByKey;
+        auto record = [&](const char* sec, const char* key) {
+            const uint32_t sh = HashParameterName(sec);
+            const uint32_t kh = HashParameterName(key);
+            requestedPairs.insert(PackSectionKey(sh, kh));
+            requestedByKey[kh].push_back(sh);
+        };
+
+        record("GameObjectClass", "classLabel");
+        record("GameObjectClass", "unitName");
+
+        const auto findings = FindUnusedOdfLabels(doc, requestedPairs, requestedByKey, sectionNames);
+        CHECK(findings.size() == 1);
+        CHECK(findings[0].section == "WeaponClass");
+        CHECK(findings[0].label == "unitName");
+        CHECK(findings[0].requestedUnderOtherSections.size() == 1);
+        CHECK(findings[0].requestedUnderOtherSections[0] == "[GameObjectClass]");
+    }
+
+    void TestRepeatedLabelCounting()
+    {
+        auto finding = [](const char* section, const char* label) {
+            OdfUnusedLabelFinding f;
+            f.section = section;
+            f.label = label;
+            return f;
+        };
+        // Twice in one ODF counts once; case does not matter, as in the engine.
+        const auto counts = CountOdfsPerUnusedLabel({
+            { finding("Core", "textureBlend"), finding("Spark", "textureBlend") },
+            { finding("Core", "TextureBlend"), finding("GameObjectClass", "scrapCosst") },
+            {},
+        });
+        CHECK(counts.size() == 2);
+        CHECK(counts.at(HashParameterName("textureBlend")) == 2);
+        CHECK(counts.at(HashParameterName("scrapCosst")) == 1);
+    }
 } // namespace
 
 int main()
@@ -126,6 +184,8 @@ int main()
     TestParseOdfDocument();
     TestUnusedAndWrongSectionDetection();
     TestInheritanceSuppression();
+    TestUnqueriedSectionSuppression();
+    TestRepeatedLabelCounting();
 
     if (g_Failed != 0)
     {
