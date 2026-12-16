@@ -144,6 +144,15 @@ namespace BZROpenShim::Hooks
         uint32_t g_RecyclerVtable = 0;
         uint32_t g_FactoryVtable = 0;
         uint32_t g_ArmoryVtable = 0;
+        // The "ALT +1-9: Loadout" hint and the build list's "*" (optional rows).
+        using FnLocalize = const char*(__cdecl*)(const char* section, const char* key);
+        constexpr size_t kSelectHandlesOffset = 0x1C; // ControlPanel, as producer_rally_points.cpp
+        constexpr size_t kSelectCountOffset = 0x188;
+        uint32_t g_ControlPanelAddr = 0;
+        uint32_t g_UnitLabelCallAddr = 0;
+        uint32_t g_LocalizeAddr = 0;
+        FnLocalize g_FnLocalize = nullptr;
+        bool g_HintRowsTried = false;
         uint32_t g_StartBuildReturn = 0;
         uint32_t g_RefundReturn = 0;
         FnGetObj g_FnGetObj = nullptr;
@@ -1005,6 +1014,51 @@ namespace BZROpenShim::Hooks
             LogBudgeted(L"[LOADOUT] refused %hs: %hs\n", unit.c_str(), why);
         }
 
+        // ---- build list hint ----------------------------------------------------------------
+
+        // Entered in place of `call UiLocalize("names", class + 0x64)` in
+        // ControlPanel::Render's class-button branch. A unit with a custom
+        // loadout reads "Tank*", as a changed slot does on the loadout pages.
+        const char* __cdecl UnitLabelLocalize(const char* section, const char* key)
+        {
+            const char* const stock = g_FnLocalize(section, key);
+            if (!key || !stock || g_Loadouts.empty() || !g_Active.load(std::memory_order_acquire))
+                return stock;
+            const Loadout* const loadout =
+                FindLoadout(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(key)) - kStubLabelOffset);
+            uint32_t playerTeam = 0;
+            // Without an Armory the unit is built stock, so it is not marked.
+            if (!loadout || !HasChoices(*loadout) || !ReadPlayerTeam(playerTeam) || !FindArmory(playerTeam))
+                return stock;
+            static char label[96];
+            return P::FormatChoiceLabel(stock, true, label, sizeof(label)) ? label : stock;
+        }
+
+        // Both parts are cosmetic: a miss leaves the stock labels and the
+        // feature itself working.
+        void InstallHint()
+        {
+            if (g_HintRowsTried)
+                return;
+            g_HintRowsTried = true;
+            uint32_t panel = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "ControlPanelGlobal", &panel },
+                { "UiLocalize", &g_LocalizeAddr },
+                { "CommandMenuUnitLabelLocalizeCall", &g_UnitLabelCallAddr },
+            };
+            if (!HookEngine::BindEngineRows("Unit loadouts hint", rows))
+            {
+                Log(L"[LOADOUT] hint rows did not bind; the build list keeps its stock labels\n");
+                return;
+            }
+            g_ControlPanelAddr = panel;
+            g_FnLocalize = reinterpret_cast<FnLocalize>(g_LocalizeAddr);
+            const bool marked = RedirectCallTarget(g_UnitLabelCallAddr, g_LocalizeAddr,
+                                                   reinterpret_cast<uintptr_t>(&UnitLabelLocalize));
+            Log(L"[LOADOUT] hint ready: unit label hook %d\n", marked ? 1 : 0);
+        }
+
         // ---- install ----------------------------------------------------------------------
 
         bool ReadVtableSlot(uint32_t vtable, size_t index, uint32_t& out)
@@ -1115,6 +1169,7 @@ namespace BZROpenShim::Hooks
                 if (!g_FinishBuildHooked && InterlockedDecrement(&g_InstallLogBudget) >= 0)
                     Log(L"[LOADOUT] FinishBuild hook not installed yet\n");
             }
+            InstallHint();
 #endif
         }
 
@@ -1388,6 +1443,33 @@ namespace BZROpenShim::Hooks
             static_cast<uint32_t>(reinterpret_cast<uintptr_t>(self)));
         Refresh(self);
         return true;
+    }
+
+    const char* UnitLoadoutsAltHint()
+    {
+        uint32_t count = 0, handle = 0, playerTeam = 0, state = 0;
+        if (g_ControlPanelAddr == 0 || !g_Active.load(std::memory_order_acquire) ||
+            !ReadU32(g_ControlPanelAddr + kSelectCountOffset, count) || count == 0 ||
+            !ReadU32(g_ControlPanelAddr + kSelectHandlesOffset, handle) || handle == 0 || !ReadPlayerTeam(playerTeam))
+            return nullptr;
+        void* const producer = SafeGetObj(handle);
+        // Alt+pick opens nothing on an undeployed producer or on a loadout page.
+        if (!IsLiveOwnProducer(producer, playerTeam) || g_Cursors.find(producer) != g_Cursors.end() ||
+            !ReadU32(reinterpret_cast<uintptr_t>(producer) + kDeployStateOffset, state) || state != 2)
+            return nullptr;
+        bool any = false;
+        for (int slot = kFirstPosition; slot <= kBackPosition && !any; ++slot)
+        {
+            uint32_t mode = 0;
+            any = ReadU32(reinterpret_cast<uintptr_t>(producer) + kModeListOffset + slot * 4, mode) &&
+                  mode > kModeLastNamed && !IsProducerMenuStubMode(mode) && ConfigurableSlotCount(mode) > 0;
+        }
+        if (!any)
+            return nullptr;
+        static char buffer[64];
+        const char* const text = ShimText("openshim_ui:unit_loadouts_alt_hint", "+1-9: Loadout");
+        strncpy_s(buffer, text && text[0] ? text : "+1-9: Loadout", _TRUNCATE);
+        return buffer;
     }
 
     void UnitLoadoutsForgetProducer(void* self)

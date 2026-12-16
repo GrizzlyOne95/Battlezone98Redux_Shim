@@ -615,6 +615,9 @@ namespace
         Check(out.placement == ClearRowPlacement::AltLine && out.labelX == 310, "a 50 px slide still fits");
         in.altW = 172.0f;
         Check(ChooseClearRowLayout(in).placement == ClearRowPlacement::BelowRally, "a 51 px slide: below");
+        in.altIsHint = true;
+        Check(ChooseClearRowLayout(in).placement == ClearRowPlacement::AltLine, "the loadout hint may slide it further");
+        in.altIsHint = false;
         in.costW = 0.0f;
         in.altW = 100.0f;
         in.altKnown = false;

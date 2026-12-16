@@ -4789,6 +4789,12 @@
       "identity": "ControlPanel::Render 0x004A08E0, `call 0x004A6D50` (ControlPanel::SelectNone; rel32 13 47 00 00) after the ALT press (FUN_004a08e0.c line 669), followed by `movzx edx, byte [0x00915567]`. RtsOrderQueue redirects it (REL32) so a queued ALT press keeps the selection. Exact GOG Redux 2.2.301, bytes read from the shipped image 2026-11-17."
     },
     {
+      "name": "CommandMenuUnitLabelLocalizeCall",
+      "address": "0x004A521D",
+      "expected": "E8 1E 79 37 00 83 C4 08 89 85 04 FD FF FF",
+      "identity": "ControlPanel::Render 0x004A08E0, class-button branch: call Localize 0x0081CB40 (\"names\", class + 0x64), the unit name of a build list entry, then add esp,8 and the result stored to [ebp-0x2FC]. ControlPanelModeScrapCostFormat, the same entry's cost, follows. UnitLoadouts redirects this one call (REL32) to add \"*\" to a unit with a custom loadout. Exact GOG Redux 2.2.301, bytes read from the shipped image 2026-12-16."
+    },
+    {
       "name": "CommandMenuAltLabelLocalizeCall",
       "address": "0x004A26C1",
       "expected": "E8 7A A4 37 00 83 C4 08 89 85 38 FC FF FF",

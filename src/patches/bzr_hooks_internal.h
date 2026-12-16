@@ -1748,6 +1748,9 @@ namespace BZROpenShim
         bool UnitLoadoutsOnSetActiveMode(void* self, int mode);
         // ProducerDeselectHook: closes the producer's loadout pages.
         void UnitLoadoutsForgetProducer(void* self);
+        // The panel's ALT row text while Alt+pick would open a loadout page
+        // (the selected producer shows a unit with weapon slots); else null.
+        const char* UnitLoadoutsAltHint();
         // The shared FinishBuild hook (producer_rally_points.cpp), after the
         // stock call: fits the chosen weapons on the new unit.
         void UnitLoadoutsOnUnitBuilt(void* producer, void* built);
