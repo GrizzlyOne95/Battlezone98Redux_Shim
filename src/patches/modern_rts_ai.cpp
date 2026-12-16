@@ -104,6 +104,7 @@ namespace BZROpenShim::Hooks
         constexpr size_t kScavengerProcNextStateOffset = 0x20;
         constexpr size_t kScavengerProcCraftOffset = 0x28;
         constexpr size_t kScavengerProcTaskOffset = 0x58;
+        constexpr int kScavengerStateWait = 1;
         constexpr int kScavengerStateRecycle = 4;
         constexpr int kScavengerStateRetreat = 7;
 
@@ -121,9 +122,6 @@ namespace BZROpenShim::Hooks
 
         // GameObject interface subobject sits at complete+0x18; vtable +0x0C is GetPosition.
         constexpr size_t kGameObjectInterfaceOffset = 0x18;
-        // GameObjectClass* at +0xF8, its label at +0x18 (service_depot.cpp layout).
-        constexpr size_t kObjClassOffset = 0xF8;
-        constexpr size_t kClassLabelOffset = 0x18;
         // Health floats: current +0x204 (GetCurHealth) and max +0x208, as in
         // service_depot.cpp; the synced ratio +0x200 as in
         // armory_repair_pick.cpp.
@@ -198,7 +196,9 @@ namespace BZROpenShim::Hooks
         uint32_t g_GetEnemyWithinAddr = 0;
         uint32_t g_MayHitFriendsAddr = 0;
         uint32_t g_MultiAddr = 0; // cmd_multi (Ctrl by default)
-        uint32_t g_ObjectListGlobal = 0; // GameObject::objectList, for the scavenger base lookup (#1452)
+        using FnFindShelter = void*(__cdecl*)(void* craft);
+        FnFindShelter g_FnFindShelter = nullptr;
+        uint32_t g_FindShelterAddr = 0;
 
         InlineDetour32 g_ShouldAttackDetour = {};
         InlineDetour32 g_FindEnemyDetour = {};
@@ -484,67 +484,19 @@ namespace BZROpenShim::Hooks
             }
         }
 
-        // The team's Recycler position from the object list (class label
-        // "Recycler"), for the scavenger >75 m-from-base guard (#1452).
-        // Snapshot pattern mirrors service_depot.cpp, sized to the object
-        // arena so a busy mission does not fail the lookup.
-        bool SafeGetTeamRecyclerPosition(int team, float& outX, float& outZ)
+        // Where the engine's own RETREAT state would send this scavenger: the
+        // first live object in its team slots, Recycler first, then the other
+        // producers, then units. Null when the team has only scavengers left.
+        void* SafeFindScavengerShelter(void* craft)
         {
-            if (!g_ObjectListGlobal || team == 0)
-                return false;
-            static void* s_objects[kGameObjectArenaSlotCapacity] = {};
-            size_t count = 0;
             __try
             {
-                const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(g_ObjectListGlobal);
-                if (!vec)
-                    return false;
-                void* const* first = *reinterpret_cast<void* const* const*>(vec);
-                void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
-                if (!first || last < first)
-                    return false;
-                const size_t available = static_cast<size_t>(last - first);
-                if (available > _countof(s_objects))
-                    return false;
-                for (size_t i = 0; i < available; ++i)
-                {
-                    if (first[i])
-                        s_objects[count++] = first[i];
-                }
+                return g_FnFindShelter ? g_FnFindShelter(craft) : nullptr;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                return false;
+                return nullptr;
             }
-            for (size_t i = 0; i < count; ++i)
-            {
-                void* obj = s_objects[i];
-                int objTeam = -1;
-                if (!obj || !ObjectAlive(obj) || !GetActualTeam(obj, objTeam) || objTeam != team)
-                    continue;
-                bool isRecycler = false;
-                __try
-                {
-                    const auto* b = static_cast<const uint8_t*>(obj);
-                    const void* cls = *reinterpret_cast<void* const*>(b + kObjClassOffset);
-                    if (cls)
-                    {
-                        const char* label = *reinterpret_cast<const char* const*>(
-                            static_cast<const uint8_t*>(cls) + kClassLabelOffset);
-                        isRecycler = label && _stricmp(label, "Recycler") == 0;
-                    }
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    isRecycler = false;
-                }
-                if (!isRecycler)
-                    continue;
-                float y = 0.0f;
-                if (SafeGetPosition(obj, outX, y, outZ))
-                    return true;
-            }
-            return false;
         }
 
         bool IsPlayerTeam(void* obj)
@@ -948,6 +900,19 @@ namespace BZROpenShim::Hooks
 
         void __fastcall ScavengerDoStateHook(void* proc, void*)
         {
+            // RETREAT has a task only while the team has something to go to.
+            // Without one the stock code calls through the null task and the
+            // game crashes, so send the scavenger back to waiting instead. The
+            // last object can die between the decision and this tick.
+            int state = 0;
+            if (proc && ReadInt(reinterpret_cast<uintptr_t>(proc) + kScavengerProcCurStateOffset, state) &&
+                state == kScavengerStateRetreat &&
+                !ReadPtr(reinterpret_cast<uintptr_t>(proc) + kScavengerProcTaskOffset))
+            {
+                WriteInt(reinterpret_cast<uintptr_t>(proc) + kScavengerProcNextStateOffset, kScavengerStateWait);
+                return;
+            }
+
             if (!g_ScavengerThreatActive.load(std::memory_order_acquire) || !proc)
             {
                 g_OrigScavengerDoState(proc);
@@ -999,20 +964,20 @@ namespace BZROpenShim::Hooks
 
             // Proactive threat check: if an enemy is within 100 m of the scavenger while
             // harvesting, record a danger zone and retreat before taking lethal fire.
-            // Only when the scavenger is more than 75 m from its team's Recycler:
-            // inside base defenses it keeps harvesting instead of abandoning
-            // scrap at the Recycler's feet (#1452). With no live Recycler (or
-            // when it cannot be found) there is no base to shelter in, so the
-            // scavenger retreats as it did before the guard.
+            // Only when the scavenger is more than 75 m from what it
+            // would retreat to, as in the stock retreat: inside base defenses
+            // it keeps harvesting instead of abandoning scrap at the
+            // Recycler's feet (#1452). With nothing left there is nowhere to
+            // go and it keeps harvesting too.
             float probeRangeSq = 100.0f * 100.0f;
             void* enemy = SafeGetEnemyWithin(craft, probeRangeSq);
             if (enemy && ObjectAlive(enemy))
             {
                 float ex = 0.0f, ey = 0.0f, ez = 0.0f;
-                float baseX = 0.0f, baseZ = 0.0f;
-                if (SafeGetPosition(enemy, ex, ey, ez) &&
-                    (!SafeGetTeamRecyclerPosition(myTeam, baseX, baseZ) ||
-                     (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f))
+                float baseX = 0.0f, baseY = 0.0f, baseZ = 0.0f;
+                void* shelter = SafeFindScavengerShelter(craft);
+                if (shelter && SafeGetPosition(enemy, ex, ey, ez) && SafeGetPosition(shelter, baseX, baseY, baseZ) &&
+                    (sx - baseX) * (sx - baseX) + (sz - baseZ) * (sz - baseZ) > 75.0f * 75.0f)
                 {
                     {
                         std::lock_guard<std::mutex> lock(g_StateMutex);
@@ -1190,7 +1155,6 @@ namespace BZROpenShim::Hooks
         BindRow("AiFireBlockHelperGetEnemyWithin", g_GetEnemyWithinAddr);
         BindRow("AiFireBlockHelperMayHitFriends", g_MayHitFriendsAddr);
         BindRow("CommandMenuUnitBranchInput", g_MultiAddr);
-        g_ObjectListGlobal = HookEngine::ResolveNamedAddress("GameObject::objectList");
 
         g_FnGetObj = reinterpret_cast<FnGetObj>(g_GetObjAddr);
         g_FnGetTime = reinterpret_cast<FnGetTime>(g_GetTimeAddr);
@@ -1230,8 +1194,10 @@ namespace BZROpenShim::Hooks
                                  reinterpret_cast<void*>(&AttackAssignFollowOffsetHook), g_AttackAssignDetour, g_OrigAttackAssign);
         }
 
-        if (BindRow("ScavengerProcessDoState", g_ScavengerDoStateAddr))
+        if (BindRow("ScavengerProcessDoState", g_ScavengerDoStateAddr) &&
+            BindRow("ScavengerFindShelter", g_FindShelterAddr))
         {
+            g_FnFindShelter = reinterpret_cast<FnFindShelter>(g_FindShelterAddr);
             InstallDetourChecked("ScavengerProcess::DoState", "ScavengerThreatAvoidance",
                                  g_ScavengerDoStateAddr, kExpectedScavengerDoState, kScavengerDoStateDetourLen,
                                  reinterpret_cast<void*>(&ScavengerDoStateHook), g_ScavengerDoStateDetour, g_OrigScavengerDoState);
