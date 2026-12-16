@@ -61,7 +61,9 @@ param([ValidateSet('host','guest')][string]$Launcher = 'host',
       # right after it appears there; none leaves it to run out.
       [ValidateSet('none','launcher','receiver')][string]$KillSplinter = 'none',
       # gsplmag throws a magnet mine (magpull) as a spray bomb, as BZP's MITS Mine does (#1539).
-      [ValidateSet('gsplint','gsplmag')][string]$SplinterWeapon = 'gsplint',
+      # gsplchn deploys a Splinter that fires four stock Splinter bombs (one lifetime each,
+      # so 4 on every peer is right); gsplpop one that fires Poppers (SplinterPayloadLocal).
+      [ValidateSet('gsplint','gsplmag','gsplchn','gsplpop')][string]$SplinterWeapon = 'gsplint',
       # damage: Lua Damage on the killer only (local, not networked). fire: a
       # gunner tank on the killer shoots it with networked cannon fire.
       [ValidateSet('damage','fire')][string]$KillMethod = 'damage',

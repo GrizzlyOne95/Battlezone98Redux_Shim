@@ -26,7 +26,8 @@ local units = {}
 -- Daywreckers (apwrck) and deployed Splinters (splintb2).
 -- A magnet mine thrown by the test weapon gsplmag takes the same deploy path
 -- as a Splinter (#1539), so it is measured as one.
-local EXPLOSIVES = {apwrck = "daywrecker", splintb2 = "splinter", magpull = "splinter"}
+local EXPLOSIVES = {apwrck = "daywrecker", splintb2 = "splinter", magpull = "splinter",
+    splpopb = "splinter"}
 local tracked, lifetimes = {}, {}
 -- The Armory deploys on its geyser, then BuildAt-launches its Daywreckers one
 -- after another; the Splinter shooter fires until its ammunition drops.
