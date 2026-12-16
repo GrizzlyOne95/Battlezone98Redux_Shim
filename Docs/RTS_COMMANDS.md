@@ -1,8 +1,8 @@
 # RTS command extras
 
 `src/patches/rts_commands.cpp`, rules in `include/rts_commands_policy.h`
-(host tests: `tests/rts_commands_policy_tests.cpp`). Options: Controls >
-RTS Commands. Keys: Options > Input > RTS Actions (written to
+(host tests: `tests/rts_commands_policy_tests.cpp`). Options: the
+Commands page. Keys: Options > Input > RTS Actions (written to
 `[Gameplay] Rts*Key`, like `RallyKey`).
 
 | Feature | `[Gameplay]` row | Key (default) | Multiplayer |
@@ -630,7 +630,7 @@ UNVERIFIED; live-test host and client.
 
 ## Satellite follow (Shift+C)
 
-`[Gameplay] RtsFollowCamera` (default OFF, Options > Gameplay > Satellite
+`[Gameplay] RtsFollowCamera` (default OFF, Options > Commands > RTS Overlays > Satellite
 Follow; key `RtsFollowCameraKey`, default C, used as Shift+C).
 
 - **What it does.** In the satellite view, Shift+C follows the first

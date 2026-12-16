@@ -1,6 +1,6 @@
 # Menu image colors
 
-OpenShim Options > Video > Menu Colors previews RGB (0–255), saturation
+OpenShim Options > HUD > Menu Colors previews RGB (0–255), saturation
 (0–100%) and white level (0–200%). Red, Blue and Amber presets keep the
 current saturation and white level. Stock previews the original materials.
 Apply saves the six settings together; Back or Escape discards unsaved edits.
@@ -70,7 +70,7 @@ DX11 captures show red and blue menu art with unchanged green font/movie
 content; all five controls fit a 960×540 render surface. Physical input checks
 cover blue/Stock presets, an arrow step, grouped Apply persistence and the
 System page's four rows and Back navigation. With the final rebuilt DLL,
-physical clicks through Options > OpenShim > Video > Menu Colors > Apply > Back
-return to Video, System > Back returns to the hub, and Escape returns from Video
+physical clicks through Options > OpenShim > HUD > Menu Colors > Apply > Back
+return to HUD, System > Back returns to the hub, and Escape returns from Video
 to the hub. Broader resolution, lifecycle and platform acceptance remain pending.
 Continuous drag behavior is not claimed by these checks.

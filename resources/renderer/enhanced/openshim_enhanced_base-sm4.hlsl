@@ -1568,6 +1568,9 @@ void base_fragment(
     uniform float4 fogColour,
     uniform float4 fogParams,
     uniform float transparency,
+#if defined(ENHANCED_MODE)
+    uniform float alphaRejectValue,
+#endif
 
 #if defined(OSE_INSTANCED_VIEW_TO_LOCAL) && defined(ENHANCED_MODE)
     // Written first among the outputs by the instanced vertex twin
@@ -2158,6 +2161,12 @@ void base_fragment(
 #endif
 
     float4 diffuseTex = diffuseMap.Sample(diffuseSam, vTexCoord);
+#if defined(ENHANCED_MODE)
+    // Ogre's D3D11 render system has no fixed alpha test, so a pass's
+    // `alpha_rejection` threshold is applied here. 0 (no rejection) is off.
+    if (alphaRejectValue > 0.0)
+        clip(diffuseTex.a * diffuseColor.a - alphaRejectValue);
+#endif
 #if OSE_LINEAR_LIGHT_ACTIVE
     // Object diffuse/albedo (t0) is artist-authored COLOR. Decode RGB only;
     // diffuseTex.a is coverage and stays in its numerical space.

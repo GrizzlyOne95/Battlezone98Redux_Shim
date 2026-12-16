@@ -2,11 +2,11 @@
 
 Ground rings that show RTS-style feedback for the local player. There are two features, and each has its own option:
 
-- **Command pings** (`[Gameplay] RtsCommandPings`, Options > HUD > Command Pings, default off). Each order the local ControlPanel issues draws one short ring:
+- **Command pings** (`[Gameplay] RtsCommandPings`, Options > Commands > Ranges > Command Pings, default off). Each order the local ControlPanel issues draws one short ring:
   - **Go to a point:** a green ring that shrinks onto the point and fades over 0.9 s.
   - **Attack on an object:** a red ring around the target that follows it and fades over 1.0 s.
   - **Any other order on a point or object:** a yellow ring that fades over 0.9 s.
-- **Artillery range** (`[Gameplay] RtsArtilleryRange`, Options > HUD > Artillery Range, default off). It draws:
+- **Artillery range** (`[Gameplay] RtsArtilleryRange`, Options > Commands > Ranges > Artillery Range, default off). It draws:
   - a blue max-range ring around every selected own-team howitzer (Howitzer vtables) that carries a gravity-ordnance cannon slot (at most 16 units); never around the piloted vehicle, whose mortar arc the laser sight already draws;
   - a 3 m ring at the aim point, green when at least one of those units can reach it and red when none can.
 
@@ -142,7 +142,7 @@ If any row fails to bind, the feature fails closed:
 
 ## Attack marks
 
-`[Gameplay] RtsAttackMarks` (Options > Controls > RTS Commands, default **off**) draws a pulsing red ring around each of the local player's own-team objects, units and buildings, for 2 s after an enemy hit it.
+`[Gameplay] RtsAttackMarks` (Options > Commands > RTS Overlays, default **off**) draws a pulsing red ring around each of the local player's own-team objects, units and buildings, for 2 s after an enemy hit it.
 
 - **Detection:** no new hook. Stock damage code writes `GameObject::enemyShot = Get_TimeLocal()` when the damage source is an enemy team (BZ1 1.5 decomp `all_decompiled.c:184486-184489`), and `CockpitRadar::Render` flashes the blip while `enemyShot + 2.0 > now` (`all_decompiled.c:241928`). The offset is `0x1E8` (the same field `satellite_visibility.cpp` reads); "now" is the same game-local clock, the `HudFadeRadarTime` row (not `GetGameTime`, which follows the network time offset in multiplayer).
 - **Scan:** from the per-frame tick, at most every 100 ms, over the engine's object vector (`GameObject::objectList`, at most 4096 entries). An object counts when its team equals the local player's, it is not the piloted object, it is not dead (obj76 flags 0x200), and `0 <= now - enemyShot <= 2.0`. A stamp of 0, non-finite, or more than 0.1 s ahead of the clock (left over from a previous mission) is ignored. Each frame the marked objects' stamps are re-read, so a fresh hit restarts the pulse and an expired one ends at once.
@@ -154,7 +154,7 @@ If any row fails to bind, the feature fails closed:
 
 ## Radar pings
 
-`[Gameplay] RtsRadarPings` (Options > HUD, default **off**) also draws a short expanding, fading ring on the cockpit radar at the position of each order the local player gives, in the colour of the ground ping (green Go, red attack, yellow other). It works with or without `RtsCommandPings`. Local only, nothing is sent.
+`[Gameplay] RtsRadarPings` (Options > Commands > Ranges, default **off**) also draws a short expanding, fading ring on the cockpit radar at the position of each order the local player gives, in the colour of the ground ping (green Go, red attack, yellow other). It works with or without `RtsCommandPings`. Local only, nothing is sent.
 
 - **Orders:** the same two paths as the ground pings (`QueuePing`); the radar ping records the world position and the game-local time (`HudFadeRadarTime`, so it pauses with the game).
 - **Draw seam:** `contextual_hud.cpp` owns the radar render slot (`HudFadeRadarRenderSlot`). `RegisterRadarPostDraw` (same shape as the command panel one) puts its wrapper in the slot with or without the radar fade; the callback runs right after the stock radar render, inside the fade scope when the fade is on (alpha is scaled by the fade opacity). It is skipped while the radar is hidden (`HudFadeRadarShow` = 0), in the alternate layout (`CommandMenuAltLayoutFlag`), or while EXU owns the radar.
@@ -171,7 +171,7 @@ If any row fails to bind, the feature fails closed:
 
 ## Placement aids
 
-Four more local-only features share the tick and the ring pool. Their rows are on Options > Controls > RTS Commands; all ship off, stock value off.
+Four more local-only features share the tick and the ring pool. Their rows are on Options > Commands > RTS Overlays; all ship off, stock value off.
 
 - **Build Ghost** (`[Gameplay] RtsBuildGhost`). While the stock placement square shows, a see-through copy of the picked building's own mesh stands at the rig's drop matrix, tinted like the square: green valid, yellow no power, red blocked. While the Go To Nav submenu is open and Build at Nav is active for a selected rig with a building picked, a neutral blue-white copy stands at every listed nav (at most 10), on the terrain, facing the player's heading.
 - **Pending Build Ghost** (`[Gameplay] RtsPendingBuildGhost`). For each of the local player's Construction Rigs with a BUILD order (the stock reticle order or Build at Nav), a dim pale blue copy of the ordered building stands at the rig's drop matrix, from the order until construction starts, the order is replaced or cancelled, or the rig dies. At most 8 rigs: the first 8 in the engine's object list order; with more than 4096 objects in the list none show. The rig the cursor ghost is previewing shows only the cursor ghost.
@@ -316,7 +316,7 @@ Each group binds once on the patch thread (all or nothing, byte-checked); every 
 8. Hide the HUD (Ctrl+=): ghosts, rings and lines all hide.
 14. Strict Power Placement (`RtsStrictPowerPlacement` = 1, Power Range on): pick a gun tower and sweep the reticle outward from a plant. The quad turns yellow about 1 m inside the (shrunk) ring, a click there buzzes, and a tower built just inside stays powered (fires, never shows the no-power state) through a full turret rotation. Repeat with a modded tower whose mesh centre is off its origin, facing away from and towards the plant. Option off: stock behaviour. Repeat with Build at Nav on a nav just outside the margin: refused with the buzz.
 9. DX9 and DX11: ghosts are see-through, unlit, unaffected by fog, and hidden behind hills.
-10. Turn each option off in Options > Controls > RTS Commands: its visuals go on the next frame; the others stay.
+10. Turn each option off in Options > Commands > RTS Overlays: its visuals go on the next frame; the others stay.
 11. Multiplayer: repeat 1-7 and 12 as a client and as the host; nothing appears for other players.
 12. Pending Build Ghost: order two rigs to build different buildings far away (one from the reticle, one with Build at Nav): a dim ghost at each spot while they drive. Each goes when its rig starts building. Cancel one order (give it Go): its ghost goes. Kill a rig on its way: its ghost goes.
 13. Radar Pings (`[Gameplay] RtsRadarPings` = 1): select a unit and give a Go order on open ground: a green ring grows and fades on the radar at the right bearing. An order beyond radar range: the ring sits on the radar rim. An attack order: red. Pause the game: the ring freezes. Option off: nothing is drawn. Check with Radar Fade on and off (the ring fades with the radar when it fades), and with Radar Size changed.
