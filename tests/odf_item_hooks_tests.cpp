@@ -14,6 +14,7 @@
 // Copyright (C) 2026 BZR Open Shim contributors
 // SPDX-License-Identifier: MIT
 
+#include "german_text_files_policy.h"
 #include "map_folder_items.h"
 #include "odf_item_hooks.h"
 #include "shim_log.h"
@@ -188,6 +189,28 @@ void TestCachedHitStillLocksTheEngine()
     Check(OdfItemHookTest::CachedItemCount() == 0, "the last release drops the record");
 }
 
+// The engine's ODF parser asks for the size, then takes the item.
+void TestSizeBeforeUseMatchesTheServedCopy()
+{
+    ResetEngine();
+    OdfItemHookTest::SetOptions(true, false, false);
+    FakeItem& item = AddItem("magnet.odf", kLegacyMagnet);
+    const size_t size = OdfGetItemSizeDetour("magnet.odf");
+    Check(size == std::strlen(kLegacyMagnet) + 4, "the first size query already has the processed length");
+    Check(item.locks == 0 && OdfItemHookTest::CachedItemCount() == 0, "the size query holds nothing");
+    Check(g_logLines.empty(), "the size query logs no remap");
+    const char* text = static_cast<const char*>(OdfUseItemDetour("magnet.odf"));
+    Check(std::memcmp(text + size - 5, "2.0\r\n", 5) == 0, "the last value is complete within that size");
+    Check(LogContains("remap"), "the real use logs the remap");
+    OdfUnlockItemDetour("magnet.odf");
+    Check(item.locks == 0 && item.minLocks == 0, "size-first releases balance");
+
+    AddItem("wingman.odf", kPlain);
+    Check(OdfGetItemSizeDetour("wingman.odf") == std::strlen(kPlain), "an unchanged item keeps the stock size");
+    Check(OdfGetItemSizeDetour("missing.odf") == 0, "a missing item has size zero");
+    Check(OdfItemHookTest::CachedItemCount() == 0, "no records left");
+}
+
 void TestPassthroughRecordCountsEveryHolder()
 {
     ResetEngine();
@@ -238,6 +261,54 @@ void TestNonOdfNamesBypassTheCache()
 
     OdfUnlockItemDetour("spritea.st");
     Check(item.locks == 0 && item.useCalls == 1 && item.unlockCalls == 1, "non-odf: one lock, one unlock");
+}
+
+// A stock German objective file the table corrects, ten bytes longer.
+const char* const kStockObjective = "Denken Sie an die Tarnung!\r\n";
+const char* const kFixedObjective = "Denken Sie an die Tarnung! (Taste G)\r\n";
+bool g_german = false;
+bool FakeIsGerman()
+{
+    return g_german;
+}
+
+void TestGermanTextFiles()
+{
+    ResetEngine();
+    OdfItemHookTest::SetOptions(true, true, true);
+    FakeItem& item = AddItem("ch04004.otf", kStockObjective);
+    GermanTextFiles::g_IsGerman = &FakeIsGerman;
+
+    g_german = false;
+    Check(OdfGetItemSizeDetour("ch04004.otf") == item.bytes.size(), "not German: stock size");
+    Check(OdfUseItemDetour("ch04004.otf") == item.bytes.data(), "not German: stock bytes");
+    OdfUnlockItemDetour("ch04004.otf");
+
+    g_german = true;
+    const size_t size = OdfGetItemSizeDetour("CH04004.OTF");
+    Check(size == std::strlen(kFixedObjective), "German: corrected size before the item is taken");
+    Check(item.locks == 0, "the size query leaves no lock");
+    const void* text = OdfUseItemDetour("CH04004.OTF");
+    Check(text != item.bytes.data() && std::memcmp(text, kFixedObjective, size) == 0, "German: corrected bytes");
+    Check(OdfGetItemSizeDetour("ch04004.otf") == size, "same size while held");
+    Check(item.locks == 1, "one engine lock for the holder");
+    OdfUnlockItemDetour("CH04004.OTF");
+    Check(item.locks == 0 && item.minLocks == 0, "German releases balance");
+
+    item.bytes[0] = 'X';
+    Check(OdfUseItemDetour("ch04004.otf") == item.bytes.data(), "a mod's version is left alone");
+    Check(OdfGetItemSizeDetour("ch04004.otf") == item.bytes.size(), "with its own size");
+    OdfUnlockItemDetour("ch04004.otf");
+    Check(OdfGetItemSizeDetour("bd15002.otf") == 0, "a listed file the engine lacks has size zero");
+    Check(item.locks == 0 && item.minLocks == 0, "stock releases balance");
+    GermanTextFiles::g_IsGerman = nullptr;
+
+    for (size_t i = 0; i < GermanTextFiles::kFixCount; ++i)
+    {
+        const GermanTextFiles::Fix& fix = GermanTextFiles::kFixes[i];
+        Check(GermanTextFiles::Find(fix.file) == i, "each file appears once");
+        Check(fix.offset + std::strlen(fix.stock) <= fix.size, "the change lies inside the file");
+    }
 }
 
 void TestUnknownAndNullNames()
@@ -533,9 +604,11 @@ int main()
     SetShimLogSink(&CaptureLog);
 
     TestCachedHitStillLocksTheEngine();
+    TestSizeBeforeUseMatchesTheServedCopy();
     TestPassthroughRecordCountsEveryHolder();
     TestUnarmedForwardsEverything();
     TestNonOdfNamesBypassTheCache();
+    TestGermanTextFiles();
     TestUnknownAndNullNames();
     TestUnreadableBytesStillTakeARecord();
     TestEngineNullOnAHitIsMirrored();

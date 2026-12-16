@@ -16,6 +16,7 @@
 #include "odf_item_hooks.h"
 
 #include "bzr_options_ui.h"
+#include "german_text_files_policy.h"
 #include "map_folder_items.h"
 #include "odf_compat.h"
 #include "odf_item_prologue.h"
@@ -68,6 +69,7 @@ std::recursive_mutex g_OdfMutex;
 std::unordered_map<std::string, ItemRecord> g_OdfItems; // key: lowercase name
 std::unordered_set<std::string> g_LoggedUnknowns; // (file + section), to avoid log spam
 bool g_OdfConfigRead = false;
+bool g_SizeQuery = false; // under g_OdfMutex: processing only to learn the size, so log nothing
 OdfCompat::Options g_OdfOptions;
 
 void ReadOdfConfig()
@@ -252,6 +254,32 @@ bool InstallOne(uint32_t site, const char* hookName, void** originalSlot)
     return true;
 }
 
+// The corrected German text for an item the caller holds locked, or null for
+// the stock bytes (see german_text_files_policy.h).
+const std::string* GermanText(const char* name, const void* data)
+{
+    const GermanTextFiles::IsGermanFn isGerman = GermanTextFiles::g_IsGerman;
+    const size_t row = isGerman ? GermanTextFiles::Find(name) : GermanTextFiles::kFixCount;
+    if (row == GermanTextFiles::kFixCount || !data || !g_OriginalGetItemSize || !isGerman())
+        return nullptr;
+    bool faulted = false;
+    const size_t size = SafeCallGetItemSize(name, faulted);
+    if (faulted || size != GermanTextFiles::kFixes[row].size)
+        return nullptr;
+    void* copy = SafeCopyEngineBytes(data, size);
+    if (!copy)
+        return nullptr;
+    const std::string* const text = GermanTextFiles::Serve(row, static_cast<const char*>(copy), size);
+    std::free(copy);
+    static bool s_logged[GermanTextFiles::kFixCount] = {};
+    if (text && !s_logged[row])
+    {
+        s_logged[row] = true;
+        LogShimA(LogLevel::Info, "l10n", "[GERMAN] corrected text served for %s", name);
+    }
+    return text;
+}
+
 void LogOdfEvents(const OdfCompat::ProcessResult& result)
 {
     for (const auto& e : result.remaps)
@@ -390,7 +418,10 @@ void* __cdecl OdfUseItemDetour(const char* name)
     {
         bool faulted = false;
         void* stock = SafeCallUseItem(name, faulted);
-        return faulted ? nullptr : stock;
+        if (faulted)
+            return nullptr;
+        const std::string* const german = GermanText(name, stock);
+        return german ? const_cast<char*>(german->data()) : stock;
     }
 
     std::lock_guard<std::recursive_mutex> lock(g_OdfMutex);
@@ -476,7 +507,8 @@ void* __cdecl OdfUseItemDetour(const char* name)
 
     OdfCompat::ProcessResult result =
         OdfCompat::ProcessOdfText(name, bytes.data(), bytes.size(), g_OdfOptions);
-    LogOdfEvents(result);
+    if (!g_SizeQuery)
+        LogOdfEvents(result);
     if (!result.changed)
     {
         g_OdfItems[key] = rec;
@@ -522,13 +554,41 @@ size_t __cdecl OdfGetItemSizeDetour(const char* name)
     const size_t stock = SafeCallGetItemSize(name, faulted);
     if (faulted)
         return 0;
+    if (GermanTextFiles::g_IsGerman && GermanTextFiles::Find(name) != GermanTextFiles::kFixCount && g_OriginalUseItem &&
+        g_OriginalUnlockItem)
+    {
+        // Some readers ask for the size before they take the item, so look at
+        // the bytes here instead of relying on an earlier UseItem.
+        void* const data = SafeCallUseItem(name, faulted);
+        if (faulted || !data)
+            return stock;
+        const std::string* const german = GermanText(name, data);
+        SafeCallUnlockItem(name, faulted);
+        return german ? german->size() : stock;
+    }
     if (!OdfCompat::IsOdfFileName(name) || !OdfFeaturesArmed())
         return stock;
     std::lock_guard<std::recursive_mutex> lock(g_OdfMutex);
     auto it = g_OdfItems.find(LowerName(name));
-    if (it != g_OdfItems.end() && it->second.refcount > 0 && it->second.changed)
-        return it->second.patchedSize;
-    return stock;
+    if (it != g_OdfItems.end() && it->second.refcount > 0)
+        return it->second.changed ? it->second.patchedSize : stock;
+
+    // Nobody holds the item yet. The engine's ODF parser (FileData) asks for
+    // the size first and takes the bytes second, so the stock length here
+    // would cut the end off a copy that processing made longer, and run past
+    // the end of a shorter one. Process it now to learn the real length.
+    if (stock == 0 || !g_OriginalUseItem || !g_OriginalUnlockItem)
+        return stock;
+    g_SizeQuery = true;
+    const void* const held = OdfUseItemDetour(name);
+    g_SizeQuery = false;
+    size_t size = stock;
+    it = g_OdfItems.find(LowerName(name));
+    if (held && it != g_OdfItems.end() && it->second.changed)
+        size = it->second.patchedSize;
+    if (held)
+        OdfUnlockItemDetour(name);
+    return size;
 }
 
 void __cdecl OdfUnlockItemDetour(const char* name)

@@ -5,10 +5,12 @@
 // pointer into its loaded table. The detour swaps that pointer for the
 // corrected text when the game runs in German and the table still holds the
 // stock wording. The game's files and its table are not changed.
+// Objective, briefing and unit info files are corrected in odf_item_hooks.cpp.
 #include "german_text_fixes.h"
 
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
+#include "german_text_files_policy.h"
 #include "german_text_fixes_policy.h"
 #include "hook_engine.h"
 #include "shim_log.h"
@@ -57,10 +59,15 @@ namespace BZROpenShim::Hooks
                      static_cast<int>(P::kFixCount));
         }
 
+        bool IsGerman()
+        {
+            return g_Language() == P::kGerman;
+        }
+
         const char* __cdecl LocalizeHook(const char* section, const char* key)
         {
             const char* const shown = g_OrigLocalize(section, key);
-            if (!shown || g_Language() != P::kGerman)
+            if (!shown || !IsGerman())
                 return shown;
             if (g_State.load(std::memory_order_acquire) == kEmpty)
                 BuildPointers();
@@ -93,6 +100,7 @@ namespace BZROpenShim::Hooks
         if (!HookEngine::BindEngineRows("German text corrections", rows))
             return;
         g_Language = reinterpret_cast<FnLanguage>(static_cast<uintptr_t>(language));
+        GermanTextFiles::g_IsGerman = &IsGerman;
         if (!InstallInlineDetour32(g_Detour, localize, reinterpret_cast<void*>(&LocalizeHook), sizeof(kPrologue),
                                    kPrologue, sizeof(kPrologue), reinterpret_cast<void* volatile*>(&g_OrigLocalize)))
             LogShimA(LogLevel::Warn, "l10n", "[GERMAN] the text lookup did not hook; German text stays stock");

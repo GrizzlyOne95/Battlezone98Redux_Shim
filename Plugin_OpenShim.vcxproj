@@ -540,6 +540,7 @@
     <ClInclude Include="include\rts_build_queue_policy.h" />
     <ClInclude Include="include\unit_loadouts_policy.h" />
     <ClInclude Include="include\german_text_fixes.h" />
+    <ClInclude Include="include\german_text_files_policy.h" />
     <ClInclude Include="include\german_text_fixes_policy.h" />
     <ClInclude Include="include\never_activate_policy.h" />
     <ClInclude Include="include\render_effect_intent.h" />
