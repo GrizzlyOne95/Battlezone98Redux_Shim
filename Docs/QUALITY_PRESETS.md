@@ -159,6 +159,7 @@ step says otherwise.
     "Unavailable" on their own pages.
 15. Change the game language (for example German): the new rows show English
     text, not blanks, until translations arrive.
+    Passed 2026-12-16 in German for the Video page rows.
 
 UNVERIFIED until this checklist is run: everything on screen (row placement,
 text fit, the `Confirm?`/`Active` cells, the Back path refreshing the Video
