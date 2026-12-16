@@ -60,9 +60,7 @@ were not all searched for results; check the PR before writing a test.
 | Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
 | Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
 | AI credit total resync | `[Fixes] AiCreditResync` | Implemented, live test pending |
-| GiveWeapon nil clears the selected bit | `[Fixes] GiveWeaponNilClearsSelected` | Implemented, live test pending |
 | Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
-| Lua `ObjectiveObjects()` iterator | `[Fixes] ObjectiveObjectsIterator` | Implemented, live test pending |
 | Handle sequence check | `[Fixes] HandleSequenceCheck` | Implemented, live test pending |
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
@@ -70,11 +68,11 @@ were not all searched for results; check the PR before writing a test.
 | ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
-| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Implemented, runtime qualification pending |
-| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Implemented, runtime qualification pending |
+| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: a different ODF, mixed and excluded units, `1` then `Y`, save/load, multiplayer untouched |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: Alt page 2, a freed slot, Defense/Utility, save/load, co-op |
 | Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
 | Group member list | `[Gameplay] GroupMemberMenu` | Implemented, runtime qualification pending |
-| HUD group strip | `[Gameplay] GroupStrip` | Seen drawing beside the FPS line 2026-12-16 (#1555); assigning and picking groups not tested |
+| HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
 | Producer build badges | `[Gameplay] RtsProducerBadges` | Implemented, runtime qualification pending |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
 | Seismic walker launch scale | `[SeismicWaveClass] walkerVelocityScale` | Implemented, runtime qualification pending |

@@ -30,6 +30,10 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Auto-group new units | Pass: ten new tanks joined group F1, the 11th started F2 and two more joined it; F1 selects all ten; the group strip shows `F1 10xTank F2 3xTank` | A different ODF, a hand-made mixed group, excluded unit types, `1` then `Y`, save/load, setting off, multiplayer | Next docs PR, `lcbench_groupcap` |
+| 2026-12-16 | Extended unit cap | Pass: the build gate opened at ten Offense units, 13 tanks were built and the menu shows `Offense 1/2` | Alt page 2, taking a freed slot, Defense and Utility, save/load, co-op | Next docs PR, `lcbench_groupcap` |
+| 2026-12-16 | Lua `ObjectiveObjects()` iterator | Pass: three objectives gave three different objects; turning each off inside the loop left none | Stock not re-run for comparison; a full list, dead objectives | Next docs PR, `lcbench_groupcap` |
+| 2026-12-16 | `GiveWeapon(h, nil, slot)` clears the selected bit | Pass: an AI bomber with the Hornet selected lost it, the log shows selected `0x3 -> 0x1`, no crash, still alive 2 s later | Stock crash not reproduced; slots outside 0-4 | Next docs PR, `lcbench_groupcap` |
 | 2026-12-16 | Hit markers and kill marker | Pass after the change: a surviving hit shows the amber ticks, a kill shows four red bars, readable on the white explosion, at the default 120 ms duration | Splash and sniper kills, kills in multiplayer, custom reticle styles, DX9 | #1563, `lcbench_view` |
 | 2026-12-16 | Player Paint, DX11 at en-high | Pass: Red, Blue and Gold on the player's ship; the same model beside it stays stock | Ship change, en-medium, network game, restarts, row to Stock mid-mission, walker, Campaign Reimagined | #1563, `lcbench_view` |
 | 2026-12-16 | Satellite follow camera | Pass: Shift+C keeps a moving selected tank centred over 208 m; ends cleanly when the tank is killed (`unit gone`) | Switching units, toggling off, nothing selected, leaving and re-entering satellite view, plain C | #1563, `lcbench_view` |
