@@ -127,11 +127,7 @@ CI exercises the engine-independent suite, INI/config and network safety checks,
 
 ## Credits
 
-- **GrizzlyOne95** — primary implementation, reverse engineering, maintenance, and design
-- **Piercing** — partner development, multiplayer testing, network investigation, technical collaboration
-- **Kingfurykiller** — multiplayer/single-player testing, debugging, feedback, and technical assistance
-- **VTrider**, **Business Lawyer**, **GoombaBZ** — technical collaboration and reverse-engineering assistance
-- **Janne** — early Battlezone 98 Redux DLL-shimming and hooking research
+Everyone who helped with OpenShim, Extra Utilities, and Campaign Reimagined is listed in [CREDITS.md](CREDITS.md).
 
 ### AI-assisted development
 
