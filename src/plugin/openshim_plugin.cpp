@@ -97,6 +97,7 @@
 #include "objective_cap_guard_install.h"
 #include "handle_sequence_check_install.h"
 #include "anchor_drag_guard_install.h"
+#include "weapon_mine_height_install.h"
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
 #include "odf_blank_number.h"
@@ -341,6 +342,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // compare sites go through a guarded decision; [Fixes] AnchorDragGuard = 0
     // leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::AnchorDrag::InstallAnchorDragGuardIfPossible());
+
+    // weaponmine heightScale weighted a ground axis instead of height (#1570);
+    // single player only. [Fixes] WeaponMineHeight = 0 leaves it stock.
+    PATCH_STAGE(BZROpenShim::WeaponMineHeight::InstallWeaponMineHeightIfPossible());
 
     // The terrain zone-table build writes a TRN area outside -24..103 zones past
     // its tables, and the height sampler then trusts whatever pointer it finds.

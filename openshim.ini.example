@@ -1002,6 +1002,14 @@ ObjectiveCapGuard = 1
 ; Env alias to force it off: OPENSHIM_DISABLE_ANCHOR_DRAG_GUARD
 AnchorDragGuard = 1
 
+; heightScale of a weaponmine (Arc Mine and custom mines) is meant to weight the
+; height of a target. The game applied it to one ground axis, so the Arc Mine
+; reached 100 m along x but about 71 m along z, and height was not weighted.
+; Single player only: in a network game the mine's owner picks the target.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_WEAPON_MINE_HEIGHT
+WeaponMineHeight = 1
+
 ; Keep the terrain zone tables inside their bounds. The engine stores terrain
 ; zones (1280 m each) in a 128x128 table that holds zones -24..103 on each axis,
 ; and writes a TRN area (MinX/MinZ/Width/Depth) outside that range past the end

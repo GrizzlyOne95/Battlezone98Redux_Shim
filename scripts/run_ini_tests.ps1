@@ -297,6 +297,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # AnchorRocket drag cannot divide by a zero speed or boost without bound;
     # positive drag (every stock ODF) keeps the stock result.
     "Fixes/AnchorDragGuard",
+    # weaponmine heightScale weights height, not a ground axis; single player only.
+    "Fixes/WeaponMineHeight",
     # Terrain zones outside the 128x128 table are skipped instead of written
     # past it; maps that fit run the stock build unchanged.
     "Fixes/TerrainZoneTableGuard",
@@ -732,6 +734,7 @@ $shippingPolicyChecks = @{
     "Fixes/ArmoryPowerupTargeting" = "1"
     "Fixes/ObjectiveCapGuard" = "1"
     "Fixes/AnchorDragGuard" = "1"
+    "Fixes/WeaponMineHeight" = "1"
     "Fixes/TerrainZoneTableGuard" = "1"
     "Fixes/TerrainHeightSampleGuard" = "1"
     "Fixes/NaNTransformGuard" = "1"
