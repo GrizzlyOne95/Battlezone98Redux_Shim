@@ -36,6 +36,10 @@ namespace
         CHECK(multi.size() == 2);
         CHECK(multi[0] == "winxpsp3");
         CHECK(multi[1] == "256COLOR");
+        CHECK(JoinCompatLayerTokens(multi) == "winxpsp3, 256COLOR");
+        CHECK(FormatCompatLayerWarningLine({}).empty());
+        CHECK(FormatCompatLayerWarningLine(win98) ==
+              "Windows compatibility mode (WIN98) is enabled; turn it off in Properties > Compatibility on battlezone98redux.exe.");
     }
 
     void TestOverlayClassification()

@@ -87,6 +87,30 @@ namespace BZROpenShim::StartupPreflight
         return flagged;
     }
 
+    inline std::string JoinCompatLayerTokens(const std::vector<std::string>& flaggedTokens)
+    {
+        std::string joined;
+        for (size_t i = 0; i < flaggedTokens.size(); ++i)
+        {
+            if (i > 0)
+                joined += ", ";
+            joined += flaggedTokens[i];
+        }
+        return joined;
+    }
+
+    // Formats the single-line warning used in the Troubleshooting Bundle
+    // summary and player-facing diagnostics (#1488). Empty when no legacy
+    // tokens were flagged.
+    inline std::string FormatCompatLayerWarningLine(const std::vector<std::string>& flaggedTokens)
+    {
+        const std::string joined = JoinCompatLayerTokens(flaggedTokens);
+        if (joined.empty())
+            return {};
+        return "Windows compatibility mode (" + joined +
+               ") is enabled; turn it off in Properties > Compatibility on battlezone98redux.exe.";
+    }
+
     // Identifies known graphics / swap-chain overlay hook DLLs by filename.
     // Returns a human-readable overlay name, or nullptr if unrecognized.
     inline const char* ClassifyOverlayModule(std::string_view fileName)

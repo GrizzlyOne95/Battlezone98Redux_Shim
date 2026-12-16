@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace BZROpenShim
 {
     // Runs lightweight startup checks and logs actionable warnings:
@@ -21,4 +23,8 @@ namespace BZROpenShim
     // the crash logger's cached overlay summary. Safe to call from the backend
     // observation thread; runs at most once per process.
     void RefreshStartupPreflightOverlaysAfterRendererStart();
+
+    // Returns true and fills `outTokens` (e.g. "WINXPSP3") and `outWarningLine`
+    // if startup pre-flight detected a legacy Windows compatibility mode (#1488).
+    bool GetStartupPreflightCompatLayerNotice(std::string& outTokens, std::string& outWarningLine);
 } // namespace BZROpenShim
