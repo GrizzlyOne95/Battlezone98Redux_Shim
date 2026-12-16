@@ -14,7 +14,7 @@ Approved design: item 15 in `Docs/APPROVED_DESIGNS.md` (option A, an overlay
 inside the lobby screen rather than a shell screen of its own).
 
 Gate: `[Features] LobbyBriefing = 1` (default on), also the Options row
-"Lobby Briefing" (Network page); read each time the lobby is built, so no
+"Lobby Briefing" (Multiplayer > Lobby page); read each time the lobby is built, so no
 restart. Kill switch: `OPENSHIM_DISABLE_LOBBY_BRIEFING=1` (wins over the key).
 Stock value for Reset to Stock is off.
 

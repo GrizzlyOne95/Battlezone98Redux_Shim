@@ -395,6 +395,11 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     # back to stock a few seconds into a mission.
     "Fixes/SunRebuildRestore",
 
+    # Renderer-only stock fix: object and ordnance teardown stop destroying
+    # the sun (FUN_0067E550), so Redux no longer rebuilds it 2-3 times a
+    # second in combat. No simulation or wire effect (#1391).
+    "Fixes/KeepSunOnObjectTeardown",
+
     # DX11 shaderless-draw guard: no pixels change, it only converts
     # per-draw D3D11 exceptions into once-only [DX11COMPAT] diagnostics
     # plus counters. Ships ON so one bad mod material cannot spam

@@ -2,7 +2,7 @@
 
 `[SinglePlayer] HowitzerAttackApproach` (default OFF, read at startup).
 Source: `src/patches/howitzer_attack_approach.cpp`. Log tag `[HOWAPPR]`.
-Options row: RTS Commands > "Howitzer Approach" (restart required; the
+Options row: Gameplay > AI Behavior > "Howitzer Approach" (restart required; the
 Gameplay screen is full at 16 rows).
 
 Addresses are from the shipping GOG 2.2.301 exe. Each behaviour claim cites
