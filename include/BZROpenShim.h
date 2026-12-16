@@ -68,7 +68,9 @@ namespace BZROpenShim
         //                      slot2 = 1 when the victim was the local player's
         //                      object, slot3 = 1 when the damager was
         //   SimKill            same four slots as SimDamage
-        //   SimTeamDeath       slot0 = killed team,   slot1 = killer team
+        //   SimTeamDeath       slot0 = killed team (0 = unknown: a kill another
+        //                      machine scored for the local player),
+        //                      slot1 = killer team
         //
         // Handles are GameObject handles; resolve them through the engine, and
         // treat a handle that no longer resolves as an object that is gone.

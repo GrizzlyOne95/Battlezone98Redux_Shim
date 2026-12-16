@@ -67,7 +67,7 @@ companions):
 | `SimSessionEnded` | 1 = network game | — | — | — |
 | `SimDamage` | victim handle | damager handle | victim is local player | damager is local player |
 | `SimKill` | victim handle | damager handle | victim is local player | damager is local player |
-| `SimTeamDeath` | killed team | killer team | — | — |
+| `SimTeamDeath` | killed team (0 = unknown, a kill another machine scored for the local player) | killer team | — | — |
 | `SimDamageApplied` | victim handle | local damager handle | 1 = killshot (health reached 0) | 1 |
 
 The four `int32` slots are packed into the record's `arg0`/`arg1` by
