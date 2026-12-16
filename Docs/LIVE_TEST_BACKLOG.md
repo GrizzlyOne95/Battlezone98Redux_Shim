@@ -86,7 +86,7 @@ were not all searched for results; check the PR before writing a test.
 | Tuggable buildings | `[BuildingClass] tuggable` | Implemented; network-game gate unit tested, not live-tested |
 | Remote pose hold | `OpenShimHoldRemotePose` | Implemented, not live-tested |
 | MP match modifiers | `[Network] MpScrapMultiplier` | Implemented, not live-tested |
-| Master volume and mono audio | `[Audio] MasterVolume` | Implemented, rules unit tested; hooks not yet run against any DirectSound; live test pending |
+| Master volume and mono audio | `[Audio] MasterVolume` | 50%, 0% and Mono pass 2026-12-16 (`lcbench_audio`). Open: changing them live in Options, music and videos, Wine/Proton |
 
 ## Other gaps
 
