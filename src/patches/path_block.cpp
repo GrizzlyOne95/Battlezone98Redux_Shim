@@ -45,8 +45,10 @@
 //           neighbours: a stock bug). When any flagged object exists, every
 //           remaining blocker's cells in that AABB are re-added.
 // Running twice, or after an EXU pass over the same contract, converges on
-// the same grid. Unflagged worlds are untouched: no recompute happens until a
-// flagged object is present.
+// the same grid. Unflagged worlds are not recomputed until a flagged object is
+// present. One guard applies to every ODF: an object with no bounding box is
+// never stored in buildingArea, and the stock delete then clears a rectangle
+// read from uninitialized locals, so that call is skipped.
 //
 // Copyright (C) 2026 BZR Open Shim contributors
 // SPDX-License-Identifier: MIT
@@ -111,6 +113,7 @@ namespace
         FnInvalidateStrips invalidateStrips = nullptr;
         FnReadFile readFile = nullptr;
         FnBlockCells original = nullptr;
+        void** buildingAreas = nullptr; // std::map<GameObject*, AABB>; optional
     };
 
     Engine g_Engine;
@@ -188,6 +191,43 @@ namespace
         {
             g_Engine.original(object, add);
             return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    // Stock deletion looks the object's AABB up in the quad buildingArea map and,
+    // on a miss, clears whatever rectangle its uninitialized locals describe.
+    // Class 5 takes the perimeter branch, which loads its area first and uses
+    // another map, so it is never reported here. True only on a certain miss.
+    bool IsQuadAreaMissing(void* object)
+    {
+        if (!g_Engine.buildingAreas)
+            return false;
+        __try
+        {
+            // MSVC std::map node: left +0, parent +4, right +8, isnil +0xD, key +0x10.
+            const uint8_t* head = static_cast<const uint8_t*>(*g_Engine.buildingAreas);
+            if (!head)
+                return false;
+            const uint8_t* node = *reinterpret_cast<uint8_t* const*>(head + 4);
+            const auto key = reinterpret_cast<uintptr_t>(object);
+            for (int depth = 0; !node[0xD]; ++depth)
+            {
+                if (depth > 64)
+                    return false;
+                const uintptr_t nodeKey = *reinterpret_cast<const uintptr_t*>(node + 0x10);
+                if (nodeKey == key)
+                    return false;
+                node = *reinterpret_cast<uint8_t* const*>(node + (key < nodeKey ? 0 : 8));
+            }
+            // The stock branch test: GetClass() through the interface at +0x18.
+            using FnGetClass = const uint8_t*(__thiscall*)(void*);
+            uint8_t* iface = static_cast<uint8_t*>(object) + 0x18;
+            const uint8_t* cls = (**reinterpret_cast<FnGetClass**>(iface))(iface);
+            return cls && *reinterpret_cast<const int*>(cls + 0x1C) != 5;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -515,6 +555,26 @@ namespace
     void HandleRemove(void* object, uint8_t* grid)
     {
         g_PreCall.clear(); // removal only re-adds; never restore a stale snapshot
+        if (IsQuadAreaMissing(object))
+        {
+            static unsigned budget = 32;
+            if (budget > 0)
+            {
+                --budget;
+                char odf[16] = {};
+                TryGetCraftOdfName(object, odf, sizeof(odf));
+                Log(L"[PATHBLOCK] skipped unblock: odf=%hs obj=%p has no stored area\n", odf, object);
+            }
+            // The engine forgot it (grid rebuilt in place): so do we.
+            auto stale = g_Blockers.find(object);
+            if (stale != g_Blockers.end())
+            {
+                if (stale->second.mode != PB::Mode::Box)
+                    --g_FlaggedCount;
+                g_Blockers.erase(stale);
+            }
+            return;
+        }
         const bool ok = SafeCallOriginal(object, 0);
         auto found = g_Blockers.find(object);
         if (!ok || found == g_Blockers.end())
@@ -555,6 +615,13 @@ namespace
     void __cdecl BlockCellsDetour(void* object, int add)
     {
         uint8_t* grid = (g_Ready && object) ? *g_Engine.cellType : nullptr;
+        if (g_Trace && object)
+        {
+            char odf[16] = {};
+            TryGetCraftOdfName(object, odf, sizeof(odf));
+            Log(L"[PATHBLOCK] call add=%d odf=%hs obj=%p grid=%d missing=%d\n", add & 0xFF, odf, object, grid ? 1 : 0,
+                IsQuadAreaMissing(object) ? 1 : 0);
+        }
         if (!grid)
         {
             g_Engine.original(object, add);
@@ -608,6 +675,9 @@ namespace
             Log(L"[PATHBLOCK] engine addresses incomplete; leaving stock\n");
             return false;
         }
+
+        // Optional: without it deletion stays stock.
+        ResolveAs(HookEngine::ResolveNamedAddress("PathBlock::BuildingAreas"), "PathBlock::BuildingAreas", e.buildingAreas);
 
         auto* tramp =
             static_cast<uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));

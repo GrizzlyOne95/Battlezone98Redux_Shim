@@ -459,8 +459,9 @@ namespace BZROpenShim
 
     static bool IsPathBlockFacesPatchName(const char* name) { return name && strcmp(name, "Path Block Faces BlockCells Hook") == 0; }
 
-    // [General] PathBlockFaces (default ON: it changes only ODFs that opt in
-    // with pathBlock = "faces"/"none") arrives inverted through the env mapping.
+    // [General] PathBlockFaces (default ON: footprints change only for ODFs that
+    // opt in with pathBlock = "faces"/"none"; the unblock guard covers every ODF)
+    // arrives inverted through the env mapping.
     static bool ShouldEnablePathBlockFaces() {
         static int s_cached = -1;
         if (s_cached < 0)

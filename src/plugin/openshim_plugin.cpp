@@ -99,6 +99,7 @@
 #include "anchor_drag_guard_install.h"
 #include "terrain_zone_guard_install.h"
 #include "nan_transform_guard_install.h"
+#include "odf_blank_number.h"
 #include "render_sync_guard_install.h"
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
@@ -507,6 +508,10 @@ static unsigned __stdcall PatchThreadProc(void*)
     // detour. Byte-guarded and fail-closed; [Fixes] NaNTransformGuard = 0 leaves
     // the engine untouched.
     PATCH_STAGE(BZROpenShim::NanTransform::InstallNanTransformGuardIfPossible());
+    // A numeric ODF key that is present but blank gives the caller's default
+    // instead of uninitialized memory. [Fixes] OdfBlankNumberDefaults = 0
+    // leaves the readers stock.
+    PATCH_STAGE(BZROpenShim::OdfBlankNumber::InstallOdfBlankNumberDefaults());
     // Skips the render-node sync (call 0x004DB498 -> FUN_00680BD0) for an object
     // whose Ogre Entity or SceneNode is already destroyed, instead of calling
     // through its dead vtable. Byte-guarded and fail-closed; [Fixes]

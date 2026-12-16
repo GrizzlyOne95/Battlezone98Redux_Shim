@@ -731,6 +731,10 @@ openshim_add_test(nan_transform_guard_tests STD 14 SOURCES
     nan_transform_guard_tests.cpp
 )
 
+openshim_add_test(odf_blank_number_tests STD 14 SOURCES
+    odf_blank_number_tests.cpp
+)
+
 openshim_add_test(render_sync_guard_tests STD 14 SOURCES
     render_sync_guard_tests.cpp
 )

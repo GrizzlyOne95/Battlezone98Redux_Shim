@@ -83,6 +83,8 @@ Key = first cell of the row up to its first ` (`.
 | Database screen | assert:ui-click |
 | Skirmish screen | assert:ui-click |
 | Crash logger coverage and default minidumps | none:the stress run detects crashes via new .dmp files but does not trigger one |
+| Blank ODF number defaults | smoke:mission |
+| Building unblock without a stored area | smoke:mission |
 | Render-sync vtable guard | smoke:mission |
 | Failed-mesh retry limit | smoke:mission |
 | Loading picture fallback | smoke:mission |

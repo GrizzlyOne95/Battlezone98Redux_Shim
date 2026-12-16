@@ -236,7 +236,9 @@ LaserSight = 0
 ;   pathBlockHeight2 = 3.0  ; second sample height (m)
 ; With "faces" a cell of the stock box stays blocked only when its centre is
 ; inside the object's collision solids at either height (nonzero winding);
-; "none" blocks nothing. ODFs without the key are untouched. Shares its ODF
+; "none" blocks nothing. ODFs without the key keep the stock box. Also stops a
+; removed building that never had a footprint (no bounding box) from clearing a
+; garbage area of the grid, for any ODF. Shares its ODF
 ; keys and results with the EXU implementation of the same contract.
 ; Accepted: boolean. Default: ON.
 ; Legacy env alias: OPENSHIM_DISABLE_PATH_BLOCK_FACES
@@ -1029,6 +1031,14 @@ TerrainHeightSampleGuard = 1
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_NAN_TRANSFORM_GUARD
 NaNTransformGuard = 1
+
+; A numeric ODF value that is present but blank or not a number, such as
+; "renderCount =", gives the default the game uses for a missing key. The stock
+; readers leave whatever was in memory. The first 64 are logged as [ODFNUM].
+; Stands down on any build where a byte guard does not match.
+; Accepted: boolean. Default: ON.
+; Env alias to force it off: OPENSHIM_DISABLE_ODF_BLANK_NUMBER_DEFAULTS
+OdfBlankNumberDefaults = 1
 
 ; Skip the per-frame render-node sync for an object whose Ogre Entity or
 ; SceneNode was already destroyed. GameObject::UpdatePosition calls it every
