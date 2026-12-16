@@ -226,6 +226,17 @@ int main()
         const auto green = MakeDrawPlan(marker, 500, 350, 1, 1, pane, false, 1);
         Check(red.count && (red.rects[0].color & 0xFFFFFFu) == 0xFF3228u, "marker draws the kill colour");
         Check(green.count && (green.rects[0].color & 0xFFFFFFu) == 0x40FF40u, "default marker keeps hitColor");
+        Check(KillDurationMs(120) == 1000 && KillDurationMs(1200) == 1200, "a kill outlasts the hit marker, never shortens it");
+        Pulse kp; kp.Start(1000, 7, true);
+        Check(kp.KillStrength(1000, 1000) == 1 && kp.KillStrength(1650, 1000) == 1 && kp.KillStrength(1900, 1000) > 0 &&
+            kp.KillStrength(2000, 1000) == 0, "kill marker holds, fades, ends");
+        Pulse hp; hp.Start(1000, 7, false);
+        Check(hp.KillStrength(1000, 1000) == 0, "a surviving hit draws no kill marker");
+        Settings busy = marker; busy.style = Style::CrossDot; busy.reactive = true; busy.outline = true;
+        const auto kill = MakeDrawPlan(busy, 500, 350, 1, 1, pane, true, 1, Relation::Enemy, 1, 4, kKillColor, 1);
+        const auto& lastRect = kill.rects[kill.count - 1];
+        Check(kill.count < kill.rects.size() && (lastRect.color & 0xFFFFFFu) == 0xFF3228u && lastRect.bottom > 370,
+            "the whole kill marker fits the plan and reaches past the hit ticks");
         Check((MakeGhostPlan(0.1f, 0, 1, kKillColor, 100).rings[0].argb & 0xFFFFFFu) == 0xFF3228u,
               "ghost ripple takes the kill colour");
     }

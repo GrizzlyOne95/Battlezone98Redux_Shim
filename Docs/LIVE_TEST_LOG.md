@@ -16,6 +16,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-16 | Kill marker could not be noticed in play: only the normal ticks tinted red, for 120 ms, under the explosion (reported by the user) | Fixed, #1563 |
 | 2026-12-16 | Radar rings, AI tuning, team filters, cloak sounds and producer menus read a unit's ODF from the first installed mod that has one, even if the mission does not use that mod (avscav ring 230 m, the game uses 200) | Fixed, #1562 |
 | 2026-12-16 | Quick commands Follow Me and Defend Me never ordered anything | Fixed, #1560 |
 | 2026-12-16 | `ScavengerThreatAvoidance`: crash at `0x005C4D44` when an enemy nears a scavenger whose team has nothing to retreat to | Fixed, #1559 |
@@ -29,6 +30,10 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Hit markers and kill marker | Pass after the change: a surviving hit shows the amber ticks, a kill shows four red bars, readable on the white explosion, at the default 120 ms duration | Splash and sniper kills, kills in multiplayer, custom reticle styles, DX9 | #1563, `lcbench_view` |
+| 2026-12-16 | Player Paint, DX11 at en-high | Pass: Red, Blue and Gold on the player's ship; the same model beside it stays stock | Ship change, en-medium, network game, restarts, row to Stock mid-mission, walker, Campaign Reimagined | #1563, `lcbench_view` |
+| 2026-12-16 | Satellite follow camera | Pass: Shift+C keeps a moving selected tank centred over 208 m; ends cleanly when the tank is killed (`unit gone`) | Switching units, toggling off, nothing selected, leaving and re-entering satellite view, plain C | #1563, `lcbench_view` |
+| 2026-12-16 | Unit loadouts, check 10, single player | Pass: with the option off the menu is stock, no Alt hint, Alt+1 builds the stock tank | Multiplayer | #1563, `lcbench_loadouts` |
 | 2026-12-16 | Unit ODF values come from the active mod or stock | Pass: radar range 400 for avartl, 200 for avscav and avturr (were 460, 230, 200); a tank shipped in the map folder keeps its own `rangeScan` 321 and `engageRangeAI` 150; with Campaign Reimagined active (`crbench`) its values apply: avdemo 460, derived bomber ranges, weapon effects inherited through `baseName` | An ODF packed in a mod's ZFS; team filters, cloak sounds and producer menus on the new lookup; multiplayer | #1562, `lcbench_rts` |
 | 2026-12-16 | Quick commands (`RtsQuickCommands`) | Pass after the fix: Follow Me, Defend Me, Attack, Stop on one tank; Follow Me also on DX9 | Several units, refusals, rebinding, multiplayer off | #1560, `lcbench_rts` |
 | 2026-12-16 | Radar order pings (`RtsRadarPings`), DX11 and DX9 | Pass: ring at the spot of a Go To and at the player for Follow Me | Orders beyond radar range, red attack ring, pause, Radar Fade and Radar Size | #1560, `lcbench_rts` |

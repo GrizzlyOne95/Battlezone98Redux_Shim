@@ -114,16 +114,16 @@ disabled for Steam executables and the Options rows explain that restriction.
 ### Kill flash
 
 A confirmed hit that takes the victim's health from above zero to zero or
-below draws its marker and ripple in red (RGB 255, 50, 40) instead of
-`HitMarkerColor`, at `HitMarkerOpacity`, for the normal `HitMarkerDuration`
-(the ripple for its own longer duration). A later hit that does not kill never
-cancels a red flash in progress; a new kill restarts it. The kill flag rides in
+below replaces the hit ticks with a kill marker: four red bars (RGB 255,
+50, 40, dark edge) above, below and beside the aim point, clear of the stock
+art, at `HitMarkerOpacity` and `HitMarkerSize`, held for 1 second or `HitMarkerDuration`, whichever is longer. The ripple turns red for
+its own duration. Until 2026-12-16 a kill only tinted the normal ticks for
+`HitMarkerDuration` (120 ms by default), which the explosion hid. A later hit
+that does not kill never cancels the marker; a new kill restarts it. The kill flag rides in
 `SimDamageApplied` arg slot 2. There is no INI option.
 
-Live test (owed): with Hit Markers on and `HitMarkerColor` not red, shoot a
-unit that survives (marker stays `HitMarkerColor`), then kill one (marker and
-ripple are red, then revert); hit another unit just after a kill and confirm the
-red stays until the duration ends.
+Live tested 2026-12-16 (`Docs/LIVE_TEST_LOG.md`). Still open: a hit right after a
+kill keeps the kill marker; splash and sniper kills.
 
 ## Native boundaries
 

@@ -268,8 +268,9 @@ namespace BZROpenShim::HudFeedback
             const int targets = hitsOn ? pulse.Targets(frameNow, settings.hitDurationMs) : 1;
             const Relation relation = valid && effective.reactive && contact ? ClassifyContact(contactObject) : Relation::None;
             const uint32_t markerColor = pulse.ColorFor(frameNow, settings.hitDurationMs, settings.hitColor);
+            const float killStrength = hitsOn ? pulse.KillStrength(frameNow, KillDurationMs(settings.hitDurationMs)) : 0.0f;
             const DrawPlan plan = valid
-                ? MakeDrawPlan(effective, x, y, sx, sy, clip, contact, strength, relation, kick, targets, markerColor) : DrawPlan{};
+                ? MakeDrawPlan(effective, x, y, sx, sy, clip, contact, strength, relation, kick, targets, markerColor, killStrength) : DrawPlan{};
             if (!plan.replacesStock)
             {
                 // The ripple scales about the aim point, so it needs the

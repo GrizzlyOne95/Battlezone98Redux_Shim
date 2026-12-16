@@ -89,6 +89,10 @@ namespace BZROpenShim::HudFeedback
     // Killshot marker colour (ARGB, same order as hitColor).
     inline constexpr uint32_t kKillColor = 0xFFFF3228u;
 
+    // A kill is drawn over the victim's explosion, so its marker stays up
+    // longer than a normal hit's whatever HitMarkerDuration says.
+    inline int KillDurationMs(int hitDurationMs) { return std::max(hitDurationMs, 1000); }
+
     // How the local player relates to the stock reticle's current object.
     // None means no classification (no contact, ambiguous or disguised).
     enum class Relation { None, Neutral, Friend, Enemy };
@@ -142,6 +146,12 @@ namespace BZROpenShim::HudFeedback
         uint32_t ColorFor(uint64_t now, int durationMs, uint32_t normal) const
         {
             return KillFlash(now, durationMs) ? kKillColor : normal;
+        }
+        // Full for two thirds of the kill window, then fading; 0 when idle.
+        float KillStrength(uint64_t now, int durationMs) const
+        {
+            if (!KillFlash(now, durationMs)) return 0;
+            return std::min(1.0f, 3.0f * (1.0f - static_cast<float>(now - killStarted) / durationMs));
         }
         float Strength(uint64_t now, int durationMs) const
         {
@@ -226,7 +236,7 @@ namespace BZROpenShim::HudFeedback
     inline DrawPlan MakeDrawPlan(const Settings& settings, int x, int y, float scaleX, float scaleY,
                                 Rect clip, bool contact, float hitStrength,
                                 Relation relation = Relation::None, float hitKick = 0, int hitTargets = 1,
-                                uint32_t hitColor = 0)
+                                uint32_t hitColor = 0, float killStrength = 0)
     {
         DrawPlan plan;
         // Reject corrupt/stale panes and unreasonable scales before rounding.
@@ -279,7 +289,30 @@ namespace BZROpenShim::HudFeedback
                 rect(side - half, -3, side + half, 3, color, alpha);
             }
         }
-        if (std::isfinite(hitStrength) && hitStrength > 0)
+        if (std::isfinite(killStrength) && killStrength > 0)
+        {
+            // The kill marker replaces the hit ticks: four red bars above, below
+            // and beside the aim point. The stock art's own arms are diagonal, so
+            // the bars never blend with it. The dark edge keeps them readable on
+            // the victim's white explosion.
+            const uint32_t killAlpha = static_cast<uint32_t>(
+                std::clamp(settings.hitOpacity, 25, 100) * 255 / 100 * std::min(killStrength, 1.0f));
+            const float size = static_cast<float>(std::clamp(settings.hitSizePercent, 50, 200)) / percent;
+            const auto bar = [&](float l, float t, float r, float b) {
+                const int left = x + static_cast<int>(std::lround(l * size * sx));
+                const int top = y + static_cast<int>(std::lround(t * size * sy));
+                const int right = x + static_cast<int>(std::lround(r * size * sx)) - 1;
+                const int bottom = y + static_cast<int>(std::lround(b * size * sy)) - 1;
+                if (!killAlpha) return;
+                add(left - 1, top - 1, right + 1, bottom + 1, killAlpha << 24);
+                add(left, top, right, bottom, (killAlpha << 24) | (kKillColor & 0xFFFFFFu));
+            };
+            bar(-27, -1.5f, -14, 1.5f);
+            bar(14, -1.5f, 27, 1.5f);
+            bar(-1.5f, -27, 1.5f, -14);
+            bar(-1.5f, 14, 1.5f, 27);
+        }
+        else if (std::isfinite(hitStrength) && hitStrength > 0)
         {
             const uint32_t hitAlpha = static_cast<uint32_t>(
                 std::clamp(settings.hitOpacity, 25, 100) * 255 / 100 * std::min(hitStrength, 1.0f));
