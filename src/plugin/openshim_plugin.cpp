@@ -671,6 +671,7 @@ namespace BZROpenShim
         BZROpenShim::ShutdownTerrainProxyPhase2();
         BZROpenShim::ShutdownAutoSave();
         BZROpenShim::OdfUnusedLabels::FlushOdfUnusedLabelDiag("shutdown");
+        BZROpenShim::Hooks::IsFractureCutRunning(INFINITE);
         BZROpenShim::FlushChunkFragmentEventsForShutdown();
         // Stop the upper observation layer before the lower Winsock optimizer
         // it chains through, then let the existing optimizer flush its logs.
