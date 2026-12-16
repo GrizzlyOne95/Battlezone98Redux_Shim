@@ -63,6 +63,11 @@ namespace BZROpenShim::RenderProfiles
             "openshim_stock_bzterrainbase.import",
             // Neutral teamMap the stock en-high import binds (player paint off).
             "openshim_team_off.dds",
+            // Tiling 4-channel pattern textures for player paint patterns.
+            "openshim_pattern_camo.dds",
+            "openshim_pattern_woodland.dds",
+            "openshim_pattern_splinter.dds",
+            "openshim_pattern_tiger.dds",
         };
     }
 

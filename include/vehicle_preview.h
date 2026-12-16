@@ -20,7 +20,11 @@ namespace BZROpenShim
             // Build the preview window under `panel` at `rect` (design space).
             void Open(void* panel, const ShellScreens::Rect& rect, const char* name);
             // Show the model for a mesh stem (Db::PreviewMeshStem); false = none.
-            bool Show(const std::string& stem);
+            // `paintVariantKey`: null = effective configured paint for this entity;
+            // "" or "stock" = stock paint; otherwise a SpPlayerPaint::kVariants key.
+            bool Show(const std::string& stem, const char* paintVariantKey = nullptr);
+            // Repaint the currently shown preview entity in place without reloading.
+            void Repaint(const char* paintVariantKey);
             void Hide();
             // Once per shell frame while the owning screen is up: spin and camera.
             void Tick();

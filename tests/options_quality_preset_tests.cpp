@@ -21,7 +21,7 @@ namespace Registry
         GlobalImprovement, UnderAttackAlert, TargetReticle, JetFlames, UnitVo, GlobalTurbo,
         NoDamageSlowdown,
         Headlights, PilotFlashlight, AutoSave, HudFeedback, HudPalette, ContextualHud,
-        BzrNetRoute, RenderProfile, LiveEngineToggle, ReadOnNextUse, RestartRequired,
+        BzrNetRoute, RenderProfile, LiveEngineToggle, CustomizeShip, ReadOnNextUse, RestartRequired,
         SteamLauncher, MenuAccessibility,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
         QualityPresetState, QualityPresetApply,

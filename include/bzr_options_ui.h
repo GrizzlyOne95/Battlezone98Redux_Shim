@@ -215,6 +215,7 @@ namespace BZROpenShim
         QualityPresetState,    // Video row: shows the matched quality preset, opens the preset page
         QualityPresetApply,    // writes one bzr_options_quality_presets.inc column in one save
         HudFadingPreset, // HUD Fading: every meter's Fade and Idle rows
+        CustomizeShip,         // opens Customize Ship shell screen (customize_ship_screen.cpp)
     };
     void ApplyShimSettingLive(ShimSettingApplyGroup group);
 
