@@ -1,9 +1,11 @@
 /*****************************************************************************
   lcbench stranded-credit arm "strand" ([Fixes] AIStrandedCredit)
 
-  Defense gets 98% of the income and wants one cheap sprepa. Offense gets 2% and
-  wants four svfigh (cost 6). With team scrap held at its 40 cap, Offense holds
-  less than one svfigh costs, so stock stops buying once Defense is met.
+  Defense gets 98% of the income and wants one svturr (cost 6). Offense gets 2%
+  and wants four svfigh (cost 6). With team scrap held at its 40 cap, Offense
+  holds less than one svfigh costs, so stock stops buying once Defense is met.
+  Slush must come first: the first account listed is account 0, the team total,
+  not a budgeted account.
  *****************************************************************************/
 
 #include "aipdef.h"
@@ -52,14 +54,21 @@ float relaxation_coefficient = 0.5;
 UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 #DATA
+	"Slush",	UNLIMITED,	UNLIMITED;
 	"Defense",	98,	UNLIMITED;
 	"Offense",	2,	UNLIMITED;
+#END_DATA
+
+ACCOUNT Slush[MAX_ACCOUNT_LENGTH];
+
+#DATA
+	21,	"svscav",	NUMBER_TO_HAVE,		1;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
 
 #DATA
-	17,	"sprepa",	NUMBER_TO_HAVE,		1;
+	17,	"svturr",	NUMBER_TO_HAVE,		1;
 #END_DATA
 
 ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
