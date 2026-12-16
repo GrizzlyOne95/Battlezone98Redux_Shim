@@ -6,6 +6,7 @@
 #include "bool_token.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "odf_text_lines.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -352,63 +353,57 @@ namespace BZROpenShim
             if (cached != g_ProducerBuildMenuConfig.odfFileEntries.end())
                 return cached->second;
 
-            std::filesystem::path resolvedPath;
-            FindIndexedOdfFile(producerKey.token, resolvedPath);
-
-            if (!resolvedPath.empty())
+            std::string text;
+            std::string source;
+            if (ReadOdfTextForToken(producerKey.token, text, &source))
             {
-                FILE* file = nullptr;
-                if (fopen_s(&file, resolvedPath.string().c_str(), "r") == 0 && file)
+                char line[256] = {};
+                bool inProducerSection = false;
+                size_t pos = 0;
+                while (NextOdfTextLine(text, pos, line))
                 {
-                    char line[256] = {};
-                    bool inProducerSection = false;
-                    while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+                    char* trimmed = TrimAsciiInPlace(line);
+                    if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
+                        continue;
+
+                    if (*trimmed == '[')
                     {
-                        char* trimmed = TrimAsciiInPlace(line);
-                        if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
+                        char* closing = std::strchr(trimmed, ']');
+                        if (!closing)
                             continue;
 
-                        if (*trimmed == '[')
-                        {
-                            char* closing = std::strchr(trimmed, ']');
-                            if (!closing)
-                                continue;
-
-                            *closing = '\0';
-                            inProducerSection = (_stricmp(trimmed + 1, "ProducerClass") == 0);
-                            continue;
-                        }
-
-                        if (!inProducerSection)
-                            continue;
-
-                        char* equals = std::strchr(trimmed, '=');
-                        if (!equals)
-                            continue;
-
-                        *equals = '\0';
-                        char* key = TrimAsciiInPlace(trimmed);
-                        char* value = TrimAsciiInPlace(equals + 1);
-                        if (!key || !*key || !value || !*value)
-                            continue;
-
-                        if (_stricmp(key, "buildMenuRoot") == 0 ||
-                            _stricmp(key, "buildMenu") == 0)
-                        {
-                            result = NormalizeProducerBuildMenuToken(value);
-                            break;
-                        }
+                        *closing = '\0';
+                        inProducerSection = (_stricmp(trimmed + 1, "ProducerClass") == 0);
+                        continue;
                     }
 
-                    std::fclose(file);
+                    if (!inProducerSection)
+                        continue;
 
-                    if (result.hasValue)
+                    char* equals = std::strchr(trimmed, '=');
+                    if (!equals)
+                        continue;
+
+                    *equals = '\0';
+                    char* key = TrimAsciiInPlace(trimmed);
+                    char* value = TrimAsciiInPlace(equals + 1);
+                    if (!key || !*key || !value || !*value)
+                        continue;
+
+                    if (_stricmp(key, "buildMenuRoot") == 0 ||
+                        _stricmp(key, "buildMenu") == 0)
                     {
-                        Log(L"[PRODMENU] ODF root producer=%hs root=%hs path=%hs\n",
-                            producerKey.token,
-                            result.token,
-                            resolvedPath.string().c_str());
+                        result = NormalizeProducerBuildMenuToken(value);
+                        break;
                     }
+                }
+
+                if (result.hasValue)
+                {
+                    Log(L"[PRODMENU] ODF root producer=%hs root=%hs source=%hs\n",
+                        producerKey.token,
+                        result.token,
+                        source.c_str());
                 }
             }
 

@@ -45,7 +45,7 @@ like:
 ```text
 [PRODMENU] No ...\openshim_producer_build_menus.ini; enabled for producer ODFs that name buildMenuRoot
 [PRODMENU] Mission menus open
-[PRODMENU] ODF root producer=<odf> root=b_amcmbt path=<resolved odf path>
+[PRODMENU] ODF root producer=<odf> root=b_amcmbt source=game
 [PRODMENU] Menu root b_amcmbt loaded: N buildable, M submenus, depth D
 [PRODMENU] <odf> uses menu root b_amcmbt
 [PRODMENU] Submenu cost hidden: call 0x004A5300 -> thunk, sprintf slot 0x00869498

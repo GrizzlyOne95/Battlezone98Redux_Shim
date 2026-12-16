@@ -55,6 +55,7 @@
 // kFirstQueueLineSlot.. and kFirstQueueRingSlot..), drawn whenever it is on.
 #include "bzr_hooks.h"
 #include "bzr_hooks_internal.h"
+#include "odf_text_lines.h"
 #include "bzr_options_ui.h"
 #include "contextual_hud.h"
 #include "engine_globals.h"
@@ -558,11 +559,12 @@ namespace BZROpenShim
             }
 
             // ---- Radar range ---------------------------------------------------
-            // [CraftClass] rangeScan, read from the unit's ODF through the shared
-            // ODF path (TryGetObjectOdfToken + TryResolveOdfFilePath), cached per
-            // ODF. When the file cannot be resolved, CraftClass +0x150 (rangeScan
+            // [CraftClass] rangeScan, read from the unit's ODF as the game loads it
+            // (TryGetObjectOdfToken + ReadOdfTextForToken), cached per ODF. When
+            // the ODF cannot be read, CraftClass +0x150 (rangeScan
             // in reverse_engineering/bsim/out/object_model/core_object_model.md)
-            // is read behind a sanity check. UNVERIFIED on GOG 2.2.301.
+            // is read behind a sanity check. It matched the ODF for four stock
+            // units on GOG 2.2.301.
             constexpr size_t kCraftClassRangeScanOffset = 0x150;
             std::unordered_map<std::string, float> g_RadarByOdf; // <= 0: no radar
             volatile long g_RangeLogBudget = 64;
@@ -570,14 +572,12 @@ namespace BZROpenShim
             bool ReadRadarRangeFromOdf(const char* token, float& out)
             {
                 out = 0.0f;
-                std::filesystem::path path;
-                if (!TryResolveOdfFilePath(token, path))
-                    return false;
-                FILE* file = nullptr;
-                if (fopen_s(&file, path.string().c_str(), "r") != 0 || !file)
+                std::string text;
+                if (!ReadOdfTextForToken(token, text))
                     return false;
                 char line[256] = {};
-                while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+                size_t pos = 0;
+                while (NextOdfTextLine(text, pos, line))
                 {
                     char* trimmed = TrimAsciiInPlace(line);
                     if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#' || *trimmed == '[')
@@ -595,8 +595,7 @@ namespace BZROpenShim
                         out = parsed;
                     break; // a key without a usable value counts as no radar
                 }
-                std::fclose(file);
-                return true; // the file was read; out is 0 when it has no rangeScan
+                return true; // the ODF was read; out is 0 when it has no rangeScan
             }
 
             bool ReadRuntimeRadarRangeSeh(void* obj, float& out)
@@ -633,7 +632,7 @@ namespace BZROpenShim
                 const char* source = "odf";
                 if (!haveToken || !ReadRadarRangeFromOdf(token, range))
                 {
-                    source = "runtime(+0x150, UNVERIFIED)";
+                    source = "runtime(+0x150)";
                     if (!ReadRuntimeRadarRangeSeh(obj, range))
                     {
                         range = 0.0f;

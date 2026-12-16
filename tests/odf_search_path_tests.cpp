@@ -3,6 +3,7 @@
 // that ship flat (all files at the mod root).
 
 #include "odf_search_path.h"
+#include "odf_text_lines.h"
 
 #include <chrono>
 #include <cstdio>
@@ -92,6 +93,21 @@ int main()
     CHECK(Same(out, flat / "UPPER.ODF"));
     CHECK(FindOdfFileInIndex(index, "SXShield", out));
     CHECK(Same(out, flat / "sxshield.odf"));
+
+    // ODF text lines: CRLF and LF, blank lines, a last line without a break,
+    // and a line too long for the buffer, which must not spill into the next.
+    {
+        const std::string text = "a=1\r\n\nlong=123456789\nlast=2";
+        char line[8] = {};
+        size_t pos = 0;
+        CHECK(BZROpenShim::NextOdfTextLine(text, pos, line) && std::string(line) == "a=1");
+        CHECK(BZROpenShim::NextOdfTextLine(text, pos, line) && std::string(line).empty());
+        CHECK(BZROpenShim::NextOdfTextLine(text, pos, line) && std::string(line) == "long=12");
+        CHECK(BZROpenShim::NextOdfTextLine(text, pos, line) && std::string(line) == "last=2");
+        CHECK(!BZROpenShim::NextOdfTextLine(text, pos, line));
+        pos = 0;
+        CHECK(!BZROpenShim::NextOdfTextLine(std::string(), pos, line));
+    }
 
     std::error_code ec;
     fs::remove_all(base, ec);

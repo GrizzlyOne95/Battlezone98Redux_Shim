@@ -8,6 +8,7 @@
 #include "bool_token.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "odf_item_hooks.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -350,6 +351,34 @@ namespace BZROpenShim
                 return false;
 
             return FindIndexedOdfFile(odfKey.token, outPath);
+        }
+
+        bool ReadOdfTextForToken(const char* odfToken, std::string& out, std::string* source)
+        {
+            out.clear();
+            const ProducerBuildMenuEntry odfKey = NormalizeQuotedOdfToken(odfToken);
+            if (!odfKey.hasValue)
+                return false;
+            if (OdfReadItemText((std::string(odfKey.token) + ".odf").c_str(), out))
+            {
+                if (source)
+                    *source = "game";
+                return true;
+            }
+            // The game could have answered and has no such ODF. A file from a mod
+            // it is not using would be the wrong one.
+            if (OdfItemHooksInstalled())
+                return false;
+            std::filesystem::path path;
+            if (!FindIndexedOdfFile(odfKey.token, path))
+                return false;
+            std::ifstream file(path, std::ios::binary);
+            if (!file)
+                return false;
+            out.assign(std::istreambuf_iterator<char>(file), {});
+            if (source)
+                *source = path.string();
+            return true;
         }
 
         bool FindIndexedOdfFile(const std::string& token, std::filesystem::path& outPath)

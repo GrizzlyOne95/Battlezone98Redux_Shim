@@ -5,6 +5,7 @@
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "odf_text_lines.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -652,12 +653,13 @@ namespace BZROpenShim
         {
             outConfig = {};
 
-            std::filesystem::path resolvedPath;
+            std::string text;
+            std::string source;
             const ProducerBuildMenuEntry odfKey = NormalizeQuotedOdfToken(odfToken);
             if (!odfKey.hasValue)
                 return false;
 
-            if (!TryResolveOdfFilePath(odfToken, resolvedPath))
+            if (!ReadOdfTextForToken(odfToken, text, &source))
             {
                 // Called once per ODF token (results, including misses, are
                 // cached by TryGetTeamFilterForObject); the budget bounds the
@@ -665,16 +667,12 @@ namespace BZROpenShim
                 static volatile long s_notFoundLogBudget = 16;
                 if (InterlockedDecrement(&s_notFoundLogBudget) >= 0)
                 {
-                    Log(L"[%hs] team filter odf=%hs not found on disk; filter defaults to all teams\n",
+                    Log(L"[%hs] team filter odf=%hs not found; filter defaults to all teams\n",
                         logTag ? logTag : "TEAMODF",
                         odfKey.token);
                 }
                 return false;
             }
-
-            FILE* file = nullptr;
-            if (fopen_s(&file, resolvedPath.string().c_str(), "r") != 0 || !file)
-                return false;
 
             bool foundAny = false;
             bool affectAllies = true;
@@ -684,7 +682,8 @@ namespace BZROpenShim
             unsigned long long hitExplosionPacked = 0;
             char hitExplosionName[ShieldPushMode::kExplosionNameMax + 1] = {};
             char line[256] = {};
-            while (std::fgets(line, static_cast<int>(sizeof(line)), file))
+            size_t pos = 0;
+            while (NextOdfTextLine(text, pos, line))
             {
                 char* trimmed = TrimAsciiInPlace(line);
                 if (*trimmed == '\0' || *trimmed == ';' || *trimmed == '#')
@@ -748,8 +747,6 @@ namespace BZROpenShim
                 }
             }
 
-            std::fclose(file);
-
             if (!foundAny)
                 return false;
 
@@ -768,7 +765,7 @@ namespace BZROpenShim
                 pushMode == ShieldPushMode::Mode::Radial ? "radial" : "front",
                 static_cast<double>(reflectSpeed),
                 hitExplosionPacked ? hitExplosionName : "none",
-                resolvedPath.string().c_str());
+                source.c_str());
             return true;
         }
 

@@ -31,6 +31,7 @@ namespace BZROpenShim
 
         std::mutex g_CacheMutex;
         std::unordered_map<std::string, CloakSoundOverrides> g_Cache;
+        long g_CacheGeneration = 0; // OdfIndexGeneration() the entries belong to
         std::unordered_set<std::string> g_InternedNames; // never cleared: node-stable c_str()
 
         bool ResolvePlaySound3DOnce()
@@ -66,23 +67,22 @@ namespace BZROpenShim
 
             {
                 std::lock_guard<std::mutex> lock(g_CacheMutex);
+                // The next mission may load this ODF from another mod.
+                const long generation = Hooks::OdfIndexGeneration();
+                if (g_CacheGeneration != generation)
+                {
+                    g_CacheGeneration = generation;
+                    g_Cache.clear();
+                }
                 const auto it = g_Cache.find(key);
                 if (it != g_Cache.end())
                     return it->second;
             }
 
             CloakSoundOverrides parsed;
-            std::filesystem::path odfPath;
-            if (Hooks::TryResolveOdfFilePath(key.c_str(), odfPath))
-            {
-                std::ifstream in(odfPath, std::ios::binary);
-                if (in)
-                {
-                    std::ostringstream ss;
-                    ss << in.rdbuf();
-                    parsed = ParseCloakSoundsFromOdfText(ss.str());
-                }
-            }
+            std::string text;
+            if (Hooks::ReadOdfTextForToken(key.c_str(), text))
+                parsed = ParseCloakSoundsFromOdfText(text);
 
             {
                 std::lock_guard<std::mutex> lock(g_CacheMutex);
