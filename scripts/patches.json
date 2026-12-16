@@ -6496,7 +6496,7 @@
       "name": "IncrementPlayerKills",
       "address": "0x00625F90",
       "expected": "55 8B EC 83 EC 0C 0F B7 05 D4 80 91 00 50 E8 0D 12 F5 FF 83 C4 04",
-      "identity": "Increment_Player_Kills() __cdecl, no arguments: bumps the LOCAL player's kill stat (stat 0xF of the player record keyed by the local id at DAT_009180D4). Called from NetPlayer::RecordDeath when the killer team's player id is the local id, and from the 'PK' message handler in the Net::Receive dispatcher. Bytes read from the shipped GOG 2.2.301 image 2026-11-09. Kill-credit trace detour only."
+      "identity": "Increment_Player_Kills() __cdecl, no arguments: bumps the LOCAL player's kill stat (stat 0xF of the player record keyed by the local id at DAT_009180D4). Called from NetPlayer::RecordDeath when the killer team's player id is the local id, and from the 'PK' message handler in the Net::Receive dispatcher. Bytes read from the shipped GOG 2.2.301 image 2026-11-09. career_stats.cpp detours it to count multiplayer kills and for the kill-credit trace."
     },
     {
       "name": "SnipeNotifyReceive",

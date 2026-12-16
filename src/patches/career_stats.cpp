@@ -470,7 +470,8 @@ namespace BZROpenShim
         // Multiplayer, best effort: RecordDeath only names teams, so take the
         // newest victim of that team the local player damaged within the
         // timeout, first among kills already parked, then among victims still
-        // pending. No match counts as Other.
+        // pending. killedTeam 0 (a kill message, which names no victim) matches
+        // any team. No match counts as Other.
         static int CareerClaimMpKillClass(int killedTeam, bool& matched)
         {
             matched = false;
@@ -478,7 +479,7 @@ namespace BZROpenShim
             CareerRecentKill* bestKill = nullptr;
             for (auto& e : g_CareerRecentKills)
             {
-                if (e.inUse && e.victimTeam == killedTeam && e.damagerWasLocalPlayer &&
+                if (e.inUse && (killedTeam == 0 || e.victimTeam == killedTeam) && e.damagerWasLocalPlayer &&
                     now - e.ms < kCareerPendingVictimTimeoutMs &&
                     (!bestKill || e.ms > bestKill->ms))
                     bestKill = &e;
@@ -493,7 +494,7 @@ namespace BZROpenShim
             CareerPendingVictim* bestPending = nullptr;
             for (auto& e : g_CareerPendingVictims)
             {
-                if (e.inUse && e.victimTeam == killedTeam && e.damagerWasLocalPlayer &&
+                if (e.inUse && (killedTeam == 0 || e.victimTeam == killedTeam) && e.damagerWasLocalPlayer &&
                     !e.classSpent && now - e.lastDamageMs < kCareerPendingVictimTimeoutMs &&
                     (!bestPending || e.lastDamageMs > bestPending->lastDamageMs))
                     bestPending = &e;
@@ -1061,17 +1062,32 @@ namespace BZROpenShim
             CloseHandle(threadHandle);
         }
 
+        static uint16_t GetNetPlayerIdForTeam(int team);
+
+        // Team of the local player in the engine's player table, 0 when none.
+        static int LocalNetPlayerTeam()
+        {
+            const uint16_t localId = ReadLocalPlayerNetIdValue();
+            if (localId == 0 || localId == PlayerKillTrace::kNetPlayerIdUnread)
+                return 0;
+            for (int team = 1; team < 16; ++team)
+            {
+                if (GetNetPlayerIdForTeam(team) == localId)
+                    return team;
+            }
+            return 0;
+        }
+
         static void RecordMultiplayerCareerStats(int killedTeam, int killerTeam)
         {
             if (!g_CareerStatsEnabled || !g_BzrFn_GetPlayerHandle || !g_BzrFn_GetTeamNum)
                 return;
 
             const int playerHandle = g_BzrFn_GetPlayerHandle();
-            // Handles carry the top bit, so test != 0, not > 0.
-            if (playerHandle == 0)
-                return;
-
-            const int localTeam = g_BzrFn_GetTeamNum(playerHandle);
+            // Handles carry the top bit, so test != 0, not > 0. A player who
+            // died in the same exchange has no handle; the net table still
+            // names the team.
+            const int localTeam = playerHandle != 0 ? g_BzrFn_GetTeamNum(playerHandle) : LocalNetPlayerTeam();
             if (localTeam <= 0)
                 return;
 
@@ -2087,6 +2103,7 @@ namespace BZROpenShim
         static thread_local int g_KillCreditSnipeDepth = 0;
         static thread_local int g_KillCreditCtxVictimTeam = -1;
         static thread_local int g_KillCreditCtxKillerTeam = -1;
+        static thread_local int g_RecordDeathDepth = 0;
 
         static bool ShouldTraceKillCredit()
         {
@@ -2122,6 +2139,31 @@ namespace BZROpenShim
             }
             if (g_BzrFn_IncrementKills)
                 g_BzrFn_IncrementKills();
+            // The victim's machine scores a death and sends the killer a kill
+            // message with no victim in it, so RecordDeath never runs here for
+            // that kill. Inside RecordDeath its own event already counts it.
+            if (g_RecordDeathDepth == 0)
+            {
+                const int localTeam = LocalNetPlayerTeam();
+                if (localTeam > 0)
+                    PublishSimEvent(OpenShimEventType::SimTeamDeath, 0, localTeam);
+            }
+        }
+
+        static bool InstallIncrementKillsHook()
+        {
+            static const bool bound = [] {
+                const HookEngine::EngineRow rows[] = { { "IncrementPlayerKills", &g_IncrementKillsAddr } };
+                return HookEngine::BindEngineRows("Multiplayer kill credit", rows);
+            }();
+            // Same prologue as the engine row (read from the GOG 2.2.301 image).
+            static const uint8_t kIncBytes[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
+            if (bound && !g_BzrFn_IncrementKills &&
+                InstallInlineDetour32(g_IncrementKillsDetour, g_IncrementKillsAddr,
+                                      reinterpret_cast<void*>(IncrementKillsHook), sizeof(kIncBytes),
+                                      kIncBytes, sizeof(kIncBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_IncrementKills)))
+                g_BzrFn_IncrementKills = reinterpret_cast<FnIncrementKills>(g_IncrementKillsDetour.trampoline);
+            return g_BzrFn_IncrementKills != nullptr;
         }
 
         void InstallKillCreditTraceHooksIfPossible()
@@ -2132,7 +2174,6 @@ namespace BZROpenShim
             static const bool bound = [] {
                 const HookEngine::EngineRow rows[] = {
                     { "SnipeNotifyReceive", &g_SnipeNotifyAddr },
-                    { "IncrementPlayerKills", &g_IncrementKillsAddr },
                 };
                 return HookEngine::BindEngineRows("Kill-credit trace", rows);
             }();
@@ -2149,18 +2190,12 @@ namespace BZROpenShim
             }
             // Same prologues as the engine_addresses rows (read from the GOG 2.2.301 image).
             static const uint8_t kSnipeBytes[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10 };
-            static const uint8_t kIncBytes[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C };
             if (!g_BzrFn_SnipeNotify &&
                 InstallInlineDetour32(g_SnipeNotifyDetour, g_SnipeNotifyAddr,
                                       reinterpret_cast<void*>(SnipeNotifyHook), sizeof(kSnipeBytes),
                                       kSnipeBytes, sizeof(kSnipeBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_SnipeNotify)))
                 g_BzrFn_SnipeNotify = reinterpret_cast<FnSnipeNotify>(g_SnipeNotifyDetour.trampoline);
-            if (!g_BzrFn_IncrementKills &&
-                InstallInlineDetour32(g_IncrementKillsDetour, g_IncrementKillsAddr,
-                                      reinterpret_cast<void*>(IncrementKillsHook), sizeof(kIncBytes),
-                                      kIncBytes, sizeof(kIncBytes), BZROpenShim::PublishTrampolineSlot(g_BzrFn_IncrementKills)))
-                g_BzrFn_IncrementKills = reinterpret_cast<FnIncrementKills>(g_IncrementKillsDetour.trampoline);
-            if (g_BzrFn_SnipeNotify && g_BzrFn_IncrementKills)
+            if (InstallIncrementKillsHook() && g_BzrFn_SnipeNotify)
             {
                 g_KillCreditHooksInstalled = true;
                 Log(L"[KILLCREDIT] Installed snipe-notify 0x%08X and Increment_Player_Kills 0x%08X trace hooks\n",
@@ -2206,8 +2241,10 @@ namespace BZROpenShim
                 g_KillCreditCtxVictimTeam = killedTeam;
                 g_KillCreditCtxKillerTeam = killerTeam;
             }
+            ++g_RecordDeathDepth;
             if (g_BzrFn_RecordDeath)
                 g_BzrFn_RecordDeath(killedTeam, killerTeam);
+            --g_RecordDeathDepth;
             if (g_TraceKillCredit)
             {
                 g_KillCreditCtxVictimTeam = -1;
@@ -2319,6 +2356,8 @@ namespace BZROpenShim
             if (g_CareerStatsMpHookInstalled)
             {
                 g_CareerStatsMpHookMismatchLogged = false;
+                if (!InstallIncrementKillsHook())
+                    Log(L"[CAREER] Kill message hook not installed; multiplayer kills scored by other machines will not count\n");
                 Log(L"[CAREER] Installed NetPlayer::RecordDeath hook entry=0x%08X trampoline=0x%08X path=%hs\n",
                     static_cast<uint32_t>(g_RecordDeathEntryAddr),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_RecordDeathDetour.trampoline)),
