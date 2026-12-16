@@ -149,5 +149,11 @@ by Maverick Zero, used with permission (issue #1553).
 - `openshim.log` reports `[GERMAN] 29 of 29 text corrections apply` on a stock
   install. A lower number means a mod or an update changed some rows.
 
-The mod also corrects briefing and objective text files. Those are not
-included yet.
+Sixteen objective, briefing and unit info files get a one-phrase correction
+too. `include/german_text_files_policy.h` lists them with the size and hash of
+the stock file, so a mod's own version is left alone. `odf_item_hooks.cpp`
+hands out the corrected copy and logs `[GERMAN] corrected text served for
+<file>` once per file.
+
+Left out: the mod's `gammo.odf` and `gammoa.odf`, which rename the ammo weapon
+in every language, and `bd15001.otf`, which matches the stock file.
