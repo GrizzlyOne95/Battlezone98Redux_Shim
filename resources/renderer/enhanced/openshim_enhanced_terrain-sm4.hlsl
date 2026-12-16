@@ -2675,7 +2675,10 @@ void terrain_fragment(
     // edges (as TerrainTileBlend = 0 does) and leaves the tiles unblended.
     oColor.a = 1.0;
 #else
-    oColor.a = vColor.a;
+    // MSAA evaluates edge pixels outside the triangle, so this can leave 0..1.
+    // An 8-bit target clamps it before blending; the FP16 one does not, and the
+    // blend then scales the sky behind into a flash of colour.
+    oColor.a = saturate(vColor.a);
 #endif
 
 #if defined(LOGDEPTH_ENABLE)
