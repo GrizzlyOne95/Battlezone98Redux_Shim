@@ -66,6 +66,7 @@ namespace BZROpenShim
         constexpr int kHbuDynamicWriteOnly = 6;
         constexpr int kHblDiscard = 1;
         constexpr int kVetFloat1 = 0;
+        constexpr int kVesBlendIndices = 3;
         constexpr int kVesTextureCoordinates = 7;
         // Matches gpu_skinning_hlsl.h's kInstanceBaseSemantic.
         constexpr uint16_t kInstanceTexcoord = 15;
@@ -227,6 +228,7 @@ namespace BZROpenShim
             uint32_t batchedMembers = 0;
             uint32_t singles = 0;
             uint32_t ineligible = 0;
+            uint32_t softwareSkipped = 0;
             uint32_t declRefused = 0;
             uint32_t renderOpMismatch = 0;
             uint32_t maxBatch = 0;
@@ -673,6 +675,26 @@ namespace BZROpenShim
             return !key || key[3] != 0.0f;
         }
 
+        // Every pass with a twin skins in its vertex shader. When a script
+        // assigns a plain material to one part, Ogre puts the whole craft back
+        // on CPU-skinned vertices, which have no blend indices, until GPU
+        // skinning converts the newcomer a few frames later. The craft's other
+        // parts still queue their skinned passes, and drawing those throws.
+        bool SoftwareSkinned(const RenderOperation& op)
+        {
+            if (!op.vertexData)
+                return false;
+            const void* decl = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(op.vertexData) + kVertexDataDecl);
+            const size_t count = decl ? g_ogre.elementCount(decl) : 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const VertexElement* e = g_ogre.getElement(decl, static_cast<uint16_t>(i));
+                if (e && e->semantic == kVesBlendIndices)
+                    return false;
+            }
+            return count != 0;
+        }
+
         void FlushCore(Visitor* visitor)
         {
             g_members.clear();
@@ -687,6 +709,13 @@ namespace BZROpenShim
                 member.op.srcRenderable = renderable;
                 member.op.useGlobalInstancingVertexBufferIsAvailable = true;
                 g_ogre.getRenderOperation(renderable, member.op);
+                if (SoftwareSkinned(member.op))
+                {
+                    if (g_stats.softwareSkipped++ == 0)
+                        LogShimA(LogLevel::Info, kComponent,
+                            "[GPUINST] skipped a part on CPU-skinned vertices (a material just changed); further ones only counted");
+                    continue;
+                }
                 member.bones = g_ogre.getNumWorldTransforms(renderable);
                 member.eligible = member.op.vertexData && member.op.numberOfInstances == 1 &&
                     !member.op.renderToVertexBuffer && member.bones > 0 && member.bones <= kPaletteBones / 2 &&
@@ -1043,9 +1072,9 @@ namespace BZROpenShim
         {
             LogShimA(LogLevel::Info, kComponent,
                 "[GPUINST] mission summary: deferred=%u batches=%u batched=%u max_batch=%u singles=%u "
-                "ineligible=%u decl_refused=%u renderop_mismatch=%u declarations=%u",
+                "ineligible=%u software_skipped=%u decl_refused=%u renderop_mismatch=%u declarations=%u",
                 g_stats.deferred, g_stats.batches, g_stats.batchedMembers, g_stats.maxBatch, g_stats.singles,
-                g_stats.ineligible, g_stats.declRefused, g_stats.renderOpMismatch,
+                g_stats.ineligible, g_stats.softwareSkipped, g_stats.declRefused, g_stats.renderOpMismatch,
                 static_cast<uint32_t>(g_declarations.size()));
         }
 

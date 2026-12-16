@@ -1010,6 +1010,7 @@ openshim_ui:bundle_failed~Troubleshooting bundle failed: %s~Échec du lot de dépa
 openshim_ui:bundle_done~Saved %s - send this file with your report.~%s enregistré - envoyez ce fichier avec votre rapport.~%s gespeichert - senden Sie diese Datei mit Ihrem Bericht.~Guardado %s - envía este archivo con tu informe.~Salvato %s - invia questo file con la tua segnalazione.~Ñîõğàíåíî: %s - îòïğàâüòå ıòîò ôàéë ñ âàøèì îò÷åòîì.~%s salvo - envie este arquivo com seu relatório.
 openshim_ui:bundle_busy~The troubleshooting bundle is still being built.~Le lot de dépannage est encore en cours de création.~Das Fehlerbericht-Paket wird noch erstellt.~El paquete de diagnóstico aún se está creando.~Il pacchetto di risoluzione problemi è ancora in creazione.~Ïàêåò äèàãíîñòèêè åùå ñîáèğàåòñÿ.~O pacote de diagnóstico ainda está sendo criado.
 openshim_ui:bundle_started~Building the troubleshooting bundle; you can keep playing.~Création du lot de dépannage ; vous pouvez continuer à jouer.~Fehlerbericht-Paket wird erstellt; Sie können weiterspielen.~Creando el paquete de diagnóstico; puedes seguir jugando.~Creazione del pacchetto di risoluzione problemi; puoi continuare a giocare.~Ñîáèğàåòñÿ ïàêåò äèàãíîñòèêè; ìîæíî ïğîäîëæàòü èãğàòü.~Criando o pacote de diagnóstico; você pode continuar jogando.
+openshim_ui:customize_ship_unavailable~Customize Ship screen unavailable.~~~~~~
 openshim_ui:hud_fading_confirm~%s: click again to replace your choices in Fading by Meter.~~~~~~
 openshim_ui:quality_preset_already~%s is already active; nothing to change.~~~~~~
 openshim_ui:quality_preset_confirm~%s: click again to apply.~~~~~~
@@ -1074,6 +1075,7 @@ openshim_ui:career_class_support~Support~Soutien~Support~Apoyo~Supporto~Ïîääåğæê
 openshim_ui:career_class_buildings~Buildings~Bâtiments~Gebäude~Edificaciones~Edifici~Çäàíèÿ~Construções
 openshim_ui:career_class_other~Other~Autres~Andere~Otros~Altro~Äğóãîå~Outros
 openshim_ui:career_title~CAREER~CARRIÈRE~KARRIERE~CARRERA~CARRIERA~ÊÀĞÜÅĞÀ~CARREIRA
+openshim_ui:customize_ship_title~CUSTOMIZE SHIP~~~~~~
 openshim_ui:database_prev~Prev~~~~~~
 openshim_ui:database_next~Next~~~~~~
 openshim_ui:database_page~Page %s~~~~~~
