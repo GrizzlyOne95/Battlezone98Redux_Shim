@@ -39,7 +39,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 | 2026-12-16 | German menu texts | Pass: 29 of 29 corrections apply; options pages show no blanks | Each of the 29 on its own screen | #1557 |
 | 2026-12-16 | Decimal commas in maps and saves (#1076), Workshop 677699019 `craters.bzn` | Pass: German with the fix off puts everything at the map centre, with it on is normal and saves dots; a copy with 801 commas loads in English | Spanish, the other 24 maps | #1557 |
 | 2026-12-16 | Loadout hint, 1600x900 and 1024x768 | Pass on all producer pages and rally set | DX9 | #1556 |
-| 2026-12-16 | Unit loadouts | Checks 1-8 pass, also in category pages | 9 save/load, 10 option off and multiplayer, 11 credit, 12 through the shell | #1555, `lcbench_loadouts` |
+| 2026-12-16 | Unit loadouts | Checks 1-9 pass, also in category pages; after a quick-save and quick-load the loadout is gone and the tank is back to its stock price | 10 option off and multiplayer, 11 credit, 12 through the shell | #1555, `lcbench_loadouts` |
 | 2026-12-16 | Database screen | Pass: button, tabs, previews, paging, briefings, Back, Esc, Red Odyssey | Mod overrides, wide and 4:3, themes, DX9 | #1555 |
 | 2026-12-16 | Quality presets | Steps 1, 3-7, 9-11, 13 pass; 15 passes in German on the Video page | 2 (hover), 8, 12, 14, DX9 | #1555 |
 | 2026-12-16 | Menu text size and narration | Steps 2-4, 6, 8 pass, 9 partly | Hover speech, 4:3, controller, Wine | #1555 |
