@@ -24,7 +24,9 @@ local M
 local units = {}
 -- Explosive objects this peer has seen, one record per handle lifetime:
 -- Daywreckers (apwrck) and deployed Splinters (splintb2).
-local EXPLOSIVES = {apwrck = "daywrecker", splintb2 = "splinter"}
+-- A magnet mine thrown by the test weapon gsplmag takes the same deploy path
+-- as a Splinter (#1539), so it is measured as one.
+local EXPLOSIVES = {apwrck = "daywrecker", splintb2 = "splinter", magpull = "splinter"}
 local tracked, lifetimes = {}, {}
 -- The Armory deploys on its geyser, then BuildAt-launches its Daywreckers one
 -- after another; the Splinter shooter fires until its ammunition drops.
@@ -396,13 +398,13 @@ end
 
 -- A tank on this peer's team fires one stock Splinter (gsplint, mortar slot)
 -- at a witness-team target at (tx, tz).
-function BugFireSplinter(tx, tz, range)
+function BugFireSplinter(tx, tz, range, weapon)
     local team = GetTeamNum(GetPlayerHandle())
     local target = exu.BuildSyncObject("avtank", WITNESS_TEAM, SetVector(tx, 0, tz))
     local shooter = exu.BuildSyncObject("avtank", team, SetVector(tx, 0, tz - (range or 100)))
     assert(target and shooter, "splinter shooter or target failed to spawn")
     SetIndependence(target, 0); SetIndependence(shooter, 0)
-    GiveWeapon(shooter, "gsplint", 3)
+    GiveWeapon(shooter, weapon or "gsplint", 3)
     SetWeaponMask(shooter, 8)
     splinterTarget = target
     pendingFire = {shooter = shooter, target = target, ammo = GetCurAmmo(shooter), deadline = GetTime() + 30}

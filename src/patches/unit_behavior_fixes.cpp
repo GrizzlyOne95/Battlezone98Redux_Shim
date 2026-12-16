@@ -507,7 +507,9 @@ namespace BZROpenShim
                             remaining,
                             static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sprayPtr)));
                 }
-                if (damageDeath && !g_SplinterUndeadFixActive)
+                // Does nothing outside a network game. Not gated on the undead
+                // fix: that is also active on co-op maps, where kills must sync.
+                if (damageDeath)
                     SplinterSync::OnSplinterDead(sprayPtr);
                 g_BzrFn_BuildingSimulate(sprayPtr, dt);
                 return;

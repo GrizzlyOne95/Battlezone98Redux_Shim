@@ -8047,6 +8047,12 @@
       "identity": "Inherited PostSimulate in WalkerVtable slot 16 (entry 0x0088A0FC), __thiscall(this, float dt), ret 4; two other vtables hold it too. Called once per frame through GameObject 0x004DF370 after AnimObj_Update (Docs/WALKER_FREE_HEAD_RESEARCH.md section 5a Q3). The walker free head wraps the Walker copy only."
     },
     {
+      "name": "MagnetMineDtor",
+      "address": "0x0050C5F0",
+      "expected": "55 8B EC 51 89 4D FC 8B 4D FC E8 21 00 00 00 8B 45 08 83 E0 01",
+      "identity": "MagnetMine scalar deleting destructor, MagnetMineVtable slot 0: __thiscall(MagnetMine* this, int flags) returning this, callee-clean `ret 4`"
+    },
+    {
       "name": "MagnetMineSimulate",
       "address": "0x0050C650",
       "expected": "55 8B EC 81 EC 00 01 00 00 A1 00 70 8E 00",

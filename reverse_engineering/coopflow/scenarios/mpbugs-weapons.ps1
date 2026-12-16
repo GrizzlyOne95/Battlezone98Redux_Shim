@@ -60,6 +60,8 @@ param([ValidateSet('host','guest')][string]$Launcher = 'host',
       # Destroy the deployed Splinter on the launcher or on the first receiver
       # right after it appears there; none leaves it to run out.
       [ValidateSet('none','launcher','receiver')][string]$KillSplinter = 'none',
+      # gsplmag throws a magnet mine (magpull) as a spray bomb, as BZP's MITS Mine does (#1539).
+      [ValidateSet('gsplint','gsplmag')][string]$SplinterWeapon = 'gsplint',
       # damage: Lua Damage on the killer only (local, not networked). fire: a
       # gunner tank on the killer shoots it with networked cannon fire.
       [ValidateSet('damage','fire')][string]$KillMethod = 'damage',
@@ -183,8 +185,8 @@ foreach ($w in $weapons) {
             $done = Wait-Site $L $w (120 + 30 * ($Burst - 1)) { param($s) @(Get-Lifetimes $s 'daywrecker' | Where-Object { $_.gone }).Count -ge $Burst }
             if (-not $done) { throw "$Burst Daywrecker(s) did not all detonate on the launcher c$L in time (launch $((Get-Site $L $w 'poll').launch | ConvertTo-Json -Compress))" }
         } else {
-            $fire = Invoke-CRFlow $L "return BugFireSplinter($($site.x), $($site.z))"
-            if ($fire.weapon -notmatch 'gsplint') { throw "shooter has no Splinter in slot 3 ($($fire.weapon))" }
+            $fire = Invoke-CRFlow $L "return BugFireSplinter($($site.x), $($site.z), 100, '$SplinterWeapon')"
+            if ($fire.weapon -notmatch $SplinterWeapon) { throw "shooter has no Splinter in slot 3 ($($fire.weapon))" }
             $script:splinterFire = $fire
             if ($KillSplinter -ne 'none' -and $KillMethod -eq 'fire') {
                 Invoke-CRFlow $killer "return BugArmSplinterGunner($($site.x), $($site.z))" | Out-Null
