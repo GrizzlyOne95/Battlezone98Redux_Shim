@@ -516,12 +516,14 @@ their attack).
 - **Log.** `[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d` on
   every change, the two slot install lines, and `gun tower orders: select
   offered` (person budget).
-- **Unverified.** All of it live. After a player order the tower's
+- **Live 2026-12-16.** Select and Attack by crosshair work, and after the
+  ordered target dies the tower fires on the next enemy by itself. Its
+  command number stays at Attack. After a player order the tower's
   current record becomes {0, what} (pending records carry 0, SetCommand
   0x004DBD60; promote 0x004DBB40 copies it), so stock CanCommand then
   accepts a powered tower on its own and it stays commandable (static
-  search: only the ctor writes a non-zero first word); whether GunTowerProcess returns to its own
-  target picking once the order ends is unverified. The tower's stock
+  search: only the ctor writes a non-zero first word). Not tested live:
+  satellite clicks and an unpowered tower. The tower's stock
   menu (UpdateModeList 0x005F0CB0: Go To in slot 0 enabled) shows when
   selected; picking it is untested.
 

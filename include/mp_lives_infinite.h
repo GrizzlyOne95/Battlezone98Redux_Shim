@@ -13,7 +13,8 @@
 //   Infinite Lives Host Label    host click label text (REL32 over a std::string ctor call)
 //   Infinite Lives Lobby Label   lobby refresh label text (REL32 over the same ctor)
 //   Infinite Lives Launch Fill   launch block lives 6 -> 99 (JMP5)
-// Static analysis only; not live-tested.
+// Live 2026-12-16 in co-op (two clients, Campaign Reimagined); ordinary
+// multiplayer is static analysis only.
 
 #pragma once
 #include <vector>
