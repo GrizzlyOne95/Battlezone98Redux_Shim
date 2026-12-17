@@ -69,6 +69,9 @@
     Optional OPENSHIM_FRAME_CAPTURE list for PC 2's game. Around the join, the download and the Ready
     click, the newest PC 2 frame is copied back as <OutDir>\pc2_<step>.jpg. PC 2's [WSDL] lines are
     copied to pc2_wsdl_<attempt>.txt whenever -ReadyAfterPc2Regex is set.
+.PARAMETER HeldLockToken
+    Exact text of the bzr_livetest.lock the caller already holds (a wrapper that deployed a build).
+    The lock is then checked, not taken, and left in place for the caller to release.
 .PARAMETER Plan
     Resolve and print the configuration, check PC 1 files, then exit. Touches nothing, does not
     contact PC 2, takes no lock.
@@ -96,6 +99,7 @@ param(
     [string]$Pc2FrameCapture = '',
     [ValidateRange(1, 2)][int]$Attempts = 1,
     [switch]$KeepPc2Staged,
+    [string]$HeldLockToken = '',
     [switch]$Plan
 )
 $ErrorActionPreference = 'Stop'
@@ -256,8 +260,9 @@ function Save-Pc2Frame([int]$ProcId, [string]$Step) {
 function Get-OwnInstallGames { @(Get-Process battlezone98redux -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) }) }
 $otherInstallRunning = @(Get-Process battlezone98redux -ErrorAction SilentlyContinue).Count -gt (Get-OwnInstallGames).Count
 if ((Get-OwnInstallGames).Count -gt 0) { Say 'VERDICT: FIXTURE - a game is already running on PC 1'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - a game is already running on PC 1'; exit 2 }
-& (Join-Path $here 'Wait-BZRLiveTestLock.ps1') -GameRoot $GameRoot -TimeoutSeconds 600 -PollSeconds 10
-if ($LASTEXITCODE -ne 0) { Say 'VERDICT: FIXTURE - live-test lock wait timed out'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - live-test lock wait timed out'; exit 2 }
+$lockWaitFailed = $false
+if (-not $HeldLockToken) { & (Join-Path $here 'Wait-BZRLiveTestLock.ps1') -GameRoot $GameRoot -TimeoutSeconds 600 -PollSeconds 10; $lockWaitFailed = $LASTEXITCODE -ne 0 }
+if ($lockWaitFailed) { Say 'VERDICT: FIXTURE - live-test lock wait timed out'; Set-Content (Join-Path $OutDir 'verdict.txt') 'VERDICT: FIXTURE - live-test lock wait timed out'; exit 2 }
 
 $lockTaken = $false; $pids = @(); $pc2Pid = 0; $multiSaved = $false; $suiteSaved = $false; $offDone = $false
 $contentDeployed1 = $false; $contentBacked1 = $false; $pc2Setup = $false; $pc2Deployed = $false
@@ -294,9 +299,14 @@ function Click($xy) {
 function Pc2Click([string]$arg) { Invoke-Pc2Do ("& 'C:\BZRCoop\friend\drv_pc2.ps1' -GamePid $pc2Pid -Action click -Arg '$arg'") 15 "pc2-click $arg" }
 
 try {
+    if ($HeldLockToken) {
+        if ((Get-Content -Raw -LiteralPath $lock -ErrorAction SilentlyContinue) -ne $HeldLockToken) { throw 'FIXTURE: -HeldLockToken does not match the live-test lock' }
+    }
+    else {
     try { $lfs = [IO.File]::Open($lock, 'CreateNew', 'Write', 'None') } catch { throw "FIXTURE: live-test lock taken by another session: $(Get-Content -LiteralPath $lock -ErrorAction SilentlyContinue)" }
     $lockTaken = $true
     try { $lb = [Text.Encoding]::UTF8.GetBytes("task: two-PC live test $Run (Invoke-BZRTwoPCTest, map=$Map) | started: $(Get-Date -Format s) | session: Invoke-BZRTwoPCTest pid=$PID"); $lfs.Write($lb, 0, $lb.Length) } finally { $lfs.Dispose() }
+    }
     $ogre0 = (Get-FileHash (Join-Path $GameRoot 'ogre.cfg') -Algorithm SHA256).Hash
 
     # back up every file the run may change, before touching anything
