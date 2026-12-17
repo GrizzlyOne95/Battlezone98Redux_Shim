@@ -29,6 +29,7 @@ Key = first cell of the row up to its first ` (`.
 | AI credit total resync | none:off by default; needs a stalled AI planner at its scrap cap |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
+| Objective marker limit | none:only acts above 32 marked objects; checked by lcbench_objmarkers |
 | Weapon mine height | none:changes which target an Arc Mine picks, not load; checked by lcbench_weaponmine |
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
 | Handle sequence check | smoke:mission |

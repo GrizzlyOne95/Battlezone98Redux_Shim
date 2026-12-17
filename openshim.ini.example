@@ -986,6 +986,9 @@ ArmoryPowerupTargeting = 1
 ; adding the new one; a list whose count is already out of range is left alone
 ; and the add is skipped. Both cases are logged. Stands down on any build where
 ; a byte guard does not match.
+; Also keeps the list of marked objects (Lua SetObjectiveOn) inside its 32
+; entries: a 33rd marker is ignored until another one is turned off. Stock
+; overwrote the list's own count, and the game could crash soon after.
 ; Accepted: boolean. Default: ON.
 ; Env alias to force it off: OPENSHIM_DISABLE_OBJECTIVE_CAP_GUARD
 ObjectiveCapGuard = 1
