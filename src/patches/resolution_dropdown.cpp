@@ -24,11 +24,13 @@
 #include "bzr_options_ui.h"
 #include "diagnostic_switch.h"
 #include "hook_engine.h"
+#include "resolution_list_filter.h"
 #include "shim_log.h"
 
 #include <Windows.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <new>
 #include <string>
@@ -417,7 +419,10 @@ namespace BZROpenShim
             const int itemCount = PtrVectorCount(Bytes(checklist) + kChecklistItems);
             if (itemCount < 2 || itemCount > kMaxItems)
             {
-                LogStandDown("unexpected resolution item count");
+                char reason[64];
+                std::snprintf(reason, sizeof(reason), "unexpected resolution item count %d", itemCount);
+                LogStandDown(reason);
+                LogResolutionListSummary();
                 return false;
             }
             for (int i = 0; i < itemCount; ++i)

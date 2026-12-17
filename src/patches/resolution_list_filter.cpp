@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace BZROpenShim::Hooks
 {
@@ -57,6 +58,7 @@ namespace BZROpenShim
         int g_Total = 0;
         int g_DesktopW = 0;
         int g_DesktopH = 0;
+        bool g_Relaxed = false;  // only drop duplicates from this list
         ResolutionList::SeenSizes g_Seen;
 
         // POD only: contains __try. False when the frame slot or string looks
@@ -85,11 +87,47 @@ namespace BZROpenShim
             }
         }
 
+        // The ctor selects the item whose text equals currentValue, and no
+        // match leaves the first size selected, which Apply would then set. So
+        // a value carried over from the other renderer takes the list's own
+        // spacing. POD only: contains __try.
+        bool TryRespellCurrentValue(uintptr_t ebp, const char* text)
+        {
+            __try
+            {
+                BzrString* value = *reinterpret_cast<BzrString* const*>(ebp - kCurrentValueEbpOffset);
+                const size_t n = std::strlen(text);
+                if (n > value->capacity)
+                    return false;
+                std::memcpy(value->capacity > 0xF ? const_cast<char*>(value->heap) : value->small, text, n + 1);
+                value->size = static_cast<decltype(value->size)>(n);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         void FlushListLog()
         {
             if (g_Total > 0)
-                LogShimA(LogLevel::Info, kComponent, "[ResList] kept %d of %d modes", g_Kept, g_Total);
+                LogShimA(LogLevel::Info, kComponent, "[ResList] kept %d of %d modes (desktop %dx%d%s)", g_Kept, g_Total,
+                         g_DesktopW, g_DesktopH, g_Relaxed ? ", filter relaxed: too few sizes fit it" : "");
             g_Total = g_Kept = 0;
+        }
+
+        // The screen hands over one mode at a time, so ask the display driver
+        // for the list up front. Same limits as the options ctor.
+        bool FilterWouldLeaveChoice()
+        {
+            std::vector<ResolutionList::ModeSize> modes;
+            DEVMODEA mode = {};
+            mode.dmSize = sizeof(mode);
+            for (DWORD i = 0; EnumDisplaySettingsA(nullptr, i, &mode); ++i)
+                if (mode.dmBitsPerPel == 32 && mode.dmPelsWidth >= 1024 && mode.dmPelsHeight >= 720)
+                    modes.push_back({static_cast<int>(mode.dmPelsWidth), static_cast<int>(mode.dmPelsHeight)});
+            return ResolutionList::FilterLeavesChoice(modes.data(), modes.size(), g_DesktopW, g_DesktopH);
         }
 
         void __fastcall AddHook(void* self, void* /*edx*/, const char* text, int index)
@@ -111,6 +149,7 @@ namespace BZROpenShim
                     g_DesktopW = static_cast<int>(mode.dmPelsWidth);
                     g_DesktopH = static_cast<int>(mode.dmPelsHeight);
                 }
+                g_Relaxed = !FilterWouldLeaveChoice();
             }
             g_LastIndex = index;
             ++g_Total;
@@ -121,8 +160,11 @@ namespace BZROpenShim
             {
                 char current[128];
                 const bool haveCurrent = TryReadCurrentValue(g_CallerEbp, current, sizeof(current));
-                const bool isCurrent = haveCurrent && std::strcmp(text, current) == 0;
-                keep = ResolutionList::ShouldKeep(w, h, g_DesktopW, g_DesktopH, isCurrent, g_Seen);
+                const bool isCurrent = haveCurrent && ResolutionList::SameModeText(text, current);
+                if (isCurrent && std::strcmp(text, current) != 0 && TryRespellCurrentValue(g_CallerEbp, text))
+                    LogShimA(LogLevel::Info, kComponent, "[ResList] current mode \"%s\" read as \"%s\"", current, text);
+                keep = ResolutionList::ShouldKeep(w, h, g_Relaxed ? 0 : g_DesktopW, g_Relaxed ? 0 : g_DesktopH,
+                                                  isCurrent, g_Seen);
             }
             if (!keep)
                 return;
@@ -141,6 +183,11 @@ namespace BZROpenShim
                 jmp AddHook
             }
         }
+    }
+
+    void LogResolutionListSummary()
+    {
+        FlushListLog();
     }
 
     void InitializeResolutionListFilter()

@@ -10,4 +10,7 @@ namespace BZROpenShim
     //
     // OPENSHIM_DISABLE_RESOLUTION_LIST_FILTER=1 turns it off.
     void InitializeResolutionListFilter();
+
+    // Logs the list built last, which is otherwise logged when the next starts.
+    void LogResolutionListSummary();
 }
