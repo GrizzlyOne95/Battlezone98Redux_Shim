@@ -953,8 +953,8 @@ namespace BZROpenShim
                 DiskInclude includes(mainPath.parent_path(), index, indexBuilt);
                 ID3DBlob* pre = nullptr;
                 ID3DBlob* preErrors = nullptr;
-                // The game named these "" (Ogre's empty file name); #line output
-                // depends on the name, so the key does too.
+                // The game named these "" (Ogre's empty file name); the file part of
+                // the name is in the #line output, so it is in the key too.
                 const char* const passName = IsMemorySource(rec.source) ? "" : rec.source.c_str();
                 const HRESULT preHr = PreprocessGuarded(text.data(), text.size(), passName,
                                                         macros.data(), &includes, &pre, &preErrors);
@@ -964,8 +964,9 @@ namespace BZROpenShim
                 if (SUCCEEDED(preHr) && pre)
                 {
                     const size_t preSize = pre->GetBufferSize();
+                    const std::string keyText = DxbcCachePolicy::PortableText(pre->GetBufferPointer(), preSize);
                     const uint64_t key = DxbcCachePolicy::ComputeKey(
-                        pre->GetBufferPointer(), preSize, rec.entry.c_str(), rec.target.c_str(),
+                        keyText.data(), keyText.size(), rec.entry.c_str(), rec.target.c_str(),
                         rec.flags1, rec.flags2);
                     const DxbcPrewarm::Outcome outcome =
                         DxbcPrewarm::Decide(rec, diskRaw, key, KeyCached(key));
@@ -987,7 +988,7 @@ namespace BZROpenShim
                                         rec.flags2 };
                         RunCompileGuarded(&job);
                         if (job.ok && SUCCEEDED(job.hr) && job.code &&
-                            WriteEntry(key, preSize, job.code->GetBufferPointer(), job.code->GetBufferSize()))
+                            WriteEntry(key, keyText.size(), job.code->GetBufferPointer(), job.code->GetBufferSize()))
                         {
                             ++compiled;
                             rec.prewarmKey = key;
@@ -1128,8 +1129,10 @@ namespace BZROpenShim
             }
 
             const size_t preSize = pre->GetBufferSize();
+            const std::string keyText = DxbcCachePolicy::PortableText(pre->GetBufferPointer(), preSize);
+            const size_t keySize = keyText.size();
             const uint64_t key = DxbcCachePolicy::ComputeKey(
-                pre->GetBufferPointer(), preSize, pEntrypoint, pTarget, Flags1, Flags2);
+                keyText.data(), keySize, pEntrypoint, pTarget, Flags1, Flags2);
             RecordCompileRequest(pSourceName, pDefines, pEntrypoint, pTarget, Flags1, Flags2, key,
                                  pSrcData, SrcDataSize);
 
@@ -1138,11 +1141,11 @@ namespace BZROpenShim
             {
                 ++g_MemHits;
             }
-            else if (ReadEntry(key, preSize, blob))
+            else if (ReadEntry(key, keySize, blob))
             {
                 StoreMemCache(key, blob.data(), blob.size());
             }
-            else if (ReadSeed(key, preSize, blob))
+            else if (ReadSeed(key, keySize, blob))
             {
                 ++g_SeedHits;
                 // Keep seed hits in RAM; no need to duplicate them as loose disk files.
@@ -1195,7 +1198,7 @@ namespace BZROpenShim
             if (SUCCEEDED(hr) && job.code)
             {
                 StoreMemCache(key, job.code->GetBufferPointer(), job.code->GetBufferSize());
-                if (!WriteEntry(key, preSize, job.code->GetBufferPointer(), job.code->GetBufferSize()) &&
+                if (!WriteEntry(key, keySize, job.code->GetBufferPointer(), job.code->GetBufferSize()) &&
                     !g_CacheOff.exchange(true))
                 {
                     LogShimA(LogLevel::Warn, kComponent,
