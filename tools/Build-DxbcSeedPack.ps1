@@ -347,6 +347,9 @@ try {
     foreach ($m in $selected) { $plan += "mission $($m.Mission) $HoldSeconds $($m.Campaign)" }
     $plan += 'shell 3'
     $stepCount = @($plan | Where-Object { $_ -notmatch '^#' }).Count
+    # A shader found in the installed pack is not compiled, so it never reaches the cache
+    # folder and the new pack would miss it. The snapshot puts the pack back.
+    if (Test-Path -LiteralPath $gamePack) { Remove-Item -LiteralPath $gamePack -Force; Write-Note 'installed seed pack set aside for the warm run' }
     Enter-ColdCache
     $warmDir = Join-Path $WorkDir 'warm-dxbc'
     $report = $null

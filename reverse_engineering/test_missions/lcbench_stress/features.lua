@@ -32,8 +32,13 @@ local function wave()
 end
 local function check()
   checkAt = nil
-  local good, name = pcall(exu.GetSubEntityMaterial, current, 0)
-  if good and string.find(string.lower(tostring(name)), "ospaint", 1, true) then painted = painted + 1 else bare[#bare + 1] = list[index] end
+  -- The hull is not always the first material (bvtank, cvapc).
+  for part = 0, 7 do
+    local good, name = pcall(exu.GetSubEntityMaterial, current, part)
+    if not good then break end
+    if string.find(string.lower(tostring(name)), "ospaint", 1, true) then painted = painted + 1; return end
+  end
+  bare[#bare + 1] = list[index]
 end
 local function board()
   index = index + 1; local odf = list[index]
