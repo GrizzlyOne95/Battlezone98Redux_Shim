@@ -96,7 +96,7 @@ namespace BZROpenShim
             }
 
             // Replaces the Armory target check's first GetCarrier(target) call
-            // (cdecl). The caller's [ebp-4] is the selected powerup's class and
+            // (thiscall, so ecx is kept). The caller's [ebp-4] is the selected powerup's class and
             // +0x170 its weapon class, which the caller reads unchecked a few
             // instructions later. "No carrier" makes it answer "not a target".
             __declspec(naked) void ArmoryCarrierGuard()
