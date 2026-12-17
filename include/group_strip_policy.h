@@ -418,10 +418,13 @@ namespace BZROpenShim
         // centred below it at whatever the full screen width allows. Below
         // must stay in the top third of the screen. `out` holds the text. The
         // strip right of the gauge starts no higher than `topReserve`, which
-        // keeps it clear of the FPS overlay on the screen's top line.
+        // keeps it clear of the FPS overlay on the screen's top line. The strip
+        // below the gauge starts right of `leftReserve` (the command menu's
+        // right edge) unless nothing fits there.
         template <typename Measure>
         Layout ChooseLayout(const StripGroup* groups, size_t count, int viewW, int viewH, const Rect& gauge,
-                            int textH, Measure&& measure, char* out, size_t outSize, int topReserve = 0)
+                            int textH, Measure&& measure, char* out, size_t outSize, int topReserve = 0,
+                            int leftReserve = 0)
         {
             Layout layout;
             if (!groups || count == 0 || viewW <= 0 || viewH <= 0)
@@ -448,8 +451,15 @@ namespace BZROpenShim
                 }
             }
 
-            const int belowBudget = viewW - 2 * sp.margin - 2 * sp.pad;
-            const FitResult fit = FitStrip(groups, count, belowBudget, measure, out, outSize);
+            int minX = sp.margin;
+            if (leftReserve > 0 && leftReserve <= viewW / 2 && leftReserve + sp.gap > minX)
+                minX = leftReserve + sp.gap;
+            FitResult fit = FitStrip(groups, count, viewW - sp.margin - minX - 2 * sp.pad, measure, out, outSize);
+            if (!fit.fits && minX > sp.margin)
+            {
+                minX = sp.margin;
+                fit = FitStrip(groups, count, viewW - 2 * sp.margin - 2 * sp.pad, measure, out, outSize);
+            }
             if (!fit.fits)
                 return Layout{};
             const int w = fit.width + 2 * sp.pad;
@@ -457,8 +467,8 @@ namespace BZROpenShim
             int x1 = (gauge.x1 + gauge.x2) / 2 - w / 2;
             if (x1 + w > viewW - sp.margin)
                 x1 = viewW - sp.margin - w;
-            if (x1 < sp.margin)
-                x1 = sp.margin;
+            if (x1 < minX)
+                x1 = minX;
             const int y1 = gauge.y2 + sp.gap;
             if (y1 + h > viewH / 3)
             {

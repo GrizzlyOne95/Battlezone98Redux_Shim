@@ -446,6 +446,10 @@ namespace BZROpenShim::Hooks
                 ? Policy::GaugeRectFromPoints(snap.gaugePoints, textH)
                 : Policy::EstimatedStockGaugeRect(frame.viewW, frame.viewH);
 
+            int menuRight = 0;
+            if (!GetCommandMenuFrameRight(frame.viewW, menuRight))
+                menuRight = 0;
+
             char text[Policy::kTextBufferSize] = {};
             bool measureFailed = false;
             const Policy::Layout layout = Policy::ChooseLayout(
@@ -457,7 +461,7 @@ namespace BZROpenShim::Hooks
                     return false;
                 },
                 text, sizeof(text),
-                IsFpsOverlayActive() ? FpsOverlay::PanelBottom(static_cast<float>(textH)) : 0);
+                IsFpsOverlayActive() ? FpsOverlay::PanelBottom(static_cast<float>(textH)) : 0, menuRight);
             if (measureFailed)
                 return !faulted; // a zero size skips this frame only
             if (layout.placement == Policy::Placement::None || text[0] == '\0')
