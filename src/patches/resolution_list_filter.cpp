@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace BZROpenShim::Hooks
 {
@@ -57,6 +58,7 @@ namespace BZROpenShim
         int g_Total = 0;
         int g_DesktopW = 0;
         int g_DesktopH = 0;
+        bool g_Relaxed = false;  // only drop duplicates from this list
         ResolutionList::SeenSizes g_Seen;
 
         // POD only: contains __try. False when the frame slot or string looks
@@ -88,8 +90,22 @@ namespace BZROpenShim
         void FlushListLog()
         {
             if (g_Total > 0)
-                LogShimA(LogLevel::Info, kComponent, "[ResList] kept %d of %d modes", g_Kept, g_Total);
+                LogShimA(LogLevel::Info, kComponent, "[ResList] kept %d of %d modes (desktop %dx%d%s)", g_Kept, g_Total,
+                         g_DesktopW, g_DesktopH, g_Relaxed ? ", filter relaxed: too few sizes fit it" : "");
             g_Total = g_Kept = 0;
+        }
+
+        // The screen hands over one mode at a time, so ask the display driver
+        // for the list up front. Same limits as the options ctor.
+        bool FilterWouldLeaveChoice()
+        {
+            std::vector<ResolutionList::ModeSize> modes;
+            DEVMODEA mode = {};
+            mode.dmSize = sizeof(mode);
+            for (DWORD i = 0; EnumDisplaySettingsA(nullptr, i, &mode); ++i)
+                if (mode.dmBitsPerPel == 32 && mode.dmPelsWidth >= 1024 && mode.dmPelsHeight >= 720)
+                    modes.push_back({static_cast<int>(mode.dmPelsWidth), static_cast<int>(mode.dmPelsHeight)});
+            return ResolutionList::FilterLeavesChoice(modes.data(), modes.size(), g_DesktopW, g_DesktopH);
         }
 
         void __fastcall AddHook(void* self, void* /*edx*/, const char* text, int index)
@@ -111,6 +127,7 @@ namespace BZROpenShim
                     g_DesktopW = static_cast<int>(mode.dmPelsWidth);
                     g_DesktopH = static_cast<int>(mode.dmPelsHeight);
                 }
+                g_Relaxed = !FilterWouldLeaveChoice();
             }
             g_LastIndex = index;
             ++g_Total;
@@ -122,7 +139,8 @@ namespace BZROpenShim
                 char current[128];
                 const bool haveCurrent = TryReadCurrentValue(g_CallerEbp, current, sizeof(current));
                 const bool isCurrent = haveCurrent && std::strcmp(text, current) == 0;
-                keep = ResolutionList::ShouldKeep(w, h, g_DesktopW, g_DesktopH, isCurrent, g_Seen);
+                keep = ResolutionList::ShouldKeep(w, h, g_Relaxed ? 0 : g_DesktopW, g_Relaxed ? 0 : g_DesktopH,
+                                                  isCurrent, g_Seen);
             }
             if (!keep)
                 return;
@@ -141,6 +159,11 @@ namespace BZROpenShim
                 jmp AddHook
             }
         }
+    }
+
+    void LogResolutionListSummary()
+    {
+        FlushListLog();
     }
 
     void InitializeResolutionListFilter()

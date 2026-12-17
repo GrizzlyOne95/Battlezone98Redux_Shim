@@ -36,6 +36,25 @@ int main()
         Check(!ShouldKeep(1920, 1080, 3440, 1440, false, seen), "16:9 dropped on a 21:9 desktop");
         Check(ShouldKeep(2560, 1080, 3440, 1440, false, seen), "2560x1080 is within 0.02 of 3440x1440");
     }
+    // Desktops that match no common size must not end up with one entry.
+    {
+        const ModeSize modes[] = {
+            {1024, 768},  {1152, 864},  {1280, 720},  {1280, 768},  {1280, 800},  {1280, 960},  {1280, 1024},
+            {1360, 768},  {1366, 768},  {1440, 900},  {1600, 900},  {1600, 1200}, {1680, 1050}, {1920, 1080},
+            {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {5120, 1440}, {1080, 1920},
+        };
+        const size_t n = sizeof(modes) / sizeof(modes[0]);
+        Check(!FilterLeavesChoice(modes, n, 5120, 1440), "32:9 desktop needs the relaxed list");
+        Check(!FilterLeavesChoice(modes, n, 1080, 1920), "rotated desktop needs the relaxed list");
+        Check(FilterLeavesChoice(modes, n, 1920, 1080), "16:9 desktop keeps the filter");
+        Check(FilterLeavesChoice(modes, n, 3440, 1440), "21:9 desktop keeps the filter");
+        Check(!FilterLeavesChoice(modes, 0, 1920, 1080), "no modes: nothing to filter");
+        SeenSizes seen;
+        int kept = 0;
+        for (const ModeSize& m : modes)
+            kept += ShouldKeep(m.w, m.h, 0, 0, false, seen) ? 1 : 0;
+        Check(kept == 20, "the relaxed list drops only the duplicate");
+    }
     // Unknown desktop: fail open, still deduped.
     {
         SeenSizes seen;

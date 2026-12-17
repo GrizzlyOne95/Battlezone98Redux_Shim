@@ -112,5 +112,18 @@ namespace BZROpenShim
                 seen.Add(w, h);
             return keep;
         }
+
+        // False when filtering `modes` would leave fewer than two sizes to pick
+        // from (a 32:9 or rotated desktop matches no common size). The caller
+        // then passes an unknown desktop, so only duplicates are dropped.
+        inline bool FilterLeavesChoice(const ModeSize* modes, size_t count, int desktopW, int desktopH)
+        {
+            SeenSizes seen;
+            int kept = 0;
+            for (size_t i = 0; i < count; ++i)
+                if (ShouldKeep(modes[i].w, modes[i].h, desktopW, desktopH, false, seen) && ++kept == 2)
+                    return true;
+            return false;
+        }
     }
 }
