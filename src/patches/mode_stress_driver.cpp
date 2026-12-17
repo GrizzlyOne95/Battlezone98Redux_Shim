@@ -76,6 +76,8 @@
 #include "quicksave.h"
 #include "shell_screens.h"
 #include "shim_log.h"
+#include "sp_player_paint.h"
+#include "sp_player_paint_policy.h"
 #include "ui_performance.h"
 
 #include <Windows.h>
@@ -87,6 +89,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace BZROpenShim
@@ -660,6 +663,8 @@ namespace BZROpenShim
             UiProbeKind probe;
             uint32_t opens;     // Click only: screen id, or kUiOpenedScreen
             bool optional;      // built only in some states; skipped when absent
+            // Click only: what the handler must have changed, for a click that stays on its screen.
+            bool (*check)() = nullptr;
         };
         using UiOpenFn = uint32_t (*)(const char*& why);  // stock screen to request; 0 = cannot
         struct UiScreen
@@ -695,13 +700,94 @@ namespace BZROpenShim
             { "launch", "OpenShimSkirmish_Launch", UiProbeKind::Hit, 0, false },
             { "back", "OpenShimSkirmish_Back", UiProbeKind::Click, kUiOpenedScreen, false },
         };
+        // Customize Ship saves each pick to openshim.ini (the runner restores it). The
+        // steps after this one then fly painted craft: the shared paint ends as Tiger
+        // Stripe, and one ship keeps a Splinter paint of its own.
+        template <SpPlayerPaint::FinishKind Finish, size_t Color>
+        bool SharedPaintIs()
+        {
+            return SpPlayerPaint::ReadConfiguredVariantKey() ==
+                   SpPlayerPaint::VariantKeyForFinishAndColor(Finish, Color);
+        }
+        using PaintFinish = SpPlayerPaint::FinishKind;
+        constexpr uint32_t kPaintScreen = ShellScreens::kCustomizeShipScreenId;
+        const UiControl kCustomizeShipControls[] = {
+            { "stock", "OpenShimCustomize_Finish0", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Stock, 0> },
+            { "solid", "OpenShimCustomize_Finish1", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Solid, 0> },
+            { "color1", "OpenShimCustomize_Color1", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Solid, 1> },
+            { "tiger", "OpenShimCustomize_Finish5", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Tiger, 0> },
+            { "color3", "OpenShimCustomize_Color3", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Tiger, 3> },
+            { "tab1", "OpenShimCustomize_Tab1", UiProbeKind::Click, kPaintScreen, false },
+            { "row2", "OpenShimCustomize_Row2", UiProbeKind::Click, kPaintScreen, false },
+            { "apply-all", "OpenShimCustomize_ApplyAll", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Tiger, 3> },
+            // From here on only this ship changes; the shared paint must not.
+            { "apply-one", "OpenShimCustomize_ApplyOne", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Tiger, 3> },
+            { "splinter", "OpenShimCustomize_Finish4", UiProbeKind::Click, kPaintScreen, false,
+              &SharedPaintIs<PaintFinish::Tiger, 3> },
+            { "back", "OpenShimCustomize_Back", UiProbeKind::Hit, 0, false },
+        };
+        // Every hub tile opens its page and Back returns to the hub. The tiles are the
+        // first nine rows of kShimSettingsCategories, in order.
+        const UiControl kOptionsHubControls[] = {
+            { "common", "OpenShimHub_Common", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 0, false },
+            { "common-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "video", "OpenShimHub_Video", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 1, false },
+            { "video-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "audio", "OpenShimHub_Audio", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 2, false },
+            { "audio-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "hud", "OpenShimHub_HUD", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 3, false },
+            { "hud-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "controls", "OpenShimHub_Controls", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 4, false },
+            { "controls-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "gameplay", "OpenShimHub_Gameplay", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 5, false },
+            { "gameplay-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "commands", "OpenShimHub_Commands", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 6, false },
+            { "commands-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "multiplayer", "OpenShimHub_Multiplayer", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 7, false },
+            { "multiplayer-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+            { "system", "OpenShimHub_System", UiProbeKind::Click, ShellScreens::kOptionsCategoryScreenIdBase + 8, false },
+            { "system-back", "OpenShimCategory_Back", UiProbeKind::Click, ShellScreens::kOptionsHubScreenId, false },
+        };
+        const UiControl kOptionsPageControls[] = {
+            { "value0", "OpenShimCategory_Value0", UiProbeKind::Hit, 0, false },
+            { "back", "OpenShimCategory_Back", UiProbeKind::Hit, 0, false },
+        };
         const UiScreen kUiScreens[] = {
             { "campaign_reset", &Hooks::CampaignResetStressScreen, kCampaignResetControls,
               std::size(kCampaignResetControls) },
             { "database", &Hooks::DatabaseStressScreen, kDatabaseControls, std::size(kDatabaseControls) },
             { "skirmish", &Hooks::SkirmishStressScreen, kSkirmishControls, std::size(kSkirmishControls) },
+            { "customize_ship", [](const char*&) { return kPaintScreen; }, kCustomizeShipControls,
+              std::size(kCustomizeShipControls) },
+            { "options_hub", [](const char*&) { return ShellScreens::kOptionsHubScreenId; }, kOptionsHubControls,
+              std::size(kOptionsHubControls) },
+            { "options_quality", [](const char*& why) { return Hooks::OptionsPageStressScreen("Quality", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_effects", [](const char*& why) { return Hooks::OptionsPageStressScreen("Effects", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_screenfx", [](const char*& why) { return Hooks::OptionsPageStressScreen("Screen FX", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_display", [](const char*& why) { return Hooks::OptionsPageStressScreen("Display", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_performance", [](const char*& why) { return Hooks::OptionsPageStressScreen("Performance", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_accessibility", [](const char*& why) { return Hooks::OptionsPageStressScreen("Accessibility", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_controller", [](const char*& why) { return Hooks::OptionsPageStressScreen("Controller", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_hudcolors", [](const char*& why) { return Hooks::OptionsPageStressScreen("HUD Colors", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
+            { "options_lighting", [](const char*& why) { return Hooks::OptionsPageStressScreen("Lighting", why); },
+              kOptionsPageControls, std::size(kOptionsPageControls) },
         };
-        constexpr size_t kUiMaxControls = 8;  // recorder slots; checked at plan load
+        constexpr size_t kUiMaxControls = 24;  // recorder slots (32 at most: g_UiFired bits); checked at plan load
 
         constexpr uint64_t kUiScreenTimeoutMs = 15000;  // a requested screen comes up
         constexpr uint64_t kUiSettleMs = 1500;          // fade-in and the input time gate (FUN_007c6320)
@@ -742,10 +828,12 @@ namespace BZROpenShim
             g_UiFired = g_UiFired | (1u << N);
         }
         using FnClick = void(__cdecl*)();
-        constexpr FnClick kUiRecorders[kUiMaxControls] = {
-            &UiRecorder<0>, &UiRecorder<1>, &UiRecorder<2>, &UiRecorder<3>,
-            &UiRecorder<4>, &UiRecorder<5>, &UiRecorder<6>, &UiRecorder<7>,
-        };
+        template <size_t... Is>
+        FnClick UiRecorderAt(size_t i, std::index_sequence<Is...>)
+        {
+            static constexpr FnClick kRecorders[] = { &UiRecorder<static_cast<int>(Is)>... };
+            return kRecorders[i];
+        }
 
         const UiScreen* FindUiScreen(const std::string& id)
         {
@@ -890,7 +978,7 @@ namespace BZROpenShim
                         continue;
                     saved[i] = *reinterpret_cast<void* const*>(static_cast<uint8_t*>(buttons[i]) + kButtonClickSlotOffset);
                     swapped[i] = true;  // before the call, so a fault inside it still restores the slot
-                    g_BzrFn_SetOnClick(buttons[i], reinterpret_cast<void*>(kUiRecorders[i]));
+                    g_BzrFn_SetOnClick(buttons[i], reinterpret_cast<void*>(UiRecorderAt(i, std::make_index_sequence<kUiMaxControls>{})));
                 }
                 reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMousePressAddr))(x, y, 0);
                 reinterpret_cast<FnShellMouse>(static_cast<uintptr_t>(g_ShellMouseReleaseAddr))(x, y, 0);
@@ -1008,7 +1096,9 @@ namespace BZROpenShim
                 if (click && i == g_UiControl)
                     continue;
                 void* b = i == g_UiControl ? widget : FindWidget(s.screen, g_UiScreen->controls[i].widget);
-                if (b && VtableIsSeh(b, kButtonRtti))
+                // One widget can have several rows (each page's Back on the hub
+                // screen): only the current row stands for it.
+                if (b && (i == g_UiControl || b != widget) && VtableIsSeh(b, kButtonRtti))
                     buttons[i] = b;
             }
             uint32_t fired = 0;
@@ -1058,7 +1148,7 @@ namespace BZROpenShim
         {
             const UiControl& c = g_UiScreen->controls[g_UiControl];
             const uint32_t want = c.opens == kUiOpenedScreen ? g_UiOpened : c.opens;
-            if (ScreenIs(s, want))
+            if (ScreenIs(s, want) && (!c.check || c.check()))
             {
                 char extra[96];
                 std::snprintf(extra, sizeof(extra), "name=%s probe=click result=ok attempt=%d", c.label,

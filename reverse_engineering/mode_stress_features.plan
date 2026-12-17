@@ -1,0 +1,42 @@
+; Features-on stress plan: the options screens, Customize Ship and every faction's
+; missions with the off-by-default features switched on. Run it with
+;   Run-BZRModeStress.ps1 -PlanPath mode_stress_features.plan
+;     -IniOverlay mode_stress_features.ini
+;     -MissionLua test_missions\lcbench_stress\features.lua
+; The default plan stays the release qualification plan. customize_ship leaves Tiger
+; Stripe on all ships and a Splinter paint on one, which the missions then draw.
+shell 5
+ui options_hub 180
+ui options_quality 60
+ui options_effects 60
+ui options_screenfx 60
+ui options_display 60
+ui options_performance 60
+ui options_accessibility 60
+ui options_controller 60
+ui options_hudcolors 60
+ui options_lighting 60
+ui customize_ship 180
+luacheck lcbench.bzn 130 FEATSTRESS
+display 2
+shell 3
+ia lcbench.bzn 25
+qsave 5
+qload 30
+shell 3
+mission misn03cr.bzn 60 cr_campaign
+qsave 5
+qload 30
+shell 3
+mission bd01cr.bzn 60 cr_blackdog
+shell 3
+mission ch01cr.bzn 60 cr_chinese
+shell 3
+ia multst01.bzn 60
+shell 3
+mp_host multdm11.bzn 45
+ui customize_ship 180
+mission misn04cr.bzn 60 cr_campaign
+shell 3
+mission misn01.bzn 45 bzcmpgns
+shell 5

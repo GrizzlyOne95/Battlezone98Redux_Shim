@@ -241,6 +241,19 @@ Acceptance:
 
 What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
 
+#### Features-on stress
+
+The default plan runs the default settings, so it never touches a feature that is off by default. Run this plan too, on DX11 and DX9. It clicks through the options hub, nine options pages and Customize Ship, then plays every faction's missions, Instant Action, a hosted game and QuickSave/QuickLoad with those features switched on and the ships painted:
+
+```powershell
+pwsh -File reverse_engineering\Run-BZRModeStress.ps1 -Renderer DX11 `
+  -PlanPath reverse_engineering\mode_stress_features.plan `
+  -IniOverlay reverse_engineering\mode_stress_features.ini `
+  -MissionLua reverse_engineering\test_missions\lcbench_stress\features.lua
+```
+
+It needs the `lcbench` addon. Acceptance is the same as above. A feature that is off by default joins by adding its key to `mode_stress_features.ini`.
+
 #### Qualification record
 
 A GitHub release used to publish with only CI behind it, which is how 1.0.0.89 (its Skirmish hook broke every
