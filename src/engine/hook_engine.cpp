@@ -101,7 +101,7 @@ namespace HookEngine
         // thread included - stays frozen meanwhile. Measured 2026-12-12 on a
         // Steam boot: 14 writes held the whole process for 155 s, each time
         // waiting on a thread in nvwgf2um.dll.
-        bool IsGraphicsDriverThread(DWORD threadId)
+        bool DriverThread(DWORD threadId)
         {
             wchar_t path[MAX_PATH];
             uintptr_t start = 0;
@@ -114,6 +114,9 @@ namespace HookEngine
             return wcscmp(base, L"d3d11.dll") == 0 || wcscmp(base, L"dxgi.dll") == 0 ||
                    wcscmp(base, L"d3d9.dll") == 0;
         }
+
+        // Which thread a code hold is suspending right now; see HeldThread().
+        std::atomic<DWORD> g_HoldingThread{ 0 };
 
         // The other threads of this process. They are enumerated and opened
         // before anything is suspended: the snapshot allocates, and nothing
@@ -140,7 +143,7 @@ namespace HookEngine
                             continue;
                         if (IsExcludedThread(entry.th32ThreadID))
                             continue;
-                        if (IsGraphicsDriverThread(entry.th32ThreadID))
+                        if (DriverThread(entry.th32ThreadID))
                         {
                             ++driverThreads;
                             continue;
@@ -181,6 +184,7 @@ namespace HookEngine
                 for (Entry& thread : m_threads)
                 {
                     const LONGLONG threadStart = QpcNow();
+                    g_HoldingThread.store(thread.id, std::memory_order_relaxed);
                     SuspendOne(thread);
                     const LONGLONG took = QpcNow() - threadStart;
                     if (took > m_slowTicks)
@@ -233,6 +237,7 @@ namespace HookEngine
                     ResumeThread(thread.handle);
                     thread.suspended = false;
                 }
+                g_HoldingThread.store(0, std::memory_order_relaxed);
             }
 
             // Call after Resume(): logs a hold that took long enough to be
@@ -389,6 +394,21 @@ namespace HookEngine
     void NoteFrameThread()
     {
         g_FrameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    }
+
+    bool FrameThreadSeen()
+    {
+        return g_FrameThread.load(std::memory_order_relaxed) != 0;
+    }
+
+    bool IsGraphicsDriverThread(unsigned long threadId)
+    {
+        return DriverThread(threadId);
+    }
+
+    unsigned long HeldThread()
+    {
+        return g_HoldingThread.load(std::memory_order_relaxed);
     }
 
     FrameThreadSitesScope::FrameThreadSitesScope()

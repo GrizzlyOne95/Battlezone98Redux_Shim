@@ -83,6 +83,13 @@ namespace HookEngine
     // render-queue callback). Called every frame; cheap.
     void NoteFrameThread();
 
+    // For the boot stall log (boot_stall_log.cpp). True once a frame was drawn.
+    bool FrameThreadSeen();
+    // A graphics driver's or D3D runtime's own worker; suspending one can block.
+    bool IsGraphicsDriverThread(unsigned long threadId);
+    // The thread a code write is suspending or holding last; 0 when none is.
+    unsigned long HeldThread();
+
     // Declares that the code sites written in this scope are executed by the
     // frame thread alone (HUD draw calls, the simulation's damage entries),
     // so when the scope is opened on that thread its code writes go in

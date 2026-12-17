@@ -60,7 +60,7 @@ WRAPPER_VERSION="OpenShim-upload-20261217-currentlogs"
 # Overwritten by every launch, so the previous session's copy is kept as
 # <name>.prelaunch.<ext> in the bundle. Keep in step with $PrelaunchLogFiles
 # in openshim_wrap.ps1.
-PRELAUNCH_LOG_FILES=(BZOgreLogfile.log openshim_crash.log crc32host.log crc32mission.log)
+PRELAUNCH_LOG_FILES=(BZOgreLogfile.log openshim_crash.log crc32host.log crc32mission.log openshim_boot_stall.log)
 PRELAUNCH_DIR=""
 
 # Discord's webhook attachment cap is ~10 MB for an unboosted server. Stay
@@ -919,6 +919,7 @@ SESSION_LOG_FILES=(
     bz_buffer_log.bin bz_buffer_log.meta.txt capture_verify.txt
     BZOgreLogfile.log crc32host.log crc32mission.log
     bzrnet_trace.jsonl bzrnet_session.json bz_relay_control.jsonl
+    openshim_boot_stall.log
 )
 BZLOADER_TAIL_LINES=2000
 

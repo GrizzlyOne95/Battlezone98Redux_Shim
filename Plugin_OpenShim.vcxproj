@@ -126,6 +126,7 @@
     <ClCompile Include="src\engine\fog_wake_runtime.cpp" />
     <ClCompile Include="src\engine\gpu_skinning_hlsl.cpp" />
     <ClCompile Include="src\engine\game_log_path.cpp" />
+    <ClCompile Include="src\engine\boot_stall_log.cpp" />
     <ClCompile Include="src\engine\hook_engine.cpp" />
     <ClCompile Include="src\engine\native_ui.cpp" />
     <ClCompile Include="src\engine\shell_screens.cpp" />
@@ -784,6 +785,7 @@
     <ClInclude Include="include\winmm_proxy.h" />
     <ClInclude Include="include\patches.h" />
     <ClInclude Include="include\patcher.h" />
+    <ClInclude Include="include\boot_stall_log.h" />
     <ClInclude Include="include\hook_engine.h" />
     <ClInclude Include="src\patches\bzr_hooks_internal.h" />
     <ClInclude Include="include\engine_globals.h" />
