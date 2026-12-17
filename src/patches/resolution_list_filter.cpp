@@ -87,6 +87,28 @@ namespace BZROpenShim
             }
         }
 
+        // The ctor selects the item whose text equals currentValue, and no
+        // match leaves the first size selected, which Apply would then set. So
+        // a value carried over from the other renderer takes the list's own
+        // spacing. POD only: contains __try.
+        bool TryRespellCurrentValue(uintptr_t ebp, const char* text)
+        {
+            __try
+            {
+                BzrString* value = *reinterpret_cast<BzrString* const*>(ebp - kCurrentValueEbpOffset);
+                const size_t n = std::strlen(text);
+                if (n > value->capacity)
+                    return false;
+                std::memcpy(value->capacity > 0xF ? const_cast<char*>(value->heap) : value->small, text, n + 1);
+                value->size = static_cast<decltype(value->size)>(n);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         void FlushListLog()
         {
             if (g_Total > 0)
@@ -138,7 +160,9 @@ namespace BZROpenShim
             {
                 char current[128];
                 const bool haveCurrent = TryReadCurrentValue(g_CallerEbp, current, sizeof(current));
-                const bool isCurrent = haveCurrent && std::strcmp(text, current) == 0;
+                const bool isCurrent = haveCurrent && ResolutionList::SameModeText(text, current);
+                if (isCurrent && std::strcmp(text, current) != 0 && TryRespellCurrentValue(g_CallerEbp, text))
+                    LogShimA(LogLevel::Info, kComponent, "[ResList] current mode \"%s\" read as \"%s\"", current, text);
                 keep = ResolutionList::ShouldKeep(w, h, g_Relaxed ? 0 : g_DesktopW, g_Relaxed ? 0 : g_DesktopH,
                                                   isCurrent, g_Seen);
             }

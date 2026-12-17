@@ -59,6 +59,25 @@ namespace BZROpenShim
             return number(h) && w > 0 && h > 0;
         }
 
+        // Same mode written with different spacing: D3D9 pads the numbers
+        // ("1600 x  900 @ ..."), D3D11 does not.
+        inline bool SameModeText(const char* a, const char* b)
+        {
+            if (!a || !b)
+                return false;
+            for (;; ++a, ++b)
+            {
+                while (*a == ' ')
+                    ++a;
+                while (*b == ' ')
+                    ++b;
+                if (*a != *b)
+                    return false;
+                if (*a == '\0')
+                    return true;
+            }
+        }
+
         inline bool IsCommonSize(int w, int h)
         {
             for (const ModeSize& size : kCommonSizes)

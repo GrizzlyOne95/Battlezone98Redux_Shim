@@ -55,6 +55,12 @@ int main()
             kept += ShouldKeep(m.w, m.h, 0, 0, false, seen) ? 1 : 0;
         Check(kept == 20, "the relaxed list drops only the duplicate");
     }
+    Check(SameModeText("1600 x  900 @ 32-bit colour", "1600 x 900 @ 32-bit colour") &&
+              SameModeText("1280 x 1024", "1280 x 1024"),
+          "D3D9 and D3D11 spacing is the same mode");
+    Check(!SameModeText("1600 x  900 @ 32-bit colour", "1600 x 900 @ 16-bit colour") &&
+              !SameModeText("1600 x 900", "1600 x 9001") && !SameModeText("1600 x 900", nullptr),
+          "different modes stay different");
     // Unknown desktop: fail open, still deduped.
     {
         SeenSizes seen;
