@@ -37,7 +37,7 @@ namespace
 
     void Masks()
     {
-        Check(sizeof(kMasks) / sizeof(kMasks[0]) == 77, "77 stock materials have a mask (71 craft + 6 pilot)");
+        Check(sizeof(kMasks) / sizeof(kMasks[0]) == 78, "78 materials have a mask (71 craft + 6 pilot + CR's bvmru)");
         Check(FindMask("aspilo1") != nullptr && FindMask("bspilo1") != nullptr &&
               FindMask("cspilo") != nullptr && FindMask("cspilo2") != nullptr &&
               FindMask("sspilo") != nullptr && FindMask("sspilo2") != nullptr, "all pilot suit masks registered");
