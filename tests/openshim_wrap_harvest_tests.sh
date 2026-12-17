@@ -74,6 +74,27 @@ rm -rf "$bundle"; mkdir -p "$bundle"
 harvest_session_files "$test_root/empty-game" "$bundle"
 [[ -z "$(ls -A "$bundle")" ]] || fail "harvest from a missing game dir produced files"
 
+# A launch that never starts the game leaves the last session's logs behind.
+rm -rf "$bundle"; mkdir -p "$bundle"
+printf 'Exiting Game With Return Code 0\n' >"$game/logs/BZLogger.txt"
+touch -d "@$stale" "$game/logs/BZLogger.txt"
+put "$game/logs/openshim.log" "$stale"
+put "$game/dsound_proxy.log" "$stale"
+put "$game/multi.ini" "$stale"
+harvest_current_logs "$game" "$bundle"
+[[ "$(ls -A "$bundle")" == "multi.ini" ]] || fail "stale logs were harvested: $(ls -A "$bundle" | tr '\n' ' ')"
+kind() { classify_termination "$1" "$bundle/BZLogger.txt" "$2"; }
+[[ "$(kind 0 0)" == "game-not-started" ]] || fail "no log, exit 0: $(kind 0 0)"
+[[ "$(kind 130 0)" == "interrupted-sigint" ]] || fail "no log, SIGINT: $(kind 130 0)"
+[[ "$(kind 5 1)" == "crash-with-exception" ]] || fail "no log, crash evidence: $(kind 5 1)"
+
+touch -d "@$fresh" "$game/logs/BZLogger.txt" "$game/logs/openshim.log"
+harvest_current_logs "$game" "$bundle"
+[[ -f "$bundle/BZLogger.txt" && -f "$bundle/openshim.log" ]] || fail "fresh logs were not harvested"
+[[ "$(kind 0 0)" == "clean" ]] || fail "fresh log with a clean exit: $(kind 0 0)"
+printf 'still running\n' >"$bundle/BZLogger.txt"
+[[ "$(kind 1 0)" == "abrupt-exit" ]] || fail "log without an exit line: $(kind 1 0)"
+
 if (( failures > 0 )); then
     echo "$failures openshim harvest test(s) failed" >&2
     exit 1

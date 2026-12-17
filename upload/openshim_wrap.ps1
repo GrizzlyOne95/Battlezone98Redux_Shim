@@ -49,7 +49,7 @@ $Work     = Join-Path $DataDir "work"
 # predicted: on 2026-08-15 both testers uploaded bundles stamped
 # V4.91-harvest while this repo shipped V4.92-arms, and the drift was only
 # visible after reading a bundle's meta.txt.
-$WrapperVersion = "OpenShim-upload-20261128-prelaunchlogs"
+$WrapperVersion = "OpenShim-upload-20261217-currentlogs"
 # Overwritten by every launch, so the previous session's copy is kept as
 # <name>.prelaunch.<ext> in the bundle. Keep in step with PRELAUNCH_LOG_FILES
 # in openshim_wrap.sh.
@@ -300,7 +300,10 @@ function Get-TerminationKind {
         [bool]$HasCrashRecord = $HasExceptionEvidence
     )
 
-    if (-not (Test-Crashed $LogPath)) {
+    # Only this session's BZLogger is bundled, so none means the game never got
+    # as far as writing one. Exit codes and crash evidence still count.
+    $hasLog = Test-Path -LiteralPath $LogPath
+    if ($hasLog -and -not (Test-Crashed $LogPath)) {
         if ($HasExceptionEvidence) { return "clean-with-exception" }
         return "clean"
     }
@@ -311,6 +314,7 @@ function Get-TerminationKind {
     }
     if ($ExitCode -eq 130) { return "interrupted-sigint" }
     if ($ExitCode -eq -1073741510) { return "interrupted-console-control" }
+    if (-not $hasLog) { return "game-not-started" }
     return "abrupt-exit"
 }
 
@@ -586,6 +590,14 @@ function New-BundleAndUpload {
 
     foreach ($f in @("BZLogger.txt", "winmm_proxy.log", "dsound_proxy.log",
                      "multi.ini", "openshim.log", "openshim_crash.log")) {
+        # A launch that never starts the game leaves the previous session's
+        # logs behind. multi.ini is settings, so its age does not matter.
+        $src = Resolve-HarvestedPath -GameDir $GameDir -Name $f
+        if ($src -and $f -ne "multi.ini" -and
+            (Get-Item -LiteralPath $src).LastWriteTimeUtc -lt $SessionStart) {
+            Write-WrapLog "skipping stale $f (predates this session)"
+            continue
+        }
         Copy-Harvested -GameDir $GameDir -Name $f -DestDir $bundle | Out-Null
     }
     # Files that persist after the session that wrote them, so with logging
@@ -669,6 +681,7 @@ function New-BundleAndUpload {
         "clean"                { "" }
         "clean-with-exception" { " **EXCEPTION** (handled; game logged a clean exit)" }
         "clean-with-handled-faults" { " **HANDLED FAULTS** (first-chance only; exit 0, no crash record or dump)" }
+        "game-not-started"     { " **GAME DID NOT START** (it wrote no log this session)" }
         "crash-with-exception" { " **CRASH** (non-empty OpenShim crash evidence)" }
         "interrupted-sigint"   { " **INTERRUPTED** (SIGINT)" }
         "interrupted-console-control" { " **INTERRUPTED** (console control event)" }
