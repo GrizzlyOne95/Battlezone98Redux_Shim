@@ -502,6 +502,15 @@ namespace BZROpenShim
             return true;
         }
 
+        bool GetCommandMenuFrameRight(int viewportWidth, int& outRight)
+        {
+            // The stock points give the real scale; the legacy gauge moves the live ones.
+            double scale = 0.0, scaleY = 0.0;
+            return g_ScrapPilotHudBaselineCaptured &&
+                TryGetScrapPilotHudUiScale(g_ScrapPilotHudBaseline, scale, scaleY) &&
+                TryGetCommandUiUnderlayRightEdge(viewportWidth, scale, outRight);
+        }
+
         static int GetLegacyScrapPilotHudLeft(double scale)
         {
             int viewportWidth = 0;

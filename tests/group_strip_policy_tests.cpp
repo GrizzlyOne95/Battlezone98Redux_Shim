@@ -214,6 +214,26 @@ namespace
                       reserved.panel.y1 == 60 && reserved.textY - plain.textY == 60 - plain.panel.y1,
                   "the strip starts below a reserved top line");
         }
+        {
+            // 1600x900, seven long groups: below the gauge, clear of the menu.
+            const Rect stock = EstimatedStockGaugeRect(1600, 900);
+            auto wideText = [](const char* t, int& w, int& h) {
+                w = static_cast<int>(std::strlen(t)) * 10;
+                h = 20;
+                return true;
+            };
+            StripGroup seven[7];
+            for (int i = 0; i < 7; ++i)
+                seven[i] = Make(i, 2, "Rocket Tank");
+            const Layout plain = ChooseLayout(seven, 7, 1600, 900, stock, 20, wideText, out, sizeof(out));
+            const Layout kept = ChooseLayout(seven, 7, 1600, 900, stock, 20, wideText, out, sizeof(out), 0, 450);
+            Check(plain.placement == Placement::BelowGauge && plain.panel.x1 < 450, "seven groups reach the menu");
+            Check(kept.placement == Placement::BelowGauge && kept.panel.x1 > 450 && kept.panel.x2 <= 1600,
+                  "a reserved menu edge keeps the strip right of the menu");
+            const Layout bogus = ChooseLayout(seven, 7, 1600, 900, stock, 20, wideText, out, sizeof(out), 0, 1500);
+            Check(bogus.placement == plain.placement && bogus.panel.x1 == plain.panel.x1,
+                  "a menu edge past mid-screen is ignored");
+        }
         Check(ChooseLayout(groups, 0, 1280, 720, gauge, 10, measure, out, sizeof(out)).placement == Placement::None,
               "no groups: nothing placed");
     }
