@@ -35,6 +35,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-17 | MRU steps 12 and 17 | Pass (GOG). Saved while deployed, then loaded: undeployed, service off, a repair pod drops at once, deploying again serves the tank. Destroying the deployed MRU: no crash; a new one deploys and serves. With `OPENSHIM_DISABLE_MRU_CLASS=1` the game logs `unknown class label "mru"` and builds nothing | Network games | `lcbench_mru/mrusave.lua` |
 | 2026-12-17 | HUD group strip: groups made by hand | Pass (GOG, 1600x900). Ctrl+F5 and Ctrl+F6 assign; counts follow removed units (4, 2, then the group disappears; 2, 1); a 35-letter name is cut to `Experimental He.`. Cosmetic: the target camera covers part of the strip | Units destroyed in combat (they were removed by script); other screen sizes | `lcbench_groupstrip` |
 | 2026-12-17 | Quick commands on a mixed selection (tank, turret, howitzer, scavenger) | Pass (GOG). Attack: 3 ordered, 1 refused (the scavenger); Defend Me: the tank only, 3 refused; Stop: all 4 | MP off | `lcbench_rts` |
 | 2026-12-17 | Range rings with 30 mines | Pass (GOG). Rings and labels draw and go when the mines go. Cosmetic: with mines close together the "Mine Trigger" labels cover each other | The 24-ring limit was not counted; satellite view; flipping the options; Reset to Stock; LAN | `lcbench_rts`, mine loop changed to 30 |
