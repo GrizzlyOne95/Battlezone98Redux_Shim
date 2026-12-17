@@ -18,13 +18,24 @@ int main()
     Check(!PatrolPathCanRestart(nullptr, 2), "no path ends the order");
     Check(!PatrolPathCanRestart(route, kMaxPathPoints + 1), "a nonsense count is refused");
 
-    Check(JudgeSetAiControl(2, true, false, false) == AiControlCall::Pass, "script load may enable");
-    Check(JudgeSetAiControl(2, false, false, false) == AiControlCall::Pass, "script load may disable");
-    Check(JudgeSetAiControl(1, true, true, false) == AiControlCall::RefuseLateEnable, "late enable of a team with no AI");
-    Check(JudgeSetAiControl(2, true, true, true) == AiControlCall::Pass, "a team with AI may be switched back on");
-    Check(JudgeSetAiControl(2, false, true, true) == AiControlCall::Pass, "late disable is stock");
-    Check(JudgeSetAiControl(16, false, false, false) == AiControlCall::RefuseTeam, "team 16 is out of range");
-    Check(JudgeSetAiControl(-1, true, true, false) == AiControlCall::RefuseTeam, "negative team");
+    Check(JudgeSetAiControl(2, true, false, false, false) == AiControlCall::Pass, "script load may enable");
+    Check(JudgeSetAiControl(2, false, false, false, false) == AiControlCall::Pass, "script load may disable");
+    Check(JudgeSetAiControl(1, true, true, false, false) == AiControlCall::RefuseLateEnable, "late enable of a team with no AI");
+    Check(JudgeSetAiControl(2, true, true, true, false) == AiControlCall::Pass, "a team with AI may be switched back on");
+    Check(JudgeSetAiControl(2, false, true, true, false) == AiControlCall::Pass, "late disable is stock");
+    Check(JudgeSetAiControl(16, false, false, false, false) == AiControlCall::RefuseTeam, "team 16 is out of range");
+    Check(JudgeSetAiControl(-1, true, true, false, false) == AiControlCall::RefuseTeam, "negative team");
+
+    Check(JudgeSetAiControl(1, true, true, false, true) == AiControlCall::Queue, "late enable waits for the AI tick");
+    Check(JudgeSetAiControl(2, false, true, true, true) == AiControlCall::Queue, "late disable waits for the AI tick");
+    Check(JudgeSetAiControl(2, true, false, false, true) == AiControlCall::Pass, "script load never waits");
+    Check(JudgeSetAiControl(16, true, true, false, true) == AiControlCall::RefuseTeam, "team 16 never waits");
+
+    Check(JudgeToggle(true, false, false) == ToggleAction::CreateTeam, "on with no record builds one");
+    Check(JudgeToggle(true, true, true) == ToggleAction::StartPlanning, "on with a record resumes planning");
+    Check(JudgeToggle(true, true, false) == ToggleAction::RefuseStaleRecord, "a record that missed updates is not reused");
+    Check(JudgeToggle(false, true, true) == ToggleAction::StopPlanning, "off stops the planning only");
+    Check(JudgeToggle(false, false, false) == ToggleAction::None, "off with no record has nothing to do");
 
     std::printf("script crash guard policy tests: %d failure(s)\n", OpenShimTest::FailureCount());
     return OpenShimTest::ExitCode();

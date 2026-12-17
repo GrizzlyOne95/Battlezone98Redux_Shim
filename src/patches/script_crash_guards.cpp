@@ -8,6 +8,8 @@
 //      load-time half of that bug is the BYTES patch "Unknown Weapon Powerup
 //      Name Guard" in patches.h.
 //   3. SetAIControl switching a team on after the mission has started (#1591).
+//      In single player the call is made to work instead: it is queued, and the
+//      next AI tick builds the team's record or starts and stops its planning.
 #include "script_crash_guards.h"
 #include "script_crash_guard_policy.h"
 #include "bzr_hooks_internal.h"
@@ -26,6 +28,10 @@ namespace BZROpenShim
             constexpr char kPatrolName[] = "Patrol Missing AI Guard";
             constexpr char kArmoryName[] = "Unknown Weapon Armory Guard";
             constexpr char kSetAiName[] = "Late SetAIControl Guard";
+            constexpr char kTickName[] = "AI Control Toggle Tick";
+            constexpr char kQueryLuaName[] = "AI Control Toggle Query Lua";
+            constexpr char kQueryRemovalName[] = "AI Control Toggle Query Removal";
+            constexpr char kResetName[] = "AI Control Toggle Mission Reset";
             constexpr long kMaxLogs = 8;
 
             using FnPatrolNewSpot = int(__thiscall*)(void* task);
@@ -35,6 +41,33 @@ namespace BZROpenShim
             FnPatrolNewSpot g_PatrolNewSpot = nullptr;
             FnSetAiControl g_SetAiControl = nullptr;
             void* g_ArmoryGetCarrier = nullptr;
+
+            using FnAiTick = void(__cdecl*)();
+            using FnGetAiControl = bool(__cdecl*)(int team);
+            using FnTeamCall = void(__cdecl*)(int team);
+            using FnIterBegin = void(__cdecl*)(void* iter, int team);
+            using FnIterNext = void*(__cdecl*)(void* iter);
+            using FnGetScrap = int(__thiscall*)(void* team);
+            using FnAipGet = void*(__thiscall*)(void* registry, int index);
+            using FnSetPlan = void(__cdecl*)(int team, void* plan);
+
+            FnAiTick g_AiTick = nullptr;
+            FnGetAiControl g_GetAiControl = nullptr;
+            FnSetAiControl g_ResetSetAiControl = nullptr;
+            unsigned g_ToggleHooks = 0; // one bit per toggle hook handed out
+            constexpr unsigned kAllToggleHooks = 0xF;
+
+            struct ToggleRows
+            {
+                uint32_t flag, planning, credits, relations, allocated, teams, aipIndex, aipRegistry;
+                uint32_t createTeam, enableTeam, iterBegin, iterNext, getScrap, aipGet, setPlan;
+            } g_Rows = {};
+            constexpr int kTeamStride = 0x1E0;
+
+            enum class Want : uint8_t { Nothing, Off, On };
+            Want g_Want[ScriptCrashGuardPolicy::kTeamCount] = {};
+            bool g_Paused[ScriptCrashGuardPolicy::kTeamCount] = {};  // switched off by a script, record kept
+            bool g_FlagSet[ScriptCrashGuardPolicy::kTeamCount] = {}; // flag set here; nothing in the engine clears it
             uint32_t g_AiTeamTable = 0; // address of the pointer to the 16 team records
             uint32_t g_AiRunning = 0;   // address of the "strategic AI is running" int
             volatile long g_PatrolLogs = 0;
@@ -120,14 +153,184 @@ namespace BZROpenShim
                 }
             }
 
+            template <typename T>
+            T* At(uint32_t address, size_t offset = 0)
+            {
+                return reinterpret_cast<T*>(static_cast<uintptr_t>(address) + offset);
+            }
+
+            template <typename Fn>
+            Fn Call(uint32_t address)
+            {
+                return reinterpret_cast<Fn>(static_cast<uintptr_t>(address));
+            }
+
+            bool BindToggleRows()
+            {
+                static const bool bound = [] {
+                    const HookEngine::EngineRow rows[] = {
+                        { "AiTeamData", &g_Rows.flag },
+                        { "AiTeamPlanning", &g_Rows.planning },
+                        { "AiTeamCredits", &g_Rows.credits },
+                        { "AiTeamRelations", &g_Rows.relations },
+                        { "AiConstructionAllocated", &g_Rows.allocated },
+                        { "TeamPointerTable", &g_Rows.teams },
+                        { "AipIndexByTeam", &g_Rows.aipIndex },
+                        { "AipRegistry", &g_Rows.aipRegistry },
+                        { "AiCreateTeam", &g_Rows.createTeam },
+                        { "AiEnableTeam", &g_Rows.enableTeam },
+                        { "AiAttachmentIterBegin", &g_Rows.iterBegin },
+                        { "AiAttachmentIterNext", &g_Rows.iterNext },
+                        { "TeamGetScrap", &g_Rows.getScrap },
+                        { "AipRegistryGet", &g_Rows.aipGet },
+                        { "AiSetPlan", &g_Rows.setPlan },
+                    };
+                    return HookEngine::BindEngineRows("SetAIControl toggle", rows);
+                }();
+                return bound;
+            }
+
+            // Builds the strategic AI of a team that started without one.
+            // Returns null, or why not.
+            const wchar_t* CreateTeamAi(int team)
+            {
+                const size_t row = static_cast<size_t>(team) * kTeamStride;
+                void* teamObject = At<void*>(g_Rows.teams)[team];
+                if (!teamObject)
+                    return L"the team does not exist in this mission";
+                if (At<int>(g_Rows.allocated)[team] != 0)
+                    return L"its build table is already in use";
+
+                // The engine files each unit under the team it was made for. One
+                // that changed sides since would be added to its old team twice.
+                alignas(8) uint8_t iter[0x80] = {}; // the engine's is 0x50 bytes
+                int units = 0;
+                Call<FnIterBegin>(g_Rows.iterBegin)(iter, team);
+                while (void* unit = Call<FnIterNext>(g_Rows.iterNext)(iter))
+                {
+                    if (Field<signed char>(unit, 0x10) != team)
+                        return L"one of its units was made for another team";
+                    ++units;
+                }
+
+                int* relations = At<int>(g_Rows.relations, row);
+                int savedRelations[ScriptCrashGuardPolicy::kTeamCount];
+                std::memcpy(savedRelations, relations, sizeof(savedRelations));
+                *At<int>(g_Rows.credits, row) = Call<FnGetScrap>(g_Rows.getScrap)(teamObject);
+                *At<uint8_t>(g_Rows.flag, row) = 1;
+                g_FlagSet[team] = true;
+                Call<FnTeamCall>(g_Rows.createTeam)(team);
+                std::memcpy(relations, savedRelations, sizeof(savedRelations));
+                if (!TeamHasAi(team))
+                {
+                    *At<uint8_t>(g_Rows.flag, row) = 0;
+                    return L"the engine made no record";
+                }
+                Call<FnTeamCall>(g_Rows.enableTeam)(team);
+
+                // SetAIP on a team with no record only notes the plan.
+                const int aip = At<int>(g_Rows.aipIndex)[team];
+                void* entry = aip >= 0 ? Call<FnAipGet>(g_Rows.aipGet)(At<void>(g_Rows.aipRegistry), aip) : nullptr;
+                void* plan = entry ? Field<void*>(entry, 0x10) : nullptr;
+                if (plan)
+                    Call<FnSetPlan>(g_Rows.setPlan)(team, plan);
+                Log(L"[SETAICONTROL] team %d: strategic AI started mid-mission (units=%d, plan=%hs)\n",
+                    team, units, plan ? "set" : "none yet");
+                return nullptr;
+            }
+
+            void ApplyToggle(int team, bool on)
+            {
+                using namespace ScriptCrashGuardPolicy;
+                const bool flag = *At<uint8_t>(g_Rows.flag, static_cast<size_t>(team) * kTeamStride) != 0;
+                const wchar_t* refused = nullptr;
+                switch (JudgeToggle(on, TeamHasAi(team), flag))
+                {
+                case ToggleAction::None:
+                    return;
+                case ToggleAction::StopPlanning:
+                    At<int>(g_Rows.planning)[team] = 0;
+                    g_Paused[team] = true;
+                    break;
+                case ToggleAction::StartPlanning:
+                    Call<FnTeamCall>(g_Rows.enableTeam)(team);
+                    g_Paused[team] = false;
+                    break;
+                case ToggleAction::CreateTeam:
+                    refused = CreateTeamAi(team);
+                    break;
+                case ToggleAction::RefuseStaleRecord:
+                    refused = L"its AI was switched off by something else and is out of date";
+                    break;
+                }
+                if (InterlockedIncrement(&g_SetAiLogs) > kMaxLogs)
+                    return;
+                if (refused)
+                    Log(L"[SETAICONTROL] SetAIControl(%d, true) ignored: %ls\n", team, refused);
+                else
+                    Log(L"[SETAICONTROL] team %d: AI %hs\n", team, on ? "on" : "off");
+            }
+
+            // Runs the queued changes just before the engine's own AI step, when
+            // every unit has its AI attachment.
+            void __cdecl AiTickHook()
+            {
+                if (TeamRecords())
+                {
+                    for (int team = 0; team < ScriptCrashGuardPolicy::kTeamCount; ++team)
+                    {
+                        const Want want = g_Want[team];
+                        g_Want[team] = Want::Nothing;
+                        if (want != Want::Nothing)
+                            ApplyToggle(team, want == Want::On);
+                    }
+                }
+                g_AiTick();
+            }
+
+            // GetAIControl reports what the script asked for.
+            bool __cdecl GetAiControlHook(int team)
+            {
+                if (team >= 0 && team < ScriptCrashGuardPolicy::kTeamCount)
+                {
+                    if (g_Want[team] != Want::Nothing)
+                        return g_Want[team] == Want::On;
+                    if (g_Paused[team])
+                        return false;
+                }
+                return g_GetAiControl(team);
+            }
+
+            // The mission constructor's own SetAIControl(2, true), made before
+            // the script loads: forget the last mission's changes.
+            void __cdecl MissionResetHook(int team, int enable)
+            {
+                for (int i = 0; i < ScriptCrashGuardPolicy::kTeamCount; ++i)
+                {
+                    if (g_FlagSet[i])
+                        *At<uint8_t>(g_Rows.flag, static_cast<size_t>(i) * kTeamStride) = 0;
+                    g_FlagSet[i] = false;
+                    g_Paused[i] = false;
+                    g_Want[i] = Want::Nothing;
+                }
+                InterlockedExchange(&g_SetAiLogs, 0);
+                g_ResetSetAiControl(team, enable);
+            }
+
             // Replaces the call inside the Lua binding only; the engine's own
             // calls and OpenShim's skirmish code do not pass through here.
             void __cdecl SetAiControlGuard(int team, int enable)
             {
                 using namespace ScriptCrashGuardPolicy;
                 const bool on = (enable & 0xFF) != 0;
+                const bool canToggle = g_ToggleHooks == kAllToggleHooks && IsSinglePlayerSession();
                 const AiControlCall verdict =
-                    JudgeSetAiControl(team, on, TeamRecords() != nullptr, TeamHasAi(team));
+                    JudgeSetAiControl(team, on, TeamRecords() != nullptr, TeamHasAi(team), canToggle);
+                if (verdict == AiControlCall::Queue)
+                {
+                    g_Want[team] = on ? Want::On : Want::Off;
+                    return;
+                }
                 if (verdict == AiControlCall::Pass)
                 {
                     g_SetAiControl(team, enable);
@@ -145,7 +348,9 @@ namespace BZROpenShim
         bool IsScriptCrashGuardPatchName(const char* name)
         {
             return std::strcmp(name, kPatrolName) == 0 || std::strcmp(name, kArmoryName) == 0 ||
-                   std::strcmp(name, kSetAiName) == 0;
+                   std::strcmp(name, kSetAiName) == 0 || std::strcmp(name, kTickName) == 0 ||
+                   std::strcmp(name, kQueryLuaName) == 0 || std::strcmp(name, kQueryRemovalName) == 0 ||
+                   std::strcmp(name, kResetName) == 0;
         }
 
         uint32_t PrepareScriptCrashGuard(const char* name, uint32_t site, void* originalTarget)
@@ -164,7 +369,28 @@ namespace BZROpenShim
                 return 0;
             }
             void* detour = nullptr;
-            if (armory)
+            const auto toggle = [&](unsigned bit, void* hook) {
+                if (!BindToggleRows())
+                    return; // BindEngineRows logged which row
+                g_ToggleHooks |= bit;
+                detour = hook;
+            };
+            if (std::strcmp(name, kTickName) == 0)
+            {
+                g_AiTick = reinterpret_cast<FnAiTick>(originalTarget);
+                toggle(1, reinterpret_cast<void*>(AiTickHook));
+            }
+            else if (std::strcmp(name, kQueryLuaName) == 0 || std::strcmp(name, kQueryRemovalName) == 0)
+            {
+                g_GetAiControl = reinterpret_cast<FnGetAiControl>(originalTarget);
+                toggle(std::strcmp(name, kQueryLuaName) == 0 ? 2 : 4, reinterpret_cast<void*>(GetAiControlHook));
+            }
+            else if (std::strcmp(name, kResetName) == 0)
+            {
+                g_ResetSetAiControl = reinterpret_cast<FnSetAiControl>(originalTarget);
+                toggle(8, reinterpret_cast<void*>(MissionResetHook));
+            }
+            else if (armory)
             {
                 g_ArmoryGetCarrier = originalTarget;
                 detour = reinterpret_cast<void*>(ArmoryCarrierGuard);

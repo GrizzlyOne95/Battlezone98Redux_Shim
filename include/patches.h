@@ -234,6 +234,11 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::BYTES, { 0x85, 0xC0, 0x74, 0x2C, 0x0F, 0xBE, 0x40, 0x38, 0x90, 0x90, 0x90, 0x90, 0x90 }, "Unknown Weapon Powerup Name Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Unknown Weapon Armory Guard", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Late SetAIControl Guard", false, {} },
+            // SetAIControl after the mission has started (#1591).
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Tick", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Lua", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Removal", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Mission Reset", false, {} },
             // Person::Simulate's sniper-crouch scan dereferences every
             // Carrier::GetWeapon result for the selected mask; an empty
             // selected hardpoint gets a non-SNIP stand-in instead of null.

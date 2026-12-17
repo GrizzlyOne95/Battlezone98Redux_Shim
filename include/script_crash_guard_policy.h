@@ -36,21 +36,48 @@ namespace BZROpenShim
             Pass,
             RefuseTeam,
             RefuseLateEnable,
+            Queue,
         };
 
         // Stock builds a team's strategic AI once, as the mission starts, and
         // only for teams switched on by then. Switching a team on later leaves
         // the flag set with nothing behind it, and the next unit built or
-        // scrap change reads null. A team that has its AI may still be
-        // switched off and on.
+        // scrap change reads null. With canToggle the change waits for the next
+        // AI tick, which can build the record; without it (a network game, or
+        // a toggle hook missing) only the crashing case is refused.
         inline AiControlCall JudgeSetAiControl(int team, bool enable,
-                                               bool aiStarted, bool teamHasAi)
+                                               bool aiStarted, bool teamHasAi,
+                                               bool canToggle)
         {
             if (team < 0 || team >= kTeamCount)
                 return AiControlCall::RefuseTeam;
+            if (aiStarted && canToggle)
+                return AiControlCall::Queue;
             if (enable && aiStarted && !teamHasAi)
                 return AiControlCall::RefuseLateEnable;
             return AiControlCall::Pass;
+        }
+
+        enum class ToggleAction
+        {
+            None,
+            StopPlanning,
+            StartPlanning,
+            CreateTeam,
+            RefuseStaleRecord,
+        };
+
+        // Off only stops the planning: the team's unit and scrap bookkeeping
+        // keeps running, so nothing is stale when it comes back on. A record
+        // whose flag something else cleared has missed units dying, and using
+        // it again would follow freed pointers.
+        inline ToggleAction JudgeToggle(bool enable, bool hasRecord, bool flagSet)
+        {
+            if (!enable)
+                return hasRecord ? ToggleAction::StopPlanning : ToggleAction::None;
+            if (!hasRecord)
+                return ToggleAction::CreateTeam;
+            return flagSet ? ToggleAction::StartPlanning : ToggleAction::RefuseStaleRecord;
         }
     }
 }
