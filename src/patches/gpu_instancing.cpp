@@ -213,6 +213,8 @@ namespace BZROpenShim
         void** const g_leaderVtable = g_leaderVtableStorage + 1;
 
         InlineDetour32 g_acceptDetour;
+        // The pass Ogre bound last in a grouped visit skins on the GPU.
+        bool g_boundPassSkinned = false;
         void* volatile g_acceptTrampoline = nullptr;
 
         bool g_installAttempted = false;
@@ -229,6 +231,7 @@ namespace BZROpenShim
             uint32_t singles = 0;
             uint32_t ineligible = 0;
             uint32_t softwareSkipped = 0;
+            uint32_t softwareSkippedSingles = 0;
             uint32_t declRefused = 0;
             uint32_t renderOpMismatch = 0;
             uint32_t maxBatch = 0;
@@ -675,7 +678,7 @@ namespace BZROpenShim
             return !key || key[3] != 0.0f;
         }
 
-        // Every pass with a twin skins in its vertex shader. When a script
+        // Every skinned pass reads blend indices. When a script
         // assigns a plain material to one part, Ogre puts the whole craft back
         // on CPU-skinned vertices, which have no blend indices, until GPU
         // skinning converts the newcomer a few frames later. The craft's other
@@ -693,6 +696,27 @@ namespace BZROpenShim
                     return false;
             }
             return count != 0;
+        }
+
+        // The same check for the draws that are never deferred: passes without
+        // a twin, and transparent parts, which Ogre visits one by one.
+        bool SkipSoftwareSkinned(void* renderable)
+        {
+            if (!renderable || *static_cast<void**>(renderable) != g_ogre.subEntityVtable)
+                return false;
+            RenderOperation op = {};
+            op.operationType = 4;
+            op.useIndexes = true;
+            op.numberOfInstances = 1;
+            op.srcRenderable = renderable;
+            op.useGlobalInstancingVertexBufferIsAvailable = true;
+            g_ogre.getRenderOperation(renderable, op);
+            if (!SoftwareSkinned(op))
+                return false;
+            if (g_stats.softwareSkippedSingles++ == 0)
+                LogShimA(LogLevel::Info, kComponent,
+                    "[GPUINST] skipped an unbatched part on CPU-skinned vertices (a material just changed); further ones only counted");
+            return true;
         }
 
         void FlushCore(Visitor* visitor)
@@ -929,6 +953,8 @@ namespace BZROpenShim
                 ++g_stats.deferred;
                 return;
             }
+            if (g_boundPassSkinned && SkipSoftwareSkinned(renderable))
+                return;
             g_ogre.visitRenderable(visitor, renderable);
         }
 
@@ -938,6 +964,7 @@ namespace BZROpenShim
             g_pending.twin = nullptr;
             g_pending.visitor = visitor;
             g_pending.sourcePass = pass;
+            g_boundPassSkinned = GpuSkinningIsSkinnedPass(pass);
             const bool render = g_ogre.visitPass(visitor, pass);
             if (render && g_depth > 0 && Enabled())
             {
@@ -952,6 +979,10 @@ namespace BZROpenShim
         {
             Flush(false);
             g_pending.twin = nullptr;
+            // RenderablePass: the renderable, then its pass.
+            void* const* const item = static_cast<void* const*>(renderablePass);
+            if (item && GpuSkinningIsSkinnedPass(item[1]) && SkipSoftwareSkinned(item[0]))
+                return;
             g_ogre.visitRenderablePass(visitor, renderablePass);
         }
 
@@ -1072,9 +1103,9 @@ namespace BZROpenShim
         {
             LogShimA(LogLevel::Info, kComponent,
                 "[GPUINST] mission summary: deferred=%u batches=%u batched=%u max_batch=%u singles=%u "
-                "ineligible=%u software_skipped=%u decl_refused=%u renderop_mismatch=%u declarations=%u",
+                "ineligible=%u software_skipped=%u+%u decl_refused=%u renderop_mismatch=%u declarations=%u",
                 g_stats.deferred, g_stats.batches, g_stats.batchedMembers, g_stats.maxBatch, g_stats.singles,
-                g_stats.ineligible, g_stats.softwareSkipped, g_stats.declRefused, g_stats.renderOpMismatch,
+                g_stats.ineligible, g_stats.softwareSkipped, g_stats.softwareSkippedSingles, g_stats.declRefused, g_stats.renderOpMismatch,
                 static_cast<uint32_t>(g_declarations.size()));
         }
 

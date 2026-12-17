@@ -34,6 +34,8 @@ Invoke-CRFlowStep 'both clients have the same lobby lives' {
     @{ host = $a; guest = $b }
 }
 Invoke-CRFlowStep 'keep the mission alive (test assist)' {
+    # A death during CR's dropship opening upsets the engine's film camera; players cannot die in there.
+    foreach ($client in $H, $G) { Wait-CRFlow $client 'return type(M.dropin) ~= "table" or M.dropin.released or M.dropin.phase == "done"' -TimeoutSeconds 90 | Out-Null }
     Invoke-CRFlow $H @'
 every('protect', 1, function()
     for _, k in ipairs({ "solar1", "solar2", "solar3", "solar4", "launch", "avrecycler", "rescue1", "rescue2", "avrec", "lemnos" }) do

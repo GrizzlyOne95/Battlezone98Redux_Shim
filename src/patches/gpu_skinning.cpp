@@ -325,6 +325,9 @@ namespace BZROpenShim
             ConversionError error;
         };
         std::unordered_map<std::string, CloneRecord> g_clones;
+        // Every converted pass of those clones: what a craft on CPU-skinned
+        // vertices must not draw with (gpu_instancing.cpp).
+        std::unordered_set<const void*> g_skinnedPasses;
         // Per concrete program + weight count + role: generated program name,
         // or empty after a failure.
         std::unordered_map<std::string, std::pair<std::string, ConversionError>> g_programs;
@@ -1755,6 +1758,7 @@ namespace BZROpenShim
 
             uint16_t supported = 0;
             std::unordered_set<uint32_t> selectable;
+            std::vector<const void*> skinnedPasses;
             const uint16_t techniques = g_ogre.getNumTechniques(record.clone.rep);
             for (uint16_t t = 0; t < techniques; ++t)
             {
@@ -1801,6 +1805,7 @@ namespace BZROpenShim
                     ConversionError why;
                     if (!pass || !ConvertPass(pass, weights, palette, asCaster, why))
                         return fail(why);
+                    skinnedPasses.push_back(pass);
                 }
             }
             if (supported == 0)
@@ -1816,6 +1821,7 @@ namespace BZROpenShim
                     std::to_string(stillSupported) + "/" + std::to_string(supported) });
             }
 
+            g_skinnedPasses.insert(skinnedPasses.begin(), skinnedPasses.end());
             ++g_stats.clones;
             record.error = {};
             error = {};
@@ -2502,6 +2508,7 @@ namespace BZROpenShim
                 Disable("fault releasing mission clones");
             }
             g_clones.clear();
+            g_skinnedPasses.clear();
             g_programs.clear();
             g_converted.clear();
             g_rejected.clear();
@@ -2552,6 +2559,11 @@ namespace BZROpenShim
             return nullptr;
         *lights = twin->second.lights;
         return twin->second.pass;
+    }
+
+    bool GpuSkinningIsSkinnedPass(const void* pass)
+    {
+        return g_skinnedPasses.count(pass) != 0;
     }
 
     void GpuSkinningSetSceneTeardownSeam(bool installed)

@@ -2,7 +2,7 @@
 #   * Cockpit timer: the MultSTMission match clock must not replace a timer the
 #     mission script started or stopped, and must still run once the script
 #     hides its timer.
-#   * Send: a function, 200 values or a table keyed by an object the receiver
+#   * Send: a function must be refused with a Lua error; 200 values or a table keyed by an object the receiver
 #     lacks must arrive in order and must not crash the receiver.
 # Any CR co-op mission. -ScenarioArgs @{ Expect = 'Stock' } with
 # OPENSHIM_DISABLE_LUA_API_GUARDS=1 in the environment shows the stock defects; a
@@ -68,6 +68,10 @@ $messages = [ordered]@{
     # bytes after it read as nested tables that run past the message. Dropped whole.
     # Stock gets nothing either, but the guest then hangs on exit (so does handlekey).
     wrapped   = @{ Lua = 'return Send(0, "~", string.rep("x", 44) .. "\191\255" .. string.rep("\33\191\255", 84) .. "!!")'; Want = 'nothing' }
+}
+if ($fixed) {
+    # Since #1383 a function is refused with a Lua error, nothing is sent, and the next message is intact.
+    $messages['function'].Lua = 'if pcall(Send, 0, "~", 1, print) or pcall(Send, 0, "~", 1, { a = print }) then error("Send accepted a function") end return Send(0, "~", 1, false, "after", { x = 2 }, 3)'
 }
 foreach ($name in $Send) {
     $message = $messages[$name]
