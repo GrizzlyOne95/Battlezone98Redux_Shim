@@ -1,6 +1,7 @@
 -- [Gameplay] ExtendedBuildingCap: 11th gun tower and 6th barracks, about 150 s, runs by itself.
 -- Replace addon\lcbench\lcbench.lua for the run (back it up first).
--- 10 gun towers and 5 barracks are placed with full slots; a Constructor is then ordered to build one more of each.
+-- 10 gun towers and 5 barracks are placed with full slots. Order the 11th tower from the menu: 8, 4, then Space at the aim point.
+-- A second Constructor is ordered by script to build the 6th barracks.
 -- Reports, for each, how many stand and how many of them hold a team slot. Key 8 opens the Constructor's build list.
 -- Expected with 1: 11 towers (10 slotted), 6 barracks (5 slotted). With 0 compare the build list and the result.
 local t0, last, cons, rig = nil, -1, nil, nil
@@ -28,7 +29,6 @@ function Update()
     cons = BuildObject("avcnst", 1, at(0, 50)); rig = BuildObject("avcnst", 1, at(120, 50)); report("start"); say("ready")
   end
   local t = math.floor(GetTime() - t0); if t == last then return end; last = t
-  if t == 25 then BuildAt(cons, "abtowe", at(0, 100), 1); say("11th gun tower ordered") end
   if t == 30 then BuildAt(rig, "abbarr", at(120, 110), 1); say("6th barracks ordered") end
   if t == 85 then report("half way") end
   if t % 15 == 0 then SetScrap(1, 300) end

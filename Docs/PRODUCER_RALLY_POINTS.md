@@ -5,7 +5,8 @@
 `include/producer_rally_policy.h` (tests: `tests/producer_rally_policy_tests.cpp`).
 Log tag `[RALLY]`.
 
-Status: static analysis only. **UNVERIFIED at runtime**; not live-tested yet.
+Status: setting, using and clearing a Recycler rally live-tested 2026-12-17
+(`Docs/LIVE_TEST_LOG.md`); the rest is static analysis.
 Addresses were read from the shipping GOG 2.2.301 exe; the expected bytes in
 `scripts/patches.json` were taken from the same exe, and the vtable slots are
 checked by `scripts/audit_vtable_hooks.py`.

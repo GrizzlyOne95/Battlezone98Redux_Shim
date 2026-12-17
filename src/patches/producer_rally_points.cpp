@@ -28,7 +28,9 @@
 //     confirmed Go sets the rally instead of issuing an order.
 //   * PeekMessageA (main-module IAT): the per-frame main-loop tick. It also
 //     runs inside nested modal loops (pause menu, dialogs), so it touches game
-//     state only while the world is interactive.
+//     state only while the world is interactive. It filters the keys too: the
+//     game's WM_KEYDOWN handler (FUN_00619be0) drains every queued key message
+//     itself, so one queued behind another never reaches the window procedure.
 //   * The shared HUD gauge overlay (hud_gauge_overlay.h) draws the marker.
 //   * The command panel's post-draw seam (ContextualHud::
 //     RegisterCommandPanelPostDraw; contextual_hud.cpp owns the render slot)
@@ -659,10 +661,12 @@ namespace BZROpenShim::Hooks
             return AutoGroupSortOpenCategory();
         }
 
-        LRESULT CALLBACK RallyWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+        // The rally and sort keys. True when the message must be dropped.
+        // Safe to ask twice: a message we let through does nothing here.
+        bool FilterKeyMessage(UINT msg, WPARAM w, LPARAM l)
         {
             if (AutoGroupSortKeyPressed(msg, w, l))
-                return 0;
+                return true;
             const Policy::RallyKey bound = CurrentRallyKey();
             if ((msg == Policy::kWmKeyDown || msg == Policy::kWmKeyUp) && w == bound.vk &&
                 ((static_cast<uint32_t>(l) >> 24) & 1u) == (bound.extended ? 1u : 0u))
@@ -693,9 +697,15 @@ namespace BZROpenShim::Hooks
                 const Policy::KeyDecision decision = Policy::ClassifyRallyKey(key, gate, g_KeyLatch, bound);
                 if (decision.action != Policy::KeyAction::None)
                     g_PendingAction.store(static_cast<int>(decision.action), std::memory_order_release);
-                if (decision.swallow)
-                    return 0;
+                return decision.swallow;
             }
+            return false;
+        }
+
+        LRESULT CALLBACK RallyWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+        {
+            if (FilterKeyMessage(msg, w, l))
+                return 0;
             const WNDPROC prev = g_PrevWndProc.load(std::memory_order_acquire);
             return prev ? CallWindowProcA(prev, h, msg, w, l) : DefWindowProcA(h, msg, w, l);
         }
@@ -874,7 +884,14 @@ namespace BZROpenShim::Hooks
         BOOL WINAPI Hooked_PeekMessageA(LPMSG msg, HWND hwnd, UINT min, UINT max, UINT remove)
         {
             MainLoopTick();
-            return g_RealPeekMessageA ? g_RealPeekMessageA(msg, hwnd, min, max, remove) : FALSE;
+            for (;;)
+            {
+                const BOOL got = g_RealPeekMessageA ? g_RealPeekMessageA(msg, hwnd, min, max, remove) : FALSE;
+                // Only a removed message can be dropped.
+                if (!got || !msg || (remove & PM_REMOVE) == 0 ||
+                    !FilterKeyMessage(msg->message, msg->wParam, msg->lParam))
+                    return got;
+            }
         }
 
         // ---- the 3D rally beacon ------------------------------------------
