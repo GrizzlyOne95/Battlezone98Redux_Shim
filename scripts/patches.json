@@ -404,6 +404,42 @@
       "require_unique": true
     },
     {
+      "name": "Patrol Missing AI Guard",
+      "pattern": "8B 4D F8 E8 E6 14 FA FF 85 C0 75 30",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x005FB876",
+      "require_unique": true,
+      "identity": "UnitProcess::DoPatrol call of PatrolTask::Patrol_New_Spot (0x0059CD60, thiscall, int) at 0x005FB875 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). Its only caller. Runs when a patrol has driven its path; the callee reads the team's strategic AI record at +0x80 (0x006A5C40) with no null check. The rel32 is spelled out because another UnitProcess subclass has the same code around a different call (0x00613DA5 to 0x004F1FD0). Crash reproduced 2026-12-17, #1587."
+    },
+    {
+      "name": "Unknown Weapon Powerup Name Guard",
+      "pattern": "83 C4 08 8B 4D F0 89 81 70 01 00 00 8B 55 F0 8B 82 70 01 00 00 B9 01 00 00 00 6B D1 00 0F BE 44 10 38 85 C0 74 1F",
+      "offset": 21,
+      "expected_size": 13,
+      "fallback": "0x00613457",
+      "require_unique": true,
+      "identity": "WeaponPowerupClass constructor 0x006133A0 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413), just after WeaponClass::Find at 0x0061343D stored its result at this+0x170. Stock tests the first character of the weapon's display name (0x0061345F) without checking for a null class. The payload tests the class and takes the existing no-name exit 0x00613487 when it is null; otherwise it reads the same byte. No branch lands inside the 13 bytes. #1589."
+    },
+    {
+      "name": "Unknown Weapon Armory Guard",
+      "pattern": "8B 4D 08 E8 ?? ?? ?? ?? 85 C0 74 64 8B 4D 08 E8 ?? ?? ?? ?? 89 45 D8 8B 55 FC 8B 82 70 01 00 00 8B 48 74",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x00473136",
+      "require_unique": true,
+      "identity": "Armory target check 0x00472DA0, first GetCarrier(target) call at 0x00473135 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The caller's [ebp-4] is the selected powerup class; its weapon class at +0x170 is read unchecked at 0x00473152 once this call returns a carrier. A null return takes the stock not-a-target exit 0x004731A2. #1589."
+    },
+    {
+      "name": "Late SetAIControl Guard",
+      "pattern": "0F B6 4D FF 51 8B 55 F0 52 E8 ?? ?? ?? ?? 83 C4 08 33 C0 8B E5 5D C3 55 8B EC 51 6A 01",
+      "offset": 10,
+      "expected_size": 4,
+      "fallback": "0x005036B3",
+      "require_unique": true,
+      "identity": "Lua SetAIControl binding 0x00503650, call of 0x005CB280 (cdecl int team, bool) at 0x005036B2 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The callee only stores the team's flag byte, with no range check; DR_AI_Init builds records for teams whose flag is set when the mission starts. #1591."
+    },
+    {
       "name": "Pilot Carrier Weapon Null Guard",
       "pattern": "8B 85 F8 FD FF FF 50 8B 8D F4 FD FF FF 8B 89 A0 01 00 00 E8 ?? ?? ?? ?? 89 85 FC FD FF FF 83 BD FC FD FF FF 00",
       "offset": 20,
