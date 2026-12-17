@@ -61,9 +61,9 @@ were not all searched for results; check the PR before writing a test.
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
-| Producer rally points | `[Gameplay] ProducerRallyPoints` | Set, Go and clear done 2026-12-17 on a Recycler (`lcbench_rally`). Open: Factory, several producers, save/load, co-op |
+| Producer rally points | `[Gameplay] ProducerRallyPoints` | Set, Go and clear done 2026-12-17 on a Recycler (`lcbench_rally`). Factory, two producers and save/load pass 2026-12-17. Open: co-op |
 | Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Save/load done 2026-12-17. Open: multiplayer untouched |
-| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Open: Alt page 2, Defense/Utility, co-op |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Alt page 2, Defense and Utility pass 2026-12-17. Open: co-op |
 | Extended building cap | `[Gameplay] ExtendedBuildingCap` | Menu done 2026-12-17 (`lcbench_buildcap`). Open: placing from the menu, slotless power and comm, co-op |
 | Group member list | `[Gameplay] GroupMemberMenu` | Live-tested 2026-11-16 (`Docs/PRODUCER_RALLY_POINTS.md`): second F-key press lists the group, a number key selects from it, Ctrl+Offense adds grouped units. Open: multiplayer untouched |
 | HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Ctrl+F5/F6, shrinking groups and long names pass 2026-12-17 (`lcbench_groupstrip`). Open: 640x480 to 4K, pause and satellite view |
