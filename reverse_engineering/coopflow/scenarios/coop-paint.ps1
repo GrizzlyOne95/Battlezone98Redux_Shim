@@ -17,6 +17,11 @@ for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() th
 local craft, paint = exu.GetLocalCraftPaint()
 return { mine = names(me()), other = other and names(other) or "", choice = paint or "none" }
 '@
+$craftLook = @'
+local out = {}
+for i = 0, (exu.GetSubEntityCount(_G.paintCraft) or 0) - 1 do out[#out + 1] = tostring(exu.GetSubEntityMaterial(_G.paintCraft, i)) end
+return { names = table.concat(out, " ") }
+'@
 function Wait-Look([string]$Name, [string]$HostWant, [string]$GuestWant) {
     Invoke-CRFlowStep $Name {
         $deadline = (Get-Date).AddSeconds(25)
@@ -50,11 +55,30 @@ try {
         }
         $true
     }
+    # A damage clone remembers the painted material and puts it back after the player has left.
+    Invoke-CRFlowStep 'host craft takes damage while painted' {
+        Invoke-CRFlow $H '_G.paintCraft = me(); return true' | Out-Null
+        Invoke-CRFlow $G 'for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then _G.paintCraft = p.handle end end return true' | Out-Null
+        Invoke-CRFlow $H 'Damage(me(), GetMaxHealth(me()) * 0.5); return true' | Out-Null
+        Start-Sleep -Seconds 4
+        [ordered]@{ host = (Invoke-CRFlow $H $craftLook).names; guest = (Invoke-CRFlow $G $craftLook).names }
+    }
     Invoke-CRFlowStep 'host hops out: the pilot wears the paint too' {
         Invoke-CRFlow $H 'HopOut(); return true' | Out-Null
         $true
     }
     Wait-Look 'host on foot wears tiger_urban on both PCs' 'spilo1?@ospaint_tiger_urban' '@crteam_t2'
+    Invoke-CRFlowStep 'the craft left behind loses the paint on both PCs' {
+        $deadline = (Get-Date).AddSeconds(60)
+        do {
+            $a = (Invoke-CRFlow $H $craftLook).names; $b = (Invoke-CRFlow $G $craftLook).names
+            # a damage clone still in place hides which material it will put back
+            $clean = "$a $b" -notmatch '@ospaint_|exu_surface_'
+            if (-not $clean) { Start-Sleep -Seconds 2 }
+        } while (-not $clean -and (Get-Date) -lt $deadline)
+        if ("$a $b" -match '@ospaint_') { throw "paint left behind: host '$a', guest '$b'" }
+        [ordered]@{ host = $a; guest = $b; damageCloneGone = $clean }
+    }
 }
 finally {
     foreach ($c in 0, 1) {
