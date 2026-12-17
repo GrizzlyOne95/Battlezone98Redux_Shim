@@ -73,15 +73,15 @@ try {
             Invoke-CRFlow $G 'RemovePilot(_G.paintCraft); HopOut(me()); return true' | Out-Null
             Start-Sleep -Seconds 4
             $tries = @()
-            foreach ($gap in 6, 5, 4, 3, 2, 6, 4, 2) {
-                $r = Invoke-CRFlow $G "if me() ~= _G.paintCraft then local p = GetPosition(_G.paintCraft); SetPosition(me(), SetVector(p.x + $gap, p.y + 0.5, p.z)) end return { inside = me() == _G.paintCraft, odf = tostring(GetOdf(me())), alive = IsAlive(me()) }"
-                if (-not $r.inside) {
-                    Start-Sleep -Milliseconds 1500
-                    if (-not (Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { Send-BZRMissionKey (Get-CRFlowClient $G).pid 0x48 }
-                    Start-Sleep -Milliseconds 1500
-                }
-                $tries += "$gap m: $($r.odf)"
-                if ((Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { return ($tries -join ', ') }
+            # Boarding is the stock walk-into-craft (H only gets out): start beside the tank, face it, run (W).
+            foreach ($side in '8, 0', '-8, 0', '0, 8', '0, -8', '8, 0', '0, 8') {
+                Invoke-CRFlow $G "local p, dx, dz = GetPosition(_G.paintCraft), $side; SetTransform(me(), BuildDirectionalMatrix(SetVector(p.x + dx, GetTerrainHeightAndNormal(SetVector(p.x + dx, 0, p.z + dz)) + 0.5, p.z + dz), SetVector(-dx / 8, 0, -dz / 8))) return true" | Out-Null
+                Start-Sleep -Milliseconds 700
+                Send-BZRMissionKey (Get-CRFlowClient $G).pid 0x57 -HoldMs 2500
+                Start-Sleep -Milliseconds 800
+                $r = Invoke-CRFlow $G 'return { inside = me() == _G.paintCraft, odf = tostring(GetOdf(me())), distance = GetDistance(me(), _G.paintCraft) }'
+                $tries += "from ($side): $($r.odf) at $($r.distance) m"
+                if ($r.inside) { return ($tries -join ', ') }
             }
             throw "the guest did not board the spare tank: $($tries -join ', ')"
         }

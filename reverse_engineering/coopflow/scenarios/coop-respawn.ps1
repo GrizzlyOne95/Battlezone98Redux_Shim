@@ -3,6 +3,7 @@
 # location; CR moves the new handle near a settled living teammate, else the
 # phase rally point, else the player's last safe position. CR counts lives
 # (CRCoop.COOP_LIVES); a death with none left fails the mission for everyone.
+# Needs more than 2 lobby lives: run with -LobbyHook coopflow\lobby-lives-5.ps1.
 param([int]$HostClient = 0, [int]$GuestClient = 1,
       # Seconds to wait for the native respawn after a pilot death.
       [int]$RespawnTimeout = 45,
