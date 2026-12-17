@@ -1,7 +1,7 @@
 // script_crash_guards.cpp
 // BZR Open Shim - stock null reads that a mission script or a bad ODF can
-// reach. Each guard changes only the case that would have crashed; every other
-// call goes to the stock code unchanged. Rules: script_crash_guard_policy.h.
+// reach. Guards 1 and 2 change only the case that would have crashed. Guard 3
+// also changes a late "off" in single player; see below. Rules: script_crash_guard_policy.h.
 //
 //   1. Patrol on a team with no strategic AI (#1587).
 //   2. An Armory holding a powerup whose weapon class is unknown (#1589). The
@@ -10,6 +10,8 @@
 //   3. SetAIControl switching a team on after the mission has started (#1591).
 //      In single player the call is made to work instead: it is queued, and the
 //      next AI tick builds the team's record or starts and stops its planning.
+//      Stock's late "off" also stops the team's bookkeeping, which leaves
+//      freed units in its lists; here only the planning stops.
 #include "script_crash_guards.h"
 #include "script_crash_guard_policy.h"
 #include "bzr_hooks_internal.h"
@@ -50,17 +52,18 @@ namespace BZROpenShim
             using FnGetScrap = int(__thiscall*)(void* team);
             using FnAipGet = void*(__thiscall*)(void* registry, int index);
             using FnSetPlan = void(__cdecl*)(int team, void* plan);
+            using FnSetRelation = void(__cdecl*)(int team, int other, int relation);
 
             FnAiTick g_AiTick = nullptr;
             FnGetAiControl g_GetAiControl = nullptr;
             FnSetAiControl g_ResetSetAiControl = nullptr;
-            unsigned g_ToggleHooks = 0; // one bit per toggle hook handed out
+            unsigned g_ToggleHooks = 0; // one bit per toggle hook written into the game
             constexpr unsigned kAllToggleHooks = 0xF;
 
             struct ToggleRows
             {
                 uint32_t flag, planning, credits, relations, allocated, teams, aipIndex, aipRegistry;
-                uint32_t createTeam, enableTeam, iterBegin, iterNext, getScrap, aipGet, setPlan;
+                uint32_t createTeam, enableTeam, iterBegin, iterNext, getScrap, aipGet, setPlan, setRelation;
             } g_Rows = {};
             constexpr int kTeamStride = 0x1E0;
 
@@ -71,7 +74,8 @@ namespace BZROpenShim
             uint32_t g_AiTeamTable = 0; // address of the pointer to the 16 team records
             uint32_t g_AiRunning = 0;   // address of the "strategic AI is running" int
             volatile long g_PatrolLogs = 0;
-            volatile long g_SetAiLogs = 0;
+            volatile long g_SetAiLogs = 0;  // refusals
+            volatile long g_ToggleLogs = 0; // changes made
 
             template <typename T>
             T& Field(void* base, size_t offset)
@@ -184,6 +188,7 @@ namespace BZROpenShim
                         { "TeamGetScrap", &g_Rows.getScrap },
                         { "AipRegistryGet", &g_Rows.aipGet },
                         { "AiSetPlan", &g_Rows.setPlan },
+                        { "AiSetRelation", &g_Rows.setRelation },
                     };
                     return HookEngine::BindEngineRows("SetAIControl toggle", rows);
                 }();
@@ -220,7 +225,9 @@ namespace BZROpenShim
                 *At<uint8_t>(g_Rows.flag, row) = 1;
                 g_FlagSet[team] = true;
                 Call<FnTeamCall>(g_Rows.createTeam)(team);
-                std::memcpy(relations, savedRelations, sizeof(savedRelations));
+                for (int other = 0; other < ScriptCrashGuardPolicy::kTeamCount; ++other)
+                    if (relations[other] != savedRelations[other])
+                        Call<FnSetRelation>(g_Rows.setRelation)(team, other, savedRelations[other]);
                 if (!TeamHasAi(team))
                 {
                     *At<uint8_t>(g_Rows.flag, row) = 0;
@@ -263,7 +270,7 @@ namespace BZROpenShim
                     refused = L"its AI was switched off by something else and is out of date";
                     break;
                 }
-                if (InterlockedIncrement(&g_SetAiLogs) > kMaxLogs)
+                if (InterlockedIncrement(refused ? &g_SetAiLogs : &g_ToggleLogs) > kMaxLogs)
                     return;
                 if (refused)
                     Log(L"[SETAICONTROL] SetAIControl(%d, true) ignored: %ls\n", team, refused);
@@ -314,6 +321,7 @@ namespace BZROpenShim
                     g_Want[i] = Want::Nothing;
                 }
                 InterlockedExchange(&g_SetAiLogs, 0);
+                InterlockedExchange(&g_ToggleLogs, 0);
                 g_ResetSetAiControl(team, enable);
             }
 
@@ -353,6 +361,14 @@ namespace BZROpenShim
                    std::strcmp(name, kResetName) == 0;
         }
 
+        void NoteScriptCrashGuardInstalled(const char* name)
+        {
+            const char* const hooks[] = { kTickName, kQueryLuaName, kQueryRemovalName, kResetName };
+            for (unsigned i = 0; i < 4; ++i)
+                if (std::strcmp(name, hooks[i]) == 0)
+                    g_ToggleHooks |= 1u << i;
+        }
+
         uint32_t PrepareScriptCrashGuard(const char* name, uint32_t site, void* originalTarget)
         {
             const bool armory = std::strcmp(name, kArmoryName) == 0;
@@ -369,26 +385,24 @@ namespace BZROpenShim
                 return 0;
             }
             void* detour = nullptr;
-            const auto toggle = [&](unsigned bit, void* hook) {
-                if (!BindToggleRows())
-                    return; // BindEngineRows logged which row
-                g_ToggleHooks |= bit;
-                detour = hook;
+            const auto toggle = [&](void* hook) {
+                if (BindToggleRows()) // it logs a row that does not match
+                    detour = hook;
             };
             if (std::strcmp(name, kTickName) == 0)
             {
                 g_AiTick = reinterpret_cast<FnAiTick>(originalTarget);
-                toggle(1, reinterpret_cast<void*>(AiTickHook));
+                toggle(reinterpret_cast<void*>(AiTickHook));
             }
             else if (std::strcmp(name, kQueryLuaName) == 0 || std::strcmp(name, kQueryRemovalName) == 0)
             {
                 g_GetAiControl = reinterpret_cast<FnGetAiControl>(originalTarget);
-                toggle(std::strcmp(name, kQueryLuaName) == 0 ? 2 : 4, reinterpret_cast<void*>(GetAiControlHook));
+                toggle(reinterpret_cast<void*>(GetAiControlHook));
             }
             else if (std::strcmp(name, kResetName) == 0)
             {
                 g_ResetSetAiControl = reinterpret_cast<FnSetAiControl>(originalTarget);
-                toggle(8, reinterpret_cast<void*>(MissionResetHook));
+                toggle(reinterpret_cast<void*>(MissionResetHook));
             }
             else if (armory)
             {

@@ -227,7 +227,7 @@ namespace BZROpenShim
             // Person+0x1A0, so guarding GetSelected alone left this live.
             { 0, HookEngine::PatchType::REL32, {}, "Pilot Carrier Weapon Null Guard", false, {} },
             // Null reads a mission script or a bad ODF can reach (#1587, #1589,
-            // #1591; script_crash_guards.cpp). Only the crashing case changes.
+            // #1591; script_crash_guards.cpp).
             { 0, HookEngine::PatchType::REL32, {}, "Patrol Missing AI Guard", false, {} },
             // test eax,eax / je +2C / movsx eax,[eax+38h] / nops: skip the
             // display-name copy when the weapon class was not found.

@@ -316,8 +316,6 @@ SetAIControl(teamnum team, boolean? enabled)
 
 Only configure strategic AI during mission startup/root initialization. The engine sets strategic AI up shortly afterward; later calls can crash the game.
 
-OpenShim makes later calls work in single player (and ignores the crashing one in multiplayer), but a script that may run without OpenShim must still set it at startup only. The change is not saved: to keep it across a load, store it in `Save` and call `SetAIControl` from `Load`.
-
 `GetAIControl(team)` can be queried later.
 
 ## Exact stock capitalization

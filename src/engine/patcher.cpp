@@ -1912,6 +1912,7 @@ namespace BZROpenShim
                     Hooks::NoteProducerRallyCommandHookInstalled(rallyHook);
                 if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0)
                     Hooks::NoteCoopProductionSharingHookInstalled(coopHook);
+                Hooks::NoteScriptCrashGuardInstalled(p.name.c_str());
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)

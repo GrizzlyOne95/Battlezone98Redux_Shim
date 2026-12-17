@@ -5833,6 +5833,12 @@
       "identity": "(int team, plan*), cdecl: what SetAIP does to a team that has a record. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
     },
     {
+      "name": "AiSetRelation",
+      "address": "0x006A9040",
+      "expected": "55 8B EC 8B 45 08 3B 45 0C 75 07 C7 45 10 04 00 00 00",
+      "identity": "(int team, int other, int relation), cdecl: the only writer of AiTeamRelations; forces 4 for a team with itself. Lua Ally and UnAlly, the mission-start setup and AiCreateTeam go through it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
       "name": "AiTeamTable",
       "address": "0x00920F04",
       "kind": "data",
