@@ -48,6 +48,11 @@
     Optional folder (probe addon or CR co-op fix addon) deployed to BOTH PCs as <game>\addon\<leaf>,
     backing up anything already there and restoring it after. PC 2 uses bzr-friend-test.ps1
     -DeployAddon; its -Restore/-Remove undo it.
+.PARAMETER MatchmakingServer
+    Host name or IP of the matchmaking server both PCs use for this run, through OpenShim's fail-closed
+    test redirect (environment variable, so no ini is changed). Use bzr.battlezonecommunity.com. Each
+    game's log must show the redirect before Multiplayer is clicked, or the run is FIXTURE.
+    Empty = whatever each PC has configured.
 .PARAMETER Map
     Map file written to PC 1's multi.ini ('map = <Map>'). Default: leave multi.ini untouched.
     When given, the 'Launching Network Game' log line must name the same map or the run is FIXTURE.
@@ -76,6 +81,7 @@ param(
     [string]$Pc2Suite = '',
     [string]$ContentDir = '',
     [string]$Map = '',
+    [ValidatePattern('^[A-Za-z0-9.-]*$')][string]$MatchmakingServer = '',
     [string]$DoneRegex = '',
     [string]$GameRoot = 'C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
     [string]$HostSteamId = '',
@@ -225,6 +231,13 @@ function Get-Pc2ShimLines([int]$ProcId, [string]$Pattern, [int]$Max = 60, [strin
     $o = Invoke-Pc2Do $cmd 20 $Label ($Max + 6)
     @([regex]::Matches($o, 'PC2L=([^\r\n]*)') | ForEach-Object { $_.Groups[1].Value })
 }
+# Throws unless the log lines show the fail-closed matchmaking redirect to -MatchmakingServer.
+function Assert-Redirect([string]$Who, [string[]]$Lines) {
+    $want = 'matchmaking DNS redirect enabled: \S+ -> ' + [regex]::Escape($MatchmakingServer) + '\s*$'
+    $hit = @($Lines | Where-Object { $_.Trim() -match $want }) | Select-Object -Last 1
+    if (-not $hit) { throw "FIXTURE: $Who does not redirect matchmaking to $MatchmakingServer; Multiplayer not opened" }
+    Say "$Who matchmaking server: $MatchmakingServer (redirect confirmed in its log)"
+}
 # Newest PC 2 openshim_frame_*.png written by this game process, as a 1280-wide JPEG in <OutDir>\pc2_<Step>.jpg.
 function Save-Pc2Frame([int]$ProcId, [string]$Step) {
     if (-not $Pc2FrameCapture -or $ProcId -le 0) { return }
@@ -329,6 +342,10 @@ try {
 
     # environment per arm
     $env:BZR_FORCE_WINDOWED = '1'
+    if ($MatchmakingServer) {
+        if ($stock) { throw 'FIXTURE: -MatchmakingServer needs OpenShim (not the Stock arm)' }
+        $env:BZ_MATCHMAKING_ADDRESS = $MatchmakingServer
+    }
     if ($stock) {
         Rename-Item -LiteralPath (Join-Path $GameRoot 'winmm.dll') -NewName 'winmm.dll.bzrtest-off'; $offDone = $true
         $env:BZR_NO_FOREGROUND_WATCHDOG = '1'; $env:BZR_ALLOW_FOREGROUND_LAUNCH = '1'
@@ -390,6 +407,11 @@ try {
             Say "PC1 launched pid $gamePid"
             $UI = @{ MainMultiPlayer = @(845, 163, 'C'); LoungeCreate = @(1138, 25, 'R'); CreateNameField = @(725, 255, 'C'); CreateOkay = @(727, 358, 'C'); StagingLaunch = @(1138, 25, 'R') }
             $null = WaitFor 'menu' 'Start of Game Menu Display' 240
+            if ($MatchmakingServer) {
+                $fs = [IO.File]::Open((Join-Path $GameRoot 'logs\openshim.log'), 'Open', 'Read', 'ReadWrite')
+                try { $shim = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+                Assert-Redirect 'PC1' @($shim -split "`n" | Where-Object { $_ -match "\[pid:$gamePid " })
+            }
             Start-Sleep -Seconds 4
             $sz = [TwoPC.Rect]::Size((Get-BZRClientWindow $gamePid)); Say "PC1 client $($sz[0])x$($sz[1])"
             Click $UI.MainMultiPlayer
@@ -426,7 +448,8 @@ try {
             # ---------------- PC 2: start the game, reach the lounge, join, Ready
             $pc2Started = $true
             $pc2Env = if ($Pc2FrameCapture) { '$env:OPENSHIM_FRAME_CAPTURE=' + (Q $Pc2FrameCapture) + '; ' } else { '' }
-            $null = Invoke-Pc2Do ($pc2Env + 'Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; "PC2STARTED"') 15 'pc2-start'
+            if ($MatchmakingServer) { $pc2Env += '$env:BZ_MATCHMAKING_ADDRESS=' + (Q $MatchmakingServer) + '; ' }
+            $null = Invoke-Pc2Do ($pc2Env + 'Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; Remove-Item Env:BZ_MATCHMAKING_ADDRESS -EA 0; "PC2STARTED"') 15 'pc2-start'
             $end = (Get-Date).AddSeconds(30)
             while ($pc2Pid -eq 0 -and (Get-Date) -lt $end) { $ids = Get-Pc2Pid; if ($ids.Count -gt 0) { $pc2Pid = $ids[0] } else { Start-Sleep -Seconds 2 } }
             if ($pc2Pid -eq 0) { throw 'FIXTURE: PC 2 game process did not appear' }
@@ -438,6 +461,7 @@ try {
             }
             if (-not $menu) { throw 'FIXTURE: PC 2 never reached the main menu' }
             Say 'PC2 main menu'
+            if ($MatchmakingServer) { Assert-Redirect 'PC2' (Get-Pc2ShimLines $pc2Pid 'matchmaking DNS redirect enabled' 5 'pc2-redirect') }
             Start-Sleep -Seconds 4
             $null = Pc2Click '845,163,C'
             Start-Sleep -Seconds 4
@@ -580,6 +604,7 @@ catch {
     if ($msg -match '^(FIXTURE|FAIL): (.*)') { $verdict = $Matches[1]; $reason = $Matches[2] } else { $verdict = 'FIXTURE'; $reason = "driver error: $msg" }
 }
 finally {
+    Remove-Item Env:BZ_MATCHMAKING_ADDRESS -ErrorAction SilentlyContinue
     # stuartserver: content, then suite/setup, never Steam
     try {
         if ($pc2Setup -and -not $KeepPc2Staged) { $o = Invoke-Pc2 @{ Remove = $true } 'remove'; if ($o -match 'PC2-ERROR|game is running') { Say 'WARNING: PC 2 NOT RESTORED (-Remove failed): run bzr-friend-test.ps1 -Remove by hand' } else { Say "PC2 -Remove done: $(([regex]::Match($o, 'task=[^\r\n]*')).Value)" } }
