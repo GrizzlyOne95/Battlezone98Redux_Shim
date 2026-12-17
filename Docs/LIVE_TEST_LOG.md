@@ -18,7 +18,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 |---|---|---|
 | 2026-12-17 | Co-op: a player who takes a tank that already wears the team colour keeps it instead of their own paint (CR's craft lights rename the material) | Fixed and confirmed live, #1586 |
 | 2026-12-17 | Co-op: the host's camo can be missing on a guest's PC when CR's craft lights wrapped the material first | Fixed, Battlezone98Redux_CampaignReimagined#787; retest pending |
-| 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed; live check pending, #1586, Battlezone98Redux_CampaignReimagined#787 |
+| 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed and confirmed live, #1586, Battlezone98Redux_CampaignReimagined#787 |
 | 2026-12-17 | New installs compiled OpenShim's 21 own shaders at first start although the seed pack has them | Fixed, #1586; not checked live yet |
 | 2026-12-17 | Wreckage chunks get a dead entity: one caught access violation in a 74-craft battle | Open, #1593 |
 | 2026-12-16 | The 33rd objective marker overwrites the engine's marker count and the game crashes at `0x005BCAD4` (found in an ISDF Chronicles dump) | Fixed, #1573 |
@@ -40,9 +40,10 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
-| 2026-12-17 | Own ship paint in co-op | Partly (two local clients, DX11 Enhanced, misn03). Host tiger_urban and guest on stock show right on both PCs; guest tiger_urban shows on both PCs, also over the team colour | Pilot on foot, damaged craft left behind, changing craft (reruns pending); real two-PC game; DX9 | #1586, `coop-paint` scenario |
+| 2026-12-17 | Own ship paint in co-op | Partly (two local clients, DX11 Enhanced, misn03). Host tiger_urban and guest on stock show right on both PCs; guest tiger_urban shows on both PCs, also over the team colour. The host's pilot on foot wears the paint, and a damaged tank left behind goes back to stock, on both PCs | Changing craft (rerun pending); real two-PC game; DX9 | #1586, `coop-paint` scenario |
 | 2026-12-17 | Features-on stress, DX11, 35 steps | 33 pass, no crash or freeze; all 74 craft and pilots painted (stock materials). 2 steps flagged for log lines (mesh weights, marker limit, #1593). The first run froze 31 s loading ch01cr; not seen in the rerun | Display mode steps (PC locked) | test copy of GOG, `mode_stress_features.plan` |
-| 2026-12-17 | Features-on stress, DX9, 34 steps | No crash or freeze. The paint check passes (nothing painted, as expected on DX9). A few steps flagged for log lines | Display mode steps (PC locked) | same, build before the co-op paint fixes |
+| 2026-12-17 | Paint with CR materials (`GlobalCrAssets = 1`), DX11 | Pass: all 74 craft and pilots painted, the MRU and four pilot suits included | Seen by material name, not by eye | `lcbench_stress/features.lua` |
+| 2026-12-17 | Features-on stress, DX9, 34 steps | No crash or freeze. The paint check passes (nothing painted, as expected on DX9). 2 of 34 steps flagged for log lines only (rerun with the co-op paint build) | Display mode steps (PC locked) | same plan |
 | 2026-12-17 | Default stress, DX9, 40 steps | All 40 steps pass after the known DX9 messages were listed; the run itself stays failed for two stray files in the test copy | Display mode steps (PC locked); final build | test copy of GOG, `mode_stress_default.plan` |
 | 2026-12-17 | Default stress, DX11, 44 steps | 40 pass. The 4 multiplayer steps are flagged only for another Workshop mod's log lines | Final build | Steam, `mode_stress_default.plan` |
 | 2026-12-17 | Shader seed pack rebuild | Pass (GOG, all CR missions): 709 entries; a mission from an empty cache compiled nothing of its own | The start-up fix made afterwards | `Build-DxbcSeedPack.ps1 -Verify` |
