@@ -17,6 +17,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 | Date | Bug | State |
 |---|---|---|
 | 2026-12-17 | The shipped shader seed pack only worked in the default GOG folder: keys included the full install path, so a Steam PC compiled everything at first start (found on the second PC) | Fixed, #1586; pack rebuild and live check pending |
+| 2026-12-17 | Normal (not campaign) multiplayer, two local clients, 1.0.0.96 candidate: mission end, and the host leaving mid-fight | 2 pass. Not covered: joining through Steam, real internet delay, more than two players |
 | 2026-12-17 | Co-op reruns, two local clients, build with the #1595 fix | Pass: misn05 host-leaves, coop-lives, player-arrows, lua-guards; misn12, bd01, ch01 smoke. coop-respawn passes with 5 lobby lives (with 2 the test runs out). All 14 cases now pass |
 | 2026-12-17 | Rebuilt shader seed pack, empty shader cache, bd01cr, DX11: GOG folder and a copy in another folder | Pass in both: 400 of 400 compiles served (379 from the pack), none compiled. Not covered: other missions, the Steam folder itself |
 | 2026-12-17 | Co-op misn05 win, both Skipper modes, after the test fix | 2 pass |
