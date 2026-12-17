@@ -1,0 +1,531 @@
+{
+  "format": 1,
+  "version": "1.0.0.96",
+  "commit": "16c9d9c27925d16dd6829e5f97026cdff735ab58",
+  "runs": [
+    {
+      "renderer": "DX11",
+      "verdict": "PASS",
+      "startedLocal": "2026-12-17T15:49:34.6384262-06:00",
+      "shimBuild": "OpenShim version=\"2.2.301 + BZR Open Shim 1.0.0.96\" module=C:\\Program Files (x86)\\GOG Galaxy\\Games\\Battlezone 98 Redux\\plugins\\openshim.dll",
+      "shimSha256": "66C14B3AB22A6D744803286565563928BDAD55A5D60235F33C4A697AA18729BE",
+      "exeSha256": "8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413",
+      "steps": [
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "display",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ui",
+          "arg": "campaign_reset",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn03cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "qsave",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "qload",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "display",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "bd01cr.bzn",
+          "campaign": "cr_blackdog",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "call2arm.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "multst01.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn04cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "ch01cr.bzn",
+          "campaign": "cr_chinese",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn01.bzn",
+          "campaign": "bzcmpgns",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "display",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ui",
+          "arg": "campaign_reset",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn03cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "qsave",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "qload",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "display",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "bd01cr.bzn",
+          "campaign": "cr_blackdog",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "call2arm.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "multst01.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn04cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "ch01cr.bzn",
+          "campaign": "cr_chinese",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn01.bzn",
+          "campaign": "bzcmpgns",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "renderer": "DX9",
+      "verdict": "PASS",
+      "startedLocal": "2026-12-17T16:13:23.2023109-06:00",
+      "shimBuild": "OpenShim version=\"2.2.301 + BZR Open Shim 1.0.0.96\" module=C:\\Program Files (x86)\\GOG Galaxy\\Games\\Battlezone 98 Redux\\plugins\\openshim.dll",
+      "shimSha256": "66C14B3AB22A6D744803286565563928BDAD55A5D60235F33C4A697AA18729BE",
+      "exeSha256": "8D71F56C1314E69A8AD38F4EEAF20A8FF825965A84CF196E5F77EA4CC3377413",
+      "steps": [
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ui",
+          "arg": "campaign_reset",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn03cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "qsave",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "qload",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "bd01cr.bzn",
+          "campaign": "cr_blackdog",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "call2arm.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "multst01.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn04cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "ch01cr.bzn",
+          "campaign": "cr_chinese",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn01.bzn",
+          "campaign": "bzcmpgns",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ui",
+          "arg": "campaign_reset",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn03cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "qsave",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "qload",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "bd01cr.bzn",
+          "campaign": "cr_blackdog",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "call2arm.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "ia",
+          "arg": "multst01.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn04cr.bzn",
+          "campaign": "cr_campaign",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mp_host",
+          "arg": "multdm11.bzn",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "ch01cr.bzn",
+          "campaign": "cr_chinese",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        },
+        {
+          "kind": "mission",
+          "arg": "misn01.bzn",
+          "campaign": "bzcmpgns",
+          "status": "PASS"
+        },
+        {
+          "kind": "shell",
+          "arg": "-",
+          "campaign": "",
+          "status": "PASS"
+        }
+      ]
+    }
+  ]
+}
