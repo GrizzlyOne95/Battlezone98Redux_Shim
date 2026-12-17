@@ -17,7 +17,8 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 | Date | Bug | State |
 |---|---|---|
 | 2026-12-17 | The shipped shader seed pack only worked in the default GOG folder: keys included the full install path, so a Steam PC compiled everything at first start (found on the second PC) | Fixed, #1586; pack rebuild and live check pending |
-| 2026-12-17 | Co-op guest: burst of "Unable to set D3D11 vertex declaration" for up to a second when the dropship opening starts (one run of about 40, caught, no crash) | Open, #1595 |
+| 2026-12-17 | 14 co-op cases, two local clients, build before the #1595 fix | 4 pass (misn03 win twice, misn05 exu-handshake, misn07 smoke). 10 to rerun: #1595 in misn05 host-leaves, coop-lives, player-arrows, lua-guards and ch01; outdated tests in misn05 win twice, respawn, coop-lives, lua-guards; probe faults in misn12 (200-local limit) and bd01/ch01 (shared runtime not recorded) |
+| 2026-12-17 | Co-op: "Unable to set D3D11 vertex declaration" for up to a second after a script changes a craft material (frequent on misn05 with the new CR scripts, also ch01 on the host; caught, no crash) | Cause found, fix built for 1.0.0.96, rerun pending, #1595. Not covered: `GpuInstancing = 0` with GPU skinning on |
 | 2026-12-17 | Co-op: a player who takes a tank that already wears the team colour keeps it instead of their own paint (CR's craft lights rename the material) | Fixed and confirmed live, #1586 |
 | 2026-12-17 | Co-op: the host's camo can be missing on a guest's PC when CR's craft lights wrapped the material first | Fixed, Battlezone98Redux_CampaignReimagined#787; retest pending |
 | 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed and confirmed live, #1586, Battlezone98Redux_CampaignReimagined#787 |
