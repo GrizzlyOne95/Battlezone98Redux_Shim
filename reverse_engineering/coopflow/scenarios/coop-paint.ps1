@@ -1,0 +1,65 @@
+# Co-op ship paint: a player's own paint shows on their craft on both PCs, a player on stock shows
+# the team colour. Needs -LobbyHook coopflow\lobby-paint.ps1 (host tiger_urban, guest stock), CR
+# content with the co-op paint rule, and an EXU with SetCraftPaint. Set OPENSHIM_FRAME_CAPTURE for
+# pictures (DX11 Enhanced); the checks read the material names each client really draws.
+param([int]$HostClient = 0, [int]$GuestClient = 1)
+$H, $G = $HostClient, $GuestClient
+$script:CRFlowSkipParity = $true
+$shots = $script:CRFlowRun.shots
+$looks = @'
+local function names(h)
+    local out = {}
+    for i = 0, (exu.GetSubEntityCount(h) or 0) - 1 do out[#out + 1] = tostring(exu.GetSubEntityMaterial(h, i)) end
+    return table.concat(out, " ")
+end
+local other
+for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then other = p.handle end end
+local craft, paint = exu.GetLocalCraftPaint()
+return { mine = names(me()), other = other and names(other) or "", choice = paint or "none" }
+'@
+function Wait-Look([string]$Name, [string]$HostWant, [string]$GuestWant) {
+    Invoke-CRFlowStep $Name {
+        $deadline = (Get-Date).AddSeconds(25)
+        do {
+            $h = Invoke-CRFlow $H $looks; $g = Invoke-CRFlow $G $looks
+            $ok = $h.mine -match $HostWant -and $g.other -match $HostWant -and $g.mine -match $GuestWant -and $h.other -match $GuestWant
+            if (-not $ok) { Start-Sleep -Seconds 1 }
+        } while (-not $ok -and (Get-Date) -lt $deadline)
+        $seen = [ordered]@{ hostSeesSelf = $h.mine; guestSeesHost = $g.other; guestSeesSelf = $g.mine; hostSeesGuest = $h.other; hostChoice = $h.choice; guestChoice = $g.choice }
+        if (-not $ok) { throw "want host '$HostWant', guest '$GuestWant': $($seen | ConvertTo-Json -Compress)" }
+        $seen
+    }
+}
+Invoke-CRFlowStep 'both clients are in the mission' {
+    foreach ($c in $H, $G) { Wait-CRFlowEvent $c attach -TimeoutSeconds 120 | Out-Null }
+    Wait-CRFlow $H 'return M.coopMissionStarted and role().ready' -TimeoutSeconds 120 | Out-Null
+    foreach ($c in $H, $G) {
+        $has = Invoke-CRFlow $c 'return { set = type(exu.SetCraftPaint), get = type(exu.GetLocalCraftPaint) }'
+        if ($has.set -ne 'function' -or $has.get -ne 'function') { throw "client $c runs an EXU without the paint functions" }
+    }
+    $true
+}
+try {
+    Wait-Look 'host wears tiger_urban, guest on stock wears the team colour' '@ospaint_tiger_urban' '@crteam_t2'
+    Invoke-CRFlowStep 'pictures' {
+        Invoke-CRFlow $G 'for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then local q, f = GetPosition(p.handle), GetFront(p.handle); SetPosition(me(), SetVector(q.x + f.x * 25, q.y + 2, q.z + f.z * 25)) end end return true' | Out-Null
+        Start-Sleep -Seconds 8
+        foreach ($c in $H, $G) {
+            Get-ChildItem (Join-Path (Get-CRFlowClient $c).dir 'logs\openshim_frame_*.png') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending |
+                Select-Object -Skip 1 -First 2 | ForEach-Object { Copy-Item -LiteralPath $_.FullName (Join-Path $shots "paint-c$c-$($_.Name)") }
+        }
+        $true
+    }
+    Invoke-CRFlowStep 'host hops out: the pilot wears the paint too' {
+        Invoke-CRFlow $H 'HopOut(); return true' | Out-Null
+        $true
+    }
+    Wait-Look 'host on foot wears tiger_urban on both PCs' 'spilo1?@ospaint_tiger_urban' '@crteam_t2'
+}
+finally {
+    foreach ($c in 0, 1) {
+        $ini = "C:\BZRCoop\instances\Instance$c\Battlezone 98 Redux\openshim\openshim.ini"
+        $text = [IO.File]::ReadAllText($ini)
+        [IO.File]::WriteAllText($ini, [regex]::Replace($text, '(?m)^PlayerPaint *=.*?(\r?)$', 'PlayerPaint = stock$1'))
+    }
+}
