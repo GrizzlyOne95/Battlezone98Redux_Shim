@@ -363,7 +363,8 @@ namespace BZROpenShim
             // Callers pass names that often are not ODFs (a weapon's baseName
             // usually names its model), and the engine logs "Couldn't find
             // file" for every miss (#1607). Ask silently first.
-            if (DesReader::Bind() && !DesReader::ResourceExists(std::string(odfKey.token) + ".odf"))
+            if (OdfItemHooksInstalled() && DesReader::Bind() &&
+                !DesReader::ResourceExists(std::string(odfKey.token) + ".odf"))
                 return false;
             if (OdfReadItemText((std::string(odfKey.token) + ".odf").c_str(), out))
             {
