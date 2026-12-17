@@ -36,6 +36,7 @@ namespace BZROpenShim
             FnSetAiControl g_SetAiControl = nullptr;
             void* g_ArmoryGetCarrier = nullptr;
             uint32_t g_AiTeamTable = 0; // address of the pointer to the 16 team records
+            uint32_t g_AiRunning = 0;   // address of the "strategic AI is running" int
             volatile long g_PatrolLogs = 0;
             volatile long g_SetAiLogs = 0;
 
@@ -45,8 +46,12 @@ namespace BZROpenShim
                 return *reinterpret_cast<T*>(static_cast<uint8_t*>(base) + offset);
             }
 
+            // Null outside a running mission. The engine frees the records when a
+            // mission ends but leaves the pointer behind.
             void** TeamRecords()
             {
+                if (*reinterpret_cast<const int*>(static_cast<uintptr_t>(g_AiRunning)) == 0)
+                    return nullptr;
                 return *reinterpret_cast<void***>(static_cast<uintptr_t>(g_AiTeamTable));
             }
 
@@ -148,8 +153,11 @@ namespace BZROpenShim
             const bool armory = std::strcmp(name, kArmoryName) == 0;
             const bool patrol = std::strcmp(name, kPatrolName) == 0;
             if (!armory)
+            {
                 g_AiTeamTable = HookEngine::EngineAddress("AiTeamTable");
-            if (!originalTarget || (!armory && g_AiTeamTable == 0))
+                g_AiRunning = HookEngine::EngineAddress("AiRunningFlag");
+            }
+            if (!originalTarget || (!armory && (g_AiTeamTable == 0 || g_AiRunning == 0)))
             {
                 Log(L"[CRASHGUARD] %hs not installed site=0x%08X original=%p aiTeamTable=0x%08X; leaving stock call\n",
                     name, site, originalTarget, g_AiTeamTable);
