@@ -1,0 +1,62 @@
+[OrdnanceClass]
+classLabel = "seismic"
+
+shotGeometry = NULL
+shotSound = "gquak01.wav"
+
+xplGround = NULL
+xplVehicle = NULL
+xplBuilding = NULL
+
+renderName = "seismic.render"
+
+ammoCost = 200
+lifeSpan = 10.0
+shotSpeed = 25.0
+damageBallistic = 0
+damageConcussion = 0
+damageFlame = 0
+damageImpact = 150
+
+[SeismicWaveClass]
+walkerVelocityScale = 2.0
+
+[Render]
+renderBase = "draw_multi"
+renderCount = 2
+renderName1 = "seismic.cloudL"
+renderName2 = "seismic.cloudR"
+
+[CloudL]
+simulateBase = "sim_dust"
+lifeTime = 1.0
+renderBase = "draw_emit"
+emitName = "seismic.cloudemit"
+emitDelay = 0.1
+emitVelocity = "15.0 1.0 0.0"
+emitVariance = "5.0 1.0 0.0"
+emitInherit = "0.8 0.8 0.8"
+
+[CloudR]
+simulateBase = "sim_dust"
+lifeTime = 1.0
+renderBase = "draw_emit"
+emitName = "seismic.cloudemit"
+emitDelay = 0.1
+emitVelocity = "-15.0 1.0 0.0"
+emitVariance = "-5.0 1.0 0.0"
+emitInherit = "0.8 0.8 0.8"
+
+[Cloudemit]
+simulateBase = "sim_dust"
+lifeTime = 3.5
+renderBase = "draw_twirl"
+textureName = "smoke2.tga"
+textureBlend = "srcalpha invsrcalpha modulatealpha"
+startColor = "127 127 127 200" //64"
+finishColor = "200 200 200 0"
+startRadius = 5.0
+finishRadius = 10.0
+animateTime = 3.5
+useTerrainColor = true
+maxCount = 512

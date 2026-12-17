@@ -1,0 +1,12 @@
+[WeaponClass]
+classLabel = "machinegun"
+ordName = "bullet1"
+wpnName = "Minigun"
+fireSound = "gmini00.wav"
+wpnReticle = "gminigun"
+wpnPriority = 0
+wpnCategory = "CANN"
+shotAlternate = true
+
+[CannonClass]
+shotDelay = 0.20

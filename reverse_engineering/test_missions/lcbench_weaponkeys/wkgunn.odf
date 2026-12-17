@@ -1,0 +1,12 @@
+[WeaponClass]
+classLabel = "cannon"
+ordName = "wkordn"
+wpnName = "Thumper"
+fireSound = "gquak00.wav"
+wpnReticle = "gquake"
+wpnPriority = 0
+wpnCategory = "SPEC"
+
+[CannonClass]
+shotDelay = 3
+

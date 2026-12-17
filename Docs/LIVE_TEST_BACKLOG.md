@@ -63,10 +63,8 @@ were not all searched for results; check the PR before writing a test.
 | Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
 | AI credit total resync | `[Fixes] AiCreditResync` | Implemented, live test pending |
 | Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
-| Handle sequence check | `[Fixes] HandleSequenceCheck` | Implemented, live test pending |
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
-| Perceived-team targeting | `[Fixes] PerceivedTeamTargeting` | Implemented, live test pending |
 | ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
@@ -76,7 +74,6 @@ were not all searched for results; check the PR before writing a test.
 | Group member list | `[Gameplay] GroupMemberMenu` | Live-tested 2026-11-16 (`Docs/PRODUCER_RALLY_POINTS.md`): second F-key press lists the group, a number key selects from it, Ctrl+Offense adds grouped units. Open: multiplayer untouched |
 | HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
-| Seismic walker launch scale | `[SeismicWaveClass] walkerVelocityScale` | Implemented, runtime qualification pending |
 | MultGMission spawn path guard |  | Implemented, patch sites verified; multiplayer repro pending |
 | MachineGun cannon parameters | | Implemented, runtime qualification pending |
 | Launcher salvo and shot variance | | Implemented, live-tested (salvo, kill switch); spread visual pending |
