@@ -1,10 +1,10 @@
-; Features-on stress plan: the options screens, Customize Ship and every faction's
-; missions with the off-by-default features switched on. Run it with
-;   Run-BZRModeStress.ps1 -PlanPath mode_stress_features.plan
-;     -IniOverlay mode_stress_features.ini
-;     -MissionLua test_missions\lcbench_stress\features.lua
-; The default plan stays the release qualification plan. customize_ship leaves Tiger
-; Stripe on all ships and a Splinter paint on one, which the missions then draw.
+# Features-on stress plan: the options screens, Customize Ship and every faction's
+# missions with the off-by-default features switched on. Run it with
+#   Run-BZRModeStress.ps1 -PlanPath mode_stress_features.plan
+#     -IniOverlay mode_stress_features.ini
+#     -MissionLua test_missions\lcbench_stress\features.lua
+# The default plan stays the release qualification plan. customize_ship leaves Tiger
+# Stripe on all ships and a Splinter paint on one, which the missions then draw.
 shell 5
 ui options_hub 180
 ui options_quality 60
