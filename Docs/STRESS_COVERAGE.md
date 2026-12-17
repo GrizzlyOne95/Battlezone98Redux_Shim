@@ -16,6 +16,8 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
+| Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Graphics quality presets | none:options rows only; the stress run never clicks them |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
