@@ -136,7 +136,7 @@ static const char* const kShimCategoryEconomy[] = {
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Legacy Tank AI", "AI ODF Tuning",
-    "Turret AA Pitch", "Turret Attack Orders", "Howitzer Approach", "Howitzer Volley",
+    "Turret AA Pitch", "Turret Attack Orders", "Howitzer Approach", "Howitzer Volley", "Legacy Cliff Avoidance",
     "AI Mine Volley", "Daywrecker Defence" };
 static const char* const kShimCategoryRtsOverlays[] = {
     "Build Ghost", "Pending Build Ghost", "Power Range", "Strict Power Placement", "Waypoint Lines", "Producer Badges",

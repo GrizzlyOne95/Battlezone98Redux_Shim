@@ -719,6 +719,10 @@ openshim_add_test(handle_sequence_check_tests STD 14 SOURCES
 target_compile_definitions(handle_sequence_check_tests PRIVATE
     BZR_PATCHES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches.json")
 
+openshim_add_test(legacy_cliff_avoidance_tests STD 14 SOURCES
+    legacy_cliff_avoidance_tests.cpp
+)
+
 openshim_add_test(anchor_drag_guard_tests STD 14 SOURCES
     anchor_drag_guard_tests.cpp
 )

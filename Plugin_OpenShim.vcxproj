@@ -376,6 +376,7 @@
     <ClCompile Include="src\patches\handle_sequence_check.cpp" />
     <ClCompile Include="src\patches\anchor_drag_guard.cpp" />
     <ClCompile Include="src\patches\weapon_mine_height.cpp" />
+    <ClCompile Include="src\patches\legacy_cliff_avoidance.cpp" />
     <ClCompile Include="src\patches\objective_marker_guard.cpp" />
     <ClCompile Include="src\patches\terrain_zone_guard.cpp" />
     <ClCompile Include="src\patches\nan_transform_guard.cpp" />
@@ -803,6 +804,8 @@
     <ClInclude Include="include\anchor_drag_guard.h" />
     <ClInclude Include="include\anchor_drag_guard_install.h" />
     <ClInclude Include="include\weapon_mine_height_install.h" />
+    <ClInclude Include="include\legacy_cliff_avoidance.h" />
+    <ClInclude Include="include\legacy_cliff_avoidance_install.h" />
     <ClInclude Include="include\objective_marker_guard_install.h" />
     <ClInclude Include="include\terrain_zone_guard.h" />
     <ClInclude Include="include\terrain_zone_guard_install.h" />
