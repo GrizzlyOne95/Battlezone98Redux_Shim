@@ -5793,7 +5793,7 @@
     {
       "name": "AiCreateTeam",
       "address": "0x0068F6C0",
-      "expected": "55 8B EC 83 EC 60",
+      "expected": "55 8B EC 83 EC 60 A1 00 70 8E 00 33 C5",
       "identity": "AI_InitTeam(int team), cdecl: builds the team record and registers its existing units and buildings. Needs the team flag set, no record and no AiConstructionAllocated table. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
     },
     {
