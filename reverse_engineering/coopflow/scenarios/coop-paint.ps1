@@ -69,7 +69,7 @@ try {
             $n
         }
         Invoke-CRFlowStep 'guest takes the spare tank' {
-            Invoke-CRFlow $G 'SetAsUser(_G.paintCraft, 2); return true' | Out-Null
+            Invoke-CRFlow $G 'exu.SetAsUser(_G.paintCraft); return true' | Out-Null
             Start-Sleep -Seconds 3
             if (-not (Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { throw 'the guest is not in the spare tank' }
             $true
