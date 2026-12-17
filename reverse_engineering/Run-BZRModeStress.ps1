@@ -621,6 +621,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         plan = $meta.planPath
         startedLocal = $meta.startedLocal
         workstationLocked = $meta.locked
+        displaySkipped = [bool]$meta.displaySkipped
         exeSha256 = $meta.exeSha256
         shimSha256 = $meta.shimSha256
         shimSha256After = $shimAfter
@@ -709,6 +710,19 @@ function Set-IniValue([string]$Path, [string]$Section, [string]$Key, [string]$Va
 $gameExe = Join-Path $GameRoot 'battlezone98redux.exe'
 if (-not (Test-Path -LiteralPath $gameExe)) { throw "Game not found: $gameExe" }
 $PlanPath = (Resolve-Path -LiteralPath $PlanPath).Path
+# D3D9 exclusive fullscreen needs the foreground, which a locked workstation never
+# gives: Alt+Enter then leaves a lost device that retries forever without a frame.
+$displaySkipped = $false
+if ($Renderer -eq 'DX9' -and @(Get-Process -Name 'LogonUI' -ErrorAction SilentlyContinue).Count) {
+    $planLines = [IO.File]::ReadAllLines($PlanPath)
+    $kept = @($planLines | Where-Object { $_ -notmatch '^\s*display\b' })
+    if ($kept.Count -ne $planLines.Count) {
+        $PlanPath = Join-Path ([IO.Path]::GetTempPath()) "modestress_nodisplay_$PID.plan"
+        [IO.File]::WriteAllLines($PlanPath, $kept)
+        $displaySkipped = $true
+        Write-Warning 'DX9 on a locked workstation: the display steps are left out. Run them unlocked.'
+    }
+}
 $steps = @(Get-ModeStressPlan $PlanPath)
 $liveRules = Read-NoiseRules $NoisePath  # a malformed allowlist fails before launch
 $missingMaps = @($steps | Where-Object { $_.kind -in @('mission', 'ia', 'luacheck', 'mp_host') } | ForEach-Object { $_.arg } |
@@ -752,7 +766,7 @@ $meta = [ordered]@{
     planPath = $PlanPath; renderer = $Renderer; startedLocal = $null; locked = 'unknown'
     exeSha256 = $null; shimSha256 = $null; shimSha256After = $null; timedOut = $false; leftRunning = $false
     exitedUnexpectedly = $false; exitCode = $null; segments = @(); crashDumps = @(); frameCaptures = @()
-    fixtureAbort = $null; iniOverlay = $null; missionLua = $null
+    fixtureAbort = $null; iniOverlay = $null; missionLua = $null; displaySkipped = $displaySkipped
 }
 $ogreTouched = $false
 $process = $null
