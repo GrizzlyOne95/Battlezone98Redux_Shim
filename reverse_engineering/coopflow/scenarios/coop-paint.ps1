@@ -1,6 +1,8 @@
 # Co-op ship paint: a player's own paint shows on their craft on both PCs, a player on stock shows
 # the team colour. Needs -LobbyHook coopflow\lobby-paint.ps1 (host tiger_urban, guest stock), CR
 # content with the co-op paint rule, and an EXU with SetCraftPaint. Set OPENSHIM_FRAME_CAPTURE for
+# With COOP_PAINT_GUEST=1 (host stock, guest tiger_urban) the guest also takes over a tank that
+# already wears the team colour. CR writes the '@' of a team colour as '_' on an occupied craft.
 # pictures (DX11 Enhanced); the checks read the material names each client really draws.
 param([int]$HostClient = 0, [int]$GuestClient = 1)
 $H, $G = $HostClient, $GuestClient
@@ -45,7 +47,25 @@ Invoke-CRFlowStep 'both clients are in the mission' {
     $true
 }
 try {
-    Wait-Look 'host wears tiger_urban, guest on stock wears the team colour' '@ospaint_tiger_urban' '@crteam_t2'
+    if ($env:COOP_PAINT_GUEST) {
+        Wait-Look 'host on stock wears the camo, guest wears tiger_urban' '[@_]crteam_host' '@ospaint_tiger_urban'
+        Invoke-CRFlowStep 'a spare guest tank wears the team colour' {
+            Invoke-CRFlow $G 'local p = GetPosition(me()); _G.paintCraft = BuildObject("avtank", 2, SetVector(p.x + 20, p.y + 2, p.z)); return true' | Out-Null
+            $deadline = (Get-Date).AddSeconds(25)
+            do { Start-Sleep -Seconds 1; $n = (Invoke-CRFlow $G $craftLook).names } while ($n -notmatch '[@_]crteam_t2' -and (Get-Date) -lt $deadline)
+            if ($n -notmatch '[@_]crteam_t2' -or $n -match '@ospaint_') { throw "spare tank: '$n'" }
+            $n
+        }
+        Invoke-CRFlowStep 'guest takes the spare tank' {
+            Invoke-CRFlow $G 'SetAsUser(_G.paintCraft, 2); return true' | Out-Null
+            Start-Sleep -Seconds 3
+            if (-not (Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { throw 'the guest is not in the spare tank' }
+            $true
+        }
+        Wait-Look 'the spare tank now wears tiger_urban on both PCs' '[@_]crteam_host' '@ospaint_tiger_urban'
+        return
+    }
+    Wait-Look 'host wears tiger_urban, guest on stock wears the team colour' '@ospaint_tiger_urban' '[@_]crteam_t2'
     Invoke-CRFlowStep 'pictures' {
         Invoke-CRFlow $G 'for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then local q, f = GetPosition(p.handle), GetFront(p.handle); SetPosition(me(), SetVector(q.x + f.x * 25, q.y + 2, q.z + f.z * 25)) end end return true' | Out-Null
         Start-Sleep -Seconds 8
@@ -67,7 +87,7 @@ try {
         Invoke-CRFlow $H 'HopOut(); return true' | Out-Null
         $true
     }
-    Wait-Look 'host on foot wears tiger_urban on both PCs' 'spilo1?@ospaint_tiger_urban' '@crteam_t2'
+    Wait-Look 'host on foot wears tiger_urban on both PCs' 'spilo1?@ospaint_tiger_urban' '[@_]crteam_t2'
     Invoke-CRFlowStep 'the craft left behind loses the paint on both PCs' {
         $deadline = (Get-Date).AddSeconds(60)
         do {

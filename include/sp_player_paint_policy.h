@@ -305,6 +305,8 @@ namespace BZROpenShim::SpPlayerPaint
             Detail::EatPrefix(current, "rt_");
             if (Detail::EatSuffix(current, "_occupied") || Detail::EatSuffix(current, "_empty"))
                 Detail::EatSuffix(current, "_neutral") || Detail::EatTeamProfile(current);
+            // Made from a co-op team paint: CR writes its '@' as '_' here.
+            current = current.substr(0, current.find("_crteam_"));
         }
         // CR may have skinned the "_tm" twin itself.
         Detail::EatSuffix(current, "_tm");
