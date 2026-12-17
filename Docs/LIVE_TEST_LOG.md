@@ -17,6 +17,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 | Date | Bug | State |
 |---|---|---|
 | 2026-12-17 | The shipped shader seed pack only worked in the default GOG folder: keys included the full install path, so a Steam PC compiled everything at first start (found on the second PC) | Fixed, #1586; pack rebuild and live check pending |
+| 2026-12-17 | #1593 wreckage fix, DX11 features on, GOG: three battles that build and destroy 4552 craft including deployed howitzers, the 74-craft battle six times on the old and the fixed build, and one injected deleted craft | Pass: no crash, no live craft refused by the new check, no memory jump. Not covered: the real error did not come up by itself in six old-build battles, so only the injected case proves the fix |
 | 2026-12-17 | Normal (not campaign) multiplayer, two local clients, 1.0.0.96 candidate: mission end, and the host leaving mid-fight | 2 pass. Not covered: joining through Steam, real internet delay, more than two players |
 | 2026-12-17 | Co-op reruns, two local clients, build with the #1595 fix | Pass: misn05 host-leaves, coop-lives, player-arrows, lua-guards; misn12, bd01, ch01 smoke. coop-respawn passes with 5 lobby lives (with 2 the test runs out). All 14 cases now pass |
 | 2026-12-17 | Rebuilt shader seed pack, empty shader cache, bd01cr, DX11: GOG folder and a copy in another folder | Pass in both: 400 of 400 compiles served (379 from the pack), none compiled. Not covered: other missions, the Steam folder itself |
@@ -28,7 +29,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 | 2026-12-17 | Co-op: the host's camo can be missing on a guest's PC when CR's craft lights wrapped the material first | Fixed, Battlezone98Redux_CampaignReimagined#787; retest pending |
 | 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed and confirmed live, #1586, Battlezone98Redux_CampaignReimagined#787 |
 | 2026-12-17 | New installs compiled OpenShim's 21 own shaders at first start although the seed pack has them | Fixed, #1586; not checked live yet |
-| 2026-12-17 | Wreckage chunks get a dead entity: one caught access violation in a 74-craft battle | Open, #1593 |
+| 2026-12-17 | Wreckage code reads a craft the game already deleted: caught access violation, and one hit leaked 1.4 GB (seen in two sessions) | Fixed, #1593. Injected test, fake deleted craft: old copy 499 to 1268 MB, new code 499 to 499 MB and refused |
 | 2026-12-16 | The 33rd objective marker overwrites the engine's marker count and the game crashes at `0x005BCAD4` (found in an ISDF Chronicles dump) | Fixed, #1573 |
 | 2026-12-16 | Arc Mine reach depended on compass direction: 100 m along x, about 71 m along z (#1570) | Fixed, #1572 |
 | 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Fixed, Battlezone98Redux_CampaignReimagined#783 |

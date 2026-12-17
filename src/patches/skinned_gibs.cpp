@@ -28,6 +28,7 @@
 #include "game_state.h"
 #include "gib_flesh_texture.h"
 #include "hook_engine.h"
+#include "ogre_entity_liveness.h"
 #include "pool_draw_distance_policy.h"
 #include <algorithm>
 #include <chrono>
@@ -666,7 +667,11 @@ namespace BZROpenShim
 
             void HideEntitySafe(const OgreDeathApi& api, void* entity)
             {
-                if (!LooksLikeOgreObject(entity))
+                // Captured before the stock fragment call, which may have
+                // destroyed it: never write through one Ogre no longer owns.
+                void* const sceneManager = GetOgreSceneManagerRuntime();
+                if (!sceneManager || !OgreEntityLiveness::IsOgreEntityObject(entity) ||
+                    !OgreEntityLiveness::EntityProvenLive(sceneManager, entity))
                     return;
                 __try
                 {
