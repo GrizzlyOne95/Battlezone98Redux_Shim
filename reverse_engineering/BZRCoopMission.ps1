@@ -50,7 +50,7 @@ function Get-CRFlowStub([string]$Mission) {
     # Appended at the end of the mission chunk, so M/CRCoop/native/... resolve
     # to the mission's file-level locals; names a mission lacks resolve to nil.
     $infoHooks, $infoOpts, $infoLocals, $planHook = '', '', '', ''
-    if ($Mission -eq 'misn12') {
+    if ($Mission -in 'misn12', 'misn12cr') {
         $planHook = @'
         -- Mission 12 already reaches Lua 5.1's main-chunk local limit.
         Present = (function(plannedPresent)
@@ -61,7 +61,7 @@ function Get-CRFlowStub([string]$Mission) {
         end)(Present)
 '@
     }
-    if ($Mission -eq 'misn06') {
+    if ($Mission -in 'misn06', 'misn06cr') {
         # misn06 reads IsInfo (the selected object's info panel, local UI state)
         # five ways. Guests relay their own via "I" messages and the leader
         # honours a report for one second. Real selection is not scriptable, so
@@ -97,7 +97,7 @@ function Get-CRFlowStub([string]$Mission) {
 @"
 
 $script:CRFlowMarker
-do
+do (function()   -- its own function: misn12cr already uses all 200 locals Lua allows
     local ok, probe = pcall(require, "CRFlowProbe")
     if ok and type(probe) == "table" then$infoHooks
         probe.Attach({$infoOpts
@@ -105,6 +105,7 @@ do
             getM = function() return M end,
             -- Missions that keep CRCoop under another local still load the module.
             CRCoop = CRCoop or package.loaded.CRCoop, exu = exu, native = native,
+            runtime = campaignRuntime,   -- bd*, ch*, misns*: CRCCARuntime keeps its natives to itself
             -- Marks a film as running for code gated on the mission's own flag
             -- (PDA suppression); the caller runs the native camera itself.
             setCameraActive = function(v) localCameraActive = v == true end,
@@ -129,7 +130,7 @@ $planHook
     else
         print("[CRFLOW] {\"k\":\"error\",\"msg\":\"require CRFlowProbe failed: " .. tostring(probe):gsub('[\\"]', "'") .. "\"} #END")
     end
-end
+end)() end
 "@ -replace "`r?`n", "`r`n"
 }
 

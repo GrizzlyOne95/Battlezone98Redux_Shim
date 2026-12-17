@@ -13,21 +13,27 @@
 
 param(
     [string[]]$Cases = @(
-        'misn03 win',
-        'misn03 win Skipper=host',
-        'misn03 lose-tower',
-        'misn02b win Override=misn02b-onfoot ExpectOnFoot=1',
-        'misn02b win Override=misn02b-onfoot ExpectOnFoot=1 Skipper=host',
-        'misn02b win Override=misn02b-onfoot ExpectOnFoot=1 Skipper=none NaturalIntro=1',
-        'misn04 win',
-        'misn02b host-leaves Override=misn02b-onfoot',
-        'misn05 win Override=misn05-coop',
-        'misn05 win Override=misn05-coop Skipper=host',
-        'misn05 win Override=misn05-coop Skipper=none',
-        'misn05 lose Override=misn05-coop Destroyed=factory',
-        'misn05 lose Override=misn05-coop Destroyed=recycler',
-        'misn05 coop-respawn Override=misn05-coop',
-        'misn05 host-leaves Override=misn05-coop'
+        'misn03cr win',
+        'misn03cr win Skipper=host',
+        'misn03cr lose-tower',
+        'misn2bcr win',
+        'misn2bcr win Skipper=host',
+        'misn2bcr host-leaves',
+        'misn04cr win',
+        'misn05cr win',
+        'misn05cr win Skipper=none',
+        'misn05cr lose Destroyed=factory',
+        'misn05cr lose Destroyed=recycler',
+        'misn05cr coop-respawn',
+        'misn05cr host-leaves',
+        'misn05cr coop-lives',
+        'misn05cr coop-player-arrows',
+        'misn05cr exu-handshake',
+        'misn05cr lua-guards',
+        'misn07cr coop-smoke',
+        'misn12cr coop-smoke',
+        'bd01cr coop-smoke',
+        'ch01cr coop-smoke'
     ),
     # Run only cases whose text contains this.
     [string]$Only = '',
@@ -35,6 +41,9 @@ param(
     [switch]$MaxNetworkLogging,
     [switch]$MuteClients,
     [string]$OpenShimRepo = '',
+    # Both are passed to Run-BZRCoopMission.ps1 (empty = its own default content).
+    [string]$CampaignContent = '',
+    [switch]$AllowOtherGames,
     [switch]$StopOnFailure,
     [string]$BZRCoopRoot = 'C:\BZRCoop'
 )
@@ -66,6 +75,8 @@ foreach ($case in $Cases) {
     if ($MaxNetworkLogging) { $cmd = $cmd.Replace('; exit ', ' -MaxNetworkLogging; exit ') }
     if ($MuteClients) { $cmd = $cmd.Replace('; exit ', ' -MuteClients; exit ') }
     if ($OpenShimRepo) { $cmd = $cmd.Replace('; exit ', " -OpenShimRepo '$($OpenShimRepo -replace "'", "''")'; exit ") }
+    if ($CampaignContent) { $cmd = $cmd.Replace('; exit ', " -CampaignContent '$($CampaignContent -replace "'", "''")'; exit ") }
+    if ($AllowOtherGames) { $cmd = $cmd.Replace('; exit ', ' -AllowOtherGames; exit ') }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     # Output goes to files, not a pipe: the run's server and coordinator inherit
     # its handles and can outlive it, which would hold a pipe open forever.

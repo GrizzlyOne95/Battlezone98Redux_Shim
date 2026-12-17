@@ -7346,6 +7346,16 @@ namespace BZROpenShim
         return TryLiveReloadInputMapTables();
     }
 
+    namespace Hooks
+    {
+        uint32_t OptionsPageStressScreen(const char* name, const char*& why)
+        {
+            const size_t category = ShimCategoryIndex(name);
+            why = category < kShimSettingsCategoryCount ? nullptr : "no such options page";
+            return why ? 0 : ShellScreens::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(category);
+        }
+    }
+
     // Public face of the file-local lookup above, for OpenShim's other screens.
     // A nested namespace keeps these from clashing with the statics; the
     // qualified calls reach the anonymous-namespace functions.

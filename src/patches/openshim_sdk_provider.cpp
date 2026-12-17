@@ -21,7 +21,9 @@
 #include "techbuilding.h"
 #include "os_version_handshake.h"
 #include "remote_object_smoothing.h"
+#include "sp_player_paint.h"
 #include <cstdio>
+#include <cstring>
 
 extern "C" BOOL WINAPI OpenShimImpl_GetNetworkTrafficSnapshot(void* output, DWORD size);
 
@@ -173,6 +175,23 @@ extern "C" BOOL WINAPI OpenShimImpl_SetRallyPointsAllowedInNetwork(BOOL allowed)
 extern "C" BOOL WINAPI OpenShimImpl_SetCoopProductionSharingAllowedInNetwork(BOOL allowed)
 {
     return BZROpenShim::SetCoopProductionSharingAllowedInNetworkFromBridge(allowed != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_SetCraftPaint(DWORD handle, const char* paint)
+{
+    return BZROpenShim::SpPlayerPaint::SetCraftPaint(handle, paint) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_GetLocalCraftPaint(DWORD* handle, char* paint, DWORD size)
+{
+    uint32_t craft = 0;
+    const char* key = nullptr;
+    if (!handle || !paint || !BZROpenShim::SpPlayerPaint::GetLocalCraftPaint(craft, key) ||
+        std::strlen(key) >= size)
+        return FALSE;
+    *handle = craft;
+    strcpy_s(paint, size, key);
+    return TRUE;
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_HoldRemotePose(DWORD handle, const double* pos, const float* rot)
@@ -960,6 +979,8 @@ namespace
         .OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled = OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled,
         .OpenShimImpl_SetCompanionVersionHash = OpenShimImpl_SetCompanionVersionHash,
         .OpenShimImpl_AllPeersMatchCompanion = OpenShimImpl_AllPeersMatchCompanion,
+        .OpenShimImpl_SetCraftPaint = OpenShimImpl_SetCraftPaint,
+        .OpenShimImpl_GetLocalCraftPaint = OpenShimImpl_GetLocalCraftPaint,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

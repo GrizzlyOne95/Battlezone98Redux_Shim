@@ -11,7 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-KINDS = {"assert": {"api-check", "flame-check", "patch-status", "ui-click"}, "smoke": {"mission", "ia", "mp_host", "shell", "qsave", "qload", "display"}}
+KINDS = {"assert": {"api-check", "flame-check", "patch-status", "ui-click"}, "smoke": {"mission", "ia", "mp_host", "shell", "qsave", "qload", "display"},
+         "features": {"mission", "ia", "mp_host", "shell", "qsave", "qload", "ui", "luacheck"}}
 ACTIVE_HDR = "## ACTIVE_PATCHES rows"
 JSON_HDR = "## patches.json patches"
 
@@ -71,9 +72,9 @@ def main():
             have[key] = cov
             if key not in keys:
                 errs.append(f"{manifest.name}:{n}: stale row '{key}' is no longer in {source[hdr]}; remove it from '{hdr}'")
-            m = re.fullmatch(r"(assert|smoke|manual|none):(.*)", cov)
+            m = re.fullmatch(r"(assert|smoke|features|manual|none):(.*)", cov)
             if not m:
-                errs.append(f"{manifest.name}:{n}: '{key}' coverage '{cov}' must be assert:<check>, smoke:<plan step kind>, manual:<RELEASE_QUALIFICATION section> or none:<reason>")
+                errs.append(f"{manifest.name}:{n}: '{key}' coverage '{cov}' must be assert:<check>, smoke:<plan step kind>, features:<plan step kind>, manual:<RELEASE_QUALIFICATION section> or none:<reason>")
             elif m.group(1) in KINDS and m.group(2) not in KINDS[m.group(1)]:
                 errs.append(f"{manifest.name}:{n}: '{key}' unknown {m.group(1)} kind '{m.group(2)}' (allowed: {', '.join(sorted(KINDS[m.group(1)]))})")
             elif m.group(1) == "manual" and m.group(2).strip() not in sections_rq:

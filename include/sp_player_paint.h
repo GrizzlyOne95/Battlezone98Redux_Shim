@@ -51,6 +51,14 @@ namespace BZROpenShim::SpPlayerPaint
     // SubEntity was painted or restored cleanly.
     bool PaintExternalEntity(void* entity, const char* variantKey);
 
+    // Co-op maps only (SDK OpenShimSetCraftPaint / OpenShimGetLocalCraftPaint,
+    // any thread): the mission script asks for a craft to show a paint, and
+    // reads the one the local player chose for the craft they are in. Display
+    // only. Null/"stock" gives the craft its own material back. False when
+    // paint is not running in a co-op map, or the key is unknown.
+    bool SetCraftPaint(uint32_t handle, const char* variantKey);
+    bool GetLocalCraftPaint(uint32_t& handle, const char*& variantKey);
+
     // Release material clones created for external/preview entities.
     void ReleaseExternalClones();
 }

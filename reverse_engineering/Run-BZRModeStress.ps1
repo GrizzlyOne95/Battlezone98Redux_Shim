@@ -91,7 +91,14 @@ param(
     [string]$HeldLockToken = '',
     # Steam and GOG are separate installs: with -AllowRunning a game running from
     # the OTHER install does not block this run. A game from this -GameRoot always does.
-    [switch]$AllowRunning
+    [switch]$AllowRunning,
+    # An ini file whose [section] keys are written into openshim.ini for the run, so
+    # features that are off by default are stressed too (mode_stress_features.ini).
+    # The player's file is put back afterwards.
+    [string]$IniOverlay = '',
+    # Mission script that stands in for addon\lcbench\lcbench.lua during the run
+    # (a luacheck or ia step on lcbench.bzn then runs it). Restored afterwards.
+    [string]$MissionLua = ''
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
@@ -401,7 +408,7 @@ function Get-CheckPassCounts([string]$Dir, $Segments, $Timeline, $Steps, [dateti
     $counts = @{}
     $tags = @($Steps | Where-Object { $_.kind -eq 'luacheck' } | ForEach-Object { $_.tag } | Sort-Object -Unique)
     if (-not $tags.Count) { return $counts }
-    $rx = [regex]::new('\[(' + (($tags | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\][^\r\n]*\bPASS\b')
+    $rx = [regex]::new('\[(' + (($tags | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\][^\r\n]*\bPASS(?![A-Za-z])')  # BZLogger can glue the next timestamp on: PASS2026-12-17
     foreach ($seg in $Segments) {
         $lastTime = $null
         foreach ($line in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
@@ -614,6 +621,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         plan = $meta.planPath
         startedLocal = $meta.startedLocal
         workstationLocked = $meta.locked
+        displaySkipped = [bool]$meta.displaySkipped
         exeSha256 = $meta.exeSha256
         shimSha256 = $meta.shimSha256
         shimSha256After = $shimAfter
@@ -702,6 +710,19 @@ function Set-IniValue([string]$Path, [string]$Section, [string]$Key, [string]$Va
 $gameExe = Join-Path $GameRoot 'battlezone98redux.exe'
 if (-not (Test-Path -LiteralPath $gameExe)) { throw "Game not found: $gameExe" }
 $PlanPath = (Resolve-Path -LiteralPath $PlanPath).Path
+# D3D9 exclusive fullscreen needs the foreground, which a locked workstation never
+# gives: Alt+Enter then leaves a lost device that retries forever without a frame.
+$displaySkipped = $false
+if ($Renderer -eq 'DX9' -and @(Get-Process -Name 'LogonUI' -ErrorAction SilentlyContinue).Count) {
+    $planLines = [IO.File]::ReadAllLines($PlanPath)
+    $kept = @($planLines | Where-Object { $_ -notmatch '^\s*display\b' })
+    if ($kept.Count -ne $planLines.Count) {
+        $PlanPath = Join-Path ([IO.Path]::GetTempPath()) "modestress_nodisplay_$PID.plan"
+        [IO.File]::WriteAllLines($PlanPath, $kept)
+        $displaySkipped = $true
+        Write-Warning 'DX9 on a locked workstation: the display steps are left out. Run them unlocked.'
+    }
+}
 $steps = @(Get-ModeStressPlan $PlanPath)
 $liveRules = Read-NoiseRules $NoisePath  # a malformed allowlist fails before launch
 $missingMaps = @($steps | Where-Object { $_.kind -in @('mission', 'ia', 'luacheck', 'mp_host') } | ForEach-Object { $_.arg } |
@@ -745,7 +766,7 @@ $meta = [ordered]@{
     planPath = $PlanPath; renderer = $Renderer; startedLocal = $null; locked = 'unknown'
     exeSha256 = $null; shimSha256 = $null; shimSha256After = $null; timedOut = $false; leftRunning = $false
     exitedUnexpectedly = $false; exitCode = $null; segments = @(); crashDumps = @(); frameCaptures = @()
-    fixtureAbort = $null
+    fixtureAbort = $null; iniOverlay = $null; missionLua = $null; displaySkipped = $displaySkipped
 }
 $ogreTouched = $false
 $process = $null
@@ -783,6 +804,31 @@ try {
         $iniBackups += [pscustomobject]@{ file = $src; backup = $bak }
     }
     Set-IniValue (Join-Path $GameRoot $shimIniRel) 'Graphics' 'Renderer' $Renderer
+
+    if ($IniOverlay) {
+        $section = ''
+        foreach ($line in [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $IniOverlay).Path)) {
+            $t = $line.Trim()
+            if (-not $t -or $t[0] -in ';', '#') { continue }
+            if ($t -match '^\[(.+)\]$') { $section = $Matches[1].Trim(); continue }
+            if (-not $section -or $t -notmatch '^([^=]+?)\s*=\s*(.*)$') { throw "${IniOverlay}: cannot read line '$line'" }
+            Set-IniValue (Join-Path $GameRoot $shimIniRel) $section $Matches[1] $Matches[2]
+        }
+        Copy-Item -LiteralPath $IniOverlay -Destination (Join-Path $ReportDir 'overlay.ini')
+        $meta.iniOverlay = $IniOverlay
+    }
+    if ($MissionLua) {
+        $benchLua = Join-Path $GameRoot 'addon\lcbench\lcbench.lua'
+        $benchBak = "$benchLua.modestress-bak"
+        if (-not (Test-Path -LiteralPath $benchLua)) { throw "-MissionLua needs the lcbench addon ($benchLua is missing)" }
+        if (Test-Path -LiteralPath $benchBak) { throw "$benchBak exists (an earlier run did not restore it); restore it by hand first" }
+        Copy-Item -LiteralPath $benchLua -Destination $benchBak
+        $iniBackups += [pscustomobject]@{ file = $benchLua; backup = $benchBak }
+        # The script can ask which renderer it runs on (player paint is DX11 only).
+        [IO.File]::WriteAllText($benchLua, "STRESS_RENDERER = '$Renderer'`n" + [IO.File]::ReadAllText((Resolve-Path -LiteralPath $MissionLua).Path))
+        Copy-Item -LiteralPath $benchLua -Destination (Join-Path $ReportDir 'mission.lua')
+        $meta.missionLua = $MissionLua
+    }
 
     if ($hasMpHost) {
         Set-IniValue (Join-Path $GameRoot 'multi.ini') 'multi' 'syncJoin' '0'

@@ -3,6 +3,7 @@
 # location; CR moves the new handle near a settled living teammate, else the
 # phase rally point, else the player's last safe position. CR counts lives
 # (CRCoop.COOP_LIVES); a death with none left fails the mission for everyone.
+# Needs more than 2 lobby lives: run with -LobbyHook coopflow\lobby-lives-5.ps1.
 param([int]$HostClient = 0, [int]$GuestClient = 1,
       # Seconds to wait for the native respawn after a pilot death.
       [int]$RespawnTimeout = 45,
@@ -80,6 +81,8 @@ if (Invoke-CRFlow $H 'return IsValid(M.lemnos)') {
 }
 
 Invoke-CRFlowStep 'host moves far from the start; guest stays at spawn' {
+    # CR's dropship opening holds every player's craft until the ramps open.
+    foreach ($client in $H, $G) { Wait-CRFlow $client 'return type(M.dropin) ~= "table" or M.dropin.released or M.dropin.phase == "done"' -TimeoutSeconds 90 | Out-Null }
     $spawn = Invoke-CRFlow $G 'return xyz(me())'
     # Move to the mission's far objective; host owns its own craft.
     Invoke-CRFlow $H 'return tp(M.launch or M.lemnos or "launch", 60)' | Out-Null

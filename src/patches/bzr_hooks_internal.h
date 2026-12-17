@@ -1877,6 +1877,9 @@ namespace BZROpenShim
         // button is installed, else 0 with `why` set.
         uint32_t DatabaseStressScreen(const char*& why);
         uint32_t SkirmishStressScreen(const char*& why);  // skirmish_screen.cpp
+        // Screen id of the OpenShim options page in category `name`, or 0 with `why`
+        // set (bzr_options_ui.cpp).
+        uint32_t OptionsPageStressScreen(const char* name, const char*& why);
         // RESET PROGRESS on the stock campaign screens (campaign_reset.cpp).
         void InstallCampaignResetIfPossible();
         // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).

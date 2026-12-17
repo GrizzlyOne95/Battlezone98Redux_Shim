@@ -327,6 +327,8 @@ OpenShimPollMruDeployChange@8
 OpenShimSetMruRemoteDeployed@8
 OpenShimGetLocalMruDeployStates@12
 OpenShimHoldRemotePose@12
+OpenShimSetCraftPaint@8
+OpenShimGetLocalCraftPaint@12
 OpenShimSetAiStrandedCreditAllowedInNetwork@4
 OpenShimAllPeersMatch@0
 OpenShimMpGateLiftActive@0
