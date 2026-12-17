@@ -408,7 +408,7 @@ function Get-CheckPassCounts([string]$Dir, $Segments, $Timeline, $Steps, [dateti
     $counts = @{}
     $tags = @($Steps | Where-Object { $_.kind -eq 'luacheck' } | ForEach-Object { $_.tag } | Sort-Object -Unique)
     if (-not $tags.Count) { return $counts }
-    $rx = [regex]::new('\[(' + (($tags | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\][^\r\n]*\bPASS\b')
+    $rx = [regex]::new('\[(' + (($tags | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\][^\r\n]*\bPASS(?![A-Za-z])')  # BZLogger can glue the next timestamp on: PASS2026-12-17
     foreach ($seg in $Segments) {
         $lastTime = $null
         foreach ($line in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
