@@ -50,7 +50,7 @@ function Get-CRFlowStub([string]$Mission) {
     # Appended at the end of the mission chunk, so M/CRCoop/native/... resolve
     # to the mission's file-level locals; names a mission lacks resolve to nil.
     $infoHooks, $infoOpts, $infoLocals, $planHook = '', '', '', ''
-    if ($Mission -eq 'misn12') {
+    if ($Mission -in 'misn12', 'misn12cr') {
         $planHook = @'
         -- Mission 12 already reaches Lua 5.1's main-chunk local limit.
         Present = (function(plannedPresent)
@@ -61,7 +61,7 @@ function Get-CRFlowStub([string]$Mission) {
         end)(Present)
 '@
     }
-    if ($Mission -eq 'misn06') {
+    if ($Mission -in 'misn06', 'misn06cr') {
         # misn06 reads IsInfo (the selected object's info panel, local UI state)
         # five ways. Guests relay their own via "I" messages and the leader
         # honours a report for one second. Real selection is not scriptable, so
