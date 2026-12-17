@@ -53,6 +53,13 @@
     test redirect (environment variable, so no ini is changed). Use bzr.battlezonecommunity.com. Each
     game's log must show the redirect before Multiplayer is clicked, or the run is FIXTURE.
     Empty = whatever each PC has configured.
+.PARAMETER HostSignIn
+    With -MatchmakingServer: PC 1 reaches that server through the game's /bzrserver= launch switch
+    instead of the test redirect, so OpenShim sends PC 1's own community key. Needed when the host's
+    Steam ID is protected on the server ("protected id without community key" in openshim.log): the
+    redirect never sends a key. The launch switch does not fall back to Rebellion's server either.
+    PC 2 always uses the redirect, because the server keeps the first key it sees for a player and a
+    test copy must not register one.
 .PARAMETER Map
     Map file written to PC 1's multi.ini ('map = <Map>'). Default: leave multi.ini untouched.
     When given, the 'Launching Network Game' log line must name the same map or the run is FIXTURE.
@@ -85,6 +92,7 @@ param(
     [string]$ContentDir = '',
     [string]$Map = '',
     [ValidatePattern('^[A-Za-z0-9.-]*$')][string]$MatchmakingServer = '',
+    [switch]$HostSignIn,
     [string]$DoneRegex = '',
     [string]$GameRoot = 'C:\Program Files (x86)\Steam\steamapps\common\Battlezone 98 Redux',
     [string]$HostSteamId = '',
@@ -236,8 +244,9 @@ function Get-Pc2ShimLines([int]$ProcId, [string]$Pattern, [int]$Max = 60, [strin
     @([regex]::Matches($o, 'PC2L=([^\r\n]*)') | ForEach-Object { $_.Groups[1].Value })
 }
 # Throws unless the log lines show the fail-closed matchmaking redirect to -MatchmakingServer.
-function Assert-Redirect([string]$Who, [string[]]$Lines) {
+function Assert-Redirect([string]$Who, [string[]]$Lines, [switch]$LaunchSwitch) {
     $want = 'matchmaking DNS redirect enabled: \S+ -> ' + [regex]::Escape($MatchmakingServer) + '\s*$'
+    if ($LaunchSwitch) { $want = [regex]::Escape("/bzrserver=$MatchmakingServer given: saved [Network] Server not applied") }
     $hit = @($Lines | Where-Object { $_.Trim() -match $want }) | Select-Object -Last 1
     if (-not $hit) { throw "FIXTURE: $Who does not redirect matchmaking to $MatchmakingServer; Multiplayer not opened" }
     Say "$Who matchmaking server: $MatchmakingServer (redirect confirmed in its log)"
@@ -354,8 +363,10 @@ try {
     $env:BZR_FORCE_WINDOWED = '1'
     if ($MatchmakingServer) {
         if ($stock) { throw 'FIXTURE: -MatchmakingServer needs OpenShim (not the Stock arm)' }
-        $env:BZ_MATCHMAKING_ADDRESS = $MatchmakingServer
+        if (-not $HostSignIn) { $env:BZ_MATCHMAKING_ADDRESS = $MatchmakingServer }
+        else { Remove-Item Env:BZ_MATCHMAKING_ADDRESS, Env:OPENSHIM_MATCHMAKING_ADDRESS -ErrorAction SilentlyContinue }
     }
+    elseif ($HostSignIn) { throw 'FIXTURE: -HostSignIn needs -MatchmakingServer' }
     if ($stock) {
         Rename-Item -LiteralPath (Join-Path $GameRoot 'winmm.dll') -NewName 'winmm.dll.bzrtest-off'; $offDone = $true
         $env:BZR_NO_FOREGROUND_WATCHDOG = '1'; $env:BZR_ALLOW_FOREGROUND_LAUNCH = '1'
@@ -412,7 +423,7 @@ try {
             foreach ($d in ($dlls | Where-Object { -not ($stock -and $_ -eq 'winmm.dll') })) { if ((Get-FileHash (Join-Path $GameRoot $d) -Algorithm SHA256).Hash -ne $hashes0[$d]) { throw "FIXTURE: $d changed before launch" } }
 
             # ---------------- PC 1: launch and create the lobby
-            $gamePid = (Start-BZRGameProcess -FilePath (Join-Path $GameRoot 'battlezone98redux.exe') -ArgumentList '/nointro' -WorkingDirectory $GameRoot -PassThru).Id
+            $gamePid = (Start-BZRGameProcess -FilePath (Join-Path $GameRoot 'battlezone98redux.exe') -ArgumentList $(if ($HostSignIn) { @('/nointro', "/bzrserver=ws://${MatchmakingServer}:1337") } else { '/nointro' }) -WorkingDirectory $GameRoot -PassThru).Id
             $script:gamePid = $gamePid; $pids += $gamePid
             Say "PC1 launched pid $gamePid"
             $UI = @{ MainMultiPlayer = @(845, 163, 'C'); LoungeCreate = @(1138, 25, 'R'); CreateNameField = @(725, 255, 'C'); CreateOkay = @(727, 358, 'C'); StagingLaunch = @(1138, 25, 'R') }
@@ -420,7 +431,7 @@ try {
             if ($MatchmakingServer) {
                 $fs = [IO.File]::Open((Join-Path $GameRoot 'logs\openshim.log'), 'Open', 'Read', 'ReadWrite')
                 try { $shim = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
-                Assert-Redirect 'PC1' @($shim -split "`n" | Where-Object { $_ -match "\[pid:$gamePid " })
+                Assert-Redirect 'PC1' @($shim -split "`n" | Where-Object { $_ -match "\[pid:$gamePid " }) -LaunchSwitch:$HostSignIn
             }
             Start-Sleep -Seconds 4
             $sz = [TwoPC.Rect]::Size((Get-BZRClientWindow $gamePid)); Say "PC1 client $($sz[0])x$($sz[1])"
