@@ -1426,6 +1426,11 @@ namespace BZROpenShim
         {
             StoreMemCache(key, blob.data(), blob.size());
         }
+        else if (g_InstallDone.load(std::memory_order_acquire) && ReadSeed(key, SrcDataSize, blob))
+        {
+            ++g_SeedHits;
+            StoreMemCache(key, blob.data(), blob.size());
+        }
         if (!blob.empty())
         {
             ID3DBlob* out = nullptr;
