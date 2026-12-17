@@ -11,8 +11,12 @@ Daywrecker explodes on the tick it is made.
 fallOnSpawn = 1   ; default 0 (stock)
 ```
 
-Single player only. Status: **implemented, live test pending** (checklist
-below).
+Single player only. Status: **live tested 2026-12-17; the key made no
+difference.** A stock Daywrecker that a script makes 300 m up, or makes on the
+ground and moves up in the same tick, also falls and detonates on landing, with
+this hook on or off (`OPENSHIM_DISABLE_DAYWRECKER_FALL_ON_SPAWN=1`). Only one
+left on the ground explodes at once. The table below explains the ground case;
+what arms the bomb in the air is not traced yet. See `Docs/LIVE_TEST_LOG.md`.
 
 ## Lua use
 

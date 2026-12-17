@@ -1,0 +1,15 @@
+[GameObjectClass]
+classLabel = "daywrecker"
+baseName = "apwrck"
+scrapCost = 20
+scrapValue = 0
+maxHealth = 300
+maxAmmo = 0
+unitName = "Day Wrecker"
+aiName = "PowerUpProcess"
+
+[DayWreckerClass]
+damageConcussion = 3000
+xplBlast = "xbmbxpl"
+fallOnSpawn = 1
+dropRate = 0.5

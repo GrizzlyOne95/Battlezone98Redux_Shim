@@ -4,11 +4,11 @@ A `classLabel = "machinegun"` weapon can use the Cannon firing parameters and ke
 
 ## What a modder sets
 
-In the weapon ODF's `[WeaponClass]` / `[CannonClass]` sections, the same keys a cannon uses:
+In the weapon ODF, the same keys a cannon uses. The section matters: the game ignores a key in the wrong one.
 
-- `shotAlternate = 1`: each weapon of the group fires in turn (needs 2+ copies of the weapon on the unit).
-- `salvoCount = n`, `salvoDelay = s`: each trigger cycle fires n shots, s seconds apart.
-- `shotDelay`: as for a cannon, the time for one full cycle of the group.
+- `[WeaponClass]` `shotAlternate = 1`: each weapon of the group fires in turn (needs 2+ copies of the weapon on the unit).
+- `[CannonClass]` `salvoCount = n`, `salvoDelay = s`: each trigger cycle fires n shots, s seconds apart.
+- `[CannonClass]` `shotDelay`: as for a cannon, the time for one full cycle of the group.
 
 Either one opts the weapon in (shotAlternate needs a group of 2+). A machinegun with neither (every stock Redux machinegun ODF: `shotAlternate` 0, `salvoCount` 1) runs the stock MachineGun code, unchanged.
 
