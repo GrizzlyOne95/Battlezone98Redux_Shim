@@ -52,14 +52,14 @@ were not all searched for results; check the PR before writing a test.
 
 | Feature | Key | Status |
 |---|---|---|
-| Camera shake setting | `[Display] CameraShake` | Implemented, unit tested; live test pending |
+| Camera shake setting | `[Display] CameraShake` | Earthquake part done 2026-12-17 (`lcbench_camshake`). Open: collision, Thumper, Day Wrecker and explosion shakes, chase view, save/load, network game |
 | Run Benchmark | | Implemented, unit tested; live test pending |
 | VSync | `[Graphics] VSync` | Ogre.cfg rewrite live-tested 2026-12-17. Open: seen on a screen slower than the game runs |
 | Loading picture fallback | | Implemented, live test pending |
 | Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
 | Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
 | AI credit total resync | `[Fixes] AiCreditResync` | Implemented, live test pending |
-| Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
+| Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Installs (2026-12-17). Open: the colours; the map editor's build menu with a `buildTeam = 3` entry (a Constructor does not show sub-menus) |
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |

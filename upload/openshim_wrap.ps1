@@ -53,7 +53,7 @@ $WrapperVersion = "OpenShim-upload-20261217-currentlogs"
 # Overwritten by every launch, so the previous session's copy is kept as
 # <name>.prelaunch.<ext> in the bundle. Keep in step with PRELAUNCH_LOG_FILES
 # in openshim_wrap.sh.
-$PrelaunchLogFiles = @("BZOgreLogfile.log", "openshim_crash.log", "crc32host.log", "crc32mission.log")
+$PrelaunchLogFiles = @("BZOgreLogfile.log", "openshim_crash.log", "crc32host.log", "crc32mission.log", "openshim_boot_stall.log")
 $PrelaunchDir = ""
 
 # Discord's webhook attachment cap is ~10 MB unboosted. Leave room for the
@@ -611,7 +611,8 @@ function New-BundleAndUpload {
     $sessionFiles = @(
         "bz_buffer_log.bin", "bz_buffer_log.meta.txt", "capture_verify.txt",
         "BZOgreLogfile.log", "crc32host.log", "crc32mission.log",
-        "bzrnet_trace.jsonl", "bzrnet_session.json", "bz_relay_control.jsonl"
+        "bzrnet_trace.jsonl", "bzrnet_session.json", "bz_relay_control.jsonl",
+        "openshim_boot_stall.log"
     )
     foreach ($f in $sessionFiles) {
         $src = Resolve-HarvestedPath -GameDir $GameDir -Name $f

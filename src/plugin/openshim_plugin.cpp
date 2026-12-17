@@ -96,6 +96,7 @@
 #include "lua_getindependence_guard_install.h"
 #include "objective_cap_guard_install.h"
 #include "handle_sequence_check_install.h"
+#include "boot_stall_log.h"
 #include "anchor_drag_guard_install.h"
 #include "weapon_mine_height_install.h"
 #include "legacy_cliff_avoidance_install.h"
@@ -197,6 +198,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Four-client cold starts can parse Modable before RunPatcher finishes.
     // Arm the import-only bootstrap first; no Ogre resource API is called
     // until the game itself initialises a resource group outside loader lock.
+    PATCH_STAGE(BZROpenShim::StartBootStallLog());
     PATCH_STAGE(BZROpenShim::RenderProfiles::InstallEnhancedResourceBootstrap());
     PATCH_STAGE(BZROpenShim::UiPerf::Initialize());
     // Keeps the Enhanced renderer resources and UI tiles in step with the
