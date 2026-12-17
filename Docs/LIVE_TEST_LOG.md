@@ -16,6 +16,8 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-17 | The shipped shader seed pack only worked in the default GOG folder: keys included the full install path, so a Steam PC compiled everything at first start (found on the second PC) | Fixed, #1586; pack rebuild and live check pending |
+| 2026-12-17 | Co-op guest: burst of "Unable to set D3D11 vertex declaration" for up to a second when the dropship opening starts (one run of about 40, caught, no crash) | Open, #1595 |
 | 2026-12-17 | Co-op: a player who takes a tank that already wears the team colour keeps it instead of their own paint (CR's craft lights rename the material) | Fixed and confirmed live, #1586 |
 | 2026-12-17 | Co-op: the host's camo can be missing on a guest's PC when CR's craft lights wrapped the material first | Fixed, Battlezone98Redux_CampaignReimagined#787; retest pending |
 | 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed and confirmed live, #1586, Battlezone98Redux_CampaignReimagined#787 |
@@ -40,6 +42,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-17 | Two real PCs, misn03cr | Pass (Steam on both, community server, host and one guest): sign-in, lobby, join, sync and 120 s of play, no sync failure. Earlier tries failed in the test script (clicks before the sign-in, PC 2 slow to start) | Mission events, longer play, lag, other routers, the final build | `Invoke-BZRTwoPCTest.ps1 -HostSignIn` |
 | 2026-12-17 | Own ship paint in co-op | Partly (two local clients, DX11 Enhanced, misn03). Host tiger_urban and guest on stock show right on both PCs; guest tiger_urban shows on both PCs, also over the team colour. The host's pilot on foot wears the paint, and a damaged tank left behind goes back to stock, on both PCs | Changing craft (rerun pending); real two-PC game; DX9 | #1586, `coop-paint` scenario |
 | 2026-12-17 | Features-on stress, DX11, 35 steps | 33 pass, no crash or freeze; all 74 craft and pilots painted (stock materials). 2 steps flagged for log lines (mesh weights, marker limit, #1593). The first run froze 31 s loading ch01cr; not seen in the rerun | Display mode steps (PC locked) | test copy of GOG, `mode_stress_features.plan` |
 | 2026-12-17 | Paint with CR materials (`GlobalCrAssets = 1`), DX11 | Pass: all 74 craft and pilots painted, the MRU and four pilot suits included | Seen by material name, not by eye | `lcbench_stress/features.lua` |

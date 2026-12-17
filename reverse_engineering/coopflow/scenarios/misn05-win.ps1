@@ -54,6 +54,8 @@ Invoke-CRFlowStep 'protect mission objectives and players (test assist)' {
 }
 
 Invoke-CRFlowStep "c$G discovers Lemnos; recon film reaches the shared mission" {
+    # CR's dropship opening holds every player's craft until the ramps open.
+    foreach ($client in $H, $G) { Wait-CRFlow $client 'return type(M.dropin) ~= "table" or M.dropin.released or M.dropin.phase == "done"' -TimeoutSeconds 90 | Out-Null }
     Invoke-CRFlow $G 'return tp(M.lemnos, 120)' | Out-Null
     Wait-CRFlow $H 'return M.reconfactory and L().localCameraActive' -TimeoutSeconds 20 | Out-Null
     Wait-CRFlow $G 'return L().localCameraActive' -TimeoutSeconds 10 | Out-Null

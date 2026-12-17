@@ -80,6 +80,8 @@ if (Invoke-CRFlow $H 'return IsValid(M.lemnos)') {
 }
 
 Invoke-CRFlowStep 'host moves far from the start; guest stays at spawn' {
+    # CR's dropship opening holds every player's craft until the ramps open.
+    foreach ($client in $H, $G) { Wait-CRFlow $client 'return type(M.dropin) ~= "table" or M.dropin.released or M.dropin.phase == "done"' -TimeoutSeconds 90 | Out-Null }
     $spawn = Invoke-CRFlow $G 'return xyz(me())'
     # Move to the mission's far objective; host owns its own craft.
     Invoke-CRFlow $H 'return tp(M.launch or M.lemnos or "launch", 60)' | Out-Null
