@@ -21,8 +21,6 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 | Feature | PR / branch | Checklist | Fixture needed | Still UNVERIFIED |
 |---|---|---|---|---|
 | Satellite follow camera (`RtsFollowCamera`, Shift+C) | #900, `agent/follow-camera` (base main) | `Docs/RTS_COMMANDS.md` 11b | Partly done 2026-12-16 (`lcbench_view`): follows a moving unit, ends when it dies | Done 2026-12-16 (GOG, background, `lcbench_view`, `lcbench_follow`). Open: mouse panning while following |
-| Daywrecker fall-on-spawn ODF key | #901, `agent/daywrecker-fall-on-spawn` (base main) | `Docs/DAYWRECKER_FALL_ON_SPAWN.md` | Test ODF with the key | Flag restore on save/load; whether `BuildObject(vector)` snaps to ground |
-| Daywrecker `dropRate` ODF key | #902, `agent/daywrecker-drop-rate` (base #901) | `Docs/DAYWRECKER_DROP_RATE.md` | Test ODF with the key | (see doc) |
 | Radar order pings (`RtsRadarPings`) | #903, `agent/radar-order-pings` (base #900) | `Docs/RTS_MARKERS.md` 13 | none | Partly done 2026-12-16 (GOG, background, `lcbench_rts`, DX11 and DX9): the ring shows at the right spot for a Go To and at the player for Follow Me. Open: orders beyond radar range, other radar views. Known cosmetic: rim-clamped ring spills a few pixels past the radar disc |
 | Person orders (`RtsPersonOrders`) | `feat/person-orders` (base main) | `Docs/RTS_COMMANDS.md` 11e | own soldiers and a pilot on foot near an empty craft | Done 2026-12-01 (background, Lua orders on lcbench): install, slot hook, active=1; a soldier's Go To moved it 55 m; a pilot 140 m out sent Go To the empty craft got in; a Follow pilot 21 m from it stayed out 60 s. By key 2026-12-16 (`lcbench_persons`): crosshair Select, Go to, Follow Me, X and J pass. Open: satellite click and drag, Attack and Defend, mixed person + tank selection |
 | FPS quick-commands (`RtsQuickCommands`, Numpad 1/2/3/5) | #907, `agent/fps-quick-commands` (base #903) | `Docs/RTS_COMMANDS.md` 11c | none | Partly done 2026-12-16 (GOG, background, `lcbench_rts`): Follow Me, Defend Me, Attack and Stop order a selected tank. Follow Me and Defend Me did nothing in any earlier build. A mixed selection (MRU, tank, howitzer, turret) takes Follow Me and Stop. Open: Defend Me and Attack on a mixed selection, refusals, MP off. Tanks and turrets list ModeList 14 (Attack); `GameObject::EnemyP` matches the panel's ally rule |
@@ -56,8 +54,7 @@ were not all searched for results; check the PR before writing a test.
 |---|---|---|
 | Camera shake setting | `[Display] CameraShake` | Implemented, unit tested; live test pending |
 | Run Benchmark | | Implemented, unit tested; live test pending |
-| VSync | `[Graphics] VSync` | Implemented, unit tested; live test pending |
-| Frame limit | `[Graphics] FrameLimit` | Implemented, unit tested; live test pending |
+| VSync | `[Graphics] VSync` | Ogre.cfg rewrite live-tested 2026-12-17. Open: seen on a screen slower than the game runs |
 | Loading picture fallback | | Implemented, live test pending |
 | Multiplayer OpenShim version handshake | `[Multiplayer] LiftGatesWhenAllOpenShim` | Implemented, not live-tested |
 | Ally lock survives UI rebuild | `[Network] AllyLockSurvivesStart` | Implemented, live test pending |
@@ -65,21 +62,20 @@ were not all searched for results; check the PR before writing a test.
 | Build menu team colour clamp | `[Fixes] BuildMenuTeamColorClamp` | Implemented, live test pending |
 | OpenShim UI images in `openshim\ui` | | Implemented, live test pending |
 | IPv4-only matchmaking lookup | `[Network] ForceIPv4Matchmaking` | Implemented, runtime qualification pending |
-| ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
-| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: save/load, multiplayer untouched |
-| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Open: Alt page 2, Defense/Utility, save/load, co-op |
-| Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
+| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Save/load done 2026-12-17. Open: multiplayer untouched |
+| Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Open: Alt page 2, Defense/Utility, co-op |
+| Extended building cap | `[Gameplay] ExtendedBuildingCap` | Menu done 2026-12-17 (`lcbench_buildcap`). Open: ordering from the menu, slotless power and comm, co-op |
 | Group member list | `[Gameplay] GroupMemberMenu` | Live-tested 2026-11-16 (`Docs/PRODUCER_RALLY_POINTS.md`): second F-key press lists the group, a number key selects from it, Ctrl+Offense adds grouped units. Open: multiplayer untouched |
 | HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
 | MultGMission spawn path guard |  | Implemented, patch sites verified; multiplayer repro pending |
-| MachineGun cannon parameters | | Implemented, runtime qualification pending |
+| MachineGun cannon parameters | | Firing path done 2026-12-16 (`lcbench_weaponkeys`). Open: sound by ear, `dryFireSound`, spread |
 | Launcher salvo and shot variance | | Implemented, live-tested (salvo, kill switch); spread visual pending |
 | Sniper kill credit on local craft | `[Fixes] SniperKillCredit` | Implemented, live test pending |
 | Tugs pick up piloted craft | `[Gameplay] TugPiloted` | Implemented, unit tested; not live-tested |
-| Tuggable buildings | `[BuildingClass] tuggable` | Implemented; network-game gate unit tested, not live-tested |
+| Tuggable buildings | `[BuildingClass] tuggable` | Single player done 2026-12-16 (`lcbench_tug`). Open: network games |
 | Remote pose hold | `OpenShimHoldRemotePose` | Implemented, not live-tested |
 | MP match modifiers | `[Network] MpScrapMultiplier` | Implemented, not live-tested |
 | Master volume and mono audio | `[Audio] MasterVolume` | 50%, 0% and Mono pass 2026-12-16 (`lcbench_audio`). Open: changing them live in Options, music and videos, Wine/Proton |

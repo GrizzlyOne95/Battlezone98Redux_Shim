@@ -73,7 +73,7 @@ the same path and lands at the same point (up to step-size error) in
 - A slower drop (`< 1`) is the counterplay knob. It gives defenders time but
   does not make AI shoot at the bomb (work queue item 14a).
 
-## Live checklist (not yet run)
+## Live checklist (steps 1, 2, 3 and 5 passed 2026-12-17, `Docs/LIVE_TEST_LOG.md`)
 
 1. Stock ODF: Armory drop flies and lands as before; no `dropRate` log line.
 2. `dropRate = 2`: an Armory drop at short and at long range lands on the

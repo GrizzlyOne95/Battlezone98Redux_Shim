@@ -1,9 +1,9 @@
 -- [Gameplay] ExtendedBuildingCap: 11th gun tower and 6th barracks, about 150 s, runs by itself.
 -- Replace addon\lcbench\lcbench.lua for the run (back it up first).
 -- 10 gun towers and 5 barracks are placed with full slots; a Constructor is then ordered to build one more of each.
--- Reports, for each, how many stand and how many of them hold a team slot. Key 7 opens the Constructor's build list.
+-- Reports, for each, how many stand and how many of them hold a team slot. Key 8 opens the Constructor's build list.
 -- Expected with 1: 11 towers (10 slotted), 6 barracks (5 slotted). With 0 compare the build list and the result.
-local t0, last, cons, ordered = nil, -1, nil, 0
+local t0, last, cons, rig = nil, -1, nil, nil
 local home
 local function say(s) print(string.format("[BCTEST] t=%.0f %s", GetTime() - t0, s)) end
 local function at(dx, dz) local x, z = home.x + dx, home.z + dz; return SetVector(x, GetTerrainHeightAndNormal(SetVector(x, 0, z)), z) end
@@ -25,11 +25,12 @@ function Update()
     for i = 0, 2 do BuildObject("abspow", 1, at(-160 + i * 40, -60)) end
     for i = 0, 9 do BuildObject("abtowe", 1, at(-180 + i * 40, -110)) end
     for i = 0, 4 do BuildObject("abbarr", 1, at(-160 + i * 60, -180)) end
-    cons = BuildObject("avcnst", 1, at(0, 50)); report("start"); say("ready")
+    cons = BuildObject("avcnst", 1, at(0, 50)); rig = BuildObject("avcnst", 1, at(120, 50)); report("start"); say("ready")
   end
   local t = math.floor(GetTime() - t0); if t == last then return end; last = t
   if t == 25 then BuildAt(cons, "abtowe", at(0, 100), 1); say("11th gun tower ordered") end
-  if t == 85 then report("after tower"); BuildAt(cons, "abbarr", at(60, 120), 1); say("6th barracks ordered") end
+  if t == 30 then BuildAt(rig, "abbarr", at(120, 110), 1); say("6th barracks ordered") end
+  if t == 85 then report("half way") end
   if t % 15 == 0 then SetScrap(1, 300) end
   if t == 150 then report("end"); say("done") end
 end

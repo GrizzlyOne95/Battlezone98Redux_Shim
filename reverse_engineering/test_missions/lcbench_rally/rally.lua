@@ -1,6 +1,6 @@
--- [Gameplay] ProducerRallyPoints, about 130 s. Replace addon\lcbench\lcbench.lua for the run (back it up first).
--- A deployed Recycler builds three turrets: one before a rally is set, one after (4, V, Space at about t=22),
--- one after the rally is cleared (4, Shift+V at about t=62). Reports where each turret ends up, as metres right/ahead of the player.
+-- [Gameplay] ProducerRallyPoints, about 145 s. Replace addon\lcbench\lcbench.lua for the run (back it up first).
+-- A deployed Recycler builds three turrets: one before a rally is set, one after (5, V, Space at about t=40),
+-- one after the rally is cleared (5, Shift+V at about t=90). Reports where each turret ends up, as metres right/ahead of the player.
 local t0, last, recy, home, front, right, n, cur = nil, -1, nil, nil, nil, nil, 0, nil
 local names = { "no rally", "rally set", "rally cleared" }
 local function say(s) print(string.format("[RALLYTEST] t=%.0f %s", GetTime() - t0, s)) end
@@ -17,8 +17,8 @@ function Update()
     BuildObject("eggeizr1", 0, at(60, -60)); recy = BuildObject("avrecy", 1, at(60, -60)); say("ready")
   end
   local t = math.floor(GetTime() - t0); if t == last then return end; last = t
-  if t == 2 then Deploy(recy) end
-  for i, s in ipairs({ 12, 34, 76 }) do if t == s then n = i; Build(recy, "avturr", 1); say("turret ordered, " .. names[i] .. ", recycler deployed: " .. tostring(IsDeployed(recy))) end end
-  for i, s in ipairs({ 33, 75, 118 }) do if t == s then say("result, " .. names[i] .. ": " .. (IsValid(cur) and rel(cur) or "no turret")); cur = nil end end
-  if t == 120 then say("done") end
+  if t == 2 then SetCommand(recy, AiCommand["GO_TO_GEYSER"], 1) end
+  for i, s in ipairs({ 12, 50, 100 }) do if t == s then n = i; Build(recy, "avturr", 1); say("turret ordered, " .. names[i] .. ", recycler deployed: " .. tostring(IsDeployed(recy))) end end
+  for i, s in ipairs({ 38, 88, 140 }) do if t == s then say("result, " .. names[i] .. ": " .. (IsValid(cur) and rel(cur) or "no turret")); cur = nil end end
+  if t == 142 then say("done") end
 end

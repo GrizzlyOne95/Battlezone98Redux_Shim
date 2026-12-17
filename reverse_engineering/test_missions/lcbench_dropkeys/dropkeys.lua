@@ -4,7 +4,7 @@
 -- Part 2: an Armory throws the stock bomb, dropRate 2 and dropRate 0.5 at the same spot. Reports seconds in flight and where each ended.
 local t0, last, home, arm = nil, -1, nil, nil
 local bombs, fly = {}, { { "stock", "apwrck", 35 }, { "dropRate 2", "dkrate2", 85 }, { "dropRate 0.5", "dkrate5", 130 } }
-local air = { { "stock", "apwrck", -300 }, { "fallOnSpawn", "dkfall", -100 }, { "fall + rate 2", "dkfast", 100 }, { "fall + rate 0.5", "dkslow", 300 } }
+local air = { { "stock", "apwrck", -900 }, { "fallOnSpawn", "dkfall", -450 }, { "fall + rate 2", "dkfast", 450 }, { "fall + rate 0.5", "dkslow", 900 } }
 local target
 local function say(s) print(string.format("[DROPTEST] t=%.1f %s", GetTime() - t0, s)) end
 local function at(dx, dz) local x, z = home.x + dx, home.z + dz; return SetVector(x, GetTerrainHeightAndNormal(SetVector(x, 0, z)), z) end
@@ -31,10 +31,11 @@ function Update()
     end
   end end
   local t = math.floor(GetTime() - t0); if t == last then return end; last = t
-  if t == 2 then Deploy(arm) end
+  if t == 2 then SetCommand(arm, AiCommand["GO_TO_GEYSER"], 1) end
+  if t <= 12 or t % 10 == 0 then for _, b in ipairs(bombs) do if not b.done then say(string.format("  %s at %.0f m, health %.0f", b.n, b.p.y - GetTerrainHeightAndNormal(b.p), GetCurHealth(b.h))) end end end
   if t == 5 then for _, a in ipairs(air) do local p = GetPosition(a.tank); p.y = p.y + 300
     local h = BuildObject(a[2], 1, p); SetPosition(h, p); bombs[#bombs + 1] = { h = h, n = a[1], t = GetTime(), p = p } end say("four bombs placed 300 m up") end
-  if t == 34 then for _, a in ipairs(air) do say(a[1] .. ": tank " .. (IsAlive(a.tank) and string.format("lost %.0f of %.0f", a.hp - GetCurHealth(a.tank), a.hp) or "destroyed")) end say("armory deployed: " .. tostring(IsDeployed(arm))) end
+  if t == 34 or t == 125 then for _, a in ipairs(air) do say(a[1] .. ": tank " .. (IsAlive(a.tank) and string.format("lost %.0f of %.0f", a.hp - GetCurHealth(a.tank), a.hp) or "destroyed")) end say("armory deployed: " .. tostring(IsDeployed(arm))) end
   for _, f in ipairs(fly) do if t == f[3] then SetScrap(1, 300); BuildAt(arm, f[2], target, 1); say("armory ordered " .. f[1]) end end
   if t == 200 then say("done") end
 end
