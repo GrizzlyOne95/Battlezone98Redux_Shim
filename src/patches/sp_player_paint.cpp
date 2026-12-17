@@ -23,8 +23,10 @@
 //
 // Render only: no gameplay, sim or network state. It also runs in network
 // games: it changes only how this player sees their own ship. Co-op maps
-// (customtags "coop") are the exception: there the team paint, e.g. Campaign
-// Reimagined's CRTeamSkins.lua, stays, so player paint is off.
+// (customtags "coop") are the exception: there nothing is painted until the
+// mission script asks (SetCraftPaint), e.g. Campaign Reimagined's
+// CRTeamSkins.lua, which shares every player's own choice and shows its team
+// paint for those who kept stock.
 #include "sp_player_paint.h"
 #include "sp_player_paint_policy.h"
 
@@ -44,6 +46,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -167,6 +170,24 @@ namespace BZROpenShim
             std::vector<Slot> slots;
         };
         Painted g_painted;
+
+        // ---- Co-op craft paint (SDK OpenShimSetCraftPaint) ---------------------
+        // In a co-op map the local ship is not painted on its own: the mission
+        // script names each craft and its paint, so every player sees the same.
+        constexpr size_t kMaxCraftPaints = 32;
+        struct CraftPaint
+        {
+            const Policy::Variant* variant = nullptr;  // null: restore, then drop
+            Painted painted;
+        };
+        std::unordered_map<uint32_t, CraftPaint> g_craftPaints;  // render thread
+        std::atomic<bool> g_coopActive{false};
+        // Script side of the same: requests not yet taken by the render thread,
+        // and the local player's craft with the paint chosen for it.
+        std::mutex g_coopLock;
+        std::unordered_map<uint32_t, const Policy::Variant*> g_craftRequests;
+        uint32_t g_localCraft = 0;
+        const char* g_localCraftPaint = "stock";
 
         // ---- Change-only decision log ---------------------------------------
         enum DecisionSlot
@@ -433,6 +454,14 @@ namespace BZROpenShim
             return g_crMasks.emplace(key, mask).first->second;
         }
 
+        // The mask for a stock material: our table, else Campaign Reimagined's
+        // own (materials only CR has, e.g. its Black Dogs MRU). "" = none.
+        std::string MaskFor(const std::string& key)
+        {
+            const char* const mask = Policy::FindMask(key);
+            return mask ? std::string(mask) : CrMask(key);
+        }
+
         // Binds the mask and sets teamPaint on every en-high pass of `material`
         // that has a teamMap unit and declares teamPaint. Returns the number
         // of passes painted; `why` names the reason when none was.
@@ -528,7 +557,7 @@ namespace BZROpenShim
 
         const SharedPtr* EnsureCloneFor(std::unordered_map<std::string, SharedPtr>& pool,
                                         void* currentMaterial, const std::string& current,
-                                        const std::string& key, const char* mask,
+                                        const std::string& key, const std::string& mask,
                                         const Policy::Variant& variant, bool logFailure)
         {
             const std::string name = Policy::CloneName(current, variant);
@@ -569,16 +598,16 @@ namespace BZROpenShim
         // The clone for `current` + `variant`: reused, adopted from a
         // leftover of the same name, or made now. Null when it cannot paint.
         const SharedPtr* EnsureClone(void* currentMaterial, const std::string& current,
-                                     const std::string& key, const char* mask,
+                                     const std::string& key, const std::string& mask,
                                      const Policy::Variant& variant)
         {
             return EnsureCloneFor(g_clones, currentMaterial, current, key, mask, variant, true);
         }
 
-        void PaintEntity(void* entity, const Policy::Variant& variant)
+        void PaintEntity(Painted& painted, void* entity, const Policy::Variant& variant)
         {
-            if (g_painted.entity != entity || g_painted.variant != &variant)
-                g_painted = Painted{entity, &variant, {}};
+            if (painted.entity != entity || painted.variant != &variant)
+                painted = Painted{entity, &variant, {}};
             const uint32_t count = g_ogre.subEntityCount(entity);
             for (uint32_t i = 0; i < count && i < kMaxSubEntities; ++i)
             {
@@ -593,7 +622,7 @@ namespace BZROpenShim
                 // Something (GPU skinning refusing a queued variant) keeps
                 // reverting this slot: stop instead of flickering every frame.
                 bool revertLoop = false;
-                for (const Slot& slot : g_painted.slots)
+                for (const Slot& slot : painted.slots)
                 {
                     if (slot.index == i && slot.repaints >= kMaxRepaints)
                         revertLoop = true;
@@ -604,8 +633,8 @@ namespace BZROpenShim
                     continue;
                 }
                 const std::string key(Policy::SourceKey(current));
-                const char* const mask = Policy::FindMask(key);
-                if (!mask)
+                const std::string mask = MaskFor(key);
+                if (mask.empty())
                 {
                     Unpaintable(current, "no paint mask for this material");
                     continue;
@@ -640,14 +669,14 @@ namespace BZROpenShim
                 // first repaint per slot only, so a repeated revert cannot
                 // spam the log every frame.
                 Slot* known = nullptr;
-                for (Slot& slot : g_painted.slots)
+                for (Slot& slot : painted.slots)
                 {
                     if (slot.index == i)
                         known = &slot;
                 }
                 if (!known)
                 {
-                    g_painted.slots.push_back(Slot{i, current, cloneName});
+                    painted.slots.push_back(Slot{i, current, cloneName});
                     LogShimA(LogLevel::Info, kComponent, "[PAINT] %s -> %s", current.c_str(), cloneName.c_str());
                 }
                 else
@@ -677,12 +706,12 @@ namespace BZROpenShim
                    OgreEntityLiveness::EntityProvenLive(sceneManager, entity);
         }
 
-        // Puts the pre-paint materials back on the last painted ship, if it
-        // is still in the scene.
-        void RestorePainted()
+        // Puts the pre-paint materials back on a painted ship, if it is
+        // still in the scene.
+        void RestoreCraft(Painted& craft)
         {
-            Painted painted = std::move(g_painted);
-            g_painted = Painted{};
+            Painted painted = std::move(craft);
+            craft = Painted{};
             if (!painted.entity || painted.slots.empty() || !EntityLive(painted.entity))
                 return;
             g_stage = "restore";
@@ -742,6 +771,22 @@ namespace BZROpenShim
                 static_cast<unsigned>(painted.slots.size()));
         }
 
+        void RestorePainted()
+        {
+            RestoreCraft(g_painted);
+        }
+
+        // The mission's craft paints end with it.
+        void ForgetCraftPaints()
+        {
+            g_coopActive.store(false, std::memory_order_release);
+            g_craftPaints.clear();
+            std::lock_guard<std::mutex> lock(g_coopLock);
+            g_craftRequests.clear();
+            g_localCraft = 0;
+            g_localCraftPaint = "stock";
+        }
+
         void ReleaseClones()
         {
             g_stage = "release";
@@ -764,6 +809,9 @@ namespace BZROpenShim
         void RestoreAndRelease()
         {
             RestorePainted();
+            for (auto& entry : g_craftPaints)
+                RestoreCraft(entry.second.painted);
+            ForgetCraftPaints();
             ReleaseClones();
         }
 
@@ -771,14 +819,13 @@ namespace BZROpenShim
         void ForgetAndRelease()
         {
             g_painted = Painted{};
+            ForgetCraftPaints();
             ReleaseClones();
         }
 
-        void* ResolvePlayerEntity()
+        // `painted` is the entity already painted for this craft, if any.
+        void* ResolveCraftEntity(int handle, const void* painted)
         {
-            if (!g_BzrFn_GetPlayerHandle)
-                return nullptr;
-            const int handle = g_BzrFn_GetPlayerHandle();
             void* const object = handle ? GameObjectFromHandleGog(handle) : nullptr;
             void* obj76 = nullptr;
             if (!object || !Hooks::TryGetGameObjectObj76(object, obj76) || !obj76)
@@ -798,11 +845,16 @@ namespace BZROpenShim
             {
                 if (!entity || !OgreEntityLiveness::IsOgreEntityObject(entity))
                     continue;
-                if ((entity == g_painted.entity && !provePass) ||
+                if ((entity == painted && !provePass) ||
                     OgreEntityLiveness::EntityProvenLive(sceneManager, entity))
                     return entity;
             }
             return nullptr;
+        }
+
+        int LocalPlayerHandle()
+        {
+            return g_BzrFn_GetPlayerHandle ? g_BzrFn_GetPlayerHandle() : 0;
         }
 
         std::string DetectEntityHullKey(void* entity)
@@ -824,11 +876,57 @@ namespace BZROpenShim
             return {};
         }
 
+        // Co-op: publish the paint chosen for the local craft (the script sends
+        // it to the other players) and paint the crafts the script asked for.
+        void RenderCoopFrame()
+        {
+            g_stage = "coop-requests";
+            const int local = LocalPlayerHandle();
+            const uint32_t localCraft = static_cast<uint32_t>(local);
+            const auto known = g_craftPaints.find(localCraft);
+            void* const entity = ResolveCraftEntity(
+                local, known != g_craftPaints.end() ? known->second.painted.entity : nullptr);
+            const Policy::Variant* const chosen =
+                entity ? ResolveVariantForHullKey(DetectEntityHullKey(entity), g_variant, g_overrides) : nullptr;
+            {
+                std::lock_guard<std::mutex> lock(g_coopLock);
+                // Unresolved (between crafts): no answer yet, rather than stock.
+                g_localCraft = entity ? localCraft : 0;
+                g_localCraftPaint = chosen ? chosen->key : "stock";
+                for (const auto& request : g_craftRequests)
+                    g_craftPaints[request.first].variant = request.second;
+                g_craftRequests.clear();
+            }
+            for (auto it = g_craftPaints.begin(); it != g_craftPaints.end();)
+            {
+                CraftPaint& craft = it->second;
+                g_stage = "coop-craft";
+                void* const body = craft.variant
+                    ? ResolveCraftEntity(static_cast<int>(it->first), craft.painted.entity) : nullptr;
+                if (craft.painted.entity && (craft.painted.entity != body || craft.painted.variant != craft.variant))
+                    RestoreCraft(craft.painted);
+                if (!craft.variant)
+                {
+                    it = g_craftPaints.erase(it);
+                    continue;
+                }
+                if (body)
+                    PaintEntity(craft.painted, body, *craft.variant);
+                ++it;
+            }
+            g_stage = "idle";
+        }
+
         void RenderFrame()
         {
             ++g_frame;
             if ((g_frame % kPruneIntervalFrames) == 0)
                 g_rootProbes.PruneUnseen(g_frame - 1);
+            if (g_coopActive.load(std::memory_order_acquire))
+            {
+                RenderCoopFrame();
+                return;
+            }
             if (!g_variant && g_overrides.empty())
             {
                 if (g_painted.entity)
@@ -836,7 +934,7 @@ namespace BZROpenShim
                 return;
             }
             g_stage = "player";
-            void* const entity = ResolvePlayerEntity();
+            void* const entity = ResolveCraftEntity(LocalPlayerHandle(), g_painted.entity);
             const Policy::Variant* targetVariant = nullptr;
             if (entity)
             {
@@ -846,7 +944,7 @@ namespace BZROpenShim
             if (g_painted.entity && (g_painted.entity != entity || g_painted.variant != targetVariant))
                 RestorePainted();
             if (entity && targetVariant)
-                PaintEntity(entity, *targetVariant);
+                PaintEntity(g_painted, entity, *targetVariant);
             g_stage = "idle";
         }
 
@@ -1059,8 +1157,8 @@ namespace BZROpenShim
                     }
                     const std::string base(Policy::StripPaintSuffix(current));
                     const std::string key(Policy::SourceKey(base));
-                    const char* const mask = Policy::FindMask(key);
-                    if (!mask)
+                    const std::string mask = MaskFor(key);
+                    if (mask.empty())
                         continue;
                     void* sourceMat = material->rep;
                     Held baseMat;
@@ -1090,6 +1188,33 @@ namespace BZROpenShim
                 return false;
             }
             return anyChanged;
+        }
+
+        bool SetCraftPaint(uint32_t handle, const char* variantKey)
+        {
+            if (!handle || !g_coopActive.load(std::memory_order_acquire) || g_failed.load(std::memory_order_acquire))
+                return false;
+            const bool clear = !variantKey || !variantKey[0] || std::strcmp(variantKey, "stock") == 0;
+            const Policy::Variant* const variant = clear ? nullptr : Policy::FindVariant(variantKey);
+            if (!clear && !variant)
+                return false;  // a paint this OpenShim does not know
+            std::lock_guard<std::mutex> lock(g_coopLock);
+            if (g_craftRequests.size() >= kMaxCraftPaints && !g_craftRequests.count(handle))
+                return false;
+            g_craftRequests[handle] = variant;
+            return true;
+        }
+
+        bool GetLocalCraftPaint(uint32_t& handle, const char*& variantKey)
+        {
+            if (!g_coopActive.load(std::memory_order_acquire))
+                return false;
+            std::lock_guard<std::mutex> lock(g_coopLock);
+            if (!g_localCraft)
+                return false;
+            handle = g_localCraft;
+            variantKey = g_localCraftPaint;
+            return true;
         }
 
         void ReleaseExternalClones()
@@ -1142,15 +1267,16 @@ namespace BZROpenShim
         g_overrides = ReadOverridesMap();
         if (g_failed.load(std::memory_order_acquire))
             return;
+        bool coopMap = false;
         if (!Hooks::IsSinglePlayerSession())
         {
             char map[Hooks::kQueuedLoadNameBufferLen + 1] = {};
             const CoopMap::Read coop = CoopMap::ReadCurrentMap(map, sizeof(map));
-            if (coop != CoopMap::Read::NotCoop)
+            if (coop == CoopMap::Read::Coop)
+                coopMap = true;
+            else if (coop != CoopMap::Read::NotCoop)
             {
-                Decide(kDecisionMission, coop == CoopMap::Read::Coop
-                    ? "[PAINT] co-op map %s: player paint off (co-op keeps its own team paint)"
-                    : "[PAINT] network map %s: INI unreadable, player paint off", map[0] ? map : "?");
+                Decide(kDecisionMission, "[PAINT] network map %s: INI unreadable, player paint off", map[0] ? map : "?");
                 return;
             }
         }
@@ -1164,8 +1290,12 @@ namespace BZROpenShim
             Decide(kDecisionMission, "[PAINT] Ogre exports missing: player paint off");
             return;
         }
+        g_coopActive.store(coopMap, std::memory_order_release);
         g_active.store(true, std::memory_order_release);
-        Decide(kDecisionMission, "[PAINT] single player: paint %s", VariantKey());
+        if (coopMap)
+            Decide(kDecisionMission, "[PAINT] co-op map: the mission script decides who is painted (own choice %s)", VariantKey());
+        else
+            Decide(kDecisionMission, "[PAINT] single player: paint %s", VariantKey());
     }
 
     namespace
@@ -1185,7 +1315,9 @@ namespace BZROpenShim
             if (g_active.load(std::memory_order_acquire))
             {
                 RunGuarded(RestorePainted, "setting-change restore");
-                Decide(kDecisionMission, "[PAINT] single player: paint %s (%u override(s))",
+                Decide(kDecisionMission, g_coopActive.load(std::memory_order_acquire)
+                           ? "[PAINT] co-op map: own choice %s (%u override(s))"
+                           : "[PAINT] single player: paint %s (%u override(s))",
                        VariantKey(), static_cast<unsigned>(g_overrides.size()));
             }
         }

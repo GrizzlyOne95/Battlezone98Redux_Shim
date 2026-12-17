@@ -162,6 +162,10 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetArmoryPowerupTargetingNetwor
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetCompanionVersionHash, OpenShimImpl_SetCompanionVersionHash, (DWORD hash), (hash), FALSE)
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimAllPeersMatchCompanion, OpenShimImpl_AllPeersMatchCompanion, (void), (), FALSE)
 
+// Co-op maps only, display only (Docs/SP_PLAYER_PAINT.md "Co-op"): the paint each player chose, shared by the mission script.
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetCraftPaint, OpenShimImpl_SetCraftPaint, (DWORD handle, const char* paint), (handle, paint), FALSE)
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimGetLocalCraftPaint, OpenShimImpl_GetLocalCraftPaint, (DWORD* handle, char* paint, DWORD size), (handle, paint, size), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED

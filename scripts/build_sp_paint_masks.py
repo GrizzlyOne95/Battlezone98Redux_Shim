@@ -46,6 +46,7 @@ HAND_MASKS = [
     ("aspilo1", "openshim_paint_aspilo.dds"),
     ("bspilo1", "openshim_paint_bdspilo.dds"),
     ("bvmru", "openshim_paint_bvmru.dds"),
+    ("bvmru_bzbase_bvmru", "openshim_paint_bvmru.dds"),  # Campaign Reimagined's name for it
     ("cspilo", "openshim_paint_cspilo.dds"),
     ("cspilo2", "openshim_paint_cspilo.dds"),
     ("sspilo", "openshim_paint_sspilo.dds"),

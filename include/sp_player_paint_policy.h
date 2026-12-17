@@ -297,6 +297,8 @@ namespace BZROpenShim::SpPlayerPaint
         if (slash != std::string_view::npos)
             current = current.substr(slash + 1);
         current = StripPaintSuffix(current);
+        // Campaign Reimagined's co-op team paint (<material>@crteam_<key>).
+        current = current.substr(0, current.find("@crteam_"));
         Detail::EatSuffix(current, "_tm");
         if (Detail::EatPrefix(current, "campaignReimagined_rt_"))
         {

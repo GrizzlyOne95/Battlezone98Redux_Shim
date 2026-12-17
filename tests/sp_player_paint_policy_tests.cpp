@@ -72,6 +72,9 @@ namespace
         Check(SourceKey("campaignReimagined_rt_rt_avtank00_neutral_empty") == "avtank00", "CR runtime skin of an engine rt_ alias");
         Check(SourceKey("OpenShim/GpuSkin/2/w1/caster/campaignReimagined_rt_avtank00_neutral_occupied") == "avtank00", "CR runtime skin under a GPU skin caster path");
         Check(FindMask(SourceKey("campaignReimagined_rt_avtank00_neutral_occupied")) != nullptr, "CR runtime skin finds the stock mask");
+        Check(SourceKey("avtank00@crteam_host") == "avtank00", "CR co-op team paint");
+        Check(SourceKey("OpenShim/GpuSkin/3/w4/svwalk00@crteam_t2@ospaint_tiger_urban") == "svwalk00", "own paint over CR co-op team paint");
+        Check(HullKeyForMaterial("bvmru_BZBase_bvmru") == "bvmru", "CR's Black Dogs MRU keeps its own ship setting");
         Check(StripPaintSuffix("OpenShim/GpuSkin/3/w4/avapc00@ospaint_t2") == "OpenShim/GpuSkin/3/w4/avapc00",
               "restore target keeps the skin path");
     }
