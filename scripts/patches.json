@@ -9361,6 +9361,18 @@
       "identity": "Inside AnchorRocket::Simulate (FUN_0046D8C0) on GOG Redux 2.2.301: movss xmm0,[ebp-0x98] (target spin); comiss xmm0,[ebp-0x8C] (alphaDrag * dt); jbe +0x70 to the zero-omega branch at 0x0046DB76, else falls through to the scale at 0x0046DB06. No branch targets inside the 17 bytes. anchor_drag_guard.cpp replaces them with a jmp to a guarded decision."
     },
     {
+      "name": "AddCliffForce",
+      "address": "0x004675F0",
+      "expected": "55 8B EC 81 EC 74 01 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Cliff avoidance force on GOG Redux 2.2.301: void __cdecl(unit, goal xyz, range, force xyz). Seven direct callers, all movement tasks, four of which pass range 40.0; calls the wall pattern test 0x00467440 eight times. Replaced by [SinglePlayer] LegacyCliffAvoidance (#1569)."
+    },
+    {
+      "name": "CellMaterial",
+      "address": "0x00591670",
+      "expected": "55 8B EC 8B 45 08 83 E0 0F 8B 04 85 08 24 87 00",
+      "identity": "Path cell type to material on GOG Redux 2.2.301: int __cdecl(type), table lookup on the low four bits. CellIsBlocked 0x0046AE20 compares the result with 5 (building) and 6 (cliff)."
+    },
+    {
       "name": "WeaponMineDistanceSum",
       "address": "0x00612ADE",
       "expected": "F3 0F 10 45 E4 F3 0F 59 45 E4 F3 0F 10 4D E8 F3 0F 59 4D E8 F3 0F 58 C1 F3 0F 10 4D EC F3 0F 59 4D EC 8B 85 58 FE FF FF 8B 88 F8 00 00 00 F3 0F 59 89 6C 01 00 00",

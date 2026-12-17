@@ -811,6 +811,7 @@ $shippingPolicyChecks = @{
     "SinglePlayer/TurretAttackOrders" = "1"
     "SinglePlayer/DaywreckerDefence" = "0"
     "SinglePlayer/HowitzerAttackApproach" = "0"
+    "SinglePlayer/LegacyCliffAvoidance" = "0"
     "SinglePlayer/MruGameplay" = "0"
     "SinglePlayer/DepotMultiUnitService" = "0"
     "Gameplay/ProducerRallyPoints" = "1"

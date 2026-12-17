@@ -4950,6 +4950,16 @@ TurretAttackOrders = 1
 ; Accepted: boolean. Default: OFF.
 HowitzerAttackApproach = 0
 
+; Cliff avoidance as in version 1.4. From 1.5 on, every steep or blocked cell
+; inside a unit's bounding box pushes it away, and Redux uses smaller cells, so
+; about four times as many push. A Recycler, Factory or other large unit can then
+; stand still in a canyon it drove through in 1.4. This option goes back to the
+; 1.4 rule: only the eight 10 m cells around the unit count, whatever its size.
+; Applies to every team's moving units, so AI routes and timing change a little.
+; Read at startup (restart required). Network games keep the stock rule.
+; Accepted: boolean. Default: OFF.
+LegacyCliffAvoidance = 0
+
 ; AI defence against an enemy Daywrecker in flight and an enemy Comet
 ; (radarmsl). Stock AI ignores both: hovering over one offers only "Go To",
 ; nobody shoots at it and nobody dodges it.

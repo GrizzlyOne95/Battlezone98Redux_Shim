@@ -69,6 +69,7 @@ Key = first cell of the row up to its first ` (`.
 | MultGMission spawn path guard | none:needs a multG* map without a teamNa path in a network game; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
 | Launcher salvo and shot variance | none:needs a modded launcher ODF firing; none in the plan |
+| Legacy cliff avoidance | none:default off; changes how units steer past cliffs, not load |
 | Howitzer attack approach | none:default off; needs a howitzer attack order |
 | Sniper kill credit on local craft | none:needs a sniper kill; plan has no input |
 | Splinter payload kept local | none:needs a splinter weapon fired; plan has no input |
