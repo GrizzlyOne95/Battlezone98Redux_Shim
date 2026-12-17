@@ -7,4 +7,7 @@ namespace BZROpenShim
     // Read-only; the watcher ends at the first frame.
     // OPENSHIM_DISABLE_BOOT_STALL_LOG=1 turns it off.
     void StartBootStallLog();
+
+    // A menu screen is being built: the game got through its start.
+    void NoteBootDone();
 }

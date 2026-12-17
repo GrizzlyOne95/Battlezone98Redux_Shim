@@ -37,6 +37,7 @@
 // it, so Back from a stock screen opened over an OpenShim one works too.
 
 #include "shell_screens.h"
+#include "boot_stall_log.h"
 #include "BZROpenShim.h"
 #include "render_profile_runtime.h"
 #include "terrain_proxy.h"
@@ -406,6 +407,7 @@ namespace BZROpenShim::ShellScreens
 
         void* __fastcall ShellFactoryHook(void* manager, void* /*edx*/, int id)
         {
+            NoteBootDone();
             // First main-thread seam with a live Ogre Root on the menus.
             InstallFrameCaptureListener();
             // Before any screen (the main menu first) asks for an OpenShim

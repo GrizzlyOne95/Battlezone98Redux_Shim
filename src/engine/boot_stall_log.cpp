@@ -17,8 +17,10 @@
 #include <TlHelp32.h>
 #include <process.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 namespace BZROpenShim
@@ -29,6 +31,9 @@ namespace BZROpenShim
         constexpr size_t kStackWords = 2048;
         constexpr int kMaxFrames = 24;
 
+        constexpr DWORD kMaxFileBytes = 1024 * 1024;
+
+        std::atomic<bool> g_BootDone{false};
         char g_Path[MAX_PATH] = {};
         HANDLE g_File = INVALID_HANDLE_VALUE;
         DWORD g_Stack[kStackWords];  // one watcher thread
@@ -52,10 +57,19 @@ namespace BZROpenShim
             if (!VirtualQuery(reinterpret_cast<void*>(address), &info, sizeof(info)) || info.Type != MEM_IMAGE ||
                 (info.Protect & kExecutable) == 0)
                 return false;
-            char path[MAX_PATH] = {};
-            const DWORD n = K32GetMappedFileNameA(GetCurrentProcess(), info.AllocationBase, path, MAX_PATH);
-            const char* name = (n > 0 && n < MAX_PATH) ? std::strrchr(path, '\\') : nullptr;
-            name = name ? name + 1 : "?";
+            // The W call: the A one allocates from the heap.
+            wchar_t path[MAX_PATH] = {};
+            const DWORD n = K32GetMappedFileNameW(GetCurrentProcess(), info.AllocationBase, path, MAX_PATH);
+            const wchar_t* base = (n > 0 && n < MAX_PATH) ? std::wcsrchr(path, L'\\') : nullptr;
+            char name[65] = "?";
+            for (size_t i = 0; base && i + 1 < sizeof(name); ++i)
+            {
+                const wchar_t c = base[i + 1];
+                name[i] = c < 0x80 ? static_cast<char>(c) : '?';
+                if (c == 0)
+                    break;
+                name[i + 1] = 0;
+            }
             wsprintfA(out, "%.64s+0x%X", name,
                       static_cast<unsigned>(address - reinterpret_cast<uintptr_t>(info.AllocationBase)));
             return true;
@@ -72,8 +86,11 @@ namespace BZROpenShim
             if (code[2] == 0xE8)
                 return true;
             // FF /2: register or [register] (2 bytes), disp8 (3), disp32 or absolute (6).
-            return (code[5] == 0xFF && (code[6] & 0x38) == 0x10) || (code[4] == 0xFF && (code[5] & 0x38) == 0x10) ||
-                   (code[1] == 0xFF && (code[2] & 0x38) == 0x10);
+            // With an index byte: disp8 (4) or disp32 (7).
+            for (const int at : {0, 1, 3, 4, 5})
+                if (code[at] == 0xFF && (code[at + 1] & 0x38) == 0x10)
+                    return true;
+            return false;
         }
 
         void DumpThread(DWORD id)
@@ -128,11 +145,6 @@ namespace BZROpenShim
 
         void Dump(DWORD elapsedMs)
         {
-            if (g_File == INVALID_HANDLE_VALUE)
-                g_File = CreateFileA(g_Path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
-                                     FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (g_File == INVALID_HANDLE_VALUE)
-                return;
             SYSTEMTIME now = {};
             GetSystemTime(&now);
             Line("[%04u-%02u-%02uT%02u:%02u:%02uZ] no frame drawn %lu s after start; code write holding thread %lu\r\n",
@@ -150,6 +162,11 @@ namespace BZROpenShim
             Line("end\r\n\r\n");
         }
 
+        bool BootDone()
+        {
+            return g_BootDone.load(std::memory_order_relaxed) || HookEngine::FrameThreadSeen();
+        }
+
         unsigned __stdcall Watch(void*)
         {
             // Touches no game code, and must keep running while a code write
@@ -160,16 +177,19 @@ namespace BZROpenShim
             {
                 while (GetTickCount64() - start < at)
                 {
-                    if (HookEngine::FrameThreadSeen())
+                    if (BootDone())
                         break;
                     Sleep(250);
                 }
-                if (HookEngine::FrameThreadSeen())
+                if (BootDone())
                     break;
                 Dump(at);
             }
-            if (g_File != INVALID_HANDLE_VALUE)
-                CloseHandle(g_File);
+            const DWORD size = GetFileSize(g_File, nullptr);
+            CloseHandle(g_File);
+            // Nothing to report; an earlier launch's dump stays.
+            if (size == 0)
+                DeleteFileA(g_Path);
             return 0;
         }
     }
@@ -185,7 +205,25 @@ namespace BZROpenShim
         if (path.empty() || path.size() >= sizeof(g_Path))
             return;
         std::memcpy(g_Path, path.c_str(), path.size() + 1);
+        // Everything that may take the heap or loader lock happens now.
+        g_File = CreateFileA(g_Path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                             nullptr);
+        if (g_File == INVALID_HANDLE_VALUE)
+            return;
+        if (SetFilePointer(g_File, 0, nullptr, FILE_END) > kMaxFileBytes)
+        {
+            SetFilePointer(g_File, 0, nullptr, FILE_BEGIN);
+            SetEndOfFile(g_File);
+        }
+        HookEngine::IsGraphicsDriverThread(GetCurrentThreadId());
         if (const uintptr_t thread = _beginthreadex(nullptr, 0, &Watch, nullptr, 0, nullptr))
             CloseHandle(reinterpret_cast<HANDLE>(thread));
+        else
+            CloseHandle(g_File);
+    }
+
+    void NoteBootDone()
+    {
+        g_BootDone.store(true, std::memory_order_relaxed);
     }
 }
