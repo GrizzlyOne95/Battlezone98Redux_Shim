@@ -56,7 +56,7 @@ CONF_FILE="$CONF_DIR/upload.conf"
 # check.  It was previously inlined in the meta.txt heredoc only, which is why
 # a tester running V4.91-harvest against a V4.92-arms repo went unnoticed until
 # somebody read a bundle's meta.txt after the fact (2026-08-12).
-WRAPPER_VERSION="OpenShim-upload-20261128-prelaunchlogs"
+WRAPPER_VERSION="OpenShim-upload-20261217-currentlogs"
 # Overwritten by every launch, so the previous session's copy is kept as
 # <name>.prelaunch.<ext> in the bundle. Keep in step with $PrelaunchLogFiles
 # in openshim_wrap.ps1.
@@ -320,14 +320,6 @@ harvested_path() {
         return 0
     fi
     return 1
-}
-
-harvest_copy() {
-    local game_dir="$1" name="$2" dest="$3" dest_name="${4:-$2}"
-    local src
-    src="$(harvested_path "$game_dir" "$name" || true)"
-    [[ -n "$src" ]] || return 1
-    cp -f "$src" "$dest/$dest_name"
 }
 
 game_player_name() {
@@ -644,7 +636,9 @@ detect_crash() {
 classify_termination() {
     local exit_code="$1" logfile="$2" exception_evidence="$3" crash_record="${4:-$3}"
 
-    if ! detect_crash "$logfile"; then
+    # Only this session's BZLogger is bundled, so none means the game never
+    # got as far as writing one. Exit codes and crash evidence still count.
+    if [[ -f "$logfile" ]] && ! detect_crash "$logfile"; then
         if [[ "$exception_evidence" == "1" ]]; then
             echo "clean-with-exception"
         else
@@ -666,7 +660,8 @@ classify_termination() {
         130) echo "interrupted-sigint" ;;
         143) echo "terminated-sigterm" ;;
         137) echo "killed-sigkill" ;;
-        *)   echo "abrupt-exit" ;;
+        *)
+            if [[ -f "$logfile" ]]; then echo "abrupt-exit"; else echo "game-not-started"; fi ;;
     esac
 }
 
@@ -933,6 +928,23 @@ session_fresh() {
     (( $(stat -c %Y "$src" 2>/dev/null || echo 0) >= start_epoch ))
 }
 
+# The game's and the shim's own logs. A launch that never starts the game
+# leaves the previous session's copies behind; those are not this session's.
+# multi.ini is settings, so its age does not matter.
+harvest_current_logs() {
+    local game_dir="$1" bundle="$2" f src
+    for f in BZLogger.txt dsound_proxy.log winmm_proxy.log multi.ini \
+             openshim.log openshim_crash.log; do
+        src="$(harvested_path "$game_dir" "$f" || true)"
+        [[ -n "$src" ]] || continue
+        if [[ "$f" != multi.ini ]] && ! session_fresh "$src"; then
+            log "skipping stale $f (predates this session)"
+            continue
+        fi
+        cp -f "$src" "$bundle/$f" || true
+    done
+}
+
 harvest_session_files() {
     local game_dir="$1" bundle="$2" f src
     for f in "${SESSION_LOG_FILES[@]}"; do
@@ -1006,10 +1018,7 @@ collect_and_upload() {
     fi
 
     local f src
-    for f in BZLogger.txt dsound_proxy.log winmm_proxy.log multi.ini \
-             openshim.log openshim_crash.log; do
-        harvest_copy "$game_dir" "$f" "$bundle" || true
-    done
+    harvest_current_logs "$game_dir" "$bundle"
     # Windows bundles already carry this. Keep Linux equivalent so a signal,
     # parking decision, or launch-chain failure can be distinguished from a
     # game exception without asking the tester for another file.
@@ -1070,6 +1079,8 @@ collect_and_upload() {
             status_flag=" **TERMINATED** (SIGTERM)" ;;
         killed-sigkill)
             status_flag=" **KILLED** (SIGKILL; crash/OOM/manual kill undetermined)" ;;
+        game-not-started)
+            status_flag=" **GAME DID NOT START** (it wrote no log this session)" ;;
         crash-with-exception)
             status_flag=" **CRASH** (non-empty OpenShim crash evidence)" ;;
         *)
