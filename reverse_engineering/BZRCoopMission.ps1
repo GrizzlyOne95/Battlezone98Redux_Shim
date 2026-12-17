@@ -105,6 +105,7 @@ do (function()   -- its own function: misn12cr already uses all 200 locals Lua a
             getM = function() return M end,
             -- Missions that keep CRCoop under another local still load the module.
             CRCoop = CRCoop or package.loaded.CRCoop, exu = exu, native = native,
+            runtime = campaignRuntime,   -- bd*, ch*, misns*: CRCCARuntime keeps its natives to itself
             -- Marks a film as running for code gated on the mission's own flag
             -- (PDA suppression); the caller runs the native camera itself.
             setCameraActive = function(v) localCameraActive = v == true end,

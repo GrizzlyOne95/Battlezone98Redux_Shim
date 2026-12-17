@@ -306,8 +306,28 @@ local function isNoise(op, args)
     return false
 end
 
+-- CRCCARuntime's own `native` table, reached through Present's upvalues.
+local function runtimeNative(fn, depth)
+    if type(fn) ~= "function" or depth == 0 or type(debug) ~= "table" or not debug.getupvalue then return nil end
+    local nested = {}
+    for i = 1, 60 do
+        local name, value = debug.getupvalue(fn, i)
+        if not name then break end
+        if name == "native" and type(value) == "table" then return value end
+        if type(value) == "function" then nested[#nested + 1] = value end
+    end
+    for _, inner in ipairs(nested) do
+        local found = runtimeNative(inner, depth - 1)
+        if found then return found end
+    end
+end
+
 local function hookNative()
     local native = opts.native
+    if type(native) ~= "table" and type(opts.runtime) == "table" then
+        native = runtimeNative(opts.runtime.Present, 3)
+        if not native then emit("error", { msg = "campaign runtime natives not found" }) end
+    end
     if type(native) ~= "table" then return end
     for op, fn in pairs(native) do
         if type(fn) == "function" then
