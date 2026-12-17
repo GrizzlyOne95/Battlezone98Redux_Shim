@@ -464,6 +464,9 @@ namespace BZROpenShim
         static_assert(kOrdnanceOwnerObjOffset == ObjectLayout::kOrdnanceOwnerObj,
                       "ordnance owner obj76 disagrees with bzr_object_layout.h");
         bool IsSinglePlayerSession();
+        // Right edge (screen px) of the frame behind the top-left command menu;
+        // false in the alternate menu layout or before the menu is laid out.
+        bool GetCommandMenuFrameRight(int viewportWidth, int& outRight);
         bool TryGetGameObjectFieldBase(void* objectPtr, uint8_t*& outBase);
         bool TryGetGameObjectFromObj76(void* obj76, void*& outGameObject);
         bool IsNeutralTeamObject(void* objectPtr);
