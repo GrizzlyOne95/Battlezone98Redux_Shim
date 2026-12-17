@@ -251,6 +251,25 @@ function Assert-Redirect([string]$Who, [string[]]$Lines, [switch]$LaunchSwitch) 
     if (-not $hit) { throw "FIXTURE: $Who does not redirect matchmaking to $MatchmakingServer; Multiplayer not opened" }
     Say "$Who matchmaking server: $MatchmakingServer (redirect confirmed in its log)"
 }
+# The Multiplayer button does nothing while it reads "Not Ready" (no sign-in yet), and a click then is
+# lost. Waits for openshim.log to report it ready; a refused sign-in ends the run with the reason.
+function Wait-MultiplayerReady([string]$Who, [scriptblock]$GetLines, [int]$Seconds = 90) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $end) {
+        $lines = @(& $GetLines)
+        $no = $lines | Where-Object { $_ -match 'Lobby server refused the login: (.+)$' } | Select-Object -Last 1
+        if ($no) { throw "FIXTURE: the server refused $Who's sign-in: $(($no -split 'refused the login: ')[-1].Trim())" }
+        $last = $lines | Where-Object { $_ -match '\[MPREADY\] code=' } | Select-Object -Last 1
+        if ($last -match 'button="Multiplayer"') { Say "$Who Multiplayer button ready"; return }
+        Start-Sleep -Seconds 2
+    }
+    throw "FIXTURE: $Who's Multiplayer button was not ready after $Seconds s"
+}
+function Get-Pc1ShimLines([int]$ProcId) {
+    $fs = [IO.File]::Open((Join-Path $GameRoot 'logs\openshim.log'), 'Open', 'Read', 'ReadWrite')
+    try { $t = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+    @($t -split "`n" | Where-Object { $_ -match "\[pid:$ProcId " })
+}
 # Newest PC 2 openshim_frame_*.png written by this game process, as a 1280-wide JPEG in <OutDir>\pc2_<Step>.jpg.
 function Save-Pc2Frame([int]$ProcId, [string]$Step) {
     if (-not $Pc2FrameCapture -or $ProcId -le 0) { return }
@@ -429,12 +448,11 @@ try {
             $UI = @{ MainMultiPlayer = @(845, 163, 'C'); LoungeCreate = @(1138, 25, 'R'); CreateNameField = @(725, 255, 'C'); CreateOkay = @(727, 358, 'C'); StagingLaunch = @(1138, 25, 'R') }
             $null = WaitFor 'menu' 'Start of Game Menu Display' 240
             if ($MatchmakingServer) {
-                $fs = [IO.File]::Open((Join-Path $GameRoot 'logs\openshim.log'), 'Open', 'Read', 'ReadWrite')
-                try { $shim = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
-                Assert-Redirect 'PC1' @($shim -split "`n" | Where-Object { $_ -match "\[pid:$gamePid " }) -LaunchSwitch:$HostSignIn
+                Assert-Redirect 'PC1' (Get-Pc1ShimLines $gamePid) -LaunchSwitch:$HostSignIn
             }
             Start-Sleep -Seconds 4
             $sz = [TwoPC.Rect]::Size((Get-BZRClientWindow $gamePid)); Say "PC1 client $($sz[0])x$($sz[1])"
+            if (-not $stock) { Wait-MultiplayerReady 'PC1' { Get-Pc1ShimLines $gamePid } }
             Click $UI.MainMultiPlayer
             Start-Sleep -Seconds 4
             if ($stock) {
@@ -484,6 +502,7 @@ try {
             Say 'PC2 main menu'
             if ($MatchmakingServer) { Assert-Redirect 'PC2' (Get-Pc2ShimLines $pc2Pid 'matchmaking DNS redirect enabled' 5 'pc2-redirect') }
             Start-Sleep -Seconds 4
+            if (-not $stock) { Wait-MultiplayerReady 'PC2' { Get-Pc2ShimLines $pc2Pid 'MPREADY\] code=|refused the login' 10 'pc2-ready' } }
             $null = Pc2Click '845,163,C'
             Start-Sleep -Seconds 4
             if (-not $stock) { $null = Pc2Click '640,619,C' }
