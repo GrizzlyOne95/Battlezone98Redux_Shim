@@ -215,11 +215,11 @@ namespace BZROpenShim
         // unreadable map INI counts as Unknown there, which keeps paint
         // off below: co-op must never show it.
 
-        // Once per material per mission.
-        void Unpaintable(const std::string& material, const char* why)
+        // Once per material and paint (the clone name) per mission.
+        void Unpaintable(const std::string& cloneName, const char* why)
         {
-            if (g_unpaintable.insert(material).second)
-                LogShimA(LogLevel::Info, kComponent, "[PAINT] %s: %s; stock paint", material.c_str(), why);
+            if (g_unpaintable.insert(cloneName).second)
+                LogShimA(LogLevel::Info, kComponent, "[PAINT] %s: %s; stock paint", cloneName.c_str(), why);
         }
 
         // ---- Settings ----------------------------------------------------------
@@ -578,7 +578,7 @@ namespace BZROpenShim
                 if (!made.rep)
                 {
                     if (logFailure)
-                        Unpaintable(current, "material clone failed");
+                        Unpaintable(name, "material clone failed");
                     return nullptr;
                 }
                 g_stage = "paint-material";
@@ -588,7 +588,7 @@ namespace BZROpenShim
                     Release(made);
                     g_ogre.removeResource(g_ogre.materialManager(), name);
                     if (logFailure)
-                        Unpaintable(current, why);
+                        Unpaintable(name, why);
                     return nullptr;
                 }
             }
@@ -617,32 +617,39 @@ namespace BZROpenShim
                 if (!material || !material->rep)
                     continue;
                 const std::string current = NameOf(material->rep);
-                if (Policy::PaintedWith(current, variant) || g_unpaintable.count(current))
+                if (Policy::PaintedWith(current, variant))
+                    continue;
+                const std::string cloneName = Policy::CloneName(current, variant);
+                if (g_unpaintable.count(cloneName))
                     continue;
                 // Something (GPU skinning refusing a queued variant) keeps
                 // reverting this slot: stop instead of flickering every frame.
+                // For this craft only; others with the material keep their paint.
                 bool revertLoop = false;
-                for (const Slot& slot : painted.slots)
+                for (Slot& slot : painted.slots)
                 {
-                    if (slot.index == i && slot.repaints >= kMaxRepaints)
-                        revertLoop = true;
+                    if (slot.index != i || slot.repaints < kMaxRepaints)
+                        continue;
+                    revertLoop = true;
+                    if (slot.repaints == kMaxRepaints)
+                    {
+                        ++slot.repaints;
+                        LogShimA(LogLevel::Info, kComponent, "[PAINT] %s: paint kept being reverted; left as is on this craft",
+                                 current.c_str());
+                    }
                 }
                 if (revertLoop)
-                {
-                    Unpaintable(current, "paint kept being reverted");
                     continue;
-                }
                 const std::string key(Policy::SourceKey(current));
                 const std::string mask = MaskFor(key);
                 if (mask.empty())
                 {
-                    Unpaintable(current, "no paint mask for this material");
+                    Unpaintable(cloneName, "no paint mask for this material");
                     continue;
                 }
                 const SharedPtr* const clone = EnsureClone(material->rep, current, key, mask, variant);
                 if (!clone)
                     continue;
-                const std::string cloneName = Policy::CloneName(current, variant);
                 g_stage = "assign";
                 if (StartsWith(current, kGpuSkinCloneRoot))
                 {
@@ -655,7 +662,7 @@ namespace BZROpenShim
                     {
                         if (keep.ptr.rep)
                             g_ogre.setSubEntityMaterial(sub, keep.ptr);
-                        Unpaintable(current, "GPU skinning did not accept the painted clone");
+                        Unpaintable(cloneName, "GPU skinning did not accept the painted clone");
                         continue;
                     }
                 }
@@ -746,9 +753,9 @@ namespace BZROpenShim
                     Held skinned;
                     LookupMaterial(std::string(Policy::StripPaintSuffix(current)), skinned);
                     const std::string key(Policy::SourceKey(current));
-                    const char* const mask = Policy::FindMask(key);
+                    const std::string mask = MaskFor(key);
                     const SharedPtr* const off = skinned.ptr.rep ? &skinned.ptr
-                        : mask ? EnsureClone(material->rep, current, key, mask, Policy::kPaintOff) : nullptr;
+                        : !mask.empty() ? EnsureClone(material->rep, current, key, mask, Policy::kPaintOff) : nullptr;
                     if (off)
                     {
                         const std::string offName = NameOf(off->rep);
