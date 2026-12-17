@@ -26,11 +26,11 @@ function Wait-Look([string]$Name, [string]$HostWant, [string]$GuestWant) {
     Invoke-CRFlowStep $Name {
         $deadline = (Get-Date).AddSeconds(25)
         do {
-            $h = Invoke-CRFlow $H $looks; $g = Invoke-CRFlow $G $looks
-            $ok = $h.mine -match $HostWant -and $g.other -match $HostWant -and $g.mine -match $GuestWant -and $h.other -match $GuestWant
+            $onHost = Invoke-CRFlow $H $looks; $onGuest = Invoke-CRFlow $G $looks
+            $ok = $onHost.mine -match $HostWant -and $onGuest.other -match $HostWant -and $onGuest.mine -match $GuestWant -and $onHost.other -match $GuestWant
             if (-not $ok) { Start-Sleep -Seconds 1 }
         } while (-not $ok -and (Get-Date) -lt $deadline)
-        $seen = [ordered]@{ hostSeesSelf = $h.mine; guestSeesHost = $g.other; guestSeesSelf = $g.mine; hostSeesGuest = $h.other; hostChoice = $h.choice; guestChoice = $g.choice }
+        $seen = [ordered]@{ hostSeesSelf = $onHost.mine; guestSeesHost = $onGuest.other; guestSeesSelf = $onGuest.mine; hostSeesGuest = $onHost.other; hostChoice = $onHost.choice; guestChoice = $onGuest.choice }
         if (-not $ok) { throw "want host '$HostWant', guest '$GuestWant': $($seen | ConvertTo-Json -Compress)" }
         $seen
     }
