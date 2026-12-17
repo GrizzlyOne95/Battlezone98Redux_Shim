@@ -83,6 +83,13 @@ $saveRoot = Join-Path $GameRoot 'save'
 New-Item -ItemType Directory -Path $WorkDir | Out-Null
 $noteFile = Join-Path $WorkDir 'seedpack.log'
 
+# Steam and GOG are separate installs and may run side by side: only a game from this
+# root blocks the run. One whose path cannot be read counts, to stay safe.
+function Get-RootGameCount {
+    @(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue |
+        Where-Object { -not $_.Path -or $_.Path.StartsWith($GameRoot + '\', [StringComparison]::OrdinalIgnoreCase) }).Count
+}
+
 function Write-Note([string]$Text) {
     try { $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $Text; Write-Host $line; Add-Content -LiteralPath $noteFile -Value $line } catch { }
 }
@@ -208,7 +215,7 @@ function Invoke-WarmRun([string]$Name, [string[]]$PlanLines) {
     [IO.File]::WriteAllLines($plan, $PlanLines)
     Write-Note "$Name`: $(@($PlanLines | Where-Object { $_ -notmatch '^#' }).Count) steps"
     if ((Get-Content -LiteralPath $lock -Raw).Trim() -ne $token) { throw 'lost bzr_livetest.lock before launch' }
-    $out = & pwsh -NoProfile -File $modeStress -GameRoot $GameRoot -PlanPath $plan -ReportDir $report -HeldLockToken $token 2>&1
+    $out = & pwsh -NoProfile -File $modeStress -GameRoot $GameRoot -PlanPath $plan -ReportDir $report -HeldLockToken $token -AllowRunning 2>&1
     $code = $LASTEXITCODE
     $out | Set-Content -LiteralPath (Join-Path $WorkDir "$Name.out.txt")
     $out | Select-Object -Last 12 | ForEach-Object { Write-Host "  $_" }
@@ -309,7 +316,7 @@ $script:cacheAside = $false
 $failure = $null
 $restoreFailures = 0
 try {
-    if (@(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue).Count) { throw 'a Battlezone process is running' }
+    if ((Get-RootGameCount)) { throw 'a Battlezone process is running' }
     if (@(Get-ResourceDrift).Count) { throw "openshim\renderer changed after the precheck (another session deployed?)" }
     $stale = @(Get-ChildItem -LiteralPath $GameRoot -Recurse -Depth 2 -File -Filter '*.modestress-bak' -ErrorAction SilentlyContinue)
     if ($stale.Count) { throw "stale mode-stress backup(s) from an earlier run: $($stale.FullName -join ', ')" }
@@ -387,7 +394,7 @@ try {
     $failure = $_.ToString()
     Write-Note "FAILED: $failure"
 } finally {
-  if (@(Get-Process -Name 'battlezone98redux' -ErrorAction SilentlyContinue).Count) {
+  if ((Get-RootGameCount)) {
     $restoreFailures++
     Write-Note "a Battlezone process is still running: nothing restored, lock kept. Close it, then restore by hand from $WorkDir\backup (and move $aside back to $cache if present)."
   } else {
