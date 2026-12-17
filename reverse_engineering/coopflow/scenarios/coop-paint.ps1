@@ -37,6 +37,18 @@ function Wait-Look([string]$Name, [string]$HostWant, [string]$GuestWant) {
         $seen
     }
 }
+function Save-Pictures([string]$Label) {
+    Invoke-CRFlowStep "pictures: $Label" {
+        # 18 m in front of the host, turned to face it
+        Invoke-CRFlow $G 'for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then local q, f = GetPosition(p.handle), GetFront(p.handle); SetTransform(me(), BuildDirectionalMatrix(SetVector(q.x + f.x * 18, q.y + 1, q.z + f.z * 18), SetVector(-f.x, 0, -f.z))) end end return true' | Out-Null
+        Start-Sleep -Seconds 8
+        foreach ($c in $H, $G) {
+            Get-ChildItem (Join-Path (Get-CRFlowClient $c).dir 'logs\openshim_frame_*.png') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending |
+                Select-Object -Skip 1 -First 2 | ForEach-Object { Copy-Item -LiteralPath $_.FullName (Join-Path $shots "$Label-c$c-$($_.Name)") }
+        }
+        $true
+    }
+}
 Invoke-CRFlowStep 'both clients are in the mission' {
     foreach ($c in $H, $G) { Wait-CRFlowEvent $c attach -TimeoutSeconds 120 | Out-Null }
     Wait-CRFlow $H 'return M.coopMissionStarted and role().ready' -TimeoutSeconds 120 | Out-Null
@@ -63,18 +75,11 @@ try {
             $true
         }
         Wait-Look 'the spare tank now wears tiger_urban on both PCs' '[@_]crteam_host' '@ospaint_tiger_urban'
+        Save-Pictures 'guest-paint'
         return
     }
     Wait-Look 'host wears tiger_urban, guest on stock wears the team colour' '@ospaint_tiger_urban' '[@_]crteam_t2'
-    Invoke-CRFlowStep 'pictures' {
-        Invoke-CRFlow $G 'for id, p in pairs(CRCoop.GetPlayers()) do if id ~= CRCoop.GetLocalPlayerId() then local q, f = GetPosition(p.handle), GetFront(p.handle); SetPosition(me(), SetVector(q.x + f.x * 25, q.y + 2, q.z + f.z * 25)) end end return true' | Out-Null
-        Start-Sleep -Seconds 8
-        foreach ($c in $H, $G) {
-            Get-ChildItem (Join-Path (Get-CRFlowClient $c).dir 'logs\openshim_frame_*.png') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending |
-                Select-Object -Skip 1 -First 2 | ForEach-Object { Copy-Item -LiteralPath $_.FullName (Join-Path $shots "paint-c$c-$($_.Name)") }
-        }
-        $true
-    }
+    Save-Pictures 'paint'
     # A damage clone remembers the painted material and puts it back after the player has left.
     Invoke-CRFlowStep 'host craft takes damage while painted' {
         Invoke-CRFlow $H '_G.paintCraft = me(); return true' | Out-Null
@@ -84,7 +89,7 @@ try {
         [ordered]@{ host = (Invoke-CRFlow $H $craftLook).names; guest = (Invoke-CRFlow $G $craftLook).names }
     }
     Invoke-CRFlowStep 'host hops out: the pilot wears the paint too' {
-        Invoke-CRFlow $H 'HopOut(); return true' | Out-Null
+        Invoke-CRFlow $H 'HopOut(GetPlayerHandle()); return true' | Out-Null
         $true
     }
     Wait-Look 'host on foot wears tiger_urban on both PCs' 'spilo1?@ospaint_tiger_urban' '[@_]crteam_t2'
