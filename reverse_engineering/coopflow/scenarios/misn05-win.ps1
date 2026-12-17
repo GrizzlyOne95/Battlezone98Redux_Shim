@@ -25,7 +25,7 @@ local mines, humanRecyclers = 0, 0
 for h in AllObjects() do
     if IsValid(h) then
         local odf = GetOdf(h)
-        if odf == "boltmine" or odf == "boltmine.odf" then mines = mines + 1 end
+        if odf == "cromine" or odf == "cromine.odf" then mines = mines + 1 end
         if GetTeamNum(h) >= 1 and GetTeamNum(h) <= 4 and IsOdf(h, "avrec5") then humanRecyclers = humanRecyclers + 1 end
     end
 end
