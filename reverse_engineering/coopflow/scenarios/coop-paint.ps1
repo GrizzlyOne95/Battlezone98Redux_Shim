@@ -68,11 +68,22 @@ try {
             if ($n -notmatch '[@_]crteam_t2' -or $n -match '@ospaint_') { throw "spare tank: '$n'" }
             $n
         }
-        Invoke-CRFlowStep 'guest takes the spare tank' {
-            Invoke-CRFlow $G 'exu.SetAsUser(_G.paintCraft); return true' | Out-Null
-            Start-Sleep -Seconds 3
-            if (-not (Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { throw 'the guest is not in the spare tank' }
-            $true
+        # exu.SetAsUser swaps the craft on one PC only; the host must see a real hop out and boarding.
+        Invoke-CRFlowStep 'guest gets out and boards the spare tank' {
+            Invoke-CRFlow $G 'RemovePilot(_G.paintCraft); HopOut(me()); return true' | Out-Null
+            Start-Sleep -Seconds 4
+            $tries = @()
+            foreach ($gap in 6, 5, 4, 3, 2, 6, 4, 2) {
+                $r = Invoke-CRFlow $G "if me() ~= _G.paintCraft then local p = GetPosition(_G.paintCraft); SetPosition(me(), SetVector(p.x + $gap, p.y + 0.5, p.z)) end return { inside = me() == _G.paintCraft, odf = tostring(GetOdf(me())), alive = IsAlive(me()) }"
+                if (-not $r.inside) {
+                    Start-Sleep -Milliseconds 1500
+                    if (-not (Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { Send-BZRMissionKey (Get-CRFlowClient $G).pid 0x48 }
+                    Start-Sleep -Milliseconds 1500
+                }
+                $tries += "$gap m: $($r.odf)"
+                if ((Invoke-CRFlow $G 'return { ok = me() == _G.paintCraft }').ok) { return ($tries -join ', ') }
+            }
+            throw "the guest did not board the spare tank: $($tries -join ', ')"
         }
         Wait-Look 'the spare tank now wears tiger_urban on both PCs' '[@_]crteam_host' '@ospaint_tiger_urban'
         Save-Pictures 'guest-paint'
