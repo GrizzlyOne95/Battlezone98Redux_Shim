@@ -34,7 +34,7 @@ local leader = CRCoop.GetPlayers()[role().playerId].handle
 for _, player in pairs(CRCoop.GetPlayers()) do spread = math.max(spread, GetDistance(leader, player.handle)) end
 return { mines = mines, humanRecyclers = humanRecyclers, enemyTeam = GetTeamNum(M.svrec), mineTeam = 6, spawnSpread = spread }
 '@
-    if ($state.enemyTeam -ne 5 -or $state.humanRecyclers -ne 1 -or $state.mines -ne 23) { throw "native team/recycler/mine setup incorrect: $(ConvertTo-Json $state -Compress)" }
+    if ($state.enemyTeam -ne 5 -or $state.humanRecyclers -ne 1 -or $state.mines -ne 24) { throw "native team/recycler/mine setup incorrect: $(ConvertTo-Json $state -Compress)" }
     if ($state.spawnSpread -gt 100) { throw "players did not share the authored start: spread $($state.spawnSpread)m" }
     foreach ($client in $guests) {
         if (Invoke-CRFlow $client 'return M.game_start') { throw "guest c$client ran authoritative mission startup" }

@@ -186,6 +186,7 @@ function Get-Pc2Hashes([string]$statusText) {
 }
 function Get-Pc2Pid {
     $o = Invoke-Pc2Do 'Get-Process battlezone98redux -EA 0 | % { "PC2PID=$($_.Id)" }; "PC2END"' 12 'pid'
+    $script:pc2Answered = $o -match 'PC2END'   # false: PC 2 was unreachable, which says nothing about the game
     $ids = @([regex]::Matches($o, 'PC2PID=(\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
     , $ids
 }
@@ -489,14 +490,15 @@ try {
             $pc2Env = if ($Pc2FrameCapture) { '$env:OPENSHIM_FRAME_CAPTURE=' + (Q $Pc2FrameCapture) + '; ' } else { '' }
             if ($MatchmakingServer) { $pc2Env += '$env:BZ_MATCHMAKING_ADDRESS=' + (Q $MatchmakingServer) + '; ' }
             $null = Invoke-Pc2Do ($pc2Env + 'Start-Process -FilePath ' + (Q "$pc2G\battlezone98redux.exe") + ' -ArgumentList ' + (Q '/nointro') + ' -WorkingDirectory ' + (Q $pc2G) + '; Remove-Item Env:BZ_MATCHMAKING_ADDRESS -EA 0; "PC2STARTED"') 15 'pc2-start'
-            $end = (Get-Date).AddSeconds(30)
+            $end = (Get-Date).AddSeconds(90)
             while ($pc2Pid -eq 0 -and (Get-Date) -lt $end) { $ids = Get-Pc2Pid; if ($ids.Count -gt 0) { $pc2Pid = $ids[0] } else { Start-Sleep -Seconds 2 } }
             if ($pc2Pid -eq 0) { throw 'FIXTURE: PC 2 game process did not appear' }
             Say "PC2 game pid $pc2Pid"
-            $end = (Get-Date).AddSeconds(240); $menu = $false
+            # A first start with a new build compiles shaders: four minutes on PC 2 (2026-12-17).
+            $end = (Get-Date).AddSeconds(480); $menu = $false
             while ((Get-Date) -lt $end -and -not $menu) {
                 $r = Get-Pc2LogHits $pc2Pid @('Start of Game Menu Display') 0 'pc2-menu'
-                if ($r.Hits.ContainsKey(0)) { $menu = $true } else { if ((Get-Pc2Pid) -notcontains $pc2Pid) { throw 'FIXTURE: PC 2 game exited before the main menu' }; Start-Sleep -Seconds 4 }
+                if ($r.Hits.ContainsKey(0)) { $menu = $true } else { $now = Get-Pc2Pid; if ($script:pc2Answered -and $now -notcontains $pc2Pid) { throw 'FIXTURE: PC 2 game exited before the main menu' }; Start-Sleep -Seconds 4 }
             }
             if (-not $menu) { throw 'FIXTURE: PC 2 never reached the main menu' }
             Say 'PC2 main menu'
