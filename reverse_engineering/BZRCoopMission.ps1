@@ -97,7 +97,7 @@ function Get-CRFlowStub([string]$Mission) {
 @"
 
 $script:CRFlowMarker
-do
+do (function()   -- its own function: misn12cr already uses all 200 locals Lua allows
     local ok, probe = pcall(require, "CRFlowProbe")
     if ok and type(probe) == "table" then$infoHooks
         probe.Attach({$infoOpts
@@ -129,7 +129,7 @@ $planHook
     else
         print("[CRFLOW] {\"k\":\"error\",\"msg\":\"require CRFlowProbe failed: " .. tostring(probe):gsub('[\\"]', "'") .. "\"} #END")
     end
-end
+end)() end
 "@ -replace "`r?`n", "`r`n"
 }
 
