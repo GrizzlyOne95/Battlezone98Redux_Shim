@@ -964,7 +964,7 @@ namespace BZROpenShim
             g_pending.twin = nullptr;
             g_pending.visitor = visitor;
             g_pending.sourcePass = pass;
-            g_boundPassSkinned = GpuSkinningIsSkinnedPass(pass);
+            g_boundPassSkinned = GpuSkinningIsSkinnedPass(const_cast<void*>(pass));
             const bool render = g_ogre.visitPass(visitor, pass);
             if (render && g_depth > 0 && Enabled())
             {

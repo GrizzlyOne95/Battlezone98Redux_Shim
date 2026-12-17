@@ -53,7 +53,7 @@ namespace BZROpenShim
     // True for a pass whose vertex program skins on the GPU, with or without an
     // instanced twin (transparent and per-light passes never get one). Render
     // thread.
-    bool GpuSkinningIsSkinnedPass(const void* pass);
+    bool GpuSkinningIsSkinnedPass(void* pass);
     // Increments at every mission start that enables the feature.
     uint32_t GpuSkinningGeneration();
 }
