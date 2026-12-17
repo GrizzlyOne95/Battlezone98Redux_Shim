@@ -456,6 +456,11 @@ namespace
         {
             return TryReadMappedBool(ini, "Fixes", "AnchorDragGuard", true, out);
         }
+        if (Equals(name, "OPENSHIM_DISABLE_WEAPON_MINE_HEIGHT") ||
+            Equals(name, "BZR_DISABLE_WEAPON_MINE_HEIGHT"))
+        {
+            return TryReadMappedBool(ini, "Fixes", "WeaponMineHeight", true, out);
+        }
         if (Equals(name, "OPENSHIM_DISABLE_TERRAIN_ZONE_TABLE_GUARD") ||
             Equals(name, "BZR_DISABLE_TERRAIN_ZONE_TABLE_GUARD"))
         {
