@@ -20,8 +20,10 @@ Hover text and anything read with `GetAsyncKeyState` still need one.
 
 | Feature | PR / branch | Checklist | Fixture needed | Still UNVERIFIED |
 |---|---|---|---|---|
-| Objective marker limit (marker half of `ObjectiveCapGuard`) | `agent/objective-marker-cap` | header of `lcbench_objmarkers/objmarkers.lua` | none (runs by itself, about 20 s, once per setting) | Everything: crash with the guard off, 32 markers and reuse with it on |
+<<<<<<< HEAD
 | Weapon mine height (`WeaponMineHeight`, #1570) | `agent/weaponmine-height-scale` | header of `lcbench_weaponmine/weaponmine.lua` | none (runs by itself, about 45 s, once per setting) | Everything: the reach per direction with the fix off and on |
+=======
+>>>>>>> ba7fec719
 | Satellite follow camera (`RtsFollowCamera`, Shift+C) | #900, `agent/follow-camera` (base main) | `Docs/RTS_COMMANDS.md` 11b | Partly done 2026-12-16 (`lcbench_view`): follows a moving unit, ends when it dies | Done 2026-12-16 (GOG, background, `lcbench_view`, `lcbench_follow`). Open: mouse panning while following |
 | Daywrecker fall-on-spawn ODF key | #901, `agent/daywrecker-fall-on-spawn` (base main) | `Docs/DAYWRECKER_FALL_ON_SPAWN.md` | Test ODF with the key | Flag restore on save/load; whether `BuildObject(vector)` snaps to ground |
 | Daywrecker `dropRate` ODF key | #902, `agent/daywrecker-drop-rate` (base #901) | `Docs/DAYWRECKER_DROP_RATE.md` | Test ODF with the key | (see doc) |
@@ -72,12 +74,12 @@ were not all searched for results; check the PR before writing a test.
 | ASCII save float precision | `[Fixes] AsciiSavePrecision` | Implemented, live test pending |
 | Armory powerup targeting | `[Fixes] ArmoryPowerupTargeting` | Implemented, unit tested; single-player live A/B done (enemy and allied Armory: 70 m and 66 m short at 200 m, 1 m with the fix); multiplayer opt-in not live tested |
 | Producer rally points | `[Gameplay] ProducerRallyPoints` | Implemented, runtime qualification pending |
-| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: a different ODF, mixed and excluded units, `1` then `Y`, save/load, multiplayer untouched |
+| Auto-group new units | `[Gameplay] AutoGroupNewUnits` | Partly done 2026-12-16 (`lcbench_groupcap`). Open: a hand-made mixed group (Ctrl+F5 left no trace in the log), excluded units, a death in a group, save/load, multiplayer untouched |
 | Extended unit cap | `[Gameplay] ExtendedUnitCap` | Partly done 2026-12-16 (`lcbench_groupcap`). A freed slot was taken by a slotless tank 2026-11-16. Open: Alt page 2, Defense/Utility, save/load, co-op |
 | Extended building cap | `[Gameplay] ExtendedBuildingCap` | Implemented, runtime qualification pending |
 | Group member list | `[Gameplay] GroupMemberMenu` | Live-tested 2026-11-16 (`Docs/PRODUCER_RALLY_POINTS.md`): second F-key press lists the group, a number key selects from it, Ctrl+Offense adds grouped units. Open: multiplayer untouched |
 | HUD group strip | `[Gameplay] GroupStrip` | Drawing, counts and F1 select seen 2026-12-16 (`lcbench_groupcap`). Open: assigning with Ctrl+F1-F7, deaths, long names |
-| Producer build badges | `[Gameplay] RtsProducerBadges` | Implemented, runtime qualification pending |
+| Producer build badges | `[Gameplay] RtsProducerBadges` | Partly done 2026-12-16 from the log (`lcbench_groupcap`, `groupmix.lua`). Open: a picture of the badge, other producers, enemy producers |
 | Scavenger instant start | `[SinglePlayer] SmartScavengerPathing` | Implemented, runtime qualification pending |
 | Seismic walker launch scale | `[SeismicWaveClass] walkerVelocityScale` | Implemented, runtime qualification pending |
 | MultGMission spawn path guard |  | Implemented, patch sites verified; multiplayer repro pending |

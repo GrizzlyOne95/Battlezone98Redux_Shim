@@ -16,6 +16,8 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-16 | The 33rd objective marker overwrites the engine's marker count and the game crashes at `0x005BCAD4` (found in an ISDF Chronicles dump) | Fixed, #1573 |
+| 2026-12-16 | Arc Mine reach depended on compass direction: 100 m along x, about 71 m along z (#1570) | Fixed, #1572 |
 | 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Fixed, Battlezone98Redux_CampaignReimagined#783 |
 | 2026-12-16 | Pattern paint took over the co-op host camo's alpha range, so the host hull turned black | Fixed before merge, #1564 |
 | 2026-12-16 | Any script or paint that swapped a material on a GPU-skinned craft mid-mission could shut GPU instancing off for the session: Ogre threw while drawing skinned passes on CPU-skinned vertices | Fixed, #1564 |
@@ -33,6 +35,9 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-16 | Objective marker limit (Steam install) | Pass. Guard on: 40 objects marked, 32 listed, the rest ignored and logged, a freed slot is reused, all off leaves 0. Guard off: crash at `0x005BCAD4`, the address of the original dump | Multiplayer, a save made with a full list | #1573, `lcbench_objmarkers` |
+| 2026-12-16 | Auto-group new units, producer build badges (Steam install) | Partial, read from the log only: no pictures (the frame capture wrote none, cause unknown). Each new ODF started its own group (tank, scout, turret) and later ones joined it; `1` then `Y` grouped two ungrouped rocket tanks; the badge went on and off with each build and counted 0 to 75 percent | How it looks; the hand-made mixed group (Ctrl+F5 left no trace in the log); a death in a group; excluded units; save/load; multiplayer | `lcbench_groupcap`, `groupmix.lua` |
+| 2026-12-16 | Weapon mine height (Steam install) | Pass: an enemy tank 85 m from an Arc Mine for 8 s. Off: along x lost 800 of 3250, along z 0, straight up 801. On: x 801, z 801, up 0.4. No mine: 0. A first version of the test failed: it did not check for a clear line over the terrain, which the mine also needs, and counted losses under 1 point as hits | Multiplayer (stays stock by design), the fix in a real mission, mines with other `heightScale` values | #1572, `lcbench_weaponmine` |
 | 2026-12-16 | Spinning arrow over co-op teammates, and the partner bars (Campaign Reimagined) | Pass after two fixes, two clients, DX11, judged from pictures: arrow at 60 m and 500 m, bars at 60 m, arrow above the stock marker's name, off by its PDA row. The bars had never drawn (engine positions are userdata, the code took only tables) | DX9, three or four players, a teammate on foot | CR #786, `coop-player-arrows` (`misn03cr`) |
 | 2026-12-16 | EXU `IsPauseMenuOpen` in multiplayer with the game not in front | Fault found and fixed: the visible mouse cursor of another program counted as an open menu and hid every overlay | The pause menu in multiplayer with the game in front, with the fixed build | EXU `agent/pause-cursor-foreground`, `coop-player-arrows` |
 | 2026-12-16 | Master Volume and Mono Audio | Pass, read from the Windows level meter of the game: 50% lowers the output to 0.398 (8 dB, as designed), 0% is silent, Mono makes left and right equal (0.218 each; 0.227 and 0.250 without) | Changing them live in Options, music and videos, Wine/Proton | `lcbench_audio` |

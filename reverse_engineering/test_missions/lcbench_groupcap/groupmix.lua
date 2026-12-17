@@ -3,7 +3,7 @@
 -- The factory builds tank, tank, scout, turret. Then K = next stage:
 --  1 select the first tank and the scout (Ctrl+F5 = mixed group)   2 build a tank and a scout
 --  3 two Lua-spawned rocket tanks without a group (1 then Y)       4 a tank dies
-package.cpath = package.cpath .. ";.\\mods\\3686673790\\?.dll"
+package.cpath = package.cpath .. ";.\\mods\\3686673790\\?.dll;..\\..\\workshop\\content\\301650\\3686673790\\?.dll" -- GOG; Steam
 local exu = require("exu")
 local t0, last, h, seen, units, queue, stage = nil, -1, {}, {}, {}, { "avtank", "avtank", "avfigh", "avturr" }, 0
 local function say(s) print(string.format("[GRPMIX] t=%.0f %s", t0 and GetTime() - t0 or 0, s)) end
