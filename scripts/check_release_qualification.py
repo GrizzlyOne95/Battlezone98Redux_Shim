@@ -63,7 +63,8 @@ def parse_plan(text):
         tok = line.split()
         if tok[0] == "loop":
             loops = int(tok[1])
-        elif tok[0] in ("shell", "qsave", "qload"):
+        # The runner stores these with arg "-" (display keeps its cycle count elsewhere).
+        elif tok[0] in ("shell", "qsave", "qload", "display"):
             steps.append({"kind": tok[0], "arg": "-", "campaign": ""})
         else:
             campaign = tok[3] if tok[0] == "mission" and len(tok) > 3 else ""
