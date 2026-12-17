@@ -35,6 +35,9 @@ param(
     [switch]$MaxNetworkLogging,
     [switch]$MuteClients,
     [string]$OpenShimRepo = '',
+    # Both are passed to Run-BZRCoopMission.ps1 (empty = its own default content).
+    [string]$CampaignContent = '',
+    [switch]$AllowOtherGames,
     [switch]$StopOnFailure,
     [string]$BZRCoopRoot = 'C:\BZRCoop'
 )
@@ -66,6 +69,8 @@ foreach ($case in $Cases) {
     if ($MaxNetworkLogging) { $cmd = $cmd.Replace('; exit ', ' -MaxNetworkLogging; exit ') }
     if ($MuteClients) { $cmd = $cmd.Replace('; exit ', ' -MuteClients; exit ') }
     if ($OpenShimRepo) { $cmd = $cmd.Replace('; exit ', " -OpenShimRepo '$($OpenShimRepo -replace "'", "''")'; exit ") }
+    if ($CampaignContent) { $cmd = $cmd.Replace('; exit ', " -CampaignContent '$($CampaignContent -replace "'", "''")'; exit ") }
+    if ($AllowOtherGames) { $cmd = $cmd.Replace('; exit ', ' -AllowOtherGames; exit ') }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     # Output goes to files, not a pipe: the run's server and coordinator inherit
     # its handles and can outlive it, which would hold a pipe open forever.
