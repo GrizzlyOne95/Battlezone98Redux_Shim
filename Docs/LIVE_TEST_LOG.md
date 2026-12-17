@@ -35,6 +35,7 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-17 | Camera shake setting: Day Wrecker blasts, collisions | Pass (GOG, cockpit view, by log). Two Day Wrecker blasts 150 m away: Off and Reduced steadied 240 frames (sources: quake and ground wave), largest correction 0.91 and 0.50 degrees. Throwing the player at a silo: Off draws the collision shake at 0%; Stock installs nothing | Collision shake in Reduced (no collision was logged in that run); Thumper; chase view; save, load; network game | `lcbench_camshake/blastshake.lua` |
 | 2026-12-17 | Extended building cap: power plant without a team slot | Pass (GOG). With all 10 power slots taken, an 11th solar plant powers a gun tower: it fires like the control tower on a slotted plant; a tower with no plant never fires | Slotless comm towers; co-op | `lcbench_buildcap/slotlesspower.lua` |
 | 2026-12-17 | Satellite view: range rings, group strip | Pass (GOG). Radar and mine rings draw at the right places in satellite view; the group strip stays visible there and is hidden with the pause menu up | Ring labels do not draw in satellite view; flipping the options mid-mission | `lcbench_rts` |
 | 2026-12-17 | Extended building cap: 11th gun tower from the menu | Pass (GOG). 8, 4, Space with 10 towers standing: the 11th is built and holds no team slot. Two earlier tries were refused by the preview (yellow: no power in range), not by the cap | Slotless power and comm; co-op | `lcbench_buildcap` |

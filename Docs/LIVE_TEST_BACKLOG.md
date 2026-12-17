@@ -50,7 +50,7 @@ were not all searched for results; check the PR before writing a test.
 
 | Feature | Key | Status |
 |---|---|---|
-| Camera shake setting | `[Display] CameraShake` | Earthquake part done 2026-12-17 (`lcbench_camshake`). Open: collision, Thumper, Day Wrecker and explosion shakes, chase view, save/load, network game |
+| Camera shake setting | `[Display] CameraShake` | Earthquake part done 2026-12-17 (`lcbench_camshake`). Day Wrecker blast and collision (Off) pass too. Open: collision in Reduced, Thumper, chase view, save/load, network game |
 | Run Benchmark | | Implemented, unit tested; live test pending |
 | VSync | `[Graphics] VSync` | Ogre.cfg rewrite live-tested 2026-12-17. Open: seen on a screen slower than the game runs |
 | Loading picture fallback | | Implemented, live test pending |
