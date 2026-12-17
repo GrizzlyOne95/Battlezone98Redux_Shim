@@ -16,6 +16,11 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Bug | State |
 |---|---|---|
+| 2026-12-17 | Co-op: a player who takes a tank that already wears the team colour keeps it instead of their own paint (CR's craft lights rename the material) | Fixed and confirmed live, #1586 |
+| 2026-12-17 | Co-op: the host's camo can be missing on a guest's PC when CR's craft lights wrapped the material first | Fixed, Battlezone98Redux_CampaignReimagined#787; retest pending |
+| 2026-12-17 | Paint missing with CR materials on the Black Dogs MRU and all four pilots | Fixed and confirmed live, #1586, Battlezone98Redux_CampaignReimagined#787 |
+| 2026-12-17 | New installs compiled OpenShim's 21 own shaders at first start although the seed pack has them | Fixed, #1586; not checked live yet |
+| 2026-12-17 | Wreckage chunks get a dead entity: one caught access violation in a 74-craft battle | Open, #1593 |
 | 2026-12-16 | The 33rd objective marker overwrites the engine's marker count and the game crashes at `0x005BCAD4` (found in an ISDF Chronicles dump) | Fixed, #1573 |
 | 2026-12-16 | Arc Mine reach depended on compass direction: 100 m along x, about 71 m along z (#1570) | Fixed, #1572 |
 | 2026-12-16 | Campaign Reimagined co-op team skins do not show on GPU-skinned craft: the script looks up `OpenShim/GpuSkin/.../avtank00_tm` | Fixed, Battlezone98Redux_CampaignReimagined#783 |
@@ -35,6 +40,13 @@ the background. Test missions are in `reverse_engineering/test_missions/`.
 
 | Date | Feature | Result | Not covered | PR, test mission |
 |---|---|---|---|---|
+| 2026-12-17 | Own ship paint in co-op | Partly (two local clients, DX11 Enhanced, misn03). Host tiger_urban and guest on stock show right on both PCs; guest tiger_urban shows on both PCs, also over the team colour | Pilot on foot, damaged craft left behind, changing craft (reruns pending); real two-PC game; DX9 | #1586, `coop-paint` scenario |
+| 2026-12-17 | Features-on stress, DX11, 35 steps | 33 pass, no crash or freeze; all 74 craft and pilots painted. 2 steps flagged for log lines (mesh weights, marker limit, #1593). The first run froze 31 s loading ch01cr; not seen in the rerun | Display mode steps (PC locked) | test copy of GOG, `mode_stress_features.plan` |
+| 2026-12-17 | Features-on stress, DX9, 34 steps | No crash or freeze. The paint check passes (nothing painted, as expected on DX9). A few steps flagged for log lines | Display mode steps (PC locked) | same, build before the co-op paint fixes |
+| 2026-12-17 | Default stress, DX9, 40 steps | All 40 steps pass after the known DX9 messages were listed; the run itself stays failed for two stray files in the test copy | Display mode steps (PC locked); final build | test copy of GOG, `mode_stress_default.plan` |
+| 2026-12-17 | Default stress, DX11, 44 steps | 40 pass. The 4 multiplayer steps are flagged only for another Workshop mod's log lines | Final build | Steam, `mode_stress_default.plan` |
+| 2026-12-17 | Shader seed pack rebuild | Pass (GOG, all CR missions): 709 entries; a mission from an empty cache compiled nothing of its own | The start-up fix made afterwards | `Build-DxbcSeedPack.ps1 -Verify` |
+| 2026-12-17 | Co-op mission suite | 7 of 13 cases pass (misn03 lose, misn2b win twice and host leaves, misn04 win, misn05 lose twice). 4 failed on outdated tests (fixed), 2 did not run because jobs collided | Those 6 and the 8 cases after them | `Run-BZRCoopSuite.ps1` |
 | 2026-12-17 | Camera shake setting: Day Wrecker blasts, collisions | Pass (GOG, cockpit view, by log). Two Day Wrecker blasts 150 m away: Off and Reduced steadied 240 frames (sources: quake and ground wave), largest correction 0.91 and 0.50 degrees. Throwing the player at a silo: Off draws the collision shake at 0%; Stock installs nothing | Collision shake in Reduced (no collision was logged in that run); Thumper; chase view; save, load; network game | `lcbench_camshake/blastshake.lua` |
 | 2026-12-17 | Extended building cap: power plant without a team slot | Pass (GOG). With all 10 power slots taken, an 11th solar plant powers a gun tower: it fires like the control tower on a slotted plant; a tower with no plant never fires | Slotless comm towers; co-op | `lcbench_buildcap/slotlesspower.lua` |
 | 2026-12-17 | Satellite view: range rings, group strip | Pass (GOG). Radar and mine rings draw at the right places in satellite view; the group strip stays visible there and is hidden with the pause menu up | Ring labels do not draw in satellite view; flipping the options mid-mission | `lcbench_rts` |
