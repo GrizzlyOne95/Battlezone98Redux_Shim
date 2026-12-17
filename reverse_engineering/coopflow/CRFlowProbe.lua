@@ -150,6 +150,7 @@ Probe.Encode = encode
 
 -- ---------------------------------------------------------------- output --
 
+local eventNumber = 0
 local function emit(kind, data)
     data = data or {}
     data.k = kind
@@ -157,7 +158,9 @@ local function emit(kind, data)
     data.f = frame
     local ok, line = pcall(encode, data)
     if not ok then line = '{"k":"error","msg":' .. encodeString("encode failed: " .. tostring(line)) .. '}' end
-    print("[CRFLOW] " .. line .. " #END")
+    -- Numbered so no two lines match: OpenShim folds repeats and prints them late, out of order.
+    eventNumber = eventNumber + 1
+    print("[CRFLOW] " .. string.gsub(line, "}$", ",\"i\":" .. eventNumber .. "}") .. " #END")
 end
 
 local function writeFile(name, text)
