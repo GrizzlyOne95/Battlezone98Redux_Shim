@@ -1086,17 +1086,99 @@ $script:BZRGameRoot = if (Get-Variable -Name GameRoot -ErrorAction SilentlyConti
     (Get-Variable -Name GameRoot).Value
 } else { $null }
 
+# The player's own settings: the video mode lives in ogre.cfg and the stock
+# options (HUD scale, controls, audio) in BZPLYR.DEF, which the game rewrites
+# on exit. A run that forced 1600x900 windowed used to put ogre.cfg back only
+# at the start of the NEXT run, and never saved BZPLYR.DEF, so the player kept
+# finding a low-res window and lost settings (2026-12-17). Now every run that
+# owns the launch lock snapshots both files and starts a hidden watcher that
+# puts them back as soon as this harness process and every game it may have
+# started from this install have exited -- also after a crash or a script
+# that never reaches its finally block.
+$script:BZRUserSettingFiles = @('ogre.cfg', 'BZPLYR.DEF')
+
+function Test-BZRGameRunningIn([string]$GameRoot) {
+    $exe = (Join-Path $GameRoot 'battlezone98redux.exe')
+    @(Get-Process -Name $script:BZRGameProcessName -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $exe) }).Count -gt 0
+}
+
+function Restore-BZROrphanedUserSettings {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$GameRoot)
+    foreach ($name in $script:BZRUserSettingFiles) {
+        if ($name -eq 'ogre.cfg') { $null = Restore-BZROrphanedOgreConfig -GameRoot $GameRoot; continue }
+        $backup = Join-Path $GameRoot "$name.bzrharness-backup"
+        if (-not (Test-Path -LiteralPath $backup)) { continue }
+        try {
+            Copy-Item -LiteralPath $backup -Destination (Join-Path $GameRoot $name) -Force
+            Remove-Item -LiteralPath $backup -Force
+            Write-Warning "[BZRHarness] Recovered $name from its harness backup -- the previous run did not restore it."
+        } catch { Write-Warning "[BZRHarness] Could not recover $name from ${backup}: $_" }
+    }
+}
+
+function Start-BZRUserSettingsRestoreWatcher {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$GameRoot, [int]$OwnerPid = $PID)
+    $files = ($script:BZRUserSettingFiles | ForEach-Object { "'$_'" }) -join ','
+    $script = @"
+`$root = '$($GameRoot -replace "'", "''")'
+`$exe = Join-Path `$root 'battlezone98redux.exe'
+while (`$true) {
+    Start-Sleep -Seconds 5
+    if (Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue) { continue }
+    if (@(Get-Process -Name battlezone98redux -ErrorAction SilentlyContinue | Where-Object { `$_.Path -ieq `$exe }).Count) { continue }
+    break
+}
+foreach (`$name in @($files)) {
+    `$backup = Join-Path `$root (`$name + '.bzrharness-backup')
+    if (Test-Path -LiteralPath `$backup) {
+        Copy-Item -LiteralPath `$backup -Destination (Join-Path `$root `$name) -Force
+        Remove-Item -LiteralPath `$backup -Force
+    }
+}
+"@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'powershell.exe'
+    $psi.Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    [void][System.Diagnostics.Process]::Start($psi)
+}
+
 if ($script:BZRGameRoot -and (Test-Path -LiteralPath $script:BZRGameRoot)) {
-    $null = Restore-BZROrphanedOgreConfig -GameRoot $script:BZRGameRoot
+    # Only the process that owns the launch lock manages the settings; a nested
+    # harness script (BZR_LAUNCH_LOCK_HELD set by its parent) leaves them alone.
+    $script:BZROwnsUserSettings = ($env:BZR_LAUNCH_LOCK_HELD -eq "$PID")
+    if ($script:BZROwnsUserSettings) {
+        # A leftover backup is the player's real file: put it back first, unless
+        # an earlier phase of this test still has a game running (its watcher
+        # restores it when that game exits).
+        if (-not (Test-BZRGameRunningIn $script:BZRGameRoot)) {
+            Restore-BZROrphanedUserSettings -GameRoot $script:BZRGameRoot
+        }
+        foreach ($name in $script:BZRUserSettingFiles) {
+            $live = Join-Path $script:BZRGameRoot $name
+            $backup = Join-Path $script:BZRGameRoot "$name.bzrharness-backup"
+            if ((Test-Path -LiteralPath $live) -and -not (Test-Path -LiteralPath $backup)) {
+                Copy-Item -LiteralPath $live -Destination $backup -Force
+            }
+        }
+        try { Start-BZRUserSettingsRestoreWatcher -GameRoot $script:BZRGameRoot } catch {
+            Write-Warning "[BZRHarness] Could not start the settings restore watcher: $_ (settings are restored on the next run)"
+        }
+    }
 
     if ($env:BZR_FORCE_WINDOWED -eq '1') {
-        $backupPath = Join-Path $script:BZRGameRoot $script:BZROgreBackupName
         $ogrePath = Join-Path $script:BZRGameRoot 'ogre.cfg'
         if (Test-Path -LiteralPath $ogrePath) {
-            Copy-Item -LiteralPath $ogrePath -Destination $backupPath -Force
+            $backupPath = Join-Path $script:BZRGameRoot $script:BZROgreBackupName
+            if (-not (Test-Path -LiteralPath $backupPath)) { Copy-Item -LiteralPath $ogrePath -Destination $backupPath -Force }
             $null = Set-BZROgreWindowed -GameRoot $script:BZRGameRoot
             Write-Host ("[BZRHarness] BZR_FORCE_WINDOWED=1: ogre.cfg forced to windowed " +
-                "(original saved to $script:BZROgreBackupName, restored on next run).")
+                "(your settings are restored when this run and its game exit).")
         }
     }
 } elseif ($env:BZR_FORCE_WINDOWED -eq '1') {
