@@ -124,6 +124,20 @@ namespace
         Check(!ShouldRecordGameWindow(true, true, true), "an Ogre window is never replaced");
         Check(!ShouldRecordGameWindow(true, false, false), "a later non-Ogre window does not replace");
     }
+
+    void TestStoreLauncher()
+    {
+        Check(IsStoreLauncherImage(L"BZLauncher.exe"), "Steam's BZLauncher is a store launcher");
+        Check(IsStoreLauncherImage(L"steam.exe"), "steam.exe is a store launcher");
+        Check(IsStoreLauncherImage(L"C:\\Program Files (x86)\\Steam\\Steam.EXE"), "full path, any case");
+        Check(IsStoreLauncherImage(L"GalaxyClient.exe"), "GOG Galaxy is a store launcher");
+        Check(!IsStoreLauncherImage(L"powershell.exe"), "the harness shell is not");
+        Check(!IsStoreLauncherImage(L"pwsh.exe"), "PowerShell 7 is not");
+        Check(!IsStoreLauncherImage(L"steam.exe.bak"), "a longer name is not");
+        Check(!IsStoreLauncherImage(L"notsteam.exe"), "a name ending in steam.exe is not");
+        Check(!IsStoreLauncherImage(L""), "an unknown parent is not");
+        Check(!IsStoreLauncherImage(nullptr), "no parent is not");
+    }
 }
 
 int main()
@@ -136,6 +150,7 @@ int main()
     TestExStyle();
     TestUserClick();
     TestActiveWindow();
+    TestStoreLauncher();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::fprintf(stderr, "never_activate_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());

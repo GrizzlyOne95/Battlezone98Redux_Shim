@@ -169,6 +169,11 @@ namespace BZROpenShim
     // --- openshim.ini / environment helpers (implemented in config_helpers.cpp) ---
     inline constexpr char kUserConfigFileName[] = "openshim.ini";
     bool EnvFlagEnabled(const char* name);
+    // EnvFlagEnabled for the harness-only OPENSHIM_NEVER_ACTIVATE and
+    // OPENSHIM_NEVER_CAPTURE_MOUSE: false when a store launcher (Steam, GOG)
+    // started the game, since those switches then leaked in from its
+    // environment and would stop the game from holding focus and the cursor.
+    bool TestClientFlagEnabled(const char* name);
     std::filesystem::path GetMainModuleDirectory();
     std::filesystem::path GetUserConfigPath();
     bool TryGetUserConfigString(const char* section, const char* key, std::string& out);

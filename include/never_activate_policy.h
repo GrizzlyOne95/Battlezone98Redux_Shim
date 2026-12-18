@@ -4,6 +4,7 @@
 // tests/never_activate_policy_tests.cpp can exercise them directly.
 
 #include <cstdint>
+#include <cwctype>
 
 namespace BZROpenShim
 {
@@ -80,6 +81,40 @@ namespace BZROpenShim
         inline bool ShouldBlockSetFocus(bool hasTarget, std::uintptr_t targetRoot, std::uintptr_t foreground)
         {
             return hasTarget && targetRoot != foreground;
+        }
+
+        // ---- test-only switches under a store launcher ----------------------
+        // The harness starts the game itself (CreateProcess from PowerShell).
+        // A game whose parent is Steam's or GOG's launcher inherited the
+        // switches from that launcher's environment: a Steam that a test shell
+        // once started passes them to every game the player launches, which
+        // leaves the cursor free to stray to another monitor (2026-12-17).
+        // OPENSHIM_NEVER_ACTIVATE and OPENSHIM_NEVER_CAPTURE_MOUSE are ignored
+        // when this returns true for the parent's image (path or file name).
+        inline bool IsStoreLauncherImage(const wchar_t* path)
+        {
+            if (!path)
+                return false;
+            const wchar_t* name = path;
+            for (const wchar_t* p = path; *p; ++p)
+            {
+                if (*p == L'\\' || *p == L'/')
+                    name = p + 1;
+            }
+            static const wchar_t* const kLaunchers[] = { L"bzlauncher.exe", L"steam.exe", L"galaxyclient.exe" };
+            for (const wchar_t* launcher : kLaunchers)
+            {
+                const wchar_t* a = name;
+                const wchar_t* b = launcher;
+                while (*a && *b && static_cast<wchar_t>(std::towlower(*a)) == *b)
+                {
+                    ++a;
+                    ++b;
+                }
+                if (!*a && !*b)
+                    return true;
+            }
+            return false;
         }
 
         // ---- z-order: never cover the user's foreground app ----------------
