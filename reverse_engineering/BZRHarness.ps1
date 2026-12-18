@@ -769,6 +769,14 @@ function Start-BZRGameProcess {
         [ValidateSet('Normal', 'Hidden', 'Minimized', 'Maximized')][string]$WindowStyle = 'Normal',
         [switch]$PassThru
     )
+    # A Steam copy started while Steam is closed makes the game start Steam,
+    # and that Steam keeps this shell's OPENSHIM_NEVER_* test switches and
+    # hands them to every game the player launches later (2026-12-17: cursor
+    # strayed to another monitor in fullscreen). Never be the one to start it.
+    if ($FilePath -match '\\steamapps\\' -and -not (Get-Process -Name steam -ErrorAction SilentlyContinue)) {
+        throw ("Refusing to launch the Steam copy while Steam is not running: the game would start Steam with " +
+               "this shell's test environment. Ask the user to start Steam from the Start menu first.")
+    }
     $show = switch ($WindowStyle) { 'Hidden' { 0 } 'Minimized' { 7 } default { 4 } }
     $argText = (@($ArgumentList) | Where-Object { $_ -ne $null }) -join ' '
     $processId = [BZRProcessLauncher]::Start($FilePath, $argText, $WorkingDirectory, [int16]$show)
