@@ -48,6 +48,7 @@
 #include "pond_class_label.h"
 #include "odf_search_path.h"
 #include "des_reader.h"
+#include "briefing_pages_policy.h"
 
 #include <Windows.h>
 #include <objidl.h>
@@ -362,9 +363,13 @@ namespace BZROpenShim
                 return false;
             // Callers pass names that often are not ODFs (a weapon's baseName
             // usually names its model), and the engine logs "Couldn't find
-            // file" for every miss (#1607). Ask silently first.
-            if (OdfItemHooksInstalled() && DesReader::Bind() &&
-                !DesReader::ResourceExists(std::string(odfKey.token) + ".odf"))
+            // file" for every miss (#1607). Ask silently first. The silent
+            // lookup refuses names over kMaxNameLength, so a longer ODF name
+            // (b_XnukeGND_b.odf) skips it and the game answers, as before.
+            const std::string odfName = std::string(odfKey.token) + ".odf";
+            if (odfName.size() <= BriefingPagesPolicy::kMaxNameLength &&
+                OdfItemHooksInstalled() && DesReader::Bind() &&
+                !DesReader::ResourceExists(odfName))
                 return false;
             if (OdfReadItemText((std::string(odfKey.token) + ".odf").c_str(), out))
             {
