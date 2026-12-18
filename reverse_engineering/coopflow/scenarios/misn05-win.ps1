@@ -25,7 +25,7 @@ local mines, humanRecyclers = 0, 0
 for h in AllObjects() do
     if IsValid(h) then
         local odf = GetOdf(h)
-        if odf == "boltmine" or odf == "boltmine.odf" then mines = mines + 1 end
+        if odf == "cromine" or odf == "cromine.odf" then mines = mines + 1 end
         if GetTeamNum(h) >= 1 and GetTeamNum(h) <= 4 and IsOdf(h, "avrec5") then humanRecyclers = humanRecyclers + 1 end
     end
 end
@@ -34,7 +34,7 @@ local leader = CRCoop.GetPlayers()[role().playerId].handle
 for _, player in pairs(CRCoop.GetPlayers()) do spread = math.max(spread, GetDistance(leader, player.handle)) end
 return { mines = mines, humanRecyclers = humanRecyclers, enemyTeam = GetTeamNum(M.svrec), mineTeam = 6, spawnSpread = spread }
 '@
-    if ($state.enemyTeam -ne 5 -or $state.humanRecyclers -ne 1 -or $state.mines -ne 23) { throw "native team/recycler/mine setup incorrect: $(ConvertTo-Json $state -Compress)" }
+    if ($state.enemyTeam -ne 5 -or $state.humanRecyclers -ne 1 -or $state.mines -ne 24) { throw "native team/recycler/mine setup incorrect: $(ConvertTo-Json $state -Compress)" }
     if ($state.spawnSpread -gt 100) { throw "players did not share the authored start: spread $($state.spawnSpread)m" }
     foreach ($client in $guests) {
         if (Invoke-CRFlow $client 'return M.game_start') { throw "guest c$client ran authoritative mission startup" }
@@ -54,6 +54,8 @@ Invoke-CRFlowStep 'protect mission objectives and players (test assist)' {
 }
 
 Invoke-CRFlowStep "c$G discovers Lemnos; recon film reaches the shared mission" {
+    # CR's dropship opening holds every player's craft until the ramps open.
+    foreach ($client in $H, $G) { Wait-CRFlow $client 'return type(M.dropin) ~= "table" or M.dropin.released or M.dropin.phase == "done"' -TimeoutSeconds 90 | Out-Null }
     Invoke-CRFlow $G 'return tp(M.lemnos, 120)' | Out-Null
     Wait-CRFlow $H 'return M.reconfactory and L().localCameraActive' -TimeoutSeconds 20 | Out-Null
     Wait-CRFlow $G 'return L().localCameraActive' -TimeoutSeconds 10 | Out-Null

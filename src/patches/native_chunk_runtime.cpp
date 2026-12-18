@@ -2,11 +2,15 @@
 #include "native_chunk_mesh.h"
 #include "native_chunk_cache.h"
 #include "native_chunk_prune.h"
+#include "live_object_gate.h"
+#include "ogre_entity_liveness.h"
 #include "shim_log.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -148,6 +152,36 @@ bool readResource(void *manager, const std::string &name, const std::string &gro
         return false;
     }
 }
+using ResourceText = std::array<char, LiveObjectGate::kMaxEntityNameLength + 1>;
+// Copies an engine string into a fixed buffer, length checked first. Copying a
+// freed object's string straight into a std::string allocates whatever length
+// the dead memory holds, and the fault that follows leaks it (#1593: 1.4 GB).
+bool copyResourceText(const std::string *text, ResourceText &out)
+{
+    if (!text)
+        return false;
+    const size_t size = text->size();
+    if (!LiveObjectGate::IsEntityNameShaped(size, text->capacity()) || size >= out.size())
+        return false;
+    std::memcpy(out.data(), text->data(), size);
+    out[size] = '\0';
+    return true;
+}
+// A craft breaking up can hand the fragment hooks an Entity Ogre has already
+// destroyed. Only one the live scene still owns may be read through.
+bool entityUsable(void *entity)
+{
+    void *const sceneManager = GetOgreSceneManagerRuntime();
+    if (sceneManager && OgreEntityLiveness::IsOgreEntityObject(entity) &&
+        OgreEntityLiveness::EntityProvenLive(sceneManager, entity))
+        return true;
+    static uint32_t refused = 0;
+    ++refused;
+    if ((refused & (refused - 1)) == 0) // 1, 2, 4, 8, ...
+        LogChunkDiagnostic("chunknative", L"[CHUNKNATIVE] no live source entity, its mesh was not read (count=%u)\n",
+                           refused);
+    return false;
+}
 bool prepare(void *entity, char *sourceName, size_t capacity)
 {
     static auto getMesh = ResolveOgreProc<GetMesh>("?getMesh@Entity@Ogre@@QBEABV?$SharedPtr@VMesh@Ogre@@@2@XZ");
@@ -158,12 +192,15 @@ bool prepare(void *entity, char *sourceName, size_t capacity)
         ResolveOgreProc<GetString>("?getGroup@Resource@Ogre@@UBEABV?$basic_string@DU?$char_traits@D@std@@V?$"
                                    "allocator@D@2@@std@@XZ");
     static auto singleton = ResolveOgreProc<Singleton>("?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
-    if (!entity || !getMesh || !getName || !getGroup || !singleton)
+    if (!entity || !getMesh || !getName || !getGroup || !singleton || !entityUsable(entity))
         return false;
     const Ptr *mesh = getMesh(entity);
     if (!mesh || !mesh->rep)
         return false;
-    const std::string name = *getName(mesh->rep), group = *getGroup(mesh->rep), key = base(name);
+    ResourceText nameText, groupText;
+    if (!copyResourceText(getName(mesh->rep), nameText) || !copyResourceText(getGroup(mesh->rep), groupText))
+        return false;
+    const std::string name = nameText.data(), group = groupText.data(), key = base(name);
     if (sourceName && capacity)
         strncpy_s(sourceName, capacity, name.c_str(), _TRUNCATE);
     if (models.count(key))

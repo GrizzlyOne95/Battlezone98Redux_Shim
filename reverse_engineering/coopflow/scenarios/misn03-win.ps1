@@ -88,6 +88,8 @@ every('clear', 2, function()
     if M.second_objective then return true end
     clearAroundPlayers(5, "^svtank", 600)
     clearAroundPlayers(5, "^svfigh", 600)
+    -- The mission holds the evacuation while the fourth wave's APC is alive (CR #756).
+    if IsValid(M.wave4_1) then Damage(M.wave4_1, 1000000) end
 end)
 return ff('^apc_spawn_time$')
 '@ | Out-Null

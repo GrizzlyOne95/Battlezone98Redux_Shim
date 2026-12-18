@@ -57,6 +57,26 @@ static std::vector<unsigned char> Pack(const std::vector<std::pair<uint64_t, std
     return v;
 }
 
+static void TestPortableText()
+{
+    const auto text = [](const std::string& dir) {
+        return "#line 1 \"" + dir + "ui-sm4.hlsl\"\nfloat4 a;\n\n#line 7 \"" + dir + "lib\\\\common.hlsl\"\r\nfloat b = 1/2;";
+    };
+    const auto portable = [](const std::string& s) { return PortableText(s.data(), s.size()); };
+    const std::string want = "#line 1 \"ui-sm4.hlsl\"\nfloat4 a;\n\n#line 7 \"common.hlsl\"\r\nfloat b = 1/2;";
+    Check(portable(text("C:\\\\Program Files (x86)\\\\Steam\\\\steamapps\\\\common\\\\Battlezone 98 Redux\\\\")) == want, "Steam folder removed");
+    Check(portable(text("C:\\\\GOG Galaxy\\\\Games\\\\Battlezone 98 Redux\\\\")) == want, "GOG folder gives the same text");
+    Check(portable(text("Z:/home/deck/")) == want, "forward slashes");
+    Check(portable(want) == want, "no folder, no change");
+
+    for (const std::string& same : { std::string(), std::string("#line 3\nx"), std::string("#line 1 \"\"\nx"),
+                                     std::string("float a; // \"c:\\x\"\n"), std::string("#line 1 \"unterminated"),
+                                     std::string("a\0b\n", 4) })
+        Check(portable(same) == same, "text without a folder name is unchanged");
+    Check(portable("#line 1 \"a\\x.hlsl\"\nA") != portable("#line 1 \"a\\x.hlsl\"\nB"), "code still counts");
+    Check(portable("#line 1 \"a\\x.hlsl\"\nA") != portable("#line 1 \"a\\y.hlsl\"\nA"), "file name still counts");
+}
+
 static void TestSeedPack()
 {
     const auto a = FakeDxbc(40, 1), b = FakeDxbc(64, 2);
@@ -194,6 +214,7 @@ int main()
     }
 
     TestSeedPack();
+    TestPortableText();
 
     if (g_Failures == 0)
         std::puts("dxbc_cache_policy_tests: all passed");

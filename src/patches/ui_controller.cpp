@@ -504,7 +504,7 @@ namespace BZROpenShim
 
         HWND FindFocusedGameWindow()
         {
-            if (EnvFlagEnabled("OPENSHIM_NEVER_ACTIVATE"))
+            if (TestClientFlagEnabled("OPENSHIM_NEVER_ACTIVATE"))
                 return nullptr;
 
             const HWND fg = GetForegroundWindow();

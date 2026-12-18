@@ -196,6 +196,7 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(len(steps), 6)
         self.assertEqual(steps[1], {"kind": "mission", "arg": "misn03cr.bzn", "campaign": "cr_campaign"})
         self.assertEqual(steps[2]["campaign"], "")
+        self.assertEqual(crq.parse_plan("display 2\n")[0], {"kind": "display", "arg": "-", "campaign": ""})
         default = (SCRIPT.parents[1] / "reverse_engineering" / "mode_stress_default.plan").read_text()
         self.assertTrue(any(s["campaign"].startswith("cr_") for s in crq.parse_plan(default)),
                         "the default plan must load a CR mission, or no record it makes can pass")

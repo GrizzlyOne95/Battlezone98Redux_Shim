@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace BZROpenShim
@@ -70,8 +71,47 @@ namespace BZROpenShim
             uint64_t m_hash = 1469598103934665603ull;
         };
 
-        // `preprocessed` is the D3DPreprocess output (includes and defines
-        // already expanded).
+        // The D3DPreprocess output with folders removed from its #line names.
+        // Those names are full paths, so a key made from the raw output only
+        // matches in the install folder the seed pack was built in: a pack
+        // built on GOG gave Steam players no hits. The path does not reach the
+        // compiled code. Key and length both come from this text; the compiler
+        // still gets the original.
+        inline std::string PortableText(const void* preprocessed, size_t size)
+        {
+            const char* const p = static_cast<const char*>(preprocessed);
+            std::string out;
+            out.reserve(size);
+            size_t at = 0;
+            while (at < size)
+            {
+                const void* const nl = std::memchr(p + at, '\n', size - at);
+                const size_t end = nl ? static_cast<size_t>(static_cast<const char*>(nl) - p) + 1 : size;
+                size_t keepFrom = at;
+                if (end - at > 6 && std::memcmp(p + at, "#line ", 6) == 0)
+                {
+                    const void* const quote = std::memchr(p + at, '"', end - at);
+                    if (quote)
+                    {
+                        const size_t name = static_cast<size_t>(static_cast<const char*>(quote) - p) + 1;
+                        size_t base = name;
+                        for (size_t i = name; i < end && p[i] != '"'; ++i)
+                        {
+                            if (p[i] == '\\' || p[i] == '/')
+                                base = i + 1;
+                        }
+                        out.append(p + at, name - at);
+                        keepFrom = base;
+                    }
+                }
+                out.append(p + keepFrom, end - keepFrom);
+                at = end;
+            }
+            return out;
+        }
+
+        // `preprocessed` is PortableText of the D3DPreprocess output (includes
+        // and defines already expanded).
         inline uint64_t ComputeKey(const void* preprocessed, size_t preprocessedSize,
                                    const char* entryPoint, const char* target,
                                    uint32_t flags1, uint32_t flags2)

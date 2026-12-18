@@ -192,3 +192,12 @@ logs_openshim.log :: \[TERRAIN-HD\] native tiles declined: live paint needs a fu
 # Shader-cache prewarm summary with zero failures (#1263). unresolved=N counts
 # recorded shader sources no longer on disk; they are skipped, not failed.
 *openshim.log :: \[INFO\] \[shadercache\] \[DXBC-PREWARM\] checked=\d+ compiled=\d+ skipped=\d+ failed=0 
+
+# DX9 runs: OpenShim says once per launch or load that a DX11-only feature
+# stays off. Expected on every DX9 run; the stock path is used instead.
+*openshim.log :: \[WARN\] \[RENDER\] fallback=Enhanced requires DX11; DX9 runs Stock/Retro only$
+*openshim.log :: \[WARN\] \[terrain-proxy\] \[TERRAIN-PROXY\] active render system is Direct3D9, not Direct3D11; terrain proxy/semantic/HD disabled, stock terrain kept
+*openshim.log :: \[WARN\] \[soak\] \[GPUWATCH\] off: the renderer is not Direct3D 11$
+*openshim.log :: \[WARN\] \[fogwake\] \[FOGWAKE\] in-shader fog stands down: active render system is not Direct3D11$
+# The same generic VSync advisory as the D3D11 rule above, in Ogre's D3D9 words.
+*BZOgreLogfile.log :: D3D9 : WARNING - disabling VSync in windowed mode can cause timing issues

@@ -28,6 +28,7 @@
 { "bvltnk00", "openshim_paint_bvltnk.dds" },
 { "bvmine00", "openshim_paint_bvmine.dds" },
 { "bvmru", "openshim_paint_bvmru.dds" },
+{ "bvmru_bzbase_bvmru", "openshim_paint_bvmru.dds" },
 { "bvmuf00", "openshim_paint_bvmuf.dds" },
 { "bvraz00", "openshim_paint_bvraz.dds" },
 { "bvrckt00", "openshim_paint_bvrckt.dds" },

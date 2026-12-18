@@ -102,7 +102,7 @@ namespace BZROpenShim
             InstallNeverActivateHooks();
             if (s_UnfocusedMouseReleaseInstalled)
                 return;
-            s_NeverCaptureMouse = EnvFlagEnabled("OPENSHIM_NEVER_CAPTURE_MOUSE");
+            s_NeverCaptureMouse = TestClientFlagEnabled("OPENSHIM_NEVER_CAPTURE_MOUSE");
             if (s_NeverCaptureMouse)
                 Log(L"[MOUSEFOCUS] OPENSHIM_NEVER_CAPTURE_MOUSE: cursor is never clipped or re-centred (test clients only)\n");
             if (!g_UnfocusedMouseReleaseEnabled && !s_NeverCaptureMouse)
