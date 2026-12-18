@@ -71,6 +71,15 @@ namespace BZROpenShim
         // keeps running, so nothing is stale when it comes back on. A record
         // whose flag something else cleared has missed units dying, and using
         // it again would follow freed pointers.
+        //
+        // Why the flag byte stays 1 while off (GOG 2.2.301): the only engine
+        // code that decides anything from it is AI_Process 0x0068F970, and that
+        // also skips a team whose planning int is 0 (0x0068FA90). Planning is
+        // set only by AI_EnableTeam, which only DR_AI_Init's setup calls, so it
+        // stays 0. Every other reader is bookkeeping: unit add/remove
+        // 0x0068FAC0/0x0068FB10/0x0068FC60, stalled building 0x0068FE40, scrap
+        // 0x006A3730/0x00690120, attachment counts 0x006A0FA0. Clearing the
+        // byte would stop AI_UnitRemove and leave freed units in the record.
         inline ToggleAction JudgeToggle(bool enable, bool hasRecord, bool flagSet)
         {
             if (!enable)
@@ -78,6 +87,21 @@ namespace BZROpenShim
             if (!hasRecord)
                 return ToggleAction::CreateTeam;
             return flagSet ? ToggleAction::StartPlanning : ToggleAction::RefuseStaleRecord;
+        }
+
+        // What GetAIControl answers. want: -1 nothing queued, 0 off, 1 on.
+        // Outside single player nothing here has acted, so stock answers.
+        // A flag with no record behind it (AI running) is not an AI team.
+        inline bool ReportAiControl(bool singlePlayer, int want, bool paused,
+                                    bool aiRunning, bool hasRecord, bool stockAnswer)
+        {
+            if (!singlePlayer)
+                return stockAnswer;
+            if (want >= 0)
+                return want == 1;
+            if (paused || (aiRunning && !hasRecord))
+                return false;
+            return stockAnswer;
         }
     }
 }

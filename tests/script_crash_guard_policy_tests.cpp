@@ -37,6 +37,14 @@ int main()
     Check(JudgeToggle(false, true, true) == ToggleAction::StopPlanning, "off stops the planning only");
     Check(JudgeToggle(false, false, false) == ToggleAction::None, "off with no record has nothing to do");
 
+    Check(ReportAiControl(false, 0, true, true, false, true), "a network game gets the stock answer");
+    Check(ReportAiControl(true, 1, false, true, false, false), "a queued on reads as on");
+    Check(!ReportAiControl(true, 0, false, true, true, true), "a queued off reads as off");
+    Check(!ReportAiControl(true, -1, true, true, true, true), "a paused team reads as off");
+    Check(!ReportAiControl(true, -1, false, true, false, true), "a flag with no record is not an AI team");
+    Check(ReportAiControl(true, -1, false, false, false, true), "before the AI starts the flag is the answer");
+    Check(ReportAiControl(true, -1, false, true, true, true), "a running AI team reads as on");
+
     std::printf("script crash guard policy tests: %d failure(s)\n", OpenShimTest::FailureCount());
     return OpenShimTest::ExitCode();
 }

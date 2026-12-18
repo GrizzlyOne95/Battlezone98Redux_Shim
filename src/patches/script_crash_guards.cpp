@@ -70,7 +70,6 @@ namespace BZROpenShim
             enum class Want : uint8_t { Nothing, Off, On };
             Want g_Want[ScriptCrashGuardPolicy::kTeamCount] = {};
             bool g_Paused[ScriptCrashGuardPolicy::kTeamCount] = {};  // switched off by a script, record kept
-            bool g_FlagSet[ScriptCrashGuardPolicy::kTeamCount] = {}; // flag set here; nothing in the engine clears it
             uint32_t g_AiTeamTable = 0; // address of the pointer to the 16 team records
             uint32_t g_AiRunning = 0;   // address of the "strategic AI is running" int
             volatile long g_PatrolLogs = 0;
@@ -223,7 +222,6 @@ namespace BZROpenShim
                 std::memcpy(savedRelations, relations, sizeof(savedRelations));
                 *At<int>(g_Rows.credits, row) = Call<FnGetScrap>(g_Rows.getScrap)(teamObject);
                 *At<uint8_t>(g_Rows.flag, row) = 1;
-                g_FlagSet[team] = true;
                 Call<FnTeamCall>(g_Rows.createTeam)(team);
                 for (int other = 0; other < ScriptCrashGuardPolicy::kTeamCount; ++other)
                     if (relations[other] != savedRelations[other])
@@ -279,44 +277,54 @@ namespace BZROpenShim
             }
 
             // Runs the queued changes just before the engine's own AI step, when
-            // every unit has its AI attachment.
+            // every unit has its AI attachment. Only single player queues; a
+            // change still queued when a session turns networked is dropped.
             void __cdecl AiTickHook()
             {
                 if (TeamRecords())
                 {
+                    const bool single = IsSinglePlayerSession();
                     for (int team = 0; team < ScriptCrashGuardPolicy::kTeamCount; ++team)
                     {
                         const Want want = g_Want[team];
                         g_Want[team] = Want::Nothing;
-                        if (want != Want::Nothing)
+                        if (want != Want::Nothing && single)
                             ApplyToggle(team, want == Want::On);
                     }
                 }
                 g_AiTick();
             }
 
-            // GetAIControl reports what the script asked for.
+            // GetAIControl reports what the script asked for, and never "on"
+            // for a team the AI has no record of.
             bool __cdecl GetAiControlHook(int team)
             {
-                if (team >= 0 && team < ScriptCrashGuardPolicy::kTeamCount)
-                {
-                    if (g_Want[team] != Want::Nothing)
-                        return g_Want[team] == Want::On;
-                    if (g_Paused[team])
-                        return false;
-                }
-                return g_GetAiControl(team);
+                const bool stock = g_GetAiControl(team);
+                if (team < 0 || team >= ScriptCrashGuardPolicy::kTeamCount || (!stock && g_Want[team] == Want::Nothing))
+                    return stock;
+                const int want = g_Want[team] == Want::Nothing ? -1 : g_Want[team] == Want::On ? 1 : 0;
+                return ScriptCrashGuardPolicy::ReportAiControl(IsSinglePlayerSession(), want, g_Paused[team],
+                                                               TeamRecords() != nullptr, TeamHasAi(team), stock);
             }
 
             // The mission constructor's own SetAIControl(2, true), made before
-            // the script loads: forget the last mission's changes.
+            // the script loads: forget the last mission's changes. This runs for
+            // every mission, network ones and save loads included: every mission
+            // class in the exe derives from AiMission (RTTI; LuaMissionMP and
+            // MultDM/MultST too), the save loader builds the mission through
+            // the same constructor (0x005D7370), and just before this call the
+            // constructor zeroes all 16 AI team blocks, flag bytes included
+            // (0x006A3170 -> 0x006A1A30). Nothing from an earlier mission's
+            // toggles survives into the next one.
+            //
+            // Save/load: the engine saves neither the flag bytes nor this
+            // state; DR_AI_Init rebuilds the AI from whatever the mission sets
+            // while it loads. A script that switched a team mid-mission must
+            // call SetAIControl again from Load(), as stock already requires.
             void __cdecl MissionResetHook(int team, int enable)
             {
                 for (int i = 0; i < ScriptCrashGuardPolicy::kTeamCount; ++i)
                 {
-                    if (g_FlagSet[i])
-                        *At<uint8_t>(g_Rows.flag, static_cast<size_t>(i) * kTeamStride) = 0;
-                    g_FlagSet[i] = false;
                     g_Paused[i] = false;
                     g_Want[i] = Want::Nothing;
                 }
@@ -376,7 +384,7 @@ namespace BZROpenShim
             if (!armory)
             {
                 g_AiTeamTable = HookEngine::EngineAddress("AiTeamTable");
-                g_AiRunning = HookEngine::EngineAddress("AiRunningFlag");
+                g_AiRunning = HookEngine::EngineAddress("AiGameInitialised");
             }
             if (!originalTarget || (!armory && (g_AiTeamTable == 0 || g_AiRunning == 0)))
             {

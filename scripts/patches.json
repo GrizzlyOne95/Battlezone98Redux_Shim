@@ -5770,13 +5770,7 @@
       "name": "AiGameInitialised",
       "address": "0x00930F08",
       "kind": "data",
-      "identity": "AI game-initialised flag, read by AI_UnitRemove entry"
-    },
-    {
-      "name": "AiRunningFlag",
-      "address": "0x00930F08",
-      "kind": "data",
-      "identity": "int: 1 from the start of DR_AI_Init 0x0068F7B0 until AI_Close 0x0068F8F0. AiTeamTable keeps its old pointer after AI_Close, so this, not the pointer, says whether the team records are live. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+      "identity": "AI game-initialised flag, read by AI_UnitRemove entry. int: 1 from the start of DR_AI_Init 0x0068F7B0 until AI_Close 0x0068F8F0; AiTeamTable keeps its old pointer after AI_Close, so this, not the pointer, says whether the team records are live."
     },
     {
       "name": "AiTeamPlanning",
