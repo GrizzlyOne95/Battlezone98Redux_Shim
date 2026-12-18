@@ -23,6 +23,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "never_activate_policy.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -48,6 +49,7 @@
 #include "pond_class_label.h"
 
 #include <Windows.h>
+#include <TlHelp32.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <array>
@@ -175,6 +177,62 @@ namespace BZROpenShim
             return false;
 
         return value[0] != '0' && value[0] != '\0';
+    }
+
+    namespace
+    {
+        // Image file name of the process that started this one; empty when it
+        // has exited or cannot be read.
+        std::wstring ParentProcessImageName()
+        {
+            const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (snap == INVALID_HANDLE_VALUE)
+                return {};
+            const DWORD self = GetCurrentProcessId();
+            DWORD parent = 0;
+            PROCESSENTRY32W entry = {};
+            entry.dwSize = sizeof(entry);
+            for (BOOL ok = Process32FirstW(snap, &entry); ok && !parent; ok = Process32NextW(snap, &entry))
+            {
+                if (entry.th32ProcessID == self)
+                    parent = entry.th32ParentProcessID;
+            }
+            std::wstring name;
+            entry.dwSize = sizeof(entry);
+            for (BOOL ok = parent ? Process32FirstW(snap, &entry) : FALSE; ok; ok = Process32NextW(snap, &entry))
+            {
+                if (entry.th32ProcessID == parent)
+                {
+                    name = entry.szExeFile;
+                    break;
+                }
+            }
+            CloseHandle(snap);
+            return name;
+        }
+
+        bool LaunchedByStoreLauncher()
+        {
+            static const bool launched = [] {
+                const std::wstring parent = ParentProcessImageName();
+                const bool store = NeverActivatePolicy::IsStoreLauncherImage(parent.c_str());
+                if (store && (EnvFlagEnabled("OPENSHIM_NEVER_ACTIVATE") || EnvFlagEnabled("OPENSHIM_NEVER_CAPTURE_MOUSE")))
+                {
+                    LogShimA(LogLevel::Warn, "config",
+                             "test-only OPENSHIM_NEVER_ACTIVATE / OPENSHIM_NEVER_CAPTURE_MOUSE ignored: the game was "
+                             "started by %ls, which passed them on from its own environment. Restart the launcher "
+                             "from the Start menu to clear them.",
+                             parent.c_str());
+                }
+                return store;
+            }();
+            return launched;
+        }
+    }
+
+    bool TestClientFlagEnabled(const char* name)
+    {
+        return EnvFlagEnabled(name) && !LaunchedByStoreLauncher();
     }
 
     std::filesystem::path GetUserConfigPath()
