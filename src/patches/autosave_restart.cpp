@@ -112,6 +112,49 @@ namespace BZROpenShim
             return bound;
         }
 
+        // The stock load-slot handler FUN_004fddc0 does two more calls after
+        // SetShellState(8): a header-only read of the queued save, which sets
+        // the mission name and the campaign global from the .sav, then the
+        // mission mount, which mounts that campaign's mod folder. Without them
+        // a save from a Workshop campaign fails with "Could not load terrain".
+        uint32_t g_SaveLoadHeaderOnlyAddr = 0;
+
+        uint32_t g_SaveLoadNetFlagGetterAddr = 0;
+
+        uint32_t g_SaveLoadMissionMountAddr = 0;
+
+        static bool SaveCampaignMountBound()
+        {
+            static const bool bound = [] {
+                const HookEngine::EngineRow bind[] = {
+                    { "SaveLoadHeaderOnly", &g_SaveLoadHeaderOnlyAddr },
+                    { "SaveLoadNetFlagGetter", &g_SaveLoadNetFlagGetterAddr },
+                    { "SaveLoadMissionMount", &g_SaveLoadMissionMountAddr },
+                };
+                return HookEngine::BindEngineRows("AutoSave load campaign mount", bind);
+            }();
+            return bound;
+        }
+
+        // POD-only so __try is allowed. Replays FUN_004fddc0 0x004FDEAE..0x004FDECD.
+        static bool MountQueuedSaveCampaign(char* queuedPath, char* queuedName) noexcept
+        {
+            using HeaderOnlyFn = int(__cdecl*)(char* path, int headerOnly);
+            using NetFlagFn = uint32_t(__cdecl*)();
+            using MissionMountFn = void(__cdecl*)(uint32_t flag, char* missionName);
+            __try
+            {
+                reinterpret_cast<HeaderOnlyFn>(g_SaveLoadHeaderOnlyAddr)(queuedPath, 1);
+                const uint32_t flag = reinterpret_cast<NetFlagFn>(g_SaveLoadNetFlagGetterAddr)();
+                reinterpret_cast<MissionMountFn>(g_SaveLoadMissionMountAddr)(flag, queuedName);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         // One injected load-screen slot: the save files it loads (first
         // existing stem wins), its fallback text and its row, plus the live
         // button it last built.
@@ -382,7 +425,21 @@ namespace BZROpenShim
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
             Log(L"[AUTOSAVE] Direct %hs load raised an exception\n", slot.logName);
+            return;
         }
+
+        if (!SaveCampaignMountBound())
+        {
+            Log(L"[AUTOSAVE] %hs load: campaign mount rows did not bind; Workshop campaign saves may miss their files\n",
+                slot.logName);
+            return;
+        }
+        auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
+        auto* queuedName = reinterpret_cast<char*>(QueuedLoadNameBufferAddr());
+        if (!MountQueuedSaveCampaign(queuedPath, queuedName))
+            Log(L"[AUTOSAVE] %hs load: campaign mount raised an exception\n", slot.logName);
+        else
+            Log(L"[AUTOSAVE] %hs load: mounted campaign for mission %hs\n", slot.logName, queuedName);
     }
 
     void __cdecl AutoSaveButtonOnClickLoad()
