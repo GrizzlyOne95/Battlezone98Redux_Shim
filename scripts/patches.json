@@ -3101,6 +3101,24 @@
   ],
   "engine_addresses": [
     {
+      "name": "SaveLoadHeaderOnly",
+      "address": "0x004FC490",
+      "expected": "55 8B EC 81 EC D4 00 00 00 83 7D 08 00 75 07 33",
+      "identity": "Save loader FUN_004fc490, cdecl(path, headerOnly). With headerOnly=1 it reads only the .sav header: copies the mission name into 0x00915540 and, via FUN_004fd900 -> 0x00482860, sets the campaign global 0x0094FEE0 from the save. The stock load-slot handler FUN_004fddc0 calls it as (0x00945708, 1) right after SetShellState(8) (call at 0x004FDEB5)."
+    },
+    {
+      "name": "SaveLoadNetFlagGetter",
+      "address": "0x00572A70",
+      "expected": "55 8B EC E8 C8 F1 FF FF 0F B6 C0 5D C3",
+      "identity": "cdecl getter returning (uint8)FUN_00571c40(); the stock load-slot handler passes its result as the first argument of 0x007647C0 (call at 0x004FDEC2)."
+    },
+    {
+      "name": "SaveLoadMissionMount",
+      "address": "0x007647C0",
+      "expected": "55 8B EC E8 E8 F1 F1 FF 83 3D 78 54 94 00 00 74",
+      "identity": "cdecl(flag, missionName): mounts the mission's mod/campaign folder (0x0076E6C0 mode 0, which falls back to the campaign global 0x0094FEE0 -> setter B 0x0076AE60). The stock load-slot handler FUN_004fddc0 calls it as (0x00572A70(), 0x00915540) after the header-only load (call at 0x004FDEC8)."
+    },
+    {
       "name": "HudPaletteGridSubmit",
       "address": "0x0043FB30",
       "expected": "55 8B EC 81 EC 30 08 00 00 A1 00 70 8E 00 33 C5 89 45 FC 8B 45 0C 89 85 D4 F7 FF FF 8B 4D 0C 8B",
