@@ -32,6 +32,9 @@ namespace BZROpenShim
         void __cdecl Trampoline_AutoSaveLoadButtonHook();
         void __cdecl Trampoline_RestartMissionPauseHook();
         void __cdecl Trampoline_RestartMissionFailureHook();
+        // Run the stock Restart handler body (ecx = the screen, as stock).
+        void __fastcall Trampoline_RestartMissionPauseStock(void* screen);
+        void __fastcall Trampoline_RestartMissionFailureStock(void* screen);
         void __cdecl Trampoline_TurretCraftAimPitchMultiplier();
         void __cdecl Trampoline_TurretTankAimPitchMultiplier();
         void __cdecl Trampoline_UnderAttackAlertHook1();
@@ -66,6 +69,11 @@ namespace BZROpenShim
     // Global the AutoSave load-button site loads (mov eax, [global]); read
     // from the site in ResolveStaticReturnPointers before the hook goes in.
     inline uint32_t g_AutoSaveLoadReplayGlobal = 0;
+    // First instruction after the 7-byte prologue of the stock Restart
+    // handlers (pause 0x00788F40, failure 0x00791F50) the restart hooks
+    // replay to run the stock body (#1609).
+    inline void* g_RetAddr_RestartMissionPause   = nullptr;
+    inline void* g_RetAddr_RestartMissionFailure = nullptr;
     inline void* g_RetAddr_TurretCraftAimPitchMultiplier = nullptr;
     inline void* g_RetAddr_TurretTankAimPitchMultiplier = nullptr;
     inline void* g_RetAddr_UnderAttackAlertHook1 = nullptr;

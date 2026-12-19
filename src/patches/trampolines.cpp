@@ -935,6 +935,35 @@ void __declspec(naked) __cdecl Trampoline_RestartMissionFailureHook()
     }
 }
 
+// Stock Restart handler bodies. Called (not jumped to) from the hooks with
+// ecx = the screen, so the return address on the stack is the hook's and the
+// stock `ret` comes back there. Replays the 7-byte prologue the JMP5 split
+// (55 / 8B EC / 51 / 89 4D FC, all pinned by expected_original) and resumes
+// after it. edx is unused by the stock body.
+void __declspec(naked) __fastcall Trampoline_RestartMissionPauseStock(void*)
+{
+    __asm
+    {
+        push ebp
+        mov  ebp, esp
+        push ecx
+        mov  dword ptr [ebp-4], ecx
+        jmp  [g_RetAddr_RestartMissionPause]
+    }
+}
+
+void __declspec(naked) __fastcall Trampoline_RestartMissionFailureStock(void*)
+{
+    __asm
+    {
+        push ebp
+        mov  ebp, esp
+        push ecx
+        mov  dword ptr [ebp-4], ecx
+        jmp  [g_RetAddr_RestartMissionFailure]
+    }
+}
+
 // -----------------------------------------------------------------------
 // TurretCraft aim pitch multiplier
 // Site: 0x005F1838
