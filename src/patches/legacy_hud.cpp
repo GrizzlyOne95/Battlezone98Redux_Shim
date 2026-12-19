@@ -98,17 +98,6 @@ namespace BZROpenShim
             bool g_radarInstalled = false;
             bool g_slotFailed = false, g_radarFailed = false;
             std::atomic<bool> g_statusFaultLogged{false}, g_radarFaultLogged{false};
-            // Fade of the HUD group being drawn (ContextualHud scope). The
-            // native sprite and fill colour helpers already apply it (HudFade
-            // colour adapters); text colours written into the font are not,
-            // so DrawText applies it.
-            float g_fade = 1.0f;
-            uint32_t Faded(uint32_t color)
-            {
-                if (g_fade >= 1.0f) return color;
-                const float alpha = static_cast<float>(color >> 24) * (g_fade > 0.0f ? g_fade : 0.0f);
-                return (color & 0x00FFFFFFu) | (static_cast<uint32_t>(alpha + 0.5f) << 24);
-            }
             bool g_artReady = false;
             bool g_artTried = false;
 
@@ -314,7 +303,7 @@ namespace BZROpenShim
                     reinterpret_cast<FnMeasure>(a.textMeasure)(f.font, text, &tw, &th);
                     x -= static_cast<int>(std::lround(tw));
                 }
-                *reinterpret_cast<uint32_t*>(f.font) = Faded(color);
+                *reinterpret_cast<uint32_t*>(f.font) = color;
                 reinterpret_cast<FnFont>(a.fontDraw)(f.font, f.buffer, x, y, text);
             }
 
@@ -407,18 +396,13 @@ namespace BZROpenShim
 
             // HUD fade and EXU ownership, as the stock per-site adapters apply
             // them: a claimed group is not drawn, the rest draw inside the
-            // group's fade scope.
+            // group's fade scope (the native sprite, fill and glyph colour
+            // helpers apply its opacity). A fault skips the destructor, so
+            // StatusRenderHook puts the opacity back itself.
             struct GroupScope
             {
-                explicit GroupScope(ContextualHud::Group g) : previous(ContextualHud::BeginDraw(g))
-                {
-                    g_fade = ContextualHud::CurrentDrawOpacity();
-                }
-                ~GroupScope()
-                {
-                    ContextualHud::EndDraw(previous);
-                    g_fade = ContextualHud::CurrentDrawOpacity();
-                }
+                explicit GroupScope(ContextualHud::Group g) : previous(ContextualHud::BeginDraw(g)) {}
+                ~GroupScope() { ContextualHud::EndDraw(previous); }
                 float previous;
             };
             using ContextualHud::Group;
@@ -550,8 +534,10 @@ namespace BZROpenShim
                 int* const pane = reinterpret_cast<int*>(buffer + 8);
                 int savedPane[4] = {};
                 std::memcpy(savedPane, pane, sizeof(savedPane));
+                const float savedOpacity = ContextualHud::CurrentDrawOpacity();
                 if (!DrawStatusGuarded(self))
                 {
+                    ContextualHud::EndDraw(savedOpacity);
                     if (!g_statusFaultLogged.exchange(true))
                         Log(L"[LEGACYHUD] status display draw faulted; frames fall back to nothing drawn\n");
                     *spriteZ = savedZ;
@@ -797,6 +783,8 @@ namespace BZROpenShim
             {
                 g_targetRectPatched = SetTargetRect(true);
                 g_targetRectFailed = !g_targetRectPatched;
+                if (g_targetRectFailed)
+                    SetTargetRect(false);  // undo any byte that did go in
                 if (g_targetRectFailed)
                     Log(L"[LEGACYHUD] target cam view left at the Redux spot\n");
             }
