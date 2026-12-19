@@ -2112,6 +2112,13 @@ HdrLightShafts = 0
 ; scene just above them shimmer. Visual only. Accepted: 0/1. Default: OFF.
 ; Applies live.
 HdrHeatHaze = 0
+; SkyHorizonHaze = 1 fades the sky to the distance-fog colour near the horizon
+; (needs HdrPipeline). SkyHorizonHazeHeight is the band height in degrees (2-45).
+SkyHorizonHaze = 0
+SkyHorizonHazeHeight = 12
+; TerrainCullFade = 1 rescales the map fog so terrain reaches the fog colour just
+; inside the VisibilityRange cull, hiding the stepped horizon cut-outs (needs HdrPipeline).
+TerrainCullFade = 0
 ; 3D froxel volumetric sunlight, headlights and explosions in fog (needs
 ; HdrPipeline). Uses live PSSM shadow cascades so shafts work even with the sun
 ; off-screen or behind the camera, and scales to zero on airless worlds.
