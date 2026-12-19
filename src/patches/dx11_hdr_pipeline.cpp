@@ -78,9 +78,16 @@ namespace BZROpenShim
         constexpr char kIniHeatKey[] = "HdrHeatHaze";
         constexpr char kIniAutoExposureKey[] = "HdrAutoExposure";
         constexpr char kIniTaaKey[] = "TemporalAA";
+        // SkyHorizonHaze: blend sky pixels toward the distance-fog result near
+        // and below the horizon, so fully fogged terrain at the VisibilityRange
+        // cull edge no longer shows as a flat cut-out against an unfogged sky.
+        constexpr char kIniSkyHazeKey[] = "SkyHorizonHaze";
+        constexpr char kIniSkyHazeHeightKey[] = "SkyHorizonHazeHeight";
+        constexpr float kDefaultSkyHazeHeightDeg = 12.0f;
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr char kEnvAutoExposureSwitch[] = "OPENSHIM_DX11_AUTO_EXPOSURE";
         constexpr char kEnvTaaSwitch[] = "OPENSHIM_DX11_TAA";
+        constexpr char kEnvSkyHazeSwitch[] = "OPENSHIM_DX11_SKY_HAZE";
         constexpr unsigned kFirstHdrWorldGroup = 10;    // RENDER_QUEUE_1 (after RENDER_QUEUE_SKIES_EARLY = 5)
         constexpr unsigned kFirstScreenSpaceGroup = 60;
         constexpr UINT kHdrFlagSrvSlot = 30;
@@ -134,6 +141,10 @@ cbuffer HdrParams : register(b0)
     float4 volProjParams;   // P22, P23, P32, clearDepth
     float4 volFroxelParams; // nearZ, invNearZ, invLogRatio, intensity (0 = off)
     float4 extraParams;     // x = ssrStrength, y = autoExposure (0/1), z = dtSec, w = resetExposure
+    float4 hazeParams;      // SkyHorizonHaze: sin(low), sin(high), strength (0 = off), 0
+    float4 hazeColour;      // linear distance-fog colour (used when volumetric fog is inactive)
+    float4 hazeRay;         // 1/P00, 1/P11, P02, P12
+    float4 hazeUp;          // world up in view space
 };
 
 cbuffer TaaParams : register(b1)
@@ -359,6 +370,16 @@ float PSAdaptExposure(VSOut i) : SV_Target
     return lerp(prevExp, targetExp, alpha);
 }
 
+// SkyHorizonHaze weight for a sky pixel: 1 at and below the horizon, fading
+// to 0 at hazeParams.y (sine of the band height), scaled by the strength.
+float SkyHazeWeight(float2 uv)
+{
+    float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    float3 ray = normalize(float3((ndc.x + hazeRay.z) * hazeRay.x, (ndc.y + hazeRay.w) * hazeRay.y, -1.0));
+    float s = dot(ray, hazeUp.xyz);
+    return (1.0 - smoothstep(hazeParams.x, hazeParams.y, s)) * hazeParams.z;
+}
+
 // Final composite: linear HDR scene + SSR + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
 float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
 {
@@ -414,8 +435,22 @@ float4 ComposeTonemap(VSOut i, out float3 hdrOut, out float3 mappedOut)
         else
         {
             // Skybox already represents the distant sky; add only subtle horizon shaft glow.
-            hdr += volScatter * (0.14 * volFroxelParams.w);
+            float3 skyHdr = hdr + volScatter * (0.14 * volFroxelParams.w);
+            if (hazeParams.z > 0.0)
+            {
+                // Near the horizon, treat the sky like geometry at the far
+                // froxel slice, which is what the fogged terrain resolves to.
+                float3 farFog = hdr * saturate(volSample.a) + volScatter * volFroxelParams.w;
+                skyHdr = lerp(skyHdr, farFog, SkyHazeWeight(i.uv));
+            }
+            hdr = skyHdr;
         }
+    }
+    else if (hazeParams.z > 0.0)
+    {
+        float d = volDepthTex.Load(int3(int2(i.pos.xy), 0));
+        if (abs(d - volProjParams.w) <= 1.0e-7)
+            hdr = lerp(hdr, hazeColour.rgb, SkyHazeWeight(i.uv));
     }
     if (volFroxelParams.w >= 0.0)
         hdr += max(bloom, 0.0) * bloomParams.z;
@@ -613,8 +648,23 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             float volProjParams[4];
             float volFroxelParams[4];
             float extraParams[4];
+            float hazeParams[4];
+            float hazeColour[4];
+            float hazeRay[4];
+            float hazeUp[4];
         };
-        static_assert(sizeof(HdrConstants) == 112, "constant buffer layout");
+        static_assert(sizeof(HdrConstants) == 176, "constant buffer layout");
+
+        // SkyHorizonHaze inputs for the tonemap composite. depthSrv is the
+        // volumetric fog's depth when that pass ran, else the shared copy.
+        struct SkyHazeBinding
+        {
+            ID3D11ShaderResourceView* depthSrv = nullptr;
+            float params[4] = {};
+            float colour[4] = {};
+            float ray[4] = {};
+            float up[4] = {};
+        };
 
         struct TaaConstants
         {
@@ -654,6 +704,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             float(__thiscall* getFocalLength)(void*) = nullptr;
             // Optional (TAA cockpit motion): Node::_getFullTransform.
             const float*(__thiscall* getFullTransform)(void*) = nullptr;
+            // Optional (SkyHorizonHaze without volumetric fog): SceneManager::getFogColour.
+            const float*(__thiscall* getFogColour)(const void*) = nullptr;
         };
 
         struct BloomLevel
@@ -805,6 +857,9 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         bool g_AutoExposureEnabled = false;
         bool g_TaaEnabled = false;
         bool g_LoggedTaa = false;
+        bool g_SkyHazeEnabled = false;
+        float g_SkyHazeSinHigh = 0.0f;
+        bool g_LoggedSkyHaze = false;
         // The sun's uv in g_SunParams[0..1] is valid for this frame.
         bool g_SunOnScreen = false;
         // Set before the sky seed each frame; zero (off) for every other draw.
@@ -910,6 +965,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                 GetProcAddress(ogre, "?_getFullTransform@Node@Ogre@@UBEABVMatrix4@2@XZ"));
             g_Ogre.getFocalLength = reinterpret_cast<float(__thiscall*)(void*)>(
                 GetProcAddress(ogre, "?getFocalLength@Frustum@Ogre@@UBEMXZ"));
+            g_Ogre.getFogColour = reinterpret_cast<const float*(__thiscall*)(const void*)>(
+                GetProcAddress(ogre, "?getFogColour@SceneManager@Ogre@@UBEABVColourValue@2@XZ"));
             g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
                 GetProcAddress(ogre, "?removeRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.getDevice = reinterpret_cast<FnRenderSystemGetDevice>(
@@ -947,6 +1004,83 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             {
                 return nullptr;
             }
+        }
+
+        bool ReadFogColourGuarded(float out[3])
+        {
+            if (!g_Ogre.getFogColour)
+                return false;
+            void* sm = ReadSceneManagerGuarded();
+            if (!sm)
+                return false;
+            __try
+            {
+                const float* c = g_Ogre.getFogColour(sm);
+                if (!c)
+                    return false;
+                for (int k = 0; k < 3; ++k)
+                    out[k] = c[k];
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Fills the SkyHorizonHaze inputs for this frame's tonemap composite.
+        // Returns false (haze off this frame) when the camera or depth is not
+        // available, or when neither volumetric fog nor the Ogre fog colour
+        // can supply the colour to blend toward.
+        bool BuildSkyHaze(ID3D11DeviceContext* ctx, uint64_t frameToken,
+                          const VolumetricFogCompositeBinding* vol, SkyHazeBinding& out)
+        {
+            if (!g_SkyHazeEnabled)
+                return false;
+            FrameBridge::CameraSnapshot cam{};
+            if (!FrameBridge::ObserveViewportCamera(cam))
+                return false;
+            const float p00 = cam.projection[0];
+            const float p11 = cam.projection[5];
+            if (!std::isfinite(p00) || !std::isfinite(p11) || std::fabs(p00) < 1.0e-4f || std::fabs(p11) < 1.0e-4f)
+                return false;
+            // World +Y in view space: the second column of the view rotation.
+            float up[3] = { cam.view[1], cam.view[5], cam.view[9] };
+            const float len = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            if (!std::isfinite(len) || len < 1.0e-4f)
+                return false;
+            const bool volActive = vol && vol->froxelSrv && vol->depthSrv;
+            if (volActive)
+            {
+                out.depthSrv = vol->depthSrv;
+            }
+            else
+            {
+                if (!ReadFogColourGuarded(out.colour))
+                    return false;
+                SharedDepthView depth{};
+                if (!AcquireSharedSceneDepth(ctx, g_OrigDsv.Get(), frameToken, depth) || !depth.singleSampleSrv ||
+                    depth.width != g_Runtime.width || depth.height != g_Runtime.height)
+                    return false;
+                out.depthSrv = depth.singleSampleSrv;
+            }
+            out.params[0] = 0.0f;
+            out.params[1] = g_SkyHazeSinHigh;
+            out.params[2] = 1.0f;
+            out.ray[0] = 1.0f / p00;
+            out.ray[1] = 1.0f / p11;
+            out.ray[2] = cam.projection[2];
+            out.ray[3] = cam.projection[6];
+            for (int k = 0; k < 3; ++k)
+                out.up[k] = up[k] / len;
+            if (!g_LoggedSkyHaze)
+            {
+                g_LoggedSkyHaze = true;
+                LogShimA(LogLevel::Info, kComponent,
+                    "[HDR] SkyHorizonHaze active (band sin=%.3f source=%s)",
+                    g_SkyHazeSinHigh, volActive ? "volumetric" : "fogColour");
+            }
+            return true;
         }
 
         bool IsMainScenePassGuarded(unsigned long& outFrame)
@@ -1477,7 +1611,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                             float dtSec = 0.016f,
                             bool resetExposure = false,
                             ID3D11ShaderResourceView* srv2 = nullptr,
-                            ID3D11RenderTargetView* target2 = nullptr)
+                            ID3D11RenderTargetView* target2 = nullptr,
+                            const SkyHazeBinding* haze = nullptr)
         {
             ID3D11ShaderResourceView* nullSrvs[7] = {};
             ctx->PSSetShaderResources(0, 7, nullSrvs);
@@ -1511,6 +1646,19 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             cb.extraParams[1] = exposureSrv ? 1.0f : 0.0f;
             cb.extraParams[2] = dtSec;
             cb.extraParams[3] = resetExposure ? 1.0f : 0.0f;
+            ID3D11ShaderResourceView* depthSrv = vol ? vol->depthSrv : nullptr;
+            if (haze && haze->depthSrv)
+            {
+                std::memcpy(cb.hazeParams, haze->params, sizeof(cb.hazeParams));
+                std::memcpy(cb.hazeColour, haze->colour, sizeof(cb.hazeColour));
+                std::memcpy(cb.hazeRay, haze->ray, sizeof(cb.hazeRay));
+                std::memcpy(cb.hazeUp, haze->up, sizeof(cb.hazeUp));
+                if (!(vol && vol->froxelSrv && vol->depthSrv))
+                {
+                    cb.volProjParams[3] = 1.0f; // clear depth (standard D3D11 far = 1.0)
+                    depthSrv = haze->depthSrv;
+                }
+            }
             ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
             ID3D11Buffer* cbuf = g_Runtime.constants.Get();
@@ -1519,7 +1667,7 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                 srv0,
                 srv1,
                 vol ? vol->froxelSrv : nullptr,
-                vol ? vol->depthSrv : nullptr,
+                depthSrv,
                 ssr ? ssr->ssrSrv : nullptr,
                 exposureSrv,
                 srv2,
@@ -1784,6 +1932,9 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             const bool ssrActive = Dx11SsrRender(
                 ctx, g_Runtime.hdrSrv.Get(), g_OrigDsv.Get(), g_Runtime.width, g_Runtime.height, frameToken, ssrBinding);
 
+            SkyHazeBinding hazeBinding{};
+            const bool hazeActive = BuildSkyHaze(ctx, frameToken, volActive ? &volBinding : nullptr, hazeBinding);
+
             SharedDepthView taaDepth{};
             FrameBridge::CameraSnapshot taaCam{};
             const bool taaActive = g_TaaEnabled && g_Runtime.sampleCount == 1 && g_Runtime.psTaaResolve && g_Runtime.taaConstants &&
@@ -1900,7 +2051,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                     g_Runtime.width, g_Runtime.height, false,
                     volActive ? &volBinding : nullptr,
                     ssrActive ? &ssrBinding : nullptr,
-                    activeExposureSrv, 0.016f, false, heat, hdrMapRtv);
+                    activeExposureSrv, 0.016f, false, heat, hdrMapRtv,
+                    hazeActive ? &hazeBinding : nullptr);
                 g_HeatParams[0] = 0.0f;
                 if (hdrMapRtv)
                 {
@@ -2139,6 +2291,21 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             outTaa = AntiAliasing::TaaEnabled(aa, DiagnosticSwitch::Requested(kEnvTaaSwitch, kIniSection, kIniTaaKey));
         }
 
+        void ReadSkyHaze(bool& outEnabled, float& outSinHigh)
+        {
+            const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
+            outEnabled = DiagnosticSwitch::Requested(kEnvSkyHazeSwitch, kIniSection, kIniSkyHazeKey);
+            float deg = kDefaultSkyHazeHeightDeg;
+            char buf[64] = {};
+            if (GetPrivateProfileStringA(kIniSection, kIniSkyHazeHeightKey, "", buf, sizeof(buf), iniPath.c_str()) > 0)
+            {
+                const float v = std::strtof(buf, nullptr);
+                if (std::isfinite(v))
+                    deg = (std::clamp)(v, 2.0f, 45.0f);
+            }
+            outSinHigh = std::sin(deg * 3.14159265f / 180.0f);
+        }
+
         void ReadHdrConfig(bool& outRequested, float& outBloom, float& outExposure)
         {
             outRequested = DiagnosticSwitch::Requested(kEnvSwitch, kIniSection, kIniKey);
@@ -2170,6 +2337,9 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         ReadHdrConfig(requested, bloom, exposure);
         bool sun = false, shafts = false, autoExp = false, heat = false, taa = false;
         ReadHdrSun(sun, shafts, autoExp, heat, taa);
+        bool skyHaze = false;
+        float skyHazeSin = 0.0f;
+        ReadSkyHaze(skyHaze, skyHazeSin);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -2179,6 +2349,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             g_HeatEnabled = heat;
             g_AutoExposureEnabled = autoExp;
             g_TaaEnabled = taa;
+            g_SkyHazeEnabled = skyHaze;
+            g_SkyHazeSinHigh = skyHazeSin;
         }
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
@@ -2197,6 +2369,9 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         ReadHdrConfig(requested, bloom, exposure);
         bool sun = false, shafts = false, autoExp = false, heat = false, taa = false;
         ReadHdrSun(sun, shafts, autoExp, heat, taa);
+        bool skyHaze = false;
+        float skyHazeSin = 0.0f;
+        ReadSkyHaze(skyHaze, skyHazeSin);
         {
             std::lock_guard<std::mutex> lock(g_Mutex);
             g_BloomStrength = bloom;
@@ -2206,6 +2381,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             g_HeatEnabled = heat;
             g_AutoExposureEnabled = autoExp;
             g_TaaEnabled = taa;
+            g_SkyHazeEnabled = skyHaze;
+            g_SkyHazeSinHigh = skyHazeSin;
             if (!autoExp)
                 g_Runtime.exposureValid = false;
             if (!taa)
