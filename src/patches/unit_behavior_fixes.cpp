@@ -256,6 +256,8 @@ namespace BZROpenShim
 
         constexpr size_t kAiTeamDataStride = 0x1E0;
 
+        constexpr int kAiTeamCount = 16;
+
         constexpr size_t kUnitTypeOffset = 0x08;
 
         constexpr size_t kUnitTeamOffset = 0x10;
@@ -1312,7 +1314,7 @@ namespace BZROpenShim
                 auto* unitBytes = reinterpret_cast<const uint8_t*>(unitPtr);
                 const int teamId =
                     static_cast<int>(*reinterpret_cast<const int8_t*>(unitBytes + kUnitTeamOffset));
-                if (teamId < 0)
+                if (teamId < 0 || teamId >= kAiTeamCount)
                 {
                     if (outReason)
                         *outReason = "team_invalid";
@@ -1328,8 +1330,26 @@ namespace BZROpenShim
                     return false;
                 }
 
-                auto* teamTable = reinterpret_cast<void* const*>(g_AiTeamTableAddr);
-                outSnapshot.teamPtr = teamTable[teamId];
+                // AiTeamTable (0x00920F04) is a pointer variable holding a
+                // pointer to the per-team record pointers (#1594, as
+                // ai_construction_counter_repair.cpp reads it). Indexing
+                // the variable itself read whatever sits next to it.
+                if (g_AiTeamTableAddr == 0)
+                {
+                    if (outReason)
+                        *outReason = "team_table_missing";
+                    return false;
+                }
+                const uint32_t teamTableAddr =
+                    *reinterpret_cast<const uint32_t*>(g_AiTeamTableAddr);
+                if (teamTableAddr == 0)
+                {
+                    if (outReason)
+                        *outReason = "team_table_missing";
+                    return false;
+                }
+                outSnapshot.teamPtr =
+                    reinterpret_cast<void* const*>(teamTableAddr)[teamId];
                 if (!outSnapshot.teamPtr)
                 {
                     if (outReason)
