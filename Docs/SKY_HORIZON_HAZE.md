@@ -61,4 +61,8 @@ start view on GOG.
 
 ## TerrainCullFade
 
-`[DX11Enhanced] TerrainCullFade = 1` (env `OPENSHIM_DX11_TERRAIN_CULL_FADE`) fades every geometry pixel to the fog colour by horizontal distance, reaching full fog 20 m inside the live cull range (patches.json `TerrainVisibilityRange`, 0x02CE99C8; read 375 m on `fgm0180`, whose TRN says 250). Enhanced terrain fog is exponential, so stock terrain never fully reaches the fog colour before the cell cull removes it; that residue is the stepped grey/dark cut-out. Known limits: the fade runs in the HDR composite, so units past the fade start fade too, and ridges near the cull edge disappear. Needs `HdrPipeline`.
+`[DX11Enhanced] TerrainCullFade = 1` (env `OPENSHIM_DX11_TERRAIN_CULL_FADE`) rescales the map's own Enhanced fog curve f into f / f(R), where R is 15 m inside the live cull range (patches.json `TerrainVisibilityRange`, 0x02CE99C8), so everything reaches the fog colour just before the cell cull removes it. It runs in the HDR composite as an extra blend toward the fog colour, measured horizontally (the cull is a cylinder). Needs `HdrPipeline`.
+
+Why: on `fgm0180` the TRN says VisibilityRange 250 but the live cull is 375 m and the engine fog runs 175..540 m. Enhanced fog is exponential, so terrain is only ~56% fogged where it is cut. That residue is the stepped cut-out.
+
+Limits: units and terrain at the same distance get the same extra fog, so units past ~250 m are more fogged than stock; ridges near the cull fade out; 1-px silhouette lines can remain at the cut edge.

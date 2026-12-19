@@ -84,13 +84,13 @@ namespace BZROpenShim
         constexpr char kIniSkyHazeKey[] = "SkyHorizonHaze";
         constexpr char kIniSkyHazeHeightKey[] = "SkyHorizonHazeHeight";
         constexpr float kDefaultSkyHazeHeightDeg = 12.0f;
-        // TerrainCullFade: fade geometry to the fog colour by horizontal
-        // distance so it is fully fogged just inside the VisibilityRange cell
-        // cull, which otherwise cuts partly fogged hills off in visible steps.
+        // TerrainCullFade: rescale the map's own fog curve so it reaches full
+        // fog just inside the VisibilityRange cell cull. Enhanced fog is
+        // exponential and stops near 93% at fog end, so the cull otherwise cuts
+        // partly fogged hills off in visible steps.
         constexpr char kIniCullFadeKey[] = "TerrainCullFade";
         constexpr char kEnvCullFadeSwitch[] = "OPENSHIM_DX11_TERRAIN_CULL_FADE";
-        constexpr float kCullFadeBand = 60.0f;   // metres from fade start to full fog
-        constexpr float kCullFadeMargin = 20.0f; // full fog this far inside the range
+        constexpr float kCullFadeMargin = 15.0f; // full fog this far inside the range
         constexpr char kEnvSwitch[] = "OPENSHIM_DX11_HDR";
         constexpr char kEnvAutoExposureSwitch[] = "OPENSHIM_DX11_AUTO_EXPOSURE";
         constexpr char kEnvTaaSwitch[] = "OPENSHIM_DX11_TAA";
@@ -152,7 +152,7 @@ cbuffer HdrParams : register(b0)
     float4 hazeColour;      // linear distance-fog colour (used when volumetric fog is inactive)
     float4 hazeRay;         // 1/P00, 1/P11, P02, P12
     float4 hazeUp;          // world up in view space
-    float4 cullParams;      // TerrainCullFade: fade start, full-fog distance (horizontal metres), enabled, 0
+    float4 cullParams;      // TerrainCullFade: fog start, fog end, enabled, full-fog distance (horizontal metres)
 };
 
 cbuffer TaaParams : register(b1)
@@ -388,9 +388,17 @@ float SkyHazeWeight(float2 uv)
     return (1.0 - smoothstep(hazeParams.x, hazeParams.y, s)) * hazeParams.z;
 }
 
-// TerrainCullFade weight for a geometry pixel at device depth d: 0 inside the
-// fade start, 1 at the full-fog distance, measured horizontally (the stock
-// VisibilityRange cull is a cylinder) from the view position rebuilt from depth.
+// Enhanced terrain fog (compute_distance_optical_depth, density scale 1).
+float EnhancedFogAt(float dist)
+{
+    float n = max(dist - cullParams.x, 0.0) / max(cullParams.y - cullParams.x, 1.0e-3);
+    float t = min(n * 1.65, 4.0);
+    return 1.0 - exp(-min(t * t, 12.0));
+}
+
+// TerrainCullFade: extra fog that turns the map's curve f into f / f(full),
+// so it reaches the fog colour at the full-fog distance. Measured
+// horizontally (the stock cull is a cylinder) from the depth-rebuilt position.
 float CullFadeWeight(float2 uv, float d)
 {
     float denom = d * volProjParams.z - volProjParams.x;
@@ -403,7 +411,11 @@ float CullFadeWeight(float2 uv, float d)
     float3 v = float3((ndc.x + hazeRay.z) * hazeRay.x * w, (ndc.y + hazeRay.w) * hazeRay.y * w, -w);
     float up = dot(v, hazeUp.xyz);
     float horiz = sqrt(max(dot(v, v) - up * up, 0.0));
-    return smoothstep(cullParams.x, cullParams.y, horiz);
+    if (horiz >= cullParams.w)
+        return 1.0;
+    float fNow = EnhancedFogAt(horiz);
+    float target = saturate(fNow / max(EnhancedFogAt(cullParams.w), 1.0e-3));
+    return saturate((target - fNow) / max(1.0 - fNow, 1.0e-3));
 }
 
 // Final composite: linear HDR scene + SSR + volumetric fog + multi-mip bloom -> ACES + shadow toe -> sRGB + IGN dither.
@@ -743,6 +755,8 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             const float*(__thiscall* getFullTransform)(void*) = nullptr;
             // Optional (SkyHorizonHaze without volumetric fog): SceneManager::getFogColour.
             const float*(__thiscall* getFogColour)(const void*) = nullptr;
+            float(__thiscall* getFogStart)(const void*) = nullptr;
+            float(__thiscall* getFogEnd)(const void*) = nullptr;
         };
 
         struct BloomLevel
@@ -1008,6 +1022,10 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                 GetProcAddress(ogre, "?getFocalLength@Frustum@Ogre@@UBEMXZ"));
             g_Ogre.getFogColour = reinterpret_cast<const float*(__thiscall*)(const void*)>(
                 GetProcAddress(ogre, "?getFogColour@SceneManager@Ogre@@UBEABVColourValue@2@XZ"));
+            g_Ogre.getFogStart = reinterpret_cast<float(__thiscall*)(const void*)>(
+                GetProcAddress(ogre, "?getFogStart@SceneManager@Ogre@@UBEMXZ"));
+            g_Ogre.getFogEnd = reinterpret_cast<float(__thiscall*)(const void*)>(
+                GetProcAddress(ogre, "?getFogEnd@SceneManager@Ogre@@UBEMXZ"));
             g_Ogre.removeListener = reinterpret_cast<FnRenderQueueListener>(
                 GetProcAddress(ogre, "?removeRenderQueueListener@SceneManager@Ogre@@UAEXPAVRenderQueueListener@2@@Z"));
             g_Ogre.getDevice = reinterpret_cast<FnRenderSystemGetDevice>(
@@ -1067,6 +1085,25 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             {
                 return false;
             }
+        }
+
+        bool ReadFogRangeGuarded(float& start, float& end)
+        {
+            if (!g_Ogre.getFogStart || !g_Ogre.getFogEnd)
+                return false;
+            void* sm = ReadSceneManagerGuarded();
+            if (!sm)
+                return false;
+            __try
+            {
+                start = g_Ogre.getFogStart(sm);
+                end = g_Ogre.getFogEnd(sm);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return std::isfinite(start) && std::isfinite(end) && end > start + 1.0f;
         }
 
         // Live terrain VisibilityRange (patches.json TerrainVisibilityRange).
@@ -1134,18 +1171,19 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             out.proj[0] = cam.projection[10];
             out.proj[1] = cam.projection[11];
             out.proj[2] = cam.projection[14];
-            float range = 0.0f;
-            if (g_CullFadeEnabled && ReadVisibilityRange(range))
+            float range = 0.0f, fogStart = 0.0f, fogEnd = 0.0f;
+            if (g_CullFadeEnabled && ReadVisibilityRange(range) && ReadFogRangeGuarded(fogStart, fogEnd))
             {
-                out.cull[1] = (std::max)(range - kCullFadeMargin, 1.0f);
-                out.cull[0] = (std::max)(out.cull[1] - kCullFadeBand, 0.0f);
+                out.cull[0] = (std::max)(fogStart, 0.0f);
+                out.cull[1] = fogEnd;
                 out.cull[2] = 1.0f;
+                out.cull[3] = (std::max)(range - kCullFadeMargin, out.cull[0] + 1.0f);
                 if (!g_LoggedCullFade)
                 {
                     g_LoggedCullFade = true;
                     LogShimA(LogLevel::Info, kComponent,
-                        "[HDR] TerrainCullFade active (VisibilityRange=%.1f fade %.1f..%.1f m)",
-                        range, out.cull[0], out.cull[1]);
+                        "[HDR] TerrainCullFade active (VisibilityRange=%.1f fog %.1f..%.1f full fog at %.1f m)",
+                        range, fogStart, fogEnd, out.cull[3]);
                 }
             }
             out.ray[0] = 1.0f / p00;
