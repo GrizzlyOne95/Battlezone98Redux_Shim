@@ -250,6 +250,7 @@ int main()
         Check(IsDirectFireRangeWeapon(kWeaponSigCannon, 0x42554C4Cu), "cannon + bullet is direct fire");
         Check(IsDirectFireRangeWeapon(kWeaponSigMachineGun, 0x42554C4Cu), "machinegun + bullet is direct fire");
         Check(IsDirectFireRangeWeapon(kWeaponSigLauncher, 0x524F434Bu), "launcher + rocket is direct fire");
+        Check(IsDirectFireRangeWeapon(kWeaponSigSniper, 0x534E4950u), "snipergun + snipershell is direct fire (#1616)");
         Check(!IsDirectFireRangeWeapon(kWeaponSigMortar, 0x4752454Eu), "mortar is omitted");
         Check(!IsDirectFireRangeWeapon(kWeaponSigCannon, kOrdnanceSigGrenade), "ballistic grenade on cannon is omitted");
         Check(!IsDirectFireRangeWeapon(kWeaponSigDispenser, 0x4D494E45u), "mine dispenser is omitted");

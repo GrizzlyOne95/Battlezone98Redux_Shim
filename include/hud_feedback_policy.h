@@ -350,6 +350,7 @@ namespace BZROpenShim::HudFeedback
     inline constexpr uint32_t kWeaponSigLauncher = 0x4C41554Eu; // 'LAUN'
     inline constexpr uint32_t kWeaponSigMortar = 0x4D4F5254u;   // 'MORT'
     inline constexpr uint32_t kWeaponSigDispenser = 0x44495350u; // 'DISP'
+    inline constexpr uint32_t kWeaponSigSniper = 0x534E4950u;    // 'SNIP' (snipergun)
     inline constexpr uint32_t kOrdnanceSigGrenade = 0x4752454Eu;   // 'GREN'
     inline constexpr uint32_t kOrdnanceSigSprayBomb = 0x5350424Du; // 'SPBM'
     inline constexpr uint32_t kOrdnanceSigBounceBomb = 0x424F4D42u; // 'BOMB'
@@ -359,7 +360,8 @@ namespace BZROpenShim::HudFeedback
     {
         if (ordnanceSig == 0)
             return false;
-        if (weaponSig != kWeaponSigCannon && weaponSig != kWeaponSigMachineGun && weaponSig != kWeaponSigLauncher)
+        if (weaponSig != kWeaponSigCannon && weaponSig != kWeaponSigMachineGun && weaponSig != kWeaponSigLauncher &&
+            weaponSig != kWeaponSigSniper)
             return false;
         if (ordnanceSig == kOrdnanceSigGrenade || ordnanceSig == kOrdnanceSigSprayBomb ||
             ordnanceSig == kOrdnanceSigBounceBomb || ordnanceSig == kOrdnanceSigPopper)

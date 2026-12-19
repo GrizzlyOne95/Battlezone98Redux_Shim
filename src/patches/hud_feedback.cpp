@@ -416,6 +416,12 @@ namespace BZROpenShim::HudFeedback
             char label[32] = {};
             if (!FormatWeaponRangeLabel(summary, label, sizeof(label)))
                 return true;
+            static char s_lastLoggedLabel[32] = {};
+            if (std::strcmp(label, s_lastLoggedLabel) != 0)
+            {
+                std::memcpy(s_lastLoggedLabel, label, sizeof(label));
+                Log(L"[HUDFEEDBACK] weapon range readout: %hs\n", label);
+            }
 
             float textW = 0.0f, textH = 0.0f;
             __try { frame.measure(frame.style, label, &textW, &textH); }
