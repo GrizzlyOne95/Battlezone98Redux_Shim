@@ -3169,6 +3169,16 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "Count of registered VFS mod sources (DAT_00946730) read via `cmp ecx, [0x00946730]` at 0x00820E1B inside ModSourceRegister (0x00820E00) on GOG Redux 2.2.301. Gives the exact 1-based source index of a newly appended CR root in VfsScanSources."
+    },
+    {
+      "name": "VfsExtraSourcePaths",
+      "pattern": "55 8B EC 83 EC 08 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D FC 3B 0D ?? ?? ?? ?? 7D 23 8B 55 08 52 8B 45 FC C1 E0 08 05 ?? ?? ?? ??",
+      "offset": 46,
+      "mode": "abs32_operand",
+      "fallback": "0x02C41B08",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Registered VFS mod source paths (DAT_02C41B08, 256-byte slots, source index = slot + 1) read via `add eax, 0x02C41B08` at 0x00820E2D inside ModSourceRegister (0x00820E00) on GOG Redux 2.2.301. Diagnostic only: global_cr_assets.cpp lists the slots when CR is already registered (#1611)."
     }
   ],
   "engine_addresses": [

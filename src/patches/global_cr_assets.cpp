@@ -179,6 +179,9 @@ namespace BZROpenShim
             FnVfsScanSources g_OrigVfsScan = nullptr;
             FnModSourceRegister g_RegisterSource = nullptr;
             const int* g_ExtraSourceCountPtr = nullptr;
+            // Diagnostic only (#1611): the registered source paths, 256 bytes
+            // each. Null when the name did not resolve; nothing depends on it.
+            const char* g_ExtraSourcePaths = nullptr;
 
             bool g_HooksInstalled = false;
             bool g_ConfigInitialized = false;
@@ -449,6 +452,27 @@ namespace BZROpenShim
                 return !g_AipDirNarrow.empty();
             }
 
+            // #1611 diagnostic: which mount left CR registered. Lists every
+            // registered source (index = slot + 1) so a log shows whether
+            // the list is a single mission mount or a stale multi-campaign set.
+            void LogRegisteredSources()
+            {
+                if (!g_ExtraSourcePaths || !g_ExtraSourceCountPtr)
+                    return;
+                const int count = *g_ExtraSourceCountPtr;
+                if (count <= 0 || count > 0x800)
+                    return;
+                const int shown = count < 32 ? count : 32;
+                LogShimA(LogLevel::Info, kComponent, "VFS sources registered: %d%s", count,
+                         shown < count ? " (first 32)" : "");
+                for (int i = 0; i < shown; ++i)
+                {
+                    const char* slot = g_ExtraSourcePaths + static_cast<size_t>(i) * 0x100;
+                    LogShimA(LogLevel::Info, kComponent, "  source %d: %.*s", i + 1,
+                             static_cast<int>(strnlen(slot, 0x100)), slot);
+                }
+            }
+
             int __cdecl Detour_VfsRebuildIndex()
             {
                 // Skirmish build plans: single-player loads only, CR or not.
@@ -484,6 +508,7 @@ namespace BZROpenShim
                     {
                         LogShimA(LogLevel::Info, kComponent,
                                  "CR already registered in VFS (running unfiltered for CR content)");
+                        LogRegisteredSources();
                     }
                 }
 
@@ -623,6 +648,8 @@ namespace BZROpenShim
                 g_AddOverlay = reinterpret_cast<FnAddOverlay>(addAddr);
                 g_RegisterSource = reinterpret_cast<FnModSourceRegister>(registerAddr);
                 g_ExtraSourceCountPtr = reinterpret_cast<const int*>(countAddr);
+                g_ExtraSourcePaths = reinterpret_cast<const char*>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("VfsExtraSourcePaths")));
 
                 if (!InstallInlineDetour32(
                         g_ClearOverlaysDetour, clearAddr,
