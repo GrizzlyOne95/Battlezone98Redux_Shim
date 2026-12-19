@@ -347,6 +347,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
     <ClCompile Include="src\patches\dx11_ssao.cpp" />
     <ClCompile Include="src\patches\dx11_soft_particles.cpp" />
+    <ClCompile Include="src\patches\legacy_terrain_wave_mask.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\patches\dx11_brightness.cpp" />
@@ -695,6 +696,7 @@
     <ClInclude Include="include\dx11_ssao.h" />
     <ClInclude Include="include\dx11_ssao_policy.h" />
     <ClInclude Include="include\dx11_soft_particles.h" />
+    <ClInclude Include="include\legacy_terrain_wave_mask.h" />
     <ClInclude Include="include\dx11_soft_particles_policy.h" />
     <ClInclude Include="include\dx11_enhanced_shadow_pcf.h" />
     <ClInclude Include="include\dx11_cinematic_look.h" />

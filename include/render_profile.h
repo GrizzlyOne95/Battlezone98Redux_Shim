@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace BZROpenShim::RenderProfiles
 {
@@ -246,28 +247,32 @@ namespace BZROpenShim::RenderProfiles
         float groundFogStart = 60.0f;   // [NormalView] GroundFogStart (world distance)
         bool groundFogEnabled = false;  // true when top > 0 && top > bottom
         int waveCategory = -1;          // [NormalView] Wave (-1 = none, 0..15 = MAT category)
-        static constexpr size_t kMaxWaveTiles = 16;
-        char waveTileNames[kMaxWaveTiles][32] = {};
-        size_t waveTileCount = 0;
+        // [Size] terrain extent in world units (Width/Depth are multiples of
+        // 1280, one zone of 64 by 64 cells of 20 units each).
+        float sizeMinX = 0.0f;
+        float sizeMinZ = 0.0f;
+        float sizeWidth = 0.0f;
+        float sizeDepth = 0.0f;
     };
 
-    struct AtlasUvRect
-    {
-        float uMin = 0.0f;
-        float vMin = 0.0f;
-        float uMax = 0.0f;
-        float vMax = 0.0f;
-    };
+    // Terrain cell size and cells per zone side of the .mat/.hg2 grid.
+    constexpr float kLegacyTerrainCellSize = 20.0f;
+    constexpr int kLegacyTerrainZoneCells = 64;
+
+    // Builds the 1.5 wave weight per terrain grid corner from a .mat file
+    // (one little-endian uint16 per cell, stored zone by zone, each zone
+    // row-major, south first). A cell waves when its base and next material
+    // both equal waveMat (1.5 BuildTerrainPolys); a corner's weight is the
+    // share of its up-to-four cells that wave, as 0..255. Every copy of a
+    // corner vertex then gets the same offset, so cells never split apart.
+    // Returns an empty vector when the sizes do not match the file.
+    std::vector<uint8_t> BuildLegacyWaveCornerMask(const uint8_t* matBytes,
+                                                   size_t matSize,
+                                                   int zonesX,
+                                                   int zonesZ,
+                                                   int waveMat);
 
     LegacyTrnVisuals ParseLegacyTrnVisuals(std::string_view trnText);
-
-    // Matches [TextureType<Wave>] Solid* tile names against a Redux
-    // *_detail_atlas.csv (`name,u,v,w,h`) and writes up to maxRects unique
-    // UV rectangles for vertex-shader wave displacement.
-    size_t MatchWaveAtlasRects(const LegacyTrnVisuals& trn,
-                               std::string_view atlasCsv,
-                               AtlasUvRect* outRects,
-                               size_t maxRects);
 
     // Convenience wrapper returning ParseLegacyTrnVisuals(trnText).fogBreak.
     float ParseTrnFogBreak(std::string_view trnText);

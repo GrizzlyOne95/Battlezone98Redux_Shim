@@ -49,13 +49,31 @@ map is complete (so the same retry/deferral rules still apply):
    (and 13 for eight layers) at every mip with `UpdateSubresource`, first with
    a flat placeholder from the recipe's `outsideWeights` so the other map's
    control never shows. A detached worker thread then runs
-   `TerrainLivePaint::Generate` at the array's width. The upload requires an
+   `TerrainLivePaint::Generate` at the array's width and stores the result in
+   the disk cache (below). On a cache hit the cached images are uploaded
+   here instead, and no placeholder or worker is used. The upload requires an
    uncompressed 8-bit square array; B8G8R8A8 is swizzled, sRGB gets raw bytes
    like the PNG path.
 5. `UpdateNativeTerrainHdProfile`, which the render tick calls under the proxy
    mutex, picks up the finished job (`FinishLivePaint`) and uploads it. A job
    from a mission that has since been torn down is dropped: the install owns it
    through a `shared_ptr`, and `RestoreNativeTerrainHd` resets that.
+
+### Disk cache
+
+`include/terrain_live_paint_cache.h` keys each generation by an FNV-64 of
+`kGeneratorVersion`, the recipe JSON, the array size and the whole
+`TerrainLivePaint::Input` (zones, bounds, seed, MAT cells, heights). Files are
+`openshim\cache\terrain_paint\live_<key>.bin`: a 16-byte header (magic,
+version, size, image count), the raw control images, and an FNV-64 of the
+rest. The worker writes `<key>.bin.tmp` and renames it, so a torn file never
+loads, and a file that fails any check is regenerated. A hit logs
+`[TERRAIN-PAINT] live paint cache hit live_<key> size=... images=...`.
+
+Any change to `Generate`'s output must bump `kGeneratorVersion`.
+`terrain_live_paint_tests` pins the output digest of its synthetic map and
+fails until both are updated. Each file is size*size*4 bytes per image
+(32 MiB for a 2048 eight-layer map); nothing prunes the folder.
 
 A failure during install throws into the installer's existing catch, which
 restores the stock material and logs `native tiles declined: ...`. A failure
@@ -141,8 +159,10 @@ mission `misn07` never did. `mult01` with live paint on the post-#760 build is
 - Noise is hash-based, not PCG64 (above).
 - Single-map packs (`paint.maps` empty) are not supported: they already name
   one map.
-- For about 1.4 s after the first world frame, a map shows the flat
-  placeholder paint until the worker finishes.
+- The first time a map is played (no cache file yet), it shows the flat
+  placeholder paint until the worker finishes, about 5 s at 2048 on
+  `ianmsn01` (the whole terrain visibly switches; #1613 follow-up). Later
+  runs load the cached paint at install.
 - Stock `mult01` (Venus material) with live paint is untested since liquid glow
   became skippable (above): live test pending.
 - Memory caps for the 32-bit process: maps over 64 file zones and arrays wider

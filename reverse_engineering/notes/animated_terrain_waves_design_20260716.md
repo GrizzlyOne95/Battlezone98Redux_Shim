@@ -1,7 +1,26 @@
 # Animated Terrain Tiles ("ctrl+shift+waves") — RE + Ogre/Redux Port Design
 
 Date: 2026-07-16
-Status: RE complete, implementation design (not yet built)
+Status: RE complete; built as a vertex wave (Avenue B2), see "As built" below
+
+## As built (2026-12-19)
+
+Redux terrain duplicates every vertex along each 20-unit cell edge (each cell
+carries its own atlas UV; `Docs/terrain-render-path.md`). The first port moved a
+vertex when its own cell's atlas rect was a `Solid*` wave tile, so the copy in a
+neighbouring non-wave cell stayed put: the terrain split open along those edges
+and showed a hard step. 1.5 used one welded grid, so it never had that problem.
+
+Now, on a TRN open with `Wave=N`, OpenShim reads the `.mat` beside the `.trn`
+(`BuildLegacyWaveCornerMask`, `src/engine/render_profile.cpp`) and gives every
+grid corner the share of its up-to-four cells that are solid wave cells (base
+and next material both N, as 1.5 `BuildTerrainPolys`). The mask goes to an R8
+texture bound to vertex-shader slot t40 (`src/patches/legacy_terrain_wave_mask.cpp`)
+and the SM4 terrain vertex shader reads it by world position (bilinear between
+the four corners of the vertex's cell), so all copies of a corner move together.
+The normal is tilted with the wave slope. Direct3D 11 only: the SM3 and GLSL
+shaders no longer wave (they had no way to agree across cells).
+
 
 ## What the 1.5 feature actually was
 

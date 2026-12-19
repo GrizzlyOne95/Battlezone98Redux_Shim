@@ -8,15 +8,8 @@ shared_params OSE_RetroTerrainParams
 
 shared_params OSE_LegacyTerrainWaveParams
 {
-	shared_param_named ogWaveRect0 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect1 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect2 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect3 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect4 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect5 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect6 float4 0.0 0.0 0.0 0.0
-	shared_param_named ogWaveRect7 float4 0.0 0.0 0.0 0.0
 	shared_param_named ogWaveConfig float4 0.0 1.0 0.0 0.0
+	shared_param_named ogWaveMap float4 0.0 0.0 0.0 0.0
 }
 
 //VERTEX PROGRAMS
@@ -264,6 +257,12 @@ vertex_program OSE_TerrainLowestNoShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines VERTEX_LIGHTING,MAX_LIGHTS=1
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainLowestShadow_vertexHLSL4 hlsl
@@ -272,6 +271,12 @@ vertex_program OSE_TerrainLowestShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines VERTEX_LIGHTING,MAX_LIGHTS=1,SHADOWRECEIVER
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainLowestPSSM_vertexHLSL4 hlsl
@@ -280,6 +285,12 @@ vertex_program OSE_TerrainLowestPSSM_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines VERTEX_LIGHTING,MAX_LIGHTS=1,SHADOWRECEIVER,PSSM_ENABLED
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 //LOW
@@ -290,6 +301,12 @@ vertex_program OSE_TerrainLowNoShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=1
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainLowShadow_vertexHLSL4 hlsl
@@ -298,6 +315,12 @@ vertex_program OSE_TerrainLowShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainLowPSSM_vertexHLSL4 hlsl
@@ -306,6 +329,12 @@ vertex_program OSE_TerrainLowPSSM_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=1,SHADOWRECEIVER,PSSM_ENABLED
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 //MEDIUM
@@ -316,6 +345,12 @@ vertex_program OSE_TerrainMediumNoShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=8 
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainMediumShadow_vertexHLSL4 hlsl
@@ -324,6 +359,12 @@ vertex_program OSE_TerrainMediumShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainMediumPSSM_vertexHLSL4 hlsl
@@ -332,6 +373,12 @@ vertex_program OSE_TerrainMediumPSSM_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=8,SHADOWRECEIVER,PSSM_ENABLED
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 //HIGH
@@ -342,6 +389,12 @@ vertex_program OSE_TerrainHighNoShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=24
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainHighShadow_vertexHLSL4 hlsl
@@ -350,6 +403,12 @@ vertex_program OSE_TerrainHighShadow_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainHighPSSM_vertexHLSL4 hlsl
@@ -358,6 +417,12 @@ vertex_program OSE_TerrainHighPSSM_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 vertex_program OSE_TerrainENHighPSSMV2_vertexHLSL4 hlsl
@@ -366,6 +431,12 @@ vertex_program OSE_TerrainENHighPSSMV2_vertexHLSL4 hlsl
 	target vs_4_0
 	entry_point terrain_vertex
 	preprocessor_defines MAX_LIGHTS=24,SHADOWRECEIVER,PSSM_ENABLED,ENHANCED_MODE=1,OSE_ENHANCED_PSSM_V2=1
+	default_params
+	{
+		// 1.5 terrain waves (SM4 only: the corner mask is a D3D11 binding)
+		param_named_auto ogWaveTime time 1.0
+		param_named_auto worldMat world_matrix
+	}
 }
 
 //GLOW
@@ -1722,7 +1793,6 @@ vertex_program OSE_TerrainLowestNoShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1740,7 +1810,6 @@ vertex_program OSE_TerrainLowestShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1760,7 +1829,6 @@ vertex_program OSE_TerrainLowestPSSM_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// vertex lighting
@@ -1784,7 +1852,6 @@ vertex_program OSE_TerrainLowNoShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1799,7 +1866,6 @@ vertex_program OSE_TerrainLowShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1816,7 +1882,6 @@ vertex_program OSE_TerrainLowPSSM_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1837,7 +1902,6 @@ vertex_program OSE_TerrainMediumNoShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1852,7 +1916,6 @@ vertex_program OSE_TerrainMediumShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1869,7 +1932,6 @@ vertex_program OSE_TerrainMediumPSSM_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1890,7 +1952,6 @@ vertex_program OSE_TerrainHighNoShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 	}
@@ -1905,7 +1966,6 @@ vertex_program OSE_TerrainHighShadow_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1922,7 +1982,6 @@ vertex_program OSE_TerrainHighPSSM_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		// shadow texture projections
@@ -1938,7 +1997,6 @@ vertex_program OSE_TerrainENHighPSSMV2_vertex unified
 	default_params
 	{
 		shared_params_ref OSE_LegacyTerrainWaveParams
-		param_named_auto ogWaveTime time 1.0
 		param_named_auto wvpMat worldviewproj_matrix
 		param_named_auto worldViewMat worldview_matrix
 		param_named_auto texWorldViewProj1 texture_worldviewproj_matrix 0
