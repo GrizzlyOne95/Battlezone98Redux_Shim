@@ -4969,7 +4969,7 @@
     {
       "name": "LegacyHudRadarBackdropCall",
       "address": "0x00494069",
-      "expected": "E8 D2 FC FF FF",
+      "expected": "E8 D2 FC FF FF 8B 8D D8",
       "identity": "CockpitRadar Render 0x00493EC0: thiscall CALL to the radar backdrop draw 0x00493D40, after the layout call 0x0049405B and before the grid call 0x00494074. The Legacy 1.5 HUD redirects only this call."
     },
     {
@@ -4981,7 +4981,7 @@
     {
       "name": "LegacyHudTargetUnderlayCall",
       "address": "0x005DE9D2",
-      "expected": "E8 59 E0 0A 00",
+      "expected": "E8 59 E0 0A 00 83 C4 24",
       "identity": "TargetCam::Render 0x005DDE00: cdecl CALL HudSpriteSubmit 0x0068CA30 that draws targetunderlay/stargetunderlay, the target cam's only art. The Legacy 1.5 HUD redirects it to draw 1.5's 2 px black border instead."
     },
     {
@@ -4999,79 +4999,79 @@
     {
       "name": "LegacyHudMenuFrameCall",
       "address": "0x004A0CC0",
-      "expected": "E8 6B BD 1E 00",
+      "expected": "E8 6B BD 1E 00 83 C4 24",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudSpriteSubmit for the menuunderlay/smenuunderlay frame (W > 400, standard layout, z + 0.04). Legacy 1.5 HUD draws a translucent black box over the bounds rect instead."
     },
     {
       "name": "LegacyHudMenuHighlightCall",
       "address": "0x004A0D91",
-      "expected": "E8 DA A1 1E 00",
+      "expected": "E8 DA A1 1E 00 83 C4 1C",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL filled rect 0x0068AF70 for the selected-row highlight (colorWhite, mode 3). Legacy 1.5 HUD makes it solid dark grey."
     },
     {
       "name": "LegacyHudKeyCapCall0",
       "address": "0x004A1AFE",
-      "expected": "E8 5D AA 1E 00",
+      "expected": "E8 5D AA 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall1",
       "address": "0x004A39C3",
-      "expected": "E8 98 8B 1E 00",
+      "expected": "E8 98 8B 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall2",
       "address": "0x004A4575",
-      "expected": "E8 E6 7F 1E 00",
+      "expected": "E8 E6 7F 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall3",
       "address": "0x004A4BA4",
-      "expected": "E8 B7 79 1E 00",
+      "expected": "E8 B7 79 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall4",
       "address": "0x004A51A1",
-      "expected": "E8 BA 73 1E 00",
+      "expected": "E8 BA 73 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall5",
       "address": "0x004A5F5F",
-      "expected": "E8 FC 65 1E 00",
+      "expected": "E8 FC 65 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall6",
       "address": "0x004A64FC",
-      "expected": "E8 5F 60 1E 00",
+      "expected": "E8 5F 60 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall7",
       "address": "0x004A205B",
-      "expected": "E8 00 A5 1E 00",
+      "expected": "E8 00 A5 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (SPACE). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall8",
       "address": "0x004A26A0",
-      "expected": "E8 BB 9E 1E 00",
+      "expected": "E8 BB 9E 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (ALT). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall9",
       "address": "0x004A15E4",
-      "expected": "E8 77 AF 1E 00",
+      "expected": "E8 77 AF 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (TAB). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {
       "name": "LegacyHudKeyCapCall10",
       "address": "0x004A2920",
-      "expected": "E8 3B 9C 1E 00",
+      "expected": "E8 3B 9C 1E 00 83 C4 18",
       "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (TAB). Legacy 1.5 HUD draws 1.5's white key cap instead."
     },
     {

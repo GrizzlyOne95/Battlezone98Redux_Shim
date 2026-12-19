@@ -703,7 +703,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Legacy 1.5 HUD", "Display", "LegacyHud", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
-      "Draw the hull, ammo and weapon display and the radar backdrop with Battlezone 1.5's art and layout, "
+      "Draw the hull, ammo and weapon display, the radar backdrop, the target cam and the command panel with Battlezone 1.5's art and layout, "
       "with the 1.5 scrap/pilot gauge. Overrides the Scrap/Pilot HUD setting." },
     { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
