@@ -542,8 +542,9 @@ presented linear/HDR scene pipeline.
 A first, experimental HDR10 output path exists behind `[Graphics] HdrOutput`
 (default off, #1481): a 10-bit flip-model swap chain, a present-time
 SDR-to-PQ conversion at a paper-white level, and highlights taken from the
-FP16 scene. It has not been qualified on any display yet. Design, limits and
-what is left: [DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md).
+FP16 scene. It has not been qualified on any display yet. Design and limits:
+[DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md). The Render Scale
+half of #1481 is not planned; that page says why.
 
 ## Screen-space reflections
 
