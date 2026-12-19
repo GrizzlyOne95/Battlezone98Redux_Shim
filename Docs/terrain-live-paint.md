@@ -59,6 +59,16 @@ map is complete (so the same retry/deferral rules still apply):
    from a mission that has since been torn down is dropped: the install owns it
    through a `shared_ptr`, and `RestoreNativeTerrainHd` resets that.
 
+### Threads
+
+`Generate` splits its per-row loops (both blur passes, the raster fill, the
+weight packing and `Normalize`) across up to 8 threads, two fewer than the
+hardware threads, with `ParallelRows`. Each thread writes only its own rows
+and keeps each element's arithmetic order, so the output is bit-identical to
+the serial code (the pinned digest and `terrain_live_paint_parity` still
+pass). `ianmsn01` at 2048, eight layers: 4.9 s serial, 1.5 s offline and 1.7 s
+in game on a 24-thread CPU.
+
 ### Disk cache
 
 `include/terrain_live_paint_cache.h` keys each generation by an FNV-64 of
@@ -160,9 +170,9 @@ mission `misn07` never did. `mult01` with live paint on the post-#760 build is
 - Single-map packs (`paint.maps` empty) are not supported: they already name
   one map.
 - The first time a map is played (no cache file yet), it shows the flat
-  placeholder paint until the worker finishes, about 5 s at 2048 on
-  `ianmsn01` (the whole terrain visibly switches; #1613 follow-up). Later
-  runs load the cached paint at install.
+  placeholder paint until the worker finishes, about 1.7 s at 2048 on
+  `ianmsn01` (5.5 s before the generator went multi-threaded). Later runs load
+  the cached paint at install.
 - Stock `mult01` (Venus material) with live paint is untested since liquid glow
   became skippable (above): live test pending.
 - Memory caps for the 32-bit process: maps over 64 file zones and arrays wider
