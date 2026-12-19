@@ -58,6 +58,10 @@ int main()
 
     // 2. Debris / chunk mesh classification
     {
+        Check(IsGlowOccluderMaterialName("MN_DETAIL_ATLAS", 15), "terrain atlas stays in the glow pass");
+        Check(IsGlowOccluderMaterialName("bs_detail_atlas", 15), "lower-case terrain atlas stays in the glow pass");
+        Check(!IsGlowOccluderMaterialName("ordnanceRed", 11), "ordnance may skip the glow pass");
+        Check(!IsGlowOccluderMaterialName(nullptr, 0), "no name is not terrain");
         Check(IsDebrisMeshName("chunk1.mesh", 11), "chunk1.mesh is debris");
         Check(IsDebrisMeshName("CHUNK2.MESH", 11), "CHUNK2.MESH is debris");
         Check(IsDebrisMeshName("chunks/stock_chunk1.mesh", 24), "path/stock_chunk1.mesh is debris");

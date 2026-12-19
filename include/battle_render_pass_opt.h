@@ -288,6 +288,16 @@ namespace openshim::renderopt
         return false;
     }
 
+    // Terrain must stay in the glow pass even though it writes black there:
+    // its depth is what hides glowing objects behind hills. Skipping it let
+    // pylon glows show through a hillside (#1612). Redux terrain draws with
+    // the per-world "<world>_DETAIL_ATLAS" materials (MN_DETAIL_ATLAS etc.).
+    inline bool IsGlowOccluderMaterialName(const char* name, size_t length)
+    {
+        static constexpr char kAtlas[] = "_detail_atlas";
+        return name && ContainsIgnoreCase(name, length, kAtlas, sizeof(kAtlas) - 1);
+    }
+
     template <size_t Capacity = 2048>
     class MaterialGlowCache
     {
