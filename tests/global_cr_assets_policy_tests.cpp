@@ -6,7 +6,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -96,6 +98,24 @@ int main()
     Check(ShouldInjectForBuild(true, true, true, true), "on in MP when MpGateLiftActive");
     Check(!ShouldInjectForBuild(false, true, true, true), "off in MP when setting disabled even if gate lifted");
     Check(!ShouldInjectForBuild(true, false, true, true), "off in MP when CR missing even if gate lifted");
+
+    // #1611: re-recognise OpenShim's own CR injection on a repeat rebuild.
+    {
+        const std::vector<std::string> list = {"mods\\819834262", "skirmish_aip", "CR\\3686673790"};
+        const auto fp = FingerprintSources(list);
+        Check(FindSourceIndex(list, "cr\\3686673790") == 3, "CR found case-insensitively at slot+1");
+        Check(FindSourceIndex(list, "other") == -1, "absent CR gives no index");
+        Check(ResolveOwnInjectedCrIndex(list, "cr\\3686673790", fp) == 3, "unchanged list -> filter at remembered index");
+        auto grown = list;
+        grown.push_back("extra");
+        Check(ResolveOwnInjectedCrIndex(grown, "cr\\3686673790", fp) == -1, "longer list -> unfiltered");
+        auto swapped = list;
+        swapped[0] = "mods\\other";
+        Check(ResolveOwnInjectedCrIndex(swapped, "cr\\3686673790", fp) == -1, "changed path -> unfiltered");
+        const std::vector<std::string> noCr = {"a", "b"};
+        Check(ResolveOwnInjectedCrIndex(noCr, "cr\\3686673790", FingerprintSources(noCr)) == -1, "CR not in list -> no index");
+        Check(ResolveOwnInjectedCrIndex(list, "cr\\3686673790", SourceListFingerprint{}) == -1, "nothing remembered -> unfiltered");
+    }
 
     if (g_Failures != 0)
     {
