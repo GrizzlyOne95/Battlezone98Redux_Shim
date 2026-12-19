@@ -6401,6 +6401,12 @@
       "identity": "HUD sprite name table, 0x20-byte names indexed by sprite id"
     },
     {
+      "name": "TerrainVisibilityRange",
+      "address": "0x02CE99C8",
+      "kind": "data",
+      "identity": "float live terrain VisibilityRange in metres: 0x007808D6 copies it from the view struct 0x02C06748 (TRN [NormalView] VisibilityRange, default 250), then squares it into 0x02CD9134 for the horizontal x*x+z*z cell cull; read-only, sanity-checked (10..20000) before use"
+    },
+    {
       "name": "HudSpriteRectTable",
       "address": "0x025F8F40",
       "kind": "data",

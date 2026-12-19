@@ -13,6 +13,7 @@ param(
     [string]$Map = "fgm0658",
     [string]$Haze = "1",
     [string]$VolFog = "1",
+    [string]$CullFade = "0",
     [string]$Frames = "1500,2500,3500",
     [string]$OutDir = "",
     [string]$GameRoot = "C:\Program Files (x86)\GOG Galaxy\Games\Battlezone 98 Redux",
@@ -37,7 +38,10 @@ $logDir = Join-Path $GameRoot "logs"
 $saveDir = Join-Path $GameRoot "Save"
 $bak = Join-Path $runDir "backup"
 New-Item -ItemType Directory -Force $bak | Out-Null
-$restore = @([pscustomobject]@{ Live = $gameDll; Bak = Join-Path $bak "openshim.dll" })
+$gamePatches = Join-Path $GameRoot "openshim\patches.json"
+$branchPatches = Join-Path (Split-Path -Parent $here) "scripts\patches.json"
+$restore = @([pscustomobject]@{ Live = $gameDll; Bak = Join-Path $bak "openshim.dll" },
+             [pscustomobject]@{ Live = $gamePatches; Bak = Join-Path $bak "patches.json" })
 if (Test-Path $saveDir) {
     foreach ($s in Get-ChildItem $saveDir -File) {
         $restore += [pscustomobject]@{ Live = $s.FullName; Bak = Join-Path $bak ("save_" + $s.Name) }
@@ -48,6 +52,7 @@ foreach ($r in $restore) { Copy-Item -LiteralPath $r.Live -Destination $r.Bak -F
 $env:BZR_FORCE_WINDOWED = "1"
 $env:OPENSHIM_DX11_SKY_HAZE = $Haze
 $env:OPENSHIM_DX11_VOLUMETRIC_FOG = $VolFog
+$env:OPENSHIM_DX11_TERRAIN_CULL_FADE = $CullFade
 $env:OPENSHIM_FRAME_CAPTURE = $Frames
 $env:OPENSHIM_FRAME_CAPTURE_SIZE = "1600x900"
 . (Join-Path $here "BZRHarness.ps1")
@@ -55,6 +60,7 @@ $proc = $null
 $start = Get-Date
 try {
     Copy-Item -LiteralPath $Dll -Destination $gameDll -Force
+    Copy-Item -LiteralPath $branchPatches -Destination $gamePatches -Force
     if ((Get-FileHash $gameDll).Hash -ne (Get-FileHash $Dll).Hash) { throw "DLL deploy mismatch" }
     # Games from other installs (co-op instances with their own plugins\, the
     # Steam copy) may run alongside; a game from this install may not.
@@ -66,7 +72,7 @@ try {
     if ($junctioned.Count -gt 0) { throw "a game whose plugins\ is a junction is running (pid $(($junctioned | ForEach-Object ProcessId) -join ', '))" }
     if ($others.Count -gt 0) { Assert-BZRSafeToLaunch -AllowRunning } else { Assert-BZRSafeToLaunch }
     $proc = Start-BZRGameProcess -FilePath $exe -ArgumentList "$Map.bzn" -WorkingDirectory $GameRoot -PassThru
-    Write-Host "[skyhaze] $Label launched PID=$($proc.Id) haze=$Haze volfog=$VolFog map=$Map"
+    Write-Host "[skyhaze] $Label launched PID=$($proc.Id) haze=$Haze cullfade=$CullFade volfog=$VolFog map=$Map"
     $want = ($Frames -split ',').Count
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {

@@ -58,3 +58,7 @@ the first frame it applies.
 `reverse_engineering/capture_sky_haze.ps1 -Dll <dll> -Label on -Haze 1` (and
 `-Haze 0`, and `-VolFog 0` for the fog-colour path) captures the `fgm0658`
 start view on GOG.
+
+## TerrainCullFade
+
+`[DX11Enhanced] TerrainCullFade = 1` (env `OPENSHIM_DX11_TERRAIN_CULL_FADE`) fades every geometry pixel to the fog colour by horizontal distance, reaching full fog 20 m inside the live cull range (patches.json `TerrainVisibilityRange`, 0x02CE99C8; read 375 m on `fgm0180`, whose TRN says 250). Enhanced terrain fog is exponential, so stock terrain never fully reaches the fog colour before the cell cull removes it; that residue is the stepped grey/dark cut-out. Known limits: the fade runs in the HDR composite, so units past the fade start fade too, and ridges near the cull edge disappear. Needs `HdrPipeline`.
