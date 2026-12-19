@@ -87,6 +87,7 @@
 #include "tracked_vehicle_class.h"
 #include "walker_free_head.h"
 #include "convoy_class.h"
+#include "cloak_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
 #include "techbuilding.h"
@@ -1797,6 +1798,7 @@ namespace BZROpenShim
         InstallMruClassIfPossible();
         Skirmish::InstallIfPossible();
         InstallConvoyClassIfPossible();
+        InstallCloakClassIfPossible();
         InstallServiceDepotSupportIfPossible();
         InstallTechBuildingSupportIfPossible();
         InstallServicePodSupportIfPossible();

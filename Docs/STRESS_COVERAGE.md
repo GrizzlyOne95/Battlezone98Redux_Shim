@@ -79,6 +79,7 @@ Key = first cell of the row up to its first ` (`.
 | Walker free-turning head | none:needs the player in a walker; plan has no input |
 | Mobile repair unit class | features:mission |
 | Tech building class | none:needs a techbuilding ODF and a requireName-gated ODF in a loaded mission; none in the plan |
+| Cloak weapon class | none:needs a weapon ODF with classLabel = cloak mounted and fired in a loaded mission; none in the plan |
 | Tugs pick up piloted craft | features:mission |
 | Tuggable buildings | none:needs a tuggable ODF and a tug pickup in a loaded mission; none in the plan |
 | Remote pose hold | manual:Multiplayer |

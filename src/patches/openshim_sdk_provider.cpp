@@ -16,6 +16,7 @@
 #include "geometry_contact_test.h"
 #include "shim_log.h"
 #include "hook_engine.h"
+#include "cloak_class.h"
 #include "mru_class.h"
 #include "service_depot.h"
 #include "techbuilding.h"
@@ -261,6 +262,11 @@ extern "C" BOOL WINAPI OpenShimImpl_SetAiStrandedCreditAllowedInNetwork(BOOL all
 extern "C" BOOL WINAPI OpenShimImpl_SetArmoryPowerupTargetingNetworkEnabled(BOOL enabled)
 {
     return BZROpenShim::SetArmoryPowerupTargetingNetworkFromBridge(enabled != FALSE) ? TRUE : FALSE;
+}
+
+extern "C" BOOL WINAPI OpenShimImpl_SetCloakClassNetworkEnabled(BOOL enabled)
+{
+    return BZROpenShim::SetCloakClassNetworkEnabled(enabled != FALSE) ? TRUE : FALSE;
 }
 
 extern "C" BOOL WINAPI OpenShimImpl_SetCompanionVersionHash(DWORD hash)
@@ -981,6 +987,7 @@ namespace
         .OpenShimImpl_AllPeersMatchCompanion = OpenShimImpl_AllPeersMatchCompanion,
         .OpenShimImpl_SetCraftPaint = OpenShimImpl_SetCraftPaint,
         .OpenShimImpl_GetLocalCraftPaint = OpenShimImpl_GetLocalCraftPaint,
+        .OpenShimImpl_SetCloakClassNetworkEnabled = OpenShimImpl_SetCloakClassNetworkEnabled,
     };
 
     // Designated initializers enforce order but not completeness: a slot left

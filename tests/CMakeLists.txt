@@ -563,6 +563,7 @@ openshim_add_test(turret_remote_aim_tests STD 17 SOURCES turret_remote_aim_tests
 openshim_add_test(walker_free_head_math_tests STD 17 SOURCES walker_free_head_math_tests.cpp)
 openshim_add_test(mru_class_policy_tests STD 14 SOURCES mru_class_policy_tests.cpp)
 openshim_add_test(convoy_class_policy_tests STD 17 SOURCES convoy_class_policy_tests.cpp)
+openshim_add_test(cloak_class_policy_tests STD 17 SOURCES cloak_class_policy_tests.cpp)
 openshim_add_test(service_depot_policy_tests STD 17 SOURCES service_depot_policy_tests.cpp)
 openshim_add_test(techbuilding_policy_tests STD 17 SOURCES techbuilding_policy_tests.cpp)
 openshim_add_test(service_pod_policy_tests STD 17 SOURCES service_pod_policy_tests.cpp)

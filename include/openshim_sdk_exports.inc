@@ -166,6 +166,9 @@ OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimAllPeersMatchCompanion, OpenShi
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetCraftPaint, OpenShimImpl_SetCraftPaint, (DWORD handle, const char* paint), (handle, paint), FALSE)
 OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimGetLocalCraftPaint, OpenShimImpl_GetLocalCraftPaint, (DWORD* handle, char* paint, DWORD size), (handle, paint, size), FALSE)
 
+// Mission-scoped network-game opt-in for [WeaponClass] classLabel = "cloak" (Docs/CLOAK_CLASS.md).
+OPENSHIM_SDK_EXPORT_APPEND(BOOL, WINAPI, OpenShimSetCloakClassNetworkEnabled, OpenShimImpl_SetCloakClassNetworkEnabled, (BOOL enabled), (enabled), FALSE)
+
 #ifdef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
 #undef OPENSHIM_SDK_EXPORT_APPEND
 #undef OPENSHIM_SDK_EXPORT_APPEND_WAS_DEFAULTED
