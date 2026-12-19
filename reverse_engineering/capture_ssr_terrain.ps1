@@ -22,7 +22,11 @@ if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "bzr-ssr-terrain" }
 $runDir = Join-Path $OutDir $Label
 New-Item -ItemType Directory -Force $runDir | Out-Null
 $lock = Join-Path $GameRoot "bzr_livetest.lock"
-if (Test-Path $lock) { throw "live-test lock held: $(Get-Content $lock -Raw)" }
+$lockDeadline = (Get-Date).AddMinutes(15)
+while (Test-Path $lock) {
+    if ((Get-Date) -gt $lockDeadline) { throw "live-test lock held: $(Get-Content $lock -Raw)" }
+    Start-Sleep -Seconds 5
+}
 Set-Content $lock ("SSR terrain mask A/B (#1601), run {0}. Started {1}. Session: ssr-steep-terrain." -f $Label, (Get-Date -Format o))
 
 $exe = Join-Path $GameRoot "battlezone98redux.exe"
