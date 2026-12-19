@@ -74,6 +74,7 @@ were not all searched for results; check the PR before writing a test.
 | Launcher salvo and shot variance | | Implemented, live-tested (salvo, kill switch); spread visual pending |
 | Sniper kill credit on local craft | `[Fixes] SniperKillCredit` | Implemented, live test pending |
 | Tugs pick up piloted craft | `[Gameplay] TugPiloted` | Implemented, unit tested; not live-tested |
+| FPS-style pilot aiming | `[Gameplay] PilotFpsAim` | Implemented, unit tested; not live-tested (#1619) |
 | Tuggable buildings | `[BuildingClass] tuggable` | Single player done 2026-12-16 (`lcbench_tug`). Open: network games |
 | Remote pose hold | `OpenShimHoldRemotePose` | Implemented, not live-tested |
 | MP match modifiers | `[Network] MpScrapMultiplier` | Implemented, not live-tested |

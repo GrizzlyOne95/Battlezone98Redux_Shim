@@ -163,6 +163,7 @@
     <ClCompile Include="src\patches\ai_native_orders.cpp" />
     <ClCompile Include="src\patches\turret_attack_orders.cpp" />
     <ClCompile Include="src\patches\tug_piloted_pickup.cpp" />
+    <ClCompile Include="src\patches\pilot_fps_aim.cpp" />
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
@@ -524,6 +525,7 @@
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
     <ClInclude Include="include\tug_pickup_policy.h" />
+    <ClInclude Include="include\pilot_fps_aim_policy.h" />
     <ClInclude Include="include\powerup_ai_name.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
     <ClInclude Include="include\campaign_reset_policy.h" />

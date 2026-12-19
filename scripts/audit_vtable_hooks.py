@@ -95,6 +95,8 @@ HOOKS = [
      [VT(f"TurretTank{s}Vtable", 11) for s in ("Process", "Friend", "Enemy")]),
     ("TurretTankGetCommand", "TurretTankGetCommand", [VT("TurretTankVtable", 13)]),
     ("TugGetCommand (TugPiloted)", "TugGetCommand", [VT("TugVtable", 13)]),
+    ("UserProcessExecute (PilotFpsAim)", "UserProcessExecute", [VT("UserProcessVtable", 7)]),
+    ("PersonSimulate (PilotFpsAim)", "PersonSimulate", [VT("PersonVtable", 15)]),
     ("CraftGetCommand (DaywreckerDefence)", "CraftGetCommand", [VT(f"{c}Vtable", 13) for c in CRAFT_GETCOMMAND]),
     ("TurretTankUpdateModeList", "TurretTankUpdateModeList", [VT("TurretTankVtable", 23)]),
     ("SelectlistWheel", "UiViewOnWheel", [VT("SelectlistVtable", 3)],

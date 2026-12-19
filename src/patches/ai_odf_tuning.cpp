@@ -3041,6 +3041,7 @@ namespace BZROpenShim
             InstallAiNativeOrdersHooksIfPossible();
             InstallTurretAttackOrdersHooksIfPossible();
             InstallTugPilotedPickupIfPossible();
+            InstallPilotFpsAimIfPossible();
             InstallHowitzerAttackApproachHooksIfPossible();
             // After TurretAttackOrders: chains onto its TurretTank slot-13 wrapper.
             InstallDaywreckerDefenceIfPossible();

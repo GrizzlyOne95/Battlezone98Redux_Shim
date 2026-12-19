@@ -81,6 +81,7 @@ Key = first cell of the row up to its first ` (`.
 | Mobile repair unit class | features:mission |
 | Tech building class | none:needs a techbuilding ODF and a requireName-gated ODF in a loaded mission; none in the plan |
 | Tugs pick up piloted craft | features:mission |
+| FPS-style pilot aiming | none:needs the player on foot moving the mouse; plan has no input |
 | Tuggable buildings | none:needs a tuggable ODF and a tug pickup in a loaded mission; none in the plan |
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |

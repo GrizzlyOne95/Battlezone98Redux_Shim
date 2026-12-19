@@ -79,3 +79,72 @@ not multiplayer-gated, matching BZ2 where it is a per-player option.
   it off, turning may step visibly above 60 fps. Unverified.
 - Confirm `[OK] Disable Control Smoothing` in `openshim.log` and that aim no
   longer lags, with and without `RawMouseInput`.
+
+## Pilot FPS aim (`[Gameplay] PilotFpsAim`, #1619)
+
+A separate, opt-in option for the pilot on foot only. It uses the same flag,
+but holds it for one `UserProcess::Execute` call while the process owner is
+the local player's Person, and restores the value it found. Vehicles keep
+whatever `DisableControlSmoothing` chose.
+
+The easing is only one of three things that make a pilot turn like a vehicle.
+`Person::Simulate` (`0x0059D340`) never applies the steer control as a turn; it
+applies an angular acceleration:
+
+```c
+omega   = omegaSpin + (omegaTurn - omegaSpin) * min(1, throttle^2 + strafe^2);
+alpha.y = clamp(steer - omega.y / omega, -1, 1) * alphaSteer;   // 0x0059E8A7, 0x0059F07D, 0x0059F54D
+```
+
+and the input mapping (`NextInputs`, `0x006214AD`) clamps the steer axis to
++-1 before any of this. With the PersonClass defaults for a walking pilot
+(omegaSpin 3, omegaTurn 2, alphaSteer 5) a turn takes about half a second to
+build and tops out at 3 rad/s (172 degrees a second) standing, 2 rad/s
+running.
+
+With the option on, `src/patches/pilot_fps_aim.cpp` sets the yaw rate outright
+each frame, `omega.y = omegaSpin * steer`, and zeroes alphaSteer for the
+duration of the player's own `Person::Simulate` call, so stock rotates the
+body by exactly that rate. When the steer control sits at the clamp and the
+unclamped axis agrees in direction, the unclamped value is used, so a fast
+flick is no longer cut off. Slow mouse movement turns the pilot as far as it
+does in stock while standing still.
+
+Choices made here, all easy to change (`include/pilot_fps_aim_policy.h`):
+
+- Sensitivity is the walk block's omegaSpin whether standing, running or in
+  the air, so it does not drop by a third when the pilot starts to run. The
+  crouch block (sniper rifle selected, omegaSpin 0.5) keeps its own value as
+  the scoped fine aim.
+- Pitch keeps the stock range (aim pitch = pitch control x 0.5, control clamped
+  to +-1); only its easing is removed.
+- Because the whole flag is held, on foot the movement keys answer at once and
+  keyboard pitch keys jump to the limit instead of sweeping.
+- Yaw still comes from the mouse *rate* channel, so it inherits the 1/60 s
+  batching described above; `[Experimental] MouseEveryFrame = 1` removes that
+  in single player.
+
+- The unclamped axis is used only while the steer sink stores its value
+  unchanged (range, minimum and shift give the identity). Otherwise the stock
+  cap stays and the log line says "uncapped steer not available".
+- When driving stops on a pilot that is still simulated, a yaw rate above the
+  stock cap is brought back inside it once.
+
+Gate: single player, or a network game with `MpGateLiftActive()` (aim response
+changes sniper balance). Default OFF, restart required, kill switch
+`OPENSHIM_DISABLE_PILOT_FPS_AIM`. It stands down (fail closed) if the
+env-gated jump-snipe probe has already detoured the entry of
+`Person::Simulate`, because the `PersonSimulate` row no longer matches.
+
+Open questions for live testing:
+
+- `[PILOTAIM] Installed` and, on first leaving a vehicle, `[PILOTAIM] direct
+  aim on foot: 3.00 rad/s per unit steer, uncapped steer available` in
+  `openshim.log`.
+- Turning stops the moment the mouse stops, in both directions, standing,
+  running, jumping, and crouched with the sniper rifle.
+- A fast flick turns further than stock allows; slow movement feels like the
+  stock sensitivity.
+- Weapons and the sniper scope stay on the reticle while turning fast.
+- Getting into and out of vehicles, ejecting, and dying on foot behave as
+  stock, and vehicle handling is unchanged.
