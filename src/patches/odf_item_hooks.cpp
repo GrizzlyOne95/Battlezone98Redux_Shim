@@ -27,6 +27,8 @@
 #endif
 #include <Windows.h>
 
+#include "memory_access.h"
+
 #include <cctype>
 #include <cstring>
 #include <mutex>
@@ -68,6 +70,7 @@ struct ItemRecord
 std::recursive_mutex g_OdfMutex;
 std::unordered_map<std::string, ItemRecord> g_OdfItems; // key: lowercase name
 std::unordered_set<std::string> g_LoggedUnknowns; // (file + section), to avoid log spam
+std::unordered_set<std::string> g_LoggedShortItems; // lowercase name, one warning per item
 bool g_OdfConfigRead = false;
 bool g_SizeQuery = false; // under g_OdfMutex: processing only to learn the size, so log nothing
 OdfCompat::Options g_OdfOptions;
@@ -164,8 +167,41 @@ void SafeCallUnlockItem(const char* name, bool& faulted)
     }
 }
 
+// The engine's size and the bytes behind its pointer are two separate
+// answers. When the size is the larger one, copying it runs off the end of
+// readable memory (#1603): the SEH guard catches that, but only after a
+// first-chance access violation. Ask first, so a short item fails quietly.
+bool EngineBytesReadable(const void* src, size_t n, size_t& readable)
+{
+    readable = n ? MemoryAccess::ReadableBytes(src, n) : 0;
+    return readable >= n;
+}
+
+// One line per item: callers ask again for the same name on every class load.
+void WarnItemNotRead(const char* name, size_t size, size_t readable) noexcept
+{
+    try
+    {
+        if (!g_LoggedShortItems.insert(LowerName(name)).second)
+            return;
+        if (readable < size)
+            LogShimA(LogLevel::Warn, "odf",
+                      "ReadItemText(%s): game reports %zu bytes but only %zu are readable; item not read",
+                      name, size, readable);
+        else
+            LogShimA(LogLevel::Warn, "odf", "ReadItemText(%s): copy of %zu bytes failed; item not read",
+                      name, size);
+    }
+    catch (...)
+    {
+    }
+}
+
 void* SafeCopyEngineBytes(const void* src, size_t n)
 {
+    size_t readable = 0;
+    if (!EngineBytesReadable(src, n, readable))
+        return nullptr;
     void* buf = std::malloc(n ? n : 1);
     if (!buf)
         return nullptr;
@@ -374,6 +410,15 @@ bool OdfReadItemText(const char* name, std::string& out)
     const size_t size = SafeCallGetItemSize(name, faulted);
     if (faulted || size == 0 || size > kMaxPatchedBytes)
         return false;
+    // #1603: this copy is the one read on the caller's path that takes its
+    // length from the game. A failure used to return false without a word,
+    // which a caller reports as "no such ODF"; name the item instead, once.
+    size_t readable = 0;
+    if (!EngineBytesReadable(bytes, size, readable))
+    {
+        WarnItemNotRead(name, size, readable);
+        return false;
+    }
     try
     {
         out.resize(size);
@@ -384,6 +429,7 @@ bool OdfReadItemText(const char* name, std::string& out)
     {
     }
     out.clear();
+    WarnItemNotRead(name, size, size);
     return false;
 }
 
@@ -625,6 +671,7 @@ void ResetCache()
         std::free(entry.second.patchedBuf);
     g_OdfItems.clear();
     g_LoggedUnknowns.clear();
+    g_LoggedShortItems.clear();
 }
 
 void SetEngine(UseItemFn useItem, GetItemSizeFn getItemSize, UnlockItemFn unlockItem)
