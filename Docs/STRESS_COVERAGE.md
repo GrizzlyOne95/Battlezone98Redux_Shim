@@ -17,6 +17,8 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
+| Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Graphics quality presets | features:ui |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
@@ -152,6 +154,14 @@ Key = first cell of the row up to its first ` (`.
 | LensFlare MaterialManager Guard 2/2 | assert:patch-status |
 | LensFlare Exit Destructor Skip | assert:patch-status |
 | Person Sniper Scan Weapon Null Guard | assert:patch-status |
+| Patrol Missing AI Guard | assert:patch-status |
+| Unknown Weapon Powerup Name Guard | assert:patch-status |
+| Unknown Weapon Armory Guard | assert:patch-status |
+| Late SetAIControl Guard | assert:patch-status |
+| AI Control Toggle Tick | assert:patch-status |
+| AI Control Toggle Query Lua | assert:patch-status |
+| AI Control Toggle Query Removal | assert:patch-status |
+| AI Control Toggle Mission Reset | assert:patch-status |
 | Scavenger Process Scrap Position Guard | assert:patch-status |
 | Shell Casings Cannon Shot Call | assert:patch-status |
 | Shell Casings MachineGun Shot Call | assert:patch-status |
