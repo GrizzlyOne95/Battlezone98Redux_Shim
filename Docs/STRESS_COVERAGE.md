@@ -41,6 +41,7 @@ Key = first cell of the row up to its first ` (`.
 | IPv4-only matchmaking lookup | manual:Multiplayer |
 | Perceived-team targeting | smoke:mission |
 | Mouse wheel scrolls mission lists | none:needs a wheel scroll over a shell mission list; the ui step clicks but never scrolls |
+| Legacy 1.5 HUD | none:LegacyHud defaults off and the stress plan does not set it |
 | Legacy | none:LegacyMissionTimer defaults off and needs ScrapPilotHud = Legacy; the plan sets neither |
 | ASCII save float precision | none:the plan never saves a game |
 | Lua callback alert deferral | smoke:mission |
