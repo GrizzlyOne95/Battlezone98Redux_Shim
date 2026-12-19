@@ -730,16 +730,52 @@ std::vector<std::vector<uint8_t>> LivePaintPlaceholder(const nlohmann::json& rec
     return images;
 }
 
-void StartLivePaint(const nlohmann::json& recipe, TerrainLivePaint::Input input, const std::string& fingerprint, UINT size)
+// Generated control images are kept per recipe+map+size under
+// openshim\cache\terrain_paint, so a map seen before gets its real paint at
+// install time instead of a placeholder swapped out seconds into the mission.
+std::filesystem::path LivePaintCachePath(const std::string& key)
+{
+    return Layout::OpenShimDirectory() / L"cache" / L"terrain_paint" / (key + ".bin");
+}
+
+std::optional<std::vector<std::vector<uint8_t>>> LoadLivePaintCache(const std::string& key, UINT size, UINT imageCount)
+{
+    std::ifstream file(LivePaintCachePath(key), std::ios::binary);
+    if (!file) return std::nullopt;
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return TerrainLivePaintCache::Deserialize(bytes, size, imageCount);
+}
+
+// Worker thread. Write-then-rename: a reader never sees a torn file (and
+// Deserialize rejects one anyway). Failure only costs the next run a regenerate.
+void StoreLivePaintCache(const std::string& key, const std::vector<std::vector<uint8_t>>& images, UINT size)
+{
+    std::error_code ec;
+    const auto path = LivePaintCachePath(key);
+    std::filesystem::create_directories(path.parent_path(), ec);
+    auto temp = path; temp += L".tmp";
+    {
+        const auto bytes = TerrainLivePaintCache::Serialize(images, size);
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+        if (!file.good()) { file.close(); std::filesystem::remove(temp, ec); return; }
+    }
+    std::filesystem::rename(temp, path, ec);
+    if (ec) std::filesystem::remove(temp, ec);
+}
+
+void StartLivePaint(const nlohmann::json& recipe, TerrainLivePaint::Input input, const std::string& fingerprint, UINT size,
+    const std::string& cacheKey)
 {
     auto job = std::make_shared<LivePaintJob>();
     job->zonesX = input.zonesX; job->zonesZ = input.zonesZ; job->size = size;
-    std::thread([job, recipe, input = std::move(input), fingerprint, size]() {
+    std::thread([job, recipe, input = std::move(input), fingerprint, size, cacheKey]() {
         const auto start = std::chrono::steady_clock::now();
         try
         {
             job->images = TerrainLivePaint::Generate(recipe, input, int(size));
             DumpLivePaint(input, job->images, fingerprint, int(size));
+            StoreLivePaintCache(cacheKey, job->images, size);
         }
         catch (const std::exception& error) { job->images.clear(); job->error = error.what(); }
         catch (...) { job->images.clear(); job->error = "unknown error"; }
@@ -944,10 +980,21 @@ bool InstallNativeTerrainHd()
                 const UINT controlSize = controlDesc.Width;
                 if (controlSize > kLivePaintMaxSize)
                     throw std::runtime_error("live paint array too wide: " + std::to_string(controlSize));
-                // The baked placeholder belongs to another map: cover it with the
-                // recipe's outside weights until the worker finishes.
-                UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
-                StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize);
+                const std::string cacheKey = TerrainLivePaintCache::Key(binding->livePaint, *liveInput, controlSize);
+                const UINT imageCount = UINT(binding->livePaint.at("layers").size() / 4);
+                if (auto cached = LoadLivePaintCache(cacheKey, controlSize, imageCount))
+                {
+                    UploadLivePaint(*cached, controlSize);
+                    LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] live paint cache hit %s size=%u images=%u",
+                        cacheKey.c_str(), controlSize, imageCount);
+                }
+                else
+                {
+                    // The baked placeholder belongs to another map: cover it with the
+                    // recipe's outside weights until the worker finishes.
+                    UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
+                    StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize, cacheKey);
+                }
             }
             for (unsigned c = 0; c < 3; ++c)
             {
