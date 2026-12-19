@@ -227,11 +227,6 @@ namespace BZROpenShim
                 const bool changed =
                     !text.empty() && TerrainAtlas::RepairAtlasCsv(text, repaired, report);
 
-                if (!text.empty())
-                {
-                    RenderProfiles::NotifyTerrainAtlasCsvText(changed ? repaired : text);
-                }
-
                 if (changed)
                 {
                     const std::filesystem::path dir = GetRepairedAtlasDirectory();
@@ -302,20 +297,7 @@ namespace BZROpenShim
             // rect repair below is enabled.
             RecordTerrainWorldCodeFromAtlasPath(leaf);
             if (!TerrainAtlasRectRepairEnabled())
-            {
-                g_InAtlasRepair = true;
-                std::ifstream in(requested, std::ios::binary);
-                if (in)
-                {
-                    std::ostringstream buffer;
-                    buffer << in.rdbuf();
-                    const std::string csvText = buffer.str();
-                    if (!csvText.empty())
-                        RenderProfiles::NotifyTerrainAtlasCsvText(csvText);
-                }
-                g_InAtlasRepair = false;
                 return requested;
-            }
 
             const std::wstring replacement = RepairedAtlasPathFor(requested);
             return replacement.empty() ? requested : replacement;
@@ -337,20 +319,7 @@ namespace BZROpenShim
             {
                 // The wide router below records the world; do the same here.
                 if (TerrainAtlas::IsDetailAtlasCsvName(requested))
-                {
                     RecordTerrainWorldCodeFromAtlasPath(requested);
-                    g_InAtlasRepair = true;
-                    std::ifstream in(requested, std::ios::binary);
-                    if (in)
-                    {
-                        std::ostringstream buffer;
-                        buffer << in.rdbuf();
-                        const std::string csvText = buffer.str();
-                        if (!csvText.empty())
-                            RenderProfiles::NotifyTerrainAtlasCsvText(csvText);
-                    }
-                    g_InAtlasRepair = false;
-                }
                 return requested;
             }
 

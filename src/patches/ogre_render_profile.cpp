@@ -17,6 +17,7 @@
 // Enhanced/Retro report themselves unavailable rather than half-working.
 
 #include "render_profile_runtime.h"
+#include "legacy_terrain_wave_mask.h"
 #include "hook_engine.h"
 #include "backend_selection.h"
 #include "startup_backend_seam.h"
@@ -4957,14 +4958,13 @@ namespace BZROpenShim::RenderProfiles
         }
 
         // Legacy BZ 1.5 TRN visual state (FogBreak, ShadowLuma, GroundFog, Wave)
-        // updated from any thread on .trn / *_detail_atlas.csv opens and synced
-        // to Ogre GpuSharedParameters on the engine thread.
-        constexpr size_t kMaxWaveShaderRects = 8;
+        // updated from any thread on .trn opens and synced to Ogre
+        // GpuSharedParameters on the engine thread.
         SRWLOCK s_legacyTrnLock = SRWLOCK_INIT;
         LegacyTrnVisuals s_legacyTrn{};
-        std::string s_latestAtlasCsv;
-        AtlasUvRect s_waveRects[kMaxWaveShaderRects] = {};
-        size_t s_waveRectCount = 0;
+        // World XZ -> wave mask corner position (scaleX, offsetX, scaleZ,
+        // offsetZ); all zero when this map has no wave mask.
+        float s_waveMap[4] = {};
         std::atomic<uint32_t> s_legacyTrnEpoch{1u};
         uint32_t s_appliedLegacyTrnEpoch = 0u;
         bool s_glowSuppressedByRetro = false;
@@ -5023,9 +5023,7 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        bool ApplyLegacyTrnSharedParams(const LegacyTrnVisuals& trn,
-                                        const AtlasUvRect* waveRects,
-                                        size_t waveRectCount)
+        bool ApplyLegacyTrnSharedParams(const LegacyTrnVisuals& trn, const float (&waveMap)[4])
         {
             static const auto getMgr = ResolveOgreExport<FnGpuProgramMgrSingletonPtr>(
                 "?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ");
@@ -5075,21 +5073,22 @@ namespace BZROpenShim::RenderProfiles
             };
             const bool terrainOk = writeBlock("OSE_RetroTerrainParams", terrainData, 8);
 
-            // OSE_LegacyTerrainWaveParams: ogWaveRect0..7 (32) + ogWaveConfig (4)
-            float waveData[36] = {};
-            const size_t n = (waveRectCount < kMaxWaveShaderRects) ? waveRectCount : kMaxWaveShaderRects;
-            for (size_t i = 0; i < n; ++i)
-            {
-                waveData[i * 4 + 0] = waveRects[i].uMin;
-                waveData[i * 4 + 1] = waveRects[i].vMin;
-                waveData[i * 4 + 2] = waveRects[i].uMax;
-                waveData[i * 4 + 3] = waveRects[i].vMax;
-            }
-            waveData[32] = (n > 0) ? 1.0f : 0.0f; // enabled
-            waveData[33] = 1.0f;                  // BZ 1.5 WaveTable amplitude (1.0 world unit)
-            waveData[34] = 0.0f;
-            waveData[35] = 0.0f;
-            const bool waveOk = writeBlock("OSE_LegacyTerrainWaveParams", waveData, 36);
+            // OSE_LegacyTerrainWaveParams: ogWaveConfig (4) + ogWaveMap (4).
+            // The terrain vertex shader reads the corner mask (VS t40, Direct3D
+            // 11 only) by world position; elsewhere nothing is bound and the
+            // sampled weight is 0.
+            const bool waveOn = waveMap[0] != 0.0f; // scale is 1/20 when a mask exists
+            const float waveData[8] = {
+                waveOn ? 1.0f : 0.0f, // enabled
+                1.0f,                 // BZ 1.5 WaveTable amplitude (1.0 world unit)
+                0.0f,
+                0.0f,
+                waveMap[0],
+                waveMap[1],
+                waveMap[2],
+                waveMap[3],
+            };
+            const bool waveOk = writeBlock("OSE_LegacyTerrainWaveParams", waveData, 8);
 
             return baseOk || terrainOk || waveOk;
         }
@@ -5101,16 +5100,13 @@ namespace BZROpenShim::RenderProfiles
                 return;
 
             LegacyTrnVisuals trnCopy{};
-            AtlasUvRect rectsCopy[kMaxWaveShaderRects] = {};
-            size_t rectCount = 0;
+            float waveMapCopy[4] = {};
             AcquireSRWLockShared(&s_legacyTrnLock);
             trnCopy = s_legacyTrn;
-            rectCount = s_waveRectCount;
-            if (rectCount > 0)
-                std::memcpy(rectsCopy, s_waveRects, rectCount * sizeof(AtlasUvRect));
+            std::memcpy(waveMapCopy, s_waveMap, sizeof(waveMapCopy));
             ReleaseSRWLockShared(&s_legacyTrnLock);
 
-            if (ApplyLegacyTrnSharedParams(trnCopy, rectsCopy, rectCount))
+            if (ApplyLegacyTrnSharedParams(trnCopy, waveMapCopy))
             {
                 s_appliedLegacyTrnEpoch = epoch;
             }
@@ -5814,19 +5810,61 @@ namespace BZROpenShim::RenderProfiles
             CloseHandle(file);
         }
 
-        t_inTrnRead = false;
+        // Wave=N: the per-corner weight from the .mat beside the .trn.
+        std::vector<uint8_t> waveMask;
+        int cornersX = 0;
+        int cornersZ = 0;
+        float waveMap[4] = {};
+        const char* waveNote = "off";
+        const int zonesX = static_cast<int>(parsed.sizeWidth / (kLegacyTerrainCellSize * kLegacyTerrainZoneCells));
+        const int zonesZ = static_cast<int>(parsed.sizeDepth / (kLegacyTerrainCellSize * kLegacyTerrainZoneCells));
+        if (parsed.waveCategory >= 0)
+        {
+            waveNote = "no .mat";
+            std::wstring matPath(path);
+            const size_t dot = matPath.find_last_of(L'.');
+            if (dot != std::wstring::npos)
+                matPath.replace(dot, std::wstring::npos, L".mat");
+            HANDLE mat = CreateFileW(matPath.c_str(), GENERIC_READ,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (mat != INVALID_HANDLE_VALUE)
+            {
+                const size_t expected = static_cast<size_t>(zonesX > 0 ? zonesX : 0) *
+                                        static_cast<size_t>(zonesZ > 0 ? zonesZ : 0) *
+                                        kLegacyTerrainZoneCells * kLegacyTerrainZoneCells * 2;
+                std::vector<uint8_t> bytes(expected);
+                DWORD read = 0;
+                const bool ok = expected > 0 && expected <= 0x7FFFFFFF &&
+                                ReadFile(mat, bytes.data(), static_cast<DWORD>(expected), &read, nullptr) &&
+                                read == expected;
+                CloseHandle(mat);
+                waveMask = ok ? BuildLegacyWaveCornerMask(bytes.data(), bytes.size(), zonesX, zonesZ,
+                                                          parsed.waveCategory)
+                              : std::vector<uint8_t>{};
+                waveNote = ok ? (waveMask.empty() ? "no waving cells" : "on") : "unreadable .mat";
+            }
+            if (!waveMask.empty())
+            {
+                cornersX = zonesX * kLegacyTerrainZoneCells + 1;
+                cornersZ = zonesZ * kLegacyTerrainZoneCells + 1;
+                // World XZ -> corner grid position: corner i sits at MinX + 20 i.
+                waveMap[0] = 1.0f / kLegacyTerrainCellSize;
+                waveMap[1] = -parsed.sizeMinX / kLegacyTerrainCellSize;
+                waveMap[2] = 1.0f / kLegacyTerrainCellSize;
+                waveMap[3] = -parsed.sizeMinZ / kLegacyTerrainCellSize;
+            }
+        }
+        LegacyWaveMaskPublish(std::move(waveMask), cornersX, cornersZ);
 
-        size_t matchedWaveRects = 0;
         AcquireSRWLockExclusive(&s_legacyTrnLock);
         s_legacyTrn = parsed;
-        s_waveRectCount = MatchWaveAtlasRects(
-            s_legacyTrn, s_latestAtlasCsv, s_waveRects, kMaxWaveShaderRects);
-        matchedWaveRects = s_waveRectCount;
+        std::memcpy(s_waveMap, waveMap, sizeof(s_waveMap));
         ReleaseSRWLockExclusive(&s_legacyTrnLock);
         s_legacyTrnEpoch.fetch_add(1u, std::memory_order_acq_rel);
 
         LogShimA(LogLevel::Info, kLogTag,
-                 "legacy TRN visuals: FogBreak=%.2f ShadowLuma=%.2f GroundFog=%d(%.0f..%.0f@%.0f) Wave=%d(tiles=%zu,rects=%zu)",
+                 "legacy TRN visuals: FogBreak=%.2f ShadowLuma=%.2f GroundFog=%d(%.0f..%.0f@%.0f) Wave=%d(%s, %dx%d zones)",
                  static_cast<double>(parsed.fogBreak),
                  static_cast<double>(parsed.shadowLuma),
                  parsed.groundFogEnabled ? 1 : 0,
@@ -5834,33 +5872,9 @@ namespace BZROpenShim::RenderProfiles
                  static_cast<double>(parsed.groundFogTop),
                  static_cast<double>(parsed.groundFogStart),
                  parsed.waveCategory,
-                 parsed.waveTileCount,
-                 matchedWaveRects);
-    }
-
-    void NotifyTerrainAtlasCsvText(std::string_view csvText)
-    {
-        if (csvText.empty())
-            return;
-
-        size_t matchedWaveRects = 0;
-        int waveCategory = -1;
-        AcquireSRWLockExclusive(&s_legacyTrnLock);
-        s_latestAtlasCsv.assign(csvText.data(), csvText.size());
-        s_waveRectCount = MatchWaveAtlasRects(
-            s_legacyTrn, s_latestAtlasCsv, s_waveRects, kMaxWaveShaderRects);
-        matchedWaveRects = s_waveRectCount;
-        waveCategory = s_legacyTrn.waveCategory;
-        ReleaseSRWLockExclusive(&s_legacyTrnLock);
-        s_legacyTrnEpoch.fetch_add(1u, std::memory_order_acq_rel);
-
-        if (waveCategory >= 0)
-        {
-            LogShimA(LogLevel::Info, kLogTag,
-                     "legacy TRN Wave=%d matched %zu atlas UV rect(s)",
-                     waveCategory,
-                     matchedWaveRects);
-        }
+                 waveNote,
+                 zonesX,
+                 zonesZ);
     }
 
     void ReloadRenderProfileConfig()

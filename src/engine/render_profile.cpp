@@ -279,6 +279,8 @@ namespace BZROpenShim::RenderProfiles
 
         // First pass: [NormalView] keys.
         bool inNormalView = false;
+        bool inSize = false;
+        bool sizeSeen = false; // the engine reads only the first [Size]
         size_t pos = 0;
         while (pos < trnText.size())
         {
@@ -303,6 +305,22 @@ namespace BZROpenShim::RenderProfiles
                 {
                     std::string_view section = TrimAscii(line.substr(1, close - 1));
                     inNormalView = IEqualsAscii(section, "NormalView");
+                    inSize = !sizeSeen && IEqualsAscii(section, "Size");
+                    sizeSeen = sizeSeen || inSize;
+                }
+                continue;
+            }
+            if (inSize)
+            {
+                const size_t eq = line.find('=');
+                long sv = 0;
+                if (eq != std::string_view::npos && ParseIntAscii(TrimAscii(line.substr(eq + 1)), sv))
+                {
+                    const std::string_view key = TrimAscii(line.substr(0, eq));
+                    if (IEqualsAscii(key, "MinX")) out.sizeMinX = static_cast<float>(sv);
+                    else if (IEqualsAscii(key, "MinZ")) out.sizeMinZ = static_cast<float>(sv);
+                    else if (IEqualsAscii(key, "Width")) out.sizeWidth = static_cast<float>(sv);
+                    else if (IEqualsAscii(key, "Depth")) out.sizeDepth = static_cast<float>(sv);
                 }
                 continue;
             }
@@ -354,172 +372,66 @@ namespace BZROpenShim::RenderProfiles
 
         out.groundFogEnabled = (out.groundFogTop > 0.0f) && (out.groundFogTop > out.groundFogBottom);
 
-        // Second pass: if Wave=N (0..15) is set, gather unique Solid* tile names
-        // from [TextureType<N>] (matching BZ 1.5 BuildTerrainPolys, which only
-        // displaces solid tiles where both primary & secondary MAT == waveMat).
-        if (out.waveCategory >= 0)
-        {
-            char targetSec[24] = {};
-            std::snprintf(targetSec, sizeof(targetSec), "TextureType%d", out.waveCategory);
-            const std::string_view targetView(targetSec);
-
-            bool inTarget = false;
-            pos = 0;
-            while (pos < trnText.size())
-            {
-                const size_t nl = trnText.find('\n', pos);
-                std::string_view line = (nl == std::string_view::npos)
-                    ? trnText.substr(pos)
-                    : trnText.substr(pos, nl - pos);
-                pos = (nl == std::string_view::npos) ? trnText.size() : (nl + 1);
-
-                if (const size_t semi = line.find(';'); semi != std::string_view::npos)
-                    line = line.substr(0, semi);
-                if (const size_t slash = line.find("//"); slash != std::string_view::npos)
-                    line = line.substr(0, slash);
-                line = TrimAscii(line);
-                if (line.empty())
-                    continue;
-
-                if (line.front() == '[')
-                {
-                    const size_t close = line.find(']');
-                    if (close != std::string_view::npos)
-                    {
-                        std::string_view section = TrimAscii(line.substr(1, close - 1));
-                        inTarget = IEqualsAscii(section, targetView);
-                    }
-                    continue;
-                }
-                if (!inTarget)
-                    continue;
-
-                const size_t eq = line.find('=');
-                if (eq == std::string_view::npos)
-                    continue;
-                std::string_view key = TrimAscii(line.substr(0, eq));
-                if (!IStartsWithAscii(key, "Solid"))
-                    continue;
-
-                std::string_view tile = TrimAscii(line.substr(eq + 1));
-                if (tile.size() >= 2 && tile.front() == '"' && tile.back() == '"')
-                    tile = TrimAscii(tile.substr(1, tile.size() - 2));
-                if (tile.empty() || tile.size() >= sizeof(out.waveTileNames[0]))
-                    continue;
-
-                bool dup = false;
-                for (size_t i = 0; i < out.waveTileCount; ++i)
-                {
-                    if (IEqualsAscii(out.waveTileNames[i], tile))
-                    {
-                        dup = true;
-                        break;
-                    }
-                }
-                if (!dup && out.waveTileCount < LegacyTrnVisuals::kMaxWaveTiles)
-                {
-                    std::memcpy(out.waveTileNames[out.waveTileCount], tile.data(), tile.size());
-                    out.waveTileNames[out.waveTileCount][tile.size()] = '\0';
-                    ++out.waveTileCount;
-                }
-            }
-        }
-
         return out;
     }
 
-    size_t MatchWaveAtlasRects(const LegacyTrnVisuals& trn,
-                               std::string_view atlasCsv,
-                               AtlasUvRect* outRects,
-                               size_t maxRects)
+    std::vector<uint8_t> BuildLegacyWaveCornerMask(const uint8_t* matBytes,
+                                                   size_t matSize,
+                                                   int zonesX,
+                                                   int zonesZ,
+                                                   int waveMat)
     {
-        if (trn.waveCategory < 0 || trn.waveTileCount == 0 ||
-            atlasCsv.empty() || outRects == nullptr || maxRects == 0)
-        {
-            return 0;
-        }
+        constexpr int kZone = kLegacyTerrainZoneCells;
+        if (matBytes == nullptr || zonesX <= 0 || zonesZ <= 0 || zonesX > 64 || zonesZ > 64 ||
+            waveMat < 0 || waveMat > 15)
+            return {};
+        const size_t cellsX = static_cast<size_t>(zonesX) * kZone;
+        const size_t cellsZ = static_cast<size_t>(zonesZ) * kZone;
+        if (matSize != cellsX * cellsZ * 2)
+            return {};
 
-        auto stripExt = [](std::string_view s) -> std::string_view {
-            const size_t dot = s.rfind('.');
-            return (dot != std::string_view::npos) ? s.substr(0, dot) : s;
-        };
+        // Cell grid, row 0 south, from the zone-by-zone file order.
+        std::vector<uint8_t> waves(cellsX * cellsZ, 0);
+        size_t offset = 0;
+        for (int zz = 0; zz < zonesZ; ++zz)
+            for (int zx = 0; zx < zonesX; ++zx)
+                for (int row = 0; row < kZone; ++row)
+                    for (int col = 0; col < kZone; ++col, offset += 2)
+                    {
+                        const unsigned entry = matBytes[offset] | (matBytes[offset + 1] << 8);
+                        const int base = static_cast<int>((entry >> 12) & 15u);
+                        const int next = static_cast<int>((entry >> 8) & 15u);
+                        const size_t z = static_cast<size_t>(zz) * kZone + row;
+                        const size_t x = static_cast<size_t>(zx) * kZone + col;
+                        waves[z * cellsX + x] = (base == waveMat && next == waveMat) ? 1 : 0;
+                    }
 
-        size_t count = 0;
-        size_t pos = 0;
-        while (pos < atlasCsv.size() && count < maxRects)
-        {
-            const size_t nl = atlasCsv.find('\n', pos);
-            std::string_view line = (nl == std::string_view::npos)
-                ? atlasCsv.substr(pos)
-                : atlasCsv.substr(pos, nl - pos);
-            pos = (nl == std::string_view::npos) ? atlasCsv.size() : (nl + 1);
-            line = TrimAscii(line);
-            if (line.empty())
-                continue;
-
-            const size_t c1 = line.find(',');
-            if (c1 == std::string_view::npos) continue;
-            const size_t c2 = line.find(',', c1 + 1);
-            if (c2 == std::string_view::npos) continue;
-            const size_t c3 = line.find(',', c2 + 1);
-            if (c3 == std::string_view::npos) continue;
-            const size_t c4 = line.find(',', c3 + 1);
-            if (c4 == std::string_view::npos) continue;
-
-            std::string_view name = TrimAscii(line.substr(0, c1));
-            if (name.empty())
-                continue;
-
-            bool matched = false;
-            const std::string_view nameStem = stripExt(name);
-            for (size_t i = 0; i < trn.waveTileCount; ++i)
+        const size_t cornersX = cellsX + 1;
+        const size_t cornersZ = cellsZ + 1;
+        std::vector<uint8_t> mask(cornersX * cornersZ, 0);
+        bool any = false;
+        for (size_t z = 0; z < cornersZ; ++z)
+            for (size_t x = 0; x < cornersX; ++x)
             {
-                const std::string_view tile(trn.waveTileNames[i]);
-                if (IEqualsAscii(name, tile) || IEqualsAscii(nameStem, stripExt(tile)))
-                {
-                    matched = true;
-                    break;
-                }
+                int total = 0;
+                int waving = 0;
+                for (int dz = -1; dz <= 0; ++dz)
+                    for (int dx = -1; dx <= 0; ++dx)
+                    {
+                        const long long cx = static_cast<long long>(x) + dx;
+                        const long long cz = static_cast<long long>(z) + dz;
+                        if (cx < 0 || cz < 0 || cx >= static_cast<long long>(cellsX) || cz >= static_cast<long long>(cellsZ))
+                            continue;
+                        ++total;
+                        waving += waves[static_cast<size_t>(cz) * cellsX + static_cast<size_t>(cx)];
+                    }
+                const uint8_t value = static_cast<uint8_t>((waving * 255 + total / 2) / total);
+                mask[z * cornersX + x] = value;
+                any = any || value != 0;
             }
-            if (!matched)
-                continue;
-
-            float u = 0.0f, v = 0.0f, w = 0.0f, h = 0.0f;
-            if (!ParseSimpleFloatAscii(line.substr(c1 + 1, c2 - c1 - 1), u) ||
-                !ParseSimpleFloatAscii(line.substr(c2 + 1, c3 - c2 - 1), v) ||
-                !ParseSimpleFloatAscii(line.substr(c3 + 1, c4 - c3 - 1), w) ||
-                !ParseSimpleFloatAscii(line.substr(c4 + 1), h))
-            {
-                continue;
-            }
-            if (w <= 0.0f || h <= 0.0f)
-                continue;
-
-            constexpr float kPad = 0.0002f;
-            AtlasUvRect rect{};
-            rect.uMin = u - kPad;
-            rect.vMin = v - kPad;
-            rect.uMax = u + w + kPad;
-            rect.vMax = v + h + kPad;
-
-            bool dup = false;
-            for (size_t j = 0; j < count; ++j)
-            {
-                if (std::fabs(outRects[j].uMin - rect.uMin) < 1e-4f &&
-                    std::fabs(outRects[j].vMin - rect.vMin) < 1e-4f &&
-                    std::fabs(outRects[j].uMax - rect.uMax) < 1e-4f &&
-                    std::fabs(outRects[j].vMax - rect.vMax) < 1e-4f)
-                {
-                    dup = true;
-                    break;
-                }
-            }
-            if (!dup)
-            {
-                outRects[count++] = rect;
-            }
-        }
-        return count;
+        if (!any)
+            return {};
+        return mask;
     }
 
     float ParseTrnFogBreak(std::string_view trnText)
