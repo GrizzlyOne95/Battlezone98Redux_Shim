@@ -77,10 +77,39 @@ namespace
         Check(Near(P::EffectiveSteer(1.0f, true, 0.3f), 1.0f), "key right, slow mouse right");
 
         // Garbage is bounded or ignored.
+        Check(Near(P::EffectiveSteer(0.9989f, true, 6.5f), 0.9989f), "just under the clamp threshold");
+        Check(Near(P::EffectiveSteer(P::kSaturatedSteer, true, 6.5f), 6.5f), "at the clamp threshold");
         Check(Near(P::EffectiveSteer(1.0f, true, 5000.0f), P::kMaxSteer), "bounded above");
         Check(Near(P::EffectiveSteer(-1.0f, true, -5000.0f), -P::kMaxSteer), "bounded below");
         Check(Near(P::EffectiveSteer(1.0f, true, std::numeric_limits<float>::quiet_NaN()), 1.0f), "NaN raw");
         Check(Near(P::EffectiveSteer(1.0f, true, std::numeric_limits<float>::infinity()), 1.0f), "infinite raw");
+    }
+
+    void TestSinkRemap()
+    {
+        // The identity: range 2, minimum -1.0, no shift.
+        Check(P::SinkStoresValueUnchanged(2, -P::kAxisClamp, 0), "identity sink");
+        Check(P::RemapAxis(12345, 2, -P::kAxisClamp, 0) == 12345, "identity keeps a value");
+        Check(P::RemapAxis(-P::kAxisClamp, 2, -P::kAxisClamp, 0) == -P::kAxisClamp, "identity keeps the low end");
+        // Anything that rescales, offsets or shifts is refused.
+        Check(!P::SinkStoresValueUnchanged(1, 0, 0), "0..1 control");
+        Check(!P::SinkStoresValueUnchanged(4, -2 * P::kAxisClamp, 0), "double range");
+        Check(!P::SinkStoresValueUnchanged(2, 0, 0), "offset");
+        Check(!P::SinkStoresValueUnchanged(2, -P::kAxisClamp, 8), "shifted");
+        Check(!P::SinkStoresValueUnchanged(-2, P::kAxisClamp, 0), "inverted");
+        Check(!P::SinkStoresValueUnchanged(0, 0, 0), "zeroed sink");
+        Check(!P::SinkStoresValueUnchanged(2, -P::kAxisClamp, -1), "negative shift");
+        Check(!P::SinkStoresValueUnchanged(2, -P::kAxisClamp, 40), "shift past the word");
+    }
+
+    void TestReleasedYawRate()
+    {
+        Check(Near(P::ReleasedYawRate(30.0f, 3.0f), 3.0f), "a flick's rate drops to the stock cap");
+        Check(Near(P::ReleasedYawRate(-30.0f, 3.0f), -3.0f), "and the other way");
+        Check(Near(P::ReleasedYawRate(1.5f, 3.0f), 1.5f), "inside the cap is kept");
+        Check(P::ReleasedYawRate(std::numeric_limits<float>::quiet_NaN(), 3.0f) == 0.0f, "NaN rate cleared");
+        Check(Near(P::ReleasedYawRate(30.0f, 0.0f), 30.0f), "no believable cap: left alone");
+        Check(Near(P::ReleasedYawRate(30.0f, std::numeric_limits<float>::quiet_NaN()), 30.0f), "NaN cap: left alone");
     }
 
     void TestDecideDrives()
@@ -150,6 +179,8 @@ int main()
     TestSessionGate();
     TestSensitivityBlock();
     TestEffectiveSteer();
+    TestSinkRemap();
+    TestReleasedYawRate();
     TestDecideDrives();
     TestDecideStandsDown();
     if (OpenShimTest::ExitCode() != 0)

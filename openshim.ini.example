@@ -3824,7 +3824,8 @@ TugPiloted = 0
 ; up, and it tops out at a fixed rate, so a fast flick of the mouse is cut
 ; short. With this on, while you are on foot the view follows the mouse
 ; directly: no easing, no build-up, and no cap on how fast you can turn. Slow
-; mouse movement turns you exactly as far as it does in stock, so your
+; mouse movement turns you as far as it does in stock while standing still
+; (stock turns a third less while running; this does not), so your
 ; sensitivity setting carries over; the sniper crouch keeps its finer aim.
 ; Looking up and down keeps its stock limits. Vehicles are unchanged.
 ; Side effects on foot: the movement keys answer at once instead of ramping,

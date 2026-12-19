@@ -49,6 +49,12 @@ namespace BZROpenShim
         // Bound on a believable omegaSpin (rad/s per unit steer). Stock ODFs
         // use 0.5 to 3.
         constexpr float kMaxOmegaSpin = 50.0f;
+        // GameObject::Simulate calls the class Simulate once per frame in
+        // single player and up to this many times (sub-steps of a long
+        // frame) in a network game.
+        constexpr int kMaxSimulateCallsPerFrame = 5;
+        // The analog axis clamp NextInputs applies, 16.16 fixed point 1.0.
+        constexpr int kAxisClamp = 65536;
 
         struct Session
         {
@@ -92,6 +98,46 @@ namespace BZROpenShim
             if (rawSteer < -kMaxSteer)
                 return -kMaxSteer;
             return rawSteer;
+        }
+
+        // What NextInputs stores for a sink value v already inside the clamp:
+        // ((v + clamp) * range / 2 + min) >> shift, range/min/shift being the
+        // sink's own fields.
+        inline long long RemapAxis(int v, int range, int min, int shift)
+        {
+            long long x = (static_cast<long long>(v) + kAxisClamp) * range;
+            x /= 2;
+            x += min;
+            return x >> shift;
+        }
+
+        // True when that remap leaves the value as it is, so the sink's
+        // unclamped value is in the same units as the steer axis it feeds.
+        // Anything else and the unclamped value is not used.
+        inline bool SinkStoresValueUnchanged(int range, int min, int shift)
+        {
+            if (shift < 0 || shift > 31)
+                return false;
+            return RemapAxis(kAxisClamp, range, min, shift) == kAxisClamp &&
+                   RemapAxis(-kAxisClamp, range, min, shift) == -kAxisClamp &&
+                   RemapAxis(0, range, min, shift) == 0;
+        }
+
+        // The yaw rate to leave on a pilot the option stops driving while it
+        // is still simulated (gate dropped, control handed to a script). A
+        // flick can leave many times the stock cap behind, and stock only
+        // brakes it at alphaSteer; bring it back inside the stock cap once.
+        inline float ReleasedYawRate(float yawRate, float omegaSpin)
+        {
+            if (!std::isfinite(yawRate))
+                return 0.0f;
+            if (!std::isfinite(omegaSpin) || !(omegaSpin > 0.0f) || omegaSpin > kMaxOmegaSpin)
+                return yawRate;
+            if (yawRate > omegaSpin)
+                return omegaSpin;
+            if (yawRate < -omegaSpin)
+                return -omegaSpin;
+            return yawRate;
         }
 
         struct YawQuery

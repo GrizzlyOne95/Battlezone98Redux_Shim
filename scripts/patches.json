@@ -7406,7 +7406,7 @@
       "name": "PersonVtable",
       "address": "0x0088562C",
       "kind": "data",
-      "identity": "RTTI .?AVPerson@@ primary vtable; slot 13 = Craft::GetCommand 0x004AE110 (DaywreckerDefence)"
+      "identity": "RTTI .?AVPerson@@ primary vtable; slot 13 = Craft::GetCommand 0x004AE110 (DaywreckerDefence); slot 15 = Person::Simulate 0x0059D340 (PilotFpsAim, #1619)"
     },
     {
       "name": "WalkerVtable",
@@ -9092,13 +9092,13 @@
       "name": "AnalogControlMap",
       "address": "0x00919900",
       "kind": "data",
-      "identity": "analog_map, the input.map analog bindings NextInputs 0x006210A0 walks (loop at 0x0062136E): 0x84-byte entries, source value pointer at +0x0C (cmp at 0x006213D1), last value +0x10, scale +0x14 (imul at 0x0062141B), ANALOG_SINK pointer at +0x18, always-on flag +0x80. The sink keeps the unclamped value at +0x1C; NextInputs clamps a copy to +-0x10000 (0x006214AD) and stores it through the pointer at sink+0x00 (0x00621524), which for the steer control is the axis UserInput::SteerAxis names. Same structure by name in BZ 1.5 NextInputs 0x004BAF9E. PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
+      "identity": "analog_map, the input.map analog bindings NextInputs 0x006210A0 walks (loop at 0x0062136E): 0x84-byte entries, source value pointer at +0x0C (cmp at 0x006213D1), last value +0x10, scale +0x14 (imul at 0x0062141B), ANALOG_SINK pointer at +0x18, always-on flag +0x80. The sink keeps the unclamped value at +0x1C; NextInputs clamps a copy to +-0x10000 (0x006214AD), remaps it as ((v + 0x10000) * [sink+0x08] / 2 + [sink+0x0C]) >> (int8)[sink+0x14] (0x006214E7-0x00621515) and stores it through the pointer at sink+0x00 (0x00621524), which for the steer control is the axis UserInput::SteerAxis names. PilotFpsAim uses the unclamped value only while that remap is the identity. Same structure by name in BZ 1.5 NextInputs 0x004BAF9E. PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
     },
     {
       "name": "AnalogControlCount",
       "address": "0x0091A430",
       "kind": "data",
-      "identity": "num_analog_controls, the int bound of the AnalogControlMap walk in NextInputs (cmp edx,[imm32] at 0x00621383). Lies 0xB30 bytes after the map, so the map holds at most 21 entries. PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
+      "identity": "num_analog_controls, the int bound of the AnalogControlMap walk in NextInputs (cmp edx,[imm32] at 0x00621383). Stock refuses a binding once it reaches 20 (cmp [imm32],0x14 at 0x0061EB83). PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
     },
     {
       "name": "MainScreenNoInetMessageCall",

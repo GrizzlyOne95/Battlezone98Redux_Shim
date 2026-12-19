@@ -32,7 +32,7 @@
 //
 // Fields, read the way stock reads them (GOG 2.2.301 disassembly):
 //   process +0x0C         owner GameObject (0x0060A4A1);
-//   person  +0x230        controls; steer float at +0xC4 (0x0059D8xx, the
+//   person  +0x230        controls; steer float at +0xC4 (0x0059D68E, the
 //                         same slot UserProcess::Execute writes);
 //   person  +0xF8         PersonClass (0x0059E430);
 //   person  +0x228        crouch state, 0 = standing (0x0059E452);
@@ -41,9 +41,16 @@
 // The unclamped steer is the analog sink's current value: NextInputs
 // (0x006210A0) walks the analog map (row AnalogControlMap, 0x84-byte
 // entries, sink pointer at +0x18, count in row AnalogControlCount), clamps
-// sink+0x1C to +-0x10000 at 0x006214AD and stores the result through the
-// sink's first field. The sink whose target is the steer axis (resolve
-// UserInput::SteerAxis) is the one read here.
+// a copy of sink+0x1C to +-0x10000 at 0x006214AD, remaps it with the sink's
+// range (+0x08), minimum (+0x0C) and shift (+0x14) at 0x006214E7-0x00621515
+// and stores the result through the sink's first field. The sink whose
+// target is the steer axis (resolve UserInput::SteerAxis) is the one read
+// here, and only while that remap is the identity, so the unclamped value
+// is in steer units.
+//
+// GameObject::Simulate calls slot 15 once per frame in single player and up
+// to five times (sub-steps, loop at 0x004DEF8C) in a network game; every
+// call of a frame is driven.
 #include "pilot_fps_aim_policy.h"
 
 #include "bzr_hooks_internal.h"
@@ -86,10 +93,12 @@ namespace BZROpenShim::Hooks
         constexpr size_t kAnalogMapStride = 0x84;
         constexpr size_t kAnalogMapSinkOffset = 0x18;
         constexpr size_t kSinkTargetOffset = 0x00;
+        constexpr size_t kSinkRangeOffset = 0x08;
+        constexpr size_t kSinkMinOffset = 0x0C;
+        constexpr size_t kSinkShiftOffset = 0x14;
         constexpr size_t kSinkCurrentOffset = 0x1C;
-        // The map ends before the count global: (count - map) / stride.
-        constexpr int kAnalogMapCapacity = 21;
-        constexpr float kAxisUnit = 65536.0f;
+        // Stock refuses a 21st analog binding (cmp count,0x14 at 0x0061EB83).
+        constexpr int kAnalogMapCapacity = 20;
 
         uint32_t g_UserProcessVtableAddr = 0;
         uint32_t g_UserProcessExecuteAddr = 0;
@@ -102,14 +111,18 @@ namespace BZROpenShim::Hooks
         FnExecute g_StockExecute = nullptr;
         FnSimulate g_StockSimulate = nullptr;
 
-        // Set once at startup, before either slot is written; false after any
-        // failed check, so the wrappers (if ever reached) run stock.
+        // Set once at startup, before the UserProcess slot is written; false
+        // after any failed check, so the wrappers (if ever reached) run stock.
         bool g_Enabled = false;
 
-        // Simulation thread only. The Person whose UserProcess ran with the
-        // easing bypassed, until its next Simulate consumes it. Compared,
-        // never dereferenced.
+        // Simulation thread only. g_DrivenPerson: the Person whose
+        // UserProcess ran this frame with the easing bypassed; g_DriveCalls:
+        // how many more of its Simulate calls that covers. g_LastDriven: the
+        // Person last driven, until its first undriven Simulate. Both
+        // pointers are only compared, never dereferenced.
         void* g_DrivenPerson = nullptr;
+        int g_DriveCalls = 0;
+        void* g_LastDriven = nullptr;
         bool g_WasDriving = false;
         volatile LONG g_LogBudget = 12;
 
@@ -179,12 +192,14 @@ namespace BZROpenShim::Hooks
             if (!pilot)
             {
                 g_DrivenPerson = nullptr;
+                g_DriveCalls = 0;
                 g_WasDriving = false;
                 g_StockExecute(process);
                 return;
             }
             ExecuteUnsmoothed(process);
             g_DrivenPerson = pilot;
+            g_DriveCalls = Policy::kMaxSimulateCallsPerFrame;
         }
 
         // The steer axis before NextInputs clamps it, 1.0 = the clamp.
@@ -203,7 +218,13 @@ namespace BZROpenShim::Hooks
                         continue;
                     if (*reinterpret_cast<const uint32_t*>(sink + kSinkTargetOffset) != g_SteerAxisAddr)
                         continue;
-                    out = static_cast<float>(*reinterpret_cast<const int*>(sink + kSinkCurrentOffset)) / kAxisUnit;
+                    const int range = *reinterpret_cast<const int*>(sink + kSinkRangeOffset);
+                    const int minimum = *reinterpret_cast<const int*>(sink + kSinkMinOffset);
+                    const int shift = *reinterpret_cast<const signed char*>(sink + kSinkShiftOffset);
+                    if (!Policy::SinkStoresValueUnchanged(range, minimum, shift))
+                        return false;
+                    out = static_cast<float>(*reinterpret_cast<const int*>(sink + kSinkCurrentOffset)) /
+                          static_cast<float>(Policy::kAxisClamp);
                     return true;
                 }
                 return false;
@@ -218,14 +239,17 @@ namespace BZROpenShim::Hooks
         {
             float* alphaSteer[Policy::kBlockCount] = {};
             float savedAlphaSteer[Policy::kBlockCount] = {};
+            size_t saved = 0;
+            float* omegaY = nullptr;
+            float* alphaY = nullptr;
             float yawRate = 0.0f;
             float omegaSpin = 0.0f;
             bool rawValid = false;
         };
 
-        // Reads the Person and decides. On true the yaw rate is written and
-        // alphaSteer is zeroed in the three blocks; the caller restores them.
-        bool BeginDrive(void* person, Drive& d)
+        // Reads the Person and decides; writes nothing. On true `d` names
+        // what SimulateDriven changes.
+        bool PlanDrive(void* person, Drive& d)
         {
             __try
             {
@@ -257,14 +281,9 @@ namespace BZROpenShim::Hooks
                     return false;
 
                 for (size_t i = 0; i < Policy::kBlockCount; ++i)
-                {
                     d.alphaSteer[i] = reinterpret_cast<float*>(blocks + i * kBlockSize + kBlockAlphaSteerOffset);
-                    d.savedAlphaSteer[i] = *d.alphaSteer[i];
-                }
-                for (size_t i = 0; i < Policy::kBlockCount; ++i)
-                    *d.alphaSteer[i] = 0.0f;
-                *reinterpret_cast<float*>(p + kPersonOmegaYOffset) = r.yawRate;
-                *reinterpret_cast<float*>(p + kPersonAlphaYOffset) = 0.0f;
+                d.omegaY = reinterpret_cast<float*>(p + kPersonOmegaYOffset);
+                d.alphaY = reinterpret_cast<float*>(p + kPersonAlphaYOffset);
                 d.yawRate = r.yawRate;
                 d.omegaSpin = q.omegaSpin;
                 d.rawValid = q.rawValid;
@@ -272,75 +291,103 @@ namespace BZROpenShim::Hooks
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
-                // A fault before the first write leaves everything stock; the
-                // class pointer was read (so is mapped) before any write.
                 return false;
             }
         }
 
-        void SimulateDriven(void* person, float dt, const Drive& d)
+        // Every write happens inside the guarded block, so alphaSteer is put
+        // back whatever happens after the first one.
+        void SimulateDriven(void* person, float dt, Drive& d)
         {
             __try
             {
+                for (size_t i = 0; i < Policy::kBlockCount; ++i)
+                {
+                    d.savedAlphaSteer[i] = *d.alphaSteer[i];
+                    d.saved = i + 1;
+                    *d.alphaSteer[i] = 0.0f;
+                }
+                *d.omegaY = d.yawRate;
+                *d.alphaY = 0.0f;
                 g_StockSimulate(person, dt);
             }
             __finally
             {
                 // The class outlives the Person even when Simulate deletes it.
-                for (size_t i = 0; i < Policy::kBlockCount; ++i)
+                for (size_t i = 0; i < d.saved; ++i)
                     *d.alphaSteer[i] = d.savedAlphaSteer[i];
+            }
+        }
+
+        // First undriven Simulate of the pilot last driven: bring a yaw rate
+        // left above the stock cap back inside it.
+        void ReleaseYaw(void* person)
+        {
+            __try
+            {
+                auto* const p = static_cast<uint8_t*>(person);
+                const auto* cls = *reinterpret_cast<const uint8_t* const*>(p + kPersonClassOffset);
+                if (!cls)
+                    return;
+                float omegaSpin = 0.0f;
+                std::memcpy(&omegaSpin,
+                            cls + kClassBlocksOffset + Policy::kBlockWalk * kBlockSize + kBlockOmegaSpinOffset,
+                            sizeof(omegaSpin));
+                auto* const omegaY = reinterpret_cast<float*>(p + kPersonOmegaYOffset);
+                *omegaY = Policy::ReleasedYawRate(*omegaY, omegaSpin);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
             }
         }
 
         void __fastcall PersonSimulateHook(void* person, void* /*edx*/, float dt)
         {
-            if (person != g_DrivenPerson)
+            if (person == g_DrivenPerson && g_DriveCalls > 0)
             {
-                g_StockSimulate(person, dt);
-                return;
-            }
-            g_DrivenPerson = nullptr;
-
-            Drive d;
-            if (!BeginDrive(person, d))
-            {
+                --g_DriveCalls;
+                Drive d;
+                if (PlanDrive(person, d))
+                {
+                    SimulateDriven(person, dt, d);
+                    g_LastDriven = person;
+                    if (!g_WasDriving)
+                    {
+                        g_WasDriving = true;
+                        if (InterlockedDecrement(&g_LogBudget) >= 0)
+                            LogShimA(LogLevel::Info, "PILOTAIM",
+                                     "[PILOTAIM] direct aim on foot: %.2f rad/s per unit steer, uncapped steer %s",
+                                     d.omegaSpin, d.rawValid ? "available" : "not available (stock cap kept)");
+                    }
+                    return;
+                }
                 g_WasDriving = false;
-                g_StockSimulate(person, dt);
-                return;
             }
-            if (!g_WasDriving)
+            if (person == g_LastDriven)
             {
-                g_WasDriving = true;
-                if (InterlockedDecrement(&g_LogBudget) >= 0)
-                    LogShimA(LogLevel::Info, "PILOTAIM",
-                             "[PILOTAIM] direct aim on foot: %.2f rad/s per unit steer, uncapped steer %s",
-                             d.omegaSpin, d.rawValid ? "available" : "not found (stock cap kept)");
+                g_LastDriven = nullptr;
+                ReleaseYaw(person);
             }
-            SimulateDriven(person, dt, d);
+            g_StockSimulate(person, dt);
         }
 
-        // Writes `hook` into a vtable slot that must hold `stock` (or already
-        // hold `hook`). False leaves the slot alone.
-        bool HookSlot(const wchar_t* what, uint32_t vtable, size_t slot, uint32_t stock, void* hook)
+        // True when a vtable slot holds `stock` (or already holds `hook`).
+        bool SlotIsOurs(const wchar_t* what, uintptr_t slotAddr, uint32_t stock, void* hook)
         {
-            const uintptr_t slotAddr = vtable + slot * sizeof(void*);
             void* const current = ReadSlot(slotAddr);
-            if (current == hook)
+            if (current == hook || current == reinterpret_cast<void*>(static_cast<uintptr_t>(stock)))
                 return true;
-            if (current != reinterpret_cast<void*>(static_cast<uintptr_t>(stock)))
-            {
-                Log(L"[PILOTAIM] %ls slot 0x%08X holds 0x%08X, not stock 0x%08X; not installed\n", what,
-                    static_cast<uint32_t>(slotAddr), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)),
-                    stock);
-                return false;
-            }
-            if (!WritePointerValue(slotAddr, hook))
-            {
-                Log(L"[PILOTAIM] %ls slot 0x%08X write refused; not installed\n", what,
-                    static_cast<uint32_t>(slotAddr));
-                return false;
-            }
-            return true;
+            Log(L"[PILOTAIM] %ls slot 0x%08X holds 0x%08X, not stock 0x%08X; not installed\n", what,
+                static_cast<uint32_t>(slotAddr), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(current)), stock);
+            return false;
+        }
+
+        bool WriteSlot(const wchar_t* what, uintptr_t slotAddr, void* hook)
+        {
+            if (ReadSlot(slotAddr) == hook || WritePointerValue(slotAddr, hook))
+                return true;
+            Log(L"[PILOTAIM] %ls slot 0x%08X write refused\n", what, static_cast<uint32_t>(slotAddr));
+            return false;
         }
     }
 
@@ -393,16 +440,23 @@ namespace BZROpenShim::Hooks
 
         g_StockExecute = reinterpret_cast<FnExecute>(static_cast<uintptr_t>(g_UserProcessExecuteAddr));
         g_StockSimulate = reinterpret_cast<FnSimulate>(static_cast<uintptr_t>(g_PersonSimulateAddr));
+        const uintptr_t simulateSlot = g_PersonVtableAddr + kSimulateSlot * sizeof(void*);
+        const uintptr_t executeSlot = g_UserProcessVtableAddr + kExecuteSlot * sizeof(void*);
+        void* const simulateHook = reinterpret_cast<void*>(&PersonSimulateHook);
+        void* const executeHook = reinterpret_cast<void*>(&UserProcessExecuteHook);
+        // Both slots are checked before either is written.
+        if (!SlotIsOurs(L"Person::Simulate", simulateSlot, g_PersonSimulateAddr, simulateHook) ||
+            !SlotIsOurs(L"UserProcess::Execute", executeSlot, g_UserProcessExecuteAddr, executeHook))
+            return;
         // Person first: with only this slot hooked nothing changes, because
         // the wrapper acts only on a Person the Execute wrapper named.
-        if (!HookSlot(L"Person::Simulate", g_PersonVtableAddr, kSimulateSlot, g_PersonSimulateAddr,
-                      reinterpret_cast<void*>(&PersonSimulateHook)))
+        if (!WriteSlot(L"Person::Simulate", simulateSlot, simulateHook))
             return;
         g_Enabled = true;
-        if (!HookSlot(L"UserProcess::Execute", g_UserProcessVtableAddr, kExecuteSlot, g_UserProcessExecuteAddr,
-                      reinterpret_cast<void*>(&UserProcessExecuteHook)))
+        if (!WriteSlot(L"UserProcess::Execute", executeSlot, executeHook))
         {
             g_Enabled = false;
+            Log(L"[PILOTAIM] Feature off; the Person::Simulate wrapper stays as a pass-through\n");
             return;
         }
         Log(L"[PILOTAIM] Installed: UserProcess::Execute slot %u, Person::Simulate slot %u "

@@ -124,9 +124,17 @@ Choices made here, all easy to change (`include/pilot_fps_aim_policy.h`):
   batching described above; `[Experimental] MouseEveryFrame = 1` removes that
   in single player.
 
+- The unclamped axis is used only while the steer sink stores its value
+  unchanged (range, minimum and shift give the identity). Otherwise the stock
+  cap stays and the log line says "uncapped steer not available".
+- When driving stops on a pilot that is still simulated, a yaw rate above the
+  stock cap is brought back inside it once.
+
 Gate: single player, or a network game with `MpGateLiftActive()` (aim response
 changes sniper balance). Default OFF, restart required, kill switch
-`OPENSHIM_DISABLE_PILOT_FPS_AIM`.
+`OPENSHIM_DISABLE_PILOT_FPS_AIM`. It stands down (fail closed) if the
+env-gated jump-snipe probe has already detoured the entry of
+`Person::Simulate`, because the `PersonSimulate` row no longer matches.
 
 Open questions for live testing:
 
