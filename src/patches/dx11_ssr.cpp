@@ -13,11 +13,14 @@
 //      Fresnel + screen-edge fade (cockpit < 2.5m excluded).
 //   3. Temporally accumulates via prevViewProj (3x3 clamp) for smooth results.
 //   4. Returns half-res SRV for additive grazing composite in PSTonemapComposite.
+#include "bzr_hooks_internal.h"
 #include "dx11_ssr.h"
 #include "dx11_shared_depth.h"
 #include "d3d_compile_cache.h"
 
 #include "diagnostic_switch.h"
+#include "hook_engine.h"
+#include "planet_environment.h"
 #include "frame_bridge_camera.h"
 #include "frame_bridge_camera_observer.h"
 #include "render_profile_runtime.h"
@@ -37,8 +40,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
+#include <chrono>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace BZROpenShim
 {
@@ -65,6 +71,10 @@ cbuffer SsrParams : register(b0)
     float4 projTerms;   // P00, P11, P22, P23
     float4 projTerms2;  // P32, clearDepth, fullW, fullH
     uint4 dims;         // halfW, halfH, frameIdx, resetHistory
+    // Render-to-bank mapping: bankX = render.x + x, simY = render.y + y,
+    // bankZ = -render.z + z; w = 1 / bank size in metres.
+    float4 terrainXform;
+    float4 terrainParams; // cell size m, bank valid (0/1), flat terrain gloss, unused
 };
 
 #ifdef MULTISAMPLED
@@ -79,6 +89,7 @@ Texture2D<float> depthHalfTex : register(t1);
 Texture2D<float4> hdrColorTex : register(t2);
 Texture2D<float4> ssrRawTex : register(t3);
 Texture2D<float4> ssrHistPrevTex : register(t4);
+Texture2D<float> terrainHeightTex : register(t5); // sim heights, camera-centred bank
 
 SamplerState linearClamp : register(s0);
 
@@ -159,7 +170,35 @@ bool ProjectToUvDepth(float3 viewPos, out float2 outUv, out float outW)
 // same relative contrast, so water says what it is: its material lowers the scene's
 // alpha by its own opacity (separate_scene_blend ... zero one_minus_src_alpha).
 // Opaque surfaces leave it at 1.
-float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
+// 1 where the pixel lies on the terrain heightfield, 0 on objects above it.
+// Compares the pixel's world height with the baked terrain height there. The
+// tolerance grows with the local slope (one cell of a steep wall spans metres
+// of height) and with distance (depth precision, coarser terrain LOD), so a hull
+// standing on flat ground is told apart from the dirt under it, while a canyon
+// wall still counts as terrain.
+float TerrainMask(float3 posC, float wC)
+{
+    if (terrainParams.y < 0.5)
+        return 0.0;
+    float3 r = mul(invView, float4(posC, 1.0)).xyz;
+    float2 bankXZ = float2(r.x + terrainXform.x, -r.z + terrainXform.z);
+    float2 tuv = bankXZ * terrainXform.w;
+    if (any(tuv < 0.0) || any(tuv > 1.0))
+        return 0.0;
+    float cell = terrainParams.x;
+    float2 du = float2(terrainXform.w * cell, 0.0);
+    float h = terrainHeightTex.SampleLevel(linearClamp, tuv, 0);
+    float hx = terrainHeightTex.SampleLevel(linearClamp, tuv + du.xy, 0) -
+               terrainHeightTex.SampleLevel(linearClamp, tuv - du.xy, 0);
+    float hz = terrainHeightTex.SampleLevel(linearClamp, tuv + du.yx, 0) -
+               terrainHeightTex.SampleLevel(linearClamp, tuv - du.yx, 0);
+    float rise = 0.5 * (abs(hx) + abs(hz)); // height change over one cell
+    float tol = 0.6 + 0.6 * rise + 0.01 * wC;
+    float dy = abs(r.y + terrainXform.y - h);
+    return 1.0 - smoothstep(tol, tol * 1.5, dy);
+}
+
+float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN, float terrain)
 {
     static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
     float2 stepUv = invHalf * 1.5;
@@ -189,6 +228,12 @@ float EstimateSurfaceSmoothness(float2 uv, float2 invHalf, float3 worldN)
     float steepRock = smoothstep(0.30, 0.55, worldN.y) * (1.0 - flatGround);
     float slopeMask = lerp(1.0, 0.12, steepRock);
 
+    // Terrain is never metal: its steep walls and cliffs do not reflect at all,
+    // even near vertical, and its flats reflect only on icy worlds (gloss 1).
+    // Water lies on the terrain but keeps its own rule.
+    float terrainSlope = lerp(0.12 * smoothstep(0.30, 0.55, worldN.y), terrainParams.z, flatGround);
+    slopeMask = lerp(slopeMask, terrainSlope, terrain * (1.0 - water));
+
     return crackSmooth * slopeMask;
 }
 
@@ -216,7 +261,7 @@ void CSSsrTrace(uint3 id : SV_DispatchThreadID)
     float3 posC = ViewPosFromUv(uv, wC);
     float3 N = ReconstructNormal(int2(id.xy), invHalf, wC, posC);
     float3 worldN = normalize(mul((float3x3)invView, N));
-    float smoothness = EstimateSurfaceSmoothness(uv, invHalf, worldN);
+    float smoothness = EstimateSurfaceSmoothness(uv, invHalf, worldN, TerrainMask(posC, wC));
     if (smoothness < 0.06)
     {
         ssrOut[id.xy] = 0.0;
@@ -392,7 +437,33 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             float projTerms[4];
             float projTerms2[4];
             uint32_t dims[4];
+            float terrainXform[4];
+            float terrainParams[4];
         };
+
+        // Terrain height bank: a square of sim heights centred near the camera,
+        // baked from Terrain::HeightAt and re-baked when the camera leaves its
+        // middle or the terrain under it changes (a new map).
+        constexpr uint32_t kBankCells = 256;
+        constexpr double kBankCellSize = 2.5;  // metres: four height samples per 10 m cell
+        constexpr double kBankRecentre = 80.0; // metres; keeps the 220 m SSR range inside
+        constexpr unsigned kBankCheckFrames = 60;
+        using FnHeightAt = double(__cdecl*)(double x, double z);
+
+        // Worlds whose flat terrain is dirt, rock or dust: it does not reflect.
+        // Ice and methane worlds, and maps with codes not listed, keep their
+        // flat-ground reflections.
+        float FlatTerrainGlossForWorld(const std::string& code)
+        {
+            static const char* const kMatte[] = { "mn", "ma", "ve", "io", "el" };
+            for (const char* matte : kMatte)
+            {
+                const size_t len = std::strlen(matte);
+                if (code.compare(0, len, matte) == 0 && (code.size() == len || code[len] == '_'))
+                    return 0.0f;
+            }
+            return 1.0f;
+        }
 
         struct TimingSlot
         {
@@ -424,6 +495,15 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             float prevViewProj[16]{};
             bool failed = false;
 
+            ComPtr<ID3D11Texture2D> bankTex;
+            ComPtr<ID3D11ShaderResourceView> bankSrv;
+            std::vector<float> bankHeights;
+            double bankX = 0.0, bankZ = 0.0; // sim XZ of the bank's corner
+            bool bankValid = false;
+            unsigned bankCheckCountdown = 0;
+            unsigned bankBakes = 0;
+            float flatGloss = 1.0f;
+
             void ReleaseSized()
             {
                 halfW = halfH = 0;
@@ -444,6 +524,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                     t.disjoint.Reset(); t.start.Reset(); t.end.Reset(); t.inFlight = false;
                 }
                 timingCursor = 0; timingSumMs = 0.0; timingSamples = 0;
+                bankSrv.Reset(); bankTex.Reset(); bankHeights.clear(); bankValid = false;
                 linearClamp.Reset(); constants.Reset();
                 csTemporal.Reset(); csTrace.Reset(); csDepthHalf.Reset();
                 context.Reset(); device.Reset();
@@ -587,19 +668,19 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             explicit ComputeStateGuard(ID3D11DeviceContext* c) : ctx(c)
             {
                 ctx->CSGetShader(&cs, csInst, &csInstCount);
-                ctx->CSGetShaderResources(0, 5, srvs);
+                ctx->CSGetShaderResources(0, 6, srvs);
                 ctx->CSGetUnorderedAccessViews(0, 2, uavs);
                 ctx->CSGetSamplers(0, 1, &sam);
                 ctx->CSGetConstantBuffers(0, 1, &cb);
             }
             ~ComputeStateGuard()
             {
-                ID3D11ShaderResourceView* nullSrvs[5] = {};
+                ID3D11ShaderResourceView* nullSrvs[6] = {};
                 ID3D11UnorderedAccessView* nullUavs[2] = {};
-                ctx->CSSetShaderResources(0, 5, nullSrvs);
+                ctx->CSSetShaderResources(0, 6, nullSrvs);
                 ctx->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
                 ctx->CSSetShader(cs, csInst, csInstCount);
-                ctx->CSSetShaderResources(0, 5, srvs);
+                ctx->CSSetShaderResources(0, 6, srvs);
                 ctx->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
                 ctx->CSSetSamplers(0, 1, &sam);
                 ctx->CSSetConstantBuffers(0, 1, &cb);
@@ -614,7 +695,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             ID3D11ComputeShader* cs = nullptr;
             ID3D11ClassInstance* csInst[D3D11_SHADER_MAX_INTERFACES] = {};
             UINT csInstCount = D3D11_SHADER_MAX_INTERFACES;
-            ID3D11ShaderResourceView* srvs[5] = {};
+            ID3D11ShaderResourceView* srvs[6] = {};
             ID3D11UnorderedAccessView* uavs[2] = {};
             ID3D11SamplerState* sam = nullptr;
             ID3D11Buffer* cb = nullptr;
@@ -632,6 +713,199 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 if (std::isfinite(v))
                     outStrength = (std::clamp)(v, 0.0f, 2.0f);
             }
+        }
+
+        FnHeightAt ResolveHeightAt()
+        {
+            static const FnHeightAt fn = [] {
+                const auto resolved = reinterpret_cast<FnHeightAt>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("Terrain::HeightAt")));
+                if (!resolved)
+                    LogShimA(LogLevel::Warn, kComponent,
+                        "[SSR] Terrain::HeightAt unresolved; terrain is not told apart from objects");
+                return resolved;
+            }();
+            return fn;
+        }
+
+        bool SampleHeightSeh(FnHeightAt fn, double x, double z, double& out)
+        {
+            __try
+            {
+                out = fn(x, z);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return std::isfinite(out) && std::abs(out) < 1.0e5;
+        }
+
+        // Fills a kBankCells^2 grid of heights at cell centres. Off-map or
+        // unreadable samples come back as NaN.
+        bool BakeHeightsSeh(FnHeightAt fn, double x0, double z0, float* out)
+        {
+            __try
+            {
+                for (uint32_t z = 0; z < kBankCells; ++z)
+                {
+                    const double wz = z0 + (z + 0.5) * kBankCellSize;
+                    for (uint32_t x = 0; x < kBankCells; ++x)
+                        out[z * kBankCells + x] = static_cast<float>(fn(x0 + (x + 0.5) * kBankCellSize, wz));
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        bool ReadRenderOriginSeh(float (&out)[3])
+        {
+            const uintptr_t addr = Hooks::WorldRenderOriginAddr();
+            if (!addr)
+                return false;
+            __try
+            {
+                const float* origin = reinterpret_cast<const float*>(addr);
+                out[0] = origin[0];
+                out[1] = origin[1];
+                out[2] = origin[2];
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+        }
+
+        // True when the bank's heights no longer match the terrain (a new map).
+        bool BankStale(FnHeightAt fn)
+        {
+            const uint32_t probes[3][2] = { { kBankCells / 2, kBankCells / 2 }, { 8, 8 }, { kBankCells - 9, kBankCells - 9 } };
+            for (const auto& p : probes)
+            {
+                const float stored = g_Runtime.bankHeights[p[1] * kBankCells + p[0]];
+                double now = 0.0;
+                const bool ok = SampleHeightSeh(fn, g_Runtime.bankX + (p[0] + 0.5) * kBankCellSize,
+                                                g_Runtime.bankZ + (p[1] + 0.5) * kBankCellSize, now);
+                if (ok != std::isfinite(stored) || (ok && std::abs(now - stored) > 0.25))
+                    return true;
+            }
+            return false;
+        }
+
+        bool BakeBank(FnHeightAt fn, double camX, double camY, double camZ)
+        {
+            const double half = kBankCells * kBankCellSize * 0.5;
+            const double x0 = std::floor((camX - half) / kBankCellSize) * kBankCellSize;
+            const double z0 = std::floor((camZ - half) / kBankCellSize) * kBankCellSize;
+            std::vector<float>& h = g_Runtime.bankHeights;
+            h.assign(static_cast<size_t>(kBankCells) * kBankCells, 0.0f);
+            const auto start = std::chrono::steady_clock::now();
+            if (!BakeHeightsSeh(fn, x0, z0, h.data()))
+                return false;
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+            // Off-map cells take the lowest valid height, as the fog-wake bank does.
+            float lo = 1.0e9f, hi = -1.0e9f;
+            unsigned bad = 0;
+            for (float& v : h)
+            {
+                if (!std::isfinite(v) || std::abs(v) > 1.0e5f)
+                {
+                    v = std::numeric_limits<float>::quiet_NaN();
+                    ++bad;
+                    continue;
+                }
+                lo = (std::min)(lo, v);
+                hi = (std::max)(hi, v);
+            }
+            if (bad == h.size())
+                return false;
+            std::vector<float> upload(h);
+            for (float& v : upload)
+                if (!std::isfinite(v))
+                    v = lo;
+
+            if (!g_Runtime.bankTex)
+            {
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = td.Height = kBankCells;
+                td.MipLevels = td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_R32_FLOAT;
+                td.SampleDesc.Count = 1;
+                td.Usage = D3D11_USAGE_DEFAULT;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                if (FAILED(g_Runtime.device->CreateTexture2D(&td, nullptr, &g_Runtime.bankTex)) ||
+                    FAILED(g_Runtime.device->CreateShaderResourceView(g_Runtime.bankTex.Get(), nullptr, &g_Runtime.bankSrv)))
+                {
+                    g_Runtime.bankSrv.Reset();
+                    g_Runtime.bankTex.Reset();
+                    return false;
+                }
+            }
+            g_Runtime.context->UpdateSubresource(g_Runtime.bankTex.Get(), 0, nullptr, upload.data(),
+                                                 kBankCells * sizeof(float), 0);
+            g_Runtime.bankX = x0;
+            g_Runtime.bankZ = z0;
+
+            ++g_Runtime.bankBakes;
+            if (g_Runtime.bankBakes <= 3 || (g_Runtime.bankBakes % 64) == 0)
+            {
+                double ground = 0.0;
+                const bool groundOk = SampleHeightSeh(fn, camX, camZ, ground);
+                LogShimA(LogLevel::Info, kComponent,
+                    "[SSR] terrain bank #%u baked in %.2f ms at (%.0f, %.0f): heights %.1f..%.1f, off-map %u, "
+                    "camera %.1f m above ground, flat gloss %.0f",
+                    g_Runtime.bankBakes, ms, x0, z0, lo, hi, bad,
+                    groundOk ? camY - ground : -9999.0, g_Runtime.flatGloss);
+            }
+            return true;
+        }
+
+        // Keeps the bank under the camera and fills the constants that map the
+        // trace's render-space positions into it. Leaves terrainParams.y at 0
+        // (no terrain test) when anything is missing.
+        void UpdateTerrainBank(const float invView[16], SsrCb& cb)
+        {
+            const FnHeightAt fn = ResolveHeightAt();
+            float origin[3] = {};
+            if (!fn || !ReadRenderOriginSeh(origin))
+                return;
+            // Render space is (simX - ox, simY - oy, -simZ - oz).
+            const double camX = static_cast<double>(invView[3]) + origin[0];
+            const double camY = static_cast<double>(invView[7]) + origin[1];
+            const double camZ = -(static_cast<double>(invView[11]) + origin[2]);
+            const double half = kBankCells * kBankCellSize * 0.5;
+
+            bool bake = !g_Runtime.bankValid ||
+                        std::abs(camX - (g_Runtime.bankX + half)) > kBankRecentre ||
+                        std::abs(camZ - (g_Runtime.bankZ + half)) > kBankRecentre;
+            if (!bake && g_Runtime.bankCheckCountdown-- == 0)
+            {
+                g_Runtime.bankCheckCountdown = kBankCheckFrames;
+                g_Runtime.flatGloss = FlatTerrainGlossForWorld(LastTerrainWorldCode());
+                bake = BankStale(fn);
+            }
+            if (bake)
+            {
+                g_Runtime.flatGloss = FlatTerrainGlossForWorld(LastTerrainWorldCode());
+                g_Runtime.bankValid = BakeBank(fn, camX, camY, camZ);
+                g_Runtime.bankCheckCountdown = kBankCheckFrames;
+            }
+            if (!g_Runtime.bankValid || !g_Runtime.bankSrv)
+                return;
+
+            const double size = kBankCells * kBankCellSize;
+            cb.terrainXform[0] = static_cast<float>(origin[0] - g_Runtime.bankX);
+            cb.terrainXform[1] = origin[1];
+            cb.terrainXform[2] = static_cast<float>(-static_cast<double>(origin[2]) - g_Runtime.bankZ);
+            cb.terrainXform[3] = static_cast<float>(1.0 / size);
+            cb.terrainParams[0] = static_cast<float>(kBankCellSize);
+            cb.terrainParams[1] = 1.0f;
+            cb.terrainParams[2] = g_Runtime.flatGloss;
         }
     }
 
@@ -720,6 +994,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         cb.dims[1] = g_Runtime.halfH;
         cb.dims[2] = g_Runtime.frameIdx;
         cb.dims[3] = g_Runtime.hasPrev ? 0u : 1u;
+        UpdateTerrainBank(invView, cb);
         ctx->UpdateSubresource(g_Runtime.constants.Get(), 0, nullptr, &cb, 0, 0);
 
         // Harvest timing.
@@ -757,7 +1032,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
             ctx->CSSetConstantBuffers(0, 1, &cbuf);
             ctx->CSSetSamplers(0, 1, &sam);
 
-            ID3D11ShaderResourceView* nullSrvs[5] = {};
+            ID3D11ShaderResourceView* nullSrvs[6] = {};
             ID3D11UnorderedAccessView* nullUavs[2] = {};
             const uint32_t gx = (g_Runtime.halfW + 7u) / 8u;
             const uint32_t gy = (g_Runtime.halfH + 7u) / 8u;
@@ -770,7 +1045,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 ctx->CSSetShaderResources(0, 1, &srv);
                 ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
                 ctx->Dispatch(gx, gy, 1);
-                ctx->CSSetShaderResources(0, 5, nullSrvs);
+                ctx->CSSetShaderResources(0, 6, nullSrvs);
                 ctx->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
             }
 
@@ -780,9 +1055,11 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 ID3D11UnorderedAccessView* uav = g_Runtime.ssrRawUav.Get();
                 ctx->CSSetShader(g_Runtime.csTrace.Get(), nullptr, 0);
                 ctx->CSSetShaderResources(1, 2, srvs);
+                ID3D11ShaderResourceView* bank = cb.terrainParams[1] > 0.5f ? g_Runtime.bankSrv.Get() : nullptr;
+                ctx->CSSetShaderResources(5, 1, &bank);
                 ctx->CSSetUnorderedAccessViews(1, 1, &uav, nullptr);
                 ctx->Dispatch(gx, gy, 1);
-                ctx->CSSetShaderResources(0, 5, nullSrvs);
+                ctx->CSSetShaderResources(0, 6, nullSrvs);
                 ctx->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
             }
 
@@ -798,7 +1075,7 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
                 ctx->CSSetShaderResources(1, 4, srvs);
                 ctx->CSSetUnorderedAccessViews(1, 1, &uav, nullptr);
                 ctx->Dispatch(gx, gy, 1);
-                ctx->CSSetShaderResources(0, 5, nullSrvs);
+                ctx->CSSetShaderResources(0, 6, nullSrvs);
                 ctx->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
             }
             g_Runtime.histIdx = currIdx;
