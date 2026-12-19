@@ -6,7 +6,7 @@
 // A large unit in a narrow canyon is then held still by its own walls. 1.4 only
 // looked at the eight 10 m cells around the unit, whatever its size.
 //
-// [SinglePlayer] LegacyCliffAvoidance = 1 replaces the function with the 1.4
+// [SinglePlayer] LegacyCliffAvoidance (default 1) replaces the function with the 1.4
 // rule (include/legacy_cliff_avoidance.h). Single player only: the stock
 // function runs in network games.
 
@@ -130,9 +130,10 @@ namespace BZROpenShim
             static std::atomic<bool> s_done{ false };
             if (s_done.exchange(true))
                 return;
-            bool enabled = false;
-            if (!TryGetUserConfigBool(Hooks::kUserConfigSinglePlayerSection, "LegacyCliffAvoidance", enabled) ||
-                !enabled)
+            // On unless the ini says 0 (absent key = on).
+            bool enabled = true;
+            TryGetUserConfigBool(Hooks::kUserConfigSinglePlayerSection, "LegacyCliffAvoidance", enabled);
+            if (!enabled)
                 return;
 
             uint32_t site = 0;

@@ -981,7 +981,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "required." },
     // Read once at startup; absent key = off, so defaultIndex 1 selects "0" (Off).
     { "Legacy Cliff Avoidance", "SinglePlayer", "LegacyCliffAvoidance", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Units steer around cliffs as in version 1.4, so large units no longer jam in the narrow "
       "canyons of old maps. Single player only. Restart required." },

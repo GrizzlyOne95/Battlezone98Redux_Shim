@@ -4957,8 +4957,8 @@ HowitzerAttackApproach = 0
 ; 1.4 rule: only the eight 10 m cells around the unit count, whatever its size.
 ; Applies to every team's moving units, so AI routes and timing change a little.
 ; Read at startup (restart required). Network games keep the stock rule.
-; Accepted: boolean. Default: OFF.
-LegacyCliffAvoidance = 0
+; Accepted: boolean. Default: ON.
+LegacyCliffAvoidance = 1
 
 ; AI defence against an enemy Daywrecker in flight and an enemy Comet
 ; (radarmsl). Stock AI ignores both: hovering over one offers only "Go To",
