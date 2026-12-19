@@ -948,9 +948,10 @@ namespace BZROpenShim
         g_RetAddr_AutoSaveLoadHook = ptr("RetAddr_AutoSaveLoadHook", 0x0078B45F);
         // The restart hooks replay the stock prologue (push ebp; mov ebp,esp;
         // push ecx; mov [ebp-4],ecx: 7 bytes, pinned by the patches'
-        // expected_original) and resume here to run the stock body.
-        g_RetAddr_RestartMissionPause = ptr("RetAddr_RestartMissionPause", 0x00788F47);
-        g_RetAddr_RestartMissionFailure = ptr("RetAddr_RestartMissionFailure", 0x00791F57);
+        // expected_original) and resume here to run the stock body. The
+        // addresses come from the static_pointers rows; 0 makes the hook skip.
+        g_RetAddr_RestartMissionPause = ptr("RetAddr_RestartMissionPause", 0);
+        g_RetAddr_RestartMissionFailure = ptr("RetAddr_RestartMissionFailure", 0);
         // The trampoline replays the `mov eax, [global]` its JMP5 overwrites,
         // which ends at the return address. Take the global from the site
         // itself before the patch goes in, so a ported build replays its own
