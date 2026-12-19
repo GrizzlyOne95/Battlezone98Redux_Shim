@@ -1,6 +1,8 @@
 -- lcbench_rangesniper: #1616 weapon range readout on the pilot's sniper rifle.
--- The player hops out (asuser: weaponName1 = handgun, weaponName2 = gsnipe),
--- then slot 2 (the sniper) is selected with SetWeaponMask. OpenShim logs
+-- The player hops out (asuser: weaponName1 = handgun, weaponName2 = gsnipe).
+-- Stock SetWeaponMask only sets the AI weapon mask, not the selected slot,
+-- so the sniper is given into the pilot's selected slot 1 with GiveWeapon
+-- (the handgun reads 150m first). OpenShim logs
 -- "[HUDFEEDBACK] weapon range readout: <label>" whenever the label changes;
 -- with ReticleWeaponRange = 1 the fix shows 500m (1000 m/s x 0.5 s).
 
@@ -39,9 +41,9 @@ function Update(dt)
         Marker("PILOT_READY")
     end
     if pilotReady and not selected and elapsed >= readyAt + 3.0 then
-        local ok = pcall(SetWeaponMask, GetPlayerHandle(), 2)
+        local ok = pcall(GiveWeapon, GetPlayerHandle(), "gsnipe")
         selected = true
-        Marker("SNIPER_SELECTED ok=" .. tostring(ok))
+        Marker("SNIPER_GIVEN ok=" .. tostring(ok))
     end
     if selected and not done and elapsed >= readyAt + 10.0 then
         done = true
