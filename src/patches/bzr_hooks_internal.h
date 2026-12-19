@@ -1492,6 +1492,8 @@ namespace BZROpenShim
         void InstallTurretAttackOrdersHooksIfPossible();
         // [Gameplay] TugPiloted (#1308): tug_piloted_pickup.cpp.
         void InstallTugPilotedPickupIfPossible();
+        // [Gameplay] PilotFpsAim (#1619): pilot_fps_aim.cpp.
+        void InstallPilotFpsAimIfPossible();
         void RefreshTurretAttackOrdersState();
         void ResetTurretAttackOrders();
         void InstallHowitzerAttackApproachHooksIfPossible();

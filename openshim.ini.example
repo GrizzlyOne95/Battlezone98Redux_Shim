@@ -3819,6 +3819,23 @@ AllowNeutralAttackOrders = 0
 ; Accepted: boolean. Default: OFF.
 TugPiloted = 0
 
+; FPS-style pilot aiming (#1619). Stock treats a pilot on foot like a small
+; vehicle: the mouse input is eased, a turn takes about half a second to build
+; up, and it tops out at a fixed rate, so a fast flick of the mouse is cut
+; short. With this on, while you are on foot the view follows the mouse
+; directly: no easing, no build-up, and no cap on how fast you can turn. Slow
+; mouse movement turns you exactly as far as it does in stock, so your
+; sensitivity setting carries over; the sniper crouch keeps its finer aim.
+; Looking up and down keeps its stock limits. Vehicles are unchanged.
+; Side effects on foot: the movement keys answer at once instead of ramping,
+; and keyboard pitch keys jump to the limit instead of sweeping.
+; Works best with [Experimental] MouseEveryFrame = 1. Read once at startup.
+; Single player only, unless the host of a network game set
+; [Multiplayer] LiftGatesWhenAllOpenShim = 1 and every player runs the same
+; OpenShim build. Env kill switch: OPENSHIM_DISABLE_PILOT_FPS_AIM=1.
+; Accepted: boolean. Default: OFF.
+PilotFpsAim = 0
+
 ; Producer rally points. With a Recycler or Factory selected, V enters rally
 ; mode: the stock ground reticle and order line preview the point exactly like
 ; a Go order, the Reticle Command key (menu_press, normally Space) sets the

@@ -9071,6 +9071,36 @@
       "identity": "Person::Simulate entry (SEH prologue); detoured by the env-gated jump-snipe probe."
     },
     {
+      "name": "UserProcessVtable",
+      "address": "0x00889FCC",
+      "kind": "data",
+      "identity": "RTTI .?AVUserProcess@@ primary vtable on exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413); slot 7 (0x00889FE8) holds UserProcess::Execute 0x0060A480, the only copy of that address in the image's read-only data (whole-image scan 2026-12-19). PilotFpsAim ([Gameplay], #1619) writes its wrapper there."
+    },
+    {
+      "name": "UserProcessExecute",
+      "address": "0x0060A480",
+      "expected": "55 8B EC 81 EC 1C 02 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "UserProcess::Execute, __thiscall with no stack arguments (plain ret at 0x0060B64B); UserProcessVtable slot 7. Reads the owner GameObject at [this+0x0C] (0x0060A4A1) and writes the owner's controls ([owner+0x230]+0xC4: steer, pitch, strafe, throttle) from the user input block 0x0091989C, easing each unless ControlSmoothingBypassFlag is set (ten tests, 0x0060AEC5 .. 0x0060B50C). Same routine by name in BZ 1.5 (UserProcess::Execute 0x0046FAD6). Exact GOG Redux 2.2.301, bytes read from the shipped image 2026-12-19."
+    },
+    {
+      "name": "ControlSmoothingBypassFlag",
+      "address": "0x009198F4",
+      "kind": "data",
+      "identity": "int input-smoothing bypass flag (Docs/control-smoothing.md): written only by SetPlatform 0x004344B0 (0x004344CD / 0x004344D7, the site the Disable Control Smoothing patch rewrites) and read only by UserProcess::Execute at its ten cmp sites; a whole-image scan for the address on 2026-12-19 found exactly those twelve references. PilotFpsAim sets it for the duration of one UserProcess::Execute call and restores the value it found. Exact GOG Redux 2.2.301."
+    },
+    {
+      "name": "AnalogControlMap",
+      "address": "0x00919900",
+      "kind": "data",
+      "identity": "analog_map, the input.map analog bindings NextInputs 0x006210A0 walks (loop at 0x0062136E): 0x84-byte entries, source value pointer at +0x0C (cmp at 0x006213D1), last value +0x10, scale +0x14 (imul at 0x0062141B), ANALOG_SINK pointer at +0x18, always-on flag +0x80. The sink keeps the unclamped value at +0x1C; NextInputs clamps a copy to +-0x10000 (0x006214AD) and stores it through the pointer at sink+0x00 (0x00621524), which for the steer control is the axis UserInput::SteerAxis names. Same structure by name in BZ 1.5 NextInputs 0x004BAF9E. PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
+    },
+    {
+      "name": "AnalogControlCount",
+      "address": "0x0091A430",
+      "kind": "data",
+      "identity": "num_analog_controls, the int bound of the AnalogControlMap walk in NextInputs (cmp edx,[imm32] at 0x00621383). Lies 0xB30 bytes after the map, so the map holds at most 21 entries. PilotFpsAim only reads it. Exact GOG Redux 2.2.301."
+    },
+    {
       "name": "MainScreenNoInetMessageCall",
       "address": "0x0078EC38",
       "expected": "E8 03 DF 08 00 83 C4 08",
