@@ -193,13 +193,6 @@ namespace BZROpenShim::RenderProfiles
             return true;
         }
 
-        bool IStartsWithAscii(std::string_view text, std::string_view prefix)
-        {
-            if (text.size() < prefix.size())
-                return false;
-            return IEqualsAscii(text.substr(0, prefix.size()), prefix);
-        }
-
         bool ParseIntAscii(std::string_view val, long& out)
         {
             val = TrimAscii(val);
@@ -229,48 +222,6 @@ namespace BZROpenShim::RenderProfiles
             return true;
         }
 
-        bool ParseSimpleFloatAscii(std::string_view val, float& out)
-        {
-            val = TrimAscii(val);
-            if (val.empty())
-                return false;
-            int sign = 1;
-            size_t idx = 0;
-            if (val[0] == '-')
-            {
-                sign = -1;
-                idx = 1;
-            }
-            else if (val[0] == '+')
-            {
-                idx = 1;
-            }
-            bool sawDigit = false;
-            double whole = 0.0;
-            while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
-            {
-                whole = whole * 10.0 + static_cast<double>(val[idx] - '0');
-                sawDigit = true;
-                ++idx;
-            }
-            double frac = 0.0;
-            double scale = 1.0;
-            if (idx < val.size() && val[idx] == '.')
-            {
-                ++idx;
-                while (idx < val.size() && val[idx] >= '0' && val[idx] <= '9')
-                {
-                    frac = frac * 10.0 + static_cast<double>(val[idx] - '0');
-                    scale *= 10.0;
-                    sawDigit = true;
-                    ++idx;
-                }
-            }
-            if (!sawDigit)
-                return false;
-            out = static_cast<float>(sign * (whole + (scale > 1.0 ? frac / scale : 0.0)));
-            return true;
-        }
     }
 
     LegacyTrnVisuals ParseLegacyTrnVisuals(std::string_view trnText)
