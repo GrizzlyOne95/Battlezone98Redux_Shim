@@ -418,6 +418,14 @@ namespace BZROpenShim
                 }
             }
 
+            // Display-only: the whole status display and radar backdrop in
+            // BZ 1.5's art. It includes the 1.5 scrap/pilot gauge.
+            g_LegacyHudEnabled = false;
+            if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyHud", value))
+                g_LegacyHudEnabled = value;
+            if (g_LegacyHudEnabled)
+                g_ScrapPilotHudLegacyLayoutEnabled = true;
+
             // Display-only: moves the mission timer to its 1.5 place, and only
             // under the Legacy scrap/pilot layout, so no multiplayer gate.
             g_LegacyMissionTimerEnabled = false;

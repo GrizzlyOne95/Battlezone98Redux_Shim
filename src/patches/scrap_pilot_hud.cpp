@@ -1130,6 +1130,7 @@ namespace BZROpenShim
 
             SetScrapPilotHudLegacyColorsActive(g_ScrapPilotHudLegacyLayoutEnabled);
             SetScrapPilotHudPlateHookActive(g_ScrapPilotHudLegacyLayoutEnabled || ContextualHud::ResourceDrawAdaptersNeeded());
+            RefreshLegacyHud();
         }
 
         void RevertScrapPilotHudToBaseline()

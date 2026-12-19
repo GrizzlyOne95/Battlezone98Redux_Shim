@@ -636,7 +636,9 @@ namespace BZROpenShim
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
         extern bool g_LegacyMissionTimerEnabled;
+        extern bool g_LegacyHudEnabled;
         void RefreshScrapPilotHudLayout();
+        void RefreshLegacyHud();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
 

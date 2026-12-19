@@ -58,7 +58,9 @@ $defaultInstallDir = "Battlezone 98 Redux"
 # UI files OpenShim ships (resources\ui\custom_widgets), installed to openshim\ui.
 $uiTiles = @("uiline.png", "uiplate.png", "uibtn.png", "uibtnhv.png", "osh_career_center.png", "osh_prelobby_center.png", "osh_lan_center.png", "osh_bans_center.png", "osh_database_center.png", "osh_skirmish_center.png", "osh_campaign_reset_center.png",
     "osh_options_center.png", "osh_hub_center.png", "osh_category_center.png", "osh_tile_hv.png", "osh_tile_ck.png", "osh_value_hv.png", "osh_value_ck.png",
-    "osh_keys_center.png", "osh_key_hv.png", "osh_key_ck.png", "osh_tool_hv.png", "osh_tool_ck.png", "osh_preview_white.png", "osh_reticle_center.png", "osh_menu_theme_center.png", "osh_bd_win.png", "osh_bd_fail.png", "osh_ch_fail.png", "odyssey.ogv")
+    "osh_keys_center.png", "osh_key_hv.png", "osh_key_ck.png", "osh_tool_hv.png", "osh_tool_ck.png", "osh_preview_white.png", "osh_reticle_center.png", "osh_menu_theme_center.png", "osh_bd_win.png", "osh_bd_fail.png", "osh_ch_fail.png", "odyssey.ogv",
+    "osh_l15_status_left.png", "osh_l15_status_right.png", "osh_l15_hull_bar.png", "osh_l15_ammo_bar.png", "osh_l15_radar_left.png",
+    "osh_l15_weapon_any.png", "osh_l15_weapon_c.png", "osh_l15_weapon_r.png", "osh_l15_weapon_m.png", "osh_l15_weapon_s.png")
 
 $requestedGamePath = if ($env:OPENSHIM_GAME_PATH) { $env:OPENSHIM_GAME_PATH } else { "" }
 

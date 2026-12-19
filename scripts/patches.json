@@ -4925,6 +4925,60 @@
       "identity": "DisplayInterface::colorBlue (0xFF007FFF); BZ 1.5 drew the scrap strings with it."
     },
     {
+      "name": "LegacyHudStatusRenderSlot",
+      "address": "0x008882E0",
+      "kind": "data",
+      "identity": "StatusDisplay vtable 0x008882C8 render slot 6; holds HudFadeMeterRender 0x005DC300 on the released GOG 2.2.301 image (static bytes 00 C3 5D 00). The Legacy 1.5 HUD verifies that value before replacing it (Docs/LEGACY_15_HUD_RE.md section 1)."
+    },
+    {
+      "name": "LegacyHudAmmoWarning",
+      "address": "0x0047C330",
+      "expected": "55 8B EC 51 56 89 4D FC E8 33 B9 F9 FF 39 45 08",
+      "identity": "BettyVoice::AmmoWarning, thiscall on bettyVoice 0x0094F4B0, one stack arg (GameObject*), ret 4. StatusDisplay Render calls it at 0x005DCB90 on the rising edge of its depleted latch +0x29 (Docs/LEGACY_15_HUD_RE.md 5.1/5.3)."
+    },
+    {
+      "name": "LegacyHudHullWarning",
+      "address": "0x0047C380",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 83 7D 08 00 75 02 EB",
+      "identity": "BettyVoice::HullWarning, thiscall on bettyVoice 0x0094F4B0, one stack arg (GameObject*), ret 4; re-checks the hull ratio itself. StatusDisplay Render calls it at 0x005DCC01 on the rising edge of its low-hull latch +0x28 (Docs/LEGACY_15_HUD_RE.md 5.2/5.3)."
+    },
+    {
+      "name": "LegacyHudBettyVoice",
+      "address": "0x0094F4B0",
+      "kind": "data",
+      "identity": "Global bettyVoice instance; StatusDisplay Render loads it with mov ecx,0x0094F4B0 before both warning calls (bytes at 0x005DCB8B and 0x005DCBFC)."
+    },
+    {
+      "name": "HudSetColor",
+      "address": "0x00417990",
+      "expected": "55 8B EC 8B 45 08 A3 F8 0E 92 00 5D C3",
+      "identity": "SetColor: cdecl(ARGB) stores the sprite tint global 0x00920EF8 that HudSpriteSubmit colour mode 5 reads. Complete function bytes from the released GOG 2.2.301 image."
+    },
+    {
+      "name": "HudColorYellow",
+      "address": "0x00917560",
+      "kind": "data",
+      "identity": "DisplayInterface palette colour StatusDisplay Render uses for a selected, enabled and affordable weapon row (1.5's yellow; Docs/LEGACY_15_HUD_RE.md 1)."
+    },
+    {
+      "name": "HudColorGrey",
+      "address": "0x00917588",
+      "kind": "data",
+      "identity": "DisplayInterface palette colour StatusDisplay Render uses for an unselected weapon row that is not enabled or affordable (1.5's grey; Docs/LEGACY_15_HUD_RE.md 1)."
+    },
+    {
+      "name": "LegacyHudRadarBackdropCall",
+      "address": "0x00494069",
+      "expected": "E8 D2 FC FF FF",
+      "identity": "CockpitRadar Render 0x00493EC0: thiscall CALL to the radar backdrop draw 0x00493D40, after the layout call 0x0049405B and before the grid call 0x00494074. The Legacy 1.5 HUD redirects only this call."
+    },
+    {
+      "name": "LegacyHudRadarBackdrop",
+      "address": "0x00493D40",
+      "expected": "55 8B EC 83 EC 24 89 4D EC F3 0F 10 05 F4 0E 92",
+      "identity": "CockpitRadar backdrop draw (thiscall): radarunderlay/sradarunderlay through HudSpriteSubmit at sprite z + 0.04 (inner call HudPaletteBackgroundCall 0x00493E47)."
+    },
+    {
       "name": "HudColorGreen",
       "address": "0x009175B0",
       "kind": "data",

@@ -1,0 +1,976 @@
+{
+ "sprites": {
+  "ammo_bar": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 57,
+   "texture": "scrncut",
+   "u": 115,
+   "v": 24,
+   "w": 13
+  },
+  "c_attack": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 112,
+   "w": 16
+  },
+  "c_cross": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 112,
+   "w": 16
+  },
+  "c_dropof": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 96,
+   "v": 112,
+   "w": 16
+  },
+  "c_follow": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 64,
+   "v": 112,
+   "w": 16
+  },
+  "c_move": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 32,
+   "v": 112,
+   "w": 16
+  },
+  "c_pickup": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 80,
+   "v": 112,
+   "w": 16
+  },
+  "c_select": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 16,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 112,
+   "w": 16
+  },
+  "circ_0": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 38,
+   "w": 7
+  },
+  "circ_1": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 8,
+   "v": 38,
+   "w": 7
+  },
+  "circ_2": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 38,
+   "w": 7
+  },
+  "circ_3": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 24,
+   "v": 38,
+   "w": 7
+  },
+  "circ_4": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 32,
+   "v": 38,
+   "w": 7
+  },
+  "circ_5": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 40,
+   "v": 38,
+   "w": 7
+  },
+  "circ_6": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 38,
+   "w": 7
+  },
+  "circ_7": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 56,
+   "v": 38,
+   "w": 7
+  },
+  "circ_8": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 64,
+   "v": 38,
+   "w": 7
+  },
+  "circ_9": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 72,
+   "v": 38,
+   "w": 7
+  },
+  "circ_A": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 40,
+   "v": 30,
+   "w": 7
+  },
+  "circ_B": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 24,
+   "v": 30,
+   "w": 7
+  },
+  "circ_C": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 56,
+   "v": 30,
+   "w": 7
+  },
+  "circ_D": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 8,
+   "v": 30,
+   "w": 7
+  },
+  "circ_F": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 30,
+   "w": 7
+  },
+  "circ_O": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 30,
+   "w": 7
+  },
+  "circ_R": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 32,
+   "v": 30,
+   "w": 7
+  },
+  "circ_U": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 30,
+   "w": 7
+  },
+  "compas_E": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 78,
+   "v": 0,
+   "w": 9
+  },
+  "compas_N": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 88,
+   "v": 0,
+   "w": 9
+  },
+  "compas_S": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 98,
+   "v": 0,
+   "w": 9
+  },
+  "compas_W": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 108,
+   "v": 0,
+   "w": 9
+  },
+  "dark_0": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 54,
+   "w": 7
+  },
+  "dark_1": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 8,
+   "v": 54,
+   "w": 7
+  },
+  "dark_2": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 54,
+   "w": 7
+  },
+  "dark_3": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 24,
+   "v": 54,
+   "w": 7
+  },
+  "dark_4": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 32,
+   "v": 54,
+   "w": 7
+  },
+  "dark_5": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 40,
+   "v": 54,
+   "w": 7
+  },
+  "dark_6": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 54,
+   "w": 7
+  },
+  "dark_7": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 56,
+   "v": 54,
+   "w": 7
+  },
+  "dark_8": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 64,
+   "v": 54,
+   "w": 7
+  },
+  "dark_9": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 72,
+   "v": 54,
+   "w": 7
+  },
+  "dark_A": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 40,
+   "v": 46,
+   "w": 7
+  },
+  "dark_B": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 24,
+   "v": 46,
+   "w": 7
+  },
+  "dark_C": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 56,
+   "v": 46,
+   "w": 7
+  },
+  "dark_D": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 8,
+   "v": 46,
+   "w": 7
+  },
+  "dark_F": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 46,
+   "w": 7
+  },
+  "dark_O": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 46,
+   "w": 7
+  },
+  "dark_R": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 32,
+   "v": 46,
+   "w": 7
+  },
+  "dark_U": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 46,
+   "w": 7
+  },
+  "hull_bar": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 57,
+   "texture": "scrncut",
+   "u": 63,
+   "v": 24,
+   "w": 30
+  },
+  "key_0": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 10,
+   "w": 9
+  },
+  "key_1": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 10,
+   "v": 10,
+   "w": 9
+  },
+  "key_2": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 20,
+   "v": 10,
+   "w": 9
+  },
+  "key_3": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 30,
+   "v": 10,
+   "w": 9
+  },
+  "key_4": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 40,
+   "v": 10,
+   "w": 9
+  },
+  "key_5": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 50,
+   "v": 10,
+   "w": 9
+  },
+  "key_6": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 60,
+   "v": 10,
+   "w": 9
+  },
+  "key_7": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 70,
+   "v": 10,
+   "w": 9
+  },
+  "key_8": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 80,
+   "v": 10,
+   "w": 9
+  },
+  "key_9": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 90,
+   "v": 10,
+   "w": 9
+  },
+  "key_ALT": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 0,
+   "w": 15
+  },
+  "key_F1": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 0,
+   "v": 20,
+   "w": 11
+  },
+  "key_F2": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 12,
+   "v": 20,
+   "w": 11
+  },
+  "key_F3": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 24,
+   "v": 20,
+   "w": 11
+  },
+  "key_F4": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 36,
+   "v": 20,
+   "w": 11
+  },
+  "key_F5": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 48,
+   "v": 20,
+   "w": 11
+  },
+  "key_F6": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 60,
+   "v": 20,
+   "w": 11
+  },
+  "key_F7": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 72,
+   "v": 20,
+   "w": 11
+  },
+  "key_F8": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 84,
+   "v": 20,
+   "w": 11
+  },
+  "key_F9": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 96,
+   "v": 20,
+   "w": 11
+  },
+  "key_SHF": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 16,
+   "v": 0,
+   "w": 21
+  },
+  "key_SPC": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 38,
+   "v": 0,
+   "w": 23
+  },
+  "key_TAB": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 9,
+   "texture": "sprite_n",
+   "u": 62,
+   "v": 0,
+   "w": 15
+  },
+  "pilot_panel": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 26,
+   "texture": "scrncut",
+   "u": 70,
+   "v": 102,
+   "w": 58
+  },
+  "radar4": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 70,
+   "texture": "radar4",
+   "u": 0,
+   "v": 0,
+   "w": 139
+  },
+  "radar5": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 90,
+   "texture": "radar5",
+   "u": 0,
+   "v": 0,
+   "w": 179
+  },
+  "radar6": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 112,
+   "texture": "radar6",
+   "u": 0,
+   "v": 0,
+   "w": 223
+  },
+  "radar_left": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 112,
+   "texture": "radarhw",
+   "u": 0,
+   "v": 0,
+   "w": 111
+  },
+  "radar_right": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 112,
+   "texture": "radarhw",
+   "u": 0,
+   "v": 0,
+   "w": 112
+  },
+  "scrap_panel": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 34,
+   "texture": "scrncut",
+   "u": 0,
+   "v": 94,
+   "w": 58
+  },
+  "status_left": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 84,
+   "texture": "scrncut",
+   "u": 0,
+   "v": 0,
+   "w": 63
+  },
+  "status_right": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 24,
+   "texture": "scrncut",
+   "u": 63,
+   "v": 0,
+   "w": 53
+  },
+  "weapon_*": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 121,
+   "v": 0,
+   "w": 7
+  },
+  "weapon_C": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 121,
+   "v": 8,
+   "w": 7
+  },
+  "weapon_M": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 121,
+   "v": 16,
+   "w": 7
+  },
+  "weapon_R": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 121,
+   "v": 24,
+   "w": 7
+  },
+  "weapon_S": {
+   "extra": [
+    0,
+    0
+   ],
+   "h": 7,
+   "texture": "sprite_n",
+   "u": 121,
+   "v": 32,
+   "w": 7
+  }
+ },
+ "textures": {
+  "radar4": [
+   139,
+   70
+  ],
+  "radar5": [
+   179,
+   90
+  ],
+  "radar6": [
+   223,
+   112
+  ],
+  "radarhw": [
+   128,
+   128
+  ],
+  "scrncut": [
+   128,
+   128
+  ],
+  "sprite_n": [
+   128,
+   128
+  ]
+ }
+}
