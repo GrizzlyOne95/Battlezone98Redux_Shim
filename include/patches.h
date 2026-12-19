@@ -32,6 +32,9 @@ namespace BZROpenShim
         void __cdecl Trampoline_AutoSaveLoadButtonHook();
         void __cdecl Trampoline_RestartMissionPauseHook();
         void __cdecl Trampoline_RestartMissionFailureHook();
+        // Run the stock Restart handler body (ecx = the screen, as stock).
+        void __fastcall Trampoline_RestartMissionPauseStock(void* screen);
+        void __fastcall Trampoline_RestartMissionFailureStock(void* screen);
         void __cdecl Trampoline_TurretCraftAimPitchMultiplier();
         void __cdecl Trampoline_TurretTankAimPitchMultiplier();
         void __cdecl Trampoline_UnderAttackAlertHook1();
@@ -66,6 +69,11 @@ namespace BZROpenShim
     // Global the AutoSave load-button site loads (mov eax, [global]); read
     // from the site in ResolveStaticReturnPointers before the hook goes in.
     inline uint32_t g_AutoSaveLoadReplayGlobal = 0;
+    // First instruction after the 7-byte prologue of the stock Restart
+    // handlers (pause 0x00788F40, failure 0x00791F50) the restart hooks
+    // replay to run the stock body (#1609).
+    inline void* g_RetAddr_RestartMissionPause   = nullptr;
+    inline void* g_RetAddr_RestartMissionFailure = nullptr;
     inline void* g_RetAddr_TurretCraftAimPitchMultiplier = nullptr;
     inline void* g_RetAddr_TurretTankAimPitchMultiplier = nullptr;
     inline void* g_RetAddr_UnderAttackAlertHook1 = nullptr;
@@ -226,6 +234,19 @@ namespace BZROpenShim
             // five-slot loop calls Carrier::GetWeapon without checking
             // Person+0x1A0, so guarding GetSelected alone left this live.
             { 0, HookEngine::PatchType::REL32, {}, "Pilot Carrier Weapon Null Guard", false, {} },
+            // Null reads a mission script or a bad ODF can reach (#1587, #1589,
+            // #1591; script_crash_guards.cpp).
+            { 0, HookEngine::PatchType::REL32, {}, "Patrol Missing AI Guard", false, {} },
+            // test eax,eax / je +2C / movsx eax,[eax+38h] / nops: skip the
+            // display-name copy when the weapon class was not found.
+            { 0, HookEngine::PatchType::BYTES, { 0x85, 0xC0, 0x74, 0x2C, 0x0F, 0xBE, 0x40, 0x38, 0x90, 0x90, 0x90, 0x90, 0x90 }, "Unknown Weapon Powerup Name Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Unknown Weapon Armory Guard", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "Late SetAIControl Guard", false, {} },
+            // SetAIControl after the mission has started (#1591).
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Tick", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Lua", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Query Removal", false, {} },
+            { 0, HookEngine::PatchType::REL32, {}, "AI Control Toggle Mission Reset", false, {} },
             // Person::Simulate's sniper-crouch scan dereferences every
             // Carrier::GetWeapon result for the selected mask; an empty
             // selected hardpoint gets a non-SNIP stand-in instead of null.

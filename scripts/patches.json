@@ -404,6 +404,78 @@
       "require_unique": true
     },
     {
+      "name": "Patrol Missing AI Guard",
+      "pattern": "8B 4D F8 E8 E6 14 FA FF 85 C0 75 30",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x005FB876",
+      "require_unique": true,
+      "identity": "UnitProcess::DoPatrol call of PatrolTask::Patrol_New_Spot (0x0059CD60, thiscall, int) at 0x005FB875 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). Its only caller. Runs when a patrol has driven its path; the callee reads the team's strategic AI record at +0x80 (0x006A5C40) with no null check. The rel32 is spelled out because another UnitProcess subclass has the same code around a different call (0x00613DA5 to 0x004F1FD0). Crash reproduced 2026-12-17, #1587."
+    },
+    {
+      "name": "Unknown Weapon Powerup Name Guard",
+      "pattern": "83 C4 08 8B 4D F0 89 81 70 01 00 00 8B 55 F0 8B 82 70 01 00 00 B9 01 00 00 00 6B D1 00 0F BE 44 10 38 85 C0 74 1F",
+      "offset": 21,
+      "expected_size": 13,
+      "fallback": "0x00613457",
+      "require_unique": true,
+      "identity": "WeaponPowerupClass constructor 0x006133A0 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413), just after WeaponClass::Find at 0x0061343D stored its result at this+0x170. Stock tests the first character of the weapon's display name (0x0061345F) without checking for a null class. The payload tests the class and takes the existing no-name exit 0x00613487 when it is null; otherwise it reads the same byte. No branch lands inside the 13 bytes. #1589."
+    },
+    {
+      "name": "Unknown Weapon Armory Guard",
+      "pattern": "8B 4D 08 E8 ?? ?? ?? ?? 85 C0 74 64 8B 4D 08 E8 ?? ?? ?? ?? 89 45 D8 8B 55 FC 8B 82 70 01 00 00 8B 48 74",
+      "offset": 4,
+      "expected_size": 4,
+      "fallback": "0x00473136",
+      "require_unique": true,
+      "identity": "Armory target check 0x00472DA0, first GetCarrier(target) call at 0x00473135 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The caller's [ebp-4] is the selected powerup class; its weapon class at +0x170 is read unchecked at 0x00473152 once this call returns a carrier. A null return takes the stock not-a-target exit 0x004731A2. #1589."
+    },
+    {
+      "name": "Late SetAIControl Guard",
+      "pattern": "0F B6 4D FF 51 8B 55 F0 52 E8 ?? ?? ?? ?? 83 C4 08 33 C0 8B E5 5D C3 55 8B EC 51 6A 01",
+      "offset": 10,
+      "expected_size": 4,
+      "fallback": "0x005036B3",
+      "require_unique": true,
+      "identity": "Lua SetAIControl binding 0x00503650, call of 0x005CB280 (cdecl int team, bool) at 0x005036B2 on exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). The callee only stores the team's flag byte, with no range check; DR_AI_Init builds records for teams whose flag is set when the mission starts. #1591."
+    },
+    {
+      "name": "AI Control Toggle Tick",
+      "pattern": "E8 ?? ?? ?? ?? A1 14 10 93 00 83 C0 01 A3 14 10 93 00 8B 4D FC 33",
+      "offset": 1,
+      "expected_size": 4,
+      "fallback": "0x006A36AD",
+      "require_unique": true,
+      "identity": "Call of AI_Process 0x0068F970 (cdecl, no arguments) at 0x006A36AC in the AI tick 0x006A3490. The tick has just given every unit its AI attachment, so a team record can be made here without counting a unit twice. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1591."
+    },
+    {
+      "name": "AI Control Toggle Query Lua",
+      "pattern": "00 83 C4 08 89 45 FC 8B 4D FC 51 E8 ?? ?? ?? ?? 83 C4 04 0F B6 D0 52 8B 45 08 50 E8 07 95 32 00",
+      "offset": 12,
+      "expected_size": 4,
+      "fallback": "0x005036DA",
+      "require_unique": true,
+      "identity": "Lua GetAIControl binding 0x005036C0, call of 0x005CB2A0 (cdecl int team, bool in al) at 0x005036D9. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1591."
+    },
+    {
+      "name": "AI Control Toggle Query Removal",
+      "pattern": "C1 18 8B 55 EC 8B 42 18 8B 50 04 FF D2 50 E8 ?? ?? ?? ?? 83 C4 04 0F B6 C0 85 C0 75 77 8B 4D EC C7 81 EC",
+      "offset": 15,
+      "expected_size": 4,
+      "fallback": "0x00575D06",
+      "require_unique": true,
+      "identity": "Call of 0x005CB2A0 (cdecl int team, bool in al) at 0x00575D05, which asks whether a removed player left an AI team behind. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1591."
+    },
+    {
+      "name": "AI Control Toggle Mission Reset",
+      "pattern": "41 0C E8 63 66 24 00 6A 01 6A 02 E8 ?? ?? ?? ?? 83 C4 08 C7 45 FC FF FF FF FF 8B 45",
+      "offset": 12,
+      "expected_size": 4,
+      "fallback": "0x0045CB12",
+      "require_unique": true,
+      "identity": "AiMission constructor 0x0045CA60, its call of AI_SetControl(2, true) 0x006A3780 (cdecl) at 0x0045CB11. Runs before the mission script loads. Exact GOG Redux 2.2.301 (SHA-256 8d71f56c1314e69a8ad38f4eeaf20a8ff825965a84cf196e5f77ea4cc3377413). #1591."
+    },
+    {
       "name": "Pilot Carrier Weapon Null Guard",
       "pattern": "8B 85 F8 FD FF FF 50 8B 8D F4 FD FF FF 8B 89 A0 01 00 00 E8 ?? ?? ?? ?? 89 85 FC FD FF FF 83 BD FC FD FF FF 00",
       "offset": 20,
@@ -3097,9 +3169,37 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "Count of registered VFS mod sources (DAT_00946730) read via `cmp ecx, [0x00946730]` at 0x00820E1B inside ModSourceRegister (0x00820E00) on GOG Redux 2.2.301. Gives the exact 1-based source index of a newly appended CR root in VfsScanSources."
+    },
+    {
+      "name": "VfsExtraSourcePaths",
+      "pattern": "55 8B EC 83 EC 08 C7 45 FC 00 00 00 00 EB 09 8B 45 FC 83 C0 01 89 45 FC 8B 4D FC 3B 0D ?? ?? ?? ?? 7D 23 8B 55 08 52 8B 45 FC C1 E0 08 05 ?? ?? ?? ??",
+      "offset": 46,
+      "mode": "abs32_operand",
+      "fallback": "0x02C41B08",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Registered VFS mod source paths (DAT_02C41B08, 256-byte slots, source index = slot + 1) read via `add eax, 0x02C41B08` at 0x00820E2D inside ModSourceRegister (0x00820E00) on GOG Redux 2.2.301. Diagnostic only: global_cr_assets.cpp lists the slots when CR is already registered (#1611)."
     }
   ],
   "engine_addresses": [
+    {
+      "name": "SaveLoadHeaderOnly",
+      "address": "0x004FC490",
+      "expected": "55 8B EC 81 EC D4 00 00 00 83 7D 08 00 75 07 33",
+      "identity": "Save loader FUN_004fc490, cdecl(path, headerOnly). With headerOnly=1 it reads only the .sav header: copies the mission name into 0x00915540 and, via FUN_004fd900 -> 0x00482860, sets the campaign global 0x0094FEE0 from the save. The stock load-slot handler FUN_004fddc0 calls it as (0x00945708, 1) right after SetShellState(8) (call at 0x004FDEB5)."
+    },
+    {
+      "name": "SaveLoadNetFlagGetter",
+      "address": "0x00572A70",
+      "expected": "55 8B EC E8 C8 F1 FF FF 0F B6 C0 5D C3",
+      "identity": "cdecl getter returning (uint8)FUN_00571c40(); the stock load-slot handler passes its result as the first argument of 0x007647C0 (call at 0x004FDEC2)."
+    },
+    {
+      "name": "SaveLoadMissionMount",
+      "address": "0x007647C0",
+      "expected": "55 8B EC E8 E8 F1 F1 FF 83 3D 78 54 94 00 00 74",
+      "identity": "cdecl(flag, missionName): mounts the mission's mod/campaign folder (0x0076E6C0 mode 0, which falls back to the campaign global 0x0094FEE0 -> setter B 0x0076AE60). The stock load-slot handler FUN_004fddc0 calls it as (0x00572A70(), 0x00915540) after the header-only load (call at 0x004FDEC8)."
+    },
     {
       "name": "HudPaletteGridSubmit",
       "address": "0x0043FB30",
@@ -5680,7 +5780,85 @@
       "name": "AiGameInitialised",
       "address": "0x00930F08",
       "kind": "data",
-      "identity": "AI game-initialised flag, read by AI_UnitRemove entry"
+      "identity": "AI game-initialised flag, read by AI_UnitRemove entry. int: 1 from the start of DR_AI_Init 0x0068F7B0 until AI_Close 0x0068F8F0; AiTeamTable keeps its old pointer after AI_Close, so this, not the pointer, says whether the team records are live."
+    },
+    {
+      "name": "AiTeamPlanning",
+      "address": "0x00930F28",
+      "kind": "data",
+      "identity": "int [16]: 1 while AI_Process lets the team plan; 0x0068FA20 sets it, DR_AI_Init zeroes it, nothing else reads it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiTeamCredits",
+      "address": "0x02CE9AA4",
+      "kind": "data",
+      "identity": "int, per-team stride 0x1E0: the scrap figure a new AI record copies. Not kept up to date while the team flag is off. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiTeamRelations",
+      "address": "0x02CE99E4",
+      "kind": "data",
+      "identity": "int [16] per team, stride 0x1E0: 1 enemy, 2 neutral, 4 ally. Creating an AI record sets the row to 1. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AipIndexByTeam",
+      "address": "0x02A13D20",
+      "kind": "data",
+      "identity": "int [16]: the AIP SetAIP last chose for the team, -1 for none. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AipRegistry",
+      "address": "0x025CFA20",
+      "kind": "data",
+      "identity": "The AIP list object, ecx for AipRegistryGet. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiCreateTeam",
+      "address": "0x0068F6C0",
+      "expected": "55 8B EC 83 EC 60 A1 00 70 8E 00 33 C5",
+      "identity": "AI_InitTeam(int team), cdecl: builds the team record and registers its existing units and buildings. Needs the team flag set, no record and no AiConstructionAllocated table. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiEnableTeam",
+      "address": "0x0068FA20",
+      "expected": "55 8B EC 8B 45 08 50 E8 34 00 00 00",
+      "identity": "AI_EnableTeam(int team), cdecl: AiTeamPlanning[team] = 1 when the team has a record and its flag. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiAttachmentIterBegin",
+      "address": "0x006A3AA0",
+      "expected": "55 8B EC 51 8B 45 08 89 45 FC 8B 4D FC C7 01 00 00 00 00",
+      "identity": "(iterator*, int team), cdecl: starts a walk over the AI attachments of the units on a team. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiAttachmentIterNext",
+      "address": "0x006A3B60",
+      "expected": "55 8B EC 83 EC 10 8B 45 08 89 45 FC",
+      "identity": "(iterator*), cdecl: next attachment + 4, or 0. Signed char at +0x10 is the team the attachment was made for. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "TeamGetScrap",
+      "address": "0x005E10B0",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC 8B 80 6C 01 00 00",
+      "identity": "int Team::GetScrap(), thiscall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AipRegistryGet",
+      "address": "0x005CE740",
+      "expected": "55 8B EC 83 EC 20 89 4D FC 8B 45 FC 8B 4D 08",
+      "identity": "(int index), thiscall on AipRegistry: the entry, whose +0x10 is the plan AiSetPlan takes. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiSetPlan",
+      "address": "0x006A3840",
+      "expected": "55 8B EC 8B 45 08 8B 0D",
+      "identity": "(int team, plan*), cdecl: what SetAIP does to a team that has a record. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
+    },
+    {
+      "name": "AiSetRelation",
+      "address": "0x006A9040",
+      "expected": "55 8B EC 8B 45 08 3B 45 0C 75 07 C7 45 10 04 00 00 00",
+      "identity": "(int team, int other, int relation), cdecl: the only writer of AiTeamRelations; forces 4 for a team with itself. Lua Ally and UnAlly, the mission-start setup and AiCreateTeam go through it. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
     },
     {
       "name": "AiTeamTable",
@@ -6221,6 +6399,12 @@
       "address": "0x00920F08",
       "kind": "data",
       "identity": "HUD sprite name table, 0x20-byte names indexed by sprite id"
+    },
+    {
+      "name": "TerrainVisibilityRange",
+      "address": "0x02CE99C8",
+      "kind": "data",
+      "identity": "float live terrain VisibilityRange in metres: 0x007808D6 copies it from the view struct 0x02C06748 (TRN [NormalView] VisibilityRange, default 250), then squares it into 0x02CD9134 for the horizontal x*x+z*z cell cull; read-only, sanity-checked (10..20000) before use"
     },
     {
       "name": "HudSpriteRectTable",
@@ -10929,12 +11113,12 @@
     {
       "name": "Restart Mission Hook Pause",
       "fallback": "0x00788F40",
-      "expected_original": "55 8B EC 51 89"
+      "expected_original": "55 8B EC 51 89 4D FC"
     },
     {
       "name": "Restart Mission Hook Failure",
       "fallback": "0x00791F50",
-      "expected_original": "55 8B EC 51 89"
+      "expected_original": "55 8B EC 51 89 4D FC"
     },
     {
       "name": "TurretCraft Aim Pitch Multiplier",
@@ -11216,6 +11400,14 @@
     {
       "name": "RetAddr_AutoSaveLoadHook",
       "address": "0x0078B45F"
+    },
+    {
+      "name": "RetAddr_RestartMissionPause",
+      "address": "0x00788F47"
+    },
+    {
+      "name": "RetAddr_RestartMissionFailure",
+      "address": "0x00791F57"
     }
   ],
   "audio_gas_pattern": {

@@ -13,6 +13,9 @@
 
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
 #include <string_view>
 
 namespace BZROpenShim
@@ -118,6 +121,74 @@ namespace BZROpenShim
         inline bool ShouldInjectSkirmishScripts(bool skirmishEnabled, bool haveCrRoot, bool isMpBuild) noexcept
         {
             return skirmishEnabled && haveCrRoot && !isMpBuild;
+        }
+
+        inline bool EqualsNoCase(std::string_view a, std::string_view b) noexcept
+        {
+            if (a.size() != b.size())
+                return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                    return false;
+            return true;
+        }
+
+        // Fingerprint of the registered VFS source list: count + case-insensitive
+        // FNV-1a over every path (with a separator so boundaries matter).
+        struct SourceListFingerprint
+        {
+            size_t count = 0;
+            std::uint64_t hash = 0;
+            bool valid = false;
+            bool operator==(const SourceListFingerprint& o) const noexcept
+            {
+                return valid == o.valid && count == o.count && hash == o.hash;
+            }
+        };
+
+        inline SourceListFingerprint FingerprintSources(const std::vector<std::string>& list)
+        {
+            SourceListFingerprint fp;
+            fp.valid = true;
+            fp.count = list.size();
+            std::uint64_t h = 1469598103934665603ull;
+            for (const std::string& path : list)
+            {
+                for (char c : path)
+                {
+                    h ^= static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(c)));
+                    h *= 1099511628211ull;
+                }
+                h ^= 0xFFu;
+                h *= 1099511628211ull;
+            }
+            fp.hash = h;
+            return fp;
+        }
+
+        // Source index (slot + 1) of `root` in the list, or -1 when absent.
+        inline int FindSourceIndex(const std::vector<std::string>& list, std::string_view root)
+        {
+            for (size_t i = 0; i < list.size(); ++i)
+                if (EqualsNoCase(list[i], root))
+                    return static_cast<int>(i) + 1;
+            return -1;
+        }
+
+        // ModSourceRegister(CR) returned false (CR already registered). If the
+        // list is exactly the one OpenShim injected CR into, the registration
+        // is OpenShim's own earlier injection (a repeat rebuild without the
+        // stock clear): return CR's source index so the scan filters it.
+        // Otherwise stock registered CR (CR mission / enabled mod): -1.
+        inline int ResolveOwnInjectedCrIndex(const std::vector<std::string>& list, std::string_view crRoot,
+                                             const SourceListFingerprint& remembered)
+        {
+            if (!remembered.valid)
+                return -1;
+            const int idx = FindSourceIndex(list, crRoot);
+            if (idx < 0)
+                return -1;
+            return FingerprintSources(list) == remembered ? idx : -1;
         }
     }
 }

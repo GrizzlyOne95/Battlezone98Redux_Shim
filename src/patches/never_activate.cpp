@@ -561,7 +561,7 @@ namespace BZROpenShim
         if (!s_initialized)
         {
             s_initialized = true;
-            s_requested = EnvFlagEnabled("OPENSHIM_NEVER_ACTIVATE");
+            s_requested = TestClientFlagEnabled("OPENSHIM_NEVER_ACTIVATE");
             if (!s_requested)
                 return; // flag unset: no hooks, no retry
             Log(L"[NOACTIVATE] OPENSHIM_NEVER_ACTIVATE: window never takes foreground or focus (test clients only)\n");

@@ -542,8 +542,9 @@ presented linear/HDR scene pipeline.
 A first, experimental HDR10 output path exists behind `[Graphics] HdrOutput`
 (default off, #1481): a 10-bit flip-model swap chain, a present-time
 SDR-to-PQ conversion at a paper-white level, and highlights taken from the
-FP16 scene. It has not been qualified on any display yet. Design, limits and
-what is left: [DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md).
+FP16 scene. It has not been qualified on any display yet. Design and limits:
+[DX11_HDR_DISPLAY_OUTPUT.md](DX11_HDR_DISPLAY_OUTPUT.md). The Render Scale
+half of #1481 is not planned; that page says why.
 
 ## Screen-space reflections
 
@@ -558,6 +559,17 @@ by their own opacity, while opaque surfaces leave it at 1.
 
 Mod water without the marker is judged as ground and can lose its reflection
 when it is dark and rippled.
+
+Terrain is told apart from objects by height, not by the normal (#1601). Each
+frame the pass keeps a 640 m square of `Terrain::HeightAt` heights (256 x 256
+cells of 2.5 m, R32F) under the camera, re-baked when the camera moves 80 m off
+its middle or when probe heights stop matching (a new map). A pixel whose world
+height matches the terrain there is terrain; the tolerance grows with the local
+slope and with distance. Terrain then follows its own rules: walls and cliffs
+never reflect, however steep, and flats reflect only on worlds whose ground is
+not dirt (the atlas code is not `mn`, `ma`, `ve`, `io` or `el`). Objects keep the
+old rules, so near-vertical hulls still reflect. Without `Terrain::HeightAt` the
+pass falls back to the old rules everywhere.
 
 ## Deferred rendering
 

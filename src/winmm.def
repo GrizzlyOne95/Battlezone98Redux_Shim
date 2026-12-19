@@ -308,6 +308,8 @@ EXPORTS
     OpenShimSetMruRemoteDeployed
     OpenShimGetLocalMruDeployStates
     OpenShimHoldRemotePose
+    OpenShimSetCraftPaint
+    OpenShimGetLocalCraftPaint
     OpenShimSetAiStrandedCreditAllowedInNetwork
     OpenShimAllPeersMatch
     OpenShimMpGateLiftActive

@@ -15,6 +15,8 @@
 #include <functional>
 #include <numeric>
 #include <queue>
+#include <exception>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -45,6 +47,33 @@ struct Input
     uint32_t seed = 0;
 };
 
+// Runs body(begin, end) over [0, count) split into contiguous chunks on up to
+// 8 threads (hardware threads minus two). Every caller writes only its own rows and keeps each element's
+// arithmetic order, so the output is bit-identical to the serial loop.
+template <typename Body>
+inline void ParallelRows(int count, Body body)
+{
+    const unsigned hw = (std::max)(1u, std::thread::hardware_concurrency());
+    // Two hardware threads stay free: this runs while the game renders.
+    const int threads = (std::min)({int((std::min)(hw > 2 ? hw - 2 : 1u, 8u)), (std::max)(1, count / 64)});
+    if (threads <= 1) { body(0, count); return; }
+    std::vector<std::thread> pool;
+    std::vector<std::exception_ptr> failures(static_cast<std::size_t>(threads));
+    const auto chunk = [&](int t) {
+        const int begin = int(static_cast<long long>(count) * t / threads), end = int(static_cast<long long>(count) * (t + 1) / threads);
+        try { body(begin, end); } catch (...) { failures[std::size_t(t)] = std::current_exception(); }
+    };
+    pool.reserve(std::size_t(threads)); // no reallocation once threads run
+    int started = 0;
+    // A thread that cannot start (32-bit address space) runs its chunk here
+    // instead; destroying a joinable std::thread would terminate the game.
+    try { for (; started < threads; ++started) pool.emplace_back(chunk, started); }
+    catch (...) {}
+    for (int t = started; t < threads; ++t) chunk(t);
+    for (auto& thread : pool) thread.join();
+    for (const auto& failure : failures) if (failure) std::rethrow_exception(failure);
+}
+
 inline double Smoothstep(double low, double high, double x)
 {
     const double t = std::clamp((x - low) / (high - low), 0.0, 1.0);
@@ -64,7 +93,8 @@ inline Field Blur(Field field, double sigma)
     {
         Field out(field.rows, field.cols, field.channels);
         const int length = axis == 0 ? field.rows : field.cols;
-        for (int r = 0; r < field.rows; ++r)
+        ParallelRows(field.rows, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
         for (int c = 0; c < field.cols; ++c)
         for (int t = 0; t <= 2 * radius; ++t)
         {
@@ -73,6 +103,7 @@ inline Field Blur(Field field, double sigma)
             for (int k = 0; k < field.channels; ++k)
                 out.at(r, c, k) += tap * (axis == 0 ? field.at(i, c, k) : field.at(r, i, k));
         }
+        });
         field = std::move(out);
     }
     return field;
@@ -168,11 +199,13 @@ public:
             outX[std::size_t(i)] = rx < 0 || rx >= cols_; outZ[std::size_t(i)] = rz < 0 || rz >= rows_;
         }
         const auto outside = recipe_.contains("outsideWeights") ? Weights(recipe_["outsideWeights"]) : Unit(n_, 1);
-        for (int r = 0; r < size; ++r)
+        ParallelRows(size, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
         for (int c = 0; c < size; ++c)
         for (int k = 0; k < n; ++k)
             field.at(r, c, k) = outZ[std::size_t(r)] || outX[std::size_t(c)] ? outside.at(std::size_t(k)) :
                 weights.at(cz[std::size_t(r)], cx[std::size_t(c)], k);
+        });
         const double mpp = (double(b[2]) - b[0]) / size;
         std::vector<Field> sharp;
         for (const auto i : edges_)
@@ -192,7 +225,8 @@ public:
         }
         field = Blur(std::move(field), recipe_.value("blurMeters", 12.0) / mpp);
         std::vector<int> packed(std::size_t(size) * size * n);
-        for (int r = 0; r < size; ++r)
+        ParallelRows(size, [&](int r0, int r1) {
+        for (int r = r0; r < r1; ++r)
         for (int c = 0; c < size; ++c)
         {
             double total = 0;
@@ -215,6 +249,7 @@ public:
             for (int k = 0; k < n; ++k)
                 packed[(std::size_t(r) * size + c) * n + k] = std::clamp(int(std::nearbyint(field.at(r, c, k) * 255)), 0, 255);
         }
+        });
         return Split(Normalize(packed, n), n, std::size_t(size) * size);
     }
 
@@ -247,9 +282,11 @@ public:
     static std::vector<uint8_t> Normalize(const std::vector<int>& pixels, int n)
     {
         std::vector<uint8_t> out(pixels.size());
+        const int count = int(pixels.size() / std::size_t(n));
+        ParallelRows(count, [&](int p0, int p1) {
         std::vector<double> values(std::size_t(n), 0.0);
         std::vector<int> result(std::size_t(n), 0), order(std::size_t(n), 0);
-        for (std::size_t p = 0; p < pixels.size() / std::size_t(n); ++p)
+        for (std::size_t p = std::size_t(p0); p < std::size_t(p1); ++p)
         {
             const int* in = &pixels[p * std::size_t(n)];
             long long total = 0;
@@ -267,6 +304,7 @@ public:
             for (int rank = 0; rank < n; ++rank) if (rank < 255 - sum) ++result[std::size_t(order[std::size_t(rank)])];
             for (int k = 0; k < n; ++k) out[p * n + k] = uint8_t(result[std::size_t(k)]);
         }
+        });
         return out;
     }
 

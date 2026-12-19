@@ -96,6 +96,11 @@ elseif (Test-Path -LiteralPath $Scenario) { $scenarioPath = (Resolve-Path -Liter
 else {
     # Mission-specific scenario first, then a generic one (e.g. host-leaves).
     $scenarioPath = Join-Path $PSScriptRoot "coopflow\scenarios\$Mission-$Scenario.ps1"
+    # The CR missions carry a cr suffix now (misn03 -> misn03cr, misn02b -> misn2bcr); their scenarios keep the old name.
+    if (-not (Test-Path -LiteralPath $scenarioPath)) {
+        $baseMission = ($Mission -replace 'cr$', '') -replace '^misn2b$', 'misn02b'
+        $scenarioPath = Join-Path $PSScriptRoot "coopflow\scenarios\$baseMission-$Scenario.ps1"
+    }
     if (-not (Test-Path -LiteralPath $scenarioPath)) { $scenarioPath = Join-Path $PSScriptRoot "coopflow\scenarios\$Scenario.ps1" }
 }
 if (-not (Test-Path -LiteralPath $scenarioPath)) { throw "Scenario not found: $scenarioPath" }

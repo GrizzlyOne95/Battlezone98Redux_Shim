@@ -325,6 +325,10 @@ namespace BZROpenShim
             ConversionError error;
         };
         std::unordered_map<std::string, CloneRecord> g_clones;
+        // The vertex programs of every converted pass: what a craft on
+        // CPU-skinned vertices must not draw with (gpu_instancing.cpp). Programs
+        // rather than passes: paint and EXU's surface variants clone our clones.
+        std::unordered_set<const void*> g_skinnedPrograms;
         // Per concrete program + weight count + role: generated program name,
         // or empty after a failure.
         std::unordered_map<std::string, std::pair<std::string, ConversionError>> g_programs;
@@ -884,6 +888,16 @@ namespace BZROpenShim
             return true;
         }
 
+        // The manager keeps these programs until the mission's clones are released.
+        void RememberSkinnedProgram(void* pass)
+        {
+            if (!g_ogre.hasVertexProgram(pass))
+                return;
+            const SharedPtr* program = g_ogre.getVertexProgram(pass);
+            if (program && program->rep)
+                g_skinnedPrograms.insert(program->rep);
+        }
+
         // `asCaster` converts a pass of a technique's custom shadow caster
         // material: Ogre renders that pass itself as the caster, so it gets no
         // caster program of its own.
@@ -912,6 +926,7 @@ namespace BZROpenShim
             if (asCaster)
             {
                 g_ogre.setVertexProgram(pass, skinnedName, false);
+                RememberSkinnedProgram(pass);
                 SharedPtr params;
                 g_ogre.getVertexProgramParameters(pass, &params);
                 const bool ready = PrepareParameters(params.rep, error);
@@ -933,6 +948,7 @@ namespace BZROpenShim
             // program and copies every matching named constant and auto
             // binding across (GpuProgramUsage::recreateParameters).
             g_ogre.setVertexProgram(pass, skinnedName, false);
+            RememberSkinnedProgram(pass);
             SharedPtr params;
             g_ogre.getVertexProgramParameters(pass, &params);
             const bool mainReady = PrepareParameters(params.rep, error);
@@ -2502,6 +2518,7 @@ namespace BZROpenShim
                 Disable("fault releasing mission clones");
             }
             g_clones.clear();
+            g_skinnedPrograms.clear();
             g_programs.clear();
             g_converted.clear();
             g_rejected.clear();
@@ -2552,6 +2569,14 @@ namespace BZROpenShim
             return nullptr;
         *lights = twin->second.lights;
         return twin->second.pass;
+    }
+
+    bool GpuSkinningIsSkinnedPass(void* pass)
+    {
+        if (!pass || g_skinnedPrograms.empty() || !g_ogre.hasVertexProgram(pass))
+            return false;
+        const SharedPtr* program = g_ogre.getVertexProgram(pass);
+        return program && g_skinnedPrograms.count(program->rep) != 0;
     }
 
     void GpuSkinningSetSceneTeardownSeam(bool installed)

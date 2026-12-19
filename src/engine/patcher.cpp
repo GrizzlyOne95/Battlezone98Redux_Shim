@@ -30,6 +30,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "lobby_drop_keeps_match.h"
 #include "ally_lock_keep.h"
+#include "script_crash_guards.h"
 #include "shell_casing_config.h"
 #include "weapon_presentation_call_bridges.h"
 #include "weapon_presentation_native.h"
@@ -945,6 +946,12 @@ namespace BZROpenShim
         g_RetAddr_BanHook1 = ptr("RetAddr_BanHook1", 0x007D0A35);
         g_RetAddr_BanHook2 = ptr("RetAddr_BanHook2", 0x007A691A);
         g_RetAddr_AutoSaveLoadHook = ptr("RetAddr_AutoSaveLoadHook", 0x0078B45F);
+        // The restart hooks replay the stock prologue (push ebp; mov ebp,esp;
+        // push ecx; mov [ebp-4],ecx: 7 bytes, pinned by the patches'
+        // expected_original) and resume here to run the stock body. The
+        // addresses come from the static_pointers rows; 0 makes the hook skip.
+        g_RetAddr_RestartMissionPause = ptr("RetAddr_RestartMissionPause", 0);
+        g_RetAddr_RestartMissionFailure = ptr("RetAddr_RestartMissionFailure", 0);
         // The trampoline replays the `mov eax, [global]` its JMP5 overwrites,
         // which ends at the return address. Take the global from the site
         // itself before the patch goes in, so a ported build replays its own
@@ -1263,6 +1270,12 @@ namespace BZROpenShim
             else if (p.name == "World Builder Save Destination Dialog") {
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
                     PrepareEditorSaveDialogHook(p.address - 1)));
+            }
+            else if (Hooks::IsScriptCrashGuardPatchName(p.name.c_str())) {
+                void* original = isSteam
+                    ? HookEngine::ResolveRelCallTargetWithRetry(p.address - 1, 300, 10)
+                    : HookEngine::ResolveRelCallTarget(p.address - 1);
+                target = Hooks::PrepareScriptCrashGuard(p.name.c_str(), p.address - 1, original);
             }
             else if (p.name == "Pilot Carrier Weapon Null Guard") {
                 void* original = isSteam
@@ -1905,6 +1918,7 @@ namespace BZROpenShim
                     Hooks::NoteProducerRallyCommandHookInstalled(rallyHook);
                 if (const int coopHook = Hooks::CoopProductionSharingHookIndex(p.name.c_str()); coopHook >= 0)
                     Hooks::NoteCoopProductionSharingHookInstalled(coopHook);
+                Hooks::NoteScriptCrashGuardInstalled(p.name.c_str());
                 if (Hooks::IsRtsMarkersObjectCommandHook(p.name.c_str()))
                     Hooks::NoteRtsMarkersObjectCommandHookInstalled();
                 if (ScreenFlash::CallSiteIndex(p.name.c_str()) >= 0)

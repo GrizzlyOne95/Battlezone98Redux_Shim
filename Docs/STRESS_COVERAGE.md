@@ -6,6 +6,7 @@ Coverage values:
 
 - `assert:<check>`: the stress run checks this feature's result and fails when it is wrong. Checks: `api-check` (plan step `luacheck`: a check mission's own Lua prints `[<tag>] ... PASS` lines, and the step fails as FAIL-CHECK without one or as FAIL-LOG on a FAIL or Lua error line; for script APIs such as EXU's, whose `tests/runtime` scripts print such lines), `flame-check` (per-ODF `[FLAME-CHECK]` lines: the sprite each faction flame draws, with faction jet flames turned on; it does not cover the construction blobs, which nothing exercises yet), `patch-status` (per-patch applied/failed `[PATCH-STATUS]` lines), `ui-click` (stock-routed click-through of an OpenShim shell screen, plan step `ui`).
 - `smoke:<kind>`: the feature's code path runs during that plan step kind (`mission`, `ia`, `mp_host`, `shell`, `qsave`, `qload`, `display`) on a default-on load, so the run catches crashes, stalls and logged errors in it, but nothing checks its result. Prefer adding an `assert:` check when you touch the feature.
+- `features:<kind>`: the feature is off by default and the features-on run (`mode_stress_features.plan` with `mode_stress_features.ini`) switches it on. `luacheck` and `ui` check a result (every craft and pilot boarded and painted, 40 objective markers set, the clicked screen or saved paint); the other kinds only catch crashes, stalls and logged errors.
 - `manual:<section>`: covered by a manual step under that heading of `Docs/RELEASE_QUALIFICATION.md`.
 - `none:<reason>`: nothing exercises it today; say why.
 
@@ -16,8 +17,10 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
+| Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
 | Run Benchmark | none:shell button only; the stress run never presses it |
-| Graphics quality presets | none:options rows only; the stress run never clicks them |
+| Graphics quality presets | features:ui |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
 | VSync | none:key absent by default (Ogre.cfg untouched) and the stress config does not set VSync |
 | Frame limit | none:default 0 (off: pass-through hook) and the stress config does not set FrameLimit |
@@ -26,10 +29,10 @@ Key = first cell of the row up to its first ` (`.
 | Per-faction construction blobs and faction engine flames | assert:flame-check |
 | Ally lock survives UI rebuild | smoke:mp_host |
 | AI stranded credit | smoke:mission |
-| AI credit total resync | none:off by default; needs a stalled AI planner at its scrap cap |
+| AI credit total resync | features:mission |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
-| Objective marker limit | none:only acts above 32 marked objects; checked by lcbench_objmarkers |
+| Objective marker limit | features:luacheck |
 | Weapon mine height | none:changes which target an Arc Mine picks, not load; checked by lcbench_weaponmine |
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |
 | Handle sequence check | smoke:mission |
@@ -46,37 +49,37 @@ Key = first cell of the row up to its first ` (`.
 | Kicked-player DeletePlayer | none:needs a second client kicked in a network game; the stress plan is single-client (coopflow kick-event.ps1 covers it) |
 | Armory powerup targeting | none:the plan launches no powerup from an Armory on another team |
 | CLI multi-parameter / `shellmap:<W>,<H>` parser repair | none:stress launches with a fixed command line, no shellmap argument |
-| Unit loadouts M1 | none:default off and the stress config does not enable it |
+| Unit loadouts M1 | features:mission |
 | Producer rally points | none:needs a player issuing a rally command; plan has no input |
-| Single-player player paint | none:needs the Options row and a paint selection; plan has no input |
+| Single-player player paint | features:luacheck |
 | Auto-group new units | none:needs player-built units; plan has no input |
 | Extended unit cap | none:needs the cap reached; plan has no input |
 | Extended building cap | none:off by default; needs a full structure range; plan has no input |
-| Team regeneration | none:off by default; plan does not enable it |
-| Pod wait fix | none:off by default; plan does not enable it |
+| Team regeneration | features:mission |
+| Pod wait fix | features:mission |
 | Group member list | none:needs in-game UI interaction; plan has no input |
-| HUD group strip | none:needs groups assigned in game; plan has no input |
+| HUD group strip | features:luacheck |
 | Weapon-mount transform getters | none:only called by scripts that use the EXU getters; no stress mission does |
-| RTS command extras, every option off by default | none:every option is off and the plan has no input |
-| Producer build badges | none:default off and the stress config does not enable it |
-| Scavenger instant start | none:default off; needs a scavenger built in game |
+| RTS command extras, every option off by default | features:mission |
+| Producer build badges | features:mission |
+| Scavenger instant start | features:mission |
 | Seismic walker launch scale | none:needs a seismic walker firing; plan has no input |
 | Tracked vehicle class | none:needs a tracked-class ODF in a loaded mission; none in the plan |
 | Daywrecker fall-on-spawn | none:needs a daywrecker fired; plan has no input |
 | Daywrecker drop rate | none:needs a daywrecker fired; plan has no input |
-| Daywrecker AI defence | none:default off; needs a daywrecker attack |
+| Daywrecker AI defence | features:mission |
 | ChargeGun salvo crash guard | none:needs a modded chargegun ODF with an empty salvo stage; none in the plan |
 | MultGMission spawn path guard | none:needs a multG* map without a teamNa path in a network game; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
 | Launcher salvo and shot variance | none:needs a modded launcher ODF firing; none in the plan |
-| Legacy cliff avoidance | none:default off; changes how units steer past cliffs, not load |
-| Howitzer attack approach | none:default off; needs a howitzer attack order |
+| Legacy cliff avoidance | features:mission |
+| Howitzer attack approach | features:mission |
 | Sniper kill credit on local craft | none:needs a sniper kill; plan has no input |
 | Splinter payload kept local | none:needs a splinter weapon fired; plan has no input |
 | Walker free-turning head | none:needs the player in a walker; plan has no input |
-| Mobile repair unit class | none:default off; needs an MRU ODF in a loaded mission |
+| Mobile repair unit class | features:mission |
 | Tech building class | none:needs a techbuilding ODF and a requireName-gated ODF in a loaded mission; none in the plan |
-| Tugs pick up piloted craft | none:default off; needs a player tug ordered onto a piloted craft |
+| Tugs pick up piloted craft | features:mission |
 | Tuggable buildings | none:needs a tuggable ODF and a tug pickup in a loaded mission; none in the plan |
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
@@ -93,8 +96,8 @@ Key = first cell of the row up to its first ` (`.
 | Failed-mesh retry limit | smoke:mission |
 | Loading picture fallback | smoke:mission |
 | Satellite terrain style | none:default off, and the plan never enters satellite view |
-| Camera shake setting | none:default Stock installs nothing, and the plan has no check of the drawn view |
-| Master volume and mono audio | none:defaults 100 and 0 attach nothing, and the stress config sets neither |
+| Camera shake setting | features:mission |
+| Master volume and mono audio | features:mission |
 | Keep sun on object teardown | smoke:mission |
 | Turret remote aim | manual:Multiplayer |
 
@@ -151,6 +154,14 @@ Key = first cell of the row up to its first ` (`.
 | LensFlare MaterialManager Guard 2/2 | assert:patch-status |
 | LensFlare Exit Destructor Skip | assert:patch-status |
 | Person Sniper Scan Weapon Null Guard | assert:patch-status |
+| Patrol Missing AI Guard | assert:patch-status |
+| Unknown Weapon Powerup Name Guard | assert:patch-status |
+| Unknown Weapon Armory Guard | assert:patch-status |
+| Late SetAIControl Guard | assert:patch-status |
+| AI Control Toggle Tick | assert:patch-status |
+| AI Control Toggle Query Lua | assert:patch-status |
+| AI Control Toggle Query Removal | assert:patch-status |
+| AI Control Toggle Mission Reset | assert:patch-status |
 | Scavenger Process Scrap Position Guard | assert:patch-status |
 | Shell Casings Cannon Shot Call | assert:patch-status |
 | Shell Casings MachineGun Shot Call | assert:patch-status |

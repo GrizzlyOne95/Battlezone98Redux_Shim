@@ -3,6 +3,7 @@
 // control images for terrain_live_paint_parity.py, which compares them with
 // the Python builder.
 #include "terrain_live_paint.h"
+#include "terrain_live_paint_cache.h"
 
 #include <cstring>
 #include <fstream>
@@ -92,6 +93,25 @@ int main(int argc, char** argv)
         }
         for (const double m : mean) check(m > 0.01, "every layer is used somewhere");
         check(images == TerrainLivePaint::Generate(recipe, input, 128), "generation is deterministic");
+
+        // Disk cache (terrain_live_paint_cache.h). A changed generator output must
+        // bump kGeneratorVersion, or players keep stale cached paint: update both.
+        const std::string digest = TerrainLivePaintCache::ImagesDigest(images);
+        if (digest != "43530b0ed1079ee1") std::cerr << "generator digest " << digest << "\n";
+        check(digest == "43530b0ed1079ee1", "generator output changed: bump TerrainLivePaintCache::kGeneratorVersion and this digest");
+        const auto cacheKey = TerrainLivePaintCache::Key(recipe, input, 128);
+        check(cacheKey == TerrainLivePaintCache::Key(recipe, input, 128), "cache key is stable");
+        check(cacheKey != TerrainLivePaintCache::Key(recipe, input, 64), "cache key covers the size");
+        { auto moved = input; moved.plane[7] ^= 1; check(cacheKey != TerrainLivePaintCache::Key(recipe, moved, 128), "cache key covers heights"); }
+        { auto moved = input; moved.cells[3] ^= 1; check(cacheKey != TerrainLivePaintCache::Key(recipe, moved, 128), "cache key covers cells"); }
+        { auto other = recipe; other["seedSalt"] = 1; check(cacheKey != TerrainLivePaintCache::Key(other, input, 128), "cache key covers the recipe"); }
+        const auto file = TerrainLivePaintCache::Serialize(images, 128);
+        const auto back = TerrainLivePaintCache::Deserialize(file, 128, uint32_t(images.size()));
+        check(back && *back == images, "cache round trip");
+        check(!TerrainLivePaintCache::Deserialize(file, 64, uint32_t(images.size())), "cache rejects another size");
+        check(!TerrainLivePaintCache::Deserialize(file, 128, uint32_t(images.size()) + 1), "cache rejects another layer count");
+        { auto torn = file; torn.pop_back(); check(!TerrainLivePaintCache::Deserialize(torn, 128, uint32_t(images.size())), "cache rejects a torn file"); }
+        { auto flipped = file; flipped[100] ^= 1; check(!TerrainLivePaintCache::Deserialize(flipped, 128, uint32_t(images.size())), "cache rejects corruption"); }
         // The skirt outside the file takes outsideWeights (layer 0).
         check(images[0][0] == 255, "skirt corner is the outside layer");
 

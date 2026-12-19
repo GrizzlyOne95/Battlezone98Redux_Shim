@@ -298,7 +298,7 @@ namespace BZROpenShim
         // "Playing" (2026-11-12). Holding the flag here does not depend on it.
         void InstallBackgroundRunIfRequested()
         {
-            if (!EnvFlagEnabled("OPENSHIM_RUN_IN_BACKGROUND") && !EnvFlagEnabled("OPENSHIM_NEVER_ACTIVATE"))
+            if (!EnvFlagEnabled("OPENSHIM_RUN_IN_BACKGROUND") && !TestClientFlagEnabled("OPENSHIM_NEVER_ACTIVATE"))
                 return;
             static bool attempted = false;
             if (attempted)

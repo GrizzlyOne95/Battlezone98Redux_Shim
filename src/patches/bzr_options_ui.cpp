@@ -3451,7 +3451,8 @@ namespace BZROpenShim
                  std::strcmp(setting.key, "VolumetricFog") == 0 || std::strcmp(setting.key, "HdrAutoExposure") == 0 ||
                  std::strcmp(setting.key, "ScreenSpaceReflections") == 0 ||
                  std::strcmp(setting.key, "HdrSun") == 0 || std::strcmp(setting.key, "HdrLightShafts") == 0 ||
-                 std::strcmp(setting.key, "HdrHeatHaze") == 0 || std::strcmp(setting.key, "SoftParticles") == 0) &&
+                 std::strcmp(setting.key, "HdrHeatHaze") == 0 || std::strcmp(setting.key, "SoftParticles") == 0 ||
+                 std::strcmp(setting.key, "TerrainCullFade") == 0 || std::strcmp(setting.key, "SkyHorizonHaze") == 0) &&
                 BZROpenShim::RenderProfiles::IdentifyActiveRenderSystem() == 2)
                 return "Unavailable: needs DirectX 11 with the Enhanced render profile.";
             // The Brightness pass (#1473) runs on DirectX 11 in any profile.
@@ -7344,6 +7345,16 @@ namespace BZROpenShim
     bool ReloadInputMapTablesLive()
     {
         return TryLiveReloadInputMapTables();
+    }
+
+    namespace Hooks
+    {
+        uint32_t OptionsPageStressScreen(const char* name, const char*& why)
+        {
+            const size_t category = ShimCategoryIndex(name);
+            why = category < kShimSettingsCategoryCount ? nullptr : "no such options page";
+            return why ? 0 : ShellScreens::kOptionsCategoryScreenIdBase + static_cast<uint32_t>(category);
+        }
     }
 
     // Public face of the file-local lookup above, for OpenShim's other screens.

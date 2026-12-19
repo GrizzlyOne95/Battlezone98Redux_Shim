@@ -10,7 +10,7 @@ Design: item 17 in `Docs/APPROVED_DESIGNS.md`. OpenShim paints the ship itself; 
 - Patterns need a `teamPatternMap` unit in the material. A material without one (Campaign Reimagined before its PR 782) stays stock with a pattern; solid colours still work.
 - Only the local player's own ship is painted. AI and other units keep stock paint.
 - When the player leaves a ship (hop out, switch craft), that ship gets its stock paint back and the new ship is painted.
-- Also runs in network games (only this player sees it), except on co-op maps (map INI `customtags` naming `coop` or `co-op`): there the team paint, such as Campaign Reimagined's, stays. A network map whose INI cannot be read also keeps paint off.
+- Also runs in network games (only this player sees it), except on co-op maps (map INI `customtags` naming `coop` or `co-op`): there the mission script decides, see "Co-op". A network map whose INI cannot be read also keeps paint off.
 - Visible only on DX11 Enhanced at the `en-high*` quality. Lower quality levels keep stock paint, because only the en-high programs read the mask.
 
 | Row choice | Ini value | teamPaint (sRGB r, g, b, on) |
@@ -21,6 +21,17 @@ Design: item 17 in `Docs/APPROVED_DESIGNS.md`. OpenShim paints the ship itself; 
 | Gold | `t4` | 0.90, 0.68, 0.12, 2.0 |
 
 The tints are CR's co-op guest tints (`Scripts/CRTeamSkins.lua`). A missing or unknown value (including the old `host`) reads as `stock`. The variants are a data table, `SpPlayerPaint::kVariants` in `include/sp_player_paint_policy.h`: a new solid tint is one row there plus one Options value. Camo patterns are separate tiling textures, each with four palette colours (`teamPal0`-`teamPal3`).
+
+## Co-op
+
+In a co-op map OpenShim paints nothing on its own. The mission script shares the choices, so every player sees the same:
+
+- `OpenShimGetLocalCraftPaint(DWORD* handle, char* paint, DWORD size)` (EXU `GetLocalCraftPaint`): the craft the local player is in and the paint they chose for it (per-ship choice first, then "All Ships"), `stock` when none.
+- `OpenShimSetCraftPaint(DWORD handle, const char* paint)` (EXU `SetCraftPaint`): show that paint on a craft on this PC. Null or `stock` gives the craft its material back. FALSE outside a co-op map, when paint is not available, or for an unknown paint.
+
+Campaign Reimagined's rule (`Scripts/CRTeamSkins.lua`): a player's own paint shows on the craft they are in; a player on stock shows the team colour (the host, camo). Their AI units always show the team colour. Both calls are display only.
+
+Materials only Campaign Reimagined has (its `bvmru`, nacelle jets) take the mask from CR's own `<material>_tm` twin.
 
 ## How it works
 
@@ -62,7 +73,7 @@ Live checklist (CR off and on, DX11 Enhanced, en-high):
 2. Hop into another ship: the new ship is painted and the old one goes back to stock (`[PAINT] restored ...`).
 3. AI ships of the same type stay stock.
 4. Switch quality to en-medium: the ship shows stock paint and the log names the scheme.
-5. Network game: in deathmatch or strategy your own ship shows the chosen paint and does not flicker; in a co-op map (CR co-op) the log says `[PAINT] co-op map ...: player paint off` and your ship keeps CR's team paint.
+5. Network game: in deathmatch or strategy your own ship shows the chosen paint and does not flicker; in a co-op map (CR co-op) your own paint shows on your ship on every PC, and a player on stock shows CR's team paint.
 6. Reload the mission and restart it twice: `[PAINT] removed N clone material(s)` each time, with no growth in the clone count and no stale paint.
 7. Change the row to Stock mid-mission: the ship goes back to stock at once.
 8. BC4 loads on D3D11: a painted ship, not a blank or fully painted hull. A load failure shows up in Ogre.log for `openshim_paint_*.dds`.

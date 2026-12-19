@@ -61,6 +61,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <vector>
 #include <string>
 #include <string_view>
 
@@ -179,6 +180,9 @@ namespace BZROpenShim
             FnVfsScanSources g_OrigVfsScan = nullptr;
             FnModSourceRegister g_RegisterSource = nullptr;
             const int* g_ExtraSourceCountPtr = nullptr;
+            // The registered source paths, 256 bytes each (#1611). Null when the
+            // name did not resolve; CR then keeps the old unfiltered fallback.
+            const char* g_ExtraSourcePaths = nullptr;
 
             bool g_HooksInstalled = false;
             bool g_ConfigInitialized = false;
@@ -192,6 +196,10 @@ namespace BZROpenShim
             // VfsRebuildIndex -> VfsScanSources on the main/mount thread.
             bool g_LastBuildWasMp = false;
             int g_InjectedCrSourceIndex = -1;
+            // #1611: fingerprint of the source list right after OpenShim added CR,
+            // so a repeat rebuild (no stock clear) can recognise its own injection.
+            GlobalCrAssetsPolicy::SourceListFingerprint g_InjectedListFp;
+            int g_LastOwnInjectionLogged = -1;
             // Skirmish on a workshop map: "<stem>.lua" while its stub is
             // served this build, and the source index of the stub folder.
             std::string g_MapLua;
@@ -449,6 +457,25 @@ namespace BZROpenShim
                 return !g_AipDirNarrow.empty();
             }
 
+            // Snapshot of the registered source list (slot i = source i + 1).
+            // Bounded: count capped at 0x800, each slot at 256 bytes.
+            std::vector<std::string> SnapshotSources()
+            {
+                std::vector<std::string> out;
+                if (!g_ExtraSourcePaths || !g_ExtraSourceCountPtr)
+                    return out;
+                const int count = *g_ExtraSourceCountPtr;
+                if (count <= 0 || count > 0x800)
+                    return out;
+                out.reserve(static_cast<size_t>(count));
+                for (int i = 0; i < count; ++i)
+                {
+                    const char* slot = g_ExtraSourcePaths + static_cast<size_t>(i) * 0x100;
+                    out.emplace_back(slot, strnlen(slot, 0x100));
+                }
+                return out;
+            }
+
             int __cdecl Detour_VfsRebuildIndex()
             {
                 // Skirmish build plans: single-player loads only, CR or not.
@@ -478,12 +505,30 @@ namespace BZROpenShim
                         if (count > 0 && count <= 0x800)
                         {
                             g_InjectedCrSourceIndex = count;
+                            g_InjectedListFp = GlobalCrAssetsPolicy::FingerprintSources(SnapshotSources());
                         }
                     }
                     else
                     {
-                        LogShimA(LogLevel::Info, kComponent,
-                                 "CR already registered in VFS (running unfiltered for CR content)");
+                        // Deferred rebuilds re-run this detour without the stock
+                        // clear: CR may be our own earlier injection (#1611).
+                        const int own = GlobalCrAssetsPolicy::ResolveOwnInjectedCrIndex(
+                            SnapshotSources(), g_CrRootNarrow, g_InjectedListFp);
+                        if (own > 0)
+                        {
+                            g_InjectedCrSourceIndex = own;
+                            if (own != g_LastOwnInjectionLogged)
+                            {
+                                g_LastOwnInjectionLogged = own;
+                                LogShimA(LogLevel::Info, kComponent,
+                                         "CR source %d is OpenShim's earlier injection (list unchanged): filtering", own);
+                            }
+                        }
+                        else
+                        {
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "CR already registered in VFS (running unfiltered for CR content)");
+                        }
                     }
                 }
 
@@ -623,6 +668,8 @@ namespace BZROpenShim
                 g_AddOverlay = reinterpret_cast<FnAddOverlay>(addAddr);
                 g_RegisterSource = reinterpret_cast<FnModSourceRegister>(registerAddr);
                 g_ExtraSourceCountPtr = reinterpret_cast<const int*>(countAddr);
+                g_ExtraSourcePaths = reinterpret_cast<const char*>(
+                    static_cast<uintptr_t>(HookEngine::ResolveNamedAddress("VfsExtraSourcePaths")));
 
                 if (!InstallInlineDetour32(
                         g_ClearOverlaysDetour, clearAddr,

@@ -177,6 +177,7 @@
     <ClCompile Include="src\patches\rts_commands.cpp" />
     <ClCompile Include="src\patches\ai_odf_tuning.cpp" />
     <ClCompile Include="src\patches\ai_unit_fixes.cpp" />
+    <ClCompile Include="src\patches\script_crash_guards.cpp" />
     <ClCompile Include="src\patches\ai_weapon_mask.cpp" />
     <ClCompile Include="src\patches\alert_reticle_modes.cpp" />
     <ClCompile Include="src\patches\autosave_notice.cpp" />
@@ -346,6 +347,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
     <ClCompile Include="src\patches\dx11_ssao.cpp" />
     <ClCompile Include="src\patches\dx11_soft_particles.cpp" />
+    <ClCompile Include="src\patches\legacy_terrain_wave_mask.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\patches\dx11_brightness.cpp" />
@@ -694,6 +696,7 @@
     <ClInclude Include="include\dx11_ssao.h" />
     <ClInclude Include="include\dx11_ssao_policy.h" />
     <ClInclude Include="include\dx11_soft_particles.h" />
+    <ClInclude Include="include\legacy_terrain_wave_mask.h" />
     <ClInclude Include="include\dx11_soft_particles_policy.h" />
     <ClInclude Include="include\dx11_enhanced_shadow_pcf.h" />
     <ClInclude Include="include\dx11_cinematic_look.h" />
@@ -795,6 +798,8 @@
     <ClInclude Include="include\lua_api_fixes.h" />
     <ClInclude Include="include\lua_api_fixes_install.h" />
     <ClInclude Include="include\lua_api_guards.h" />
+    <ClInclude Include="include\script_crash_guard_policy.h" />
+    <ClInclude Include="include\script_crash_guards.h" />
     <ClInclude Include="include\lua_api_guards_install.h" />
     <ClInclude Include="include\lua_formation_fix_install.h" />
     <ClInclude Include="include\lua_getindependence_guard.h" />

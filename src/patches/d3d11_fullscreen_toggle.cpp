@@ -73,6 +73,21 @@
 // call IDXGISwapChain::ResizeTarget with the new width/height while preserving
 // mIsFullScreen and stored desc.Windowed across any WM_SIZE it dispatches.
 //
+// Alt-Tab frame overshoot (#1614): leaving exclusive fullscreen sends WM_SIZE,
+// and _resizeSwapChainBuffers resets mIsFullScreen from the now-windowed desc.
+// On return, _finishSwitchingFullscreen takes its windowed branch: it sizes the
+// window to adjustWindow(mDesiredWidth, mDesiredHeight), i.e. with the caption
+// frame of the windowed style, but the window still has the borderless
+// fullscreen style. Measured live 2026-12-19 (3840x2160 at 150% DPI, both from
+// a windowed start + Options > Apply and from a fullscreen start): one
+// SetWindowPos(0, 0, 3862x2216, SWP_FRAMECHANGED | SWP_NOACTIVATE), a client of
+// 3862x2216, and every later frame scaled onto the 3840x2160 output. Fix: the
+// renderer's SetWindowPos import is wrapped; a SWP_FRAMECHANGED resize of a
+// window with no caption or sizing frame loses the WS_OVERLAPPEDWINDOW frame
+// AdjustWindowRect adds, so the client is the size Ogre meant. Other renderer
+// resizes (setFullscreen, which sets the style first; SWP_NOSIZE calls) pass
+// through unchanged.
+//
 // Kill switch: OPENSHIM_DISABLE_D3D11_FULLSCREEN_FIX=1 (stock behaviour).
 #include "bool_token.h"
 #include "com_vtable_patch.h"
@@ -221,6 +236,36 @@ namespace BZROpenShim
                      width, height, static_cast<unsigned long>(hr));
         }
 
+        // Frame fix (#1614): the renderer's windowed re-size after Alt-Tab
+        // sizes a borderless window with a captioned frame; take it back off.
+        using FnSetWindowPos = BOOL(WINAPI*)(HWND, HWND, int, int, int, int, UINT);
+        FnSetWindowPos g_RealSetWindowPos = nullptr;
+
+        BOOL WINAPI HookRendererSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags)
+        {
+            const LONG style = GetWindowLongW(hwnd, GWL_STYLE);
+            const bool captionless =
+                (style & WS_CAPTION) != WS_CAPTION && (style & WS_THICKFRAME) == 0 && (style & WS_CHILD) == 0;
+            if (captionless && (flags & SWP_FRAMECHANGED) && !(flags & SWP_NOSIZE))
+            {
+                RECT frame = {0, 0, 0, 0};  // the frame Ogre's windowed adjustWindow adds
+                if (AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE))
+                {
+                    const int dx = frame.right - frame.left;
+                    const int dy = frame.bottom - frame.top;
+                    if (dx > 0 && dy > 0 && cx > dx && cy > dy)
+                    {
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[DX11 Fullscreen] borderless window resize %dx%d includes a caption frame; sized to the client %dx%d",
+                                 cx, cy, cx - dx, cy - dy);
+                        cx -= dx;
+                        cy -= dy;
+                    }
+                }
+            }
+            return g_RealSetWindowPos(hwnd, after, x, y, cx, cy, flags);
+        }
+
         void __fastcall HookSetFullscreen(void* self, void* edx, bool fullScreen, unsigned width, unsigned height)
         {
             g_RealSetFullscreen(self, edx, fullScreen, width, height);
@@ -267,6 +312,19 @@ namespace BZROpenShim
             // Set before the entry is written, so the hook can never run without it.
             g_RealSetFullscreen = reinterpret_cast<FnSetFullscreen>(target);
             g_LayoutKnown = IsKnownRenderer(renderer);
+            g_RealSetWindowPos = &SetWindowPos;  // until the patch reports the import's own value
+            {
+                void* original = nullptr;
+                const auto frameFix = IatPatch::PatchImport(renderer, "USER32.dll", "SetWindowPos",
+                                                            reinterpret_cast<void*>(&HookRendererSetWindowPos),
+                                                            &original);
+                if (frameFix == IatPatch::Result::Patched && original)
+                    g_RealSetWindowPos = reinterpret_cast<FnSetWindowPos>(original);
+                else
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[DX11 Fullscreen] renderer SetWindowPos import not patched (result=%d); Alt-Tab frame fix off",
+                             static_cast<int>(frameFix));
+            }
             void* resize = reinterpret_cast<void*>(GetProcAddress(renderer, kResizeBuffersExport));
             if (resize && g_LayoutKnown)
                 g_ResizeBuffers = reinterpret_cast<FnResizeBuffers>(resize);

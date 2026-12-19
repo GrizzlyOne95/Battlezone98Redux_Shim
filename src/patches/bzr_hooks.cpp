@@ -36,6 +36,7 @@
 #include "dx11_enhanced_refraction.h"
 #include "dx11_ssao.h"
 #include "dx11_soft_particles.h"
+#include "legacy_terrain_wave_mask.h"
 #include "dx11_enhanced_shadow_pcf.h"
 #include "dx11_cinematic_look.h"
 #include "dx11_brightness.h"
@@ -1902,6 +1903,8 @@ namespace BZROpenShim
         // Soft particles: patches and reloads the sprite pixel shaders, which
         // must not happen inside a render traversal. One branch when off.
         Dx11SoftParticlesFrameStartedTick();
+        // 1.5 terrain waves: uploads a new corner mask, rebinds VS t40.
+        LegacyWaveMaskFrameStartedTick();
         RefreshWeaponPresentationState(WeaponPresentation::Runtime::SceneAccess::Full);
         PrepareLaserSightSceneObjects();
         CreateRequestedChunkMeshProxyObjects();

@@ -33,6 +33,12 @@ A tagged GitHub release must pass the same gates before publication.
 
 It also needs a passing qualification record in the tagged tree (see "Qualification record" under the mode-transition stress below); `release.yml` does not publish a `v*` tag without one.
 
+## Running test jobs side by side
+
+- Give every test job a frozen copy of the build. A rebuild while a job copies from `bin\Release` stops that job, or changes the build between its cases.
+- Run one job with network steps at a time. The co-op harness, the stress plans' `mp_host` steps and a local dedicated server all need TCP port 1337.
+- Two games at once are fine otherwise, from separate installs, but not for timing or frame-rate checks.
+
 ## DXBC seed pack
 
 Before freezing the candidate, rebuild `resources/renderer/enhanced/openshim_dxbc_seed.pack` with the release DLL: `pwsh -NoProfile -File tools/Build-DxbcSeedPack.ps1 -Dll <release openshim.dll> -Verify` (about an hour on GOG; it warms the shell, Instant Action, the LAN game room and every Campaign Reimagined mission from an empty cache). Seed entries only hit when the DLL and shader sources match the build that produced them, so any shader or D3DCompile change since the last pack makes it stale. Commit the new pack when its verify line shows the CR mission compiling few or no shaders. If only the verify step failed, rerun it alone with `-VerifyOnly` (a few minutes).
@@ -240,6 +246,19 @@ Acceptance:
   blanket pattern; review any change in allowlisted counts against the previous candidate
 
 What the stress run covers per feature and patch is tracked in `Docs/STRESS_COVERAGE.md`. A new feature or patch adds its row there in the same PR (`scripts/check_stress_coverage.py`, CTest `stress_coverage_manifest_check`, fails otherwise).
+
+#### Features-on stress
+
+The default plan runs the default settings, so it never touches a feature that is off by default. Run this plan too, on DX11 and DX9. It clicks through the options hub, nine options pages and Customize Ship, then plays every faction's missions, Instant Action, a hosted game and QuickSave/QuickLoad with those features switched on and the ships painted:
+
+```powershell
+pwsh -File reverse_engineering\Run-BZRModeStress.ps1 -Renderer DX11 `
+  -PlanPath reverse_engineering\mode_stress_features.plan `
+  -IniOverlay reverse_engineering\mode_stress_features.ini `
+  -MissionLua reverse_engineering\test_missions\lcbench_stress\features.lua
+```
+
+It needs the `lcbench` addon. Acceptance is the same as above. A feature that is off by default joins by adding its key to `mode_stress_features.ini`.
 
 #### Qualification record
 

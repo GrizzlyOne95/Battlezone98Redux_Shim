@@ -83,8 +83,6 @@ namespace BZROpenShim
 
         constexpr uint32_t kInjectedLoadButtonFlags = 0x22;
 
-        constexpr int kRestartMissionState = 6;
-
         constexpr int kLoadSaveState = 8;
 
         // engine_addresses rows; the load button and restart handlers leave
@@ -110,6 +108,49 @@ namespace BZROpenShim
                        QueuedLoadPathBufferAddr() != 0 && QueuedLoadNameBufferAddr() != 0;
             }();
             return bound;
+        }
+
+        // The stock load-slot handler FUN_004fddc0 does two more calls after
+        // SetShellState(8): a header-only read of the queued save, which sets
+        // the mission name and the campaign global from the .sav, then the
+        // mission mount, which mounts that campaign's mod folder. Without them
+        // a save from a Workshop campaign fails with "Could not load terrain".
+        uint32_t g_SaveLoadHeaderOnlyAddr = 0;
+
+        uint32_t g_SaveLoadNetFlagGetterAddr = 0;
+
+        uint32_t g_SaveLoadMissionMountAddr = 0;
+
+        static bool SaveCampaignMountBound()
+        {
+            static const bool bound = [] {
+                const HookEngine::EngineRow bind[] = {
+                    { "SaveLoadHeaderOnly", &g_SaveLoadHeaderOnlyAddr },
+                    { "SaveLoadNetFlagGetter", &g_SaveLoadNetFlagGetterAddr },
+                    { "SaveLoadMissionMount", &g_SaveLoadMissionMountAddr },
+                };
+                return HookEngine::BindEngineRows("AutoSave load campaign mount", bind);
+            }();
+            return bound;
+        }
+
+        // POD-only so __try is allowed. Replays FUN_004fddc0 0x004FDEAE..0x004FDECD.
+        static bool MountQueuedSaveCampaign(char* queuedPath, char* queuedName) noexcept
+        {
+            using HeaderOnlyFn = int(__cdecl*)(char* path, int headerOnly);
+            using NetFlagFn = uint32_t(__cdecl*)();
+            using MissionMountFn = void(__cdecl*)(uint32_t flag, char* missionName);
+            __try
+            {
+                reinterpret_cast<HeaderOnlyFn>(g_SaveLoadHeaderOnlyAddr)(queuedPath, 1);
+                const uint32_t flag = reinterpret_cast<NetFlagFn>(g_SaveLoadNetFlagGetterAddr)();
+                reinterpret_cast<MissionMountFn>(g_SaveLoadMissionMountAddr)(flag, queuedName);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
         }
 
         // One injected load-screen slot: the save files it loads (first
@@ -247,81 +288,52 @@ namespace BZROpenShim
             return strncpy_s(queuedPath, MAX_PATH, autoSavePath, _TRUNCATE) == 0;
         }
 
-        static bool RefreshQueuedPathFromMissionName()
+        // The Restart buttons (pause 0x00788F40, failure 0x00791F50) run the
+        // stock handler after one OpenShim step. Stock restart reloads the
+        // mission's own .bzn through shell state 6 and keeps the campaign
+        // (nPlayerSide 0x0094FEE0), the archive-replay flag (OldMissionMode)
+        // and the mission-save flag. An earlier re-implementation cleared all
+        // three, which broke campaign progress, outros and archive replays
+        // after a restart (#1609).
+        static void RestartMissionThenStock(void* screenThis, const char* sourceTag,
+                                            void(__fastcall* stockBody)(void*))
         {
-            auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
-            auto* queuedName = reinterpret_cast<const char*>(QueuedLoadNameBufferAddr());
-            if (!queuedPath || !queuedName || !queuedName[0])
-                return false;
-
-            return strncpy_s(queuedPath, MAX_PATH, queuedName, _TRUNCATE) == 0;
-        }
-
-        static void ForceFreshRestartMissionState(void* screenThis, const char* sourceTag)
-        {
-            if (!screenThis)
-            {
-                Log(L"[RESTART] %hs missing screen context\n", sourceTag ? sourceTag : "unknown");
-                return;
-            }
-
-            auto* screenBytes = reinterpret_cast<uint8_t*>(screenThis);
-            void* dialog = *reinterpret_cast<void**>(screenBytes + 0x138);
-            if (!dialog || !g_BzrFn_UiDialogSetEnabled || !g_BzrFn_UiDialogAdvance ||
-                !g_BzrFn_LoadScreenPrep || !g_BzrFn_BzrStringCtorFromCStr ||
-                !g_BzrFn_BzrStringDtor || !g_BzrFn_LoadScreenClearSelection ||
-                !g_BzrFn_SetShellState)
-            {
-                Log(L"[RESTART] %hs missing restart helpers dialog=0x%p setEnabled=0x%p advance=0x%p prep=0x%p strCtor=0x%p strDtor=0x%p clearSelection=0x%p setState=0x%p\n",
-                    sourceTag ? sourceTag : "unknown",
-                    dialog,
-                    g_BzrFn_UiDialogSetEnabled,
-                    g_BzrFn_UiDialogAdvance,
-                    g_BzrFn_LoadScreenPrep,
-                    g_BzrFn_BzrStringCtorFromCStr,
-                    g_BzrFn_BzrStringDtor,
-                    g_BzrFn_LoadScreenClearSelection,
-                    g_BzrFn_SetShellState);
-                return;
-            }
-
-            if (!AutoSaveRestartAddressesBound())
-                return;
-            auto* missionSaveFlag = reinterpret_cast<uint8_t*>(g_MissionSaveFlagAddr);
-            auto* oldMissionMode = reinterpret_cast<uint32_t*>(g_OldMissionModeAddr);
-            auto* screenType = reinterpret_cast<uint32_t*>(g_UiScreenTypeAddr);
-            auto* queuedPath = reinterpret_cast<const char*>(QueuedLoadPathBufferAddr());
-            auto* queuedName = reinterpret_cast<const char*>(QueuedLoadNameBufferAddr());
-
-            const uint8_t previousMissionSave = *missionSaveFlag;
-            const uint32_t previousMissionMode = *oldMissionMode;
-            char previousQueuedPath[MAX_PATH] = {};
-            strncpy_s(previousQueuedPath, queuedPath ? queuedPath : "", _TRUNCATE);
-
             // Restart state 6 skips parts of normal mission teardown. Drop all
-            // shim-owned Ogre scene references before asking the shell to enter
-            // that path; otherwise the render hook can submit a freed SubEntity
+            // shim-owned Ogre scene references before the shell enters that
+            // path; otherwise the render hook can submit a freed SubEntity
             // while the loading screen is still drawing frames.
             ForgetAllChunkProxySceneResources(L"restart mission");
+            if (BZROpenShim::UiPerf::IsEnabled())
+                BZROpenShim::UiPerf::NotifyShellRequest(0x17);
 
-            *missionSaveFlag = 0;
-            *oldMissionMode = 0;
-            const bool refreshedQueuedPath = RefreshQueuedPathFromMissionName();
-            PrepareLoadScreenForSelection(screenThis);
-            g_BzrFn_SetShellState(kRestartMissionState);
-            *screenType = 0;
+            static uint32_t s_campaignKeyAddr = 0;
+            static const bool s_campaignKeyBound = [] {
+                const HookEngine::EngineRow bind[] = { { "CampaignKeyCurrent", &s_campaignKeyAddr } };
+                return HookEngine::BindEngineRows("Restart campaign key log", bind);
+            }();
+            const auto* campaignKey = s_campaignKeyBound
+                ? reinterpret_cast<const BzrString*>(s_campaignKeyAddr) : nullptr;
 
-            Log(L"[RESTART] %hs forcing restart mission reload state=%d missionSave=%u->%u oldMissionMode=%u->%u queuedName=%hs queuedPath=%hs refreshedQueuedPath=%hs previousQueuedPath=%hs\n",
-                sourceTag ? sourceTag : "unknown",
-                kRestartMissionState,
-                previousMissionSave,
-                *missionSaveFlag,
-                previousMissionMode,
-                *oldMissionMode,
-                queuedName,
-                queuedPath,
-                refreshedQueuedPath ? "true" : "false",
-                previousQueuedPath);
+            const uint32_t oldMissionMode =
+                (AutoSaveRestartAddressesBound() && g_OldMissionModeAddr)
+                    ? *reinterpret_cast<const uint32_t*>(g_OldMissionModeAddr)
+                    : 0xFFFFFFFFu;
+            char before[64] = {};
+            strncpy_s(before, campaignKey ? BzrStringData(campaignKey) : "?", _TRUNCATE);
+            // A ported build without the resume rows has nowhere to send the
+            // stock body; leave the restart to the player rather than jump to 0.
+            const void* resume = (stockBody == Trampoline_RestartMissionPauseStock)
+                ? g_RetAddr_RestartMissionPause : g_RetAddr_RestartMissionFailure;
+            if (!resume)
+            {
+                Log(L"[RESTART] %hs restart skipped: stock resume address not bound\n",
+                    sourceTag ? sourceTag : "unknown");
+                return;
+            }
+            stockBody(screenThis);
+            Log(L"[RESTART] %hs restart ran the stock handler: campaign=\"%hs\"->\"%hs\" oldMissionMode=%u\n",
+                sourceTag ? sourceTag : "unknown", before,
+                campaignKey ? BzrStringData(campaignKey) : "?", oldMissionMode);
         }
     }
 
@@ -382,7 +394,21 @@ namespace BZROpenShim
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
             Log(L"[AUTOSAVE] Direct %hs load raised an exception\n", slot.logName);
+            return;
         }
+
+        if (!SaveCampaignMountBound())
+        {
+            Log(L"[AUTOSAVE] %hs load: campaign mount rows did not bind; Workshop campaign saves may miss their files\n",
+                slot.logName);
+            return;
+        }
+        auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
+        auto* queuedName = reinterpret_cast<char*>(QueuedLoadNameBufferAddr());
+        if (!MountQueuedSaveCampaign(queuedPath, queuedName))
+            Log(L"[AUTOSAVE] %hs load: campaign mount raised an exception\n", slot.logName);
+        else
+            Log(L"[AUTOSAVE] %hs load: mounted campaign for mission %hs\n", slot.logName, queuedName);
     }
 
     void __cdecl AutoSaveButtonOnClickLoad()
@@ -502,11 +528,11 @@ namespace BZROpenShim
 
     void __fastcall RestartMissionPauseHook(void* thisPtr)
     {
-        ForceFreshRestartMissionState(thisPtr, "pause");
+        RestartMissionThenStock(thisPtr, "pause", Trampoline_RestartMissionPauseStock);
     }
 
     void __fastcall RestartMissionFailureHook(void* thisPtr)
     {
-        ForceFreshRestartMissionState(thisPtr, "failure");
+        RestartMissionThenStock(thisPtr, "failure", Trampoline_RestartMissionFailureStock);
     }
 }

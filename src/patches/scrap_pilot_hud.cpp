@@ -663,11 +663,108 @@ namespace BZROpenShim
             void* buffer, void* material, int spriteId,
             int x, int y, int w, int h, int a, int b);
 
-        // Draws one BZ 1.5 plate, run by run, at the live UI scale. Runs abut
-        // exactly because each edge is rounded the same way, and the fill is
-        // inclusive of x2/y2. This runs at the stock backplate's submit point,
-        // so the ambient sprite z is already the one-step-behind value the
-        // strings are drawn in front of.
+        // The plate runs are BZ 1.5's pixel rows. Scaled up as blocks they
+        // read as a staircase, so the outline is instead taken as passing
+        // through the centre of each design row's ends, joined linearly, and
+        // rasterised one screen row at a time with coverage-weighted alpha on
+        // the edge pixels. The 1.5 row widths stay the shape; only the steps
+        // between them are smoothed.
+        constexpr int kPlateMaxRows = 64;
+
+        constexpr int kPlateSubRows = 4;   // vertical coverage samples per screen row
+
+        struct ScrapPilotHudPlateEdges
+        {
+            int rows;
+            float left[kPlateMaxRows];
+            float right[kPlateMaxRows];
+        };
+
+        static bool BuildScrapPilotHudPlateEdges(
+            const ScrapPilotHudPlate& plate, ScrapPilotHudPlateEdges& out)
+        {
+            out.rows = 0;
+            for (size_t index = 0; index < plate.runCount; ++index)
+            {
+                const ScrapPilotHudPlateRun& run = plate.runs[index];
+                if (run.y1 > kPlateMaxRows || run.y1 <= run.y0)
+                    return false;
+                for (int row = run.y0; row < run.y1; ++row)
+                {
+                    out.left[row] = run.x0;
+                    out.right[row] = run.x1;
+                }
+                out.rows = (std::max)(out.rows, static_cast<int>(run.y1));
+            }
+            return out.rows > 0;
+        }
+
+        // Left/right edge at design height y: linear between row centres,
+        // held flat above the first centre and below the last.
+        static void GetScrapPilotHudPlateEdgesAt(
+            const ScrapPilotHudPlateEdges& edges, double y, double& left, double& right)
+        {
+            const double t = y - 0.5;
+            if (t <= 0.0)
+            {
+                left = edges.left[0];
+                right = edges.right[0];
+                return;
+            }
+            const int last = edges.rows - 1;
+            if (t >= last)
+            {
+                left = edges.left[last];
+                right = edges.right[last];
+                return;
+            }
+            const int row = static_cast<int>(t);
+            const double f = t - row;
+            left = edges.left[row] + (edges.left[row + 1] - edges.left[row]) * f;
+            right = edges.right[row] + (edges.right[row + 1] - edges.right[row]) * f;
+        }
+
+        // Fills pixels [x0, x1) of screen row y at their coverage of the
+        // row's sampled spans, merging neighbours of equal alpha into one rect.
+        static void FillScrapPilotHudPlateEdgePixels(
+            FnHudFillRect fill, void* buffer, int y, int x0, int x1,
+            const double* left, const double* right)
+        {
+            int runStart = x0;
+            uint32_t runAlpha = 0;
+            for (int x = x0; x <= x1; ++x)
+            {
+                uint32_t alpha = 0;
+                if (x < x1)
+                {
+                    double covered = 0.0;
+                    for (int k = 0; k < kPlateSubRows; ++k)
+                    {
+                        const double lo = (std::max)(static_cast<double>(x), left[k]);
+                        const double hi = (std::min)(static_cast<double>(x + 1), right[k]);
+                        if (hi > lo)
+                            covered += hi - lo;
+                    }
+                    alpha = static_cast<uint32_t>(std::lround(
+                        (std::min)(1.0, covered / kPlateSubRows) *
+                        ((kLegacyScrapPilotHudPlateColor >> 24) & 0xFFu)));
+                }
+                if (x == x1 || alpha != runAlpha)
+                {
+                    if (runAlpha != 0 && x > runStart)
+                        fill(buffer, runStart, y, x - 1, y,
+                             (runAlpha << 24) | (kLegacyScrapPilotHudPlateColor & 0x00FFFFFFu),
+                             kHudFillPassthroughMode);
+                    runStart = x;
+                    runAlpha = alpha;
+                }
+            }
+        }
+
+        // Draws one BZ 1.5 plate at the live UI scale, one screen row at a
+        // time (the fill is inclusive of x2/y2). This runs at the stock
+        // backplate's submit point, so the ambient sprite z is already the
+        // one-step-behind value the strings are drawn in front of.
         static void DrawScrapPilotHudPlate(
             void* buffer, size_t panelPoint, const ScrapPilotHudPlate& plate)
         {
@@ -677,6 +774,9 @@ namespace BZROpenShim
             const double scaleY = g_ScrapPilotHudPlateScaleY;
             if (scaleX <= 0.05 || scaleY <= 0.05)
                 return;
+            ScrapPilotHudPlateEdges edges;
+            if (!BuildScrapPilotHudPlateEdges(plate, edges))
+                return;
 
             __try
             {
@@ -684,17 +784,37 @@ namespace BZROpenShim
                 const int originX = *reinterpret_cast<const int*>(point);
                 const int originY = *reinterpret_cast<const int*>(point + 4);
                 const auto fill = reinterpret_cast<FnHudFillRect>(g_ScrapHud.fillRect);
-                for (size_t index = 0; index < plate.runCount; ++index)
+                const int rowEnd = originY + static_cast<int>(std::lround(edges.rows * scaleY));
+                for (int y = originY; y < rowEnd; ++y)
                 {
-                    const ScrapPilotHudPlateRun& run = plate.runs[index];
-                    const int x1 = originX + static_cast<int>(std::lround(run.x0 * scaleX));
-                    const int x2 = originX + static_cast<int>(std::lround(run.x1 * scaleX)) - 1;
-                    const int y1 = originY + static_cast<int>(std::lround(run.y0 * scaleY));
-                    const int y2 = originY + static_cast<int>(std::lround(run.y1 * scaleY)) - 1;
-                    if (x2 < x1 || y2 < y1)
+                    double left[kPlateSubRows];
+                    double right[kPlateSubRows];
+                    double minLeft = 1e9, maxLeft = -1e9, minRight = 1e9, maxRight = -1e9;
+                    for (int k = 0; k < kPlateSubRows; ++k)
+                    {
+                        const double designY = (y - originY + (k + 0.5) / kPlateSubRows) / scaleY;
+                        double l = 0.0, r = 0.0;
+                        GetScrapPilotHudPlateEdgesAt(edges, designY, l, r);
+                        left[k] = originX + l * scaleX;
+                        right[k] = originX + r * scaleX;
+                        minLeft = (std::min)(minLeft, left[k]);
+                        maxLeft = (std::max)(maxLeft, left[k]);
+                        minRight = (std::min)(minRight, right[k]);
+                        maxRight = (std::max)(maxRight, right[k]);
+                    }
+                    const int edgeStart = static_cast<int>(std::floor(minLeft));
+                    const int edgeEnd = static_cast<int>(std::ceil(maxRight));
+                    const int solidStart = static_cast<int>(std::ceil(maxLeft));
+                    const int solidEnd = static_cast<int>(std::floor(minRight));
+                    if (solidEnd <= solidStart)
+                    {
+                        FillScrapPilotHudPlateEdgePixels(fill, buffer, y, edgeStart, edgeEnd, left, right);
                         continue;
-                    fill(buffer, x1, y1, x2, y2,
+                    }
+                    FillScrapPilotHudPlateEdgePixels(fill, buffer, y, edgeStart, solidStart, left, right);
+                    fill(buffer, solidStart, y, solidEnd - 1, y,
                          kLegacyScrapPilotHudPlateColor, kHudFillPassthroughMode);
+                    FillScrapPilotHudPlateEdgePixels(fill, buffer, y, solidEnd, edgeEnd, left, right);
                 }
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
