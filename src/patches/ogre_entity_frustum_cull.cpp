@@ -1547,6 +1547,25 @@ static bool MaterialHasEmissiveGlow(void* material)
     {
         hasEmissive = true;
     }
+    // Terrain writes black in the glow pass but its depth hides glowing
+    // objects behind hills (#1612), so it is never skipped.
+    if (!hasEmissive && g_OgreFn_ResourceGetName)
+    {
+        __try
+        {
+            const std::string& name = g_OgreFn_ResourceGetName(material);
+            if (openshim::renderopt::IsGlowOccluderMaterialName(name.c_str(), name.size()))
+            {
+                hasEmissive = true;
+                LogShimA(LogLevel::Info, "frustumcull",
+                         "[GLOWSKIP] terrain material '%s' kept in the glow pass as an occluder", name.c_str());
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            hasEmissive = true;
+        }
+    }
 
     g_MaterialGlowCache.Store(key, hasEmissive);
     return hasEmissive;
