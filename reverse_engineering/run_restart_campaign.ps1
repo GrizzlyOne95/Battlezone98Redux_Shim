@@ -157,6 +157,12 @@ try {
     # The log is rewritten at start: only trust it once it is newer than the launch.
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2
+        # Steam can hand the launch to a second process; adopt the game from
+        # this install that started after the launch.
+        $real = Get-Process battlezone98redux -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -and $_.Path.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) -and $_.StartTime -ge $launchTime.AddSeconds(-2) } |
+            Sort-Object StartTime | Select-Object -Last 1
+        if ($real -and $real.Id -ne $gamePid) { $p = $real; $gamePid = $real.Id; Note "game process is pid $gamePid" }
         $p.Refresh(); $hwnd = $p.MainWindowHandle
         if ($hwnd -ne [IntPtr]::Zero -and (Test-Path -LiteralPath $bzLogger) -and
             (Get-Item -LiteralPath $bzLogger).LastWriteTime -gt $launchTime -and (LogHas 'Creating screen of type 1\b' 0)) { break }
