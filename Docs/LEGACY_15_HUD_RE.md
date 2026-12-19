@@ -318,3 +318,110 @@ Title sprites:
 - `"ammo"` matches records 673 (`Ammo`, names_00 (0, 64, 24, 8)) and 699 (`Ammo`, names_01 (96, 0, 24, 8)). **Record 699 wins.**
 - So both titles are 24x8 bitmap words from `names_01`. `scrncut` does not hold them, even though scrncut.map shows baked-in "Hull"/"Ammo" pixel text. INFERRED: that baked text is part of `status_left` and the title sprites are drawn over it; check against the image.
 - This assumes no later `.sta`/addon table redefines those names.
+
+---
+
+## 6. Target cam
+
+### 6.1 BZ 1.5 `TargetCam::Render` 0x004DB7E6 (**PROVEN**, 1.5 decompile)
+1.5 draws **no sprite art** for the target cam. Everything is flat rects plus one label.
+- **3D view** (camera window, set only when it changes): x0 = 3W/4 - 10, y0 = 10, x1 = W - 10, y1 = H/4 + 11. At 640x480: (470, 10)-(630, 131). No UI scale.
+- **Frame**: four solid **black** filled rects at spriteZ 249 (far back), forming a 2 px border: top (x0-2, 8)-(x1+1, 9), left (x0-2, 10)-(x0-1, y1-1), right (x1, 10)-(x1+1, y1-1), bottom (x0-2, y1)-(x1+1, y1+1), all inclusive. The view itself fills x0..x1-1, 10..y1-1, so the outer edges are 3W/4-12 and W-9.
+- **Backdrop**: the view is cleared with palette colour 0xDF (the sky/fog clear) before the scene.
+- **Label**: the target's bitmap name sprite at (x0+2, 11), flags 5, tinted by `GameObject::GetColor(target)`. When the object has no name sprite, font text at the same spot in the same colour. No range or health readout.
+- **D3D only**: a quad of colour 0x0100FF00 (alpha 1, effectively invisible) over (x0-2, 8)-(x1+1, y1+1) at spriteZ + 0.01, built by `D3D_Color_Rectangle` 0x005460C7 (INFERRED: a depth/cover quad, not visible art).
+- Friendly target (mutual `FriendP`): view from the target's eyepoint or its matrix, full terrain + entities. Otherwise a chase view from 2 x radius back, target only.
+
+### 6.2 Redux TargetCam
+- vtable 0x008884B0 (**PROVEN**, RTTI and bytes): slot 1 Init 0x005DDC20, slot 5 Simulate 0x005DDD90, slot 6 **Render 0x005DDE00**, slot pointer at **0x008884C8**. Instance **0x025F5FE0** (the enabled predicate 0x005DDDE0 does `mov ecx,0x025F5FE0`; existing row TargetCamEnabledWrapper).
+- Render 0x005DDE00 (**PROVEN**, decompile and bytes), in order:
+  1. Gate: `useDisplayInterface` 0x008EAAB0 (existing hud_visibility row) and this+0x1F0.
+  2. Underlay id: `targetunderlay` (faction char 'a') or `stargetunderlay`, looked up **every frame** into 0x00918368.
+  3. View rect, non-iPad: x0 = 3W/4 - 44, y0 = 20, x1 = W - 20, y1 = H/4 + 10, in pixels, **no UI scale**. Immediates: `sub eax,0x2C` at 0x005DDFC8 (imm byte **0x005DDFCA**), `mov [ebp-10h],0x14` at 0x005DDFCE (imm dword **0x005DDFD1**), `sub eax,0x14` at 0x005DDFDA (imm byte **0x005DDFDC**), `add eax,0x0A` at 0x005DDFEE (imm byte **0x005DDFF0**). The iPad branch (0x004344A0()==2) overwrites all four afterwards.
+  4. If the rect differs from this+0x2C/0x30/0x34/0x38 (floats left/top/right/bottom), Camera_Set_Window 0x006886A0(this+0x18, x0, y0, x1, y1) at CALL **0x005DE155**. The Ogre PiP viewport is derived from that camera rect by the frame driver 0x00682540, which writes the normalised rect to 0x00920EC8 (left/W), 0x00920EB8 (top/H + const), 0x00920EC4 (width/W), 0x00920EBC (height/H) (**PROVEN**, bytes 0x00682996..0x006829CE). So moving the camera window moves the PiP (INFERRED; needs the live check).
+  5. Scene: background fill 0x006869C0 over the view rect with the clear colour bytes 0x02CD9120..22 (CALL 0x005DE710), then terrain/entity submits. Matches 1.5's 0xDF clear. Keep.
+  6. **Name**: localized `"names"` key from 0x004978B0, font colour from 0x00492CE0 (INFERRED: the team relation colour, 1.5 `GetColor`), drawn by 0x00689D10 at (x0 + 5·sx/2, y0 + 45·sy/2) (consts 0x008A285C = 5, 0x008A2968 = 45, /2.0 at 0x008A2750) at base z. CALL **0x005DE846**, cdecl (font, buffer, x, y, text).
+  7. The 0x0100FF00 cover quad, 0x0043FB00(colour, x0-2, y0-2, x1+2, y1+2) at z + 0.01 (CALL 0x005DE887). Same as 1.5. Keep.
+  8. **Underlay art**: HudSpriteSubmit at CALL **0x005DE9D2** (`E8 59 E0 0A 00`), material from 0x004D9B40, sprite 0x00918368, x = (ec8 - 0.035)·W, y = (eb8 - 0.026)·H, w = (ec4 + 0.045)·W, h = (ebc + 0.048)·H, flags 0, at base z. With 0x00915567 set it uses 0.028/0.04 instead of 0.035/0.045. This is the **only** art draw.
+- Stock table rows (Workshop copy of Redux `spritea.st`, INFERRED same as stock): `targetunderlay` HUDcombi (0, 0, 590, 312), `stargetunderlay` HUDcombS, same rect.
+
+### 6.3 Already owned by OpenShim (**PROVEN**, patches.json and src grep)
+- TargetCamEnabledCall 0x00682679 (frame driver's call to 0x005DDDE0, ui_camera_fixes satellite fix).
+- hud_visibility only reads 0x008EAAB0.
+- Nothing else in 0x005DDE00..0x005DE9E8 and no HudFade/HudPalette row. The Render slot 0x008884C8 is free.
+
+### 6.4 Recommended legacy hooks
+- **Art**: retarget CALL 0x005DE9D2 to a cdecl hook with HudSpriteSubmit's nine arguments. Legacy on and not iPad: skip the underlay and draw the 1.5 2 px black border with HudFillRect 0x0068AF70(buffer, x0, y0, x1, y1 inclusive, 0xFF000000, mode 0) four times, taking the rect from the live camera floats at 0x025F5FE0 + 0x2C..0x38. Base z is already restored at that point. Legacy off: forward to 0x0068CA30.
+  - 0x0068AF70 is (buffer, x0, y0, x1, y1, argb, mode) and fills (x0, y0)-(x1+1, y1+1) through 0x006869C0. Mode via 0x0068AC50: 2 scales alpha by A0/FF, 3 by 60/FF, 5 uses the SetColor tint 0x00920EF8, anything else passes argb through (**PROVEN**, decompile).
+- **View rect** (optional, to sit where 1.5 did): byte-patch the four immediates to 0x0A, 0x0A, 0x0A, 0x0B (x0 = 3W/4-10, y0 = 10, x1 = W-10, y1 = H/4+11). Restore on toggle-off; the change check re-sets the window next frame. 1.5's rect is also unscaled pixels, so no UI-scale maths.
+- **Name** (optional): retarget CALL 0x005DE846 to a wrapper that moves (x, y) to (x0 + 2·sx, y0 + 1·sy) with top alignment, matching 1.5's label inside the view's top-left. Keep the localized font text; 1.5's bitmap name sprites are per-object and not worth shipping.
+- No new PNGs are needed for the target cam.
+
+---
+
+## 7. Command panel
+
+### 7.1 BZ 1.5 `ControlPanel::Render` 0x004C4998 (**PROVEN**, 1.5 decompile and `bzone.exe` 1.5 data)
+1.5 draws **no backdrop sprite**. Its art is flat rects, key-cap sprites and bitmap word labels.
+- Layout data (static, read from the 1.5 exe):
+  - `MODE_BUTTON_RECT` 0x00629900, 13 x {l, t, r, b}: left 10, right 156, 8 px tall. Tops: rows 0..9 at 26 + 11·i (26..125); row 10 (SPACE) 141, row 11 (ALT) 157, row 12 (TAB) 173.
+  - `MODE_BUTTON_POS` 0x00B44428 (built by the dynamic initializer 0x005CB891): x = left + 27 = 37, y = row centre (30, 41, ..., 129, 145, 161, 177).
+  - `CMD_BUTTON_POS`/`ALT_BUTTON_POS`/`CANCEL_BUTTON_POS` are pointers (0x006299D0/D8/E0) to rows 10/11/12; `CANCEL_BUTTON_RECT` (0x006299DC) points to row 12.
+  - `CONTROL_PANEL_RECT` 0x00629CA4 = (10, 10, row12.right, row12.bottom) = (10, 10, 156, 181) after 0x005CBA66.
+  - `TITLE_BUTTON_POS` 0x00629C9C = (10, 14).
+  - Japanese builds re-space the rows from `lang.ini` MenuGap (`AdjustPositions` 0x004C3A30).
+- Draws:
+  - **Backdrop**, only if W > 400: black filled (8, 8)-(158, 183), ONE_THIRD_TRANSLUCENT, at spriteZ + 0.3.
+  - **Selected row**: `MODE_BUTTON_RECT[menuItem]` filled **colorDkGrey**, solid, at spriteZ + 0.2.
+  - **Unit gauges** (single selection): `DrawHorizontalGauge` 0x004C8FC3 health (10, 10)-(156, 13) in GetHealthColorDim (red while recently shot), ammo (10, 15)-(156, 18) colorDkBlue, at z + 0.1. Unit name white at TITLE_BUTTON_POS, centred on y 14.
+  - **Title**: the `Unit Types` bitmap word (or the category name) white at TITLE_BUTTON_POS.
+  - **Rows**: key cap `NUM_KEY[i]` at (pos.x - 4, pos.y), flags 0x60001 (right-aligned, v-centred, palette colour, untinted). Then the label (bitmap word sprite, flags 0x40005, tinted; or font text) at pos. Colours: itemColor white/green/red by team; unit rows yellow (selected), white (enabled), grey (unavailable); command rows red/yellow/green/grey by state.
+  - **SPACE / ALT / TAB rows**: `key_SPC`, `key_ALT`, `key_TAB` at (pos.x - 4, pos.y) flags 0x60001, then the command/`Cancel` label flags 0x40005. The SPACE command also draws a line from the row to the target plus a 5x5 box, in the command colour.
+- Sprite names (pointer tables, 8-byte name/index pairs): `TITLE_TEXT` 0x006299E4, `MODE_TEXT` 0x006299F0 (24), `COMMAND_TEXT` 0x00629AB0 (27), `BUILD_LABEL`/`CANCEL_LABEL`/`CMD_KEY`/`ALT_KEY`/`CANCEL_KEY` 0x00629B88..A8, `NUM_KEY` 0x00629BB0 (`key_1`..`key_9`, `key_0`), `MENU_ITEM` 0x00629C00 (stride 16).
+
+### 7.2 Redux ControlPanel / CommandUI render 0x004A08E0 (**PROVEN**, bytes and decompile)
+- vtable 0x00877E50, Render slot 6 at 0x00877E68. Layout builder 0x0049F9E0 writes row rects 0x009173E8 (13 x rect), row anchors 0x009174E8 (13 x {x, y}), key inset 0x008E7BD0 (sx·4) and the bounds rect **0x0260D748** = (10, 5, row12.right, row12.bottom) via 0x00689EE0. The 10 and 5 come from 0x008FE62C/30 (raw, unscaled).
+- Init 0x004A0020 looks up `menuunderlay` → 0x0260D744 and `smenuunderlay` → 0x0260D730. Render looks up `mobileunderlay` → 0x0260D734 every frame.
+- **Art draws**:
+  1. **Frame**: only if W > 400 and 0x00915567 == 0, at z + 0.04. HudSpriteSubmit CALL **0x004A0CC0** (`E8 6B BD 1E 00`): material 0x004D9B40, sprite 0x009173E4 (`menuunderlay` for 'a', else `smenuunderlay`), x = bounds.left - (int)(18·sx), y = bounds.top 0x0260D74C, w = (spriteW + 110)·sx/2, h = spriteH·sy/2 (sprite w/h from 0x0068F090/0x0068F0C0). Table rect: HUDcombi/HUDcombS (0, 312, 386, 360).
+  2. **Selected row highlight** at z + 0.03: HudFillRect 0x0068AF70(buffer, rect.l, rect.t, rect.r - 0x009173E0, rect.b, colorWhite 0x0091755C, mode 3) for the row in this+0x1198. CALL **0x004A0D91**. 1.5 used solid DkGrey.
+  3. **Key caps**: 0x0068C560(buffer, id, anchor.x - inset, anchor.y, 0x60001, 0.0), where scale 0 means 1.0. 11 CALL sites:
+     - Number rows (id `[i*8 + 0x008E7C04]`, anchors 0x009174E8): **0x004A1AFE, 0x004A39C3, 0x004A4575, 0x004A4BA4, 0x004A51A1, 0x004A5F5F, 0x004A64FC**.
+     - SPACE (id 0x008E7C98, anchor via 0x008E7BF8): **0x004A205B**.
+     - ALT (id 0x008E797C, anchor via 0x008E798C): **0x004A26A0**.
+     - TAB (id 0x008E7A08, anchor via 0x008E7C8C): **0x004A15E4, 0x004A2920**.
+     - Redux uses the **same names and rects** as 1.5 (`key_1`..`key_0`, `key_SPC`, `key_ALT`, `key_TAB`, on `sprite_n`, natural 9x9 / 23x9 / 15x9 / 15x9). Only the texture differs: Redux's `sprite_n.dds` (1024²) has bare glyphs; 1.5's `sprite_n.map` has white key caps with dark glyphs (both checked visually).
+- **Not art** (leave stock): unit gauges 0x004C0000 (existing HudPaletteUnitGauge00..16), the command line and box (0x0068AF40 / 0x0068AFB0 at 0x004A1433..0x004A1562 and 0x004A2432..0x004A2560), all font text (29 0x00689D10 calls, localized), item colours (existing ControlPanelItemColorInit/TitleColorRead/ChildColorRead, same white/green/red as 1.5).
+
+### 7.3 Already owned by OpenShim (**PROVEN**, patches.json and src grep)
+- **Render slot 0x00877E68**: contextual_hud's shared command wrapper (HudFadeCommandRender/HudFadeCommandRenderSlot). It runs fade plus registered before/after scopes (`RegisterCommandPanelRenderScope`), and stands down when EXU claims the commands group (`ExternallyOwned(Group::Commands)`). **Do not take the slot.**
+- Inside 0x004A08E0: unit gauges (HudPalette), label localize calls (0x004A207C, 0x004A26C1, 0x004A521D, 0x004A57AB, 0x004A6976), broadcast/select calls (0x004A1F7A, 0x004A1FB0, 0x004A1FD7, 0x004A25DB, 0x004A2611, 0x004A2638, 0x004A3679, 0x004A4A64, 0x004A50A5, 0x004A511D, 0x004A2E26, 0x004A637B), group key loop 0x004A1D03, nav loop 0x004A465A/0x004A49BE, colour thunks 0x004A16CD/0x004A1742/0x004A1A4E, scrap-cost format 0x004A52D1.
+- Read-only users: scrap_pilot_hud (frame right edge from 0x009173E4/0x0260D748, row rects), producer_rally_points (key inset, anchors), bz2_control_scheme (draws its own F-key caps as a white fill plus black text after Render).
+- **Free**: 0x004A0CC0, 0x004A0D91 and all 11 key-cap sites. No row names them.
+
+### 7.4 Minimal legacy hook set
+1. **Frame** CALL 0x004A0CC0 → hook(HudSpriteSubmit args). Legacy on: draw the 1.5 backdrop as HudFillRect(buffer, b.l - 2·sx, b.t - 2·sy, b.r + 2·sx, b.b + 2·sy, 0x55000000, 0) from the bounds rect 0x0260D748, at the same z (+0.04 is already set). The ARGB is INFERRED from ONE_THIRD_TRANSLUCENT. 1.5's top was 10; Redux's bounds.top is 5, so either accept 5 or use row 0 top - 16·sy. Legacy off: forward.
+   - **scrap_pilot_hud measures the stock frame width** from 0x009173E4's sprite record. In legacy mode its "frame right" is wrong: it should use bounds.right + 2·sx (or the row rect, which it already falls back to).
+2. **Highlight** CALL 0x004A0D91 → hook(HudFillRect args): replace colour/mode with solid dark grey (INFERRED 0xFF404040, mode 0; 1.5 colorDkGrey). Optional.
+3. **Key caps**, 11 CALL sites → one hook with 0x0068C560's six cdecl args. If `id` is one of the 13 Redux key ids (read once from 0x008E7C04 stride 8, 0x008E7C98, 0x008E797C, 0x008E7A08 after Init), draw the matching 1.5 PNG with HudSpriteSubmit(buffer, "<material>", 0, x, y, w·sx, h·sy, flags, 0). The flags 0x60001 already right-align and v-centre. Use mode 5 with SetColor 0xFFFFFFFF and restore 0x00920EF8 afterwards; sprite 0's palette colour is unproven. Unknown ids forward to 0x0068C560.
+- All three are reached only while 0x004A08E0 runs, inside contextual_hud's fade scope. INFERRED: the fade applies to them like the stock draws, since it scopes the whole render.
+- Skip the touch/alt layout (0x00915567 set): it draws no frame, and contextual_hud also leaves it alone.
+- Bitmap word labels (`Unit Types`, `Offense`, `Go To`...) are **not recommended**. Redux's labels are localized font text and per-object names come from ODF keys. The 1.5 rects are in 7.5 in case they are wanted later.
+
+### 7.5 1.5 sprites to ship (**PROVEN**, `stock\spritea.stb`, last match wins)
+Command panel key caps, all on `sprite_n` (128x128). Ship unsmoothed (crisp glyphs), like the weapon icons:
+
+| Sprite | u | v | w | h |
+|---|---|---|---|---|
+| `key_ALT` | 0 | 0 | 15 | 9 |
+| `key_SPC` | 38 | 0 | 23 | 9 |
+| `key_TAB` | 62 | 0 | 15 | 9 |
+| `key_0` | 0 | 10 | 9 | 9 |
+| `key_1`..`key_9` | 10·n | 10 | 9 | 9 |
+
+`key_SHF` (16, 0, 21, 9) is not drawn by the 1.5 panel. The target cam needs no sprites.
+
+Optional labels, 24..77 x 8, all on names_02/names_03:
+- `Unit Types` names_03 (0, 8, 54, 8), `Cancel` names_03 (88, 0, 36, 8).
+- `Offense` names_03 (54, 8, 42, 8), `Defense` names_03 (0, 16, 42, 8), `Utility` names_03 (42, 16, 34, 8), `Nav Beacons` names_03 (0, 24, 64, 8).
+- `Go To` names_02 (0, 88, 28, 8), `Attack` names_02 (28, 88, 36, 8), `Back` names_02 (0, 80, 24, 8).

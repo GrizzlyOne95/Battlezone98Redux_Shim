@@ -639,6 +639,8 @@ namespace BZROpenShim
         extern bool g_LegacyHudEnabled;
         void RefreshScrapPilotHudLayout();
         void RefreshLegacyHud();
+        // True while the Legacy 1.5 HUD draws (option on and its art loaded).
+        bool LegacyHudActive();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
 

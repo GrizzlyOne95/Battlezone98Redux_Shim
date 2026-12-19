@@ -19,6 +19,8 @@
 // grid, view cone, compass and contacts stay stock.
 
 #include "bzr_hooks.h"
+#include "contextual_hud.h"
+#include "hud_palette.h"
 #include "bzr_hooks_internal.h"
 #include "hook_engine.h"
 #include "ogre_runtime.h"
@@ -55,6 +57,10 @@ namespace BZROpenShim
                 uint32_t white = 0, green = 0, blue = 0, yellow = 0, grey = 0;
                 uint32_t viewW = 0, viewH = 0, localize = 0;
                 uint32_t radarCall = 0, radarBackdrop = 0, radarRadius = 0, radarCx = 0, radarCy = 0;
+                uint32_t targetUnderlayCall = 0, targetRect = 0, targetCam = 0, altLayout = 0;
+                uint32_t menuFrameCall = 0, menuHighlightCall = 0, menuBounds = 0, keySprite = 0;
+                uint32_t keySites[11] = {};
+                uint32_t numKeys = 0, spaceKey = 0, altKey = 0, tabKey = 0;
             } a;
 
             using FnCurrent = void*(__cdecl*)();
@@ -72,6 +78,7 @@ namespace BZROpenShim
             using FnFill = void(__cdecl*)(void*, int, int, int, int, uint32_t, uint32_t);
             using FnLocalize = const char*(__cdecl*)(const char*, const char*);
             using FnRender = void(__thiscall*)(void*);
+            using FnKeySprite = void(__cdecl*)(void*, int, int, int, uint32_t, float);
 
             // HudSpriteSubmit flags (Docs/LEGACY_15_HUD_RE.md section 3).
             constexpr uint32_t kTint = 5;              // colour from SetColor, own alpha
@@ -89,22 +96,41 @@ namespace BZROpenShim
             std::atomic<int> g_bound{0};      // 0 untried, 1 ok, -1 failed
             bool g_slotInstalled = false;
             bool g_radarInstalled = false;
+            bool g_slotFailed = false, g_radarFailed = false;
+            std::atomic<bool> g_statusFaultLogged{false}, g_radarFaultLogged{false};
+            // Fade of the HUD group being drawn (ContextualHud scope). The
+            // native sprite and fill colour helpers already apply it (HudFade
+            // colour adapters); text colours written into the font are not,
+            // so DrawText applies it.
+            float g_fade = 1.0f;
+            uint32_t Faded(uint32_t color)
+            {
+                if (g_fade >= 1.0f) return color;
+                const float alpha = static_cast<float>(color >> 24) * (g_fade > 0.0f ? g_fade : 0.0f);
+                return (color & 0x00FFFFFFu) | (static_cast<uint32_t>(alpha + 0.5f) << 24);
+            }
             bool g_artReady = false;
             bool g_artTried = false;
 
             // ---- Art: one cloned material per shipped PNG ----
             enum Art { kStatusLeft, kStatusRight, kHullBar, kAmmoBar, kRadarLeft,
-                       kWeaponAny, kWeaponC, kWeaponR, kWeaponM, kWeaponS, kArtCount };
+                       kWeaponAny, kWeaponC, kWeaponR, kWeaponM, kWeaponS,
+                       kKeyAlt, kKeySpc, kKeyTab, kKey0, kArtCount = kKey0 + 10 };
             constexpr const char* kArtFiles[kArtCount] = {
                 "osh_l15_status_left.png", "osh_l15_status_right.png", "osh_l15_hull_bar.png",
                 "osh_l15_ammo_bar.png", "osh_l15_radar_left.png", "osh_l15_weapon_any.png",
                 "osh_l15_weapon_c.png", "osh_l15_weapon_r.png", "osh_l15_weapon_m.png",
-                "osh_l15_weapon_s.png",
+                "osh_l15_weapon_s.png", "osh_l15_key_alt.png", "osh_l15_key_spc.png", "osh_l15_key_tab.png",
+                "osh_l15_key_0.png", "osh_l15_key_1.png", "osh_l15_key_2.png", "osh_l15_key_3.png",
+                "osh_l15_key_4.png", "osh_l15_key_5.png", "osh_l15_key_6.png", "osh_l15_key_7.png",
+                "osh_l15_key_8.png", "osh_l15_key_9.png",
             };
             // 1.5 pixel size of each sprite; the PNGs are supersampled.
             constexpr int kArtSize[kArtCount][2] = {
                 {63, 84}, {53, 24}, {30, 57}, {13, 57}, {111, 112},
                 {7, 7}, {7, 7}, {7, 7}, {7, 7}, {7, 7},
+                {15, 9}, {23, 9}, {15, 9},
+                {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9},
             };
             std::string g_materials[kArtCount];
 
@@ -222,6 +248,18 @@ namespace BZROpenShim
                     {"LegacyHudRadarBackdropCall", &a.radarCall}, {"LegacyHudRadarBackdrop", &a.radarBackdrop},
                     {"RadarProjRadius", &a.radarRadius}, {"RadarProjCentreX", &a.radarCx},
                     {"RadarProjCentreY", &a.radarCy},
+                    {"LegacyHudTargetUnderlayCall", &a.targetUnderlayCall}, {"LegacyHudTargetViewRect", &a.targetRect},
+                    {"LegacyHudTargetCam", &a.targetCam}, {"CommandMenuAltLayoutFlag", &a.altLayout},
+                    {"LegacyHudMenuFrameCall", &a.menuFrameCall}, {"LegacyHudMenuHighlightCall", &a.menuHighlightCall},
+                    {"CommandUiBoundsLeft", &a.menuBounds}, {"HudFeedbackSprite", &a.keySprite},
+                    {"LegacyHudKeyCapCall0", &a.keySites[0]}, {"LegacyHudKeyCapCall1", &a.keySites[1]},
+                    {"LegacyHudKeyCapCall2", &a.keySites[2]}, {"LegacyHudKeyCapCall3", &a.keySites[3]},
+                    {"LegacyHudKeyCapCall4", &a.keySites[4]}, {"LegacyHudKeyCapCall5", &a.keySites[5]},
+                    {"LegacyHudKeyCapCall6", &a.keySites[6]}, {"LegacyHudKeyCapCall7", &a.keySites[7]},
+                    {"LegacyHudKeyCapCall8", &a.keySites[8]}, {"LegacyHudKeyCapCall9", &a.keySites[9]},
+                    {"LegacyHudKeyCapCall10", &a.keySites[10]},
+                    {"LegacyHudNumberKeys", &a.numKeys}, {"LegacyHudSpaceKey", &a.spaceKey},
+                    {"LegacyHudAltKey", &a.altKey}, {"LegacyHudTabKey", &a.tabKey},
                 };
                 state = HookEngine::BindEngineRows("Legacy 1.5 HUD", rows) ? 1 : -1;
                 g_bound.store(state, std::memory_order_release);
@@ -276,7 +314,7 @@ namespace BZROpenShim
                     reinterpret_cast<FnMeasure>(a.textMeasure)(f.font, text, &tw, &th);
                     x -= static_cast<int>(std::lround(tw));
                 }
-                *reinterpret_cast<uint32_t*>(f.font) = color;
+                *reinterpret_cast<uint32_t*>(f.font) = Faded(color);
                 reinterpret_cast<FnFont>(a.fontDraw)(f.font, f.buffer, x, y, text);
             }
 
@@ -299,7 +337,7 @@ namespace BZROpenShim
                 const int saved[4] = { pane[0], pane[1], pane[2], pane[3] };
                 const int crop = static_cast<int>(std::lround((1.0f - ratio) * (bottom - top + 1)));
                 pane[0] = left; pane[1] = top + crop; pane[2] = right; pane[3] = bottom;
-                DrawArt(f, art, 0, -crop, right - left, bottom - top + 1, color, kPaneClip);
+                DrawArt(f, art, 0, -crop, right - left + 1, bottom - top + 1, color, kPaneClip);
                 pane[0] = saved[0]; pane[1] = saved[1]; pane[2] = saved[2]; pane[3] = saved[3];
             }
 
@@ -367,6 +405,25 @@ namespace BZROpenShim
                 return true;
             }
 
+            // HUD fade and EXU ownership, as the stock per-site adapters apply
+            // them: a claimed group is not drawn, the rest draw inside the
+            // group's fade scope.
+            struct GroupScope
+            {
+                explicit GroupScope(ContextualHud::Group g) : previous(ContextualHud::BeginDraw(g))
+                {
+                    g_fade = ContextualHud::CurrentDrawOpacity();
+                }
+                ~GroupScope()
+                {
+                    ContextualHud::EndDraw(previous);
+                    g_fade = ContextualHud::CurrentDrawOpacity();
+                }
+                float previous;
+            };
+            using ContextualHud::Group;
+            bool Owned(Group g) { return ContextualHud::ExternallyOwned(g); }
+
             // BZ 1.5 StatusDisplay::Render layout, 1.5 pixels from the
             // bottom-right corner scaled by the Redux UI scale.
             void DrawStatus(uint8_t* self, const Frame& f, const StatusState& s)
@@ -378,18 +435,31 @@ namespace BZROpenShim
                 float* const spriteZ = reinterpret_cast<float*>(a.spriteZ);
                 const float savedZ = *spriteZ;
 
-                // Plates one step behind everything else.
-                *spriteZ = savedZ + kPlateDepthStep;
-                DrawArt(f, kStatusLeft, f.X(181), f.Y(93), f.Sx(63), f.Sy(84), kOpaqueWhite, 0);
-                DrawArt(f, kStatusRight, f.X(181 - 63), f.Y(93), f.Sx(53), f.Sy(24), kOpaqueWhite, 0);
-                for (int i = 0; i < 5; ++i)
-                    reinterpret_cast<FnFill>(a.fill)(f.buffer, f.X(117), f.Y(93 - 12 * i - 25),
-                                                     f.X(16), f.Y(93 - 12 * i - 35), kRowBacking, 0);
-                *spriteZ = savedZ;
+                const bool weapons = !Owned(Group::Weapons), hullOn = !Owned(Group::Hull), ammoOn = !Owned(Group::Ammo);
+                if (weapons)
+                    ContextualHud::NoteWeaponListRect(f.X(181 - 63), f.Y(93), f.Sx(53), f.Sy(84));
+                if (!weapons && !hullOn && !ammoOn)
+                    return;
+
+                // Plates one step behind everything else; they follow the
+                // weapon list's fade.
+                {
+                    GroupScope scope(Group::Weapons);
+                    *spriteZ = savedZ + kPlateDepthStep;
+                    DrawArt(f, kStatusLeft, f.X(181), f.Y(93), f.Sx(63), f.Sy(84), kOpaqueWhite, 0);
+                    DrawArt(f, kStatusRight, f.X(181 - 63), f.Y(93), f.Sx(53), f.Sy(24), kOpaqueWhite, 0);
+                    if (weapons)
+                        for (int i = 0; i < 5; ++i)
+                            reinterpret_cast<FnFill>(a.fill)(f.buffer, f.X(117), f.Y(93 - 12 * i - 25),
+                                                             f.X(16), f.Y(93 - 12 * i - 35), kRowBacking, 0);
+                    *spriteZ = savedZ;
+                }
 
                 // Weapon rows: 1.5's yellow/white/green/grey by selected and
                 // enabled-and-affordable.
-                for (int i = 0; i < 5; ++i)
+                {
+                GroupScope weaponScope(Group::Weapons);
+                for (int i = 0; weapons && i < 5; ++i)
                 {
                     if (!s.name[i] && s.cost[i] == 0 && !(s.enabled & (1u << i)))
                         continue;
@@ -408,11 +478,19 @@ namespace BZROpenShim
 
                 // Hull: title right-aligned at X0+35 and the bar, both in the
                 // hull colour.
-                const uint32_t hullColor = reinterpret_cast<FnColorOf>(a.hullColor)(hull);
-                DrawText(f, f.X(181 - 35), f.Y(86), hullColor, Localized("Hull", "Hull"), true);
-                DrawBar(f, kHullBar, f.X(181 - 5), f.Y(76), f.X(181 - 35) - 1, f.Y(19) - 1, hull, hullColor);
+                }
+                if (hullOn)
+                {
+                    GroupScope scope(Group::Hull);
+                    const uint32_t hullColor = HudPalette::HullColor(hull, reinterpret_cast<FnColorOf>(a.hullColor)(hull));
+                    DrawText(f, f.X(181 - 35), f.Y(86), hullColor, Localized("Hull", "Hull"), true);
+                    DrawBar(f, kHullBar, f.X(181 - 5), f.Y(76), f.X(181 - 35) - 1, f.Y(19) - 1, hull, hullColor);
+                }
+                if (!ammoOn)
+                    return;
 
                 // Ammo: blue title, untinted bar.
+                GroupScope ammoScope(Group::Ammo);
                 DrawText(f, f.X(181 - 42), f.Y(86), blue, Localized("Ammo", "Ammo"));
                 DrawBar(f, kAmmoBar, f.X(181 - 42), f.Y(76), f.X(181 - 55) - 1, f.Y(19) - 1, ammoRatio,
                         kOpaqueWhite);
@@ -463,12 +541,19 @@ namespace BZROpenShim
                 const float savedZ = *spriteZ;
                 uint8_t* const buffer = *reinterpret_cast<uint8_t**>(a.pane);
                 if (!buffer)
+                {
+                    StatusState s;
+                    __try { SampleStatus(static_cast<uint8_t*>(self), s); }
+                    __except (EXCEPTION_EXECUTE_HANDLER) {}
                     return;
+                }
                 int* const pane = reinterpret_cast<int*>(buffer + 8);
                 int savedPane[4] = {};
                 std::memcpy(savedPane, pane, sizeof(savedPane));
                 if (!DrawStatusGuarded(self))
                 {
+                    if (!g_statusFaultLogged.exchange(true))
+                        Log(L"[LEGACYHUD] status display draw faulted; frames fall back to nothing drawn\n");
                     *spriteZ = savedZ;
                     std::memcpy(pane, savedPane, sizeof(savedPane));
                 }
@@ -516,7 +601,162 @@ namespace BZROpenShim
             void DrawRadarBackdropGuarded(float* spriteZ, float savedZ)
             {
                 __try { DrawRadarBackdrop(spriteZ, savedZ); }
-                __except (EXCEPTION_EXECUTE_HANDLER) {}
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    if (!g_radarFaultLogged.exchange(true))
+                        Log(L"[LEGACYHUD] radar backdrop draw faulted\n");
+                }
+            }
+
+            // ---- Target cam ----
+            // 1.5 drew no art here: a 2 px black border round the view, which
+            // sat 10 px in from the top-right (Docs/LEGACY_15_HUD_RE.md 6).
+            constexpr uint8_t kTargetRectStock[4] = {0x2C, 0x14, 0x14, 0x0A};
+            constexpr uint8_t kTargetRect15[4] = {0x0A, 0x0A, 0x0A, 0x0B};
+            constexpr uint32_t kTargetRectOffsets[4] = {2, 9, 0x14, 0x28};
+            bool g_targetRectPatched = false, g_targetRectFailed = false;
+            using FnSubmitCall = void(__cdecl*)(void*, const char*, int, int, int, int, int, uint32_t, int);
+
+            bool SetTargetRect(bool legacy)
+            {
+                HookEngine::CodePatchLock lock;
+                const uint8_t* values = legacy ? kTargetRect15 : kTargetRectStock;
+                bool ok = true;
+                for (int i = 0; i < 4; ++i)
+                    ok = WritePatchBytes(a.targetRect + kTargetRectOffsets[i], &values[i], 1) && ok;
+                return ok;
+            }
+
+            void DrawTargetBorder(void* buffer)
+            {
+                const float* r = reinterpret_cast<const float*>(a.targetCam + 0x2C);
+                const int x0 = static_cast<int>(r[0]), y0 = static_cast<int>(r[1]);
+                const int x1 = static_cast<int>(r[2]), y1 = static_cast<int>(r[3]);
+                if (x1 <= x0 || y1 <= y0)
+                    return;
+                const auto fill = reinterpret_cast<FnFill>(a.fill);
+                fill(buffer, x0 - 2, y0 - 2, x1 + 1, y0 - 1, kRowBacking, 0);
+                fill(buffer, x0 - 2, y0, x0 - 1, y1 - 1, kRowBacking, 0);
+                fill(buffer, x1, y0, x1 + 1, y1 - 1, kRowBacking, 0);
+                fill(buffer, x0 - 2, y1, x1 + 1, y1 + 1, kRowBacking, 0);
+            }
+
+            void __cdecl TargetUnderlayHook(void* buffer, const char* material, int id, int x, int y, int w, int h,
+                                            uint32_t flags, int z)
+            {
+                if (Active() && !*reinterpret_cast<const uint8_t*>(a.altLayout))
+                {
+                    __try { DrawTargetBorder(buffer); return; }
+                    __except (EXCEPTION_EXECUTE_HANDLER) {}
+                }
+                reinterpret_cast<FnSubmitCall>(a.spriteSubmit)(buffer, material, id, x, y, w, h, flags, z);
+            }
+
+            // ---- Command panel ----
+            // 1.5: a one-third translucent black box round the rows, a solid
+            // dark-grey bar on the selected row, white key caps (section 7).
+            constexpr uint32_t kMenuBackdrop = 0x55000000u;
+            constexpr uint32_t kMenuHighlight = 0xFF404040u;
+
+            void __cdecl MenuFrameHook(void* buffer, const char* material, int id, int x, int y, int w, int h,
+                                       uint32_t flags, int z)
+            {
+                if (Active())
+                {
+                    __try
+                    {
+                        const int* b = reinterpret_cast<const int*>(a.menuBounds);
+                        Frame f;
+                        if (ReadFrame(f) && b[2] > b[0] && b[3] > b[1])
+                        {
+                            reinterpret_cast<FnFill>(a.fill)(buffer, b[0] - f.Sx(2), b[1] - f.Sy(2), b[2] + f.Sx(2),
+                                                             b[3] + f.Sy(2), kMenuBackdrop, 0);
+                            return;
+                        }
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER) {}
+                }
+                reinterpret_cast<FnSubmitCall>(a.spriteSubmit)(buffer, material, id, x, y, w, h, flags, z);
+            }
+
+            void __cdecl MenuHighlightHook(void* buffer, int x1, int y1, int x2, int y2, uint32_t color, uint32_t mode)
+            {
+                if (Active())
+                {
+                    color = kMenuHighlight;
+                    mode = 0;
+                }
+                reinterpret_cast<FnFill>(a.fill)(buffer, x1, y1, x2, y2, color, mode);
+            }
+
+            // The key sprite ids are looked up at Init into {name, id} pairs;
+            // match the drawn id back to its name.
+            int KeyArt(int id)
+            {
+                if (id == 0)
+                    return -1;
+                auto match = [id](uint32_t pair) -> const char* {
+                    const uint32_t* p = reinterpret_cast<const uint32_t*>(pair);
+                    return static_cast<int>(p[1]) == id ? reinterpret_cast<const char*>(p[0]) : nullptr;
+                };
+                const char* name = nullptr;
+                for (int i = 0; i < 10 && !name; ++i)
+                    name = match(a.numKeys + 8 * i);
+                if (!name) name = match(a.spaceKey);
+                if (!name) name = match(a.altKey);
+                if (!name) name = match(a.tabKey);
+                if (!name || std::strncmp(name, "key_", 4) != 0)
+                    return -1;
+                const char* k = name + 4;
+                if (k[0] >= '0' && k[0] <= '9' && !k[1]) return kKey0 + (k[0] - '0');
+                if (!std::strcmp(k, "ALT")) return kKeyAlt;
+                if (!std::strcmp(k, "SPC")) return kKeySpc;
+                if (!std::strcmp(k, "TAB")) return kKeyTab;
+                return -1;
+            }
+
+            bool DrawKeyCap(void* buffer, int id, int x, int y, uint32_t flags, float scale)
+            {
+                const int art = KeyArt(id);
+                Frame f;
+                if (art < 0 || !ReadFrame(f))
+                    return false;
+                const float k = scale > 0.0f ? scale : 1.0f;
+                uint32_t* const tint = *reinterpret_cast<uint32_t* const*>(a.setColor + 7);
+                const uint32_t saved = *tint;
+                reinterpret_cast<FnSetColor>(a.setColor)(kOpaqueWhite);
+                reinterpret_cast<FnSubmit>(a.spriteSubmit)(buffer, g_materials[art].c_str(), 0, x, y,
+                                                           f.Sx(kArtSize[art][0] * k), f.Sy(kArtSize[art][1] * k),
+                                                           (flags & ~7u) | kTint, 0);
+                *tint = saved;
+                return true;
+            }
+
+            void __cdecl KeyCapHook(void* buffer, int id, int x, int y, uint32_t flags, float scale)
+            {
+                if (Active())
+                {
+                    __try
+                    {
+                        if (DrawKeyCap(buffer, id, x, y, flags, scale))
+                            return;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER) {}
+                }
+                reinterpret_cast<FnKeySprite>(a.keySprite)(buffer, id, x, y, flags, scale);
+            }
+
+            bool g_panelInstalled = false, g_panelFailed = false;
+
+            bool InstallPanelHooks()
+            {
+                bool ok = RedirectCallTarget(a.targetUnderlayCall, a.spriteSubmit,
+                                             reinterpret_cast<uintptr_t>(TargetUnderlayHook));
+                ok = RedirectCallTarget(a.menuFrameCall, a.spriteSubmit, reinterpret_cast<uintptr_t>(MenuFrameHook)) && ok;
+                ok = RedirectCallTarget(a.menuHighlightCall, a.fill, reinterpret_cast<uintptr_t>(MenuHighlightHook)) && ok;
+                for (uint32_t site : a.keySites)
+                    ok = RedirectCallTarget(site, a.keySprite, reinterpret_cast<uintptr_t>(KeyCapHook)) && ok;
+                return ok;
             }
 
             bool InstallStatusSlot()
@@ -538,19 +778,46 @@ namespace BZROpenShim
 
         // Called from the scrap/pilot HUD refresh. Hooks go in the first time
         // the option is on and stay; each one forwards to stock while it is off.
+        bool LegacyHudActive()
+        {
+            return Active();
+        }
+
         void RefreshLegacyHud()
         {
+            // The view rect is code bytes, not a forwarding hook: put stock back.
+            if (g_targetRectPatched && !g_LegacyHudEnabled)
+            {
+                SetTargetRect(false);
+                g_targetRectPatched = false;
+            }
             if (!g_LegacyHudEnabled || !Bind() || !ArtReady())
                 return;
-            if (!g_slotInstalled)
+            if (!g_targetRectPatched && !g_targetRectFailed)
+            {
+                g_targetRectPatched = SetTargetRect(true);
+                g_targetRectFailed = !g_targetRectPatched;
+                if (g_targetRectFailed)
+                    Log(L"[LEGACYHUD] target cam view left at the Redux spot\n");
+            }
+            if (!g_panelInstalled && !g_panelFailed)
+            {
+                g_panelInstalled = InstallPanelHooks();
+                g_panelFailed = !g_panelInstalled;
+                Log(L"[LEGACYHUD] target cam and command panel art %hs\n",
+                    g_panelInstalled ? "replaced" : "partly left stock");
+            }
+            if (!g_slotInstalled && !g_slotFailed)
             {
                 g_slotInstalled = InstallStatusSlot();
+                g_slotFailed = !g_slotInstalled;
                 Log(L"[LEGACYHUD] status display %hs\n", g_slotInstalled ? "replaced" : "left stock");
             }
-            if (!g_radarInstalled)
+            if (!g_radarInstalled && !g_radarFailed)
             {
                 g_radarInstalled = RedirectCallTarget(a.radarCall, a.radarBackdrop,
                                                       reinterpret_cast<uintptr_t>(RadarBackdropHook));
+                g_radarFailed = !g_radarInstalled;
                 Log(L"[LEGACYHUD] radar backdrop %hs\n", g_radarInstalled ? "replaced" : "left stock");
             }
         }

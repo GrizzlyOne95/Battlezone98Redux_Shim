@@ -229,7 +229,7 @@ openshim_opt:TargetPolicy:desc~Stock pops up target info on anything you recentl
 openshim_opt:ScrapPilotHud:label~Scrap/Pilot HUD~HUD fragm./pilote~Schrott/Pilot-HUD~Interfaz chat./pil.~HUD Framm./Pilota~HUD лома/пилотов~HUD Sucata/Piloto
 openshim_opt:ScrapPilotHud:desc~Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD.~Affichage des fragments et du pilote style BZ98 (Legacy), ou le HUD Redux d'origine.~Schrott- und Piloten-Anzeige im alten BZ98-Stil oder das Standard-Redux-HUD.~Indicador de chatarra y pilotos al estilo BZ98 clбsico, o la interfaz original de Redux.~Indicatore frammenti e piloti in stile BZ98 Legacy, oppure l'HUD Redux originale.~Индикатор лома и пилотов в стиле BZ98 (Legacy) или штатный HUD Redux.~Indicador de sucata e piloto no estilo BZ98 Legado, ou a HUD original do Redux.
 openshim_opt:LegacyHud:label~Legacy 1.5 HUD~~~~~~
-openshim_opt:LegacyHud:desc~Draw the hull, ammo and weapon display and the radar backdrop with Battlezone 1.5's art and layout, with the 1.5 scrap/pilot gauge. Overrides the Scrap/Pilot HUD setting.~~~~~~
+openshim_opt:LegacyHud:desc~Draw the hull, ammo and weapon display, the radar backdrop, the target cam and the command panel with Battlezone 1.5's art and layout, with the 1.5 scrap/pilot gauge. Overrides the Scrap/Pilot HUD setting.~~~~~~
 openshim_opt:LegacyMissionTimer:label~Legacy Mission Timer~~~~~~
 openshim_opt:LegacyMissionTimer:desc~Show the mission timer at the top center of the screen, where Battlezone 1.5 had it. Needs the Legacy Scrap/Pilot HUD, which frees that spot.~~~~~~
 openshim_opt:RadarSizeScale:label~Radar Size~Taille radar~RadargrцЯe~Tamaсo del radar~Misura Radar~Размер радара~Tam. Radar

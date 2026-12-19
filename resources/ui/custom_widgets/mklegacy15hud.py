@@ -57,6 +57,9 @@ SHIPPED_SPRITES = {
     "hull_bar": "hull_bar", "ammo_bar": "ammo_bar", "radar_left": "radar_left",
     "weapon_*": "weapon_any", "weapon_C": "weapon_c", "weapon_R": "weapon_r",
     "weapon_M": "weapon_m", "weapon_S": "weapon_s",
+    # Command panel key caps (white caps; Redux's sprite_n has bare glyphs).
+    "key_ALT": "key_alt", "key_SPC": "key_spc", "key_TAB": "key_tab",
+    **{f"key_{d}": f"key_{d}" for d in range(10)},
 }
 SUPERSAMPLE = 4
 

@@ -10,6 +10,9 @@ namespace BZROpenShim::ContextualHud
     bool ResourceDrawAdaptersNeeded() noexcept;
     float BeginDraw(Group group) noexcept;
     void EndDraw(float previous) noexcept;
+    // Opacity of the current BeginDraw scope (1 outside one), for draws that
+    // pass their own ARGB instead of reading the native colour helpers.
+    float CurrentDrawOpacity() noexcept;
     // Direct radar grid geometry bypasses the normal sprite/fill color helpers.
     float RadarDrawOpacity() noexcept;
     // External presentation lease. Adapters suppress only the claimed native
@@ -64,6 +67,9 @@ namespace BZROpenShim::ContextualHud
     // The backdrop's last submitted screen rectangle (x, y, width, height)
     // when it was drawn within maxAgeMs; false otherwise.
     bool WeaponListRect(uint64_t maxAgeMs, int& x, int& y, int& w, int& h) noexcept;
+    // For a feature that draws the weapon list itself (Legacy 1.5 HUD):
+    // records its backdrop rectangle in place of the stock submit.
+    void NoteWeaponListRect(int x, int y, int w, int h) noexcept;
 
     // Producer-damage wake for the command fade. True while the command fade
     // is on and the producer rows bound; HudFeedback then keeps its damage

@@ -340,4 +340,9 @@ namespace BZROpenShim::HudPalette
         }
     }
 
+    uint32_t HullColor(float ratio, uint32_t stock)
+    {
+        if (ContextualHud::ExternallyOwned(ContextualHud::Group::Hull)) return stock;
+        return Health(Read(), ratio, stock);
+    }
 }
