@@ -180,6 +180,10 @@ openshim_opt:HdrLightShafts:label~Sun Light Shafts~~~~~~
 openshim_opt:HdrLightShafts:desc~Soft light rays from the sun that streak past anything crossing it. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:HdrHeatHaze:label~Heat Haze~~~~~~
 openshim_opt:HdrHeatHaze:desc~Fire, explosions and engine glow make the air above them shimmer. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:TerrainCullFade:label~Horizon Fog Fade~~~~~~
+openshim_opt:TerrainCullFade:desc~Distant hills fade fully into the fog before the draw distance cuts them off, instead of ending in stepped grey or dark cut-outs. Far units fog a little more. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
+openshim_opt:SkyHorizonHaze:label~Sky Horizon Haze~~~~~~
+openshim_opt:SkyHorizonHaze:desc~Fades the sky into the fog colour near the horizon, so fogged hills blend into the sky on maps whose fog and sky colours differ. Requires DX11 HDR & Bloom. DX11 Enhanced only. Applies live.~~~~~~
 openshim_opt:SoftParticles:label~Soft Particles~~~~~~
 openshim_opt:SoftParticles:desc~Smoke, fire and explosion sprites fade where they meet the ground or a hull instead of cutting off in a hard line. DX11 Enhanced only. Restart required.~~~~~~
 openshim_opt:SunFlareSoftOcclusion:label~Soft Sun Flare Occlusion~~~~~~

@@ -95,7 +95,8 @@ static const char* const kShimCategoryLighting[] = {
     "Player Headlight", "Headlight Power", "Headlight Color", "Headlight Beam", "Headlight Reach",
     "AI Headlights", "DX11 Local Lights", "Pilot Flashlight", "Pilot Light Color", "Pilot Light Beam" };
 static const char* const kShimCategoryTerrain[] = {
-    "HD Terrain Tiles", "Live Terrain Paint", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading" };
+    "HD Terrain Tiles", "Live Terrain Paint", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading",
+    "Horizon Fog Fade", "Sky Horizon Haze" };
 static const char* const kShimCategoryDisplay[] = {
     "Primary Monitor Fix", "Resolution Filter", "Resolution List", "HDR Display Output", "HDR Paper White" };
 static const char* const kShimCategoryPerformance[] = {
