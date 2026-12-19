@@ -549,6 +549,8 @@ $allowedEnabledLookingValues = [System.Collections.Generic.HashSet[string]]::new
     "Fixes/TerrainAtlasRectRepair",
     "Fixes/DX11LegacyMaterialCompat",
     "SinglePlayer/PilotTeamRestore",
+    # Legacy cliff avoidance: obvious pathing fix, on since 2026-12-19 (#1569); single player only.
+    "SinglePlayer/LegacyCliffAvoidance",
     "ODF/CrashValueGuards",
     "ODF/LegacySectionRemap",
 
@@ -811,7 +813,7 @@ $shippingPolicyChecks = @{
     "SinglePlayer/TurretAttackOrders" = "1"
     "SinglePlayer/DaywreckerDefence" = "0"
     "SinglePlayer/HowitzerAttackApproach" = "0"
-    "SinglePlayer/LegacyCliffAvoidance" = "0"
+    "SinglePlayer/LegacyCliffAvoidance" = "1"
     "SinglePlayer/MruGameplay" = "0"
     "SinglePlayer/DepotMultiUnitService" = "0"
     "Gameplay/ProducerRallyPoints" = "1"
