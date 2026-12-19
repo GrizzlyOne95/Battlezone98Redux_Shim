@@ -356,7 +356,7 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::WeaponMineHeight::InstallWeaponMineHeightIfPossible());
 
     // Large units jam in narrow canyons that 1.4 let them through (#1569).
-    // [SinglePlayer] LegacyCliffAvoidance, default off; stock in network games.
+    // [SinglePlayer] LegacyCliffAvoidance, default on; stock in network games.
     PATCH_STAGE(BZROpenShim::LegacyCliff::InstallLegacyCliffAvoidanceIfPossible());
 
     // The terrain zone-table build writes a TRN area outside -24..103 zones past
