@@ -11384,6 +11384,14 @@
     {
       "name": "RetAddr_AutoSaveLoadHook",
       "address": "0x0078B45F"
+    },
+    {
+      "name": "RetAddr_RestartMissionPause",
+      "address": "0x00788F47"
+    },
+    {
+      "name": "RetAddr_RestartMissionFailure",
+      "address": "0x00791F57"
     }
   ],
   "audio_gas_pattern": {

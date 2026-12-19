@@ -153,7 +153,7 @@ try {
     Note "launched pid $gamePid"
     $hwnd = [IntPtr]::Zero
     $launchTime = Get-Date
-    $deadline = $launchTime.AddSeconds(120)
+    $deadline = $launchTime.AddSeconds(240)
     # The log is rewritten at start: only trust it once it is newer than the launch.
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2

@@ -320,6 +320,16 @@ namespace BZROpenShim
                     : 0xFFFFFFFFu;
             char before[64] = {};
             strncpy_s(before, campaignKey ? BzrStringData(campaignKey) : "?", _TRUNCATE);
+            // A ported build without the resume rows has nowhere to send the
+            // stock body; leave the restart to the player rather than jump to 0.
+            const void* resume = (stockBody == Trampoline_RestartMissionPauseStock)
+                ? g_RetAddr_RestartMissionPause : g_RetAddr_RestartMissionFailure;
+            if (!resume)
+            {
+                Log(L"[RESTART] %hs restart skipped: stock resume address not bound\n",
+                    sourceTag ? sourceTag : "unknown");
+                return;
+            }
             stockBody(screenThis);
             Log(L"[RESTART] %hs restart ran the stock handler: campaign=\"%hs\"->\"%hs\" oldMissionMode=%u\n",
                 sourceTag ? sourceTag : "unknown", before,
