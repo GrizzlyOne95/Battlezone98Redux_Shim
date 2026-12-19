@@ -4,6 +4,7 @@
 // materials whose en-high passes bind a team mask and set teamPaint. Other
 // units keep stock paint. Off outside DX11 Enhanced; also runs in network games, except co-op maps.
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 

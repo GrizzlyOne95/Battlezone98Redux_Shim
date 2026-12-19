@@ -2726,6 +2726,31 @@ namespace BZROpenShim
         catch (...) { return 0; }
     }
 
+    // The craft material owner asks before it changes a part's material:
+    // true when `material` is what GPU skinning has on this SubEntity, or
+    // what a queued surface variant will put there. A change then has to
+    // come through OpenShimAdoptSurfaceVariant. Render thread.
+    bool GpuSkinningHoldsPart(void* entity, unsigned int index, const char* material)
+    {
+        if (!g_active.load() || g_failed.load() || !entity || !material) return false;
+        try
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_variantMutex);
+                const auto pending=g_pendingVariants.find(entity);
+                if (pending!=g_pendingVariants.end())
+                    for (const auto& change:pending->second)
+                        if (change.index==index && change.after==material) return true;
+            }
+            // g_converted belongs to the scan thread.
+            if (GetCurrentThreadId()!=g_variantThread) return false;
+            const auto found=g_converted.find(entity);
+            return found!=g_converted.end() && index<found->second.clones.size() &&
+                found->second.clones[index]==material;
+        }
+        catch (...) { return false; }
+    }
+
     void GpuSkinningRenderFrameTick()
     {
         // The only start path: the first world render of a mission. The run
