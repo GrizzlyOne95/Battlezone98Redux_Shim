@@ -180,8 +180,8 @@ namespace BZROpenShim
             FnVfsScanSources g_OrigVfsScan = nullptr;
             FnModSourceRegister g_RegisterSource = nullptr;
             const int* g_ExtraSourceCountPtr = nullptr;
-            // Diagnostic only (#1611): the registered source paths, 256 bytes
-            // each. Null when the name did not resolve; nothing depends on it.
+            // The registered source paths, 256 bytes each (#1611). Null when the
+            // name did not resolve; CR then keeps the old unfiltered fallback.
             const char* g_ExtraSourcePaths = nullptr;
 
             bool g_HooksInstalled = false;
