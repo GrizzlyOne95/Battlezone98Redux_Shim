@@ -59,11 +59,17 @@ inline void ParallelRows(int count, Body body)
     if (threads <= 1) { body(0, count); return; }
     std::vector<std::thread> pool;
     std::vector<std::exception_ptr> failures(static_cast<std::size_t>(threads));
-    for (int t = 0; t < threads; ++t)
-    {
+    const auto chunk = [&](int t) {
         const int begin = int(static_cast<long long>(count) * t / threads), end = int(static_cast<long long>(count) * (t + 1) / threads);
-        pool.emplace_back([&, t, begin, end]() { try { body(begin, end); } catch (...) { failures[std::size_t(t)] = std::current_exception(); } });
-    }
+        try { body(begin, end); } catch (...) { failures[std::size_t(t)] = std::current_exception(); }
+    };
+    pool.reserve(std::size_t(threads)); // no reallocation once threads run
+    int started = 0;
+    // A thread that cannot start (32-bit address space) runs its chunk here
+    // instead; destroying a joinable std::thread would terminate the game.
+    try { for (; started < threads; ++started) pool.emplace_back(chunk, started); }
+    catch (...) {}
+    for (int t = started; t < threads; ++t) chunk(t);
     for (auto& thread : pool) thread.join();
     for (const auto& failure : failures) if (failure) std::rethrow_exception(failure);
 }
