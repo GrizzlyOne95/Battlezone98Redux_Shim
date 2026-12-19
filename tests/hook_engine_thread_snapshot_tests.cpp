@@ -145,5 +145,26 @@ int main()
     Require(WaitForSingleObject(callingThread2, 3000) == WAIT_OBJECT_0, "second inline caller stopped");
     Require(!badOriginal.load(), "every concurrent typed target invocation saw non-null original");
     CloseHandle(callingThread2);
+
+    // #1608: the install above left this thread a cached snapshot (reused for
+    // 250 ms). A thread started now is missing from it. Park one inside the
+    // next site (jmp $): the write must see it there and refuse, not write
+    // over it unsuspended. Before the fix the cached snapshot missed it, the
+    // write landed, and a concurrent caller could run half-written code.
+    // Site = bytes 0..4; the thread starts at byte 2 and spins there (jmp $).
+    // If the write lands anyway the nops run on into the second jmp $.
+    const unsigned char spin[] = {0x90,0x90,0xEB,0xFE,0x90,0xEB,0xFE};
+    auto* target3 = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    Require(target3 != nullptr, "spin site page");
+    std::memcpy(target3, spin, sizeof(spin));
+    FlushInstructionCache(GetCurrentProcess(), target3, sizeof(spin));
+    HANDLE spinner = CreateThread(nullptr, 0,
+        reinterpret_cast<LPTHREAD_START_ROUTINE>(static_cast<unsigned char*>(target3) + 2), nullptr, 0, nullptr);
+    Require(spinner != nullptr, "thread parked inside the site");
+    Sleep(20); // let it reach the jmp; stays well inside the 250 ms reuse window
+    const unsigned char nops[5] = {0x90,0x90,0x90,0x90,0x90};
+    Require(!HookEngine::WriteMemory(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(target3)), nops, sizeof(nops)),
+        "a thread started after the cached snapshot is held and seen inside the site (#1608)");
+    // The spinner never returns; process exit ends it.
     return OpenShimTest::ExitCode();
 }

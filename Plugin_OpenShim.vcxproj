@@ -177,6 +177,7 @@
     <ClCompile Include="src\patches\rts_commands.cpp" />
     <ClCompile Include="src\patches\ai_odf_tuning.cpp" />
     <ClCompile Include="src\patches\ai_unit_fixes.cpp" />
+    <ClCompile Include="src\patches\script_crash_guards.cpp" />
     <ClCompile Include="src\patches\ai_weapon_mask.cpp" />
     <ClCompile Include="src\patches\alert_reticle_modes.cpp" />
     <ClCompile Include="src\patches\autosave_notice.cpp" />
@@ -795,6 +796,8 @@
     <ClInclude Include="include\lua_api_fixes.h" />
     <ClInclude Include="include\lua_api_fixes_install.h" />
     <ClInclude Include="include\lua_api_guards.h" />
+    <ClInclude Include="include\script_crash_guard_policy.h" />
+    <ClInclude Include="include\script_crash_guards.h" />
     <ClInclude Include="include\lua_api_guards_install.h" />
     <ClInclude Include="include\lua_formation_fix_install.h" />
     <ClInclude Include="include\lua_getindependence_guard.h" />

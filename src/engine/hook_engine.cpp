@@ -21,6 +21,30 @@
 #include <sstream>
 #include <vector>
 
+// Counts thread starts in this process. A TLS callback runs in every new
+// thread before its start routine, for the module it is linked into (the DLL
+// or a test exe), so the code-write thread snapshot cache can tell that a
+// thread exists which its snapshot lacks (#1608).
+static std::atomic<unsigned long> g_ThreadStartGeneration{ 0 };
+
+static void NTAPI HookEngineThreadStartNotify(PVOID, DWORD reason, PVOID)
+{
+    if (reason == DLL_THREAD_ATTACH)
+        g_ThreadStartGeneration.fetch_add(1, std::memory_order_acq_rel);
+}
+
+#if defined(_M_IX86)
+#pragma comment(linker, "/INCLUDE:__tls_used")
+#pragma comment(linker, "/INCLUDE:_g_HookEngineThreadStartTlsCallback")
+#else
+#pragma comment(linker, "/INCLUDE:_tls_used")
+#pragma comment(linker, "/INCLUDE:g_HookEngineThreadStartTlsCallback")
+#endif
+#pragma const_seg(push)
+#pragma const_seg(".CRT$XLF")
+extern "C" const PIMAGE_TLS_CALLBACK g_HookEngineThreadStartTlsCallback = HookEngineThreadStartNotify;
+#pragma const_seg(pop)
+
 namespace HookEngine
 {
     namespace
@@ -315,6 +339,10 @@ namespace HookEngine
         OtherThreads* g_Threads = nullptr;
         ULONGLONG g_ThreadsStamp = 0;
         DWORD g_ThreadsOwner = 0;
+        // Thread starts seen by the TLS callback below when the cached
+        // snapshot was taken. A thread started since then is missing from it
+        // and would run on, unsuspended, through a code write (#1608).
+        unsigned long g_ThreadsGeneration = 0;
 
         void DropThreadSnapshot()
         {
@@ -332,13 +360,18 @@ namespace HookEngine
             // holds the patch mutex, preventing every remaining writer from
             // progressing. Never share snapshots across calling threads.
             const DWORD owner = GetCurrentThreadId();
-            if (g_Threads && (g_ThreadsOwner != owner || now - g_ThreadsStamp > kSnapshotMaxAgeMs))
+            // Read before a new snapshot is taken, so a thread that starts
+            // while it is being taken forces the next write to take another.
+            const unsigned long generation = g_ThreadStartGeneration.load(std::memory_order_acquire);
+            if (g_Threads && (g_ThreadsOwner != owner || now - g_ThreadsStamp > kSnapshotMaxAgeMs ||
+                              g_ThreadsGeneration != generation))
                 DropThreadSnapshot();
             if (!g_Threads)
             {
                 g_Threads = new OtherThreads();
                 g_ThreadsStamp = now;
                 g_ThreadsOwner = owner;
+                g_ThreadsGeneration = generation;
             }
             return *g_Threads;
         }
