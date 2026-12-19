@@ -10,6 +10,7 @@
 #include "bool_token.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "cloak_class.h"
 #include "mru_class.h"
 #include "remote_object_smoothing.h"
 #include "engine_globals.h"
@@ -297,6 +298,7 @@ namespace BZROpenShim
         ResetProducerRallyPoints();
         ResetCoopProductionSharing();
         ResetMruNetwork();
+        ResetCloakClassNetwork();
         ResetRemotePoseHolds();
         ResetUnitLoadouts();
         ResetAutoGroupNewUnits();

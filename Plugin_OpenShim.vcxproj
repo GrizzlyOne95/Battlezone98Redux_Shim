@@ -492,6 +492,7 @@
     <ClCompile Include="src\patches\planet_environment.cpp" />
     <ClCompile Include="src\patches\pond_class_label.cpp" />
     <ClCompile Include="src\patches\mru_class.cpp" />
+    <ClCompile Include="src\patches\cloak_class.cpp" />
     <ClCompile Include="src\patches\skirmish.cpp" />
     <ClCompile Include="src\patches\convoy_class.cpp" />
     <ClCompile Include="src\patches\service_depot.cpp" />
@@ -614,6 +615,8 @@
     <ClInclude Include="include\weapon_presentation_call_bridges.h" />
     <ClInclude Include="include\pond_class_label.h" />
     <ClInclude Include="include\mru_class.h" />
+    <ClInclude Include="include\cloak_class.h" />
+    <ClInclude Include="include\cloak_class_policy.h" />
     <ClInclude Include="include\skirmish.h" />
     <ClInclude Include="include\skirmish_policy.h" />
     <ClInclude Include="include\skirmish_thumb_policy.h" />

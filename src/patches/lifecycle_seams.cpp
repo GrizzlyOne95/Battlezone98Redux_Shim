@@ -12,6 +12,7 @@
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "cloak_class.h"
 #include "mru_class.h"
 #include "techbuilding.h"
 #include "remote_object_smoothing.h"
@@ -671,6 +672,8 @@ namespace BZROpenShim
                 ResetCoopProductionSharing();
                 // The MRU network opt-in is mission-scoped like the rally one.
                 ResetMruNetwork();
+                // So is the classLabel = cloak one.
+                ResetCloakClassNetwork();
                 // Techbuilding team state, caches and network opt-in too.
                 ResetTechBuildings();
                 // Remote pose holds are mission-scoped too.
