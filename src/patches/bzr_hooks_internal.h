@@ -636,7 +636,11 @@ namespace BZROpenShim
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
         extern bool g_LegacyMissionTimerEnabled;
+        extern bool g_LegacyHudEnabled;
         void RefreshScrapPilotHudLayout();
+        void RefreshLegacyHud();
+        // True while the Legacy 1.5 HUD draws (option on and its art loaded).
+        bool LegacyHudActive();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
 
@@ -1492,6 +1496,8 @@ namespace BZROpenShim
         void InstallTurretAttackOrdersHooksIfPossible();
         // [Gameplay] TugPiloted (#1308): tug_piloted_pickup.cpp.
         void InstallTugPilotedPickupIfPossible();
+        // [Gameplay] PilotFpsAim (#1619): pilot_fps_aim.cpp.
+        void InstallPilotFpsAimIfPossible();
         void RefreshTurretAttackOrdersState();
         void ResetTurretAttackOrders();
         void InstallHowitzerAttackApproachHooksIfPossible();

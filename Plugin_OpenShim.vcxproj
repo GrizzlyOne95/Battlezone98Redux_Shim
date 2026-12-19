@@ -163,6 +163,7 @@
     <ClCompile Include="src\patches\ai_native_orders.cpp" />
     <ClCompile Include="src\patches\turret_attack_orders.cpp" />
     <ClCompile Include="src\patches\tug_piloted_pickup.cpp" />
+    <ClCompile Include="src\patches\pilot_fps_aim.cpp" />
     <ClCompile Include="src\patches\howitzer_attack_approach.cpp" />
     <ClCompile Include="src\patches\producer_badges.cpp" />
     <ClCompile Include="src\patches\producer_rally_points.cpp" />
@@ -289,6 +290,7 @@
     <ClCompile Include="src\patches\raw_mouse_input.cpp" />
     <ClCompile Include="src\patches\satellite_visibility.cpp" />
     <ClCompile Include="src\patches\satellite_view_limits.cpp" />
+    <ClCompile Include="src\patches\legacy_hud.cpp" />
     <ClCompile Include="src\patches\scrap_pilot_hud.cpp" />
     <ClCompile Include="src\patches\shadow_far_distance_hook.cpp" />
     <ClCompile Include="src\patches\p2p_early_unreliable_receive.cpp" />
@@ -347,6 +349,7 @@
     <ClCompile Include="src\patches\dx11_enhanced_refraction_mesh.cpp" />
     <ClCompile Include="src\patches\dx11_ssao.cpp" />
     <ClCompile Include="src\patches\dx11_soft_particles.cpp" />
+    <ClCompile Include="src\patches\legacy_terrain_wave_mask.cpp" />
     <ClCompile Include="src\patches\dx11_enhanced_shadow_pcf.cpp" />
     <ClCompile Include="src\patches\dx11_cinematic_look.cpp" />
     <ClCompile Include="src\patches\dx11_brightness.cpp" />
@@ -523,6 +526,7 @@
     <ClInclude Include="include\ai_range_policy.h" />
     <ClInclude Include="include\ai_stranded_credit_policy.h" />
     <ClInclude Include="include\tug_pickup_policy.h" />
+    <ClInclude Include="include\pilot_fps_aim_policy.h" />
     <ClInclude Include="include\powerup_ai_name.h" />
     <ClInclude Include="include\briefing_pages_policy.h" />
     <ClInclude Include="include\campaign_reset_policy.h" />
@@ -698,6 +702,7 @@
     <ClInclude Include="include\dx11_ssao.h" />
     <ClInclude Include="include\dx11_ssao_policy.h" />
     <ClInclude Include="include\dx11_soft_particles.h" />
+    <ClInclude Include="include\legacy_terrain_wave_mask.h" />
     <ClInclude Include="include\dx11_soft_particles_policy.h" />
     <ClInclude Include="include\dx11_enhanced_shadow_pcf.h" />
     <ClInclude Include="include\dx11_cinematic_look.h" />

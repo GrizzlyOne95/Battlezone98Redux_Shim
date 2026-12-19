@@ -100,6 +100,9 @@ namespace BZROpenShim
             using FnGetBox = const float*(__thiscall*)(const void*);  // AxisAlignedBox: min[3], max[3], extent
             using FnSetPosition = void(__thiscall*)(void*, float, float, float);
             using FnGetFov = const float*(__thiscall*)(const void*);  // Radian: one float
+            using FnNumSubEntities = unsigned(__thiscall*)(const void*);
+            using FnGetSubEntity = void*(__thiscall*)(const void*, unsigned);
+            using FnSubMaterialName = const void*(__thiscall*)(const void*);  // const std::string& (VC120)
 
             uint32_t g_CtorAddr = 0, g_SetZAddr = 0, g_BindAddr = 0, g_BuildAddr = 0, g_UpdateAddr = 0,
                      g_NodeDestroyAddr = 0, g_TeardownAddr = 0;
@@ -114,6 +117,9 @@ namespace BZROpenShim
             FnGetBox g_GetBox = nullptr;
             FnSetPosition g_SetPosition = nullptr;
             FnGetFov g_GetFov = nullptr;
+            FnNumSubEntities g_NumSubEntities = nullptr;
+            FnGetSubEntity g_GetSubEntity = nullptr;
+            FnSubMaterialName g_SubMaterialName = nullptr;
 
             bool g_Bound = false;
             bool g_Faulted = false;
@@ -239,6 +245,14 @@ namespace BZROpenShim
                     OgreRuntime::ResolveExport("?setPosition@Node@Ogre@@UAEXMMM@Z"));
                 g_GetFov = reinterpret_cast<FnGetFov>(
                     OgreRuntime::ResolveExport("?getFOVy@Frustum@Ogre@@UBEABVRadian@2@XZ"));
+                // Optional: without them the missing-material check is skipped.
+                g_NumSubEntities = reinterpret_cast<FnNumSubEntities>(
+                    OgreRuntime::ResolveExport("?getNumSubEntities@Entity@Ogre@@QBEIXZ"));
+                g_GetSubEntity = reinterpret_cast<FnGetSubEntity>(
+                    OgreRuntime::ResolveExport("?getSubEntity@Entity@Ogre@@QBEPAVSubEntity@2@I@Z"));
+                g_SubMaterialName = reinterpret_cast<FnSubMaterialName>(OgreRuntime::ResolveExport(
+                    "?getMaterialName@SubEntity@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$"
+                    "allocator@D@2@@std@@XZ"));
                 if (!g_GetZ || !g_SetClear || !g_SetColour || !g_SetOverlays || !g_SetShadows || !g_SetMask ||
                     !g_GetBox || !g_SetPosition || !g_GetFov)
                 {
@@ -433,6 +447,43 @@ namespace BZROpenShim
                 }
             }
 
+            // Reads a VC120 std::string (16-byte SSO buffer, size @+16, capacity @+20).
+            bool NameIsBaseWhite(const void* str)
+            {
+                const auto* raw = static_cast<const unsigned char*>(str);
+                const size_t size = *reinterpret_cast<const size_t*>(raw + 16);
+                const size_t capacity = *reinterpret_cast<const size_t*>(raw + 20);
+                const char* text = capacity >= 16 ? *reinterpret_cast<const char* const*>(raw)
+                                                  : reinterpret_cast<const char*>(raw);
+                return size == 9 && std::memcmp(text, "BaseWhite", 9) == 0;
+            }
+
+            // Index of the first sub-entity whose material fell back to BaseWhite
+            // (Ogre 1.10 substitutes it, without throwing, for a material that does
+            // not exist), else -1. A mesh found in a mounted mod folder whose
+            // material scripts are not parsed (CR's bvtank in the shell) hits this:
+            // on D3D11 BaseWhite has no shaders, every preview draw throws, and the
+            // throw aborts the whole UI frame, so the screen freezes.
+            int MissingMaterialSeh(void* entity, unsigned& count)
+            {
+                count = 0;
+                __try
+                {
+                    count = g_NumSubEntities(entity);
+                    for (unsigned i = 0; i < count; ++i)
+                    {
+                        void* sub = g_GetSubEntity(entity, i);
+                        if (!sub || NameIsBaseWhite(g_SubMaterialName(sub)))
+                            return static_cast<int>(i);
+                    }
+                    return -1;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return 0;  // unreadable: treat as unsafe
+                }
+            }
+
             // True when the model of `stem` is up; false leaves the picture to the caller.
             bool Show(const std::string& stem, const char* paintVariantKey)
             {
@@ -482,6 +533,18 @@ namespace BZROpenShim
                     Hide();
                     Decide(L"declined: %hs.mesh built no entity; picture shown", stem.c_str());
                     return false;
+                }
+                if (g_NumSubEntities && g_GetSubEntity && g_SubMaterialName)
+                {
+                    unsigned count = 0;
+                    const int missing = MissingMaterialSeh(At<void*>(g_EntitySlot), count);
+                    if (missing >= 0)
+                    {
+                        Hide();
+                        Decide(L"declined: %hs.mesh sub-entity %d of %u has no material (BaseWhite); picture shown",
+                               stem.c_str(), missing, count);
+                        return false;
+                    }
                 }
                 if (void* entity = At<void*>(g_EntitySlot))
                 {

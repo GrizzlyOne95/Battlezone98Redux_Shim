@@ -34,6 +34,7 @@
 #include "terrain_hd_material.h"
 #include "terrain_paint.h"
 #include "terrain_live_paint.h"
+#include "terrain_live_paint_cache.h"
 #include "terrain_tess_defines.h"
 #include "terrain_mesh_name.h"
 #include "frame_bridge_native_geometry.h"

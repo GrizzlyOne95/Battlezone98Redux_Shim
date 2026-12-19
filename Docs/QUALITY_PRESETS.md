@@ -95,8 +95,9 @@ Add one line to `kShimQualityPresetRows`. `options_quality_preset_tests`
 checks that the key is one registry row, that each of the four labels is one
 of its value labels, that the row is not on the Experimental page, and that
 the four presets still differ. New Video rows from other work (VSync, frame
-limit, resolution scale and so on) join the presets this way once they exist;
-until then a preset leaves them alone.
+limit and so on) join the presets this way once they exist; until then a
+preset leaves them alone. A resolution scale row is not among them: it is not
+planned (issue #1481, closed as not planned).
 
 ## Code
 

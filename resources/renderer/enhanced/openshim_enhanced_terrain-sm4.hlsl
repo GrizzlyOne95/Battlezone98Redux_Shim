@@ -1379,18 +1379,36 @@ void ComputeSpotlightTerms(
     }
 }
 
+// BZ 1.5 terrain waves ([NormalView] Wave=N). Weight per terrain grid corner
+// (20 world units apart), bound by OpenShim (legacy_terrain_wave_mask.cpp).
+// Read by world position, so the copies of a corner that neighbouring cells
+// own all get the same offset and the terrain never splits.
+Texture2D<float> ogWaveMask : register(t40);
+
+float WaveMaskWeight(float2 worldXZ, float4 waveMap)
+{
+    uint width, height;
+    ogWaveMask.GetDimensions(width, height);
+    if (width < 2 || height < 2)
+        return 0.0;
+    float2 last = float2(width - 1, height - 1);
+    float2 g = clamp(worldXZ * waveMap.xz + waveMap.yw, 0.0, last);
+    int2 i0 = int2(floor(g));
+    int2 i1 = min(i0 + 1, int2(last));
+    float2 f = g - float2(i0);
+    float a = ogWaveMask.Load(int3(i0.x, i0.y, 0));
+    float b = ogWaveMask.Load(int3(i1.x, i0.y, 0));
+    float c = ogWaveMask.Load(int3(i0.x, i1.y, 0));
+    float d = ogWaveMask.Load(int3(i1.x, i1.y, 0));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
 void terrain_vertex(
     uniform float4x4 wvpMat,
     uniform float4x4 worldViewMat,
-    uniform float4 ogWaveRect0,
-    uniform float4 ogWaveRect1,
-    uniform float4 ogWaveRect2,
-    uniform float4 ogWaveRect3,
-    uniform float4 ogWaveRect4,
-    uniform float4 ogWaveRect5,
-    uniform float4 ogWaveRect6,
-    uniform float4 ogWaveRect7,
+    uniform float4x4 worldMat,
     uniform float4 ogWaveConfig,
+    uniform float4 ogWaveMap,
     uniform float ogWaveTime,
 
 #if defined(SHADOWRECEIVER)
@@ -1453,19 +1471,15 @@ void terrain_vertex(
     vTexCoord = (float2(iBlendIndices.xy) + 0.5) / 160.0;
     if (ogWaveConfig.x > 0.5)
     {
-        bool inWave =
-            (vTexCoord.x >= ogWaveRect0.x && vTexCoord.x <= ogWaveRect0.z && vTexCoord.y >= ogWaveRect0.y && vTexCoord.y <= ogWaveRect0.w) ||
-            (vTexCoord.x >= ogWaveRect1.x && vTexCoord.x <= ogWaveRect1.z && vTexCoord.y >= ogWaveRect1.y && vTexCoord.y <= ogWaveRect1.w) ||
-            (vTexCoord.x >= ogWaveRect2.x && vTexCoord.x <= ogWaveRect2.z && vTexCoord.y >= ogWaveRect2.y && vTexCoord.y <= ogWaveRect2.w) ||
-            (vTexCoord.x >= ogWaveRect3.x && vTexCoord.x <= ogWaveRect3.z && vTexCoord.y >= ogWaveRect3.y && vTexCoord.y <= ogWaveRect3.w) ||
-            (vTexCoord.x >= ogWaveRect4.x && vTexCoord.x <= ogWaveRect4.z && vTexCoord.y >= ogWaveRect4.y && vTexCoord.y <= ogWaveRect4.w) ||
-            (vTexCoord.x >= ogWaveRect5.x && vTexCoord.x <= ogWaveRect5.z && vTexCoord.y >= ogWaveRect5.y && vTexCoord.y <= ogWaveRect5.w) ||
-            (vTexCoord.x >= ogWaveRect6.x && vTexCoord.x <= ogWaveRect6.z && vTexCoord.y >= ogWaveRect6.y && vTexCoord.y <= ogWaveRect6.w) ||
-            (vTexCoord.x >= ogWaveRect7.x && vTexCoord.x <= ogWaveRect7.z && vTexCoord.y >= ogWaveRect7.y && vTexCoord.y <= ogWaveRect7.w);
-        if (inWave)
-        {
-            iPosition.y += sin(iPosition.x * 0.15707963 + ogWaveTime * 0.9817477) * ogWaveConfig.y;
-        }
+        // 1.5 WaveTable: sin(column * pi/2 + step * 2pi/128), a column every
+        // 10 units and a step every 50 ms.
+        float2 worldXZ = mul(worldMat, float4(iPosition.xyz, 1.0)).xz;
+        float weight = WaveMaskWeight(worldXZ, ogWaveMap) * ogWaveConfig.y;
+        float phase = worldXZ.x * 0.15707963 + ogWaveTime * 0.9817477;
+        iPosition.y += sin(phase) * weight;
+        // Tilt the normal with the wave slope (dy/dx) so lighting follows it.
+        float slope = cos(phase) * 0.15707963 * weight;
+        iNormal = normalize(iNormal - float3(slope * iNormal.y, 0.0, 0.0));
     }
     oPosition = mul(wvpMat, iPosition);
 

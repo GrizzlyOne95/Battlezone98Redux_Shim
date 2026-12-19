@@ -365,6 +365,13 @@ void TestParseTrnFogBreak()
         "GroundFogBottom=10\n"
         "GroundFogStart=55\n"
         "wave=1\n"
+        "[Size]\n"
+        "MinX=-1280\n"
+        "MinZ=98560\n"
+        "Width=2560\n"
+        "Depth=1280\n"
+        "[Size]\n"
+        "Width=9999\n"
         "[TextureType1] Lava Pool\n"
         "FlatColor= 96\n"
         "SolidA0 = io11sA0.map\n"
@@ -377,23 +384,41 @@ void TestParseTrnFogBreak()
     Check(nearEq(v.groundFogTop, 40.0f) && nearEq(v.groundFogBottom, 10.0f) && nearEq(v.groundFogStart, 55.0f),
           "groundFog bounds parsed");
     Check(v.waveCategory == 1, "wave=1 parsed");
-    Check(v.waveTileCount == 2, "only Solid* tiles collected from [TextureType1] Lava Pool");
-
-    const char* kIoCsv =
-        "IO00SA0.MAP,0.0,0.0,0.125,0.125\r\n"
-        "IO11SA0.MAP,0.25,0.125,0.125,0.125\r\n"
-        "IO11SA1.MAP,0.375,0.125,0.125,0.125\r\n"
-        "IO10CA0.MAP,0.5,0.125,0.125,0.125\r\n";
-    AtlasUvRect rects[8] = {};
-    const size_t matched = MatchWaveAtlasRects(v, kIoCsv, rects, 8);
-    Check(matched == 2, "matched 2 solid wave tiles in atlas csv");
-    Check(rects[0].uMin < 0.25f && rects[0].uMax > 0.375f, "rect 0 spans [0.25, 0.375]");
-    Check(rects[1].uMin < 0.375f && rects[1].uMax > 0.500f, "rect 1 spans [0.375, 0.500]");
+    Check(nearEq(v.sizeMinX, -1280.0f) && nearEq(v.sizeMinZ, 98560.0f), "[Size] origin parsed");
+    Check(nearEq(v.sizeWidth, 2560.0f) && nearEq(v.sizeDepth, 1280.0f), "first [Size] wins");
 
     const LegacyTrnVisuals stockZero = ParseLegacyTrnVisuals("[NormalView]\nShadowLuma=0\nGroundFogTop=0\n");
     Check(nearEq(stockZero.shadowLuma, 0.0f), "ShadowLuma=0 keeps carAmbient fallback sentinel");
     Check(!stockZero.groundFogEnabled, "GroundFogTop=0 disables ground fog");
     Check(stockZero.waveCategory == -1, "missing Wave defaults to -1");
+}
+
+void TestLegacyWaveCornerMask()
+{
+    // Two zones east-west (128 x 64 cells), zone by zone, each row-major.
+    constexpr int kCellsX = 128, kCellsZ = 64;
+    std::vector<uint8_t> mat(static_cast<size_t>(kCellsX) * kCellsZ * 2, 0);
+    auto setCell = [&](int x, int z, unsigned entry) {
+        const int zone = x / 64;
+        const size_t index = static_cast<size_t>(zone) * 64 * 64 + static_cast<size_t>(z) * 64 + (x % 64);
+        mat[index * 2] = static_cast<uint8_t>(entry & 0xFF);
+        mat[index * 2 + 1] = static_cast<uint8_t>(entry >> 8);
+    };
+    // Solid material 1 (base 1, next 1) at cells (64..65, 0); a 1->0
+    // transition at (66, 0) does not wave.
+    setCell(64, 0, 0x1100);
+    setCell(65, 0, 0x1103);
+    setCell(66, 0, 0x1000);
+    const std::vector<uint8_t> mask = BuildLegacyWaveCornerMask(mat.data(), mat.size(), 2, 1, 1);
+    Check(mask.size() == static_cast<size_t>(kCellsX + 1) * (kCellsZ + 1), "corner grid is cells + 1");
+    auto at = [&](int x, int z) { return mask[static_cast<size_t>(z) * (kCellsX + 1) + x]; };
+    Check(at(65, 0) == 255, "corner between two waving edge cells is full");
+    Check(at(64, 0) == 128 && at(66, 0) == 128, "corner beside one still cell is half");
+    Check(at(65, 1) == 128, "corner above two waving cells, below none, is half");
+    Check(at(64, 1) == 64, "corner touching one of four waving cells is a quarter");
+    Check(at(67, 0) == 0 && at(10, 10) == 0, "transition and plain cells stay still");
+    Check(BuildLegacyWaveCornerMask(mat.data(), mat.size() - 2, 2, 1, 1).empty(), "size mismatch refused");
+    Check(BuildLegacyWaveCornerMask(mat.data(), mat.size(), 2, 1, 2).empty(), "no waving cells gives no mask");
 }
 
 int main()
@@ -413,6 +438,7 @@ int main()
     TestViewportReapplyFailsOpen();
     TestStableAbiRoundTrip();
     TestParseTrnFogBreak();
+    TestLegacyWaveCornerMask();
 
     if (OpenShimTest::FailureCount() != 0)
     {

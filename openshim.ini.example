@@ -2112,6 +2112,13 @@ HdrLightShafts = 0
 ; scene just above them shimmer. Visual only. Accepted: 0/1. Default: OFF.
 ; Applies live.
 HdrHeatHaze = 0
+; SkyHorizonHaze = 1 fades the sky to the distance-fog colour near the horizon
+; (needs HdrPipeline). SkyHorizonHazeHeight is the band height in degrees (2-45).
+SkyHorizonHaze = 0
+SkyHorizonHazeHeight = 12
+; TerrainCullFade = 1 rescales the map fog so terrain reaches the fog colour just
+; inside the VisibilityRange cull, hiding the stepped horizon cut-outs (needs HdrPipeline).
+TerrainCullFade = 0
 ; 3D froxel volumetric sunlight, headlights and explosions in fog (needs
 ; HdrPipeline). Uses live PSSM shadow cascades so shafts work even with the sun
 ; off-screen or behind the camera, and scales to zero on airless worlds.
@@ -3818,6 +3825,24 @@ AllowNeutralAttackOrders = 0
 ; Env kill switch: OPENSHIM_DISABLE_TUG_PILOTED=1.
 ; Accepted: boolean. Default: OFF.
 TugPiloted = 0
+
+; FPS-style pilot aiming (#1619). Stock treats a pilot on foot like a small
+; vehicle: the mouse input is eased, a turn takes about half a second to build
+; up, and it tops out at a fixed rate, so a fast flick of the mouse is cut
+; short. With this on, while you are on foot the view follows the mouse
+; directly: no easing, no build-up, and no cap on how fast you can turn. Slow
+; mouse movement turns you as far as it does in stock while standing still
+; (stock turns a third less while running; this does not), so your
+; sensitivity setting carries over; the sniper crouch keeps its finer aim.
+; Looking up and down keeps its stock limits. Vehicles are unchanged.
+; Side effects on foot: the movement keys answer at once instead of ramping,
+; and keyboard pitch keys jump to the limit instead of sweeping.
+; Works best with [Experimental] MouseEveryFrame = 1. Read once at startup.
+; Single player only, unless the host of a network game set
+; [Multiplayer] LiftGatesWhenAllOpenShim = 1 and every player runs the same
+; OpenShim build. Env kill switch: OPENSHIM_DISABLE_PILOT_FPS_AIM=1.
+; Accepted: boolean. Default: OFF.
+PilotFpsAim = 0
 
 ; Producer rally points. With a Recycler or Factory selected, V enters rally
 ; mode: the stock ground reticle and order line preview the point exactly like
