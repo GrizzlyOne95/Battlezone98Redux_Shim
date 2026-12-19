@@ -56,7 +56,15 @@ $start = Get-Date
 try {
     Copy-Item -LiteralPath $Dll -Destination $gameDll -Force
     if ((Get-FileHash $gameDll).Hash -ne (Get-FileHash $Dll).Hash) { throw "DLL deploy mismatch" }
-    Assert-BZRSafeToLaunch
+    # Games from other installs (co-op instances with their own plugins\, the
+    # Steam copy) may run alongside; a game from this install may not.
+    $others = @(Get-CimInstance Win32_Process -Filter "Name='battlezone98redux.exe'" -ErrorAction SilentlyContinue)
+    $mine = @($others | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($GameRoot, [StringComparison]::OrdinalIgnoreCase) })
+    if ($mine.Count -gt 0) { throw "a game from $GameRoot is already running (pid $(($mine | ForEach-Object ProcessId) -join ', '))" }
+    $junctioned = @($others | Where-Object { $_.ExecutablePath -and
+        (Get-Item (Join-Path (Split-Path $_.ExecutablePath) 'plugins') -ErrorAction SilentlyContinue).LinkType })
+    if ($junctioned.Count -gt 0) { throw "a game whose plugins\ is a junction is running (pid $(($junctioned | ForEach-Object ProcessId) -join ', '))" }
+    if ($others.Count -gt 0) { Assert-BZRSafeToLaunch -AllowRunning } else { Assert-BZRSafeToLaunch }
     $proc = Start-BZRGameProcess -FilePath $exe -ArgumentList "$Map.bzn" -WorkingDirectory $GameRoot -PassThru
     Write-Host "[skyhaze] $Label launched PID=$($proc.Id) haze=$Haze volfog=$VolFog map=$Map"
     $want = ($Frames -split ',').Count
