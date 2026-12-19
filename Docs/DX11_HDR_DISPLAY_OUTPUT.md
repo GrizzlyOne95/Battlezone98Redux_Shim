@@ -110,10 +110,13 @@ it, and is pinned by `tests/dx11_hdr_output_policy_tests.cpp`.
 - scRGB (FP16) output is not offered. HDR10 is the format every HDR display
   and compositor takes.
 
-## Not in this change
+## Render Scale: not planned
 
-Issue #1481 also asks for a **Render Scale** row and names upscalers. Neither
-is here:
+Issue #1481 also asked for a **Render Scale** row and named upscalers. HDR
+display output is the only part of that issue that was built. On 2026-12-19
+the issue was closed as not planned for the rest: there will be no Render
+Scale row, and upscalers stay deferred. What stood in the way when the issue
+was worked:
 
 - Render scale has two possible shapes. Scaling the whole frame means Ogre
   must believe the window is a different size than it is, and how the mouse,
@@ -121,7 +124,6 @@ is here:
   Scaling only the world means a scaled scene target and depth buffer inside
   the HDR pipeline, with every pass that reads them (SSAO, soft particles,
   shadows, refraction) agreeing on the scale. Neither can be judged from a
-  build log, so it is left for a change that can be developed against the
-  running game.
+  build log; either would have to be developed against the running game.
 - DLSS/FSR-class upscalers stay deferred, as the rendering roadmap already
   says (no motion vectors, jitter or history handling yet).
