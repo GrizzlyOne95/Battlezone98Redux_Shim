@@ -708,6 +708,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsScrapHudValues, kShimSettingsScrapHudValues, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD." },
+    { "Legacy 1.5 HUD", "Display", "LegacyHud", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Draw the hull, ammo and weapon display, the radar backdrop, the target cam and the command panel with Battlezone 1.5's art and layout, "
+      "with the 1.5 scrap/pilot gauge. Overrides the Scrap/Pilot HUD setting." },
     { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1851,7 +1856,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "MenuTextSize", "Normal" }, { "MenuNarration", "0" },
-    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
+    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyHud", "0" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },

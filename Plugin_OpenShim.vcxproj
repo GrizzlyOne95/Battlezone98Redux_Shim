@@ -289,6 +289,7 @@
     <ClCompile Include="src\patches\raw_mouse_input.cpp" />
     <ClCompile Include="src\patches\satellite_visibility.cpp" />
     <ClCompile Include="src\patches\satellite_view_limits.cpp" />
+    <ClCompile Include="src\patches\legacy_hud.cpp" />
     <ClCompile Include="src\patches\scrap_pilot_hud.cpp" />
     <ClCompile Include="src\patches\shadow_far_distance_hook.cpp" />
     <ClCompile Include="src\patches\p2p_early_unreliable_receive.cpp" />

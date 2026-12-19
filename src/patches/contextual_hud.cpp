@@ -833,6 +833,7 @@ namespace BZROpenShim::ContextualHud
         if (installed) Log(L"[HUDFADE] Weapon-list backdrop anchor observer installed\n");
         return installed;
     }
+    void NoteWeaponListRect(int x, int y, int w, int h) noexcept { g_plateRect = {x, y, w, h, GetTickCount64()}; }
     bool WeaponListRect(uint64_t maxAgeMs, int& x, int& y, int& w, int& h) noexcept
     {
         const PlateRect rect = g_plateRect;
@@ -957,6 +958,7 @@ namespace BZROpenShim::ContextualHud
         return previous;
     }
     void EndDraw(float previous) noexcept { g_drawOpacity = previous; }
+    float CurrentDrawOpacity() noexcept { return g_drawOpacity; }
     void ResetMission() noexcept
     {
         AcquireSRWLockExclusive(&g_lock); g_state.Reset(); g_commandInstance = 0;

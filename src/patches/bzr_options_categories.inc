@@ -98,7 +98,7 @@ static const char* const kShimCategoryTerrain[] = {
     "HD Terrain Tiles", "Live Terrain Paint", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading",
     "Horizon Fog Fade", "Sky Horizon Haze" };
 static const char* const kShimCategoryDisplay[] = {
-    "Primary Monitor Fix", "Resolution Filter", "Resolution List", "HDR Display Output", "HDR Paper White" };
+    "Primary Monitor Fix", "Resolution Filter", "Resolution List", "HDR Display Output", "HDR Paper White", "Legacy 1.5 HUD" };
 static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "GPU Skinning", "GPU Instancing", "Effect Batching", "Effect Sort", "Craft Culling", "Fog Culling",
     "Distant Animation LOD", "Half-Rate Far Shadows", "Skip Debris Shadows", "Skip Non-Glowing Bloom",

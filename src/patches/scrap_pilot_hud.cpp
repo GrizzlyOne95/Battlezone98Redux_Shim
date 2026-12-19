@@ -520,7 +520,9 @@ namespace BZROpenShim
                 TryGetCommandMenuRightEdge(viewportWidth, rowRight))
             {
                 int underlayRight = 0;
-                const bool haveUnderlay =
+                // The Legacy 1.5 HUD draws no frame sprite, only a box 2 px
+                // round the rows.
+                const bool haveUnderlay = !LegacyHudActive() &&
                     TryGetCommandUiUnderlayRightEdge(viewportWidth, scale, underlayRight);
                 const int menuRight =
                     (haveUnderlay && underlayRight > rowRight) ? underlayRight : rowRight;
@@ -1130,6 +1132,7 @@ namespace BZROpenShim
 
             SetScrapPilotHudLegacyColorsActive(g_ScrapPilotHudLegacyLayoutEnabled);
             SetScrapPilotHudPlateHookActive(g_ScrapPilotHudLegacyLayoutEnabled || ContextualHud::ResourceDrawAdaptersNeeded());
+            RefreshLegacyHud();
         }
 
         void RevertScrapPilotHudToBaseline()

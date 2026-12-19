@@ -636,7 +636,11 @@ namespace BZROpenShim
         extern ULONGLONG g_ScrapPilotHudLastRefreshTick;
         extern bool g_ScrapPilotHudLegacyLayoutEnabled;
         extern bool g_LegacyMissionTimerEnabled;
+        extern bool g_LegacyHudEnabled;
         void RefreshScrapPilotHudLayout();
+        void RefreshLegacyHud();
+        // True while the Legacy 1.5 HUD draws (option on and its art loaded).
+        bool LegacyHudActive();
         void ReloadScrapPilotHudColors();
         void RevertScrapPilotHudToBaseline();
 

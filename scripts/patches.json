@@ -4925,6 +4925,180 @@
       "identity": "DisplayInterface::colorBlue (0xFF007FFF); BZ 1.5 drew the scrap strings with it."
     },
     {
+      "name": "LegacyHudStatusRenderSlot",
+      "address": "0x008882E0",
+      "kind": "data",
+      "identity": "StatusDisplay vtable 0x008882C8 render slot 6; holds HudFadeMeterRender 0x005DC300 on the released GOG 2.2.301 image (static bytes 00 C3 5D 00). The Legacy 1.5 HUD verifies that value before replacing it (Docs/LEGACY_15_HUD_RE.md section 1)."
+    },
+    {
+      "name": "LegacyHudAmmoWarning",
+      "address": "0x0047C330",
+      "expected": "55 8B EC 51 56 89 4D FC E8 33 B9 F9 FF 39 45 08",
+      "identity": "BettyVoice::AmmoWarning, thiscall on bettyVoice 0x0094F4B0, one stack arg (GameObject*), ret 4. StatusDisplay Render calls it at 0x005DCB90 on the rising edge of its depleted latch +0x29 (Docs/LEGACY_15_HUD_RE.md 5.1/5.3)."
+    },
+    {
+      "name": "LegacyHudHullWarning",
+      "address": "0x0047C380",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 83 7D 08 00 75 02 EB",
+      "identity": "BettyVoice::HullWarning, thiscall on bettyVoice 0x0094F4B0, one stack arg (GameObject*), ret 4; re-checks the hull ratio itself. StatusDisplay Render calls it at 0x005DCC01 on the rising edge of its low-hull latch +0x28 (Docs/LEGACY_15_HUD_RE.md 5.2/5.3)."
+    },
+    {
+      "name": "LegacyHudBettyVoice",
+      "address": "0x0094F4B0",
+      "kind": "data",
+      "identity": "Global bettyVoice instance; StatusDisplay Render loads it with mov ecx,0x0094F4B0 before both warning calls (bytes at 0x005DCB8B and 0x005DCBFC)."
+    },
+    {
+      "name": "HudSetColor",
+      "address": "0x00417990",
+      "expected": "55 8B EC 8B 45 08 A3 F8 0E 92 00 5D C3",
+      "identity": "SetColor: cdecl(ARGB) stores the sprite tint global 0x00920EF8 that HudSpriteSubmit colour mode 5 reads. Complete function bytes from the released GOG 2.2.301 image."
+    },
+    {
+      "name": "HudColorYellow",
+      "address": "0x00917560",
+      "kind": "data",
+      "identity": "DisplayInterface palette colour StatusDisplay Render uses for a selected, enabled and affordable weapon row (1.5's yellow; Docs/LEGACY_15_HUD_RE.md 1)."
+    },
+    {
+      "name": "HudColorGrey",
+      "address": "0x00917588",
+      "kind": "data",
+      "identity": "DisplayInterface palette colour StatusDisplay Render uses for an unselected weapon row that is not enabled or affordable (1.5's grey; Docs/LEGACY_15_HUD_RE.md 1)."
+    },
+    {
+      "name": "LegacyHudRadarBackdropCall",
+      "address": "0x00494069",
+      "expected": "E8 D2 FC FF FF 8B 8D D8",
+      "identity": "CockpitRadar Render 0x00493EC0: thiscall CALL to the radar backdrop draw 0x00493D40, after the layout call 0x0049405B and before the grid call 0x00494074. The Legacy 1.5 HUD redirects only this call."
+    },
+    {
+      "name": "LegacyHudRadarBackdrop",
+      "address": "0x00493D40",
+      "expected": "55 8B EC 83 EC 24 89 4D EC F3 0F 10 05 F4 0E 92",
+      "identity": "CockpitRadar backdrop draw (thiscall): radarunderlay/sradarunderlay through HudSpriteSubmit at sprite z + 0.04 (inner call HudPaletteBackgroundCall 0x00493E47)."
+    },
+    {
+      "name": "LegacyHudTargetUnderlayCall",
+      "address": "0x005DE9D2",
+      "expected": "E8 59 E0 0A 00 83 C4 24",
+      "identity": "TargetCam::Render 0x005DDE00: cdecl CALL HudSpriteSubmit 0x0068CA30 that draws targetunderlay/stargetunderlay, the target cam's only art. The Legacy 1.5 HUD redirects it to draw 1.5's 2 px black border instead."
+    },
+    {
+      "name": "LegacyHudTargetViewRect",
+      "address": "0x005DDFC8",
+      "expected": "83 E8 2C 89 45 EC C7 45 F0 14 00 00 00 A1 E0 CE CE 02 83 E8 14 89 45 F4 A1 E4 CE CE 02 99 83 E2 03 03 C2 C1 F8 02 83 C0 0A",
+      "identity": "TargetCam::Render non-iPad view rect: x0 = 3W/4 - 0x2C (imm8 +2), y0 = 0x14 (imm32 +9), x1 = W - 0x14 (imm8 +0x14), y1 = H/4 + 0x0A (imm8 +0x28). The Legacy 1.5 HUD writes 1.5's 0x0A/0x0A/0x0A/0x0B while on and puts the stock bytes back when off."
+    },
+    {
+      "name": "LegacyHudTargetCam",
+      "address": "0x025F5FE0",
+      "kind": "data",
+      "identity": "TargetCam instance (the enabled predicate 0x005DDDE0 loads it); floats +0x2C/+0x30/+0x34/+0x38 hold the live view rect left/top/right/bottom in pixels."
+    },
+    {
+      "name": "LegacyHudMenuFrameCall",
+      "address": "0x004A0CC0",
+      "expected": "E8 6B BD 1E 00 83 C4 24",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudSpriteSubmit for the menuunderlay/smenuunderlay frame (W > 400, standard layout, z + 0.04). Legacy 1.5 HUD draws a translucent black box over the bounds rect instead."
+    },
+    {
+      "name": "LegacyHudMenuHighlightCall",
+      "address": "0x004A0D91",
+      "expected": "E8 DA A1 1E 00 83 C4 1C",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL filled rect 0x0068AF70 for the selected-row highlight (colorWhite, mode 3). Legacy 1.5 HUD makes it solid dark grey."
+    },
+    {
+      "name": "LegacyHudKeyCapCall0",
+      "address": "0x004A1AFE",
+      "expected": "E8 5D AA 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall1",
+      "address": "0x004A39C3",
+      "expected": "E8 98 8B 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall2",
+      "address": "0x004A4575",
+      "expected": "E8 E6 7F 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall3",
+      "address": "0x004A4BA4",
+      "expected": "E8 B7 79 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall4",
+      "address": "0x004A51A1",
+      "expected": "E8 BA 73 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall5",
+      "address": "0x004A5F5F",
+      "expected": "E8 FC 65 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall6",
+      "address": "0x004A64FC",
+      "expected": "E8 5F 60 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (number row). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall7",
+      "address": "0x004A205B",
+      "expected": "E8 00 A5 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (SPACE). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall8",
+      "address": "0x004A26A0",
+      "expected": "E8 BB 9E 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (ALT). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall9",
+      "address": "0x004A15E4",
+      "expected": "E8 77 AF 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (TAB). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudKeyCapCall10",
+      "address": "0x004A2920",
+      "expected": "E8 3B 9C 1E 00 83 C4 18",
+      "identity": "CommandUI::Render 0x004A08E0: cdecl CALL HudFeedbackSprite 0x0068C560 drawing a key cap (TAB). Legacy 1.5 HUD draws 1.5's white key cap instead."
+    },
+    {
+      "name": "LegacyHudNumberKeys",
+      "address": "0x008E7C00",
+      "kind": "data",
+      "identity": "CommandUI number key table: 10 {const char* name, int spriteId} pairs, key_1..key_9 and key_0 in Redux order; ids filled at Init."
+    },
+    {
+      "name": "LegacyHudSpaceKey",
+      "address": "0x008E7C94",
+      "kind": "data",
+      "identity": "CommandUI {name \"key_SPC\", int spriteId} pair."
+    },
+    {
+      "name": "LegacyHudAltKey",
+      "address": "0x008E7978",
+      "kind": "data",
+      "identity": "CommandUI {name \"key_ALT\", int spriteId} pair."
+    },
+    {
+      "name": "LegacyHudTabKey",
+      "address": "0x008E7A04",
+      "kind": "data",
+      "identity": "CommandUI {name \"key_TAB\", int spriteId} pair."
+    },
+    {
       "name": "HudColorGreen",
       "address": "0x009175B0",
       "kind": "data",
