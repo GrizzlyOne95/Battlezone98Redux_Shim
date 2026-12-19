@@ -136,7 +136,9 @@ namespace BZROpenShim::CraftMaterials
         std::unordered_map<std::string, std::string> g_crMasks;
         // Owner names that cannot be made this mission (logged once).
         std::unordered_set<std::string> g_refused;
-        std::string g_lastSchemeLine;
+        // The scheme last logged, so the line is written only when it changes.
+        std::string g_loggedScheme;
+        bool g_schemeLogged = false;
 
         struct PartRecord
         {
@@ -160,8 +162,8 @@ namespace BZROpenShim::CraftMaterials
         std::unordered_map<uint32_t, Craft> g_crafts;
         uint32_t g_nextPartId = 0;
 
-        // CraftEntity() answers of this frame.
-        std::unordered_map<uint32_t, void*> g_seenThisFrame;
+        // CraftEntity() answers of this frame (a few crafts at most).
+        std::vector<std::pair<uint32_t, void*>> g_seenThisFrame;
 
         // ---- Ogre ------------------------------------------------------------
 #define OS_STR "?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@"
@@ -511,16 +513,15 @@ namespace BZROpenShim::CraftMaterials
             if (!g_ogre.activeScheme)
                 return;
             const std::string& scheme = *g_ogre.activeScheme(g_ogre.materialManager());
-            std::string line;
-            if (Paint::IsPaintScheme(scheme))
-                line = "[PAINT] active scheme " + scheme + ": paint visible";
-            else
-                line = "[PAINT] active scheme " + (scheme.empty() ? std::string("(none)") : scheme) +
-                       " is not en-high: ship keeps stock look";
-            if (line == g_lastSchemeLine)
+            if (g_schemeLogged && scheme == g_loggedScheme)
                 return;
-            g_lastSchemeLine = line;
-            LogShimA(LogLevel::Info, kComponent, "%s", line.c_str());
+            g_loggedScheme = scheme;
+            g_schemeLogged = true;
+            if (Paint::IsPaintScheme(scheme))
+                LogShimA(LogLevel::Info, kComponent, "[PAINT] active scheme %s: paint visible", scheme.c_str());
+            else
+                LogShimA(LogLevel::Info, kComponent, "[PAINT] active scheme %s is not en-high: ship keeps stock look",
+                    scheme.empty() ? "(none)" : scheme.c_str());
         }
 
         // Makes every part of `entity` show `paint` (null: its own material).
@@ -555,10 +556,14 @@ namespace BZROpenShim::CraftMaterials
                     record.gaveUp = false;
                     record.reverts = 0;
                 }
+                // Reverted too often under this paint: the part is left as it
+                // is until the paint changes or is taken off.
+                if (record.gaveUp)
+                    continue;
 
                 // What is under the look decides whether the paint applies.
                 Observe(record.part, current);
-                const Paint::Variant* variant = record.gaveUp ? nullptr : paint;
+                const Paint::Variant* variant = paint;
                 std::string key;
                 std::string mask;
                 if (variant)
@@ -585,10 +590,16 @@ namespace BZROpenShim::CraftMaterials
 
                 const std::string before = record.part.applied;
                 const Step step = Reconcile(record.part, current, look, MaterialExists);
+                // Settled only once the part shows what it should. A copy
+                // that cannot be made leaves the part open: the next frame
+                // finds the name refused and gives the root back.
+                record.settled = false;
                 record.settledFor = paint;
-                record.settled = true;
                 if (!step.assign)
+                {
+                    record.settled = true;
                     continue;
+                }
 
                 // Something (GPU skinning refusing a queued copy) keeps
                 // replacing the paint on this part: stop instead of flickering
@@ -639,12 +650,14 @@ namespace BZROpenShim::CraftMaterials
                     Held keep;
                     LookupMaterial(current, keep);
                     g_ogre.setSubEntityMaterial(sub, *target);
-                    if (!OpenShimAdoptSurfaceVariant(entity, i, current.c_str(), step.material.c_str()))
+                    if (!OpenShimAdoptSurfaceVariant(entity, i, current.c_str(), step.material.c_str()) &&
+                        step.build && variant)
                     {
+                        // A paint GPU skinning will not take: the part keeps
+                        // what it had. Taking paint off is never undone.
                         if (keep.ptr.rep)
                             g_ogre.setSubEntityMaterial(sub, keep.ptr);
-                        if (step.build)
-                            Refuse(step.material, "GPU skinning did not accept the painted clone");
+                        Refuse(step.material, "GPU skinning did not accept the painted clone");
                         continue;
                     }
                 }
@@ -653,6 +666,7 @@ namespace BZROpenShim::CraftMaterials
                     g_ogre.setSubEntityMaterial(sub, *target);
                 }
                 Applied(record.part, step.material);
+                record.settled = true;
 
                 if (!(step.build && variant))
                 {
@@ -665,13 +679,14 @@ namespace BZROpenShim::CraftMaterials
                 if (!record.shown)
                 {
                     record.shown = true;
-                    LogShimA(LogLevel::Info, kComponent, "[PAINT] %s -> %s", current.c_str(), step.material.c_str());
+                    LogShimA(LogLevel::Info, kComponent, "[PAINT] %s -> %s", record.part.root.c_str(),
+                        step.material.c_str());
                 }
                 else if (record.reverts++ == 0)
                 {
                     LogShimA(LogLevel::Info, kComponent,
                         "[PAINT] %s -> %s (repainted after a revert; further repaints not logged)",
-                        current.c_str(), step.material.c_str());
+                        record.part.root.c_str(), step.material.c_str());
                 }
             }
             if (paint)
@@ -705,7 +720,6 @@ namespace BZROpenShim::CraftMaterials
             g_refused.clear();
             g_rootProbes.Clear();
             g_seenThisFrame.clear();
-            g_lastSchemeLine.clear();
             if (count)
                 LogShimA(LogLevel::Info, kComponent, "[PAINT] removed %u clone material(s)", static_cast<unsigned>(count));
         }
@@ -728,13 +742,15 @@ namespace BZROpenShim::CraftMaterials
     {
         if (!handle || !ResolveApi())
             return nullptr;
-        const auto seen = g_seenThisFrame.find(handle);
-        if (seen != g_seenThisFrame.end())
-            return seen->second;
+        for (const auto& seen : g_seenThisFrame)
+        {
+            if (seen.first == handle)
+                return seen.second;
+        }
         g_stage = "resolve";
         const auto craft = g_crafts.find(handle);
         void* const entity = ResolveCraftEntity(handle, craft != g_crafts.end() ? craft->second.entity : nullptr);
-        g_seenThisFrame.emplace(handle, entity);
+        g_seenThisFrame.emplace_back(handle, entity);
         return entity;
     }
 
