@@ -36,7 +36,10 @@ namespace BZROpenShim
         std::atomic<bool> g_HasPending{false};
 
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> g_View;
-        std::atomic<bool> g_Bound{false};
+        ID3D11Device* g_ViewDevice = nullptr; // identity only, never dereferenced
+        std::vector<uint8_t> g_Mask;          // kept to rebuild on a new device
+        int g_MaskX = 0;
+        int g_MaskZ = 0;
         int g_Backend = 0; // 0 undecided, 1 Direct3D 11, -1 never
 
         FnRootSingleton g_Root = nullptr;
@@ -117,6 +120,7 @@ namespace BZROpenShim
                 return false;
             }
             g_View = std::move(view);
+            g_ViewDevice = device.Get();
             LogShimA(LogLevel::Info, kComponent, "[WAVE] wave mask %dx%d bound to VS t%u", width, height, kVertexSlot);
             return true;
         }
@@ -134,8 +138,8 @@ namespace BZROpenShim
 
     void LegacyWaveMaskFrameStartedTick()
     {
-        // Nothing published yet and nothing bound: one branch.
-        if (!g_HasPending.load(std::memory_order_acquire) && !g_View)
+        // Nothing published yet and nothing to bind: one branch.
+        if (!g_HasPending.load(std::memory_order_acquire) && g_Mask.empty())
             return;
         if (!BackendReady())
             return;
@@ -153,22 +157,32 @@ namespace BZROpenShim
             ReleaseSRWLockExclusive(&g_Lock);
 
             g_View.Reset();
-            g_Bound.store(false, std::memory_order_release);
+            g_ViewDevice = nullptr;
             const bool valid = width > 0 && height > 0 && width <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION &&
                                height <= D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION &&
                                mask.size() == static_cast<size_t>(width) * static_cast<size_t>(height);
-            if (valid)
-                Upload(context, mask, width, height);
+            g_Mask = valid ? std::move(mask) : std::vector<uint8_t>{};
+            g_MaskX = width;
+            g_MaskZ = height;
+        }
+
+        // First upload, or the device was recreated (video mode change):
+        // build the view on the device the context belongs to now.
+        if (!g_Mask.empty())
+        {
+            Microsoft::WRL::ComPtr<ID3D11Device> device;
+            context->GetDevice(device.GetAddressOf());
+            if (device.Get() != g_ViewDevice)
+            {
+                g_View.Reset();
+                g_ViewDevice = nullptr;
+                if (!Upload(context, g_Mask, g_MaskX, g_MaskZ))
+                    g_Mask.clear(); // logged once; stay off for this map
+            }
         }
 
         // Rebound every frame: cheap, and survives anything that clears it.
         ID3D11ShaderResourceView* view = g_View.Get();
         context->VSSetShaderResources(kVertexSlot, 1, &view);
-        g_Bound.store(view != nullptr, std::memory_order_release);
-    }
-
-    bool LegacyWaveMaskBound()
-    {
-        return g_Bound.load(std::memory_order_acquire);
     }
 }

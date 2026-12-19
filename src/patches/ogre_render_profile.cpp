@@ -5816,9 +5816,17 @@ namespace BZROpenShim::RenderProfiles
         int cornersZ = 0;
         float waveMap[4] = {};
         const char* waveNote = "off";
-        const int zonesX = static_cast<int>(parsed.sizeWidth / (kLegacyTerrainCellSize * kLegacyTerrainZoneCells));
-        const int zonesZ = static_cast<int>(parsed.sizeDepth / (kLegacyTerrainCellSize * kLegacyTerrainZoneCells));
-        if (parsed.waveCategory >= 0)
+        constexpr float kZoneSize = kLegacyTerrainCellSize * kLegacyTerrainZoneCells;
+        const int zonesX = static_cast<int>(parsed.sizeWidth / kZoneSize);
+        const int zonesZ = static_cast<int>(parsed.sizeDepth / kZoneSize);
+        // The engine refuses terrains that are not whole zones; so do we.
+        const bool wholeZones = zonesX > 0 && zonesZ > 0 && zonesX * kZoneSize == parsed.sizeWidth &&
+                                zonesZ * kZoneSize == parsed.sizeDepth;
+        if (parsed.waveCategory >= 0 && !wholeZones)
+        {
+            waveNote = "[Size] not whole zones";
+        }
+        else if (parsed.waveCategory >= 0)
         {
             waveNote = "no .mat";
             std::wstring matPath(path);
@@ -5830,12 +5838,13 @@ namespace BZROpenShim::RenderProfiles
                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (mat != INVALID_HANDLE_VALUE)
             {
-                const size_t expected = static_cast<size_t>(zonesX > 0 ? zonesX : 0) *
-                                        static_cast<size_t>(zonesZ > 0 ? zonesZ : 0) *
+                const size_t expected = static_cast<size_t>(zonesX) * static_cast<size_t>(zonesZ) *
                                         kLegacyTerrainZoneCells * kLegacyTerrainZoneCells * 2;
                 std::vector<uint8_t> bytes(expected);
+                LARGE_INTEGER fileSize{};
                 DWORD read = 0;
-                const bool ok = expected > 0 && expected <= 0x7FFFFFFF &&
+                const bool ok = GetFileSizeEx(mat, &fileSize) &&
+                                static_cast<unsigned long long>(fileSize.QuadPart) == expected &&
                                 ReadFile(mat, bytes.data(), static_cast<DWORD>(expected), &read, nullptr) &&
                                 read == expected;
                 CloseHandle(mat);
@@ -5855,13 +5864,14 @@ namespace BZROpenShim::RenderProfiles
                 waveMap[3] = -parsed.sizeMinZ / kLegacyTerrainCellSize;
             }
         }
-        LegacyWaveMaskPublish(std::move(waveMask), cornersX, cornersZ);
-
         AcquireSRWLockExclusive(&s_legacyTrnLock);
         s_legacyTrn = parsed;
         std::memcpy(s_waveMap, waveMap, sizeof(s_waveMap));
         ReleaseSRWLockExclusive(&s_legacyTrnLock);
         s_legacyTrnEpoch.fetch_add(1u, std::memory_order_acq_rel);
+        // After the shader mapping is queued, so a new mask is not read with
+        // the previous map's origin.
+        LegacyWaveMaskPublish(std::move(waveMask), cornersX, cornersZ);
 
         LogShimA(LogLevel::Info, kLogTag,
                  "legacy TRN visuals: FogBreak=%.2f ShadowLuma=%.2f GroundFog=%d(%.0f..%.0f@%.0f) Wave=%d(%s, %dx%d zones)",

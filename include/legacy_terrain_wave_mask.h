@@ -21,6 +21,4 @@ namespace BZROpenShim
     void LegacyWaveMaskPublish(std::vector<uint8_t> mask, int cornersX, int cornersZ);
     // Frame start on the render thread: uploads a new mask and rebinds t40.
     void LegacyWaveMaskFrameStartedTick();
-    // True once the current mask is uploaded and bound (Direct3D 11 only).
-    bool LegacyWaveMaskBound();
 }
