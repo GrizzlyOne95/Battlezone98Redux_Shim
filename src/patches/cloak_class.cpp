@@ -67,6 +67,7 @@ namespace BZROpenShim
         bool g_GaveUp = false;
         bool g_KillSwitchLogged = false;
         bool g_UnresolvedLogged = false;
+        bool g_MismatchLogged = false;
         FnStricmp g_Stricmp = nullptr;
         uintptr_t g_StockClassVtable = 0;
         uintptr_t g_StockWeaponVtable = 0;
@@ -472,7 +473,14 @@ namespace BZROpenShim
             !HookEngine::ReadMemory(static_cast<uint32_t>(dispatchSite), dispatchBytes, sizeof(dispatchBytes)) ||
             !Policy::IsStockLabelCompareSite(compareBytes) || !Policy::IsStockBuildDispatchSite(dispatchBytes))
         {
-            GiveUp("a WeaponClass::Find site does not hold the stock bytes");
+            // Not latched: on Steam a page SteamStub has not finished with
+            // reads as a mismatch at the first pass, and the retry is cheap.
+            if (!g_MismatchLogged)
+            {
+                g_MismatchLogged = true;
+                LogShimA(LogLevel::Warn, kComponent,
+                         "classLabel=cloak waiting: a WeaponClass::Find site does not hold the stock bytes yet");
+            }
             return;
         }
         uint32_t iatSlot = 0;

@@ -54,6 +54,11 @@ Cleanup, case by case:
 
 Install fails closed: if either site does not hold the stock bytes, if the two sites are not 0x1A bytes apart, or if a vtable row is not the expected RTTI type and slot count, nothing is written and `cloak` stays an unknown label. The log names the reason.
 
+Known limits:
+
+- **Two specials on one vehicle.** The cloak clears the RED Field bits when it goes off, and its own cleanup looks at the Phantom VIR marker. A vehicle that mounts a cloak together with a separate stock RED Field or Phantom VIR and runs both at once can be left with the other item's state wrong. A vehicle with one special is not affected.
+- **The network gate is read when the cloak is switched on.** A gated cloak sets no state and drains nothing, but the stock special item still plays its "on" sound, and a cloak that was on when the gate closed stays on until it is switched off.
+
 ## Multiplayer
 
 A peer without OpenShim does not know the class: its copy of the vehicle has no such weapon. So content that uses `cloak` in a network game needs OpenShim on every machine, and players without it still need a stock item in its place.
