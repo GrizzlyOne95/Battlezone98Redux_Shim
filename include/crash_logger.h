@@ -16,6 +16,9 @@ namespace BZROpenShim
     //                                      CrashMinidumps = 0; default on, newest 3 kept)
     //   OPENSHIM_DISABLE_CRASH_CRT_HANDLERS=1 - skip the purecall / invalid parameter /
     //                                      terminate / SIGABRT handlers
+    //   OPENSHIM_DISABLE_CRASH_EXIT_HOOKS=1 - skip the ExitProcess / TerminateProcess /
+    //                                      RaiseFailFastException / filter-replacement
+    //                                      import hooks
     // A stack overflow is reported from a watcher thread made here.
     void InstallCrashLogger();
 
