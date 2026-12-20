@@ -2,8 +2,8 @@
 // Craft material owner (issue #1592, Docs/CRAFT_MATERIAL_OWNER.md).
 //
 // One owner for the material a craft part shows on top of its own. A feature
-// sets state on a craft (today: player paint, SetPaint) and the owner makes
-// every part show the material for that state: the part's own material when
+// sets state on a craft (player paint, SetPaint; craft lights, SetLightsOff)
+// and the owner makes every part show the material for that state: the part's own material when
 // the state is empty, else one copy per root and state, shared by every part
 // with the same root and state. Nothing is restored from memory; the decision
 // logic is include/craft_material_owner_policy.h.
@@ -41,6 +41,10 @@ namespace BZROpenShim::CraftMaterials
     // The craft's paint: a SpPlayerPaint variant, null for none. Takes effect
     // at the next Settle().
     void SetPaint(uint32_t handle, const SpPlayerPaint::Variant* variant);
+
+    // The craft's lights: off for a craft with nobody in it ([Graphics]
+    // CraftLights, craft_lights.cpp). Takes effect at the next Settle().
+    void SetLightsOff(uint32_t handle, bool off);
 
     // Makes every craft show its state. A craft whose state is empty gets its
     // own materials back and is forgotten.
