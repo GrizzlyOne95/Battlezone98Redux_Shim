@@ -220,21 +220,38 @@ namespace BZROpenShim
                 reinterpret_cast<uintptr_t>(callInstr + 5) + rel);
         }
 
+        // Whether `len` bytes at `address` already equal `bytes`; false when
+        // they differ or cannot be read. Many callers re-assert a patch they
+        // may already have applied, and a write of the same bytes need not
+        // hold the process's other threads.
+        static bool BytesAlreadyWritten(uintptr_t address, const void* bytes, size_t len)
+        {
+            const auto* wanted = static_cast<const uint8_t*>(bytes);
+            uint8_t current[64];
+            for (size_t done = 0; done < len;)
+            {
+                const size_t chunk = (len - done < sizeof(current)) ? (len - done) : sizeof(current);
+                SIZE_T read = 0;
+                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address + done),
+                                       current, chunk, &read) ||
+                    read != chunk || std::memcmp(current, wanted + done, chunk) != 0)
+                    return false;
+                done += chunk;
+            }
+            return true;
+        }
+
+        // A vtable slot or other pointer-sized cell. Goes through
+        // HookEngine::WriteMemory like WritePatchBytes: under the code patch
+        // lock, and with the other threads held when the cell sits in an
+        // executable page (#1660).
         bool WritePointerValue(uintptr_t address, void* value)
         {
             if (address == 0)
                 return false;
-
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(address), sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect))
-                return false;
-
-            *reinterpret_cast<void**>(address) = value;
-            FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(address), sizeof(void*));
-
-            DWORD restoreProtect = 0;
-            VirtualProtect(reinterpret_cast<void*>(address), sizeof(void*), oldProtect, &restoreProtect);
-            return true;
+            if (BytesAlreadyWritten(address, &value, sizeof(value)))
+                return true;
+            return HookEngine::WriteMemory(static_cast<uint32_t>(address), &value, sizeof(value));
         }
 
         bool VtableTypeNameMatches(uintptr_t vtableAddress, const char* expectedName)
@@ -331,18 +348,22 @@ namespace BZROpenShim
             return s_loaded.load(std::memory_order_relaxed);
         }
 
-        // Generic protected in-place byte write (VirtualProtect + memcpy + flush).
+        // Generic in-place byte write for game code and data. This used to be
+        // a bare VirtualProtect + memcpy with no lock and no thread hold, so
+        // a game thread could run a call while its five bytes were half
+        // replaced, and a concurrent HookEngine::WriteMemory could put the
+        // page back to read-only under the copy (#1660). It now takes the
+        // hardened path: the code patch lock, every other thread held and
+        // none inside the site, then a cache flush. Returns false when the
+        // site could not be written, including when a thread kept executing
+        // inside it; callers already treat false as "not installed".
         bool WritePatchBytes(uintptr_t address, const uint8_t* bytes, size_t len)
         {
-            auto* target = reinterpret_cast<uint8_t*>(address);
-            DWORD oldProtect = 0;
-            if (!VirtualProtect(target, len, PAGE_EXECUTE_READWRITE, &oldProtect))
+            if (address == 0 || !bytes || len == 0)
                 return false;
-            std::memcpy(target, bytes, len);
-            FlushInstructionCache(GetCurrentProcess(), target, len);
-            DWORD restoreProtect = 0;
-            VirtualProtect(target, len, oldProtect, &restoreProtect);
-            return true;
+            if (BytesAlreadyWritten(address, bytes, len))
+                return true;
+            return HookEngine::WriteMemory(static_cast<uint32_t>(address), bytes, len);
         }
 
         // SEH leaves used by AttackTaskDoStateTuningHook. Keep all checked
@@ -351,6 +372,10 @@ namespace BZROpenShim
                                        uintptr_t originalTarget,
                                        uintptr_t desiredTarget)
         {
+            // Held across the read, the check and the write, so two
+            // installers on one call site cannot interleave.
+            HookEngine::CodePatchLock lock;
+
             uint8_t call[5] = {};
             SIZE_T read = 0;
             if (!ReadProcessMemory(GetCurrentProcess(),

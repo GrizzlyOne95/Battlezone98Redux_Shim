@@ -24,6 +24,9 @@ namespace BZROpenShim::Hooks
         RenderQueueHookScope(const RenderQueueHookScope&) = delete;
         RenderQueueHookScope& operator=(const RenderQueueHookScope&) = delete;
     };
+    // Inside such a callback, whether or not the drain is installed: nothing
+    // in the scene may be destroyed now.
+    bool InsideRenderQueueHook() noexcept;
     // Inside such a callback and the drain is installed: create/destroy must
     // wait for a drain and is only requested.
     bool InsideRenderQueueHookWithDeferral() noexcept;

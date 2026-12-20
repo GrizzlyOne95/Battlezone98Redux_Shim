@@ -503,7 +503,10 @@ namespace BZROpenShim
                 return;
             }
 
-            const std::string fileName = cachePath.string();
+            // Not path::string(): it throws for a folder the ANSI code page
+            // cannot spell (#1659). Ogre opens the file by ANSI name, so
+            // there the open just fails and the cache is skipped.
+            const std::string fileName = Layout::AnsiPath(cachePath);
             const std::string group = "General";
             const std::string pattern;
             OgreDataStreamPtrPod stream = {};
@@ -626,7 +629,10 @@ namespace BZROpenShim
             g_LastSaveAttemptTick = now;
 
             const std::filesystem::path cachePath = GetCacheFilePath();
-            const std::string fileName = cachePath.string();
+            // Not path::string(): it throws for a folder the ANSI code page
+            // cannot spell (#1659). Ogre opens the file by ANSI name, so
+            // there the open just fails and the cache is skipped.
+            const std::string fileName = Layout::AnsiPath(cachePath);
             const std::string group = "General";
             const std::string pattern;
             OgreDataStreamPtrPod stream = {};

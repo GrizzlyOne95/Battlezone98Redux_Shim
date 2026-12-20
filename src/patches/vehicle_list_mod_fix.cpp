@@ -672,7 +672,13 @@ namespace BZROpenShim
 
         void* listThis = (g_BzrPtr_945478 && *g_BzrPtr_945478) ? *g_BzrPtr_945478 : nullptr;
         if (g_BzrFn_VehicleListSet && listThis)
+        {
+            // VehicleListSet takes both strings by value and owns them from
+            // here; see BzrStringForgetAfterByValueCall.
             g_BzrFn_VehicleListSet(listThis, title, subtitle);
+            BzrStringForgetAfterByValueCall(&title);
+            BzrStringForgetAfterByValueCall(&subtitle);
+        }
 
         // Stock (0x007A3E60) swaps the map's 4-char extension for ".vxt":
         // "bzpmap.bzn" -> "bzpmap.vxt". Appending instead asked for
@@ -712,6 +718,7 @@ namespace BZROpenShim
         if (g_BzrFn_VehicleListFinalize && listThis)
             g_BzrFn_VehicleListFinalize(listThis);
 
+        // Still ours only when VehicleListSet was not called.
         BzrStringFree(&title);
         BzrStringFree(&subtitle);
         BzrStringFree(&file);
@@ -752,7 +759,13 @@ namespace BZROpenShim
 
         void* listThis = (g_BzrPtr_945478 && *g_BzrPtr_945478) ? *g_BzrPtr_945478 : nullptr;
         if (g_BzrFn_VehicleListSet && listThis)
+        {
+            // VehicleListSet takes both strings by value and owns them from
+            // here; see BzrStringForgetAfterByValueCall.
             g_BzrFn_VehicleListSet(listThis, title, subtitle);
+            BzrStringForgetAfterByValueCall(&title);
+            BzrStringForgetAfterByValueCall(&subtitle);
+        }
 
         void* mgrThis = (g_BzrPtr_94548C && *g_BzrPtr_94548C) ? *g_BzrPtr_94548C : nullptr;
         if (mgrThis && g_VehicleListParam)
@@ -767,6 +780,7 @@ namespace BZROpenShim
         if (g_BzrFn_VehicleListFinalize && listThis)
             g_BzrFn_VehicleListFinalize(listThis);
 
+        // Still ours only when VehicleListSet was not called.
         BzrStringFree(&title);
         BzrStringFree(&subtitle);
     }

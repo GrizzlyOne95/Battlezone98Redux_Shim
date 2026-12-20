@@ -48,6 +48,16 @@ namespace BZROpenShim
         BzrStringInitEmpty(s);
     }
 
+    // An engine function that takes a BzrString BY VALUE owns it from the
+    // call on: on this ABI the callee destroys its by-value arguments (or
+    // moves them into a member). The caller's local is then a bitwise copy
+    // of a string somebody else frees, so it must be dropped, never passed
+    // to BzrStringFree (#1654: that freed a heap-backed string twice).
+    inline void BzrStringForgetAfterByValueCall(BzrString* s)
+    {
+        BzrStringInitEmpty(s);
+    }
+
     inline void BzrStringAssign(BzrString* s, const char* data, size_t len)
     {
         if (!s) return;

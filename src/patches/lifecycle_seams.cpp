@@ -685,6 +685,13 @@ namespace BZROpenShim
                 // Loadouts and frozen quotes are in-memory for one mission (no
                 // save sidecar in M1); a load must not inherit them.
                 ResetUnitLoadouts();
+                // Per-unit AI tuning and the AI caches are keyed by addresses
+                // the next world reuses.
+                ResetAiPerObjectMissionState();
+                // The cached gate flags describe the session being left; the
+                // next mission may be a network game, and some gated hooks
+                // run while it loads (#1661).
+                NoteMpGateMissionLeft();
                 // Stock scavenger bytes go back before the next mission's
                 // single-player gate has run (it may be a network game).
                 RevertScavengerInstantStartToBaseline();

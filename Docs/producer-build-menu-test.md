@@ -10,6 +10,14 @@ The feature is on by default and needs no configuration file. A producer only
 gets pages when its ODF names a menu root; every other producer keeps its stock
 flat list. GOG and Steam run the same code.
 
+Network games: a menu changes what the producer can build, so a root named by
+the producer's ODF applies in single player, on a co-op map, or when the host
+runs `[Multiplayer] LiftGatesWhenAllOpenShim = 1` with every peer on the same
+OpenShim build. A root named only by `openshim_producer_build_menus.ini` is on
+one machine, so it applies in single player or under that gate lift. In any
+other network game the producer keeps its stock list
+(`include/session_gate_policy.h`).
+
 ## 1. Name a menu root in the producer ODF
 
 Add one line to the producer's existing `[ProducerClass]` section:

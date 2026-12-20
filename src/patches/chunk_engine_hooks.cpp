@@ -6,6 +6,7 @@
 #include "bzr_hooks.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
+#include "ogre_entity_liveness.h"
 #include "engine_globals.h"
 #include "game_state.h"
 #include "openshim_ini.h"
@@ -455,6 +456,22 @@ namespace BZROpenShim
         return nullptr;
     }
 
+    // A craft breaking up can hand these hooks an Entity that Ogre has
+    // already destroyed (#1593). LooksLikeOgreObject only says that some
+    // OgreMain object's vtable sits at the address, which a freed or reused
+    // block still satisfies, and SEH does not catch a write that lands in
+    // readable memory. Before anything is written through the pointer it
+    // must be an Ogre::Entity by RTTI and the live SceneManager must map its
+    // name back to it, the same proof the native chunk path reads under
+    // (#1656).
+    static bool ChunkOwnerEntityProvenLive(void* entity)
+    {
+        void* const sceneManager = GetOgreSceneManagerRuntime();
+        return entity && sceneManager &&
+            OgreEntityLiveness::IsOgreEntityObject(entity) &&
+            OgreEntityLiveness::EntityProvenLive(sceneManager, entity);
+    }
+
     // Raw Ogre calls kept in their own frame so a bad entity/skeleton pointer
     // cannot take the fragment walk down with it. No named C++ objects here:
     // __try cannot coexist with object unwinding.
@@ -549,6 +566,20 @@ namespace BZROpenShim
                     "chunkspawn",
                     L"[CHUNKSPAWN] bone-collapse geo=%hs skipped=no-owner-entity\n",
                     probe.source.geomName);
+            }
+            return;
+        }
+        if (!ChunkOwnerEntityProvenLive(ownerOgreEntity))
+        {
+            if (InterlockedDecrement(&g_PartialFragmentBoneCollapseLogBudget) >= 0)
+            {
+                LogChunkDiagnostic(
+                    "chunkspawn",
+                    L"[CHUNKSPAWN] bone-collapse geo=%hs entity=0x%08X from=%hs via=%hs skipped=entity-not-live\n",
+                    probe.source.geomName,
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ownerOgreEntity)),
+                    entitySource,
+                    entityVia);
             }
             return;
         }
@@ -1040,26 +1071,37 @@ namespace BZROpenShim
         const char* resolvedVia = "none";
         void* const resolvedEntity = ResolveCraftOgreEntity(objectPtr, resolvedVia);
 
+        // The lights hang off the same craft as the entity and carry no proof
+        // of their own, so they are hidden only while that entity is proven
+        // live. A craft whose entity cannot be proven keeps its mesh and
+        // light until the engine's own teardown, as it did before this hide
+        // existed.
+        const bool entityLive = ChunkOwnerEntityProvenLive(resolvedEntity);
+
         uint32_t hiddenCount = 0;
-        void* const candidates[] = {
-            resolvedEntity,
-            snapshot.directOgreLight,
-            (snapshot.ownerOgreLight != snapshot.directOgreLight) ? snapshot.ownerOgreLight : nullptr,
-        };
-        for (void* candidate : candidates)
+        if (entityLive)
         {
-            if (TrySetChunkOwnerMovableVisibleSeh(setVisible, candidate, false))
-                ++hiddenCount;
+            void* const candidates[] = {
+                resolvedEntity,
+                snapshot.directOgreLight,
+                (snapshot.ownerOgreLight != snapshot.directOgreLight) ? snapshot.ownerOgreLight : nullptr,
+            };
+            for (void* candidate : candidates)
+            {
+                if (TrySetChunkOwnerMovableVisibleSeh(setVisible, candidate, false))
+                    ++hiddenCount;
+            }
         }
 
         if (AcquireChunkFragmentWalkLogSlot())
         {
             LogChunkDiagnostic(
                 "chunkspawn",
-                L"[CHUNKSPAWN] hide-source obj=0x%08X entity=0x%08X via=%hs directEntity=0x%08X ownerEntity=0x%08X hidden=%u\n",
+                L"[CHUNKSPAWN] hide-source obj=0x%08X entity=0x%08X via=%hs live=%u directEntity=0x%08X ownerEntity=0x%08X hidden=%u\n",
                 static_cast<uint32_t>(reinterpret_cast<uintptr_t>(objectPtr)),
                 static_cast<uint32_t>(reinterpret_cast<uintptr_t>(resolvedEntity)),
                 resolvedVia,
+                entityLive ? 1u : 0u,
                 static_cast<uint32_t>(reinterpret_cast<uintptr_t>(snapshot.directOgreEntity)),
                 static_cast<uint32_t>(reinterpret_cast<uintptr_t>(snapshot.ownerOgreEntity)),
                 hiddenCount);

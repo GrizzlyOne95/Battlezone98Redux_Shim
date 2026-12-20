@@ -97,6 +97,11 @@ namespace BZROpenShim::Hooks
     RenderQueueHookScope::RenderQueueHookScope() noexcept { ++g_RenderQueueHookDepth; }
     RenderQueueHookScope::~RenderQueueHookScope() { --g_RenderQueueHookDepth; }
 
+    bool InsideRenderQueueHook() noexcept
+    {
+        return g_RenderQueueHookDepth > 0;
+    }
+
     bool InsideRenderQueueHookWithDeferral() noexcept
     {
         return g_RenderQueueHookDepth > 0 && g_Gate.Deferring();

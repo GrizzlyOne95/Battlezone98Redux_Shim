@@ -1092,6 +1092,9 @@ namespace BZROpenShim
         void ForgetAllChunkProxySceneResources(const wchar_t* reason);
         // destroyAllEntities is about to run: destroy the chunk batch and slot proxies.
         void DestroyChunkProxySceneObjects(void* sceneManager, const wchar_t* reason);
+        // Destroys chunk mesh proxy pairs whose slot was released (#1657). Call
+        // only where scene objects may be destroyed, never inside a traversal.
+        void DestroyRetiredChunkMeshProxyObjects();
 
         // --- MPAUTH diagnostic (diag_mpauth_trace.cpp) -------------------------
         inline constexpr size_t kOrdnanceObjOffset = 0x14;
@@ -1474,6 +1477,8 @@ namespace BZROpenShim
         extern volatile long g_ScrapPathTraceBudget;
         extern bool g_ScrapRetargetHookInstalled;
         extern std::unordered_map<uintptr_t, ScrapRetargetState> g_ScrapRetargetStateByTask;
+        // Drops every AI map keyed by an object, task or process address (#1661).
+        void ResetAiPerObjectMissionState();
         extern bool g_SmartScavengerPathingEnabled;
         // Built scavengers skip InitState's 5 s coast (SP + SmartScavengerPathing).
         void RefreshScavengerInstantStartState();
@@ -2024,6 +2029,18 @@ namespace BZROpenShim
         void InitializeGlobalImprovementConfig();
         void RevertRegisteredFeaturesToBaseline();
         void TickMpGateReconcile();
+        // Mission-exit seam: the gate has not run for the next mission yet.
+        void NoteMpGateMissionLeft();
+        // For hooks that can run while a mission loads, before the gate tick
+        // has reconciled the cached flags (#1661).
+        bool TugCargoPostLoadFixActiveNow();
+        bool AiOdfGameplayTuningActiveNow();
+        // ODF-keyed behaviour with no ini option: single player, a co-op
+        // session, or the host's gate lift (include/session_gate_policy.h).
+        bool OdfKeyedGameplayAllowed();
+        // A choice from a file only this machine has: single player or the
+        // host's gate lift.
+        bool LocalFileGameplayAllowed();
         // Classified co-op gate + every registered refresh (one pass).
         void RefreshMpGatedFeaturesNow();
 

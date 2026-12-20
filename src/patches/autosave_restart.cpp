@@ -41,6 +41,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "save_set_aside.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -181,6 +182,12 @@ namespace BZROpenShim
             {
                 std::error_code error;
                 const auto path = moduleDir / "Save" / (std::string(slot.stems[index]) + ".sav");
+                // A save cut short by a crash leaves the last good copy set
+                // aside and a truncated slot (or none). Put the good one
+                // back before the slot is offered or loaded (#1658). No save
+                // can be in progress here: SaveGame runs to completion on
+                // this thread.
+                SaveSetAside::RecoverUnfinishedSave(path);
                 if (std::filesystem::exists(path, error))
                 {
                     const auto pathString = path.string();
@@ -298,11 +305,15 @@ namespace BZROpenShim
         static void RestartMissionThenStock(void* screenThis, const char* sourceTag,
                                             void(__fastcall* stockBody)(void*))
         {
-            // Restart state 6 skips parts of normal mission teardown. Drop all
-            // shim-owned Ogre scene references before the shell enters that
-            // path; otherwise the render hook can submit a freed SubEntity
-            // while the loading screen is still drawing frames.
-            ForgetAllChunkProxySceneResources(L"restart mission");
+            // Restart state 6 skips parts of normal mission teardown. Take all
+            // shim-owned chunk proxies out of the scene before the shell
+            // enters that path; otherwise the render hook can submit a freed
+            // SubEntity while the loading screen is still drawing frames.
+            // The scene is still whole here, so hide before letting go: a
+            // bare pointer forget left the proxies attached and visible, and
+            // left the mission seam's own deactivate with nothing to hide
+            // (#1655; the hazard is the one dump 16476 records there).
+            DeactivateAllChunkProxySceneResources(L"restart mission");
             if (BZROpenShim::UiPerf::IsEnabled())
                 BZROpenShim::UiPerf::NotifyShellRequest(0x17);
 

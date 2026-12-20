@@ -50,6 +50,7 @@
 #include "pond_class_label.h"
 #include "scene_mutation_drain.h"
 #include "scene_mutation_drain_policy.h"
+#include "ogre_entity_liveness.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -136,6 +137,34 @@ namespace BZROpenShim
         // CreateRequestedChunkMeshProxyObjects at the drain
         // (include/scene_mutation_drain_policy.h). Keyed by slot occupant.
         static SceneMutationDrain::SlotRequests<const uint8_t*> g_ChunkMeshProxyCreateRequests;
+        // Mesh proxy objects whose slot was released. A release used to hide
+        // the Entity and drop both pointers, so every named debris piece left
+        // one Entity (until mission end) and one SceneNode (until exit)
+        // attached under the root (#1657). Releases happen inside the
+        // render-queue callback, where nothing may be destroyed, so the pair
+        // waits here, hidden, for DestroyRetiredChunkMeshProxyObjects at the
+        // drain or the simulation tick. Main thread only, like the slots.
+        struct RetiredChunkMeshProxy
+        {
+            void* sceneManager = nullptr;
+            void* sceneNode = nullptr;
+            void* entity = nullptr;
+        };
+        static std::vector<RetiredChunkMeshProxy> g_RetiredChunkMeshProxies;
+
+        static void RetireChunkMeshProxyObjects(void* sceneManager, void* sceneNode, void* entity)
+        {
+            if (!sceneManager || (!sceneNode && !entity))
+                return;
+            RetiredChunkMeshProxy retired;
+            retired.sceneManager = sceneManager;
+            retired.sceneNode = sceneNode;
+            retired.entity = entity;
+            g_RetiredChunkMeshProxies.push_back(retired);
+            // No NoteSceneMutationRequested here: the pair is already hidden,
+            // so nothing waits on it, and the frameStarted drain and the
+            // simulation tick both look at this list on their own.
+        }
         void* g_GenericChunkBatchManualObject = nullptr;
         void* g_GenericChunkBatchSceneNode = nullptr;
         void* g_GenericChunkBatchSceneManager = nullptr;
@@ -346,8 +375,11 @@ namespace BZROpenShim
 
         static void InvalidateChunkMeshProxySlot(ChunkProxySlot& slot)
         {
-            if (slot.meshAssigned)
+            // Hide whether or not the mesh was ever shown: the pair stays in
+            // the scene until the next drain destroys it.
+            if (slot.meshAssigned || slot.sceneNode || slot.entity)
                 HideChunkProxyMesh(slot);
+            RetireChunkMeshProxyObjects(slot.sceneManager, slot.sceneNode, slot.entity);
 
             slot.sceneNode = nullptr;
             slot.entity = nullptr;
@@ -1102,24 +1134,26 @@ namespace BZROpenShim
 
             const OgreVector3 zeroPos = { 0.0f, kChunkProxyHiddenY, 0.0f };
             const OgreQuaternion identity = { 1.0f, 0.0f, 0.0f, 0.0f };
+            // An Ogre throw (a mesh that will not load is the usual one)
+            // leaves whatever was made before it in the outputs, so the
+            // caller can hand it to the retire list instead of leaving a
+            // node under the root for good (#1657). After a fault the
+            // pointers are not trusted and are dropped.
+            bool completed = false;
             __try
             {
-                if (!CatchOgreThrow("createMeshProxy", [&] {
-                        outSceneNode = createChildSceneNode(rootNode, zeroPos, identity);
-                        if (outSceneNode)
+                completed = CatchOgreThrow("createMeshProxy", [&] {
+                    outSceneNode = createChildSceneNode(rootNode, zeroPos, identity);
+                    if (outSceneNode)
+                    {
+                        outEntity = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
+                        if (outEntity)
                         {
-                            outEntity = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
-                            if (outEntity)
-                            {
-                                attachObject(outSceneNode, outEntity);
-                                setVisible(outEntity, false);
-                            }
+                            attachObject(outSceneNode, outEntity);
+                            setVisible(outEntity, false);
                         }
-                    }))
-                {
-                    outSceneNode = nullptr;
-                    outEntity = nullptr;
-                }
+                    }
+                });
             }
             __except (OgreCallSehFilter(GetExceptionCode()))
             {
@@ -1127,7 +1161,7 @@ namespace BZROpenShim
                 outEntity = nullptr;
             }
 
-            return outSceneNode != nullptr && outEntity != nullptr;
+            return completed && outSceneNode != nullptr && outEntity != nullptr;
         }
 
         static void* TryGetChunkMeshProxyRootNode(
@@ -1462,6 +1496,10 @@ namespace BZROpenShim
                     g_ChunkMeshProxyFailureLogged = true;
                 }
                 g_ChunkMeshProxyLastRetryTick = now;
+                // Whatever was made before the create gave up (a node whose
+                // createEntity threw or came back empty) has no owner;
+                // without this it stayed under the root for good.
+                RetireChunkMeshProxyObjects(sceneManager, sceneNode, entity);
                 return false;
             }
 
@@ -1683,6 +1721,9 @@ namespace BZROpenShim
         void ForgetAllChunkProxySceneResources(const wchar_t* reason)
         {
             g_ChunkMeshProxyCreateRequests.Clear();
+            // Forget, do not destroy: this runs when the scene's objects
+            // can no longer be trusted (clearScene, a scene manager change).
+            g_RetiredChunkMeshProxies.clear();
             size_t forgotten = 0;
             for (ChunkProxySlot& slot : g_ChunkProxySlots)
             {
@@ -2662,6 +2703,34 @@ namespace BZROpenShim
             }
         }
 
+        // Destroys the proxy pairs released since the last call. Runs where
+        // scene objects may be destroyed: the frameStarted drain, the
+        // simulation tick, and the destroyAllEntities hook before the stock
+        // call. A pair made by another SceneManager is dropped, as
+        // DestroyShimOwnedMeshObject would refuse it anyway.
+        void DestroyRetiredChunkMeshProxyObjects()
+        {
+            if (g_RetiredChunkMeshProxies.empty())
+                return;
+            // Destroying can re-enter nothing here, but take the list first
+            // so a fault in one destroy cannot leave it to be retried.
+            std::vector<RetiredChunkMeshProxy> retired;
+            retired.swap(g_RetiredChunkMeshProxies);
+            for (const RetiredChunkMeshProxy& object : retired)
+            {
+                // A teardown this shim did not see (null world scene, hook not
+                // installed) may have freed the Entity already, and BZR reuses
+                // one SceneManager, so destroy only what it still owns.
+                void* const entity =
+                    object.entity && object.sceneManager == GetOgreSceneManagerRuntime() &&
+                            OgreEntityLiveness::IsOgreEntityObject(object.entity) &&
+                            OgreEntityLiveness::EntityProvenLive(object.sceneManager, object.entity)
+                        ? object.entity
+                        : nullptr;
+                DestroyShimOwnedMeshObject(object.sceneManager, object.sceneNode, entity);
+            }
+        }
+
         // Mission end (and save load, and replay) runs destroyAllEntities, not
         // clearScene, so ForgetAllChunkProxySceneResources never ran there and
         // the generic chunk batch outlived its mission: the next mission's
@@ -2680,7 +2749,17 @@ namespace BZROpenShim
                     "?destroySceneNode@SceneManager@Ogre@@UAEXPAVSceneNode@2@@Z");
             // Another scene's teardown must not orphan this scene's objects.
             if (!sceneManager || sceneManager != GetOgreSceneManagerRuntime())
+            {
+                // The stock call is about to free this scene's Entities, so a
+                // retired pair from it must not be destroyed later.
+                g_RetiredChunkMeshProxies.erase(
+                    std::remove_if(g_RetiredChunkMeshProxies.begin(), g_RetiredChunkMeshProxies.end(),
+                        [sceneManager](const RetiredChunkMeshProxy& object) {
+                            return object.sceneManager == sceneManager;
+                        }),
+                    g_RetiredChunkMeshProxies.end());
                 return;
+            }
 
             size_t destroyedSlots = 0;
             for (ChunkProxySlot& slot : g_ChunkProxySlots)
@@ -2699,6 +2778,10 @@ namespace BZROpenShim
                 ReleaseChunkProxySlotSeh(slot);
             }
             g_ChunkMeshProxyCreateRequests.Clear();
+            // Pairs released earlier (the mission seam releases every slot
+            // before this hook) are still whole: the stock destroyAllEntities
+            // has not run yet. Destroy them here, node included.
+            DestroyRetiredChunkMeshProxyObjects();
 
             const bool hadBatch = g_GenericChunkBatchManualObject != nullptr;
             bool batchDestroyed = false;

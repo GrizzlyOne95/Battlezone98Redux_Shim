@@ -122,14 +122,12 @@ namespace BZROpenShim::RenderProfiles
             // Moves an old root openshim.ini into openshim\ on first use.
             const auto& path = Layout::OpenShimIniPath();
 
-            constexpr char kUnsetSentinel[] = "\x01__openshim_unset__";
-            char buf[128] = {};
-            GetPrivateProfileStringA(section, key, kUnsetSentinel, buf,
-                                     static_cast<DWORD>(sizeof(buf)),
-                                     path.string().c_str());
-            if (buf[0] == '\0' || std::strcmp(buf, kUnsetSentinel) == 0)
+            // The wide reader: path.string() throws under a game folder the
+            // ANSI code page cannot spell (#1659).
+            std::string value;
+            if (!Layout::ReadProfileString(path, section, key, value, 128))
                 return false;
-            const std::string trimmed = TrimAsciiCopy(buf);
+            const std::string trimmed = TrimAsciiCopy(value.c_str());
             if (trimmed.empty()) return false;
             out = trimmed;
             return true;

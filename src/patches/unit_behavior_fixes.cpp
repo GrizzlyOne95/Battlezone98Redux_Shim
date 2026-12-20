@@ -605,7 +605,11 @@ namespace BZROpenShim
 				? g_BzrFn_TugPostLoadOriginal(thisPtr)
 				: false;
 
-			if (!loaded || !g_TugCargoPostLoadFixActive || !thisPtr)
+			// PostLoad runs while the mission loads, before the gate tick has
+			// reconciled g_TugCargoPostLoadFixActive for it, so ask through
+			// the helper: a single-player answer left by the last mission
+			// must not arm the deploy on this peer alone (#1661).
+			if (!loaded || !thisPtr || !TugCargoPostLoadFixActiveNow())
 				return loaded;
 
 			bool armedDeploy = false;
