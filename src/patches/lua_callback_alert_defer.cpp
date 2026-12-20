@@ -47,6 +47,7 @@
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
 #include "lua_alert_queue.h"
+#include "soak_telemetry.h"
 #include "shim_log.h"
 
 #include <cstdarg>
@@ -172,6 +173,7 @@ namespace BZROpenShim
                     g_Frame(forceIdle);
                 }
                 FlushDeferredAlerts();
+                SoakTelemetryNoteGameFrame();
             }
 
             // ---- Engine alert log (always on) ----

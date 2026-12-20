@@ -1,6 +1,6 @@
 // background_run.cpp
-// BZR Open Shim - [Testing] RunInBackground: keeps a single-player game
-// simulating while its window is unfocused, without taking the user's mouse.
+// BZR Open Shim - [Testing] RunInBackground: keeps a game simulating and
+// drawing while its window is unfocused, without taking the user's mouse.
 //
 // Stock Redux treats WM_ACTIVATEAPP(FALSE) as "pause everything": the app-active
 // flag at 0x008EAAA4 drops to 0, the frame gate (FUN_00618270) idles instead of
@@ -18,8 +18,9 @@
 //      not the foreground window. With the flag on, the engine's per-frame
 //      mouse code would otherwise clip and warp the user's real cursor.
 //
-// Default OFF. Single-player and windowed only: it is inert in network games
-// (the engine already bypasses its pause there) and in fullscreen.
+// Default OFF. Windowed only: it is inert in fullscreen. It acts in network
+// games too: the engine keeps simulating there, but without this Ogre stops
+// drawing the window and the shell idles (#1682).
 //
 // Installs by chaining: the PeekMessageA IAT slot and the window procedure are
 // both saved and called through, so it coexists with ui_performance_hooks.cpp.
@@ -85,16 +86,6 @@ namespace BZROpenShim
                 }
             }
 
-            // The shared SP predicate (fails closed). A non-zero net id alone
-            // is not a network game: it stays set after one ends, and reading
-            // it that way stood this patch down for the rest of the process.
-            // A WM_ACTIVATEAPP(FALSE) after that paused the game for good
-            // (mode-stress hang after mp_host steps, 2026-12-13).
-            bool IsMultiplayerSession()
-            {
-                return !IsSinglePlayerSession();
-            }
-
             bool IsFullscreen()
             {
                 int fullscreen = 1;
@@ -107,7 +98,6 @@ namespace BZROpenShim
             {
                 return BackgroundRunPolicy::Active(
                     g_Enabled.load(std::memory_order_acquire),
-                    IsMultiplayerSession(),
                     IsFullscreen());
             }
 
@@ -331,7 +321,7 @@ namespace BZROpenShim
                 return;
             }
             g_Enabled.store(true, std::memory_order_release);
-            Log(L"[BGRUN] enabled (single-player, windowed only): WM_ACTIVATEAPP(FALSE) and WM_ACTIVATE(WA_INACTIVE) swallowed, "
+            Log(L"[BGRUN] enabled (windowed only): WM_ACTIVATEAPP(FALSE) and WM_ACTIVATE(WA_INACTIVE) swallowed, "
                 L"cursor calls guarded (ClipCursor/SetCursorPos/SetCursor=%d) while unfocused\n",
                 cur ? 1 : 0);
         }

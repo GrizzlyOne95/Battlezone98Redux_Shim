@@ -141,6 +141,7 @@ namespace BZROpenShim
 
         // --- Render-thread state the watchdog reads ----------------------------
         std::atomic<uint32_t> g_Frame{0};
+        std::atomic<uint32_t> g_GameLoopFrames{0};
         std::atomic<uint64_t> g_FirstMissionFrameMs{0};
         std::atomic<bool> g_CaptureBusy{false};
         std::atomic<bool> g_HaveCamera{false};
@@ -1156,10 +1157,11 @@ namespace BZROpenShim
             const uint32_t frame = g_Frame.load(std::memory_order_acquire);
             if (frame == 0)
                 return;  // listener not installed yet
-            if (RenderWindowIconic())
+            // While minimized, do not start a stall episode, but let one already
+            // open end when game-loop frames show progress (#1682).
+            if (RenderWindowIconic() && !w.mainLoop.inEpisode)
             {
-                if (!w.mainLoop.inEpisode)
-                    w.mainLoop.Reset(now);
+                w.mainLoop.Reset(now);
                 return;
             }
             if (g_CaptureBusy.load(std::memory_order_acquire))
@@ -1170,7 +1172,9 @@ namespace BZROpenShim
                 return;
             }
             uint64_t stalledMs = 0;
-            switch (w.mainLoop.Tick(now, frame, true, kMainLoopStallMs, stalledMs))
+            // Progress is rendered frames plus game-loop frames that rendered nothing.
+            const uint32_t progress = frame + g_GameLoopFrames.load(std::memory_order_acquire);
+            switch (w.mainLoop.Tick(now, progress, true, kMainLoopStallMs, stalledMs))
             {
             case StallEvent::Began:
                 LogShimA(LogLevel::Warn, kComponent, "[SOAK] main-loop stalled ms=%llu lastFrame=%u",
@@ -1314,6 +1318,11 @@ namespace BZROpenShim
         g_ListenerInstalled = true;
         g_Ogre.addFrameListener(root, &g_FrameListener);
         LogShimA(LogLevel::Info, kComponent, "[SOAK] frame listener installed");
+    }
+
+    void SoakTelemetryNoteGameFrame() noexcept
+    {
+        g_GameLoopFrames.fetch_add(1, std::memory_order_release);
     }
 
     void ShutdownSoakTelemetry()

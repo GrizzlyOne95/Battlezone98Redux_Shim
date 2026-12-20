@@ -11,12 +11,14 @@ namespace BZROpenShim
         constexpr unsigned kWmActivateApp = 0x001C;
         constexpr unsigned kWaInactive = 0;
 
-        // The toggle only ever acts in a windowed, single-player session.
-        // Multiplayer already bypasses the engine's pause, and a fullscreen
-        // device must keep the stock minimize-on-deactivate behaviour.
-        inline bool Active(bool enabled, bool multiplayer, bool fullscreen)
+        // The toggle acts in any windowed session. A fullscreen device must keep
+        // the stock minimize-on-deactivate behaviour. Network games are
+        // included: the engine keeps simulating there without focus, but Ogre
+        // still marks the window inactive and the shell idles, so an unfocused
+        // host drew nothing and an automated run starved (#1682).
+        inline bool Active(bool enabled, bool fullscreen)
         {
-            return enabled && !multiplayer && !fullscreen;
+            return enabled && !fullscreen;
         }
 
         // WM_ACTIVATEAPP(FALSE) is swallowed so the engine never pauses the

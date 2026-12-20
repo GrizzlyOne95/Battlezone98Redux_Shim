@@ -10,10 +10,9 @@ namespace
 {
     void TestActiveGate()
     {
-        Check(Active(true, false, false), "enabled windowed single-player is active");
-        Check(!Active(false, false, false), "disabled toggle is inert");
-        Check(!Active(true, true, false), "multiplayer is inert");
-        Check(!Active(true, false, true), "fullscreen is inert");
+        Check(Active(true, false), "enabled windowed session is active");
+        Check(!Active(false, false), "disabled toggle is inert");
+        Check(!Active(true, true), "fullscreen is inert");
     }
 
     void TestSwallow()

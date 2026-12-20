@@ -178,7 +178,7 @@ namespace BZROpenShim
         };
 
         // On-disk record. Frame i is [beginQpc_i, beginQpc_{i+1}); renderEndQpc
-        // is when renderOneFrame returned inside it.
+        // is when renderOneFrame returned inside it, or 0 if it rendered nothing.
         struct FrameRecord
         {
             uint64_t beginQpc;
@@ -875,7 +875,10 @@ namespace BZROpenShim
             {
                 // Close the previous frame now that its end is known.
                 const double intervalMs = QpcToMs(nowQpc - g_Pending.beginQpc);
-                g_Pending.renderEndQpc = g_LastRenderEndQpc;
+                // A frame that rendered nothing (window inactive or minimized)
+                // still holds the previous frame's render end; record 0 then.
+                g_Pending.renderEndQpc =
+                    g_LastRenderEndQpc >= g_Pending.beginQpc ? g_LastRenderEndQpc : 0;
                 const bool hitch = g_HaveReference &&
                                    intervalMs >= g_ReferenceP50Ms * kHitchRatio &&
                                    intervalMs - g_ReferenceP50Ms >= kHitchMinExcessMs;
@@ -895,7 +898,7 @@ namespace BZROpenShim
                                  "[Hitch] frame=%llu intervalMs=%.1f renderMs=%.1f referenceP50Ms=%.1f "
                                  "runState=%d missionSeconds=%.1f qpc=%llu",
                                  static_cast<unsigned long long>(g_FrameIndex - 1), intervalMs,
-                                 QpcToMs(g_Pending.renderEndQpc - g_Pending.beginQpc),
+                                 g_Pending.renderEndQpc ? QpcToMs(g_Pending.renderEndQpc - g_Pending.beginQpc) : 0.0,
                                  g_ReferenceP50Ms, g_Pending.runState,
                                  g_InMission ? QpcToMs(g_Pending.beginQpc - g_MissionStartQpc) / 1000.0 : 0.0,
                                  static_cast<unsigned long long>(g_Pending.beginQpc));

@@ -31,6 +31,12 @@ namespace BZROpenShim
     // left to the OS, like the render system itself at exit.
     void ShutdownSoakTelemetry();
 
+    // Called after each top-level game frame (GameLoop::Frame). The main-loop
+    // stall watch counts these with rendered frames: the game renders nothing
+    // while its window is inactive or minimized, yet a network game keeps
+    // running (#1682).
+    void SoakTelemetryNoteGameFrame() noexcept;
+
     namespace SoakTelemetryDetail
     {
         extern bool g_TrackPasses;
