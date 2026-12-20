@@ -370,6 +370,7 @@
     <ClCompile Include="src\patches\local_damage.cpp" />
     <ClCompile Include="src\patches\sp_player_paint.cpp" />
     <ClCompile Include="src\patches\craft_material_owner.cpp" />
+    <ClCompile Include="src\patches\craft_lights.cpp" />
     <ClCompile Include="src\patches\coop_gameplay_gate.cpp" />
     <ClCompile Include="src\patches\coop_map.cpp" />
     <ClCompile Include="src\patches\ogre_entity_liveness.cpp" />
@@ -569,6 +570,8 @@
     <ClInclude Include="include\local_damage_policy.h" />
     <ClInclude Include="include\sp_player_paint.h" />
     <ClInclude Include="include\sp_player_paint_policy.h" />
+    <ClInclude Include="include\craft_lights.h" />
+    <ClInclude Include="include\craft_lights_policy.h" />
     <ClInclude Include="include\craft_material_owner.h" />
     <ClInclude Include="include\craft_material_owner_policy.h" />
     <ClInclude Include="include\coop_map.h" />

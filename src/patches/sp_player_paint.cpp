@@ -22,6 +22,7 @@
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "coop_map.h"
+#include "craft_lights.h"
 #include "craft_material_owner.h"
 #include "hook_engine.h"
 #include "render_profile_runtime.h"
@@ -228,6 +229,7 @@ namespace BZROpenShim
             g_coopActive.store(false, std::memory_order_release);
             g_playerCraft = 0;
             g_takenRequests.clear();
+            CraftLights::Forget();
             std::lock_guard<std::mutex> lock(g_coopLock);
             g_craftRequests.clear();
             g_localCraft = 0;
@@ -287,16 +289,16 @@ namespace BZROpenShim
                 return;
             }
             g_stage = "player";
+            const uint32_t player = LocalPlayerHandle();
             uint32_t craft = 0;
             const Policy::Variant* paint = nullptr;
             if (g_variant || !g_overrides.empty())
             {
-                const uint32_t handle = LocalPlayerHandle();
-                void* const entity = CraftMaterials::CraftEntity(handle);
+                void* const entity = CraftMaterials::CraftEntity(player);
                 if (entity)
                     paint = ResolveVariantForHullKey(CraftMaterials::HullKey(entity), g_variant, g_overrides);
                 if (paint)
-                    craft = handle;
+                    craft = player;
             }
             // The player left a ship (hop out, another craft) or picked stock:
             // that ship gets its own materials back.
@@ -305,6 +307,10 @@ namespace BZROpenShim
             g_playerCraft = craft;
             if (craft)
                 CraftMaterials::SetPaint(craft, paint);
+            // [Graphics] CraftLights: the owner has no frame listener of its
+            // own yet, so its second client is driven from here too.
+            g_stage = "lights";
+            CraftLights::Frame(player);
             g_stage = "settle";
             CraftMaterials::Settle();
             g_stage = "idle";
@@ -583,6 +589,7 @@ namespace BZROpenShim
         }
         g_coopActive.store(coopMap, std::memory_order_release);
         g_active.store(true, std::memory_order_release);
+        CraftLights::OnMissionStart();
         if (coopMap)
             Decide("[PAINT] co-op map: the mission script decides who is painted (own choice %s)", VariantKey());
         else

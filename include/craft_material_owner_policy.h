@@ -126,6 +126,24 @@ namespace BZROpenShim::CraftMaterials
         return key;
     }
 
+    // True when a state key has a lights segment: a copy made from a
+    // material with that key carries the lights and has to have them written
+    // back when the new look has none.
+    inline bool KeyHasLights(std::string_view key)
+    {
+        while (!key.empty())
+        {
+            const size_t end = key.find('~');
+            const std::string_view segment = key.substr(0, end);
+            if (segment.substr(0, 3) == "li.")
+                return true;
+            if (end == std::string_view::npos)
+                break;
+            key.remove_prefix(end + 1);
+        }
+        return false;
+    }
+
     // What the owner knows about one part (one SubEntity of one craft).
     struct Part
     {
