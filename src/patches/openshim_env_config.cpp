@@ -18,8 +18,6 @@
 
 namespace
 {
-    constexpr char kUnsetValue[] = "\x01__openshim_unset__";
-
     std::filesystem::path ComputeModuleDirectory()
     {
         char path[MAX_PATH] = {};
@@ -40,19 +38,9 @@ namespace
                               const char* key,
                               std::string& out)
     {
-        char value[1024] = {};
-        const DWORD length = GetPrivateProfileStringA(
-            section,
-            key,
-            kUnsetValue,
-            value,
-            static_cast<DWORD>(sizeof(value)),
-            path.string().c_str());
-        if (length == 0 || std::strcmp(value, kUnsetValue) == 0)
-            return false;
-
-        out.assign(value, length);
-        return true;
+        // The wide reader: path.string() throws under a game folder the ANSI
+        // code page cannot spell (#1659).
+        return BZROpenShim::Layout::ReadProfileString(path, section, key, out, 1024);
     }
 
     // Every redirected GetEnvironmentVariableA used to reach
@@ -84,7 +72,19 @@ namespace
     constexpr ULONGLONG kIniStampRecheckMs = 250;
 
     SRWLOCK g_IniCacheLock = SRWLOCK_INIT;
-    std::unordered_map<std::string, IniFileCache> g_IniCache;
+    // Keyed by the path as it is (wide). Narrowing it with path::string()
+    // throws for a folder the ANSI code page cannot spell, and did so with
+    // the lock held, which left every later lookup blocked (#1659).
+    std::unordered_map<std::wstring, IniFileCache> g_IniCache;
+
+    // Releases the lock on every way out, a thrown allocation included.
+    struct IniCacheLockGuard
+    {
+        IniCacheLockGuard() { AcquireSRWLockExclusive(&g_IniCacheLock); }
+        ~IniCacheLockGuard() { ReleaseSRWLockExclusive(&g_IniCacheLock); }
+        IniCacheLockGuard(const IniCacheLockGuard&) = delete;
+        IniCacheLockGuard& operator=(const IniCacheLockGuard&) = delete;
+    };
 
     IniFileStamp ReadIniFileStamp(const std::filesystem::path& path)
     {
@@ -111,36 +111,37 @@ namespace
         valueKey.push_back('|');
         valueKey.append(key);
 
-        AcquireSRWLockExclusive(&g_IniCacheLock);
-        IniFileCache& file = g_IniCache[path.string()];
-        const ULONGLONG now = GetTickCount64();
-        if (!file.valid || now - file.checkedTick >= kIniStampRecheckMs)
         {
-            const IniFileStamp stamp = ReadIniFileStamp(path);
-            if (!file.valid || !(stamp == file.stamp))
-                file.values.clear();
-            file.stamp = stamp;
-            file.checkedTick = now;
-            file.valid = true;
-        }
+            const IniCacheLockGuard lock;
+            IniFileCache& file = g_IniCache[path.native()];
+            const ULONGLONG now = GetTickCount64();
+            if (!file.valid || now - file.checkedTick >= kIniStampRecheckMs)
+            {
+                const IniFileStamp stamp = ReadIniFileStamp(path);
+                if (!file.valid || !(stamp == file.stamp))
+                    file.values.clear();
+                file.stamp = stamp;
+                file.checkedTick = now;
+                file.valid = true;
+            }
 
-        const auto cached = file.values.find(valueKey);
-        if (cached != file.values.end())
-        {
-            const bool present = cached->second.first;
-            if (present)
-                out = cached->second.second;
-            ReleaseSRWLockExclusive(&g_IniCacheLock);
-            return present;
+            const auto cached = file.values.find(valueKey);
+            if (cached != file.values.end())
+            {
+                const bool present = cached->second.first;
+                if (present)
+                    out = cached->second.second;
+                return present;
+            }
         }
-        ReleaseSRWLockExclusive(&g_IniCacheLock);
 
         std::string value;
         const bool present = ReadIniValueFromDisk(path, section, key, value);
 
-        AcquireSRWLockExclusive(&g_IniCacheLock);
-        g_IniCache[path.string()].values.insert_or_assign(std::move(valueKey), std::make_pair(present, value));
-        ReleaseSRWLockExclusive(&g_IniCacheLock);
+        {
+            const IniCacheLockGuard lock;
+            g_IniCache[path.native()].values.insert_or_assign(std::move(valueKey), std::make_pair(present, value));
+        }
 
         if (present)
             out = std::move(value);
@@ -150,9 +151,8 @@ namespace
 
 void OpenShimInvalidateEnvIniCache()
 {
-    AcquireSRWLockExclusive(&g_IniCacheLock);
+    const IniCacheLockGuard lock;
     g_IniCache.clear();
-    ReleaseSRWLockExclusive(&g_IniCacheLock);
 }
 
 DWORD WINAPI OpenShimGetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD size)

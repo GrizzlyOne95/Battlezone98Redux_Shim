@@ -1314,7 +1314,7 @@ namespace BZROpenShim
             {
                 finish();
                 LogShimA(LogLevel::Warn, kComponent,
-                    "[DXBC] cannot create %s; D3DCompile left stock", dir.string().c_str());
+                    "[DXBC] cannot create %s; D3DCompile left stock", Layout::AnsiPath(dir).c_str());
                 return;
             }
 
@@ -1358,7 +1358,7 @@ namespace BZROpenShim
         }
         LogShimA(LogLevel::Info, kComponent,
             "[DXBC] installed: D3DCompile cached under %s",
-            std::filesystem::path(g_CacheDir).string().c_str());
+            Layout::AnsiPath(std::filesystem::path(g_CacheDir)).c_str());
     }
 
     HRESULT CompileHlslCached(

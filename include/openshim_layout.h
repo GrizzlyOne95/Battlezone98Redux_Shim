@@ -40,6 +40,7 @@
 #include <Windows.h>
 
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -546,6 +547,47 @@ namespace Layout
     }
 
     inline std::string OpenShimIniPathA() { return AnsiPath(OpenShimIniPath()); }
+
+    // One "[section] key" read through the wide profile API. The A reader
+    // needs the path as an ANSI string, and path::string() throws when the
+    // game folder holds characters the ANSI code page cannot spell (#1659);
+    // this one takes the path as it is, so the ini is also found there. The
+    // file is still read as ANSI text and the value comes back in the ANSI
+    // code page, as GetPrivateProfileStringA returned it. `capacity` is the
+    // A call's buffer size (characters, terminator included). Returns false,
+    // leaving `out` alone, when the file or key is absent or the value is
+    // empty. kernel32 only, so it is safe wherever the A call was.
+    inline bool ReadProfileString(const std::filesystem::path& ini, const char* section, const char* key,
+                                  std::string& out, size_t capacity = 1024)
+    {
+        if (ini.empty() || !section || !key || capacity < 32)
+            return false;
+        const auto widen = [](const char* text)
+        {
+            const int size = MultiByteToWideChar(CP_ACP, 0, text, -1, nullptr, 0);
+            std::vector<wchar_t> wide(size > 0 ? static_cast<size_t>(size) : 1, L'\0');
+            if (size > 0)
+                MultiByteToWideChar(CP_ACP, 0, text, -1, wide.data(), size);
+            return wide;
+        };
+        // A sentinel default tells a missing key from a present one.
+        static const wchar_t kUnset[] = L"\x01__openshim_unset__";
+        const std::vector<wchar_t> wideSection = widen(section);
+        const std::vector<wchar_t> wideKey = widen(key);
+        std::vector<wchar_t> value(capacity, L'\0');
+        const DWORD length = GetPrivateProfileStringW(wideSection.data(), wideKey.data(), kUnset,
+                                                      value.data(), static_cast<DWORD>(capacity), ini.c_str());
+        if (length == 0 || length >= capacity || std::wcscmp(value.data(), kUnset) == 0)
+            return false;
+        const int size = WideCharToMultiByte(CP_ACP, 0, value.data(), static_cast<int>(length),
+                                             nullptr, 0, nullptr, nullptr);
+        if (size <= 0)
+            return false;
+        std::string narrow(static_cast<size_t>(size), '\0');
+        WideCharToMultiByte(CP_ACP, 0, value.data(), static_cast<int>(length), &narrow[0], size, nullptr, nullptr);
+        out = std::move(narrow);
+        return true;
+    }
 
     // An older installer or updater can still write scripts\patches.json after
     // the layout move. When both copies exist and the old one was written

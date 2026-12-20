@@ -252,14 +252,14 @@ namespace BZROpenShim
         if (path.empty())
             return false;
 
-        // A sentinel default reliably detects a missing key: a present key
-        // (even blank) never yields the sentinel byte.
-        constexpr char kUnsetSentinel[] = "\x01__openshim_unset__";
-        char buf[128] = {};
-        GetPrivateProfileStringA(section, key, kUnsetSentinel, buf,
-            static_cast<DWORD>(sizeof(buf)), path.string().c_str());
-        if (buf[0] == '\0' || std::strcmp(buf, kUnsetSentinel) == 0)
+        // The wide reader (path.string() throws under a game folder the ANSI
+        // code page cannot spell, #1659); it tells a missing key from a
+        // present one itself. Still capped at 127 characters, as before.
+        std::string value;
+        if (!Layout::ReadProfileString(path, section, key, value, 128))
             return false;
+        char buf[128] = {};
+        strncpy_s(buf, value.c_str(), _TRUNCATE);
 
         char* trimmed = TrimAsciiInPlace(buf);
         if (*trimmed == '\0')

@@ -62,6 +62,7 @@
 #include "bzr_options_ui.h"
 #include "game_state.h"
 #include "hook_engine.h"
+#include "openshim_layout.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -288,11 +289,10 @@ namespace BZROpenShim
             const auto path = GetUserConfigPath();
             if (path.empty())
                 return false;
-            char buf[512] = {};
-            GetPrivateProfileStringA(section, key, "", buf, static_cast<DWORD>(sizeof(buf)),
-                                     path.string().c_str());
-            out.assign(buf);
-            return !out.empty();
+            // The wide reader: path.string() throws under a game folder the
+            // ANSI code page cannot spell (#1659).
+            out.clear();
+            return BZROpenShim::Layout::ReadProfileString(path, section, key, out, 512);
         }
 
         void RefreshConfig()
