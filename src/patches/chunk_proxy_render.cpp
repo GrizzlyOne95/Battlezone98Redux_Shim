@@ -2271,10 +2271,36 @@ namespace BZROpenShim
 
         static bool IsChunkManualSubmitEnabled()
         {
-            static const bool disabled =
-                EnvFlagEnabled("OPENSHIM_DISABLE_CHUNK_MANUAL_SUBMIT") ||
-                EnvFlagEnabled("BZR_DISABLE_CHUNK_MANUAL_SUBMIT");
-            return !disabled;
+            // Chunk-proxy entities and the generic chunk batch ManualObject
+            // are attached under the root scene node, so Ogre's own scene
+            // traversal already queues them on every pass (#1662, same double
+            // submission #793 removed for gibs and casings). Keep manual
+            // submission off by default; OPENSHIM_POOL_MANUAL_SUBMIT=1 or
+            // OPENSHIM_CHUNK_MANUAL_SUBMIT=1 restores it for A/B comparison.
+            static const bool enabled =
+                (ShimPoolManualSubmitEnabled() ||
+                 EnvFlagEnabled("OPENSHIM_CHUNK_MANUAL_SUBMIT")) &&
+                !EnvFlagEnabled("OPENSHIM_DISABLE_CHUNK_MANUAL_SUBMIT") &&
+                !EnvFlagEnabled("BZR_DISABLE_CHUNK_MANUAL_SUBMIT");
+            return enabled;
+        }
+
+        bool IsChunkProxyEntity(const void* entity)
+        {
+            if (!entity)
+                return false;
+            for (const ChunkProxySlot& slot : g_ChunkProxySlots)
+            {
+                if (slot.active && slot.entity == entity)
+                    return true;
+            }
+            return false;
+        }
+
+        bool IsGenericChunkBatchObject(const void* movableObject)
+        {
+            return movableObject != nullptr &&
+                movableObject == g_GenericChunkBatchManualObject;
         }
 
         // ---- Shim-owned mesh objects (SkinnedGibs) -------------------------
@@ -3389,13 +3415,15 @@ namespace BZROpenShim
                 }
                 slot.meshAssigned = true;
 
-                // Redux drives the Ogre render queue itself rather than letting
-                // the scene manager traverse root-node children, so a positioned
-                // visible entity still never draws. Inject it into the current
-                // render queue while the game is submitting its own legacy
-                // effects (EngineFlameSubmitHook passes the active camera).
+                // Ogre's scene traversal already queues visible root-attached
+                // chunk-proxy entities (#1662). Manual submission only runs
+                // when explicitly re-enabled for A/B comparison.
                 if (allowManualSubmit && IsChunkManualSubmitEnabled())
+                {
+                    if (g_PoolSubmitCensusEnabled)
+                        NoteChunkManualSubmit(false);
                     TrySubmitChunkMeshProxyToCurrentRenderQueue(slot, currentCamera);
+                }
             }
             else if (slot.meshAssigned)
             {
@@ -4078,7 +4106,7 @@ namespace BZROpenShim
             }
         }
 
-        static bool RebuildAndSubmitGenericChunkBatch(void* renderQueue)
+        static bool RebuildAndSubmitGenericChunkBatch(void* renderQueue, bool manualSubmit)
         {
             size_t chunkCount = 0;
             size_t vertexCount = 0;
@@ -4218,7 +4246,8 @@ namespace BZROpenShim
                 !createChildSceneNode || !attachObject || !setDynamic ||
                 !estimateVertices || !estimateIndices || !begin ||
                 !beginUpdate || !position || !normal || !tangent ||
-                !textureCoord || !addIndex || !end || !updateRenderQueue ||
+                !textureCoord || !addIndex || !end ||
+                (manualSubmit && !updateRenderQueue) ||
                 !setCastShadows || !setVisible)
             {
                 LogChunkDiagnostic(
@@ -4288,9 +4317,9 @@ namespace BZROpenShim
             if (!wantRebuild && !g_GenericChunkBatchReuseObserveOnly)
             {
                 // The geometry already in the ManualObject is byte-identical to
-                // what a rebuild would produce, so this traversal only needs the
-                // submission. This is the whole optimization: one emit per
-                // source-state change instead of one per camera/scheme pass.
+                // what a rebuild would produce. Ogre's scene traversal queues
+                // the visible root-attached ManualObject (#1662), so reuse only
+                // ensures visibility (and manually queues only in A/B mode).
                 ++g_GenericChunkBatchTelemetry.reused;
                 try
                 {
@@ -4299,7 +4328,12 @@ namespace BZROpenShim
                         setVisible(g_GenericChunkBatchManualObject, true);
                         g_GenericChunkBatchVisible = true;
                     }
-                    updateRenderQueue(g_GenericChunkBatchManualObject, renderQueue);
+                    if (manualSubmit)
+                    {
+                        if (g_PoolSubmitCensusEnabled)
+                            NoteChunkManualSubmit(true);
+                        updateRenderQueue(g_GenericChunkBatchManualObject, renderQueue);
+                    }
                 }
                 catch (...)
                 {
@@ -4428,7 +4462,12 @@ namespace BZROpenShim
                     setVisible(g_GenericChunkBatchManualObject, true);
                     g_GenericChunkBatchVisible = true;
                 }
-                updateRenderQueue(g_GenericChunkBatchManualObject, renderQueue);
+                if (manualSubmit)
+                {
+                    if (g_PoolSubmitCensusEnabled)
+                        NoteChunkManualSubmit(true);
+                    updateRenderQueue(g_GenericChunkBatchManualObject, renderQueue);
+                }
             }
             catch (...)
             {
@@ -4508,23 +4547,24 @@ namespace BZROpenShim
             return true;
         }
 
-        // Render-time injection: called from the game's own _updateRenderQueue
-        // override (0x00679570), the only exe-side path that feeds Ogre's
-        // RenderQueue. Adding our sub-entities to the queue passed here puts
-        // chunk proxies in exactly the same queue, frame, and coordinate space
-        // as the game's world geometry — no camera/viewport guesswork.
+        // Render-time chunk maintenance: called from the game's own
+        // _updateRenderQueue override (0x00679570). Rebuilds or hides the
+        // generic chunk batch ManualObject (falling back to per-Entity slots
+        // if batching is unavailable). Ogre's scene traversal already queues
+        // the visible batch ManualObject and every active chunk-proxy Entity
+        // (#1662); the manual queue loop below only runs when re-enabled for
+        // A/B comparison.
         void SubmitChunkProxiesToRenderQueue(void* renderQueue)
         {
             if (!renderQueue || !g_EnableChunkMeshProxy)
-                return;
-            if (!IsChunkManualSubmitEnabled())
                 return;
             PrimeChunkPayloadResources();
             if (g_ChunkProxySlots.empty())
                 return;
 
+            const bool manualSubmit = IsChunkManualSubmitEnabled();
             const bool genericBatchSubmitted =
-                RebuildAndSubmitGenericChunkBatch(renderQueue);
+                RebuildAndSubmitGenericChunkBatch(renderQueue, manualSubmit);
             if (g_GenericChunkBatchRateDiagnostics)
             {
                 ++g_GenericChunkBatchSubmitCalls;
@@ -4560,10 +4600,13 @@ namespace BZROpenShim
             }
             if (!genericBatchSubmitted)
             {
-                // Same frame, before the per-Entity loop below reads the slots.
+                // Same frame, before any per-Entity fallback reads the slots.
                 RehydrateGenericChunkBatchSlotsToEntities(
                     g_ForceGenericChunkBatchFailure ? L"forced" : L"batch-unavailable");
             }
+
+            if (!manualSubmit)
+                return; // Ogre's scene traversal already queues every active chunk proxy entity.
 
             static FnOgreRenderQueueAddRenderablePriority addRenderablePriority =
                 ResolveOgreProcByOffset<FnOgreRenderQueueAddRenderablePriority>(0x00026850);
@@ -4598,6 +4641,9 @@ namespace BZROpenShim
                 }
                 if (!slot.active || !slot.entity)
                     continue;
+
+                if (g_PoolSubmitCensusEnabled)
+                    NoteChunkManualSubmit(false);
 
                 // Notify the active camera and let Ogre prepare this Entity
                 // once in the owning queue. The older direct-add path below

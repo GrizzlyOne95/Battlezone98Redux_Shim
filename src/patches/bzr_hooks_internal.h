@@ -2174,16 +2174,21 @@ namespace BZROpenShim
         void TickShellCasings(float dt);
         void SubmitShellCasingsToRenderQueue(void* renderQueue);
         bool IsShellCasingEntity(const void* entity);
-        // Gib and casing entities hang off the root scene node, so Ogre's own
-        // traversal already queues them. The pools' manual submit queued each
-        // one again on every world render-queue pass (3x per frame measured).
-        // OPENSHIM_POOL_MANUAL_SUBMIT=1 restores it for A/B comparison only.
+        // Gib, casing, chunk-proxy, and generic-chunk-batch objects all hang
+        // off the root scene node, so Ogre's own traversal already queues
+        // them. Manual submission queued each one again on every world
+        // render-queue pass (#793, #1662). OPENSHIM_POOL_MANUAL_SUBMIT=1
+        // restores it for all pools (OPENSHIM_CHUNK_MANUAL_SUBMIT=1 for
+        // chunks only) for A/B comparison.
         bool ShimPoolManualSubmitEnabled();
         // OPENSHIM_POOL_SUBMIT_CENSUS=1 (ogre_entity_frustum_cull.cpp): counts
-        // render-queue submissions of gib/casing entities by path. Needs the
-        // submission hooks installed. casing=false means a skinned gib.
+        // render-queue submissions of gib/casing/chunk/chunk-batch objects by
+        // path. Needs the submission hooks installed.
         extern bool g_PoolSubmitCensusEnabled;
         void NotePoolManualSubmit(bool casing);
+        void NoteChunkManualSubmit(bool batch);
+        bool IsChunkProxyEntity(const void* entity);
+        bool IsGenericChunkBatchObject(const void* movableObject);
         void ForgetShellCasingSceneResources(const wchar_t* reason);
         void DeactivateShellCasings(const wchar_t* reason);
         void DestroyShellCasingSceneObjects(void* sceneManager, const wchar_t* reason);
