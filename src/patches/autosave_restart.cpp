@@ -298,11 +298,15 @@ namespace BZROpenShim
         static void RestartMissionThenStock(void* screenThis, const char* sourceTag,
                                             void(__fastcall* stockBody)(void*))
         {
-            // Restart state 6 skips parts of normal mission teardown. Drop all
-            // shim-owned Ogre scene references before the shell enters that
-            // path; otherwise the render hook can submit a freed SubEntity
-            // while the loading screen is still drawing frames.
-            ForgetAllChunkProxySceneResources(L"restart mission");
+            // Restart state 6 skips parts of normal mission teardown. Take all
+            // shim-owned chunk proxies out of the scene before the shell
+            // enters that path; otherwise the render hook can submit a freed
+            // SubEntity while the loading screen is still drawing frames.
+            // The scene is still whole here, so hide before letting go: a
+            // bare pointer forget left the proxies attached and visible, and
+            // left the mission seam's own deactivate with nothing to hide
+            // (#1655; the hazard is the one dump 16476 records there).
+            DeactivateAllChunkProxySceneResources(L"restart mission");
             if (BZROpenShim::UiPerf::IsEnabled())
                 BZROpenShim::UiPerf::NotifyShellRequest(0x17);
 
