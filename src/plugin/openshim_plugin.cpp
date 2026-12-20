@@ -108,6 +108,7 @@
 #include "render_sync_guard_install.h"
 #include "failed_mesh_retry_install.h"
 #include "give_weapon_selected_guard_install.h"
+#include "follow_task_weapon_guard_install.h"
 #include "build_menu_team_color_install.h"
 #include "sniper_kill_credit_install.h"
 #include "lua_send_length_install.h"
@@ -333,6 +334,11 @@ static unsigned __stdcall PatchThreadProc(void*)
     // refused. Byte-guarded and fail-closed; [Fixes] GiveWeaponNilClearsSelected
     // = 0 leaves the engine untouched.
     PATCH_STAGE(BZROpenShim::GiveWeaponSelected::InstallGiveWeaponSelectedGuardIfPossible());
+
+    // FollowTask's close-follow fire block read the task's weapon with no null
+    // check; a follower with no weapon in its mask slots crashed (#1648). The
+    // block now takes its own "no fire" exit. Crash-only, byte-guarded, always on.
+    PATCH_STAGE(BZROpenShim::FollowTaskWeapon::InstallFollowTaskWeaponGuardIfPossible());
 
     // The build menu indexed its 3-entry team colour array with a team clamped
     // to 0..3, so team 3+ drew in the stack cookie's colour. Clamp max becomes 2.
