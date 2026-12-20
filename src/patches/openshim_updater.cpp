@@ -509,6 +509,26 @@ namespace BZROpenShim
             return true;
         }
 
+        // PE link time of an x86 image. Builds are not /Brepro, so this is the
+        // real build time.
+        bool ReadPeTimestamp(const std::filesystem::path& path, DWORD& stamp)
+        {
+            std::ifstream input(path, std::ios::binary);
+            IMAGE_DOS_HEADER dos = {};
+            input.read(reinterpret_cast<char*>(&dos), sizeof(dos));
+            if (!input || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0)
+                return false;
+            input.seekg(dos.e_lfanew, std::ios::beg);
+            DWORD signature = 0;
+            IMAGE_FILE_HEADER file = {};
+            input.read(reinterpret_cast<char*>(&signature), sizeof(signature));
+            input.read(reinterpret_cast<char*>(&file), sizeof(file));
+            if (!input || signature != IMAGE_NT_SIGNATURE)
+                return false;
+            stamp = file.TimeDateStamp;
+            return true;
+        }
+
         bool ReadFileVersion(const std::filesystem::path& path, std::string& version)
         {
             DWORD ignored = 0;
@@ -934,6 +954,35 @@ namespace BZROpenShim
                          "OpenShim " + manifest.version + (supportChanged
                              ? " is up to date; support files repaired." : " is up to date."));
                 return;
+            }
+
+            // Same version, different bytes: a build made after the Workshop
+            // one (a local or hotfix build not yet version-bumped) is kept.
+            // Staging it over would undo it on exit and pair the older DLLs
+            // with the newer build's patch data (#1667). Every installed DLL
+            // must read as newer, so a damaged or partial install is still
+            // repaired.
+            if (order == 0)
+            {
+                bool installedNewer = true;
+                for (size_t index : { size_t(0), size_t(3), size_t(4) })
+                {
+                    DWORD installedStamp = 0, payloadStamp = 0;
+                    installedNewer = installedNewer &&
+                        ReadPeTimestamp(payloads[index].destination, installedStamp) &&
+                        ReadPeTimestamp(payloads[index].source, payloadStamp) &&
+                        installedStamp > payloadStamp;
+                }
+                if (installedNewer)
+                {
+                    SetState(OpenShimUpdateState::UpToDate,
+                             "OpenShim " + installedVersion +
+                             " is a newer build than the Workshop copy; nothing was staged.");
+                    LogShimA(LogLevel::Info, kComponent,
+                             "Installed OpenShim %s was built after the Workshop payload of the same version; kept",
+                             installedVersion.c_str());
+                    return;
+                }
             }
 
             {
