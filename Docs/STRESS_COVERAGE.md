@@ -31,6 +31,7 @@ Key = first cell of the row up to its first ` (`.
 | AI stranded credit | smoke:mission |
 | AI credit total resync | features:mission |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
+| FollowTask null-weapon guard | none:needs a follower whose weapons are all masked off; no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Objective marker limit | features:luacheck |
 | Weapon mine height | none:changes which target an Arc Mine picks, not load; checked by lcbench_weaponmine |

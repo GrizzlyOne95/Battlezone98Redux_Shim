@@ -403,8 +403,13 @@ namespace BZROpenShim::Hooks
                 if (!carrier || !g_FnLinkable(carrier))
                     return;
 
+                // Null when no weapon sits in the craft's mask slots (#1648).
                 const uint8_t* weapon = *reinterpret_cast<uint8_t* const*>(t + 0xB4);
+                if (!weapon)
+                    return;
                 const uint8_t* weaponInfo = *reinterpret_cast<uint8_t* const*>(weapon + 8);
+                if (!weaponInfo)
+                    return;
                 if (*reinterpret_cast<const uint32_t*>(weaponInfo + 0xC) == 0x44495350) // 'DISP'
                     return;
 
