@@ -79,7 +79,7 @@ static const char* const kShimCategorySystem[] = {
 
 // ---- under Video --------------------------------------------------------
 static const char* const kShimCategoryEffects[] = {
-    "Faction-Specific VFX", "Muzzle Flashes", "Muzzle Recoil", "Laser Sight", "Paint", "Hull Scorch", "Fog Wakes", "Satellite Terrain",
+    "Faction-Specific VFX", "Muzzle Flashes", "Muzzle Recoil", "Laser Sight", "Paint", "Hull Scorch", "Craft Lights", "Fog Wakes", "Satellite Terrain",
     "Explosion Flash", "Sun Glare", "Soft Sun Flare Occlusion", "Camera Shake", "Global CR Assets", kShimRowDebrisGibs };
 static const char* const kShimCategoryDebrisGibs[] = {
     "Destruction Chunks", "Shell Casings", "Person Gibs", "Person Gore", "Mesh-Accurate Impacts" };
