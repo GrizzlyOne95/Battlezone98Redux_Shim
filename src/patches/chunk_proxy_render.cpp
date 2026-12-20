@@ -50,6 +50,7 @@
 #include "pond_class_label.h"
 #include "scene_mutation_drain.h"
 #include "scene_mutation_drain_policy.h"
+#include "ogre_entity_liveness.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -2716,7 +2717,18 @@ namespace BZROpenShim
             std::vector<RetiredChunkMeshProxy> retired;
             retired.swap(g_RetiredChunkMeshProxies);
             for (const RetiredChunkMeshProxy& object : retired)
-                DestroyShimOwnedMeshObject(object.sceneManager, object.sceneNode, object.entity);
+            {
+                // A teardown this shim did not see (null world scene, hook not
+                // installed) may have freed the Entity already, and BZR reuses
+                // one SceneManager, so destroy only what it still owns.
+                void* const entity =
+                    object.entity && object.sceneManager == GetOgreSceneManagerRuntime() &&
+                            OgreEntityLiveness::IsOgreEntityObject(object.entity) &&
+                            OgreEntityLiveness::EntityProvenLive(object.sceneManager, object.entity)
+                        ? object.entity
+                        : nullptr;
+                DestroyShimOwnedMeshObject(object.sceneManager, object.sceneNode, entity);
+            }
         }
 
         // Mission end (and save load, and replay) runs destroyAllEntities, not
@@ -2737,7 +2749,17 @@ namespace BZROpenShim
                     "?destroySceneNode@SceneManager@Ogre@@UAEXPAVSceneNode@2@@Z");
             // Another scene's teardown must not orphan this scene's objects.
             if (!sceneManager || sceneManager != GetOgreSceneManagerRuntime())
+            {
+                // The stock call is about to free this scene's Entities, so a
+                // retired pair from it must not be destroyed later.
+                g_RetiredChunkMeshProxies.erase(
+                    std::remove_if(g_RetiredChunkMeshProxies.begin(), g_RetiredChunkMeshProxies.end(),
+                        [sceneManager](const RetiredChunkMeshProxy& object) {
+                            return object.sceneManager == sceneManager;
+                        }),
+                    g_RetiredChunkMeshProxies.end());
                 return;
+            }
 
             size_t destroyedSlots = 0;
             for (ChunkProxySlot& slot : g_ChunkProxySlots)
