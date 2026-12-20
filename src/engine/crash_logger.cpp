@@ -21,9 +21,14 @@
 //   CRT purecall, invalid parameter, std::terminate, abort (SIGABRT)
 //                            handlers in both the game's msvcr120.dll and
 //                            OpenShim's own UCRT; each reports once
-// __fastfail (including the CRT's own fail-fast paths after these handlers)
-// ends the process in the kernel and cannot be caught in-process; only WER
-// LocalDumps or procdump capture it.
+//   fail-fast, heap corruption FirstChanceLogger, at first chance, once
+//                            (crash_fatal_codes.h). On Windows __fastfail
+//                            ends the process in the kernel and only WER
+//                            LocalDumps or procdump capture it; Proton
+//                            dispatches it as an exception, so it is seen.
+//   direct ExitProcess, TerminateProcess(self), RaiseFailFastException
+//                            import hooks in the exe, msvcr120, Galaxy,
+//                            GalaxyPeer and steam_api (InstallExitHooks)
 //
 // Minidumps: MiniDumpNormal + thread info, on by default ([Diagnostics]
 // CrashMinidumps = 0 or OPENSHIM_DISABLE_CRASH_DUMP turns them off); the
@@ -33,6 +38,8 @@
 #include "crash_av_classify.h"
 #include "crash_cxx_exception.h"
 #include "crash_dump_retention.h"
+#include "crash_fatal_codes.h"
+#include "iat_patch.h"
 #include "memory_access.h"
 #include "perf_telemetry.h"
 #include "shared_ucrt.h"
@@ -52,6 +59,7 @@
 #include <cstring>
 #include <exception>
 #include <intrin.h>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -215,19 +223,7 @@ namespace BZROpenShim
 
         bool IsFatalExceptionCode(DWORD code)
         {
-            switch (code)
-            {
-            case EXCEPTION_ACCESS_VIOLATION:
-            case EXCEPTION_ILLEGAL_INSTRUCTION:
-            case EXCEPTION_PRIV_INSTRUCTION:
-            case EXCEPTION_STACK_OVERFLOW:
-            case EXCEPTION_INT_DIVIDE_BY_ZERO:
-            case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
-            case EXCEPTION_DATATYPE_MISALIGNMENT:
-                return true;
-            default:
-                return false;
-            }
+            return CrashFatalCodes::IsFaultCode(code);
         }
 
         // Reads the most-derived MSVC RTTI type name from a 32-bit 0xE06D7363
@@ -1057,6 +1053,23 @@ namespace BZROpenShim
         LONG WINAPI FirstChanceLogger(EXCEPTION_POINTERS* pointers)
         {
             const EXCEPTION_RECORD* record = pointers->ExceptionRecord;
+            // Fail-fast, heap corruption, a refused continue: nothing can
+            // recover, and these codes used to be dropped here. Under Proton
+            // that left no record at all. Full record and dump now, once.
+            if (CrashFatalCodes::IsProcessEndingCode(record->ExceptionCode))
+            {
+                if (g_EarlyFatalReported == 0 && InterlockedCompareExchange(&g_InHandler, 1, 0) == 0)
+                {
+                    if (InterlockedCompareExchange(&g_EarlyFatalReported, 1, 0) == 0)
+                    {
+                        g_EarlyFatalEip = reinterpret_cast<uintptr_t>(record->ExceptionAddress);
+                        g_EarlyFatalThreadId = GetCurrentThreadId();
+                        WriteCrashReport(pointers, "process-ending", true);
+                    }
+                    InterlockedExchange(&g_InHandler, 0);
+                }
+                return EXCEPTION_CONTINUE_SEARCH;
+            }
             if (!IsFatalExceptionCode(record->ExceptionCode))
                 return EXCEPTION_CONTINUE_SEARCH;
             // A first-chance report runs on the overflowed stack: the file
@@ -1099,6 +1112,209 @@ namespace BZROpenShim
                 InterlockedExchange(&g_InHandler, 0);
             }
             return EXCEPTION_CONTINUE_SEARCH;
+        }
+
+        // Who ends the process. A Proton session on 2026-12-19 stopped
+        // 0.3-0.9 s after the local player's ship was destroyed with no
+        // BZLogger exit marker, no "[EXIT] exit()" line, no first-chance or
+        // unhandled record and no CRT handler report. So whatever ended it
+        // skipped every path above. These import hooks name a direct
+        // ExitProcess, TerminateProcess on this process or
+        // RaiseFailFastException, and say when another module replaces the
+        // unhandled-exception filter (after which our report runs only if
+        // that filter passes the exception on).
+        //
+        // The game's msvcr120.dll gets its own hooks: its ExitProcess is the
+        // normal end of exit()/_exit(), logged as one line. The executable,
+        // Galaxy, GalaxyPeer and steam_api calling ExitProcess themselves is
+        // not normal and gets a full report (caller, stack scan, minidump).
+        // Each group keeps its own original, so a hook another subsystem
+        // put in msvcr120 (native_cpu_sampler) chains either way round.
+        using FnExitProcess = void(WINAPI*)(UINT);
+        using FnTerminateProcess = BOOL(WINAPI*)(HANDLE, UINT);
+        using FnRaiseFailFast = void(WINAPI*)(PEXCEPTION_RECORD, PCONTEXT, DWORD);
+        using FnSetUnhandledFilter = LPTOP_LEVEL_EXCEPTION_FILTER(WINAPI*)(LPTOP_LEVEL_EXCEPTION_FILTER);
+
+        void* g_CrtExitProcess = nullptr;
+        void* g_CrtTerminateProcess = nullptr;
+        void* g_OtherExitProcess = nullptr;
+        void* g_OtherTerminateProcess = nullptr;
+        void* g_OtherRaiseFailFast = nullptr;
+        void* g_SetUnhandledFilter = nullptr;
+        volatile LONG g_FilterReplacedLogBudget = 8;
+
+        bool IsThisProcess(HANDLE process)
+        {
+            return process == GetCurrentProcess() || GetProcessId(process) == GetCurrentProcessId();
+        }
+
+        // "<what> from <module+0xRVA>" to openshim.log through the watcher
+        // (bounded wait: the caller may hold the log lock).
+        void MirrorExitLine(const char* what, UINT code, void* caller)
+        {
+            static char line[256];
+            size_t offset = 0;
+            AppendString(line, sizeof(line), offset, "[EXIT] ");
+            AppendString(line, sizeof(line), offset, what);
+            AppendString(line, sizeof(line), offset, "(0x");
+            AppendHex(line, sizeof(line), offset, code);
+            AppendString(line, sizeof(line), offset, ") called directly from ");
+            if (!AppendModuleOffset(line, sizeof(line), offset, reinterpret_cast<uintptr_t>(caller)))
+            {
+                AppendString(line, sizeof(line), offset, "0x");
+                AppendHex(line, sizeof(line), offset, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(caller)));
+            }
+            AppendString(line, sizeof(line), offset, "; see openshim_crash.log");
+            line[offset < sizeof(line) ? offset : sizeof(line) - 1] = '\0';
+            MirrorToShimLog(line);
+        }
+
+        void WINAPI CrtExitProcessHook(UINT exitCode)
+        {
+            LogShimA(LogLevel::Info, "exit", "[EXIT] ExitProcess(%u) through the game's C runtime", exitCode);
+            const auto real = g_CrtExitProcess ? reinterpret_cast<FnExitProcess>(g_CrtExitProcess) : &ExitProcess;
+            real(exitCode);
+        }
+
+        BOOL WINAPI CrtTerminateProcessHook(HANDLE process, UINT exitCode)
+        {
+            // abort, invalid parameter and /GS end here after a CRT handler
+            // already wrote the full report; then one line is enough.
+            if (IsThisProcess(process))
+            {
+                if (g_SyntheticReported == 0)
+                    ReportCrtFailure("terminate-process", exitCode, _ReturnAddress());
+                MirrorExitLine("TerminateProcess", exitCode, _ReturnAddress());
+            }
+            const auto real = g_CrtTerminateProcess ? reinterpret_cast<FnTerminateProcess>(g_CrtTerminateProcess)
+                                                    : &TerminateProcess;
+            return real(process, exitCode);
+        }
+
+        void WINAPI OtherExitProcessHook(UINT exitCode)
+        {
+            ReportCrtFailure("exit-process", exitCode, _ReturnAddress());
+            MirrorExitLine("ExitProcess", exitCode, _ReturnAddress());
+            const auto real = g_OtherExitProcess ? reinterpret_cast<FnExitProcess>(g_OtherExitProcess) : &ExitProcess;
+            real(exitCode);
+        }
+
+        BOOL WINAPI OtherTerminateProcessHook(HANDLE process, UINT exitCode)
+        {
+            if (IsThisProcess(process))
+            {
+                ReportCrtFailure("terminate-process", exitCode, _ReturnAddress());
+                MirrorExitLine("TerminateProcess", exitCode, _ReturnAddress());
+            }
+            const auto real = g_OtherTerminateProcess ? reinterpret_cast<FnTerminateProcess>(g_OtherTerminateProcess)
+                                                      : &TerminateProcess;
+            return real(process, exitCode);
+        }
+
+        void WINAPI OtherRaiseFailFastHook(PEXCEPTION_RECORD record, PCONTEXT context, DWORD flags)
+        {
+            const DWORD code = record ? record->ExceptionCode : CrashFatalCodes::kFailFastException;
+            ReportCrtFailure("raise-fail-fast", code, _ReturnAddress());
+            MirrorExitLine("RaiseFailFastException", code, _ReturnAddress());
+            if (g_OtherRaiseFailFast)
+                reinterpret_cast<FnRaiseFailFast>(g_OtherRaiseFailFast)(record, context, flags);
+            TerminateProcess(GetCurrentProcess(), code);
+        }
+
+        // Passes every call on unchanged; only logs when ours is displaced.
+        LPTOP_LEVEL_EXCEPTION_FILTER WINAPI SetUnhandledFilterHook(LPTOP_LEVEL_EXCEPTION_FILTER filter)
+        {
+            const auto real = g_SetUnhandledFilter ? reinterpret_cast<FnSetUnhandledFilter>(g_SetUnhandledFilter)
+                                                   : &SetUnhandledExceptionFilter;
+            const LPTOP_LEVEL_EXCEPTION_FILTER previous = real(filter);
+            if (previous == &UnhandledFilter && filter != &UnhandledFilter &&
+                InterlockedDecrement(&g_FilterReplacedLogBudget) >= 0)
+            {
+                char caller[MAX_PATH + 16] = {};
+                size_t offset = 0;
+                if (!AppendModuleOffset(caller, sizeof(caller), offset, reinterpret_cast<uintptr_t>(_ReturnAddress())))
+                    AppendString(caller, sizeof(caller), offset, "unknown module");
+                caller[offset < sizeof(caller) ? offset : sizeof(caller) - 1] = '\0';
+                LogShimA(LogLevel::Warn, "crash",
+                         "Unhandled-exception filter replaced by %s (new filter 0x%p); OpenShim's crash "
+                         "report now runs only if that filter passes the exception on",
+                         caller, reinterpret_cast<void*>(filter));
+            }
+            return previous;
+        }
+
+        struct ImportHook
+        {
+            const char* function;
+            void* replacement;
+            void** original;
+        };
+
+        void RestoreImportSlot(void** slot, void* value)
+        {
+            DWORD oldProtect = 0;
+            if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) return;
+            *slot = value;
+            DWORD ignored = 0;
+            VirtualProtect(slot, sizeof(void*), oldProtect, &ignored);
+            FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
+        }
+
+        // Fails closed per import: a slot that cannot be patched, or whose
+        // current target differs from the one this group already chains to,
+        // is left as it was and logged.
+        int HookModuleImports(HMODULE module, const char* label, const ImportHook* hooks, size_t count)
+        {
+            if (!module) return 0;
+            int patched = 0;
+            for (size_t index = 0; index < count; ++index)
+            {
+                void* prior = nullptr;
+                void** slot = nullptr;
+                const IatPatch::Result result = IatPatch::PatchImportFromAnyDll(
+                    module, hooks[index].function, hooks[index].replacement, &prior, &slot);
+                if (result == IatPatch::Result::Faulted)
+                {
+                    LogShimA(LogLevel::Warn, "crash", "Could not hook %s in %s; calls through it stay unlogged",
+                             hooks[index].function, label);
+                    continue;
+                }
+                if (result != IatPatch::Result::Patched) continue;
+                if (prior && *hooks[index].original && prior != *hooks[index].original)
+                {
+                    if (slot) RestoreImportSlot(slot, prior);
+                    LogShimA(LogLevel::Warn, "crash", "%s in %s already leads elsewhere; left unhooked",
+                             hooks[index].function, label);
+                    continue;
+                }
+                if (prior && !*hooks[index].original) *hooks[index].original = prior;
+                ++patched;
+            }
+            return patched;
+        }
+
+        int InstallExitHooks()
+        {
+            int patched = 0;
+            const ImportHook crt[] = {
+                { "ExitProcess", reinterpret_cast<void*>(&CrtExitProcessHook), &g_CrtExitProcess },
+                { "TerminateProcess", reinterpret_cast<void*>(&CrtTerminateProcessHook), &g_CrtTerminateProcess },
+                { "SetUnhandledExceptionFilter", reinterpret_cast<void*>(&SetUnhandledFilterHook), &g_SetUnhandledFilter },
+            };
+            patched += HookModuleImports(GetModuleHandleA("msvcr120.dll"), "msvcr120.dll", crt, std::size(crt));
+
+            const ImportHook other[] = {
+                { "ExitProcess", reinterpret_cast<void*>(&OtherExitProcessHook), &g_OtherExitProcess },
+                { "TerminateProcess", reinterpret_cast<void*>(&OtherTerminateProcessHook), &g_OtherTerminateProcess },
+                { "RaiseFailFastException", reinterpret_cast<void*>(&OtherRaiseFailFastHook), &g_OtherRaiseFailFast },
+                { "SetUnhandledExceptionFilter", reinterpret_cast<void*>(&SetUnhandledFilterHook), &g_SetUnhandledFilter },
+            };
+            const char* const labels[] = { "battlezone98redux.exe", "Galaxy.dll", "GalaxyPeer.dll", "steam_api.dll" };
+            const HMODULE modules[] = { GetModuleHandleA(nullptr), GetModuleHandleA("Galaxy.dll"),
+                                        GetModuleHandleA("GalaxyPeer.dll"), GetModuleHandleA("steam_api.dll") };
+            for (size_t index = 0; index < std::size(modules); ++index)
+                patched += HookModuleImports(modules[index], labels[index], other, std::size(other));
+            return patched;
         }
 
         // Keeps the newest kKeptCrashFiles files matching the pattern in the
@@ -1216,9 +1432,14 @@ namespace BZROpenShim
             InstallShimCrtHandlers();
         }
 
+        // After SetUnhandledExceptionFilter above, so a replacement of our
+        // filter is what the hook sees.
+        const bool exitHooksOn = !EnvDisabled("OPENSHIM_DISABLE_CRASH_EXIT_HOOKS");
+        const int exitHooks = exitHooksOn ? InstallExitHooks() : 0;
+
         LogShimA(LogLevel::Info, "crash",
                  "Crash logger installed log=%s dump=%s minidumps=%s veh=%s stack-overflow=%s "
-                 "crt(game)=%s new-handler(game)=%s crt(shared)=%s crt(shim)=%s previousFilter=0x%p",
+                 "crt(game)=%s new-handler(game)=%s crt(shared)=%s crt(shim)=%s exit-hooks=%s%d previousFilter=0x%p",
                  g_CrashLogPath,
                  g_MiniDumpWriteDump ? "available" : "unavailable",
                  g_CrashDumpDisabled ? "off" : "on (normal+threads, keep 3)",
@@ -1228,6 +1449,7 @@ namespace BZROpenShim
                  gameNewHandlerInstalled ? "on" : (crtHandlers ? "unavailable" : "off"),
                  sharedCrt,
                  crtHandlers ? "on" : "off",
+                 exitHooksOn ? "" : "off/", exitHooks,
                  reinterpret_cast<void*>(g_PreviousFilter));
     }
 
