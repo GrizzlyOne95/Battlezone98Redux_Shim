@@ -98,7 +98,13 @@ param(
     [string]$IniOverlay = '',
     # Mission script that stands in for addon\lcbench\lcbench.lua during the run
     # (a luacheck or ia step on lcbench.bzn then runs it). Restored afterwards.
-    [string]$MissionLua = ''
+    [string]$MissionLua = '',
+    # Cross-launch quick save tests (#1666): QuickSaveIn is put in place as
+    # Save\quick.sav before launch (for a qload in a fresh process);
+    # QuickSaveOut receives the quick.sav this run wrote. The player's own
+    # quick.sav is still put back afterwards.
+    [string]$QuickSaveIn = '',
+    [string]$QuickSaveOut = ''
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
@@ -848,6 +854,7 @@ try {
             # No player save: the one the run writes is removed afterwards.
             $iniBackups += [pscustomobject]@{ file = $quickSav; backup = $null }
         }
+        if ($QuickSaveIn) { Copy-Item -LiteralPath $QuickSaveIn -Destination $quickSav -Force }
     }
 
     $env:OPENSHIM_MODE_STRESS_PLAN = $PlanPath
@@ -994,6 +1001,10 @@ try {
         Write-Warning ("Game PID {0} ignored WM_CLOSE. Kept {1} and the *.modestress-bak config backups; close the game, then restore them and remove the lock." -f $process.Id, $lock)
     } else {
         if ($ogreTouched) { [void](Restore-BZROrphanedOgreConfig -GameRoot $GameRoot) }
+        if ($QuickSaveOut) {
+            $runSav = Join-Path $GameRoot 'Save\quick.sav'
+            if (Test-Path -LiteralPath $runSav) { Copy-Item -LiteralPath $runSav -Destination $QuickSaveOut -Force }
+        }
         foreach ($b in $iniBackups) {
             if ($b.backup) {
                 Copy-Item -LiteralPath $b.backup -Destination $b.file -Force
