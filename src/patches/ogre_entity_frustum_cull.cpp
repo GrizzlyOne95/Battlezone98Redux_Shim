@@ -233,17 +233,19 @@ bool g_BoundsTraceEnabled = false;
 // contractually single-threaded even though Redux drives it from one thread.
 static thread_local bool t_EntityFrustumCullSuppress = false;
 
-// OPENSHIM_POOL_SUBMIT_CENSUS=1: how often shim-owned gib/casing entities
-// reach Entity::_updateRenderQueue, split into Ogre's own scene traversal
-// (processVisibleObject, main and shadow passes) and the pools' manual
-// submit from the world render-queue hook. Diagnostic only.
+// OPENSHIM_POOL_SUBMIT_CENSUS=1: how often shim-owned gib/casing/chunk
+// entities and the generic chunk batch ManualObject reach Ogre's scene
+// traversal (processVisibleObject, main and shadow passes) vs manual
+// submission from the world render-queue hook. Diagnostic only.
 bool g_PoolSubmitCensusEnabled = false;
-static thread_local int t_PoolCensusTraversalKind = 0; // 0 none, 1 gib, 2 casing
-static uint32_t g_PoolCensusManual[2] = {};
-static uint32_t g_PoolCensusTraversalMain[2] = {};
-static uint32_t g_PoolCensusTraversalShadow[2] = {};
-static uint32_t g_PoolCensusQueuedTraversal[2] = {};
-static uint32_t g_PoolCensusQueuedOther[2] = {};
+// 0 none, 1 gib, 2 casing, 3 chunk entity, 4 chunk batch ManualObject
+static thread_local int t_PoolCensusTraversalKind = 0;
+static constexpr size_t kPoolCensusKinds = 4;
+static uint32_t g_PoolCensusManual[kPoolCensusKinds] = {};
+static uint32_t g_PoolCensusTraversalMain[kPoolCensusKinds] = {};
+static uint32_t g_PoolCensusTraversalShadow[kPoolCensusKinds] = {};
+static uint32_t g_PoolCensusQueuedTraversal[kPoolCensusKinds] = {};
+static uint32_t g_PoolCensusQueuedOther[kPoolCensusKinds] = {};
 static uint32_t g_PoolCensusLastTick = 0;
 
 void NotePoolManualSubmit(bool casing)
@@ -251,12 +253,21 @@ void NotePoolManualSubmit(bool casing)
     ++g_PoolCensusManual[casing ? 1 : 0];
 }
 
-static int ClassifyPoolEntity(const void* entity)
+void NoteChunkManualSubmit(bool batch)
 {
-    if (IsSkinnedGibEntity(entity))
+    ++g_PoolCensusManual[batch ? 3 : 2];
+}
+
+static int ClassifyPoolEntity(const void* movableObject)
+{
+    if (IsSkinnedGibEntity(movableObject))
         return 1;
-    if (IsShellCasingEntity(entity))
+    if (IsShellCasingEntity(movableObject))
         return 2;
+    if (IsChunkProxyEntity(movableObject))
+        return 3;
+    if (IsGenericChunkBatchObject(movableObject))
+        return 4;
     return 0;
 }
 
@@ -272,11 +283,16 @@ static void ReportPoolSubmitCensusIfDue()
         LogLevel::Info,
         "frustumcull",
         "[POOLSUBMIT] 5s gib manual=%u travMain=%u travShadow=%u queuedTrav=%u queuedOther=%u | "
-        "casing manual=%u travMain=%u travShadow=%u queuedTrav=%u queuedOther=%u",
+        "casing manual=%u travMain=%u travShadow=%u queuedTrav=%u queuedOther=%u | "
+        "chunk manual=%u travMain=%u travShadow=%u queuedTrav=%u queuedOther=%u | "
+        "chunkBatch manual=%u travMain=%u travShadow=%u",
         g_PoolCensusManual[0], g_PoolCensusTraversalMain[0], g_PoolCensusTraversalShadow[0],
         g_PoolCensusQueuedTraversal[0], g_PoolCensusQueuedOther[0],
         g_PoolCensusManual[1], g_PoolCensusTraversalMain[1], g_PoolCensusTraversalShadow[1],
-        g_PoolCensusQueuedTraversal[1], g_PoolCensusQueuedOther[1]);
+        g_PoolCensusQueuedTraversal[1], g_PoolCensusQueuedOther[1],
+        g_PoolCensusManual[2], g_PoolCensusTraversalMain[2], g_PoolCensusTraversalShadow[2],
+        g_PoolCensusQueuedTraversal[2], g_PoolCensusQueuedOther[2],
+        g_PoolCensusManual[3], g_PoolCensusTraversalMain[3], g_PoolCensusTraversalShadow[3]);
     std::memset(g_PoolCensusManual, 0, sizeof(g_PoolCensusManual));
     std::memset(g_PoolCensusTraversalMain, 0, sizeof(g_PoolCensusTraversalMain));
     std::memset(g_PoolCensusTraversalShadow, 0, sizeof(g_PoolCensusTraversalShadow));
