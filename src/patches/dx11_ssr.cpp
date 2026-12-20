@@ -25,6 +25,7 @@
 #include "frame_bridge_camera_observer.h"
 #include "render_profile_runtime.h"
 #include "shim_log.h"
+#include "terrain_zone_guard_install.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -870,6 +871,11 @@ void CSSsrTemporal(uint3 id : SV_DispatchThreadID)
         // (no terrain test) when anything is missing.
         void UpdateTerrainBank(const float invView[16], SsrCb& cb)
         {
+            if (!TerrainZones::IsTerrainLoaded())
+            {
+                g_Runtime.bankValid = false;
+                return;
+            }
             const FnHeightAt fn = ResolveHeightAt();
             float origin[3] = {};
             if (!fn || !ReadRenderOriginSeh(origin))

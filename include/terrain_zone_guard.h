@@ -136,13 +136,19 @@ namespace TerrainZones
 
     // ---- height sampler (0x00784100) --------------------------------------
 
+    // True when a .hg2 buffer large enough to hold at least one zone block is loaded.
+    inline bool HasLoadedHg2(uintptr_t hg2, uint32_t hg2Size)
+    {
+        return hg2 != 0 && hg2Size >= kHg2Header + kHg2ZoneBytes;
+    }
+
     // A height-table pointer is valid when it is the default zone or the
     // start of a whole zone block inside the loaded hg2 buffer.
     inline bool ZonePointerValid(uintptr_t p, uintptr_t defaultZone, uintptr_t hg2, uint32_t hg2Size)
     {
         if (p == defaultZone)
             return true;
-        if (hg2 == 0 || hg2Size < kHg2Header + kHg2ZoneBytes)
+        if (!HasLoadedHg2(hg2, hg2Size))
             return false;
         const uintptr_t first = hg2 + kHg2Header;
         const uintptr_t span = hg2Size - kHg2Header - kHg2ZoneBytes;  // offset of the last whole block

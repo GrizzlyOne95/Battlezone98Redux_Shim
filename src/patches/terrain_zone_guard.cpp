@@ -36,6 +36,7 @@
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
 #include "hook_engine.h"
+#include "reference_build.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -62,6 +63,7 @@ namespace BZROpenShim
             constexpr uintptr_t kMaterialTable = 0x02CD99A0;
             constexpr uintptr_t kDefaultZonePointer = 0x02CC5104;
             constexpr uintptr_t kDefaultZone = 0x02C119D0;
+            constexpr uintptr_t kDefaultMaterialZone = 0x02C0F9D0;
             constexpr uintptr_t kHg2Pointer = 0x02C319D8;
             constexpr uintptr_t kHg2Size = 0x02C319DC;
 
@@ -76,6 +78,8 @@ namespace BZROpenShim
 
             const uint8_t kBuildPrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x34 };
             const uint8_t kSamplePrologue[6] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+            const uint8_t kUnloadPrologue[4] = { 0x55, 0x8B, 0xEC, 0xE8 };
+            constexpr size_t kUnloadStealLen = 8; // push ebp; mov ebp,esp; call rel32
 
             template <typename T>
             T& At(uintptr_t address)
@@ -84,17 +88,40 @@ namespace BZROpenShim
             }
 
             using FnBuild = void(__cdecl*)();
+            using FnUnload = void(__cdecl*)();
             using FnZonePointer = uintptr_t(__cdecl*)(int32_t n);
 
             std::atomic<bool> g_BuildDone{ false };
             std::atomic<bool> g_SampleDone{ false };
+            std::atomic<bool> g_UnloadDone{ false };
             InlineDetour32 g_BuildDetour = {};
             InlineDetour32 g_SampleDetour = {};
+            InlineDetour32 g_UnloadDetour = {};
             FnBuild volatile g_OrigBuild = nullptr;
+            FnUnload volatile g_OrigUnload = nullptr;
             FnZonePointer g_HeightZone = nullptr;
             FnZonePointer g_MaterialZone = nullptr;
             float g_Scale = 5.0f;
             volatile long g_SampleLogBudget = 8;
+
+            void ResetZoneTablesToDefaults()
+            {
+                At<uintptr_t>(kDefaultZonePointer) = kDefaultZone;
+                uintptr_t* heights = reinterpret_cast<uintptr_t*>(kHeightTable);
+                uintptr_t* materials = reinterpret_cast<uintptr_t*>(kMaterialTable);
+                for (size_t i = 0; i < kTableEntries; ++i)
+                {
+                    heights[i] = kDefaultZone;
+                    materials[i] = kDefaultMaterialZone;
+                }
+            }
+
+            void __cdecl UnloadHook()
+            {
+                g_OrigUnload();
+                ResetZoneTablesToDefaults();
+                At<uint32_t>(kHg2Size) = 0;
+            }
 
             void ReadTrnPath(char (&out)[kTrnPathMax])
             {
@@ -244,6 +271,36 @@ namespace BZROpenShim
                 return enabled;
             }
 
+            bool InstallUnload()
+            {
+                if (g_UnloadDone.exchange(true))
+                    return true;
+
+                uint32_t unload = 0;
+                const HookEngine::EngineRow rows[] = {
+                    { "TerrainUnloadZones", &unload },
+                };
+                if (!HookEngine::BindEngineRows("Terrain unload zone reset", rows))
+                    return Fail("the terrain unload function failed its byte guard", "terrain unload");
+
+                if (!InstallInlineDetour32(g_UnloadDetour, unload, reinterpret_cast<void*>(&UnloadHook),
+                                           kUnloadStealLen, kUnloadPrologue, sizeof(kUnloadPrologue),
+                                           reinterpret_cast<void* volatile*>(&g_OrigUnload)))
+                    return Fail("the unload detour could not be installed", "terrain unload");
+
+                // Before the first mission runs FUN_0077E230, heightTable and
+                // kDefaultZonePointer are zero-initialized BSS. Populate them
+                // with the default zones so any early sampler sees valid flat
+                // terrain instead of null pointers.
+                if (At<uintptr_t>(kHg2Pointer) == 0 && At<uintptr_t>(kDefaultZonePointer) == 0)
+                    ResetZoneTablesToDefaults();
+
+                LogShimA(LogLevel::Info, kComponent,
+                         "terrain unload zone reset installed: unload=0x%08X trampoline=0x%08X", unload,
+                         static_cast<unsigned>(reinterpret_cast<uintptr_t>(g_OrigUnload)));
+                return true;
+            }
+
             bool InstallBuild()
             {
                 uint32_t build = 0, heightZone = 0, materialZone = 0, boundsScale = 0;
@@ -272,6 +329,7 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent,
                          "zone table guard installed: build=0x%08X trampoline=0x%08X zones %d..%d", build,
                          static_cast<unsigned>(reinterpret_cast<uintptr_t>(g_OrigBuild)), kMinZone, kMaxZone);
+                InstallUnload();
                 return true;
             }
 
@@ -291,8 +349,16 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent,
                          "height sample guard installed: sampler=0x%08X default zone=0x%08X", sample,
                          static_cast<unsigned>(kDefaultZone));
+                InstallUnload();
                 return true;
             }
+        }
+
+        bool IsTerrainLoaded()
+        {
+            if (!ReferenceBuild::LiteralAddressesApply())
+                return true;
+            return HasLoadedHg2(At<uintptr_t>(kHg2Pointer), At<uint32_t>(kHg2Size));
         }
 
         void InstallTerrainZoneTableGuardIfPossible()

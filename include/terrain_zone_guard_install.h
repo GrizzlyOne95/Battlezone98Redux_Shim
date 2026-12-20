@@ -14,5 +14,9 @@ namespace BZROpenShim
         // (0x00784100) with one that only reads a zone pointer it can prove
         // (the default zone or a whole block of the loaded .hg2). Fail-closed.
         void InstallTerrainHeightSampleGuardIfPossible();
+
+        // True when a terrain .hg2 buffer is currently loaded (i.e. inside a
+        // mission, not on the main menu before load or after teardown).
+        bool IsTerrainLoaded();
     }
 }
