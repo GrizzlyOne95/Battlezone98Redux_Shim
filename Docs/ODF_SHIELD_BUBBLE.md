@@ -4,6 +4,11 @@ OpenShim lets a `shieldtower` repel on every side instead of only along its
 front axis. It is opt-in per ODF and is an OpenShim feature, not stock
 behaviour. Status: host-tested math only; not yet live-qualified.
 
+Network games: these keys and the team filter keys apply in single player, on
+a co-op map, or when the host runs `[Multiplayer] LiftGatesWhenAllOpenShim = 1`
+with every peer on the same OpenShim build. In any other network game the
+tower and the mines run the stock simulate (`include/session_gate_policy.h`).
+
 Like the team filter keys (`teamFilter`, `affectAllies`, `affectEnemies`,
 listed in the shared `BZR_LUA_AGENT_REFERENCE.md`), these keys are read from any
 section of the tower's ODF, usually `[ShieldTowerClass]`:

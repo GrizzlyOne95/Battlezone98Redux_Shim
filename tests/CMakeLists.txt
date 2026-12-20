@@ -1091,6 +1091,10 @@ openshim_add_test(save_set_aside_tests STD 17 SOURCES
     save_set_aside_tests.cpp
 )
 
+openshim_add_test(session_gate_policy_tests STD 17 SOURCES
+    session_gate_policy_tests.cpp
+)
+
 openshim_add_test(daywrecker_defence_policy_tests STD 17 SOURCES
     daywrecker_defence_policy_tests.cpp
 )

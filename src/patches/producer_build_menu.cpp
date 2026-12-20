@@ -479,11 +479,22 @@ namespace BZROpenShim
         // Root precedence: the producer ODF's own [ProducerClass]
         // buildMenuRoot, then a per-ODF INI override, then the type mapping.
         // A producer that none of them names keeps its stock flat list.
+        //
+        // A menu root changes what the producer can build, so it follows the
+        // session rules (#1661, include/session_gate_policy.h). A root named
+        // by the producer's ODF is on every machine that has the mod: single
+        // player, a co-op session, or the host's gate lift. A root named by
+        // openshim_producer_build_menus.ini is on this machine only: single
+        // player or the gate lift. Otherwise the producer keeps its stock
+        // list, as it does on a peer without OpenShim.
         static ProducerBuildMenuEntry SelectProducerBuildMenuEntry(const char* producerOdf, ProducerBuildMenuKind kind)
         {
             ProducerBuildMenuEntry odfFileEntry = TryReadProducerBuildMenuEntryFromOdfFile(producerOdf);
             if (odfFileEntry.hasValue)
-                return odfFileEntry;
+                return OdfKeyedGameplayAllowed() ? odfFileEntry : ProducerBuildMenuEntry{};
+
+            if (!LocalFileGameplayAllowed())
+                return {};
 
             ProducerBuildMenuEntry odfEntry = TryGetProducerBuildMenuEntryForOdf(producerOdf);
             if (odfEntry.hasValue)

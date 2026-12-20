@@ -1252,7 +1252,9 @@ namespace BZROpenShim
 
             TeamFilterConfig filter = {};
             const bool hasFilter = TryGetTeamFilterForObject(shieldTowerPtr, filter, g_ShieldTowerTeamFilterCache, "SHIELDODF");
-            if (!hasFilter || !ShieldTowerNeedsCustomPath(filter))
+            // The ODF keys are the opt-in; online they count only in a co-op
+            // session or under the host's gate lift (#1661).
+            if (!hasFilter || !ShieldTowerNeedsCustomPath(filter) || !OdfKeyedGameplayAllowed())
             {
                 if (g_BzrFn_ShieldTowerSimulateOriginal)
                     g_BzrFn_ShieldTowerSimulateOriginal(shieldTowerPtr, dt);
@@ -1421,7 +1423,7 @@ namespace BZROpenShim
 
             TeamFilterConfig filter = {};
             const bool hasFilter = TryGetTeamFilterForObject(magnetMinePtr, filter, g_MagnetMineTeamFilterCache, "MAGNETODF");
-            if (!hasFilter || !TeamFilterNeedsCustomPath(filter))
+            if (!hasFilter || !TeamFilterNeedsCustomPath(filter) || !OdfKeyedGameplayAllowed())
             {
                 if (g_BzrFn_MagnetMineSimulateOriginal)
                     g_BzrFn_MagnetMineSimulateOriginal(magnetMinePtr, dt);
@@ -1652,7 +1654,7 @@ namespace BZROpenShim
 
             TeamFilterConfig filter = {};
             const bool hasFilter = TryGetTeamFilterForObject(proximityMinePtr, filter, g_ProximityMineTeamFilterCache, "PROXODF");
-            if (!hasFilter || !TeamFilterNeedsCustomPath(filter))
+            if (!hasFilter || !TeamFilterNeedsCustomPath(filter) || !OdfKeyedGameplayAllowed())
             {
                 if (g_BzrFn_ProximityMineSimulateOriginal)
                     g_BzrFn_ProximityMineSimulateOriginal(proximityMinePtr, dt);

@@ -551,7 +551,9 @@ namespace BZROpenShim
                 return unitIt->second.legacyAi;
             AiTuningConfig odfCfg = {};
             const bool hasOdfCfg = TryGetAiTuningForObject(craft, odfCfg);
-            if (hasOdfCfg && odfCfg.legacyAiRole)
+            // The ODF key is the content's opt-in. Online it counts only in a
+            // co-op session or under the host's gate lift (#1661).
+            if (hasOdfCfg && odfCfg.legacyAiRole && OdfKeyedGameplayAllowed())
                 return true;
             // The global option covers every AttackTask user, as 1.4 did.
             // odfCfg is filled even when parsed is false (opt-out only).
@@ -1649,10 +1651,10 @@ namespace BZROpenShim
 
             AiTuningConfig tuning = {};
             const bool hasTuning =
-                g_AiOdfGameplayTuningActive && TryGetAiTuningForObject(craft, tuning);
+                AiOdfGameplayTuningActiveNow() && TryGetAiTuningForObject(craft, tuning);
             // Co-op: SessionAllows above already found the host's bit set.
             bool pathingEnabled = g_SmartScavengerPathingEnabled || CoopGameplay::CoopSession();
-            if (g_AiOdfGameplayTuningActive && hasTuning && tuning.hasScrapPathingAI)
+            if (AiOdfGameplayTuningActiveNow() && hasTuning && tuning.hasScrapPathingAI)
                 pathingEnabled = tuning.scrapPathingAI;
             if (!pathingEnabled)
             {
@@ -2000,11 +2002,11 @@ namespace BZROpenShim
             const uintptr_t taskKey = reinterpret_cast<uintptr_t>(recycleTask);
             AiTuningConfig tuning = {};
             const bool hasTuning =
-                craft && g_AiOdfGameplayTuningActive &&
+                craft && AiOdfGameplayTuningActiveNow() &&
                 TryGetAiTuningForObject(craft, tuning);
             // Co-op: SessionAllows above already found the host's bit set.
             bool pathingEnabled = g_SmartScavengerPathingEnabled || CoopGameplay::CoopSession();
-            if (g_AiOdfGameplayTuningActive && hasTuning && tuning.hasScrapPathingAI)
+            if (AiOdfGameplayTuningActiveNow() && hasTuning && tuning.hasScrapPathingAI)
                 pathingEnabled = tuning.scrapPathingAI;
             if (!craft || !pathingEnabled)
             {
@@ -2203,7 +2205,7 @@ namespace BZROpenShim
                     Log(L"[AIODF] CalcRange probe craft=0x%08X odf=%hs active=%hs close=%.2f range=%.2f time=%.2f weapon=0x%08X remaining=%ld\n",
                         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(craft)),
                         haveOdf ? odfToken : "-",
-                        BoolText(g_AiOdfGameplayTuningActive),
+                        BoolText(AiOdfGameplayTuningActiveNow()),
                         closeRange ? *closeRange : -1.0f,
                         *range,
                         time ? *time : -1.0f,
@@ -2238,7 +2240,7 @@ namespace BZROpenShim
             bool hasUnitOuterRangeFloor = false;
             bool hasUnitCloseRangeFloor = false;
             if (hasOdfTuning &&
-                g_AiOdfGameplayTuningActive &&
+                AiOdfGameplayTuningActiveNow() &&
                 tuning.hasEngageRangeAI)
             {
                 hasOdfOuterRangeFloor =
@@ -2248,11 +2250,11 @@ namespace BZROpenShim
                         tuning.engageRangeAI) || hasOdfOuterRangeFloor;
             }
             const bool useAuthoredWeaponRange =
-                g_AiOdfGameplayTuningActive &&
+                AiOdfGameplayTuningActiveNow() &&
                 tuning.hasWeaponRangeMinAI &&
                 !tuning.derivedBomberWeaponRangeAI;
             const bool useDerivedBomberRange =
-                g_AiOdfGameplayTuningActive &&
+                AiOdfGameplayTuningActiveNow() &&
                 tuning.bomberAiRole &&
                 tuning.hasWeaponRangeMinAI &&
                 tuning.derivedBomberWeaponRangeAI;
@@ -2410,7 +2412,7 @@ namespace BZROpenShim
                         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(processPtr)),
                         static_cast<uint32_t>(reinterpret_cast<uintptr_t>(objectPtr)),
                         haveOdf ? odfToken : "-",
-                        BoolText(g_AiOdfGameplayTuningActive),
+                        BoolText(AiOdfGameplayTuningActiveNow()),
                         remaining);
                 }
             }
@@ -2432,7 +2434,7 @@ namespace BZROpenShim
                 }
             }
 
-            if (!hasUnitRetargetPeriod && g_AiOdfGameplayTuningActive)
+            if (!hasUnitRetargetPeriod && AiOdfGameplayTuningActiveNow())
             {
                 AiTuningConfig tuning = {};
                 if (TryGetAiTuningForObject(objectPtr, tuning) && tuning.hasRetargetPeriodAI)
@@ -2717,7 +2719,7 @@ namespace BZROpenShim
 
         static void RefreshTurretRangeIfWeaponsChanged(void* processPtr)
         {
-            if (!processPtr || !g_AiOdfGameplayTuningActive ||
+            if (!processPtr || !AiOdfGameplayTuningActiveNow() ||
                 !g_BzrFn_CraftWeaponSignature || !g_CalcRangeCraftHookInstalled)
                 return;
 

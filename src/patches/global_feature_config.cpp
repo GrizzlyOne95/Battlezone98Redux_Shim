@@ -4,6 +4,8 @@
 // single-player gate reconcilers and baseline reverts, and the feature
 // registry that drives the multiplayer gate, split out of bzr_hooks.cpp.
 #include "coop_gameplay_gate.h"
+#include "os_version_handshake.h"
+#include "session_gate_policy.h"
 #include "bzr_hooks.h"
 #include "hud_feedback.h"
 #include "contextual_hud.h"
@@ -975,6 +977,93 @@ namespace BZROpenShim
             }
         }
 
+        // Whether the gate tick below has run for the mission in progress.
+        // False from the mission-exit seam (and from startup) until a pass
+        // runs with the simulation started; a hook that can run in between,
+        // which means while a mission loads, asks the session directly
+        // through the helpers below instead of trusting its cached flag
+        // (#1661, include/session_gate_policy.h).
+        static bool g_MpGateReconciledThisMission = false;
+        // Set at the seam so the first tick of the next mission's simulation
+        // is not held back by the re-assert throttle. Only a tick made with
+        // the simulation started spends it: the frames right after the seam
+        // still belong to the session being left, and an unthrottled pass
+        // there would re-arm the patches the seam has just reverted.
+        static bool g_MpGateReconcileDue = false;
+        // One log line per mission when ODF-keyed or local-file behaviour
+        // stands down online. Game thread only, like the gate itself.
+        static bool g_SessionGateStandDownLogged = false;
+
+        void NoteMpGateMissionLeft()
+        {
+            g_MpGateReconciledThisMission = false;
+            g_MpGateReconcileDue = true;
+            g_SessionGateStandDownLogged = false;
+        }
+
+        static void LogSessionGateStandDownOnce()
+        {
+            // Not before the gate has classified the session: a co-op
+            // mission reads as an ordinary network game until then.
+            if (g_SessionGateStandDownLogged || !g_MpGateReconciledThisMission)
+                return;
+            g_SessionGateStandDownLogged = true;
+            Log(L"[MPGATE] network game with no co-op map and no gate lift: ODF teamFilter, legacyAI and "
+                L"producer build menus take the stock path\n");
+        }
+
+        static bool SimFeatureActiveNow(bool cachedActive, bool localEnabled, CoopGameplay::Bit bit)
+        {
+            if (g_MpGateReconciledThisMission)
+                return cachedActive;
+            // In a network game this reads false for the whole load: the
+            // version handshake resets the co-op session while the session
+            // is not in game, so no mask is latched yet. Every machine gets
+            // the same answer, stock, until the first tick; the co-op mask
+            // takes over from there.
+            const bool singlePlayer = CoopGameplay::SinglePlayer();
+            return SessionGatePolicy::SimFeatureActive(
+                false, cachedActive, singlePlayer, localEnabled,
+                !singlePlayer && CoopGameplay::SessionAllows(bit));
+        }
+
+        bool TugCargoPostLoadFixActiveNow()
+        {
+            return SimFeatureActiveNow(g_TugCargoPostLoadFixActive, g_TugCargoPostLoadFixEnabled,
+                                       CoopGameplay::TugCargoPostLoad);
+        }
+
+        bool AiOdfGameplayTuningActiveNow()
+        {
+            return SimFeatureActiveNow(g_AiOdfGameplayTuningActive, g_AiOdfGameplayTuningEnabled,
+                                       CoopGameplay::AiOdfGameplayTuning);
+        }
+
+        bool OdfKeyedGameplayAllowed()
+        {
+            // Cheapest first: the co-op flag is one atomic load.
+            if (CoopGameplay::CoopSession())
+                return true;
+            const bool singlePlayer = CoopGameplay::SinglePlayer();
+            const bool allowed = SessionGatePolicy::OdfKeyedAllowed(
+                singlePlayer, false, !singlePlayer && OsVersionHandshake::MpGateLiftActive());
+            if (!allowed)
+                LogSessionGateStandDownOnce();
+            return allowed;
+        }
+
+        bool LocalFileGameplayAllowed()
+        {
+            const bool singlePlayer = CoopGameplay::SinglePlayer();
+            const bool allowed = SessionGatePolicy::LocalFileGameplayAllowed(
+                singlePlayer, !singlePlayer && OsVersionHandshake::MpGateLiftActive());
+            // A co-op session legitimately runs the ODF-keyed half, so the
+            // stand-down line would mislead there.
+            if (!allowed && !CoopGameplay::CoopSession())
+                LogSessionGateStandDownOnce();
+            return allowed;
+        }
+
         // Slow re-assert cadence for the gate. A net id change reconciles
         // immediately regardless; this only bounds how long a patch site the
         // engine rewrote underneath us can stay out of sync.
@@ -1007,7 +1096,13 @@ namespace BZROpenShim
             const ULONGLONG now = GetTickCount64();
             const bool netIdChanged = netId != s_LastNetId;
 
+            int runState = 0;
+            const bool simulationStarted =
+                TryReadBzrRunState(runState) && runState == kBzrRunStateStarted;
+            const bool firstPassOfMission = g_MpGateReconcileDue && simulationStarted;
+
             if (!netIdChanged &&
+                !firstPassOfMission &&
                 s_LastReconcileTick != 0 &&
                 now - s_LastReconcileTick < kMpGateReassertMs)
             {
@@ -1025,6 +1120,14 @@ namespace BZROpenShim
             s_LastNetId = netId;
             s_LastReconcileTick = now;
             RefreshMpGatedFeaturesNow();
+            // Only a pass made while the simulation runs counts for the
+            // mission: a pass in the frames after the exit seam still sees
+            // the session that is ending.
+            if (simulationStarted)
+            {
+                g_MpGateReconcileDue = false;
+                g_MpGateReconciledThisMission = true;
+            }
         }
 
         // One classified pass: the co-op gate is classified before the

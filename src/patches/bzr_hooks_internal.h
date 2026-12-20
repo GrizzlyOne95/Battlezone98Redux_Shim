@@ -2029,6 +2029,18 @@ namespace BZROpenShim
         void InitializeGlobalImprovementConfig();
         void RevertRegisteredFeaturesToBaseline();
         void TickMpGateReconcile();
+        // Mission-exit seam: the gate has not run for the next mission yet.
+        void NoteMpGateMissionLeft();
+        // For hooks that can run while a mission loads, before the gate tick
+        // has reconciled the cached flags (#1661).
+        bool TugCargoPostLoadFixActiveNow();
+        bool AiOdfGameplayTuningActiveNow();
+        // ODF-keyed behaviour with no ini option: single player, a co-op
+        // session, or the host's gate lift (include/session_gate_policy.h).
+        bool OdfKeyedGameplayAllowed();
+        // A choice from a file only this machine has: single player or the
+        // host's gate lift.
+        bool LocalFileGameplayAllowed();
         // Classified co-op gate + every registered refresh (one pass).
         void RefreshMpGatedFeaturesNow();
 
