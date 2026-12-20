@@ -747,6 +747,103 @@ function Assert-BZRSafeToLaunch {
     [void](Start-BZRGameAudioMute)
 }
 
+# Crash dumps of games this harness started. Windows Error Reporting writes a
+# full dump of a crashed game to the LocalDumps folder (C:\BZDumps on the dev
+# rig), named battlezone98redux.exe.<pid>.dmp; OpenShim's own handler writes
+# logs\openshim_crash_*.dmp. A live run that produced either must say so: on
+# 2026-12-20 six WER dumps from harness runs went unnoticed because the runs
+# only looked for OpenShim's own dumps.
+$script:BZRLaunchedGames = @()
+
+function Get-BZRWerDumpFolders {
+    $folders = @()
+    foreach ($key in @(
+            'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\battlezone98redux.exe',
+            'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps')) {
+        try {
+            $folder = (Get-ItemProperty -LiteralPath $key -Name DumpFolder -ErrorAction Stop).DumpFolder
+            if ($folder) { $folders += [Environment]::ExpandEnvironmentVariables($folder) }
+        } catch { }
+    }
+    $folders += (Join-Path $env:LOCALAPPDATA 'CrashDumps')
+    @($folders | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ })
+}
+
+function Get-BZRGameCrashDumps {
+    <#
+    .SYNOPSIS
+        Crash dumps belonging to one game process: its WER dump (by PID) and,
+        with -GameRoot, OpenShim dumps written since -SinceUtc.
+    .DESCRIPTION
+        WER writes the dump while the process is being torn down, so when
+        -WaitSeconds is given and the process ended with an NTSTATUS error
+        code, this waits for the WER file to appear and stop growing.
+    #>
+    param(
+        [Parameter(Mandatory)][int]$ProcessId,
+        [datetime]$SinceUtc = [datetime]::MinValue,
+        [string]$GameRoot = '',
+        [int]$ExitCode = 0,
+        [int]$WaitSeconds = 0
+    )
+    $name = "battlezone98redux.exe.$ProcessId.dmp"
+    $deadline = (Get-Date).AddSeconds($(if ($ExitCode -lt 0) { $WaitSeconds } else { 0 }))
+    do {
+        $wer = @(Get-BZRWerDumpFolders | ForEach-Object { Get-Item -LiteralPath (Join-Path $_ $name) -ErrorAction SilentlyContinue } |
+            Where-Object { $_ -and $_.LastWriteTimeUtc -ge $SinceUtc.AddMinutes(-1) })
+        if ($wer.Count) {
+            # Wait for WER to finish writing (size stable for 2 s).
+            $size = -1
+            while ((Get-Date) -lt $deadline.AddSeconds(60)) {
+                $wer[0].Refresh()
+                if ($wer[0].Length -eq $size) { break }
+                $size = $wer[0].Length; Start-Sleep -Seconds 2
+            }
+            break
+        }
+        if ((Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 2
+    } while ($true)
+    $own = @()
+    if ($GameRoot) {
+        $own = @(@((Join-Path $GameRoot 'logs'), $GameRoot) | Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-ChildItem -LiteralPath $_ -File -Filter 'openshim_crash_*.dmp' -ErrorAction SilentlyContinue } |
+            Where-Object { $_.LastWriteTimeUtc -ge $SinceUtc })
+    }
+    @($wer + $own | ForEach-Object { $_.FullName } | Select-Object -Unique)
+}
+
+function Write-BZRCrashDumpReport {
+    <#
+    .SYNOPSIS
+        Reports crash dumps of every game this script launched and that has
+        exited, once each. Returns them. Stop-BZRGame and the next
+        Start-BZRGameProcess call it, so every harness prints [CRASHDUMP] lines;
+        scripts with a verdict should also fail on its result.
+    #>
+    param([int]$WaitSeconds = 30)
+    $found = @()
+    foreach ($g in @($script:BZRLaunchedGames)) {
+        if ($g.reported) { continue }
+        # The Process object taken at launch keeps a handle, so HasExited and
+        # ExitCode stay valid even after the PID is reused.
+        $exitCode = -1
+        if ($g.process) {
+            try { $g.process.Refresh(); if (-not $g.process.HasExited) { continue }; $exitCode = $g.process.ExitCode } catch { }
+        }
+        # An NTSTATUS exit code (negative) waits for WER to finish the dump.
+        $dumps = @(Get-BZRGameCrashDumps -ProcessId $g.pid -SinceUtc $g.startUtc -GameRoot $g.gameRoot -ExitCode $exitCode -WaitSeconds $WaitSeconds)
+        $g.reported = $true
+        foreach ($d in $dumps) {
+            $line = "[CRASHDUMP] game pid $($g.pid) (started $($g.startUtc.ToString('u'))) left $d"
+            Write-Host $line -ForegroundColor Red
+            [Console]::Error.WriteLine($line)
+            $found += $d
+        }
+    }
+    $found
+}
+
 function Start-BZRGameProcess {
     <#
     .SYNOPSIS
@@ -777,9 +874,14 @@ function Start-BZRGameProcess {
         throw ("Refusing to launch the Steam copy while Steam is not running: the game would start Steam with " +
                "this shell's test environment. Ask the user to start Steam from the Start menu first.")
     }
+    [void](Write-BZRCrashDumpReport -WaitSeconds 0)
     $show = switch ($WindowStyle) { 'Hidden' { 0 } 'Minimized' { 7 } default { 4 } }
     $argText = (@($ArgumentList) | Where-Object { $_ -ne $null }) -join ' '
     $processId = [BZRProcessLauncher]::Start($FilePath, $argText, $WorkingDirectory, [int16]$show)
+    $script:BZRLaunchedGames += [pscustomobject]@{
+        pid = $processId; process = (Get-Process -Id $processId -ErrorAction SilentlyContinue); startUtc = (Get-Date).ToUniversalTime().AddSeconds(-5)
+        gameRoot = $(if ($WorkingDirectory) { $WorkingDirectory } else { Split-Path -Parent $FilePath }); reported = $false
+    }
     if ($PassThru) { Get-Process -Id $processId }
 }
 
@@ -883,6 +985,8 @@ function Stop-BZRGame {
     if ($sawAnyProcess -and $SettleMilliseconds -gt 0) {
         Start-Sleep -Milliseconds $SettleMilliseconds
     }
+
+    [void](Write-BZRCrashDumpReport -WaitSeconds 30)
 
     if ($leftRunning.Count -gt 0) {
         Write-Error ("game ignored WM_CLOSE for {0}s; left running (never force-kill): pid {1}. Do not launch another run until it exits." -f $TimeoutSeconds, ($leftRunning -join ', '))
