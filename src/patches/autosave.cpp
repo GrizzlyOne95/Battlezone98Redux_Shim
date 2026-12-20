@@ -60,9 +60,8 @@ namespace BZROpenShim
         // engine_addresses rows, bound together in AutoSaveAddressesBound().
         uintptr_t g_IsNetGameAddr = 0;
         uintptr_t g_EditModeAddr = 0;
-        uintptr_t g_QueuedLoadNameBufferAddr = 0;
         uintptr_t g_CurrentAiMissionAddr = 0;
-        constexpr size_t kQueuedLoadNameBufferLen = 16;
+        constexpr size_t kQueuedLoadNameBufferLen = static_cast<size_t>(Hooks::kQueuedLoadNameBufferLen);
 
         // Existing patch-catalog slot for LegacyWorld::updateRenderQueue:
         // slot 32 of the DynamicGeometry vtable, checked by RTTI name.
@@ -78,11 +77,10 @@ namespace BZROpenShim
                 const HookEngine::EngineRow rows[] = {
                     { "IsNetGameFlag", &g_IsNetGameAddr },
                     { "TerrainEditMode", &g_EditModeAddr },
-                    { "QueuedLoadNameBuffer", &g_QueuedLoadNameBufferAddr },
                     { "CurrentAiMission", &g_CurrentAiMissionAddr },
                     { "DynamicGeometryVtable", &vtable },
                 };
-                if (!HookEngine::BindEngineRows("AutoSave", rows))
+                if (!HookEngine::BindEngineRows("AutoSave", rows) || Hooks::QueuedLoadNameBufferAddr() == 0)
                     return false;
                 if (!Hooks::VtableTypeNameMatches(vtable, ".?AVDynamicGeometry@@"))
                 {
@@ -167,11 +165,15 @@ namespace BZROpenShim
         bool SafeReadMissionName(char (&value)[kQueuedLoadNameBufferLen + 1]) noexcept
         {
             value[0] = '\0';
+            const uintptr_t addr = Hooks::QueuedLoadNameBufferAddr();
+            const size_t capacity = (std::min)(Hooks::QueuedLoadNameBufferCapacity(), kQueuedLoadNameBufferLen);
+            if (addr == 0)
+                return false;
             __try
             {
                 const auto* text =
-                    reinterpret_cast<const volatile char*>(g_QueuedLoadNameBufferAddr);
-                for (size_t index = 0; index < kQueuedLoadNameBufferLen; ++index)
+                    reinterpret_cast<const volatile char*>(addr);
+                for (size_t index = 0; index < capacity; ++index)
                 {
                     const char ch = text[index];
                     if (ch == '\0')

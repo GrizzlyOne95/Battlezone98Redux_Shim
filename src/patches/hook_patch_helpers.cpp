@@ -46,6 +46,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "long_map_name_fix.h"
 
 #include <Windows.h>
 #include <objidl.h>
@@ -152,10 +153,17 @@ namespace BZROpenShim
 
         uintptr_t QueuedLoadNameBufferAddr()
         {
+            if (const uintptr_t widened = LongMapNameFix::QueuedLoadNameBufferAddr())
+                return widened;
             static uintptr_t s_addr = 0;
             if (s_addr == 0)
                 s_addr = HookEngine::EngineAddress("QueuedLoadNameBuffer");
             return s_addr;
+        }
+
+        size_t QueuedLoadNameBufferCapacity()
+        {
+            return LongMapNameFix::QueuedLoadNameBufferCapacity();
         }
 
         uintptr_t TerrainGetIntersectionAddr()

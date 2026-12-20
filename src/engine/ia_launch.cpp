@@ -85,11 +85,12 @@ namespace BZROpenShim
         bool WriteQueuedName(const char* bzn)
         {
             auto* queued = reinterpret_cast<char*>(Hooks::QueuedLoadNameBufferAddr());
-            if (!queued || !bzn || std::strlen(bzn) >= Hooks::kQueuedLoadNameBufferLen)
+            const size_t capacity = Hooks::QueuedLoadNameBufferCapacity();
+            if (!queued || !bzn || std::strlen(bzn) >= capacity)
                 return false;
             __try
             {
-                return strncpy_s(queued, Hooks::kQueuedLoadNameBufferLen, bzn, _TRUNCATE) == 0;
+                return strncpy_s(queued, capacity, bzn, _TRUNCATE) == 0;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
@@ -136,7 +137,7 @@ namespace BZROpenShim
             void* wrapper = nullptr;
             if (!Available())
                 reason = "unavailable on this build";
-            else if (!bzn || !*bzn || std::strlen(bzn) >= Hooks::kQueuedLoadNameBufferLen)
+            else if (!bzn || !*bzn || std::strlen(bzn) >= Hooks::QueuedLoadNameBufferCapacity())
                 reason = "bad map name";
             else if (!(wrapper = ReadWrapper()))
                 reason = "no live shell screen";

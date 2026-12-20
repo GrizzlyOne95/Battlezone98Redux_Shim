@@ -394,6 +394,7 @@
     <ClCompile Include="src\patches\give_weapon_selected_guard.cpp" />
     <ClCompile Include="src\patches\follow_task_weapon_guard.cpp" />
     <ClCompile Include="src\patches\build_menu_team_color.cpp" />
+    <ClCompile Include="src\patches\long_map_name_fix.cpp" />
     <ClCompile Include="src\patches\sniper_kill_credit.cpp" />
     <ClCompile Include="src\patches\lua_send_length.cpp" />
     <ClCompile Include="src\patches\objective_objects_fix.cpp" />
@@ -846,6 +847,7 @@
     <ClInclude Include="include\follow_task_weapon_guard_install.h" />
     <ClInclude Include="include\build_menu_team_color.h" />
     <ClInclude Include="include\build_menu_team_color_install.h" />
+    <ClInclude Include="include\long_map_name_fix.h" />
     <ClInclude Include="include\sniper_kill_credit.h" />
     <ClInclude Include="include\sniper_kill_credit_install.h" />
     <ClInclude Include="include\lua_send_length.h" />

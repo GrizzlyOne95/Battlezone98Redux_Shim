@@ -68,6 +68,7 @@
 #include "bzr_options_ui.h"
 #include "bzr_string.h"
 #include "hook_engine.h"
+#include "long_map_name_fix.h"
 #include "map_filter_extras.h"
 #include "map_letter_jump_policy.h"
 #include "openshim_l10n_text.h"
@@ -259,6 +260,8 @@ namespace BZROpenShim
             uint32_t g_MapManagerSlot = 0;
             uint32_t g_CreateScreenSlot = 0;
             bool g_MapFilterExtrasInstalled = false;
+            bool g_AppendHookInstalled = false;
+            bool g_LongMapFallbackLogged = false;
             bool g_LobbyUnknownMapInstalled = false;
             bool g_MapListModeColorsInstalled = false;
             MapFilterExtras::FavoritesList g_Favorites;
@@ -712,8 +715,29 @@ namespace BZROpenShim
                 g_ApplySearch = false;
             }
 
+            bool EntryFileNameWithinLimit(const void* entry)
+            {
+                if (!entry)
+                    return true;
+                char fileName[128] = {};
+                __try
+                {
+                    CopyEngineString(static_cast<const uint8_t*>(entry) + kMapEntryFileName,
+                                     fileName, sizeof(fileName));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return true;
+                }
+                if (fileName[0] == '\0')
+                    return true;
+                return LongMapNameFix::IsMapFileNameWithinLimit(fileName, LongMapNameFix::IsActive());
+            }
+
             void __fastcall MapFilterAppendHook(void* filteredDeque, void* /*edx*/, const void* entry)
             {
+                if (!EntryFileNameWithinLimit(entry))
+                    return;
                 if (g_ActiveExtra != Extra::None && !EntryMatches(entry, g_ActiveExtra))
                     return;
                 if (g_ApplySearch && !EntryMatchesSearch(entry))
@@ -1682,14 +1706,18 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Warn, kComponent, "[MAPFILTER] extra filters stand down: predicate detour refused");
                     return FiltersInstall::Failed;
                 }
-                if (!RedirectCallTarget(appendCall, pushBack, reinterpret_cast<uintptr_t>(&MapFilterAppendHook)))
+                if (!g_AppendHookInstalled)
                 {
-                    // The predicate detour stays, but with no append hook an extra
-                    // key would show every map; since no extra key is offered
-                    // below and no search box is built, the detour only ever sees
-                    // stock keys and forwards them.
-                    LogShimA(LogLevel::Warn, kComponent, "[MAPFILTER] extra filters stand down: append call site did not match");
-                    return FiltersInstall::Failed;
+                    if (!RedirectCallTarget(appendCall, pushBack, reinterpret_cast<uintptr_t>(&MapFilterAppendHook)))
+                    {
+                        // The predicate detour stays, but with no append hook an extra
+                        // key would show every map; since no extra key is offered
+                        // below and no search box is built, the detour only ever sees
+                        // stock keys and forwards them.
+                        LogShimA(LogLevel::Warn, kComponent, "[MAPFILTER] extra filters stand down: append call site did not match");
+                        return FiltersInstall::Failed;
+                    }
+                    g_AppendHookInstalled = true;
                 }
                 if (!InstallInlineDetour32(g_KeysBuiltDetour, keysBuilt,
                                            reinterpret_cast<void*>(&MapFilterKeysBuiltStub),
@@ -2102,12 +2130,45 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "[MAPFILTER] create screen hook installed (search box and top-up %s, letter jump %s)",
                          extras ? "on" : "off", letterJump ? "on" : "off");
             }
+            void InstallLongMapNameFallbackIfNeeded()
+            {
+                if (g_AppendHookInstalled || LongMapNameFix::IsActive())
+                    return;
+                uint32_t appendCall = 0;
+                uint32_t pushBack = 0;
+                if (!ResolveCode("MapFilterAppendCall", appendCall) ||
+                    !ResolveCode("MapDequePushBack", pushBack))
+                {
+                    if (!g_LongMapFallbackLogged)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[MAPFILTER] long-map fallback stands down: append call site did not verify");
+                        g_LongMapFallbackLogged = true;
+                    }
+                    return;
+                }
+                g_MapDequePushBack = reinterpret_cast<FnMapDequePushBack>(pushBack);
+                if (!RedirectCallTarget(appendCall, pushBack, reinterpret_cast<uintptr_t>(&MapFilterAppendHook)))
+                {
+                    if (!g_LongMapFallbackLogged)
+                    {
+                        LogShimA(LogLevel::Warn, kComponent,
+                                 "[MAPFILTER] long-map fallback stands down: append call redirect failed");
+                        g_LongMapFallbackLogged = true;
+                    }
+                    return;
+                }
+                g_AppendHookInstalled = true;
+                LogShimA(LogLevel::Info, kComponent,
+                         "[MAPFILTER] long-map fallback installed: hiding >15-char maps while LongMapNameFix is inactive");
+            }
         }
 
         void InstallMapFilterExtrasIfEnabled()
         {
             InstallLobbyUnknownMapNameFix();
             InstallMapListModeColorsIfEnabled();
+            InstallLongMapNameFallbackIfNeeded();
 
             if (g_MapFilterExtrasInstalled)
                 return;

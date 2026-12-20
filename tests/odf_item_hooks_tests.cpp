@@ -51,6 +51,13 @@ std::string GetGameLogPath(const char* fileName)
 {
     return fileName;
 }
+namespace LongMapNameFix
+{
+bool AcquireItem(const char*, void*&) { return false; }
+bool ItemSize(const char*, size_t&) { return false; }
+bool ReleaseItem(const char*) { return false; }
+const char* ResolveLuaScriptAlias(const char* name) noexcept { return name; }
+} // namespace LongMapNameFix
 } // namespace BZROpenShim
 
 namespace

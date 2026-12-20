@@ -18,6 +18,7 @@
 #include "bzr_options_ui.h"
 #include "german_text_files_policy.h"
 #include "map_folder_items.h"
+#include "long_map_name_fix.h"
 #include "odf_compat.h"
 #include "odf_item_prologue.h"
 #include "shim_log.h"
@@ -398,16 +399,34 @@ bool OdfReadItemText(const char* name, std::string& out)
 
     std::lock_guard<std::recursive_mutex> lock(g_OdfMutex);
     bool faulted = false;
-    const void* bytes = SafeCallUseItem(name, faulted);
+    void* longBytes = nullptr;
+    const bool fromLong = LongMapNameFix::AcquireItem(name, longBytes);
+    const void* bytes = fromLong ? longBytes : SafeCallUseItem(name, faulted);
     if (faulted || !bytes)
         return false;
     struct ItemLock
     {
         const char* name;
-        ~ItemLock() { bool fault = false; SafeCallUnlockItem(name, fault); }
-    } itemLock{ name };
+        bool fromLong;
+        ~ItemLock()
+        {
+            if (fromLong)
+            {
+                LongMapNameFix::ReleaseItem(name);
+            }
+            else
+            {
+                bool fault = false;
+                SafeCallUnlockItem(name, fault);
+            }
+        }
+    } itemLock{ name, fromLong };
 
-    const size_t size = SafeCallGetItemSize(name, faulted);
+    size_t size = 0;
+    if (fromLong)
+        LongMapNameFix::ItemSize(name, size);
+    else
+        size = SafeCallGetItemSize(name, faulted);
     if (faulted || size == 0 || size > kMaxPatchedBytes)
         return false;
     // #1603: this copy is the one read on the caller's path that takes its
@@ -454,6 +473,8 @@ void* __cdecl OdfUseItemDetour(const char* name)
         return nullptr;
     }
 
+    name = LongMapNameFix::ResolveLuaScriptAlias(name);
+
     // A lobby map's own file the engine index lacks; the engine never sees
     // these names, so no engine lock is taken or released for them.
     void* served = nullptr;
@@ -462,6 +483,11 @@ void* __cdecl OdfUseItemDetour(const char* name)
 
     if (!name || !OdfCompat::IsOdfFileName(name) || !OdfFeaturesArmed())
     {
+        if (LongMapNameFix::AcquireItem(name, served))
+        {
+            const std::string* const german = GermanText(name, served);
+            return german ? const_cast<char*>(german->data()) : served;
+        }
         bool faulted = false;
         void* stock = SafeCallUseItem(name, faulted);
         if (faulted)
@@ -481,7 +507,10 @@ void* __cdecl OdfUseItemDetour(const char* name)
     // other N-1 (a dangling originalPtr for a passthrough record) and the
     // remaining forwards drove the engine's count below zero.
     bool faulted = false;
-    void* originalPtr = SafeCallUseItem(name, faulted);
+    void* originalPtr = nullptr;
+    const bool fromLong = LongMapNameFix::AcquireItem(name, originalPtr);
+    if (!fromLong)
+        originalPtr = SafeCallUseItem(name, faulted);
     if (faulted)
     {
         LogShimA(LogLevel::Error, "odf", "UseItem(%s): engine call faulted; serving null", name);
@@ -527,7 +556,9 @@ void* __cdecl OdfUseItemDetour(const char* name)
     rec.refcount = 1;
 
     size_t originalSize = 0;
-    if (g_OriginalGetItemSize)
+    if (fromLong)
+        LongMapNameFix::ItemSize(name, originalSize);
+    else if (g_OriginalGetItemSize)
         originalSize = SafeCallGetItemSize(name, faulted);
     if (faulted)
     {
@@ -593,23 +624,36 @@ size_t __cdecl OdfGetItemSizeDetour(const char* name)
     }
     if (!name)
         return 0;
+    name = LongMapNameFix::ResolveLuaScriptAlias(name);
     size_t servedSize = 0;
     if (MapFolderItems::Size(name, servedSize))
         return servedSize;
     bool faulted = false;
-    const size_t stock = SafeCallGetItemSize(name, faulted);
-    if (faulted)
-        return 0;
+    size_t stock = 0;
+    const bool fromLong = LongMapNameFix::ItemSize(name, stock);
+    if (!fromLong)
+    {
+        stock = SafeCallGetItemSize(name, faulted);
+        if (faulted)
+            return 0;
+    }
     if (GermanTextFiles::g_IsGerman && GermanTextFiles::Find(name) != GermanTextFiles::kFixCount && g_OriginalUseItem &&
         g_OriginalUnlockItem)
     {
         // Some readers ask for the size before they take the item, so look at
         // the bytes here instead of relying on an earlier UseItem.
-        void* const data = SafeCallUseItem(name, faulted);
+        void* data = nullptr;
+        if (fromLong)
+            LongMapNameFix::AcquireItem(name, data);
+        else
+            data = SafeCallUseItem(name, faulted);
         if (faulted || !data)
             return stock;
         const std::string* const german = GermanText(name, data);
-        SafeCallUnlockItem(name, faulted);
+        if (fromLong)
+            LongMapNameFix::ReleaseItem(name);
+        else
+            SafeCallUnlockItem(name, faulted);
         return german ? german->size() : stock;
     }
     if (!OdfCompat::IsOdfFileName(name) || !OdfFeaturesArmed())
@@ -639,9 +683,11 @@ size_t __cdecl OdfGetItemSizeDetour(const char* name)
 
 void __cdecl OdfUnlockItemDetour(const char* name)
 {
+    name = LongMapNameFix::ResolveLuaScriptAlias(name);
     if (name && MapFolderItems::Release(name))
         return;
-    if (g_OriginalUnlockItem && name)
+    const bool releasedLong = name && LongMapNameFix::ReleaseItem(name);
+    if (!releasedLong && g_OriginalUnlockItem && name)
     {
         bool faulted = false;
         SafeCallUnlockItem(name, faulted);

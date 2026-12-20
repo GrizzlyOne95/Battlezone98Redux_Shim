@@ -66,7 +66,10 @@ namespace BZROpenShim::Benchmark
                 if (*reinterpret_cast<const volatile uint32_t*>(g_SimLoopAddr) == 0)
                     return false;
                 const char* queued = reinterpret_cast<const char*>(Hooks::QueuedLoadNameBufferAddr());
-                std::memcpy(name, queued, sizeof(name) - 1);
+                const size_t cap = Hooks::QueuedLoadNameBufferCapacity();
+                const size_t copyLen = cap < (sizeof(name) - 1) ? cap : (sizeof(name) - 1);
+                std::memcpy(name, queued, copyLen);
+                name[copyLen] = '\0';
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {

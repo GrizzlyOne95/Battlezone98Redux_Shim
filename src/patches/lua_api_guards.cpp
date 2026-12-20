@@ -36,6 +36,7 @@
 #include "bzr_options_ui.h"
 #include "env_switch_table.h"
 #include "hook_engine.h"
+#include "long_map_name_fix.h"
 #include "lua_api_fixes.h"
 #include "shim_log.h"
 
@@ -313,6 +314,7 @@ namespace BZROpenShim
             void __fastcall ScriptSetupHook(void* mission, void*)
             {
                 g_TimerOwner.OnMissionStart();
+                LongMapNameFix::ScopedLuaScriptAlias luaAlias;
                 g_ScriptSetup(mission);
             }
 

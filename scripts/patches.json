@@ -10957,6 +10957,504 @@
       "address": "0x00920EA0",
       "kind": "data",
       "identity": "pointer to Redux Ogre render context (+0x04 Root*, +0x0C RenderWindow*, +0x10 main Camera*, +0x1C main Viewport*); used by FrameRenderOgre (0x00682540) and optional lossless PNG screenshot capture (GOG 2.2.301)."
+    },
+    {
+      "name": "MpMapCrcNameBuffer",
+      "address": "0x00917F58",
+      "kind": "data",
+      "identity": "20-char multiplayer map CRC filename buffer (written by FUN_005740a0, hashed by FUN_00572380 -> FUN_004b0190)"
+    },
+    {
+      "name": "LongMapQueuedRef_01",
+      "address": "0x004342C4",
+      "expected": "C7 45 EC 40 55 91 00 C7",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_02",
+      "address": "0x00434319",
+      "expected": "68 40 55 91 00 68 08 57",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_03",
+      "address": "0x00434342",
+      "expected": "C7 45 E8 40 55 91 00 C7",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_04",
+      "address": "0x004343A2",
+      "expected": "68 40 55 91 00 E8 94 FD",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_05",
+      "address": "0x004343B8",
+      "expected": "C7 45 F8 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_06",
+      "address": "0x004343EE",
+      "expected": "81 E9 40 55 91 00 89 4D",
+      "identity": "Long map name fix (#1671): sub ecx, imm32 referencing 0x00915540 at +0x2"
+    },
+    {
+      "name": "LongMapQueuedRef_07",
+      "address": "0x00434403",
+      "expected": "68 40 55 91 00 8B 45 08",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_08",
+      "address": "0x00488726",
+      "expected": "68 40 55 91 00 8D 4D D8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_09",
+      "address": "0x004888D8",
+      "expected": "68 40 55 91 00 8D 4D D8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_10",
+      "address": "0x004F6C87",
+      "expected": "68 40 55 91 00 E8 AF D4",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_11",
+      "address": "0x004F6C9A",
+      "expected": "2D 40 55 91 00 89 45 84",
+      "identity": "Long map name fix (#1671): sub eax, imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_12",
+      "address": "0x004F6CB3",
+      "expected": "68 40 55 91 00 8D 55 D0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_13",
+      "address": "0x004F6E50",
+      "expected": "68 40 55 91 00 E8 E6 D2",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_14",
+      "address": "0x004F6E69",
+      "expected": "2D 40 55 91 00 89 45 B0",
+      "identity": "Long map name fix (#1671): sub eax, imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_15",
+      "address": "0x004F6E82",
+      "expected": "68 40 55 91 00 8D 55 E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_16",
+      "address": "0x004F7086",
+      "expected": "68 40 55 91 00 8D 4D E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_17",
+      "address": "0x004FC2D7",
+      "expected": "C7 85 78 FF FF FF 40 55 91 00",
+      "identity": "Long map name fix (#1671): mov [ebp+disp32], imm32 referencing 0x00915540 at +0x6"
+    },
+    {
+      "name": "LongMapQueuedRef_18",
+      "address": "0x004FC329",
+      "expected": "68 40 55 91 00 E8 BD F7",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_19",
+      "address": "0x004FC33A",
+      "expected": "BA 40 55 91 00 83 C2 FF",
+      "identity": "Long map name fix (#1671): mov edx, imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_20",
+      "address": "0x004FC541",
+      "expected": "C7 45 E4 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_21",
+      "address": "0x004FC5AD",
+      "expected": "68 40 55 91 00 E8 69 FA",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_22",
+      "address": "0x004FC60E",
+      "expected": "68 40 55 91 00 E8 08 FA",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_23",
+      "address": "0x004FC658",
+      "expected": "68 40 55 91 00 E8 BE F9",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_24",
+      "address": "0x004FC6B9",
+      "expected": "C7 45 D4 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_25",
+      "address": "0x004FC725",
+      "expected": "68 40 55 91 00 E8 F1 F8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_26",
+      "address": "0x004FC789",
+      "expected": "68 40 55 91 00 E8 8D F8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_27",
+      "address": "0x004FC7E8",
+      "expected": "68 40 55 91 00 E8 2E F8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_28",
+      "address": "0x004FC981",
+      "expected": "68 40 55 91 00 8B 4D F8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_29",
+      "address": "0x004FD2B8",
+      "expected": "C7 45 E4 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_30",
+      "address": "0x004FD442",
+      "expected": "68 40 55 91 00 8B 55 F8",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_31",
+      "address": "0x004FDBBF",
+      "expected": "68 40 55 91 00 E8 A7 4E",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_32",
+      "address": "0x004FDEBD",
+      "expected": "68 40 55 91 00 E8 A9 4B",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_33",
+      "address": "0x00506E43",
+      "expected": "68 40 55 91 00 8B 45 08",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_34",
+      "address": "0x005090C5",
+      "expected": "68 40 55 91 00 8D 4D EC",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_35",
+      "address": "0x0050B4D7",
+      "expected": "68 40 55 91 00 8D 55 EC",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_36",
+      "address": "0x0056CA8A",
+      "expected": "68 40 55 91 00 8D 55 E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_37",
+      "address": "0x0056E9AA",
+      "expected": "68 40 55 91 00 8D 55 E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_38",
+      "address": "0x0056F6E0",
+      "expected": "68 40 55 91 00 8D 45 E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_39",
+      "address": "0x00574337",
+      "expected": "68 40 55 91 00 FF 15 B0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_40",
+      "address": "0x00574360",
+      "expected": "C6 82 40 55 91 00 00 6A",
+      "identity": "Long map name fix (#1671): mov byte [edx+disp32], imm8 referencing 0x00915540 at +0x2"
+    },
+    {
+      "name": "LongMapQueuedRef_41",
+      "address": "0x00574369",
+      "expected": "68 40 55 91 00 68 58 7F",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_42",
+      "address": "0x005743A0",
+      "expected": "68 40 55 91 00 68 10 8C",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_43",
+      "address": "0x005D49BA",
+      "expected": "68 40 55 91 00 E8 AC E0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_44",
+      "address": "0x00616FC3",
+      "expected": "68 40 55 91 00 E8 A3 BA",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_45",
+      "address": "0x00617452",
+      "expected": "68 40 55 91 00 E8 C4 84",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_46",
+      "address": "0x00617468",
+      "expected": "68 40 55 91 00 E8 0E 8A",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_47",
+      "address": "0x00618CF5",
+      "expected": "C6 82 40 55 91 00 00 E8",
+      "identity": "Long map name fix (#1671): mov byte [edx+disp32], imm8 referencing 0x00915540 at +0x2"
+    },
+    {
+      "name": "LongMapQueuedRef_48",
+      "address": "0x00681EE1",
+      "expected": "68 40 55 91 00 68 50 2B",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_49",
+      "address": "0x006A2605",
+      "expected": "68 40 55 91 00 E8 E1 94",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_50",
+      "address": "0x006A261E",
+      "expected": "2D 40 55 91 00 89 45 DC",
+      "identity": "Long map name fix (#1671): sub eax, imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_51",
+      "address": "0x006A2628",
+      "expected": "C7 45 F8 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_52",
+      "address": "0x006A268B",
+      "expected": "68 40 55 91 00 8D 4D BE",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_53",
+      "address": "0x006A26C5",
+      "expected": "68 40 55 91 00 8D 55 BC",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_54",
+      "address": "0x00789B66",
+      "expected": "C7 45 D0 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_55",
+      "address": "0x0078EEAD",
+      "expected": "C7 45 F8 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_56",
+      "address": "0x00790CCA",
+      "expected": "C7 45 F8 40 55 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_57",
+      "address": "0x007B9DEE",
+      "expected": "68 40 55 91 00 68 04 E2",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_58",
+      "address": "0x007B9E04",
+      "expected": "68 40 55 91 00 68 04 E2",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_59",
+      "address": "0x007B9E1B",
+      "expected": "C7 45 AC 40 55 91 00 6A",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00915540 at +0x3"
+    },
+    {
+      "name": "LongMapQueuedRef_60",
+      "address": "0x007D5E49",
+      "expected": "68 40 55 91 00 FF 15 B0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00915540 at +0x1"
+    },
+    {
+      "name": "LongMapQueuedRef_61",
+      "address": "0x007D5E72",
+      "expected": "C6 80 40 55 91 00 00 6A",
+      "identity": "Long map name fix (#1671): mov byte [eax+disp32], imm8 referencing 0x00915540 at +0x2"
+    },
+    {
+      "name": "LongMapCrcRef_01",
+      "address": "0x005723C0",
+      "expected": "68 58 7F 91 00 E8 C6 DD",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00917F58 at +0x1"
+    },
+    {
+      "name": "LongMapCrcRef_02",
+      "address": "0x00572C9C",
+      "expected": "C7 45 DC 58 7F 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00917F58 at +0x3"
+    },
+    {
+      "name": "LongMapCrcRef_03",
+      "address": "0x00572CDB",
+      "expected": "C7 45 CC 58 7F 91 00 8B",
+      "identity": "Long map name fix (#1671): mov [ebp+disp8], imm32 referencing 0x00917F58 at +0x3"
+    },
+    {
+      "name": "LongMapCrcRef_04",
+      "address": "0x0057436E",
+      "expected": "68 58 7F 91 00 FF 15 B0",
+      "identity": "Long map name fix (#1671): push imm32 referencing 0x00917F58 at +0x1"
+    },
+    {
+      "name": "LongMapCrcRef_05",
+      "address": "0x00574397",
+      "expected": "C6 82 58 7F 91 00 00 6A",
+      "identity": "Long map name fix (#1671): mov byte [edx+disp32], imm8 referencing 0x00917F58 at +0x2"
+    },
+    {
+      "name": "LongMapBound_MpQueuedPush",
+      "address": "0x00574329",
+      "expected": "6A 10 8B 4D 1C 83 C1 18",
+      "identity": "Long map name fix (#1671): FUN_005740a0 strncpy cap for QueuedLoadNameBuffer (push 0x10 -> 0x40)"
+    },
+    {
+      "name": "LongMapBound_MpQueuedImul",
+      "address": "0x0057434A",
+      "expected": "6B C8 0F 89 4D D0 83 7D",
+      "identity": "Long map name fix (#1671): FUN_005740a0 terminator index for QueuedLoadNameBuffer (imul 0x0F -> 0x3F)"
+    },
+    {
+      "name": "LongMapBound_MpQueuedCmp",
+      "address": "0x00574350",
+      "expected": "83 7D D0 10 73 02 EB 05",
+      "identity": "Long map name fix (#1671): FUN_005740a0 /GS range check for QueuedLoadNameBuffer (cmp 0x10 -> 0x40)"
+    },
+    {
+      "name": "LongMapBound_MpCrcPush",
+      "address": "0x00574367",
+      "expected": "6A 14 68 40 55 91 00 68",
+      "identity": "Long map name fix (#1671): FUN_005740a0 strncpy cap for MpMapCrcNameBuffer (push 0x14 -> 0x40)"
+    },
+    {
+      "name": "LongMapBound_MpCrcImul",
+      "address": "0x00574381",
+      "expected": "6B C8 13 89 4D C8 83 7D",
+      "identity": "Long map name fix (#1671): FUN_005740a0 terminator index for MpMapCrcNameBuffer (imul 0x13 -> 0x3F)"
+    },
+    {
+      "name": "LongMapBound_MpCrcCmp",
+      "address": "0x00574387",
+      "expected": "83 7D C8 14 73 02 EB 05",
+      "identity": "Long map name fix (#1671): FUN_005740a0 /GS range check for MpMapCrcNameBuffer (cmp 0x14 -> 0x40)"
+    },
+    {
+      "name": "LongMapBound_CliQueuedPush",
+      "address": "0x007D5E43",
+      "expected": "6A 10 8B 45 FC 50 68 40",
+      "identity": "Long map name fix (#1671): FUN_007d5120 CLI strncpy cap for QueuedLoadNameBuffer (push 0x10 -> 0x40)"
+    },
+    {
+      "name": "LongMapBound_CliQueuedImul",
+      "address": "0x007D5E5C",
+      "expected": "6B D1 0F 89 55 A0 83 7D",
+      "identity": "Long map name fix (#1671): FUN_007d5120 CLI terminator index for QueuedLoadNameBuffer (imul 0x0F -> 0x3F)"
+    },
+    {
+      "name": "LongMapBound_CliQueuedCmp",
+      "address": "0x007D5E62",
+      "expected": "83 7D A0 10 73 02 EB 05",
+      "identity": "Long map name fix (#1671): FUN_007d5120 CLI /GS range check for QueuedLoadNameBuffer (cmp 0x10 -> 0x40)"
+    },
+    {
+      "name": "LongMapZix_FileExists",
+      "address": "0x00829390",
+      "expected": "55 8B EC 83 EC 28 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Long map name fix (#1671): FUN_00829390 ZIX FileExists(name) entry; truncates name to 16 bytes via FUN_00827640 before bsearch. Inline-detoured (6B prologue) for >=16-char loose files."
+    },
+    {
+      "name": "LongMapZix_FindSearchPath",
+      "address": "0x00828850",
+      "expected": "55 8B EC 83 EC 38 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "Long map name fix (#1671): FUN_00828850 ZIX FindSearchPath(name) entry; truncates name to 16 bytes via FUN_00827640. Inline-detoured (6B prologue) for >=16-char loose files."
+    },
+    {
+      "name": "LongMapZix_GetFileSize",
+      "address": "0x00829150",
+      "expected": "55 8B EC 81 EC 70 02 00 00 A1 00 70 8E 00 33 C5",
+      "identity": "Long map name fix (#1671): FUN_00829150 ZIX GetFileSize(name) entry; truncates name to 16 bytes before fopen. Inline-detoured (9B prologue) for >=16-char loose files."
+    },
+    {
+      "name": "LongMapZix_ReadFile",
+      "address": "0x00828DC0",
+      "expected": "55 8B EC 6A FF 68 FB 51 86 00 64 A1 00 00 00 00",
+      "identity": "Long map name fix (#1671): FUN_00828dc0 ZIX ReadFile(name, outSize, buf, cap) entry; truncates name to 16 bytes before fopen. Inline-detoured (5B prologue) for >=16-char loose files."
+    },
+    {
+      "name": "LongMapZix_SearchPathVectorSite",
+      "address": "0x008288BC",
+      "expected": "B9 18 C2 60 02 E8 BA 0D 00 00",
+      "identity": "Long map name fix (#1671): mov ecx, 0x0260C218 inside FUN_00828850 loading active ZIX std::vector<SearchPathEntry> (stride 0x1004: char path[4096] + zfsHandle). imm32 at +1."
+    },
+    {
+      "name": "LongMapZix_EngineMallocIatSite",
+      "address": "0x00828F72",
+      "expected": "FF 15 AC 94 86 00 83 C4 04",
+      "identity": "Long map name fix (#1671): call [malloc] IAT inside FUN_00828dc0 used when ZIX ReadFile allocates an output buffer freed by engine callers via FUN_0062f240. imm32 at +2."
+    },
+    {
+      "name": "LongMapZix_EngineFreeIatSite",
+      "address": "0x00828FE0",
+      "expected": "FF 15 A8 94 86 00 83 C4 04",
+      "identity": "Long map name fix (#1671): call [free] IAT inside FUN_00828dc0 used to release an engine-allocated buffer on read failure. imm32 at +2."
     }
   ],
   "module_addresses": [

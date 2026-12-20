@@ -129,6 +129,9 @@ namespace
         check(ParsePlan("shell 0").ok, "a zero-second shell gap is allowed");
         check(ParsePlan("mission ABC.BZN 3600").ok, "upper-case extension and max seconds accepted");
         check(ParsePlan("mission a23456789ab.bzn 5").ok, "a 15-char name fits the engine buffer");
+        check(ParsePlan("ia ostest_longmapname.bzn 5").ok, "a 22-char name fits the widened buffer");
+        check(ParsePlan("mission a2345678901234567890123456789012345678901234567890123456789.bzn 5").ok,
+              "a 63-char name fits the widened buffer");
     }
 
     void ExpectError(const char* text, int line, const char* what)
@@ -162,7 +165,8 @@ namespace
         ExpectError("# only comments\n\n", 0, "a comment-only plan is refused");
         ExpectError("shell 5\nfly away 3\n", 2, "an unknown kind is refused with its line");
         ExpectError("mission misn03cr 90\n", 1, "a bzn without .bzn is refused");
-        ExpectError("mission a234567890ab.bzn 5\n", 1, "a 16-char name overflows the engine buffer");
+        ExpectError("mission a23456789012345678901234567890123456789012345678901234567890.bzn 5\n", 1,
+                    "a 64-char name overflows the widened buffer");
         ExpectError("mission ../x.bzn 5\n", 1, "path characters are refused");
         ExpectError("ia a.bzn 0\n", 1, "zero seconds is refused for a load");
         ExpectError("ia a.bzn 3601\n", 1, "over an hour is refused");

@@ -67,8 +67,8 @@ namespace BZROpenShim
             char odf[Hooks::kProducerBuildMenuTokenLen + 1] = {};
         };
 
-        // The current mission's short name buffer holds 16 characters.
-        constexpr size_t kMapNameLen = 16;
+        // Maximum capacity of the queued mission name buffer (64 when LongMapNameFix is active).
+        constexpr size_t kMapNameLen = static_cast<size_t>(Hooks::kQueuedLoadNameBufferLen);
 
         struct Snapshot
         {
@@ -649,11 +649,13 @@ namespace BZROpenShim
             const uintptr_t address = Hooks::QueuedLoadNameBufferAddr();
             if (!address)
                 return;
+            const size_t cap = Hooks::QueuedLoadNameBufferCapacity();
+            const size_t limit = cap < kMapNameLen ? cap : kMapNameLen;
             __try
             {
                 const auto* text = reinterpret_cast<const volatile char*>(address);
                 size_t i = 0;
-                for (; i < kMapNameLen && text[i]; ++i)
+                for (; i < limit && text[i]; ++i)
                     raw[i] = text[i];
                 raw[i] = '\0';
             }

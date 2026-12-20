@@ -39,6 +39,7 @@
 #include "gas_copy_pool.h"
 #include "construction_blob_faction.h"
 #include "ascii_save_precision.h"
+#include "long_map_name_fix.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -1864,6 +1865,7 @@ namespace BZROpenShim
         ResolvePointers(findAddr("Map Sorting"), findAddr("Map List Rewrite for Hop-Fix 1/3"), findAddr("Map List Rewrite for Hop-Fix 2/3"), findAddr("Map List Rewrite for Hop-Fix 3/3"), findAddr("TurretCraft Aim Pitch Multiplier"), findAddr("TurretTank Aim Pitch Multiplier"), findAddr("Under Attack Alert Hook 1/2"), findAddr("Under Attack Alert Hook 2/2"), findAddr("Offensive Attack Reveal Hook"), findAddr("TurretTank Attack Reveal Hook"), isSteam);
         ResolveStaticReturnPointers();
         TestInitDelayPoint("ResolveBzrHooks");
+        LongMapNameFix::InstallLongMapNameFixIfPossible();
         ResolveBzrHooks(isSteam); InitBzrHookStrings(); SuppressStartupShellAutoLoad();
         // Fail closed on engine addresses that did not bind: drop every patch
         // whose trampoline or hook needs one before any payload is filled.

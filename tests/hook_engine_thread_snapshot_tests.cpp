@@ -12,6 +12,10 @@
 namespace BZROpenShim {
     void LogShimA(LogLevel, const char*, const char*, ...) {}
     void Log(const wchar_t*, ...) {}
+    namespace LongMapNameFix {
+        uintptr_t QueuedLoadNameBufferAddr() noexcept { return 0; }
+        size_t QueuedLoadNameBufferCapacity() noexcept { return 16; }
+    }
     namespace Hooks {
         // src/patches/hook_patch_helpers.cpp (declared in bzr_hooks_internal.h).
         bool WritePatchBytes(uintptr_t address, const uint8_t* bytes, size_t len);

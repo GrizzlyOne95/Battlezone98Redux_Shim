@@ -367,7 +367,7 @@ namespace BZROpenShim
         {
             ClearMissionInfo();
             const std::string queuedName =
-                StemFromCandidate(ReadInlineAscii(g_State.queuedNameBuffer, 16));
+                StemFromCandidate(ReadInlineAscii(g_State.queuedNameBuffer, Hooks::QueuedLoadNameBufferCapacity()));
             const std::string queuedPath =
                 ReadInlineAscii(g_State.queuedPathBuffer, MAX_PATH);
 
@@ -485,7 +485,7 @@ namespace BZROpenShim
 
         // Per-row binds (not the all-or-nothing set): a row that does not
         // resolve for this build only costs its own field.
-        state.queuedNameBuffer = HookEngine::EngineAddress("QueuedLoadNameBuffer");
+        state.queuedNameBuffer = Hooks::QueuedLoadNameBufferAddr();
         state.queuedPathBuffer = HookEngine::EngineAddress("QueuedLoadPathBuffer");
         const uint32_t playerHandle =
             HookEngine::EngineAddress("GetPlayerHandle");

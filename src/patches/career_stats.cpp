@@ -203,7 +203,6 @@ namespace BZROpenShim
         // Docs/MP_EXPLOSIVE_AUTHORITY_QUALIFICATION.md before reviving it.
         static uintptr_t g_Steam64GlobalAddr = 0;
         static uintptr_t g_UiWrapperActiveAddr = 0;
-        static uintptr_t g_CareerQueuedLoadNameBufferAddr = 0;
         static uintptr_t g_CareerQueuedLoadPathBufferAddr = 0;
         static uintptr_t g_CareerNetPlayerByTeamAddr = 0;
 
@@ -218,11 +217,11 @@ namespace BZROpenShim
                     { "DistributedRecordDeathInt", &g_DistributedRecordDeathIntAddr },
                     { "Steam64Global", &g_Steam64GlobalAddr },
                     { "UiWrapperActive", &g_UiWrapperActiveAddr },
-                    { "QueuedLoadNameBuffer", &g_CareerQueuedLoadNameBufferAddr },
                     { "QueuedLoadPathBuffer", &g_CareerQueuedLoadPathBufferAddr },
                     { "NetPlayerByTeam", &g_CareerNetPlayerByTeamAddr },
                 };
-                return HookEngine::BindEngineRows("Career stats", rows);
+                return HookEngine::BindEngineRows("Career stats", rows) &&
+                       QueuedLoadNameBufferAddr() != 0;
             }();
             return bound;
         }
@@ -655,7 +654,7 @@ namespace BZROpenShim
             };
 
             const std::string queuedName =
-                normalizeCandidate(ReadInlineAsciiBuffer(g_CareerQueuedLoadNameBufferAddr, kQueuedLoadNameBufferLen));
+                normalizeCandidate(ReadInlineAsciiBuffer(QueuedLoadNameBufferAddr(), QueuedLoadNameBufferCapacity()));
             if (!queuedName.empty())
             {
                 RememberQueuedMissionName(queuedName.c_str());

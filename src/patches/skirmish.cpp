@@ -225,7 +225,7 @@ namespace BZROpenShim
             bool g_SeenPlayerProducer = false;
             bool g_SeenAiProducer = false;
             // Debrief numbers for this mission.
-            char g_MapStem[17] = {};
+            char g_MapStem[64] = {};
             int g_PeakPlayer = 0;
             int g_PeakAi = 0;
 
@@ -837,18 +837,24 @@ namespace BZROpenShim
                 return g_LaunchedMap[0] ? g_LaunchedMap : TestMap();
             }
 
-            bool ReadQueuedName(char (&name)[17])
+            bool ReadQueuedName(char (&name)[Hooks::kQueuedLoadNameBufferLen + 1])
             {
                 std::memset(name, 0, sizeof(name));
-                __try { std::memcpy(name, reinterpret_cast<const void*>(g_QueuedName), 16); }
+                const uintptr_t addr = Hooks::QueuedLoadNameBufferAddr();
+                const size_t capacity = (std::min)(Hooks::QueuedLoadNameBufferCapacity(),
+                                                   static_cast<size_t>(Hooks::kQueuedLoadNameBufferLen));
+                if (!addr)
+                    return false;
+                __try { std::memcpy(name, reinterpret_cast<const void*>(addr), capacity); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+                name[capacity] = '\0';
                 return true;
             }
 
             // The queued load is "<latched stem>.bzn".
             bool QueuedIsLaunchedMap()
             {
-                char name[17];
+                char name[Hooks::kQueuedLoadNameBufferLen + 1];
                 if (!ReadQueuedName(name))
                     return false;
                 const char* launched = CurrentLaunchedMap();
@@ -860,7 +866,7 @@ namespace BZROpenShim
 
             bool IsStrategyMap()
             {
-                char name[17];
+                char name[Hooks::kQueuedLoadNameBufferLen + 1];
                 if (!ReadQueuedName(name))
                     return false;
                 if (_strnicmp(name, "multst", 6) == 0)
@@ -1753,7 +1759,7 @@ namespace BZROpenShim
                     if (mission && IsSinglePlayerNow() && IsStrategyMap())
                     {
                         g_Phase = Phase::WaitWorld;
-                        char queued[17];
+                        char queued[Hooks::kQueuedLoadNameBufferLen + 1];
                         if (ReadQueuedName(queued))
                         {
                             if (char* dot = std::strrchr(queued, '.'))
@@ -1856,7 +1862,7 @@ namespace BZROpenShim
                 LogShimA(LogLevel::Info, kComponent, "off (%s set)", kKillSwitch);
                 return;
             }
-            uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0, queuedName = 0;
+            uint32_t findClass = 0, getMission = 0, setScrap = 0, setAip = 0, succeed = 0, fail = 0;
             uint32_t setAiControl = 0, setPilot = 0, missionLoad = 0, loadSlot = 0, aiTeamTable = 0;
             uint32_t aiAddClass = 0, aiInitCall = 0, aiInitTail = 0, isNetGame = 0;
             const HookEngine::EngineRow rows[] = {
@@ -1866,7 +1872,6 @@ namespace BZROpenShim
                 { "SkirmishSetAip", &setAip },
                 { "SkirmishSucceedMission", &succeed },
                 { "SkirmishFailMission", &fail },
-                { "QueuedLoadNameBuffer", &queuedName },
                 { "SkirmishSetAiControl", &setAiControl },
                 { "SkirmishSetPilot", &setPilot },
                 { "SkirmishMissionLoad", &missionLoad },
@@ -1877,7 +1882,7 @@ namespace BZROpenShim
                 { "SkirmishAiInitTail", &aiInitTail },
                 { "IsNetGameFlag", &isNetGame },
             };
-            if (!HookEngine::BindEngineRows("Skirmish", rows))
+            if (!HookEngine::BindEngineRows("Skirmish", rows) || Hooks::QueuedLoadNameBufferAddr() == 0)
             {
                 LogShimA(LogLevel::Warn, kComponent, "off: an engine row did not bind");
                 return;
@@ -1946,7 +1951,7 @@ namespace BZROpenShim
             }
             g_Build = reinterpret_cast<FnBuild>(build);
             g_ObjectList = objectList;
-            g_QueuedName = queuedName;
+            g_QueuedName = Hooks::QueuedLoadNameBufferAddr();
             g_SetAiControl = reinterpret_cast<FnSetAiControl>(setAiControl);
             g_SetPilot = reinterpret_cast<FnSetPilot>(setPilot);
             g_AiTeamTable = aiTeamTable;

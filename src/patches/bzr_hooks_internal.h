@@ -645,12 +645,15 @@ namespace BZROpenShim
         void RevertScrapPilotHudToBaseline();
 
         // --- Career statistics and PKTRACE (career_stats.cpp) ------------------
-        inline constexpr int kQueuedLoadNameBufferLen = 16;
+        // Maximum capacity of QueuedLoadNameBuffer (64 when LongMapNameFix is
+        // active; runtime capacity is QueuedLoadNameBufferCapacity(), stock 16).
+        inline constexpr int kQueuedLoadNameBufferLen = 64;
         // The QueuedLoadPathBuffer / QueuedLoadNameBuffer rows; 0 when not
-        // bound. Career stats and the multiplayer flags bind these and
-        // NetPlayerByTeam into their own row sets instead.
+        // bound. QueuedLoadNameBufferAddr returns the widened shim-owned buffer
+        // when LongMapNameFix is active, or the stock engine buffer otherwise.
         uintptr_t QueuedLoadPathBufferAddr();
         uintptr_t QueuedLoadNameBufferAddr();
+        size_t QueuedLoadNameBufferCapacity();
         struct CareerPendingVictim
         {
             bool inUse = false;

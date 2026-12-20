@@ -36,9 +36,12 @@ namespace BZROpenShim
 
             bool SafeCopyName(uintptr_t address, char (&out)[Hooks::kQueuedLoadNameBufferLen + 1])
             {
-                __try { std::memcpy(out, reinterpret_cast<const void*>(address), Hooks::kQueuedLoadNameBufferLen); }
+                const size_t capacity = (std::min)(Hooks::QueuedLoadNameBufferCapacity(),
+                                                   static_cast<size_t>(Hooks::kQueuedLoadNameBufferLen));
+                std::memset(out, 0, sizeof(out));
+                __try { std::memcpy(out, reinterpret_cast<const void*>(address), capacity); }
                 __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-                out[Hooks::kQueuedLoadNameBufferLen] = '\0';
+                out[capacity] = '\0';
                 return true;
             }
 

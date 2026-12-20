@@ -19,6 +19,11 @@ namespace BZROpenShim
 {
     void LogShimA(LogLevel, const char*, const char*, ...) {}
     void Log(const wchar_t*, ...) {}
+    namespace LongMapNameFix
+    {
+        uintptr_t QueuedLoadNameBufferAddr() noexcept { return 0; }
+        size_t QueuedLoadNameBufferCapacity() noexcept { return 16; }
+    }
 }
 
 namespace

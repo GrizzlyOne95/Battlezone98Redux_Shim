@@ -17,6 +17,7 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| Long map names | smoke:mission |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
 | Run Benchmark | none:shell button only; the stress run never presses it |

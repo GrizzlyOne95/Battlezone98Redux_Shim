@@ -96,9 +96,10 @@ namespace ModeStress
         std::string error;
     };
 
-    // The engine's queued mission-name buffer holds 16 chars with the
-    // terminator (scripts/patches.json QueuedLoadNameBuffer).
-    inline constexpr size_t kMaxBznChars = 15;
+    // Widened to 64 chars (63 + NUL) by LongMapNameFix (#1671); IaLaunch
+    // checks Hooks::QueuedLoadNameBufferCapacity() at runtime so plans with
+    // >15-char names fail closed if the widened buffer is not active.
+    inline constexpr size_t kMaxBznChars = 63;
     inline constexpr size_t kMaxCampaignChars = 63;
     inline constexpr size_t kMaxUiScreenChars = 31;
     inline constexpr size_t kMaxCheckTagChars = 31;
