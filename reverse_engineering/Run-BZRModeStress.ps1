@@ -463,6 +463,42 @@ function Get-StepName([int]$Index, $Steps) {
     return "step $Index/$($Steps.Count) $($s.kind) $($s.arg)"
 }
 
+# D3D9 device loss in BZOgreLogfile.log without a later restore is a hard step
+# failure: Ogre loops on lost-device recovery and stops rendering until exit (#1688).
+function Get-UnrecoveredDeviceLosses([string]$Dir, $Segments, $Timeline, $Steps, [datetime]$RunStartLocal) {
+    $losses = @()
+    $ogreSegs = @($Segments | Where-Object { $_.label -like '*BZOgreLogfile.log' })
+    if (-not $ogreSegs.Count) { return , $losses }
+    $lostRx = [regex]::new('entered lost state', 'IgnoreCase')
+    $restoredRx = [regex]::new('Direct3D Device successfully restored|DeviceRestored', 'IgnoreCase')
+    foreach ($seg in $ogreSegs) {
+        $lastTime = $null
+        $openLoss = $null
+        foreach ($line in [IO.File]::ReadAllLines((Join-Path $Dir $seg.file))) {
+            $t = ConvertTo-LineTime $line $RunStartLocal
+            if ($t) { $lastTime = $t }
+            if ($restoredRx.IsMatch($line)) {
+                $openLoss = $null
+                continue
+            }
+            if ($lostRx.IsMatch($line)) {
+                if ($null -eq $openLoss) {
+                    $step = Get-StepForTime $Timeline $Steps.Count $lastTime
+                    if ($null -eq $step) { $step = 0 }
+                    $openLoss = [pscustomobject]@{
+                        step = $step; log = $seg.label; count = 1; sample = $line.Trim()
+                        timeUtc = $(if ($lastTime) { $lastTime.ToString('o') } else { $null })
+                    }
+                } else {
+                    $openLoss.count++
+                }
+            }
+        }
+        if ($null -ne $openLoss) { $losses += $openLoss }
+    }
+    return , $losses
+}
+
 function Invoke-ModeStressAnalysis([string]$Dir) {
     $meta = Get-Content -LiteralPath (Join-Path $Dir 'run.json') -Raw | ConvertFrom-Json
     $steps = @(Get-ModeStressPlan (Join-Path $Dir 'plan.txt'))
@@ -475,6 +511,7 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     $findings = Invoke-LogScan $Dir $segments $tl $steps.Count $rules $runStartLocal
     $checkPasses = Get-CheckPassCounts $Dir $segments $tl $steps $runStartLocal
     $crLeaks = Get-CrLeakLines $Dir $segments $tl $steps $runStartLocal
+    $deviceLosses = Get-UnrecoveredDeviceLosses $Dir $segments $tl $steps $runStartLocal
 
     $crashes = @($meta.crashDumps | Where-Object { $_ } | ForEach-Object {
         $t = [datetime]::Parse($_.timeUtc, [Globalization.CultureInfo]::InvariantCulture,
@@ -527,6 +564,15 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         }
         $stepCrash = @($crashes | Where-Object { $_.step -eq $i })
         if ($stepCrash.Count) { $status = 'FAIL-CRASH'; $reasons += @($stepCrash | ForEach-Object { "crash dump $($_.file)" }) }
+        $stepLoss = @($deviceLosses | Where-Object { $_.step -eq $i })
+        if ($stepLoss.Count) {
+            if ($status -eq 'PASS') { $status = 'FAIL-DEVICELOST' }
+            $reasons += @($stepLoss | ForEach-Object { "D3D9 device entered lost state ($($_.count)x) without a later restore" })
+        }
+        if ($meta.PSObject.Properties['stalledStep'] -and $meta.stalledStep -and $meta.stalledStep.step -eq $i) {
+            if ($status -eq 'PASS' -or $status -eq 'FAIL') { $status = 'FAIL-STALL' }
+            $reasons += "per-step watchdog: no [MODESTRESS] marker for $($meta.stalledStep.silentSeconds) s (budget $($meta.stalledStep.budgetSeconds) s)"
+        }
         $limitMs = $StallFailSeconds * 1000
         $bad = @($stalls | Where-Object { $_.step -eq $i -and (-not $_.resolved -or $_.ms -ge $limitMs) })
         if ($bad.Count -and $status -eq 'PASS') { $status = 'FAIL-STALL' }
@@ -610,6 +656,13 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
     if (@($tl.fails | Where-Object { $_.step -eq 0 }).Count) { $globalReasons += @($tl.fails | Where-Object { $_.step -eq 0 } | ForEach-Object { "FAIL $($_.reason)" }) }
     if (-not $tl.done) { $globalReasons += 'no "[MODESTRESS] done"' }
     if ($meta.timedOut) { $globalReasons += 'overall timeout: closed with WM_CLOSE' }
+    if ($meta.PSObject.Properties['stalledStep'] -and $meta.stalledStep) {
+        $st = $meta.stalledStep
+        $dumpNote = if ($meta.PSObject.Properties['hangDump'] -and $meta.hangDump) { " (hang dump: $($meta.hangDump))" } else { '' }
+        $globalReasons += "per-step watchdog triggered at step $($st.step) after $($st.silentSeconds) s without a [MODESTRESS] marker$dumpNote"
+    }
+    $lossOutside = @($deviceLosses | Where-Object { $_.step -le 0 })
+    if ($lossOutside.Count) { $globalReasons += "FAIL-DEVICELOST D3D9 device entered lost state without restore outside the steps ($($lossOutside.Count) episode(s))" }
     if ($meta.leftRunning) { $globalReasons += 'game ignored WM_CLOSE and was left running' }
     if ($tl.done -and -not $tl.exit) { $globalReasons += 'done but no exit request' }
     if ($meta.exitedUnexpectedly) { $globalReasons += "process exited without an exit request (code $($meta.exitCode))" }
@@ -642,6 +695,9 @@ function Invoke-ModeStressAnalysis([string]$Dir) {
         crashDumps = $crashes
         heartbeatGaps = $gaps
         mainLoopStalls = $stalls
+        unrecoveredDeviceLosses = $deviceLosses
+        stalledStep = $(if ($meta.PSObject.Properties['stalledStep']) { $meta.stalledStep } else { $null })
+        hangDump = $(if ($meta.PSObject.Properties['hangDump']) { $meta.hangDump } else { $null })
         logSegments = @($segments | ForEach-Object { [pscustomobject]@{ log = $_.label; fromOffset = $_.offset; bytes = $_.bytes } })
         frameCaptures = @($meta.frameCaptures | Where-Object { $_ })
     }
@@ -773,6 +829,7 @@ $meta = [ordered]@{
     exeSha256 = $null; shimSha256 = $null; shimSha256After = $null; timedOut = $false; leftRunning = $false
     exitedUnexpectedly = $false; exitCode = $null; segments = @(); crashDumps = @(); frameCaptures = @()
     fixtureAbort = $null; iniOverlay = $null; missionLua = $null; displaySkipped = $displaySkipped
+    stalledStep = $null; hangDump = $null
 }
 $ogreTouched = $false
 $process = $null
@@ -892,8 +949,12 @@ try {
     # [LIVE] the first time it is seen, so a watcher learns of it within seconds.
     $tails = @(
         [pscustomobject]@{ path = $shimLog; label = 'logs_openshim.log'; base = -1; pos = 0; carry = '' },
-        [pscustomobject]@{ path = (Join-Path $GameRoot 'BZLogger.txt'); label = 'BZLogger.txt'; base = -1; pos = 0; carry = '' })
+        [pscustomobject]@{ path = (Join-Path $GameRoot 'BZLogger.txt'); label = 'BZLogger.txt'; base = -1; pos = 0; carry = '' },
+        [pscustomobject]@{ path = (Join-Path $GameRoot 'logs\BZOgreLogfile.log'); label = 'logs_BZOgreLogfile.log'; base = -1; pos = 0; carry = '' })
     $liveSeen = @{}
+    $lastMarkerTime = Get-Date
+    $activeStep = 0
+    $stepBudgetSec = 180
     while (-not $process.HasExited) {
         Start-Sleep -Seconds 2
         $samples++
@@ -915,6 +976,17 @@ try {
             foreach ($line in @($chunk -split "`n")) {
                 if ($line -match '\[MODESTRESS\]') {
                     Write-Host ($line.Trim() -replace '^.*\[MODESTRESS\]', '[MODESTRESS]')
+                    $lastMarkerTime = Get-Date
+                    if ($line -match '\[MODESTRESS\] step (\d+)/(\d+)\b') {
+                        $si = [int]$Matches[1]
+                        if ($si -ge 1 -and $si -le $steps.Count) {
+                            $activeStep = $si
+                            $curStep = $steps[$si - 1]
+                            $loadPad = if ($curStep.kind -in @('mission', 'ia', 'luacheck', 'mp_host', 'qload')) { 180 } else { 60 }
+                            $holdPad = [Math]::Max(120, [int]($curStep.seconds * 3))
+                            $stepBudgetSec = $loadPad + $holdPad
+                        }
+                    }
                     if (-not $sawExit -and $line -match '\[MODESTRESS\] exit requested') { $sawExit = $true; $exitSince = Get-Date }
                     if (-not $sawFail -and $line -match '\[MODESTRESS\] FAIL') { $sawFail = $true; $failSince = Get-Date }
                     continue
@@ -940,6 +1012,22 @@ try {
         # The exit button normally ends the process within seconds.
         if ($sawExit -and ((Get-Date) - $exitSince).TotalSeconds -ge 120) { break }
         if ((Get-Date) -ge $deadline) { $meta.timedOut = $true; break }
+        if (-not $sawFail -and -not $sawExit) {
+            $silentSec = [Math]::Round(((Get-Date) - $lastMarkerTime).TotalSeconds, 1)
+            if ($silentSec -ge $stepBudgetSec) {
+                $meta.stalledStep = [pscustomobject]@{ step = $activeStep; silentSeconds = $silentSec; budgetSeconds = $stepBudgetSec }
+                Write-Host "[WATCHDOG] step $activeStep stalled ($silentSec s without a [MODESTRESS] marker; budget $stepBudgetSec s) - capturing hang dump and stopping"
+                $cdbCmd = Get-Command 'bzr-cdb32.cmd' -ErrorAction SilentlyContinue
+                if ($cdbCmd) {
+                    $dumpPath = Join-Path $ReportDir ("hang_step_{0}_pid_{1}.dmp" -f $activeStep, $process.Id)
+                    try {
+                        & $cdbCmd.Source -pv -p $process.Id -c ".dump /ma `"$dumpPath`"; qd" *> $null
+                        if (Test-Path -LiteralPath $dumpPath) { $meta.hangDump = $dumpPath }
+                    } catch { }
+                }
+                break
+            }
+        }
     }
     $process.Refresh()
     if ($process.HasExited -and -not $meta.shimSha256After -and (Test-Path -LiteralPath $dll)) { $meta.shimSha256After = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash }
