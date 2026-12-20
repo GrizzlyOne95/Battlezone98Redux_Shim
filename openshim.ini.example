@@ -2469,6 +2469,13 @@ MultiplayerFlags = 1
 ; Default: Legacy.
 ScrapPilotHud = Legacy
 
+; LegacyHud: draw BZ 1.5's hull/ammo/weapon status display, radar backdrop,
+; target cam frame and command panel in place of Redux's. Also uses the legacy
+; scrap/pilot gauge, whatever ScrapPilotHud says. Display only, so it applies in
+; network games too.
+; Default: 0.
+LegacyHud = 0
+
 ; LegacyMissionTimer: draw the mission/cockpit timer at the top center of the
 ; screen, where BZ 1.5 drew it, instead of Redux's bottom center. Takes effect
 ; only with ScrapPilotHud = Legacy, which moves the scrap/pilot gauge to the top
