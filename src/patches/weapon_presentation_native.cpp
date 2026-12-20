@@ -8,6 +8,7 @@
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
 #include "hook_engine.h"
+#include "memory_access.h"
 #include "ogre_runtime.h"
 #include "openshim_preset_migration.h"
 #include "shim_log.h"
@@ -232,29 +233,84 @@ namespace BZROpenShim::Hooks
             FreeLibrary(module);
             return result;
         }
+        // Values ReadValue gave up on because the text ran into memory that
+        // cannot be read (short) or the read faulted all the same (#1603).
+        // Engine thread only; ValueReadWatch turns a change into a log line.
+        unsigned g_ValueReadShort = 0, g_ValueReadFaults = 0;
+        std::set<uint64_t> g_ValueReadLogged; // once per class name
+
+        // How far ReadValue may look for the terminator. The look-ahead is
+        // kMaxValueBytes whatever the value's length, so a short value near
+        // the end of its page used to be safe only by luck of what followed.
+        // Holds no objects with destructors: called inside ReadValue's __try.
+        size_t ValueReadLimit(const char* value) noexcept
+        {
+            const size_t own = Policy::ValueBytesOnOwnPage(reinterpret_cast<uintptr_t>(value), kMaxValueBytes);
+            if (own == kMaxValueBytes) return kMaxValueBytes;
+            return own + MemoryAccess::ReadableBytes(value + own, kMaxValueBytes - own);
+        }
+
         // Copy while Redux's own scope is alive. No parser string escapes it.
         ValueStatus ReadValue(void* scope, uint32_t section, uint32_t key,
             char (&out)[kMaxValueBytes]) noexcept
         {
+            size_t limit = kMaxValueBytes;
+            bool faulted = false;
             __try
             {
                 const char* value = g_RawGet(scope, section, key);
                 if (!value) return ValueStatus::Missing;
-                for (size_t i = 0; i < kMaxValueBytes; ++i)
+                limit = ValueReadLimit(value);
+                for (size_t i = 0; i < limit; ++i)
                 {
                     out[i] = value[i];
                     if (!out[i]) return ValueStatus::Present;
                 }
             }
-            __except (EXCEPTION_EXECUTE_HANDLER) {}
+            __except (EXCEPTION_EXECUTE_HANDLER) { faulted = true; }
             out[0] = 0;
+            // A value of kMaxValueBytes or more is merely too long; only the
+            // other two cases mean the game handed over a bad pointer.
+            if (faulted) ++g_ValueReadFaults;
+            else if (limit < kMaxValueBytes) ++g_ValueReadShort;
             return ValueStatus::Invalid;
         }
+
+        // Names the class whose values ReadValue could not read. The read
+        // itself stays silent (it knows hashes, not names) and the value is
+        // treated as malformed either way; without this line the only trace
+        // was a first-chance access violation in the crash log.
+        struct ValueReadWatch
+        {
+            uint64_t name;
+            unsigned shortBefore = g_ValueReadShort, faultsBefore = g_ValueReadFaults;
+            explicit ValueReadWatch(uint64_t className) noexcept : name(className) {}
+            ValueReadWatch(const ValueReadWatch&) = delete;
+            ValueReadWatch& operator=(const ValueReadWatch&) = delete;
+            ~ValueReadWatch()
+            {
+                const unsigned shortReads = g_ValueReadShort - shortBefore;
+                const unsigned faults = g_ValueReadFaults - faultsBefore;
+                if (!shortReads && !faults) return;
+                try
+                {
+                    if (!g_ValueReadLogged.insert(name).second) return;
+                    char odf[9] = {}; std::memcpy(odf, &name, 8);
+                    LogShimA(LogLevel::Warn, "WEAPONFX",
+                        "ODF=%s %u value(s) ran into unreadable memory, %u read(s) faulted; treated as malformed",
+                        odf, shortReads, faults);
+                }
+                catch (...) {}
+            }
+        };
 
         void __cdecl ObserveWeaponClass(void* scope, void* objectClass) noexcept
         {
             if (!g_ClassReady) { HookEngine::CodePatchLock lock; }
             if (!g_ClassReady || !EngineThread() || !scope || !objectClass) return;
+            uint64_t watchedName = 0;
+            Read(objectClass, kWeaponClassName, watchedName);
+            const ValueReadWatch valueReads(watchedName);
             char casing[kMaxValueBytes] = {};
             const auto casingStatus = ReadValue(scope, Policy::Hash("WeaponClass"), Policy::Hash("casingType"), casing);
             char casingMesh[kMaxValueBytes] = {};
@@ -386,6 +442,7 @@ namespace BZROpenShim::Hooks
             {
                 CraftConfig result;
                 if (!Read(objectClass, kObjectClassName, result.name)) return;
+                const ValueReadWatch valueReads(result.name);
                 char odfName[9] = {}; std::memcpy(odfName, &result.name, 8);
                 // Stock ODFs (player.odf) only name their model ODF; slots with no
                 // own presentation key and the same weaponHardN use the base's.

@@ -7,6 +7,7 @@
 namespace
 {
     using BZROpenShim::MemoryAccess::Access;
+    using BZROpenShim::MemoryAccess::AllowedPrefix;
     using BZROpenShim::MemoryAccess::kMemCommit;
     using BZROpenShim::MemoryAccess::ProtectionAllows;
     using BZROpenShim::MemoryAccess::RangeAllows;
@@ -130,6 +131,42 @@ namespace
         CHECK(!RangeAllows(0x2000, 4, Access::Read, space));
     }
 
+    // #1603: a copy of a length the game reported ran off the end of the
+    // readable bytes. The prefix is where such a read has to stop.
+    void TestAllowedPrefixStopsAtTheFirstRefusedByte()
+    {
+        FakeSpace space;
+        space.regions = {
+            {0x1000, 0x1000, kMemCommit, Protect::ReadWrite},
+            {0x2000, 0x1000, kMemCommit, Protect::ReadOnly},
+            {0x3000, 0x1000, kMemReserve, Protect::ReadWrite},
+            {0x4000, 0x1000, kMemCommit, Protect::ReadWrite | Protect::Guard},
+        };
+        CHECK(AllowedPrefix(0x1010, 0x20, Access::Read, space) == 0x20);
+        CHECK(AllowedPrefix(0x1FF0, 0x20, Access::Read, space) == 0x20);  // spans two readable regions
+        CHECK(AllowedPrefix(0x1FF0, 0x20, Access::Write, space) == 0x10); // second region is read-only
+        CHECK(AllowedPrefix(0x2FF0, 0x10, Access::Read, space) == 0x10);  // ends exactly at the boundary
+        CHECK(AllowedPrefix(0x2FF0, 0x80, Access::Read, space) == 0x10);  // runs into reserved memory
+        CHECK(AllowedPrefix(0x2F80, 0x2000, Access::Read, space) == 0x80);
+        CHECK(AllowedPrefix(0x3000, 4, Access::Read, space) == 0);        // starts in reserved memory
+        CHECK(AllowedPrefix(0x4000, 4, Access::Read, space) == 0);        // starts on a guard page
+        CHECK(AllowedPrefix(0x9000, 4, Access::Read, space) == 0);        // no region at all
+
+        // Agrees with RangeAllows on what a whole range is.
+        CHECK(RangeAllows(0x1FF0, 0x20, Access::Read, space));
+        CHECK(!RangeAllows(0x2FF0, 0x80, Access::Read, space));
+    }
+
+    void TestAllowedPrefixRejectsNullEmptyAndWrappingRanges()
+    {
+        FakeSpace space;
+        space.regions = {{0x1000, 0x1000, kMemCommit, Protect::ReadWrite}};
+        CHECK(AllowedPrefix(0, 4, Access::Read, space) == 0);
+        CHECK(AllowedPrefix(0x1000, 0, Access::Read, space) == 0);
+        CHECK(AllowedPrefix(UINTPTR_MAX - 1, 4, Access::Read, space) == 0);
+        CHECK(space.queries == 0);
+    }
+
     void TestZeroSizedRegionDoesNotLoop()
     {
         struct Stuck
@@ -206,6 +243,8 @@ int main()
     TestRangeAcrossRegionsChecksEach();
     TestUncommittedAndGuardedRegionsAreRefused();
     TestZeroSizedRegionDoesNotLoop();
+    TestAllowedPrefixStopsAtTheFirstRefusedByte();
+    TestAllowedPrefixRejectsNullEmptyAndWrappingRanges();
     TestRecentRegionsTrustOnlyTheirEpoch();
     TestRecentRegionsSkipUnreadableAndEvictOldest();
 #ifdef _WIN32

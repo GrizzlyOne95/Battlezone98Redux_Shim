@@ -5,6 +5,8 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
@@ -28,6 +30,21 @@ namespace BZROpenShim::WeaponPresentation::NativePolicy
     static_assert(Hash("WeaponClass") == 0xacda90abu);
     static_assert(Hash("GameObjectClass") == 0xd3dd9cecu);
     static_assert(Hash("BuildingClass") == 0x91e9360fu);
+
+    // A native value is read by looking up to maxBytes ahead for its
+    // terminator. This is how much of that look-ahead stays on the page the
+    // value starts on; only the rest can run into memory that is not there
+    // (#1603), so a value clear of its page end needs no further check.
+    constexpr size_t ValueBytesOnOwnPage(uintptr_t address, size_t maxBytes) noexcept
+    {
+        constexpr uintptr_t kPage = 0x1000;
+        const uintptr_t toPageEnd = kPage - (address & (kPage - 1));
+        return toPageEnd < maxBytes ? static_cast<size_t>(toPageEnd) : maxBytes;
+    }
+    static_assert(ValueBytesOnOwnPage(0x1000, 128) == 128);
+    static_assert(ValueBytesOnOwnPage(0x1F80, 128) == 128);
+    static_assert(ValueBytesOnOwnPage(0x1F81, 128) == 127);
+    static_assert(ValueBytesOnOwnPage(0x1FFF, 128) == 1);
 
     inline std::string_view Trim(std::string_view value) noexcept
     {

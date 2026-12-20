@@ -118,6 +118,41 @@ namespace MemoryAccess
         return true;
     }
 
+    // How many leading bytes of [start, start + length) sit in committed
+    // memory that allows the access: `length` when RangeAllows would accept
+    // the range, fewer when it runs into memory that does not. A null start,
+    // an empty range or a range that wraps the address space gives 0.
+    //
+    // For a caller about to read a length someone else reported (the game's
+    // size for an item, a string with no known end): it can stop at the last
+    // readable byte instead of faulting past it (#1603).
+    template <typename Query>
+    size_t AllowedPrefix(uintptr_t start, size_t length, Access access, Query&& query)
+    {
+        if (start == 0 || length == 0)
+            return 0;
+
+        const uintptr_t end = start + length;
+        if (end < start)
+            return 0;
+
+        uintptr_t cursor = start;
+        while (cursor < end)
+        {
+            Region region{};
+            if (!query(cursor, region))
+                break;
+            if (region.state != kMemCommit || !ProtectionAllows(region.protect, access))
+                break;
+
+            const uintptr_t regionEnd = region.base + region.size;
+            if (regionEnd <= cursor)
+                break;
+            cursor = regionEnd;
+        }
+        return cursor >= end ? length : static_cast<size_t>(cursor - start);
+    }
+
     // True when [start, start + length) lies inside `region`.
     constexpr bool RegionContains(const Region& region, uintptr_t start, size_t length)
     {
@@ -237,6 +272,13 @@ namespace MemoryAccess
     inline bool IsReadable(const void* address, size_t length) noexcept
     {
         return RangeAllows(address, length, Access::Read);
+    }
+
+    // Leading bytes of [address, address + length) that can be read now.
+    inline size_t ReadableBytes(const void* address, size_t length) noexcept
+    {
+        return AllowedPrefix(reinterpret_cast<uintptr_t>(address), length, Access::Read,
+                             [](uintptr_t a, Region& r) { return QueryRegion(a, r); });
     }
 
     // IsReadable for hot probes of heap objects that are then read under SEH:

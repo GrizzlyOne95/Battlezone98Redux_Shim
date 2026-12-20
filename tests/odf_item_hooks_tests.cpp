@@ -400,6 +400,30 @@ void TestOwnedOdfRead()
           "oversized reads fail closed and release the lock");
     VirtualFree(guarded, 0, MEM_RELEASE);
 
+    // #1603: the engine's size runs past the end of the bytes it serves. One
+    // readable page with nothing committed behind it; the item's last 16
+    // bytes sit at the end of that page.
+    char* pages = static_cast<char*>(VirtualAlloc(nullptr, 8192, MEM_RESERVE, PAGE_NOACCESS));
+    Check(pages != nullptr && VirtualAlloc(pages, 4096, MEM_COMMIT, PAGE_READWRITE) == pages,
+          "readable page with a reserved page behind it");
+    if (pages)
+        std::memset(pages, 'x', 4096);
+    FakeItem& tail = AddItem("pagetail.odf", "");
+    tail.servePtr = pages + 4096 - 16;
+    tail.serveSize = 16;
+    Check(OdfReadItemText("pagetail.odf", text) && text == std::string(16, 'x') && tail.locks == 0,
+          "a read that ends exactly at the last readable byte succeeds");
+    Check(!LogContains("ReadItemText(pagetail.odf)"), "a whole read logs nothing");
+    tail.serveSize = 4096;
+    Check(!OdfReadItemText("pagetail.odf", text) && text.empty() && tail.locks == 0,
+          "a size that runs past the readable bytes fails closed and releases the lock");
+    Check(LogContains("ReadItemText(pagetail.odf): game reports 4096 bytes but only 16 are readable"),
+          "the short item is named, with both sizes");
+    const size_t linesAfterFirst = g_logLines.size();
+    Check(!OdfReadItemText("PAGETAIL.ODF", text) && g_logLines.size() == linesAfterFirst,
+          "the same item is reported once");
+    VirtualFree(pages, 0, MEM_RELEASE);
+
     ResetEngine();
     OdfItemHookTest::SetOptions(true, false, false);
     FakeItem& shared = AddItem("magnet.odf", kLegacyMagnet);
