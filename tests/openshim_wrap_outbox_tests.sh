@@ -3,6 +3,10 @@
 # (HTTP 4xx) is counted and deleted after OUTBOX_MAX_REJECTIONS launches, the
 # bundles behind it still go out, and a network failure (no HTTP answer)
 # stops the flush without counting.
+#
+# Also the wrapper's self-refresh (#1647): an installed wrapper replaces
+# itself with a newer copy OpenShim left in the game folder, and with nothing
+# older or damaged.
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,6 +87,86 @@ printf '%s\n' 'x Authenticated to BZRNet As S1:Some Player' \
     'x Authenticated to BZRNet As S1:Some Player x1 in the last 6s (OpenShim rate-limits repeats)' \
     >"$test_root/game/BZLogger.txt"
 [[ "$(game_player_name "$test_root/game")" == "Some Player" ]] || fail "repeat-limiter suffix kept in the player name"
+
+# ── Self-refresh ─────────────────────────────────────────────────────────────
+# Everything here runs the installed copy as its own process. Calling
+# refresh_self_from_game from this shell would replace the sourced file, which
+# is the repository's own wrapper.
+[[ "$(wrapper_version_date "$WRAPPER_VERSION")" =~ ^[0-9]{8}$ ]] ||
+    fail "WRAPPER_VERSION ($WRAPPER_VERSION) is not OpenShim-upload-YYYYMMDD-tag; self-refresh cannot order it"
+[[ -z "$(wrapper_version_date 'OpenShim-upload-2026122-x')" && -z "$(wrapper_version_date 'V4.92-arms')" ]] ||
+    fail "a version without an 8-digit date was given one"
+
+installed_dir="$XDG_DATA_HOME/openshim"
+installed="$installed_dir/openshim_wrap.sh"
+game="$test_root/steamapps/common/Battlezone 98 Redux"
+shipped="$game/openshim/tools/upload/openshim_wrap.sh"
+old_version="OpenShim-upload-20260101-old"
+mkdir -p "$installed_dir" "$game/openshim/tools/upload"
+: >"$game/battlezone98redux.exe"
+printf 'OPENSHIM_WEBHOOK="https://example.invalid/hook"\nOPENSHIM_PLAYER="tester"\n' >"$CONF_FILE"
+
+# with_version <version> <dest>: the repository wrapper under another version.
+with_version() {
+    sed "s/^WRAPPER_VERSION=\".*\"\$/WRAPPER_VERSION=\"$1\"/" "$repo_root/upload/openshim_wrap.sh" >"$2"
+    chmod +x "$2"
+}
+
+# Stands in for the game. It records what the wrapper handed it and, like an
+# OpenShim build that carries a newer wrapper, can leave one in the game folder.
+cat >"$test_root/bin/fakegame" <<'SH'
+#!/usr/bin/env bash
+game_dir="$(dirname "$1")"
+printf '%s' "${OPENSHIM_UPLOAD_WRAPPER_VERSION-unset}" >"$HOME/seen_version"
+if cmp -s "$FAKE_INSTALLED" "$FAKE_CURRENT"; then echo current; else echo stale; fi >"$HOME/installed_at_launch"
+if [[ -n "${FAKE_SHIP:-}" ]]; then
+    cp -f "$FAKE_SHIP" "$game_dir/openshim/tools/upload/openshim_wrap.sh"
+fi
+echo 'Exiting Game With Return Code 0' >"$game_dir/BZLogger.txt"
+exit 0
+SH
+chmod +x "$test_root/bin/fakegame"
+export FAKE_INSTALLED="$installed" FAKE_CURRENT="$repo_root/upload/openshim_wrap.sh"
+launch() { "$installed" "$test_root/bin/fakegame" "$game/battlezone98redux.exe" >/dev/null 2>&1; }
+
+# An old wrapper, a newer copy that appears while the game runs (the session
+# an OpenShim update first runs in), and a bundle parked behind it.
+with_version "$old_version" "$installed"
+rm -f "$shipped" "$OUTBOX"/*
+: >"$OUTBOX/h_good.tar.xz"
+FAKE_SHIP="$repo_root/upload/openshim_wrap.sh" launch || fail "wrapped launch failed"
+[[ "$(cat "$HOME/seen_version")" == "$old_version" ]] ||
+    fail "the game was not told which wrapper launched it (got $(cat "$HOME/seen_version"))"
+cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" ||
+    fail "installed wrapper does not match the shipped copy after one wrapped launch"
+[[ -x "$installed" ]] || fail "refreshed wrapper is not executable"
+[[ -z "$(find "$OUTBOX" -type f 2>/dev/null)" ]] || fail "outbox did not drain: $(ls "$OUTBOX")"
+grep -q "wrapper updated $old_version -> $WRAPPER_VERSION" "$CONF_DIR/openshim_wrap.log" ||
+    fail "the update was not logged"
+[[ -z "$(find "$installed_dir" -maxdepth 1 -name 'openshim_wrap.sh.new.*')" ]] || fail "temporary copy left behind"
+
+# A copy left by a session that never reached the check after the game is
+# picked up before the next launch.
+with_version "$old_version" "$installed"
+launch || fail "wrapped launch failed"
+[[ "$(cat "$HOME/installed_at_launch")" == current ]] || fail "newer shipped copy was not taken before launch"
+
+# Not newer: an older copy never replaces a newer installed wrapper.
+with_version "$old_version" "$shipped"
+launch || fail "wrapped launch failed"
+cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "installed wrapper was downgraded"
+
+# Newer but damaged: CRLF line endings, then a file that does not parse.
+with_version "OpenShim-upload-20991231-crlf" "$test_root/crlf.sh"
+sed -i 's/$/\r/' "$test_root/crlf.sh"
+cp -f "$test_root/crlf.sh" "$shipped"
+launch || fail "wrapped launch failed with a CRLF shipped copy"
+cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "CRLF copy replaced the installed wrapper"
+with_version "OpenShim-upload-20991231-broken" "$shipped"
+printf 'if [[ unterminated\n' >>"$shipped"
+launch || fail "wrapped launch failed with an unparsable shipped copy"
+cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "unparsable copy replaced the installed wrapper"
+[[ "$(grep -c 'failed its checks' "$CONF_DIR/openshim_wrap.log")" -ge 2 ]] || fail "refused copies were not logged"
 
 if (( failures )); then
     echo "$failures failure(s)" >&2

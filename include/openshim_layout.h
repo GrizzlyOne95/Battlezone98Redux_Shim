@@ -12,6 +12,7 @@
 //   openshim\cache\shaders\        DXBC and Ogre microcode caches
 //   openshim\state\                updater status, Steam tunnel peer list
 //   openshim\tools\lan\            BZRServer.exe LAN helper
+//   openshim\tools\upload\         newer Linux log-upload wrapper, for the wrapper to pick up
 //   openshim\stock-backup\         pristine copies of stock files OpenShim edits
 //   logs\                          every log, profile CSV and test capture
 //

@@ -1,0 +1,3 @@
+#pragma once
+
+#define IDR_OPENSHIM_UPLOAD_WRAPPER_SH 4631
