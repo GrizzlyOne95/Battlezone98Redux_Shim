@@ -85,6 +85,7 @@
 #include "walker_cockpit_trace.h"
 #include "openshim_sdk_v2.h"
 #include "openshim_asset_sync.h"
+#include "upload_wrapper_ship.h"
 #include "d3d_compile_cache.h"
 #include "openshim_updater.h"
 #include "gog_workshop_download.h"
@@ -204,6 +205,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     // Keeps the Enhanced renderer resources and UI tiles in step with the
     // Workshop item this build was updated from; runs on its own worker.
     PATCH_STAGE(BZROpenShim::StartOpenShimAssetSync());
+    // Hands a newer Linux log-upload wrapper to the one that launched the
+    // game; does nothing unless a wrapper did (#1647).
+    PATCH_STAGE(BZROpenShim::ShipUploadWrapper());
     BZROpenShim::LogShimA(BZROpenShim::LogLevel::Info, "plugin", "Patch thread started");
     // Early pre-flight diagnostics: __COMPAT_LAYER check, loaded overlay
     // telemetry, and Ogre.cfg / RenderSystem DLL verification (#1079).

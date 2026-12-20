@@ -1,0 +1,7 @@
+#include "include/upload_wrapper_resources.h"
+#include <windows.h>
+
+// The Linux log-upload wrapper ships inside the plugin DLL, so every way of
+// updating OpenShim delivers it (upload_wrapper_ship.cpp, #1647). Its bytes
+// must stay LF: .gitattributes pins *.sh to eol=lf on every checkout.
+IDR_OPENSHIM_UPLOAD_WRAPPER_SH RCDATA "upload/openshim_wrap.sh"

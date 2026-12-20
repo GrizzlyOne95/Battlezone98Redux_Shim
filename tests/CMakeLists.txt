@@ -907,6 +907,9 @@ openshim_add_test(openshim_asset_sets_tests STD 20 SOURCES
     openshim_asset_sets_tests.cpp
     ../src/patches/openshim_asset_sets.cpp
 )
+openshim_add_test(upload_wrapper_ship_policy_tests STD 17 SOURCES upload_wrapper_ship_policy_tests.cpp)
+target_compile_definitions(upload_wrapper_ship_policy_tests PRIVATE
+    OPENSHIM_WRAPPER_SH="${CMAKE_CURRENT_SOURCE_DIR}/../upload/openshim_wrap.sh")
 openshim_add_test(openshim_update_support_tests STD 20 SOURCES
     openshim_update_support_tests.cpp
     ../src/patches/openshim_update_support.cpp
