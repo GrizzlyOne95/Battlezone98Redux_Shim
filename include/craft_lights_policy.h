@@ -4,10 +4,11 @@
 // calls (tests/craft_lights_policy_tests.cpp).
 //
 // A craft with nobody in it goes dark; a piloted one keeps its own material.
-// "Nobody in it" is read the way stock Tug::GetCommand reads it (GOG 2.2.301
-// 0x005ED0B0, see tug_pickup_policy.h): the class category is one of the two
-// craft categories and the object has no AI process ([obj+0xFC] == 0). The
-// player's own craft is never empty, whatever that field holds.
+// "Nobody in it" is decided by what stock Tug::GetCommand decides by (GOG
+// 2.2.301 0x005ED0B0, see tug_pickup_policy.h): the class category is one of
+// the two craft categories and the object has no AI process
+// ([obj+0xFC] == 0). The player's own craft is never empty, whatever that
+// field holds.
 //
 // Display only. Single player only for now: whether an empty or occupied
 // glow tells a network player something they could not already see is not

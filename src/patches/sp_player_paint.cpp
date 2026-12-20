@@ -289,10 +289,11 @@ namespace BZROpenShim
                 return;
             }
             g_stage = "player";
-            const uint32_t player = LocalPlayerHandle();
+            const bool painting = g_variant || !g_overrides.empty();
+            const uint32_t player = painting || CraftLights::Active() ? LocalPlayerHandle() : 0;
             uint32_t craft = 0;
             const Policy::Variant* paint = nullptr;
-            if (g_variant || !g_overrides.empty())
+            if (painting)
             {
                 void* const entity = CraftMaterials::CraftEntity(player);
                 if (entity)

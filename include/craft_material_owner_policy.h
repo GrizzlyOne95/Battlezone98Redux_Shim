@@ -144,6 +144,15 @@ namespace BZROpenShim::CraftMaterials
         return false;
     }
 
+    // True when a state key has a paint or team colour segment.
+    inline bool KeyHasPaint(std::string_view key)
+    {
+        const std::string_view first = key.substr(0, key.find('~'));
+        if (first.empty() || first == kNeutralKey)
+            return false;
+        return first.find('.') == std::string_view::npos || first.substr(0, 3) == "tm.";
+    }
+
     // What the owner knows about one part (one SubEntity of one craft).
     struct Part
     {

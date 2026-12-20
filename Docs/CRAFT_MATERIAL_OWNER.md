@@ -61,13 +61,13 @@ A layer a material cannot take is left out for that part: no paint mask, or no `
 
 `[Graphics] CraftLights`, default 0, read at mission start. A craft with nobody in it shows its running lights off; a piloted craft and the player's own keep their material. Display only. Works without Campaign Reimagined.
 
-- Empty is read the way stock `Tug::GetCommand` reads it: class category 1 or 6, not a person, and no AI process at object +0xFC. The arena is walked every 15 frames; a craft has to be empty on two walks in a row to go dark, and gets its lights back at the next walk once it is piloted. The player's own craft gets them back the frame the player is in it.
-- DX11 Enhanced only, every en-* quality: the lights are the emissive map of the en-* passes and of the glow pass. Stock, Retro and DX9 are left alone.
+- Empty is decided by what stock `Tug::GetCommand` decides by: class category 1 or 6, not a person, and no AI process at object +0xFC. The class is read from object +0xF8; nothing is called through a game object, and 32 read faults in a session turn the option off and give the lights back. The arena is walked every 15 frames; a craft has to be empty on two walks in a row to go dark, and gets its lights back at the next walk once it is piloted. The player's own craft gets them back the frame the player is in it.
+- DX11 Enhanced only, every en-* quality: the lights are the emissive map of the en-* passes and of the glow pass. Stock, Retro and DX9 are left alone. A part whose material has no emissive map other than black keeps its material: no copy is made for it.
 - Single player only. In a network game nothing is shown: it is not checked yet that a dark craft tells a player nothing they could not already see.
 - Not built: the team glow tint, the emissive pulse, producers that light up when deployed, and an Options menu row. Campaign Reimagined still does its own craft lights (Pilot Visuals); with CR loaded, leave the option at 0 until CR hands that over.
 
 Live steps (DX11 Enhanced, single player, `CraftLights = 1`, without Campaign Reimagined):
-1. A mission with empty craft (hop out of your own): the empty craft's lights go dark within about half a second; `[LIGHTS] <material> -> <material>@ospaint_li.empty` appears once per material.
+1. A mission with empty craft (hop out of your own): the empty craft's lights go dark within about half a second; `[LIGHTS] <material> -> <material>@ospaint_li.empty` appears once per material that has lights. No `[PAINT]` line appears while no paint is set.
 2. Get back in: the lights are back at once. Let an AI pilot board an empty craft: its lights come back within about half a second.
 3. Piloted AI craft, buildings and pilots on foot never go dark.
 4. With a paint set: your ship is painted and lit; the ship you left is unpainted and dark; back in, it is painted and lit.

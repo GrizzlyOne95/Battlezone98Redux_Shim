@@ -13,6 +13,9 @@ namespace BZROpenShim::CraftLights
     // Mission start: reads the option.
     void OnMissionStart();
 
+    // True while the option is on and nothing failed.
+    bool Active();
+
     // Every frame, before CraftMaterials::Settle(). `playerHandle` is the
     // local player's own object; it never goes dark.
     void Frame(uint32_t playerHandle);

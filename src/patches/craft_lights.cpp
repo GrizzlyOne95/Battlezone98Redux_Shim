@@ -7,11 +7,11 @@
 // there), single player only (include/craft_lights_policy.h says why).
 //
 // Every kScanIntervalFrames frames the GameObject arena is walked. For each
-// live object the class and the AI process are read the way stock
-// Tug::GetCommand reads them (GOG 2.2.301 0x005ED0B0-0x005ED1DE, the same
-// fields as tug_piloted_pickup.cpp):
-//   object +0x18          secondary vtable; slot 0, thiscall with
-//                         ecx = object+0x18, returns the GameObjectClass;
+// live GameObject the fields stock Tug::GetCommand decides "empty craft" by
+// are read (GOG 2.2.301 0x005ED0B0-0x005ED1DE, as tug_piloted_pickup.cpp):
+//   object +0xF8          GameObjectClass (kGameObjectClassOffset; stock
+//                         reaches the same class through a virtual getter,
+//                         which is not called here);
 //   class +0x14 / +0x1C   signature / category;
 //   object +0xFC          AI process (0 = nobody in the craft).
 // A craft seen empty on two walks in a row has its lights turned off through
@@ -19,9 +19,10 @@
 // back at the next walk. The player's own craft gets them back the frame the
 // player is in it.
 //
-// The class getter is called only when the vtable and the function lie
-// inside the game image; every read runs under SEH. A fault or a C++
-// exception turns the feature off for the session and gives the lights back.
+// Nothing is called through an arena entry, only read, under SEH, and only
+// for an entry IsLikelyGameObjectEntry identifies as a GameObject. Repeated
+// read faults or a C++ exception turn the feature off for the session and
+// give the lights back.
 #include "craft_lights.h"
 #include "craft_lights_policy.h"
 #include "craft_material_owner.h"
@@ -44,47 +45,22 @@ namespace BZROpenShim::CraftLights
         namespace Policy = CraftLightsPolicy;
 
         constexpr const char* kComponent = "craft-lights";
-        constexpr size_t kObjClassInterfaceOffset = 0x18;
         constexpr size_t kClassSigOffset = 0x14;
-        constexpr size_t kClassCategoryOffset = 0x1C;
         constexpr size_t kObjAiProcessOffset = 0xFC;
 
-        using FnGetClass = void* (__thiscall*)(void* classInterface);
+        // A read that faults this often turns the feature off.
+        constexpr unsigned kMaxReadFaults = 32;
 
         bool g_optionOn = false;
         bool g_failed = false;
         bool g_loggedOn = false;
         uint32_t g_frame = 0;
+        unsigned g_readFaults = 0;
         // Handles whose lights the owner has off, and those seen empty at the
         // last walk.
         std::unordered_set<uint32_t> g_dark;
         std::unordered_set<uint32_t> g_seenEmpty;
         std::unordered_set<uint32_t> g_emptyNow;  // walk scratch
-
-        uintptr_t g_imageLow = 0;
-        uintptr_t g_imageHigh = 0;
-
-        void ResolveImage()
-        {
-            if (g_imageHigh)
-                return;
-            const auto* const base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-            if (!base)
-                return;
-            const auto* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-            if (dos->e_magic != IMAGE_DOS_SIGNATURE)
-                return;
-            const auto* const nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-            if (nt->Signature != IMAGE_NT_SIGNATURE)
-                return;
-            g_imageLow = reinterpret_cast<uintptr_t>(base);
-            g_imageHigh = g_imageLow + nt->OptionalHeader.SizeOfImage;
-        }
-
-        bool InImage(uintptr_t address)
-        {
-            return address >= g_imageLow && address < g_imageHigh;
-        }
 
         // The local player's GameObject, or null.
         void* ReadUserObject()
@@ -102,30 +78,31 @@ namespace BZROpenShim::CraftLights
             }
         }
 
-        // Fills the class and AI process fields of q. False on a fault or a
-        // pointer outside the game image, so the craft keeps its lights.
-        bool ReadObject(void* object, Policy::Query& q)
+        // Fills the class and AI process fields of q. Nothing is called
+        // through the object: an arena entry can carry an abstract vtable
+        // whose slots end in _purecall, which no handler contains
+        // (bzr_hooks_internal.h, IsLikelyGameObjectEntry). False for an entry
+        // that is not a GameObject and on a fault, so the craft keeps its
+        // lights; `faulted` tells the two apart.
+        bool ReadObject(void* object, Policy::Query& q, bool& faulted)
         {
+            faulted = false;
+            if (!Hooks::IsLikelyGameObjectEntry(object))
+                return false;
             __try
             {
                 const auto* const o = static_cast<const uint8_t*>(object);
-                void* const classInterface = const_cast<uint8_t*>(o + kObjClassInterfaceOffset);
-                const auto* const vtable = *reinterpret_cast<const FnGetClass* const*>(classInterface);
-                if (!InImage(reinterpret_cast<uintptr_t>(vtable)))
-                    return false;
-                const FnGetClass getClass = vtable[0];
-                if (!InImage(reinterpret_cast<uintptr_t>(getClass)))
-                    return false;
-                const auto* const cls = static_cast<const uint8_t*>(getClass(classInterface));
+                const auto* const cls = *reinterpret_cast<const uint8_t* const*>(o + Hooks::kGameObjectClassOffset);
                 if (!cls)
                     return false;
                 std::memcpy(&q.classSig, cls + kClassSigOffset, sizeof(q.classSig));
-                std::memcpy(&q.classCategory, cls + kClassCategoryOffset, sizeof(q.classCategory));
+                std::memcpy(&q.classCategory, cls + Hooks::kObjectClassTypeOffset, sizeof(q.classCategory));
                 q.hasAiProcess = *reinterpret_cast<void* const*>(o + kObjAiProcessOffset) != nullptr;
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
+                faulted = true;
                 return false;
             }
         }
@@ -151,7 +128,16 @@ namespace BZROpenShim::CraftLights
                 q.optionOn = true;
                 q.singlePlayer = true;
                 q.isUser = s_objects[i] == user;
-                q.readOk = ReadObject(s_objects[i], q);
+                bool faulted = false;
+                q.readOk = ReadObject(s_objects[i], q, faulted);
+                if (faulted && ++g_readFaults >= kMaxReadFaults)
+                {
+                    g_failed = true;
+                    LogShimA(LogLevel::Error, kComponent,
+                        "[LIGHTS] disabled for this session: %u faults reading game objects", g_readFaults);
+                    AllLightsBack();
+                    return;
+                }
                 if (!Policy::ShowsEmpty(q))
                     continue;
                 int handle = 0;
@@ -179,6 +165,11 @@ namespace BZROpenShim::CraftLights
             }
             g_seenEmpty.swap(g_emptyNow);
         }
+    }
+
+    bool Active()
+    {
+        return g_optionOn && !g_failed;
     }
 
     void OnMissionStart()
@@ -211,14 +202,16 @@ namespace BZROpenShim::CraftLights
             }
             if ((++g_frame % Policy::kScanIntervalFrames) != 0)
                 return;
-            ResolveImage();
-            // Without the player's object or the game image nothing is told
-            // apart safely; a network game shows nothing.
-            if (!g_imageHigh || !playerHandle || !Hooks::IsSinglePlayerSession())
+            // A network game shows nothing.
+            if (!Hooks::IsSinglePlayerSession())
             {
                 AllLightsBack();
                 return;
             }
+            // Without the player's object the player's own craft cannot be
+            // told apart: no walk, and what is dark stays as it is.
+            if (!playerHandle)
+                return;
             Walk(playerHandle);
         }
         catch (...)

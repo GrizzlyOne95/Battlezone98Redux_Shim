@@ -69,6 +69,7 @@ namespace BZROpenShim::CraftMaterials
         constexpr uint32_t kPruneIntervalFrames = 300;
         constexpr unsigned kMaxSubEntities = 64;
         constexpr unsigned kMaxRepaints = 3;  // reverts tolerated per part before giving up
+        constexpr unsigned kGiveBackTries = 30;  // frames to wait for a liveness proof
         constexpr uint16_t kMaxTechniques = 128;
         constexpr uint16_t kMaxPasses = 32;
         constexpr uint16_t kMaxUnits = 32;
@@ -172,6 +173,8 @@ namespace BZROpenShim::CraftMaterials
             // The state changed since the craft was last settled.
             bool dirty = true;
             void* entity = nullptr;
+            // Frames its materials could not be given back yet (see Settle).
+            unsigned giveBackTries = 0;
             std::vector<PartRecord> parts;
         };
         std::unordered_map<uint32_t, Craft> g_crafts;
@@ -495,6 +498,28 @@ namespace BZROpenShim::CraftMaterials
             return written;
         }
 
+        // True when an en-* or glow pass of `material` binds an emissive map
+        // other than black: the material has lights to turn off.
+        bool HasLights(void* material)
+        {
+            const uint16_t techniques = g_ogre.techniqueCount(material);
+            for (uint16_t t = 0; t < techniques && t < kMaxTechniques; ++t)
+            {
+                void* const technique = g_ogre.techniqueAt(material, t);
+                if (!technique || !CraftLightsPolicy::IsLightsScheme(*g_ogre.schemeName(technique)))
+                    continue;
+                const uint16_t passes = g_ogre.passCount(technique);
+                for (uint16_t p = 0; p < passes && p < kMaxPasses; ++p)
+                {
+                    void* const pass = g_ogre.passAt(technique, p);
+                    void* const unit = pass ? EmissiveUnitOf(pass) : nullptr;
+                    if (unit && *g_ogre.unitTextureName(unit) != kNoEmission)
+                        return true;
+                }
+            }
+            return false;
+        }
+
         // What an owner-made material has to show, and what it stands on.
         struct Build
         {
@@ -737,7 +762,15 @@ namespace BZROpenShim::CraftMaterials
                 }
                 const std::string lightsName =
                     build.root + std::string(kTag) + "li." + CraftLightsPolicy::kLightsEmpty;
-                const bool lights = lightsOff && !g_refused.count(lightsName);
+                bool lights = lightsOff && !g_refused.count(lightsName);
+                // A material with no lights of its own (most hull parts bind
+                // black already) gets no copy. Not asked of a lights copy,
+                // which binds black because the owner wrote it.
+                if (lights && !KeyHasLights(KeyOf(current)) && !HasLights(material->rep))
+                {
+                    g_refused.insert(lightsName);
+                    lights = false;
+                }
                 Look look;
                 if (variant)
                     look.paint = variant->key;
@@ -802,7 +835,9 @@ namespace BZROpenShim::CraftMaterials
                         }
                         else
                         {
-                            Refuse(step.material, why);
+                            if (variant)
+                                Refuse(step.material, why);
+                            g_refused.insert(step.material);
                             if (variant)
                                 g_refused.insert(wanted);
                             if (lights)
@@ -852,7 +887,8 @@ namespace BZROpenShim::CraftMaterials
 
                 if (!step.build || (!variant && !lights))
                 {
-                    if (Made(before) && !step.build)
+                    // Counted for the "[PAINT] restored" line: paint taken off.
+                    if (!step.build && KeyHasPaint(KeyOf(before)))
                         ++restored;
                     continue;
                 }
@@ -877,21 +913,33 @@ namespace BZROpenShim::CraftMaterials
             return restored;
         }
 
-        // The craft's parts get their own materials back, if its entity is
-        // still in the scene.
-        void GiveBack(Craft& craft)
+        // The craft's parts get their own materials back. False when its
+        // entity could not be proven live this frame: nothing was touched.
+        bool TryGiveBack(Craft& craft)
         {
-            void* const entity = craft.entity;
-            craft.entity = nullptr;
-            if (entity && !craft.parts.empty() && EntityLive(entity))
+            if (craft.entity && !craft.parts.empty())
             {
+                if (!EntityLive(craft.entity))
+                    return false;
                 g_stage = "restore";
-                const unsigned restored = SettleEntity(craft, entity, nullptr, false);
+                const unsigned restored = SettleEntity(craft, craft.entity, nullptr, false);
                 if (restored)
                     LogShimA(LogLevel::Info, kComponent, "[PAINT] restored %u material(s) on the previous ship",
                         restored);
             }
+            craft.entity = nullptr;
             craft.parts.clear();
+            return true;
+        }
+
+        // As TryGiveBack; an entity that is not in the scene is forgotten.
+        void GiveBack(Craft& craft)
+        {
+            if (!TryGiveBack(craft))
+            {
+                craft.entity = nullptr;
+                craft.parts.clear();
+            }
         }
 
         void ReleaseBuilt()
@@ -998,10 +1046,23 @@ namespace BZROpenShim::CraftMaterials
             if (!craft.paint && !craft.lightsOff)
             {
                 // No state left: its own materials, and the craft is forgotten.
-                GiveBack(craft);
+                // One failed liveness proof must not leave its parts on the
+                // owner's copies: while the game object is still there, try
+                // again for a few frames.
+                if (!TryGiveBack(craft))
+                {
+                    if (craft.giveBackTries++ < kGiveBackTries &&
+                        GameObjectFromHandleGog(static_cast<int>(it->first)))
+                    {
+                        ++it;
+                        continue;
+                    }
+                    GiveBack(craft);
+                }
                 it = g_crafts.erase(it);
                 continue;
             }
+            craft.giveBackTries = 0;
             // A painted craft is looked at every frame, as before. One that
             // only has its lights off is looked at when its state changed and
             // every fourth frame, spread over the frames by handle.
