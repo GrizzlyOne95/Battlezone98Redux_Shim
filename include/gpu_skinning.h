@@ -54,6 +54,12 @@ namespace BZROpenShim
     // instanced twin (transparent and per-light passes never get one). Render
     // thread.
     bool GpuSkinningIsSkinnedPass(void* pass);
+    // For the craft material owner (craft_material_owner.cpp): true when
+    // `material` is what GPU skinning has on this SubEntity now, or what a
+    // queued surface variant will put there. The owner then copies that
+    // material, which keeps its vertex programs, and hands the copy over
+    // through OpenShimAdoptSurfaceVariant. Render thread.
+    bool GpuSkinningHoldsPart(void* entity, unsigned int index, const char* material);
     // Increments at every mission start that enables the feature.
     uint32_t GpuSkinningGeneration();
 }

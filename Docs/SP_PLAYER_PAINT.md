@@ -42,14 +42,14 @@ Shader (`openshim_enhanced_base-sm4.hlsl`):
 
 Import: `scripts/generate_stock_enhanced_base.py` adds a `teamMap` unit after `brdfLut` in each `OSE_BaseIBLHigh*` pass of `openshim_stock_bzbase.import`. It is bound to `openshim_team_off.dds` (4x4 uncompressed A8R8G8B8, zero: the uncompressed form loads on D3D9 too, where D3DX refuses BC4; Enhanced resources version 7), which is a required Enhanced resource. Regenerate from CR commit `bc1487ac` Materials; later CR materials use `CR_ShimOrStock_*` programs the generator does not map yet.
 
-Native (`src/patches/sp_player_paint.cpp`, render thread, frame start):
+Native (render thread, frame start). `src/patches/sp_player_paint.cpp` decides which craft shows which paint; the craft material owner (`src/patches/craft_material_owner.cpp`, `Docs/CRAFT_MATERIAL_OWNER.md`) makes and assigns the materials:
 1. At the first world render of a mission: read the setting, then gate on net game, DX11 Enhanced and the Ogre exports. Each outcome writes one `[PAINT]` line, only when it changes.
-2. Every frame: resolve the player handle's root Entity. If it is not the last painted ship, put the last ship's materials back (when it is still in the scene).
-3. For each SubEntity whose stock material has a mask, clone its current material as `<current>@ospaint_<variant>`. In every en-high pass with a `teamMap` unit and a `teamPaint` constant, bind the mask and set `teamPaint`. Then assign the clone to that SubEntity only.
-   - Campaign Reimagined re-skins a craft when its pilot state changes (boarding, hopping out) as `campaignReimagined_rt_<material>_<profile>_<occupied|empty>`. The mask lookup strips that back to the stock material, so a ship you board later is painted too. The painted clone is a copy, so it does not follow CR's emissive pulse.
+2. Every frame: the paint for the player's craft goes to the owner (`CraftMaterials::SetPaint`). When the player is in another craft, or picks stock, the paint is taken off the last one and the owner gives it its own materials back (when it is still in the scene).
+3. For each SubEntity whose stock material has a mask, the owner makes `<material>@ospaint_<variant>` once: a copy in which every en-high pass with a `teamMap` unit and a `teamPaint` constant binds the mask and sets `teamPaint`. It assigns the copy to that SubEntity only. The owner works from what the part shows now and the paint that is set; it does not put a remembered material back.
+   - Campaign Reimagined re-skins a craft when its pilot state changes (boarding, hopping out) as `campaignReimagined_rt_<material>_<profile>_<occupied|empty>`. The paint then goes on a copy of that material, and the mask lookup strips the name back to the stock material, so a ship you board later is painted too. The painted copy does not follow CR's emissive pulse.
    - A pass that also binds `actMap` runs a CR program, which reads alpha. It gets CR's own crteam mask, taken from CR's `<material>_tm` twin. Without CR's twin, that pass is skipped.
-   - GPU skinning: the clone of a skinned clone keeps its vertex programs, and the change is handed to `OpenShimAdoptSurfaceVariant`. If GPU skinning refuses, the SubEntity is put back and stays stock. If something reverts a painted slot more than 3 times, that material is left stock for the mission (`[PAINT] <material>: paint kept being reverted; stock paint`) instead of flickering.
-4. At mission end, the ship's materials are restored and every clone is removed from the MaterialManager. At world teardown the clones are removed. A load or restart starts clean.
+   - GPU skinning: when GPU skinning has the part (`GpuSkinningHoldsPart`), the copy is made from its skinned material, keeps its vertex programs, and is handed to `OpenShimAdoptSurfaceVariant`. If GPU skinning refuses, the SubEntity is put back and stays stock. If something replaces the paint on a part more than 3 times, that part is left as it is on that craft (`[PAINT] <material>: paint kept being reverted; left as is on this craft`) instead of flickering.
+4. At mission end, every painted craft gets its materials back and every copy is removed from the MaterialManager. At world teardown the copies are removed. A load or restart starts clean.
 
 Each material that cannot be painted is logged once per mission, with the reason: no mask, no en-high technique, no teamMap pass, no teamPaint constant, CR program without CR mask, or clone failed. The frame also logs the active material scheme when it changes, so en-medium shows up in the log.
 
@@ -66,7 +66,7 @@ Output: 71 materials, 70 masks (one is shared), about 11.7 MB with the off textu
 
 ## Verification
 
-Host test `sp_player_paint_policy_tests` covers the variant table, the mask table and clone naming. The shader compile CI step compiles the new `OSE_BaseIBLHigh*` variants. Points 1, 3 and 8 passed live on 2026-12-16 without CR; see `Docs/LIVE_TEST_LOG.md`.
+Host test `sp_player_paint_policy_tests` covers the variant table, the mask table and clone naming. Host test `craft_material_owner_policy_tests` covers which material a part shows for which state, in any order of changes. The shader compile CI step compiles the new `OSE_BaseIBLHigh*` variants. Points 1, 3 and 8 passed live on 2026-12-16 without CR; see `Docs/LIVE_TEST_LOG.md`.
 
 Live checklist (CR off and on, DX11 Enhanced, en-high):
 1. Each tint (Red, Blue, Gold) shows on the player's ship. `[PAINT] <material> -> <material>@ospaint_<key>` lines appear in the log.
