@@ -1092,6 +1092,9 @@ namespace BZROpenShim
         void ForgetAllChunkProxySceneResources(const wchar_t* reason);
         // destroyAllEntities is about to run: destroy the chunk batch and slot proxies.
         void DestroyChunkProxySceneObjects(void* sceneManager, const wchar_t* reason);
+        // Destroys chunk mesh proxy pairs whose slot was released (#1657). Call
+        // only where scene objects may be destroyed, never inside a traversal.
+        void DestroyRetiredChunkMeshProxyObjects();
 
         // --- MPAUTH diagnostic (diag_mpauth_trace.cpp) -------------------------
         inline constexpr size_t kOrdnanceObjOffset = 0x14;

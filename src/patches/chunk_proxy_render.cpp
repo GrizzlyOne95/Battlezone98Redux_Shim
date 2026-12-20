@@ -136,6 +136,32 @@ namespace BZROpenShim
         // CreateRequestedChunkMeshProxyObjects at the drain
         // (include/scene_mutation_drain_policy.h). Keyed by slot occupant.
         static SceneMutationDrain::SlotRequests<const uint8_t*> g_ChunkMeshProxyCreateRequests;
+        // Mesh proxy objects whose slot was released. A release used to hide
+        // the Entity and drop both pointers, so every named debris piece left
+        // one Entity (until mission end) and one SceneNode (until exit)
+        // attached under the root (#1657). Releases happen inside the
+        // render-queue callback, where nothing may be destroyed, so the pair
+        // waits here, hidden, for DestroyRetiredChunkMeshProxyObjects at the
+        // drain or the simulation tick. Main thread only, like the slots.
+        struct RetiredChunkMeshProxy
+        {
+            void* sceneManager = nullptr;
+            void* sceneNode = nullptr;
+            void* entity = nullptr;
+        };
+        static std::vector<RetiredChunkMeshProxy> g_RetiredChunkMeshProxies;
+
+        static void RetireChunkMeshProxyObjects(void* sceneManager, void* sceneNode, void* entity)
+        {
+            if (!sceneManager || (!sceneNode && !entity))
+                return;
+            RetiredChunkMeshProxy retired;
+            retired.sceneManager = sceneManager;
+            retired.sceneNode = sceneNode;
+            retired.entity = entity;
+            g_RetiredChunkMeshProxies.push_back(retired);
+            NoteSceneMutationRequested();
+        }
         void* g_GenericChunkBatchManualObject = nullptr;
         void* g_GenericChunkBatchSceneNode = nullptr;
         void* g_GenericChunkBatchSceneManager = nullptr;
@@ -346,8 +372,11 @@ namespace BZROpenShim
 
         static void InvalidateChunkMeshProxySlot(ChunkProxySlot& slot)
         {
-            if (slot.meshAssigned)
+            // Hide whether or not the mesh was ever shown: the pair stays in
+            // the scene until the next drain destroys it.
+            if (slot.meshAssigned || slot.sceneNode || slot.entity)
                 HideChunkProxyMesh(slot);
+            RetireChunkMeshProxyObjects(slot.sceneManager, slot.sceneNode, slot.entity);
 
             slot.sceneNode = nullptr;
             slot.entity = nullptr;
@@ -1462,6 +1491,9 @@ namespace BZROpenShim
                     g_ChunkMeshProxyFailureLogged = true;
                 }
                 g_ChunkMeshProxyLastRetryTick = now;
+                // A node made before createEntity came back empty has no
+                // owner; without this it stayed under the root for good.
+                RetireChunkMeshProxyObjects(sceneManager, sceneNode, entity);
                 return false;
             }
 
@@ -1683,6 +1715,8 @@ namespace BZROpenShim
         void ForgetAllChunkProxySceneResources(const wchar_t* reason)
         {
             g_ChunkMeshProxyCreateRequests.Clear();
+            // The scene is going away with them; nothing to destroy by hand.
+            g_RetiredChunkMeshProxies.clear();
             size_t forgotten = 0;
             for (ChunkProxySlot& slot : g_ChunkProxySlots)
             {
@@ -2662,6 +2696,23 @@ namespace BZROpenShim
             }
         }
 
+        // Destroys the proxy pairs released since the last call. Runs where
+        // scene objects may be destroyed: the frameStarted drain, the
+        // simulation tick, and the destroyAllEntities hook before the stock
+        // call. A pair made by another SceneManager is dropped, as
+        // DestroyShimOwnedMeshObject would refuse it anyway.
+        void DestroyRetiredChunkMeshProxyObjects()
+        {
+            if (g_RetiredChunkMeshProxies.empty())
+                return;
+            // Destroying can re-enter nothing here, but take the list first
+            // so a fault in one destroy cannot leave it to be retried.
+            std::vector<RetiredChunkMeshProxy> retired;
+            retired.swap(g_RetiredChunkMeshProxies);
+            for (const RetiredChunkMeshProxy& object : retired)
+                DestroyShimOwnedMeshObject(object.sceneManager, object.sceneNode, object.entity);
+        }
+
         // Mission end (and save load, and replay) runs destroyAllEntities, not
         // clearScene, so ForgetAllChunkProxySceneResources never ran there and
         // the generic chunk batch outlived its mission: the next mission's
@@ -2699,6 +2750,10 @@ namespace BZROpenShim
                 ReleaseChunkProxySlotSeh(slot);
             }
             g_ChunkMeshProxyCreateRequests.Clear();
+            // Pairs released earlier (the mission seam releases every slot
+            // before this hook) are still whole: the stock destroyAllEntities
+            // has not run yet. Destroy them here, node included.
+            DestroyRetiredChunkMeshProxyObjects();
 
             const bool hadBatch = g_GenericChunkBatchManualObject != nullptr;
             bool batchDestroyed = false;

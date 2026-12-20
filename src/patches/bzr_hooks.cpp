@@ -1909,6 +1909,7 @@ namespace BZROpenShim
         LegacyWaveMaskFrameStartedTick();
         RefreshWeaponPresentationState(WeaponPresentation::Runtime::SceneAccess::Full);
         PrepareLaserSightSceneObjects();
+        DestroyRetiredChunkMeshProxyObjects();
         CreateRequestedChunkMeshProxyObjects();
         // RTS key actions: selection, target and order changes (SelectAdd
         // runs the object's OnSelect), kept out of the traversal.
@@ -2175,6 +2176,9 @@ namespace BZROpenShim
         // LegacyWorldUpdateRenderQueueHook, invoked by Ogre with the live
         // render queue every rendered frame.
         TickChunkProxyDebug(nullptr, false);
+        // Outside any traversal, so released proxy pairs can go now. This is
+        // the only drain when the frameStarted listener could not install.
+        DestroyRetiredChunkMeshProxyObjects();
         LogChunkEffectRuntimeSample(thisPtr, dt);
         if (IsOgreAnimationProfilerCollecting())
         {
