@@ -739,6 +739,29 @@ namespace BZROpenShim
             {
                 std::error_code error;
                 std::filesystem::create_directories(savePath.parent_path(), error);
+                // Sort out what an earlier, unfinished save left behind
+                // before anything reads the slot: the autosave backup below
+                // copies it, and must copy the last good save, not a
+                // truncated one (#1658).
+                const SaveSetAside::Recovery earlier =
+                    error ? SaveSetAside::Recovery::NothingSetAside
+                          : SaveSetAside::RecoverUnfinishedSave(savePath, true);
+                if (earlier != SaveSetAside::Recovery::NothingSetAside)
+                {
+                    const char* what =
+                        earlier == SaveSetAside::Recovery::Restored
+                            ? "An earlier save of %s did not finish; put the previous one back first"
+                            : earlier == SaveSetAside::Recovery::KeptBesideSlot
+                                  ? "An older copy of %s was still set aside after a finished save; kept it as "
+                                    ".openshim.kept"
+                                  : "An earlier save of %s left a set-aside copy that could not be moved; this "
+                                    "save is written in place and the copy stays as .openshim.prev";
+                    LogShimA(
+                        earlier == SaveSetAside::Recovery::RestoreFailed ? LogLevel::Error : LogLevel::Warn,
+                        "autosave",
+                        what,
+                        savePath.filename().string().c_str());
+                }
                 if (error)
                 {
                     LogShimA(
@@ -758,21 +781,10 @@ namespace BZROpenShim
                     // SaveGame writes the slot in place. Set the last good
                     // save aside first, so a faulted or refused save does not
                     // leave a truncated file as the only one the load screen
-                    // offers. A set-aside copy still there from a cycle that
-                    // never finished is the last good save: BeforeSave puts
-                    // it back over the slot before anything else (#1658).
+                    // offers. What an earlier cycle left behind was sorted
+                    // out above; BeforeSave marks this one as started
+                    // (#1658).
                     const SaveSetAside::SetAside setAside = SaveSetAside::BeforeSave(savePath);
-                    if (setAside.recovery != SaveSetAside::Recovery::NothingSetAside)
-                    {
-                        const bool restored = setAside.recovery == SaveSetAside::Recovery::Restored;
-                        LogShimA(
-                            restored ? LogLevel::Warn : LogLevel::Error,
-                            "autosave",
-                            restored ? "An earlier save of %s did not finish; put the previous one back first"
-                                     : "An earlier save of %s did not finish and the previous one could not be "
-                                       "put back; it stays beside the slot as .openshim.prev",
-                            savePath.filename().string().c_str());
-                    }
 
                     Hooks::TakeQuietedLuaSaveLogLines();
                     DWORD exceptionCode = 0;
