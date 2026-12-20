@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -192,33 +193,133 @@ namespace BZROpenShim
             }
         }
 
+        // POD-only SEH boundary: whether the name table's row `id` still
+        // holds `name`. Returns false only if the read faulted.
+        static bool SehHudSpriteNameIs(int id, const char* name, bool& outSame)
+        {
+            outSame = false;
+            __try
+            {
+                auto* table = reinterpret_cast<const char*>(g_HudSpriteNameTableAddr);
+                char entryName[kHudSpriteNameEntrySize + 1] = {};
+                std::memcpy(entryName, table + (static_cast<size_t>(id) * kHudSpriteNameEntrySize),
+                            kHudSpriteNameEntrySize);
+                entryName[kHudSpriteNameEntrySize] = '\0';
+                outSame = _stricmp(entryName, name) == 0;
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // A remembered lookup. The engine rebuilds the sprite table from the
+        // active sheets at mission load (see ResetEngineFlameTextureVariants:
+        // a mod sheet that adds rows moves every later id), so a memo is
+        // only as good as the table it was read from (#1663):
+        //   - a hit found in the name table is checked against that row on
+        //     every use, which is one 32-byte compare;
+        //   - a miss stands only while the table has the same row count;
+        //   - an id that came from the engine's lookup helper, on a build
+        //     whose table did not hold the name, cannot be checked and is
+        //     trusted as before.
+        struct HudSpriteIdMemo
+        {
+            int id = 0;
+            uint32_t tableCount = 0;
+            bool fromNameTable = false;
+        };
+        static std::mutex g_HudSpriteCacheMutex;
+        static std::unordered_map<std::string, HudSpriteIdMemo> g_HudSpriteIdCache;
+        // Bumped whenever a remembered row turns out to hold another sprite.
+        // The saved rect records are keyed by id, so they describe the old
+        // layout too; DropHudSpriteSnapshotsIfTableMoved discards them.
+        static std::atomic<uint32_t> g_HudSpriteTableLayoutGeneration{ 0 };
+        static uint32_t g_HudSpriteSnapshotLayoutGeneration = 0;
+
         static int LookupHudSpriteId(const char* name)
         {
             if (!name || !name[0])
                 return 0;
 
-            // The sprite table is static for the process lifetime and this
-            // lookup runs every HUD refresh tick; memoize successful hits so
+            uint32_t count = 0;
+            const bool haveCount = TryReadHudSpriteNameCount(count);
+
+            // This lookup runs every HUD refresh tick; memoize so
             // steady-state refreshes neither rescan the 900+ entry table nor
             // spam the log once per second.
-            static std::mutex s_HudSpriteCacheMutex;
-            static std::unordered_map<std::string, int> s_HudSpriteIdCache;
             {
-                std::lock_guard<std::mutex> lock(s_HudSpriteCacheMutex);
-                const auto it = s_HudSpriteIdCache.find(name);
-                if (it != s_HudSpriteIdCache.end())
-                    return it->second;
+                HudSpriteIdMemo memo;
+                bool remembered = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_HudSpriteCacheMutex);
+                    const auto it = g_HudSpriteIdCache.find(name);
+                    if (it != g_HudSpriteIdCache.end())
+                    {
+                        memo = it->second;
+                        remembered = true;
+                    }
+                }
+                if (remembered)
+                {
+                    if (!memo.fromNameTable && memo.id > 0)
+                        return memo.id;
+                    if (!haveCount)
+                        return memo.id;
+                    if (memo.id > 0)
+                    {
+                        // Only a row that was read and holds another name
+                        // (or lies past the table's end) is a rebuilt table.
+                        // A read that faulted proves nothing, and dropping
+                        // the saved records while their rows are still
+                        // hidden would lose the originals for good.
+                        const bool inTable = static_cast<uint32_t>(memo.id) < count;
+                        bool same = false;
+                        if (inTable && (!SehHudSpriteNameIs(memo.id, name, same) || same))
+                            return memo.id;
+
+                        // The row holds another sprite now: the table was
+                        // rebuilt with a different layout. Nothing remembered
+                        // from the old one can be trusted.
+                        {
+                            std::lock_guard<std::mutex> lock(g_HudSpriteCacheMutex);
+                            g_HudSpriteIdCache.clear();
+                        }
+                        g_HudSpriteTableLayoutGeneration.fetch_add(1, std::memory_order_relaxed);
+                        LogShimA(
+                            LogLevel::Info,
+                            "hudlookup",
+                            "sprite=%s no longer at id=%d (count=%u): sprite table was rebuilt, remembered ids dropped",
+                            name,
+                            memo.id,
+                            static_cast<unsigned>(count));
+                    }
+                    else if (memo.tableCount == count)
+                    {
+                        return 0;
+                    }
+                    else
+                    {
+                        std::lock_guard<std::mutex> lock(g_HudSpriteCacheMutex);
+                        g_HudSpriteIdCache.erase(name);
+                    }
+                }
             }
-            const auto rememberHit = [&](int id)
+
+            const auto remember = [&](int id, bool fromNameTable)
             {
-                std::lock_guard<std::mutex> lock(s_HudSpriteCacheMutex);
-                s_HudSpriteIdCache.emplace(name, id);
+                HudSpriteIdMemo memo;
+                memo.id = id;
+                memo.tableCount = count;
+                memo.fromNameTable = fromNameTable;
+                std::lock_guard<std::mutex> lock(g_HudSpriteCacheMutex);
+                g_HudSpriteIdCache[name] = memo;
                 return id;
             };
 
-            uint32_t count = 0;
             bool lookupRaised = false;
-            if (TryReadHudSpriteNameCount(count))
+            if (haveCount)
             {
                 LogShimA(
                     LogLevel::Info,
@@ -247,7 +348,7 @@ namespace BZROpenShim
                         "table sprite=%s => id=%d (cached)",
                         name,
                         index);
-                    return rememberHit(index);
+                    return remember(index, true);
                 }
             }
             else
@@ -287,7 +388,7 @@ namespace BZROpenShim
                         name,
                         id);
                     if (id > 0)
-                        return rememberHit(id);
+                        return remember(id, false);
                 }
             }
 
@@ -297,10 +398,34 @@ namespace BZROpenShim
                 "sprite=%s not found by any lookup path",
                 name);
             // A miss against a readable table, with no lookup faulting, is as
-            // final as a hit: the table is static for the process. Memoise it,
-            // so the next refresh tick neither rescans the table nor logs the
-            // same miss again. An unreadable table or a fault is retried.
-            return (count > 0 && !lookupRaised) ? rememberHit(0) : 0;
+            // final as a hit while the table keeps this row count. Memoise
+            // it, so the next refresh tick neither rescans the table nor logs
+            // the same miss again. An unreadable table or a fault is retried.
+            return (count > 0 && !lookupRaised) ? remember(0, true) : 0;
+        }
+
+        // The saved rect records (g_HudSpriteOriginalEntries and
+        // g_HudSpriteHiddenEntries) are keyed by sprite id. Once a lookup has
+        // found the table rebuilt with another layout they belong to rows
+        // that now hold other sprites, and writing one back would put a
+        // previous mission's rect over an unrelated sprite. The rebuilt rows
+        // are fresh, so there is nothing to restore: drop the records and let
+        // the next hide capture the new row. Call after LookupHudSpriteId and
+        // before touching either map; both run on the thread that mutates
+        // them.
+        static void DropHudSpriteSnapshotsIfTableMoved()
+        {
+            const uint32_t generation = g_HudSpriteTableLayoutGeneration.load(std::memory_order_relaxed);
+            if (generation == g_HudSpriteSnapshotLayoutGeneration)
+                return;
+            g_HudSpriteSnapshotLayoutGeneration = generation;
+            if (g_HudSpriteOriginalEntries.empty() && g_HudSpriteHiddenEntries.empty())
+                return;
+            Log(L"[HUD] Sprite table was rebuilt with another layout; dropped %zu saved and %zu hidden rect record(s)\n",
+                g_HudSpriteOriginalEntries.size(),
+                g_HudSpriteHiddenEntries.size());
+            g_HudSpriteOriginalEntries.clear();
+            g_HudSpriteHiddenEntries.clear();
         }
 
         static bool HudSpriteUvNearlyEqual(float a, float b)
@@ -880,6 +1005,7 @@ namespace BZROpenShim
         static bool ResolveHudSpriteForMutation(const char* name, int& outId, HudSpriteRectRecord& outCurrent)
         {
             outId = LookupHudSpriteId(name);
+            DropHudSpriteSnapshotsIfTableMoved();
             if (outId <= 0)
             {
                 Log(L"[HUD] Unknown sprite '%hs'\n", name ? name : "<null>");
@@ -956,6 +1082,7 @@ namespace BZROpenShim
     static bool SetHudSpriteVisibleByTable(const char* name, bool visible)
     {
         const int spriteId = LookupHudSpriteId(name);
+        DropHudSpriteSnapshotsIfTableMoved();
         if (spriteId <= 0)
         {
             Log(L"[HUD] Unknown sprite '%hs'\n", name ? name : "<null>");
@@ -1146,6 +1273,7 @@ namespace BZROpenShim
         }
 
         const int spriteId = LookupHudSpriteId(name);
+        DropHudSpriteSnapshotsIfTableMoved();
         if (spriteId <= 0)
         {
             Log(L"[HUD] Unknown sprite '%hs'\n", name ? name : "<null>");
