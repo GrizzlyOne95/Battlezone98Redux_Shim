@@ -968,6 +968,17 @@ try {
             $meta.crashDumps += [pscustomobject]@{ file = $f.FullName; timeUtc = $f.LastWriteTimeUtc.ToString('o') }
         }
     }
+    # The WER dump of this game process (C:\BZDumps on the dev rig). A crash
+    # that OpenShim's handler never saw (fail-fast, heap corruption, abort)
+    # leaves only this one.
+    $exitForDump = 0
+    try { if ($process.HasExited) { $exitForDump = $process.ExitCode } } catch { }
+    foreach ($w in @(Get-BZRGameCrashDumps -ProcessId $process.Id -SinceUtc $startUtc -ExitCode $exitForDump -WaitSeconds 60)) {
+        if (@($meta.crashDumps | Where-Object { $_.file -eq $w }).Count) { continue }
+        $wf = Get-Item -LiteralPath $w
+        $meta.crashDumps += [pscustomobject]@{ file = $wf.FullName; timeUtc = $wf.LastWriteTimeUtc.ToString('o') }
+        Write-Host "[CRASHDUMP] $($wf.FullName)" -ForegroundColor Red
+    }
     if ($FrameCapture) {
         # Captures land in logs\ now; older builds wrote them beside the exe.
         foreach ($f in @(@($GameRoot, (Join-Path $GameRoot 'logs')) | Where-Object { Test-Path -LiteralPath $_ } |

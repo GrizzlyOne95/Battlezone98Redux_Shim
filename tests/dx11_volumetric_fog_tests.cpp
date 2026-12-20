@@ -148,6 +148,37 @@ namespace
         Check(ShouldResetTemporalHistory(p0, pJump, f0, f0), "teleport resets history");
         Check(ShouldResetTemporalHistory(p0, p0, f0, fFlip), "180-deg camera flip resets history");
     }
+
+    void TestSunInscatterColor()
+    {
+        // isdfms15: dark purple fog (0.251, 0.196, 0.471 sRGB) under bright white sun (1.15).
+        FogMedium purple = ComputeWorldFogMedium(kFogLinear, 100.0f, 275.0f, 0.0f, 0.251f, 0.196f, 0.471f);
+        Check(purple.active, "purple fog active");
+        const float whiteSun[3] = { 1.15f, 1.15f, 1.15f };
+        float sunCol[3]{};
+        ComputeSunInscatterColor(purple.linearColor, whiteSun, sunCol);
+        // Must stay bounded to purple fog luminance (not ~1.15 white blow-out) and preserve purple hue (B > R > G).
+        Check(sunCol[2] < 0.30f, "purple fog sun in-scatter stays bounded to fog luminance");
+        Check(sunCol[2] > sunCol[0] * 2.5f && sunCol[0] > sunCol[1], "purple fog keeps strong blue/purple hue");
+
+        // misn05 (Mars): warm orange fog (0.749, 0.478, 0.345 sRGB) under neutral sun (0.604).
+        FogMedium mars = ComputeWorldFogMedium(kFogLinear, 175.0f, 540.0f, 0.0f, 0.749f, 0.478f, 0.345f);
+        const float marsSun[3] = { 0.604f, 0.604f, 0.604f };
+        ComputeSunInscatterColor(mars.linearColor, marsSun, sunCol);
+        Check(sunCol[0] > 0.50f && sunCol[0] < 0.70f, "Mars peak sun in-scatter stays near baseline (~0.60)");
+        Check(sunCol[0] > sunCol[1] && sunCol[1] > sunCol[2], "Mars keeps warm orange hue");
+
+        // Coloured sun tints neutral fog shafts.
+        const float neutralFog[3] = { 0.4f, 0.4f, 0.4f };
+        const float warmSun[3] = { 1.0f, 0.5f, 0.2f };
+        ComputeSunInscatterColor(neutralFog, warmSun, sunCol);
+        Check(sunCol[0] > sunCol[1] * 1.8f && sunCol[1] > sunCol[2] * 2.0f, "coloured sun tints neutral fog");
+
+        // Zero sun produces zero in-scatter.
+        const float zeroSun[3] = { 0.0f, 0.0f, 0.0f };
+        ComputeSunInscatterColor(mars.linearColor, zeroSun, sunCol);
+        Check(sunCol[0] == 0.0f && sunCol[1] == 0.0f && sunCol[2] == 0.0f, "zero sun gives zero in-scatter");
+    }
 }
 
 int main()
@@ -158,6 +189,7 @@ int main()
     TestShadowMatrixBias();
     TestLocalLightPacking();
     TestTemporalReset();
+    TestSunInscatterColor();
     if (g_failures == 0)
     {
         std::printf("dx11_volumetric_fog_tests: all checks passed\n");
