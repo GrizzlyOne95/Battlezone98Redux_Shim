@@ -130,6 +130,11 @@ namespace
         const uintptr_t def = 0x02C119D0;
         const uintptr_t hg2 = 0x10000000;
         const uint32_t size = kHg2Header + 4 * kHg2ZoneBytes;  // 4 zones
+        CHECK(HasLoadedHg2(hg2, size));
+        CHECK(HasLoadedHg2(hg2, kHg2Header + kHg2ZoneBytes));
+        CHECK(!HasLoadedHg2(0, size));
+        CHECK(!HasLoadedHg2(hg2, 0));
+        CHECK(!HasLoadedHg2(hg2, kHg2Header + kHg2ZoneBytes - 1));
         CHECK(ZonePointerValid(def, def, hg2, size));
         CHECK(ZonePointerValid(def, def, 0, 0));
         CHECK(ZonePointerValid(hg2 + 0xC, def, hg2, size));

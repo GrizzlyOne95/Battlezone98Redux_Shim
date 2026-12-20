@@ -9841,6 +9841,12 @@
       "identity": "Material zone pointer for zone n (FUN_00785C20) on GOG Redux 2.2.301: [0x02C319D0] + n * 0x2000. terrain_zone_guard.cpp calls it; never patched."
     },
     {
+      "name": "TerrainUnloadZones",
+      "address": "0x00785C40",
+      "expected": "55 8B EC E8 E8 69 FF FF A1 D8 19 C3 02 50 E8 ED 95 EA FF 83 C4 04 C7 05 D8 19 C3 02 00 00 00 00 8B 0D D0 19 C3 02 51 E8 D4 95 EA FF 83 C4 04 C7 05 D0 19 C3 02 00 00 00 00 5D C3",
+      "identity": "Terrain zone teardown (FUN_00785C40), void __cdecl(void), on GOG Redux 2.2.301: calls FUN_0077C630, frees hg2 buffer [0x02C319D8] and zeroes it, frees mat buffer [0x02C319D0] and zeroes it, leaving heightTable (0x02CC5108) and materialTable (0x02CD99A0) with dangling pointers. terrain_zone_guard.cpp detours it to reset both tables and the default zone pointer to the default zones on unload."
+    },
+    {
       "name": "GiveWeaponSlotRangeCheck",
       "address": "0x00612F23",
       "expected": "83 7D 10 00 7D 0D 83 7D 10 05 7C 07 32 C0 E9 5C 01 00 00",
