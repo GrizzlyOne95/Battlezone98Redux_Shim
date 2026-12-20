@@ -41,6 +41,7 @@
 #include "player_kill_trace.h"
 #include "net_optimizer.h"
 #include "pond_class_label.h"
+#include "save_set_aside.h"
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -181,6 +182,12 @@ namespace BZROpenShim
             {
                 std::error_code error;
                 const auto path = moduleDir / "Save" / (std::string(slot.stems[index]) + ".sav");
+                // A save cut short by a crash leaves the last good copy set
+                // aside and a truncated slot (or none). Put the good one
+                // back before the slot is offered or loaded (#1658). No save
+                // can be in progress here: SaveGame runs to completion on
+                // this thread.
+                SaveSetAside::RecoverUnfinishedSave(path);
                 if (std::filesystem::exists(path, error))
                 {
                     const auto pathString = path.string();

@@ -31,6 +31,7 @@
 #include "autosave_notice.h"
 #include "bzr_hooks_internal.h"
 #include "iat_patch.h"
+#include "save_set_aside.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -261,6 +262,10 @@ namespace BZROpenShim::QuickSave
 
             const std::filesystem::path path = QuickSavePath();
             std::error_code error;
+            // Same recovery as the load buttons: a quicksave cut short by a
+            // crash must not be the file Ctrl+End loads (#1658).
+            if (!path.empty())
+                SaveSetAside::RecoverUnfinishedSave(path);
             if (path.empty() || !std::filesystem::exists(path, error))
             {
                 LogShimA(LogLevel::Info, "quicksave", "QuickLoad: no %s", path.string().c_str());

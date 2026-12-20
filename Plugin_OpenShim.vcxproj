@@ -588,6 +588,7 @@
     <ClInclude Include="include\lcbench_safety_policy.h" />
     <ClInclude Include="include\autosave.h" />
     <ClInclude Include="include\autosave_gate.h" />
+    <ClInclude Include="include\save_set_aside.h" />
     <ClInclude Include="include\autosave_notice.h" />
     <ClInclude Include="include\autosave_notice_layout.h" />
     <ClInclude Include="include\quicksave.h" />

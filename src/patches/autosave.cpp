@@ -14,6 +14,7 @@
 #include "openshim_layout.h"
 #include "engine_globals.h"
 #include "autosave_gate.h"
+#include "save_set_aside.h"
 #include "autosave_notice.h"
 #include "BZROpenShim.h"
 #include "game_state.h"
@@ -757,22 +758,21 @@ namespace BZROpenShim
                     // SaveGame writes the slot in place. Set the last good
                     // save aside first, so a faulted or refused save does not
                     // leave a truncated file as the only one the load screen
-                    // offers.
-                    const std::filesystem::path previousPath =
-                        std::filesystem::path(savePath.wstring() + L".openshim.prev");
-                    std::error_code setAsideError;
-                    // A process that died inside SaveGame left the good copy
-                    // set aside and no slot: put it back before replacing it.
-                    if (!std::filesystem::exists(savePath, setAsideError) && !setAsideError &&
-                        std::filesystem::exists(previousPath, setAsideError) && !setAsideError)
+                    // offers. A set-aside copy still there from a cycle that
+                    // never finished is the last good save: BeforeSave puts
+                    // it back over the slot before anything else (#1658).
+                    const SaveSetAside::SetAside setAside = SaveSetAside::BeforeSave(savePath);
+                    if (setAside.recovery != SaveSetAside::Recovery::NothingSetAside)
                     {
-                        std::filesystem::rename(previousPath, savePath, setAsideError);
+                        const bool restored = setAside.recovery == SaveSetAside::Recovery::Restored;
+                        LogShimA(
+                            restored ? LogLevel::Warn : LogLevel::Error,
+                            "autosave",
+                            restored ? "An earlier save of %s did not finish; put the previous one back first"
+                                     : "An earlier save of %s did not finish and the previous one could not be "
+                                       "put back; it stays beside the slot as .openshim.prev",
+                            savePath.filename().string().c_str());
                     }
-                    setAsideError.clear();
-                    std::filesystem::remove(previousPath, setAsideError);
-                    setAsideError.clear();
-                    std::filesystem::rename(savePath, previousPath, setAsideError);
-                    const bool setAside = !setAsideError;
 
                     Hooks::TakeQuietedLuaSaveLogLines();
                     DWORD exceptionCode = 0;
@@ -783,26 +783,21 @@ namespace BZROpenShim
                         0,
                         exceptionCode);
 
-                    if (setAside)
+                    std::error_code restoreError;
+                    const SaveSetAside::Outcome setAsideOutcome = SaveSetAside::AfterSave(
+                        savePath, exceptionCode == 0 && saved, setAside.setAside, restoreError);
+                    if (setAsideOutcome == SaveSetAside::Outcome::RestoredPrevious ||
+                        setAsideOutcome == SaveSetAside::Outcome::RestoreFailed)
                     {
-                        std::error_code restoreError;
-                        if (exceptionCode != 0 || !saved)
-                        {
-                            std::filesystem::remove(savePath, restoreError);
-                            restoreError.clear();
-                            std::filesystem::rename(previousPath, savePath, restoreError);
-                            LogShimA(
-                                restoreError ? LogLevel::Error : LogLevel::Warn,
-                                "autosave",
-                                restoreError ? "Could not restore the previous %s (error=%d)"
-                                             : "Restored the previous %s after a failed save (error=%d)",
-                                savePath.filename().string().c_str(),
-                                restoreError.value());
-                        }
-                        else
-                        {
-                            std::filesystem::remove(previousPath, restoreError);
-                        }
+                        const bool failed = setAsideOutcome == SaveSetAside::Outcome::RestoreFailed;
+                        LogShimA(
+                            failed ? LogLevel::Error : LogLevel::Warn,
+                            "autosave",
+                            failed ? "Could not restore the previous %s (error=%d); it stays beside the slot as "
+                                     ".openshim.prev"
+                                   : "Restored the previous %s after a failed save (error=%d)",
+                            savePath.filename().string().c_str(),
+                            restoreError.value());
                     }
 
                     if (exceptionCode != 0)
