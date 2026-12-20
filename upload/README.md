@@ -81,8 +81,9 @@ folder, and the wrapper replaces itself with that copy when the game exits
   replaced by an older build's copy.
 - A copy that is not a whole bash script (wrong first line, a CR line ending,
   or a parse error) is refused and logged.
-- The copy is deleted from the game folder once taken, so going back to an
-  older wrapper with the installer sticks.
+- The copy is deleted from the game folder once taken. Going back to an older
+  wrapper does not stick: a build carrying a newer one writes it again on the
+  next launch.
 - Nothing is written for a game that was not launched through the wrapper.
 
 Any change to `openshim_wrap.sh` needs a new `WRAPPER_VERSION` (a new date or
