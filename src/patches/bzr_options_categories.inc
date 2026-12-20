@@ -53,7 +53,7 @@ static const char* const kShimCategoryAudio[] = {
     "Master Volume", "Mono Audio", "Background Music", "Unit Voices", "Attack Alert", "Hop-Out Alert Fix", "Sound Channels",
     "Menu Narration", "Subtitles", "Subtitle Size", "Subtitle Background" };
 static const char* const kShimCategoryHud[] = {
-    "Radar Size", "Target Popup", "Kill Ticker", "Scrap/Pilot HUD", "Scrap Color", "Pilot Color", "Legacy Mission Timer", "Offline Messages",
+    "Radar Size", "Target Popup", "Kill Ticker", "Legacy 1.5 HUD", "Scrap Color", "Pilot Color", "Offline Messages",
     "HUD Fading", "Menu Text Size", "Photo Mode",
     kShimRowReticle, kShimRowDamage, kShimRowPalette, kShimRowFading, kShimRowMenuTheme };
 static const char* const kShimCategoryControls[] = {
@@ -98,7 +98,7 @@ static const char* const kShimCategoryTerrain[] = {
     "HD Terrain Tiles", "Live Terrain Paint", "Ice Depth", "Terrain Self-Shadow", "Terrain Cavity Shading",
     "Horizon Fog Fade", "Sky Horizon Haze" };
 static const char* const kShimCategoryDisplay[] = {
-    "Primary Monitor Fix", "Resolution Filter", "Resolution List", "HDR Display Output", "HDR Paper White", "Legacy 1.5 HUD" };
+    "Primary Monitor Fix", "Resolution Filter", "Resolution List", "HDR Display Output", "HDR Paper White" };
 static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "GPU Skinning", "GPU Instancing", "Effect Batching", "Effect Sort", "Craft Culling", "Fog Culling",
     "Distant Animation LOD", "Half-Rate Far Shadows", "Skip Debris Shadows", "Skip Non-Glowing Bloom",

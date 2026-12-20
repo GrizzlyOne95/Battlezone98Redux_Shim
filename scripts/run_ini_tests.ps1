@@ -653,7 +653,6 @@ $stockValueChecks = @{
     "Display/DamageFlash" = "Stock"
     "Display/CameraShake" = "Stock"
     "Display/TargetPolicy" = "Default"
-    "Display/ScrapPilotHud" = "Stock"
     "Display/UnitVoFeedback" = "Normal"
     "Network/RoutePreference" = "Stock"
     "Network/ReliableFirstRetryMs" = "300"

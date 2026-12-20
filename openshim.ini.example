@@ -2381,7 +2381,7 @@ FpsOverlay = 0
 ; Z/X roll, R reset, H HUD, F floor clamp, Tab controls bar, P lossless PNG shot,
 ; Esc exit). Strictly disabled in multiplayer. Applies live.
 PhotoMode = 0
-; Default follows the selected ScrapPilotHud layout: stock palette or the
+; Default follows the scrap/pilot layout (LegacyHud): stock palette or the
 ; original legacy scrap-blue/pilot-green split. Layout/backplates are unchanged.
 ; Choices: Default, White, Blue, Green, Cyan, Amber, Magenta, Red, Yellow.
 ; INI also accepts #RRGGBB or 0xAARRGGBB (native packed ARGB).
@@ -2470,34 +2470,17 @@ TargetPolicy = Default
 ;                                     BZR_DISABLE_MP_FLAG_UI
 MultiplayerFlags = 1
 
-; Scrap/pilot readout layout.
-; Canonical:
-;   Legacy = BZ 1.5's gauge, rebuilt: the two readouts stacked at the top left
-;            and clamped just clear of the command menu at every resolution and
-;            UI scale, Redux's backing panels hidden in favour of BZ 1.5's own
-;            black plates, and BZ 1.5's scrap-blue / pilot-green left-aligned
-;            text
-;   Stock  = Redux positions/panels (top center, white centered text)
-; Accepted aliases:
-;   Legacy : Compact, 1, On, True
-;   Stock  : Default, 0, Off, False
-; Default: Legacy.
-ScrapPilotHud = Legacy
-
-; LegacyHud: draw BZ 1.5's hull/ammo/weapon status display, radar backdrop,
-; target cam frame and command panel in place of Redux's. Also uses the legacy
-; scrap/pilot gauge, whatever ScrapPilotHud says. Display only, so it applies in
-; network games too.
+; LegacyHud: the whole BZ 1.5 HUD in one switch. Draws BZ 1.5's hull/ammo/
+; weapon status display, radar backdrop, target cam frame and command panel in
+; place of Redux's, the 1.5 scrap/pilot gauge (the two readouts stacked at the
+; top left, clear of the command menu, on BZ 1.5's black plates in scrap-blue /
+; pilot-green), and the mission timer at the top center where BZ 1.5 drew it
+; (VR keeps its own timer placement). Display only, so it applies in network
+; games too. Toggling it reverts at runtime.
+; Older configs: with no LegacyHud key, ScrapPilotHud = Legacy or
+; LegacyMissionTimer = 1 turns the whole legacy HUD on. A LegacyHud key wins.
 ; Default: 0.
 LegacyHud = 0
-
-; LegacyMissionTimer: draw the mission/cockpit timer at the top center of the
-; screen, where BZ 1.5 drew it, instead of Redux's bottom center. Takes effect
-; only with ScrapPilotHud = Legacy, which moves the scrap/pilot gauge to the top
-; left and frees that spot. Display only, so it applies in network games too.
-; VR keeps its own placement. Toggling either key reverts at runtime.
-; Default: 0.
-LegacyMissionTimer = 0
 
 ; RadarSizeScale: cockpit radar size as a multiple of stock (0.25 - 4.0).
 ; The projection is re-anchored to the backdrop at any scale so the radar mesh
