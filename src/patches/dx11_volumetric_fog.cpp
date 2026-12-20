@@ -944,7 +944,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
             ID3D11Buffer* cb = nullptr;
         };
 
-        bool ReadWorldFogGuarded(void* sm, VF::FogMedium& out, float* outRawStart = nullptr, float* outRawEnd = nullptr)
+        bool ReadWorldFogGuarded(void* sm, VF::FogMedium& out, float* outRawStart = nullptr, float* outRawEnd = nullptr, float outRawSrgb[3] = nullptr)
         {
             __try
             {
@@ -957,6 +957,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 const float density = g_Ogre.getFogDensity(sm);
                 if (outRawStart) *outRawStart = start;
                 if (outRawEnd) *outRawEnd = end;
+                if (outRawSrgb) { outRawSrgb[0] = col->r; outRawSrgb[1] = col->g; outRawSrgb[2] = col->b; }
                 out = VF::ComputeWorldFogMedium(mode, start, end, density, col->r, col->g, col->b);
                 return true;
             }
@@ -1230,7 +1231,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
 
         VF::FogMedium medium{};
         float rawFogStart = 20.0f, rawFogEnd = 256.0f;
-        if (!ReadWorldFogGuarded(sm, medium, &rawFogStart, &rawFogEnd) || !medium.active)
+        float rawFogSrgb[3] = {};
+        if (!ReadWorldFogGuarded(sm, medium, &rawFogStart, &rawFogEnd, rawFogSrgb) || !medium.active)
         {
             if (!g_LoggedAirless)
             {
@@ -1316,12 +1318,14 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         cb.sunDirCount[2] = hasSun ? sunDir[2] : 0.0f;
         cb.sunDirCount[3] = static_cast<float>(usableCascades);
 
-        // Tint sun radiance by the world's atmospheric fog colour.
+        // Weight sun in-scatter by the fog medium's actual linear colour (hue +
+        // luminance) so dark coloured fogs keep their hue under bright white suns.
         const float fogPeak = (std::max)({ medium.linearColor[0], medium.linearColor[1], medium.linearColor[2], 1.0e-4f });
+        float fogNormLogged[3] = {};
+        VF::ComputeSunInscatterColor(medium.linearColor, g_Shadow.sunDiffuse, cb.sunColorDensity);
         for (int i = 0; i < 3; ++i)
         {
-            const float fogNorm = medium.linearColor[i] / fogPeak;
-            cb.sunColorDensity[i] = g_Shadow.sunDiffuse[i] * (0.20f + 0.80f * fogNorm);
+            fogNormLogged[i] = medium.linearColor[i] / fogPeak;
             cb.fogColorRange[i] = medium.linearColor[i];
         }
         cb.sunColorDensity[3] = baseExtinction;
@@ -1447,6 +1451,15 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                 cb.sunDirCount[0], cb.sunDirCount[1], cb.sunDirCount[2],
                 static_cast<unsigned>(packedCount), spots, points,
                 medium.baseDensity, medium.maxRange, g_DebugMode);
+            LogShimA(LogLevel::Info, kComponent,
+                "[VOLFOG] cb: fogSrgb=(%.3f,%.3f,%.3f) fogLin=(%.4f,%.4f,%.4f) fogPeak=%.4f fogNorm=(%.3f,%.3f,%.3f) sunDiff=(%.3f,%.3f,%.3f) sunCol=(%.4f,%.4f,%.4f) range=(%.1f..%.1f) ext=%.5f intensity=%.2f",
+                rawFogSrgb[0], rawFogSrgb[1], rawFogSrgb[2],
+                medium.linearColor[0], medium.linearColor[1], medium.linearColor[2],
+                fogPeak,
+                fogNormLogged[0], fogNormLogged[1], fogNormLogged[2],
+                g_Shadow.sunDiffuse[0], g_Shadow.sunDiffuse[1], g_Shadow.sunDiffuse[2],
+                cb.sunColorDensity[0], cb.sunColorDensity[1], cb.sunColorDensity[2],
+                rawFogStart, rawFogEnd, baseExtinction, g_Intensity);
         }
         outcome.ok = true;
         return true;

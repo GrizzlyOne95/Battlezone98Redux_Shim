@@ -158,6 +158,48 @@ namespace BZROpenShim::VolumetricFog
         return m;
     }
 
+    // Compute linear sun in-scatter radiance for the volumetric froxel grid.
+    // Modulates the sun's hue by the fog medium's actual linear albedo (both hue
+    // and luminance) rather than peak-normalizing the fog, so a bright white sun
+    // cannot wash out a dark coloured fog (e.g. purple fog on isdfms15) while
+    // keeping bright daylight worlds (Mars/Earth) and coloured suns intact.
+    inline void ComputeSunInscatterColor(const float fogLinear[3],
+                                         const float sunDiffuse[3],
+                                         float outSunColor[3])
+    {
+        const float fr = (std::isfinite(fogLinear[0]) && fogLinear[0] > 0.0f) ? fogLinear[0] : 0.0f;
+        const float fg = (std::isfinite(fogLinear[1]) && fogLinear[1] > 0.0f) ? fogLinear[1] : 0.0f;
+        const float fb = (std::isfinite(fogLinear[2]) && fogLinear[2] > 0.0f) ? fogLinear[2] : 0.0f;
+        const float sr = (std::isfinite(sunDiffuse[0]) && sunDiffuse[0] > 0.0f) ? sunDiffuse[0] : 0.0f;
+        const float sg = (std::isfinite(sunDiffuse[1]) && sunDiffuse[1] > 0.0f) ? sunDiffuse[1] : 0.0f;
+        const float sb = (std::isfinite(sunDiffuse[2]) && sunDiffuse[2] > 0.0f) ? sunDiffuse[2] : 0.0f;
+
+        const float fogPeak = (std::max)({ fr, fg, fb });
+        const float sunPeak = (std::max)({ sr, sg, sb });
+        if (fogPeak <= 1.0e-5f || sunPeak <= 1.0e-5f)
+        {
+            outSunColor[0] = 0.0f;
+            outSunColor[1] = 0.0f;
+            outSunColor[2] = 0.0f;
+            return;
+        }
+
+        // Unit-peak sun hue preserves coloured suns while preventing high
+        // powerScale white suns from swamping dark fog media; dim suns fade out.
+        const float sunPresence = (std::clamp)(sunPeak / 0.5f, 0.0f, 1.0f);
+        constexpr float kSunInscatterGain = 1.15f;
+        constexpr float kPeakBleed = 0.08f;
+        const float scale = (kSunInscatterGain * sunPresence) / sunPeak;
+
+        const float fog[3] = { fr, fg, fb };
+        const float sun[3] = { sr, sg, sb };
+        for (int i = 0; i < 3; ++i)
+        {
+            const float albedo = (1.0f - kPeakBleed) * fog[i] + kPeakBleed * fogPeak;
+            outSunColor[i] = albedo * sun[i] * scale;
+        }
+    }
+
     inline void MultiplyMat4RowMajor(const float a[16], const float b[16], float out[16])
     {
         float tmp[16]{};
