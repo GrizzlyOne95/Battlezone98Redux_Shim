@@ -9853,6 +9853,12 @@
       "identity": "GiveWeapon nil-weapon arm tail: push eax / mov ecx,[ebp+8] / call GameObject mask setter 0x005C7450, then the join both arms reach (mov ecx,[ebp-4] carrier / call). give_weapon_selected_guard.cpp replaces the first 9 bytes with a jmp to a thunk that repeats the call and clears the slot's selected bit."
     },
     {
+      "name": "FollowTaskFireWeaponRead",
+      "address": "0x004D3E73",
+      "expected": "8B 4D EC 8B 91 B4 00 00 00 8B 42 08 81 78 0C 50 53 49 44 0F 84 4B 01 00 00",
+      "identity": "FollowTask::DoState close-follow fire block: mov ecx,[ebp-14h] task / mov edx,[ecx+0B4h] weapon / mov eax,[edx+8] (exe+0xD3E7C, null when no weapon is in the mask slots) / cmp [eax+0Ch],'DISP' / jz 0x004D3FD7. follow_task_weapon_guard.cpp replaces the first 12 bytes with a jmp to a thunk that takes the jz target when the weapon or its class is null (#1648)."
+    },
+    {
       "name": "GiveWeaponSetObjectMask",
       "address": "0x005C7450",
       "expected": "55 8B EC 51 89 4D FC 8B 45 FC 8B 4D 08 89 88 18 02 00 00 8B E5 5D C2",
