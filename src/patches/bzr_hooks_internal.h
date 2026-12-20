@@ -1477,6 +1477,8 @@ namespace BZROpenShim
         extern volatile long g_ScrapPathTraceBudget;
         extern bool g_ScrapRetargetHookInstalled;
         extern std::unordered_map<uintptr_t, ScrapRetargetState> g_ScrapRetargetStateByTask;
+        // Drops every AI map keyed by an object, task or process address (#1661).
+        void ResetAiPerObjectMissionState();
         extern bool g_SmartScavengerPathingEnabled;
         // Built scavengers skip InitState's 5 s coast (SP + SmartScavengerPathing).
         void RefreshScavengerInstantStartState();

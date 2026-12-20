@@ -340,6 +340,30 @@ namespace BZROpenShim
         bool g_TurretRangeRefreshHooksInstalled = false;
         std::unordered_map<uintptr_t, uint32_t> g_TurretRangeSignatureByProcess = {};
 
+        // Everything above that is keyed by a GameObject, task or AI process
+        // address belongs to the world being left: the engine reuses those
+        // addresses, so an entry that survives would apply one unit's range,
+        // kite or retarget settings to whatever is built there next, in the
+        // next mission or in a network game (#1661). The companion's reset
+        // export clears most of these too, but a mission without it, or a
+        // script that stops early, never calls that. Called from the mission
+        // seam when the simulation is left.
+        void ResetAiPerObjectMissionState()
+        {
+            if (!g_AiUnitTuningOverridesByObject.empty())
+            {
+                Log(L"[AIUNIT] mission left: dropped %u per-unit tuning overrides\n",
+                    static_cast<uint32_t>(g_AiUnitTuningOverridesByObject.size()));
+            }
+            g_AiUnitTuningOverridesByObject.clear();
+            g_CombatKiteStateByObject.clear();
+            g_RetargetPeriodStateByProcess.clear();
+            g_ScrapPathFailuresByObject.clear();
+            g_ScrapProbeCache.clear();
+            g_ScrapRetargetStateByTask.clear();
+            g_TurretRangeSignatureByProcess.clear();
+        }
+
         constexpr size_t kTurretCloseSqOffset = 0x68;
         constexpr size_t kTurretRangeSqOffset = 0x6C;
         constexpr size_t kTurretTimeOffset = 0x70;
