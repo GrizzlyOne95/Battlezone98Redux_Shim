@@ -6,10 +6,18 @@
 #include "bzr_options_ui.h"
 #include <Windows.h>
 #include <atomic>
+#include <cstdint>
+#include <cstring>
 
 namespace BZROpenShim {
     void LogShimA(LogLevel, const char*, const char*, ...) {}
     void Log(const wchar_t*, ...) {}
+    namespace Hooks {
+        // src/patches/hook_patch_helpers.cpp (declared in bzr_hooks_internal.h).
+        bool WritePatchBytes(uintptr_t address, const uint8_t* bytes, size_t len);
+        bool WritePointerValue(uintptr_t address, void* value);
+        bool RedirectCallTarget(uintptr_t callAddress, uintptr_t originalTarget, uintptr_t desiredTarget);
+    }
 }
 namespace
 {
@@ -165,6 +173,43 @@ int main()
     const unsigned char nops[5] = {0x90,0x90,0x90,0x90,0x90};
     Require(!HookEngine::WriteMemory(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(target3)), nops, sizeof(nops)),
         "a thread started after the cached snapshot is held and seen inside the site (#1608)");
+
+    // #1660: the feature-side helpers take the same hardened path. With the
+    // spinner still parked inside the site, WritePatchBytes must refuse too
+    // (it used to be a bare VirtualProtect + memcpy that wrote regardless).
+    namespace Hooks = BZROpenShim::Hooks;
+    const auto site3 = reinterpret_cast<std::uintptr_t>(target3);
+    Require(!Hooks::WritePatchBytes(site3, nops, sizeof(nops)),
+        "WritePatchBytes refuses a site a thread is executing inside (#1660)");
+    Require(std::memcmp(target3, spin, sizeof(spin)) == 0, "the refused site is untouched");
+    // Bytes that are already there need no write and no hold.
+    Require(Hooks::WritePatchBytes(site3, spin, 5), "WritePatchBytes accepts bytes already in place");
+
+    // A quiet site: bytes land, a call is retargeted only from the expected
+    // target, and a pointer cell is written.
+    auto* target4 = static_cast<unsigned char*>(
+        VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ));
+    Require(target4 != nullptr, "quiet site page");
+    const auto site4 = reinterpret_cast<std::uintptr_t>(target4);
+    const unsigned char callRel0[5] = {0xE8,0x00,0x00,0x00,0x00}; // call site4+5
+    Require(Hooks::WritePatchBytes(site4, callRel0, sizeof(callRel0)) &&
+                std::memcmp(target4, callRel0, sizeof(callRel0)) == 0,
+        "WritePatchBytes writes a read-only executable page");
+    Require(!Hooks::RedirectCallTarget(site4, site4 + 0x100, site4 + 0x200),
+        "RedirectCallTarget refuses a call that does not go to the expected target");
+    Require(Hooks::RedirectCallTarget(site4, site4 + 5, site4 + 0x200),
+        "RedirectCallTarget retargets the expected call");
+    std::int32_t rel = 0;
+    std::memcpy(&rel, target4 + 1, sizeof(rel));
+    Require(site4 + 5 + static_cast<std::uintptr_t>(rel) == site4 + 0x200, "the call now goes to the new target");
+    Require(Hooks::RedirectCallTarget(site4, site4 + 5, site4 + 0x200),
+        "RedirectCallTarget is idempotent once retargeted");
+    static void* cell = nullptr;
+    Require(Hooks::WritePointerValue(reinterpret_cast<std::uintptr_t>(&cell), target4) && cell == target4,
+        "WritePointerValue writes a data cell");
+    Require(!Hooks::WritePointerValue(0, target4) && !Hooks::WritePatchBytes(0, nops, sizeof(nops)),
+        "a null address is refused");
+
     // The spinner never returns; process exit ends it.
     return OpenShimTest::ExitCode();
 }
