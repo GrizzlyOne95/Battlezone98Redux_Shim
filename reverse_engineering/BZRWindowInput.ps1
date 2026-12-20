@@ -191,6 +191,11 @@ public static class Native {
         return SendInput(1, i, Marshal.SizeOf(typeof(INPUT))) == 1;
     }
     public static string FocusedKey(IntPtr h, int vk, int holdMs, bool withVk) {
+        return FocusedKeyMods(h, vk, holdMs, withVk, false, false, false);
+    }
+    // Modifiers go through SendInput too, so code that polls GetAsyncKeyState
+    // (quick save Ctrl+Home, quick load Ctrl+End) sees them held (#1672).
+    public static string FocusedKeyMods(IntPtr h, int vk, int holdMs, bool withVk, bool shift, bool ctrl, bool alt) {
         IntPtr before = GetForegroundWindow();
         bool ok = false;
         for (int attempt = 0; attempt < 5 && !ok; attempt++) {
@@ -199,12 +204,20 @@ public static class Native {
         }
         if (!ok) return "not foreground";
         System.Threading.Thread.Sleep(60);                       // let the game see the activation
+        bool modsOk = true;
+        if (shift) modsOk &= SendScan(0x10, false, true);
+        if (ctrl) modsOk &= SendScan(0x11, false, true);
+        if (alt) modsOk &= SendScan(0x12, false, true);
+        if (shift || ctrl || alt) System.Threading.Thread.Sleep(60);
         bool down = SendScan(vk, false, withVk);
         System.Threading.Thread.Sleep(holdMs);
         bool upOk = SendScan(vk, true, withVk);
+        if (alt) modsOk &= SendScan(0x12, true, true);
+        if (ctrl) modsOk &= SendScan(0x11, true, true);
+        if (shift) modsOk &= SendScan(0x10, true, true);
         System.Threading.Thread.Sleep(60);
         if (before != IntPtr.Zero && before != h) Foreground(before);
-        return down && upOk ? "ok" : "SendInput failed err=" + Marshal.GetLastWin32Error();
+        return down && upOk && modsOk ? "ok" : "SendInput failed err=" + Marshal.GetLastWin32Error();
     }
 }
 }
@@ -225,8 +238,16 @@ function Send-BZRClientClick([int]$ProcessId, [int]$X, [int]$Y) {
 function Send-BZRClientKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 40) {
     [BZRWin.Native]::KeyHeld((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs)
 }
-function Send-BZRMissionKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 150, [switch]$Shift, [switch]$Ctrl, [switch]$Alt) {
-    # In-mission key press with no focus change; see PostedKey.
+function Send-BZRMissionKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 150, [switch]$Shift, [switch]$Ctrl, [switch]$Alt, [switch]$Focused) {
+    # In-mission key press with no focus change; see PostedKey. Posted
+    # modifiers reach GetKeyState only, so a chord the game polls with
+    # GetAsyncKeyState (Ctrl+Home quick save, Ctrl+End quick load) needs
+    # -Focused, which takes the foreground and uses SendInput (#1672).
+    if ($Focused) {
+        $r = [BZRWin.Native]::FocusedKeyMods((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs, $false, [bool]$Shift, [bool]$Ctrl, [bool]$Alt)
+        if ($r -ne 'ok') { throw "focused mission key 0x$('{0:X2}' -f $VirtualKey) to pid ${ProcessId}: $r" }
+        return
+    }
     $r = [BZRWin.Native]::PostedKey((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs, [bool]$Shift, [bool]$Ctrl, [bool]$Alt)
     if ($r -ne 'ok') { throw "mission key 0x$('{0:X2}' -f $VirtualKey) to pid ${ProcessId}: $r" }
 }
