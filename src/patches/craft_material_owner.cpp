@@ -2,11 +2,14 @@
 // BZR Open Shim - craft material owner (issue #1592,
 // Docs/CRAFT_MATERIAL_OWNER.md).
 //
-// Holds, per craft, the state a feature set on it (today the paint layer) and
-// makes each part show the one material that state gives:
+// Holds, per craft, the state features set on it (the paint layer and the
+// lights layer) and makes each part show the one material that state gives:
 //   no state  -> the part's own material (the root)
 //   a paint   -> <root>@ospaint_<paint>: a copy of a material with the part's
 //                vertex stage, with the paint written on its en-high passes
+//   lights    -> <root>@ospaint_li.empty: a copy whose emissive map is black
+//                on the en-* and glow passes (a craft with nobody in it)
+//   both      -> <root>@ospaint_<paint>~li.empty
 // The decision per part is CraftMaterials::Reconcile
 // (include/craft_material_owner_policy.h): it looks at what the part shows
 // now and at the state, never at a material remembered from earlier.
@@ -21,9 +24,14 @@
 // material GPU skinning has on a part keeps its vertex programs and is handed
 // over through OpenShimAdoptSurfaceVariant.
 //
+// Lights layer ([Graphics] CraftLights, craft_lights.cpp). The running lights
+// of a craft are its emissive map; "empty" binds black.png, the texture the
+// base material itself uses for no emission.
+//
 // Render thread only. Player paint (sp_player_paint.cpp) drives every call
 // from its frame listener, inside its SEH and C++ guards.
 #include "craft_material_owner.h"
+#include "craft_lights_policy.h"
 #include "craft_material_owner_policy.h"
 #include "sp_player_paint_policy.h"
 
@@ -61,6 +69,7 @@ namespace BZROpenShim::CraftMaterials
         constexpr uint32_t kPruneIntervalFrames = 300;
         constexpr unsigned kMaxSubEntities = 64;
         constexpr unsigned kMaxRepaints = 3;  // reverts tolerated per part before giving up
+        constexpr unsigned kGiveBackTries = 30;  // frames to wait for a liveness proof
         constexpr uint16_t kMaxTechniques = 128;
         constexpr uint16_t kMaxPasses = 32;
         constexpr uint16_t kMaxUnits = 32;
@@ -143,20 +152,29 @@ namespace BZROpenShim::CraftMaterials
         struct PartRecord
         {
             Part part;
-            // The paint this record's counters belong to.
+            // The look this record's counters belong to.
             const Paint::Variant* paintedFor = nullptr;
-            // The part showed `settledFor` (or its own material) when last
-            // looked at: nothing to do while it still shows Part::applied.
+            bool lightsFor = false;
+            // The part showed the look of `settledFor` and `settledLights`
+            // when last looked at: nothing to do while it still shows
+            // Part::applied.
             const Paint::Variant* settledFor = nullptr;
+            bool settledLights = false;
             bool settled = false;
-            bool shown = false;    // the paint went on this part at least once
+            bool shown = false;    // the look went on this part at least once
             bool gaveUp = false;   // reverted too often: left as is
             unsigned reverts = 0;  // put on again after something replaced it
         };
         struct Craft
         {
             const Paint::Variant* paint = nullptr;
+            // Nobody is in the craft: its running lights are off.
+            bool lightsOff = false;
+            // The state changed since the craft was last settled.
+            bool dirty = true;
             void* entity = nullptr;
+            // Frames its materials could not be given back yet (see Settle).
+            unsigned giveBackTries = 0;
             std::vector<PartRecord> parts;
         };
         std::unordered_map<uint32_t, Craft> g_crafts;
@@ -243,6 +261,10 @@ namespace BZROpenShim::CraftMaterials
         const std::string kAutodetect = "Autodetect";
         const std::string kTeamPaint = "teamPaint";
         const std::string kTeamPal[4] = { "teamPal0", "teamPal1", "teamPal2", "teamPal3" };
+        const std::string kEmissiveUnit = "emissiveMap";
+        const std::string kNoEmission = "black.png";
+        const std::string kPatternOff = "openshim_team_off.dds";
+        constexpr const char* kPatternPrefix = "openshim_pattern_";
 
         void LookupMaterial(const std::string& name, Held& out)
         {
@@ -396,6 +418,13 @@ namespace BZROpenShim::CraftMaterials
                         for (int k = 0; k < 4; ++k)
                             g_ogre.setVector4(parameters.ptr.rep, kTeamPal[k], variant.pal[k]);
                     }
+                    else if (patternUnit && g_ogre.unitTextureName(patternUnit)->compare(
+                                 0, std::strlen(kPatternPrefix), kPatternPrefix) == 0)
+                    {
+                        // A copy of a pattern paint: the unit goes back to
+                        // the texture the import gives it.
+                        g_ogre.setUnitTexture(patternUnit, kPatternOff, kTexType2D);
+                    }
                     g_ogre.setUnitTexture(teamUnit, texture, kTexType2D);
                     g_ogre.setVector4(parameters.ptr.rep, kTeamPaint, variant.rgba);
                     ++painted;
@@ -411,22 +440,164 @@ namespace BZROpenShim::CraftMaterials
             return painted;
         }
 
-        // The owner's material `name`: reused, taken over from a leftover of
-        // the same name, or made now as a copy of `sourceName` (when that is
-        // gone, of `fallbackSource`, the material on the part) with `variant`
-        // written on it. Null when it cannot be made.
-        const SharedPtr* EnsureBuilt(std::unordered_map<std::string, SharedPtr>& pool, const std::string& name,
-                                     const std::string& sourceName, void* fallbackSource,
-                                     const std::string& key, const std::string& mask,
-                                     const Paint::Variant& variant, bool logFailure)
+        // ---- Lights layer ----------------------------------------------------
+        // The emissive map unit of an en-* or glow pass, or null.
+        void* EmissiveUnitOf(void* pass)
         {
-            auto found = pool.find(name);
+            const uint16_t units = g_ogre.unitCount(pass);
+            for (uint16_t u = 0; u < units && u < kMaxUnits; ++u)
+            {
+                void* const unit = g_ogre.unitAt(pass, u);
+                if (unit && *g_ogre.unitName(unit) == kEmissiveUnit)
+                    return unit;
+            }
+            return nullptr;
+        }
+
+        // Lights off: black on the emissive map of every en-* and glow pass
+        // of `material`. With `reference`, lights back on instead: each unit
+        // takes the texture the same pass of `reference` has. Returns the
+        // number of units written.
+        int WriteLights(void* material, void* reference)
+        {
+            int written = 0;
+            const uint16_t techniques = g_ogre.techniqueCount(material);
+            const uint16_t referenceTechniques = reference ? g_ogre.techniqueCount(reference) : 0;
+            for (uint16_t t = 0; t < techniques && t < kMaxTechniques; ++t)
+            {
+                void* const technique = g_ogre.techniqueAt(material, t);
+                if (!technique || !CraftLightsPolicy::IsLightsScheme(*g_ogre.schemeName(technique)))
+                    continue;
+                void* const referenceTechnique =
+                    reference && t < referenceTechniques ? g_ogre.techniqueAt(reference, t) : nullptr;
+                const uint16_t referencePasses = referenceTechnique ? g_ogre.passCount(referenceTechnique) : 0;
+                const uint16_t passes = g_ogre.passCount(technique);
+                for (uint16_t p = 0; p < passes && p < kMaxPasses; ++p)
+                {
+                    void* const pass = g_ogre.passAt(technique, p);
+                    void* const unit = pass ? EmissiveUnitOf(pass) : nullptr;
+                    if (!unit)
+                        continue;
+                    if (!reference)
+                    {
+                        g_ogre.setUnitTexture(unit, kNoEmission, kTexType2D);
+                        ++written;
+                        continue;
+                    }
+                    void* const referencePass = p < referencePasses ? g_ogre.passAt(referenceTechnique, p) : nullptr;
+                    void* const referenceUnit = referencePass ? EmissiveUnitOf(referencePass) : nullptr;
+                    if (!referenceUnit)
+                        continue;
+                    const std::string texture = *g_ogre.unitTextureName(referenceUnit);
+                    if (texture.empty())
+                        continue;
+                    g_ogre.setUnitTexture(unit, texture, kTexType2D);
+                    ++written;
+                }
+            }
+            return written;
+        }
+
+        // True when an en-* or glow pass of `material` binds an emissive map
+        // other than black: the material has lights to turn off.
+        bool HasLights(void* material)
+        {
+            const uint16_t techniques = g_ogre.techniqueCount(material);
+            for (uint16_t t = 0; t < techniques && t < kMaxTechniques; ++t)
+            {
+                void* const technique = g_ogre.techniqueAt(material, t);
+                if (!technique || !CraftLightsPolicy::IsLightsScheme(*g_ogre.schemeName(technique)))
+                    continue;
+                const uint16_t passes = g_ogre.passCount(technique);
+                for (uint16_t p = 0; p < passes && p < kMaxPasses; ++p)
+                {
+                    void* const pass = g_ogre.passAt(technique, p);
+                    void* const unit = pass ? EmissiveUnitOf(pass) : nullptr;
+                    if (unit && *g_ogre.unitTextureName(unit) != kNoEmission)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        // What an owner-made material has to show, and what it stands on.
+        struct Build
+        {
+            std::string name;
+            // To copy from; when it is gone, the material on the part.
+            std::string source;
+            void* fallbackSource = nullptr;
+            // The material under the look, and the stock material's key and
+            // paint mask ("" = the part takes no paint).
+            std::string root;
+            std::string key;
+            std::string mask;
+            const Paint::Variant* paint = nullptr;
+            bool lightsOff = false;
+        };
+        enum class Layer
+        {
+            None,
+            Copy,
+            Paint,
+            Lights,
+        };
+
+        // Writes every layer of the look on a fresh copy of `from`: the ones
+        // set, and off for the ones a copy of an owner material may carry.
+        // Returns the layer that could not be written; `why` says why.
+        Layer WriteLook(void* material, const std::string& from, const Build& build, const char*& why)
+        {
+            const bool carries = Made(from);
+            g_stage = "paint-material";
+            if (build.paint)
+            {
+                if (!PaintMaterial(material, build.key, build.mask, *build.paint, why))
+                    return Layer::Paint;
+            }
+            else if (carries && !build.mask.empty())
+            {
+                const char* ignored = "";
+                PaintMaterial(material, build.key, build.mask, Paint::kPaintOff, ignored);
+            }
+            g_stage = "lights-material";
+            if (build.lightsOff)
+            {
+                if (!WriteLights(material, nullptr))
+                {
+                    why = "no emissive map on an en-* or glow pass";
+                    return Layer::Lights;
+                }
+            }
+            else if (carries && KeyHasLights(KeyOf(from)))
+            {
+                // Lights back on: the textures of the root, or of the stock
+                // material when the root is gone too.
+                Held reference;
+                LookupMaterial(build.root, reference);
+                if (!reference.ptr.rep)
+                    LookupMaterial(build.key, reference);
+                if (reference.ptr.rep)
+                    WriteLights(material, reference.ptr.rep);
+            }
+            return Layer::None;
+        }
+
+        // The owner's material `build.name`: reused, taken over from a
+        // leftover of the same name, or made now as a copy with the look
+        // written on it. Null when it cannot be made; `failed` then names the
+        // layer and `why` the reason.
+        const SharedPtr* EnsureBuilt(std::unordered_map<std::string, SharedPtr>& pool, const Build& build,
+                                     Layer& failed, const char*& why)
+        {
+            failed = Layer::None;
+            auto found = pool.find(build.name);
             if (found != pool.end())
                 return &found->second;
             SharedPtr made;
             {
                 Held leftover;
-                LookupMaterial(name, leftover);
+                LookupMaterial(build.name, leftover);
                 if (leftover.ptr.rep)
                     std::swap(made, leftover.ptr);
             }
@@ -434,29 +605,30 @@ namespace BZROpenShim::CraftMaterials
             {
                 g_stage = "clone";
                 Held source;
-                if (!sourceName.empty())
-                    LookupMaterial(sourceName, source);
-                void* const from = source.ptr.rep ? source.ptr.rep : fallbackSource;
+                if (!build.source.empty())
+                    LookupMaterial(build.source, source);
+                void* const from = source.ptr.rep ? source.ptr.rep : build.fallbackSource;
+                // Copied before the clone: cloning may move the manager's names.
+                const std::string fromName = from ? NameOf(from) : std::string();
                 if (from)
-                    g_ogre.cloneMaterial(from, &made, name, false, std::string());
+                    g_ogre.cloneMaterial(from, &made, build.name, false, std::string());
                 if (!made.rep)
                 {
-                    if (logFailure)
-                        Refuse(name, "material clone failed");
+                    failed = Layer::Copy;
+                    why = "material clone failed";
                     return nullptr;
                 }
-                g_stage = "paint-material";
-                const char* why = "";
-                if (!PaintMaterial(made.rep, key, mask, variant, why))
+                failed = WriteLook(made.rep, fromName, build, why);
+                if (failed != Layer::None)
                 {
                     Release(made);
-                    g_ogre.removeResource(g_ogre.materialManager(), name);
-                    if (logFailure)
-                        Refuse(name, why);
+                    g_ogre.removeResource(g_ogre.materialManager(), build.name);
                     return nullptr;
                 }
+                if (build.lightsOff)
+                    LogShimA(LogLevel::Info, kComponent, "[LIGHTS] %s -> %s", build.root.c_str(), build.name.c_str());
             }
-            return &pool.emplace(name, made).first->second;
+            return &pool.emplace(build.name, made).first->second;
         }
 
         void ReleasePool(std::unordered_map<std::string, SharedPtr>& pool)
@@ -524,9 +696,10 @@ namespace BZROpenShim::CraftMaterials
                     scheme.empty() ? "(none)" : scheme.c_str());
         }
 
-        // Makes every part of `entity` show `paint` (null: its own material).
-        // Returns the number of parts given their own material back.
-        unsigned SettleEntity(Craft& craft, void* entity, const Paint::Variant* paint)
+        // Makes every part of `entity` show `paint` (null: none) and, with
+        // `lightsOff`, its lights off. Returns the number of parts given
+        // their own material back.
+        unsigned SettleEntity(Craft& craft, void* entity, const Paint::Variant* paint, bool lightsOff)
         {
             unsigned restored = 0;
             const uint32_t count = g_ogre.subEntityCount(entity);
@@ -546,55 +719,72 @@ namespace BZROpenShim::CraftMaterials
                     continue;
                 const std::string current = NameOf(material->rep);
                 PartRecord& record = craft.parts[i];
-                // Nothing moved since the part was last settled for this paint.
-                if (record.settled && record.settledFor == paint && current == record.part.applied)
+                // Nothing moved since the part was last settled for this look.
+                if (record.settled && record.settledFor == paint && record.settledLights == lightsOff &&
+                    current == record.part.applied)
                     continue;
-                if (record.paintedFor != paint)
+                if (record.paintedFor != paint || record.lightsFor != lightsOff)
                 {
                     record.paintedFor = paint;
+                    record.lightsFor = lightsOff;
                     record.shown = false;
                     record.gaveUp = false;
                     record.reverts = 0;
                 }
-                // Reverted too often under this paint: the part is left as it
-                // is until the paint changes or is taken off.
+                // Reverted too often under this look: the part is left as it
+                // is until the look changes or is taken off.
                 if (record.gaveUp)
                     continue;
 
-                // What is under the look decides whether the paint applies.
+                // What is under the look decides which layers apply.
                 Observe(record.part, current);
+                Build build;
+                build.root = record.part.root;
+                build.fallbackSource = material->rep;
+                build.key = StockKey(build.root);
                 const Paint::Variant* variant = paint;
-                std::string key;
-                std::string mask;
+                const std::string wanted = variant ? build.root + std::string(kTag) + variant->key : std::string();
                 if (variant)
                 {
-                    const std::string wanted = record.part.root + std::string(kTag) + variant->key;
                     if (g_refused.count(wanted))
                     {
                         variant = nullptr;
                     }
                     else
                     {
-                        key = StockKey(record.part.root);
-                        mask = MaskFor(key);
-                        if (mask.empty())
+                        build.mask = MaskFor(build.key);
+                        if (build.mask.empty())
                         {
                             Refuse(wanted, "no paint mask for this material");
                             variant = nullptr;
                         }
                     }
                 }
+                const std::string lightsName =
+                    build.root + std::string(kTag) + "li." + CraftLightsPolicy::kLightsEmpty;
+                bool lights = lightsOff && !g_refused.count(lightsName);
+                // A material with no lights of its own (most hull parts bind
+                // black already) gets no copy. Not asked of a lights copy,
+                // which binds black because the owner wrote it.
+                if (lights && !KeyHasLights(KeyOf(current)) && !HasLights(material->rep))
+                {
+                    g_refused.insert(lightsName);
+                    lights = false;
+                }
                 Look look;
                 if (variant)
                     look.paint = variant->key;
+                if (lights)
+                    look.lights = CraftLightsPolicy::kLightsEmpty;
 
                 const std::string before = record.part.applied;
                 const Step step = Reconcile(record.part, current, look, MaterialExists);
                 // Settled only once the part shows what it should. A copy
                 // that cannot be made leaves the part open: the next frame
-                // finds the name refused and gives the root back.
+                // finds the layer refused and settles without it.
                 record.settled = false;
                 record.settledFor = paint;
+                record.settledLights = lightsOff;
                 if (!step.assign)
                 {
                     record.settled = true;
@@ -602,14 +792,17 @@ namespace BZROpenShim::CraftMaterials
                 }
 
                 // Something (GPU skinning refusing a queued copy) keeps
-                // replacing the paint on this part: stop instead of flickering
-                // every frame. For this craft only; others keep their paint.
-                const bool again = step.build && variant && record.shown;
+                // replacing the same look on this part: stop instead of
+                // flickering every frame. For this craft only.
+                const bool again =
+                    step.build && (variant || lights) && record.shown && KeyOf(before) == KeyOf(step.material);
                 if (again && record.reverts >= kMaxRepaints)
                 {
                     record.gaveUp = true;
-                    LogShimA(LogLevel::Info, kComponent,
-                        "[PAINT] %s: paint kept being reverted; left as is on this craft", current.c_str());
+                    LogShimA(LogLevel::Info, kComponent, variant
+                            ? "[PAINT] %s: paint kept being reverted; left as is on this craft"
+                            : "[LIGHTS] %s: lights-off copy kept being replaced; left as is on this craft",
+                        current.c_str());
                     continue;
                 }
 
@@ -617,21 +810,40 @@ namespace BZROpenShim::CraftMaterials
                 const SharedPtr* target = nullptr;
                 if (step.build)
                 {
-                    if (!variant)
+                    // The neutral copy (no layer set) writes the paint off
+                    // where the part can take paint at all.
+                    if (!variant && build.mask.empty())
+                        build.mask = MaskFor(build.key);
+                    build.name = step.material;
+                    build.source = step.source;
+                    build.paint = variant;
+                    build.lightsOff = lights;
+                    Layer failed = Layer::None;
+                    const char* why = "";
+                    target = EnsureBuilt(g_built, build, failed, why);
+                    if (!target)
                     {
-                        // The neutral copy: the paint written off.
-                        key = StockKey(record.part.root);
-                        mask = MaskFor(key);
-                        if (mask.empty())
+                        // The layer that failed is left out from the next
+                        // frame on; a failed copy refuses the whole name.
+                        if (failed == Layer::Lights)
                         {
-                            if (g_refused.insert(step.material).second)
-                                LogShimA(LogLevel::Warn, kComponent, "[PAINT] restore: %s not found; %s stays",
-                                    record.part.root.c_str(), current.c_str());
-                            continue;
+                            g_refused.insert(lightsName);
+                        }
+                        else if (failed == Layer::Paint && variant)
+                        {
+                            Refuse(wanted, why);
+                        }
+                        else
+                        {
+                            if (variant)
+                                Refuse(step.material, why);
+                            g_refused.insert(step.material);
+                            if (variant)
+                                g_refused.insert(wanted);
+                            if (lights)
+                                g_refused.insert(lightsName);
                         }
                     }
-                    target = EnsureBuilt(g_built, step.material, step.source, material->rep, key, mask,
-                                         variant ? *variant : Paint::kPaintOff, true);
                 }
                 else
                 {
@@ -651,13 +863,18 @@ namespace BZROpenShim::CraftMaterials
                     LookupMaterial(current, keep);
                     g_ogre.setSubEntityMaterial(sub, *target);
                     if (!OpenShimAdoptSurfaceVariant(entity, i, current.c_str(), step.material.c_str()) &&
-                        step.build && variant)
+                        step.build && (variant || lights))
                     {
-                        // A paint GPU skinning will not take: the part keeps
-                        // what it had. Taking paint off is never undone.
+                        // A look GPU skinning will not take: the part keeps
+                        // what it had. Taking a look off is never undone.
                         if (keep.ptr.rep)
                             g_ogre.setSubEntityMaterial(sub, keep.ptr);
-                        Refuse(step.material, "GPU skinning did not accept the painted clone");
+                        if (variant)
+                            Refuse(step.material, "GPU skinning did not accept the painted clone");
+                        else
+                            g_refused.insert(step.material);
+                        if (lights)
+                            g_refused.insert(lightsName);
                         continue;
                     }
                 }
@@ -668,9 +885,10 @@ namespace BZROpenShim::CraftMaterials
                 Applied(record.part, step.material);
                 record.settled = true;
 
-                if (!(step.build && variant))
+                if (!step.build || (!variant && !lights))
                 {
-                    if (Made(before))
+                    // Counted for the "[PAINT] restored" line: paint taken off.
+                    if (!step.build && KeyHasPaint(KeyOf(before)))
                         ++restored;
                     continue;
                 }
@@ -679,10 +897,11 @@ namespace BZROpenShim::CraftMaterials
                 if (!record.shown)
                 {
                     record.shown = true;
-                    LogShimA(LogLevel::Info, kComponent, "[PAINT] %s -> %s", record.part.root.c_str(),
-                        step.material.c_str());
+                    if (variant)
+                        LogShimA(LogLevel::Info, kComponent, "[PAINT] %s -> %s", record.part.root.c_str(),
+                            step.material.c_str());
                 }
-                else if (record.reverts++ == 0)
+                else if (again && record.reverts++ == 0 && variant)
                 {
                     LogShimA(LogLevel::Info, kComponent,
                         "[PAINT] %s -> %s (repainted after a revert; further repaints not logged)",
@@ -694,21 +913,33 @@ namespace BZROpenShim::CraftMaterials
             return restored;
         }
 
-        // The craft's parts get their own materials back, if its entity is
-        // still in the scene.
-        void GiveBack(Craft& craft)
+        // The craft's parts get their own materials back. False when its
+        // entity could not be proven live this frame: nothing was touched.
+        bool TryGiveBack(Craft& craft)
         {
-            void* const entity = craft.entity;
-            craft.entity = nullptr;
-            if (entity && !craft.parts.empty() && EntityLive(entity))
+            if (craft.entity && !craft.parts.empty())
             {
+                if (!EntityLive(craft.entity))
+                    return false;
                 g_stage = "restore";
-                const unsigned restored = SettleEntity(craft, entity, nullptr);
+                const unsigned restored = SettleEntity(craft, craft.entity, nullptr, false);
                 if (restored)
                     LogShimA(LogLevel::Info, kComponent, "[PAINT] restored %u material(s) on the previous ship",
                         restored);
             }
+            craft.entity = nullptr;
             craft.parts.clear();
+            return true;
+        }
+
+        // As TryGiveBack; an entity that is not in the scene is forgotten.
+        void GiveBack(Craft& craft)
+        {
+            if (!TryGiveBack(craft))
+            {
+                craft.entity = nullptr;
+                craft.parts.clear();
+            }
         }
 
         void ReleaseBuilt()
@@ -778,9 +1009,30 @@ namespace BZROpenShim::CraftMaterials
             return;
         const auto found = g_crafts.find(handle);
         if (found != g_crafts.end())
+        {
+            found->second.dirty = found->second.dirty || found->second.paint != variant;
             found->second.paint = variant;
+        }
         else if (variant)
+        {
             g_crafts[handle].paint = variant;
+        }
+    }
+
+    void SetLightsOff(uint32_t handle, bool off)
+    {
+        if (!handle)
+            return;
+        const auto found = g_crafts.find(handle);
+        if (found != g_crafts.end())
+        {
+            found->second.dirty = found->second.dirty || found->second.lightsOff != off;
+            found->second.lightsOff = off;
+        }
+        else if (off)
+        {
+            g_crafts[handle].lightsOff = true;
+        }
     }
 
     void Settle()
@@ -791,21 +1043,44 @@ namespace BZROpenShim::CraftMaterials
         {
             Craft& craft = it->second;
             g_stage = "craft";
-            if (!craft.paint)
+            if (!craft.paint && !craft.lightsOff)
             {
                 // No state left: its own materials, and the craft is forgotten.
-                GiveBack(craft);
+                // One failed liveness proof must not leave its parts on the
+                // owner's copies: while the game object is still there, try
+                // again for a few frames.
+                if (!TryGiveBack(craft))
+                {
+                    if (craft.giveBackTries++ < kGiveBackTries &&
+                        GameObjectFromHandleGog(static_cast<int>(it->first)))
+                    {
+                        ++it;
+                        continue;
+                    }
+                    GiveBack(craft);
+                }
                 it = g_crafts.erase(it);
                 continue;
             }
-            void* const entity = CraftEntity(it->first);
+            craft.giveBackTries = 0;
+            // A painted craft is looked at every frame, as before. One that
+            // only has its lights off is looked at when its state changed and
+            // every fourth frame, spread over the frames by handle.
+            if (!craft.paint && !craft.dirty && ((g_frame + (it->first >> 20)) & 3u) != 0)
+            {
+                ++it;
+                continue;
+            }
+            craft.dirty = false;
+            void* const entity =
+                craft.paint ? CraftEntity(it->first) : ResolveCraftEntity(it->first, craft.entity);
             // Another body for this handle, or the body left the scene.
             if (craft.entity && craft.entity != entity)
                 GiveBack(craft);
             if (entity)
             {
                 craft.entity = entity;
-                SettleEntity(craft, entity, craft.paint);
+                SettleEntity(craft, entity, craft.paint, craft.lightsOff);
             }
             ++it;
         }
@@ -883,9 +1158,18 @@ namespace BZROpenShim::CraftMaterials
             Held own;
             if (Made(current))
                 LookupMaterial(root, own);
-            const std::string name = root + std::string(kTag) + variant->key;
-            const SharedPtr* const built =
-                EnsureBuilt(g_previewBuilt, name, root, material->rep, key, mask, *variant, false);
+            Build build;
+            build.name = root + std::string(kTag) + variant->key;
+            build.source = root;
+            build.fallbackSource = material->rep;
+            build.root = root;
+            build.key = key;
+            build.mask = mask;
+            build.paint = variant;
+            const std::string& name = build.name;
+            Layer failed = Layer::None;
+            const char* why = "";
+            const SharedPtr* const built = EnsureBuilt(g_previewBuilt, build, failed, why);
             if (!built)
             {
                 // Show the model's own material, not the paint picked before this one.

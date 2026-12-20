@@ -49,6 +49,15 @@ namespace
         Check(RootOf("avtank00@ospaint_t2~li.empty") == "avtank00" && RootOf("avtank00") == "avtank00", "root");
         Check(KeyOf("avtank00@ospaint_t2~li.empty") == "t2~li.empty" && KeyOf("avtank00").empty(), "key");
 
+        Check(KeyHasLights("li.empty") && KeyHasLights("t2~li.empty") && KeyHasLights("tm.t3~li.empty~pp.2a"),
+              "keys with a lights segment");
+        Check(!KeyHasLights("") && !KeyHasLights("t2") && !KeyHasLights("off") && !KeyHasLights("tm.li") &&
+              !KeyHasLights("pp.1"), "keys without one");
+
+        Check(KeyHasPaint("t2") && KeyHasPaint("t2~li.empty") && KeyHasPaint("tm.t3~pp.1"), "keys with a paint");
+        Check(!KeyHasPaint("") && !KeyHasPaint("off") && !KeyHasPaint("li.empty") && !KeyHasPaint("pp.1") &&
+              !KeyHasPaint("li.empty~pp.1"), "keys without one");
+
         Check(IsLayerKey("t2") && IsLayerKey("camo_green") && IsLayerKey("team-2"), "plain keys");
         Check(!IsLayerKey("") && !IsLayerKey("off") && !IsLayerKey("a.b") && !IsLayerKey("a~b") &&
               !IsLayerKey("A") && !IsLayerKey("a b") && !IsLayerKey("a@b") && !IsLayerKey("a/b"), "refused keys");

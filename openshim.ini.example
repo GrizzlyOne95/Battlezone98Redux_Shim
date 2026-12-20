@@ -1674,6 +1674,21 @@ ResolutionListFilter = 1
 ;   Kill switch: OPENSHIM_DISABLE_RESOLUTION_DROPDOWN=1.
 ResolutionDropdown = 1
 
+; Craft lights (#1592). Accepted: boolean. Default: 0.
+;   A craft with nobody in it shows its running lights off; they come back
+;   when a pilot gets in. Piloted craft and your own craft look as always.
+;   Display only: nothing in the game changes, and the same craft, AI and
+;   scripts behave the same with it on or off.
+;   DX11 Enhanced only (every en-* quality). Single player only for now: in a
+;   network game nothing is shown, because it is not yet checked that a dark
+;   craft tells a player nothing they could not already see.
+;   Works without Campaign Reimagined. With Campaign Reimagined, its own
+;   Pilot Visuals already do this; leave this at 0 there for now.
+;   Read at mission start, so a change applies on the next mission. Each
+;   material that goes dark is logged once as "[LIGHTS] <material> -> ...".
+;   Design: Docs/CRAFT_MATERIAL_OWNER.md.
+CraftLights = 0
+
 ; DXGI flip-model presentation (DX11 only). Accepted: boolean. Default: 0.
 ;   Creates Ogre's D3D11 swap chain as DXGI_SWAP_EFFECT_FLIP_DISCARD with a
 ;   frame-latency waitable object instead of the stock blt model, so frames

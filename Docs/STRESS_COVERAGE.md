@@ -84,6 +84,7 @@ Key = first cell of the row up to its first ` (`.
 | Cloak weapon class | none:needs a weapon ODF with classLabel = cloak mounted and fired in a loaded mission; none in the plan |
 | Tugs pick up piloted craft | features:mission |
 | FPS-style pilot aiming | none:needs the player on foot moving the mouse; plan has no input |
+| Craft lights | none:display only, needs an eye on an empty craft; the plan cannot see lights |
 | Tuggable buildings | none:needs a tuggable ODF and a tug pickup in a loaded mission; none in the plan |
 | Remote pose hold | manual:Multiplayer |
 | Lobby briefing overlay | smoke:mp_host |
