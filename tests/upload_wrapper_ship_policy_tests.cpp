@@ -48,7 +48,9 @@ int main()
     Check(Decide("", current) == Decision::NotWrapped, "no variable: not launched through a wrapper");
     Check(Decide("V4.92-arms", current) == Decision::NotWrapped, "an unrecognised version is left alone");
     Check(Decide("OpenShim-upload-20261220-selfrefresh", current) == Decision::Current, "the same version is current");
-    Check(Decide("OpenShim-upload-20261220-other", current) == Decision::Current, "the same day is never replaced");
+    Check(Decide("OpenShim-upload-20261220-other", current) == Decision::Ship,
+          "the same day under another name gets this build's copy");
+    Check(Decide("OpenShim-upload-20261220", current) == Decision::Ship, "the same day without a tag counts as another name");
     Check(Decide("OpenShim-upload-20270101-newer", current) == Decision::Current,
           "a wrapper newer than this build's copy is kept");
     Check(Decide("OpenShim-upload-20261219-older", current) == Decision::Ship, "an older wrapper gets this build's copy");

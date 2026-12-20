@@ -702,6 +702,9 @@ wrapper_version_of_file() {
 # stop the game from launching or a bundle from going out.
 refresh_self_from_game() {
     local game_dir="$1" shipped self own_ver shipped_ver own_date shipped_date tmp
+    # Only as the launched script. In a shell that sourced this file (the
+    # tests do) "self" would be the sourced file, which nobody asked to replace.
+    [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
     [[ -n "$game_dir" ]] || return 0
     shipped="$game_dir/openshim/tools/upload/openshim_wrap.sh"
     [[ -f "$shipped" && -s "$shipped" ]] || return 0
@@ -716,10 +719,14 @@ refresh_self_from_game() {
     shipped_ver="$(wrapper_version_of_file "$shipped")"
     own_date="$(wrapper_version_date "$own_ver")"
     shipped_date="$(wrapper_version_date "$shipped_ver")"
-    # Newer only. A tester who installed a newer wrapper by hand keeps it over
-    # an older OpenShim build's copy.
+    # A later date, or the same date under another name (two versions cut on
+    # one day; the copy OpenShim carries is taken as the later). Never an
+    # earlier date: a tester who installed a newer wrapper by hand keeps it
+    # over an older OpenShim build's copy. Keep in step with Decide in
+    # include/upload_wrapper_ship_policy.h.
     [[ -n "$own_date" && -n "$shipped_date" ]] || return 0
-    (( 10#$shipped_date > 10#$own_date )) || return 0
+    (( 10#$shipped_date > 10#$own_date )) ||
+        { (( 10#$shipped_date == 10#$own_date )) && [[ "$shipped_ver" != "$own_ver" ]]; } || return 0
 
     # The copy becomes the thing Steam executes, so refuse anything that is
     # not plainly a whole bash wrapper: a truncated write, CRLF line endings
@@ -737,6 +744,9 @@ refresh_self_from_game() {
     if cp -f "$shipped" "$tmp" 2>/dev/null && chmod +x "$tmp" 2>/dev/null \
        && mv -f "$tmp" "$self" 2>/dev/null; then
         log "wrapper updated $own_ver -> $shipped_ver (from the copy shipped with OpenShim; used from the next launch)"
+        # Taken, so gone: left behind it would undo a tester's later return
+        # to an older wrapper. OpenShim writes it again whenever it is needed.
+        rm -f "$shipped" 2>/dev/null
     else
         rm -f "$tmp" 2>/dev/null
         log "wrapper update skipped: could not replace $self"

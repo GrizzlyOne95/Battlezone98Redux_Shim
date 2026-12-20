@@ -76,11 +76,18 @@ folder, and the wrapper replaces itself with that copy when the game exits
 (or before the next launch). It logs `wrapper updated A -> B` to
 `openshim_wrap.log`, and OpenShim logs a `[WRAP]` line to `openshim.log`.
 
-- Only a newer copy is taken, by the date in its version. A wrapper installed
-  by hand from `main` is never replaced by an older build's copy.
-- A copy that is not a whole bash script (wrong first line, CRLF endings, or a
-  parse error) is refused and logged.
+- Only a newer copy is taken: a later date in its version, or the same date
+  under another name. A wrapper installed by hand from `main` is never
+  replaced by an older build's copy.
+- A copy that is not a whole bash script (wrong first line, a CR line ending,
+  or a parse error) is refused and logged.
+- The copy is deleted from the game folder once taken, so going back to an
+  older wrapper with the installer sticks.
 - Nothing is written for a game that was not launched through the wrapper.
+
+Any change to `openshim_wrap.sh` needs a new `WRAPPER_VERSION` (a new date or
+tag), or testers never receive it. `tests/openshim_wrap_outbox_tests.sh` fails
+until `tests/fixtures/openshim_wrap.pin` holds the new version and hash.
 
 Wrappers older than `OpenShim-upload-20261220` cannot do this. They are
 replaced once by re-running the install command; `meta.txt` in each bundle

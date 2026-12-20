@@ -7,9 +7,10 @@
 // The wrapper is opt-in test-crew tooling that lives outside the game folder,
 // and until #1647 only the installer ever replaced it. A wrapper from
 // 2026-12-20 on launches the game with OPENSHIM_UPLOAD_WRAPPER_VERSION set to
-// its own version. When the copy embedded in this build is newer, the plugin
-// writes it to openshim\tools\upload\ and the wrapper replaces itself from
-// there once the game exits. No variable means no wrapper, or one too old to
+// its own version. When the copy embedded in this build is newer (a later
+// date, or the same date under another name), the plugin writes it to
+// openshim\tools\upload\ and the wrapper replaces itself from there once the
+// game exits. No variable means no wrapper, or one too old to
 // refresh itself: nothing is written for either.
 
 #include <cstdint>
@@ -91,14 +92,23 @@ namespace BZROpenShim::UploadWrapperShip
         Ship,        // this build's copy is newer: write it for the wrapper
     };
 
+    // Ship on a later date, or on the same date under another version name
+    // (two versions cut on one day; this build's is taken as the later). A
+    // wrapper with a later date than this build's copy is never replaced.
+    // The same rule as refresh_self_from_game in the wrapper; the two must
+    // agree or the plugin writes a copy the wrapper then ignores.
+
     inline Decision Decide(std::string_view launchedVersion, std::string_view embeddedScript)
     {
         const uint32_t launched = VersionDate(launchedVersion);
         if (launched == 0)
             return Decision::NotWrapped;
-        const uint32_t embedded = VersionDate(VersionOfScript(embeddedScript));
+        const std::string embeddedVersion = VersionOfScript(embeddedScript);
+        const uint32_t embedded = VersionDate(embeddedVersion);
         if (embedded == 0 || !LooksLikeWrapper(embeddedScript))
             return Decision::BadEmbedded;
-        return embedded > launched ? Decision::Ship : Decision::Current;
+        if (embedded > launched)
+            return Decision::Ship;
+        return embedded == launched && launchedVersion != embeddedVersion ? Decision::Ship : Decision::Current;
     }
 }

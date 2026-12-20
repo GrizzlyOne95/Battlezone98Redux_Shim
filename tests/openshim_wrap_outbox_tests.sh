@@ -144,29 +144,64 @@ cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" ||
 grep -q "wrapper updated $old_version -> $WRAPPER_VERSION" "$CONF_DIR/openshim_wrap.log" ||
     fail "the update was not logged"
 [[ -z "$(find "$installed_dir" -maxdepth 1 -name 'openshim_wrap.sh.new.*')" ]] || fail "temporary copy left behind"
+[[ ! -e "$shipped" ]] || fail "the shipped copy was left in the game folder after it was taken"
 
 # A copy left by a session that never reached the check after the game is
 # picked up before the next launch.
 with_version "$old_version" "$installed"
+cp -f "$repo_root/upload/openshim_wrap.sh" "$shipped"
 launch || fail "wrapped launch failed"
 [[ "$(cat "$HOME/installed_at_launch")" == current ]] || fail "newer shipped copy was not taken before launch"
 
-# Not newer: an older copy never replaces a newer installed wrapper.
+# Two versions cut on one day: the copy OpenShim carries replaces the other.
+same_day="${WRAPPER_VERSION%-*}-sameday"
+[[ "$same_day" != "$WRAPPER_VERSION" ]] || same_day="${WRAPPER_VERSION}-sameday"
+with_version "$same_day" "$installed"
+cp -f "$repo_root/upload/openshim_wrap.sh" "$shipped"
+launch || fail "wrapped launch failed"
+cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "same-day copy under another name was not taken"
+
+# Not newer: an older copy never replaces a newer installed wrapper, and the
+# same version is not copied again.
 with_version "$old_version" "$shipped"
 launch || fail "wrapped launch failed"
 cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "installed wrapper was downgraded"
+updates_before="$(grep -c 'wrapper updated' "$CONF_DIR/openshim_wrap.log")"
+cp -f "$repo_root/upload/openshim_wrap.sh" "$shipped"
+launch || fail "wrapped launch failed"
+[[ "$(grep -c 'wrapper updated' "$CONF_DIR/openshim_wrap.log")" == "$updates_before" ]] ||
+    fail "the same version was copied again"
 
-# Newer but damaged: CRLF line endings, then a file that does not parse.
-with_version "OpenShim-upload-20991231-crlf" "$test_root/crlf.sh"
-sed -i 's/$/\r/' "$test_root/crlf.sh"
-cp -f "$test_root/crlf.sh" "$shipped"
-launch || fail "wrapped launch failed with a CRLF shipped copy"
-cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "CRLF copy replaced the installed wrapper"
+# Newer but damaged. Each is refused by its own check and logged; the launch
+# and the installed wrapper are unaffected.
+refused() {  # refused <what>: the copy now at $shipped is turned away
+    local before
+    before="$(grep -c 'failed its checks' "$CONF_DIR/openshim_wrap.log")"
+    launch || fail "wrapped launch failed with $1"
+    cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "$1 replaced the installed wrapper"
+    [[ "$(grep -c 'failed its checks' "$CONF_DIR/openshim_wrap.log")" -gt "$before" ]] || fail "$1 was not logged as refused"
+}
+with_version "OpenShim-upload-20991231-crlf" "$shipped"
+sed -i '/^set -uo pipefail$/s/$/\r/' "$shipped"
+grep -q $'\r' "$shipped" || fail "test setup: no CR was added"
+refused "a copy with a CR line ending"
+with_version "OpenShim-upload-20991231-shebang" "$shipped"
+sed -i '1s|.*|#!/bin/sh|' "$shipped"
+refused "a copy with another first line"
 with_version "OpenShim-upload-20991231-broken" "$shipped"
 printf 'if [[ unterminated\n' >>"$shipped"
-launch || fail "wrapped launch failed with an unparsable shipped copy"
-cmp -s "$installed" "$repo_root/upload/openshim_wrap.sh" || fail "unparsable copy replaced the installed wrapper"
-[[ "$(grep -c 'failed its checks' "$CONF_DIR/openshim_wrap.log")" -ge 2 ]] || fail "refused copies were not logged"
+refused "an unparsable copy"
+
+# The version is what decides whether a tester's wrapper gets replaced, so a
+# change to the wrapper has to change it. 98e5f5c changed the wrapper 84
+# minutes after ea4a20d set its version and kept the version; with
+# self-refresh that change would have reached nobody.
+pin_file="$repo_root/tests/fixtures/openshim_wrap.pin"
+read -r pin_version pin_sha <"$pin_file" || true
+now_sha="$(sha256sum "$repo_root/upload/openshim_wrap.sh" | cut -d' ' -f1)"
+if [[ "$pin_sha" != "$now_sha" || "$pin_version" != "$WRAPPER_VERSION" ]]; then
+    fail "upload/openshim_wrap.sh changed. Give WRAPPER_VERSION a new date or tag (was $pin_version at the last pin), then write '$WRAPPER_VERSION $now_sha' to tests/fixtures/openshim_wrap.pin"
+fi
 
 if (( failures )); then
     echo "$failures failure(s)" >&2

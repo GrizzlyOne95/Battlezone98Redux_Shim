@@ -85,7 +85,8 @@ namespace BZROpenShim
         if (Layout::Detail::ReadAll(target, existing) && existing == script)
         {
             LogShimA(LogLevel::Info, kComponent,
-                     "[WRAP] stale uploader wrapper %s; %s is already in openshim\\tools\\upload for it",
+                     "[WRAP] stale uploader wrapper %s; %s is already in openshim\\tools\\upload for it "
+                     "(the wrapper takes it when the game exits)",
                      launched, embeddedVersion.c_str());
             return;
         }
