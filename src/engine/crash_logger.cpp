@@ -1064,7 +1064,10 @@ namespace BZROpenShim
                     {
                         g_EarlyFatalEip = reinterpret_cast<uintptr_t>(record->ExceptionAddress);
                         g_EarlyFatalThreadId = GetCurrentThreadId();
-                        WriteCrashReport(pointers, "process-ending", true);
+                        // No in-process dump on heap corruption: MiniDumpWriteDump allocates,
+                        // and can hang on the broken heap, hiding a crash WER would have caught.
+                        WriteCrashReport(pointers, "process-ending",
+                                         record->ExceptionCode != 0xC0000374UL);
                     }
                     InterlockedExchange(&g_InHandler, 0);
                 }
