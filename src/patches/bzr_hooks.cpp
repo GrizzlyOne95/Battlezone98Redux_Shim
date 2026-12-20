@@ -2176,9 +2176,10 @@ namespace BZROpenShim
         // LegacyWorldUpdateRenderQueueHook, invoked by Ogre with the live
         // render queue every rendered frame.
         TickChunkProxyDebug(nullptr, false);
-        // Outside any traversal, so released proxy pairs can go now. This is
+        // Released proxy pairs can go here, outside any traversal. This is
         // the only drain when the frameStarted listener could not install.
-        DestroyRetiredChunkMeshProxyObjects();
+        if (!InsideRenderQueueHook())
+            DestroyRetiredChunkMeshProxyObjects();
         LogChunkEffectRuntimeSample(thisPtr, dt);
         if (IsOgreAnimationProfilerCollecting())
         {

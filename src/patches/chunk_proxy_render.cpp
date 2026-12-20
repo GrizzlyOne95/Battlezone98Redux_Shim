@@ -160,7 +160,9 @@ namespace BZROpenShim
             retired.sceneNode = sceneNode;
             retired.entity = entity;
             g_RetiredChunkMeshProxies.push_back(retired);
-            NoteSceneMutationRequested();
+            // No NoteSceneMutationRequested here: the pair is already hidden,
+            // so nothing waits on it, and the frameStarted drain and the
+            // simulation tick both look at this list on their own.
         }
         void* g_GenericChunkBatchManualObject = nullptr;
         void* g_GenericChunkBatchSceneNode = nullptr;
@@ -1131,24 +1133,26 @@ namespace BZROpenShim
 
             const OgreVector3 zeroPos = { 0.0f, kChunkProxyHiddenY, 0.0f };
             const OgreQuaternion identity = { 1.0f, 0.0f, 0.0f, 0.0f };
+            // An Ogre throw (a mesh that will not load is the usual one)
+            // leaves whatever was made before it in the outputs, so the
+            // caller can hand it to the retire list instead of leaving a
+            // node under the root for good (#1657). After a fault the
+            // pointers are not trusted and are dropped.
+            bool completed = false;
             __try
             {
-                if (!CatchOgreThrow("createMeshProxy", [&] {
-                        outSceneNode = createChildSceneNode(rootNode, zeroPos, identity);
-                        if (outSceneNode)
+                completed = CatchOgreThrow("createMeshProxy", [&] {
+                    outSceneNode = createChildSceneNode(rootNode, zeroPos, identity);
+                    if (outSceneNode)
+                    {
+                        outEntity = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
+                        if (outEntity)
                         {
-                            outEntity = CreateChunkMeshProxyEntity(sceneManager, createEntity, meshName);
-                            if (outEntity)
-                            {
-                                attachObject(outSceneNode, outEntity);
-                                setVisible(outEntity, false);
-                            }
+                            attachObject(outSceneNode, outEntity);
+                            setVisible(outEntity, false);
                         }
-                    }))
-                {
-                    outSceneNode = nullptr;
-                    outEntity = nullptr;
-                }
+                    }
+                });
             }
             __except (OgreCallSehFilter(GetExceptionCode()))
             {
@@ -1156,7 +1160,7 @@ namespace BZROpenShim
                 outEntity = nullptr;
             }
 
-            return outSceneNode != nullptr && outEntity != nullptr;
+            return completed && outSceneNode != nullptr && outEntity != nullptr;
         }
 
         static void* TryGetChunkMeshProxyRootNode(
@@ -1491,8 +1495,9 @@ namespace BZROpenShim
                     g_ChunkMeshProxyFailureLogged = true;
                 }
                 g_ChunkMeshProxyLastRetryTick = now;
-                // A node made before createEntity came back empty has no
-                // owner; without this it stayed under the root for good.
+                // Whatever was made before the create gave up (a node whose
+                // createEntity threw or came back empty) has no owner;
+                // without this it stayed under the root for good.
                 RetireChunkMeshProxyObjects(sceneManager, sceneNode, entity);
                 return false;
             }
@@ -1715,7 +1720,8 @@ namespace BZROpenShim
         void ForgetAllChunkProxySceneResources(const wchar_t* reason)
         {
             g_ChunkMeshProxyCreateRequests.Clear();
-            // The scene is going away with them; nothing to destroy by hand.
+            // Forget, do not destroy: this runs when the scene's objects
+            // can no longer be trusted (clearScene, a scene manager change).
             g_RetiredChunkMeshProxies.clear();
             size_t forgotten = 0;
             for (ChunkProxySlot& slot : g_ChunkProxySlots)
