@@ -17,9 +17,14 @@ namespace BZROpenShim
     // never initialized or was disabled in openshim.ini.
     void ShutdownAutoSave();
 
-    // Services the autosave timer. Normally called by the installed main-thread
-    // world-update hook rather than directly by consumers.
+    // Services the autosave timer. Normally called from frameStarted via
+    // RunDeferredAutoSaveTicks (or inline from the world-update hook if the
+    // frameStarted drain could not install).
     void AutoSaveTick();
+
+    // Runs AutoSaveTick and QuickSave::Tick from frameStarted (outside any
+    // Ogre scene traversal) when the autosave hook is installed.
+    void RunDeferredAutoSaveTicks();
 
     // Re-reads [AutoSave] from openshim.ini and applies Enabled/Interval
     // changes immediately. Returns false if enabling cannot initialize safely.

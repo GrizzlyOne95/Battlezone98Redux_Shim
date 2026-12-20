@@ -20,6 +20,8 @@ namespace BZROpenShim::Hooks
 
         SceneMutationDrain::Gate g_Gate;
         int g_RenderQueueHookDepth = 0;
+        bool g_BeganThisRenderQueueScope = false;
+        bool g_LastBeginDecisionDefer = false;
 
         // Ogre::FrameListener, laid out to its 1.10 vtable: frameStarted,
         // frameRenderingQueued, frameEnded, virtual destructor (same shape as
@@ -83,6 +85,8 @@ namespace BZROpenShim::Hooks
 
     bool BeginRenderQueueSceneAccess() noexcept
     {
+        if (g_RenderQueueHookDepth > 0 && g_BeganThisRenderQueueScope)
+            return g_LastBeginDecisionDefer;
         if (g_Gate.InstallState() == SceneMutationDrain::Gate::Install::Pending)
             TryInstall();
         const SceneMutationDrain::RenderQueueDecision decision = g_Gate.OnRenderQueue();
@@ -91,11 +95,23 @@ namespace BZROpenShim::Hooks
                      "[SCENEDRAIN] no frameStarted for %u render-queue calls; still deferring, the "
                      "simulation tick drains until frameStarted resumes",
                      SceneMutationDrain::kStallRenderQueueCalls);
+        if (g_RenderQueueHookDepth > 0)
+        {
+            g_BeganThisRenderQueueScope = true;
+            g_LastBeginDecisionDefer = decision.defer;
+        }
         return decision.defer;
     }
 
     RenderQueueHookScope::RenderQueueHookScope() noexcept { ++g_RenderQueueHookDepth; }
-    RenderQueueHookScope::~RenderQueueHookScope() { --g_RenderQueueHookDepth; }
+    RenderQueueHookScope::~RenderQueueHookScope()
+    {
+        if (--g_RenderQueueHookDepth == 0)
+        {
+            g_BeganThisRenderQueueScope = false;
+            g_LastBeginDecisionDefer = false;
+        }
+    }
 
     bool InsideRenderQueueHook() noexcept
     {

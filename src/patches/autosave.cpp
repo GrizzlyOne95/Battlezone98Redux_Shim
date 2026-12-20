@@ -23,6 +23,7 @@
 #include "openshim_assets.h"
 #include "quicksave.h"
 #include "save_label_policy.h"
+#include "scene_mutation_drain.h"
 #include "shim_log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -897,11 +898,22 @@ namespace BZROpenShim
 
         void __fastcall AutoSaveWorldUpdateRenderQueueHook(void* thisPtr, void*, void* renderQueue)
         {
+            const Hooks::RenderQueueHookScope renderQueueScope;
             const WorldUpdateRenderQueueFn previous = g_previousWorldUpdateRenderQueue;
             if (previous)
                 previous(thisPtr, renderQueue);
-            AutoSaveTick();
-            QuickSave::Tick();
+            // AutoSaveTick() can call SaveGame and QuickSave::Tick() can call
+            // SaveGame or SetShellState(8). SetShellState(8) runs
+            // BzrSetRunningHook synchronously, whose mission-exit callbacks
+            // destroy Ogre Entities (such as skinned gibs) whose SubEntities
+            // are already queued in mRenderQueue for this frame (#1666). Defer
+            // both to frameStarted via Hooks::RunDeferredSceneMutations; run
+            // inline only when the drain could not install.
+            if (!Hooks::BeginRenderQueueSceneAccess())
+            {
+                AutoSaveTick();
+                QuickSave::Tick();
+            }
         }
 
         bool InstallMainThreadHook()
@@ -1159,6 +1171,14 @@ namespace BZROpenShim
         g_missionSaveFlag = nullptr;
         ResetMissionState();
         InterlockedExchange(&g_saveInProgress, 0);
+    }
+
+    void RunDeferredAutoSaveTicks()
+    {
+        if (!g_hookInstalled)
+            return;
+        AutoSaveTick();
+        QuickSave::Tick();
     }
 
     void AutoSaveTick()

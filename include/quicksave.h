@@ -32,7 +32,9 @@ namespace BZROpenShim::QuickSave
     // mission, enabled) and drops it if no Tick comes within a second.
     void Request(bool save);
 
-    // Runs on the main thread from the AutoSave world-update hook: installs
-    // the key filters on first use and executes a pending save/load request.
+    // Runs on the main thread from frameStarted (RunDeferredAutoSaveTicks), or
+    // inline from the AutoSave world-update hook when the drain could not
+    // install: installs the key filters on first use and executes a pending
+    // save/load request.
     void Tick();
 }
