@@ -242,9 +242,12 @@ function Send-BZRMissionKey([int]$ProcessId, [int]$VirtualKey, [int]$HoldMs = 15
     # In-mission key press with no focus change; see PostedKey. Posted
     # modifiers reach GetKeyState only, so a chord the game polls with
     # GetAsyncKeyState (Ctrl+Home quick save, Ctrl+End quick load) needs
-    # -Focused, which takes the foreground and uses SendInput (#1672).
+    # -Focused, which takes the foreground and uses SendInput with the VK
+    # filled in (scan-only Home was not seen as the chord key in a live test).
+    # Posted Ctrl+Home also worked live on 2026-12-20, so -Focused is a best-effort fallback
+    # (it lost focus to another game window 1 time in 2).
     if ($Focused) {
-        $r = [BZRWin.Native]::FocusedKeyMods((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs, $false, [bool]$Shift, [bool]$Ctrl, [bool]$Alt)
+        $r = [BZRWin.Native]::FocusedKeyMods((Get-BZRClientWindow $ProcessId), $VirtualKey, $HoldMs, $true, [bool]$Shift, [bool]$Ctrl, [bool]$Alt)
         if ($r -ne 'ok') { throw "focused mission key 0x$('{0:X2}' -f $VirtualKey) to pid ${ProcessId}: $r" }
         return
     }
