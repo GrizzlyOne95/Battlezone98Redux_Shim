@@ -668,6 +668,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::LiveEngineToggle,
       "Charred, glowing hull marks where weapon hits land. DX11 Enhanced only. Applies live." },
+    // [Graphics] CraftLights (#1592, craft_lights.cpp): read at mission start. Absent key = off.
+    { "Craft Lights", "Graphics", "CraftLights", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::ReadOnNextUse,
+      "A craft with nobody in it shows its running lights off. DX11 Enhanced, single player. "
+      "Takes effect at the next mission start." },
     { "Sun Glare", "Display", "SunFlashbang", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::LiveEngineToggle,
@@ -1841,7 +1847,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "FrameLimit", "0" },
     { "HdrOutput", "0" }, { "HdrOutputPaperWhite", "200" },
     { "ShadowFarDistance", "stock" }, { "EnhancedLightSelectionV2", "0" },
-    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" },
+    { "TerrainHdEnabled", "0" }, { "TerrainMicroRelief", "0" }, { "TerrainPaintLive", "0" }, { "TerrainIceParallax", "0" }, { "TerrainPaintSelfShadow", "0" }, { "TerrainPaintCavity", "0" }, { "HullScorch", "0" }, { "CraftLights", "0" },
     // Stock draws the sun flash, so this one is On.
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
