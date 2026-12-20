@@ -99,7 +99,10 @@ namespace BZROpenShim
             bool g_slotFailed = false, g_radarFailed = false;
             std::atomic<bool> g_statusFaultLogged{false}, g_radarFaultLogged{false};
             bool g_artReady = false;
-            bool g_artTried = false;
+            bool g_artBuiltOnce = false;
+            bool g_artUnavailable = false;  // permanent (missing PNGs, API, or texture unit)
+            bool g_bzfontMissingLogged = false;
+            DWORD g_lastAliveCheckTick = 0;
 
             // ---- Art: one cloned material per shipped PNG ----
             enum Art { kStatusLeft, kStatusRight, kHullBar, kAmmoBar, kRadarLeft,
@@ -126,69 +129,123 @@ namespace BZROpenShim
             struct Shared { void* rep = nullptr; void* info = nullptr; };
             static_assert(sizeof(Shared) == 8, "released Ogre SharedPtr ABI");
             using GetManager = void*(__cdecl*)();
+            using ResourceExists = bool(__thiscall*)(void*, const std::string&);
             using GetMaterial = Shared*(__thiscall*)(void*, Shared*, const std::string&, const std::string&);
             using CloneMaterial = Shared*(__thiscall*)(const void*, Shared*, const std::string&, bool, const std::string&);
             using GetIndexed = void*(__thiscall*)(void*, unsigned short);
             using SetFrameTexture = void(__thiscall*)(void*, const std::string&, unsigned int);
+
+            struct OgreMaterialApi
+            {
+                bool resolved = false;
+                bool ok = false;
+                GetManager manager = nullptr;
+                ResourceExists resourceExists = nullptr;
+                GetMaterial getByName = nullptr;
+                CloneMaterial clone = nullptr;
+                GetIndexed technique = nullptr;
+                GetIndexed pass = nullptr;
+                GetIndexed unit = nullptr;
+                SetFrameTexture setFrame = nullptr;
+                const std::string* autodetect = nullptr;
+            } g_ogreApi;
 
             template <class T> T Export(const char* name)
             {
                 return reinterpret_cast<T>(OgreRuntime::ResolveExport(name));
             }
 
+            bool ResolveOgreMaterialApi()
+            {
+                if (g_ogreApi.resolved)
+                    return g_ogreApi.ok;
+                if (!OgreRuntime::IsLoaded())
+                    return false;
+                g_ogreApi.resolved = true;
+                g_ogreApi.manager = Export<GetManager>("?getSingletonPtr@MaterialManager@Ogre@@SAPAV12@XZ");
+                g_ogreApi.resourceExists = Export<ResourceExists>(
+                    "?resourceExists@ResourceManager@Ogre@@UAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                g_ogreApi.getByName = Export<GetMaterial>(
+                    "?getByName@MaterialManager@Ogre@@QAE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
+                g_ogreApi.clone = Export<CloneMaterial>(
+                    "?clone@Material@Ogre@@QBE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N0@Z");
+                g_ogreApi.technique = Export<GetIndexed>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
+                g_ogreApi.pass = Export<GetIndexed>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
+                g_ogreApi.unit = Export<GetIndexed>("?getTextureUnitState@Pass@Ogre@@QAEPAVTextureUnitState@2@G@Z");
+                g_ogreApi.setFrame = Export<SetFrameTexture>(
+                    "?setFrameTextureName@TextureUnitState@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@Z");
+                g_ogreApi.autodetect = Export<const std::string*>(
+                    "?AUTODETECT_RESOURCE_GROUP_NAME@ResourceGroupManager@Ogre@@2V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@A");
+                g_ogreApi.ok = g_ogreApi.manager && g_ogreApi.getByName && g_ogreApi.clone &&
+                               g_ogreApi.technique && g_ogreApi.pass && g_ogreApi.unit &&
+                               g_ogreApi.setFrame && g_ogreApi.autodetect;
+                if (!g_ogreApi.ok)
+                    Log(L"[LEGACYHUD] Ogre material API unavailable; legacy HUD art off\n");
+                else if (!g_ogreApi.resourceExists)
+                    Log(L"[LEGACYHUD] ResourceManager::resourceExists unavailable; Modable-reload recovery off\n");
+                return g_ogreApi.ok;
+            }
+
             // Clones the stock bzfont material (BZSprite/AlphaHUD: alpha blend,
-            // bilinear) once per PNG. The returned references are kept for the
-            // process lifetime, as Ogre keeps the materials registered anyway.
-            bool CreateArtMaterials()
+            // bilinear) once per PNG in bzfont's own resource group (Modable),
+            // so the clones inherit the active mission's UI shaders (stock or
+            // mod). Because clearResourceGroup("Modable") destroys them on
+            // campaign/mod transitions, ArtReady() checks resourceExists and
+            // rebuilds them whenever Modable has been cleared.
+            bool CreateArtMaterials(bool rebuild)
             {
                 if (!OgreRuntime::IsLoaded())
                     return false;
-                for (const char* file : kArtFiles)
-                    if (!ShellScreens::IsTextureDeployed(file))
-                    {
-                        Log(L"[LEGACYHUD] %hs is not deployed; legacy HUD art unavailable\n", file);
-                        return false;
-                    }
-                const auto manager = Export<GetManager>("?getSingletonPtr@MaterialManager@Ogre@@SAPAV12@XZ");
-                const auto getByName = Export<GetMaterial>("?getByName@MaterialManager@Ogre@@QAE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
-                const auto clone = Export<CloneMaterial>("?clone@Material@Ogre@@QBE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N0@Z");
-                const auto technique = Export<GetIndexed>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
-                const auto pass = Export<GetIndexed>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
-                const auto unit = Export<GetIndexed>("?getTextureUnitState@Pass@Ogre@@QAEPAVTextureUnitState@2@G@Z");
-                const auto setFrame = Export<SetFrameTexture>("?setFrameTextureName@TextureUnitState@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@I@Z");
-                const auto* autodetect = Export<const std::string*>("?AUTODETECT_RESOURCE_GROUP_NAME@ResourceGroupManager@Ogre@@2V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@A");
-                if (!manager || !getByName || !clone || !technique || !pass || !unit || !setFrame || !autodetect)
+                if (!rebuild)
                 {
-                    Log(L"[LEGACYHUD] Ogre material API unavailable; legacy HUD art off\n");
+                    for (const char* file : kArtFiles)
+                        if (!ShellScreens::IsTextureDeployed(file))
+                        {
+                            Log(L"[LEGACYHUD] %hs is not deployed; legacy HUD art unavailable\n", file);
+                            g_artUnavailable = true;
+                            return false;
+                        }
+                }
+                if (!ResolveOgreMaterialApi())
+                {
+                    if (g_ogreApi.resolved)
+                        g_artUnavailable = true;
                     return false;
                 }
                 try
                 {
-                    void* const materials = manager();
+                    void* const materials = g_ogreApi.manager();
+                    if (!materials)
+                        return false;
                     Shared base;
-                    getByName(materials, &base, std::string("bzfont"), *autodetect);
-                    if (!materials || !base.rep)
+                    g_ogreApi.getByName(materials, &base, std::string("bzfont"), *g_ogreApi.autodetect);
+                    if (!base.rep)
                     {
-                        Log(L"[LEGACYHUD] base material bzfont missing; legacy HUD art off\n");
+                        if (!g_bzfontMissingLogged)
+                        {
+                            g_bzfontMissingLogged = true;
+                            Log(L"[LEGACYHUD] base material bzfont missing; waiting for Modable\n");
+                        }
                         return false;
                     }
                     for (int i = 0; i < kArtCount; ++i)
                     {
                         const std::string name = std::string("OpenShim/Legacy15/") + kArtFiles[i];
                         Shared material;
-                        getByName(materials, &material, name, *autodetect);
+                        g_ogreApi.getByName(materials, &material, name, *g_ogreApi.autodetect);
                         if (!material.rep)
                         {
-                            clone(base.rep, &material, name, false, std::string());
-                            void* t = material.rep ? technique(material.rep, 0) : nullptr;
-                            void* p = t ? pass(t, 0) : nullptr;
-                            void* u = p ? unit(p, 0) : nullptr;
+                            g_ogreApi.clone(base.rep, &material, name, false, std::string());
+                            void* t = material.rep ? g_ogreApi.technique(material.rep, 0) : nullptr;
+                            void* p = t ? g_ogreApi.pass(t, 0) : nullptr;
+                            void* u = p ? g_ogreApi.unit(p, 0) : nullptr;
                             if (!u)
                             {
-                                Log(L"[LEGACYHUD] material %hs has no texture unit\n", name.c_str());
+                                Log(L"[LEGACYHUD] material %hs has no texture unit; legacy HUD art off\n", name.c_str());
+                                g_artUnavailable = true;
                                 return false;
                             }
-                            setFrame(u, std::string(kArtFiles[i]), 0);
+                            g_ogreApi.setFrame(u, std::string(kArtFiles[i]), 0);
                         }
                         g_materials[i] = name;
                     }
@@ -196,19 +253,52 @@ namespace BZROpenShim
                 catch (...)
                 {
                     Log(L"[LEGACYHUD] Ogre threw while building legacy HUD materials; art off\n");
+                    g_artUnavailable = true;
                     return false;
                 }
-                Log(L"[LEGACYHUD] %d legacy 1.5 HUD materials ready\n", static_cast<int>(kArtCount));
+                g_artBuiltOnce = true;
+                g_bzfontMissingLogged = false;
+                g_lastAliveCheckTick = GetTickCount();
+                Log(L"[LEGACYHUD] %d legacy 1.5 HUD materials %hs\n",
+                    static_cast<int>(kArtCount), rebuild ? "rebuilt after Modable reload" : "ready");
                 return true;
+            }
+
+            bool ArtMaterialsAlive()
+            {
+                if (!g_artReady || g_materials[0].empty() || !OgreRuntime::IsLoaded())
+                    return false;
+                if (!g_ogreApi.ok || !g_ogreApi.resourceExists)
+                    return true;
+                const DWORD now = GetTickCount();
+                if (now == g_lastAliveCheckTick)
+                    return true;
+                g_lastAliveCheckTick = now;
+                try
+                {
+                    void* const materials = g_ogreApi.manager();
+                    return materials && g_ogreApi.resourceExists(materials, g_materials[0]);
+                }
+                catch (...)
+                {
+                    return false;
+                }
             }
 
             bool ArtReady()
             {
-                if (!g_artTried)
+                if (g_artUnavailable)
+                    return false;
+                if (g_artReady)
                 {
-                    g_artTried = true;
-                    g_artReady = CreateArtMaterials();
+                    if (ArtMaterialsAlive())
+                        return true;
+                    // clearResourceGroup("Modable") destroyed our clones; rebuild
+                    // them against the newly parsed bzfont before the next draw.
+                    g_artReady = CreateArtMaterials(true);
+                    return g_artReady;
                 }
+                g_artReady = CreateArtMaterials(g_artBuiltOnce);
                 return g_artReady;
             }
 
@@ -257,7 +347,7 @@ namespace BZROpenShim
 
             bool Active()
             {
-                return g_LegacyHudEnabled && g_artReady;
+                return g_LegacyHudEnabled && ArtReady();
             }
 
             // ---- Drawing helpers, all in screen pixels ----
@@ -766,7 +856,7 @@ namespace BZROpenShim
         // the option is on and stay; each one forwards to stock while it is off.
         bool LegacyHudActive()
         {
-            return Active();
+            return g_LegacyHudEnabled && g_artReady;
         }
 
         void RefreshLegacyHud()
