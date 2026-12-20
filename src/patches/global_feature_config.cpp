@@ -398,43 +398,36 @@ namespace BZROpenShim
         {
             bool value = true;
 
-            g_ScrapPilotHudLegacyLayoutEnabled = true;
-            std::string layout;
-            if (TryGetUserConfigString(kUserConfigDisplaySection, "ScrapPilotHud", layout))
-            {
-                std::transform(layout.begin(), layout.end(), layout.begin(),
-                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-                if (layout == "stock" || layout == "default" || layout == "0" ||
-                    layout == "off" || layout == "false")
-                {
-                    g_ScrapPilotHudLegacyLayoutEnabled = false;
-                }
-                else if (layout == "legacy" || layout == "compact" || layout == "1" ||
-                         layout == "on" || layout == "true")
-                {
-                    g_ScrapPilotHudLegacyLayoutEnabled = true;
-                }
-                else
-                {
-                    Log(L"[HUD] Ignoring invalid ScrapPilotHud=%hs\n", layout.c_str());
-                }
-            }
-
-            // Display-only: the whole status display and radar backdrop in
-            // BZ 1.5's art. It includes the 1.5 scrap/pilot gauge.
+            // Display-only, so no multiplayer gate. [Display] LegacyHud is the one
+            // switch for the whole BZ 1.5 HUD: status display, radar backdrop,
+            // target cam, command panel, the 1.5 scrap/pilot gauge and the
+            // mission timer at top center.
             g_LegacyHudEnabled = false;
             if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyHud", value))
+            {
                 g_LegacyHudEnabled = value;
-            if (g_LegacyHudEnabled)
-                g_ScrapPilotHudLegacyLayoutEnabled = true;
-
-            // Display-only: moves the mission timer to its 1.5 place, and only
-            // under the Legacy scrap/pilot layout, so no multiplayer gate.
-            g_LegacyMissionTimerEnabled = false;
-            if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value))
-                g_LegacyMissionTimerEnabled = value;
-            if (g_LegacyMissionTimerEnabled && !g_ScrapPilotHudLegacyLayoutEnabled)
-                Log(L"[HUD] LegacyMissionTimer needs ScrapPilotHud=Legacy; timer left at stock position\n");
+            }
+            else
+            {
+                // Older configs: ScrapPilotHud and LegacyMissionTimer are no
+                // longer rows or shipped keys. With no LegacyHud key, either
+                // one asking for the legacy look turns the whole legacy HUD on.
+                std::string layout;
+                if (TryGetUserConfigString(kUserConfigDisplaySection, "ScrapPilotHud", layout))
+                {
+                    std::transform(layout.begin(), layout.end(), layout.begin(),
+                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                    if (layout == "legacy" || layout == "compact" || layout == "1" ||
+                        layout == "on" || layout == "true")
+                        g_LegacyHudEnabled = true;
+                }
+                if (TryGetUserConfigBool(kUserConfigDisplaySection, "LegacyMissionTimer", value) && value)
+                    g_LegacyHudEnabled = true;
+                if (g_LegacyHudEnabled)
+                    Log(L"[HUD] LegacyHud on from an older ScrapPilotHud/LegacyMissionTimer key\n");
+            }
+            g_ScrapPilotHudLegacyLayoutEnabled = g_LegacyHudEnabled;
+            g_LegacyMissionTimerEnabled = g_LegacyHudEnabled;
 
             ReloadScrapPilotHudColors();
             g_ShotConvergenceBaselineEnabled = true;

@@ -124,7 +124,6 @@ static const char* const kShimSettingsCameraShakeValues[] = { "Stock", "Reduced"
 static const char* const kShimSettingsUnitVoValues[] = { "Normal", "Reduced", "None" };
 static const char* const kShimSettingsTargetPolicyValues[] = { "Default", "NeutralOnly", "ExplicitOnly" };
 static const char* const kShimSettingsTargetPolicyLabels[] = { "Stock", "Suppress Neutral", "Suppress All" };
-static const char* const kShimSettingsScrapHudValues[] = { "Legacy", "Stock" };
 static const char* const kShimSettingsRadarScaleValues[] =
     { "1.0", "1.25", "1.5", "1.75", "2.0" };
 static const char* const kShimSettingsRadarScaleLabels[] =
@@ -704,20 +703,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::TargetReticle,
       "Stock pops up target info on anything you recently hit. Suppress Neutral stops that on neutral "
       "objects; Suppress All stops it everywhere, so it shows only for a target you select." },
-    { "Scrap/Pilot HUD", "Display", "ScrapPilotHud", nullptr, 0,
-      kShimSettingsScrapHudValues, kShimSettingsScrapHudValues, 2, 0,
-      ShimSettingApplyGroup::GlobalImprovement,
-      "Legacy BZ98-style scrap and pilot readout, or the stock Redux HUD." },
     { "Legacy 1.5 HUD", "Display", "LegacyHud", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Draw the hull, ammo and weapon display, the radar backdrop, the target cam and the command panel with Battlezone 1.5's art and layout, "
-      "with the 1.5 scrap/pilot gauge. Overrides the Scrap/Pilot HUD setting." },
-    { "Legacy Mission Timer", "Display", "LegacyMissionTimer", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
-      ShimSettingApplyGroup::GlobalImprovement,
-      "Show the mission timer at the top center of the screen, where Battlezone 1.5 had it. "
-      "Needs the Legacy Scrap/Pilot HUD, which frees that spot." },
+      "with the 1.5 scrap/pilot gauge and the mission timer at the top center." },
     // Local HUD geometry, so this one is not single-player only.
     { "Radar Size", "Display", "RadarSizeScale", nullptr, 0,
       kShimSettingsRadarScaleValues, kShimSettingsRadarScaleLabels, 5, 0,
@@ -1856,7 +1846,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SunFlashbang", "1" }, { "PlayerPaint", "stock" }, { "ExplosionFlash", "Stock" }, { "DamageFlash", "Stock" }, { "CameraShake", "Stock" },
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "MenuTextSize", "Normal" }, { "MenuNarration", "0" },
-    { "TargetPolicy", "Default" }, { "ScrapPilotHud", "Stock" }, { "LegacyHud", "0" }, { "LegacyMissionTimer", "0" }, { "RadarSizeScale", "1.0" },
+    { "TargetPolicy", "Default" }, { "LegacyHud", "0" }, { "RadarSizeScale", "1.0" },
     { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
@@ -1933,7 +1923,7 @@ static const char* const kShimSettingsStockKeepKeys[] =
 // tests/options_ui_l10n_tests.cpp checks it against openshim.ini.
 static const ShimSettingStockValue kShimSettingsShippedValues[] =
 {
-    { "EnhancedLightSelectionV2", "0" }, { "ScrapPilotHud", "Stock" }, { "SoundChannels", "0" },
+    { "EnhancedLightSelectionV2", "0" }, { "SoundChannels", "0" },
     { "BackupExisting", "0" }, { "WeaponConvergence", "0" }, { "MuzzleFlash", "1" }, { "MeshRecoil", "1" },
     { "SkinnedGibs", "0" }, { "PlayerReticleConvergence", "0" }, { "TurretAimPitch", "0" }, { "StatsTracking", "0" },
 };
