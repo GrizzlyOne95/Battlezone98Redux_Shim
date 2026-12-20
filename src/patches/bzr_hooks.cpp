@@ -11,6 +11,7 @@
 #include "unit_page_swap.h"
 #include "geometry_contact_test.h"
 #include "mesh_impact.h"
+#include "autosave.h"
 #include "bzr_hooks.h"
 #include "env_switch_table.h"
 #include "bool_token.h"
@@ -1925,6 +1926,10 @@ namespace BZROpenShim
         RunRtsBuildQueue();
         // Skirmish (issue #1227): spawns Recyclers, sets the AIP, ends the mission.
         Skirmish::RunDeferred();
+        // AutoSave and QuickSave (issue #1666): SaveGame and SetShellState(8)
+        // trigger mission teardown that destroys Ogre entities, so keep both
+        // out of the render-queue traversal.
+        RunDeferredAutoSaveTicks();
     }
 
     void __fastcall LegacyWorldUpdateRenderQueueHook(void* thisPtr, void* /*edx*/, void* renderQueue)
