@@ -939,6 +939,44 @@ namespace BZROpenShim
             return NetSend(packet, sizeof(packet));
         }
 
+        struct LocalProducerState
+        {
+            uint32_t id;
+            uint32_t cls;
+            float timeLeft;
+        };
+
+        // One SEH-guarded pass of direct reads per scene object instead of a
+        // ReadProcessMemory syscall per field: the scan visits every object.
+        bool ReadLocalProducerState(uint32_t object, LocalProducerState& out)
+        {
+            if (object < 0x10000)
+                return false;
+            __try
+            {
+                const uint32_t vtable = *reinterpret_cast<const uint32_t*>(object);
+                if (vtable == 0 || (vtable != g_RecyclerVtable && vtable != g_FactoryVtable))
+                    return false;
+                if (*reinterpret_cast<const uint8_t*>(object + kGameObjectOwnershipOffset) != kLocalOwnership)
+                    return false;
+                const uint32_t teamNumber = *reinterpret_cast<const uint32_t*>(object + kGameObjectTeamNumberOffset);
+                if (!Policy::IsHumanTeam(static_cast<int>(teamNumber)))
+                    return false;
+                const uint32_t obj76 = *reinterpret_cast<const uint32_t*>(object + kObj76Offset);
+                if (obj76 < 0x10000 ||
+                    (*reinterpret_cast<const uint32_t*>(obj76 + kObj76FlagsOffset) & kObj76DeadFlag) != 0)
+                    return false;
+                out.id = *reinterpret_cast<const uint32_t*>(object + kGameObjectNetIdOffset);
+                out.cls = *reinterpret_cast<const uint32_t*>(object + kBuildClassOffset);
+                out.timeLeft = *reinterpret_cast<const float*>(object + kBuildTimeLeftOffset);
+                return out.id != 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         // Game thread, 5 Hz while sharing is active: this machine's own live
         // Recyclers and Factories of human teams.
         void TickBuildStateSend()
@@ -952,20 +990,11 @@ namespace BZROpenShim
             for (size_t i = 0; i < count; ++i)
             {
                 const uint32_t object = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_SceneObjects[i]));
-                uint8_t ownership = 0;
-                uint32_t teamNumber = 0, obj76 = 0, flags = kObj76DeadFlag, id = 0, cls = 0;
-                float timeLeft = 0.0f;
-                if (!IsRecyclerOrFactory(object) ||
-                    !HookEngine::ReadMemory(object + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
-                    ownership != kLocalOwnership ||
-                    !ReadTeamField(object, kGameObjectTeamNumberOffset, teamNumber) ||
-                    !Policy::IsHumanTeam(static_cast<int>(teamNumber)) ||
-                    !ReadTeamField(object, kObj76Offset, obj76) ||
-                    !ReadTeamField(obj76, kObj76FlagsOffset, flags) || (flags & kObj76DeadFlag) != 0 ||
-                    !ReadTeamField(object, kGameObjectNetIdOffset, id) || !id ||
-                    !ReadTeamField(object, kBuildClassOffset, cls) ||
-                    !HookEngine::ReadMemory(object + kBuildTimeLeftOffset, &timeLeft, sizeof(timeLeft)))
+                LocalProducerState state{};
+                if (!ReadLocalProducerState(object, state))
                     continue;
+                const uint32_t id = state.id, cls = state.cls;
+                const float timeLeft = state.timeLeft;
 
                 size_t slot = g_SentBuildCount;
                 for (size_t s = 0; s < g_SentBuildCount; ++s)

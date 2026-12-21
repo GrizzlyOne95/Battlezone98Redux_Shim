@@ -961,6 +961,19 @@ namespace BZROpenShim::Hooks
             if (!runtime || !ordnance || !weapon || !finalPose) return;
             try
             {
+                // Every local-pilot shot counts toward pool ammoCost, bound
+                // presentation or not (no recoil/flash = no token below).
+                {
+                    void* root = nullptr;
+                    void* shooter = nullptr;
+                    void* user = nullptr;
+                    int handle = 0;
+                    const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
+                    if (userSlot && Read(reinterpret_cast<void*>(userSlot), 0, user) && user &&
+                        Read(weapon, kWeaponRoot, root) && root && TryGetGameObjectFromObj76(root, shooter) &&
+                        shooter == user && TryGetGameObjectHandleValue(shooter, handle) && handle != 0)
+                        g_LocalPilotShotHandle = static_cast<uint32_t>(handle);
+                }
                 auto found = g_Weapons.find(weapon);
                 if (found == g_Weapons.end()) return; // constructor/lifetime seam was missed
                 auto& state = found->second;
@@ -1019,16 +1032,6 @@ namespace BZROpenShim::Hooks
                 { ReleaseWeapon(state); return; }
                 const auto shot = runtime->Fire(state.token, ++state.shot, committed,
                     state.cockpitFlash && CockpitPlacement(state.owner));
-                if (shot.observed)
-                {
-                    void* user = nullptr;
-                    const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
-                    if (userSlot && Read(reinterpret_cast<void*>(userSlot), 0, user) &&
-                        user && reinterpret_cast<uintptr_t>(user) == state.owner.address)
-                    {
-                        g_LocalPilotShotHandle = static_cast<uint32_t>(state.owner.lifetime);
-                    }
-                }
                 if (!shot.observed) ReleaseWeapon(state); // session/scene epoch changed
             }
             catch (...) {} // native shot was already built; cosmetics cannot undo it
@@ -1527,6 +1530,8 @@ namespace BZROpenShim::Hooks
                 {
                     g_PilotFpController.Reset(applyExu);
                     g_PilotAmmoController.Reset();
+                    g_WeaponInspectWasDown = false;
+                    g_WeaponReloadWasDown = false;
                     return;
                 }
 
@@ -1560,6 +1565,8 @@ namespace BZROpenShim::Hooks
                 {
                     g_PilotFpController.Reset(applyExu);
                     releaseAmmoPools();
+                    g_WeaponInspectWasDown = false;
+                    g_WeaponReloadWasDown = false;
                     return;
                 }
 
@@ -1999,6 +2006,13 @@ namespace BZROpenShim::Hooks
     {
         if (!g_Ready || !EngineThread()) return;
         for (auto& entry : g_Weapons) ReleaseWeapon(entry.second);
+        // A restart can hand the new pilot the old handle; never carry pools
+        // (and their captured stock max) or FP clip state across runs.
+        g_PilotFpController.Reset([](uint32_t handle, const std::string& clip, int mode, float time, float* length) noexcept -> int {
+            return ExuAnimation(WP::Identity{ 0, handle }, clip, true, mode, time, length);
+        });
+        g_PilotAmmoController.Reset();
+        g_LocalPilotShotHandle = 0;
         // Keep node records through the restoration pass and through failed
         // restoration retries; only actual outer scene destruction forgets them.
     }
