@@ -2491,6 +2491,201 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         }
     }
 
+    namespace
+    {
+        // Issue #1697: the sniper scope screen samples SniperTex (sRGB, filled
+        // by its own camera outside the HDR pass) through the stock unlit
+        // simple_one_texF, so the HDR composite encoded it a second time and
+        // the picture came out pale. Rebind those passes to an HDR-aware twin
+        // that decodes to linear while t30 carries the HDR flag and is a plain
+        // passthrough otherwise (so it never needs undoing).
+        namespace ScopeHdrDecode
+        {
+            struct Shared { void* rep = nullptr; void* info = nullptr; };
+            static_assert(sizeof(Shared) == 8, "released Ogre SharedPtr ABI");
+            using GetManager = void*(__cdecl*)();
+            using GetMaterial = Shared*(__thiscall*)(void*, Shared*, const std::string&, const std::string&);
+            using GetCount = unsigned short(__thiscall*)(const void*);
+            using GetIndexed = void*(__thiscall*)(void*, unsigned short);
+            using GetName = const std::string&(__thiscall*)(const void*);
+            using SetProgram = void(__thiscall*)(void*, const std::string&, bool);
+            using Exists = bool(__thiscall*)(void*, const std::string&);
+            using InfoDtor = void(__thiscall*)(void*, unsigned);
+            using Free = void(__cdecl*)(void*);
+
+            constexpr char kProgram[] = "OSE_HdrDecode_SimpleOneTex_fragment";
+            // Material, and the stock fragment program it must still carry.
+            constexpr const char* kTargets[][2] = {
+                { "scope", "simple_one_texF" },
+                { "CR_scope", "CR_simple_one_texF" },
+            };
+
+            struct Api
+            {
+                GetManager materialManager = nullptr, programManager = nullptr;
+                GetMaterial getByName = nullptr;
+                Exists exists = nullptr;
+                GetCount numTechniques = nullptr, numPasses = nullptr;
+                GetIndexed technique = nullptr, pass = nullptr;
+                GetName fragment = nullptr;
+                SetProgram setFragment = nullptr;
+                Free free = nullptr;
+            } g_api;
+            enum class State { Unbound, Ready, Unavailable } g_state = State::Unbound;
+            uint32_t g_frame = 0;
+
+            template<class T> T Export(const char* name) { return reinterpret_cast<T>(OgreRuntime::ResolveExport(name)); }
+
+            bool Bind()
+            {
+                if (g_state != State::Unbound)
+                    return g_state == State::Ready;
+                if (!OgreRuntime::IsLoaded())
+                    return false;
+                g_state = State::Unavailable;
+                g_api.materialManager = Export<GetManager>("?getSingletonPtr@MaterialManager@Ogre@@SAPAV12@XZ");
+                g_api.programManager = Export<GetManager>("?getSingletonPtr@HighLevelGpuProgramManager@Ogre@@SAPAV12@XZ");
+                g_api.getByName = Export<GetMaterial>("?getByName@MaterialManager@Ogre@@QAE?AV?$SharedPtr@VMaterial@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
+                g_api.exists = Export<Exists>("?resourceExists@ResourceManager@Ogre@@UAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                g_api.numTechniques = Export<GetCount>("?getNumTechniques@Material@Ogre@@QBEGXZ");
+                g_api.numPasses = Export<GetCount>("?getNumPasses@Technique@Ogre@@QBEGXZ");
+                g_api.technique = Export<GetIndexed>("?getTechnique@Material@Ogre@@QAEPAVTechnique@2@G@Z");
+                g_api.pass = Export<GetIndexed>("?getPass@Technique@Ogre@@QAEPAVPass@2@G@Z");
+                g_api.fragment = Export<GetName>("?getFragmentProgramName@Pass@Ogre@@QBEABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
+                g_api.setFragment = Export<SetProgram>("?setFragmentProgram@Pass@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
+                g_api.free = Export<Free>("?deallocateBytes@StdAllocPolicy@Ogre@@SAXPAX@Z");
+                if (!g_api.materialManager || !g_api.programManager || !g_api.getByName || !g_api.exists ||
+                    !g_api.numTechniques || !g_api.numPasses || !g_api.technique || !g_api.pass ||
+                    !g_api.fragment || !g_api.setFragment || !g_api.free)
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: Ogre API unavailable; scope stays stock");
+                    return false;
+                }
+                g_state = State::Ready;
+                return true;
+            }
+
+            // Same release as menu_theme.cpp: use count at SharedPtrInfo+0x14.
+            void Release(Shared& p)
+            {
+                if (p.rep && p.info)
+                {
+                    volatile LONG* count = reinterpret_cast<volatile LONG*>(static_cast<uint8_t*>(p.info) + 0x14);
+                    if (InterlockedDecrement(count) == 0)
+                    {
+                        reinterpret_cast<InfoDtor>((*static_cast<void***>(p.info))[0])(p.info, 0);
+                        g_api.free(p.info);
+                    }
+                }
+                p = {};
+            }
+
+            // Returns passes rebound. Material::getByName finds declared
+            // materials whether or not they are loaded; a missing one is null.
+            int Apply(const char* materialName, const char* stockFragment)
+            {
+                static const std::string group("Autodetect");
+                int rebound = 0;
+                Shared material;
+                try
+                {
+                    void* manager = g_api.materialManager();
+                    if (manager)
+                        g_api.getByName(manager, &material, std::string(materialName), group);
+                    if (material.rep)
+                    {
+                        const unsigned short techniques = g_api.numTechniques(material.rep);
+                        for (unsigned short t = 0; t < techniques && t < 8; ++t)
+                        {
+                            void* technique = g_api.technique(material.rep, t);
+                            const unsigned short passes = technique ? g_api.numPasses(technique) : 0;
+                            for (unsigned short p = 0; p < passes && p < 8; ++p)
+                            {
+                                void* pass = g_api.pass(technique, p);
+                                if (pass && g_api.fragment(pass) == stockFragment)
+                                {
+                                    g_api.setFragment(pass, kProgram, true);
+                                    ++rebound;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (...)
+                {
+                    rebound = -1;
+                }
+                Release(material);
+                return rebound;
+            }
+
+            bool ApplyGuarded(const char* materialName, const char* stockFragment, int& rebound) noexcept
+            {
+                __try { rebound = Apply(materialName, stockFragment); return true; }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+
+            bool ProgramExists()
+            {
+                void* manager = g_api.programManager();
+                return manager && g_api.exists(manager, std::string(kProgram));
+            }
+
+            // The std::string lives in ProgramExists: __try cannot share a
+            // frame with objects that need unwinding (C2712).
+            bool ProgramPresent() noexcept
+            {
+                __try { return ProgramExists(); }
+                __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            }
+        }
+    }
+
+    // frameStarted (main thread, outside any render traversal). Rechecks about
+    // once a second so a mod's scope material declared later (CR_scope) and a
+    // material reparsed between missions are both picked up; rebinding is
+    // idempotent because only a pass still on the stock program is touched.
+    void Dx11HdrScopeDecodeFrameStartedTick()
+    {
+        using namespace ScopeHdrDecode;
+        if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) ||
+            !ProfileIsEnhanced())
+            return;
+        if ((g_frame++ % 60u) != 0u)
+            return;
+        if (!Bind())
+            return;
+        if (!ProgramPresent())
+        {
+            static bool s_loggedAbsent = false;
+            if (!s_loggedAbsent)
+            {
+                s_loggedAbsent = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: %s not loaded (stale renderer resources?); scope stays stock", kProgram);
+            }
+            return;
+        }
+        constexpr size_t kTargetCount = sizeof(kTargets) / sizeof(kTargets[0]);
+        static bool s_failLogged[kTargetCount] = {};
+        for (size_t i = 0; i < kTargetCount; ++i)
+        {
+            const auto& target = kTargets[i];
+            int rebound = 0;
+            if (!ApplyGuarded(target[0], target[1], rebound))
+                rebound = -1;
+            if (rebound > 0)
+                LogShimA(LogLevel::Info, kComponent, "[HDR] scope decode: material '%s' rebound (%d pass(es)) -> %s",
+                    target[0], rebound, kProgram);
+            else if (rebound < 0 && !s_failLogged[i])
+            {
+                // Logged once per material; the 60-frame recheck keeps retrying quietly.
+                s_failLogged[i] = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: material '%s' rebind failed; scope stays stock",
+                    target[0]);
+            }
+        }
+    }
+
     void ReloadDx11HdrPipelineConfig()
     {
         bool requested = false;

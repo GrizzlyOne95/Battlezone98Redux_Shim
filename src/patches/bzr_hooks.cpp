@@ -1906,6 +1906,8 @@ namespace BZROpenShim
         // Soft particles: patches and reloads the sprite pixel shaders, which
         // must not happen inside a render traversal. One branch when off.
         Dx11SoftParticlesFrameStartedTick();
+        // HDR sniper scope: rebinds the scope screen material (#1697).
+        Dx11HdrScopeDecodeFrameStartedTick();
         // 1.5 terrain waves: uploads a new corner mask, rebinds VS t40.
         LegacyWaveMaskFrameStartedTick();
         RefreshWeaponPresentationState(WeaponPresentation::Runtime::SceneAccess::Full);

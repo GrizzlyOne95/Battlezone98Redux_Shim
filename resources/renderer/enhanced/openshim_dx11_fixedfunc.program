@@ -627,3 +627,13 @@ fragment_program OSE_FixedFunc_Suppress_fragment hlsl
     target ps_4_0
     entry_point suppress_fragment
 }
+
+// Sniper scope screen under the DX11 HDR pipeline (issue #1697). Bound by
+// dx11_hdr_pipeline.cpp to the `scope` / `CR_scope` passes; passthrough when
+// the HDR flag at t30 is unbound.
+fragment_program OSE_HdrDecode_SimpleOneTex_fragment hlsl
+{
+    source openshim_dx11_fixedfunc-sm4.hlsl
+    target ps_4_0
+    entry_point hdr_decode_single_tex_fragment
+}
