@@ -1075,6 +1075,11 @@ namespace BZROpenShim
             }
         }
 
+        bool IsSceneSunLight(const void* light)
+        {
+            return light && BindSunWatch() && ReadSunLight() == light;
+        }
+
         static bool NotifySceneLightsDirty(void* sceneManager)
         {
             __try

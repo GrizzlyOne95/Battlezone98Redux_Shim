@@ -2750,6 +2750,8 @@ namespace BZROpenShim
         void PilotFlashlightNotifySceneEntitiesDestroyed();
         // Marks every cached light list dirty when the engine replaces the sun.
         void WatchSunLightReplacement();
+        // True when this is the light the engine currently uses as the sun.
+        bool IsSceneSunLight(const void* light);
         bool IsPilotOnFoot(void* player);
         // Options whose native hook failed closed; the Options menu shows them Unavailable.
         // Both take string literals (stored by pointer). Reason is null when not failed.
