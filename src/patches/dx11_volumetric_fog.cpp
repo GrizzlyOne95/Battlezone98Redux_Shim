@@ -654,6 +654,9 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         // frame, then the world's stock fog draws until the pass recovers (the
         // recovering frame adds the volumetric fog over the stock fog once).
         std::atomic<bool> g_LastRenderOk{ true };
+        // Dx11VolumetricFogLastFroxels: render thread only, like Render.
+        bool g_LastFroxelsValid = false;
+        float g_LastFroxelParams[4] = {};
         // Intensity <= 0 composites nothing, so the pass must not own the fog.
         std::atomic<bool> g_IntensityPositive{ true };
         std::mutex g_Mutex;
@@ -1219,6 +1222,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                                  VolumetricFogCompositeBinding& outBinding)
     {
         outBinding = {};
+        g_LastFroxelsValid = false;
         if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
             return false;
         if (!ctx || !mainDsv || fullWidth < 64 || fullHeight < 64)
@@ -1437,6 +1441,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         outBinding.froxelParams[1] = 1.0f / VF::kFroxelNear;
         outBinding.froxelParams[2] = invLogRatio;
         outBinding.froxelParams[3] = (g_DebugMode != 0) ? -g_Intensity : g_Intensity;
+        std::memcpy(g_LastFroxelParams, outBinding.froxelParams, sizeof(g_LastFroxelParams));
+        g_LastFroxelsValid = outBinding.froxelSrv && outBinding.froxelParams[3] > 0.0f;
 
         if (!g_LoggedActive)
         {
@@ -1466,8 +1472,22 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         return true;
     }
 
+    bool Dx11VolumetricFogLastFroxels(ID3D11ShaderResourceView*& froxelSrv, float froxelParams[4])
+    {
+        froxelSrv = nullptr;
+        if (!g_LastFroxelsValid || g_Shutdown.load(std::memory_order_acquire))
+            return false;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        froxelSrv = g_Runtime.integratedSrv.Get();
+        if (!froxelSrv)
+            return false;
+        std::memcpy(froxelParams, g_LastFroxelParams, sizeof(g_LastFroxelParams));
+        return true;
+    }
+
     void ShutdownDx11VolumetricFog()
     {
+        g_LastFroxelsValid = false;
         g_Requested.store(false, std::memory_order_release);
         g_Shutdown.store(true, std::memory_order_release);
         std::lock_guard<std::mutex> lock(g_Mutex);
