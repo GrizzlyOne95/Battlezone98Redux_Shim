@@ -225,9 +225,6 @@ namespace BZROpenShim
                     return false;
                 __try
                 {
-                    if (!Hooks::VtableTypeNameMatches(
-                        *reinterpret_cast<uintptr_t*>(g_LoadingScreen), ".?AVcUI_Loading@@"))
-                        return false;
                     if (g_WrapperGlobalAddr)
                     {
                         void* wrapper = *reinterpret_cast<void**>(
@@ -239,6 +236,11 @@ namespace BZROpenShim
                         if (current != g_LoadingScreen)
                             return false;
                     }
+                    // Probe only after the wrapper confirmed the screen is
+                    // still current, so it never reads a freed object.
+                    if (!Hooks::VtableTypeNameMatches(
+                        *reinterpret_cast<uintptr_t*>(g_LoadingScreen), ".?AVcUI_Loading@@"))
+                        return false;
                     return true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
