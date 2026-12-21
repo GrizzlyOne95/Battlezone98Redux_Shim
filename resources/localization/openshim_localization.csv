@@ -240,6 +240,8 @@ openshim_opt:SatelliteZoomOut:label~Satellite Zoom~Zoom satellite~Satelliten-Zoo
 openshim_opt:SatelliteZoomOut:desc~How much further than stock the satellite view can pull out. Single player only.~De combien la vue satellite peut reculer par rapport а l'origine. Solo uniquement.~Wie viel weiter als im Standard die Satellitenansicht herauszoomen kann. Nur Einzelspieler.~Cuбnto mбs lejos que el original puede alejarse la vista de satйlite. Solo un jugador.~Quanto piщ in lа rispetto all'originale puт allontanarsi la vista satellite. Solo giocatore singolo.~Насколько дальше штатного можно отдалить спутниковый вид. Только одиночная игра.~Quanto alйm do original a visгo de satйlite pode se afastar. Somente um jogador.
 openshim_opt:SatellitePanSpeed:label~Satellite Pan~Dйfil. satellite~Satelliten-Schwenk~Despl. satйlite~Scorr. Satellite~Сдвиг спутника~Pan Satйlite
 openshim_opt:SatellitePanSpeed:desc~Satellite view pan speed, as a multiple of stock. Single player only.~Vitesse de dйfilement de la vue satellite, en multiple de l'origine. Solo uniquement.~Schwenkgeschwindigkeit der Satellitenansicht als Vielfaches des Standards. Nur Einzelspieler.~Velocidad de desplazamiento de la vista de satйlite, como mъltiplo del original. Solo un jugador.~Velocitа di scorrimento della vista satellite, come multiplo dell'originale. Solo giocatore singolo.~Скорость сдвига спутникового вида в долях штатной. Только одиночная игра.~Velocidade de pan da visгo de satйlite, como mъltiplo do original. Somente um jogador.
+openshim_opt:WeaponInspectKey:label~Inspect Weapon~~~~~~
+openshim_opt:WeaponInspectKey:desc~On foot, standing still: press this key to look over your weapon. Needs a pilot with an inspect animation, as in Campaign Reimagined. Also online. Restart required.~~~~~~
 openshim_opt:SatelliteTerrainStyle:label~Satellite Terrain~~~~~~
 openshim_opt:SatelliteTerrainStyle:desc~Satellite view terrain: the stock line grid, a denser grid in one dull green (no height or material shading), or the shaded terrain as in Battlezone II. Applies live.~~~~~~
 openshim_opt:FactionVfx:label~Faction-Specific VFX~~~~~~
@@ -719,6 +721,10 @@ openshim_value:175%~175%~175%~175%~175%~175%~175%~175%
 openshim_value:1.5x~1.5x~1,5x~1.5x~1.5x~1.5x~1.5x~1.5x
 openshim_value:2x~2x~2x~2x~2x~2x~2x~2x
 openshim_value:3x~3x~3x~3x~3x~3x~3x~3x
+openshim_value:K~K~~~~~~
+openshim_value:G~G~~~~~~
+openshim_value:X~X~~~~~~
+openshim_value:J~J~~~~~~
 openshim_value:Dense Grid~Dense Grid~~~~~~
 openshim_value:Shaded~Shaded~~~~~~
 openshim_value:64~64~64~64~64~64~64~64
