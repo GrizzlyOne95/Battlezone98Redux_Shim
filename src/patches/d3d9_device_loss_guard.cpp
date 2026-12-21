@@ -153,35 +153,28 @@ namespace BZROpenShim
             g_RealUnsetBinding(binding, nullptr, index);
         }
 
-        bool TryRealBeginFrame(void* renderSystem)
+        void __fastcall HookBeginFrame(void* renderSystem, void*)
         {
             try
             {
                 g_RealBeginFrame(renderSystem, nullptr);
-                return true;
+                return;
             }
             catch (...)
             {
-                return false;
+                // Retry only when EndScene succeeds, i.e. a scene really was left open;
+                // otherwise rethrow the stock error unchanged (no second throw/log).
+                IDirect3DDevice9* device = g_GetActiveDeviceIfExists ? g_GetActiveDeviceIfExists() : nullptr;
+                if (device == nullptr || FAILED(device->EndScene()))
+                    throw;
             }
-        }
-
-        void __fastcall HookBeginFrame(void* renderSystem, void*)
-        {
-            if (TryRealBeginFrame(renderSystem))
-                return;
-            IDirect3DDevice9* device = g_GetActiveDeviceIfExists ? g_GetActiveDeviceIfExists() : nullptr;
-            if (device != nullptr && SUCCEEDED(device->EndScene()))
+            const uint64_t count = g_SceneRecoveries.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (count <= 4 || (count & (count - 1)) == 0)
             {
-                const uint64_t count = g_SceneRecoveries.fetch_add(1, std::memory_order_relaxed) + 1;
-                if (count <= 4 || (count & (count - 1)) == 0)
-                {
-                    LogShimA(LogLevel::Warn, kComponent,
-                             "[DX9 Recovery] closed a D3D9 scene left open by an earlier render exception; retrying _beginFrame (count=%llu)",
-                             static_cast<unsigned long long>(count));
-                }
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] closed a D3D9 scene left open by an earlier render exception; retrying _beginFrame (count=%llu)",
+                         static_cast<unsigned long long>(count));
             }
-            // Retry (or, when no scene was open, reproduce the stock exception for the caller).
             g_RealBeginFrame(renderSystem, nullptr);
         }
 
