@@ -24,6 +24,7 @@
 #include "dx11_draw_guard_policy.h"
 #include "soak_telemetry.h"
 #include "dx11_legacy_material_compat.h"
+#include "dx11_hdr_pipeline.h"
 #include "enhanced_resource_bootstrap.h"
 #include "openshim_assets.h"
 #include "render_profile_resources.h"
@@ -2535,6 +2536,9 @@ namespace BZROpenShim::RenderProfiles
                 EnsureEnhancedResourceGroup();
             }
             s_originalInitialiseGroup(manager, group);
+            // Materials in this group are now parsed; a reparse restores the
+            // stock scope program, so re-apply the HDR decode rebind here.
+            Dx11HdrScopeDecodeAfterResourceGroup(group);
         }
 
         void InstallResourceGroupBootstrap()
