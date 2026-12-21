@@ -110,6 +110,25 @@ pose held after a shorter Ogre resource reaches its endpoint. This preserves
 the stock sniper pose until the pilot controller replaces that animation.
 An explicit playback-rate key still overrides the stock rate.
 
+### Pilot sounds
+
+A `[PersonClass]` can time sounds to the player pilot's first-person actions:
+
+```ini
+recoilSound2 = "crpbolt.wav 0.52"
+drawSound1 = "crpbutn.wav"
+reloadSound1 = "crpgrip.wav 0.30, crpmag.wav 0.90"
+inspectSound = "crpgrip.wav 0.05, crpgrip.wav 2.80"
+```
+
+`recoilSound<N>` follows each shot, `drawSound<N>` switching to the slot,
+`reloadSound<N>` each reload (each shell in `shell` mode) and `inspectSound`
+the inspect clip. Each value is up to four `name.wav seconds` entries; the delay
+is optional and runs on simulation time. Names are at most 15 characters. A
+malformed list logs one `rejected` warning and plays nothing. Only the local
+player hears them, in first person. A new action replaces sounds still waiting,
+and a cancelled one drops them. Gated by `[SinglePlayer] MeshRecoil`.
+
 A present `recoilAnimationN` wins over `recoilNameN`. An empty, malformed or
 unavailable explicit clip does not silently fall back to moving a node. Clips
 already enabled by another controller are refused on acquisition. Remove the
