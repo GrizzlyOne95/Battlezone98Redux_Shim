@@ -2,6 +2,7 @@
 
 #include "weapon_presentation_native_policy.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -35,7 +36,7 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         std::string drawAnimation;
         int maxAmmo = 0;         // 0 = stock shared GameObject maxAmmo
         int ammoCost = 1;        // >= 1 when independent pool is active
-        float reloadTime = 0.0f; // seconds; 0 = instant / no reload clip timer
+        float reloadTime = 0.0f; // seconds; 0 = instant / no reload timer
         float ammoRegen = 0.0f;  // ammo per second; 0 = disabled
         ReloadMode reloadMode = ReloadMode::Magazine;
 
@@ -56,6 +57,13 @@ namespace BZROpenShim::PilotFpPresentationPolicy
             if (!inspectAnimation.empty()) return true;
             for (const auto& slot : slots)
                 if (slot.HasAnyPresentation()) return true;
+            return false;
+        }
+
+        bool HasAnyAmmoPool() const noexcept
+        {
+            for (const auto& slot : slots)
+                if (slot.HasIndependentAmmoPool()) return true;
             return false;
         }
     };
@@ -96,9 +104,9 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         return std::nullopt;
     }
 
-    // Parses a single non-modifier key name for [SinglePlayer] WeaponInspectKey.
+    // Parses a single non-modifier key name for [SinglePlayer] WeaponInspectKey / WeaponReloadKey.
     // Returns 0 when disabled (empty / "0" / "off" / "none") or invalid.
-    inline uint16_t ParseInspectKeyVk(std::string_view raw) noexcept
+    inline uint16_t ParseKeyVk(std::string_view raw) noexcept
     {
         raw = WeaponPresentation::NativePolicy::Trim(raw);
         if (raw.empty()) return 0;
@@ -128,6 +136,8 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         return 0;
     }
 
+    inline uint16_t ParseInspectKeyVk(std::string_view raw) noexcept { return ParseKeyVk(raw); }
+
     // Extracts the lowest active weapon slot index (0..4) from Carrier::selectedMask.
     inline int ActiveSlotFromSelectedMask(uint32_t selectedMask) noexcept
     {
@@ -146,6 +156,277 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         return speedSq <= kIdleSpeedSqThreshold;
     }
 
+    inline bool AmmoPoolsAllowed(bool singlePlayer, bool mpGateLift) noexcept
+    {
+        return singlePlayer || mpGateLift;
+    }
+
+    // ---- Per-weapon pilot ammo pools (Phase 3) ------------------------------
+    struct AmmoPoolTickInput
+    {
+        float dt = 0.0f;
+        uint32_t ownerHandle = 0;
+        int activeSlot = -1;
+        int32_t liveCurAmmo = 0;
+        int32_t liveMaxAmmo = 0;
+        bool shotFired = false;
+        bool reloadPressed = false;
+    };
+
+    struct AmmoPoolTickResult
+    {
+        bool writeNative = false;
+        int32_t desiredCurAmmo = 0;
+        int32_t desiredMaxAmmo = 0;
+        float desiredAmmoRatio = 0.0f;
+        bool activeSlotEmpty = false;
+        bool reloading = false;
+        bool reloadRestarted = false; // true on each new shell cycle in Shell mode
+        bool slotSwitched = false;
+    };
+
+    class PilotAmmoPoolController
+    {
+    public:
+        void Reset() noexcept
+        {
+            ownerHandle_ = 0;
+            activeSlot_ = -1;
+            stockCur_ = 0;
+            stockMax_ = 0;
+            lastProjectedCur_ = 0;
+            lastProjectedMax_ = 0;
+            hasProjection_ = false;
+            slots_.fill({});
+        }
+
+        uint32_t OwnerHandle() const noexcept { return ownerHandle_; }
+        int SlotAmmo(size_t slot) const noexcept
+        {
+            return slot < kPilotWeaponSlots ? slots_[slot].cur : 0;
+        }
+        bool IsReloading(size_t slot) const noexcept
+        {
+            return slot < kPilotWeaponSlots && slots_[slot].reloading;
+        }
+
+        AmmoPoolTickResult Tick(const AmmoPoolTickInput& in, const PilotPresentationConfig* config) noexcept
+        {
+            AmmoPoolTickResult out;
+            const float dt = (std::isfinite(in.dt) && in.dt > 0.0f)
+                ? (in.dt > kMaxStepDtSeconds ? kMaxStepDtSeconds : in.dt)
+                : 0.0f;
+
+            if (in.ownerHandle == 0 || !config || !config->HasAnyAmmoPool())
+            {
+                Reset();
+                out.activeSlotEmpty = (in.liveMaxAmmo > 0 && in.liveCurAmmo <= 0);
+                return out;
+            }
+
+            if (in.ownerHandle != ownerHandle_)
+            {
+                Reset();
+                ownerHandle_ = in.ownerHandle;
+                activeSlot_ = in.activeSlot;
+                stockCur_ = (std::max)(0, static_cast<int>(in.liveCurAmmo));
+                stockMax_ = (std::max)(0, static_cast<int>(in.liveMaxAmmo));
+                for (size_t i = 0; i < kPilotWeaponSlots; ++i)
+                {
+                    slots_[i].cur = config->slots[i].maxAmmo;
+                    slots_[i].regenAccum = 0.0f;
+                    slots_[i].reloading = false;
+                    slots_[i].reloadTimer = 0.0f;
+                }
+            }
+            else if (hasProjection_)
+            {
+                // Reconcile native ammo changes since last tick on previous activeSlot_.
+                const int liveCur = (std::max)(0, static_cast<int>(in.liveCurAmmo));
+                const bool prevValid = activeSlot_ >= 0 && activeSlot_ < static_cast<int>(kPilotWeaponSlots);
+                const bool prevIndependent = prevValid && config->slots[static_cast<size_t>(activeSlot_)].HasIndependentAmmoPool();
+
+                if (liveCur < lastProjectedCur_)
+                {
+                    if (prevIndependent)
+                    {
+                        auto& prev = slots_[static_cast<size_t>(activeSlot_)];
+                        const auto& slotCfg = config->slots[static_cast<size_t>(activeSlot_)];
+                        if (in.shotFired && slotCfg.ammoCost > 0)
+                            prev.cur = (std::max)(0, prev.cur - slotCfg.ammoCost);
+                        else
+                            prev.cur = (std::min)(slotCfg.maxAmmo, liveCur);
+                        if (prev.reloading && slotCfg.reloadMode == ReloadMode::Shell)
+                        {
+                            prev.reloading = false;
+                            prev.reloadTimer = 0.0f;
+                        }
+                    }
+                    else
+                    {
+                        stockCur_ = (std::min)(stockMax_, liveCur);
+                    }
+                }
+                else if (liveCur > lastProjectedCur_)
+                {
+                    // External refill (ammo pod, powerup, Lua SetCurAmmo).
+                    const bool fullRefill = (lastProjectedMax_ > 0 && liveCur >= lastProjectedMax_);
+                    if (fullRefill)
+                    {
+                        stockCur_ = stockMax_;
+                        for (size_t i = 0; i < kPilotWeaponSlots; ++i)
+                        {
+                            if (config->slots[i].HasIndependentAmmoPool())
+                            {
+                                slots_[i].cur = config->slots[i].maxAmmo;
+                                slots_[i].reloading = false;
+                                slots_[i].reloadTimer = 0.0f;
+                            }
+                        }
+                    }
+                    else if (prevIndependent)
+                    {
+                        auto& prev = slots_[static_cast<size_t>(activeSlot_)];
+                        prev.cur = (std::min)(config->slots[static_cast<size_t>(activeSlot_)].maxAmmo, liveCur);
+                    }
+                    else
+                    {
+                        stockCur_ = (std::min)(stockMax_, liveCur);
+                    }
+                }
+            }
+
+            // Detect weapon slot switch.
+            if (in.activeSlot != activeSlot_)
+            {
+                if (activeSlot_ >= 0 && activeSlot_ < static_cast<int>(kPilotWeaponSlots))
+                {
+                    slots_[static_cast<size_t>(activeSlot_)].reloading = false;
+                    slots_[static_cast<size_t>(activeSlot_)].reloadTimer = 0.0f;
+                }
+                activeSlot_ = in.activeSlot;
+                out.slotSwitched = (activeSlot_ >= 0 && activeSlot_ < static_cast<int>(kPilotWeaponSlots));
+            }
+
+            // Per-slot passive regen.
+            for (size_t i = 0; i < kPilotWeaponSlots; ++i)
+            {
+                const auto& cfg = config->slots[i];
+                if (!cfg.HasIndependentAmmoPool() || cfg.ammoRegen <= 0.0f) continue;
+                auto& st = slots_[i];
+                if (st.cur >= cfg.maxAmmo)
+                {
+                    st.regenAccum = 0.0f;
+                    continue;
+                }
+                st.regenAccum += dt * cfg.ammoRegen;
+                const int whole = static_cast<int>(std::floor(st.regenAccum));
+                if (whole > 0)
+                {
+                    st.cur = (std::min)(cfg.maxAmmo, st.cur + whole);
+                    st.regenAccum -= static_cast<float>(whole);
+                    if (st.cur >= cfg.maxAmmo) st.regenAccum = 0.0f;
+                }
+            }
+
+            // Active slot reload handling.
+            const bool curValid = activeSlot_ >= 0 && activeSlot_ < static_cast<int>(kPilotWeaponSlots);
+            if (curValid && config->slots[static_cast<size_t>(activeSlot_)].HasIndependentAmmoPool())
+            {
+                const auto& cfg = config->slots[static_cast<size_t>(activeSlot_)];
+                auto& st = slots_[static_cast<size_t>(activeSlot_)];
+
+                if (in.shotFired && st.reloading && cfg.reloadMode == ReloadMode::Shell)
+                {
+                    st.reloading = false;
+                    st.reloadTimer = 0.0f;
+                }
+
+                if (in.reloadPressed && !st.reloading && st.cur < cfg.maxAmmo)
+                {
+                    if (cfg.reloadTime <= 0.0f)
+                    {
+                        st.cur = cfg.maxAmmo;
+                    }
+                    else
+                    {
+                        st.reloading = true;
+                        st.reloadTimer = 0.0f;
+                    }
+                }
+
+                if (st.reloading)
+                {
+                    st.reloadTimer += dt;
+                    if (cfg.reloadMode == ReloadMode::Shell)
+                    {
+                        while (st.reloadTimer >= cfg.reloadTime && st.cur < cfg.maxAmmo)
+                        {
+                            st.reloadTimer -= cfg.reloadTime;
+                            ++st.cur;
+                            if (st.cur < cfg.maxAmmo) out.reloadRestarted = true;
+                        }
+                        if (st.cur >= cfg.maxAmmo)
+                        {
+                            st.reloading = false;
+                            st.reloadTimer = 0.0f;
+                        }
+                    }
+                    else
+                    {
+                        if (st.reloadTimer >= cfg.reloadTime)
+                        {
+                            st.cur = cfg.maxAmmo;
+                            st.reloading = false;
+                            st.reloadTimer = 0.0f;
+                        }
+                    }
+                }
+
+                out.reloading = st.reloading;
+                out.desiredCurAmmo = st.cur;
+                out.desiredMaxAmmo = cfg.maxAmmo;
+            }
+            else
+            {
+                out.desiredCurAmmo = stockCur_;
+                out.desiredMaxAmmo = stockMax_;
+            }
+
+            out.desiredAmmoRatio = (out.desiredMaxAmmo > 0)
+                ? (static_cast<float>(out.desiredCurAmmo) / static_cast<float>(out.desiredMaxAmmo))
+                : 0.0f;
+            out.activeSlotEmpty = (out.desiredMaxAmmo > 0 && out.desiredCurAmmo <= 0);
+            out.writeNative = !hasProjection_ ||
+                in.liveCurAmmo != out.desiredCurAmmo ||
+                in.liveMaxAmmo != out.desiredMaxAmmo;
+
+            lastProjectedCur_ = out.desiredCurAmmo;
+            lastProjectedMax_ = out.desiredMaxAmmo;
+            hasProjection_ = true;
+            return out;
+        }
+
+    private:
+        struct SlotState
+        {
+            int cur = 0;
+            float regenAccum = 0.0f;
+            bool reloading = false;
+            float reloadTimer = 0.0f;
+        };
+
+        uint32_t ownerHandle_ = 0;
+        int activeSlot_ = -1;
+        int stockCur_ = 0;
+        int stockMax_ = 0;
+        int lastProjectedCur_ = 0;
+        int lastProjectedMax_ = 0;
+        bool hasProjection_ = false;
+        std::array<SlotState, kPilotWeaponSlots> slots_{};
+    };
+
+    // ---- Pilot FP animation presentation controller (Phase 2 + 3) -----------
     struct TickInput
     {
         float dt = 0.0f;
@@ -156,6 +437,8 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         bool standingIdle = false;
         bool shotFired = false;
         bool inspectPressed = false;
+        bool reloading = false;
+        bool reloadRestarted = false;
     };
 
     enum class ActiveChannel : uint8_t
@@ -163,10 +446,13 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         None = 0,
         EmptyHold = 1,
         Inspect = 2,
+        Draw = 3,
+        Reload = 4,
     };
 
-    // Pure controller for pilot FP presentation channels (emptyAnimation<N> and
-    // inspectAnimation). Backend callback signature:
+    // Pure controller for pilot FP presentation channels:
+    //   Priority: Reload > Draw > Inspect > EmptyHold
+    // Backend callback signature:
     //   int apply(uint32_t ownerHandle, const std::string& clip, int mode, float time, float* outLength)
     // matching EXU_OdfRecoilAnimation(handle, clip, cockpit=1, mode, time, length).
     // mode 0 = probe, 1 = apply/hold, 2 = restore.
@@ -225,9 +511,101 @@ namespace BZROpenShim::PilotFpPresentationPolicy
                 emptyYielded_ = false;
             }
 
-            const bool cancelInspect = !input.standingIdle || input.shotFired || ownerChanged || slotChanged;
+            const bool validSlot = input.activeSlot >= 0 &&
+                input.activeSlot < static_cast<int>(kPilotWeaponSlots);
+            const PilotWeaponSlotConfig* slotCfg = validSlot
+                ? &config->slots[static_cast<size_t>(input.activeSlot)]
+                : nullptr;
 
-            // 1. Update running inspect clip.
+            // 1. Reload channel (highest priority while reloading).
+            const bool wantReload = input.reloading && slotCfg && !slotCfg->reloadAnimation.empty();
+            if (wantReload)
+            {
+                if (channel_ == ActiveChannel::Reload && activeClip_ == slotCfg->reloadAnimation)
+                {
+                    if (input.reloadRestarted)
+                        clipTime_ = 0.0f;
+                    else
+                        clipTime_ = (std::min)(clipTime_ + dt, clipLength_);
+                    float length = clipLength_;
+                    if (apply(ownerHandle_, activeClip_, 1, clipTime_, &length) == 0)
+                    {
+                        RestoreActive(apply);
+                    }
+                    else
+                    {
+                        if (std::isfinite(length) && length > 0.0f) clipLength_ = length;
+                        return;
+                    }
+                }
+                else
+                {
+                    RestoreActive(apply);
+                    float length = 0.0f;
+                    if (apply(ownerHandle_, slotCfg->reloadAnimation, 0, 0.0f, &length) != 0 &&
+                        std::isfinite(length) && length > 0.0f &&
+                        apply(ownerHandle_, slotCfg->reloadAnimation, 1, 0.0f, &length) != 0)
+                    {
+                        channel_ = ActiveChannel::Reload;
+                        activeClip_ = slotCfg->reloadAnimation;
+                        clipTime_ = 0.0f;
+                        clipLength_ = length;
+                        return;
+                    }
+                }
+            }
+            else if (channel_ == ActiveChannel::Reload)
+            {
+                RestoreActive(apply);
+            }
+
+            // 2. Draw channel (triggered on weapon slot switch).
+            if (slotChanged && slotCfg && !slotCfg->drawAnimation.empty() && !input.shotFired)
+            {
+                float length = 0.0f;
+                if (apply(ownerHandle_, slotCfg->drawAnimation, 0, 0.0f, &length) != 0 &&
+                    std::isfinite(length) && length > 0.0f &&
+                    apply(ownerHandle_, slotCfg->drawAnimation, 1, 0.0f, &length) != 0)
+                {
+                    channel_ = ActiveChannel::Draw;
+                    activeClip_ = slotCfg->drawAnimation;
+                    clipTime_ = 0.0f;
+                    clipLength_ = length;
+                    return;
+                }
+            }
+            if (channel_ == ActiveChannel::Draw)
+            {
+                if (input.shotFired)
+                {
+                    RestoreActive(apply);
+                }
+                else
+                {
+                    clipTime_ += dt;
+                    if (clipTime_ >= clipLength_)
+                    {
+                        RestoreActive(apply);
+                    }
+                    else
+                    {
+                        float length = clipLength_;
+                        if (apply(ownerHandle_, activeClip_, 1, clipTime_, &length) == 0)
+                        {
+                            RestoreActive(apply);
+                        }
+                        else
+                        {
+                            if (std::isfinite(length) && length > 0.0f) clipLength_ = length;
+                            return;
+                        }
+                    }
+                }
+            }
+
+            const bool cancelInspect = !input.standingIdle || input.shotFired || ownerChanged || slotChanged || input.reloading;
+
+            // 3. Update running inspect clip.
             if (channel_ == ActiveChannel::Inspect)
             {
                 if (cancelInspect)
@@ -257,14 +635,13 @@ namespace BZROpenShim::PilotFpPresentationPolicy
                 }
             }
 
-            // 2. Start inspect on explicit rising edge while standing idle.
+            // 4. Start inspect on explicit rising edge while standing idle.
             if (input.inspectPressed && !cancelInspect && !config->inspectAnimation.empty())
             {
                 float length = 0.0f;
                 if (apply(ownerHandle_, config->inspectAnimation, 0, 0.0f, &length) != 0 &&
                     std::isfinite(length) && length > 0.0f)
                 {
-                    // Suspend empty-hold while inspect owns the viewmodel.
                     if (channel_ == ActiveChannel::EmptyHold) RestoreActive(apply);
                     if (apply(ownerHandle_, config->inspectAnimation, 1, 0.0f, &length) != 0)
                     {
@@ -277,11 +654,9 @@ namespace BZROpenShim::PilotFpPresentationPolicy
                 }
             }
 
-            // 3. Drive emptyAnimation<N> additive hold when active slot is empty.
-            const bool validSlot = input.activeSlot >= 0 &&
-                input.activeSlot < static_cast<int>(kPilotWeaponSlots);
-            const std::string* desiredEmpty = (validSlot && input.slotEmpty)
-                ? &config->slots[static_cast<size_t>(input.activeSlot)].emptyAnimation
+            // 5. Drive emptyAnimation<N> additive hold when active slot is empty.
+            const std::string* desiredEmpty = (slotCfg && input.slotEmpty)
+                ? &slotCfg->emptyAnimation
                 : nullptr;
             const bool wantEmpty = desiredEmpty && !desiredEmpty->empty();
 
@@ -329,7 +704,6 @@ namespace BZROpenShim::PilotFpPresentationPolicy
             }
             else
             {
-                // Yield until owner, slot, or empty state changes (e.g. EXU/Lua owns clip or clip absent).
                 emptyYielded_ = true;
             }
         }

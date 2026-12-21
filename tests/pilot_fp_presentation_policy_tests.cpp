@@ -240,6 +240,138 @@ int main()
         Require(backend.log.size() == callsAfterFirst, "controller spammed backend after yielding");
     }
 
+    // 8. MP gating for ammo pools
+    Require(Policy::AmmoPoolsAllowed(true, false), "SP should allow ammo pools");
+    Require(!Policy::AmmoPoolsAllowed(false, false), "un-lifted MP must block ammo pools");
+    Require(Policy::AmmoPoolsAllowed(false, true), "host-lifted MP should allow ammo pools");
+
+    // 9. Per-weapon ammo pools: slot isolation, reload modes (Magazine + Shell), regen, refill
+    {
+        Policy::PilotPresentationConfig cfg;
+        // Slot 0: magazine rifle (max 8, cost 2, reload 1.0s, regen 0)
+        cfg.slots[0].maxAmmo = 8;
+        cfg.slots[0].ammoCost = 2;
+        cfg.slots[0].reloadTime = 1.0f;
+        cfg.slots[0].reloadMode = Policy::ReloadMode::Magazine;
+        cfg.slots[0].reloadAnimation = "rifleReload";
+        cfg.slots[0].drawAnimation = "rifleDraw";
+        // Slot 1: pump shotgun (max 4, cost 1, shell reload 0.5s/shell)
+        cfg.slots[1].maxAmmo = 4;
+        cfg.slots[1].ammoCost = 1;
+        cfg.slots[1].reloadTime = 0.5f;
+        cfg.slots[1].reloadMode = Policy::ReloadMode::Shell;
+        cfg.slots[1].reloadAnimation = "shotgunShell";
+        // Slot 2: battery pistol (max 10, regen 2/s)
+        cfg.slots[2].maxAmmo = 10;
+        cfg.slots[2].ammoCost = 1;
+        cfg.slots[2].ammoRegen = 2.0f;
+
+        Policy::PilotAmmoPoolController pools;
+        Policy::AmmoPoolTickInput in;
+        in.dt = 0.1f;
+        in.ownerHandle = 404;
+        in.activeSlot = 0;
+        in.liveCurAmmo = 100;
+        in.liveMaxAmmo = 100;
+
+        // First tick projects slot 0 (8/8).
+        auto r = pools.Tick(in, &cfg);
+        Require(r.writeNative && r.desiredCurAmmo == 8 && r.desiredMaxAmmo == 8 && std::fabs(r.desiredAmmoRatio - 1.0f) < 1e-5f,
+            "initial slot 0 projection wrong");
+
+        // Fire slot 0 (engine subtracted 1, slot ammoCost is 2 -> pool becomes 6).
+        in.liveCurAmmo = 7;
+        in.liveMaxAmmo = 8;
+        in.shotFired = true;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 6 && pools.SlotAmmo(0) == 6, "slot 0 ammoCost=2 deduction failed");
+        in.shotFired = false;
+
+        // Switch to slot 1 (shotgun): projects 4/4 and flags slotSwitched.
+        in.activeSlot = 1;
+        in.liveCurAmmo = 6;
+        in.liveMaxAmmo = 8;
+        r = pools.Tick(in, &cfg);
+        Require(r.slotSwitched && r.desiredCurAmmo == 4 && r.desiredMaxAmmo == 4, "switch to slot 1 projection wrong");
+
+        // Fire 2 shells from shotgun -> 2/4.
+        in.liveCurAmmo = 3; in.liveMaxAmmo = 4; in.shotFired = true;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 3, "shotgun shot 1 wrong");
+        in.liveCurAmmo = 2; r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 2, "shotgun shot 2 wrong");
+        in.shotFired = false;
+
+        // Start shell reload: 0.5s loads shell 3 (reloading continues, reloadRestarted=true), then fire interrupts!
+        in.liveCurAmmo = 2;
+        in.reloadPressed = true;
+        in.dt = 0.0f;
+        r = pools.Tick(in, &cfg);
+        Require(r.reloading && !r.reloadRestarted, "shell reload did not start");
+        in.reloadPressed = false;
+        in.dt = 0.5f;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 3 && r.reloading && r.reloadRestarted, "shell 3 did not load or restart");
+        // Fire interrupts shell reload before shell 4!
+        in.liveCurAmmo = 2;
+        in.shotFired = true;
+        in.dt = 0.1f;
+        r = pools.Tick(in, &cfg);
+        Require(!r.reloading && r.desiredCurAmmo == 2, "shot did not interrupt shell reload");
+        in.shotFired = false;
+
+        // Switch back to slot 0: still 6/8; press reload -> completes after 1.0s to 8/8.
+        in.activeSlot = 0;
+        in.liveCurAmmo = 2; in.liveMaxAmmo = 4;
+        r = pools.Tick(in, &cfg);
+        Require(r.slotSwitched && r.desiredCurAmmo == 6 && r.desiredMaxAmmo == 8, "slot 0 did not preserve 6/8");
+        in.liveCurAmmo = 6; in.liveMaxAmmo = 8;
+        in.reloadPressed = true; in.dt = 0.5f;
+        r = pools.Tick(in, &cfg);
+        Require(r.reloading && r.desiredCurAmmo == 6, "magazine reload finished too early");
+        in.reloadPressed = false; in.dt = 0.5f;
+        r = pools.Tick(in, &cfg);
+        Require(!r.reloading && r.desiredCurAmmo == 8, "magazine reload did not refill to 8");
+
+        // Slot 2 regen: fire 1 -> 9/10, wait 0.5s at 2/s -> 10/10.
+        in.activeSlot = 2;
+        in.liveCurAmmo = 8; in.liveMaxAmmo = 8; in.dt = 0.0f;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 10 && r.desiredMaxAmmo == 10, "slot 2 initial wrong");
+        in.liveCurAmmo = 9; in.liveMaxAmmo = 10; in.shotFired = true;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 9, "slot 2 fire wrong");
+        in.shotFired = false; in.liveCurAmmo = 9; in.dt = 0.5f;
+        r = pools.Tick(in, &cfg);
+        Require(r.desiredCurAmmo == 10, "slot 2 regen did not restore ammo");
+
+        // Presentation controller: drawAnimation on slot switch & reloadAnimation priority.
+        FakeExuBackend backend;
+        backend.clipLengths["rifleDraw"] = 0.40f;
+        backend.clipLengths["rifleReload"] = 1.00f;
+        Policy::PilotFpPresentationController ctrl;
+        Policy::TickInput pin;
+        pin.dt = 0.1f;
+        pin.ownerHandle = 404;
+        pin.cockpitView = true;
+        pin.activeSlot = 1;
+        pin.standingIdle = true;
+        ctrl.Tick(pin, &cfg, backend);
+        // Switch to slot 0 -> plays rifleDraw.
+        pin.activeSlot = 0;
+        ctrl.Tick(pin, &cfg, backend);
+        Require(ctrl.Channel() == Policy::ActiveChannel::Draw && ctrl.ActiveClip() == "rifleDraw",
+            "drawAnimation did not play on slot switch");
+        // Reload overrides draw immediately.
+        pin.reloading = true;
+        ctrl.Tick(pin, &cfg, backend);
+        Require(ctrl.Channel() == Policy::ActiveChannel::Reload && ctrl.ActiveClip() == "rifleReload",
+            "reloadAnimation did not take priority over draw");
+        pin.reloading = false;
+        ctrl.Tick(pin, &cfg, backend);
+        Require(ctrl.Channel() == Policy::ActiveChannel::None, "reloadAnimation did not restore when reload ended");
+    }
+
     std::printf("pilot_fp_presentation_policy_tests: all checks passed\n");
     return 0;
 }
