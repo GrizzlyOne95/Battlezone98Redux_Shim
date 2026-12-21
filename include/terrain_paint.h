@@ -77,6 +77,20 @@ namespace BZROpenShim::TerrainPaint
         // cell metres (0 none, else 0.5..50) and bubble rate 0..1.
         std::array<float, 8> liquid = {};
         std::array<float, 4> liquidFlow = {};
+        // Per layer 0 dark, else emissive strength 0..4: the layer's own _e
+        // tile (lights painted on a base pad) rides the layer's weights and
+        // repeat. Each lit layer adds one array slice after the 5/9/18
+        // layout, in layer order; sliceCount stays the layout count.
+        std::array<float, 8> emissive = {};
+        unsigned EmissiveSlices() const { unsigned n = 0; for (float v : emissive) n += v > 0; return n; }
+        // Array slice of layer i's emissive tile, or -1 when it has none.
+        float EmissiveSlice(unsigned i) const
+        {
+            if (!(emissive[i] > 0)) return -1;
+            unsigned slice = sliceCount;
+            for (unsigned j = 0; j < i; ++j) slice += emissive[j] > 0;
+            return float(slice);
+        }
         bool Material() const { return sliceCount != 5; }
         unsigned Layers() const { return sliceCount == 18 ? 8 : 4; }
         // Deepest a crater stack can reach, for the displacement clamp.
@@ -114,7 +128,7 @@ namespace BZROpenShim::TerrainPaint
                 const bool used = i < Layers();
                 if (used ? !std::isfinite(repeatMeters[i]) || repeatMeters[i] < 1 || repeatMeters[i] > 4096 : repeatMeters[i] != 0)
                     throw std::runtime_error("paint material repeats must be 1..4096 metres");
-                if (!used && (heightMeters[i] != 0 || detile[i] != 0 || nearOnly[i] != 0 || craterLayers[i] != 0 || detailLayers[i] != 0 || liquid[i] != 0 || iceLayers[i] != 0))
+                if (!used && (heightMeters[i] != 0 || detile[i] != 0 || nearOnly[i] != 0 || craterLayers[i] != 0 || detailLayers[i] != 0 || liquid[i] != 0 || iceLayers[i] != 0 || emissive[i] != 0))
                     throw std::runtime_error("paint per-layer values must match the layer count");
             }
             if (!std::isfinite(heightBlend) || heightBlend < 0 || heightBlend > 4)
@@ -186,6 +200,8 @@ namespace BZROpenShim::TerrainPaint
                 throw std::runtime_error("paint iceLayers need the material form");
             for (float v : liquid) if (!(v >= 0 && v <= 4))
                 throw std::runtime_error("paint liquid must be 0..4 per layer");
+            for (float v : emissive) if (!(v >= 0 && v <= 4))
+                throw std::runtime_error("paint emissive must be 0..4 per layer");
             for (float v : liquidFlow) if (!std::isfinite(v))
                 throw std::runtime_error("paint liquidFlow must be finite");
             if (liquid != std::array<float, 8>{})
@@ -411,6 +427,10 @@ OpenShimCrater OpenShimDetailField(float2 p, float4 params, float foot)
         list("openShimPaintDetailLayers", config.detailLayers);
         list("openShimPaintLiquid", config.liquid);
         list("openShimPaintIce", config.iceLayers);
+        list("openShimPaintEmissive", config.emissive);
+        std::array<float, 8> emissiveSlices = {};
+        for (unsigned i = 0; i < 8; ++i) emissiveSlices[i] = config.EmissiveSlice(i);
+        list("openShimPaintEmissiveSlice", emissiveSlices);
         // The height parallax marches: ice-only when the pack names ice layers.
         std::array<float, 8> parallaxMeters = config.heightMeters;
         if (config.Ice()) for (unsigned i = 0; i < 8; ++i) parallaxMeters[i] *= config.iceLayers[i];
@@ -892,10 +912,14 @@ float4 OpenShimPaintDiffuse(Texture2DArray tex, SamplerState sam, OpenShimPaintG
     }
     return openShimPaintDiffuseCache;
 }
-#if OPENSHIM_PAINT_LIQUID
-// Emission the pixel shader adds just before final lighting (see Specialize).
+#if OPENSHIM_PAINT_GLOW
+// Emission the pixel shader adds just before final lighting (see Specialize):
+// liquid heat as colour times amount, emissive layers as their _e colour.
 static float3 openShimPaintGlowColour = 0;
 static float openShimPaintGlowAmount = 0;
+static float3 openShimPaintGlowEmissive = 0;
+#endif
+#if OPENSHIM_PAINT_LIQUID
 // Bubbles swell from a point in a hashed cell, ring out and pop; life loops
 // with the period so the wrap at 4000 s is seamless. Radius stays inside the cell.
 float OpenShimLiquidBubbles(float2 xz, float time)
@@ -950,6 +974,17 @@ float4 OpenShimSampleTerrainPaint(Texture2DArray tex, SamplerState sam, OpenShim
         float pulse = 0.7 + 0.3 * OpenShimDetileNoise(g.pos.xz / max(openShimPaintLiquidFlow.z * 3.0, 4.0) + float2(cos(a2), sin(a2)) * 1.5);
         openShimPaintGlowColour = saturate(colour);
         openShimPaintGlowAmount = liquid * (heat * pulse + OpenShimLiquidBubbles(g.pos.xz, g.time));
+    }
+#endif
+#if OPENSHIM_PAINT_EMISSIVE
+    {
+        OpenShimPaintMix m = OpenShimPaintWeights(tex, sam, g);
+        float3 lit = 0;
+        [loop] for (int i = 0; i < OPENSHIM_PAINT_LAYERS; ++i)
+            [branch] if (openShimPaintEmissive[i] > 0 && m.w[i] > 0)
+                lit += OpenShimPaintTap(tex, sam, OpenShimPaintLayerGeo(g, i), openShimPaintRepeats[i],
+                    openShimPaintEmissiveSlice[i], openShimPaintDetile[i] > 0).rgb * (m.w[i] * openShimPaintEmissive[i]);
+        openShimPaintGlowEmissive = lit;
     }
 #endif
     return float4(colour, 1);
@@ -1089,6 +1124,16 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             const auto offset = source.find(token);
             if (offset == std::string::npos) return decline("diffuse sample token missing");
             source.replace(offset, token.size(), "OpenShimSampleTerrainPaint(diffuseMap, diffuseSam, OPENSHIM_PAINT_GEO)");
+            // Paint replaces the stock ground, so the stock emissive atlas
+            // (lava rails, vents) would glow over ground that no longer has
+            // them (#1710). Glow comes only from paint liquid and emissive layers.
+            for (const char* emissive : {"emissiveMap.Sample(emissiveSam, vTexCoord).xyz",
+                     "emissiveMap.Sample(emissiveSam, vTexCoord)"})
+                for (auto at = source.find(emissive); at != std::string::npos; at = source.find(emissive, at))
+                {
+                    const bool rgb = std::strstr(emissive, ").xyz") != nullptr;
+                    source.replace(at, std::strlen(emissive), rgb ? "float3(0, 0, 0)" : "float4(0, 0, 0, 0)");
+                }
             if (config.Material())
             {
                 // The paint array rides in t0, so normal and specular come from
@@ -1144,7 +1189,7 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             constants << "#define OPENSHIM_PAINT_ONE_GEO " << (OneGeometry(source) ? 1 : 0) << "\n";
             // Glow rides the enhanced emissive sum just before final lighting,
             // or, in stock BZR programs, the colour just before fog. A pass
-            // with neither line skips liquid rather than declining the map.
+            // with neither line skips glow rather than declining the map.
             const std::string enhancedAnchor = "    oColor.xyz = aerialSurface * surfaceTransmission";
             const std::string stockAnchor = "float fogValue = saturate((vDepth - fogParams.y) * fogParams.w);";
             const std::string entry = "void terrain_fragment(";
@@ -1154,13 +1199,22 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
                 const auto at = source.find(stockAnchor);
                 const auto nl = source.rfind('\n', at);
                 return nl == std::string::npos ? 0 : nl + 1; };
+            const bool anchor = enhanced || source.find(stockAnchor) != std::string::npos;
             bool liquid = config.liquid != std::array<float, 8>{};
-            if (liquid && ((!enhanced && source.find(stockAnchor) == std::string::npos) || source.find(entry) == std::string::npos))
+            if (liquid && (!anchor || source.find(entry) == std::string::npos))
             {
                 liquid = false;
                 if (why) *why = "liquid skipped: no emissive anchor or entry point";
             }
+            bool emissive = config.emissive != std::array<float, 8>{};
+            if (emissive && !anchor)
+            {
+                emissive = false;
+                if (why) *why = "emissive skipped: no emissive anchor";
+            }
             constants << "#define OPENSHIM_PAINT_LIQUID " << (liquid ? 1 : 0) << "\n";
+            constants << "#define OPENSHIM_PAINT_EMISSIVE " << (emissive ? 1 : 0) << "\n";
+            constants << "#define OPENSHIM_PAINT_GLOW " << (liquid || emissive ? 1 : 0) << "\n";
             if (liquid) constants << "#define OPENSHIM_PAINT_TIME " << kTimeUniform << "\n";
             const auto vector = [&](const char* name, const float* v, int n) {
                 constants << "static const float" << n << " " << name << " = float" << n << "(";
@@ -1174,16 +1228,18 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             vector("openShimPaintBounds", config.bounds.data(), 4);
             vector("openShimPaintLiquidFlow", config.liquidFlow.data(), 4);
             if (liquid)
-            {
                 source.insert(source.find(entry) + entry.size(), std::string("uniform float ") + kTimeUniform + ", ");
+            if (liquid || emissive)
+            {
                 // Re-found: the swaps above moved the text.
                 if (enhanced)
-                    source.insert(source.find(enhancedAnchor), "#if OPENSHIM_PAINT_LIQUID\n#if OSE_LINEAR_LIGHT_ACTIVE\n"
-                        "    openShimPaintGlowColour = srgb_to_linear(openShimPaintGlowColour);\n#endif\n"
-                        "    emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount;\n#endif\n");
+                    source.insert(source.find(enhancedAnchor), "#if OPENSHIM_PAINT_GLOW\n#if OSE_LINEAR_LIGHT_ACTIVE\n"
+                        "    openShimPaintGlowColour = srgb_to_linear(openShimPaintGlowColour);\n"
+                        "    openShimPaintGlowEmissive = srgb_to_linear(openShimPaintGlowEmissive);\n#endif\n"
+                        "    emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n");
                 else
-                    source.insert(stockLine(), "#if OPENSHIM_PAINT_LIQUID\n"
-                        "    oColor.xyz += openShimPaintGlowColour * openShimPaintGlowAmount;\n#endif\n");
+                    source.insert(stockLine(), "#if OPENSHIM_PAINT_GLOW\n"
+                        "    oColor.xyz += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n");
             }
             source.insert(0, constants.str() + LayerHlsl(config) + DetileHlsl() + CraterHlsl() + BlendHlsl());
         }

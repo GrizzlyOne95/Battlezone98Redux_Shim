@@ -202,6 +202,20 @@ int main(int argc, char** argv)
                 has(off, "#define OPENSHIM_PAINT_SELF_SHADOW 0") && has(off, "#define OPENSHIM_PAINT_CAVITY 0"),
                 "near shading ran without view depth, without height, or while off");
         }
+        {
+            // #1710: the stock emissive atlas follows stock ground the paint has replaced.
+            const std::string glowSource = pixelSource +
+                "float3 emissiveTex = emissiveMap.Sample(emissiveSam, vTexCoord).xyz;\n"
+                "float4 emissiveRaw = emissiveMap.Sample(emissiveSam, vTexCoord);\n";
+            std::string plainGlow = glowSource, fullGlow = glowSource;
+            check(TerrainPaint::Specialize(plainGlow, true, config) && TerrainPaint::Specialize(fullGlow, true, material),
+                "emissive PS specialization failed");
+            for (const auto* glow : {&plainGlow, &fullGlow})
+                check(glow->find("emissiveMap.Sample") == std::string::npos &&
+                    glow->find("float3 emissiveTex = float3(0, 0, 0);") != std::string::npos &&
+                    glow->find("float4 emissiveRaw = float4(0, 0, 0, 0);") != std::string::npos,
+                    "paint kept the stock emissive atlas sample");
+        }
         std::string plain = pixelSource, full = pixelSource;
         check(TerrainPaint::Specialize(plain, true, config) && TerrainPaint::Specialize(full, true, material), "paint PS specialization failed");
         check(plain.find("normalMap.Sample(normalSam, vTexCoord)") != std::string::npos &&
@@ -231,14 +245,53 @@ int main(int argc, char** argv)
         check(wet.find("void terrain_fragment(uniform float openShimPaintTime, out float4 oTarget") != std::string::npos,
             "liquid time is not an entry-point parameter");
         check(wet.find("#define OPENSHIM_PAINT_LIQUID 1") != std::string::npos &&
-            wet.find("#if OPENSHIM_PAINT_LIQUID\n#if OSE_LINEAR_LIGHT_ACTIVE\n    openShimPaintGlowColour = srgb_to_linear(openShimPaintGlowColour);\n#endif\n"
-                "    emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount;\n#endif\n    oColor.xyz = aerialSurface * surfaceTransmission") != std::string::npos &&
+            wet.find("#if OPENSHIM_PAINT_GLOW\n#if OSE_LINEAR_LIGHT_ACTIVE\n    openShimPaintGlowColour = srgb_to_linear(openShimPaintGlowColour);\n"
+                "    openShimPaintGlowEmissive = srgb_to_linear(openShimPaintGlowEmissive);\n#endif\n"
+                "    emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n"
+                "    oColor.xyz = aerialSurface * surfaceTransmission") != std::string::npos &&
+            wet.find("#define OPENSHIM_PAINT_EMISSIVE 0") != std::string::npos &&
             wet.find("openShimPaintLiquid[4] = {0.000000000e+00,2.000000000e+00,0.000000000e+00,0.000000000e+00}") != std::string::npos,
             "liquid pack missed the glow block");
         skipWhy.clear();
         check(TerrainPaint::Specialize(wetNoAnchor, true, lava, &skipWhy) && skipWhy == "liquid skipped: no emissive anchor or entry point" &&
             wetNoAnchor.find("#define OPENSHIM_PAINT_LIQUID 0") != std::string::npos &&
             wetNoAnchor.find("openShimPaintTime") == std::string::npos, "liquid pass without the glow anchor did not skip liquid");
+        {
+            // Emissive layers: one slice each after the layout, in layer order;
+            // glow needs only the anchor, never the liquid time parameter.
+            TerrainPaint::Config lit = material;
+            lit.emissive = {0, 1.5f, 0, 2};
+            lit.Validate();
+            check(lit.EmissiveSlices() == 2 && lit.EmissiveSlice(0) == -1 && lit.EmissiveSlice(1) == 9 &&
+                lit.EmissiveSlice(3) == 10, "emissive slices not appended after the layout");
+            TerrainPaint::Config litEight = eight;
+            litEight.emissive = {0, 0, 0, 0, 1, 0, 0, 0};
+            litEight.Validate();
+            check(litEight.EmissiveSlice(4) == 18, "eight-layer emissive slice not after slice 17");
+            for (int bad = 0; bad < 3; ++bad)
+            {
+                TerrainPaint::Config broken = lit;
+                if (bad == 0) broken.emissive[1] = 5;
+                if (bad == 1) broken.emissive[1] = -1;
+                if (bad == 2) broken.emissive[5] = 1;
+                bool rejected = false; try { broken.Validate(); } catch (...) { rejected = true; }
+                check(rejected, "invalid emissive config accepted");
+            }
+            std::string glow = anchored, glowNoAnchor = pixelSource + entry;
+            check(TerrainPaint::Specialize(glow, true, lit), "emissive PS specialization failed");
+            check(glow.find("#define OPENSHIM_PAINT_EMISSIVE 1") != std::string::npos &&
+                glow.find("#define OPENSHIM_PAINT_GLOW 1") != std::string::npos &&
+                glow.find("#define OPENSHIM_PAINT_LIQUID 0") != std::string::npos &&
+                glow.find("openShimPaintTime") == std::string::npos &&
+                glow.find("openShimPaintEmissiveSlice[4] = {-1.000000000e+00,9.000000000e+00,-1.000000000e+00,1.000000000e+01}") != std::string::npos &&
+                glow.find("emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;") != std::string::npos,
+                "emissive pack missed the glow block");
+            std::string why;
+            check(TerrainPaint::Specialize(glowNoAnchor, true, lit, &why) && why == "emissive skipped: no emissive anchor" &&
+                glowNoAnchor.find("#define OPENSHIM_PAINT_EMISSIVE 0") != std::string::npos,
+                "emissive pass without the anchor did not skip glow");
+            check(solid.find("#define OPENSHIM_PAINT_GLOW 0") != std::string::npos, "dark pack enabled glow");
+        }
         std::string wide = pixelSource;
         check(TerrainPaint::Specialize(wide, true, eight) && wide.find("#define OPENSHIM_PAINT_LAYERS 8") != std::string::npos &&
             wide.find("openShimPaintRepeats[8]") != std::string::npos, "eight-layer specialization failed");

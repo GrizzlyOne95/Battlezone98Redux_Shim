@@ -426,6 +426,20 @@ RWStructuredBuffer<float4> testResults : register(u0);
             liquidSource.replace(liquidSource.find(target), target.size(), ")");
             const std::string slice = "float openShimTileSlice : TEXCOORD10";
             liquidSource.replace(liquidSource.find(slice), slice.size(), slice + ", in float vDepth : TEXCOORD5, in float3 vViewPosition : TEXCOORD4");
+            {
+                // An emissive-only pack (a lit base pad) compiles without the liquid time.
+                TerrainPaint::Config lit = varied;
+                lit.emissive = {0, 1.5f, 0, 0};
+                std::string litSource = liquidSource;
+                check(TerrainPaint::Specialize(litSource, true, lit) &&
+                    litSource.find("#define OPENSHIM_PAINT_EMISSIVE 1") != std::string::npos, "emissive PS specialization failed");
+                litSource = "#define IBL_ENABLED\n#define OSE_LINEAR_LIGHT_ACTIVE 1\n"
+                    "float3 srgb_to_linear(float3 c) { return c * c; }\n" + frame + litSource;
+                compiled = D3DCompile(litSource.data(),litSource.size(),nullptr,nullptr,nullptr,"terrain_fragment","ps_4_0",0,0,&code,&errors);
+                if (FAILED(compiled) && errors) std::cerr << static_cast<const char*>(errors->GetBufferPointer());
+                ok(compiled);
+            }
+            lava.emissive = {0, 1, 0, 0};
             check(TerrainPaint::Specialize(liquidSource, true, lava) &&
                 liquidSource.find("#define OPENSHIM_PAINT_LIQUID 1") != std::string::npos, "liquid PS specialization failed");
             check(liquidSource.find(std::string("terrain_fragment(uniform float ") + TerrainPaint::kTimeUniform + ", ") != std::string::npos &&
@@ -474,7 +488,7 @@ RWStructuredBuffer<float4> testResults : register(u0);
             std::string why;
             check(TerrainPaint::Specialize(stockSource, true, lava, &why) && why.empty() &&
                 stockSource.find("#define OPENSHIM_PAINT_LIQUID 1") != std::string::npos &&
-                stockSource.find("    oColor.xyz += openShimPaintGlowColour * openShimPaintGlowAmount;\n#endif\n\tfloat fogValue") != std::string::npos,
+                stockSource.find("    oColor.xyz += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n\tfloat fogValue") != std::string::npos,
                 "stock liquid PS specialization failed");
             stockSource = "#define IBL_ENABLED\nstatic float4 fogParams = 0;\n" + frame + stockSource;
             compiled = D3DCompile(stockSource.data(),stockSource.size(),nullptr,nullptr,nullptr,"terrain_fragment","ps_4_0",0,0,&code,&errors);
