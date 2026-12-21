@@ -911,9 +911,12 @@ namespace BZROpenShim::Hooks
         // Smart Scavengers (#1700): an idle scavenger the player is driving
         // into side-steps out of the player's path, then waits again. Only a
         // WAIT, or a RECYCLE with no scrap picked and the craft parked, with
-        // nothing pending and no order on the craft counts as idle, so hauling, picking up and player orders are never touched; the
-        // step is a plain GOTO to a point (no voice, no network command), and
-        // it ends in WAIT, which auto-harvests as before.
+        // nothing pending and no order on the craft counts as idle, so
+        // hauling, picking up and player orders are never touched; the step
+        // is a plain GOTO to a point (no voice, no network command), and it
+        // ends in WAIT, which auto-harvests as before. Single player only,
+        // also in co-op: the step follows the local player, which differs per
+        // peer. A per-ODF scrapPathingAI override turns it on with the option.
         struct SideStepClock
         {
             uint32_t handle;
@@ -952,13 +955,15 @@ namespace BZROpenShim::Hooks
             int pendingOrder = 0;
             if (!ObjectAlive(craft) ||
                 !ReadInt(reinterpret_cast<uintptr_t>(craft) + kCraftPendingOrderOffset, pendingOrder) ||
-                pendingOrder != 0 || !IsPlayerTeam(craft) || !SmartScavengersActiveFor(craft))
+                pendingOrder != 0 || !IsPlayerTeam(craft) || !IsSinglePlayerSession() ||
+                !SmartScavengersActiveFor(craft))
                 return;
 
             const uintptr_t slot = EngineGlobals::UserObjectSlot();
             void* const player = slot ? ReadPtr(slot) : nullptr;
             float pp[3] = {}, fwd[3] = {};
-            if (!player || player == craft || !TryGetGameObjectWorldPose(player, pp, fwd))
+            if (!player || player == craft || !ObjectAlive(player) ||
+                !TryGetGameObjectWorldPose(player, pp, fwd))
                 return;
 
             // Player ground speed from successive samples (one per sim time).
