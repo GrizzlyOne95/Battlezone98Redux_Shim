@@ -4980,6 +4980,9 @@ namespace BZROpenShim::RenderProfiles
             OgreSharedParams* (__thiscall*)(const void*, OgreSharedParams*, const std::string&);
         using FnGpuSharedParamsGetFloatPtr = float* (__thiscall*)(void*, size_t);
         using FnGpuSharedParamsMarkDirty = void(__thiscall*)(void*);
+        // GpuSharedParameters::getConstantDefinitions(); GpuNamedConstants
+        // starts with size_t floatBufferSize.
+        using FnGpuSharedParamsGetDefs = const size_t* (__thiscall*)(void*);
 
         __declspec(noinline) static bool GuardedGetSharedParams(
             FnGpuProgramMgrGetSharedParams fn,
@@ -5005,13 +5008,33 @@ namespace BZROpenShim::RenderProfiles
         __declspec(noinline) static bool GuardedWriteSharedFloats(
             FnGpuSharedParamsGetFloatPtr getFloatPtr,
             FnGpuSharedParamsMarkDirty markDirty,
+            FnGpuSharedParamsGetDefs getDefs,
             void* sharedParams,
             const float* values,
-            size_t count)
+            size_t count,
+            bool* clamped,
+            size_t* capacityOut)
         {
             __try
             {
-                if (getFloatPtr == nullptr || sharedParams == nullptr || values == nullptr || count == 0)
+                if (getFloatPtr == nullptr || getDefs == nullptr || sharedParams == nullptr
+                    || values == nullptr || count == 0)
+                    return false;
+                const size_t* defs = getDefs(sharedParams);
+                if (defs == nullptr)
+                    return false;
+                // Bound the copy by the block's real float count so DLL/asset
+                // drift cannot overflow the heap buffer.
+                const size_t capacity = defs[0];
+                if (capacityOut != nullptr)
+                    *capacityOut = capacity;
+                if (count > capacity)
+                {
+                    count = capacity;
+                    if (clamped != nullptr)
+                        *clamped = true;
+                }
+                if (count == 0)
                     return false;
                 float* ptr = getFloatPtr(sharedParams, 0);
                 if (ptr == nullptr)
@@ -5037,8 +5060,10 @@ namespace BZROpenShim::RenderProfiles
                 "?getFloatPointer@GpuSharedParameters@Ogre@@QAEPAMI@Z");
             static const auto markDirty = ResolveOgreExport<FnGpuSharedParamsMarkDirty>(
                 "?_markDirty@GpuSharedParameters@Ogre@@QAEXXZ");
+            static const auto getDefs = ResolveOgreExport<FnGpuSharedParamsGetDefs>(
+                "?getConstantDefinitions@GpuSharedParameters@Ogre@@QBEABUGpuNamedConstants@2@XZ");
 
-            if (getMgr == nullptr || getShared == nullptr || getFloatPtr == nullptr)
+            if (getMgr == nullptr || getShared == nullptr || getFloatPtr == nullptr || getDefs == nullptr)
                 return false;
 
             const void* mgr = getMgr();
@@ -5050,7 +5075,20 @@ namespace BZROpenShim::RenderProfiles
                 OgreSharedParams sp{};
                 if (!GuardedGetSharedParams(getShared, mgr, &sp, &name))
                     return false;
-                const bool ok = GuardedWriteSharedFloats(getFloatPtr, markDirty, sp.rep, data, count);
+                bool clamped = false;
+                size_t capacity = 0;
+                const bool ok = GuardedWriteSharedFloats(
+                    getFloatPtr, markDirty, getDefs, sp.rep, data, count, &clamped, &capacity);
+                if (clamped)
+                {
+                    static std::unordered_set<std::string> warned;
+                    if (warned.insert(name).second)
+                        LogShimA(LogLevel::Warn, kLogTag,
+                                 "shared_params %s holds %u floats but %u were requested; "
+                                 "write clamped (DLL/renderer asset version mismatch?)",
+                                 rawName, static_cast<unsigned>(capacity),
+                                 static_cast<unsigned>(count));
+                }
                 ReleaseSharedParams(sp);
                 return ok;
             };
