@@ -3,6 +3,7 @@
 #include "patcher.h"
 #include "planet_video.h"
 #include "multg_spawn_path_guard.h"
+#include "sky_cloud_order.h"
 #include "tro_menu_movie.h"
 #include "tro_campaign_ui.h"
 #include "cloak_sound.h"
@@ -1259,6 +1260,10 @@ namespace BZROpenShim
             else if (p.name.rfind("MultG Team Path Find ", 0) == 0) {
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
                     PrepareMultGPathFindHook(p.address - 1)));
+            }
+            else if (p.name == "Sky Cloud Layer Draw") {
+                target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(
+                    PrepareSkyCloudOrderHook(p.address - 1)));
             }
             else if (p.name == "Custom Planet Video Playback") {
                 target = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(

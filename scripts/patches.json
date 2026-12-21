@@ -57,6 +57,15 @@
       "identity": "MultGMission (maps named multG*, registered by 0x00409250 -> MultGMissionClass ctor 0x0056E140) MultGEvent::Execute 0x0056D9E0 round reset (E8 at 0x0056DA67; result stored at [EBP-A0h]) calls AiPath::Find 0x00460FC0 (cdecl: push name; call; add esp,4) on the sprintf'd \"team%da\" name and reads [eax+8] (point array x,z) with no null check, so a map without the path crashes. Redirected to the MultG spawn path guard, which returns a fallback path when the lookup fails. Single match in the GOG 2.2.301 image (scan 2026-12-08)."
     },
     {
+      "name": "Sky Cloud Layer Draw",
+      "pattern": "8B 55 08 52 E8 ?? ?? ?? ?? 83 C4 04 8B 45 08 50 E8 ?? ?? ?? ?? 83 C4 04 0F B6 8D CB FE FF FF 51 E8",
+      "offset": 17,
+      "expected_size": 4,
+      "fallback": "0x00616C2E",
+      "require_unique": true,
+      "identity": "Per-view sky pass 0x00616500 on GOG 2.2.301 (E8 at 0x00616C2D): after RenderQueueSet(5) it draws the sun sprite, the sky events, the [Stars] sprites (0x00777600) and then the [Clouds] tiles with this cdecl call to SkyClouds::Draw 0x00776440 (push view; call; add esp,4), followed by the RenderQueueSet restore of the saved group (movzx ecx,byte [ebp-0x135]). Redux puts the [Stars] entity in group 5 at priority 0xFFFF-index and the cloud batches at the default 100, so planets draw over the clouds (#1709). Redirected to a wrapper that draws the clouds in group 6 and sets group 5 back. Single match in the GOG 2.2.301 image (scan 2026-12-21)."
+    },
+    {
       "name": "Custom Planet Video Playback",
       "pattern": "6A 00 8B 8D A8 0A FE FF 83 C1 7C E8 ?? ?? ?? ?? 50 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? 6A 01 8B 8D D4 0A FE FF E8 ?? ?? ?? ?? EB 1A",
       "offset": 37,
@@ -1175,6 +1184,26 @@
       "prefer": "scan",
       "require_unique": true,
       "identity": "AiPath::Find(name) on GOG 2.2.301: cdecl, one name argument, returns the AiPath or null; [path+8] is the point array. Its three MultGMission team-path callers (Init 0x0056E4CC, Respawn 0x0056E74E, MultGEvent::Execute 0x0056DA67) each push the sprintf team%da buffer and pop it with add esp,4. Used only to check those call sites still target it."
+    },
+    {
+      "name": "SkyClouds::Draw",
+      "pattern": "55 8B EC 83 EC 54 A1 ?? ?? ?? ?? 33 C5 89 45 FC 56 C7 45 E0 ?? ?? ?? ?? 83 3D ?? ?? ?? ?? 00 75 05",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00776440",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Sky cloud-layer draw 0x00776440 on GOG 2.2.301: cdecl, one argument (the view/camera record), draws each [Clouds] tile as a 3x3 grid of immediate quads in the current render-queue group. Its only caller is the sky pass 0x00616500 (E8 at 0x00616C2D). Used to check that the Sky Cloud Layer Draw site still targets it."
+    },
+    {
+      "name": "RenderQueue::SetImmediateGroup",
+      "pattern": "55 8B EC 0F B6 45 08 50 8B 0D ?? ?? ?? ?? 8B 11 8B 0D ?? ?? ?? ?? 8B 82 A8 00 00 00 FF D0 5D C3",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x00685580",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "RenderQueueSet 0x00685580 on GOG 2.2.301: void __cdecl (uint8 group), vtable +0xA8 on the immediate renderer 0x02B79B34; the group for the following immediate draws (same address as engine_addresses PhotoModeRenderQueueSet). The sky pass sets 5 before its sprites and clouds."
     },
     {
       "name": "PlanetVideo::ViewPlay",
@@ -6049,6 +6078,12 @@
       "identity": "int Team::GetScrap(), thiscall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
     },
     {
+      "name": "TeamGetMaxScrap",
+      "address": "0x005E1190",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC 8B 80 70 01 00 00",
+      "identity": "int Team::GetMaxScrap(), thiscall: [this+0x170]. RecycleTask::InitGotoRecycler 0x005B6B94 compares GetScrap against it before picking a drop-off. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-21."
+    },
+    {
       "name": "AipRegistryGet",
       "address": "0x005CE740",
       "expected": "55 8B EC 83 EC 20 89 4D FC 8B 45 FC 8B 4D 08",
@@ -8753,6 +8788,24 @@
       "address": "0x005B6AE0",
       "expected": "55 8B EC 51 89 4D FC 8B 45 FC 83 78 30 00",
       "identity": "RecycleTask::DoGotoScrap; the en-route scrap retarget detours it"
+    },
+    {
+      "name": "RecycleTaskDropoffCall",
+      "address": "0x005B6BCD",
+      "expected": "E8 4E C5 EA FF 83 C4 04 89 45 E8 83 7D E8 00",
+      "identity": "RecycleTask::InitGotoRecycler (0x005B6B50; 1.5 source 0x0045B03F): push craft; call GetClosestScrapDropoff; add esp,4; mov [ebp-0x18],eax; cmp [ebp-0x18],0. Smarter Scavengers' route drop-off choice redirects this call (#1699)"
+    },
+    {
+      "name": "GetClosestScrapDropoff",
+      "address": "0x00463120",
+      "expected": "55 8B EC 83 EC 0C 6A 01 8B 4D 08 E8 60 F4 FF FF",
+      "identity": "GetClosestScrapDropoff, cdecl GameObject*(GameObject* craft): team slot 1 (Recycler, kept when vtable +0x68 says it takes scrap) unless GetClosestSilo 0x00462FD0 finds a team silo nearer in a straight line (1.5 source 0x00409650). Called by RecycleTaskDropoffCall"
+    },
+    {
+      "name": "RecycleTaskDoGotoRecycler",
+      "address": "0x005B6CB0",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 8B 48 44",
+      "identity": "RecycleTask::DoGotoRecycler (thiscall, no stack args; RecycleTask::DoState 0x005B6470 case 3; 1.5 source 0x0045A39E): nextState(+0x4C)=3 when the drop handle +0x44 no longer resolves, else runs the ScavGotoDrop subtask (+0x30). Smarter Scavengers' drop-off re-check detours it (#1699)"
     },
     {
       "name": "AttackTaskDoState",

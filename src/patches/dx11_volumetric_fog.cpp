@@ -321,14 +321,14 @@ void CSInjectLights(uint3 id : SV_DispatchThreadID)
 
     // Ground-hugging Beer-Lambert extinction density:
     // - Zero inside cockpit (1.5..4m nearFade).
-    // - Lighter foreground haze (0.28x) before fogStart so close tanks stay crisp
+    // - Light foreground haze (0.10x) before fogStart so close tanks stay crisp
     //   while still catching sunbeams, headlights, and explosions.
     // - Full authored extinction across [fogStart..fogEnd] so distant terrain fades
     //   seamlessly into the skybox horizon.
     float relY = worldPos.y - fogMeta.x;
     float heightFactor = (relY >= 0.0) ? exp(-relY * 0.008) : exp(min(-relY * 0.012, 0.85));
     float nearFade = smoothstep(1.5, 4.0, linearDepth);
-    float distRamp = lerp(0.28, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
+    float distRamp = lerp(0.10, 1.0, smoothstep(fogColorRange.w * 0.4, max(fogMeta.y * 0.70, fogColorRange.w + 20.0), linearDepth));
     float wispMod = SampleFogWisp(worldPos);
     float sigma = sunColorDensity.w * distRamp * heightFactor * wispMod * nearFade;
 
@@ -654,6 +654,9 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         // frame, then the world's stock fog draws until the pass recovers (the
         // recovering frame adds the volumetric fog over the stock fog once).
         std::atomic<bool> g_LastRenderOk{ true };
+        // Dx11VolumetricFogLastFroxels: render thread only, like Render.
+        bool g_LastFroxelsValid = false;
+        float g_LastFroxelParams[4] = {};
         // Intensity <= 0 composites nothing, so the pass must not own the fog.
         std::atomic<bool> g_IntensityPositive{ true };
         std::mutex g_Mutex;
@@ -1219,6 +1222,7 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
                                  VolumetricFogCompositeBinding& outBinding)
     {
         outBinding = {};
+        g_LastFroxelsValid = false;
         if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
             return false;
         if (!ctx || !mainDsv || fullWidth < 64 || fullHeight < 64)
@@ -1303,9 +1307,10 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         const float froxelFar = (std::clamp)(rawFogEnd, 180.0f, 512.0f);
         const float fogStartClamped = (std::clamp)(rawFogStart, 4.0f, froxelFar * 0.6f);
         const float fogSpan = (std::max)(froxelFar - fogStartClamped, 40.0f);
-        // Target ~96% atmospheric extinction (tau ~ 3.2) by fogEnd so distant ridges
-        // blend seamlessly into the skybox horizon.
-        const float baseExtinction = (std::clamp)(3.2f / fogSpan, 0.0045f, 0.045f);
+        // Target ~90% atmospheric extinction (tau ~ 2.3) by fogEnd: distant ridges
+        // still blend into the skybox, but mid-range visibility stays close to
+        // stock linear fog (tau 3.2 hid ~80% at mid-span; #1714).
+        const float baseExtinction = (std::clamp)(2.3f / fogSpan, 0.0045f, 0.045f);
 
         const float invLogRatio = 1.0f / std::log2(froxelFar / VF::kFroxelNear);
         cb.froxelParams[0] = VF::kFroxelNear;
@@ -1436,6 +1441,8 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         outBinding.froxelParams[1] = 1.0f / VF::kFroxelNear;
         outBinding.froxelParams[2] = invLogRatio;
         outBinding.froxelParams[3] = (g_DebugMode != 0) ? -g_Intensity : g_Intensity;
+        std::memcpy(g_LastFroxelParams, outBinding.froxelParams, sizeof(g_LastFroxelParams));
+        g_LastFroxelsValid = outBinding.froxelSrv && outBinding.froxelParams[3] > 0.0f;
 
         if (!g_LoggedActive)
         {
@@ -1465,8 +1472,22 @@ void CSAccumulate3D(uint3 id : SV_DispatchThreadID)
         return true;
     }
 
+    bool Dx11VolumetricFogLastFroxels(ID3D11ShaderResourceView*& froxelSrv, float froxelParams[4])
+    {
+        froxelSrv = nullptr;
+        if (!g_LastFroxelsValid || g_Shutdown.load(std::memory_order_acquire))
+            return false;
+        std::lock_guard<std::mutex> lock(g_Mutex);
+        froxelSrv = g_Runtime.integratedSrv.Get();
+        if (!froxelSrv)
+            return false;
+        std::memcpy(froxelParams, g_LastFroxelParams, sizeof(g_LastFroxelParams));
+        return true;
+    }
+
     void ShutdownDx11VolumetricFog()
     {
+        g_LastFroxelsValid = false;
         g_Requested.store(false, std::memory_order_release);
         g_Shutdown.store(true, std::memory_order_release);
         std::lock_guard<std::mutex> lock(g_Mutex);

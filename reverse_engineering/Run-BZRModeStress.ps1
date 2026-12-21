@@ -104,10 +104,21 @@ param(
     # QuickSaveOut receives the quick.sav this run wrote. The player's own
     # quick.sav is still put back afterwards.
     [string]$QuickSaveIn = '',
-    [string]$QuickSaveOut = ''
+    [string]$QuickSaveOut = '',
+    # Allow an existing campaignReimagined_debug.cfg (CR #802); default refuses.
+    [switch]$AllowDebugCfg
 )
 $ErrorActionPreference = 'Stop'
 # No Set-StrictMode: BZRHarness.ps1 is dot-sourced into this scope (see its header).
+
+if (-not $AnalyzeOnly -and -not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
+    $strayDebugCfg = Join-Path $GameRoot 'campaignReimagined_debug.cfg'
+    if (Test-Path -LiteralPath $strayDebugCfg) {
+        $preview = ''
+        try { $preview = (Get-Content -LiteralPath $strayDebugCfg -Raw -ErrorAction SilentlyContinue).Trim() } catch { }
+        throw "Refusing to start: stray debug-start config found at '$strayDebugCfg' ($preview). Delete it first, or pass -AllowDebugCfg."
+    }
+}
 
 if (-not $PlanPath) { $PlanPath = Join-Path $PSScriptRoot 'mode_stress_default.plan' }
 if (-not $NoisePath) { $NoisePath = Join-Path $PSScriptRoot 'mode_stress_known_log_noise.txt' }

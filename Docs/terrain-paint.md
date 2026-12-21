@@ -432,6 +432,22 @@ layer, give that layer the stock tile as `cellAligned` art and add an `edge`:
   6.4 km world, so the recipe sets `weightSize` 2048 (powers of two from 64 to
   2048; `--weight-size` overrides it).
 
+Pad lights: the paint shader never samples the stock atlas emissive (its tiles
+sit at the stock UVs, not on the painted pad, #1710). A layer lights up only
+through its own emissive tile, named in the binding:
+
+```json
+"emissive": [0, 0, 0, 0, 1.0, 0, 0, 0],
+"emissiveTiles": ["", "", "", "", "openshim_titan_auto_layer4_e.dds", "", "", ""]
+```
+
+`emissive` is a 0..4 strength per layer and `emissiveTiles` names exactly one
+tile per lit layer. The runtime appends those tiles to the paint array after the
+5/9/18 slices, in layer order, and samples each with its layer's weight, repeat
+and detiling, adding it like liquid glow (after lighting, before fog). Builds
+without paint emissive ignore both keys. Campaign Reimagined builds its pad
+tiles with `Tools/Terrain/terrain_paint_pad_emissive.py`.
+
 ## World packs
 
 Each stock world (Moon, Mars, Ganymede, Elysium, Venus, Io, Europa, Titan, Achilles) has one recipe,

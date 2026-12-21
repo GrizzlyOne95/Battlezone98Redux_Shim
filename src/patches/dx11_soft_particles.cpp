@@ -29,6 +29,7 @@
 // leaves the slots unbound or the shader stock, and logs one line why.
 #include "dx11_soft_particles.h"
 #include "dx11_soft_particles_policy.h"
+#include "dx11_volumetric_fog.h"
 
 #include "bzr_hooks_internal.h"
 #include "diagnostic_switch.h"
@@ -141,6 +142,11 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             ComPtr<ID3D11DeviceContext> context;
             ComPtr<ID3D11Texture2D> paramsTexture;
             ComPtr<ID3D11ShaderResourceView> paramsSrv;
+            ComPtr<ID3D11SamplerState> froxelSampler;
+            // The froxel volume the params texture was last written for (a
+            // reference, so a nested-pass rebind binds the same one); null
+            // when that texel's fog intensity is 0.
+            ComPtr<ID3D11ShaderResourceView> froxelSrv;
             ComPtr<ID3D11Buffer> constants;
             ComPtr<ID3D11ComputeShader> resolveShader;
             D3D11_TEXTURE2D_DESC depthDesc{};
@@ -161,13 +167,16 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             {
                 ReleaseSized();
                 resolveShader.Reset(); constants.Reset();
-                paramsSrv.Reset(); paramsTexture.Reset();
+                paramsSrv.Reset(); paramsTexture.Reset(); froxelSampler.Reset(); froxelSrv.Reset();
                 context.Reset(); device.Reset();
                 failed = false;
             }
         };
 
+        // The pass runs for SoftParticles (the depth fade) or VolumetricFog
+        // (the sprite fog scale, #1707); g_FadeRequested is SoftParticles.
         std::atomic<bool> g_Requested{ false };
+        std::atomic<bool> g_FadeRequested{ false };
         std::atomic<bool> g_ShutdownRequested{ false };
         std::atomic<bool> g_WorldChanged{ false };
         std::atomic<bool> g_ProgramCheckDue{ true };
@@ -416,19 +425,37 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
         {
             if (!g_Bound || !context)
                 return;
-            ID3D11ShaderResourceView* nulls[2] = {};
-            context->PSSetShaderResources(Soft::kDepthSlot, 2, nulls);
+            ID3D11ShaderResourceView* nulls[Soft::kBoundSlots] = {};
+            context->PSSetShaderResources(Soft::kDepthSlot, Soft::kBoundSlots, nulls);
+            ID3D11SamplerState* noSampler = nullptr;
+            context->PSSetSamplers(Soft::kFroxelSamplerSlot, 1, &noSampler);
             g_Bound = false;
         }
 
+        // After a device reset the fog module can still hold the old device's
+        // volume until its next render: never bind that on the new device.
+        bool SameDevice(ID3D11ShaderResourceView* srv)
+        {
+            if (!srv || !g_Runtime.device)
+                return false;
+            ComPtr<ID3D11Device> owner;
+            srv->GetDevice(owner.GetAddressOf());
+            return owner.Get() == g_Runtime.device.Get();
+        }
+
+        // froxelSrv may be null (no fog volume): the params then hold a zero
+        // fog intensity and the shader skips the fog scale.
         void Bind(ID3D11DeviceContext* context)
         {
+            ID3D11ShaderResourceView* froxels = g_Runtime.froxelSrv.Get();
             ID3D11ShaderResourceView* depth =
                 g_Runtime.resolvedSrv ? g_Runtime.resolvedSrv.Get() : g_Runtime.depthCopySrv.Get();
             if (!context || !depth || !g_Runtime.paramsSrv)
                 return;
-            ID3D11ShaderResourceView* views[2] = { depth, g_Runtime.paramsSrv.Get() };
-            context->PSSetShaderResources(Soft::kDepthSlot, 2, views);
+            ID3D11ShaderResourceView* views[Soft::kBoundSlots] = { depth, g_Runtime.paramsSrv.Get(), froxels };
+            context->PSSetShaderResources(Soft::kDepthSlot, Soft::kBoundSlots, views);
+            ID3D11SamplerState* sampler = g_Runtime.froxelSampler.Get();
+            context->PSSetSamplers(Soft::kFroxelSamplerSlot, 1, &sampler);
             g_Bound = true;
         }
 
@@ -460,8 +487,14 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             desc.Usage = D3D11_USAGE_DYNAMIC;
             desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            D3D11_SAMPLER_DESC sampler{};
+            sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+            sampler.MaxLOD = D3D11_FLOAT32_MAX;
             const bool ok = SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &g_Runtime.paramsTexture)) &&
-                            SUCCEEDED(device->CreateShaderResourceView(g_Runtime.paramsTexture.Get(), nullptr, &g_Runtime.paramsSrv));
+                            SUCCEEDED(device->CreateShaderResourceView(g_Runtime.paramsTexture.Get(), nullptr, &g_Runtime.paramsSrv)) &&
+                            SUCCEEDED(device->CreateSamplerState(&sampler, &g_Runtime.froxelSampler));
             if (!ok)
             {
                 g_Runtime.failed = true;
@@ -678,10 +711,24 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
             D3D11_MAPPED_SUBRESOURCE mapped{};
             if (FAILED(context->Map(g_Runtime.paramsTexture.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)) || !mapped.pData)
                 return;
+            // The froxel volume is the previous frame's (built in the HDR
+            // composite, after the sprites); fog is low-frequency, so a frame
+            // of camera motion does not show. Its slices assume the standard
+            // depth the composite assumes: no fog scale on reversed depth.
+            ID3D11ShaderResourceView* froxels = nullptr;
+            float fog[4] = {};
+            if (facts.reversed || !Dx11VolumetricFogLastFroxels(froxels, fog) || !SameDevice(froxels))
+            {
+                froxels = nullptr;
+                fog[3] = 0.0f;
+            }
+            g_Runtime.froxelSrv = froxels;
             const float* p = camera.projection;
+            const float fade = g_FadeRequested.load(std::memory_order_acquire) ? 1.0f / Soft::kFadeDistance : 0.0f;
             const float texels[Soft::kParamsTexels * 4] = {
-                p[10], p[11], p[14], 1.0f / Soft::kFadeDistance,
-                facts.reversed ? 0.0f : 1.0f, Soft::kParamsMagic, 0.0f, 0.0f,
+                p[10], p[11], p[14], fade,
+                facts.reversed ? 0.0f : 1.0f, Soft::kParamsMagic, viewport.Width, viewport.Height,
+                fog[0], fog[1], fog[2], fog[3],
             };
             std::memcpy(mapped.pData, texels, sizeof(texels));
             context->Unmap(g_Runtime.paramsTexture.Get(), 0);
@@ -940,13 +987,16 @@ void ResolveMain(uint3 id : SV_DispatchThreadID)
     void InitializeDx11SoftParticles()
     {
         const std::string iniPath = DiagnosticSwitch::OpenShimIniPath();
-        const bool requested = GetPrivateProfileIntA(kIniSection, kIniKey, 0, iniPath.c_str()) != 0;
+        const bool fade = GetPrivateProfileIntA(kIniSection, kIniKey, 0, iniPath.c_str()) != 0;
+        const bool fog = DiagnosticSwitch::Requested("OPENSHIM_DX11_VOLUMETRIC_FOG", kIniSection, "VolumetricFog");
+        const bool requested = fade || fog;
         g_ShutdownRequested.store(false, std::memory_order_release);
+        g_FadeRequested.store(fade, std::memory_order_release);
         g_Requested.store(requested, std::memory_order_release);
         if (requested)
             LogShimA(LogLevel::Info, kComponent,
-                "[SOFTPART] SoftParticles requested (fade %.1f m); waits for Direct3D 11 with the Enhanced profile",
-                Soft::kFadeDistance);
+                "[SOFTPART] sprite pass requested (SoftParticles fade %s, %.1f m; VolumetricFog sprite fog %s); waits for Direct3D 11 with the Enhanced profile",
+                fade ? "on" : "off", Soft::kFadeDistance, fog ? "on" : "off");
     }
 
     void ShutdownDx11SoftParticles()
