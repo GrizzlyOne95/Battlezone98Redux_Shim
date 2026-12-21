@@ -381,6 +381,63 @@ int main()
         Require(ctrl.Channel() == Policy::ActiveChannel::None, "reloadAnimation did not restore when reload ended");
     }
 
+    // Sound cue lists and their timing.
+    {
+        const auto cues = Policy::ParseSoundCues("\"a.wav 0.05, b.wav 2.80,c.wav\"");
+        Require(cues && cues->size() == 3 && (*cues)[0].file == "a.wav" && (*cues)[0].delay == 0.05f &&
+            (*cues)[1].delay == 2.80f && (*cues)[2].file == "c.wav" && (*cues)[2].delay == 0.0f, "cue list wrong");
+        Require(Policy::ParseSoundCues("\"\"") && Policy::ParseSoundCues("\"\"")->empty(), "empty cue list wrong");
+        Require(!Policy::ParseSoundCues("\"a.wav,\"") && !Policy::ParseSoundCues("\"a.wav x\"") &&
+            !Policy::ParseSoundCues("\"a.wav -1\"") && !Policy::ParseSoundCues("\"sixteencharac.wav\"") &&
+            !Policy::ParseSoundCues("\"a,b,c,d,e\""), "malformed cue list accepted");
+
+        Policy::PilotPresentationConfig cfg;
+        cfg.inspectSound = { { "lift", 0.0f }, { "seat", 0.3f } };
+        cfg.slots[0].drawSound = { { "click", 0.0f } };
+        cfg.slots[0].reloadSound = { { "shell", 0.1f } };
+        cfg.slots[1].recoilSound = { { "bolt", 0.2f } };
+        std::vector<std::string> heard;
+        const auto play = [&](const std::string& file) { heard.push_back(file); };
+        const auto take = [&] { auto out = heard; heard.clear(); return out; };
+        using Names = std::vector<std::string>;
+        const auto none = Policy::ActiveChannel::None;
+        Policy::PilotSoundCueController ctrl;
+        Policy::TickInput in;
+        in.dt = 0.11f; in.ownerHandle = 7; in.cockpitView = true; in.activeSlot = 0;
+        ctrl.Tick(in, &cfg, none, play);
+        Require(take().empty(), "becoming the pilot played a draw sound");
+        in.activeSlot = 1; ctrl.Tick(in, &cfg, none, play);
+        in.activeSlot = 0; ctrl.Tick(in, &cfg, none, play);
+        Require(take() == Names{ "click" }, "draw sound wrong");
+
+        ctrl.Tick(in, &cfg, Policy::ActiveChannel::Inspect, play);
+        Require(take() == Names{ "lift" }, "inspect start sound wrong");
+        for (int i = 0; i < 5; ++i) ctrl.Tick(in, &cfg, Policy::ActiveChannel::Inspect, play);
+        Require(take() == Names{ "seat" }, "delayed inspect sound not played once");
+        ctrl.Tick(in, &cfg, none, play);
+        ctrl.Tick(in, &cfg, Policy::ActiveChannel::Inspect, play);
+        for (int i = 0; i < 5; ++i) ctrl.Tick(in, &cfg, none, play);
+        Require(take() == Names{ "lift" }, "cancelled inspect still played its later sound");
+
+        in.reloading = true; ctrl.Tick(in, &cfg, none, play);
+        ctrl.Tick(in, &cfg, none, play);
+        in.reloadRestarted = true; ctrl.Tick(in, &cfg, none, play);
+        in.reloadRestarted = false; ctrl.Tick(in, &cfg, none, play);
+        Require(take() == Names{ "shell", "shell" }, "shell reload sound wrong");
+        in.reloading = false; in.activeSlot = 1; ctrl.Tick(in, &cfg, none, play);
+
+        in.shotFired = true; ctrl.Tick(in, &cfg, none, play);
+        in.shotFired = false; ctrl.Tick(in, &cfg, none, play);
+        Require(take().empty(), "bolt sound played early");
+        ctrl.Tick(in, &cfg, none, play); ctrl.Tick(in, &cfg, none, play);
+        Require(take() == Names{ "bolt" }, "bolt sound wrong");
+        in.shotFired = true; ctrl.Tick(in, &cfg, none, play);
+        in.shotFired = false; in.cockpitView = false; ctrl.Tick(in, &cfg, none, play);
+        in.cockpitView = true;
+        for (int i = 0; i < 4; ++i) ctrl.Tick(in, &cfg, none, play);
+        Require(take().empty(), "sound survived leaving first person");
+    }
+
     std::printf("pilot_fp_presentation_policy_tests: all checks passed\n");
     return 0;
 }
