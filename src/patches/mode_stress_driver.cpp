@@ -1364,6 +1364,13 @@ namespace BZROpenShim
 
             case Phase::QSaveWait:
             {
+                if (s.runState != Hooks::kBzrRunStateStarted || s.simLoop == 0)
+                {
+                    char msg[96];
+                    std::snprintf(msg, sizeof(msg), "qsave: mission failed: run state %d", s.runState);
+                    Fail(msg, s);
+                    return;
+                }
                 std::filesystem::file_time_type written{};
                 if (QuickSaveWriteTime(written) && (!g_QuickSaveHadFile || written > g_QuickSaveBaseline))
                 {
@@ -1698,6 +1705,16 @@ namespace BZROpenShim
             case Phase::Hold:
                 if (s.runState != Hooks::kBzrRunStateStarted || s.simLoop == 0)
                 {
+                    const StepKind kind = g_Steps[g_Index].kind;
+                    const bool isGameplayStep = kind == StepKind::Mission || kind == StepKind::InstantAction ||
+                                                kind == StepKind::QuickSave || kind == StepKind::QuickLoad;
+                    if (isGameplayStep && g_EarlyEndHoldMs == 0)
+                    {
+                        char msg[96];
+                        std::snprintf(msg, sizeof(msg), "mission failed: run state %d", s.runState);
+                        Fail(msg, s);
+                        return;
+                    }
                     if (!g_EarlyEndMs)
                     {
                         g_EarlyEndMs = NowMs();
