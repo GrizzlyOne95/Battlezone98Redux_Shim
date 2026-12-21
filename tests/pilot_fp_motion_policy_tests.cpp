@@ -22,6 +22,9 @@ int main()
     Require(Motion::ParseKick(" 0.03, 0.006, 2.5, 0.8, 1.5 ").has_value(), "kick with commas");
     for (const char* bad : { "", "0.03", "0.03 0 2 1", "0.03 0 2 1 1 1", "0.03 0 2 1 x", "0.03 0 2 1 1x", "9 0 2 1 1", "0 0 90 0 0", "nan 0 0 0 0" })
         Require(!Motion::ParseKick(bad), bad);
+    Require(Motion::ParseKick("\"0.03 0.006 2.5 0.8 1.5\"") && Motion::ParseBone("\"fp_proc\"") == "fp_proc" &&
+        Motion::ParseVec3(" \"0 -0.05 0\" ", 0.5f) && Motion::ParseKickSpeed("\"20\"") == 20.0f, "quoted values");
+    Require(!Motion::ParseBone("\"") && !Motion::ParseBone("\"\""), "bad quotes");
     Require(Motion::ParseVec3("0 -0.05 0", 0.5f)->y == -0.05f, "vec3");
     Require(!Motion::ParseVec3("0 -0.9 0", 0.5f), "vec3 bound");
     Require(Motion::ParseKickSpeed("20") == 20.0f && !Motion::ParseKickSpeed("1") && !Motion::ParseKickSpeed("200"), "speed");

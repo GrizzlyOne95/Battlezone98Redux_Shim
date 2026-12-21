@@ -1597,14 +1597,16 @@ namespace BZROpenShim::Hooks
             __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
         }
 
-        void ApplyPilotMotion(void* user, uint64_t className, const PilotFpMotionPolicy::Config& config,
+        // False when the viewmodel could not be reached this step; a bone the
+        // skeleton does not have counts as done, so it is not searched for again.
+        bool ApplyPilotMotion(void* user, uint64_t className, const PilotFpMotionPolicy::Config& config,
             const PilotFpMotionPolicy::Pose& pose) noexcept
         {
             try
             {
                 static FnSetOrientation setOrientation = nullptr;
                 static bool resolved = false;
-                if (!CockpitOgreReady()) return;
+                if (!CockpitOgreReady()) return false;
                 if (!resolved)
                 {
                     resolved = true;
@@ -1614,7 +1616,7 @@ namespace BZROpenShim::Hooks
                 void* renderOwner = nullptr;
                 void* skeleton = nullptr;
                 if (!setOrientation || !Read(user, kGameObjectRenderOwner, renderOwner) || !renderOwner ||
-                    !Read(renderOwner, kRenderOwnerCockpitSkeleton, skeleton) || !OgreObject(skeleton)) return;
+                    !Read(renderOwner, kRenderOwnerCockpitSkeleton, skeleton) || !OgreObject(skeleton)) return false;
                 const int result = WriteMotionBoneRaw(skeleton, config.bone, pose.offset, pose.Orientation(), setOrientation);
                 static std::set<std::pair<uint64_t, int>> logged;
                 if (result != 0 && logged.size() < 32 && logged.insert({ className, result }).second)
@@ -1623,8 +1625,9 @@ namespace BZROpenShim::Hooks
                     LogShimA(result > 0 ? LogLevel::Info : LogLevel::Warn, "WEAPONFX", "ODF=%s motionBone %s %s", odf,
                         config.bone.c_str(), result > 0 ? "driven" : "not in the first-person skeleton");
                 }
+                return result != 0;
             }
-            catch (...) {}
+            catch (...) { return false; }
         }
 
         void TickPilotFpPresentation(float dt) noexcept
@@ -1847,14 +1850,15 @@ namespace BZROpenShim::Hooks
                     motion.slot = activeSlot;
                     motion.shotFired = shotFired;
                     motion.moving = PilotFpMotionPolicy::IsMoving(animState, grounded, vx, vz);
+                    // Another pilot's viewmodel may still hold an old pose.
+                    if (g_PilotMotion.Owner() != ownerHandle) g_PilotMotionDirty = true;
                     const bool wasAtRest = g_PilotMotion.AtRest();
                     const auto pose = g_PilotMotion.Tick(motion, *motionConfig);
                     motionGuard.ticked = true;
                     // A viewmodel left mid-kick by a view change is put back by
                     // the first write after it returns.
                     if (!wasAtRest || !g_PilotMotion.AtRest() || g_PilotMotionDirty)
-                        ApplyPilotMotion(user, className, *motionConfig, pose);
-                    g_PilotMotionDirty = false;
+                        g_PilotMotionDirty = !ApplyPilotMotion(user, className, *motionConfig, pose);
                 }
             }
             catch (...) {}

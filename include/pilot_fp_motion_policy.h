@@ -48,12 +48,22 @@ namespace BZROpenShim::PilotFpMotionPolicy
         bool Enabled() const noexcept { return !bone.empty(); }
     };
 
+    // A value inherited through baseName keeps its quotes; a direct one has none.
+    inline std::string_view Unquote(std::string_view raw) noexcept
+    {
+        raw = WeaponPresentation::NativePolicy::Trim(raw);
+        if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
+            raw = WeaponPresentation::NativePolicy::Trim(raw.substr(1, raw.size() - 2));
+        return raw;
+    }
+
     // Exactly N finite numbers within +-limit, split by spaces or commas.
     template<size_t N>
     std::optional<std::array<float, N>> ParseNumbers(std::string_view raw, const std::array<float, N>& limits) noexcept
     {
         std::array<float, N> out{};
         size_t count = 0;
+        raw = Unquote(raw);
         const char* at = raw.data();
         const char* const end = at + raw.size();
         for (;;)
@@ -95,7 +105,7 @@ namespace BZROpenShim::PilotFpMotionPolicy
 
     inline std::optional<std::string> ParseBone(std::string_view raw)
     {
-        raw = WeaponPresentation::NativePolicy::Trim(raw);
+        raw = Unquote(raw);
         if (raw.empty() || raw.size() > kMaxBoneName) return std::nullopt;
         for (const char c : raw)
             if (static_cast<unsigned char>(c) < 0x21 || static_cast<unsigned char>(c) > 0x7e || c == '"') return std::nullopt;
@@ -156,6 +166,7 @@ namespace BZROpenShim::PilotFpMotionPolicy
 
         // Nothing to draw and nothing in motion: the bone may stay at rest.
         bool AtRest() const noexcept { return atRest_; }
+        uint32_t Owner() const noexcept { return owner_; }
 
         Pose Tick(const TickInput& input, const Config& config) noexcept
         {
