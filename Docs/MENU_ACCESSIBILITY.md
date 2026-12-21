@@ -102,7 +102,8 @@ Behaviour:
 ## Live checklist
 
 Run 2026-12-16 (GOG, DX11, 1600x900, background): steps 2-4, 6 and 8 pass, 9 partly.
-Hover speech, 4:3, controller and Wine/Proton are open. Preconditions: GOG 2.2.301, this build deployed, both
+Run 2026-12-21 (v1.0.0.96): steps 11-14 and 16-18 pass.
+4:3, controller, 19 and Wine/Proton are open. Preconditions: GOG 2.2.301, this build deployed, both
 keys at their defaults.
 
 Defaults
