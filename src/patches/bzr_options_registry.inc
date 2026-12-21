@@ -950,7 +950,7 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Smarter scavenger pathing to scrap; built scavengers start at once and idle 0.5 s "
-      "instead of 5 s. Single player only." },
+      "instead of 5 s; idle scavengers move out of your path. Single player only." },
     { "Turret AA Pitch", "SinglePlayer", "TurretAimPitch", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
