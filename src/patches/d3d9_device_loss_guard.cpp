@@ -27,12 +27,25 @@
 // notifyOnDeviceLost, unsetBinding forwards untouched to stock OgreMain.
 //
 // Config: enabled by default; OPENSHIM_DISABLE_D3D9_DEVICE_LOSS_GUARD=1 turns it off.
+//
+// Open-scene recovery (#1691): the game's three render catches (UI frame 0x007C7340,
+// gameplay 0x0068326E / 0x00684D9B) log an Ogre exception and drop the frame. When the
+// throw happens inside a viewport render, after D3D9RenderSystem::_beginFrame
+// (IDirect3DDevice9::BeginScene) and before _endFrame (EndScene), the D3D9 scene stays
+// open and every later BeginScene returns D3DERR_INVALIDCALL: "Error beginning frame:
+// Invalid call" each frame and nothing drawn again (seen on the second MP host load,
+// when a Modable reload drops mload.png mid-frame). D3D11 has no scene state, so only
+// DX9 is affected. The _beginFrame thunk hook below retries once after EndScene when
+// the stock call throws and EndScene succeeds (proving a scene was left open). The
+// normal path is a single extra call frame. Kill-switch:
+// OPENSHIM_DISABLE_D3D9_SCENE_RECOVERY=1.
 #include "d3d9_device_loss_guard.h"
 #include "bool_token.h"
 #include "hook_engine.h"
 #include "shim_log.h"
 
 #include <Windows.h>
+#include <d3d9.h>
 
 #include <atomic>
 #include <cstdint>
@@ -54,6 +67,14 @@ namespace BZROpenShim
         FnNotifyOnDeviceLost g_RealNotifyOnDeviceLost = nullptr;
         FnUnsetBinding g_RealUnsetBinding = nullptr;
         FnIsBufferBound g_IsBufferBound = nullptr;
+
+        using FnBeginFrame = void(__fastcall*)(void*, void*);
+        using FnGetActiveDeviceIfExists = IDirect3DDevice9*(__cdecl*)();
+        FnBeginFrame g_RealBeginFrame = nullptr;
+        FnGetActiveDeviceIfExists g_GetActiveDeviceIfExists = nullptr;
+        std::atomic<uint64_t> g_SceneRecoveries{0};
+        bool g_GuardEnabled = true;
+        bool g_SceneRecoveryEnabled = true;
 
         std::atomic<bool> g_Initialized{false};
         std::atomic<uint64_t> g_SkippedCount{0};
@@ -130,6 +151,80 @@ namespace BZROpenShim
                 return;
             }
             g_RealUnsetBinding(binding, nullptr, index);
+        }
+
+        void __fastcall HookBeginFrame(void* renderSystem, void*)
+        {
+            try
+            {
+                g_RealBeginFrame(renderSystem, nullptr);
+                return;
+            }
+            catch (...)
+            {
+                // Retry only when EndScene succeeds, i.e. a scene really was left open;
+                // otherwise rethrow the stock error unchanged (no second throw/log).
+                IDirect3DDevice9* device = g_GetActiveDeviceIfExists ? g_GetActiveDeviceIfExists() : nullptr;
+                if (device == nullptr || FAILED(device->EndScene()))
+                    throw;
+            }
+            const uint64_t count = g_SceneRecoveries.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (count <= 4 || (count & (count - 1)) == 0)
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] closed a D3D9 scene left open by an earlier render exception; retrying _beginFrame (count=%llu)",
+                         static_cast<unsigned long long>(count));
+            }
+            g_RealBeginFrame(renderSystem, nullptr);
+        }
+
+        bool PinSelf()
+        {
+            HMODULE pinned = nullptr;
+            return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                      reinterpret_cast<LPCWSTR>(&PinSelf), &pinned) != FALSE;
+        }
+
+        bool InstallSceneRecovery(HMODULE d3d9Renderer)
+        {
+            g_GetActiveDeviceIfExists = reinterpret_cast<FnGetActiveDeviceIfExists>(GetProcAddress(
+                d3d9Renderer, "?getActiveD3D9DeviceIfExists@D3D9RenderSystem@Ogre@@SAPAUIDirect3DDevice9@@XZ"));
+            if (!g_GetActiveDeviceIfExists)
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] getActiveD3D9DeviceIfExists export missing; scene recovery not installed");
+                return false;
+            }
+            ThunkSite beginSite{
+                "?_beginFrame@D3D9RenderSystem@Ogre@@UAEXXZ",
+                reinterpret_cast<void*>(&HookBeginFrame),
+                reinterpret_cast<void**>(&g_RealBeginFrame),
+                0,
+                {},
+            };
+            if (!ReadThunk(d3d9Renderer, beginSite))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] %s is not a jump thunk; scene recovery not installed", beginSite.exportName);
+                return false;
+            }
+            if (!PinSelf())
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] could not pin openshim.dll; scene recovery not installed");
+                return false;
+            }
+            HookEngine::CodePatchLock lock;
+            const auto jump = HookEngine::MakeJmp5Payload(beginSite.thunk, reinterpret_cast<uint32_t>(beginSite.hook));
+            if (!SwapThunk(beginSite.thunk, beginSite.bytes, jump.data()))
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[DX9 Recovery] could not patch %s; scene recovery not installed", beginSite.exportName);
+                return false;
+            }
+            LogShimA(LogLevel::Info, kComponent,
+                     "[DX9 Recovery] scene recovery installed: a D3D9 scene left open by a render exception is closed at the next _beginFrame");
+            return true;
         }
 
         bool InstallGuard(HMODULE d3d9Renderer, HMODULE ogreMain)
@@ -228,7 +323,10 @@ namespace BZROpenShim
                 if (GetModuleHandleExW(0, L"RenderSystem_Direct3D9.dll", &d3d9Renderer.handle) &&
                     GetModuleHandleExW(0, L"OgreMain.dll", &ogreMain.handle))
                 {
-                    InstallGuard(d3d9Renderer.handle, ogreMain.handle);
+                    if (g_GuardEnabled)
+                        InstallGuard(d3d9Renderer.handle, ogreMain.handle);
+                    if (g_SceneRecoveryEnabled)
+                        InstallSceneRecovery(d3d9Renderer.handle);
                     break;
                 }
                 Sleep(kDiscoverySleepMs);
@@ -243,15 +341,21 @@ namespace BZROpenShim
     {
         if (g_Initialized.exchange(true, std::memory_order_acq_rel))
             return;
-        char value[16] = {};
-        const DWORD n = GetEnvironmentVariableA("OPENSHIM_DISABLE_D3D9_DEVICE_LOSS_GUARD", value,
-                                                static_cast<DWORD>(sizeof(value)));
-        if (n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n))
-        {
+        const auto envTruthy = [](const char* name) {
+            char value[16] = {};
+            const DWORD n = GetEnvironmentVariableA(name, value, static_cast<DWORD>(sizeof(value)));
+            return n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n);
+        };
+        g_GuardEnabled = !envTruthy("OPENSHIM_DISABLE_D3D9_DEVICE_LOSS_GUARD");
+        g_SceneRecoveryEnabled = !envTruthy("OPENSHIM_DISABLE_D3D9_SCENE_RECOVERY");
+        if (!g_GuardEnabled)
             LogShimA(LogLevel::Info, kComponent,
-                     "[DX9 Recovery] disabled by OPENSHIM_DISABLE_D3D9_DEVICE_LOSS_GUARD");
+                     "[DX9 Recovery] device-loss guard disabled by OPENSHIM_DISABLE_D3D9_DEVICE_LOSS_GUARD");
+        if (!g_SceneRecoveryEnabled)
+            LogShimA(LogLevel::Info, kComponent,
+                     "[DX9 Recovery] scene recovery disabled by OPENSHIM_DISABLE_D3D9_SCENE_RECOVERY");
+        if (!g_GuardEnabled && !g_SceneRecoveryEnabled)
             return;
-        }
         HMODULE selfModule = nullptr;
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                                 reinterpret_cast<LPCWSTR>(&DiscoveryThreadProc), &selfModule))
