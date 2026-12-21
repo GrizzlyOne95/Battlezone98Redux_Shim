@@ -273,6 +273,7 @@ openshim_add_test(sp_player_paint_policy_tests STD 17 SOURCES sp_player_paint_po
 openshim_add_test(craft_material_owner_policy_tests STD 17 SOURCES craft_material_owner_policy_tests.cpp)
 openshim_add_test(craft_lights_policy_tests STD 17 SOURCES craft_lights_policy_tests.cpp)
 openshim_add_test(scrap_probe_cache_policy_tests STD 17 SOURCES scrap_probe_cache_policy_tests.cpp)
+openshim_add_test(smart_scavenger_policy_tests STD 17 SOURCES smart_scavenger_policy_tests.cpp)
 openshim_add_test(damage_indicator_policy_tests STD 17 SOURCES damage_indicator_policy_tests.cpp)
 openshim_add_test(contextual_hud_policy_tests STD 17 SOURCES contextual_hud_policy_tests.cpp)
 openshim_add_test(hud_ownership_policy_tests STD 17 SOURCES hud_ownership_policy_tests.cpp)

@@ -6037,6 +6037,12 @@
       "identity": "int Team::GetScrap(), thiscall. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-17."
     },
     {
+      "name": "TeamGetMaxScrap",
+      "address": "0x005E1190",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC 8B 80 70 01 00 00",
+      "identity": "int Team::GetMaxScrap(), thiscall: [this+0x170]. RecycleTask::InitGotoRecycler 0x005B6B94 compares GetScrap against it before picking a drop-off. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), 2026-12-21."
+    },
+    {
       "name": "AipRegistryGet",
       "address": "0x005CE740",
       "expected": "55 8B EC 83 EC 20 89 4D FC 8B 45 FC 8B 4D 08",
@@ -8741,6 +8747,24 @@
       "address": "0x005B6AE0",
       "expected": "55 8B EC 51 89 4D FC 8B 45 FC 83 78 30 00",
       "identity": "RecycleTask::DoGotoScrap; the en-route scrap retarget detours it"
+    },
+    {
+      "name": "RecycleTaskDropoffCall",
+      "address": "0x005B6BCD",
+      "expected": "E8 4E C5 EA FF 83 C4 04 89 45 E8 83 7D E8 00",
+      "identity": "RecycleTask::InitGotoRecycler (0x005B6B50; 1.5 source 0x0045B03F): push craft; call GetClosestScrapDropoff; add esp,4; mov [ebp-0x18],eax; cmp [ebp-0x18],0. Smarter Scavengers' route drop-off choice redirects this call (#1699)"
+    },
+    {
+      "name": "GetClosestScrapDropoff",
+      "address": "0x00463120",
+      "expected": "55 8B EC 83 EC 0C 6A 01 8B 4D 08 E8 60 F4 FF FF",
+      "identity": "GetClosestScrapDropoff, cdecl GameObject*(GameObject* craft): team slot 1 (Recycler, kept when vtable +0x68 says it takes scrap) unless GetClosestSilo 0x00462FD0 finds a team silo nearer in a straight line (1.5 source 0x00409650). Called by RecycleTaskDropoffCall"
+    },
+    {
+      "name": "RecycleTaskDoGotoRecycler",
+      "address": "0x005B6CB0",
+      "expected": "55 8B EC 83 EC 08 89 4D FC 8B 45 FC 8B 48 44",
+      "identity": "RecycleTask::DoGotoRecycler (thiscall, no stack args; RecycleTask::DoState 0x005B6470 case 3; 1.5 source 0x0045A39E): nextState(+0x4C)=3 when the drop handle +0x44 no longer resolves, else runs the ScavGotoDrop subtask (+0x30). Smarter Scavengers' drop-off re-check detours it (#1699)"
     },
     {
       "name": "AttackTaskDoState",

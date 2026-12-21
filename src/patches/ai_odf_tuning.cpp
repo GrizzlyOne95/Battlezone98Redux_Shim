@@ -33,6 +33,7 @@
 #include "ogre_profiler_algorithms.h"
 #include "weapon_convergence.h"
 #include "headlight_falloff.h"
+#include "smart_scavenger_policy.h"
 #include "shadow_far_distance.h"
 #include "sun_flash.h"
 #include "chunk_batch_invalidation.h"
@@ -146,6 +147,11 @@ namespace BZROpenShim
         std::unordered_map<uintptr_t, ScrapPathFailureState> g_ScrapPathFailuresByObject = {};
         std::unordered_map<uint64_t, ScrapProbeCachePolicy::Entry> g_ScrapProbeCache = {};
         std::unordered_map<uintptr_t, ScrapRetargetState> g_ScrapRetargetStateByTask = {};
+        // Smarter Scavengers scrap claims (#1698) and drop-off re-checks
+        // (#1699); include/smart_scavenger_policy.h.
+        SmartScavengerPolicy::ScrapClaims g_ScrapClaims;
+        std::unordered_map<uintptr_t, SmartScavengerPolicy::RecheckState> g_DropoffRecheckByTask = {};
+        std::unordered_map<uintptr_t, SmartScavengerPolicy::PendingPick> g_PendingDropoffByCraft = {};
         std::unordered_map<uintptr_t, AiUnitTuningOverride> g_AiUnitTuningOverridesByObject = {};
         std::unordered_map<uintptr_t, CombatKiteState> g_CombatKiteStateByObject = {};
         volatile long g_AiUnitTuningTraceBudget = 64;
@@ -361,6 +367,9 @@ namespace BZROpenShim
             g_ScrapPathFailuresByObject.clear();
             g_ScrapProbeCache.clear();
             g_ScrapRetargetStateByTask.clear();
+            g_ScrapClaims.Clear();
+            g_DropoffRecheckByTask.clear();
+            g_PendingDropoffByCraft.clear();
             g_TurretRangeSignatureByProcess.clear();
         }
 
@@ -397,6 +406,24 @@ namespace BZROpenShim
             outY = position[1];
             outZ = position[2];
             return std::isfinite(outX) && std::isfinite(outY) && std::isfinite(outZ);
+        }
+
+        static bool TryReadObjectActualTeam(void* objectPtr, int& outTeam)
+        {
+            outTeam = 0;
+            if (!objectPtr)
+                return false;
+            __try
+            {
+                outTeam = *reinterpret_cast<const int*>(
+                    reinterpret_cast<const uint8_t*>(objectPtr) + ObjectLayout::kGameObjectActualTeam);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                outTeam = 0;
+                return false;
+            }
         }
 
         static bool TryReadAttackTaskEndpoints(const uint8_t* taskBytes,
@@ -1842,6 +1869,19 @@ namespace BZROpenShim
             float score = pathLength * pathWeight + straightDistance * straightWeight;
             if (threatModified)
                 score += 500.0f;
+            // Scrap claims (#1698): scrap a teammate is already driving to
+            // scores worse, so this scavenger takes other scrap when there is
+            // any. Never a rejection: a lone piece is still taken.
+            {
+                int candidateHandle = 0;
+                int team = 0;
+                if (TryGetGameObjectHandleValue(candidateObject, candidateHandle) &&
+                    TryReadObjectActualTeam(craft, team))
+                {
+                    score += g_ScrapClaims.Penalty(
+                        candidateHandle, reinterpret_cast<uintptr_t>(recycleTask), team, now);
+                }
+            }
             bool incumbentBonusApplied = false;
             const uintptr_t taskKey = reinterpret_cast<uintptr_t>(recycleTask);
             auto retargetIt = g_ScrapRetargetStateByTask.find(taskKey);
@@ -2014,6 +2054,15 @@ namespace BZROpenShim
                 return;
             }
 
+            // Scrap claims (#1698): this scavenger is on its way to
+            // currentHandle; teammates see it in the scrap score.
+            {
+                int team = 0;
+                const float claimTime = g_BzrFn_GetGameTime();
+                if (currentHandle != 0 && TryReadObjectActualTeam(craft, team))
+                    g_ScrapClaims.Refresh(currentHandle, taskKey, team, claimTime);
+            }
+
             const float period =
                 (tuning.hasScrapRetargetPeriodAI &&
                  std::isfinite(tuning.scrapRetargetPeriodAI))
@@ -2177,6 +2226,528 @@ namespace BZROpenShim
                     static_cast<double>(kScrapRetargetPeriodDefault),
                     static_cast<double>(kScrapRetargetMinImprovementDefault));
             }
+        }
+
+        // --- Smarter Scavengers: drop-off by route (#1699) ------------------
+        //
+        // Stock (GOG Redux 2.2.301; 1.5 source GetClosestScrapDropoff 0x00409650,
+        // RecycleTask::InitGotoRecycler 0x0045B03F, DoGotoRecycler 0x0045A39E):
+        //   GetClosestScrapDropoff (row GetClosestScrapDropoff), cdecl
+        //   GameObject*(GameObject* craft): team = [craft+0x17C] (GameObject::
+        //   GetTeam is "mov eax,[ecx+0x17C]"); recycler = team slot 1 ([team+4],
+        //   Team::GetSlot is "mov eax,[ecx+slot*4]"), kept only when its vtable
+        //   slot +0x68 says it can take scrap; then GetClosestSilo returns a team
+        //   silo nearer in a straight line, if any. Silo test (GetClosestSilo):
+        //   class signature 'SILO' at [iface vfunc 0 ()+0x14], same team by
+        //   iface vfunc 4, and [iface vfunc 0x30 ()+0x14] & 0x200 clear, where
+        //   iface = object+0x18.
+        //   InitGotoRecycler calls it once per trip at row RecycleTaskDropoffCall
+        //   ("push craft; call; add esp,4; mov [ebp-0x18],eax"), stores the
+        //   handle at task+0x44 and builds a ScavGotoDrop subtask.
+        //   DoGotoRecycler (row RecycleTaskDoGotoRecycler, thiscall, no stack
+        //   args) sets nextState(+0x4C) = 3 only when the +0x44 handle no longer
+        //   resolves. Execute re-runs CleanState/InitState whenever nextState is
+        //   not 8, the same state included, so nextState = 3 drops the subtask
+        //   and re-picks through InitGotoRecycler.
+        // The call is redirected to DropoffChoiceCallsite (cdecl, same
+        // signature, so the caller's add esp,4 and eax use are unchanged), and
+        // DoGotoRecycler is detoured after its original body to re-check the
+        // choice every few seconds. Both fall through to stock unless Smarter
+        // Scavengers is on for this scavenger.
+
+        uint32_t g_RecycleTaskDropoffCallAddr = 0;
+        uint32_t g_GetClosestScrapDropoffAddr = 0;
+        uint32_t g_RecycleTaskDoGotoRecyclerAddr = 0;
+        uint32_t g_TeamGetScrapAddr = 0;
+        uint32_t g_TeamGetMaxScrapAddr = 0;
+        using FnTeamGetInt = int(__thiscall*)(void* team);
+        FnTeamGetInt g_BzrFn_TeamGetScrap = nullptr;
+        FnTeamGetInt g_BzrFn_TeamGetMaxScrap = nullptr;
+        bool g_DropoffChoiceHookInstalled = false;
+        bool g_DropoffRecheckHookInstalled = false;
+        InlineDetour32 g_RecycleTaskDoGotoRecyclerDetour = {};
+        using FnGetClosestScrapDropoff = void* (__cdecl*)(void* craft);
+        FnGetClosestScrapDropoff g_BzrFn_GetClosestScrapDropoff = nullptr;
+        FnRecycleTaskDoGotoScrap g_BzrFn_RecycleTaskDoGotoRecycler = nullptr;
+
+        constexpr size_t kRecycleTaskDoGotoRecyclerDetourLen = 6;
+        constexpr size_t kRecycleTaskDropHandleOffset = 0x44;
+        constexpr int kRecycleTaskStateGotoRecycler = 3;
+        constexpr int kRecycleTaskNoNextState = 8;
+        constexpr size_t kGameObjectTeamPtrOffset = 0x17C;
+        constexpr size_t kTeamRecyclerSlotOffset = 0x4;
+        constexpr size_t kGameObjectCanTakeScrapVtableOffset = 0x68;
+        constexpr size_t kGameObjectIfaceOffset = 0x18;
+        constexpr size_t kIfaceGetTeamSlot = 1;
+        constexpr size_t kIfaceSiloStateSlot = 12;
+        constexpr size_t kClassSignatureOffset = 0x14;
+        constexpr size_t kSiloStateFlagsOffset = 0x14;
+        constexpr uint32_t kSiloStateExcludedFlag = 0x200;
+        constexpr uint32_t kSiloSignature = 0x53494C4Fu; // 'SILO'
+
+        // Same switch as the scrap score: single player (or the host's co-op
+        // bit), then the per-ODF scrapPathingAI override.
+        static bool SmartScavengersOnFor(void* craft)
+        {
+            if (!craft || !CoopGameplay::SessionAllows(CoopGameplay::SmartScavengerPathing))
+                return false;
+            bool enabled = g_SmartScavengerPathingEnabled || CoopGameplay::CoopSession();
+            AiTuningConfig tuning = {};
+            if (AiOdfGameplayTuningActiveNow() && TryGetAiTuningForObject(craft, tuning) &&
+                tuning.hasScrapPathingAI)
+            {
+                enabled = tuning.scrapPathingAI;
+            }
+            return enabled;
+        }
+
+        static void* TryReadTeamPtr(void* object)
+        {
+            if (!object)
+                return nullptr;
+            __try
+            {
+                return *reinterpret_cast<void* const*>(
+                    reinterpret_cast<const uint8_t*>(object) + kGameObjectTeamPtrOffset);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // The deployed Recycler exactly as stock finds it (team slot 1 and
+        // its "can take scrap" virtual), or null.
+        static void* TryGetTeamRecyclerDropoff(void* teamPtr)
+        {
+            if (!teamPtr)
+                return nullptr;
+            using FnCanTakeScrap = uint8_t(__thiscall*)(void* object);
+            __try
+            {
+                void* recycler = *reinterpret_cast<void* const*>(
+                    reinterpret_cast<const uint8_t*>(teamPtr) + kTeamRecyclerSlotOffset);
+                if (!recycler || !IsLikelyGameObjectEntry(recycler))
+                    return nullptr;
+                void* const* vtable = *reinterpret_cast<void* const* const*>(recycler);
+                auto canTake = reinterpret_cast<FnCanTakeScrap>(
+                    vtable[kGameObjectCanTakeScrapVtableOffset / sizeof(void*)]);
+                return (canTake && canTake(recycler) != 0) ? recycler : nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return nullptr;
+            }
+        }
+
+        // GetClosestSilo's own test for one object, minus the distance.
+        static bool IsTeamSiloDropoff(void* object, int craftIfaceTeam)
+        {
+            if (!object || !IsLikelyGameObjectEntry(object))
+                return false;
+            using FnIfacePtr = void* (__thiscall*)(void* iface);
+            using FnIfaceInt = int(__thiscall*)(void* iface);
+            __try
+            {
+                void* iface = reinterpret_cast<uint8_t*>(object) + kGameObjectIfaceOffset;
+                void* const* vtable = *reinterpret_cast<void* const* const*>(iface);
+                if (!vtable || !vtable[0])
+                    return false;
+                const void* objectClass = reinterpret_cast<FnIfacePtr>(vtable[0])(iface);
+                if (!objectClass ||
+                    *reinterpret_cast<const uint32_t*>(
+                        reinterpret_cast<const uint8_t*>(objectClass) + kClassSignatureOffset) != kSiloSignature)
+                {
+                    return false;
+                }
+                if (reinterpret_cast<FnIfaceInt>(vtable[kIfaceGetTeamSlot])(iface) != craftIfaceTeam)
+                    return false;
+                const void* state = reinterpret_cast<FnIfacePtr>(vtable[kIfaceSiloStateSlot])(iface);
+                if (!state)
+                    return false;
+                const uint32_t flags = *reinterpret_cast<const uint32_t*>(
+                    reinterpret_cast<const uint8_t*>(state) + kSiloStateFlagsOffset);
+                return (flags & kSiloStateExcludedFlag) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // InitGotoRecycler's own first test: with the team at its scrap cap it
+        // sets nextState = 6 (Done) instead of picking a drop-off, so a switch
+        // then would end the haul with the load still aboard.
+        static bool TeamHasScrapRoom(void* craft)
+        {
+            void* team = TryReadTeamPtr(craft);
+            if (!team || !g_BzrFn_TeamGetScrap || !g_BzrFn_TeamGetMaxScrap)
+                return false;
+            __try
+            {
+                return g_BzrFn_TeamGetScrap(team) < g_BzrFn_TeamGetMaxScrap(team);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        static bool TryGetIfaceTeam(void* object, int& outTeam)
+        {
+            using FnIfaceInt = int(__thiscall*)(void* iface);
+            outTeam = 0;
+            if (!object)
+                return false;
+            __try
+            {
+                void* iface = reinterpret_cast<uint8_t*>(object) + kGameObjectIfaceOffset;
+                void* const* vtable = *reinterpret_cast<void* const* const*>(iface);
+                if (!vtable || !vtable[kIfaceGetTeamSlot])
+                    return false;
+                outTeam = reinterpret_cast<FnIfaceInt>(vtable[kIfaceGetTeamSlot])(iface);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        static void TraceDropoff(const char* what, void* craft, void* from, void* to,
+                                 float fromScore, float toScore)
+        {
+            if (!ShouldTraceScrapPathing() || InterlockedDecrement(&g_ScrapPathTraceBudget) < 0)
+                return;
+            Log(L"[SCAVDROP] %hs craft=0x%08X from=0x%08X (%.1f m) to=0x%08X (%.1f m)\n",
+                what,
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(craft)),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(from)),
+                static_cast<double>(fromScore),
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(to)),
+                static_cast<double>(toScore));
+        }
+
+        // Picks the drop-off by planned route among the candidates stock
+        // considers. anchor is the pick to keep unless another is clearly
+        // shorter (stock's answer, or the current drop-off on a re-check).
+        // Returns anchor whenever nothing better can be measured.
+        static void* ChooseDropoffByRoute(void* craft, void* anchor)
+        {
+            if (!craft || !g_BzrFn_FindPlanForObject || !g_BzrFn_AiPathGetLength ||
+                !g_BzrFn_AiPathDelete || !g_BzrFn_GetGameTime)
+            {
+                return anchor;
+            }
+            double cx = 0.0, cy = 0.0, cz = 0.0;
+            if (!TryGetGameObjectPosition(craft, cx, cy, cz))
+                return anchor;
+            int craftTeam = 0;
+            if (!TryGetIfaceTeam(craft, craftTeam))
+                return anchor;
+
+            using namespace SmartScavengerPolicy;
+            Candidate candidates[kMaxCandidates] = {};
+            size_t count = 0;
+            auto add = [&](void* object)
+            {
+                if (!object || count >= kMaxCandidates)
+                    return;
+                for (size_t i = 0; i < count; ++i)
+                    if (candidates[i].object == object)
+                        return;
+                double x = 0.0, y = 0.0, z = 0.0;
+                if (!TryGetGameObjectPosition(object, x, y, z))
+                    return;
+                Candidate c;
+                c.object = object;
+                c.straight = static_cast<float>(std::sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz)));
+                candidates[count++] = c;
+            };
+            add(anchor);
+            add(TryGetTeamRecyclerDropoff(TryReadTeamPtr(craft)));
+            static void* s_objects[kGameObjectArenaSlotCapacity];
+            const size_t live = CollectLiveGameObjectsFromArena(s_objects, kGameObjectArenaSlotCapacity);
+            Candidate silos[kMaxCandidates] = {};
+            size_t siloCount = 0;
+            for (size_t i = 0; i < live; ++i)
+            {
+                void* object = s_objects[i];
+                if (object == anchor || !IsTeamSiloDropoff(object, craftTeam))
+                    continue;
+                double x = 0.0, y = 0.0, z = 0.0;
+                if (!TryGetGameObjectPosition(object, x, y, z))
+                    continue;
+                Candidate c;
+                c.object = object;
+                c.straight = static_cast<float>(std::sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz)));
+                if (siloCount < kMaxCandidates)
+                {
+                    silos[siloCount++] = c;
+                }
+                else
+                {
+                    SortByStraight(silos, siloCount);
+                    if (c.straight < silos[siloCount - 1].straight)
+                        silos[siloCount - 1] = c;
+                }
+            }
+            SortByStraight(silos, siloCount);
+            for (size_t i = 0; i < siloCount; ++i)
+                add(const_cast<void*>(silos[i].object));
+            if (count < 2)
+                return anchor;
+
+            // The anchor first (slot 0), then the nearest others, within the
+            // per-step plan budget shared by drop-off choices.
+            if (count > 1)
+                SortByStraight(candidates + 1, count - 1);
+            static ScrapProbeCachePolicy::Budget s_budget;
+            const float now = g_BzrFn_GetGameTime();
+            size_t planned = 0;
+            LARGE_INTEGER probeFreq = {};
+            QueryPerformanceFrequency(&probeFreq);
+            for (size_t i = 0; i < count && planned < kMaxPlansPerChoice; ++i)
+            {
+                double x = 0.0, y = 0.0, z = 0.0;
+                if (!TryGetGameObjectPosition(const_cast<void*>(candidates[i].object), x, y, z))
+                    continue;
+                if (!s_budget.TryTake(now))
+                    break;
+                void* path = nullptr;
+                bool badPath = true;
+                float pathLength = 0.0f;
+                LARGE_INTEGER probeStart = {};
+                LARGE_INTEGER probeEnd = {};
+                QueryPerformanceCounter(&probeStart);
+                const bool probed = TryProbeScrapPath(craft, static_cast<float>(x), static_cast<float>(z),
+                                                      path, badPath, pathLength);
+                QueryPerformanceCounter(&probeEnd);
+                if (probeFreq.QuadPart > 0)
+                {
+                    s_budget.Spend(static_cast<float>(
+                        (probeEnd.QuadPart - probeStart.QuadPart) * 1000.0 /
+                        static_cast<double>(probeFreq.QuadPart)));
+                }
+                TryDeleteScrapProbePath(path);
+                if (!probed)
+                    continue;
+                candidates[i].planned = true;
+                candidates[i].badPath = badPath;
+                candidates[i].pathLength = pathLength;
+                ++planned;
+            }
+
+            const int anchorIndex = (anchor && candidates[0].object == anchor) ? 0 : -1;
+            const int pick = ChooseDropoff(candidates, count, anchorIndex);
+            if (pick < 0)
+                return anchor;
+            void* chosen = const_cast<void*>(candidates[pick].object);
+            if (chosen != anchor)
+            {
+                TraceDropoff("route-pick", craft, anchor, chosen,
+                             anchorIndex == 0 ? RouteScore(candidates[0]) : 0.0f,
+                             RouteScore(candidates[pick]));
+            }
+            return chosen;
+        }
+
+        static void* __cdecl DropoffChoiceCallsite(void* craft)
+        {
+            void* stock = g_BzrFn_GetClosestScrapDropoff ? g_BzrFn_GetClosestScrapDropoff(craft) : nullptr;
+            if (!stock || !SmartScavengersOnFor(craft))
+                return stock;
+            // A re-check just decided this switch: use its pick, still valid
+            // by stock's own tests, rather than choosing again.
+            auto pendingIt = g_PendingDropoffByCraft.find(reinterpret_cast<uintptr_t>(craft));
+            if (pendingIt != g_PendingDropoffByCraft.end())
+            {
+                int handle = 0;
+                const float now = g_BzrFn_GetGameTime ? g_BzrFn_GetGameTime() : NAN;
+                const bool live = SmartScavengerPolicy::TakePending(pendingIt->second, now, handle);
+                g_PendingDropoffByCraft.erase(pendingIt);
+                void* pending = (live && g_BzrFn_GameObjectGetObjByHandle)
+                    ? g_BzrFn_GameObjectGetObjByHandle(handle) : nullptr;
+                int ifaceTeam = 0;
+                if (pending &&
+                    (pending == TryGetTeamRecyclerDropoff(TryReadTeamPtr(craft)) ||
+                     (TryGetIfaceTeam(craft, ifaceTeam) && IsTeamSiloDropoff(pending, ifaceTeam))))
+                {
+                    return pending;
+                }
+            }
+            void* chosen = ChooseDropoffByRoute(craft, stock);
+            return chosen ? chosen : stock;
+        }
+
+        static void ApplyDropoffRecheckAfterGotoRecycler(void* recycleTask)
+        {
+            if (!recycleTask || !g_BzrFn_GetGameTime || !g_BzrFn_GameObjectGetObjByHandle)
+                return;
+            auto* taskBytes = reinterpret_cast<uint8_t*>(recycleTask);
+            void* craft = nullptr;
+            void* subtask = nullptr;
+            int dropHandle = 0;
+            int nextState = 0;
+            __try
+            {
+                craft = *reinterpret_cast<void**>(taskBytes + kRecycleTaskOwnerOffset);
+                subtask = *reinterpret_cast<void**>(taskBytes + kRecycleTaskSubtaskOffset);
+                dropHandle = *reinterpret_cast<int*>(taskBytes + kRecycleTaskDropHandleOffset);
+                nextState = *reinterpret_cast<int*>(taskBytes + kRecycleTaskNextStateOffset);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return;
+            }
+            const uintptr_t taskKey = reinterpret_cast<uintptr_t>(recycleTask);
+            if (!subtask || nextState != kRecycleTaskNoNextState || !SmartScavengersOnFor(craft))
+            {
+                g_DropoffRecheckByTask.erase(taskKey);
+                return;
+            }
+            void* current = g_BzrFn_GameObjectGetObjByHandle(dropHandle);
+            if (!current)
+                return;
+            double cx = 0.0, cy = 0.0, cz = 0.0, dx = 0.0, dy = 0.0, dz = 0.0;
+            float distance = INFINITY;
+            if (TryGetGameObjectPosition(craft, cx, cy, cz) &&
+                TryGetGameObjectPosition(current, dx, dy, dz))
+            {
+                distance = static_cast<float>(std::sqrt((dx - cx) * (dx - cx) + (dz - cz) * (dz - cz)));
+            }
+            if (g_DropoffRecheckByTask.size() > 512)
+                g_DropoffRecheckByTask.clear();
+            SmartScavengerPolicy::RecheckState& state = g_DropoffRecheckByTask[taskKey];
+            const float now = g_BzrFn_GetGameTime();
+            if (!SmartScavengerPolicy::RecheckDue(state, now, distance))
+                return;
+            if (!TeamHasScrapRoom(craft))
+                return;
+            void* best = ChooseDropoffByRoute(craft, current);
+            if (!best || best == current)
+                return;
+            int bestHandle = 0;
+            if (!TryGetGameObjectHandleValue(best, bestHandle) || bestHandle == 0)
+                return;
+            if (g_PendingDropoffByCraft.size() > 512)
+                g_PendingDropoffByCraft.clear();
+            g_PendingDropoffByCraft[reinterpret_cast<uintptr_t>(craft)] =
+                { bestHandle, now + SmartScavengerPolicy::kPendingPickSeconds };
+            __try
+            {
+                *reinterpret_cast<int*>(taskBytes + kRecycleTaskNextStateOffset) = kRecycleTaskStateGotoRecycler;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                g_PendingDropoffByCraft.erase(reinterpret_cast<uintptr_t>(craft));
+                return;
+            }
+            TraceDropoff("recheck-switch", craft, current, best, distance, distance);
+        }
+
+        static void __fastcall RecycleTaskDoGotoRecyclerHook(void* recycleTask, void* /*unusedEdx*/)
+        {
+            if (g_BzrFn_RecycleTaskDoGotoRecycler)
+                g_BzrFn_RecycleTaskDoGotoRecycler(recycleTask);
+            ApplyDropoffRecheckAfterGotoRecycler(recycleTask);
+        }
+
+        static void InstallSmartDropoffHooksIfPossible()
+        {
+#if !defined(_M_IX86)
+            return;
+#else
+            if (g_DropoffChoiceHookInstalled && g_DropoffRecheckHookInstalled)
+                return;
+            // Shares FindPlan/GetLength/Delete/GetGameTime with the scrap score.
+            if (!g_ScrapPathScoreHookInstalled)
+                return;
+            static int s_bound = 0;
+            if (s_bound == 0)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "RecycleTaskDropoffCall", &g_RecycleTaskDropoffCallAddr },
+                    { "GetClosestScrapDropoff", &g_GetClosestScrapDropoffAddr },
+                    { "RecycleTaskDoGotoRecycler", &g_RecycleTaskDoGotoRecyclerAddr },
+                    { "TeamGetScrap", &g_TeamGetScrapAddr },
+                    { "TeamGetMaxScrap", &g_TeamGetMaxScrapAddr },
+                };
+                s_bound = HookEngine::BindEngineRows("Smarter Scavengers drop-off", rows) ? 1 : -1;
+            }
+            if (s_bound < 0)
+                return;
+            g_BzrFn_GetClosestScrapDropoff =
+                reinterpret_cast<FnGetClosestScrapDropoff>(g_GetClosestScrapDropoffAddr);
+            g_BzrFn_TeamGetScrap = reinterpret_cast<FnTeamGetInt>(g_TeamGetScrapAddr);
+            g_BzrFn_TeamGetMaxScrap = reinterpret_cast<FnTeamGetInt>(g_TeamGetMaxScrapAddr);
+
+            if (!g_DropoffChoiceHookInstalled)
+            {
+                auto* callBytes = reinterpret_cast<uint8_t*>(g_RecycleTaskDropoffCallAddr);
+                uintptr_t currentTarget = 0;
+                if (callBytes[0] == 0xE8)
+                {
+                    int32_t currentRelative = 0;
+                    std::memcpy(&currentRelative, callBytes + 1, sizeof(currentRelative));
+                    currentTarget = g_RecycleTaskDropoffCallAddr + 5 + currentRelative;
+                }
+                if (currentTarget == reinterpret_cast<uintptr_t>(DropoffChoiceCallsite))
+                {
+                    g_DropoffChoiceHookInstalled = true;
+                }
+                else if (currentTarget != g_GetClosestScrapDropoffAddr)
+                {
+                    Log(L"[SCAVDROP] drop-off call site does not target GetClosestScrapDropoff; route choice disabled\n");
+                    s_bound = -1;
+                    return;
+                }
+                else
+                {
+                    uint8_t patch[5] = { 0xE8, 0, 0, 0, 0 };
+                    const int32_t relative =
+                        static_cast<int32_t>(reinterpret_cast<uintptr_t>(DropoffChoiceCallsite)) -
+                        static_cast<int32_t>(g_RecycleTaskDropoffCallAddr + 5);
+                    std::memcpy(patch + 1, &relative, sizeof(relative));
+                    if (!WritePatchBytes(g_RecycleTaskDropoffCallAddr, patch, sizeof(patch)))
+                    {
+                        Log(L"[SCAVDROP] Failed patching drop-off call at 0x%08X\n",
+                            static_cast<uint32_t>(g_RecycleTaskDropoffCallAddr));
+                        return;
+                    }
+                    g_DropoffChoiceHookInstalled = true;
+                }
+            }
+
+            if (!g_DropoffRecheckHookInstalled)
+            {
+                static const uint8_t kExpectedBytes[kRecycleTaskDoGotoRecyclerDetourLen] =
+                    { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08 };
+                if (!InstallInlineDetour32(g_RecycleTaskDoGotoRecyclerDetour,
+                                           g_RecycleTaskDoGotoRecyclerAddr,
+                                           reinterpret_cast<void*>(RecycleTaskDoGotoRecyclerHook),
+                                           kRecycleTaskDoGotoRecyclerDetourLen,
+                                           kExpectedBytes,
+                                           sizeof(kExpectedBytes),
+                                           BZROpenShim::PublishTrampolineSlot(g_BzrFn_RecycleTaskDoGotoRecycler)))
+                {
+                    Log(L"[SCAVDROP] Failed installing RecycleTask::DoGotoRecycler re-check at 0x%08X\n",
+                        static_cast<uint32_t>(g_RecycleTaskDoGotoRecyclerAddr));
+                    s_bound = -1;
+                    return;
+                }
+                g_BzrFn_RecycleTaskDoGotoRecycler =
+                    reinterpret_cast<FnRecycleTaskDoGotoScrap>(g_RecycleTaskDoGotoRecyclerDetour.trampoline);
+                g_DropoffRecheckHookInstalled = (g_BzrFn_RecycleTaskDoGotoRecycler != nullptr);
+            }
+
+            if (g_DropoffChoiceHookInstalled && g_DropoffRecheckHookInstalled)
+            {
+                Log(L"[SCAVDROP] Installed route drop-off choice call=0x%08X re-check=0x%08X\n",
+                    static_cast<uint32_t>(g_RecycleTaskDropoffCallAddr),
+                    static_cast<uint32_t>(g_RecycleTaskDoGotoRecyclerAddr));
+            }
+#endif
         }
 
         void __cdecl CalcRangeCraftHook(void* craft,
@@ -3078,6 +3649,7 @@ namespace BZROpenShim
             InstallAttackTaskKiteHookIfPossible();
             InstallScrapPathScoreHookIfPossible();
             InstallScavengerRetargetHookIfPossible();
+            InstallSmartDropoffHooksIfPossible();
             InstallScavengerInstantStartIfPossible();
             InstallScavengerWaitFloorIfPossible();
             // These installs are retried, so a hook that lands on a later
