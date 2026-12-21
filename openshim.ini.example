@@ -4513,6 +4513,9 @@ WeaponConvergence = 1
 ; Mesh flashes and recoil clips need EXU; native render effects/node slides do not.
 MuzzleFlash = 0
 MeshRecoil = 0
+; Optional key to trigger a pilot ODF's [PersonClass] inspectAnimation while standing
+; idle in first person (A-Z, 1-9, F1-F12; empty/off disables). Requires MeshRecoil = 1.
+WeaponInspectKey =
 
 ; Reticle Convergence: player only. Each hardpoint is pointed from its muzzle
 ; at a point on the crosshair line: the ground point the reticle hits, or,
