@@ -104,6 +104,16 @@ namespace BZROpenShim::Hooks
         constexpr size_t kScavengerProcNextStateOffset = 0x20;
         constexpr size_t kScavengerProcCraftOffset = 0x28;
         constexpr size_t kScavengerProcTaskOffset = 0x58;
+        // GOTO state inputs, read by ScavengerProcess::InitState when it
+        // enters state 2: target handle, target point (y = -1.0 means "path
+        // to the handle"), and the scrap flag that turns arrival into RECYCLE.
+        constexpr size_t kScavengerProcGotoHandleOffset = 0x24;
+        constexpr size_t kScavengerProcGotoPointOffset = 0x2C;
+        constexpr size_t kScavengerProcGotoScrapFlagOffset = 0x48;
+        // Craft field that is 0 while no order is pending on the craft.
+        constexpr size_t kCraftPendingOrderOffset = 0xCC;
+        constexpr int kScavengerStateGoto = 2;
+        constexpr int kScavengerStateNoPending = 9;
         constexpr int kScavengerStateWait = 1;
         constexpr int kScavengerStateRecycle = 4;
         constexpr int kScavengerStateRetreat = 7;
@@ -898,6 +908,105 @@ namespace BZROpenShim::Hooks
 
         // ---- 5. Scavenger Threat Avoidance hook: ScavengerProcess::DoState --
 
+        // Smart Scavengers (#1700): an idle scavenger the player is driving
+        // into side-steps out of the player's path, then waits again. Only a
+        // WAIT with nothing pending and no order on the craft counts as idle,
+        // so hauling, picking up and player orders are never touched; the
+        // step is a plain GOTO to a point (no voice, no network command), and
+        // it ends in WAIT, which auto-harvests as before.
+        struct SideStepClock
+        {
+            uint32_t handle;
+            float until;
+        };
+        SideStepClock g_SideStepCooldown[32] = {};
+        float g_SideStepPlayerT = -1.0f;
+        float g_SideStepPlayerX = 0.0f;
+        float g_SideStepPlayerZ = 0.0f;
+        float g_SideStepPlayerSpeed = 0.0f;
+
+        void MaybeSideStepIdleScavenger(void* proc)
+        {
+            const uintptr_t p = reinterpret_cast<uintptr_t>(proc);
+            int cur = 0, next = 0;
+            if (!ReadInt(p + kScavengerProcCurStateOffset, cur) || cur != kScavengerStateWait ||
+                !ReadInt(p + kScavengerProcNextStateOffset, next) || next != kScavengerStateNoPending)
+                return;
+            void* craft = ReadPtr(p + kScavengerProcCraftOffset);
+            int pendingOrder = 0;
+            if (!craft || !ObjectAlive(craft) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(craft) + kCraftPendingOrderOffset, pendingOrder) ||
+                pendingOrder != 0 || !IsPlayerTeam(craft) || !SmartScavengersActiveFor(craft))
+                return;
+
+            const uintptr_t slot = EngineGlobals::UserObjectSlot();
+            void* const player = slot ? ReadPtr(slot) : nullptr;
+            float pp[3] = {}, fwd[3] = {};
+            if (!player || player == craft || !TryGetGameObjectWorldPose(player, pp, fwd))
+                return;
+
+            // Player ground speed from successive samples (one per sim time).
+            const float now = SafeGetTime();
+            if (now != g_SideStepPlayerT)
+            {
+                const float dt = now - g_SideStepPlayerT;
+                if (g_SideStepPlayerT >= 0.0f && dt > 0.0f && dt < 1.0f)
+                    g_SideStepPlayerSpeed = std::sqrt((pp[0] - g_SideStepPlayerX) * (pp[0] - g_SideStepPlayerX) +
+                                                      (pp[2] - g_SideStepPlayerZ) * (pp[2] - g_SideStepPlayerZ)) / dt;
+                else
+                    g_SideStepPlayerSpeed = 0.0f;
+                g_SideStepPlayerT = now;
+                g_SideStepPlayerX = pp[0];
+                g_SideStepPlayerZ = pp[2];
+            }
+            if (g_SideStepPlayerSpeed < 2.0f)
+                return;
+
+            float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+            if (!SafeGetPosition(craft, sx, sy, sz))
+                return;
+            float fx = fwd[0], fz = fwd[2];
+            const float flen = std::sqrt(fx * fx + fz * fz);
+            if (flen < 0.1f)
+                return;
+            fx /= flen;
+            fz /= flen;
+            const float dx = sx - pp[0], dz = sz - pp[2];
+            const float ahead = dx * fx + dz * fz;  // along the player's heading
+            const float side = dz * fx - dx * fz;   // signed, off the heading line
+            if (ahead < 3.0f || ahead > 35.0f || std::fabs(side) > 9.0f)
+                return;
+
+            const uint32_t handle = SafeGetHandle(craft);
+            SideStepClock* freeSlot = nullptr;
+            for (SideStepClock& c : g_SideStepCooldown)
+            {
+                if (c.handle == handle && now < c.until)
+                    return;
+                if (!freeSlot && (c.handle == handle || now >= c.until))
+                    freeSlot = &c;
+            }
+            if (!freeSlot)
+                return;
+            freeSlot->handle = handle;
+            freeSlot->until = now + 8.0f;
+
+            // Out to 14 m off the line, on the side it already leans to, and a
+            // little forward so it clears the player's nose.
+            const float sign = side >= 0.0f ? 1.0f : -1.0f;
+            const float out = 14.0f - std::fabs(side);
+            const float tx = sx + sign * fz * out + fx * 4.0f;
+            const float tz = sz - sign * fx * out + fz * 4.0f;
+            WriteFloat(p + kScavengerProcGotoPointOffset, tx);
+            WriteFloat(p + kScavengerProcGotoPointOffset + 4, sy);  // never -1.0 (path-to-handle)
+            WriteFloat(p + kScavengerProcGotoPointOffset + 8, tz);
+            WriteInt(p + kScavengerProcGotoHandleOffset, 0);
+            WriteInt(p + kScavengerProcGotoScrapFlagOffset, 0);
+            WriteInt(p + kScavengerProcNextStateOffset, kScavengerStateGoto);
+            LogBudgeted(L"[SCAVSIDESTEP] scav=0x%08X ahead=%.0f side=%.0f speed=%.1f to=(%.0f,%.0f)\n",
+                        handle, ahead, side, g_SideStepPlayerSpeed, tx, tz);
+        }
+
         void __fastcall ScavengerDoStateHook(void* proc, void*)
         {
             // RETREAT has a task only while the team has something to go to.
@@ -916,6 +1025,8 @@ namespace BZROpenShim::Hooks
             if (!g_ScavengerThreatActive.load(std::memory_order_acquire) || !proc)
             {
                 g_OrigScavengerDoState(proc);
+                if (proc)
+                    MaybeSideStepIdleScavenger(proc);
                 return;
             }
 
@@ -929,6 +1040,7 @@ namespace BZROpenShim::Hooks
                 ReadU32(reinterpret_cast<uintptr_t>(task) + kRecycleTaskScrapHandleOffset, scrapHandle);
 
             g_OrigScavengerDoState(proc);
+            MaybeSideStepIdleScavenger(proc);
 
             if (curState != kScavengerStateRecycle || !craft || !ObjectAlive(craft))
                 return;

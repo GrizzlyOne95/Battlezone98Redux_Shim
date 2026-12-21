@@ -2301,6 +2301,11 @@ namespace BZROpenShim
             return enabled;
         }
 
+        bool SmartScavengersActiveFor(void* craft)
+        {
+            return SmartScavengersOnFor(craft);
+        }
+
         static void* TryReadTeamPtr(void* object)
         {
             if (!object)
