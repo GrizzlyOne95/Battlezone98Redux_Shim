@@ -374,10 +374,11 @@ namespace BZROpenShim::WeaponPresentation::NativePolicy
     }
 
     constexpr size_t kCraftSlots = 5;
-    constexpr std::array<std::string_view, 21> kCraftSlotKeys = {"recoilDistance", "recoilReturn",
+    constexpr std::array<std::string_view, 24> kCraftSlotKeys = {"recoilDistance", "recoilReturn",
         "recoilPlaybackRate", "recoilName", "flashOffset", "recoilKick", "recoilAnimation", "recoilCockpit",
         "recoilSpin", "recoilHold", "casingOffset", "casingDirection", "cockpitFlashOffset",
         "emptyAnimation", "reloadAnimation", "drawAnimation",
+        "recoilSound", "reloadSound", "drawSound",
         "weaponMaxAmmo", "weaponAmmoCost", "weaponReloadTime", "weaponAmmoRegen", "weaponReloadMode"};
 
     // Slots that inherit the base ODF's keys: the loading ODF has no

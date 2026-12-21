@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace BZROpenShim::PilotFpPresentationPolicy
 {
@@ -29,8 +30,21 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         Shell = 1,
     };
 
+    // One sound of a cue list: played `delay` seconds after its action starts.
+    struct SoundCue
+    {
+        std::string file;
+        float delay = 0.0f;
+    };
+    constexpr size_t kMaxSoundCues = 4;
+    constexpr size_t kMaxSoundNameLength = 15; // the engine keeps names in 16-byte buffers
+    constexpr float kMaxSoundDelaySeconds = 10.0f;
+
     struct PilotWeaponSlotConfig
     {
+        std::vector<SoundCue> recoilSound; // after each local shot
+        std::vector<SoundCue> reloadSound; // each reload (each shell in shell mode)
+        std::vector<SoundCue> drawSound;   // on switching to this slot
         std::string emptyAnimation;
         std::string reloadAnimation;
         std::string drawAnimation;
@@ -50,6 +64,7 @@ namespace BZROpenShim::PilotFpPresentationPolicy
     struct PilotPresentationConfig
     {
         std::string inspectAnimation;
+        std::vector<SoundCue> inspectSound;
         std::array<PilotWeaponSlotConfig, kPilotWeaponSlots> slots{};
 
         bool HasAnyPresentation() const noexcept
@@ -57,6 +72,14 @@ namespace BZROpenShim::PilotFpPresentationPolicy
             if (!inspectAnimation.empty()) return true;
             for (const auto& slot : slots)
                 if (slot.HasAnyPresentation()) return true;
+            return false;
+        }
+
+        bool HasAnySound() const noexcept
+        {
+            if (!inspectSound.empty()) return true;
+            for (const auto& slot : slots)
+                if (!slot.recoilSound.empty() || !slot.reloadSound.empty() || !slot.drawSound.empty()) return true;
             return false;
         }
 
@@ -92,6 +115,37 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         const float value = WeaponPresentation::NativePolicy::Scalar(raw);
         if (!std::isfinite(value) || value < minAllowed || value > maxAllowed) return std::nullopt;
         return value;
+    }
+
+    // "file.wav [delay], file.wav [delay]": delays in seconds, default 0.
+    // Any malformed entry rejects the whole list (nullopt); "" is an empty list.
+    inline std::optional<std::vector<SoundCue>> ParseSoundCues(std::string_view raw)
+    {
+        const auto unquoted = WeaponPresentation::NativePolicy::Name(raw);
+        if (!unquoted) return std::nullopt;
+        const std::string text(*unquoted);
+        std::vector<SoundCue> cues;
+        if (WeaponPresentation::NativePolicy::Trim(text).empty()) return cues;
+        std::string_view rest = text;
+        for (;;)
+        {
+            const size_t comma = rest.find(',');
+            const auto entry = WeaponPresentation::NativePolicy::Trim(rest.substr(0, comma));
+            const size_t space = entry.find_first_of(" \t");
+            SoundCue cue;
+            cue.file = std::string(entry.substr(0, space));
+            if (cue.file.empty() || cue.file.size() > kMaxSoundNameLength || cues.size() >= kMaxSoundCues)
+                return std::nullopt;
+            if (space != std::string_view::npos)
+            {
+                const auto delay = ParseBoundedFloat(entry.substr(space), 0.0f, kMaxSoundDelaySeconds);
+                if (!delay) return std::nullopt;
+                cue.delay = *delay;
+            }
+            cues.push_back(std::move(cue));
+            if (comma == std::string_view::npos) return cues;
+            rest.remove_prefix(comma + 1);
+        }
     }
 
     inline std::optional<ReloadMode> ParseReloadMode(std::string_view raw)
@@ -741,5 +795,97 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         std::string activeClip_;
         float clipTime_ = 0.0f;
         float clipLength_ = 0.0f;
+    };
+
+    // ---- Pilot FP sound cues ------------------------------------------------
+    // Client-local 2D sounds timed to the presentation. One action plays at a
+    // time: a new one replaces the cues still waiting, and an action that is
+    // cancelled (moved, fired, switched away) drops them.
+    class PilotSoundCueController
+    {
+    public:
+        void Clear() noexcept
+        {
+            action_ = Action::None;
+            cues_ = nullptr;
+            ownerHandle_ = 0;
+            reloading_ = false;
+            channel_ = ActiveChannel::None;
+        }
+
+        // `channel` is the FP controller's channel after its own Tick; `config`
+        // must stay valid until the next Tick or Clear.
+        template <class PlayFn>
+        void Tick(const TickInput& in, const PilotPresentationConfig* config, ActiveChannel channel, PlayFn&& play)
+        {
+            if (in.ownerHandle == 0 || !in.cockpitView || !config || !config->HasAnySound())
+            {
+                Clear();
+                return;
+            }
+            const auto* slot = in.activeSlot >= 0 && in.activeSlot < static_cast<int>(kPilotWeaponSlots)
+                ? &config->slots[static_cast<size_t>(in.activeSlot)] : nullptr;
+
+            if (in.ownerHandle != ownerHandle_ || config != config_)
+            {
+                Clear();
+                ownerHandle_ = in.ownerHandle;
+                config_ = config;
+                slot_ = in.activeSlot;
+            }
+            const bool switched = in.activeSlot != slot_;
+            slot_ = in.activeSlot;
+
+            bool started = false;
+            if (switched) started = Start(Action::Draw, slot ? &slot->drawSound : nullptr);
+            if (action_ == Action::Reload && !in.reloading) Stop();
+            if (action_ == Action::Inspect && channel != ActiveChannel::Inspect) Stop();
+            if (channel == ActiveChannel::Inspect && channel_ != ActiveChannel::Inspect)
+                started = Start(Action::Inspect, &config->inspectSound);
+            if (in.reloading && (!reloading_ || in.reloadRestarted))
+                started = Start(Action::Reload, slot ? &slot->reloadSound : nullptr);
+            if (in.shotFired) started = Start(Action::Shot, slot ? &slot->recoilSound : nullptr);
+            reloading_ = in.reloading;
+            channel_ = channel;
+
+            if (!cues_) return;
+            if (!started && std::isfinite(in.dt) && in.dt > 0.0f)
+                time_ += (std::min)(in.dt, kMaxStepDtSeconds);
+            bool waiting = false;
+            for (size_t i = 0; i < cues_->size() && i < kMaxSoundCues; ++i)
+            {
+                if (played_ & (1u << i)) continue;
+                if (time_ < (*cues_)[i].delay) { waiting = true; continue; }
+                played_ |= 1u << i;
+                play((*cues_)[i].file);
+            }
+            if (!waiting) Stop();
+        }
+
+    private:
+        enum class Action : uint8_t { None, Draw, Inspect, Reload, Shot };
+
+        void Stop() noexcept { action_ = Action::None; cues_ = nullptr; }
+
+        bool Start(Action action, const std::vector<SoundCue>* cues) noexcept
+        {
+            Stop();
+            if (!cues || cues->empty()) return false;
+            action_ = action;
+            cues_ = cues;
+            time_ = 0.0f;
+            played_ = 0;
+            return true;
+        }
+
+        Action action_ = Action::None;
+        const std::vector<SoundCue>* cues_ = nullptr;
+        const PilotPresentationConfig* config_ = nullptr;
+        float time_ = 0.0f;
+        uint32_t played_ = 0;
+        uint32_t ownerHandle_ = 0;
+        int slot_ = -1;
+        bool reloading_ = false;
+        ActiveChannel channel_ = ActiveChannel::None;
     };
 }

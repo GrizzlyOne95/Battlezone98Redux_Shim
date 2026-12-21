@@ -246,6 +246,7 @@ namespace BZROpenShim::Hooks
         std::unordered_map<uintptr_t, NodeKey> g_NodeByAddress;
         PilotPolicy::PilotFpPresentationController g_PilotFpController;
         PilotPolicy::PilotAmmoPoolController g_PilotAmmoController;
+        PilotPolicy::PilotSoundCueController g_PilotSoundCues; // points into g_CraftClasses configs
         uint16_t g_WeaponInspectVk = 0;
         bool g_WeaponInspectWasDown = false;
         uint16_t g_WeaponReloadVk = 0;
@@ -474,6 +475,7 @@ namespace BZROpenShim::Hooks
         void __cdecl ObserveCraftClass(void* scope, void* objectClass) noexcept
         {
             if (!(g_Ready || g_ClassReady) || !EngineThread() || !scope || !objectClass) return;
+            g_PilotSoundCues.Clear(); // it may point into the config erased here
             g_CraftClasses.erase(objectClass);
             try
             {
@@ -496,6 +498,14 @@ namespace BZROpenShim::Hooks
                     const auto status = ReadValue(scope, Policy::Hash("CraftClass"), keyHash, out);
                     if (status != ValueStatus::Missing) return status;
                     return ReadValue(scope, Policy::Hash("PersonClass"), keyHash, out);
+                };
+                auto readSounds = [&](const std::string& key, ValueStatus status, const char* raw,
+                    std::vector<PilotPolicy::SoundCue>& out) {
+                    if (status == ValueStatus::Missing) return;
+                    auto cues = status == ValueStatus::Present ? PilotPolicy::ParseSoundCues(raw) : std::nullopt;
+                    if (cues) { out = std::move(*cues); return; }
+                    char odf[9] = {}; std::memcpy(odf, &result.name, 8);
+                    LogShimA(LogLevel::Warn, "WEAPONFX", "ODF=%s %s rejected; expected up to 4 of \"name.wav seconds\", comma-separated, names up to 15 characters", odf, key.c_str());
                 };
                 if (!baseOdf.empty())
                 {
@@ -628,6 +638,9 @@ namespace BZROpenShim::Hooks
                     {
                         if (const auto clip = PilotPolicy::ParseClipName(value)) pilotSlot.drawAnimation = *clip;
                     }
+                    readSounds("recoilSound" + suffix, readKey("recoilSound" + suffix, value), value, pilotSlot.recoilSound);
+                    readSounds("reloadSound" + suffix, readKey("reloadSound" + suffix, value), value, pilotSlot.reloadSound);
+                    readSounds("drawSound" + suffix, readKey("drawSound" + suffix, value), value, pilotSlot.drawSound);
                     if (readKey("weaponMaxAmmo" + suffix, value) == ValueStatus::Present)
                     {
                         if (const auto v = PilotPolicy::ParseBoundedInt(value, 0, PilotPolicy::kMaxWeaponAmmo))
@@ -669,6 +682,14 @@ namespace BZROpenShim::Hooks
                             if (const auto clip = PilotPolicy::ParseClipName(*baseInspect))
                                 result.pilot.inspectAnimation = *clip;
                         }
+                    }
+                    const auto soundStatus = readScopeKey("inspectSound", value);
+                    if (soundStatus != ValueStatus::Missing)
+                        readSounds("inspectSound", soundStatus, value, result.pilot.inspectSound);
+                    else if (!base.empty())
+                    {
+                        if (const auto* baseSound = Policy::OdfCraftOrPersonValue(base, "inspectSound"))
+                            readSounds("inspectSound", ValueStatus::Present, baseSound->c_str(), result.pilot.inspectSound);
                     }
                 }
                 if (g_CraftClasses.size() < WP::kMaxBindings || g_CraftClasses.count(objectClass))
@@ -961,6 +982,19 @@ namespace BZROpenShim::Hooks
             if (!runtime || !ordnance || !weapon || !finalPose) return;
             try
             {
+                // Every local-pilot shot counts toward pool ammoCost, bound
+                // presentation or not (no recoil/flash = no token below).
+                {
+                    void* root = nullptr;
+                    void* shooter = nullptr;
+                    void* user = nullptr;
+                    int handle = 0;
+                    const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
+                    if (userSlot && Read(reinterpret_cast<void*>(userSlot), 0, user) && user &&
+                        Read(weapon, kWeaponRoot, root) && root && TryGetGameObjectFromObj76(root, shooter) &&
+                        shooter == user && TryGetGameObjectHandleValue(shooter, handle) && handle != 0)
+                        g_LocalPilotShotHandle = static_cast<uint32_t>(handle);
+                }
                 auto found = g_Weapons.find(weapon);
                 if (found == g_Weapons.end()) return; // constructor/lifetime seam was missed
                 auto& state = found->second;
@@ -1019,16 +1053,6 @@ namespace BZROpenShim::Hooks
                 { ReleaseWeapon(state); return; }
                 const auto shot = runtime->Fire(state.token, ++state.shot, committed,
                     state.cockpitFlash && CockpitPlacement(state.owner));
-                if (shot.observed)
-                {
-                    void* user = nullptr;
-                    const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
-                    if (userSlot && Read(reinterpret_cast<void*>(userSlot), 0, user) &&
-                        user && reinterpret_cast<uintptr_t>(user) == state.owner.address)
-                    {
-                        g_LocalPilotShotHandle = static_cast<uint32_t>(state.owner.lifetime);
-                    }
-                }
                 if (!shot.observed) ReleaseWeapon(state); // session/scene epoch changed
             }
             catch (...) {} // native shot was already built; cosmetics cannot undo it
@@ -1489,8 +1513,22 @@ namespace BZROpenShim::Hooks
             return suppressed != 0;
         }
 
+        int PlayPilotSound(const char* file) noexcept
+        {
+            if (!g_BzrFn_PlayGlobalSound) return 0;
+            __try { return g_BzrFn_PlayGlobalSound(file, 0, 0, 0); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+        }
+
         void TickPilotFpPresentation(float dt) noexcept
         {
+            // Every return before the cue tick below also drops waiting sounds.
+            struct CueGuard
+            {
+                bool ticked = false;
+                ~CueGuard() { if (!ticked) g_PilotSoundCues.Clear(); }
+            } cueGuard;
+
             const uint32_t shotHandle = g_LocalPilotShotHandle;
             g_LocalPilotShotHandle = 0;
 
@@ -1527,6 +1565,8 @@ namespace BZROpenShim::Hooks
                 {
                     g_PilotFpController.Reset(applyExu);
                     g_PilotAmmoController.Reset();
+                    g_WeaponInspectWasDown = false;
+                    g_WeaponReloadWasDown = false;
                     return;
                 }
 
@@ -1556,10 +1596,12 @@ namespace BZROpenShim::Hooks
                     }
                     g_PilotAmmoController.Reset();
                 };
-                if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool()))
+                if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool() && !pilotConfig->HasAnySound()))
                 {
                     g_PilotFpController.Reset(applyExu);
                     releaseAmmoPools();
+                    g_WeaponInspectWasDown = false;
+                    g_WeaponReloadWasDown = false;
                     return;
                 }
 
@@ -1673,6 +1715,14 @@ namespace BZROpenShim::Hooks
                 tick.reloadRestarted = reloadRestarted;
 
                 g_PilotFpController.Tick(tick, pilotConfig, applyExu);
+                g_PilotSoundCues.Tick(tick, pilotConfig, g_PilotFpController.Channel(),
+                    [](const std::string& file) {
+                        const int sound = PlayPilotSound(file.c_str());
+                        static int logged = 0;
+                        if (logged < 20 && ++logged)
+                            LogShimA(LogLevel::Info, "WEAPONFX", "pilot sound %s handle=%d", file.c_str(), sound);
+                    });
+                cueGuard.ticked = true;
             }
             catch (...) {}
         }
@@ -1999,6 +2049,14 @@ namespace BZROpenShim::Hooks
     {
         if (!g_Ready || !EngineThread()) return;
         for (auto& entry : g_Weapons) ReleaseWeapon(entry.second);
+        // A restart can hand the new pilot the old handle; never carry pools
+        // (and their captured stock max) or FP clip state across runs.
+        g_PilotFpController.Reset([](uint32_t handle, const std::string& clip, int mode, float time, float* length) noexcept -> int {
+            return ExuAnimation(WP::Identity{ 0, handle }, clip, true, mode, time, length);
+        });
+        g_PilotAmmoController.Reset();
+        g_PilotSoundCues.Clear();
+        g_LocalPilotShotHandle = 0;
         // Keep node records through the restoration pass and through failed
         // restoration retries; only actual outer scene destruction forgets them.
     }

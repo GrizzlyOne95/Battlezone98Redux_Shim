@@ -2204,6 +2204,134 @@ namespace BZROpenShim::RenderProfiles
             p = {};
         }
 
+        using FnParamsFindConstant =
+            const std::uint32_t*(__thiscall*)(const void*, const std::string&, bool);
+        using FnParamsFindAuto =
+            const void*(__thiscall*)(const void*, const std::string&);
+        using FnParamsClearAuto = void(__thiscall*)(void*, const std::string&);
+        using FnParamsFloats = const float*(__thiscall*)(const void*, std::size_t);
+        using FnParamsWrite =
+            void(__thiscall*)(void*, std::size_t, const float*, std::size_t);
+
+        struct OgreFogParamApi
+        {
+            FnParamsFindConstant find = nullptr;
+            FnParamsFindAuto findAuto = nullptr;
+            FnParamsClearAuto clearAuto = nullptr;
+            FnParamsFloats floats = nullptr;
+            FnParamsWrite write = nullptr;
+
+            bool Valid() const
+            {
+                return find != nullptr && findAuto != nullptr &&
+                       clearAuto != nullptr && floats != nullptr &&
+                       write != nullptr;
+            }
+        };
+
+        const OgreFogParamApi& FogParamApi()
+        {
+            static const OgreFogParamApi api = [] {
+                OgreFogParamApi resolved;
+                resolved.find = ResolveOgreExport<FnParamsFindConstant>(
+                    "?_findNamedConstantDefinition@GpuProgramParameters@Ogre@@"
+                    "QBEPBUGpuConstantDefinition@2@ABV?$basic_string@DU?"
+                    "$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
+                resolved.findAuto = ResolveOgreExport<FnParamsFindAuto>(
+                    "?findAutoConstantEntry@GpuProgramParameters@Ogre@@"
+                    "QBEPBVAutoConstantEntry@12@ABV?$basic_string@DU?"
+                    "$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                resolved.clearAuto = ResolveOgreExport<FnParamsClearAuto>(
+                    "?clearNamedAutoConstant@GpuProgramParameters@Ogre@@"
+                    "QAEXABV?$basic_string@DU?$char_traits@D@std@@V?"
+                    "$allocator@D@2@@std@@@Z");
+                resolved.floats = ResolveOgreExport<FnParamsFloats>(
+                    "?getFloatPointer@GpuProgramParameters@Ogre@@QBEPBMI@Z");
+                resolved.write = ResolveOgreExport<FnParamsWrite>(
+                    "?_writeRawConstants@GpuProgramParameters@Ogre@@QAEXIPBMI@Z");
+                return resolved;
+            }();
+            return api;
+        }
+
+        // GpuConstantDefinition: type, physical index, logical index, element
+        // size, array size. Types 1-4 are float1-float4.
+        bool IsFogColourConstant(const std::uint32_t* def)
+        {
+            return def != nullptr && def[0] >= 1 && def[0] <= 4 &&
+                   def[3] * def[4] >= 3;
+        }
+
+        // setFragmentProgram(..., resetParams=true) installs the replacement
+        // program's defaults, where fogColour is the scene fog colour. A
+        // material that sets fogColour itself loses it: additive sprites use
+        // black so fog fades them out, and with the scene colour the whole
+        // quad shows as a flat square. Read the value before the swap...
+        bool ReadFogColourOverride(void* pass, float (&rgb)[3])
+        {
+            const OgreCompatParamsApi& params = CompatParamsApi();
+            const OgreFogParamApi& fog = FogParamApi();
+            if (!params.Valid() || !fog.Valid() ||
+                !CompatPassApi().hasFragmentProgram(pass))
+            {
+                return false;
+            }
+            static const std::string kFogColour = "fogColour";
+            OgreSharedParams shared;
+            bool found = false;
+            try
+            {
+                params.getFragmentParams(pass, &shared);
+                if (shared.rep != nullptr)
+                {
+                    const std::uint32_t* def =
+                        fog.find(shared.rep, kFogColour, false);
+                    // An auto entry is the program default, not an override.
+                    if (IsFogColourConstant(def) &&
+                        fog.findAuto(shared.rep, kFogColour) == nullptr)
+                    {
+                        const float* value = fog.floats(shared.rep, def[1]);
+                        std::copy(value, value + 3, rgb);
+                        found = true;
+                    }
+                }
+            }
+            catch (...)
+            {
+                found = false;
+            }
+            ReleaseSharedParams(shared);
+            return found;
+        }
+
+        // ...and put it back on the replacement's parameters. Best-effort: on
+        // failure the pass keeps the scene fog colour, as before.
+        void WriteFogColourOverride(void* pass, const float (&rgb)[3])
+        {
+            static const std::string kFogColour = "fogColour";
+            const OgreFogParamApi& fog = FogParamApi();
+            OgreSharedParams shared;
+            try
+            {
+                CompatParamsApi().getFragmentParams(pass, &shared);
+                if (shared.rep != nullptr)
+                {
+                    const std::uint32_t* def =
+                        fog.find(shared.rep, kFogColour, false);
+                    if (IsFogColourConstant(def))
+                    {
+                        // The auto entry would overwrite the value per draw.
+                        fog.clearAuto(shared.rep, kFogColour);
+                        fog.write(shared.rep, def[1], rgb, 3);
+                    }
+                }
+            }
+            catch (...)
+            {
+            }
+            ReleaseSharedParams(shared);
+        }
+
         // What the in-place retarget changes on one pass, captured before the
         // first mutation so a failure can put every pass back as it was.
         struct PassProgramSnapshot
@@ -3094,6 +3222,9 @@ namespace BZROpenShim::RenderProfiles
                         return nullptr;
                     }
                     stage = kStagePassFetched;
+                    float fogColour[3] = {};
+                    const bool keepFogColour =
+                        ReadFogColourOverride(pass, fogColour);
                     mutate.setVertexProgram(
                         pass, perPass ? (*perPassPrograms)[p].vertex : targetVs,
                         true);
@@ -3101,6 +3232,10 @@ namespace BZROpenShim::RenderProfiles
                         pass,
                         perPass ? (*perPassPrograms)[p].fragment : targetPs,
                         true);
+                    if (keepFogColour)
+                    {
+                        WriteFogColourOverride(pass, fogColour);
+                    }
                 }
                 stage = kStagePrograms;
 
