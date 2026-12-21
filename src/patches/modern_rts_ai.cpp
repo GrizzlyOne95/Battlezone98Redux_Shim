@@ -910,8 +910,8 @@ namespace BZROpenShim::Hooks
 
         // Smart Scavengers (#1700): an idle scavenger the player is driving
         // into side-steps out of the player's path, then waits again. Only a
-        // WAIT with nothing pending and no order on the craft counts as idle,
-        // so hauling, picking up and player orders are never touched; the
+        // WAIT, or a RECYCLE with no scrap picked and the craft parked, with
+        // nothing pending and no order on the craft counts as idle, so hauling, picking up and player orders are never touched; the
         // step is a plain GOTO to a point (no voice, no network command), and
         // it ends in WAIT, which auto-harvests as before.
         struct SideStepClock
@@ -929,12 +929,28 @@ namespace BZROpenShim::Hooks
         {
             const uintptr_t p = reinterpret_cast<uintptr_t>(proc);
             int cur = 0, next = 0;
-            if (!ReadInt(p + kScavengerProcCurStateOffset, cur) || cur != kScavengerStateWait ||
+            if (!ReadInt(p + kScavengerProcCurStateOffset, cur) ||
+                (cur != kScavengerStateWait && cur != kScavengerStateRecycle) ||
                 !ReadInt(p + kScavengerProcNextStateOffset, next) || next != kScavengerStateNoPending)
                 return;
             void* craft = ReadPtr(p + kScavengerProcCraftOffset);
+            if (!craft)
+                return;
+            if (cur == kScavengerStateRecycle)
+            {
+                // RECYCLE with no scrap picked and the craft parked is the
+                // "done, nothing to fetch" case; anything else is harvesting.
+                void* task = ReadPtr(p + kScavengerProcTaskOffset);
+                uint32_t scrap = 1;
+                float vx = 0.0f, vz = 0.0f;
+                const uintptr_t c = reinterpret_cast<uintptr_t>(craft);
+                if (!task || !ReadU32(reinterpret_cast<uintptr_t>(task) + kRecycleTaskScrapHandleOffset, scrap) ||
+                    scrap != 0 || !ReadFloat(c + kGameObjectVelocityOffset, vx) ||
+                    !ReadFloat(c + kGameObjectVelocityOffset + 8, vz) || vx * vx + vz * vz > 1.5f * 1.5f)
+                    return;
+            }
             int pendingOrder = 0;
-            if (!craft || !ObjectAlive(craft) ||
+            if (!ObjectAlive(craft) ||
                 !ReadInt(reinterpret_cast<uintptr_t>(craft) + kCraftPendingOrderOffset, pendingOrder) ||
                 pendingOrder != 0 || !IsPlayerTeam(craft) || !SmartScavengersActiveFor(craft))
                 return;
@@ -992,11 +1008,12 @@ namespace BZROpenShim::Hooks
             freeSlot->until = now + 8.0f;
 
             // Out to 14 m off the line, on the side it already leans to, and a
-            // little forward so it clears the player's nose.
+            // little forward so it clears the player's nose. (-fz, fx) is the
+            // unit vector with side = +1.
             const float sign = side >= 0.0f ? 1.0f : -1.0f;
             const float out = 14.0f - std::fabs(side);
-            const float tx = sx + sign * fz * out + fx * 4.0f;
-            const float tz = sz - sign * fx * out + fz * 4.0f;
+            const float tx = sx - sign * fz * out + fx * 4.0f;
+            const float tz = sz + sign * fx * out + fz * 4.0f;
             WriteFloat(p + kScavengerProcGotoPointOffset, tx);
             WriteFloat(p + kScavengerProcGotoPointOffset + 4, sy);  // never -1.0 (path-to-handle)
             WriteFloat(p + kScavengerProcGotoPointOffset + 8, tz);
