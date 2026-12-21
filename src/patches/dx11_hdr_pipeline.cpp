@@ -2665,15 +2665,24 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             }
             return;
         }
-        for (const auto& target : kTargets)
+        constexpr size_t kTargetCount = sizeof(kTargets) / sizeof(kTargets[0]);
+        static bool s_failLogged[kTargetCount] = {};
+        for (size_t i = 0; i < kTargetCount; ++i)
         {
+            const auto& target = kTargets[i];
             int rebound = 0;
             if (!ApplyGuarded(target[0], target[1], rebound))
                 rebound = -1;
-            if (rebound != 0)
-                LogShimA(rebound > 0 ? LogLevel::Info : LogLevel::Warn, kComponent,
-                    "[HDR] scope decode: material '%s' %s (%d pass(es)) -> %s",
-                    target[0], rebound > 0 ? "rebound" : "rebind failed", rebound, kProgram);
+            if (rebound > 0)
+                LogShimA(LogLevel::Info, kComponent, "[HDR] scope decode: material '%s' rebound (%d pass(es)) -> %s",
+                    target[0], rebound, kProgram);
+            else if (rebound < 0 && !s_failLogged[i])
+            {
+                // Logged once per material; the 60-frame recheck keeps retrying quietly.
+                s_failLogged[i] = true;
+                LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: material '%s' rebind failed; scope stays stock",
+                    target[0]);
+            }
         }
     }
 
