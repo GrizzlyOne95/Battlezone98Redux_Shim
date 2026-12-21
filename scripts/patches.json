@@ -3971,6 +3971,18 @@
       "identity": "FUN_005AEE30 Producer::UpdateBuild (__thiscall this, float dt): counts down this+0x304 over buildClass(+0x300)->buildTime(+0x54) and calls ConstructionBlob::AddBlob 0x0049C0A0; BZ 1.5 Producer::UpdateBuild."
     },
     {
+      "name": "ProducerUpdateBuildFinishCall",
+      "address": "0x005AEE7A",
+      "expected": "8B 82 A8 00 00 00 FF D0 E9 C6 00 00 00",
+      "identity": "Inside Producer::UpdateBuild 0x005AEE30 on exact GOG Redux 2.2.301: the build-complete branch taken when this+0x304 is no longer above 0 (comiss at 0x005AEE69, jbe 0x005AEE87 skips it). 0x005AEE72-0x005AEE77 load eax = this, edx = [this] (vtable), ecx = this; then this row: mov eax,[edx+0xA8] / call eax (vtable slot 42, FinishBuild 0x005AF160, thiscall, no stack arguments) / jmp 0x005AEF4D (epilogue, eax unused). No branch in the function or the image targets 0x005AEE7B-0x005AEE81 (objdump scan of the shipped exe, 2026-12-21). coop_production_sharing.cpp rewrites the first 8 bytes as E8 rel32 + 90 90 90 to a thunk that clears the build on a network remote copy instead of finishing it (a remote copy would otherwise build a local duplicate of the owner's unit), and otherwise tail-jumps to [edx+0xA8]. Bytes read from the shipped image 2026-12-21."
+    },
+    {
+      "name": "ProducerCancelBuildBusyCheck",
+      "address": "0x005AED8C",
+      "expected": "83 B8 00 03 00 00 00 75 07 32 C0",
+      "identity": "Inside Producer::CancelBuild 0x005AED80 on exact GOG Redux 2.2.301 (__thiscall, no stack arguments, returns al): after mov [ebp-4],ecx / mov eax,[ebp-4] (eax = this), this row is cmp dword [eax+0x300],0 / jne 0x005AED9C / xor al,al. The jne path calls 0x004723B0(-1) on this+0x1A4, refunds BuildScrapCost 0x004E1B90 and BuildPilotCost 0x004E1C10 of the class at +0x300 to the Team at +0x17C (0x005E1010, 0x005E11B0) and zeroes +0x300. Callers include Producer::Simulate's dead-object branch (0x005AC580) and the producer cleanup 0x005AC200, which run on every machine's copy. No branch in the image targets 0x005AED8D-0x005AED92 (objdump scan of the shipped exe, 2026-12-21). coop_production_sharing.cpp rewrites the first 7 bytes (the cmp) as E8 rel32 + 90 90 to a thunk that clears a network remote copy's mirrored build, then repeats the cmp so the jne reads its flags, keeping eax, ecx and edx; a remote copy never paid for the build it shows. Bytes read from the shipped image 2026-12-21."
+    },
+    {
       "name": "ConstructionRigUpdateUnbuild",
       "address": "0x0049CDF0",
       "expected": "55 8B EC 83 EC 1C A1 00 70 8E 00 33 C5 89 45 FC",
