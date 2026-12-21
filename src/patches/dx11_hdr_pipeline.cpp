@@ -2517,7 +2517,6 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
             // Material, and the stock fragment program it must still carry.
             constexpr const char* kTargets[][2] = {
                 { "scope", "simple_one_texF" },
-                { "CR_scope", "CR_simple_one_texF" },
             };
 
             struct Api
@@ -2532,7 +2531,6 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
                 Free free = nullptr;
             } g_api;
             enum class State { Unbound, Ready, Unavailable } g_state = State::Unbound;
-            uint32_t g_frame = 0;
 
             template<class T> T Export(const char* name) { return reinterpret_cast<T>(OgreRuntime::ResolveExport(name)); }
 
@@ -2641,24 +2639,26 @@ float4 PSTaaSharpen(VSOut i) : SV_Target
         }
     }
 
-    // frameStarted (main thread, outside any render traversal). Rechecks about
-    // once a second so a mod's scope material declared later (CR_scope) and a
-    // material reparsed between missions are both picked up; rebinding is
-    // idempotent because only a pass still on the stock program is touched.
-    void Dx11HdrScopeDecodeFrameStartedTick()
+    // Runs after Ogre's initialiseResourceGroup returns (ogre_render_profile.cpp),
+    // when material scripts have just been parsed: the first call after the
+    // Enhanced programs load, and any reparse that put the stock program
+    // back, both get the rebind. Idempotent: only a pass still on the stock
+    // program is touched. CR's CR_scope decodes in its own shader. Not gated
+    // on HdrPipeline: the twin decodes only while t30 carries the HDR flag, so
+    // it is a passthrough with HDR off and an Options toggle needs no reparse.
+    void Dx11HdrScopeDecodeAfterResourceGroup(const std::string& group)
     {
         using namespace ScopeHdrDecode;
-        if (!g_Requested.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) ||
-            !ProfileIsEnhanced())
-            return;
-        if ((g_frame++ % 60u) != 0u)
+        if (g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
             return;
         if (!Bind())
             return;
         if (!ProgramPresent())
         {
+            // Groups parsed before Modable come before the Enhanced programs
+            // load (EnsureEnhancedResourceGroup), so only Modable proves absence.
             static bool s_loggedAbsent = false;
-            if (!s_loggedAbsent)
+            if (!s_loggedAbsent && group == "Modable")
             {
                 s_loggedAbsent = true;
                 LogShimA(LogLevel::Warn, kComponent, "[HDR] scope decode: %s not loaded (stale renderer resources?); scope stays stock", kProgram);
