@@ -1233,10 +1233,26 @@ float3 OpenShimSampleTerrainPaintSpecular(Texture2DArray tex, SamplerState sam, 
             {
                 // Re-found: the swaps above moved the text.
                 if (enhanced)
-                    source.insert(source.find(enhancedAnchor), "#if OPENSHIM_PAINT_GLOW\n#if OSE_LINEAR_LIGHT_ACTIVE\n"
+                {
+                    // Before the fog-wake and volumetric-fog branches: with
+                    // VolumetricFog on, the enhanced shader adds the emissive
+                    // sum in its own branch and never reaches the aerial line.
+                    auto at = source.find(enhancedAnchor);
+                    // Searched back from the anchor: earlier copies of these
+                    // lines may precede the emissive sum's declaration.
+                    const auto flag = source.rfind("float hdrFlagVal = oseHdrLinearFlag", at);
+                    const auto hdr = flag == std::string::npos ? flag : source.rfind("#if OSE_LINEAR_LIGHT_ACTIVE", flag);
+                    if (hdr != std::string::npos)
+                    {
+                        const auto wake = source.rfind("#if defined(OSE_FOG_WAKES_DECLARED)", hdr);
+                        const auto call = source.rfind("emissiveTransmission);", hdr);
+                        at = (wake != std::string::npos && call != std::string::npos && wake > call) ? wake : hdr;
+                    }
+                    source.insert(at, "#if OPENSHIM_PAINT_GLOW\n#if OSE_LINEAR_LIGHT_ACTIVE\n"
                         "    openShimPaintGlowColour = srgb_to_linear(openShimPaintGlowColour);\n"
                         "    openShimPaintGlowEmissive = srgb_to_linear(openShimPaintGlowEmissive);\n#endif\n"
                         "    emissiveContribution += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n");
+                }
                 else
                     source.insert(stockLine(), "#if OPENSHIM_PAINT_GLOW\n"
                         "    oColor.xyz += openShimPaintGlowColour * openShimPaintGlowAmount + openShimPaintGlowEmissive;\n#endif\n");

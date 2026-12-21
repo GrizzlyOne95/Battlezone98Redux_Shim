@@ -252,6 +252,18 @@ int main(int argc, char** argv)
             wet.find("#define OPENSHIM_PAINT_EMISSIVE 0") != std::string::npos &&
             wet.find("openShimPaintLiquid[4] = {0.000000000e+00,2.000000000e+00,0.000000000e+00,0.000000000e+00}") != std::string::npos,
             "liquid pack missed the glow block");
+        {
+            // With VolumetricFog the enhanced shader adds the emissive sum in its
+            // own branch: the glow must land before the fog wake and that branch.
+            const std::string fogged = pixelSource + entry + "    atmos(fogValue, emissiveTransmission);\r\n"
+                "#if defined(OSE_FOG_WAKES_DECLARED)\r\n    emissiveContribution *= 1;\r\n#endif\r\n"
+                "#if OSE_LINEAR_LIGHT_ACTIVE\r\n    float hdrFlagVal = oseHdrLinearFlag.Load(int3(0, 0, 0));\r\n    if (owned) oColor.xyz += emissiveContribution;\r\n    else\r\n#endif\r\n" + anchor;
+            std::string foggedWet = fogged;
+            const auto glow = (TerrainPaint::Specialize(foggedWet, true, lava), foggedWet.find("emissiveContribution += openShimPaintGlowColour"));
+            check(glow != std::string::npos && glow > foggedWet.find("emissiveTransmission);") &&
+                glow < foggedWet.find("#if defined(OSE_FOG_WAKES_DECLARED)\r\n    emissiveContribution *= 1"),
+                "glow is not injected ahead of the volumetric-fog emissive branch");
+        }
         skipWhy.clear();
         check(TerrainPaint::Specialize(wetNoAnchor, true, lava, &skipWhy) && skipWhy == "liquid skipped: no emissive anchor or entry point" &&
             wetNoAnchor.find("#define OPENSHIM_PAINT_LIQUID 0") != std::string::npos &&
