@@ -1251,6 +1251,36 @@ namespace BZROpenShim
             return true;
         }
 
+        // Stale campaign picture (#1693). The record comes from the campaign
+        // key 0x0094FEE0, which nothing clears when the shell leaves a custom
+        // campaign. So an MP host load after a CR mission
+        // still shows CR's loadingBG, and when the following mount drops CR's
+        // folder from Modable, every frame throws FileNotFound for it. The
+        // launch map (0x00915540) not being one of the campaign's missions
+        // marks that case; show the stock picture then, as a fresh session does.
+        static uint32_t g_LoadingBgCampaignKeyAddr = 0;    // 0x0094FEE0
+        static uint32_t g_LoadingBgMissionIndexAddr = 0;   // 0x004888B0
+
+        static bool LaunchMapOutsideCampaignSeh()
+        {
+            static int s_bound = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "CampaignKeyCurrent", &g_LoadingBgCampaignKeyAddr },
+                { "CampaignMissionIndexByName", &g_LoadingBgMissionIndexAddr },
+            };
+            if (!BindUiCameraRows("Loading screen stale campaign picture", rows, s_bound))
+                return false;
+            __try
+            {
+                return reinterpret_cast<FnCampaignMissionIndexByName>(g_LoadingBgMissionIndexAddr)(
+                           reinterpret_cast<const void*>(g_LoadingBgCampaignKeyAddr)) < 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         static bool __cdecl LoadingScreenBgNotEmptyHook(const void* loadingBg, const char* text)
         {
             if (!reinterpret_cast<FnEngineStringNotEqual>(g_EngineStringNotEqualAddr)(loadingBg, text))
@@ -1258,6 +1288,16 @@ namespace BZROpenShim
             char name[260] = {};
             if (!CopyEngineStringSeh(loadingBg, name, sizeof(name)))
                 return true;
+            if (LaunchMapOutsideCampaignSeh())
+            {
+                static std::string s_lastStale;
+                if (s_lastStale != name)
+                {
+                    s_lastStale = name;
+                    Log(L"[LOADSCREEN] loadingBG '%S' belongs to the previous campaign; launch map is not one of its missions -> stock picture\n", name);
+                }
+                return false;
+            }
             const std::string resource(name);
             bool exists = true;
             if (!OgreResourceExistsSeh(resource, exists) || exists)
