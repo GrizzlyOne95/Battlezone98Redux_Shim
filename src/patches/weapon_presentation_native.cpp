@@ -1542,10 +1542,24 @@ namespace BZROpenShim::Hooks
                         pilotConfig = &found->second.pilot;
                     }
                 }
+                // Pools stopping on a still-live pilot hand the stock ammo back.
+                auto releaseAmmoPools = [user, handle]() noexcept
+                {
+                    int32_t stockCur = 0, stockMax = 0;
+                    if (g_PilotAmmoController.TakeStockRestore(static_cast<uint32_t>(handle), stockCur, stockMax))
+                    {
+                        const uint32_t obfMax = static_cast<uint32_t>(stockMax) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        const uint32_t obfCur = static_cast<uint32_t>(stockCur) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        Write(user, ObjectLayout::kGameObjectMaxAmmoObfuscated, obfMax);
+                        Write(user, kGameObjectCurAmmoObfuscated, obfCur);
+                        Write(user, kGameObjectAmmoRatio, stockMax > 0 ? static_cast<float>(stockCur) / static_cast<float>(stockMax) : 0.0f);
+                    }
+                    g_PilotAmmoController.Reset();
+                };
                 if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool()))
                 {
                     g_PilotFpController.Reset(applyExu);
-                    g_PilotAmmoController.Reset();
+                    releaseAmmoPools();
                     return;
                 }
 
@@ -1630,7 +1644,7 @@ namespace BZROpenShim::Hooks
                 }
                 else
                 {
-                    g_PilotAmmoController.Reset();
+                    releaseAmmoPools();
                 }
 
                 uint32_t animState = 1;

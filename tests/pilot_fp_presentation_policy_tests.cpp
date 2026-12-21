@@ -279,6 +279,15 @@ int main()
         Require(r.writeNative && r.desiredCurAmmo == 8 && r.desiredMaxAmmo == 8 && std::fabs(r.desiredAmmoRatio - 1.0f) < 1e-5f,
             "initial slot 0 projection wrong");
 
+        // Pools stopping (MP gate dropped) hand back the stock 100/100, only for the owner.
+        {
+            int32_t sc = 0, sm = 0;
+            Require(!pools.TakeStockRestore(405, sc, sm), "stock restore offered for another handle");
+            Require(pools.TakeStockRestore(404, sc, sm) && sc == 100 && sm == 100, "stock restore lost the original ammo");
+            Policy::PilotAmmoPoolController fresh;
+            Require(!fresh.TakeStockRestore(404, sc, sm), "stock restore offered before any native write");
+        }
+
         // Fire slot 0 (engine subtracted 1, slot ammoCost is 2 -> pool becomes 6).
         in.liveCurAmmo = 7;
         in.liveMaxAmmo = 8;

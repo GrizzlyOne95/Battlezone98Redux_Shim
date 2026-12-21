@@ -201,6 +201,17 @@ namespace BZROpenShim::PilotFpPresentationPolicy
         }
 
         uint32_t OwnerHandle() const noexcept { return ownerHandle_; }
+        // Stock cur/max to write back before Reset() when pools stop applying
+        // (MP gate dropped, config gone) while the same pilot is still live;
+        // false if nothing native was ever overwritten for this handle.
+        bool TakeStockRestore(uint32_t liveHandle, int32_t& cur, int32_t& max) const noexcept
+        {
+            if (!hasProjection_ || liveHandle == 0 || liveHandle != ownerHandle_)
+                return false;
+            cur = stockCur_;
+            max = stockMax_;
+            return true;
+        }
         int SlotAmmo(size_t slot) const noexcept
         {
             return slot < kPilotWeaponSlots ? slots_[slot].cur : 0;
