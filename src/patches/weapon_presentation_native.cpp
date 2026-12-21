@@ -1477,6 +1477,18 @@ namespace BZROpenShim::Hooks
             return pid == GetCurrentProcessId();
         }
 
+        // Chat, console or text entry suppresses game input (the flag the BZ2
+        // control scheme reads at HudFadeCommandInputs + 0x88). Unresolved or
+        // unreadable counts as suppressed, so a typed letter never fires a key.
+        bool GameInputSuppressed() noexcept
+        {
+            const uint32_t inputs = HookEngine::EngineAddress("HudFadeCommandInputs");
+            uint32_t suppressed = 1;
+            if (!inputs || !HookEngine::ReadMemory(inputs + 0x88, &suppressed, sizeof(suppressed)))
+                return true;
+            return suppressed != 0;
+        }
+
         void TickPilotFpPresentation(float dt) noexcept
         {
             const uint32_t shotHandle = g_LocalPilotShotHandle;
@@ -1559,7 +1571,7 @@ namespace BZROpenShim::Hooks
                     maxAmmo = static_cast<int32_t>(rawMaxAmmo ^ ObjectLayout::kGameObjectAmmoObfuscationKey);
                 }
 
-                const bool focused = GameWindowFocused();
+                const bool focused = GameWindowFocused() && !GameInputSuppressed();
                 bool inspectPressed = false;
                 if (g_WeaponInspectVk != 0 && focused)
                 {
