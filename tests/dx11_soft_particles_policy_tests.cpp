@@ -46,7 +46,7 @@ int main()
     const auto function = patched.find("void effect_fragment(");
     const auto vertex = patched.find("void effect_vertex(");
     const auto position = patched.find("in float4 oseSoftPosition : SV_POSITION,\n\tout float4 oColor : SV_TARGET");
-    const auto fade = patched.find("oColor = diffuseTex * vColor;\n\toColor.a *= OseSoftParticleFade(oseSoftPosition);");
+    const auto fade = patched.find("oColor = diffuseTex * vColor;\n\toColor.a *= OseSoftParticleFade(oseSoftPosition);\n\toColor.rgb *= OseSoftFogScale(oseSoftPosition);");
     const auto fog = patched.find("oColor.xyz = lerp");
     CHECK(vertex < helper && helper < function);
     CHECK(function < position && position != std::string::npos);
@@ -56,6 +56,13 @@ int main()
                                 sizeof(kColorInsert) - 1);
     // The shader's magic test matches the C++ constant.
     CHECK(std::string(kHelperBlock).find("q.y != 7.25") != std::string::npos && kParamsMagic == 7.25f);
+    // Shader registers match the C++ slots; the fog texel is texel 2.
+    CHECK(std::string(kHelperBlock).find("register(t37)") != std::string::npos && kDepthSlot == 37);
+    CHECK(std::string(kHelperBlock).find("register(t38)") != std::string::npos && kParamsSlot == 38);
+    CHECK(std::string(kHelperBlock).find("register(t39)") != std::string::npos && kFroxelSlot == 39);
+    CHECK(kBoundSlots == kFroxelSlot - kDepthSlot + 1 && kParamsTexels == 3);
+    CHECK(std::string(kHelperBlock).find("register(s14)") != std::string::npos && kFroxelSamplerSlot == 14);
+    CHECK(std::string(kHelperBlock).find("oseSoftParams.Load(int3(2, 0, 0))") != std::string::npos);
 
     // Patching twice is a no-op.
     std::string again = "untouched";
