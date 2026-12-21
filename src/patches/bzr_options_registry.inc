@@ -64,6 +64,10 @@ static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x"
 // the frame loop alone.
 static const char* const kShimSettingsFrameLimitValues[] = { "0", "30", "60", "90", "120", "144", "165", "240" };
 static const char* const kShimSettingsFrameLimitLabels[] = { "Off", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "165 fps", "240 fps" };
+// K (deploy) and G (cloak) do nothing on foot; X and J are only RTS defaults.
+// Avoid U, Y, O, M: gamekey.map has them (unally, ally, objectives, scores).
+static const char* const kShimSettingsInspectKeyValues[] = { "off", "K", "G", "X", "J" };
+static const char* const kShimSettingsInspectKeyLabels[] = { "Off", "K", "G", "X", "J" };
 // Controller menu cursor speed (px/sec at 1080p) and stick deadzone percent.
 // The strings match the ini defaults (900 / 20).
 static const char* const kShimSettingsControllerSpeedValues[] =
@@ -728,6 +732,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsSatelliteValues, kShimSettingsSatelliteLabels, 4, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Satellite view pan speed, as a multiple of stock. Single player only." },
+    // Absent or blank key = off.
+    { "Inspect Weapon", "SinglePlayer", "WeaponInspectKey", nullptr, 0,
+      kShimSettingsInspectKeyValues, kShimSettingsInspectKeyLabels, 5, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "On foot, standing still: press this key to look over your weapon. Needs a pilot with an inspect "
+      "animation, as in Campaign Reimagined. Also online. Restart required." },
     // Display only: draws terrain the player already sees, so not gated online.
     { "Satellite Terrain", "Display", "SatelliteTerrainStyle", nullptr, 0,
       kShimSettingsSatelliteTerrainValues, kShimSettingsSatelliteTerrainLabels, 3, 0,
@@ -1853,7 +1863,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "UnderAttackAlert", "Normal" }, { "SuppressHopOutAttackAlert", "0" },
     { "MenuTextSize", "Normal" }, { "MenuNarration", "0" },
     { "TargetPolicy", "Default" }, { "LegacyHud", "0" }, { "RadarSizeScale", "1.0" },
-    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
+    { "SatelliteZoomOut", "1.0" }, { "SatellitePanSpeed", "1.0" }, { "WeaponInspectKey", "off" }, { "SatelliteTerrainStyle", "0" }, { "FactionVfx", "0" },
 
     { "UnitVoFeedback", "Normal" }, { "MultiplayerFlags", "0" },
     { "Subtitles", "0" },

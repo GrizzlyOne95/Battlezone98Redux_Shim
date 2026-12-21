@@ -1,6 +1,7 @@
 #include "weapon_presentation_native.h"
 #include "weapon_presentation_call_bridges.h"
 #include "weapon_presentation_native_policy.h"
+#include "pilot_fp_motion_policy.h"
 #include "pilot_fp_presentation_policy.h"
 #include "bzr_object_layout.h"
 #include "odf_flash_bridge.h"
@@ -215,6 +216,7 @@ namespace BZROpenShim::Hooks
             uint64_t name = 0;
             std::array<RecoilSlot, 5> slots;
             PilotPolicy::PilotPresentationConfig pilot;
+            PilotFpMotionPolicy::Config motion;
         };
         struct WeaponState
         {
@@ -247,6 +249,8 @@ namespace BZROpenShim::Hooks
         PilotPolicy::PilotFpPresentationController g_PilotFpController;
         PilotPolicy::PilotAmmoPoolController g_PilotAmmoController;
         PilotPolicy::PilotSoundCueController g_PilotSoundCues; // points into g_CraftClasses configs
+        PilotFpMotionPolicy::Controller g_PilotMotion;
+        bool g_PilotMotionDirty = true; // the bone may hold a pose the controller forgot
         uint16_t g_WeaponInspectVk = 0;
         bool g_WeaponInspectWasDown = false;
         uint16_t g_WeaponReloadVk = 0;
@@ -507,6 +511,10 @@ namespace BZROpenShim::Hooks
                     char odf[9] = {}; std::memcpy(odf, &result.name, 8);
                     LogShimA(LogLevel::Warn, "WEAPONFX", "ODF=%s %s rejected; expected up to 4 of \"name.wav seconds\", comma-separated, names up to 15 characters", odf, key.c_str());
                 };
+                auto rejectMotion = [&](const std::string& key, const char* expected) {
+                    char odf[9] = {}; std::memcpy(odf, &result.name, 8);
+                    LogShimA(LogLevel::Warn, "WEAPONFX", "ODF=%s %s rejected; expected %s", odf, key.c_str(), expected);
+                };
                 if (!baseOdf.empty())
                 {
                     std::string text;
@@ -638,6 +646,17 @@ namespace BZROpenShim::Hooks
                     {
                         if (const auto clip = PilotPolicy::ParseClipName(value)) pilotSlot.drawAnimation = *clip;
                     }
+                    if (readKey("kickMotion" + suffix, value) != ValueStatus::Missing)
+                    {
+                        auto kick = PilotFpMotionPolicy::ParseKick(value);
+                        if (!kick) rejectMotion("kickMotion" + suffix, "\"back up pitch yaw roll\"");
+                        else if (readKey("kickSpeed" + suffix, value) != ValueStatus::Missing)
+                        {
+                            if (const auto speed = PilotFpMotionPolicy::ParseKickSpeed(value)) kick->speed = *speed;
+                            else rejectMotion("kickSpeed" + suffix, "4..80");
+                        }
+                        result.motion.kicks[i] = kick;
+                    }
                     readSounds("recoilSound" + suffix, readKey("recoilSound" + suffix, value), value, pilotSlot.recoilSound);
                     readSounds("reloadSound" + suffix, readKey("reloadSound" + suffix, value), value, pilotSlot.reloadSound);
                     readSounds("drawSound" + suffix, readKey("drawSound" + suffix, value), value, pilotSlot.drawSound);
@@ -690,6 +709,33 @@ namespace BZROpenShim::Hooks
                     {
                         if (const auto* baseSound = Policy::OdfCraftOrPersonValue(base, "inspectSound"))
                             readSounds("inspectSound", ValueStatus::Present, baseSound->c_str(), result.pilot.inspectSound);
+                    }
+                }
+                {
+                    char value[kMaxValueBytes] = {};
+                    auto readClassKey = [&](const char* key) {
+                        const auto status = readScopeKey(key, value);
+                        if (status != ValueStatus::Missing || base.empty()) return status;
+                        const auto* v = Policy::OdfCraftOrPersonValue(base, key);
+                        if (!v) return ValueStatus::Missing;
+                        if (v->size() >= kMaxValueBytes) { value[0] = 0; return ValueStatus::Invalid; }
+                        std::memcpy(value, v->c_str(), v->size() + 1);
+                        return ValueStatus::Present;
+                    };
+                    if (readClassKey("motionBone") != ValueStatus::Missing)
+                    {
+                        if (auto bone = PilotFpMotionPolicy::ParseBone(value)) result.motion.bone = std::move(*bone);
+                        else rejectMotion("motionBone", "a bone name");
+                    }
+                    if (readClassKey("moveOffset") != ValueStatus::Missing)
+                    {
+                        if (const auto v = PilotFpMotionPolicy::ParseVec3(value, PilotFpMotionPolicy::kMaxOffset)) result.motion.moveOffset = *v;
+                        else rejectMotion("moveOffset", "\"left up forward\" within -0.5..0.5");
+                    }
+                    if (readClassKey("moveRotation") != ValueStatus::Missing)
+                    {
+                        if (const auto v = PilotFpMotionPolicy::ParseVec3(value, PilotFpMotionPolicy::kMaxDegrees)) result.motion.moveRotation = *v;
+                        else rejectMotion("moveRotation", "\"pitch yaw roll\" within -45..45");
                     }
                 }
                 if (g_CraftClasses.size() < WP::kMaxBindings || g_CraftClasses.count(objectClass))
@@ -1520,8 +1566,78 @@ namespace BZROpenShim::Hooks
             __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
         }
 
+        // ---- Procedural pilot motion (pilot_fp_motion_policy.h) -------------
+        // The bone rests at identity by contract and no clip keys it, so the
+        // pose is written outright. The skeleton is looked up again on every
+        // write and nothing is kept, so a rebuilt viewmodel is never touched
+        // through an old pointer.
+        using FnSetOrientation = void (__thiscall*)(void*, float, float, float, float);
+
+        int WriteMotionBoneRaw(void* skeleton, const std::string& name, const PilotFpMotionPolicy::Vec3& offset,
+            const PilotFpMotionPolicy::Quat& turn, FnSetOrientation setOrientation) noexcept
+        {
+            __try
+            {
+                const auto& o = g_CockpitOgre;
+                const unsigned count = o.numBones(skeleton);
+                if (!count || count > kMaxCockpitBones) return 0;
+                for (unsigned i = 0; i < count; ++i)
+                {
+                    void* bone = o.getBone(skeleton, static_cast<unsigned short>(i));
+                    if (!bone) continue;
+                    const std::string& found = o.getName(bone);
+                    if (found.size() != name.size() || std::memcmp(found.data(), name.data(), name.size()) != 0) continue;
+                    o.setManual(bone, true); // keeps Ogre's per-frame pose reset off it
+                    o.setPosition(bone, offset.x, offset.y, offset.z);
+                    setOrientation(bone, turn.w, turn.x, turn.y, turn.z);
+                    return 1;
+                }
+                return -1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+        }
+
+        // False when the viewmodel could not be reached this step; a bone the
+        // skeleton does not have counts as done, so it is not searched for again.
+        bool ApplyPilotMotion(void* user, uint64_t className, const PilotFpMotionPolicy::Config& config,
+            const PilotFpMotionPolicy::Pose& pose) noexcept
+        {
+            try
+            {
+                static FnSetOrientation setOrientation = nullptr;
+                static bool resolved = false;
+                if (!CockpitOgreReady()) return false;
+                if (!resolved)
+                {
+                    resolved = true;
+                    setOrientation = reinterpret_cast<FnSetOrientation>(UniqueOgreExport("?setOrientation@Node@Ogre@@UAEXMMMM@Z"));
+                    if (!setOrientation) LogShimA(LogLevel::Warn, "WEAPONFX", "pilot motion off: Ogre setOrientation export missing");
+                }
+                void* renderOwner = nullptr;
+                void* skeleton = nullptr;
+                if (!setOrientation || !Read(user, kGameObjectRenderOwner, renderOwner) || !renderOwner ||
+                    !Read(renderOwner, kRenderOwnerCockpitSkeleton, skeleton) || !OgreObject(skeleton)) return false;
+                const int result = WriteMotionBoneRaw(skeleton, config.bone, pose.offset, pose.Orientation(), setOrientation);
+                static std::set<std::pair<uint64_t, int>> logged;
+                if (result != 0 && logged.size() < 32 && logged.insert({ className, result }).second)
+                {
+                    char odf[9] = {}; std::memcpy(odf, &className, 8);
+                    LogShimA(result > 0 ? LogLevel::Info : LogLevel::Warn, "WEAPONFX", "ODF=%s motionBone %s %s", odf,
+                        config.bone.c_str(), result > 0 ? "driven" : "not in the first-person skeleton");
+                }
+                return result != 0;
+            }
+            catch (...) { return false; }
+        }
+
         void TickPilotFpPresentation(float dt) noexcept
         {
+            struct MotionGuard
+            {
+                bool ticked = false;
+                ~MotionGuard() { if (!ticked) { g_PilotMotion.Reset(); g_PilotMotionDirty = true; } }
+            } motionGuard;
+
             // Every return before the cue tick below also drops waiting sounds.
             struct CueGuard
             {
@@ -1573,6 +1689,7 @@ namespace BZROpenShim::Hooks
                 void* objectClass = nullptr;
                 uint64_t className = 0;
                 const PilotPolicy::PilotPresentationConfig* pilotConfig = nullptr;
+                const PilotFpMotionPolicy::Config* motionConfig = nullptr;
                 if (ReadObjectClass(user, objectClass))
                 {
                     const auto found = g_CraftClasses.find(objectClass);
@@ -1580,6 +1697,7 @@ namespace BZROpenShim::Hooks
                         className == found->second.name)
                     {
                         pilotConfig = &found->second.pilot;
+                        if (found->second.motion.Enabled()) motionConfig = &found->second.motion;
                     }
                 }
                 // Pools stopping on a still-live pilot hand the stock ammo back.
@@ -1596,7 +1714,7 @@ namespace BZROpenShim::Hooks
                     }
                     g_PilotAmmoController.Reset();
                 };
-                if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool() && !pilotConfig->HasAnySound()))
+                if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool() && !pilotConfig->HasAnySound() && !motionConfig))
                 {
                     g_PilotFpController.Reset(applyExu);
                     releaseAmmoPools();
@@ -1723,6 +1841,25 @@ namespace BZROpenShim::Hooks
                             LogShimA(LogLevel::Info, "WEAPONFX", "pilot sound %s handle=%d", file.c_str(), sound);
                     });
                 cueGuard.ticked = true;
+
+                if (motionConfig && cockpitView)
+                {
+                    PilotFpMotionPolicy::TickInput motion;
+                    motion.dt = dt;
+                    motion.owner = ownerHandle;
+                    motion.slot = activeSlot;
+                    motion.shotFired = shotFired;
+                    motion.moving = PilotFpMotionPolicy::IsMoving(animState, grounded, vx, vz);
+                    // Another pilot's viewmodel may still hold an old pose.
+                    if (g_PilotMotion.Owner() != ownerHandle) g_PilotMotionDirty = true;
+                    const bool wasAtRest = g_PilotMotion.AtRest();
+                    const auto pose = g_PilotMotion.Tick(motion, *motionConfig);
+                    motionGuard.ticked = true;
+                    // A viewmodel left mid-kick by a view change is put back by
+                    // the first write after it returns.
+                    if (!wasAtRest || !g_PilotMotion.AtRest() || g_PilotMotionDirty)
+                        g_PilotMotionDirty = !ApplyPilotMotion(user, className, *motionConfig, pose);
+                }
             }
             catch (...) {}
         }
@@ -2056,6 +2193,8 @@ namespace BZROpenShim::Hooks
         });
         g_PilotAmmoController.Reset();
         g_PilotSoundCues.Clear();
+        g_PilotMotion.Reset();
+        g_PilotMotionDirty = true;
         g_LocalPilotShotHandle = 0;
         // Keep node records through the restoration pass and through failed
         // restoration retries; only actual outer scene destruction forgets them.
