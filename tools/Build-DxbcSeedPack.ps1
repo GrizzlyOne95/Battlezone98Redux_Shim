@@ -58,7 +58,9 @@ param(
     # Skip the warm run and build; verify the pack already at -Output.
     [switch]$VerifyOnly,
     [string]$VerifyMission = '',
-    [ValidateRange(0, 180)][int]$LockWaitMinutes = 45
+    [ValidateRange(0, 180)][int]$LockWaitMinutes = 45,
+    # Allow an existing campaignReimagined_debug.cfg (CR #802); default refuses.
+    [switch]$AllowDebugCfg
 )
 $ErrorActionPreference = 'Stop'
 
@@ -266,6 +268,14 @@ function Get-StepAttribution([string]$Report, [string]$DxbcDir) {
 }
 
 # --- Preconditions (nothing touched yet) -------------------------------------
+if (-not $AllowDebugCfg -and $env:BZR_ALLOW_DEBUG_CFG -ne '1') {
+    $strayDebugCfg = Join-Path $GameRoot 'campaignReimagined_debug.cfg'
+    if (Test-Path -LiteralPath $strayDebugCfg) {
+        $preview = ''
+        try { $preview = (Get-Content -LiteralPath $strayDebugCfg -Raw -ErrorAction SilentlyContinue).Trim() } catch { }
+        throw "Refusing to start: stray debug-start config found at '$strayDebugCfg' ($preview). Delete it first, or pass -AllowDebugCfg."
+    }
+}
 foreach ($v in 'BZR_ALLOW_FOREGROUND_LAUNCH', 'BZR_ALLOW_LAUNCH_WHILE_BUSY', 'BZR_LAUNCH_LOCK_HELD') { [Environment]::SetEnvironmentVariable($v, $null) }
 $env:OPENSHIM_NEVER_ACTIVATE = '1'
 $env:OPENSHIM_NEVER_CAPTURE_MOUSE = '1'
