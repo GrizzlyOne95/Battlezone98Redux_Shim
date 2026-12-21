@@ -1,5 +1,7 @@
 #include "coop_production_sharing_policy.h"
 
+#include <limits>
+
 #define CHECK_POLICY(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main()
@@ -42,6 +44,33 @@ int main()
     CHECK_POLICY(!AcceptNetMessage(kNetDelta, false, false)); // only the host applies deltas
     CHECK_POLICY(!AcceptNetMessage(kNetDelta, true, true));
     CHECK_POLICY(!AcceptNetMessage(7, true, false));
+    CHECK_POLICY(NetMessageLength(kNetBuildState) == 20);
+    CHECK_POLICY(AcceptNetMessage(kNetBuildState, true, false));  // a guest's own producer
+    CHECK_POLICY(AcceptNetMessage(kNetBuildState, false, true));  // the host's producer
+    CHECK_POLICY(AcceptNetMessage(kNetBuildState, false, false)); // another guest's producer
+
+    // Build effects on remote producers: owner side.
+    CHECK_POLICY(!ShouldSendBuildState(false, 0, 0, 0.0f, 0.0f, 100, 0));        // idle, unknown
+    CHECK_POLICY(ShouldSendBuildState(false, 0, 0x500000, 0.0f, 8.0f, 100, 0));  // a build starts
+    CHECK_POLICY(ShouldSendBuildState(true, 0x500000, 0, 1.0f, 0.0f, 100, 5000)); // finished
+    CHECK_POLICY(ShouldSendBuildState(true, 0x500000, 0x600000, 4.0f, 9.0f, 100, 5000)); // switched
+    CHECK_POLICY(!ShouldSendBuildState(true, 0x500000, 0x500000, 4.0f, 3.8f, 100, 5000)); // running
+    CHECK_POLICY(ShouldSendBuildState(true, 0x500000, 0x500000, 4.0f, 3.8f, 5000, 5000)); // heartbeat
+    CHECK_POLICY(ShouldSendBuildState(true, 0x500000, 0x500000, 0.1f, 8.0f, 100, 5000)); // same class again
+    CHECK_POLICY(!ShouldSendBuildState(true, 0, 0, 0.0f, 0.0f, 9000, 5000));      // idle: no heartbeat
+
+    // Receiver side.
+    CHECK_POLICY(ClampMirroredBuildTime(4.5f) == 4.5f);
+    CHECK_POLICY(ClampMirroredBuildTime(-1.0f) == 0.0f);
+    CHECK_POLICY(ClampMirroredBuildTime(0.0f) == 0.0f);
+    CHECK_POLICY(ClampMirroredBuildTime(1.0e9f) == kMaxMirroredBuildTime);
+    const float notANumber = std::numeric_limits<float>::quiet_NaN();
+    CHECK_POLICY(ClampMirroredBuildTime(notANumber) == 0.0f);
+    CHECK_POLICY(AcceptBuildState(true, true, 3, 3));
+    CHECK_POLICY(!AcceptBuildState(false, true, 3, 3)); // no finish guard: never
+    CHECK_POLICY(!AcceptBuildState(true, false, 3, 3)); // our own producer
+    CHECK_POLICY(!AcceptBuildState(true, true, 3, 4));  // the sender does not own it
+    CHECK_POLICY(!AcceptBuildState(true, true, 0, 0));  // owner unknown
 
     CHECK_POLICY(ShouldForwardGuestChange(false, 2, 2));
     CHECK_POLICY(!ShouldForwardGuestChange(true, 2, 2));  // the host owns the pool

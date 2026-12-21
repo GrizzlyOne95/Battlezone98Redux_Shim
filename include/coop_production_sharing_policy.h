@@ -49,12 +49,15 @@ namespace BZROpenShim
             kNetPool = 2,  // host -> guests: u32 scrap, i32 maxScrap, i32 pilots, i32 maxPilots,
                            //   u32 ackCount, then kMaxAcks x (u32 guestKey, u32 lastAppliedSeq)
             kNetDelta = 3, // guest -> host: i32 scrap, maxScrap, pilots, maxPilots, u32 guestKey, u32 seq
+            kNetBuildState = 4, // owner -> peers: u32 producer net id, char odf[8] (empty = idle),
+                                //   f32 build time left
         };
         constexpr unsigned kMaxAcks = 4;
         constexpr unsigned kNetHeaderLen = 4; // tag2 ver1 kind1
         constexpr unsigned kNetBuildLen = kNetHeaderLen + 4 + 8;
         constexpr unsigned kNetPoolLen = kNetHeaderLen + 16 + 4 + kMaxAcks * 8;
         constexpr unsigned kNetDeltaLen = kNetHeaderLen + 16 + 8;
+        constexpr unsigned kNetBuildStateLen = kNetHeaderLen + 4 + 8 + 4;
 
         inline unsigned NetMessageLength(uint8_t kind)
         {
@@ -63,6 +66,7 @@ namespace BZROpenShim
             case kNetBuild: return kNetBuildLen;
             case kNetPool: return kNetPoolLen;
             case kNetDelta: return kNetDeltaLen;
+            case kNetBuildState: return kNetBuildStateLen;
             default: return 0;
             }
         }
@@ -77,8 +81,56 @@ namespace BZROpenShim
             case kNetBuild: return true;
             case kNetPool: return !iAmHost && senderIsHost;
             case kNetDelta: return iAmHost && !senderIsHost;
+            case kNetBuildState: return true; // the receiver checks the sender owns the producer
             default: return false;
             }
+        }
+
+        // Build effects on remote producers. A Recycler or Factory plays its
+        // build effect (construction blobs, effect and sound) only while its
+        // build class (+0x300) is set, and only the owner's copy ever sets it,
+        // so other players see an idle producer. The owner sends its build
+        // state when it changes, and every 2 s while a build runs so a lost or
+        // late message catches up; peers write it onto their remote copy.
+        constexpr unsigned long long kBuildStateHeartbeatMs = 2000;
+        constexpr float kMaxMirroredBuildTime = 600.0f;
+
+        // Owner side, once per scan: `known` is whether this producer was in
+        // the last scan's table, `lastClass` what was last sent for it and
+        // `lastTimeLeft` the build time left seen in the last scan.
+        inline bool ShouldSendBuildState(bool known, uint32_t lastClass, uint32_t currentClass,
+                                         float lastTimeLeft, float currentTimeLeft,
+                                         unsigned long long now, unsigned long long nextHeartbeat)
+        {
+            if (!known)
+                return currentClass != 0; // an idle producer needs no message
+            if (lastClass != currentClass)
+                return true; // started, switched or finished
+            if (currentClass == 0)
+                return false;
+            // The same class again between two scans: the time left went up.
+            if (currentTimeLeft > lastTimeLeft + 0.5f)
+                return true;
+            return now >= nextHeartbeat;
+        }
+
+        // Receiver side: build time left as written to the remote copy. NaN,
+        // negative and absurd values from the wire are clamped.
+        inline float ClampMirroredBuildTime(float remaining)
+        {
+            if (!(remaining > 0.0f))
+                return 0.0f;
+            return remaining > kMaxMirroredBuildTime ? kMaxMirroredBuildTime : remaining;
+        }
+
+        // Receiver side: a build state is applied only to this machine's
+        // remote copy of a producer the sender owns, and only while the guard
+        // that stops a remote copy from finishing a build is installed
+        // (without it the copy would build a duplicate unit locally).
+        inline bool AcceptBuildState(bool finishGuardInstalled, bool remoteCopy, uint16_t ownerId,
+                                     uint16_t senderId)
+        {
+            return finishGuardInstalled && remoteCopy && ownerId != 0 && ownerId == senderId;
         }
 
         // A guest forwards a change only for its own team: Team 1 and other

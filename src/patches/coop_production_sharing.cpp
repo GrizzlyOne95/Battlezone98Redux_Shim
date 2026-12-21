@@ -677,6 +677,407 @@ namespace BZROpenShim
                    senderId & 0xFFFF, delta[0], delta[1], delta[2], delta[3]);
         }
 
+        // --- Build effects on remote producers ('CP' kind 4) ----------------
+        // A Recycler or Factory runs its build effect from Producer::Simulate
+        // (0x005AC580, deploy state +0x228 == 2): while the build class at
+        // +0x300 is set it plays the producer class's build effect and sound,
+        // and Producer::UpdateBuild (0x005AEE30) counts +0x304 down and adds
+        // construction blobs. Only the owner's copy ever starts a build, so on
+        // every other machine the producer looks idle. The owner sends each of
+        // its producers' build state (Policy::ShouldSendBuildState); the other
+        // peers write the class and the time left onto their remote copy.
+        //
+        // When +0x304 runs out, UpdateBuild calls FinishBuild (vtable +0xA8)
+        // at 0x005AEE7A, which builds the unit. On a remote copy that would be
+        // a second, local unit beside the owner's, so before anything is
+        // written the call is redirected (once, on the game thread) through
+        // FinishBuildCallThunk: on a remote copy in a network game it clears
+        // the build instead (the owner's unit arrives by replication); every
+        // other caller reaches FinishBuild as before.
+        //
+        // Site contract at 0x005AEE7A (ProducerUpdateBuildFinishCall):
+        //   0x005AEE72 mov eax,[ebp-0x58]   eax = this
+        //   0x005AEE75 mov edx,[eax]        edx = vtable
+        //   0x005AEE77 mov ecx,[ebp-0x58]   ecx = this
+        //   0x005AEE7A mov eax,[edx+0xA8]   <- replaced: E8 rel32 (call thunk)
+        //   0x005AEE80 call eax             <- replaced: 90 90 90
+        //   0x005AEE82 jmp 0x005AEF4D       epilogue; eax is not read
+        // Only the jbe at 0x005AEE70 (to 0x005AEE87) branches near the site;
+        // nothing jumps into 0x005AEE7B-0x005AEE81. FinishBuild is thiscall
+        // with no stack arguments, so the thunk tail-jumps to it and it returns
+        // to 0x005AEE7F (the nops) as the stock call would.
+        //
+        // Producer::CancelBuild (0x005AED80) refunds the build's scrap and
+        // pilots to the producer's Team whenever +0x300 is set, and stock calls
+        // it on every machine's copy (a dead producer at the top of Simulate,
+        // the producer cleanup 0x005AC200). A mirrored build never charged the
+        // remote copy's Team, so its "is a build running" test is redirected
+        // too (ProducerCancelBuildBusyCheck, 0x005AED8C):
+        //   0x005AED86 mov [ebp-4],ecx / 0x005AED89 mov eax,[ebp-4]  eax = this
+        //   0x005AED8C cmp dword [eax+0x300],0   <- replaced: E8 rel32 + 90 90
+        //   0x005AED93 jne 0x005AED9C            refund path; else return al = 0
+        // The thunk clears a remote copy's build first, then repeats the cmp,
+        // so the flags the jne reads (ret leaves them alone) send a remote copy
+        // down the no-refund branch. eax, ecx and edx are kept. Nothing jumps
+        // into 0x005AED8D-0x005AED92. Stock remote copies never hold a build,
+        // so for them nothing changes.
+        constexpr uint32_t kBuildClassOffset = 0x300;
+        constexpr uint32_t kBuildTimeLeftOffset = 0x304;
+        // The mode list at +0x1A4 keeps the building item's index at +0x30
+        // (0x004723B0); FinishBuild and CancelBuild set it to -1.
+        constexpr uint32_t kBuildItemIndexOffset = 0x1A4 + 0x30;
+        constexpr size_t kCancelCheckPatchLen = 7;
+        constexpr uint32_t kGameObjectOwnerIdOffset = 0x18 + 0x62; // DistributedObject owner, u16
+        // GameObject +0xF4 is its obj76; dead flag 0x200 in the obj76 flags (+0x14).
+        constexpr uint32_t kObj76Offset = 0xF4;
+        constexpr uint32_t kObj76FlagsOffset = 0x14;
+        constexpr uint32_t kObj76DeadFlag = 0x200;
+        constexpr uint8_t kLocalOwnership = 1;
+        constexpr size_t kFinishCallPatchLen = 8;
+        constexpr ULONGLONG kBuildScanPeriodMs = 200;
+        constexpr size_t kMaxSceneObjects = 4096;
+        constexpr size_t kMaxMirroredProducers = 32;
+
+        struct SentBuildState
+        {
+            uint32_t id;
+            uint32_t cls;
+            float timeLeft; // as seen in the last scan
+            ULONGLONG nextHeartbeat;
+            uint32_t generation;
+        };
+
+        uint32_t g_ObjectListGlobal = 0;
+        uint32_t g_FinishCallSite = 0;
+        uint32_t g_CancelCheckSite = 0;
+        bool g_FinishGuardTried = false;
+        std::atomic<bool> g_FinishGuardInstalled{ false };
+        bool g_SkipLogged = false;
+        bool g_RefusedLogged = false;
+        ULONGLONG g_NextBuildScan = 0;
+        uint32_t g_ScanGeneration = 0;
+        SentBuildState g_SentBuilds[kMaxMirroredProducers] = {};
+        size_t g_SentBuildCount = 0;
+        void* g_SceneObjects[kMaxSceneObjects] = {};
+
+        bool IsRecyclerOrFactory(uint32_t object)
+        {
+            uint32_t vtable = 0;
+            return ReadTeamField(object, 0, vtable) && vtable != 0 &&
+                (vtable == g_RecyclerVtable || vtable == g_FactoryVtable);
+        }
+
+        // Ends a build on a copy: no class, no time, no building item.
+        void ClearBuild(uint32_t address)
+        {
+            __try
+            {
+                *reinterpret_cast<float*>(address + kBuildTimeLeftOffset) = 0.0f;
+                *reinterpret_cast<uint32_t*>(address + kBuildClassOffset) = 0;
+                *reinterpret_cast<int32_t*>(address + kBuildItemIndexOffset) = -1;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
+        bool IsNetworkRemoteProducer(void* producer)
+        {
+            const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(producer));
+            uint8_t ownership = 0;
+            return producer && !Hooks::IsSinglePlayerSession() &&
+                HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) &&
+                ownership == kRemoteCopyOwnership && IsRecyclerOrFactory(address);
+        }
+
+        // Called from FinishBuildCallThunk on the game thread; non-zero skips
+        // FinishBuild. Not tied to g_Active: a build written while sharing was
+        // on must never finish on a remote copy after it turns off.
+        int __cdecl SkipRemoteFinishBuild(void* producer)
+        {
+            if (!IsNetworkRemoteProducer(producer))
+                return 0;
+            ClearBuild(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(producer)));
+            if (!g_SkipLogged)
+            {
+                g_SkipLogged = true;
+                LogCoop(L"[COOPPROD] remote producer %p reached the end of a mirrored build; "
+                        L"cleared it instead of building a local unit\n", producer);
+            }
+            return 1;
+        }
+
+        // Called from CancelBuildCheckThunk: a remote copy's build is dropped
+        // before CancelBuild tests it, so nothing is refunded.
+        void __cdecl ClearRemoteBuildBeforeCancel(void* producer)
+        {
+            if (IsNetworkRemoteProducer(producer))
+                ClearBuild(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(producer)));
+        }
+
+        using FnSkipRemoteFinish = int(__cdecl*)(void* producer);
+        FnSkipRemoteFinish g_SkipRemoteFinishFn = &SkipRemoteFinishBuild;
+        using FnClearRemoteBuild = void(__cdecl*)(void* producer);
+        FnClearRemoteBuild g_ClearRemoteBuildFn = &ClearRemoteBuildBeforeCancel;
+
+        __declspec(naked) void FinishBuildCallThunk()
+        {
+            __asm
+            {
+                push ecx                              // this
+                push edx                              // vtable
+                push ecx
+                call dword ptr [g_SkipRemoteFinishFn]
+                add  esp, 4
+                pop  edx
+                pop  ecx
+                test eax, eax
+                jnz  skip_finish
+                jmp  dword ptr [edx + 0xA8]           // FinishBuild returns to the site's nops
+            skip_finish:
+                ret
+            }
+        }
+
+        __declspec(naked) void CancelBuildCheckThunk()
+        {
+            __asm
+            {
+                push ecx
+                push edx
+                push eax                              // this
+                push eax
+                call dword ptr [g_ClearRemoteBuildFn]
+                add  esp, 4
+                pop  eax
+                pop  edx
+                pop  ecx
+                cmp  dword ptr [eax + 0x300], 0       // the replaced instruction
+                ret                                   // flags reach the jne at the site
+            }
+        }
+
+        bool WriteCallPatch(uint32_t site, void* target, size_t len)
+        {
+            uint8_t patch[kFinishCallPatchLen] = { 0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90 };
+            if (len < 5 || len > sizeof(patch))
+                return false;
+            const int32_t rel = static_cast<int32_t>(reinterpret_cast<uintptr_t>(target) - (site + 5));
+            std::memcpy(patch + 1, &rel, sizeof(rel));
+            return HookEngine::WriteMemory(site, patch, len);
+        }
+
+        // Game thread, first activation: binds both rows, then writes the call.
+        void InstallFinishBuildGuard()
+        {
+            if (g_FinishGuardTried)
+                return;
+            g_FinishGuardTried = true;
+            if (!ResolveEngineAddresses())
+                return;
+            // Literal names so patch_registration_tests can check them.
+            g_ObjectListGlobal = HookEngine::ResolveNamedAddress("GameObject::objectList");
+            const HookEngine::EngineRow rows[] = {
+                { "ProducerUpdateBuildFinishCall", &g_FinishCallSite },
+                { "ProducerCancelBuildBusyCheck", &g_CancelCheckSite },
+            };
+            if (!g_ObjectListGlobal || !HookEngine::BindEngineRows("CoopProductionBuildEffects", rows))
+            {
+                LogCoop(L"[COOPPROD] build effects on remote producers unavailable: an address did not resolve\n");
+                return;
+            }
+            // Cancel first: until the finish call is written nothing is mirrored,
+            // so a cancel guard alone changes nothing.
+            if (!WriteCallPatch(g_CancelCheckSite, reinterpret_cast<void*>(&CancelBuildCheckThunk),
+                                kCancelCheckPatchLen) ||
+                !WriteCallPatch(g_FinishCallSite, reinterpret_cast<void*>(&FinishBuildCallThunk),
+                                kFinishCallPatchLen))
+            {
+                LogCoop(L"[COOPPROD] build effects on remote producers unavailable: a call was not written\n");
+                return;
+            }
+            g_FinishGuardInstalled.store(true, std::memory_order_release);
+            LogCoop(L"[COOPPROD] remote producers neither finish nor refund builds (0x%08X, 0x%08X); "
+                    L"build effects mirrored\n", g_FinishCallSite, g_CancelCheckSite);
+        }
+
+        size_t SnapshotSceneObjects()
+        {
+            size_t count = 0;
+            __try
+            {
+                const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(g_ObjectListGlobal);
+                if (!vec)
+                    return 0;
+                void* const* first = *reinterpret_cast<void* const* const*>(vec);
+                void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
+                if (!first || last < first)
+                    return 0;
+                size_t available = static_cast<size_t>(last - first);
+                if (available > kMaxSceneObjects)
+                    available = kMaxSceneObjects;
+                for (size_t i = 0; i < available; ++i)
+                    if (first[i])
+                        g_SceneObjects[count++] = first[i];
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return 0;
+            }
+            return count;
+        }
+
+        bool SendBuildState(uint32_t id, uint32_t cls, float timeLeft)
+        {
+            uint8_t packet[Policy::kNetBuildStateLen] = {};
+            WriteHeader(packet, Policy::kNetBuildState);
+            std::memcpy(packet + Policy::kNetHeaderLen, &id, sizeof(id));
+            if (cls && !HookEngine::ReadMemory(cls + kClassOdfNameOffset, packet + Policy::kNetHeaderLen + 4,
+                                               kClassOdfNameMax))
+                return false;
+            std::memcpy(packet + Policy::kNetHeaderLen + 4 + kClassOdfNameMax, &timeLeft, sizeof(timeLeft));
+            return NetSend(packet, sizeof(packet));
+        }
+
+        // Game thread, 5 Hz while sharing is active: this machine's own live
+        // Recyclers and Factories of human teams.
+        void TickBuildStateSend()
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (!g_FinishGuardInstalled.load(std::memory_order_acquire) || now < g_NextBuildScan)
+                return;
+            g_NextBuildScan = now + kBuildScanPeriodMs;
+            const uint32_t generation = ++g_ScanGeneration;
+            const size_t count = SnapshotSceneObjects();
+            for (size_t i = 0; i < count; ++i)
+            {
+                const uint32_t object = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(g_SceneObjects[i]));
+                uint8_t ownership = 0;
+                uint32_t teamNumber = 0, obj76 = 0, flags = kObj76DeadFlag, id = 0, cls = 0;
+                float timeLeft = 0.0f;
+                if (!IsRecyclerOrFactory(object) ||
+                    !HookEngine::ReadMemory(object + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
+                    ownership != kLocalOwnership ||
+                    !ReadTeamField(object, kGameObjectTeamNumberOffset, teamNumber) ||
+                    !Policy::IsHumanTeam(static_cast<int>(teamNumber)) ||
+                    !ReadTeamField(object, kObj76Offset, obj76) ||
+                    !ReadTeamField(obj76, kObj76FlagsOffset, flags) || (flags & kObj76DeadFlag) != 0 ||
+                    !ReadTeamField(object, kGameObjectNetIdOffset, id) || !id ||
+                    !ReadTeamField(object, kBuildClassOffset, cls) ||
+                    !HookEngine::ReadMemory(object + kBuildTimeLeftOffset, &timeLeft, sizeof(timeLeft)))
+                    continue;
+
+                size_t slot = g_SentBuildCount;
+                for (size_t s = 0; s < g_SentBuildCount; ++s)
+                    if (g_SentBuilds[s].id == id)
+                        slot = s;
+                const bool known = slot < g_SentBuildCount;
+                if (!known && g_SentBuildCount == kMaxMirroredProducers)
+                    continue;
+                const uint32_t lastClass = known ? g_SentBuilds[slot].cls : 0;
+                const float lastTimeLeft = known ? g_SentBuilds[slot].timeLeft : 0.0f;
+                const ULONGLONG nextHeartbeat = known ? g_SentBuilds[slot].nextHeartbeat : 0;
+                if (Policy::ShouldSendBuildState(known, lastClass, cls, lastTimeLeft, timeLeft, now,
+                                                 nextHeartbeat) &&
+                    SendBuildState(id, cls, Policy::ClampMirroredBuildTime(timeLeft)))
+                {
+                    if (!known)
+                        slot = g_SentBuildCount++;
+                    g_SentBuilds[slot].id = id;
+                    g_SentBuilds[slot].cls = cls;
+                    g_SentBuilds[slot].nextHeartbeat = now + Policy::kBuildStateHeartbeatMs;
+                }
+                if (slot < g_SentBuildCount)
+                {
+                    g_SentBuilds[slot].timeLeft = timeLeft;
+                    g_SentBuilds[slot].generation = generation;
+                }
+            }
+            // Forget producers that are gone or no longer ours.
+            size_t kept = 0;
+            for (size_t s = 0; s < g_SentBuildCount; ++s)
+                if (g_SentBuilds[s].generation == generation)
+                    g_SentBuilds[kept++] = g_SentBuilds[s];
+            g_SentBuildCount = kept;
+        }
+
+        // Receiver side: the sender's build state onto our remote copy.
+        void ApplyBuildState(unsigned senderId, const uint8_t* buf)
+        {
+            uint32_t id = 0;
+            std::memcpy(&id, buf + Policy::kNetHeaderLen, sizeof(id));
+            char odf[kClassOdfNameMax + 1] = {};
+            std::memcpy(odf, buf + Policy::kNetHeaderLen + 4, kClassOdfNameMax);
+            float timeLeft = 0.0f;
+            std::memcpy(&timeLeft, buf + Policy::kNetHeaderLen + 4 + kClassOdfNameMax, sizeof(timeLeft));
+
+            void* object = nullptr;
+            __try
+            {
+                object = g_NetGetGameObject(id);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                object = nullptr;
+            }
+            const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(object));
+            uint8_t ownership = 0;
+            uint16_t ownerId = 0;
+            uint32_t obj76 = 0;
+            uint32_t flags = kObj76DeadFlag;
+            if (!object || !IsRecyclerOrFactory(address) ||
+                !HookEngine::ReadMemory(address + kGameObjectOwnershipOffset, &ownership, sizeof(ownership)) ||
+                !HookEngine::ReadMemory(address + kGameObjectOwnerIdOffset, &ownerId, sizeof(ownerId)) ||
+                !ReadTeamField(address, kObj76Offset, obj76) ||
+                !ReadTeamField(obj76, kObj76FlagsOffset, flags) || (flags & kObj76DeadFlag) != 0)
+                return;
+            const uint16_t sender = static_cast<uint16_t>(senderId & 0xFFFF);
+            if (!Policy::AcceptBuildState(g_FinishGuardInstalled.load(std::memory_order_acquire),
+                                          ownership == kRemoteCopyOwnership, ownerId, sender))
+            {
+                if (!g_RefusedLogged)
+                {
+                    g_RefusedLogged = true;
+                    LogCoop(L"[COOPPROD] build state for producer 0x%08X from player %u refused: "
+                            L"ownership %u, owner %u\n", id, static_cast<unsigned>(sender),
+                            static_cast<unsigned>(ownership), static_cast<unsigned>(ownerId));
+                }
+                return;
+            }
+
+            uint32_t cls = 0;
+            if (odf[0])
+            {
+                void* found = nullptr;
+                __try
+                {
+                    found = g_FindClass(odf);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    found = nullptr;
+                }
+                cls = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(found));
+                if (!cls)
+                    return;
+            }
+            if (!cls)
+            {
+                ClearBuild(address);
+                return;
+            }
+            const float time = Policy::ClampMirroredBuildTime(timeLeft);
+            __try
+            {
+                // Time first: Simulate reads the class as "building".
+                *reinterpret_cast<float*>(address + kBuildTimeLeftOffset) = time;
+                *reinterpret_cast<uint32_t*>(address + kBuildClassOffset) = cls;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+
         bool NetReceive(unsigned senderId, const unsigned char* buf, unsigned len)
         {
             // Our tag: a short or other-version message is dropped, never
@@ -699,6 +1100,7 @@ namespace BZROpenShim
             case Policy::kNetBuild: ApplyBuild(senderId, buf); break;
             case Policy::kNetPool: ApplyPool(buf); break;
             case Policy::kNetDelta: ApplyDelta(senderId, buf); break;
+            case Policy::kNetBuildState: ApplyBuildState(senderId, buf); break;
             default: break;
             }
             return true;
@@ -713,9 +1115,6 @@ namespace BZROpenShim
         // Producer/Recycler/Factory slots accept an allied human team's remote
         // copy that is alive; everything else stays stock.
         using FnCanCommand = bool(__thiscall*)(void* object);
-        constexpr uint32_t kObj76Offset = 0xF4;
-        constexpr uint32_t kObj76FlagsOffset = 0x14;
-        constexpr uint32_t kObj76DeadFlag = 0x200;
         constexpr const char* kCanCommandSlotRows[3] = {
             "ProducerCanCommandSlot", "RecyclerCanCommandSlot", "FactoryCanCommandSlot" };
         FnCanCommand g_StockCanCommand = nullptr;
@@ -871,6 +1270,7 @@ namespace BZROpenShim
                 LogCoop(L"[COOPPROD] network sync ready\n");
             }
             TickTestPick();
+            TickBuildStateSend();
 
             if (IsNetworkHost())
             {
@@ -938,6 +1338,8 @@ namespace BZROpenShim
             g_GuestKey = 0; // a fresh key, so a host's acks from before cannot match
             g_PoolSentOnce = false;
             g_NextPoolHeartbeat = 0;
+            g_SentBuildCount = 0; // net ids are reused by the next mission
+            g_NextBuildScan = 0;
         }
 
         bool ResourceHooksReady()
@@ -978,6 +1380,7 @@ namespace BZROpenShim
         g_StatusLogWritten.store(false, std::memory_order_release);
         g_Active.store(true, std::memory_order_release);
         InstallCanCommandSlots();
+        InstallFinishBuildGuard();
         TickNetworkSync(teams);
     }
 
