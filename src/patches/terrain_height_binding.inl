@@ -77,10 +77,13 @@ void PrepareTerrainPaintHeightTexture(ID3D11Texture2D* paintArray, ID3D11Texture
     if (!controlArray) throw std::runtime_error("paint control array texture unavailable");
     RequireTerrainHeightHook(paintArray);
     D3D11_TEXTURE2D_DESC desc{}, controlDesc{}; paintArray->GetDesc(&desc); controlArray->GetDesc(&controlDesc);
-    if ((desc.ArraySize != 9 && desc.ArraySize != 18) || !(desc.BindFlags & D3D11_BIND_SHADER_RESOURCE))
-        throw std::runtime_error("paint array is not a 9- or 18-slice shader resource");
-    if (controlDesc.ArraySize != desc.ArraySize / 9 || !(controlDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE))
+    // The control array holds one slice per 9-slice bank; lit paint layers
+    // append up to one emissive slice per layer after that layout.
+    const UINT layout = controlDesc.ArraySize * 9;
+    if ((layout != 9 && layout != 18) || !(controlDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE))
         throw std::runtime_error("paint control array does not hold one slice per bank");
+    if (desc.ArraySize < layout || desc.ArraySize > layout + layout / 9 * 4 || !(desc.BindFlags & D3D11_BIND_SHADER_RESOURCE))
+        throw std::runtime_error("paint array is not a 9- or 18-slice shader resource plus emissive slices");
     ComPtr<ID3D11Device> device; paintArray->GetDevice(&device);
     ComPtr<ID3D11ShaderResourceView> view, controlView;
     if (!device || FAILED(device->CreateShaderResourceView(paintArray, nullptr, &view)) ||

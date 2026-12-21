@@ -414,7 +414,8 @@ namespace BZROpenShim
             colour = binding; control = binding;
             control.tiles.clear();
             for (auto& channel : control.channels) channel = {};
-            const auto slices = TerrainHd::PaintControlSlices(binding.sliceCount);
+            // The paint layout, not the physical count: emissive slices follow it.
+            const auto slices = TerrainHd::PaintControlSlices(binding.paint.sliceCount);
             control.sliceCount = uint32_t(slices.size());
             for (uint32_t i = 0; i < slices.size(); ++i)
             {
@@ -1308,6 +1309,19 @@ namespace BZROpenShim
                         }
                         if (paint.contains("liquid")) layers("liquid", binding.paint.liquid);
                         if (paint.contains("iceLayers")) layers("iceLayers", binding.paint.iceLayers);
+                        // Emissive layers name their own _e tile; shims without
+                        // emissive support ignore both keys and keep the pack.
+                        std::vector<std::string> emissiveTiles;
+                        if (paint.contains("emissive"))
+                        {
+                            layers("emissive", binding.paint.emissive);
+                            emissiveTiles = paint.at("emissiveTiles").get<std::vector<std::string>>();
+                            if (emissiveTiles.size() != binding.paint.Layers())
+                                throw std::runtime_error("paint emissiveTiles needs one name per layer");
+                            for (unsigned i = 0; i < binding.paint.Layers(); ++i)
+                                if ((binding.paint.emissive[i] > 0) == emissiveTiles[i].empty())
+                                    throw std::runtime_error("paint emissiveTiles names a tile exactly for each lit layer");
+                        }
                         if (paint.contains("liquidFlow"))
                             binding.paint.liquidFlow = paint.at("liquidFlow").get<std::array<float, 4>>();
                         if (paint.contains("maps"))
@@ -1335,6 +1349,10 @@ namespace BZROpenShim
                             binding.paint.bounds = paint.at("boundsMeters").get<std::array<float, 4>>();
                         }
                         binding.paint.Validate();
+                        // Lit layers' tiles follow the layout, in layer order
+                        // (TerrainPaint::Config::EmissiveSlice).
+                        for (unsigned i = 0; i < emissiveTiles.size(); ++i)
+                            if (!emissiveTiles[i].empty()) binding.tiles[binding.sliceCount++] = emissiveTiles[i];
                         // A bad live recipe only loses live paint; the baked entries still load.
                         if (paint.contains("live"))
                         {
