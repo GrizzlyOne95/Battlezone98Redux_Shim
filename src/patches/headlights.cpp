@@ -28,6 +28,8 @@ namespace BZROpenShim
 {
     namespace Hooks
     {
+        static bool IsWritableUnitLight(const void* light, const void* owner);
+
         // --- Stock headlights (Display tier, [SinglePlayer] ini section) -------
         // EXU exposed these Ogre Light calls first. OpenShim applies the same
         // controls directly to the stock GameObject list so campaign scripts are
@@ -510,7 +512,7 @@ namespace BZROpenShim
                 auto& api = GetHeadlightOgreApi();
                 // The renderer can outlive its light, as the player headlight
                 // did. Write visibility only when it differs from the state.
-                if (api.setVisible && IsLiveOgreLight(light) &&
+                if (api.setVisible && IsWritableUnitLight(light, renderer) &&
                     (!api.getVisible || api.getVisible(light) != active))
                     api.setVisible(light, active);
 
@@ -671,6 +673,26 @@ namespace BZROpenShim
         // overlay TextArea that had taken over the freed block, faulting later
         // in OgreOverlay _updateFromParent.
         static uint32_t g_HeadlightStaleLightRejects = 0;
+
+        // A stale light pointer can also name a live light: the sun, when the
+        // engine rebuilds it in the freed block. OtherHeadlights = 0 then hid
+        // the sun for the rest of the mission (dark ground, no sunlight).
+        // Every light write in this file goes through this check.
+        static bool IsWritableUnitLight(const void* light, const void* owner)
+        {
+            if (!IsLiveOgreLight(light))
+                return false;
+            if (!IsSceneSunLight(light))
+                return true;
+            static uint32_t s_SunRejects = 0;
+            if (s_SunRejects++ < 3)
+            {
+                Log(L"[HEADLIGHT] stale unit light now names the sun, left untouched: "
+                    L"owner=0x%p light=0x%p\n", owner, light);
+            }
+            return false;
+        }
+
         static void* TryGetGameObjectHeadlight(void* gameObject)
         {
             if (!gameObject)
@@ -686,8 +708,10 @@ namespace BZROpenShim
             {
                 return nullptr;
             }
-            if (!light || IsLiveOgreLight(light))
+            if (!light || IsWritableUnitLight(light, gameObject))
                 return light;
+            if (IsSceneSunLight(light))
+                return nullptr;
             if (g_HeadlightStaleLightRejects++ < 3)
             {
                 Log(L"[HEADLIGHT] bridge light is not a live Ogre::Light, left untouched: "
@@ -738,7 +762,7 @@ namespace BZROpenShim
         {
             // Same-world entries can still outlive their light (see
             // IsLiveOgreLight); the caller erases the entry either way.
-            if (!IsLiveOgreLight(light))
+            if (!IsWritableUnitLight(light, nullptr))
                 return;
             auto& api = GetHeadlightOgreApi();
             __try
