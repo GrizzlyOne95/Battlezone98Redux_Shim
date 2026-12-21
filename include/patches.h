@@ -117,6 +117,8 @@ namespace BZROpenShim
             { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Init", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Respawn", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "MultG Team Path Find Reset", false, {} },
+            // TRN cloud layer draws after (in front of) the TRN sky planets (#1709).
+            { 0, HookEngine::PatchType::REL32, {}, "Sky Cloud Layer Draw", false, {} },
             { 0, HookEngine::PatchType::REL32, {}, "Campaign Manifest ID", false, {} },
             // Main-menu banner follows the SP 98/TRO toggle (odyssey.ogv in TRO).
             { 0, HookEngine::PatchType::REL32, {}, "TRO Banner Mode Refresh 1/2", false, {} },
