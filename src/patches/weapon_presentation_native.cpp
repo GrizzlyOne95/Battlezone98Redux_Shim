@@ -1,6 +1,8 @@
 #include "weapon_presentation_native.h"
 #include "weapon_presentation_call_bridges.h"
 #include "weapon_presentation_native_policy.h"
+#include "pilot_fp_presentation_policy.h"
+#include "bzr_object_layout.h"
 #include "odf_flash_bridge.h"
 #include "weapon_presentation_hooks.h"
 #include "bzr_hooks.h"
@@ -11,6 +13,7 @@
 #include "memory_access.h"
 #include "ogre_runtime.h"
 #include "openshim_preset_migration.h"
+#include "os_version_handshake.h"
 #include "shim_log.h"
 
 #include <Windows.h>
@@ -35,6 +38,7 @@ namespace BZROpenShim::Hooks
     {
         namespace WP = WeaponPresentation;
         namespace Policy = WP::NativePolicy;
+        namespace PilotPolicy = PilotFpPresentationPolicy;
         namespace Bridges = WP::NativeBridges;
 
         // Static instructions/ABI are qualified against the reference build's
@@ -58,6 +62,16 @@ namespace BZROpenShim::Hooks
         constexpr size_t kCarrier = 0x1a0;
         constexpr size_t kCarrierSlots = 0x18;
         constexpr size_t kCarrierMask = 0x2c; // Carrier::GetWeapon tests bit slot here
+        constexpr size_t kCarrierSelectedMask = 0x30; // Carrier selected weapon bitmask
+        constexpr size_t kGameObjectAmmoRatio = 0x20c; // GameObject::SetCurAmmo float cur/max (HUD bar)
+        constexpr size_t kGameObjectCurAmmoObfuscated = 0x210; // GameObject::GetCurAmmo XOR 0x33333333
+        constexpr size_t kGameObjectVelocityX = 0x128;
+        constexpr size_t kGameObjectVelocityY = 0x12c;
+        constexpr size_t kGameObjectVelocityZ = 0x130;
+        constexpr size_t kPersonAnimState = 0x228; // 0 = standing
+        constexpr size_t kPersonVehiclePtr = 0x230;
+        constexpr size_t kVehicleGroundFlags = 0x114;
+        constexpr uint32_t kVehicleGroundedBit = 0x80;
         constexpr size_t kMatrix = 0x20;
         constexpr size_t kNodeParent = 0x78; // obj_rel_parent_matrix parent walk
         constexpr size_t kFlags = 0x14;
@@ -108,6 +122,17 @@ namespace BZROpenShim::Hooks
             __try
             {
                 std::memcpy(&out, static_cast<const unsigned char*>(pointer) + offset, sizeof(T));
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        }
+
+        template<class T> bool Write(void* pointer, size_t offset, const T& value) noexcept
+        {
+            if (!pointer) return false;
+            __try
+            {
+                std::memcpy(static_cast<unsigned char*>(pointer) + offset, &value, sizeof(T));
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -185,7 +210,12 @@ namespace BZROpenShim::Hooks
             std::optional<float> kick; // craft recoilKick<N> override, valid only
             bool cockpit = true; // recoilCockpit<N>; malformed = off
         };
-        struct CraftConfig { uint64_t name = 0; std::array<RecoilSlot, 5> slots; };
+        struct CraftConfig
+        {
+            uint64_t name = 0;
+            std::array<RecoilSlot, 5> slots;
+            PilotPolicy::PilotPresentationConfig pilot;
+        };
         struct WeaponState
         {
             uint64_t lifetime = 0;
@@ -214,6 +244,13 @@ namespace BZROpenShim::Hooks
         std::unordered_map<void*, WeaponState> g_Weapons;
         std::map<NodeKey, NodeState> g_Nodes;
         std::unordered_map<uintptr_t, NodeKey> g_NodeByAddress;
+        PilotPolicy::PilotFpPresentationController g_PilotFpController;
+        PilotPolicy::PilotAmmoPoolController g_PilotAmmoController;
+        uint16_t g_WeaponInspectVk = 0;
+        bool g_WeaponInspectWasDown = false;
+        uint16_t g_WeaponReloadVk = 0;
+        bool g_WeaponReloadWasDown = false;
+        uint32_t g_LocalPilotShotHandle = 0;
 
         enum class ValueStatus { Missing, Present, Invalid };
 
@@ -578,6 +615,61 @@ namespace BZROpenShim::Hooks
                         if (flag == "0" || flag == "false") slot.animation.cockpit = false;
                         else if (flag != "1" && flag != "true") slot.animation.playbackRate = 0;
                     }
+                    auto& pilotSlot = result.pilot.slots[i];
+                    if (readKey("emptyAnimation" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto clip = PilotPolicy::ParseClipName(value)) pilotSlot.emptyAnimation = *clip;
+                    }
+                    if (readKey("reloadAnimation" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto clip = PilotPolicy::ParseClipName(value)) pilotSlot.reloadAnimation = *clip;
+                    }
+                    if (readKey("drawAnimation" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto clip = PilotPolicy::ParseClipName(value)) pilotSlot.drawAnimation = *clip;
+                    }
+                    if (readKey("weaponMaxAmmo" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto v = PilotPolicy::ParseBoundedInt(value, 0, PilotPolicy::kMaxWeaponAmmo))
+                            pilotSlot.maxAmmo = *v;
+                    }
+                    if (readKey("weaponAmmoCost" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto v = PilotPolicy::ParseBoundedInt(value, 1, PilotPolicy::kMaxWeaponAmmo))
+                            pilotSlot.ammoCost = *v;
+                    }
+                    if (readKey("weaponReloadTime" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto v = PilotPolicy::ParseBoundedFloat(value, 0.0f, PilotPolicy::kMaxReloadTimeSeconds))
+                            pilotSlot.reloadTime = *v;
+                    }
+                    if (readKey("weaponAmmoRegen" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto v = PilotPolicy::ParseBoundedFloat(value, 0.0f, PilotPolicy::kMaxAmmoRegenPerSecond))
+                            pilotSlot.ammoRegen = *v;
+                    }
+                    if (readKey("weaponReloadMode" + suffix, value) == ValueStatus::Present)
+                    {
+                        if (const auto mode = PilotPolicy::ParseReloadMode(value))
+                            pilotSlot.reloadMode = *mode;
+                    }
+                }
+                {
+                    char value[kMaxValueBytes] = {};
+                    const auto inspectStatus = readScopeKey("inspectAnimation", value);
+                    if (inspectStatus == ValueStatus::Present)
+                    {
+                        if (const auto clip = PilotPolicy::ParseClipName(value))
+                            result.pilot.inspectAnimation = *clip;
+                    }
+                    else if (inspectStatus == ValueStatus::Missing && !base.empty())
+                    {
+                        if (const auto* baseInspect = Policy::OdfCraftOrPersonValue(base, "inspectAnimation"))
+                        {
+                            if (const auto clip = PilotPolicy::ParseClipName(*baseInspect))
+                                result.pilot.inspectAnimation = *clip;
+                        }
+                    }
                 }
                 if (g_CraftClasses.size() < WP::kMaxBindings || g_CraftClasses.count(objectClass))
                     g_CraftClasses.insert_or_assign(objectClass, std::move(result));
@@ -927,6 +1019,16 @@ namespace BZROpenShim::Hooks
                 { ReleaseWeapon(state); return; }
                 const auto shot = runtime->Fire(state.token, ++state.shot, committed,
                     state.cockpitFlash && CockpitPlacement(state.owner));
+                if (shot.observed)
+                {
+                    void* user = nullptr;
+                    const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
+                    if (userSlot && Read(reinterpret_cast<void*>(userSlot), 0, user) &&
+                        user && reinterpret_cast<uintptr_t>(user) == state.owner.address)
+                    {
+                        g_LocalPilotShotHandle = static_cast<uint32_t>(state.owner.lifetime);
+                    }
+                }
                 if (!shot.observed) ReleaseWeapon(state); // session/scene epoch changed
             }
             catch (...) {} // native shot was already built; cosmetics cannot undo it
@@ -1366,6 +1468,215 @@ namespace BZROpenShim::Hooks
             g_WeaponDtor(weapon);
         }
 
+        bool GameWindowFocused() noexcept
+        {
+            const HWND fg = GetForegroundWindow();
+            if (!fg) return false;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fg, &pid);
+            return pid == GetCurrentProcessId();
+        }
+
+        // Chat, console or text entry suppresses game input (the flag the BZ2
+        // control scheme reads at HudFadeCommandInputs + 0x88). Unresolved or
+        // unreadable counts as suppressed, so a typed letter never fires a key.
+        bool GameInputSuppressed() noexcept
+        {
+            const uint32_t inputs = HookEngine::EngineAddress("HudFadeCommandInputs");
+            uint32_t suppressed = 1;
+            if (!inputs || !HookEngine::ReadMemory(inputs + 0x88, &suppressed, sizeof(suppressed)))
+                return true;
+            return suppressed != 0;
+        }
+
+        void TickPilotFpPresentation(float dt) noexcept
+        {
+            const uint32_t shotHandle = g_LocalPilotShotHandle;
+            g_LocalPilotShotHandle = 0;
+
+            auto applyExu = [](uint32_t handle, const std::string& clip, int mode, float time, float* length) noexcept -> int
+            {
+                const WP::Identity owner{ 0, handle };
+                return ExuAnimation(owner, clip, true, mode, time, length);
+            };
+
+            if (!g_Settings.meshRecoil)
+            {
+                g_PilotFpController.Reset(applyExu);
+                g_PilotAmmoController.Reset();
+                g_WeaponInspectWasDown = false;
+                g_WeaponReloadWasDown = false;
+                return;
+            }
+
+            try
+            {
+                void* user = nullptr;
+                const uintptr_t userSlot = EngineGlobals::UserObjectSlot();
+                if (!userSlot || !Read(reinterpret_cast<void*>(userSlot), 0, user) || !user || !IsPersonObject(user))
+                {
+                    g_PilotFpController.Reset(applyExu);
+                    g_PilotAmmoController.Reset();
+                    g_WeaponInspectWasDown = false;
+                    g_WeaponReloadWasDown = false;
+                    return;
+                }
+
+                int handle = 0;
+                if (!TryGetGameObjectHandleValue(user, handle) || handle == 0) // live handles often have the top bit set
+                {
+                    g_PilotFpController.Reset(applyExu);
+                    g_PilotAmmoController.Reset();
+                    return;
+                }
+
+                void* objectClass = nullptr;
+                uint64_t className = 0;
+                const PilotPolicy::PilotPresentationConfig* pilotConfig = nullptr;
+                if (ReadObjectClass(user, objectClass))
+                {
+                    const auto found = g_CraftClasses.find(objectClass);
+                    if (found != g_CraftClasses.end() && Read(objectClass, kObjectClassName, className) &&
+                        className == found->second.name)
+                    {
+                        pilotConfig = &found->second.pilot;
+                    }
+                }
+                // Pools stopping on a still-live pilot hand the stock ammo back.
+                auto releaseAmmoPools = [user, handle]() noexcept
+                {
+                    int32_t stockCur = 0, stockMax = 0;
+                    if (g_PilotAmmoController.TakeStockRestore(static_cast<uint32_t>(handle), stockCur, stockMax))
+                    {
+                        const uint32_t obfMax = static_cast<uint32_t>(stockMax) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        const uint32_t obfCur = static_cast<uint32_t>(stockCur) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        Write(user, ObjectLayout::kGameObjectMaxAmmoObfuscated, obfMax);
+                        Write(user, kGameObjectCurAmmoObfuscated, obfCur);
+                        Write(user, kGameObjectAmmoRatio, stockMax > 0 ? static_cast<float>(stockCur) / static_cast<float>(stockMax) : 0.0f);
+                    }
+                    g_PilotAmmoController.Reset();
+                };
+                if (!pilotConfig || (!pilotConfig->HasAnyPresentation() && !pilotConfig->HasAnyAmmoPool()))
+                {
+                    g_PilotFpController.Reset(applyExu);
+                    releaseAmmoPools();
+                    return;
+                }
+
+                int viewMode = 0;
+                const uint32_t viewAddr = HookEngine::EngineAddress("CurrentViewMode");
+                const bool cockpitView = viewAddr &&
+                    Read(reinterpret_cast<void*>(static_cast<uintptr_t>(viewAddr)), 0, viewMode) &&
+                    viewMode == Policy::kCockpitViewMode;
+
+                int activeSlot = -1;
+                void* carrier = nullptr;
+                uint32_t selectedMask = 0;
+                if (Read(user, kCarrier, carrier) && carrier && Read(carrier, kCarrierSelectedMask, selectedMask))
+                    activeSlot = PilotPolicy::ActiveSlotFromSelectedMask(selectedMask);
+
+                uint32_t rawCurAmmo = 0, rawMaxAmmo = 0;
+                int32_t curAmmo = 0, maxAmmo = 0;
+                const bool hasAmmo = Read(user, kGameObjectCurAmmoObfuscated, rawCurAmmo) &&
+                    Read(user, ObjectLayout::kGameObjectMaxAmmoObfuscated, rawMaxAmmo);
+                if (hasAmmo)
+                {
+                    curAmmo = static_cast<int32_t>(rawCurAmmo ^ ObjectLayout::kGameObjectAmmoObfuscationKey);
+                    maxAmmo = static_cast<int32_t>(rawMaxAmmo ^ ObjectLayout::kGameObjectAmmoObfuscationKey);
+                }
+
+                const bool focused = GameWindowFocused() && !GameInputSuppressed();
+                bool inspectPressed = false;
+                if (g_WeaponInspectVk != 0 && focused)
+                {
+                    const bool down = (GetAsyncKeyState(static_cast<int>(g_WeaponInspectVk)) & 0x8000) != 0;
+                    inspectPressed = down && !g_WeaponInspectWasDown;
+                    g_WeaponInspectWasDown = down;
+                }
+                else
+                {
+                    g_WeaponInspectWasDown = false;
+                }
+
+                bool reloadPressed = false;
+                if (g_WeaponReloadVk != 0 && focused)
+                {
+                    const bool down = (GetAsyncKeyState(static_cast<int>(g_WeaponReloadVk)) & 0x8000) != 0;
+                    reloadPressed = down && !g_WeaponReloadWasDown;
+                    g_WeaponReloadWasDown = down;
+                }
+                else
+                {
+                    g_WeaponReloadWasDown = false;
+                }
+
+                const uint32_t ownerHandle = static_cast<uint32_t>(handle);
+                const bool shotFired = (shotHandle == ownerHandle);
+                bool slotEmpty = (hasAmmo && maxAmmo > 0 && curAmmo <= 0);
+                bool reloading = false;
+                bool reloadRestarted = false;
+
+                // Per-weapon pilot ammo pools (gameplay-affecting): SP or host-lifted MP/co-op only.
+                const bool sp = IsSinglePlayerSession();
+                const bool poolsAllowed = PilotPolicy::AmmoPoolsAllowed(sp, !sp && OsVersionHandshake::MpGateLiftActive());
+                if (hasAmmo && poolsAllowed && pilotConfig->HasAnyAmmoPool())
+                {
+                    PilotPolicy::AmmoPoolTickInput poolIn;
+                    poolIn.dt = dt;
+                    poolIn.ownerHandle = ownerHandle;
+                    poolIn.activeSlot = activeSlot;
+                    poolIn.liveCurAmmo = curAmmo;
+                    poolIn.liveMaxAmmo = maxAmmo;
+                    poolIn.shotFired = shotFired;
+                    poolIn.reloadPressed = reloadPressed;
+                    const auto poolOut = g_PilotAmmoController.Tick(poolIn, pilotConfig);
+                    if (poolOut.writeNative)
+                    {
+                        const uint32_t obfMax = static_cast<uint32_t>(poolOut.desiredMaxAmmo) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        const uint32_t obfCur = static_cast<uint32_t>(poolOut.desiredCurAmmo) ^ ObjectLayout::kGameObjectAmmoObfuscationKey;
+                        Write(user, ObjectLayout::kGameObjectMaxAmmoObfuscated, obfMax);
+                        Write(user, kGameObjectCurAmmoObfuscated, obfCur);
+                        Write(user, kGameObjectAmmoRatio, poolOut.desiredAmmoRatio);
+                    }
+                    slotEmpty = poolOut.activeSlotEmpty;
+                    reloading = poolOut.reloading;
+                    reloadRestarted = poolOut.reloadRestarted;
+                }
+                else
+                {
+                    releaseAmmoPools();
+                }
+
+                uint32_t animState = 1;
+                void* vhcl = nullptr;
+                uint32_t groundFlags = 0;
+                float vx = 0.0f, vy = 0.0f, vz = 0.0f;
+                const bool grounded = Read(user, kPersonVehiclePtr, vhcl) && vhcl &&
+                    Read(vhcl, kVehicleGroundFlags, groundFlags) &&
+                    ((groundFlags & kVehicleGroundedBit) != 0u);
+                const bool standingIdle = Read(user, kPersonAnimState, animState) &&
+                    Read(user, kGameObjectVelocityX, vx) &&
+                    Read(user, kGameObjectVelocityY, vy) &&
+                    Read(user, kGameObjectVelocityZ, vz) &&
+                    PilotPolicy::IsStandingIdle(animState, grounded, vx, vy, vz);
+
+                PilotPolicy::TickInput tick;
+                tick.dt = dt;
+                tick.ownerHandle = ownerHandle;
+                tick.cockpitView = cockpitView;
+                tick.activeSlot = activeSlot;
+                tick.slotEmpty = slotEmpty;
+                tick.standingIdle = standingIdle;
+                tick.shotFired = shotFired;
+                tick.inspectPressed = inspectPressed;
+                tick.reloading = reloading;
+                tick.reloadRestarted = reloadRestarted;
+
+                g_PilotFpController.Tick(tick, pilotConfig, applyExu);
+            }
+            catch (...) {}
+        }
+
         void __cdecl SimulationHook(float dt)
         {
             WaitForInstallation();
@@ -1373,6 +1684,15 @@ namespace BZROpenShim::Hooks
             {
                 if (g_SimulationSerial != std::numeric_limits<uint64_t>::max())
                     runtime->BeginSimulationStep(++g_SimulationSerial, dt);
+                TickPilotFpPresentation(dt);
+            }
+            else if (g_PilotFpController.Channel() != PilotPolicy::ActiveChannel::None ||
+                     g_PilotAmmoController.OwnerHandle() != 0)
+            {
+                g_PilotFpController.Reset([](uint32_t handle, const std::string& clip, int mode, float time, float* length) noexcept -> int {
+                    return ExuAnimation(WP::Identity{ 0, handle }, clip, true, mode, time, length);
+                });
+                g_PilotAmmoController.Reset();
             }
             g_Simulate(dt); // no dt from render or wall clock
         }
@@ -1539,6 +1859,14 @@ namespace BZROpenShim::Hooks
         {
             TryGetUserConfigBool("SinglePlayer", "MuzzleFlash", g_Settings.muzzleFlash);
             TryGetUserConfigBool("SinglePlayer", "MeshRecoil", g_Settings.meshRecoil);
+            {
+                std::string inspectKey;
+                if (TryGetUserConfigString("SinglePlayer", "WeaponInspectKey", inspectKey))
+                    g_WeaponInspectVk = PilotPolicy::ParseKeyVk(inspectKey);
+                std::string reloadKey;
+                if (TryGetUserConfigString("SinglePlayer", "WeaponReloadKey", reloadKey))
+                    g_WeaponReloadVk = PilotPolicy::ParseKeyVk(reloadKey);
+            }
             const bool casings = IsShellCasingsEnabled();
             if (!casings && !g_Settings.muzzleFlash && !g_Settings.meshRecoil) return;
             if (!ExactGogImage()) return;
