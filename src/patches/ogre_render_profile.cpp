@@ -2254,6 +2254,14 @@ namespace BZROpenShim::RenderProfiles
             return api;
         }
 
+        // GpuConstantDefinition: type, physical index, logical index, element
+        // size, array size. Types 1-4 are float1-float4.
+        bool IsFogColourConstant(const std::uint32_t* def)
+        {
+            return def != nullptr && def[0] >= 1 && def[0] <= 4 &&
+                   def[3] * def[4] >= 3;
+        }
+
         // setFragmentProgram(..., resetParams=true) installs the replacement
         // program's defaults, where fogColour is the scene fog colour. A
         // material that sets fogColour itself loses it: additive sprites use
@@ -2276,11 +2284,10 @@ namespace BZROpenShim::RenderProfiles
                 params.getFragmentParams(pass, &shared);
                 if (shared.rep != nullptr)
                 {
-                    // GpuConstantDefinition: type, physical index, ...
                     const std::uint32_t* def =
                         fog.find(shared.rep, kFogColour, false);
                     // An auto entry is the program default, not an override.
-                    if (def != nullptr &&
+                    if (IsFogColourConstant(def) &&
                         fog.findAuto(shared.rep, kFogColour) == nullptr)
                     {
                         const float* value = fog.floats(shared.rep, def[1]);
@@ -2311,7 +2318,7 @@ namespace BZROpenShim::RenderProfiles
                 {
                     const std::uint32_t* def =
                         fog.find(shared.rep, kFogColour, false);
-                    if (def != nullptr)
+                    if (IsFogColourConstant(def))
                     {
                         // The auto entry would overwrite the value per draw.
                         fog.clearAuto(shared.rep, kFogColour);
