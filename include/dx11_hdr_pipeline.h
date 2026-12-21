@@ -8,6 +8,8 @@ namespace BZROpenShim
     void InitializeDx11HdrPipeline();
     void ReloadDx11HdrPipelineConfig();
     void Dx11HdrPipelineRenderFrameTick();
+    // frameStarted: rebinds the sniper scope screen to an HDR-aware twin (#1697).
+    void Dx11HdrScopeDecodeFrameStartedTick();
     // If the FP16 HDR scene pass is currently active on the main viewport,
     // resolves bloom + tonemap into the original 8-bit LDR target and restores
     // it so post-tonemap passes (FXAA, cinematic look) run on encoded LDR

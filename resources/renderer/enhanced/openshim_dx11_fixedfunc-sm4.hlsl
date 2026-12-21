@@ -395,3 +395,37 @@ float4 suppress_fragment(in float4 iPosition : SV_POSITION) : SV_TARGET
     discard;
     return float4(0.0, 0.0, 0.0, 0.0);
 }
+
+// ---------------------------------------------------------------------------
+// HDR-aware stand-in for the stock unlit single_tex_fragment (issue #1697)
+// ---------------------------------------------------------------------------
+//
+// The sniper scope screen (stock `scope`, CR `CR_scope`) samples SniperTex, a
+// render target its own camera filled outside the HDR scene pass, so it holds
+// display-encoded sRGB. The screen itself is drawn inside the HDR pass, whose
+// composite treats everything in the FP16 target as linear and encodes it
+// again: the picture came out pale and washed out. Decode to linear while the
+// HDR pass flag is bound at t30 so the composite's single encode restores it.
+// Unbound t30 reads 0 (HdrPipeline off, LDR, RTT passes): plain passthrough,
+// exactly the stock shader. Inputs match stock single_tex_vertex.
+Texture2D<float> oseHdrLinearFlag : register(t30);
+
+void hdr_decode_single_tex_fragment(
+    uniform Texture2D diffuseMap : register(t0),
+    uniform SamplerState diffuseSam : register(s0),
+
+    in float vDepth : TEXCOORD1,
+    in float2 vTexCoord : TEXCOORD0,
+
+    out float4 oColor : SV_TARGET
+)
+{
+    oColor = diffuseMap.Sample(diffuseSam, vTexCoord);
+    float flag = oseHdrLinearFlag.Load(int3(0, 0, 0));
+    if (abs(flag - 8193.5) <= 0.01 || abs(flag - 8195.5) <= 0.01)
+    {
+        // Piecewise IEC 61966-2-1 decode, as srgb_to_linear in the base shader.
+        float3 c = max(oColor.rgb, 0.0);
+        oColor.rgb = lerp(c / 12.92, pow((c + 0.055) / 1.055, 2.4), step(0.04045, c));
+    }
+}
