@@ -17,6 +17,7 @@ Key = first cell of the row up to its first ` (`.
 
 | Key | Coverage |
 | --- | --- |
+| Idle scavenger side-step | none:needs an idle scavenger parked in the player's driving line; plan has no input |
 | SetAIControl mid-mission | none:no stress mission changes SetAIControl after it starts |
 | Script and ODF crash guards | none:only a script or ODF that crashes stock reaches them |
 | Run Benchmark | none:shell button only; the stress run never presses it |
@@ -71,6 +72,7 @@ Key = first cell of the row up to its first ` (`.
 | Daywrecker drop rate | none:needs a daywrecker fired; plan has no input |
 | Daywrecker AI defence | features:mission |
 | ChargeGun salvo crash guard | none:needs a modded chargegun ODF with an empty salvo stage; none in the plan |
+| TRN clouds in front of the sky planets | smoke:mission |
 | MultGMission spawn path guard | none:needs a multG* map without a teamNa path in a network game; none in the plan |
 | MachineGun cannon parameters | none:needs a modded machinegun ODF firing; none in the plan |
 | Launcher salvo and shot variance | none:needs a modded launcher ODF firing; none in the plan |
@@ -116,6 +118,7 @@ Key = first cell of the row up to its first ` (`.
 | MultG Team Path Find Init | assert:patch-status |
 | MultG Team Path Find Respawn | assert:patch-status |
 | MultG Team Path Find Reset | assert:patch-status |
+| Sky Cloud Layer Draw | assert:patch-status |
 | P2P Reliable Send Backlog | assert:patch-status |
 | Sync Join Default On | assert:patch-status |
 | P2P Reliable First Retry | assert:patch-status |

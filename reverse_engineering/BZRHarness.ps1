@@ -698,6 +698,32 @@ function Get-BZRForegroundWatchdogLog {
     @([BZRForegroundWatchdog]::Snapshot()) + @([BZRAudio.GameMute]::Snapshot()) | Sort-Object
 }
 
+function Assert-BZRNoStrayDebugCfg {
+    <#
+    .SYNOPSIS
+        Refuses to launch when a stray campaignReimagined_debug.cfg exists in the game root.
+    .DESCRIPTION
+        CR #802: a leftover campaignReimagined_debug.cfg (e.g. StartPhase=misns6:2) silently
+        teleports single-player missions to a debug phase, polluting both user play and live
+        test evidence. Pass -AllowDebugCfg or set $env:BZR_ALLOW_DEBUG_CFG='1' only for an
+        intentional debug-start test (which must delete the file in a finally block).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$GameRoot,
+        [switch]$AllowDebugCfg
+    )
+    if ($AllowDebugCfg -or $env:BZR_ALLOW_DEBUG_CFG -eq '1') { return }
+    $dbg = Join-Path $GameRoot 'campaignReimagined_debug.cfg'
+    if (Test-Path -LiteralPath $dbg) {
+        $preview = ''
+        try { $preview = (Get-Content -LiteralPath $dbg -Raw -ErrorAction SilentlyContinue).Trim() } catch { }
+        $detail = if ($preview) { " (contents: $preview)" } else { '' }
+        throw ("Refusing to start: stray debug-start config found at '{0}'{1}. " +
+               "Delete it before launching, or pass -AllowDebugCfg / set `$env:BZR_ALLOW_DEBUG_CFG='1' for an intentional debug-start test.") -f $dbg, $detail
+    }
+}
+
 function Assert-BZRSafeToLaunch {
     <#
     .SYNOPSIS
@@ -720,8 +746,12 @@ function Assert-BZRSafeToLaunch {
     [CmdletBinding()]
     param(
         # Multi-client launchers (BZRCoopSession) start several games on purpose.
-        [switch]$AllowRunning
+        [switch]$AllowRunning,
+        [string]$GameRoot = '',
+        [switch]$AllowDebugCfg
     )
+
+    if ($GameRoot) { Assert-BZRNoStrayDebugCfg -GameRoot $GameRoot -AllowDebugCfg:$AllowDebugCfg }
 
     # Stop-BZRGame never force-kills, so a game that ignored WM_CLOSE is still
     # alive. Launching on top of it is how a wedged display stack happens.
@@ -864,8 +894,11 @@ function Start-BZRGameProcess {
         [object]$ArgumentList = @(),
         [string]$WorkingDirectory = '',
         [ValidateSet('Normal', 'Hidden', 'Minimized', 'Maximized')][string]$WindowStyle = 'Normal',
-        [switch]$PassThru
+        [switch]$PassThru,
+        [switch]$AllowDebugCfg
     )
+    $launchGameRoot = if ($WorkingDirectory) { $WorkingDirectory } else { Split-Path -Parent $FilePath }
+    if ($launchGameRoot) { Assert-BZRNoStrayDebugCfg -GameRoot $launchGameRoot -AllowDebugCfg:$AllowDebugCfg }
     # A Steam copy started while Steam is closed makes the game start Steam,
     # and that Steam keeps this shell's OPENSHIM_NEVER_* test switches and
     # hands them to every game the player launches later (2026-12-17: cursor

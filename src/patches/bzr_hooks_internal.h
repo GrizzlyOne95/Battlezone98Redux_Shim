@@ -2035,6 +2035,9 @@ namespace BZROpenShim
         // has reconciled the cached flags (#1661).
         bool TugCargoPostLoadFixActiveNow();
         bool AiOdfGameplayTuningActiveNow();
+        // [SinglePlayer] SmartScavengerPathing for this scavenger: the session
+        // gate, then its scrapPathingAI ODF override (ai_odf_tuning.cpp).
+        bool SmartScavengersActiveFor(void* craft);
         // ODF-keyed behaviour with no ini option: single player, a co-op
         // session, or the host's gate lift (include/session_gate_policy.h).
         bool OdfKeyedGameplayAllowed();

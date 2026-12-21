@@ -4555,6 +4555,12 @@ SmartReticleRange = 500
 PlayerPaint = stock
 
 ; Score scrap by viable path length and reconsider temporarily unreachable scrap.
+; Scavengers of one team no longer chase the same scrap: a piece another
+; scavenger is driving to scores 150 m worse, so it is taken only when nothing
+; else is near (#1698). A loaded scavenger unloads at the Recycler or silo with
+; the shortest planned route instead of the nearest in a straight line, and
+; re-checks every 4 s on the way, so a newly built or closer silo is used
+; (#1699). Ideas credited to bowz.
 ; Also makes newly built scavengers start scavenging at once instead of idling
 ; for about 5 seconds first (stock already does this for units placed at
 ; mission start). The 5-second idle a scavenger takes when it finds no scrap
