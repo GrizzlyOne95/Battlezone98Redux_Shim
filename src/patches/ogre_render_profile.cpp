@@ -47,6 +47,7 @@
 #include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -4978,11 +4979,16 @@ namespace BZROpenShim::RenderProfiles
         using FnGpuProgramMgrSingletonPtr = void* (__cdecl*)();
         using FnGpuProgramMgrGetSharedParams =
             OgreSharedParams* (__thiscall*)(const void*, OgreSharedParams*, const std::string&);
-        using FnGpuSharedParamsGetFloatPtr = float* (__thiscall*)(void*, size_t);
-        using FnGpuSharedParamsMarkDirty = void(__thiscall*)(void*);
-        // GpuSharedParameters::getConstantDefinitions(); GpuNamedConstants
-        // starts with size_t floatBufferSize.
-        using FnGpuSharedParamsGetDefs = const size_t* (__thiscall*)(void*);
+        // GpuSharedParameters::setNamedConstant(const String&, const float*, size_t):
+        // looks the name up in the block's definitions, copies at most
+        // elementSize * arraySize floats and ignores names the block lacks, so
+        // a DLL/renderer-asset version drift cannot write past the buffer.
+        // (floatBufferSize in getConstantDefinitions() stays 0 for shared
+        // params in Ogre 1.10, so it cannot bound a raw getFloatPointer copy.)
+        using FnGpuSharedParamsSetNamedFloats =
+            void(__thiscall*)(void*, const std::string&, const float*, size_t);
+        // getFloatPointer(0), read back once per map for the log only.
+        using FnGpuSharedParamsGetFloatPtr = const float* (__thiscall*)(void*, size_t);
 
         __declspec(noinline) static bool GuardedGetSharedParams(
             FnGpuProgramMgrGetSharedParams fn,
@@ -5005,43 +5011,39 @@ namespace BZROpenShim::RenderProfiles
             }
         }
 
-        __declspec(noinline) static bool GuardedWriteSharedFloats(
-            FnGpuSharedParamsGetFloatPtr getFloatPtr,
-            FnGpuSharedParamsMarkDirty markDirty,
-            FnGpuSharedParamsGetDefs getDefs,
+        __declspec(noinline) static bool GuardedSetSharedFloat4(
+            FnGpuSharedParamsSetNamedFloats setNamed,
             void* sharedParams,
-            const float* values,
-            size_t count,
-            bool* clamped,
-            size_t* capacityOut)
+            const std::string* name,
+            const float* values)
         {
             __try
             {
-                if (getFloatPtr == nullptr || getDefs == nullptr || sharedParams == nullptr
-                    || values == nullptr || count == 0)
+                if (setNamed == nullptr || sharedParams == nullptr || name == nullptr || values == nullptr)
                     return false;
-                const size_t* defs = getDefs(sharedParams);
-                if (defs == nullptr)
+                setNamed(sharedParams, *name, values, 4);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        __declspec(noinline) static bool GuardedReadSharedFloats(
+            FnGpuSharedParamsGetFloatPtr getFloatPtr,
+            void* sharedParams,
+            float* out,
+            size_t count)
+        {
+            __try
+            {
+                if (getFloatPtr == nullptr || sharedParams == nullptr || out == nullptr)
                     return false;
-                // Bound the copy by the block's real float count so DLL/asset
-                // drift cannot overflow the heap buffer.
-                const size_t capacity = defs[0];
-                if (capacityOut != nullptr)
-                    *capacityOut = capacity;
-                if (count > capacity)
-                {
-                    count = capacity;
-                    if (clamped != nullptr)
-                        *clamped = true;
-                }
-                if (count == 0)
+                const float* src = getFloatPtr(sharedParams, 0);
+                if (src == nullptr)
                     return false;
-                float* ptr = getFloatPtr(sharedParams, 0);
-                if (ptr == nullptr)
-                    return false;
-                std::memcpy(ptr, values, count * sizeof(float));
-                if (markDirty != nullptr)
-                    markDirty(sharedParams);
+                std::memcpy(out, src, count * sizeof(float));
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -5056,43 +5058,50 @@ namespace BZROpenShim::RenderProfiles
                 "?getSingletonPtr@GpuProgramManager@Ogre@@SAPAV12@XZ");
             static const auto getShared = ResolveOgreExport<FnGpuProgramMgrGetSharedParams>(
                 "?getSharedParameters@GpuProgramManager@Ogre@@UBE?AV?$SharedPtr@VGpuSharedParameters@Ogre@@@2@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+            static const auto setNamed = ResolveOgreExport<FnGpuSharedParamsSetNamedFloats>(
+                "?setNamedConstant@GpuSharedParameters@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@PBMI@Z");
             static const auto getFloatPtr = ResolveOgreExport<FnGpuSharedParamsGetFloatPtr>(
                 "?getFloatPointer@GpuSharedParameters@Ogre@@QAEPAMI@Z");
-            static const auto markDirty = ResolveOgreExport<FnGpuSharedParamsMarkDirty>(
-                "?_markDirty@GpuSharedParameters@Ogre@@QAEXXZ");
-            static const auto getDefs = ResolveOgreExport<FnGpuSharedParamsGetDefs>(
-                "?getConstantDefinitions@GpuSharedParameters@Ogre@@QBEABUGpuNamedConstants@2@XZ");
 
-            if (getMgr == nullptr || getShared == nullptr || getFloatPtr == nullptr || getDefs == nullptr)
+            if (getMgr == nullptr || getShared == nullptr || setNamed == nullptr)
                 return false;
 
             const void* mgr = getMgr();
             if (mgr == nullptr)
                 return false;
 
-            auto writeBlock = [&](const char* rawName, const float* data, size_t count) -> bool {
+            // Writes each float4 by its shared_param_named name (one name per
+            // 4 floats of data, in order).
+            auto writeBlock = [&](const char* rawName, std::initializer_list<const char*> params,
+                                  const float* data) -> bool {
                 const std::string name(rawName);
                 OgreSharedParams sp{};
                 if (!GuardedGetSharedParams(getShared, mgr, &sp, &name))
                     return false;
-                bool clamped = false;
-                size_t capacity = 0;
-                const bool ok = GuardedWriteSharedFloats(
-                    getFloatPtr, markDirty, getDefs, sp.rep, data, count, &clamped, &capacity);
-                if (clamped)
+                bool ok = true;
+                size_t offset = 0;
+                for (const char* param : params)
                 {
-                    static std::unordered_set<std::string> warned;
-                    if (warned.insert(name).second)
-                        LogShimA(LogLevel::Warn, kLogTag,
-                                 "shared_params %s holds %u floats but %u were requested; "
-                                 "write clamped (DLL/renderer asset version mismatch?)",
-                                 rawName, static_cast<unsigned>(capacity),
-                                 static_cast<unsigned>(count));
+                    const std::string paramName(param);
+                    ok = GuardedSetSharedFloat4(setNamed, sp.rep, &paramName, data + offset) && ok;
+                    offset += 4;
+                }
+                // Read the block back (the definitions sit in declaration
+                // order from float 0), so the log shows what the shaders get.
+                float readBack[8] = {};
+                if (offset <= 8 && GuardedReadSharedFloats(getFloatPtr, sp.rep, readBack, offset))
+                {
+                    LogShimA(LogLevel::Info, kLogTag,
+                             "legacy TRN shared params %s: %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f",
+                             rawName,
+                             static_cast<double>(readBack[0]), static_cast<double>(readBack[1]),
+                             static_cast<double>(readBack[2]), static_cast<double>(readBack[3]),
+                             static_cast<double>(readBack[4]), static_cast<double>(readBack[5]),
+                             static_cast<double>(readBack[6]), static_cast<double>(readBack[7]));
                 }
                 ReleaseSharedParams(sp);
                 return ok;
             };
-
             // OSE_RetroBaseParams: ogRetroParams (fogBreak, shadowLuma, 0, 0)
             const float baseData[4] = {
                 trn.fogBreak,
@@ -5100,7 +5109,7 @@ namespace BZROpenShim::RenderProfiles
                 0.0f,
                 0.0f,
             };
-            const bool baseOk = writeBlock("OSE_RetroBaseParams", baseData, 4);
+            const bool baseOk = writeBlock("OSE_RetroBaseParams", {"ogRetroParams"}, baseData);
 
             // OSE_RetroTerrainParams: ogRetroParams (4) + ogGroundFog (4)
             const float terrainData[8] = {
@@ -5113,7 +5122,7 @@ namespace BZROpenShim::RenderProfiles
                 trn.groundFogStart,
                 trn.groundFogEnabled ? 1.0f : 0.0f,
             };
-            const bool terrainOk = writeBlock("OSE_RetroTerrainParams", terrainData, 8);
+            const bool terrainOk = writeBlock("OSE_RetroTerrainParams", {"ogRetroParams", "ogGroundFog"}, terrainData);
 
             // OSE_LegacyTerrainWaveParams: ogWaveConfig (4) + ogWaveMap (4).
             // The terrain vertex shader reads the corner mask (VS t40, Direct3D
@@ -5130,7 +5139,7 @@ namespace BZROpenShim::RenderProfiles
                 waveMap[2],
                 waveMap[3],
             };
-            const bool waveOk = writeBlock("OSE_LegacyTerrainWaveParams", waveData, 8);
+            const bool waveOk = writeBlock("OSE_LegacyTerrainWaveParams", {"ogWaveConfig", "ogWaveMap"}, waveData);
 
             return baseOk || terrainOk || waveOk;
         }
